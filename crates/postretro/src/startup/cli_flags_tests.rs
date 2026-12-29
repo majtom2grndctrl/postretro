@@ -352,10 +352,20 @@ const OTHER_PROGRAM_LITERALS: &[(&str, &str, &str)] = &[(
 
 /// Files outside [`ARGV_READERS`] whose production code holds a flag-shaped
 /// literal, none read from the engine's argv.
-const NOT_ARGV_READERS: &[(&str, &str)] = &[(
-    "postretro/src/playback/record/header.rs",
-    "`git rev-parse --verify HEAD` names the record's commit",
-)];
+const NOT_ARGV_READERS: &[(&str, &str)] = &[
+    (
+        "postretro/src/playback/record/header.rs",
+        "`git rev-parse --verify HEAD` names the record's commit",
+    ),
+    (
+        "postretro/src/observability/capture_run/video/encoder.rs",
+        "ffmpeg's command line",
+    ),
+    (
+        "postretro/src/observability/capture_run/video/probe.rs",
+        "ffmpeg's `-encoders`",
+    ),
+];
 
 /// Production text: up to the file's test module.
 fn production(source: &str) -> &str {

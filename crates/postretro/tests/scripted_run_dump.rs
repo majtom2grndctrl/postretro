@@ -23,8 +23,8 @@ const MAP: &str = "scripted-run-effects";
 #[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture,observability --test scripted_run_dump -- --ignored`"]
 fn capture_run_dump_repeats_and_shows_settled_writes() {
     let fixture = FixtureMod::bake(MAP);
-    // Past the one-shot light animation (250 ms), the burst's spin tween
-    // (300 ms) and the actor's change of state (500 ms).
+    // Past the one-shot light animation (250 ms) and the actor's change of
+    // state (500 ms).
     let run = Run::new(60)
         .shots(&[(0, FUSE_FIRST), (10, FUSE_LATER)])
         .frames([Frame::new(60, Camera::of_room(PANELS))]);
@@ -48,23 +48,15 @@ fn capture_run_dump_repeats_and_shows_settled_writes() {
         assert!((value - settled).abs() < 1e-3, "{light}");
     }
     let emitter = read("burst", "billboard_emitter");
-    assert!(emitter["burst"].is_null(), "unspent: {emitter}");
-    assert!(emitter["spin_animation"].is_null(), "spinning: {emitter}");
-    assert_eq!(emitter["spin_rate"], 2.0, "the tween's last rate");
+    assert_eq!(emitter["rateScale"], 0.5, "the first fuse's: {emitter}");
 
-    // Without captures nothing plays the three, so each stays as it was set.
+    // Without captures nothing plays the light, so it stays as it was set.
     let batch = fixture.batch(&run);
-    for (tag, kind, playing) in [
-        ("one_shot", "light", "animation"),
-        ("burst", "billboard_emitter", "burst"),
-        ("burst", "billboard_emitter", "spin_animation"),
-    ] {
-        let held = component(&batch, tag, kind).unwrap_or_else(|| panic!("`{tag}` has no {kind}"));
-        assert!(
-            !held[playing].is_null(),
-            "a batch run settled {playing}: {held}"
-        );
-    }
+    let held = component(&batch, "one_shot", "light").expect("`one_shot` has no light");
+    assert!(
+        !held["animation"].is_null(),
+        "a batch run settled the light: {held}"
+    );
 
     // What the settled values above were presented beside.
     assert!(!read("glow_pulse", "emissive_volume")["animation"].is_null());

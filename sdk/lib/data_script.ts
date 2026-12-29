@@ -5,7 +5,7 @@
 import type { ComputedRef, Ref } from "./ui/widgets";
 import type { PresentationTemplate } from "./ui/presentation";
 import type { RuntimeValue } from "postretro";
-import { lowerLoadoutReferences, lowerMountReferences, lowerAssistableReferences, lowerDefenseLayerReferences, lowerWeaponSpeedReferences, validateWieldReferences } from "./data_script/entity_references";
+import { lowerLoadoutReferences, lowerMountReferences, lowerAssistableReferences, lowerDefenseLayerReferences, lowerWeaponSpeedReferences, validateQuickMeleeReferences, validateWieldReferences } from "./data_script/entity_references";
 import { numberNode, boolNode, numberRef, boolRef, loweredValue } from "./util/expression_refs";
 import type { NumberValue, BoolValue, NumberRef, BoolRef, RuntimeExpressionRefs } from "./util/expression_refs";
 export type { NumberValue, BoolValue, NumberRef, BoolRef, RuntimeExpressionRefs } from "./util/expression_refs";
@@ -58,8 +58,10 @@ export { assist, defineImpactEvent, fromRuntime, inLifeState, present, read, set
 export type { Assist, AssistSide, Effect, EffectOrGroup, GatedEffect, Impact, ImpactEvent, ImpactEventFilter, ImpactEventOverrideFilter, SourceHandle, TargetHandle } from "./data_script/impact_events";
 import { attackTokenDeclarationOf } from "./data_script/attack_budget";
 export { defaultToken, defineAttackToken } from "./data_script/attack_budget";
+export { fists } from "./data_script/fists";
 export { defineGear, defineEquipment } from "./data_script/equipment";
-export { attackMode, defineAttack, defineAttackMode, defineStance } from "./data_script/attacks";
+export { attackMode, defineAttack, defineAttackMode, defineStance, defineStrike } from "./data_script/attacks";
+export { defaultParticles, defineParticles, defineSurface, spawnParticles } from "./data_script/particles";
 export type {
   TriggerEventDescriptor,
   TriggerEventReaction,
@@ -80,7 +82,7 @@ export type TickParams = Readonly<{
 
 declare const emitterTargetBrand: unique symbol;
 
-/** Opaque anchor for where the current named gameplay event happened. Legal only as `playSound`'s `at`. */
+/** Opaque anchor for where the current named gameplay event happened. Legal only as the `at` of `playSound` and `spawnParticles`. */
 export type EmitterTarget = Readonly<{ readonly [emitterTargetBrand]: true }>;
 
 /** Dispatch values published by a named gameplay event: weapon, reload, impact, enemy, movement and mover events. */
@@ -384,14 +386,15 @@ const storeDeclarations = new WeakMap<object, StoreDeclaration>();
 
 /**
  * Identity builder for an entity type. Validates each behavior `action.wield`
- * and leaves its handle for the engine to lower; lowers loadout weapons and
- * mount `item` weapons or gear to canonical names; lowers fluent refs in life
- * states, health and `weaponSpeed` to IR.
+ * and each `quickMelee` and leaves the handle for the engine to lower;
+ * lowers loadout weapons and mount `item` weapons or gear to canonical names;
+ * lowers fluent refs in life states, health and `weaponSpeed` to IR.
  */
 export function defineEntity<T>(
   descriptor: T & import("postretro").EntityTypeDescriptor,
 ): T {
   validateWieldReferences(descriptor);
+  validateQuickMeleeReferences(descriptor);
   lowerLoadoutReferences(descriptor);
   lowerMountReferences(descriptor);
   lowerAssistableReferences(descriptor);
@@ -405,7 +408,7 @@ export function defineEntity<T>(
  * `config.name`, `config.id`, and `config.version` are required. The id gates
  * multiplayer admission; the version is display-only and never compared. The
  * first committed id and version remain active across staged reloads. Optional
- * arrays include `entities`, `factions`, `sentiment`, `friendlyFire`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`,
+ * arrays include `entities`, `factions`, `sentiment`, `friendlyFire`, `fluids`, `ghostStyles`, `particles`, `surfaces`, `maps`, `uiTrees`, `presentationTemplates`,
  * `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`,
  * `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. Pure: no engine side
  * effects until the manifest is returned and validated. `factionSentimentDecay`

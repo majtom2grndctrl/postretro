@@ -35,7 +35,7 @@ pub(super) fn run(
         registry.local_player_movement_pawn()
     };
     let predict_scope = prediction_cpu.scope(cpu_timing::PredictionStage::Wieldable);
-    let (accepted_switch, repointed) = {
+    let equip = {
         let session = app
             .session
             .as_ref()
@@ -53,11 +53,12 @@ pub(super) fn run(
         )
     };
     drop(predict_scope);
-    if let Some(pawn) = repointed {
+    if let Some(pawn) = equip.repointed {
         outcome.repointed_pawns.push(pawn);
     }
-    let declaration =
-        accepted_switch.and_then(|switch| app.client_declare_switch(switch, input_tick));
+    let declaration = equip
+        .accepted_switch
+        .and_then(|switch| app.client_declare_switch(switch, input_tick));
     app.client_observe_active_slot_resync(input_tick, tick_dt);
     {
         let _scope = prediction_cpu.scope(cpu_timing::PredictionStage::Movers);
@@ -67,7 +68,7 @@ pub(super) fn run(
     // Predict, then turn, follow, decay and hold or push, in that order.
     let prediction_tick = app.run_client_predicted_tick(has_player_pawn, |app| {
         let _scope = prediction_cpu.scope(cpu_timing::PredictionStage::Movement);
-        app.predict_client_weapon_command(&mut command, input_tick, tick_dt);
+        app.predict_client_weapon_command(&mut command, input_tick, tick_dt, equip.hand_lowers());
         let movement = app.client_predict_movement_tick(&command, tick_dt);
         app.predict_client_assist(&command, input_tick);
         movement
@@ -100,7 +101,7 @@ pub(super) fn run(
                 }),
         );
     }
-    app.observe_predicted_weapon_tick(accepted_switch, declaration, pulls_before, tick_dt);
+    app.observe_predicted_weapon_tick(equip.accepted_switch, declaration, pulls_before, tick_dt);
     // A client's own-clock `wait` tails count this machine's ticks.
     if let Some(session) = app.session.as_ref() {
         session.scripting.scheduler.evaluate(&[]);

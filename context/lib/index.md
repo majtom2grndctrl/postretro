@@ -16,8 +16,9 @@
 - **Crate dependency graph / blast radius / what depends on X** → `crate-graph.md` (generated); live queries via `cargo run -p xtask -- crate-graph --rdeps <crate>`
 - **Context file writing / updates** → `context_style_guide.md`
 - **Testing** → `testing_guide.md`
+- **Planning a performance run, capture, playtest or repro / hypothesis first / spread between runs** → `development_guide.md` §6.3 (Hypothesis before run)
 - **Asserting on log output / log capture in tests** → `testing_guide.md` §3 · entry point `crates/test-log-capture`
-- **Running `prl-build` or `scripts-build` from a test without recompiling it** → entry point `crates/test-built-binary` (dev-dependency only)
+- **Running `prl-build`, `scripts-build` or the stand-in video encoder from a test without recompiling it** → entry point `crates/test-built-binary` (dev-dependency only)
 - **Rendering pipeline / lighting** → `rendering_pipeline.md`
 - **SH probe streaming / cluster residency / id-51 reach and lead L / cell-demand stage / read scheduling / streaming diagnostics and miss buckets / bounded SH pool / SH mandatory bound / whole-load SH bodies / `--whole-load-sh`** → `rendering_pipeline.md` §Cluster SH residency · ids 49/50/51, whole-load bodies: `build_pipeline.md` §PRL section IDs
 - **Probe depth visibility / Chebyshev weight and its floor / direction-aware probe visibility / probe depth tiles (id 59) / moment-texel tile reference / runtime tile-reference rewrite / probe-weight IP rules (Square Enix '372)** → `rendering_pipeline.md` §4 (Probe depth moments, Direction-aware probe visibility) · format, bake and selection: `build_pipeline.md` §PRL section IDs · IP: `context/research/gi-rtx-lite/ip-check.md` §Piece 2
@@ -117,6 +118,7 @@
 - **Attack modes / persistent firing modes / `defineAttackMode` / mode selection and its commands / per-instance selection / modes vs augments** → `entity_model.md` §Components (Attack modes) · relevance: `input.md` §2 · authoring: `scripting.md` §2 (Attack-mode declarations) · co-op and version gate: `networking.md` §Combat authority, §Version gates
 - **NPC equipment sets / `defineEquipment` / `defineGear` / per-instance weapons, gear and layer capacities / NPC weapon switching, `wield`, `carries`, `wields`, `holstered` / built-in weapons / `npcs().equip`, `npcs().wield`** → `entity_model.md` §2 (Equipment sets), §4 (Equipment selection), §7c (Equipment and switching) · surface: `scripting.md` §2, §11, §12 · wire: `networking.md` (NPC carried equipment)
 - **Weapon resources / ammo vs heat vs cell / overheat lockout / cell regen / holstered weapons cooling / weapon-resource HUD slots** → `entity_model.md` §Components (Weapon resources) · connected-client prediction: `networking.md` §Combat authority
+- **Items / pickups / `touchable`, `gives`, `item_spawn` / carried resources and limits / `defineResource` / weapon slot limit and trading / dropped weapons / shops, `defineTransaction`, prices / a button that asks, `definePlayerRequest` / action key and prompts / what quitting keeps, `onQuit`, `saveRun()`** → `items.md` · where a new piece of state belongs: `scripting.md` §5
 - **Dynamic weapon accuracy / spread / bloom / recoil-as-accuracy-loss / movement inaccuracy / crosshair spread ring** → `entity_model.md` §Components (Weapon vocabulary — Dynamic accuracy) · `networking.md` §engine-randomness carve-out
 - **Splash / AoE / area damage / blast radius / distance falloff / rocket explosion** → `entity_model.md` §Components (Splash / area effects)
 - **Movers blocking shots and sight / mover-aware line of sight / client splash march and on-path credit** → `networking.md` §Combat authority, §World-LOS-only validation · `entity_model.md` §Components (Splash), §7c (Sight sees movers)

@@ -8,11 +8,11 @@ use postretro_scripting_core::primitives_registry::PrimitiveRegistry;
 const ACTIONS: [(&str, &str); 5] = [
     (
         "idle?",
-        "Loops at its own rate while no other entry plays, charging included. It also keeps playing through an action with no entry.",
+        "Loops at its own rate while no other entry plays, and through a charge that names no clip of its own. It also keeps playing through an action with no entry.",
     ),
     (
         "fire?",
-        "Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it.",
+        "Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it. A strike never plays it: a strike shows its own `view` and `body`.",
     ),
     (
         "reload?",
@@ -44,7 +44,7 @@ fn register_entries(registry: &mut PrimitiveRegistry) {
         .register_type("ViewClipEvent")
         .doc("What the first-person view does when a clip reaches one of its events. Set `sound`, `emits` or both.")
         .field("sound?", "String", "Sound key under the mod's `sounds/` directory, without its extension. It plays as this weapon's own sounds do, for its wielder alone. In a `reload` entry it replaces the weapon's `reloadStart`, `reloadShell` and `reloadComplete` for the wielder; elsewhere it adds to the weapon's sounds.")
-        .field("emits?", "String", "Name of a reaction to run on this player's machine alone, whatever audience its commands name. Only its `playSound`, `rumble`, `flashScreen`, `vignette` and `screenShake` steps run. Non-empty, at most 256 UTF-8 bytes.")
+        .field("emits?", "String", "Name of a reaction to run on this player's machine alone, whatever audience its commands name. Only its `playSound`, `spawnParticles`, `rumble`, `flashScreen`, `vignette` and `screenShake` steps run, and particles leave from the player. Non-empty, at most 256 UTF-8 bytes.")
         .finish();
     registry
         .register_type("ViewClipEntry")

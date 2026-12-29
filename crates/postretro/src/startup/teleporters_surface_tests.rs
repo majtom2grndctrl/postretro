@@ -37,6 +37,7 @@ use postretro_test_log_capture::LogCapture;
 use serde_json::Value;
 
 use crate::coop_fixture_tests::initialize_dev_mod;
+use crate::frame_loop::event_moments::EventMoments;
 use crate::frame_loop::named_drains::{NamedFrameEvents, drain_frame_named_events};
 use crate::startup::StartupTimings;
 use crate::startup::lifecycle::tests::{script_ctx, test_app};
@@ -451,6 +452,7 @@ impl Level {
             HashMap::new()
         };
         let command = SimCommand {
+            quick_button: Default::default(),
             attack_mode_selector: Default::default(),
             attack_mode_press: None,
             assist_held: false,
@@ -559,6 +561,7 @@ impl Level {
                 weapon: &[],
                 movers: &[],
                 deaths: &deaths,
+                moments: &EventMoments::default(),
             },
             &session.scripting,
             &ctx,

@@ -99,7 +99,7 @@ fn statuses_twins_run_as_mod_manifests_and_declare_the_same_surface() {
         ),
         (4.0, 500.0, Some(3000.0), 3)
     );
-    assert!(burning.presentation.emitter.is_some(), "embers");
+    assert!(burning.presentation.particles.is_some(), "embers");
     assert_eq!(
         burning.presentation.tick_sound.as_deref(),
         Some("fixtures/pellet_hit")

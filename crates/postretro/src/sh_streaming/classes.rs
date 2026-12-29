@@ -11,6 +11,9 @@ pub(super) enum TargetClass {
     Pinned,
     /// In the level's id-51 reach within lead L: mandatory, protected from eviction.
     Lead,
+    /// Drawn for the planar mirror alone while the level's pools are at a seam
+    /// window's size: optional, and ahead of every class that serves no pixel.
+    Mirror,
     SeamWarm,
     /// In the reach past L, up to the baked maximum: optional.
     Band,
@@ -50,6 +53,7 @@ impl TargetClass {
             Self::Visible => DrainClass::Visible,
             Self::Pinned => DrainClass::Pinned,
             Self::Lead => DrainClass::Lead,
+            Self::Mirror => DrainClass::Mirror,
             Self::SeamWarm => DrainClass::SeamWarm,
             Self::Band => DrainClass::Prefetch,
             Self::Hysteresis | Self::Held => DrainClass::Hysteresis,

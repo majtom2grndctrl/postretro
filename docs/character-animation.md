@@ -49,7 +49,8 @@ Three options edit clips as the library is written, so a rebuild repeats them:
   landing on its `hit` event. See
   [Stances](scripting-reference.md#stances).
 - `--event punch:hit=620` names a moment in a clip: `hit`, 620 ms into `punch`.
-  An enemy attack can fire on it. The clip stores it in its extras, in seconds:
+  An enemy attack can fire on it, or on [several in one
+  clip](scripting-reference.md#several-hits-in-one-clip). The clip stores it in its extras, in seconds:
 
   ```json
   { "name": "punch", "extras": { "events": [{ "name": "hit", "time": 0.62 }] } }
@@ -70,7 +71,8 @@ Three options edit clips as the library is written, so a rebuild repeats them:
 
   An event can also be a span, from `time` to `end`. The converter does not write
   one: add `end` to the event in the glTF by hand, after `time` and inside the
-  clip. See [Weapon viewmodels and arms](#weapon-viewmodels-and-arms).
+  clip. See [The `hit` span](#the-hit-span) and
+  [Weapon viewmodels and arms](#weapon-viewmodels-and-arms).
 
 All three apply to a library or to a character that keeps its own clips, never
 with `--clip-library`.
@@ -135,6 +137,33 @@ A clip library needs clips that store a change from rest. `mixamo_to_gltf.py`
 writes them that way. A clip that needs translation on a non-root joint, such as
 a skinned weapon part, must stay inside the character.
 
+## The `hit` span
+
+A swing hits over a stretch of time, not at one instant. Give its clip an event
+named `hit` with an `end`:
+
+```json
+{ "name": "overhead", "extras": { "events": [{ "name": "hit", "time": 0.25, "end": 0.33 }] } }
+```
+
+Start the span where the blade or fist reaches the front of the body, and end it
+where the follow-through leaves it. Times are seconds from the clip's start.
+
+- **On a player's weapon,** the span goes on the first-person clip that a
+  strike's `view` names. The clip then times the whole strike: the swing lasts as
+  long as the clip, and hits inside the span. A `hit` with no `end` does not time
+  it.
+- **On an enemy,** it goes on the clip the attack's `release` plays. The strike
+  hits everyone who comes within reach during the span. A `hit` with no `end` is
+  fine here: the strike then lands on that tick, or runs its own `window` from
+  it. An arm that crosses the body can carry a span for each part of the cross,
+  under names of your own, which the attack's `at` lists. See
+  [Several hits in one clip](scripting-reference.md#several-hits-in-one-clip).
+
+The engine takes the times from the clip, so a change to the clip moves the hit.
+It hits by the strike's `reach` and `arc`, never by where the blade is drawn. See
+[What times a swing](scripting-reference.md#what-times-a-swing).
+
 ## Attack clips for gun-wielding enemies
 
 An enemy's shot leaves its weapon's muzzle, posed on the clip it is playing at
@@ -175,6 +204,12 @@ carry goes in the glTF's `extras`, which Blender writes from custom properties:
   character.
 - **Start `draw` and end `putAway` out of view.** The model changes on those
   frames.
+- **Start and end a quick weapon's swing out of view, arm and all.** A
+  [quick melee](scripting-reference.md#quick-melee) drawn beside the weapon in hand
+  appears on its clip's first frame and is gone after the last. Key the joint below
+  the root so the arm sits under or beside the frame at both ends, and model enough
+  arm that its cut end never shows. A clip that plays on the weapon in hand, such as
+  a rifle butt, starts and ends near that weapon's `idle` instead.
 - **A span named `release_l` or `release_r` frees that hand.** The hand leaves
   over the first quarter of the span and returns over the last, so make the span
   a little longer than the time it is away.

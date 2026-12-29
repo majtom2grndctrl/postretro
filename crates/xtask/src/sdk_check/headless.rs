@@ -21,7 +21,8 @@ use std::process::Stdio;
 use serde_json::Value;
 
 use super::project::{LEVEL, MOD, PLAYER_STANDING_CENTRE, write};
-use super::{bundle_command, bundle_tool};
+use super::{PRL_BUILD_STEM, bundle_command, bundle_tool};
+use crate::dist::binary_name;
 use crate::run_checked;
 
 /// The runspec's file name in the project root, passed to the engine relative
@@ -46,15 +47,18 @@ pub(super) fn level_output() -> String {
     format!("content/{MOD}/maps/{LEVEL}.prl")
 }
 
-/// Bake the fixture level into the mod's `maps/` with the bundle's
-/// `prl-build`, passing the project's `baked/` and stage cache exactly as the
-/// doc's one-level command does.
-pub(super) fn bake_fixture(prl_build: &Path, project_root: &Path) -> Result<(), String> {
+/// Bake the fixture level into the mod's `maps/` with the `prl-build` of the
+/// bundle at `installed`, passing the project's `baked/` and stage cache and the
+/// bundle's `core/` exactly as the doc's one-level command does.
+pub(super) fn bake_fixture(installed: &Path, project_root: &Path) -> Result<(), String> {
+    let prl_build = installed.join("bin").join(binary_name(PRL_BUILD_STEM));
     run_checked(
-        bundle_command(prl_build, project_root)
+        bundle_command(&prl_build, project_root)
             .arg(level_source())
             .arg("--no-tui")
             .args(["--baked-root", "baked"])
+            .arg("--core-root")
+            .arg(installed.join("core"))
             .args(["--cache-dir", ".build-caches/prl-cache"])
             .arg("-o")
             .arg(level_output()),

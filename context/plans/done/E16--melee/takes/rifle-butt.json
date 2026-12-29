@@ -1,0 +1,41 @@
+{
+  "map": "content/dev/maps/melee-dummies.prl",
+  "ticks": 150,
+  "commands": [
+    {
+      "tick": 0,
+      "select_slot": 3,
+      "aim": {
+        "yaw_deg": 0.0,
+        "pitch_deg": -6.0
+      }
+    },
+    {
+      "tick": 60,
+      "quick_melee": true
+    },
+    {
+      "tick": 62
+    }
+  ],
+  "capture": {
+    "video": {
+      "output": "target/captures/melee/rifle-butt.mp4",
+      "sheet": "target/captures/melee/rifle-butt.png",
+      "resolution": [
+        960,
+        540
+      ],
+      "from": 50,
+      "to": 115,
+      "slow": [
+        {
+          "from": 60,
+          "to": 90,
+          "factor": 4
+        }
+      ],
+      "viewmodel": true
+    }
+  }
+}

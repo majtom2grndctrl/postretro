@@ -565,7 +565,7 @@ fn a_second_instance_warns_over_a_path_into_the_first() {
 
 /// `parts` with every reference a key of theirs states protected too.
 fn giving(parts: &[String]) -> Vec<String> {
-    const KEYS: [&str; 10] = [
+    const KEYS: [&str; 11] = [
         "target_tag",
         "ghost_tags",
         "member_tag",
@@ -576,6 +576,7 @@ fn giving(parts: &[String]) -> Vec<String> {
         "target",
         "landmark",
         "checkpoint",
+        "seam",
     ];
     let protect = |part: &String| {
         let stated = KEYS

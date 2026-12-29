@@ -680,6 +680,7 @@ mod tests {
 
     fn sample_snapshot() -> RawSnapshotMessage {
         RawSnapshotMessage {
+            quick_melee: None,
             server_script_time: 0.0,
             level_tick: 0,
             version: SNAPSHOT_VERSION,
@@ -708,6 +709,7 @@ mod tests {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action: None,
+                weapon_mode: 0,
                 components: vec![RawComponentPayload {
                     teleporter: None,
                     component_kind: COMPONENT_KIND_TRANSFORM,

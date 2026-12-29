@@ -5,7 +5,7 @@
 // Keys under `fixtures/` are generated placeholder tones kept for tests and
 // dev play; weapon keys name curated clips.
 
-import { activation, brain, candidate, defineAttack, defineEntity, defineReaction } from "postretro";
+import { activation, brain, candidate, defineAttack, defineEntity, defineReaction, defineStrike } from "postretro";
 import { ballistic } from "./damage-types";
 import type { EmitterParams } from "postretro";
 import { playSound } from "postretro/ui";
@@ -48,7 +48,13 @@ export const positionalSoundShotgunEntity = defineEntity({
 /** Landing and jumping, adopted by the dev player's movement block. */
 export const positionalSoundMovementSounds = { land: "fixtures/land", jump: "fixtures/jump" };
 
-const bite = defineAttack({ damage: 10, maxRange: 2, cooldownMs: 800, sound: "fixtures/bite" });
+const biteStrike = defineStrike({ arc: 90, reach: 2, damage: 10 });
+const bite = defineAttack({
+  strike: biteStrike,
+  standoffDistance: 1.5,
+  cooldownMs: 800,
+  sound: "fixtures/bite",
+});
 
 /** An attack that sounds as it fires, and a state that sounds on entry with no `onEnter`. */
 export const positionalSoundGruntEntity = defineEntity({

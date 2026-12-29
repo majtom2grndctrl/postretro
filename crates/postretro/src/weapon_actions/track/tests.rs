@@ -3,6 +3,7 @@
 // See: context/lib/testing_guide.md
 
 use postretro_entities::components::mesh::{ActionBlend, ActionFrom};
+use postretro_foundation::{ActivationAction, WeaponClipAction};
 use proptest::prelude::*;
 
 use super::*;
@@ -59,7 +60,7 @@ impl Rig {
                 rig.entries.push(((weapon, action), entry(weapon, action)));
             }
         }
-        rig.track.push(0.0, ActionFact::Weapon(Some(RIFLE)));
+        rig.track.push(0.0, ActionFact::Weapon(Some(RIFLE), None));
         rig
     }
 
@@ -84,8 +85,8 @@ impl Rig {
         let layer = self.track.evaluate(
             now,
             TICK,
-            |weapon, action| find(entries, weapon, action),
-            |event| fired.push(format!("{}.{}", event.action.key(), event.event)),
+            |weapon, plays| find(entries, weapon, plays.weapon_clip()?),
+            |event| fired.push(format!("{}.{}", key_of(event.action), event.event)),
         );
         (layer, fired)
     }
@@ -126,6 +127,12 @@ fn find<'a>(
         crossfade_ms: entry.crossfade_ms,
         events: &entry.events,
     })
+}
+
+/// The authored key of what a weapon's own `clips` shows.
+fn key_of(plays: Plays) -> &'static str {
+    let entry = plays.weapon_clip().expect("no strike plays here");
+    entry.key()
 }
 
 fn from_tick(start: f64, action: FittedAction, total_ms: u32) -> FittedBegin {
@@ -255,6 +262,26 @@ fn a_shot_and_a_fitted_action_on_one_tick_show_the_fitted_one() {
     assert_eq!(fired, ["putAway.start"], "the shot never showed");
 }
 
+// Regression: a client's own body played no `fire` for a charged shot, since news that
+// the charge ended trails the shot it predicts.
+#[test]
+fn a_shot_ends_a_charge() {
+    let mut rig = Rig::body();
+    let charge = ChargeRef {
+        action: ActivationAction::Primary,
+        mode: None,
+    };
+    let held = FittedAction::Charge(HeldCharge {
+        charge,
+        quick: None,
+    });
+    rig.begin(10.0, held, 400);
+    rig.shoot(20.0);
+    assert_shows(rig.shown(21.0), Action::Fire, 0.01);
+    rig.end(26.0);
+    assert_shows(rig.shown(27.0), Action::Fire, 0.07);
+}
+
 #[test]
 fn a_missing_entry_falls_to_idle_and_then_to_rest() {
     let act = |rig: &mut Rig| {
@@ -286,7 +313,7 @@ fn an_action_of_no_duration_shows_and_fires_nothing() {
     rig.at(4.0);
     rig.begin(5.0, FittedAction::PutAway, 0);
     assert_shows(rig.shown(5.5), Action::Idle, 0.055);
-    rig.track.push(6.0, ActionFact::Weapon(Some(SHOTGUN)));
+    rig.track.push(6.0, ActionFact::Weapon(Some(SHOTGUN), None));
     rig.begin(6.0, FittedAction::Draw, 0);
     rig.end(7.0);
     let (layer, fired) = rig.at(8.0);
@@ -413,7 +440,7 @@ fn a_change_mid_fade_goes_on_from_the_drawn_blend() {
 
     // Nor does a reset hand an old pose's tag out again.
     rig.track.reset();
-    rig.track.push(0.0, ActionFact::Weapon(Some(RIFLE)));
+    rig.track.push(0.0, ActionFact::Weapon(Some(RIFLE), None));
     rig.at(1.0);
     rig.shoot(2.0);
     rig.at(3.0);
@@ -440,7 +467,7 @@ fn a_body_fades_into_a_new_weapon_and_the_view_does_not() {
             rig.begin(10.0, FittedAction::Reload, 300);
             assert!(blend(&mut rig, 12.0).weight() < 1.0, "{policy:?}");
             rig.end(15.0);
-            rig.track.push(15.0, ActionFact::Weapon(Some(next)));
+            rig.track.push(15.0, ActionFact::Weapon(Some(next), None));
             rig.begin(15.0, FittedAction::Draw, 300);
             let layer = rig.at(16.0).0;
             let drawn = layer.blend().unwrap();
@@ -461,7 +488,7 @@ fn a_weapon_that_leaves_the_hand_fades_off_a_body_alone() {
         let mut rig = Rig::new(policy);
         rig.entry(RIFLE, Action::Idle).crossfade_ms = 100.0;
         rig.at(5.0);
-        rig.track.push(10.0, ActionFact::Weapon(None));
+        rig.track.push(10.0, ActionFact::Weapon(None, None));
         let layer = rig.at(12.0).0;
         assert_eq!(layer.blend().is_some(), fades, "{policy:?}");
         assert_eq!(rig.shown(30.0), None);
@@ -484,7 +511,7 @@ fn an_action_under_way_pays_what_it_passed_or_skips_it() {
         assert_shows(rig.shown(22.0), Action::Reload, 0.6);
         rig.track.reset();
 
-        rig.track.push(21.0, ActionFact::Weapon(Some(RIFLE)));
+        rig.track.push(21.0, ActionFact::Weapon(Some(RIFLE), None));
         rig.track.push(22.0, ActionFact::Begin(begin));
         let (layer, fired) = rig.at(22.0);
         assert_weight(layer.blend().unwrap(), 1.0);
@@ -751,7 +778,7 @@ fn a_reset_forgets_everything_and_owes_nothing() {
     assert_eq!(fired, [""; 0]);
 
     rig.track.reset();
-    rig.track.push(1.0, ActionFact::Weapon(Some(SHOTGUN)));
+    rig.track.push(1.0, ActionFact::Weapon(Some(SHOTGUN), None));
     rig.begin(1.0, FittedAction::Draw, 200);
     assert_weight(blend(&mut rig, 2.0), 1.0);
 }
@@ -809,7 +836,7 @@ proptest! {
                     }
                     Step::End => ActionFact::End,
                     Step::Shot => ActionFact::Shot,
-                    Step::Weapon(weapon) => ActionFact::Weapon(weapon),
+                    Step::Weapon(weapon) => ActionFact::Weapon(weapon, None),
                 });
                 tick += later;
                 while let Some(frame) = frame.filter(|frame| now + frame < f64::from(tick)) {
@@ -843,7 +870,7 @@ fn a_steady_frame_allocates_nothing() {
             rig.track.evaluate(
                 now,
                 TICK,
-                |weapon, action| find(entries, weapon, action),
+                |weapon, plays| find(entries, weapon, plays.weapon_clip()?),
                 |_| fired += 1,
             );
         }

@@ -99,9 +99,31 @@ fn weapon_speed_parsers_accept_and_refuse_alike() {
         assert_eq!(from_js, from_lua, "{js}");
         assert_eq!(
             from_js.weapon_speed,
-            expected.map(|(switch, reload)| WeaponSpeedDescriptor { switch, reload }),
+            expected.map(|(switch, reload)| WeaponSpeedDescriptor {
+                switch,
+                reload,
+                attack: None,
+            }),
             "{js}"
         );
+    }
+
+    for (js, lua, attack) in [
+        ("{attack:0.1}", "{attack=0.1}", number(0.1)),
+        ("{attack:10}", "{attack=10}", number(10.0)),
+        (
+            &format!("{{attack:{JS_EXPRESSION}}}"),
+            &format!("{{attack={LUA_EXPRESSION}}}"),
+            Some(expression()),
+        ),
+    ] {
+        let expected = WeaponSpeedDescriptor {
+            attack,
+            ..Default::default()
+        };
+        for parsed in parse_pair(js, lua) {
+            assert_eq!(parsed.unwrap().weapon_speed.as_ref(), Some(&expected));
+        }
     }
 
     let block = "`components.weaponSpeed` must be an object when supplied";
@@ -156,6 +178,24 @@ fn weapon_speed_parsers_accept_and_refuse_alike() {
             range,
         ),
         (
+            "{attack:0.05}",
+            "{attack=0.05}",
+            "components.weaponSpeed.attack",
+            range,
+        ),
+        (
+            "{attack:10.5}",
+            "{attack=10.5}",
+            "components.weaponSpeed.attack",
+            range,
+        ),
+        (
+            "{attack:'fast'}",
+            "{attack='fast'}",
+            "components.weaponSpeed.attack",
+            shape,
+        ),
+        (
             "{switch:{op:'warp'}}",
             "{switch={op='warp'}}",
             "components.weaponSpeed.switch",
@@ -171,7 +211,7 @@ fn weapon_speed_parsers_accept_and_refuse_alike() {
             "{switch:1,raise:2}",
             "{switch=1,raise=2}",
             "components.weaponSpeed.raise",
-            "expected `switch` or `reload`",
+            "expected `switch`, `reload` or `attack`",
         ),
     ] {
         let [from_js, from_lua] = parse_pair(js, lua).map(|parsed| parsed.unwrap_err().to_string());

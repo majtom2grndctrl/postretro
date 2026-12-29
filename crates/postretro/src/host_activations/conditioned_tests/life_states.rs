@@ -118,6 +118,7 @@ impl LifeFixture {
         let mut player = entity("player");
         player.movement = Some(movement_descriptor());
         player.inventory = Some(InventoryDescriptor {
+            quick_melee: Default::default(),
             loadout: vec!["conditioned-weapon".into()],
         });
         player.health = Some(HealthDescriptor {

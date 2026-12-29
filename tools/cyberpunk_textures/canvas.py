@@ -17,8 +17,9 @@ from .stuff import REFLECTS_FROM, RUSTED, STONE
 
 # Surface Depth reach of each name prefix, in texels each way
 # (crates/render-data/src/material.rs). `_h` is scaled by it, so one height unit
-# drawn here is one texel of parallax in the engine. An opaque `glass` is flat.
-DEPTH_TEXELS = {"concrete": 6, "metal": 2, "grate": 3}
+# drawn here is one texel of parallax in the engine. An opaque `glass` is flat,
+# and `cloth` is no engine prefix, so neither has an `_h`.
+DEPTH_TEXELS = {"concrete": 6, "metal": 2, "grate": 3, "wood": 2}
 
 
 def lattice(seed, x, y):

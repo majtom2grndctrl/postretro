@@ -11,9 +11,10 @@ use super::*;
 
 const TS_STATUS_MOD: &str = r#"
     const heat = defineDamageType("fire", { health: 1.25 });
+    const embers = defineParticles("embers", [{ blend: "additive", sprite: "ember", rate: 24, lifetimeMs: 600 }]);
     const burning = defineStatus("burning", {
         damage: 4, type: heat, tickMs: 500, durationMs: 3000, stacking: "stack", maxStacks: 3,
-        presentation: { emitter: emitter({ sprite: "ember", rate: 24, lifetime: 0.6, velocity: [0, 1.5, 0] }), tickSound: "burn_tick" },
+        presentation: { particles: embers, tickSound: "burn_tick" },
     });
     const corroding = defineStatus("corroding", { damage: 2, tickMs: 1000 });
     const wet = defineStatus("wet", { damage: 0, tickMs: 500, durationMs: 5000 });
@@ -21,14 +22,16 @@ const TS_STATUS_MOD: &str = r#"
         name: "Statuses", id: "statuses", version: "1",
         damageTypes: [heat],
         statuses: [burning, corroding, wet],
+        particles: [embers],
     });
 "#;
 
 const LUAU_STATUS_MOD: &str = r#"
     local heat = defineDamageType("fire", { health = 1.25 })
+    local embers = defineParticles("embers", { { blend = "additive", sprite = "ember", rate = 24, lifetimeMs = 600 } })
     local burning = defineStatus("burning", {
         damage = 4, type = heat, tickMs = 500, durationMs = 3000, stacking = "stack", maxStacks = 3,
-        presentation = { emitter = emitter({ sprite = "ember", rate = 24, lifetime = 0.6, velocity = { 0, 1.5, 0 } }), tickSound = "burn_tick" },
+        presentation = { particles = embers, tickSound = "burn_tick" },
     })
     local corroding = defineStatus("corroding", { damage = 2, tickMs = 1000 })
     local wet = defineStatus("wet", { damage = 0, tickMs = 500, durationMs = 5000 })
@@ -36,6 +39,7 @@ const LUAU_STATUS_MOD: &str = r#"
         name = "Statuses", id = "statuses", version = "1",
         damageTypes = { heat },
         statuses = { burning, corroding, wet },
+        particles = { embers },
     })
 "#;
 
@@ -74,7 +78,7 @@ fn ts_and_luau_register_statuses_and_produce_identical_declarations() {
         (burning.stacking, burning.max_stacks),
         (StatusStacking::Stack, 3)
     );
-    assert!(burning.presentation.emitter.is_some());
+    assert_eq!(burning.presentation.particles.as_deref(), Some("embers"));
     assert_eq!(
         burning.presentation.tick_sound.as_deref(),
         Some("burn_tick")

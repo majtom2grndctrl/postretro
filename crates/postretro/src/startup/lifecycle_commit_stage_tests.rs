@@ -34,6 +34,7 @@ const PINNED_STAGES: &str = "
     h model_tables             -
     h model_install            -
     h model_bindings           model_bindings
+    h strike_timings           -
     h first_player_bind        -
     h progress_membership      progress_membership
       host_registration        host_registration
@@ -42,13 +43,13 @@ const PINNED_STAGES: &str = "
     h progress_already_met     -
     h level_load_models        level_load_event
       level_load_registration  level_load_registration
-      level_load_sprites       level_load_sprites
     h link_bindings            -
       respawn_placements       -
       teleporters              -
       mover_navigation         -
       ghost_links              -
       sky_controls             -
+      surfaces                 -
       accessibility_entry      -
       carried_lights           -
       tick_state               -
@@ -134,6 +135,7 @@ fn stages_run_after_what_they_read() {
             "respawn_placements",
             "seat 0's placement is taken",
         ),
+        ("model_bindings", "strike_timings", "clips time the strikes"),
         (
             "progress_membership",
             "level_load",
@@ -147,7 +149,7 @@ fn stages_run_after_what_they_read() {
         (
             "sprite_collections",
             "level_load",
-            "placements' sprites are too",
+            "so is every sprite it can throw",
         ),
         (
             "level_load_models",

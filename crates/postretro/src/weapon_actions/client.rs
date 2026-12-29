@@ -3,13 +3,13 @@
 // for the rest.
 // See: context/lib/networking.md §Combat authority
 
-use postretro_entities::components::inventory::Inventory;
+use postretro_entities::components::inventory::{Inventory, QUICK_MELEE_SLOT};
 use postretro_entities::{DataRegistry, EntityId, EntityRegistry};
-use postretro_foundation::{ActivationToken, ReloadStyle};
+use postretro_foundation::{ActivationToken, ReloadStyle, ResolutionMode};
 
 use super::clip_links::ClipLinks;
 use super::local::TickOutcome;
-use super::track::WeaponKey;
+use super::quick_view::KnownWeapon;
 use super::{WeaponActions, archetype};
 use crate::client_weapon::QueuedShot;
 use crate::scripting_systems::hit_zones::HitZoneStore;
@@ -24,6 +24,8 @@ pub(crate) struct PredictedTick<'a> {
     pub(crate) declaration: Option<u32>,
     /// The pulls the tick queued.
     pub(crate) pulls: &'a [QueuedShot],
+    /// The weapon in hand as quick melee started this tick, and that start.
+    pub(crate) quick_start: Option<(EntityId, ActivationToken)>,
 }
 
 impl WeaponActions {
@@ -42,10 +44,16 @@ impl WeaponActions {
         let shots = predicted
             .pulls
             .iter()
-            .filter(|pull| pull.presentation == ClientPullPresentation::Fire);
+            .filter(|pull| pull.presentation == ClientPullPresentation::Fire)
+            // A quick swing is another weapon's, not the hand's.
+            .filter(|pull| pull.slot != QUICK_MELEE_SLOT);
+        let cancels = shots.clone().filter(|shot| cancels_a_shell(shot));
+        // A strike shows by its swing, which the weapon itself tells of.
+        let shots =
+            shots.filter(|pull| pull.component.effective().resolution != ResolutionMode::Melee);
         for shot in shots.clone() {
-            let weapon = view_key(&mut self.links, registry, content, models, shot.weapon);
-            self.peers.own_shots.extend(weapon);
+            let weapon = view_weapon(&mut self.links, registry, content, models, shot.weapon);
+            self.peers.own_shots.extend(weapon.map(|weapon| weapon.key));
         }
         let links = &mut self.links;
         self.local.observe_tick(
@@ -56,10 +64,10 @@ impl WeaponActions {
                 accepted_switch: predicted.switch,
                 predicted_shots: shots.clone().count(),
                 shot_weapon: shots.clone().next().map(|shot| shot.weapon),
-                ends_shell: shots.clone().any(cancels_a_shell),
+                ends_reload: predicted.quick_start.is_some() || cancels.clone().next().is_some(),
                 ..TickOutcome::default()
             },
-            |weapon| view_key(links, registry, content, models, weapon),
+            |weapon| view_weapon(links, registry, content, models, weapon),
             self.view.local_tracks(None),
         );
         let at = self.local.latest_tick();
@@ -74,13 +82,17 @@ impl WeaponActions {
         if let Some(weapon) = left {
             reload.cut_by_switch(weapon, predicted.declaration, at);
         }
-        for shot in shots.filter(|shot| cancels_a_shell(shot)) {
+        for shot in cancels {
             let id = shot.shot.activation.shot_id;
             let start = ActivationToken {
                 start_tick: id.start_tick,
                 lane: id.lane,
             };
             reload.cut_by_shot(shot.weapon, start, at);
+        }
+        // Quick melee ends whichever reload the host may be running, or is refused.
+        if let Some((weapon, start)) = predicted.quick_start {
+            reload.cut_by_shot(weapon, start, at);
         }
     }
 
@@ -103,16 +115,17 @@ impl WeaponActions {
     }
 }
 
-/// The key `weapon` plays under, its view's clips resolved. A client's own body tells a
+/// `weapon` as the view knows it, its clips there resolved. A client's own body tells a
 /// predicted shot's weapon by the same key.
-pub(super) fn view_key(
+pub(super) fn view_weapon(
     links: &mut ClipLinks,
     registry: &EntityRegistry,
     content: &DataRegistry,
     models: &HitZoneStore,
     weapon: EntityId,
-) -> Option<WeaponKey> {
-    Some(links.view(content, models, archetype(registry, weapon)?))
+) -> Option<KnownWeapon> {
+    let key = links.view(content, models, archetype(registry, weapon)?);
+    Some(links.views.known(key))
 }
 
 /// Whether the host ends a shell its weapon may be loading for `shot`. A magazine reload

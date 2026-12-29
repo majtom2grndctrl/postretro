@@ -1,17 +1,18 @@
-// What a weapon's `clips.view` resolves to on this machine: clips of its own
+// What a weapon's first-person entries resolve to on this machine: clips of its own
 // viewmodel, and what their events sound and raise.
 // See: context/lib/entity_model.md §Components (Weapon clips)
 
 use std::collections::{BTreeMap, HashSet};
-use std::convert::Infallible;
 
 use postretro_entities::DataRegistry;
 use postretro_entities::components::animation::DEFAULT_CROSSFADE_MS;
-use postretro_foundation::{WeaponClipAction, WeaponClipSet};
 
 use super::arms::check_release_spans;
 use super::clip_links::{LinkedClip, link_clip, warn_once};
+use super::plays::Plays;
+use super::quick_view::KnownWeapon;
 use super::track::{ActionEntry, FiredEvent, WeaponKey};
+use super::weapon_links::{Entries, WeaponLinks};
 use crate::scripting::builtins::data_archetype::find_descriptor;
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::viewmodel::motion::ResolvedClips;
@@ -27,18 +28,25 @@ struct ViewClip {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct ViewMark {
     weapon: WeaponKey,
-    action: WeaponClipAction,
+    plays: Plays,
     event: usize,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct ViewLink {
     weapon: String,
-    clips: WeaponClipSet<ViewClip>,
+    /// `None` for a weapon with no viewmodel, which has no clips to read.
+    view: Option<View>,
+}
+
+#[derive(Clone, Debug)]
+struct View {
+    model: String,
+    clips: WeaponLinks<ViewClip>,
 }
 
 /// View clips by weapon archetype. No wielder has a part in them.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct ViewLinks {
     /// By [`WeaponKey`], in the order the names were met.
     weapons: BTreeMap<u32, ViewLink>,
@@ -56,7 +64,7 @@ impl ViewLinks {
     ) {
         self.weapons.entry(key.0).or_insert_with(|| ViewLink {
             weapon: weapon.to_owned(),
-            clips: link_view(content, models, weapon, warned),
+            view: link_view(content, models, weapon, warned),
         });
     }
 
@@ -68,7 +76,7 @@ impl ViewLinks {
         warned: &mut HashSet<String>,
     ) {
         for link in self.weapons.values_mut() {
-            link.clips = link_view(content, models, &link.weapon, warned);
+            link.view = link_view(content, models, &link.weapon, warned);
         }
     }
 
@@ -81,49 +89,58 @@ impl ViewLinks {
         self.weapons.is_empty()
     }
 
-    /// What the track shows of `action`, if `weapon` has an entry that resolved.
-    pub(super) fn entry(
-        &self,
-        weapon: WeaponKey,
-        action: WeaponClipAction,
-    ) -> Option<ActionEntry<'_>> {
-        Some(self.clip(weapon, action)?.clip.entry())
+    pub(super) fn known(&self, weapon: WeaponKey) -> KnownWeapon {
+        fn model(link: &ViewLink) -> Option<&str> {
+            Some(&link.view.as_ref()?.model)
+        }
+        let own = self.weapons.get(&weapon.0).and_then(model);
+        let mut links = self.weapons.iter();
+        let first = own.and_then(|own| links.find(|(_, link)| model(link) == Some(own)));
+        KnownWeapon {
+            key: weapon,
+            model: first.map(|(&key, _)| WeaponKey(key)),
+        }
+    }
+
+    /// What the track shows of `plays`, if `weapon` has an entry that resolved.
+    pub(super) fn entry(&self, weapon: WeaponKey, plays: Plays) -> Option<ActionEntry<'_>> {
+        Some(self.clip(weapon, plays)?.clip.entry())
     }
 
     /// The mark `fired` passed, to ask what it does.
     pub(super) fn mark(&self, fired: FiredEvent<'_>) -> Option<ViewMark> {
-        let FiredEvent { weapon, action, .. } = fired;
-        let mut events = self.clip(weapon, action)?.clip.events.iter();
+        let (weapon, plays) = (fired.weapon, fired.action);
+        let mut events = self.clip(weapon, plays)?.clip.events.iter();
         let event = events.position(|event| event.name == fired.event)?;
         Some(ViewMark {
             weapon,
-            action,
+            plays,
             event,
         })
     }
 
     /// The sound key `mark` plays.
     pub(super) fn sound(&self, mark: ViewMark) -> Option<&str> {
-        let clip = &self.clip(mark.weapon, mark.action)?.clip;
+        let clip = &self.clip(mark.weapon, mark.plays)?.clip;
         let sound = clip.sounds.get(&clip.events.get(mark.event)?.name);
         sound.map(String::as_str)
     }
 
     /// The reaction `mark` raises.
     pub(super) fn emits(&self, mark: ViewMark) -> Option<&str> {
-        let ViewClip { clip, emits } = self.clip(mark.weapon, mark.action)?;
+        let ViewClip { clip, emits } = self.clip(mark.weapon, mark.plays)?;
         let emits = emits.get(&clip.events.get(mark.event)?.name);
         emits.map(String::as_str)
     }
 
-    /// Which of `weapon`'s actions a clip shows.
-    pub(super) fn resolved(&self, weapon: WeaponKey) -> ResolvedClips {
-        let has = |action| self.clip(weapon, action).is_some();
+    /// Which of `weapon`'s actions a clip shows while the mode at `mode` is applied.
+    pub(super) fn resolved(&self, weapon: WeaponKey, mode: Option<u8>) -> ResolvedClips {
+        let has = |plays| self.clip(weapon, plays).is_some();
         ResolvedClips {
-            draw: has(WeaponClipAction::Draw),
-            put_away: has(WeaponClipAction::PutAway),
-            reload: has(WeaponClipAction::Reload),
-            idle: has(WeaponClipAction::Idle),
+            draw: has(Plays::Draw),
+            put_away: has(Plays::PutAway),
+            reload: has(Plays::Reload),
+            idle: has(Plays::Idle(mode)),
         }
     }
 
@@ -132,79 +149,77 @@ impl ViewLinks {
     pub(super) fn voices_reload(&self, weapon: &str, is_loaded: impl Fn(&str) -> bool) -> bool {
         let mut links = self.weapons.values();
         let link = links.find(|link| link.weapon == weapon);
-        link.and_then(|link| link.clips.reload.as_ref())
+        link.and_then(|link| link.view.as_ref()?.clips.get(Plays::Reload))
             .is_some_and(|reload| reload.clip.sounds_with(is_loaded))
     }
 
-    fn clip(&self, weapon: WeaponKey, action: WeaponClipAction) -> Option<&ViewClip> {
-        self.weapons.get(&weapon.0)?.clips.get(action)
+    fn clip(&self, weapon: WeaponKey, plays: Plays) -> Option<&ViewClip> {
+        self.weapons.get(&weapon.0)?.view.as_ref()?.clips.get(plays)
     }
 }
 
-/// Resolve `weapon`'s view entries against the viewmodel it draws. After a reload
-/// that is still the one the level loaded, whatever model the new content names.
+/// Resolve `weapon`'s view entries against the viewmodel it draws, `None` where it draws
+/// none. After a reload that is still the one the level loaded, whatever model the new
+/// content names.
 fn link_view(
     content: &DataRegistry,
     models: &HitZoneStore,
     weapon: &str,
     warned: &mut HashSet<String>,
-) -> WeaponClipSet<ViewClip> {
-    let descriptor = find_descriptor(&content.entities, weapon);
-    let descriptor = descriptor.and_then(|entity| entity.weapon.as_ref());
-    let Some((clips, viewmodel)) =
-        descriptor.and_then(|weapon| Some((weapon.clips.as_ref()?, weapon.viewmodel.as_deref()?)))
-    else {
-        return WeaponClipSet::default();
-    };
+) -> Option<View> {
+    let descriptor = find_descriptor(&content.entities, weapon)?
+        .weapon
+        .as_ref()?;
     // Spelled as the draw reads it.
-    let viewmodel = viewmodel.trim();
-    let model = models.get_by_name(viewmodel);
-    let authored = |action| clips.view.get(action).is_some();
-    if model.is_some_and(|model| !model.skinned) && WeaponClipAction::ALL.into_iter().any(authored)
-    {
-        warn_once(
-            warned,
-            format!(
-                "`{weapon}` clips.view: viewmodel `{viewmodel}` has no skin for a clip to move; \
-                 the entries play nothing"
-            ),
-        );
-        return WeaponClipSet::default();
+    let viewmodel = descriptor.viewmodel.as_deref()?.trim();
+    if viewmodel.is_empty() {
+        return None;
     }
-    let linked = WeaponClipSet::try_from_entries(|action| {
-        let Some(entry) = clips.view.get(action) else {
-            return Ok::<_, Infallible>(None);
-        };
+    let model = models.get_by_name(viewmodel);
+    let entries = Entries {
+        clips: descriptor.clips.as_ref().map(|clips| &clips.view),
+        of_charge: |charge| charge.view.as_ref(),
+        of_strike: |strike| strike.view.as_ref(),
+        of_mode: |mode| mode.view.as_ref()?.idle.as_ref(),
+    };
+    let clips = WeaponLinks::of(descriptor, &entries, "view", |entry, what| {
+        if model.is_some_and(|model| !model.skinned) {
+            warn_once(
+                warned,
+                format!(
+                    "`{weapon}` view clips: viewmodel `{viewmodel}` has no skin for a clip to \
+                     move; the entries play nothing"
+                ),
+            );
+            return None;
+        }
         let mut warn = |problem: String| {
-            let path = format!("clips.view.{}", action.key());
             let on = format!("on viewmodel `{viewmodel}`");
-            warn_once(warned, format!("`{weapon}` {path} {on}: {problem}"));
+            warn_once(warned, format!("`{weapon}` {what} {on}: {problem}"));
         };
-        let clip = link_clip(
+        let mut clip = link_clip(
             model,
             &entry.clip,
             entry.crossfade_ms.unwrap_or(DEFAULT_CROSSFADE_MS),
             entry.events.keys().map(String::as_str),
             &mut warn,
-        );
-        if let (Some(model), Some(clip)) = (model, &clip) {
+        )?;
+        if let Some(model) = model {
             check_release_spans(model, clip.clip_index, warn);
         }
-        Ok(clip.map(|mut clip| {
-            let mut emits = BTreeMap::new();
-            for (event, does) in &entry.events {
-                if let Some(sound) = &does.sound {
-                    clip.sounds.insert(event.clone(), sound.clone());
-                }
-                if let Some(reaction) = &does.emits {
-                    emits.insert(event.clone(), reaction.clone());
-                }
+        let mut emits = BTreeMap::new();
+        for (event, does) in &entry.events {
+            if let Some(sound) = &does.sound {
+                clip.sounds.insert(event.clone(), sound.clone());
             }
-            ViewClip { clip, emits }
-        }))
+            if let Some(reaction) = &does.emits {
+                emits.insert(event.clone(), reaction.clone());
+            }
+        }
+        Some(ViewClip { clip, emits })
     });
-    match linked {
-        Ok(linked) => linked,
-        Err(never) => match never {},
-    }
+    Some(View {
+        model: viewmodel.to_owned(),
+        clips,
+    })
 }

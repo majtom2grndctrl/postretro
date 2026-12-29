@@ -14,7 +14,7 @@ fn marked_striker() -> BehaviorGraphDescriptor {
             ("away", idle()),
         ],
         vec![],
-        vec![("attack", contact(1.0, 100_000.0))],
+        vec![("attack", blow(1.0, 60_000.0))],
     )
 }
 
@@ -22,7 +22,7 @@ fn marked_striker() -> BehaviorGraphDescriptor {
 enum Exit {
     Quiescence,
     InventoryOwnership,
-    KilledEarlierInPass,
+    KilledInTheSweep,
     AggroClosing,
     GraphReseat,
 }
@@ -35,7 +35,7 @@ fn turn_releases_on_every_ai_set_exit() {
     for exit in [
         Exit::Quiescence,
         Exit::InventoryOwnership,
-        Exit::KilledEarlierInPass,
+        Exit::KilledInTheSweep,
         Exit::AggroClosing,
         Exit::GraphReseat,
     ] {
@@ -58,11 +58,14 @@ fn turn_releases_on_every_ai_set_exit() {
                 inventory.wieldables[9] = Some(holder);
                 reg.set_component(pawn, inventory).unwrap();
             }
-            Exit::KilledEarlierInPass => {
-                // A player-faction brain beside the holder kills it in the
-                // tick's apply pass, after this tick's arbitration counted it.
-                let mut lethal = striker(100_000.0);
-                lethal.attacks.get_mut("attack").unwrap().damage = Some(100.0);
+            Exit::KilledInTheSweep => {
+                // A player-faction brain beside the holder strikes it dead,
+                // after this tick's arbitration counted it.
+                set_enemy_hitbox(&mut reg, holder, THIN_BODY);
+                let mut lethal = striker(60_000.0);
+                lethal
+                    .attacks
+                    .insert("attack".to_string(), blow(100.0, 60_000.0));
                 let killer = spawn_enemy(
                     &mut reg,
                     attacker_spot(0) - Vec3::X,
@@ -82,18 +85,18 @@ fn turn_releases_on_every_ai_set_exit() {
             }
         }
         tick(&mut reg, &mut runtime);
-        if matches!(exit, Exit::KilledEarlierInPass) {
+        if matches!(exit, Exit::KilledInTheSweep) {
             assert_eq!(
                 reg.get_component::<HealthComponent>(holder)
                     .unwrap()
                     .current,
                 0.0,
-                "fixture: the holder dies in the pass"
+                "fixture: the holder is struck dead"
             );
             assert!(held(&reg, waiter).is_empty(), "it still counted this tick");
             tick(&mut reg, &mut runtime);
         }
-        let granted_at = if matches!(exit, Exit::KilledEarlierInPass) {
+        let granted_at = if matches!(exit, Exit::KilledInTheSweep) {
             3
         } else {
             2
@@ -106,7 +109,7 @@ fn turn_releases_on_every_ai_set_exit() {
 
         // The holder returns.
         match exit {
-            Exit::Quiescence | Exit::KilledEarlierInPass => set_hp(&mut reg, holder, 50.0),
+            Exit::Quiescence | Exit::KilledInTheSweep => set_hp(&mut reg, holder, 50.0),
             Exit::InventoryOwnership => reg.set_component(pawn, Inventory::default()).unwrap(),
             Exit::AggroClosing => set_enemy_aggro_armed(&mut reg, holder, true),
             Exit::GraphReseat => {}
@@ -279,7 +282,7 @@ fn projectile_shots(
 #[test]
 fn dropped_enemy_does_not_resume_a_kept_burst() {
     let descriptors = [burst_weapon("enemy.burst", 3, 64.0, 160.0)];
-    let rival_graph = marked_graph(vec![("attack", contact(1.0, 100_000.0))]);
+    let rival_graph = marked_graph(vec![("attack", blow(1.0, 60_000.0))]);
     let mut reg = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
     set_limits(&mut runtime, &[1]);
@@ -339,7 +342,7 @@ fn dropped_enemy_does_not_resume_a_kept_burst() {
 fn graph_reseat_mid_burst_cancels_execution_by_name() {
     for moved in [false, true] {
         let descriptors = [burst_weapon("enemy.burst", 3, 64.0, 160.0)];
-        let undrawn = drawing(contact(1.0, 100_000.0), vec![]);
+        let undrawn = drawing(blow(1.0, 60_000.0), vec![]);
         let replacement = if moved {
             graph(
                 "strike",

@@ -12,16 +12,15 @@ use serde_json::json;
 use super::*;
 use crate::camera::{PITCH_LIMIT, RenderCamera};
 use crate::frame_timing::{EyeBody, EyeMover, InterpolableState, present_eye};
-use crate::observability::commands::camera_aim_at;
-use crate::observability::{
-    CommandEntry, build_player_summary, parse_runspec, to_deterministic_json,
-};
+use crate::observability::player_test_fixtures::{commands, player_facing, run_presented_ticks};
+use crate::observability::{build_player_summary, to_deterministic_json};
 
 const AT: Vec3 = Vec3::new(3.25, -1.5, 7.1);
 const RESOLUTION: [u32; 2] = [1280, 720];
-/// Off both axes. Its yaw and pitch survive degrees, and its yaw a rotation,
-/// bit for bit.
-const AIM: [f32; 3] = [-3.0, -1.0, -4.0];
+/// Off both axes, in degrees. Its angles survive radians, and its yaw a
+/// rotation, bit for bit.
+const YAW_DEG: f32 = 37.0;
+const PITCH_DEG: f32 = -11.0;
 
 /// The local pawn at [`AT`], turned by `rotation`.
 fn pawn_facing(rotation: Quat) -> (EntityRegistry, EntityId) {
@@ -96,26 +95,11 @@ fn bits(camera: &RenderCamera) -> Vec<u32> {
         .collect()
 }
 
-fn commands(aims: &[(u32, [f32; 3])]) -> Vec<CommandEntry> {
-    let entries: Vec<_> = aims
-        .iter()
-        .map(|(tick, direction)| {
-            json!({ "tick": tick, "aim": { "origin": [0.0, 0.0, 0.0], "direction": direction } })
-        })
-        .collect();
-    let runspec = json!({ "map": "level.prl", "ticks": 9, "commands": entries });
-    parse_runspec(&runspec.to_string())
-        .expect("the runspec parses")
-        .commands
-}
-
 // A reader who adds the eye height to the dump, and turns the angles to
 // degrees, names the player's own view exactly.
 #[test]
 fn player_view_equals_the_override_a_dump_describes() {
-    let commands = commands(&[(2, AIM)]);
-    let (pitch, yaw) = camera_aim_at(&commands, 8);
-    assert!(yaw != 0.0 && pitch != 0.0, "off both axes");
+    let (pitch, yaw) = (PITCH_DEG.to_radians(), YAW_DEG.to_radians());
     let (registry, pawn) = pawn_facing(Quat::from_rotation_y(yaw));
     let summary = build_player_summary(&registry, yaw).expect("a local pawn");
     let dump: serde_json::Value =
@@ -155,10 +139,17 @@ fn player_view_equals_the_windowed_camera_without_view_feel() {
 fn player_view_ignores_an_aim_its_own_tick_carries() {
     const N: u32 = 5;
     let camera_at_n = |second: u32| {
-        let commands = commands(&[(1, AIM), (second, [1.0, 2.0, 0.5])]);
-        let (pitch, yaw) = camera_aim_at(&commands, N - 1);
-        let (registry, _) = pawn_facing(Quat::from_rotation_y(yaw));
-        bits(&player_camera(&registry, pitch))
+        let commands = commands(json!([
+            { "tick": 1, "aim": { "yaw_deg": YAW_DEG, "pitch_deg": PITCH_DEG } },
+            { "tick": second, "aim": { "yaw_deg": -120, "pitch_deg": 60 } },
+        ]));
+        let (mut app, _) = player_facing(0.0);
+        let mut camera = Vec::new();
+        run_presented_ticks(&mut app, &commands, N, |simulated, _, inputs| {
+            let registry = inputs.script_ctx.registry.borrow();
+            camera = bits(&player_camera(&registry, simulated.aim_pitch));
+        });
+        camera
     };
     assert_eq!(camera_at_n(N), camera_at_n(N + 1));
     assert_ne!(camera_at_n(N), camera_at_n(N - 1), "an applied aim shows");
@@ -175,8 +166,8 @@ fn player_view_before_any_tick_faces_the_spawn_and_looks_level() {
 
 #[test]
 fn player_view_faces_where_a_teleporter_turned_the_pawn() {
-    let (pitch, aimed) = camera_aim_at(&commands(&[(0, AIM)]), 0);
-    let turned = aimed + 1.5;
+    let pitch = PITCH_DEG.to_radians();
+    let turned = YAW_DEG.to_radians() + 1.5;
     let forward = player_camera(&pawn_facing(Quat::from_rotation_y(turned)).0, pitch).forward;
     let expected = Vec3::new(
         -turned.sin() * pitch.cos(),

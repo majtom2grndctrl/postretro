@@ -25,7 +25,7 @@ import {
   plasma,
   shock,
 } from "./scripts/damage-types";
-import { broken, burning, corroding, posed, scalding, wet } from "./scripts/statuses";
+import { broken, burning, burningEmbers, corroding, posed, scalding, wet } from "./scripts/statuses";
 import {
   burnTrapFire,
   burnTraps,
@@ -35,28 +35,36 @@ import {
   lava,
 } from "./scripts/status-hazards";
 import { elementalRifleEntity, overload, shieldedEnemyEntity } from "./scripts/damage-triangle";
+import { devBladeEntity } from "./scripts/dev-blade";
+import { devFistsEntity, devPunchEntity } from "./scripts/dev-fists";
+import { devHammerEntity } from "./scripts/dev-hammer";
 import { selectorRifleEntity } from "./scripts/selector-rifle";
 import { playerEntity } from "./scripts/player";
 import { setupPlayerDeath } from "./scripts/player-death";
-import { coopPresentationEntities, coopDummyLifecycle, coopWeaponLifecycle } from "./scripts/coop-presentation-entities";
+import { coopPresentationEntities, coopDummyLifecycle, coopPropSmoke, coopWeaponLifecycle } from "./scripts/coop-presentation-entities";
 import { referencePistolEntity } from "./scripts/reference-pistol";
-import { magSeated, referenceRifleEntity } from "./scripts/reference-rifle";
+import { magSeated, referenceRifleEntity, rifleButtEntity } from "./scripts/reference-rifle";
 import { referenceShotgunEntity } from "./scripts/reference-shotgun";
 import {
   referencePlasmaBoltEntity,
   referenceRocketEntity,
 } from "./scripts/reference-projectiles";
+import { rocketBlast, rocketSmoke } from "./scripts/rocket-effects";
+import { wood, woodChips } from "./scripts/surfaces";
 import {
   wieldableFixtureAutoEntity,
   wieldableFixturePressEntity,
 } from "./scripts/wieldable-fixture-weapons";
 import { animDemoGruntEntity } from "./scripts/anim-demo-grunt";
+import { meleePreviewEntities } from "./scripts/melee-preview";
 import { targetDummyEntity } from "./scripts/target-dummy";
 import { cyberpunkWarriorEntity } from "./scripts/cyberpunk-warrior";
 import { sciFiTrooperEntity } from "./scripts/sci-fi-trooper";
 import { referenceEnemyEntity } from "./scripts/reference-enemy";
 import { stanceSurfaceEntity } from "./scripts/stance-surface";
-import { enemyRifleEntity, squadRifleEntity } from "./scripts/enemy-rifle";
+import { enemyRifleEntity, enemyRifleTrail, squadRifleEntity } from "./scripts/enemy-rifle";
+import { particleGallery } from "./scripts/particle-gallery-effects";
+import { mapParticles } from "./scripts/particles";
 import { limitatorEntity } from "./scripts/limitator";
 import { armCannonEntity, cannonBruteEntity } from "./scripts/arm-cannon";
 import { cannonChampionEntity, closetChampionEntity, poise } from "./scripts/cannon-champion";
@@ -307,6 +315,13 @@ export default defineMod({
   // Damage over time and markers (scripts/statuses.ts), applied by `ignite`,
   // the burn trap and lava; `broken` by `poise`, `posed` by the closet reveal.
   statuses: [burning, scalding, corroding, wet, broken, posed],
+  // Every effect the mod throws: the maps' emitters (scripts/particles.ts), then
+  // those of one descriptor each.
+  particles: [
+    ...mapParticles, ...particleGallery,
+    burningEmbers, coopPropSmoke, enemyRifleTrail, rocketSmoke, rocketBlast, woodChips,
+  ],
+  surfaces: [wood],
   // Attack tokens: three melee draws, two rifle bursts and one heavy attack
   // per target at once (scripts/attack-tokens.ts). An `ai_attack_pool` whose
   // `budget_profile` is `arena` gives its members one melee and one ranged
@@ -468,6 +483,13 @@ export default defineMod({
     incendiaryRifleEntity,
     // DEV FIXTURE: four attack modes cycled on alt-fire (scripts/selector-rifle.ts).
     selectorRifleEntity,
+    // DEV FIXTURE: the melee weapons and the quick melees (scripts/dev-blade.ts, dev-fists.ts,
+    // dev-hammer.ts and reference-rifle.ts).
+    devBladeEntity,
+    devFistsEntity,
+    devPunchEntity,
+    rifleButtEntity,
+    devHammerEntity,
     // The traps' single shot, and the limitator's and rifle squads' modal rifle.
     enemyRifleEntity,
     squadRifleEntity,
@@ -504,5 +526,7 @@ export default defineMod({
     mendPistolEntity,
     droneCompanionEntity,
     ...referenceEntities,
+    // Display-only mesh loops in maps/melee-preview.map.
+    ...meleePreviewEntities,
   ],
 });

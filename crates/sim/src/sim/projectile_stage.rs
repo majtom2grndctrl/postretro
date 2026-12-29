@@ -13,7 +13,7 @@ use postretro_entities::{
 use crate::collision::StopRule;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::shot_queries::{cast_sphere_exact_combined, contact_is_sky};
-use crate::emission::{Emitter, ImpactContact, WeaponEmission};
+use crate::emission::{Emitter, ImpactContact, WeaponEmission, freeze_contacts};
 use crate::scripting_systems::hit_zones::{
     EntityRayHit, HitZoneStore, nearest_entity_hit_ignoring,
 };
@@ -35,6 +35,7 @@ enum PendingProjectileAction {
         projectile: EntityId,
         component: ProjectileComponent,
         impact: WeaponImpact,
+        contact: ImpactContact,
         on_sky: bool,
     },
 }
@@ -44,6 +45,8 @@ enum ProjectileResolution<'a> {
         projectile: EntityId,
         component: &'a ProjectileComponent,
         impact: &'a WeaponImpact,
+        /// `impact` as it presents, named while the struck body still stood.
+        contact: ImpactContact,
         /// Ended on a sky face: it still strikes, and leaves nothing to see or
         /// hear.
         on_sky: bool,
@@ -53,6 +56,9 @@ enum ProjectileResolution<'a> {
     },
 }
 
+// One a finished shot, handed straight to its listener: boxing the impact would
+// only add an allocation to every hit.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum PredictedProjectileResolution {
     Impact {
@@ -66,6 +72,9 @@ pub enum PredictedProjectileResolution {
         /// Weapon descriptor the projectile was fired from.
         source_weapon: Option<String>,
         source_action: Option<std::sync::Arc<postretro_foundation::WeaponActivationDescriptor>>,
+        contact: ImpactContact,
+        /// The type the shot deals, by name.
+        damage_type: Option<std::sync::Arc<str>>,
     },
     Expired {
         shot_id: postretro_foundation::ShotId,
@@ -81,6 +90,14 @@ pub struct ProjectileContactEvent {
     pub point: Vec3,
     pub normal: Vec3,
     pub target: Option<EntityId>,
+    /// `target`'s canonical name, frozen before this tick's damage.
+    pub body: Option<std::sync::Arc<str>>,
+    /// The unit way the projectile was flying.
+    pub direction: Vec3,
+    /// The projectile's radius: `point` is its centre.
+    pub radius: f32,
+    /// The type the shot deals, by name.
+    pub damage_type: Option<std::sync::Arc<str>>,
     /// Frozen effective sounds from the originating action.
     pub source_sounds: Option<std::sync::Arc<postretro_foundation::ActivationSounds>>,
     /// Weapon descriptor the projectile was fired from.
@@ -102,7 +119,12 @@ pub(crate) fn projectile_impact_emissions(
 ) -> Vec<WeaponEmission> {
     let mut emissions: Vec<(EntityId, WeaponEmission)> = Vec::new();
     for contact in contacts {
-        let impact = ImpactContact::new(contact.point, contact.normal, contact.target);
+        let impact = ImpactContact {
+            body: contact.body.clone(),
+            direction: contact.direction,
+            radius: contact.radius,
+            ..ImpactContact::new(contact.point, contact.normal, contact.target)
+        };
         match emissions
             .iter_mut()
             .find(|(activation, _)| *activation == contact.activation)
@@ -121,8 +143,13 @@ pub(crate) fn projectile_impact_emissions(
                     action: contact.source_action.clone(),
                     shot_id: contact.source_shot,
                     address: "impact",
+                    // One unit back along the flight, so the direction read
+                    // back from the two is the flight's own.
+                    origin: Some(contact.point - contact.direction),
                     emitter: Emitter::Contacts(vec![impact]),
                     weapon: contact.source_weapon.clone(),
+                    shooter: None,
+                    damage_type: contact.damage_type.clone(),
                 },
             )),
         }
@@ -182,6 +209,7 @@ pub fn advance(
                 projectile,
                 component,
                 impact,
+                contact,
                 on_sky,
             } = resolution
             else {
@@ -193,8 +221,14 @@ pub fn advance(
                     damaged_pawns.push(target);
                 }
             };
+            // stat-seam: frozen at fire
+            let damage_type = registry.dealt_damage_type_name(component.damage_type);
             if !on_sky {
-                weapon::spawn_impact_effect_at(registry, impact.point, impact.normal);
+                weapon::spawn_impact_effect_at(
+                    registry,
+                    &contact,
+                    &burst_source(component, damage_type.as_ref(), collision_world),
+                );
                 if let Some(config) = component.impact_light.as_ref() {
                     weapon::spawn_projectile_impact_light(registry, impact.point, config);
                 }
@@ -272,6 +306,10 @@ pub fn advance(
                 point: impact.point,
                 normal: impact.normal,
                 target: impact.target,
+                body: contact.body,
+                direction: contact.direction,
+                radius: contact.radius,
+                damage_type,
                 source_sounds: component.source_sounds.clone(),
                 source_weapon: component.source_weapon.clone(),
                 source_action: component.source_action.clone(),
@@ -282,6 +320,20 @@ pub fn advance(
         },
     );
     contacts
+}
+
+/// What a projectile's own snapshot says of the burst its contact throws.
+fn burst_source<'a>(
+    component: &'a ProjectileComponent,
+    damage_type: Option<&'a std::sync::Arc<str>>,
+    collision_world: &'a CombinedCollisionWorld<'a>,
+) -> weapon::BurstSource<'a> {
+    weapon::BurstSource {
+        weapon: component.source_weapon.as_deref(),
+        damage_type,
+        world: Some(collision_world),
+        late_secs: 0.0,
+    }
 }
 
 /// The attacker a projectile's damage credits: its live owner, unless the shot
@@ -362,12 +414,19 @@ pub fn advance_predicted(
             ProjectileResolution::Impact {
                 component,
                 impact,
+                contact,
                 on_sky,
                 ..
             } => {
                 let visible = component.predicted_visible && !on_sky;
+                // stat-seam: frozen at fire
+                let damage_type = registry.dealt_damage_type_name(component.damage_type);
                 if visible {
-                    weapon::spawn_impact_effect_at(registry, impact.point, impact.normal);
+                    weapon::spawn_impact_effect_at(
+                        registry,
+                        &contact,
+                        &burst_source(component, damage_type.as_ref(), collision_world),
+                    );
                 }
                 if visible && let Some(config) = component.impact_light.as_ref() {
                     weapon::spawn_projectile_impact_light(registry, impact.point, config);
@@ -381,6 +440,8 @@ pub fn advance_predicted(
                     visible,
                     source_weapon: component.source_weapon.clone(),
                     source_action: component.source_action.clone(),
+                    contact,
+                    damage_type,
                 });
             }
             ProjectileResolution::Expire { component, .. } => {
@@ -457,11 +518,8 @@ fn advance_matching(
 
         let remaining_range = component.remaining_range.max(0.0);
         let remaining_lifetime = component.remaining_lifetime.max(0.0);
-        let requested_distance = component.speed * dt;
         let lifetime_distance = component.speed * remaining_lifetime;
-        let segment_length = requested_distance
-            .min(remaining_range)
-            .min(lifetime_distance);
+        let segment_length = component.flight_length(dt);
         let expires_after_segment = segment_length >= remaining_range
             || segment_length >= lifetime_distance
             || component.remaining_range <= 0.0
@@ -510,10 +568,21 @@ fn advance_matching(
                     component.radius,
                     impact.normal,
                 );
+            // Named here, before any of the tick's impacts applies: an earlier
+            // one's damage or policy may remove the body this one struck.
+            let mut contact = ImpactContact::new(impact.point, impact.normal, impact.target);
+            contact.direction = direction;
+            contact.radius = component.radius;
+            freeze_contacts(
+                &mut registry.borrow_mut(),
+                std::slice::from_mut(&mut contact),
+                None,
+            );
             pending.push(PendingProjectileAction::Impact {
                 projectile: projectile_id,
                 component,
                 impact,
+                contact,
                 on_sky,
             });
             continue;
@@ -582,6 +651,7 @@ fn advance_matching(
                 projectile,
                 component,
                 impact,
+                contact,
                 on_sky,
             } => {
                 if !registry.exists(projectile) {
@@ -593,6 +663,7 @@ fn advance_matching(
                         projectile,
                         component: &component,
                         impact: &impact,
+                        contact,
                         on_sky,
                     },
                 );
@@ -634,6 +705,7 @@ pub fn resolve_projectile_impact(
         NearestProjectileHit::World(world) => WeaponImpact {
             point: world.point,
             normal: world.normal,
+            direction,
             target: None,
             zone: None,
             outcome: ActivationOutcome::Hit(DamagePayload {
@@ -645,6 +717,7 @@ pub fn resolve_projectile_impact(
         NearestProjectileHit::Entity(entity) => WeaponImpact {
             point: entity.point,
             normal: entity.normal,
+            direction,
             target: Some(entity.target),
             zone: entity.zone,
             outcome: ActivationOutcome::Hit(DamagePayload {
@@ -805,7 +878,7 @@ pub fn correct_predicted_projectile(
         component.knockback_impulse = corrected
             .knockback
             .map_or(Vec3::ZERO, |push| {
-                postretro_foundation::knockback_impulse(push.speed, push.upward_bias, direction)
+                push.impulse(postretro_foundation::yaw_facing(direction), direction)
             })
             .to_array();
         let _ = registry.set_component(id, component);
@@ -1310,17 +1383,13 @@ mod tests {
         );
         // Observers take the splash burst from the impact cue, so the host's own
         // simulation spawns exactly one and queues no second presentation route.
+        let mut bursts = Vec::new();
+        splash_registry
+            .borrow_mut()
+            .drain_impact_particle_requests_into(&mut bursts);
         assert_eq!(
-            {
-                let mut pool = crate::particle_pool::ParticlePool::new();
-                weapon::drain_impact_particle_requests(
-                    &mut splash_registry.borrow_mut(),
-                    &mut pool,
-                    &mut Vec::new(),
-                );
-                pool.len()
-            },
-            weapon::IMPACT_PARTICLE_COUNT,
+            bursts.len(),
+            1,
             "a host-local splash detonation bursts exactly once"
         );
     }
@@ -1891,6 +1960,10 @@ mod tests {
             point: Vec3::new(x, 0.0, 0.0),
             normal: Vec3::Z,
             target: None,
+            body: None,
+            direction: Vec3::NEG_Z,
+            radius: 0.0,
+            damage_type: None,
             source_weapon: Some(weapon.to_string()),
             source_action: None,
             source_shot: None,
@@ -1914,13 +1987,15 @@ mod tests {
                 .all(|emission| emission.address == "impact")
         );
         assert_eq!(emissions[0].weapon.as_deref(), Some("shotgun"));
+        let flying = |point| ImpactContact {
+            direction: Vec3::NEG_Z,
+            ..ImpactContact::new(point, Vec3::Z, None)
+        };
         assert_eq!(
             emissions[0].emitter,
-            Emitter::Contacts(vec![
-                ImpactContact::new(Vec3::ZERO, Vec3::Z, None),
-                ImpactContact::new(Vec3::X, Vec3::Z, None),
-            ]),
+            Emitter::Contacts(vec![flying(Vec3::ZERO), flying(Vec3::X)]),
         );
+        assert_eq!(emissions[0].origin, Some(Vec3::Z));
         assert_eq!(emissions[1].weapon.as_deref(), Some("rifle"));
         assert!(projectile_impact_emissions(&[]).is_empty());
     }
@@ -2074,6 +2149,62 @@ mod tests {
         let emissions = projectile_impact_emissions(&contacts);
         assert_eq!(emissions.len(), 1);
         assert_eq!(emissions[0].weapon.as_deref(), Some("enemy.rifle"));
+    }
+
+    // Two projectiles strike one crate on one tick, and the first one's policy
+    // removes it before the second applies.
+    #[test]
+    fn projectiles_name_the_body_they_struck_after_an_earlier_one_removes_it() {
+        let registry = Rc::new(RefCell::new(EntityRegistry::new()));
+        let target = {
+            let mut registry = registry.borrow_mut();
+            let target = spawn_target(&mut registry, Vec3::new(0.0, 0.0, -0.75), Vec3::splat(0.1));
+            registry
+                .set_component(
+                    target,
+                    DescriptorProvenance {
+                        canonical_name: "crate".into(),
+                        owned_components: Default::default(),
+                        map_overrides: Default::default(),
+                        spawn_path: DescriptorSpawnPath::MapPlacement,
+                    },
+                )
+                .unwrap();
+            for _ in 0..2 {
+                spawn_projectile(&mut registry, 2.0, 0.0, 5.0);
+            }
+            target
+        };
+        advance_once(&registry, 1.0);
+        let world = CollisionWorld::default();
+        let contacts = advance(
+            &registry,
+            LiveFriendlyFire::engine_defaults(),
+            &CombinedCollisionWorld::static_only(&world, MovingBody::Nobody),
+            &HitZoneStore::new(),
+            0.0,
+            1.0,
+            &mut |registry| {
+                let _ = registry.despawn(target);
+            },
+        );
+
+        assert!(!registry.borrow().exists(target));
+        assert_eq!(contacts.len(), 2);
+        let mut bursts = Vec::new();
+        registry
+            .borrow_mut()
+            .drain_impact_particle_requests_into(&mut bursts);
+        assert_eq!(bursts.len(), 2, "one burst a contact");
+        for (contact, burst) in contacts.iter().zip(&bursts) {
+            assert_eq!(contact.body.as_deref(), Some("crate"));
+            assert_eq!(contact.direction, Vec3::NEG_Z);
+            assert_eq!(
+                burst.target,
+                postretro_foundation::ImpactTarget::Body("crate".into())
+            );
+            assert_eq!(burst.direction, Vec3::NEG_Z);
+        }
     }
 
     #[test]

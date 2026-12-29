@@ -1,0 +1,744 @@
+{
+	"asset": {
+		"generator": "Khronos glTF Blender I/O v5.3.43",
+		"version": "2.0"
+	},
+	"scene": 0,
+	"scenes": [
+		{
+			"name": "Scene",
+			"nodes": [
+				5
+			]
+		}
+	],
+	"nodes": [
+		{
+			"name": "grip_r",
+			"rotation": [
+				0.016513342037796974,
+				0.5474415421485901,
+				-0.5775881409645081,
+				0.6053321361541748
+			],
+			"scale": [
+				1,
+				0.9999999403953552,
+				0.9999999403953552
+			],
+			"translation": [
+				0.02420385181903839,
+				0.007700849324464798,
+				-0.016458142548799515
+			],
+			"extras": {
+				"socket": "grip_r"
+			}
+		},
+		{
+			"name": "ram",
+			"translation": [
+				0,
+				3.725290298461914e-09,
+				0
+			]
+		},
+		{
+			"children": [
+				0,
+				1
+			],
+			"name": "handle",
+			"translation": [
+				-0.08000000566244125,
+				-0.05800000578165054,
+				0.0430000014603138
+			]
+		},
+		{
+			"children": [
+				2
+			],
+			"name": "root",
+			"rotation": [
+				-0.7071067690849304,
+				0,
+				0,
+				0.7071067690849304
+			]
+		},
+		{
+			"mesh": 0,
+			"name": "Weapon",
+			"skin": 0
+		},
+		{
+			"children": [
+				4,
+				3
+			],
+			"name": "Rig"
+		}
+	],
+	"animations": [
+		{
+			"channels": [
+				{
+					"sampler": 0,
+					"target": {
+						"node": 2,
+						"path": "translation"
+					}
+				},
+				{
+					"sampler": 1,
+					"target": {
+						"node": 2,
+						"path": "rotation"
+					}
+				},
+				{
+					"sampler": 2,
+					"target": {
+						"node": 1,
+						"path": "translation"
+					}
+				},
+				{
+					"sampler": 3,
+					"target": {
+						"node": 1,
+						"path": "rotation"
+					}
+				}
+			],
+			"name": "crush",
+			"samplers": [
+				{
+					"input": 7,
+					"interpolation": "LINEAR",
+					"output": 8
+				},
+				{
+					"input": 7,
+					"interpolation": "LINEAR",
+					"output": 9
+				},
+				{
+					"input": 7,
+					"interpolation": "LINEAR",
+					"output": 10
+				},
+				{
+					"input": 11,
+					"interpolation": "LINEAR",
+					"output": 12
+				}
+			],
+			"extras": {
+				"events": [
+					{
+						"name": "hit",
+						"time": 0.17,
+						"end": 0.27
+					}
+				]
+			}
+		},
+		{
+			"channels": [
+				{
+					"sampler": 0,
+					"target": {
+						"node": 2,
+						"path": "translation"
+					}
+				},
+				{
+					"sampler": 1,
+					"target": {
+						"node": 2,
+						"path": "rotation"
+					}
+				}
+			],
+			"name": "idle",
+			"samplers": [
+				{
+					"input": 13,
+					"interpolation": "LINEAR",
+					"output": 14
+				},
+				{
+					"input": 13,
+					"interpolation": "LINEAR",
+					"output": 15
+				}
+			]
+		},
+		{
+			"channels": [
+				{
+					"sampler": 0,
+					"target": {
+						"node": 2,
+						"path": "translation"
+					}
+				},
+				{
+					"sampler": 1,
+					"target": {
+						"node": 2,
+						"path": "rotation"
+					}
+				},
+				{
+					"sampler": 2,
+					"target": {
+						"node": 1,
+						"path": "translation"
+					}
+				},
+				{
+					"sampler": 3,
+					"target": {
+						"node": 1,
+						"path": "rotation"
+					}
+				}
+			],
+			"name": "slam",
+			"samplers": [
+				{
+					"input": 16,
+					"interpolation": "LINEAR",
+					"output": 17
+				},
+				{
+					"input": 16,
+					"interpolation": "LINEAR",
+					"output": 18
+				},
+				{
+					"input": 16,
+					"interpolation": "LINEAR",
+					"output": 19
+				},
+				{
+					"input": 20,
+					"interpolation": "STEP",
+					"output": 21
+				}
+			],
+			"extras": {
+				"events": [
+					{
+						"name": "hit",
+						"time": 0.34,
+						"end": 0.43
+					}
+				]
+			}
+		},
+		{
+			"channels": [
+				{
+					"sampler": 0,
+					"target": {
+						"node": 2,
+						"path": "translation"
+					}
+				},
+				{
+					"sampler": 1,
+					"target": {
+						"node": 2,
+						"path": "rotation"
+					}
+				}
+			],
+			"name": "sweep",
+			"samplers": [
+				{
+					"input": 22,
+					"interpolation": "LINEAR",
+					"output": 23
+				},
+				{
+					"input": 22,
+					"interpolation": "LINEAR",
+					"output": 24
+				}
+			]
+		},
+		{
+			"channels": [
+				{
+					"sampler": 0,
+					"target": {
+						"node": 2,
+						"path": "translation"
+					}
+				},
+				{
+					"sampler": 1,
+					"target": {
+						"node": 2,
+						"path": "rotation"
+					}
+				}
+			],
+			"name": "windup",
+			"samplers": [
+				{
+					"input": 25,
+					"interpolation": "LINEAR",
+					"output": 26
+				},
+				{
+					"input": 25,
+					"interpolation": "LINEAR",
+					"output": 27
+				}
+			]
+		}
+	],
+	"meshes": [
+		{
+			"name": "Weapon",
+			"primitives": [
+				{
+					"attributes": {
+						"POSITION": 0,
+						"NORMAL": 1,
+						"TEXCOORD_0": 2,
+						"JOINTS_0": 3,
+						"WEIGHTS_0": 4
+					},
+					"indices": 5,
+					"material": 0
+				}
+			]
+		}
+	],
+	"skins": [
+		{
+			"inverseBindMatrices": 6,
+			"joints": [
+				3,
+				2,
+				0,
+				1
+			],
+			"name": "Rig"
+		}
+	],
+	"accessors": [
+		{
+			"bufferView": 0,
+			"componentType": 5126,
+			"count": 3800,
+			"max": [
+				0.1865183264017105,
+				0.4709610939025879,
+				0.20594441890716553
+			],
+			"min": [
+				-0.27018076181411743,
+				-0.09037141501903534,
+				-0.5058931112289429
+			],
+			"type": "VEC3"
+		},
+		{
+			"bufferView": 1,
+			"componentType": 5126,
+			"count": 3800,
+			"type": "VEC3"
+		},
+		{
+			"bufferView": 2,
+			"componentType": 5126,
+			"count": 3800,
+			"type": "VEC2"
+		},
+		{
+			"bufferView": 3,
+			"componentType": 5121,
+			"count": 3800,
+			"type": "VEC4"
+		},
+		{
+			"bufferView": 4,
+			"componentType": 5126,
+			"count": 3800,
+			"type": "VEC4"
+		},
+		{
+			"bufferView": 5,
+			"componentType": 5123,
+			"count": 5664,
+			"type": "SCALAR"
+		},
+		{
+			"bufferView": 6,
+			"componentType": 5126,
+			"count": 4,
+			"type": "MAT4"
+		},
+		{
+			"bufferView": 7,
+			"componentType": 5126,
+			"count": 77,
+			"max": [
+				0.76
+			],
+			"min": [
+				0
+			],
+			"type": "SCALAR"
+		},
+		{
+			"bufferView": 8,
+			"componentType": 5126,
+			"count": 77,
+			"type": "VEC3"
+		},
+		{
+			"bufferView": 9,
+			"componentType": 5126,
+			"count": 77,
+			"type": "VEC4"
+		},
+		{
+			"bufferView": 10,
+			"componentType": 5126,
+			"count": 77,
+			"type": "VEC3"
+		},
+		{
+			"bufferView": 11,
+			"componentType": 5126,
+			"count": 2,
+			"max": [
+				0.76
+			],
+			"min": [
+				0
+			],
+			"type": "SCALAR"
+		},
+		{
+			"bufferView": 12,
+			"componentType": 5126,
+			"count": 2,
+			"type": "VEC4"
+		},
+		{
+			"bufferView": 13,
+			"componentType": 5126,
+			"count": 221,
+			"max": [
+				2.2
+			],
+			"min": [
+				0
+			],
+			"type": "SCALAR"
+		},
+		{
+			"bufferView": 14,
+			"componentType": 5126,
+			"count": 221,
+			"type": "VEC3"
+		},
+		{
+			"bufferView": 15,
+			"componentType": 5126,
+			"count": 221,
+			"type": "VEC4"
+		},
+		{
+			"bufferView": 16,
+			"componentType": 5126,
+			"count": 81,
+			"max": [
+				0.8
+			],
+			"min": [
+				0
+			],
+			"type": "SCALAR"
+		},
+		{
+			"bufferView": 17,
+			"componentType": 5126,
+			"count": 81,
+			"type": "VEC3"
+		},
+		{
+			"bufferView": 18,
+			"componentType": 5126,
+			"count": 81,
+			"type": "VEC4"
+		},
+		{
+			"bufferView": 19,
+			"componentType": 5126,
+			"count": 81,
+			"type": "VEC3"
+		},
+		{
+			"bufferView": 20,
+			"componentType": 5126,
+			"count": 2,
+			"max": [
+				0.8
+			],
+			"min": [
+				0
+			],
+			"type": "SCALAR"
+		},
+		{
+			"bufferView": 21,
+			"componentType": 5126,
+			"count": 2,
+			"type": "VEC4"
+		},
+		{
+			"bufferView": 22,
+			"componentType": 5126,
+			"count": 71,
+			"max": [
+				0.7
+			],
+			"min": [
+				0
+			],
+			"type": "SCALAR"
+		},
+		{
+			"bufferView": 23,
+			"componentType": 5126,
+			"count": 71,
+			"type": "VEC3"
+		},
+		{
+			"bufferView": 24,
+			"componentType": 5126,
+			"count": 71,
+			"type": "VEC4"
+		},
+		{
+			"bufferView": 25,
+			"componentType": 5126,
+			"count": 91,
+			"max": [
+				0.9
+			],
+			"min": [
+				0
+			],
+			"type": "SCALAR"
+		},
+		{
+			"bufferView": 26,
+			"componentType": 5126,
+			"count": 91,
+			"type": "VEC3"
+		},
+		{
+			"bufferView": 27,
+			"componentType": 5126,
+			"count": 91,
+			"type": "VEC4"
+		}
+	],
+	"bufferViews": [
+		{
+			"buffer": 0,
+			"byteLength": 45600,
+			"byteOffset": 0,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 45600,
+			"byteOffset": 45600,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 30400,
+			"byteOffset": 91200,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 15200,
+			"byteOffset": 121600,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 60800,
+			"byteOffset": 136800,
+			"target": 34962
+		},
+		{
+			"buffer": 0,
+			"byteLength": 11328,
+			"byteOffset": 197600,
+			"target": 34963
+		},
+		{
+			"buffer": 0,
+			"byteLength": 256,
+			"byteOffset": 208928
+		},
+		{
+			"buffer": 0,
+			"byteLength": 308,
+			"byteOffset": 209184
+		},
+		{
+			"buffer": 0,
+			"byteLength": 924,
+			"byteOffset": 209492
+		},
+		{
+			"buffer": 0,
+			"byteLength": 1232,
+			"byteOffset": 210416
+		},
+		{
+			"buffer": 0,
+			"byteLength": 924,
+			"byteOffset": 211648
+		},
+		{
+			"buffer": 0,
+			"byteLength": 8,
+			"byteOffset": 212572
+		},
+		{
+			"buffer": 0,
+			"byteLength": 32,
+			"byteOffset": 212580
+		},
+		{
+			"buffer": 0,
+			"byteLength": 884,
+			"byteOffset": 212612
+		},
+		{
+			"buffer": 0,
+			"byteLength": 2652,
+			"byteOffset": 213496
+		},
+		{
+			"buffer": 0,
+			"byteLength": 3536,
+			"byteOffset": 216148
+		},
+		{
+			"buffer": 0,
+			"byteLength": 324,
+			"byteOffset": 219684
+		},
+		{
+			"buffer": 0,
+			"byteLength": 972,
+			"byteOffset": 220008
+		},
+		{
+			"buffer": 0,
+			"byteLength": 1296,
+			"byteOffset": 220980
+		},
+		{
+			"buffer": 0,
+			"byteLength": 972,
+			"byteOffset": 222276
+		},
+		{
+			"buffer": 0,
+			"byteLength": 8,
+			"byteOffset": 223248
+		},
+		{
+			"buffer": 0,
+			"byteLength": 32,
+			"byteOffset": 223256
+		},
+		{
+			"buffer": 0,
+			"byteLength": 284,
+			"byteOffset": 223288
+		},
+		{
+			"buffer": 0,
+			"byteLength": 852,
+			"byteOffset": 223572
+		},
+		{
+			"buffer": 0,
+			"byteLength": 1136,
+			"byteOffset": 224424
+		},
+		{
+			"buffer": 0,
+			"byteLength": 364,
+			"byteOffset": 225560
+		},
+		{
+			"buffer": 0,
+			"byteLength": 1092,
+			"byteOffset": 225924
+		},
+		{
+			"buffer": 0,
+			"byteLength": 1456,
+			"byteOffset": 227016
+		}
+	],
+	"buffers": [
+		{
+			"byteLength": 228472,
+			"uri": "view.bin"
+		}
+	],
+	"images": [
+		{
+			"uri": "metal.png"
+		}
+	],
+	"samplers": [
+		{
+			"magFilter": 9728,
+			"minFilter": 9984
+		}
+	],
+	"textures": [
+		{
+			"source": 0,
+			"sampler": 0
+		}
+	],
+	"materials": [
+		{
+			"name": "Enamel",
+			"extras": {
+				"emissive": 1.6
+			},
+			"pbrMetallicRoughness": {
+				"baseColorTexture": {
+					"index": 0
+				},
+				"metallicFactor": 0.45,
+				"roughnessFactor": 0.39
+			}
+		}
+	]
+}

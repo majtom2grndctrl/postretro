@@ -68,7 +68,7 @@ return sdk.defineMod({ name = "EquipmentSurface", id = "equipment-surface", vers
     assert_eq!(js.entities, luau.entities);
     assert_eq!(js.reactions, luau.reactions);
     assert_eq!(js.entity_faction_names, luau.entity_faction_names);
-    assert_eq!(js.entities.len(), 4);
+    assert_eq!(js.entities.len(), 5, "four of its own, and `fists`");
     let named = |name: &str| {
         let mut entities = js.entities.iter();
         entities

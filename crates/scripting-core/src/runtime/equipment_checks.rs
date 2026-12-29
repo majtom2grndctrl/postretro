@@ -100,9 +100,7 @@ pub(super) fn check_equipment_declarations(
                     .as_deref()
                     .filter(|name| set.weapons.iter().any(|listed| listed == name))
                     && let Some(weapon_descriptor) = weapon(table, weapon_name)
-                    && weapon_descriptor
-                        .resolve_projectile_attack_mode(attack.mode.as_deref())
-                        .is_none()
+                    && !weapon_descriptor.attacks_for_npc(attack.mode.as_deref())
                 {
                     log::warn!(
                         "[Equipment] archetype `{character}` set `{}` attack `{name}` on weapon `{weapon_name}` is unfireable by AI in its selected mode; unavailable",

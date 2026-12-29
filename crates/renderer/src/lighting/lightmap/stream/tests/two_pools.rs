@@ -6,8 +6,10 @@
 use std::sync::atomic::AtomicBool;
 
 use postretro_level_loader::PoolReport;
+use postretro_memory::Family;
 
 use super::*;
+use crate::render::uploads::stream_landing::LandingPolicy;
 
 /// A block as wide as a layer: nothing shares its shelf.
 const FULL: u32 = 2048;
@@ -552,4 +554,246 @@ fn pools_retire_independently_and_meter_counts_both() {
     assert_eq!(resources.retiring_bytes(), 0);
     let state = resources.stream_state().expect("streamed");
     assert_samples_own_texels(&ctx, state, &level);
+}
+
+// A replaced generation of either pool reads `retiring` in the memory ledger
+// from its swap, beside the one that replaced it, until its work is done and
+// it drops; the generations in use stay on the level's rows.
+#[test]
+fn a_replaced_generation_of_either_pool_reads_retiring_until_it_leaves() {
+    use postretro_memory::Lifetime;
+    const SET: Lifetime = Lifetime::LevelSet(7);
+    let test = "a_replaced_generation_of_either_pool_reads_retiring_until_it_leaves";
+    let Some(ctx) = bc_gpu_or_skip(test) else {
+        return;
+    };
+    let queue = crate::render::uploads::UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
+    let level = planned_fixture(&[((WIDE, 1100), PLANE_A), ((WIDE, 1100), PLANE_A)]);
+    // The pools a level build makes, under that build's claim. The drains
+    // below run with no scope open, as a frame's do.
+    let mut resources = {
+        let _claim = postretro_memory::scope(Family::Lightmap, SET);
+        sized_resources(&ctx, &level, PerPool::both(1), 0)
+    };
+    let ledger = Arc::clone(ctx.device.ledger());
+    let retiring = || {
+        ledger
+            .summary()
+            .bytes_of(Family::Lightmap, Lifetime::Retiring)
+    };
+    for first in [true, false] {
+        let block = u32::from(!first);
+        let target = vec![mandatory(block)];
+        let (reset, set) = if first {
+            (Some(target), vec![])
+        } else {
+            (None, target)
+        };
+        let ready = vec![prepared(&level, 1, block)];
+        resources
+            .drain_streaming(&ctx.device, &queue, batch(1, reset, set, ready))
+            .expect("the drain succeeds");
+    }
+    assert_eq!(retiring(), 0, "nothing is replaced before the swap");
+
+    let (swaps, flags) = drain_to_swaps(&ctx, &queue, &mut resources);
+    assert_eq!(swaps, PerPool::both(vec![true]), "each pool swaps once");
+    let counters = resources.stream_state().expect("streamed").counters();
+    let replaced = counters.retiring_pool_bytes;
+    assert!(replaced.lightmap > 0 && replaced.mask > 0);
+    assert_eq!(retiring(), replaced.total(), "both pools' old generations");
+    let live = ledger.summary().bytes_of(Family::Lightmap, SET);
+    assert!(live >= counters.active_pool_bytes.total());
+
+    for flag in [flags.lightmap, flags.mask] {
+        flag.expect("the pool retires")
+            .store(true, Ordering::Release);
+    }
+    resources
+        .drain_streaming(&ctx.device, &queue, batch(1, None, vec![], vec![]))
+        .expect("the drain succeeds");
+    assert_eq!(resources.retiring_bytes(), 0);
+    // The generations drop on the upload thread, then leave with the epoch.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while retiring() > 0 {
+        assert!(std::time::Instant::now() < deadline, "they never left");
+        queue.flush_skipped_frame();
+        queue.complete_frame();
+        ctx.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll");
+    }
+    assert_eq!(ledger.lifetime_bytes(Lifetime::Retiring), 0);
+}
+
+/// Two blocks, each filling a lightmap layer and two mask layers.
+fn filling_blocks() -> BlockFixture {
+    planned_fixture(&[((WIDE, 1100), BOTH_PLANES), ((WIDE, 1100), BOTH_PLANES)])
+}
+
+/// Pools whose lightmap holds one of [`filling_blocks`] and whose mask holds
+/// `mask` layers, their rows under `set`, with block 0 resident and block 1
+/// asking for room.
+fn growing_resources(
+    ctx: &GpuCtx,
+    queue: &crate::render::uploads::UploadQueue,
+    level: &BlockFixture,
+    mask: u32,
+    set: postretro_memory::Lifetime,
+) -> LightmapResources {
+    let mut resources = {
+        let _claim = postretro_memory::scope(Family::Lightmap, set);
+        sized_resources(ctx, level, PerPool { lightmap: 1, mask }, 0)
+    };
+    let ready = |block| vec![prepared(level, 1, block)];
+    for batch in [
+        batch(1, Some(vec![mandatory(0)]), vec![], ready(0)),
+        batch(1, None, vec![mandatory(1)], ready(1)),
+    ] {
+        resources
+            .drain_streaming(&ctx.device, queue, batch)
+            .expect("the drain succeeds");
+    }
+    resources
+}
+
+/// Complete frames until `done`, as a level that drains no more sees them.
+fn frames_until(
+    ctx: &GpuCtx,
+    queue: &crate::render::uploads::UploadQueue,
+    what: &str,
+    mut done: impl FnMut() -> bool,
+) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !done() {
+        assert!(std::time::Instant::now() < deadline, "{what}: never");
+        queue.flush_skipped_frame();
+        queue.complete_frame();
+        ctx.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll");
+    }
+}
+
+// A lightmap that stops streaming drains no more, and only a drain releases a
+// replaced generation: dropping its batches lets both pools' go.
+#[test]
+fn a_lightmap_that_stops_streaming_keeps_no_replaced_generation() {
+    use postretro_memory::Lifetime;
+    let test = "a_lightmap_that_stops_streaming_keeps_no_replaced_generation";
+    let Some(ctx) = bc_gpu_or_skip(test) else {
+        return;
+    };
+    let queue = crate::render::uploads::UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
+    let level = filling_blocks();
+    let mut resources = growing_resources(&ctx, &queue, &level, 2, Lifetime::LevelSet(7));
+    // The flags stay unset: neither generation's work reads as done.
+    let (swaps, _flags) = drain_to_swaps(&ctx, &queue, &mut resources);
+    assert_eq!(swaps, PerPool::both(vec![true]), "each pool swaps once");
+    let ledger = Arc::clone(ctx.device.ledger());
+    assert!(ledger.lifetime_bytes(Lifetime::Retiring) > 0);
+
+    resources.drop_stream_batches(&ctx.device);
+    assert_eq!(resources.retiring_bytes(), 0);
+    frames_until(&ctx, &queue, "the replaced generations leaving", || {
+        ledger.lifetime_bytes(Lifetime::Retiring) == 0
+    });
+}
+
+// A generation still growing would stay on the running level's rows too:
+// built and not yet taken in by a drain, or in hand and waiting for its copies.
+#[test]
+fn a_lightmap_that_stops_streaming_keeps_no_growing_generation() {
+    use postretro_memory::Lifetime;
+    const SET: Lifetime = Lifetime::LevelSet(7);
+    let test = "a_lightmap_that_stops_streaming_keeps_no_growing_generation";
+    let Some(ctx) = bc_gpu_or_skip(test) else {
+        return;
+    };
+    let queue = crate::render::uploads::UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
+    let level = filling_blocks();
+    let ledger = Arc::clone(ctx.device.ledger());
+    for in_hand in [false, true] {
+        let mut resources = growing_resources(&ctx, &queue, &level, 2, SET);
+        let live = resources
+            .stream_state()
+            .expect("streamed")
+            .counters()
+            .active_pool_bytes
+            .total();
+        let pools = || ledger.summary().bytes_of(Family::Lightmap, SET);
+        frames_until(&ctx, &queue, "both generations' creation", || {
+            pools() > 2 * live
+        });
+        if in_hand {
+            resources.settle_stream_plan();
+            let counters = resources.stream_state().expect("streamed").counters();
+            assert!(counters.growing_pool_bytes.total() > live);
+        }
+
+        resources.drop_stream_batches(&ctx.device);
+        let counters = resources.stream_state().expect("streamed").counters();
+        assert_eq!(counters.growing_pool_bytes.total(), 0);
+        frames_until(&ctx, &queue, "the growing generations leaving", || {
+            pools() < live + live / 2
+        });
+        assert_draw_reads_own_texels(&ctx, &resources, &[(0, (WIDE, 1100))]);
+        drop(resources);
+        frames_until(&ctx, &queue, "the level leaving", || pools() == 0);
+    }
+}
+
+// A drain can land a growth's swap and then be refused, which leaves the
+// rebind to the next drain. When streaming stops there is none.
+#[test]
+fn a_lightmap_that_stops_streaming_binds_what_a_refused_drain_swapped_in() {
+    let test = "a_lightmap_that_stops_streaming_binds_what_a_refused_drain_swapped_in";
+    let Some(ctx) = bc_gpu_or_skip(test) else {
+        return;
+    };
+    let queue = crate::render::uploads::UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
+    let level = filling_blocks();
+    // Only the lightmap grows: a second growth's drains would bind the first.
+    let set = postretro_memory::Lifetime::LevelSet(7);
+    let mut resources = growing_resources(&ctx, &queue, &level, 4, set);
+    resources.set_stream_landing_policy(LandingPolicy::Bounded);
+    let bound = resources.bind_group.clone();
+    let rows = resources.residency.clone();
+    let counters = |resources: &LightmapResources| {
+        let stream = resources.stream_state().expect("streamed");
+        stream.counters()
+    };
+    let layers = |resources: &LightmapResources| counters(resources).pool_layers;
+    let old = layers(&resources);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while counters(&resources).growths.lightmap == 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the growth never lands"
+        );
+        resources.settle_stream_plan();
+        // Every drain a slice can land in is refused after it lands.
+        let state = resources.stream_state_mut().expect("streamed");
+        let refuse = state.stream_out();
+        state.fail_next_execute = refuse;
+        let drained =
+            resources.drain_streaming(&ctx.device, &queue, batch(1, None, vec![], vec![]));
+        assert_eq!(drained.is_err(), refuse);
+    }
+    assert!(
+        resources.bind_group == bound,
+        "the refused drains bound nothing"
+    );
+    assert_eq!(resources.residency, rows);
+
+    resources.drop_stream_batches(&ctx.device);
+    assert!(resources.bind_group != bound);
+    let grown = layers(&resources);
+    assert!(grown.lightmap > old.lightmap);
+    assert_eq!(
+        resources.residency[0].bytes,
+        rows[0].bytes / u64::from(old.lightmap + 1) * u64::from(grown.lightmap + 1),
+        "the row follows the live generation, spare included"
+    );
+    assert_draw_reads_own_texels(&ctx, &resources, &[(0, (WIDE, 1100))]);
 }

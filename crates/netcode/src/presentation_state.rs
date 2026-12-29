@@ -1,6 +1,8 @@
 //! Written presentation snapshots and client clock rebasing.
 
-use postretro_entities::components::billboard_emitter::{BillboardEmitterComponent, SpinAnimation};
+use postretro_entities::components::billboard_emitter::{
+    BillboardEmitterComponent, clamp_rate_scale,
+};
 use postretro_entities::components::fog_volume::FogAnimation;
 use postretro_entities::components::light::{LightAnimation, LightComponent};
 use postretro_entities::presentation_binding::PresentationBindingResolver;
@@ -11,7 +13,7 @@ use postretro_entities::{
 use postretro_foundation::Vec3Lit;
 use postretro_net::wire::{
     ComponentPayload, WireEmissiveAnimation, WireEmissiveState, WireEmitterState, WireFogAnimation,
-    WireFogState, WireLightAnimation, WireLightState, WireSpinAnimation,
+    WireFogState, WireLightAnimation, WireLightState,
 };
 
 /// Convert the immutable post-write snapshot, using the same gate as receive.
@@ -71,15 +73,7 @@ pub fn presentation_override_payload(record: &PresentationOverride) -> Option<Co
         }
         PresentationComponent::Emitter(emitter) => {
             let state = WireEmitterState {
-                rate: emitter.rate,
-                spin_rate: emitter.spin_rate,
-                spin_animation: emitter.spin_animation.as_ref().map(|animation| {
-                    WireSpinAnimation {
-                        duration: animation.duration,
-                        rate_curve: animation.rate_curve.clone(),
-                    }
-                }),
-                anim_start: record.anim_start,
+                rate_scale: emitter.rate_scale,
             };
             state.validate().ok()?;
             ComponentPayload::EmitterState(state)
@@ -215,19 +209,11 @@ pub(crate) fn apply_presentation_payload(
             else {
                 return false;
             };
-            emitter.rate = state.rate;
-            emitter.spin_rate = state.spin_rate;
-            emitter.spin_animation = state
-                .spin_animation
-                .as_ref()
-                .map(|animation| SpinAnimation {
-                    duration: animation.duration,
-                    rate_curve: animation.rate_curve.clone(),
-                });
+            // Finite is all the wire promises of it.
+            emitter.rate_scale = clamp_rate_scale(state.rate_scale);
             if registry.set_component(id, emitter).is_err() {
                 return false;
             }
-            resolver.seed_emitter(registry, id, state.anim_start.map(age));
         }
         ComponentPayload::EmissiveState(state) => {
             if state.validate().is_err() {
@@ -331,20 +317,6 @@ mod tests {
             self.0.push((ComponentKind::EmissiveVolume, id, start));
             true
         }
-        fn seed_emitter(
-            &mut self,
-            registry: &EntityRegistry,
-            id: EntityId,
-            elapsed: Option<f64>,
-        ) -> bool {
-            assert!(
-                registry
-                    .get_component::<BillboardEmitterComponent>(id)
-                    .is_ok()
-            );
-            self.0.push((ComponentKind::BillboardEmitter, id, elapsed));
-            true
-        }
     }
 
     fn light() -> LightComponent {
@@ -398,22 +370,8 @@ mod tests {
     }
     fn emitter() -> BillboardEmitterComponent {
         BillboardEmitterComponent {
-            rate: 5.0,
-            burst: Some(4),
-            spread: 0.3,
-            lifetime: 3.0,
-            velocity: [0.0, 1.0, 0.0],
-            buoyancy: 0.2,
-            drag: 0.1,
-            size_over_lifetime: [0.5, 1.0].into(),
-            opacity_over_lifetime: [1.0, 0.0].into(),
-            color: [1.0, 0.5, 0.0],
-            sprite: "smoke".into(),
-            spin_rate: 2.0,
-            spin_animation: Some(SpinAnimation {
-                duration: 5.0,
-                rate_curve: vec![0.0, 2.0],
-            }),
+            rate_scale: 0.25,
+            ..BillboardEmitterComponent::new("steam")
         }
     }
     fn emissive() -> EmissiveVolumeComponent {
@@ -462,12 +420,10 @@ mod tests {
         local_light.falloff_range = 99.0;
         local_light.animated_slot = Some(42);
         local_light.intensity = 0.0;
-        let mut local_emitter = emitter();
-        local_emitter.rate = 0.0;
-        local_emitter.sprite = "local".into();
-        local_emitter.spread = 9.0;
         registry.set_component(id, local_light.clone()).unwrap();
-        registry.set_component(id, local_emitter.clone()).unwrap();
+        registry
+            .set_component(id, BillboardEmitterComponent::new("local"))
+            .unwrap();
         registry.set_component(id, fog()).unwrap();
         // The client's own copy keeps its authored range whatever the host's.
         registry
@@ -502,8 +458,8 @@ mod tests {
         let applied = registry
             .get_component::<BillboardEmitterComponent>(id)
             .unwrap();
-        assert_eq!(applied.sprite, "local");
-        assert_eq!(applied.spread, 9.0);
+        assert_eq!(applied.particles, "local");
+        assert_eq!(applied.rate_scale, 0.25);
         let applied = registry
             .get_component::<EmissiveVolumeComponent>(id)
             .unwrap();
@@ -514,7 +470,6 @@ mod tests {
             vec![
                 (ComponentKind::Light, id, Some(18.0)),
                 (ComponentKind::FogVolume, id, Some(18.0)),
-                (ComponentKind::BillboardEmitter, id, Some(2.0)),
                 (ComponentKind::EmissiveVolume, id, Some(18.0)),
             ]
         );
@@ -548,17 +503,31 @@ mod tests {
         }
         assert_eq!(
             seeds.0.iter().map(|seed| seed.2).collect::<Vec<_>>(),
-            vec![
-                Some(20.0),
-                Some(20.0),
-                Some(0.0),
-                Some(20.0),
-                None,
-                None,
-                None,
-                None
-            ]
+            vec![Some(20.0), Some(20.0), Some(20.0), None, None, None]
         );
+    }
+
+    #[test]
+    fn presentation_state_emitter_scale_past_its_limits_takes_the_nearer_end() {
+        let mut registry = EntityRegistry::new();
+        let id = spawn(&mut registry);
+        registry.set_component(id, emitter()).unwrap();
+        let mut seeds = Seeds::default();
+        for (sent, kept) in [(1.0e30, 1_000.0), (-5.0, 0.0), (3.0, 3.0)] {
+            let state = ComponentPayload::EmitterState(WireEmitterState { rate_scale: sent });
+            assert!(apply_presentation_payload(
+                &mut registry,
+                id,
+                &state,
+                10.0,
+                13.0,
+                &mut seeds
+            ));
+            let applied = registry
+                .get_component::<BillboardEmitterComponent>(id)
+                .unwrap();
+            assert_eq!(applied.rate_scale, kept);
+        }
     }
 
     #[test]
@@ -744,15 +713,13 @@ mod tests {
         light.animation = None;
         let mut fog = fog();
         fog.animation = None;
-        let mut emitter = emitter();
-        emitter.spin_animation = None;
         registry.set_component(id, emissive()).unwrap();
         let mut held = emissive();
         held.hold_brightness(0.0);
         for component in [
             PresentationComponent::Light(light.clone()),
             PresentationComponent::Fog(fog),
-            PresentationComponent::Emitter(emitter),
+            PresentationComponent::Emitter(emitter()),
             PresentationComponent::Emissive(held),
         ] {
             assert!(apply(
@@ -789,7 +756,7 @@ mod tests {
             registry.get_component::<LightComponent>(id).unwrap(),
             &light
         );
-        assert_eq!(seeds.0.len(), 4);
+        assert_eq!(seeds.0.len(), 3);
     }
 
     #[test]
@@ -818,12 +785,6 @@ mod tests {
             PresentationComponent::Fog(source),
             None
         )));
-        let mut source = emitter();
-        source.spin_animation.as_mut().unwrap().duration = 0.0;
-        assert!(!validate_presentation_override(&record(
-            PresentationComponent::Emitter(source),
-            None
-        )));
         assert!(!validate_presentation_override(&record(
             PresentationComponent::Light(light()),
             Some(f64::NAN)
@@ -842,7 +803,7 @@ mod tests {
             None
         )));
         let mut source = emitter();
-        source.spin_rate = f32::INFINITY;
+        source.rate_scale = f32::INFINITY;
         assert!(!validate_presentation_override(&record(
             PresentationComponent::Emitter(source),
             None

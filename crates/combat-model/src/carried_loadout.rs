@@ -6,8 +6,9 @@ use postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED;
 use postretro_entities::{AmmoReserve, EntityId, EntityRegistry};
 use postretro_foundation::{
     AttackModeDescriptor, AttackModeRoute, KnockbackDescriptor, LifeStateProfile,
-    PlayerMovementDescriptor, ProjectileDescriptor, ResolutionMode, SplashDescriptor,
-    WeaponActivationDescriptor, WeaponDescriptor, WeaponPlacementDescriptor, WeaponResource,
+    PlayerMovementDescriptor, ProjectileDescriptor, QuickMeleeChoice, ResolutionMode,
+    SplashDescriptor, WeaponActivationDescriptor, WeaponDescriptor, WeaponPlacementDescriptor,
+    WeaponResource,
 };
 use serde::{Deserialize, Serialize};
 
@@ -135,7 +136,13 @@ pub fn restore_carried_layers(
 /// epoch the movement descriptor gains `slopes`, always resolved, in place of
 /// `ground.max_slope`, and `spacing_radius` moves out of `capsule` to sit beside
 /// it: an epoch-22 client would refuse the payload for its missing `max_slope`.
-pub const TUNING_PAYLOAD_EPOCH: u32 = 23;
+/// 24: a projectile's trail is the name of a particle effect; an epoch-23
+/// client would refuse the payload for a trail that is not an emitter block. 25:
+/// an action's step may be a strike, carrying the length, window and chain the
+/// host resolved, and the payload gains `weapon_attack_speed` and the pawn's
+/// quick-melee weapons with what names each; an epoch-24 reader rejects the
+/// strike, and would swing at the authored timing whatever its stats.
+pub const TUNING_PAYLOAD_EPOCH: u32 = 25;
 
 /// Host-resolved values for one occupied wieldable slot.
 ///
@@ -172,14 +179,17 @@ pub struct WieldableTuningPayload {
     pub block_during_reload: Option<bool>,
     /// The alt-fire selection route in place of `secondary`.
     pub secondary_route: Option<AttackModeRoute>,
-    /// The listed attack modes, in list order, as the host resolved them. Hits
-    /// are the host's, so no mode names a damage type here.
+    /// The listed attack modes, in list order, as the host resolved them. No
+    /// mode names a damage type here: each peer reads its own.
     pub modes: Vec<AttackModeDescriptor>,
     /// Each listed mode's host-interned number, parallel to `modes`: the number
     /// a client's selection press sends and the host's conditions compare.
     pub mode_numbers: Vec<u32>,
     pub default_mode: Option<String>,
     pub mode_switch_ms: u32,
+    /// What quick melee swings while this weapon is in hand, as the host resolved it:
+    /// a named weapon is one of [`TuningPayload::quick_weapons`].
+    pub quick_melee: QuickMeleeChoice,
     /// The host instance in this slot (its raw entity id) and the number of
     /// the mode it applies, 0 for none. Not gameplay tuning: a client adopts the
     /// mode only for an instance it has not seen, as on a pickup or a join, and
@@ -209,7 +219,7 @@ impl WieldableTuningPayload {
         }
     }
     /// The modes `weapon` lists, in list order, with their interned numbers.
-    /// Hits are the host's, so each mode's damage type stays behind.
+    /// Each mode's damage type stays behind: a client reads its own.
     pub fn modes_from_weapon(
         weapon: &postretro_entities::components::weapon::WeaponComponent,
     ) -> (Vec<AttackModeDescriptor>, Vec<u32>) {
@@ -228,6 +238,7 @@ impl WieldableTuningPayload {
                         damage_type: None,
                         projectile: mode.projectile.clone(),
                         splash: mode.splash.clone(),
+                        clips: None,
                         number: mode.number,
                     },
                     mode.number,
@@ -278,8 +289,10 @@ impl WieldableTuningPayload {
             sounds: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: self.quick_melee.clone(),
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: self.muzzle_offset,
             block_during_reload: self.block_during_reload,
             damage_type: None,
@@ -290,13 +303,14 @@ impl WieldableTuningPayload {
     }
 
     /// Clear the fields each peer resolves from its own descriptors: sound keys,
-    /// and the projectile's `ghost` opt-in, glow and `followGlow`. None is
-    /// predicted simulation tuning, so a host change to one never resends tuning
-    /// or rebuilds a client's pawn. The weapon's own glow has no field here.
+    /// strikes' and charges' clips, and the projectile's `ghost` opt-in, glow and
+    /// `followGlow`. None is predicted simulation tuning, so a host change to one
+    /// never resends tuning or rebuilds a client's pawn. The weapon's own glow
+    /// and `impact` have no field here.
     pub fn strip_local_presentation(&mut self) {
-        self.primary.sounds = None;
+        self.primary.strip_local_presentation();
         if let Some(secondary) = &mut self.secondary {
-            secondary.sounds = None;
+            secondary.strip_local_presentation();
         }
         if let Some(projectile) = &mut self.projectile {
             projectile.ghost = false;
@@ -307,7 +321,7 @@ impl WieldableTuningPayload {
                 .into_iter()
                 .flatten()
             {
-                action.sounds = None;
+                action.strip_local_presentation();
             }
             if let Some(projectile) = &mut mode.projectile {
                 projectile.ghost = false;
@@ -350,6 +364,7 @@ impl WieldableTuningPayload {
             mode_numbers,
             default_mode,
             mode_switch_ms,
+            quick_melee,
             instance: _,
             applied_mode: _,
         } = other;
@@ -381,6 +396,7 @@ impl WieldableTuningPayload {
             && self.mode_numbers == *mode_numbers
             && self.default_mode == *default_mode
             && self.mode_switch_ms == *mode_switch_ms
+            && self.quick_melee == *quick_melee
     }
 
     /// Validate the row as the client installs it. `mode_numbers` must name
@@ -426,6 +442,11 @@ pub struct TuningPayload {
     epoch: u32,
     pub movement: Option<PlayerMovementDescriptor>,
     pub wieldables: [Option<WieldableTuningPayload>; WIELDABLE_SLOT_CAPACITY],
+    /// Archetype of the pawn's own quick-melee weapon, one of `quick_weapons`; `None`
+    /// for a pawn with none.
+    pub quick_melee: Option<String>,
+    /// Every weapon that the pawn or a wieldable row names for quick melee, each once.
+    pub quick_weapons: Vec<WieldableTuningPayload>,
     /// The wieldable slot the host composed this pawn's inventory active with
     /// (a carried selection after a level change or rejoin). Fixed at spawn and
     /// never tracking a later switch, so the host's whole-struct dedupe never
@@ -441,6 +462,10 @@ pub struct TuningPayload {
     /// change rebuilds nothing and leaves a switch in flight alone. The host
     /// still resends it, a run of changes at most four times a second.
     pub weapon_switch_speed: f32,
+    /// The speed the host last evaluated for this pawn's strikes: the owning
+    /// client latches it at each start, which declares it. Treated as
+    /// [`Self::weapon_switch_speed`] is, and resent on the same clock.
+    pub weapon_attack_speed: f32,
     pub environment: EnvironmentTuning,
     /// Player-declared names keyed by their id in the host's shared life-state
     /// table. A gap is a host-only state.
@@ -488,13 +513,44 @@ impl TuningPayload {
             epoch: TUNING_PAYLOAD_EPOCH,
             movement,
             wieldables,
+            quick_melee: None,
+            quick_weapons: Vec::new(),
             spawn_active_slot: 0,
             weapon_switch_speed: NEUTRAL_WEAPON_SPEED,
+            weapon_attack_speed: NEUTRAL_WEAPON_SPEED,
             life_state_names: Vec::new(),
             life_state_profiles: Vec::new(),
             life_state_table_revision: 0,
             environment,
         }
+    }
+
+    /// Name the pawn's own quick-melee weapon and give every one it carries. See
+    /// [`Self::quick_melee`] and [`Self::quick_weapons`].
+    pub fn with_quick_melee(
+        mut self,
+        own: Option<String>,
+        mut weapons: Vec<WieldableTuningPayload>,
+    ) -> Self {
+        for weapon in &mut weapons {
+            weapon.strip_local_presentation();
+        }
+        self.quick_melee = own;
+        self.quick_weapons = weapons;
+        self
+    }
+
+    /// Every weapon the payload carries, the quick-melee ones last.
+    fn weapons(&self) -> impl Iterator<Item = &WieldableTuningPayload> {
+        self.wieldables.iter().flatten().chain(&self.quick_weapons)
+    }
+
+    /// Every weapon the payload carries, the quick-melee ones last.
+    pub fn weapons_mut(&mut self) -> impl Iterator<Item = &mut WieldableTuningPayload> {
+        self.wieldables
+            .iter_mut()
+            .flatten()
+            .chain(&mut self.quick_weapons)
     }
 
     /// Name the slot the host composed this pawn active with. See
@@ -510,11 +566,17 @@ impl TuningPayload {
         self
     }
 
+    /// Name the speed this pawn swings at. See [`Self::weapon_attack_speed`].
+    pub fn with_weapon_attack_speed(mut self, speed: f32) -> Self {
+        self.weapon_attack_speed = speed;
+        self
+    }
+
     /// Whether `other` carries the same pawn-scoped tuning (movement,
-    /// wieldables and life-state names/profiles/revision), whatever its
-    /// environment, spawn slot or switch speed. A client keeps its live
-    /// descriptor-derived pawn state across an environment-only or speed-only
-    /// change, and across a resend that moves only a slot's host instance or
+    /// wieldables, quick melee and life-state names/profiles/revision),
+    /// whatever its environment, spawn slot or weapon speeds. A client keeps
+    /// its live descriptor-derived pawn state across an environment-only or
+    /// speed-only change, and across a resend that moves only a slot's host instance or
     /// applied mode ([`WieldableTuningPayload::same_tuning`]).
     pub fn same_pawn_tuning(&self, other: &Self) -> bool {
         self.movement == other.movement
@@ -527,6 +589,13 @@ impl TuningPayload {
                     (Some(row), Some(other)) => row.same_tuning(other),
                     _ => false,
                 })
+            && self.quick_melee == other.quick_melee
+            && self.quick_weapons.len() == other.quick_weapons.len()
+            && self
+                .quick_weapons
+                .iter()
+                .zip(&other.quick_weapons)
+                .all(|(row, other)| row.same_tuning(other))
             && self.life_state_names == other.life_state_names
             && self.life_state_profiles == other.life_state_profiles
             && self.life_state_table_revision == other.life_state_table_revision
@@ -545,8 +614,11 @@ impl TuningPayload {
             epoch: TUNING_PAYLOAD_EPOCH,
             movement,
             wieldables,
+            quick_melee: None,
+            quick_weapons: Vec::new(),
             spawn_active_slot: 0,
             weapon_switch_speed: NEUTRAL_WEAPON_SPEED,
+            weapon_attack_speed: NEUTRAL_WEAPON_SPEED,
             life_state_names: Vec::new(),
             life_state_profiles: Vec::new(),
             life_state_table_revision: 0,
@@ -562,9 +634,7 @@ impl TuningPayload {
     }
 
     pub fn placement_for_archetype(&self, archetype: &str) -> Option<&WeaponPlacementDescriptor> {
-        self.wieldables
-            .iter()
-            .flatten()
+        self.weapons()
             .find(|wieldable| wieldable.canonical_name == archetype)
             .map(|wieldable| &wieldable.placement)
     }
@@ -624,12 +694,17 @@ mod tests {
     // A speed-only change must reach the owner without costing it the switch,
     // charge or burst it is in the middle of.
     #[test]
-    fn switch_speed_change_is_a_new_payload_with_the_same_pawn_tuning() {
+    fn weapon_speed_change_is_a_new_payload_with_the_same_pawn_tuning() {
         let before = payload_with(-9.81, &[]);
         assert_eq!(before.weapon_switch_speed, 1.0);
-        let after = before.clone().with_weapon_switch_speed(1.25);
-        assert_ne!(before, after, "host dedupe must resend the change");
-        assert!(before.same_pawn_tuning(&after));
+        assert_eq!(before.weapon_attack_speed, 1.0);
+        for after in [
+            before.clone().with_weapon_switch_speed(1.25),
+            before.clone().with_weapon_attack_speed(1.25),
+        ] {
+            assert_ne!(before, after, "host dedupe must resend the change");
+            assert!(before.same_pawn_tuning(&after));
+        }
     }
 
     #[test]

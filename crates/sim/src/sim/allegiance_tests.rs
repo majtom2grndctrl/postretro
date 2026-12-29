@@ -119,6 +119,7 @@ fn host_hitscan_into(victim_faction: Option<f32>) -> (Landed, usize) {
         component.knockback = Some(KnockbackDescriptor {
             speed: 8.0,
             upward_bias: 0.0,
+            direction: None,
         });
         registry.set_component(weapon, component).unwrap();
         let mut inventory = Inventory::default();
@@ -461,6 +462,7 @@ fn direct_hit(
     let impact = WeaponImpact {
         point: Vec3::ZERO,
         normal: Vec3::Y,
+        direction: Vec3::ZERO,
         target: Some(victim),
         zone: zone.map(str::to_string),
         outcome: ActivationOutcome::Hit(DamagePayload {

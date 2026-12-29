@@ -204,15 +204,17 @@ impl BoundLevel {
             cells: &self.cells,
             directory: &self.directory,
             residency,
+            windows: &[],
             governor: &self.governor,
         }
     }
 
-    /// `worst_cell_demand` through the production input, plus `added` cells.
+    /// The worst cell through the production input, plus `added` cells.
     fn worst_with(&self, added: &[(u32, u32)]) -> WorstDemand {
         let input = BoundCellInput::new(&self.residency, &self.directory).unwrap();
-        worst_cell_demand(
-            &camera_cells(&self.cells),
+        let camera_cells = camera_cells(&self.cells);
+        let layers = cell_layers(
+            &camera_cells,
             |cell, set| {
                 input.cells_of(cell, set);
                 set.extend(
@@ -224,10 +226,11 @@ impl BoundLevel {
             },
             &CellBlocks::new(&self.lightmap, self.cells.cells.len()).unwrap(),
             &pool_demand(&self.lightmap, Some(&self.shadowmask)).unwrap(),
-            LayerPrices::of(&self.lightmap).unwrap(),
             &self.governor,
         )
-        .unwrap()
+        .unwrap();
+        let prices = LayerPrices::of(&self.lightmap).unwrap();
+        WorstDemand::of(&camera_cells, &layers, prices)
     }
 }
 
@@ -885,4 +888,71 @@ fn pool_demand_from_the_section_equals_the_demand_of_its_parsed_indices() {
     );
     assert_eq!(compiled.item_extent(PoolKind::Mask, 1), (4, 4));
     assert_eq!(compiled.items(PoolKind::Mask), vec![0, 1]);
+}
+
+fn seam_window(seam: &[u32], window: &[u32]) -> SeamWindowCells {
+    SeamWindowCells {
+        seam_index: 0,
+        seam: seam.to_vec(),
+        region: seam.to_vec(),
+        window: window.to_vec(),
+    }
+}
+
+fn window_layers_of(
+    level: &BoundLevel,
+    residency: Option<&CellResidencySetSection>,
+    windows: &[SeamWindowCells],
+) -> LightmapPoolBound {
+    resolve_lightmap_pool_bound(LightmapPoolBoundInputs {
+        windows,
+        ..level.inputs(residency)
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_window_bound_is_the_worst_cell_inside_it_and_ignores_a_worse_one_outside() {
+    let level = hand_level();
+    let windows = [seam_window(&[1], &[1, 6]), seam_window(&[1], &[0, 1, 6])];
+    let bound = window_layers_of(&level, Some(&level.residency), &windows);
+    // Camera 6 alone, then camera 0's four quarters and second mask plane too.
+    assert_eq!(bound.windows, [layers(3, 2), layers(4, 3)]);
+    assert_eq!(bound.section, section(4, 4), "the level's own is unchanged");
+}
+
+#[test]
+fn a_window_bound_holds_its_seams_cells_together_where_no_one_cell_needs_as_much() {
+    let level = hand_level();
+    let windows = [seam_window(&[0, 3], &[0, 3]), seam_window(&[0], &[0, 3])];
+    let bound = window_layers_of(&level, Some(&level.residency), &windows);
+    // Cameras 0 and 3 together hold cells 0, 1, 2, 3 and the pin: four full
+    // blocks and a layer of quarters, and mask planes 2 + 1 + 1. Neither holds
+    // more than four lightmap layers alone.
+    assert_eq!(bound.windows, [layers(5, 4), layers(4, 4)]);
+}
+
+#[test]
+fn a_level_that_streams_no_lightmap_bounds_each_window_at_zero() {
+    let windows = [seam_window(&[0], &[0]), seam_window(&[3], &[3])];
+    let level = hand_level();
+    let bound = window_layers_of(&level, None, &windows);
+    assert_eq!(bound.windows, [layers(0, 0); 2]);
+
+    let bare = BoundLevel::new(&[], &[], DEFAULT_LEAD, &[&[(0, 0)]]);
+    let bound = window_layers_of(&bare, Some(&bare.residency), &windows[..1]);
+    assert_eq!(bound.windows, [layers(0, 0)]);
+}
+
+#[test]
+fn a_window_naming_a_cell_no_camera_stands_in_fails_by_name() {
+    let level = hand_level();
+    let error = resolve_lightmap_pool_bound(LightmapPoolBoundInputs {
+        windows: &[seam_window(&[7], &[7])],
+        ..level.inputs(Some(&level.residency))
+    })
+    .err()
+    .expect("cell 7 of 7 is refused")
+    .to_string();
+    assert!(error.contains("names cell 7"), "{error}");
 }

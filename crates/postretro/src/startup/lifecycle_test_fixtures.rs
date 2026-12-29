@@ -224,7 +224,7 @@ pub(crate) fn test_app() -> App {
         pending_teleport_sounds: Vec::new(),
         client_predicted_shots: crate::weapon::ClientPredictedShots::new(),
         client_reload_edges: Default::default(),
-        client_overheat_edge: Default::default(),
+        client_overheat_edges: Default::default(),
         boot_state: BootState::Running,
         splash_frame: 0,
         os_wait_from: None,
@@ -238,6 +238,8 @@ pub(crate) fn test_app() -> App {
         host_spawn_points: Vec::new(),
         level_spawn_points: Vec::new(),
         spawn_poses: Default::default(),
+        #[cfg(all(debug_assertions, feature = "dev-tools"))]
+        sky_preview: None,
         anim_time_scale: 1.0,
         boot_timings: StartupTimings::new(),
         session_boot_config: crate::startup::session::SessionBootConfig::default(),
@@ -260,6 +262,7 @@ pub(crate) fn test_app() -> App {
         last_relevel: None,
         level_load: None,
         level_loads: Default::default(),
+        seam_pools: Default::default(),
         stage_retirements: Default::default(),
         // Tests run the pool at width 2 whatever the machine.
         load_pool: crate::load_pool::EngineLoadPool::with_width(2),
@@ -499,6 +502,7 @@ pub(crate) fn level_world(
         teleporters: Default::default(),
         ghost_links: Default::default(),
         seams: Default::default(),
+        seam_windows: None,
         blocking_volumes: Vec::new(),
         assemblies: Default::default(),
         environment_push_forces: Vec::new(),
@@ -659,7 +663,6 @@ pub(crate) fn install_capture_world(
         &mut app.presentation.light_bridge,
         &mut app.presentation.fog_volume_bridge,
         &mut app.presentation.emissive_volume_bridge,
-        &mut app.presentation.emitter_bridge,
     );
     app.presentation.script_time = 0.0;
     products.first_spawn
@@ -751,6 +754,7 @@ pub(in crate::startup) fn lifecycle_production_source() -> String {
         include_str!("lifecycle_reaction_rebuild.rs"),
         include_str!("lifecycle_spawners.rs"),
         include_str!("lifecycle_world_handles.rs"),
+        include_str!("surface_report.rs"),
     ]
     .concat()
 }

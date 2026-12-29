@@ -32,7 +32,7 @@ impl Fired {
 
 /// By holder and weapon name, so two weapons of one name share their heat.
 /// Kept while the holder exists.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct VisualHeats(HashMap<(EntityId, NameId), Fired>);
 
 impl VisualHeats {

@@ -36,7 +36,8 @@ const memberSteps: SequenceStep[] = [
   ...closets.flatMap((s) => s.fire()),
 ];
 const spawnedTags: ReadonlyArray<string> = closets[0].spawnedTags;
-const emitterRate: number = emitters[0].component.rate;
+const thrown: string = emitters[0].component.particles;
+const rateScale: number = emitters[0].component.rateScale;
 // An emissive member reads its authored range and scripted state.
 const glow = signs[0].component;
 const glowRange: [number, number, number, ReadonlyArray<number>] = [glow.min, glow.max, glow.brightness, glow.color];
@@ -141,7 +142,7 @@ plates[0].on("stay", [reveal]);
 setGravity(getGravity() * 0.5);
 
 void spawnedTags;
-void emitterRate;
+void [thrown, rateScale];
 void glowRange;
 void badBrightness;
 void sorted;

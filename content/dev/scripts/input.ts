@@ -32,6 +32,13 @@ export const devInput: ModInput = {
     }),
     configureCommand("shoot", { label: "Fire", category: "COMBAT", order: 40 }),
     configureCommand("alt_fire", { label: "Alt fire", category: "COMBAT", order: 41 }),
+    configureCommand("quick_melee", {
+      label: "Melee",
+      category: "COMBAT",
+      order: 46,
+      keyboardMouse: [{ input: "KeyV" }],
+      gamepad: [{ input: "right_shoulder" }],
+    }),
     configureCommand("reload", { label: "Reload", category: "COMBAT", order: 42 }),
     configureCommand("use", { label: "Use", category: "COMBAT", order: 43 }),
     configureCommand("drop", { label: "Drop weapon", category: "COMBAT", order: 44 }),
@@ -45,6 +52,8 @@ export const devInput: ModInput = {
       order: 51,
     }),
     configureCommand("toggle_last_wieldable", { label: "Last weapon", category: "WEAPONS", order: 52 }),
+    // The engine puts the next mode on the right shoulder, which melee takes here.
+    configureCommand("cycle_attack_mode_next", { gamepad: [] }),
     configureCommand("nav_confirm", { label: "Select", category: "MENUS", order: 60 }),
     configureCommand("nav_cancel", { label: "Back", category: "MENUS", order: 61 }),
     configureCommand("nav_menu", { label: "Pause", category: "MENUS", order: 62 }),

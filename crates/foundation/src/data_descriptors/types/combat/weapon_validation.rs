@@ -4,6 +4,7 @@ use super::*;
 
 impl WeaponDescriptor {
     pub fn validate(self) -> Result<Self, DescriptorError> {
+        self.validate_melee_shape()?;
         if let Some(knockback) = &self.knockback {
             knockback.validate("components.weapon.knockback")?;
         }
@@ -109,7 +110,8 @@ impl WeaponDescriptor {
                     reason: "`components.weapon.projectile` must be omitted when `components.weapon.resolution` is `hitscan`".to_string(),
                 });
             }
-            (ResolutionMode::Hitscan, None) => {}
+            // `validate_melee_shape` has refused a melee weapon's projectile.
+            (ResolutionMode::Hitscan, None) | (ResolutionMode::Melee, _) => {}
         }
         if let Some(splash) = self.splash.as_ref() {
             validate_splash_descriptor(splash)?;

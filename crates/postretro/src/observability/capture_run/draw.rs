@@ -17,7 +17,7 @@ use crate::capture::{
 };
 use crate::fluid_presentation::{FluidEye, advance_fluid_eye};
 use crate::frame_eye::FrameEye;
-use crate::render::{FirstPersonPass, FrameScene};
+use crate::render::{FirstPersonPass, FrameScene, SpriteCollectionDraw};
 use crate::render_preparation::VisibleRenderPreparation;
 use crate::scene_presentation::{
     CollectInputs, FrameView, PresentationState, PresentationWorld, collect, prepare_view,
@@ -31,12 +31,15 @@ pub(super) struct DrawnView<'a> {
     pub(super) fog_weight: f32,
     /// Whether the view owes nothing to any drawn before it.
     pub(super) fresh: bool,
+    /// Whether it shows a moment between two ticks. What a tick steps by one,
+    /// poses held at a distance and streaming, then stays as the tick left it.
+    pub(super) between_ticks: bool,
     /// Whether to pose the first-person weapon, shown or not.
     pub(super) poses_viewmodel: bool,
     /// Whether the frame shows the weapon. Only one read back can.
     pub(super) first_person: FirstPersonPass,
-    /// Whether a PNG holds the frame. If none does, it is submitted and never
-    /// read.
+    /// Whether a PNG or a video holds the frame. If none does, it is submitted
+    /// and never read.
     pub(super) read_back: bool,
 }
 
@@ -76,6 +79,7 @@ impl CaptureRun {
             resolution: due.frame.resolution,
             fog_weight: settled_fog_weight(eye.camera.eye_position, world),
             fresh,
+            between_ticks: false,
             poses_viewmodel: first_person == FirstPersonPass::Record,
             first_person,
             read_back: true,
@@ -144,12 +148,16 @@ impl CaptureRun {
         let planar = &presentation.planar_render;
         self.renderer
             .set_planar_reflection_view(planar.camera(), planar.visible());
+        // A preload's frames draw the last view's bodies again.
+        self.renderer.hold_pose_history(true);
         self.residency.settle(
             level,
             &mut self.renderer,
             capture_view(camera, &visible, presentation),
             presentation.script_time,
+            drawn.between_ticks,
         )?;
+        self.renderer.hold_pose_history(drawn.between_ticks);
         if drawn.fresh {
             self.renderer.drop_view_history();
         }
@@ -170,10 +178,13 @@ impl CaptureRun {
                 poses_viewmodel: drawn.poses_viewmodel,
             },
             &self.cpu,
-            |renderer, scene| self.residency.before_draws(level, renderer, scene),
+            |renderer, scene| {
+                let residency = &mut self.residency;
+                residency.before_draws(level, renderer, scene, drawn.between_ticks)
+            },
         )?;
-        let particle_collections: Vec<(&str, &[u8])> =
-            presentation.particle_render.iter_collections().collect();
+        let particle_collections: Vec<SpriteCollectionDraw<'_>> =
+            presentation.particle_render.sprite_draws().collect();
         let view = capture_view(camera, &visible, presentation);
         let inputs = CaptureFrameInputs {
             particle_collections: &particle_collections,

@@ -1,17 +1,16 @@
 //! Synchronous effects seam injected into enemy-AI policy during one simulation tick.
 //! See: context/lib/development_guide.md §Workspace · context/lib/entity_model.md §7c
 
-use postretro_entities::components::health::DamageContext;
 use std::cell::RefCell;
 
 use postretro_entities::{
     EntityId, EntityRegistry, EntityTypeDescriptor, FactionRegistry, FactionSentimentState,
-    LiveFriendlyFire,
 };
-use postretro_foundation::DamagePayload;
 use postretro_physics::collision::CollisionWorld;
 
+use crate::emission::WeaponEmission;
 use crate::nav::NavGraph;
+use crate::sim::strike_stage::StrikeWorld;
 use crate::sim::{EnemyProjectilePresentationSpawn, ProjectileSource, spawn_projectile};
 use crate::weapon::ProjectileLaunch;
 
@@ -32,30 +31,45 @@ pub trait AiHost {
         source: ProjectileSource,
     ) -> Option<EntityId>;
 
-    /// Land a contact strike synchronously through the allegiance gate, read
-    /// for `context.attacker`'s faction now, and the contextual health
-    /// chokepoint. Every later host call in this AI batch must observe the
-    /// resulting health and lifecycle state. A strike the row reduces to
-    /// nothing still counts as a fired attack: the swing happens (cooldown,
-    /// count and cue commit) and only its hit is a non-event.
-    fn apply_contact_damage(
-        &mut self,
-        registry: &mut EntityRegistry,
-        target: EntityId,
-        payload: &DamagePayload,
-        context: DamageContext,
-    );
-
-    /// Observe whether `entity` must reject further same-batch AI outcomes.
+    /// Observe whether `entity` takes no further part in this tick's AI.
     ///
     /// Quiescent means depleted health or a committed terminal lifecycle effect;
-    /// it is observable immediately after [`Self::apply_damage`] and after an
-    /// inline impact callback mutates lifecycle state.
+    /// it is observable immediately after a swing's impact callback mutates
+    /// lifecycle state.
     fn is_quiescent(&self, registry: &EntityRegistry, entity: EntityId) -> bool;
 
     /// Complete impact dispatch inline before returning. Any health, despawn,
-    /// recovery, or sentiment writes are visible to the next AI outcome.
+    /// recovery, or sentiment writes are visible to the next swing
+    /// this tick sweeps.
     fn on_impact(&mut self, registry: &mut EntityRegistry);
+
+    /// Some NPC's swing has its hit window open this tick: ask for this tick's
+    /// [`AiStep::Sweep`] once every body has moved.
+    fn open_strikes(&mut self);
+
+    /// An NPC's swing struck this tick, `impact` its cue.
+    fn strike_landed(&mut self, impact: WeaponEmission);
+}
+
+/// One call of the AI runner within a tick.
+pub enum AiStep<'a> {
+    /// The AI stage: every scheduled brain decides and acts.
+    Act(AiTickInputs<'a>),
+    /// Sweep the swings whose window is open against bodies as they stand,
+    /// after steering and the movers' blocking pass. Only on a tick whose
+    /// [`Self::Act`] called [`AiHost::open_strikes`].
+    Sweep(StrikeWorld<'a>),
+}
+
+/// For the test-only duplicate-crate bridge, which cannot name this enum.
+#[cfg(feature = "test-support")]
+impl<'a> AiStep<'a> {
+    pub fn act(self) -> Result<AiTickInputs<'a>, StrikeWorld<'a>> {
+        match self {
+            Self::Act(inputs) => Ok(inputs),
+            Self::Sweep(world) => Err(world),
+        }
+    }
 }
 
 /// Borrowed world data read by one host-side AI tick.
@@ -141,6 +155,7 @@ pub fn ai_stage(
 /// materialized enemy projectiles that require presentation, in commit order;
 /// failed spawn attempts appear in neither collection. Once returned, the host
 /// has completed all synchronous damage and impact work for those outcomes.
+#[derive(Default)]
 pub struct AiTickResult {
     /// Every enemy event this tick, each on its enemy with the descriptor
     /// identity its sounds resolve from.
@@ -173,36 +188,38 @@ impl From<(Vec<postretro_entities::AiEmission>, Vec<(EntityId, String)>)> for Ai
 
 /// Production adapter used by the fixed-tick simulation seam.
 pub struct SimAiHost<'a> {
-    friendly_fire: LiveFriendlyFire<'a>,
     on_impact: &'a mut dyn FnMut(&mut EntityRegistry),
+    strikes_open: bool,
+    strike_impacts: Vec<WeaponEmission>,
 }
 
 impl<'a> SimAiHost<'a> {
-    fn from_callback(
-        friendly_fire: LiveFriendlyFire<'a>,
-        on_impact: &'a mut impl FnMut(&mut EntityRegistry),
-    ) -> Self {
+    fn from_callback(on_impact: &'a mut impl FnMut(&mut EntityRegistry)) -> Self {
         Self {
-            friendly_fire,
             on_impact,
+            strikes_open: false,
+            strike_impacts: Vec::new(),
         }
     }
 
-    /// `friendly_fire` is the tick's table, which contact strikes read.
+    /// Whether this tick's AI left a swing's hit window open.
+    pub fn strikes_open(&self) -> bool {
+        self.strikes_open
+    }
+
+    /// The impact cues of the swings that landed, in the order they did.
+    pub fn into_strike_impacts(self) -> Vec<WeaponEmission> {
+        self.strike_impacts
+    }
+
     #[cfg(feature = "test-support")]
-    pub fn new(
-        friendly_fire: LiveFriendlyFire<'a>,
-        on_impact: &'a mut impl FnMut(&mut EntityRegistry),
-    ) -> Self {
-        Self::from_callback(friendly_fire, on_impact)
+    pub fn new(on_impact: &'a mut impl FnMut(&mut EntityRegistry)) -> Self {
+        Self::from_callback(on_impact)
     }
 
     #[cfg(not(feature = "test-support"))]
-    pub(crate) fn new(
-        friendly_fire: LiveFriendlyFire<'a>,
-        on_impact: &'a mut impl FnMut(&mut EntityRegistry),
-    ) -> Self {
-        Self::from_callback(friendly_fire, on_impact)
+    pub(crate) fn new(on_impact: &'a mut impl FnMut(&mut EntityRegistry)) -> Self {
+        Self::from_callback(on_impact)
     }
 
     fn invoke_on_impact(&mut self, registry: &mut EntityRegistry) {
@@ -215,10 +232,11 @@ impl<'a> SimAiHost<'a> {
         self.invoke_on_impact(registry);
     }
 
-    /// The tick's table, for the test-only duplicate-crate bridge.
+    /// Forward an open swing, and what one struck, across the same bridge.
     #[cfg(feature = "test-support")]
-    pub fn friendly_fire(&self) -> LiveFriendlyFire<'a> {
-        self.friendly_fire
+    pub fn forward_strikes(&mut self, open: bool, impacts: Vec<WeaponEmission>) {
+        self.strikes_open |= open;
+        self.strike_impacts.extend(impacts);
     }
 }
 
@@ -234,31 +252,19 @@ impl AiHost for SimAiHost<'_> {
         spawn_projectile(registry, owner_pawn, owner_weapon, launch, None, source)
     }
 
-    fn apply_contact_damage(
-        &mut self,
-        registry: &mut EntityRegistry,
-        target: EntityId,
-        payload: &DamagePayload,
-        context: DamageContext,
-    ) {
-        let stamp = context.attacker.and_then(|attacker| {
-            crate::sim::allegiance::AllegianceStamp::current(registry, attacker)
-        });
-        crate::sim::allegiance::apply_gated_damage(
-            registry,
-            self.friendly_fire,
-            stamp,
-            target,
-            payload,
-            context,
-        );
-    }
-
     fn is_quiescent(&self, registry: &EntityRegistry, entity: EntityId) -> bool {
         crate::sim::player_life::ai_is_quiescent(registry, entity)
     }
 
     fn on_impact(&mut self, registry: &mut EntityRegistry) {
         self.invoke_on_impact(registry);
+    }
+
+    fn open_strikes(&mut self) {
+        self.strikes_open = true;
+    }
+
+    fn strike_landed(&mut self, impact: WeaponEmission) {
+        self.strike_impacts.push(impact);
     }
 }

@@ -76,6 +76,8 @@ pub use tick_start::{
 mod blocking_volume_cost_tests;
 #[cfg(test)]
 mod blocking_volume_shot_tests;
+#[cfg(test)]
+mod melee_tests;
 mod mover_blast;
 #[cfg(test)]
 mod mover_shot_tick_tests;
@@ -92,6 +94,10 @@ mod scheduled_tick_tests;
 #[cfg(test)]
 mod see_through_shot_tick_tests;
 pub mod splash;
+pub mod strike_stage;
+#[cfg(test)]
+mod strike_stage_tests;
+pub mod strike_timings;
 pub mod touch;
 #[cfg(test)]
 mod weapon_speed_tests;
@@ -106,7 +112,7 @@ use std::rc::Rc;
 use glam::{EulerRot, Mat4, Vec3};
 
 use crate::agent_steering;
-use crate::ai_host::{AiTickInputs, AiTickResult, SimAiHost};
+use crate::ai_host::{AiStep, AiTickInputs, AiTickResult, SimAiHost};
 use crate::collision::moving::{
     CombinedCollisionWorld, MoverCollider, MoverPoseSource, cast_ray_combined,
 };
@@ -183,6 +189,8 @@ pub struct SimCommand {
     pub fire_button: FireButtonState,
     pub reload: bool,
     pub secondary_button: FireButtonState,
+    /// `quick_melee`, which the pawn's quick-melee weapon answers.
+    pub quick_button: FireButtonState,
     /// Attack-mode selector commands pressed for this tick, resolved against
     /// the weapon this tick's fire input reaches.
     pub attack_mode_selector: crate::weapon::mode_selection::AttackModeSelectorInput,
@@ -354,6 +362,19 @@ pub struct RemotePawnCommand {
     /// movement and facing keep `command.movement`. `None` uses the delivering
     /// command's aim.
     pub start_aim: Option<RemoteStartAim>,
+    /// The quick lane's part; `None` for a pawn with no quick-melee weapon.
+    pub quick: Option<RemoteQuickMelee>,
+}
+
+/// What the pawn's quick-melee weapon runs of a remote command, beside the
+/// weapon in hand. Its start leaves the hand's weapon, slot and equip alone.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemoteQuickMelee {
+    pub weapon: EntityId,
+    pub shot_id: Option<ShotId>,
+    pub activation: postretro_foundation::ActivationInput,
+    pub rejected_activation: Option<postretro_foundation::ActivationToken>,
+    pub start_aim: Option<RemoteStartAim>,
 }
 
 /// A client's declared aim, in radians, as one input command carried it.
@@ -371,6 +392,8 @@ pub struct RemoteActivationProgress {
     pub tick: u32,
     pub recovery_ms: f32,
     pub advance: crate::weapon::execution::WeaponActivationAdvance,
+    /// The command's reload press cut what the weapon was running, if anything.
+    pub reload_press_cut: bool,
 }
 
 /// A host-only presentation launch for an accepted connected-client projectile
@@ -588,7 +611,7 @@ pub fn simulate_tick<AiResult>(
     _legacy_active_wieldable: Option<EntityId>,
     anim_time: f64,
     _progress_tracker: &mut ProgressTracker,
-    run_ai: impl FnMut(&mut EntityRegistry, f32, AiTickInputs<'_>, &mut SimAiHost<'_>) -> AiResult,
+    run_ai: impl FnMut(&mut EntityRegistry, f32, AiStep<'_>, &mut SimAiHost<'_>) -> AiResult,
     mover_colliders: &[MoverCollider],
     mover_tick_states: &mut MoverTickStateTable,
     remote_pawn_commands: &[RemotePawnCommand],
@@ -647,8 +670,8 @@ pub use pose_inputs::*;
 mod rider_feet;
 pub use rider_feet::{PresentedMoverPoses, RiderFeet, update_rider_foot_probes};
 pub use tick::*;
-mod wield_pace;
-pub use wield_pace::update_wield_rate_scales;
+mod npc_rate_scales;
+pub use npc_rate_scales::update_npc_rate_scales;
 
 mod host_movement;
 mod movement_overlap;
@@ -783,7 +806,7 @@ pub fn run_death_sweep_with_progress(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::collision::CollisionWorld;
     use crate::kinematic_mover::MoverTickStateTable;
@@ -1071,8 +1094,10 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -1117,8 +1142,10 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {
                 ammo_type: "bullets.light".to_string(),
@@ -1158,6 +1185,7 @@ mod tests {
 
     pub(super) fn sim_command(fire: bool, reload: bool) -> SimCommand {
         SimCommand {
+            quick_button: Default::default(),
             attack_mode_selector: Default::default(),
             attack_mode_press: None,
             assist_held: false,
@@ -1207,7 +1235,7 @@ mod tests {
         (pawn, weapon)
     }
 
-    pub(super) fn trigger_movement() -> PlayerMovementComponent {
+    pub(crate) fn trigger_movement() -> PlayerMovementComponent {
         PlayerMovementComponent::from_descriptor(&PlayerMovementDescriptor {
             sounds: None,
             shared: SlopeParams::footing_only(45.0).into(),
@@ -1924,6 +1952,7 @@ mod tests {
         reload: bool,
     ) -> RemotePawnCommand {
         RemotePawnCommand {
+            quick: None,
             reload_press_tick: None,
             equip: RemoteEquipGate::default(),
             real_command: true,
@@ -3327,6 +3356,7 @@ mod tests {
         let impact = weapon::WeaponImpact {
             point: Vec3::ZERO,
             normal: Vec3::Y,
+            direction: Vec3::ZERO,
             target: Some(target),
             zone: None,
             outcome: weapon::ActivationOutcome::Hit(weapon::DamagePayload {

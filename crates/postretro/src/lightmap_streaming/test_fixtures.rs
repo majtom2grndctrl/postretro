@@ -19,7 +19,7 @@ use postretro_visibility::{VisibilityPath, VisibleCells};
 use super::controller::LightmapResidencyController;
 use super::route::{LightmapCompletion, LightmapReadResult};
 use super::source::{BlockSummary, LightmapBlockSource};
-use crate::streaming::cell_demand::LEAD_UNITS_PER_METRE;
+use crate::streaming::cell_demand::{DemandFrame, LEAD_UNITS_PER_METRE};
 use crate::streaming::cluster_hints::ClusterHints;
 use crate::streaming::load::LoadRank;
 use crate::streaming::read_gate_test_fixture::ReadGate;
@@ -380,6 +380,9 @@ pub(crate) struct Rig {
     pub(crate) controller: LightmapResidencyController,
     pub(crate) requests: Vec<ReadRequest>,
     pub(crate) drain: SharedDrain,
+    /// The main view's cells, once what a frame draws beyond them is an
+    /// optional mirror's.
+    pub(crate) main_view: Option<VisibleCells>,
 }
 
 impl Rig {
@@ -406,6 +409,7 @@ impl Rig {
             controller,
             requests: Vec::new(),
             drain: SharedDrain::default(),
+            main_view: None,
         }
     }
 
@@ -443,9 +447,13 @@ impl Rig {
             controller,
             requests,
             drain,
+            main_view,
             ..
         } = self;
-        let frame = stage.frame(set, camera_cell, path, visible_cells);
+        let frame = DemandFrame {
+            main_view_cells: main_view.as_ref(),
+            ..stage.frame(set, camera_cell, path, visible_cells)
+        };
         if settling {
             controller.update_capture_view(frame);
         } else {

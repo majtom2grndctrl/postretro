@@ -267,7 +267,7 @@ impl Judged<'_> {
                 mover: None,
             };
             // A `checkpoint` may be a script's.
-            if reads == Reads::Seam && !seam || states(maps.read(from.id), &id) {
+            if reads == Reads::Checkpoint && !seam || states(maps.read(from.id), &id) {
                 continue;
             }
             if reads != Reads::Node {

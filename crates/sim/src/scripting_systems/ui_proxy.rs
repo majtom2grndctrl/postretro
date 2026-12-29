@@ -787,8 +787,10 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {
                 ammo_type: "bullets.light".to_string(),
@@ -1532,8 +1534,10 @@ mod tests {
                         viewmodel: None,
                         placement: None,
                         viewmodel_motion: None,
+                        quick_melee: Default::default(),
                         clips: None,
                         glow: None,
+                        impact: None,
                         muzzle_offset: None,
                         resource: None,
                         lower_ms: 0,
@@ -2115,6 +2119,7 @@ mod tests {
         let result = crate::weapon::activation_prediction::advance_predicted_weapon_tick(
             &mut component,
             ActivationCommand {
+                quick: Default::default(),
                 tick,
                 pawn: 1,
                 real_command: true,

@@ -1106,19 +1106,10 @@ mod tests {
     fn emitter_component()
     -> postretro_entities::components::billboard_emitter::BillboardEmitterComponent {
         postretro_entities::components::billboard_emitter::BillboardEmitterComponent {
-            rate: 6.0,
-            burst: None,
-            spread: 0.4,
-            lifetime: 3.0,
-            velocity: [0.0, 0.8, 0.0],
-            buoyancy: 0.2,
-            drag: 0.8,
-            size_over_lifetime: [0.3, 1.5].into(),
-            opacity_over_lifetime: [0.0, 0.8, 0.6, 0.0].into(),
-            color: [1.0, 1.0, 1.0],
-            sprite: "smoke".to_string(),
-            spin_rate: 0.0,
-            spin_animation: None,
+            rate_scale: 0.5,
+            ..postretro_entities::components::billboard_emitter::BillboardEmitterComponent::new(
+                "ventSteam",
+            )
         }
     }
 
@@ -1136,6 +1127,29 @@ mod tests {
                 .unwrap();
             serde_json::from_str(&got).unwrap()
         })
+    }
+
+    #[test]
+    fn world_query_emitter_reads_back_its_effect_and_live_rate_scale() {
+        let _level = LevelDataContext::enter();
+        let ctx = ScriptCtx::new();
+        {
+            let mut reg = ctx.registry.borrow_mut();
+            let emitter = reg.spawn(Transform::default());
+            reg.set_component(emitter, emitter_component()).unwrap();
+        }
+        let r = registry_for(ctx);
+        let rt = rquickjs::Runtime::new().unwrap();
+        let jsctx = rquickjs::Context::full(&rt).unwrap();
+        let got: String = jsctx.with(|qjs| {
+            install_all(&r, &qjs);
+            qjs.eval("JSON.stringify(worldQuery({ component: 'emitter' })[0].component)")
+                .unwrap()
+        });
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&got).unwrap(),
+            serde_json::json!({ "particles": "ventSteam", "rateScale": 0.5 })
+        );
     }
 
     // A light or emitter a spawned NPC carries never appears, even when the

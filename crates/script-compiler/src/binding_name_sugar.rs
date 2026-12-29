@@ -23,8 +23,8 @@ pub(super) fn apply_binding_name_sugar(var: &mut swc_ecma_ast::VarDecl) {
         };
 
         // The arity-keyed definers take one argument fewer than their named
-        // form. The defense, attack-token, attack, stance, attack-mode and
-        // equipment definers end in an object, so arity cannot tell
+        // form. The defense, attack-token, attack, stance, attack-mode, strike
+        // and equipment definers end in an object, so arity cannot tell
         // `(matrix, options)` from `(name, matrix)`; they key on an
         // object-literal first argument instead, and any other first argument
         // is the explicit form. `defineGear` takes only a name, so it is
@@ -44,7 +44,7 @@ pub(super) fn apply_binding_name_sugar(var: &mut swc_ecma_ast::VarDecl) {
                 call.args.is_empty()
                     || (call.args.len() == 1 && first_arg_is_object_literal(&call.args))
             }
-            "defineAttack" | "defineStance" | "defineAttackMode" => {
+            "defineAttack" | "defineStance" | "defineAttackMode" | "defineStrike" => {
                 call.args.len() == 1 && first_arg_is_object_literal(&call.args)
             }
             _ => continue,

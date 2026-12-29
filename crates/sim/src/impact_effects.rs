@@ -69,6 +69,12 @@ pub(crate) enum ImpactEffect {
         template: String,
         value: f32,
     },
+    /// `impact.target.spawnParticles(h)`, by the effect's name. It throws from
+    /// the dispatch's own point, so the policy runtime intercepts it as it does
+    /// `Present`.
+    SpawnParticles {
+        effect: String,
+    },
     /// Owner-addressed store writes resolve their destination seat through the
     /// policy runtime, where the ScriptCtx slot table is available. They must
     /// never reach this registry-only applier.
@@ -124,7 +130,7 @@ pub(crate) fn apply_effect(registry: &mut EntityRegistry, target: EntityId, effe
         ImpactEffect::PlayAnimation { state } => {
             let _ = play_animation(registry, target, state);
         }
-        ImpactEffect::Present { .. } => {
+        ImpactEffect::Present { .. } | ImpactEffect::SpawnParticles { .. } => {
             // Presentation effects are consumed by ImpactPolicyRuntime before
             // this registry-only fallback. Keeping this harmless makes a
             // malformed/manual command degrade rather than panic.

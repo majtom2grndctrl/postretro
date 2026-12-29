@@ -80,11 +80,10 @@ pub fn entity_descriptor_from_lua(
                 let raw: LuaValue = components_table.get("inventory").map_err(lua_err)?;
                 if !matches!(raw, LuaValue::Nil) {
                     let json = conv::lua_to_json(raw).map_err(lua_err)?;
-                    inventory = Some(serde_json::from_value(json).map_err(|e| {
-                        DescriptorError::InvalidShape {
-                            reason: format!("`components.inventory` invalid: {e}"),
-                        }
-                    })?);
+                    inventory = Some(
+                        inventory_from_json(json)
+                            .map_err(|error| in_descriptor(canonical_name.as_deref(), error))?,
+                    );
                 }
             }
             if components_table.contains_key("mesh").map_err(lua_err)? {
@@ -171,13 +170,7 @@ pub fn entity_descriptor_from_lua(
                 let raw: LuaValue = components_table.get("health").map_err(lua_err)?;
                 if !matches!(raw, LuaValue::Nil) {
                     let json = conv::lua_to_json(raw).map_err(lua_err)?;
-                    let descriptor: HealthDescriptor =
-                        serde_json::from_value(json).map_err(|e| {
-                            DescriptorError::InvalidShape {
-                                reason: format!("`components.health` invalid: {e}"),
-                            }
-                        })?;
-                    health = Some(descriptor.validate()?);
+                    health = Some(health_descriptor_from_json(json)?);
                 }
             }
             if components_table.contains_key("ai").map_err(lua_err)? {
@@ -253,18 +246,7 @@ pub fn entity_descriptor_from_lua(
                 let raw: LuaValue = components_table.get("emitter").map_err(lua_err)?;
                 if !matches!(raw, LuaValue::Nil) {
                     let json = conv::lua_to_json(raw).map_err(lua_err)?;
-                    let lit: BillboardEmitterComponentLit =
-                        serde_json::from_value(json).map_err(|e| {
-                            DescriptorError::InvalidShape {
-                                reason: format!("`components.emitter` invalid: {e}"),
-                            }
-                        })?;
-                    let validated =
-                        lit.validate_into()
-                            .map_err(|e| DescriptorError::InvalidShape {
-                                reason: format!("`components.emitter` invalid: {e}"),
-                            })?;
-                    emitter = Some(validated);
+                    emitter = Some(emitter_component_from_json(&json)?);
                 }
             }
         }

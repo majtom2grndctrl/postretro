@@ -19,11 +19,12 @@ pub(in crate::startup::lifecycle) struct RunningFrame {
 /// One Running frame's load-relevant part, in `redraw`'s order: the
 /// retirement poll (every boot state), the request drain, the beside poll
 /// the Running path runs before its input, then the frame itself: its
-/// clocks advance (the simulation's time), its extent commits, its level
-/// streaming step and SH drain run in play (not settling), and it draws
-/// through the offscreen capture. `None` once the frame is not
-/// a Running frame. (The windowed `redraw` itself needs an event loop and a
-/// surface; this is its offscreen stand-in.)
+/// clocks advance (the simulation's time), its extent commits, its pools are
+/// sized for the drawn cell and the fit guard weighs, its level streaming step
+/// and SH drain run in play (not settling), and it draws through the offscreen
+/// capture. `None` once the frame is not a Running frame. (The windowed
+/// `redraw` itself needs an event loop and a surface; this is its offscreen
+/// stand-in.)
 pub(in crate::startup::lifecycle) fn running_frame(
     app: &mut App,
     exit: &TestExit,
@@ -49,6 +50,18 @@ pub(super) fn running_frame_in(
     cells: &VisibleCells,
     beside: Option<&VisibleCells>,
 ) -> Option<RunningFrame> {
+    running_frame_mirrored(app, exit, cells, cells, beside)
+}
+
+/// [`running_frame_in`] with a planar mirror in view: `drawn` is `cells` and
+/// what only the mirror shows, by one list where it shows no more.
+pub(super) fn running_frame_mirrored(
+    app: &mut App,
+    exit: &TestExit,
+    cells: &VisibleCells,
+    drawn: &VisibleCells,
+    beside: Option<&VisibleCells>,
+) -> Option<RunningFrame> {
     app.poll_stage_retirements();
     if super::super::lifecycle_boot_state::boot_state_drains_level_requests(&app.boot_state) {
         app.drain_level_requests();
@@ -64,6 +77,10 @@ pub(super) fn running_frame_in(
         session.scripting.scheduler.begin_frame();
     }
     app.commit_render_extents();
+    app.step_seam_pools(match cells {
+        VisibleCells::Culled(cells) => cells.first().copied().unwrap_or(0),
+        VisibleCells::DrawAll => 0,
+    });
     let cpu = postretro_stage_timing::StageFrame::default();
     let scene_time = app.presentation.script_time;
     let (Some(world), Some(session), Some(renderer)) = (
@@ -78,26 +95,28 @@ pub(super) fn running_frame_in(
         scene_time,
         cpu: &cpu,
     };
-    let level_frame = |set, level, cells, settling| LevelFrame {
+    let mirror_is_optional = app.seam_pools.at_window_size();
+    let level_frame = |set, level, cells, drawn, settling| LevelFrame {
         set,
         level,
         view: StreamingView {
-            visible_cells: cells,
+            visible_cells: drawn,
             main_visible_cells: cells,
-            sh_visible_cells: cells,
+            sh_visible_cells: drawn,
             camera_cell: match cells {
                 VisibleCells::Culled(cells) => cells.first().map(|&cell| cell as usize),
                 VisibleCells::DrawAll => None,
             },
             path: VisibilityPath::PrlPortal { walk_reach: 1 },
+            mirror_is_optional: mirror_is_optional && !settling,
         },
         settling,
     };
-    let mut levels = vec![level_frame(set, world, cells, false)];
+    let mut levels = vec![level_frame(set, world, cells, drawn, false)];
     if let Some(cells) = beside {
         let bundle = app.level_loads.held_bundle().expect("a held bundle");
         let set = bundle.set.expect("the held bundle's set is resident");
-        levels.push(level_frame(set, &bundle.world, cells, true));
+        levels.push(level_frame(set, &bundle.world, cells, cells, true));
     }
     let streaming = session
         .streaming

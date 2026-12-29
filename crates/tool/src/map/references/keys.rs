@@ -23,8 +23,10 @@ pub(crate) enum Reads {
     /// As [`Reads::Destination`], but never one in another copy of a group
     /// around the reference.
     Landmark,
-    /// The `name` of a `level_seam`. One no seam has is a script's own.
+    /// The `name` of a `level_seam`.
     Seam,
+    /// As [`Reads::Seam`], but one no seam has is a script's own.
+    Checkpoint,
     /// The `_tags` of what a trigger's command drives.
     Driven,
     /// The `_tags` of a mover.
@@ -50,7 +52,14 @@ impl Reads {
                 | Self::Destination
                 | Self::Landmark
                 | Self::Seam
+                | Self::Checkpoint
         )
+    }
+
+    /// Whether the key names a seam. Seam names are the whole map's, so none
+    /// is closer than another.
+    pub(crate) fn names_seam(self) -> bool {
+        matches!(self, Self::Seam | Self::Checkpoint)
     }
 
     /// Whether what answers is found by text alone, wherever it stands.
@@ -91,11 +100,12 @@ const ENGINE: &[(&str, &str, Reads)] = &[
     ("trigger_teleport", "target", Reads::Destination),
     ("trigger_teleport", "landmark", Reads::Landmark),
     ("level_seam", "landmark", Reads::Landmark),
+    ("level_seam_prefetch", "seam", Reads::Seam),
     ("ghost_link", "landmark", Reads::Landmark),
     ("ghost_link", "target", Reads::Destination),
     ("ghost_link", "ghost_tags", Reads::Ghosted),
     ("ai_attack_pool", "member_tag", Reads::Member),
-    ("player_spawn", "checkpoint", Reads::Seam),
+    ("player_spawn", "checkpoint", Reads::Checkpoint),
 ];
 
 /// The command whose `command_arg` names a waypoint, in each spelling the

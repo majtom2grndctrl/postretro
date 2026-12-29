@@ -33,6 +33,8 @@ mod shipped_tests;
 #[cfg(test)]
 mod test_fixtures;
 
+#[cfg(all(debug_assertions, feature = "dev-tools"))]
+pub(crate) use preview::SkyPreview;
 pub(crate) use state::{SkyControlCall, SkyControls};
 
 use crate::ghost_links::host_clock_offset;
@@ -41,12 +43,8 @@ use crate::netcode::{NetEndpoint, sky_controls_from_wire};
 impl crate::App {
     /// The installed level's controls, at their start values.
     pub(crate) fn install_level_sky_controls(&mut self) {
-        self.presentation.sky_controls = self
-            .level
-            .as_ref()
-            .and_then(|level| level.sky.as_ref())
-            .map(SkyControls::for_level)
-            .unwrap_or_default();
+        self.presentation.sky_controls =
+            self.level.as_ref().map(SkyControls::of).unwrap_or_default();
         #[cfg(all(debug_assertions, feature = "dev-tools"))]
         preview::install(self);
     }

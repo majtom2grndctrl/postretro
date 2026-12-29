@@ -23,7 +23,7 @@ use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 use postretro_level_format::SectionId;
 use postretro_level_format::lightmap::LightmapBlockIndex;
 use postretro_level_format::shadowmask_atlas::ShadowmaskBlockIndex;
-use postretro_level_loader::{LightmapDrainBatch, LightmapDrainOutcome};
+use postretro_level_loader::{LightmapDrainBatch, LightmapDrainOutcome, LightmapLeft};
 use postretro_render_cpu::lightmap_pool::placeholder_block_table;
 
 use crate::render::residency::{ResidencyAllocation, ResidencyAllocationState, texture_row};
@@ -43,10 +43,11 @@ pub(crate) use postretro_render_cpu::lightmap_pool::StaticPoolPlan;
 pub(crate) use postretro_render_cpu::lightmap_pool::{StaticPool, StreamingPoolPlan};
 #[cfg(test)]
 pub(crate) use postretro_render_cpu::lightmap_pool::{plan_static_pool, plan_streaming_pool};
+pub(crate) use stream::WARM_STAGING_TOTAL_BYTES;
 use stream::{DrainEffects, LightmapDrainWork, LightmapStreamState};
 pub use stream::{
-    LIGHTMAP_DRAIN_TIME_BUDGET, LightmapDrainPhase, LightmapResidencyDrainError,
-    LightmapStreamCounters,
+    LIGHTMAP_DRAIN_TIME_BUDGET, LightmapDrainPhase, LightmapPoolResize, LightmapPoolResizeEnd,
+    LightmapPoolStep, LightmapPoolStepCause, LightmapResidencyDrainError, LightmapStreamCounters,
 };
 pub(crate) use upload::upload_placeholder_shadowmask;
 pub use upload::{atlas_format_filterable, bc6h_irradiance_filterable};
@@ -65,7 +66,9 @@ use upload::{upload_placeholder_direction, upload_placeholder_irradiance};
 /// before any level exists.
 pub struct LightmapResources {
     pub bind_group: wgpu::BindGroup,
-    /// Group 6: the vertex-stage block table.
+    /// Group 6: the vertex-stage block table. A streamed pool's shrink
+    /// replaces it and `bind_group` in one drain, so a pass reads both afresh
+    /// each frame and keeps neither.
     pub block_table_bind_group: wgpu::BindGroup,
     /// Whether the level has a mask pool. Rejected or absent shadowmask data,
     /// and placeholder mode, clear it, and the forward pass then reads no owner
@@ -358,10 +361,13 @@ impl LightmapResources {
         self.stream.as_ref().map(LightmapStreamState::drain_work)
     }
 
-    /// Drop the streamed pools' batches out: no later drain lands any.
-    pub(crate) fn drop_stream_batches(&mut self) {
+    /// Drop the streamed pools' batches out, and what they replaced: no later
+    /// drain lands or releases any. A generation a refused drain swapped in
+    /// binds here, so nothing still reads the one that goes.
+    pub(crate) fn drop_stream_batches(&mut self, device: &GpuDevice) {
         if let Some(stream) = self.stream.as_mut() {
-            stream.drop_batches();
+            let effects = stream.drop_batches();
+            self.bind_replaced(device, effects);
         }
     }
 
@@ -373,6 +379,16 @@ impl LightmapResources {
         if let Some(stream) = self.stream.as_mut() {
             stream.set_landing_policy(policy);
         }
+    }
+
+    /// The streamed pools while they can change size: `None` for a level that
+    /// does not stream, and once its streaming declined.
+    pub(crate) fn resizable_stream(&self) -> Option<&LightmapStreamState> {
+        self.stream.as_ref().filter(|stream| stream.may_resize())
+    }
+
+    pub(crate) fn resizable_stream_mut(&mut self) -> Option<&mut LightmapStreamState> {
+        self.stream.as_mut().filter(|stream| stream.may_resize())
     }
 
     /// Counters of the streamed pool, `None` when the level does not stream.
@@ -408,15 +424,16 @@ impl LightmapResources {
             .map_or_else(Vec::new, |stream| stream.pool_rows(read))
     }
 
-    /// Bytes of both pools' grown-out generations awaiting release.
+    /// Bytes of both pools' replaced generations awaiting release.
     pub(crate) fn retiring_bytes(&self) -> u64 {
         self.stream
             .as_ref()
             .map_or(0, LightmapStreamState::retiring_bytes)
     }
 
-    /// Execute one streamed drain. When either pool grows, group 4 rebinds
-    /// over both pools' live textures and the static meter rows follow them.
+    /// Execute one streamed drain. When either pool's generation is replaced,
+    /// group 4 rebinds over both pools' live textures and the static meter rows
+    /// follow them; group 6 rebinds with it where the block table went too.
     /// Returns whether the byte meter changed. An error carries no flag, but a
     /// retirement the drain released before failing stands, so
     /// [`Self::retiring_bytes`] shows it.
@@ -430,48 +447,69 @@ impl LightmapResources {
             .stream
             .as_mut()
             .ok_or(LightmapResidencyDrainError::NotStreaming)?;
-        let (
-            outcome,
-            DrainEffects {
-                pool_replaced,
-                meter_changed,
-            },
-        ) = stream.drain(device, queue, batch)?;
-        if pool_replaced {
-            self.bind_live_pools(device);
-        }
-        Ok((outcome, meter_changed))
+        let (outcome, effects) = stream.drain(device, queue, batch)?;
+        self.bind_replaced(device, effects);
+        Ok((outcome, effects.meter_changed))
+    }
+
+    /// [`LightmapStreamState::advance_awaited_resize`], bound as a drain's.
+    /// Returns whether the byte meter changed.
+    pub(crate) fn advance_awaited_resize(
+        &mut self,
+        device: &GpuDevice,
+        queue: &crate::render::uploads::UploadQueue,
+        left: LightmapLeft,
+    ) -> Result<bool, LightmapResidencyDrainError> {
+        let Some(stream) = self.resizable_stream_mut() else {
+            return Ok(false);
+        };
+        let effects = stream.advance_awaited_resize(device, queue, left)?;
+        self.bind_replaced(device, effects);
+        Ok(effects.meter_changed)
     }
 
     /// Put streamed pools a drain has reached back as the level's install left
     /// them, in new textures and a new block table. Returns whether it had to:
     /// the meter rows follow. The old textures live until the GPU is done with
-    /// them.
+    /// them. Whatever was asked of the pools' sizes is forgotten either way.
     pub(crate) fn restore_first_generation(
         &mut self,
         device: &GpuDevice,
         writes: &dyn crate::render::queue_writes::QueueWrites,
     ) -> bool {
-        let Some(stream) = self
-            .stream
-            .as_mut()
-            .filter(|stream| !stream.is_as_installed())
-        else {
+        let Some(stream) = self.stream.as_mut() else {
             return false;
         };
+        if stream.is_as_installed() {
+            stream.forget_requests();
+            return false;
+        }
         *stream = stream.rebuilt(device, writes);
-        self.block_table_bind_group =
-            bind_block_table(device, &self.block_table_layout, stream.table());
-        self.bind_live_pools(device);
+        let everything = DrainEffects {
+            pool_replaced: true,
+            table_replaced: true,
+            meter_changed: true,
+        };
+        self.bind_replaced(device, everything);
         true
     }
 
-    /// Bind both streamed pools' live textures in group 4, the static meter
-    /// rows with them.
-    fn bind_live_pools(&mut self, device: &GpuDevice) {
+    /// Rebind what a drain or a restore replaced, all of it before anything
+    /// draws: group 4 over both pools' live textures, their static meter rows
+    /// following, and group 6 over the live block table. A drain that swapped
+    /// and was then refused leaves both groups on what they held, which still
+    /// agrees; the next one that succeeds rebinds both.
+    fn bind_replaced(&mut self, device: &GpuDevice, effects: DrainEffects) {
         let Some(stream) = self.stream.as_ref() else {
             return;
         };
+        if effects.table_replaced {
+            self.block_table_bind_group =
+                bind_block_table(device, &self.block_table_layout, stream.table());
+        }
+        if !effects.pool_replaced {
+            return;
+        }
         let [irradiance_row, direction_row, shadowmask_row] = &mut self.residency;
         refresh_row(irradiance_row, stream.irradiance());
         refresh_row(direction_row, stream.direction());

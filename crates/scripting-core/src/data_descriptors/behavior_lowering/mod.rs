@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 
 use super::DescriptorError;
 
+mod clip_moments;
 mod declarations;
 mod expand;
 mod floor;
@@ -56,7 +57,7 @@ pub(crate) fn lowering_runs() -> usize {
 
 /// Lower an authored `components.behavior` value in place: resolve attack
 /// handles to the names the engine reads, drop rows an explicit `attacks`
-/// list excludes, expand each level's stances and strikes into activities,
+/// list excludes, expand each level's stances and their attacks into activities,
 /// and build the name-keyed `attacks` map from their declarations.
 /// `archetype` names the entity in drop logs.
 pub(crate) fn lower_behavior(
@@ -131,15 +132,18 @@ struct Reference {
 }
 
 impl Lowering {
-    /// Record one attack handle's declaration, with its `weapon` and `mode`
-    /// resolved to names, and the stances it begins and ends in, by
+    /// Record one attack handle's declaration, with its `strike` inline, its
+    /// `weapon` and `mode` resolved to names, and the stances it begins and ends in, by
     /// [`declare_into`]'s equal-copies rule.
     fn declare(
         &mut self,
         handle: &Map<String, Value>,
         path: &str,
     ) -> Result<String, DescriptorError> {
-        let handle = &super::lower_attack_weapon_and_mode(handle, path)?;
+        super::refuse_strike_fields(handle, path)?;
+        let mut handle = super::lower_attack_weapon_and_mode(handle, path)?;
+        super::lower_attack_strike(&mut handle, path)?;
+        let handle = &handle;
         let name = handle_name(handle);
         for field in ["beginningStance", "endingStance"] {
             if let Some(stance) = handle.get(field)
@@ -298,6 +302,9 @@ impl Lowering {
             }
             return Ok(());
         }
+        if let Some(at) = action.get("at").filter(|at| !at.is_null()) {
+            clip_moments::clip_moments(at, &format!("{path}.at"), "")?;
+        }
         let attack_path = format!("{path}.attack");
         match action.get_mut("attack") {
             Some(slot) => self.resolve_reference(slot, &attack_path),
@@ -341,7 +348,7 @@ fn take_attack_list(
     Ok(Some(listed))
 }
 
-/// Expand this envelope's stances and strikes, then each nested envelope's.
+/// Expand this envelope's stances and their attacks, then each nested envelope's.
 /// A nested level may leave through an outer row: the enclosing level's
 /// `"*"` rows to anywhere but the composite holding it (the engine skips a
 /// `"*"` row into the current activity), its rows out of the composite, or an

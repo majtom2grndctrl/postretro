@@ -164,6 +164,7 @@ fn impact_from(target: EntityId, source: Option<EntityId>) -> ImpactDispatch {
         stamp: None,
         producer: DamageProducer::InTick,
         point: None,
+        facing: Default::default(),
     }
 }
 

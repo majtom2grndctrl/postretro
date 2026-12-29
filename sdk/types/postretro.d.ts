@@ -97,42 +97,20 @@ declare module "postretro" {
     components?: EntityTypeComponents;
   };
 
-  /** Engine-managed particle emitter. It creates camera-facing sprite particles; prefer the SDK `emitter()` builder or presets such as `smokeEmitter()` so their defaults and validation are applied. */
-  export type BillboardEmitterComponent = {
-    /** How many particles start each second. Must be a finite number ≥ 0; use 0 to stop the steady stream. A `burst` is separate. */
-    rate: number;
-    /** Optional one-time particle count. The engine emits it once when this component is materialized, then clears it; null means no one-off puff. */
-    burst?: number | null;
-    /** How widely directions vary around `velocity`, in radians. Must be finite and ≥ 0; 0 keeps the exact direction. */
-    spread: number;
-    /** How long every particle remains alive, in seconds. Must be finite and greater than 0; 0.5 means half a second. */
-    lifetime: number;
-    /** Starting particle movement in metres per second. Its x, y, and z values set direction and speed before `spread`; y is up. */
-    velocity: Vec3;
-    /** How gravity affects particles: -1 falls at normal gravity, 0 floats, positive values rise, and values below -1 fall faster. Must be finite. */
-    buoyancy: number;
-    /** How quickly particle movement slows, in 1/seconds. Must be finite and ≥ 0; 0 keeps speed except for gravity. */
-    drag: number;
-    /** One or more finite size multipliers, sampled evenly from particle birth to death. For example, [0.2, 1] grows over time. */
-    size_over_lifetime: ReadonlyArray<number>;
-    /** One or more finite opacity multipliers, sampled evenly from particle birth to death. For example, [1, 0] fades out. */
-    opacity_over_lifetime: ReadonlyArray<number>;
-    /** RGB tint multiplied into every particle. [1, 1, 1] keeps the sprite's normal color; values above 1 are available for intentionally bright HDR tints. */
-    color: Vec3;
-    /** Non-empty sprite or material identifier for the particle image, such as `smoke` or `spark`. */
-    sprite: string;
-    /** Billboard rotation speed in radians per second. 0 does not rotate; positive and negative values turn opposite ways. */
-    spin_rate: number;
-    /** Optional change to `spin_rate` over time. null keeps the chosen spin rate constant. */
-    spin_animation?: SpinAnimation | null;
+  /** Emitter preset attached to `EntityTypeDescriptor.components.emitter`. The entity throws the effect for as long as it is drawn, out of its own top and turning with it. */
+  export type EmitterDescriptor = {
+    /** The effect it throws, as `defineParticles` returns it. */
+    particles: ParticlesHandle;
+    /** Multiplies the `rate` of each of the effect's layers. From 0 to 1000; defaults to 1. At 0 no `rate` throws, and a `burst` still does. */
+    rateScale?: number;
   };
 
-  /** A timed change to a billboard emitter's rotation speed. The engine samples the supplied curve evenly during the duration. */
-  export type SpinAnimation = {
-    /** How long the rotation-speed change lasts, in seconds. Must be finite and greater than 0. */
-    duration: number;
-    /** One or more rotation speeds in radians per second, sampled evenly from the start to the end of `duration`. Positive and negative values turn opposite ways. */
-    rate_curve: ReadonlyArray<number>;
+  /** An emitter as `getMapEntities("emitter")` reads it back. */
+  export type BillboardEmitterComponent = {
+    /** The name of the effect it throws; empty for one that names none. */
+    particles: string;
+    /** What multiplies its effect's rates now: 1 as authored, 0 stopped. */
+    rateScale: number;
   };
 
   /** Per-frame visual state of a sprite as a `sprite_visual` component. Authored by projectile presentation and consumed by the billboard render integration. */
@@ -145,7 +123,7 @@ declare module "postretro" {
     opacity: number;
     /** Billboard rotation in radians for this frame. */
     rotation: number;
-    /** RGB tint applied to the sprite. CPU-side only at this stage; the GPU sprite instance layout has no color channel yet. */
+    /** RGB tint of the sprite. Stored but not drawn. */
     tint: readonly [number, number, number];
   };
 
@@ -304,15 +282,15 @@ declare module "postretro" {
   export type EntityCommonComponents = {
     /** Dynamic-light preset materialized on each spawned instance. */
     light?: LightDescriptor | null;
-    /** Billboard-particle emitter preset materialized on each spawned instance. */
-    emitter?: BillboardEmitterComponent | null;
+    /** Emitter preset materialized on each spawned instance: the effect it throws, and a scale over its rates. */
+    emitter?: EmitterDescriptor | null;
     /** Author-named life states. Players use capability profiles and may define rejoin policy. Brain-bearing NPCs use body profiles. */
     lifeStates?: LifeStatesDescriptor | NpcLifeStatesDescriptor | null;
     /** Pawn-owned ordered wieldable loadout. Input cursor and dwell state are never stored here. */
     inventory?: InventoryDescriptor | null;
     /** Weapon tuning preset. Weapon archetypes are instantiated as wieldable entities when named by `components.inventory.loadout`. */
     weapon?: WeaponDescriptor | null;
-    /** How fast this player or NPC switches and reloads whatever weapon it wields. Valid only beside `movement` or `behavior`; omit for the weapon's authored durations. */
+    /** How fast this player or NPC switches, reloads and swings whatever weapon it wields. Valid only beside `movement` or `behavior`; omit for the weapon's authored durations. */
     weaponSpeed?: WeaponSpeedDescriptor | null;
     /** First-person arms this player shows while the weapon in hand has a grip socket. Valid only beside `movement`. */
     arms?: ArmsDescriptor | null;
@@ -353,7 +331,12 @@ declare module "postretro" {
   export type InventoryDescriptor = {
     /** Ordered references returned by `defineEntity` for descriptors declaring a weapon block. Omission is an empty loadout. */
     loadout?: ReadonlyArray<WeaponEntityDescriptor>;
+    /** This player's own quick melee, which the `quick_melee` command swings unless the weapon in hand names another: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Defaults to the SDK's `fists`. It takes no slot, so no switch, drop or pickup reaches it, and it always runs its default mode. The command has no engine default input: bind `quick_melee` in the mod's `input` block. */
+    quickMelee?: QuickMeleeChoice;
   };
+
+  /** A melee weapon's `defineEntity` value, or `false` for no quick melee. */
+  export type QuickMeleeChoice = WeaponEntityDescriptor | false;
 
   /** Valid values: `press`, `hold`. */
   export type ActivationTrigger =
@@ -369,12 +352,14 @@ declare module "postretro" {
     /** Require an explicit use press while overlapping before touch policy can take the item. */
     | "press";
 
-  /** Valid values: `hitscan`, `projectile`. */
+  /** Valid values: `hitscan`, `projectile`, `melee`. */
   export type ResolutionMode =
     /** Resolve instantly against the world collision ray: surfaces that stop shots, on static geometry and on movers at their current pose. */
     | "hitscan"
     /** Launch a straight-line projectile that resolves contact on a later simulation pass. Without `splash`, contact applies one direct hit; with `splash`, contact anchors radial damage and applies no separate direct hit. */
-    | "projectile";
+    | "projectile"
+    /** Swing strikes from `defineStrike`. Every action the weapon and its modes hold lists strikes in place of shots, and the weapon takes no spread, bloom, `projectile`, `splash` or `muzzleOffset`, and no `pelletCount` above 1. */
+    | "melee";
 
   /** Settings for a projectile that travels in a straight line and hits later. This block is required when the weapon's `resolution` is `projectile`; it controls the projectile itself, not map placement. */
   export type ProjectileDescriptor = {
@@ -394,8 +379,10 @@ declare module "postretro" {
   export type KnockbackDescriptor = {
     /** Added speed in metres/sec. Must be finite in 0..=1000; 0 disables push. */
     speed: number;
-    /** Blend hit travel direction toward world up before normalization. Defaults to 0; finite in 0..=1. A zero or cancelled direction falls back to up. */
+    /** Blend hit travel direction toward world up before normalization. Defaults to 0; finite in 0..=1. A zero or cancelled direction falls back to up. Never beside `direction`. */
     upwardBias?: number;
+    /** Which way to push, relative to where the attacker faces. Defaults to the shot's travel direction, or straight away from the wielder for a strike. Never beside `upwardBias`. */
+    direction?: KnockbackDirection;
   };
 
   /** Radial push using the blast radius and occlusion, independently of damage and selfDamage. */
@@ -434,12 +421,12 @@ declare module "postretro" {
     knockback?: SplashKnockbackDescriptor;
   };
 
-  /** The visible parts of a flying projectile. A body is required; optional trail particles, a travelling light, and a contact flash are cosmetic presentation. */
+  /** The visible parts of a flying projectile. A body is required; an optional particle trail, a travelling light, and a contact flash are cosmetic presentation. */
   export type ProjectileVisual = {
     /** The main thing players see: choose either a camera-facing `sprite` or a rigid 3D `model` by setting its `kind`. */
     body: ProjectileBodyVisual;
-    /** Optional small sprite particles that follow the projectile, such as smoke or sparks. Leave it out when the projectile should have no trail. */
-    trail?: ProjectileTrailVisual;
+    /** Optional effect the projectile throws as it flies, as `defineParticles` returns it. A layer's `"normal"` direction is the back of the flight, and a vector keeps to the world's axes. The projectile's size never scales it. Leave it out when the projectile should have no trail. */
+    trail?: ParticlesHandle;
     /** Optional dynamic point light that travels with the body. It affects nearby surfaces only; it never changes damage or hit detection. */
     light?: ProjectileLight;
     /** Optional stationary point light at a resolved impact. It fades locally and never changes damage or hit detection. */
@@ -456,7 +443,7 @@ declare module "postretro" {
     falloffRange: number;
     /** How the light attenuates with distance. Optional; defaults to `Linear`. `Linear` — bounded attenuation in `[0, 1]`, the default and least likely to bloom. `InverseDistance` — `1/d` falloff. `InverseSquared` — physically-accurate `1/d²` falloff; unbounded near the source so it blooms easily, use with care on fast or close projectiles. */
     falloffModel?: FalloffKind;
-    /** When true, `intensity` is multiplied each frame by the strength the body's `glow` shows, so the light dims and brightens with it. Defaults to false, a steady light. Requires a `model` body that declares `glow`. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model or trail. */
+    /** When true, `intensity` is multiplied each frame by the strength the body's `glow` shows, so the light dims and brightens with it. Defaults to false, a steady light. Requires a `model` body that declares `glow`. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model. */
     followGlow?: boolean;
   };
 
@@ -476,7 +463,7 @@ declare module "postretro" {
 
   /** The settings used when `body.kind` is `sprite`. A sprite is a flat image that always turns to face the camera. */
   export type ProjectileSpriteBodyVisual = {
-    /** The image to draw, as a non-empty path relative to the mod's content textures, such as `projectiles/plasma_blue_orb.png`. Use forward slashes and do not use `..` to go up folders. */
+    /** The sprite to draw: the folder of its numbered frames, as a non-empty path under `textures/`, such as `projectiles/plasma_blue_orb`. Letter case does not matter. Use forward slashes and do not use `..` to go up folders. */
     sprite: string;
     /** The sprite's width and height in metres. The default is `0.35`. Use a finite number greater than 0. */
     size?: number;
@@ -496,7 +483,7 @@ declare module "postretro" {
   export type ProjectileModelBodyVisual = {
     /** The glTF model to draw, as a non-empty path relative to the mod's content, such as `models/projectiles/rocket.gltf`. Use forward slashes and do not use `..` to go up folders. Author the front of the model along local `+Z`; the engine turns that front toward the firing aim. */
     model: string;
-    /** Optional glow of the model's glowing materials, built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Omit it to leave them as authored. Set `light.followGlow` to make the projectile's light follow it. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model or trail. */
+    /** Optional glow of the model's glowing materials, built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Omit it to leave them as authored. Set `light.followGlow` to make the projectile's light follow it. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model. */
     glow?: Glow;
   };
 
@@ -506,44 +493,6 @@ declare module "postretro" {
     | ({ kind: "sprite" } & ProjectileSpriteBodyVisual)
     /** A rigid 3D glTF model that turns to face the direction fired. Use this for a rocket or other shaped projectile. */
     | ({ kind: "model" } & ProjectileModelBodyVisual);
-
-  /** Optional sprite-particle trail that follows a projectile, such as smoke or sparks. It is visual only: changing it never changes the projectile's damage or collision. */
-  export type ProjectileTrailVisual = {
-    /** The image used for every trail particle, as a non-empty path relative to the mod's content textures, such as `smoke_puff/smoke_puff_00.png`. Use forward slashes and do not use `..` to go up folders. */
-    sprite: string;
-    /** How many new particles to make every second. For example, `30` makes about 30 particles per second. The default is `30`; use `0` to stop the continuous trail. Use a finite number of 0 or greater. */
-    rate?: number;
-    /** How long each trail particle stays on screen, in seconds. For example, `0.4` is just under half a second. The default is `0.4`; use a finite number greater than 0. */
-    lifetime?: number;
-    /** An optional one-time number of particles to make when the projectile appears. Use a whole number of 0 or greater, such as `8` for an opening puff. Leave it out when you do not want that one-off burst. */
-    burst?: number | null;
-    /** How much to randomize each particle's starting direction around `velocity`, measured in radians. `0` keeps the exact direction. The default is `0`; use a finite number of 0 or greater. */
-    spread?: number;
-    /** The particle's starting movement as exactly three numbers: `[x, y, z]` metres per second. `x` moves right/left, `y` moves up/down, and `z` moves forward/back in world space. For example, `[0, 0.2, 0]` starts each puff moving upward. A single number is not accepted. The default is `[0, 0, 0]`; all three numbers must be finite. */
-    velocity?: readonly [number, number, number];
-    /** How gravity affects trail particles: `-1` falls normally, `0` floats, positive values rise, and values below `-1` fall faster. The default is `0`; use a finite number. */
-    buoyancy?: number;
-    /** How quickly each particle slows down, in 1/seconds. `0` keeps its starting speed except for gravity; larger numbers make it slow sooner. The default is `0`; use a finite number of 0 or greater. */
-    drag?: number;
-    /** One or more size values in an array, sampled evenly from particle birth to death. For example, `[1, 0]` shrinks a particle to nothing. A single number is not accepted. The default is `[0.2, 0.12, 0]`; every value must be finite. */
-    sizeOverLifetime?: ReadonlyArray<number>;
-    /** One or more transparency values in an array, sampled evenly from particle birth to death. For example, `[1, 0]` fades from fully visible to invisible. A single number is not accepted. The default is `[0.8, 0.45, 0]`; every value must be finite. */
-    opacityOverLifetime?: ReadonlyArray<number>;
-    /** A color multiplier written as exactly three numbers: `[red, green, blue]`. `[1, 1, 1]` means white/no tint and is the default. A single number is not accepted; each number must be finite. This value is stored today but the billboard renderer does not yet apply particle tint visibly. */
-    color?: readonly [number, number, number];
-    /** How quickly each flat particle turns, in radians per second. `0` means no turning; positive and negative values turn in opposite directions. The default is `0`; use a finite number. */
-    spinRate?: number;
-    /** Optional instructions for changing `spinRate` over time. Leave it out to keep a constant rotation speed. */
-    spinAnimation?: ProjectileTrailSpinAnimation;
-  };
-
-  /** A timed change to the rotation speed of each trail particle. The engine moves evenly through the numbers in `rateCurve` over `duration`. */
-  export type ProjectileTrailSpinAnimation = {
-    /** How long the rotation-speed change lasts, in seconds. For example, `0.5` changes it over half a second. Use a finite number greater than 0. */
-    duration: number;
-    /** One or more rotation speeds in an array, in radians per second. The first number is the starting speed and the last is the ending speed; for example, `[0, 8]` speeds up. A single number is not accepted. Positive and negative values turn in opposite directions. */
-    rateCurve: ReadonlyArray<number>;
-  };
 
   /** Valid values: `magazine`, `perShell`. */
   export type ReloadStyle =
@@ -672,6 +621,18 @@ declare module "postretro" {
     easeOut?: number;
   };
 
+  /** The pose the weapon in hand goes to while a quick-melee weapon swings, and the shares of the swing it dips and returns over. It is back up as the swing ends. With neither `positionFromCenter` nor `rotation`, it goes to the weapon's own `lowered` pose. Each ramp lasts at least 0.1 s, up to half the swing. */
+  export type ViewmodelQuickMelee = {
+    /** Optional offset from the weapon's placement, in metres along the camera's axes. Omit fields for 0. */
+    positionFromCenter?: ViewmodelMotionOffset;
+    /** Optional turn about the weapon's own origin, in degrees. Omit fields for 0. */
+    rotation?: ViewmodelMotionRotation;
+    /** Share of the swing the weapon dips over. Range: [0, 0.5]; defaults to 0.3. */
+    easeIn?: number;
+    /** Share of the swing the weapon returns over. Range: [0, 0.5]; defaults to 0.4. */
+    easeOut?: number;
+  };
+
   /** How far the weapon trails the player's look, swinging about the camera. */
   export type ViewmodelLookLag = {
     /** Largest sideways trail in degrees. Range: [0, 90]; defaults to 0. */
@@ -720,6 +681,9 @@ declare module "postretro" {
   /** The vault shares, or `false` to keep the weapon up through a vault. */
   export type ViewmodelVaultGroup = ViewmodelVaultShares | false;
 
+  /** The quick-melee dip, or `false` to keep the weapon where it is. */
+  export type ViewmodelQuickMeleeGroup = ViewmodelQuickMelee | false;
+
   /** Look lag, or `false` for none. */
   export type ViewmodelLookLagGroup = ViewmodelLookLag | false;
 
@@ -732,12 +696,14 @@ declare module "postretro" {
   /** Idle drift, or `false` for none. */
   export type ViewmodelIdleDriftGroup = ViewmodelIdleDrift | false;
 
-  /** How the first-person weapon moves, built with `defineViewmodelMotion`. Every group is optional and resolves on its own, replacing the next tier's group whole: per-instance (future) > weapon `viewmodelMotion` > character (future) > mod `defaultViewmodelMotion` > engine. Omit a group to inherit it; set it to `false` to turn its motion off. The engine lowers the weapon on a switch, and on a vault that blocks fire, and leaves every other group off. Presentation only: no group changes when a weapon may fire. Unknown keys reject content at every level. */
+  /** How the first-person weapon moves, built with `defineViewmodelMotion`. Every group is optional and resolves on its own, replacing the next tier's group whole: per-instance (future) > weapon `viewmodelMotion` > character (future) > mod `defaultViewmodelMotion` > engine. Omit a group to inherit it; set it to `false` to turn its motion off. The engine lowers the weapon on a switch, on a vault that blocks fire and beside a quick-melee swing, and leaves every other group off. Presentation only: no group changes when a weapon may fire. Unknown keys reject content at every level. */
   export type ViewmodelMotionDescriptor = {
     /** The fully lowered pose, reached over the switch's own lower and raise times (`lowerMs` and `raiseMs` divided by the wielder's switch speed) and over the `vault` shares on a vault that blocks fire. The engine default drops the weapon 0.5 m and pitches it -15 degrees. The model swaps while fully lowered, so the pose must take the weapon out of view. */
     lowered?: ViewmodelLoweredGroup;
     /** How a vault that blocks fire times the lower. A vault with `allowFire` true never lowers the weapon. `false` keeps the weapon up through a vault; fire stays blocked. */
     vault?: ViewmodelVaultGroup;
+    /** How this weapon, in hand, makes way for the quick-melee weapon drawn beside it. On in every mod: with no pose of its own it goes to `lowered`. `false` keeps the weapon where it is, as for an off-hand knife beside a pistol. Read from the weapon in hand, never from the one that swings. When the quick-melee weapon has no viewmodel, or has this weapon's own and no clip in it for the strike, this weapon moves only to a pose set here, which shows the blow in place of `fireKick`. A clip in this weapon's own viewmodel moves it alone. */
+    quickMelee?: ViewmodelQuickMeleeGroup;
     /** How far the weapon trails the player's look. Off unless a tier sets it. */
     lookLag?: ViewmodelLookLagGroup;
     /** A kick per accepted shot. Off unless a tier sets it. */
@@ -754,7 +720,7 @@ declare module "postretro" {
   export type ViewClipEvent = {
     /** Sound key under the mod's `sounds/` directory, without its extension. It plays as this weapon's own sounds do, for its wielder alone. In a `reload` entry it replaces the weapon's `reloadStart`, `reloadShell` and `reloadComplete` for the wielder; elsewhere it adds to the weapon's sounds. */
     sound?: string;
-    /** Name of a reaction to run on this player's machine alone, whatever audience its commands name. Only its `playSound`, `rumble`, `flashScreen`, `vignette` and `screenShake` steps run. Non-empty, at most 256 UTF-8 bytes. */
+    /** Name of a reaction to run on this player's machine alone, whatever audience its commands name. Only its `playSound`, `spawnParticles`, `rumble`, `flashScreen`, `vignette` and `screenShake` steps run, and particles leave from the player. Non-empty, at most 256 UTF-8 bytes. */
     emits?: string;
   };
 
@@ -784,9 +750,9 @@ declare module "postretro" {
 
   /** First-person clips by weapon action. An action with no entry keeps the motion layer's procedural stand-in. */
   export type WeaponViewClips = {
-    /** Loops at its own rate while no other entry plays, charging included. It also keeps playing through an action with no entry. */
+    /** Loops at its own rate while no other entry plays, and through a charge that names no clip of its own. It also keeps playing through an action with no entry. */
     idle?: ViewClipEntry;
-    /** Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it. */
+    /** Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it. A strike never plays it: a strike shows its own `view` and `body`. */
     fire?: ViewClipEntry;
     /** Stretches to the reload's length, so the reload ends the clip. A per-shell reload plays it once per shell. */
     reload?: ViewClipEntry;
@@ -798,9 +764,9 @@ declare module "postretro" {
 
   /** Body states by weapon action, played over the wielder's locomotion on player pawns only. */
   export type WeaponBodyClips = {
-    /** Loops at its own rate while no other entry plays, charging included. It also keeps playing through an action with no entry. */
+    /** Loops at its own rate while no other entry plays, and through a charge that names no clip of its own. It also keeps playing through an action with no entry. */
     idle?: BodyClipEntry;
-    /** Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it. */
+    /** Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it. A strike never plays it: a strike shows its own `view` and `body`. */
     fire?: BodyClipEntry;
     /** Stretches to the reload's length, so the reload ends the clip. A per-shell reload plays it once per shell. */
     reload?: BodyClipEntry;
@@ -824,6 +790,65 @@ declare module "postretro" {
     model: string;
     /** Where the arms sit before the offsets the weapon in hand takes. Position uses metres from screen center and rotation uses degrees. Omit it to put the model's origin at the eye; no weapon or mod default placement applies. An edit applies at once on hot reload. */
     placement?: WeaponPlacementDescriptor;
+  };
+
+  /** One swing of a melee weapon, or of an enemy's `strike` attack, declared with `defineStrike`. Only `arc` is required; the weapon supplies the rest. An attack's strike has no weapon, so it also needs `reach` and `damage`. Times count from the start of the swing, in whole milliseconds at an attack speed of 1. Unknown keys are rejected. */
+  export type StrikeOptions = {
+    /** Full angle of the swing in degrees, half to each side of where the wielder faces. Above 0, at most 360. Required. */
+    arc: number;
+    /** How far the swing hits, in metres from the wielder's body. Above 0. Defaults to the weapon's `range`. */
+    reach?: number;
+    /** Damage to each entity the swing hits. At least 0. Defaults to the weapon's `damage`. */
+    damage?: number;
+    /** Damage type of the swing, a handle `defineMod({ damageTypes })` registers. Defaults to the weapon's. */
+    damageType?: DamageType;
+    /** Length of the swing in milliseconds, 0 to 60000. A `hit` span on the `view` clip sets it instead, to the length of the clip. Defaults to the end of `window`; with no `window`, to the length of the `view` clip, else 0. */
+    swingMs?: number;
+    /** When the swing hits. It hits each entity at most once, and must end within `swingMs`. A `hit` span on the `view` clip sets it instead. Defaults to the moment the swing starts. */
+    window?: StrikeSpan;
+    /** When another press starts the next strike of the action. It must not start before `window` ends. Required on every strike but the last; the last strike ignores it. */
+    chain?: StrikeSpan;
+    /** Push on each entity hit, replacing the weapon's `knockback` whole. Defaults to the weapon's. */
+    knockback?: KnockbackDescriptor;
+    /** Multipliers for this strike, each defaulting to 1. */
+    scale?: StrikeScale;
+    /** First-person clip of the swing. An event named `hit` with an `end` on the clip sets `swingMs` and `window`. Without one those numbers time the swing, and with neither number it lasts its clip. */
+    view?: ViewClipEntry;
+    /** Body state of the swing, on player pawns only. */
+    body?: BodyClipEntry;
+  };
+
+  /** Part of a swing, in whole milliseconds from its start. Both are required, from 0 to 60000, and `endMs` must not be less than `startMs`. */
+  export type StrikeSpan = {
+    /** Start of the span. */
+    startMs: number;
+    /** End of the span. */
+    endMs: number;
+  };
+
+  /** Multipliers for one strike, each defaulting to 1. Each is a number or a Number expression that reads only `activation.charge`. */
+  export type StrikeScale = {
+    /** Damage multiplier. 0 to 64. */
+    damage?: NumberValue;
+    /** Reach multiplier. Above 0, at most 64. */
+    reach?: NumberValue;
+    /** Knockback speed multiplier. 0 to 64. */
+    knockbackSpeed?: NumberValue;
+    /** Ammo, heat or cell cost multiplier. Above 0, at most 64; ammo costs round up. */
+    resourceCost?: NumberValue;
+  };
+
+  /** What an action runs: shots and waits, or strikes on a weapon whose `resolution` is `melee`. One action never holds both. */
+  export type WeaponSteps = ReadonlyArray<ActivationStepDescriptor> | ReadonlyArray<Strike>;
+
+  /** Which way a hit pushes, relative to where the attacker faces. Only the direction counts, not the length. Each axis defaults to 0, and at least one must not be 0. */
+  export type KnockbackDirection = {
+    /** Toward the attacker's right. Negative pushes left. */
+    right?: number;
+    /** Straight up. Negative pushes down. */
+    up?: number;
+    /** The way the attacker faces, level with the ground. Negative pulls toward the attacker. */
+    forward?: number;
   };
 
   /** One glow brightness and tint. Unknown keys reject content. */
@@ -973,12 +998,18 @@ declare module "postretro" {
     fullMs: number;
     /** Optional map of what may cut the charge short before its shot fires. Omitted sources interrupt it. */
     interruptedBy?: ChargeInterrupts;
+    /** First-person wind-up: a clip of the weapon's `viewmodel`, stretched to `fullMs`. It holds its last frame until the charge is released or ends; then the strike's or shot's own clip fades in. Omitted, a charging weapon shows its `idle`. A weapon's own action requires `viewmodel` for it; a mode's does not. */
+    view?: ViewClipEntry;
+    /** The same wind-up on a player's body, for other players: a state of the wielder's `mesh.animations`. */
+    body?: BodyClipEntry;
   };
 
-  /** What may cancel a charge that is still charging, keyed by interrupt source. Every key is optional and defaults to true; unknown keys reject content. Only `vault` exists today; more sources (taking damage, NPC interactions) will join this map. Once the charged shot fires, normal rules apply. */
+  /** What may cancel a charge that is still charging, keyed by interrupt source. Every key is optional and defaults to true; unknown keys reject content. More sources (taking damage, NPC interactions) will join this map. Once the charged shot fires, normal rules apply. */
   export type ChargeInterrupts = {
     /** Whether a climb with `movement.vault.allowFire` off cancels the charge. Defaults to true. False keeps it charging through the climb; a release made during the climb fires on the first tick after it, unless the trigger is pressed again first. Death, switching and dropping still cancel it. */
     vault?: boolean;
+    /** Whether the wielder's quick melee cancels the charge and swings. Defaults to true. False keeps the charge and spends the quick-melee press. */
+    quickMelee?: boolean;
   };
 
   /** Action-specific fire and impact sound keys, at most 256 UTF-8 bytes each. Each authored field overrides its weapon default; omission inherits that default. Uses the originating action for delayed impacts. */
@@ -1034,15 +1065,15 @@ declare module "postretro" {
     /** A positive fixed-tick delay in milliseconds. */
     | ({ kind: "wait" } & ActivationWaitStep);
 
-  /** Bounded primary or secondary action data. At most 64 steps and 16 shots; first/last steps are shots and every pair of shots has a positive wait. One execution owns the weapon; actions share resources and recovery. No callback or runtime repetition is retained. */
+  /** Bounded primary or secondary action data. A shot action has at most 64 steps and 16 shots; its first/last steps are shots and every pair of shots has a positive wait. A melee action has 1 to 16 strikes; each press runs one. One execution owns the weapon; actions share resources and recovery. No callback or runtime repetition is retained. */
   export type WeaponActivationDescriptor = {
     /** Press starts once per fresh edge; hold restarts after execution and recovery while held. Charge requires press. */
     trigger: ActivationTrigger;
-    /** Shared start-gate recovery after each accepted shot, in finite milliseconds [0, 60000]. Zero is allowed; remaining recovery survives completion/cancellation. */
+    /** Shared start-gate recovery after each accepted shot or strike, in finite milliseconds [0, 60000]. Zero is allowed; remaining recovery survives completion/cancellation. */
     recoveryMs: number;
-    /** Closed shot/wait program: at most 64 steps, 16 shots, first and last shots, positive waits between shots, and at most 60 seconds of quantized waits. */
-    steps: ReadonlyArray<ActivationStepDescriptor>;
-    /** Optional charge timing for press only. minMs may be 0 and must be <= fullMs; fullMs is positive and <= 60000. */
+    /** Strike handles from `defineStrike`, 1 to 16, on a melee weapon; more than one is a combo. On any other weapon, a closed shot/wait program: at most 64 steps, 16 shots, first and last shots, positive waits between shots, and at most 60 seconds of quantized waits. */
+    steps: WeaponSteps;
+    /** Optional charge timing and wind-up clips, for press only. minMs may be 0 and must be <= fullMs; fullMs is positive and <= 60000. */
     charge?: ActivationCharge;
     /** Optional per-action fire/impact overrides of weapon defaults. */
     sounds?: ActivationSounds;
@@ -1052,13 +1083,13 @@ declare module "postretro" {
 
   /** Authored weapon component preset. Descriptor-owned tuning data; maps do not override these params. Spawn-time player equip materializes a separate wieldable instance entity from this descriptor. */
   export type WeaponDescriptor = {
-    /** Optional direct-hit push. Applies per hitscan pellet or projectile entity contact, independently of damage. Composes with splash.knockback when both are authored. */
+    /** Optional direct-hit push. Applies per hitscan pellet, projectile entity contact or entity a strike hits, independently of damage. Composes with splash.knockback when both are authored. */
     knockback?: KnockbackDescriptor;
-    /** Base weapon damage. Hitscan shells apply it per pellet; direct projectiles apply it on contact; splash applies it at the blast center before distance falloff. Must be finite and ≥ 0. */
+    /** Base weapon damage. Hitscan shells apply it per pellet; direct projectiles apply it on contact; splash applies it at the blast center before distance falloff; a strike applies it to each entity it hits unless it sets its own. Must be finite and ≥ 0. */
     damage: number;
     /** Optional damage type this weapon deals, a handle `defineMod({ damageTypes })` registers. Omit to deal the mod's `defaultDamageType`. Applies to every direct hit and splash. */
     damageType?: DamageType;
-    /** Pellets resolved per hitscan shell. Range: 1..=32; defaults to 1. Projectile weapons require exactly 1. */
+    /** Pellets resolved per hitscan shell. Range: 1..=32; defaults to 1. Projectile and melee weapons require exactly 1. */
     pelletCount?: number;
     /** Uniform-cone half-angle in degrees for each shell's pellets. Range: 0..=45; defaults to 0 (exact aim axis). */
     spreadDegrees?: number;
@@ -1074,17 +1105,17 @@ declare module "postretro" {
     movementSpreadDegrees?: number;
     /** Upward tilt applied to the hitscan spread cone axis. Range: 0..=1; defaults to 0 (no tilt). */
     spreadVerticalBias?: number;
-    /** Maximum hitscan distance in metres, or the second travel cap for a projectile. Must be finite and > 0. */
+    /** Maximum hitscan distance in metres, the second travel cap for a projectile, or the reach of a strike that sets none. Must be finite and > 0. */
     range: number;
-    /** Required primary action. Press/hold trigger, recovery, and bounded shot/wait steps; use activation.shot() and activation.wait(). */
+    /** Required primary action. Press/hold trigger, recovery, and bounded shot/wait steps from activation.shot() and activation.wait(), or strikes from `defineStrike` on a melee weapon. */
     primary: WeaponActivationDescriptor;
     /** Optional alternate-fire action using the same weapon tuning, resource storage, and recovery, or an alt-fire route from `attackMode.cycle()` or `attackMode.select(mode)` that changes the weapon's mode instead. Secondary wins simultaneous fresh starts; both wait until the current execution finishes. A route acts only on a weapon listing two or more modes; a `select` route names a listed mode. */
     secondary?: WeaponSecondary;
-    /** Shot resolution mode. `projectile` requires the descriptor-owned `projectile` block. */
+    /** How the weapon's actions hit. `projectile` requires the descriptor-owned `projectile` block; `melee` takes strikes. */
     resolution: ResolutionMode;
-    /** Required exactly when `resolution` is `projectile`; omit for hitscan. Projectile tuning is descriptor-owned and never an FGD KVP. */
+    /** Required exactly when `resolution` is `projectile`; omit for hitscan and melee. Projectile tuning is descriptor-owned and never an FGD KVP. */
     projectile?: ProjectileDescriptor;
-    /** Optional radial damage applied at projectile impact. It is a peer of `projectile`, not projectile travel tuning, and must be omitted for hitscan weapons; `radius` must be finite and greater than 0. */
+    /** Optional radial damage applied at projectile impact. It is a peer of `projectile`, not projectile travel tuning, and must be omitted for hitscan and melee weapons; `radius` must be finite and greater than 0. */
     splash?: SplashDescriptor;
     /** Optional combat attribution source id for this weapon. Must be non-empty ASCII, at most 64 bytes, and use only [A-Za-z0-9_.:-]. Omit to use the resolved canonical weapon name at spawn. */
     creditSource?: string;
@@ -1116,6 +1147,10 @@ declare module "postretro" {
     defaultMode?: AttackMode;
     /** Optional hold on new starts after a selection changes this weapon's mode, in whole milliseconds, beside recovery. Range: 0..=60000; defaults to 0. */
     modeSwitchMs?: number;
+    /** What the `quick_melee` command swings while a player holds this weapon, in place of the player's own `inventory.quickMelee`: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Omitted, the player's own swings. Any weapon may name one, and weapons that name the same one share its recovery, heat and cell. Not read on a weapon while it swings as quick melee, nor by an NPC. */
+    quickMelee?: QuickMeleeChoice;
+    /** What this weapon's shots do to the effect their target throws: `add` throws one beside it, `replace` one instead of it. Applies to contacts the weapon makes. Optional; omitted, each target throws its own. Presentation only: each peer reads it from its own content. */
+    impact?: WeaponImpact;
   };
 
   /** A weapon's or attack mode's alt-fire: an activation, or a route from `attackMode.cycle()` or `attackMode.select(mode)`. */
@@ -1169,6 +1204,8 @@ declare module "postretro" {
     layers?: ReadonlyArray<DefenseLayerEntry>;
     /** Health's own resistance per damage type, keyed by the type's name: scales that type on health only (the body; entity-wide on an unlayered entity). Each value is a literal in [0, 64] or a Number expression, clamped there. A missing type is ×1. Optional. */
     resist?: { readonly [damageType: string]: NumberValue };
+    /** How this body answers a hit: the effect it throws, by damage type where one differs, or `false` for none. Optional; omitted, the mod's `impact.body`. Presentation only. */
+    impact?: ImpactBlock;
   };
 
   /** One defense layer on a descriptor: the registered layer kind it instances, its capacity and recharge, and its own resistances. Each parameter is a literal or a Number expression over global store values, the entity's own per-entity state and, on the player entity only, its seat's per-owner store values; results clamp into the literal ranges. A layer recharges at `rechargeRate` once `rechargeDelayMs` has passed since the entity's last hit. */
@@ -1191,6 +1228,8 @@ declare module "postretro" {
     switch?: NumberValue;
     /** Reload speed: scales the weapon's `reloadMs`. Defaults to 1. An NPC never reloads, so authoring it beside `behavior` without `movement` warns once per load. */
     reload?: NumberValue;
+    /** Attack speed of a melee weapon: scales a strike's `swingMs`, `window` and `chain`, and the recovery after it. A strike keeps the speed it started at. Defaults to 1. A weapon that shoots ignores it. */
+    attack?: NumberValue;
   };
 
   /** What a behavior activity does with the enemy's movement. Closed vocabulary: the engine owns steering; the activity picks the mode. Valid values: `chaseTarget`, `moveToAnchor`, `moveToLastKnown`, `patrol`, `hold`, `freeze`, `strafe`, `reposition`, `leap`. */
@@ -1229,11 +1268,11 @@ declare module "postretro" {
     minTravel?: number;
   };
 
-  /** An attack handle or a carried weapon to wield. `attack` is an attack handle; the behavior has every attack its actions, marks and rows reference, unless its `attacks` list says otherwise. `wield` is a carried weapon to switch to; it belongs only to an activity's own action and never implies a turn, and it defaults to the `swap` clip event (a silent timer fallback when the clip has none). `at` names a clip event, matching `[A-Za-z_][A-Za-z0-9_]*`; a selector row's `at` rejects at load. On an attack, the attack fires on the tick the activity's clip reaches the event, once per entry, instead of on entry, and `at` implies its turn mark. On a `wield`, the switch still starts on entry and `at` names the clip event that swaps the hand. */
-  export type ActionVerb = { attack: Attack; wield?: never; at?: string } | { wield: WeaponEntityDescriptor; attack?: never; at?: string };
+  /** An attack handle or a carried weapon to wield. `attack` is an attack handle; the behavior has every attack its actions, marks and rows reference, unless its `attacks` list says otherwise. `wield` is a carried weapon to switch to; it belongs only to an activity's own action and never implies a turn, and it defaults to the `swap` clip event (a silent timer fallback when the clip has none). `at` names a clip event, matching `[A-Za-z_][A-Za-z0-9_]*`; a selector row's `at` rejects at load. On an attack, `at` takes one event or a list of them, the attack fires on the tick the activity's clip reaches each, once per entry, instead of on entry, and `at` implies its turn mark. On a `wield`, the switch still starts on entry and `at` names the clip event that swaps the hand. */
+  export type ActionVerb = { attack: Attack; wield?: never; at?: string | readonly string[] } | { wield: WeaponEntityDescriptor; attack?: never; at?: string };
 
-  /** An enemy attack's engine fields, declared with `defineAttack`. A contact attack supplies all three inline combat stats and may name a `damageType` handle. A weapon attack takes the weapon's `defineEntity` value as `weapon`, never its name, and must omit those stats; its effective combat stats resolve later from that descriptor. Its optional `mode`, an attack-mode handle the weapon lists, is the mode it fires; omitted, the weapon's default mode. Positioning fields are valid on either shape. A contact attack's optional `queueRange` (finite, at least `maxRange`, default `maxRange`) is how far out a row into it waits in line and requests its turn; `maxRange` stays how far it hits, and its combat slot (`engagementRadius`, `standoffDistance`) still defaults from `maxRange`. Optional `sound` is a sound key played at the enemy when the attack fires; a weapon attack also plays the weapon's own sounds. Optional `draws` lists the attack tokens the attack draws, each a token handle (cost 1) or the token's `with({ cost })` (`melee.with(...)` in TypeScript, `melee:with(...)` in Luau); omitted, it draws `defaultToken`, and `[]` opts out of the attack budget. At most 8 tokens, each drawn once. */
-  export type AttackParams = { weapon?: never; mode?: never; damage: number; damageType?: DamageType; maxRange: number; queueRange?: number; cooldownMs: number; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] } | { weapon: WeaponEntityDescriptor; mode?: AttackMode; damage?: never; damageType?: never; maxRange?: never; queueRange?: never; cooldownMs?: never; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] };
+  /** An enemy attack's engine fields, declared with `defineAttack`, in one of two forms. A strike attack hits with the enemy's body: `strike` takes a handle from `defineStrike`, which must set `reach` and `damage`, and `cooldownMs` is required, whole milliseconds, 0 or more. Everyone the swing reaches is hit, and a target too far above or below is out of reach. The swing reads no `view`, `body`, `swingMs` or `chain`, since `release` animates it and the behavior's rows chain its attacks. A weapon attack takes the weapon's `defineEntity` value as `weapon`, never its name, and an optional `mode`, an attack-mode handle the weapon lists; omitted, it uses the weapon's default mode. With a projectile weapon it shoots; with a melee weapon it swings the first strike of the weapon's primary action. Optional `queueRange` is how far out a row into the attack waits in line and requests its turn: at least the reach, measured in height too for a strike or a melee weapon; omitted, it is the reach. A weapon that shoots takes none. `engagementRadius` and `standoffDistance` default from the reach. Optional `sound` is a sound key played at the enemy when the attack fires; a weapon attack also plays the weapon's own sounds. Optional `draws` lists the attack tokens the attack draws, each a token handle (cost 1) or the token's `with({ cost })` (`melee.with(...)` in TypeScript, `melee:with(...)` in Luau); omitted, it draws `defaultToken`, and `[]` opts out of the attack budget. At most 8 tokens, each drawn once. */
+  export type AttackParams = { strike: Strike; cooldownMs: number; weapon?: never; mode?: never; queueRange?: number; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] } | { strike?: never; weapon: WeaponEntityDescriptor; mode?: AttackMode; queueRange?: number; cooldownMs?: never; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] };
 
   /** How a patrol route continues when it reaches an endpoint. Valid values: `loop`, `pingPong`. */
   export type PatrolMode =
@@ -1384,7 +1423,7 @@ declare module "postretro" {
     slopes?: SlopesDescriptor;
     /** Optional impulse response. Omit for default scale 1, groundDrag 8, airDrag 0, control 1. */
     knockback?: KnockbackResponse;
-    /** Optional metres; finite and > 0. How far this character's head and chest reach from its centre while it stands and moves. Teammates stop at least 0.3 m past the longer reach of the two, and a player and an NPC at least 0.3 m past the NPC's, never closer than their capsules touch. Set it for a hunched or bulky model, or a player can press into its face. Omitted, or smaller than the capsule's radius (for an NPC, the level's navigation agent's), that radius applies. It changes no hitbox, collision or path. An NPC's contact attack needs a `maxRange` greater than that whole distance to land. */
+    /** Optional metres; finite and > 0. How far this character's head and chest reach from its centre while it stands and moves. Teammates stop at least 0.3 m past the longer reach of the two, and a player and an NPC at least 0.3 m past the NPC's, never closer than their capsules touch. Set it for a hunched or bulky model, or a player can press into its face. Omitted, or smaller than the capsule's radius (for an NPC, the level's navigation agent's), that radius applies. It changes no hitbox, collision or path. An NPC's strike needs a `reach` long enough to touch a player that far away; one too short warns. */
     spacingRadius?: number;
   };
 
@@ -1402,7 +1441,7 @@ declare module "postretro" {
     slopes?: SlopesDescriptor;
     /** Optional impulse response. Omit for default scale 1, groundDrag 8, airDrag 0, control 1. */
     knockback?: KnockbackResponse;
-    /** Optional metres; finite and > 0. How far this character's head and chest reach from its centre while it stands and moves. Teammates stop at least 0.3 m past the longer reach of the two, and a player and an NPC at least 0.3 m past the NPC's, never closer than their capsules touch. Set it for a hunched or bulky model, or a player can press into its face. Omitted, or smaller than the capsule's radius (for an NPC, the level's navigation agent's), that radius applies. It changes no hitbox, collision or path. An NPC's contact attack needs a `maxRange` greater than that whole distance to land. */
+    /** Optional metres; finite and > 0. How far this character's head and chest reach from its centre while it stands and moves. Teammates stop at least 0.3 m past the longer reach of the two, and a player and an NPC at least 0.3 m past the NPC's, never closer than their capsules touch. Set it for a hunched or bulky model, or a player can press into its face. Omitted, or smaller than the capsule's radius (for an NPC, the level's navigation agent's), that radius applies. It changes no hitbox, collision or path. An NPC's strike needs a `reach` long enough to touch a player that far away; one too short warns. */
     spacingRadius?: number;
     /** Optional dash tuning. When omitted, dash is disabled. When present, all of its fields are required. */
     dash?: DashParams;
@@ -1871,6 +1910,12 @@ declare module "postretro" {
     /** Screen-door: an ordered screen-space pattern keeps or discards each ghost pixel, keeping about its presented opacity's share of them, so ghosts read as stippled rather than see-through. */
     | "dither";
 
+  /** Static particle presentation preferences for the entire mod. Never a player option. */
+  export type ParticleRenderProfile = {
+    /** Sprite pixels to one metre of world, for every particle whose layer keeps `pixelLook`. Above 0, at most 4096. Optional; defaults to 32. */
+    pixelsPerMeter?: number;
+  };
+
   /** Static renderer preferences declared once for the entire mod. */
   export type RenderProfile = {
     /** Bloom presentation preferences. Optional; defaults to half-resolution smooth bloom. */
@@ -1881,6 +1926,8 @@ declare module "postretro" {
     specular?: SpecularRenderProfile;
     /** How ghosts are made translucent. Optional; defaults to `"blend"`. An unknown value warns and uses `"blend"`. */
     ghosts?: GhostTransparency;
+    /** Particle presentation preferences. Optional; defaults to 32 sprite pixels per metre. */
+    particles?: ParticleRenderProfile;
   };
 
   /** Static kinematic-mover defaults for the mod. Authored mover `auto_close_ms` values take precedence. */
@@ -1926,7 +1973,7 @@ declare module "postretro" {
     ghost?: AudioGhostProfile;
   };
 
-  /** Stable ID of an engine command that an `input` block can label, show or hide, and bind. The set is engine-closed. Valid values: `move_forward`, `move_back`, `move_left`, `move_right`, `move_up`, `move_down`, `look_x`, `look_y`, `sprint`, `jump`, `dash`, `crouch`, `use`, `assist`, `drop`, `shoot`, `alt_fire`, `reload`, `select_wieldable_1`, `select_wieldable_2`, `select_wieldable_3`, `select_wieldable_4`, `select_wieldable_5`, `select_wieldable_6`, `select_wieldable_7`, `select_wieldable_8`, `select_wieldable_9`, `select_wieldable_10`, `cycle_wieldable_next`, `cycle_wieldable_previous`, `toggle_last_wieldable`, `cycle_attack_mode_next`, `cycle_attack_mode_previous`, `select_attack_mode_1`, `select_attack_mode_2`, `select_attack_mode_3`, `select_attack_mode_4`, `select_attack_mode_5`, `select_attack_mode_6`, `select_attack_mode_7`, `select_attack_mode_8`, `select_attack_mode_9`, `select_attack_mode_10`, `nav_up`, `nav_down`, `nav_left`, `nav_right`, `nav_next`, `nav_prev`, `nav_tab_next`, `nav_tab_prev`, `nav_confirm`, `nav_cancel`, `nav_menu`, `nav_options`, `text_backspace`, `text_space`, `text_commit`. */
+  /** Stable ID of an engine command that an `input` block can label, show or hide, and bind. The set is engine-closed. Valid values: `move_forward`, `move_back`, `move_left`, `move_right`, `move_up`, `move_down`, `look_x`, `look_y`, `sprint`, `jump`, `dash`, `crouch`, `use`, `assist`, `drop`, `shoot`, `alt_fire`, `quick_melee`, `reload`, `select_wieldable_1`, `select_wieldable_2`, `select_wieldable_3`, `select_wieldable_4`, `select_wieldable_5`, `select_wieldable_6`, `select_wieldable_7`, `select_wieldable_8`, `select_wieldable_9`, `select_wieldable_10`, `cycle_wieldable_next`, `cycle_wieldable_previous`, `toggle_last_wieldable`, `cycle_attack_mode_next`, `cycle_attack_mode_previous`, `select_attack_mode_1`, `select_attack_mode_2`, `select_attack_mode_3`, `select_attack_mode_4`, `select_attack_mode_5`, `select_attack_mode_6`, `select_attack_mode_7`, `select_attack_mode_8`, `select_attack_mode_9`, `select_attack_mode_10`, `nav_up`, `nav_down`, `nav_left`, `nav_right`, `nav_next`, `nav_prev`, `nav_tab_next`, `nav_tab_prev`, `nav_confirm`, `nav_cancel`, `nav_menu`, `nav_options`, `text_backspace`, `text_space`, `text_commit`. */
   export type CommandId =
     /** Move forward. Digital; a half-axis stick input carries its magnitude. Accepts `press` or `hold`. */
     | "move_forward"
@@ -1962,6 +2009,8 @@ declare module "postretro" {
     | "shoot"
     /** Secondary fire. Accepts only `press`. Relevant only when a weapon declares a secondary activation or an alt-fire selection route that can change its mode. */
     | "alt_fire"
+    /** Swing the quick melee of the weapon in hand, or else the player's own. Accepts only `press`. Relevant while a player's `inventory.quickMelee` is not `false`, or any weapon's `quickMelee` names a weapon; unbound by default. */
+    | "quick_melee"
     /** Reload. Relevant only when a weapon uses a magazine resource. */
     | "reload"
     /** Select wieldable slot 1. */
@@ -2271,6 +2320,12 @@ declare module "postretro" {
     fluids?: ReadonlyArray<FluidDescriptor>;
     /** Engine-global ghost style declarations, each built with `defineGhostStyle`. Optional. A rejected entry warns and is skipped without rejecting the manifest. A hot reload may add, remove or retune styles. */
     ghostStyles?: ReadonlyArray<GhostStyleDescriptor>;
+    /** Particle effects, each a handle from `defineParticles`. Optional. The engine's own, `defaultParticles`, are always registered and never listed. A malformed entry, or a later duplicate name, warns and is skipped without rejecting the manifest. An effect no list holds draws nothing and warns once. A hot reload may add, remove or retune effects. */
+    particles?: ReadonlyArray<ParticlesHandle>;
+    /** Surfaces, each a handle from `defineSurface`. Optional; the engine's own cover the textures none of these claims. A malformed entry, or a later duplicate name, warns and is skipped without rejecting the manifest. A hot reload may add, remove or retune surfaces. */
+    surfaces?: ReadonlyArray<SurfaceHandle>;
+    /** How a hit is answered where its target names nothing: `surface` for a texture no surface claims, `body` for a body without `health.impact`. Optional; an omitted key keeps the engine's, dust and blood. */
+    impact?: ModImpactDefaults;
     /** Script-registered UI trees (name + `AnchoredTree` + optional `alwaysOn` / `hideBelow`). Optional; malformed entries are logged and skipped without aborting boot. */
     uiTrees?: ReadonlyArray<ModUiTree>;
     /** Passive world-presentation templates. They never participate in modal UI input or focus. */
@@ -2462,6 +2517,7 @@ declare module "postretro" {
       readonly monoAudio: Ref<boolean>;
       readonly mouseSensitivity: Ref<number>;
       readonly musicVolume: Ref<number>;
+      readonly particleQuality: Ref<"low" | "medium" | "high">;
       readonly reduceMotion: Ref<boolean>;
       readonly reflectionQuality: Ref<"off" | "low" | "medium" | "high" | "very_high" | "ultra">;
       readonly renderResolution: Ref<"auto" | "native" | "half" | "third" | "quarter">;
@@ -2792,7 +2848,7 @@ declare module "postretro" {
 
   const reactionBodyScopeBrand: unique symbol;
   export type ReactionBodyScope<S> = { readonly [reactionBodyScopeBrand]?: (scope: S) => void };
-  /** Primitive reaction body: invokes the named Rust primitive. A group command (`npcs(...)`, `players()`) carries `kind` and an optional `tag` filter; a subject-token command (`on.activators`, `on.trigger`, `on.teleporter`, `on.player`) carries `target: "@activators"`, `"@trigger"`, `"@teleporter"` or `"@player"`. A raw descriptor with only a non-empty `tag` resolves over every entity carrying it — the form for fog, emitter and animation primitives (`setFogGlow`, `setEmitterRate`, `setAnimationState`), which have no typed builder. `setAnimationState` on a living enemy is a short flinch, as an impact's `playAnim` is; on a staggered one it does nothing. True system reactions carry neither and enqueue typed engine commands such as `playSound`, `rumble`, `flashScreen`, and the UI-stack reactions. `args` carries the primitive's typed payload (e.g. `{ rate: 0 }` for `setEmitterRate`, `{ sound: "alarm" }` for `playSound`). */
+  /** Primitive reaction body: invokes the named Rust primitive. A group command (`npcs(...)`, `players()`) carries `kind` and an optional `tag` filter; a subject-token command (`on.activators`, `on.trigger`, `on.teleporter`, `on.player`) carries `target: "@activators"`, `"@trigger"`, `"@teleporter"` or `"@player"`. A raw descriptor with only a non-empty `tag` resolves over every entity carrying it — the form for fog, emitter and animation primitives (`setFogGlow`, `setEmitterRate`, `setAnimationState`), which have no typed builder. `setAnimationState` on a living enemy is a short flinch, as an impact's `playAnim` is; on a staggered one it does nothing. True system reactions carry neither and enqueue typed engine commands such as `playSound`, `rumble`, `flashScreen`, and the UI-stack reactions. `args` carries the primitive's typed payload (e.g. `{ scale: 0 }` for `setEmitterRate`, `{ sound: "alarm" }` for `playSound`). */
   export type PrimitiveReactionDescriptor<S = {}> = ReactionBodyScope<S> & {
     primitive: string;
     kind?: GroupKind;
@@ -3068,7 +3124,7 @@ declare module "postretro" {
   export type SeamEventParams = Readonly<{ activators: ActivatorsTarget; seam: SeamTarget }>;
   export type TriggerEventParams = Readonly<{ activators: ActivatorsTarget; trigger: TriggerTarget; occupancy: RuntimeRead }>;
   const emitterTargetBrand: unique symbol;
-  /** Opaque anchor for where the current named gameplay event happened. Legal only as `playSound`'s `at`. */
+  /** Opaque anchor for where the current named gameplay event happened. Legal only as the `at` of `playSound` and `spawnParticles`. */
   export type EmitterTarget = Readonly<{ readonly [emitterTargetBrand]: true }>;
   /** Dispatch values published by a named gameplay event: weapon, reload, impact, enemy, movement and mover events. */
   export type EmitterParams = Readonly<{ emitter: EmitterTarget }>;
@@ -3252,6 +3308,8 @@ declare module "postretro" {
     applyStatus(status: Status): Effect;
     /** Remove every applier's instance of `status` from the target. */
     clearStatus(status: Status): Effect;
+    /** Throw `effect` once where the hit landed, along its normal and direction, on every peer. A hit with no point, as from script damage, throws at the target's body centre, upward. Listed before or after `despawn`, it throws at the same place. */
+    spawnParticles(effect: ParticlesHandle): Effect;
   }
   export interface SourceHandle {
     readonly [sourceBrand]: true;
@@ -3592,41 +3650,122 @@ declare module "postretro" {
   export function defineDamageType(matrix: DamageTypeMatrix, options?: DamageTypeOptions): DamageType;
   export function defineDamageType(name: string, matrix: DamageTypeMatrix, options?: DamageTypeOptions): DamageType;
 
-  /** Input shape for `emitter()`. Required: `lifetime`, `velocity` and `sprite`; other fields fall back to the documented emitter defaults. */
-  export type EmitterProps = {
-    /** Starts this many particles every second. Omit for the default `0`; use `burst` for a one-off puff. Must be finite and ≥ 0. */
-    rate?: number;
-    /** Starts this many particles once, then clears itself. A whole number ≥ 0. */
-    burst?: number;
-    /** Widens particle directions around `velocity`, in radians. Finite and ≥ 0. Default: `0.2`. */
-    spread?: number;
-    /** How long each particle remains alive, in seconds. Finite and > 0. */
-    lifetime: number;
-    /** Starting movement as `[x, y, z]` metres per second (`y` is up). All three numbers finite. */
-    velocity: [number, number, number];
-    /** How gravity affects particles: `-1` falls normally, `0` floats, positive values rise. Default: `0.5`. */
-    buoyancy?: number;
-    /** How quickly motion slows, in 1/seconds. Finite and ≥ 0. Default: `0.5`. */
-    drag?: number;
-    /** Finite size multipliers sampled evenly from birth to death. Default: `[1]`. */
-    size_over_lifetime?: number[];
-    /** Finite opacity multipliers sampled evenly from birth to death. Default: `[1, 1, 0.8, 0]`. */
-    opacity_over_lifetime?: number[];
-    /** RGB tint, each in `[0, 1]`. Default: white. */
-    color?: [number, number, number];
-    /** Non-empty sprite or material name for the particle image, such as `"smoke"` or `"ember"`. */
-    sprite: string;
-    /** Billboard rotation speed in radians per second. Default: `0`. */
-    spin_rate?: number;
+  /** One value for every particle, or a `[min, max]` pair each particle draws its own from, evenly. */
+  export type ParticleRange = number | readonly [min: number, max: number];
+  /** Red, green and blue, each from 0 to 1000. White is `[1, 1, 1]`. */
+  export type ParticleColor = readonly [red: number, green: number, blue: number];
+  /** Every field of a layer but `burst` and `rate`. An omitted number is 0 unless its field says otherwise. Each number has a generous limit; past it the effect is dropped with a warning that names the limit. An `...OverLifetime` curve is 1 to 256 values sampled evenly from birth to death, each multiplying the field it names. */
+  export type ParticleLayerFields = {
+    /** `"additive"` adds its light and never hides what is behind it: sparks, fire, dust. `"cutout"` covers, cut at half alpha: blood, chips, debris. */
+    readonly blend: "additive" | "cutout";
+    /** Sprite collection: a folder under `textures/`, at any depth, holding one frame or many. `"gore/blood_drop"` reads `textures/gore/blood_drop/blood_drop_00.png` and on. */
+    readonly sprite: string;
+    /** How long a particle lives, in milliseconds. Above 0, at most 600000. */
+    readonly lifetimeMs: ParticleRange;
+    /** Holds the whole layer back this many milliseconds. A `[min, max]` pair is drawn once for each throw or emitter. */
+    readonly delayMs?: ParticleRange;
+    /** Ends `rate` this many milliseconds after the delay. Above 0. Omitted, an emitter's `rate` runs on, and a thrown effect's `rate` is skipped with a warning. */
+    readonly durationMs?: number;
+    /** Starts particles across a sphere or a box about the source, filled evenly, in metres. `radius` is the sphere's; `box` is full side lengths along x, y and z. Omitted: a point. */
+    readonly spawnArea?:
+      | { readonly radius: number; readonly box?: never }
+      | { readonly box: readonly [x: number, y: number, z: number]; readonly radius?: never };
+    /** The middle of the cone particles leave in. `"normal"`, the default, is the source's way out: a surface's normal, the top of an emitter's entity, the back of a projectile. `"up"` is the world's. `"shot"` carries on along the shot and `"reflect"` bounces off as it would; with no shot, both are `"normal"`. A non-zero vector follows the axes of the emitter's entity, or the world's for a throw or a trail. */
+    readonly direction?: "normal" | "up" | "shot" | "reflect" | readonly [x: number, y: number, z: number];
+    /** Half-angle of that cone, in degrees, from 0 to 180. 180 is every way. */
+    readonly spreadDegrees?: number;
+    /** Starting speed, in metres per second. At least 0. */
+    readonly speed?: ParticleRange;
+    /** Share of the source's own velocity a particle leaves with: 1 is all of it. */
+    readonly inheritVelocity?: number;
+    /** Multiplies gravity: 1 falls normally, 0 floats, a negative value rises. */
+    readonly gravityScale?: ParticleRange;
+    /** How fast it slows, per second: 1 leaves about a third of its speed after a second. At least 0. */
+    readonly drag?: ParticleRange;
+    /** What a particle does where it meets the world: `"die"`, `"stick"` for the rest of its life, or `{ bounce }`, the share of its speed it keeps, from 0 to 1. Omitted, it passes through. */
+    readonly collide?: "die" | "stick" | { readonly bounce: number };
+    /** Metres across. Above 0. Omitted, the art's own size. */
+    readonly size?: ParticleRange;
+    /** Multiplies `size`. Omitted: flat. */
+    readonly sizeOverLifetime?: readonly number[];
+    /** Starting turn, in degrees. A streak ignores it. */
+    readonly rotationDegrees?: ParticleRange;
+    /** Turn rate, in degrees per second. A negative value turns the other way; a streak ignores it. */
+    readonly spinDegreesPerSecond?: ParticleRange;
+    /** Draws a particle as a streak along its travel, as long as it goes in this many milliseconds. The top of the art leads and the rest trails behind. */
+    readonly stretchMs?: number;
+    /** Which of its sprite's frames a particle shows: all once over its life (`"overLifetime"`, the default), one drawn at spawn (`"random"`), or each in turn, looping, at `fps` a second, above 0 and at most 1000. */
+    readonly frames?: "overLifetime" | "random" | { readonly fps: number };
+    /** Tints the art. Two colours give each particle one shade between them. Omitted: white. */
+    readonly color?: ParticleColor | readonly [from: ParticleColor, to: ParticleColor];
+    /** Multiplies `color`. Omitted: flat. */
+    readonly colorOverLifetime?: readonly ParticleColor[];
+    /** Share of the sprite drawn, from 0 to 1. Particles lose whole pixels as it falls. Omitted: all of it. */
+    readonly opacityOverLifetime?: readonly number[];
+    /** Light of its own, as a multiple of its colour. At least 0; 0 is lit by the level alone. */
+    readonly emissive?: ParticleRange;
+    /** Multiplies `emissive`. Omitted: flat. */
+    readonly emissiveOverLifetime?: readonly number[];
+    /** How far an additive layer brightens toward a light behind it, from 0 (evenly) to 100, on fog's scale. Omitted: the engine's tuned value. */
+    readonly scatterBias?: number;
+    /** Whether particles keep to the world's pixel grid, turn and grow in steps, and fade by whole pixels. Default: `true`. */
+    readonly pixelLook?: boolean;
   };
-  /** Build a `billboard_emitter` component value from `props`, validating them and filling defaults; throws naming the offending field. Use it in a component preset or a status's `presentation.emitter`. */
-  export function emitter(props: EmitterProps): { kind: "billboard_emitter" } & BillboardEmitterComponent;
+  /** One layer of an effect: the particles it throws, how they move and how they look. It needs a `burst`, a `rate` above 0, or both. `burst` is how many leave at once when the delay ends, a whole number or a `[min, max]` pair drawn once for each throw or emitter; `rate` is how many leave each second from then on. */
+  export type ParticleLayer = ParticleLayerFields & (
+    | { readonly burst: ParticleRange; readonly rate?: number }
+    | { readonly burst?: ParticleRange; readonly rate: number }
+  );
+  /** A particle effect from `defineParticles`, or one of `defaultParticles`. Frozen, its `layers` included: copy a layer to change it. */
+  export type ParticlesHandle = {
+    readonly kind: "particles";
+    readonly name: string;
+    readonly layers: readonly ParticleLayer[];
+  };
+  /** The engine's own effects, named `@postretro.sparks` and so on. */
+  export type DefaultParticles = {
+    readonly sparks: ParticlesHandle;
+    readonly dust: ParticlesHandle;
+    readonly chips: ParticlesHandle;
+    readonly blood: ParticlesHandle;
+  };
+  /** One answer to a hit: the effect to throw, or `false` for none. */
+  export type ImpactResponse = { readonly particles: ParticlesHandle | false };
+  /** How a surface or a body answers a hit. `byDamageType` rows are keyed by damage type name, as `resist` is, and answer that type alone; a type with no row takes the block's own `particles`. A row naming an unregistered type is dropped with a warning. */
+  export type ImpactBlock = ImpactResponse & {
+    readonly byDamageType?: { readonly [damageType: string]: ImpactResponse };
+  };
+  /** What a weapon's shots do to the effect their target throws: `add` throws one beside it, on every target; `replace` throws one instead of it, a `byDamageType` row's included. */
+  export type WeaponImpact = {
+    readonly particles:
+      | { readonly add: ParticlesHandle; readonly replace?: never }
+      | { readonly replace: ParticlesHandle; readonly add?: never };
+  };
+  /** The mod's answers for targets that name none of their own: `surface` for a texture no surface claims, `body` for a body without `health.impact`. An omitted one keeps the engine's, dust and blood. */
+  export type ModImpactDefaults = { readonly surface?: ImpactBlock; readonly body?: ImpactBlock };
+  /** What `defineSurface` takes. `textures`: how the names of the textures it covers start, collection folder dropped and letter case ignored; at least one. `impact`: how it answers a hit. */
+  export type SurfaceDeclaration = { readonly textures: readonly string[]; readonly impact: ImpactBlock };
+  /** A declared surface. */
+  export type SurfaceHandle = { readonly kind: "surface"; readonly name: string } & SurfaceDeclaration;
+
+  /** Declare a particle effect: 1 to 64 layers thrown together. List it in `defineMod({ particles: [effect] })`, then name it in an `impact` block, an `emitter` component, a projectile's `trail` or a status's `presentation`, or by its name in a map emitter's `particles` key. A name starting `@postretro.` is the engine's and is refused. A malformed layer drops the whole effect with a warning naming its key path. Copy an effect's `layers` to build another. */
+  export function defineParticles(name: string, layers: readonly ParticleLayer[]): ParticlesHandle;
+  /** The engine's own effects, which every mod has and none lists. Refer to one, or copy its `layers` into an effect of your own; the art is grey and takes its hue from `color`. */
+  export const defaultParticles: DefaultParticles;
+  /** Declare a surface: the textures it covers and how it answers a hit. List it in `defineMod({ surfaces: [surface] })`. A texture belongs to the surface whose entry is the longest start of its name; a mod's beats the engine's at equal length. A malformed surface is dropped with a warning naming its key path. */
+  export function defineSurface(name: string, declaration: SurfaceDeclaration): SurfaceHandle;
+  /** Options for `spawnParticles`. `at` is `on.emitter`, where the reaction's event happened, and required; `audience` picks who sees the throw, as it does for `playSound`. */
+  export type SpawnParticlesOptions = { at: EmitterTarget; audience?: import("postretro/ui").PresentationAudience };
+  /** What `spawnParticles` returns: a system reaction that needs an event with an emitter, and the event its `audience` names. */
+  export type SpawnParticlesBody<O extends SpawnParticlesOptions> = SystemReactionStep<import("postretro/ui").AudienceScope<O["audience"]> & EmitterParams>;
+  /** Throw `effect` once where the reaction's event happened: `at: on.emitter`, which is required. A shot's `impact` event throws at each contact. A system reaction: a body on its own, or a step in a sequence or array body. Without `audience` it reaches whoever `playSound` would. A source that publishes no emitter skips it with a warning. */
+  export function spawnParticles<O extends SpawnParticlesOptions>(effect: ParticlesHandle, options: O): SpawnParticlesBody<O>;
 
   /** How a repeat application by the same applier changes its instance: `"refresh"` resets time left; `"stack"` adds one stack up to `maxStacks`, resets time left, and each tick deals `damage × stacks`. */
   export type StatusStacking = "refresh" | "stack";
-  /** What a status draws on each afflicted entity, on every machine: an `emitter()` that follows the entity while the status is live (never on the local player's own pawn), and a one-shot `tickSound` every `tickMs`. */
+  /** What a status shows on each afflicted entity, on every machine: a `particles` effect thrown from the middle of its body while the status is live (never on the local player's own pawn), and a one-shot `tickSound` every `tickMs`. Its `burst` leaves once, as the status starts. */
   export type StatusPresentation = {
-    readonly emitter?: { kind: "billboard_emitter" } & BillboardEmitterComponent;
+    readonly particles?: ParticlesHandle;
     readonly tickSound?: string;
   };
   /** A status's literal parameters. `damage`: per tick per stack, in [0, 1e6]; `0` makes a marker that never enters the damage chokepoint. `type`: a registered damage type; omitted, ticks deal the mod's `defaultDamageType`. `tickMs` in [1, 60000] and `durationMs` in [`tickMs`, 600000], each rounded up to whole fixed ticks; omit `durationMs` to last until cleared. `maxStacks` a whole number in [1, 64], default 1. Any other key rejects load. */
@@ -3663,6 +3802,8 @@ declare module "postretro" {
   export type AttackTokenRef = { readonly token: AttackToken } & AttackTokenFields;
   /** The SDK's attack token at the default budget: what an attack without `draws` draws. Every mod has it and never lists it in `attackTokens`; a profile may override it. */
   export const defaultToken: AttackToken;
+  /** The engine's own fists: 15 damage at 2 m, one short punch. Every mod has it and never lists it in `entities`. What `inventory.quickMelee` swings when omitted. */
+  export const fists: WeaponEntityDescriptor;
   /** Declare an attack token by its default budget. Omit `name` only in a TypeScript direct top-level binding declaration; scripts-build names it by its binding. Register it with `defineMod({ attackTokens: [token] })`, then draw it from attacks' `draws`. */
   export function defineAttackToken(budget?: AttackTokenBudget): AttackToken;
   export function defineAttackToken(name: string, budget?: AttackTokenBudget): AttackToken;
@@ -3677,11 +3818,11 @@ declare module "postretro" {
   };
   /** A stance handle from `defineStance`. It crosses as `{ kind, name, ...options }`, nested in each attack that names it. */
   export type Stance = { readonly kind: "stance"; readonly name: string } & StanceOptions;
-  /** An attack's strike: its own animation state, an optional `ms` that only holds it longer, the clip event `at` it fires at (`false` fires on entry), an optional `motion` and `speed` multiplier replacing the planted hold (`"leap"` fixes a landing spot the attack's standoff short of the target on entry (or on the first tick with a target) and arrives there by the clip moment, `speed` capping its pace; the spot is ground the enemy's own `slopes` climb, and with no route to it the enemy stands; it never re-aims, so a target that moves off the spot is missed, and it needs a moment, so not `at: false` or a `repeat` above 1), and `repeat`: how many passes of its clip it plays back to back, striking at `at` on each, a whole number from 1 to 8 (default 1). A repeating release plays a looping state, stands still, never fires on entry, and needs a `recover` with its own animation; one turn and one cooldown cover every pass. */
+  /** An attack's release: its own animation state, an optional `ms` that only holds it longer, the clip event `at` it fires at, or a list of them, `hit` when omitted (`false` fires on entry; an event with an `end` is a melee swing's window; each event of a list, in the order the clip plays them, starts the strike anew, so one body can be hit once at each, under one turn), an optional `motion` and `speed` multiplier replacing the planted hold (`"leap"` fixes a landing spot the attack's standoff short of the target on entry (or on the first tick with a target) and arrives there by the clip moment, `speed` capping its pace; the spot is ground the enemy's own `slopes` climb, and with no route to it the enemy stands; it never re-aims, so a target that moves off the spot is missed, and it needs a moment, so not `at: false`, a list of more than one event or a `repeat` above 1), and `repeat`: how many passes of its clip it plays back to back, striking at `at` on each, a whole number from 1 to 8 (default 1). A repeating release plays a looping state, stands still, never fires on entry, and needs a `recover` with its own animation; one turn and one cooldown cover every pass. */
   export type AttackRelease = {
     readonly animation: string;
     readonly ms?: number;
-    readonly at?: string | false;
+    readonly at?: string | readonly string[] | false;
     readonly motion?: "hold" | "chaseTarget" | "strafe" | "reposition" | "leap";
     readonly speed?: number;
     readonly repeat?: number;
@@ -3720,6 +3861,15 @@ declare module "postretro" {
     readonly projectile?: ProjectileDescriptor;
     /** Splash for the mode's projectile shots, a value shaped as a weapon's `splash`. Needs projectile shots: the mode's `projectile`, or a projectile weapon. */
     readonly splash?: SplashDescriptor;
+    /** The pose the weapon rests in while the mode is applied: `idle` alone, in the shapes a weapon's `clips` takes. An omitted one plays the weapon's own idle. On a weapon with no `viewmodel`, `view` does nothing. */
+    readonly clips?: AttackModeClips;
+  };
+  /** An attack mode's own idle pose, by view. Any other action rejects load. */
+  export type AttackModeClips = {
+    /** A clip of the weapon's own `viewmodel`, for the local first-person view. */
+    readonly view?: { readonly idle?: ViewClipEntry };
+    /** A state of the wielder's `mesh.animations`, for its third-person body. */
+    readonly body?: { readonly idle?: BodyClipEntry };
   };
   /** An attack-mode handle from `defineAttackMode`. Its name is its identity game-wide: two declarations of one name are one mode when equal and fail load when they differ. It crosses as `{ kind, name, ...declaration }`. Pass it in a weapon's `modes`, as its `defaultMode`, to `attackMode.select` and as an attack's `mode`. */
   export type AttackMode = { readonly kind: "attackMode"; readonly name: string } & AttackModeDeclaration;
@@ -3741,6 +3891,12 @@ declare module "postretro" {
   /** Declare an attack mode. Omit `name` only in a TypeScript direct top-level binding declaration whose argument is an object literal; scripts-build names it by its binding. A weapon that lists the handle in `modes` offers the mode; no separate registration. Every mode name is nonempty ASCII of at most 64 bytes in `[A-Za-z0-9_.:-]`; a binding name becomes the mode name, so `$burst` fails load at `.name`. */
   export function defineAttackMode(declaration: AttackModeDeclaration): AttackMode;
   export function defineAttackMode(name: string, declaration: AttackModeDeclaration): AttackMode;
+
+  /** A strike handle from `defineStrike`. It crosses as `{ kind, name, ...options }`. List it in the `steps` of a melee weapon's action; one handle may stand in many places, and two strikes may share a name. */
+  export type Strike = { readonly kind: "strike"; readonly name: string } & Readonly<StrikeOptions>;
+  /** Declare a strike, one swing of a melee weapon or of an enemy's `strike` attack. Omit `name` only in a TypeScript direct top-level binding declaration whose argument is an object literal; scripts-build names it by its binding. The name labels the strike in messages. */
+  export function defineStrike(options: StrikeOptions): Strike;
+  export function defineStrike(name: string, options: StrikeOptions): Strike;
 
   /** Lift a number or boolean state ref into the fluent impact-expression algebra. */
   export function read(ref: StateRef<number>): NumberRef;
@@ -3839,7 +3995,7 @@ declare module "postretro" {
   export type WeaponEntityDescriptor = EntityTypeDescriptor & { components: EntityTypeComponents & { weapon: WeaponDescriptor } };
   /** Lowers `components.inventory.loadout` weapon references and `components.mesh.mounts[].item` weapon or gear references to their canonical names after validating each reference by value. Validates each behavior `action.wield` (closed keys, a weapon descriptor, a string `at`); the engine lowers that handle. */
   export function defineEntity<T>(descriptor: T & EntityTypeDescriptor): T;
-  /** Pure identity builder for the mod manifest consumed from the default export. `config.name`, `config.id`, and `config.version` are required. Peers must declare the same id to connect. `id` must match `[A-Za-z0-9_.-]{1,64}`; `:` is not allowed, and the id may not consist entirely of dots. `version` is displayed and never compared; neither field is a security mechanism. Optional arrays include `entities`, `factions`, `sentiment`, `friendlyFire`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`, `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`, `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. `factionSentimentDecay` is an optional non-negative return-to-baseline rate and defaults to zero (hold). `friendlyFireDefaults` holds the `sameFaction` and `crossFaction` rows a pair without its own `friendlyFire` row takes. */
+  /** Pure identity builder for the mod manifest consumed from the default export. `config.name`, `config.id`, and `config.version` are required. Peers must declare the same id to connect. `id` must match `[A-Za-z0-9_.-]{1,64}`; `:` is not allowed, and the id may not consist entirely of dots. `version` is displayed and never compared; neither field is a security mechanism. Optional arrays include `entities`, `factions`, `sentiment`, `friendlyFire`, `fluids`, `ghostStyles`, `particles`, `surfaces`, `maps`, `uiTrees`, `presentationTemplates`, `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`, `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. `factionSentimentDecay` is an optional non-negative return-to-baseline rate and defaults to zero (hold). `friendlyFireDefaults` holds the `sameFaction` and `crossFaction` rows a pair without its own `friendlyFire` row takes. */
   export function defineMod(config: ModManifestInput): ModManifest;
   /** Configure one engine command for `ModInput.commands`: its default bindings on each device class, and its label, category, order and visibility in the controls panel. Pure: returns one entry and registers nothing, so a result that is never listed configures nothing. List order is manifest order; a command listed again replaces its earlier entry in that entry's place, so its conflicts and `order` ties rank from there. */
   export function configureCommand(command: CommandId, settings?: ModInputCommandSettings & { command?: never }): ModInputCommand;
@@ -4061,7 +4217,7 @@ declare module "postretro" {
     readonly damageInActivity: RuntimeGuardNode;
     /** Highest awareness of any candidate, 0 to 1; 1 once it has a target. A guard on a decide reads the value that decide's acquisition check produced (number). */
     readonly awareness: RuntimeGuardNode;
-    /** Attacks held since the currently-evaluated activity was entered, a gun's by a blocked near path, and a gun's or a contact strike's at any distance by a surface on the sightline that passes sight and stops shots, such as glass: a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a landed contact strike ends that attack's hold. Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only (number). */
+    /** Attacks held since the currently-evaluated activity was entered, a gun's by a blocked near path, and a gun's or a swing's at any distance by a surface on the sightline that passes sight and stops shots, such as glass: a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a swing that starts ends that attack's hold. Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only (number). */
     readonly attacksHeldInActivity: RuntimeGuardNode;
   }
 

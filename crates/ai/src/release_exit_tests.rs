@@ -62,7 +62,7 @@ fn damage_at_least(points: f32) -> IrNode {
 fn defaulted_hit() -> ActionVerb {
     ActionVerb::Attack {
         name: SLAM.to_string(),
-        at: Some("hit".to_string()),
+        at: Some("hit".into()),
         at_default: true,
     }
 }
@@ -124,7 +124,7 @@ impl Default for Strike {
             recover_rows: default_recover_rows(),
             hold_ms: 95.0,
             wildcard: Vec::new(),
-            attack: contact_attack(10.0),
+            attack: jab_attack(10.0),
         }
     }
 }
@@ -189,7 +189,7 @@ impl Strike {
 }
 
 /// What one tick left: the active state, the mesh's drawn state, whether a
-/// contact attack hit the player, and the leaves the enemy announced entering.
+/// strike hit the player, and the leaves the enemy announced entering.
 #[derive(Debug)]
 struct Tick {
     state: String,
@@ -472,7 +472,10 @@ fn an_untimed_named_moment_resolves_on_the_entry_tick_and_warns() {
             assert_eq!(first_in(&log, RECOVER), Some(leaves), "{label} {ms:?}");
             capture.assert_logged_once(
                 Level::Warn,
-                &format!("`brute` animation state `{STRIKE}`: clip `{STRIKE}_clip` {problem}"),
+                &format!(
+                    "`brute` animation state `{STRIKE}`: clip `{STRIKE}_clip` {problem}, so \
+                     attack event `hit` cannot time it; the release tries once, on its first tick"
+                ),
             );
             capture.clear();
         }
@@ -486,6 +489,7 @@ fn clip_copy(spec: &ClipSpec) -> ClipSpec {
         duration: spec.duration,
         looping: spec.looping,
         events: spec.events.clone(),
+        spans: spec.spans.clone(),
         resolved: spec.resolved,
     }
 }
@@ -643,7 +647,7 @@ fn a_release_with_no_moment_leaves_after_one_summed_pass_across_restarts() {
     let log = run(&mut scene, enemy, 90, |scene, tick| {
         flip_every_half_second(scene, enemy, tick)
     });
-    assert_eq!(hit_ticks(&log), vec![0], "the contact fires on entry");
+    assert_eq!(hit_ticks(&log), vec![0], "the swing starts on entry");
     assert_eq!(first_in(&log, RECOVER), Some(ticks(1.0) + 1));
 }
 
@@ -1133,6 +1137,7 @@ fn land(scene: &mut Scene, enemy: EntityId, amount: f32) {
             zone: None,
             producer: DamageProducer::InTick,
             point: None,
+            facing: Default::default(),
             attacker_life: None,
             status: None,
             damage_scale: 1.0,
@@ -1248,7 +1253,7 @@ fn a_release_does_not_break_a_wildcard_row_leaves_it_and_flinch_damage_stays_beh
     }
 }
 
-// Sp6 / P18: a charge (a moving release, `speed: 2`, a contact attack with no
+// Sp6 / P18: a charge (a moving release, `speed: 2`, a strike with no
 // `at`) hits on reach once per entry: a target already in reach is hit on the
 // entry tick; one never reached before the later of `ms` and one pass of its
 // clip sees no hit, and the recover, with no action, never fires.
@@ -1321,12 +1326,9 @@ fn a_flinch_before_a_free_release_first_reaches_fires_nothing() {
 #[test]
 fn a_flinch_cancels_a_weapon_burst_in_flight() {
     let shots = |flinch: Option<usize>| {
-        let mut volley = contact_attack(0.0);
-        volley.weapon = Some("enemy.rifle".to_string());
-        (volley.damage, volley.max_range, volley.cooldown_ms) = (None, None, None);
         let strike = Strike {
             release_ms: Some(1490.0),
-            attack: volley,
+            attack: crate::weapon_attack("enemy.rifle"),
             ..Strike::default()
         };
         let (mut scene, enemy) = strike_scene(vec![strike_clip()], &strike, RELEASE);
@@ -1357,12 +1359,9 @@ fn a_flinch_cancels_a_weapon_burst_in_flight() {
 /// A release on `smash_strike` whose attack is a three-shot burst from its
 /// moment, 100 ms apart, held long past it by `ms`.
 fn burst_strike(wildcard: Vec<GuardedRow>) -> Strike {
-    let mut volley = contact_attack(0.0);
-    volley.weapon = Some("enemy.rifle".to_string());
-    (volley.damage, volley.max_range, volley.cooldown_ms) = (None, None, None);
     Strike {
         release_ms: Some(1490.0),
-        attack: volley,
+        attack: crate::weapon_attack("enemy.rifle"),
         wildcard,
         ..Strike::default()
     }

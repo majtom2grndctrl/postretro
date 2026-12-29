@@ -4,6 +4,7 @@
 //! See: context/lib/resource_management.md §5.3 · context/lib/rendering_pipeline.md §7.3a
 
 use postretro_level_format::environment_volumes::EnvironmentVolumeRecord;
+use postretro_level_format::level_load_cost::{LevelLoad, LoadTerm, price_level_load};
 use postretro_level_format::lightmap::IRRADIANCE_FORMAT_RGBA16F;
 use postretro_level_format::reflection_probes::{
     REFLECTION_PROBE_NO_TILE, ReflectionProbeClass, ReflectionProbeClassTiles,
@@ -25,6 +26,7 @@ use crate::render::fluid_reflection_sums_frame_test_fixtures::{
 };
 use crate::render::fluid_surface_frame_test::look_draw;
 use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
+use crate::render::level_load_price_tests::no_assets;
 use crate::render::level_resource_set::PreviousLevelSet;
 use crate::render::reflection_probe_residency::{
     REFLECTION_PROBE_COLOUR, REFLECTION_PROBE_DISTANCE, REFLECTION_PROBE_SHARE_TABLE,
@@ -160,6 +162,20 @@ fn assert_meters(report: &ReflectionProbeResidencyReport, section: &ReflectionPr
         report.total_bytes,
         rows.iter().map(|(_, bytes)| bytes).sum::<u64>()
     );
+    assert_eq!(report.total_bytes, priced(section), "the price of the load");
+}
+
+/// What `level-format` prices `section` at.
+fn priced(section: &ReflectionProbesSection) -> u64 {
+    let mut assets = no_assets();
+    price_level_load(
+        &LevelLoad {
+            reflection_probes: Some(section),
+            ..LevelLoad::default()
+        },
+        &mut assets,
+    )
+    .bytes(LoadTerm::ReflectionProbes)
 }
 
 fn report(renderer: &Renderer) -> ReflectionProbeResidencyReport {
@@ -505,5 +521,12 @@ fn a_stream_pool_allocates_the_tile_bytes_the_build_summary_reports() {
     assert_eq!(
         allocated(REFLECTION_PROBE_COLOUR, REFLECTION_PROBE_DISTANCE),
         probe_pool_tile_bytes(ReflectionProbeClass::Water, water_slots, AUTHORED) as u64
+    );
+    // Its relation is empty, which alone would mean an all-resident level; the
+    // bounds say otherwise.
+    assert_eq!(
+        report.total_bytes,
+        priced(&section),
+        "the price of the load"
     );
 }

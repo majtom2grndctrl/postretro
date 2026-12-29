@@ -377,6 +377,10 @@ const PHANTOM_TICK_BASE: u32 = 50_000;
 
 fn phantom_command(client_tick: u32) -> InputCommand {
     InputCommand {
+        quick_button: postretro_net::wire::WireFireButtonState {
+            pressed: false,
+            active: false,
+        },
         teleport_yaw_stamp: 0.0,
         secondary_button: WireFireButtonState {
             pressed: false,

@@ -101,6 +101,7 @@ fn refused_rows() -> Vec<(Value, &'static str, &'static str, &'static str)> {
     let on_reload = |value: Value| player(json!({ "reload": value }));
     let switch = "components.weaponSpeed.switch";
     let reload = "components.weaponSpeed.reload";
+    let attack = "components.weaponSpeed.attack";
     let less = json!({
         "op": "lt", "a": { "op": "const", "value": 1 }, "b": { "op": "const", "value": 2 },
     });
@@ -181,6 +182,24 @@ fn refused_rows() -> Vec<(Value, &'static str, &'static str, &'static str)> {
             "finite value in [0.1, 10]",
         ),
         (
+            player(json!({ "attack": 0.05 })),
+            "player",
+            attack,
+            "finite value in [0.1, 10]",
+        ),
+        (
+            player(json!({ "attack": input("player.health") })),
+            "player",
+            attack,
+            "engine per-player slot",
+        ),
+        (
+            npc("guard", json!({ "attack": input("stats.hands") })),
+            "guard",
+            attack,
+            "per-owner slot `stats.hands`",
+        ),
+        (
             npc("guard", json!({ "switch": plus_one(input("stats.hands")) })),
             "guard",
             switch,
@@ -221,8 +240,12 @@ fn weapon_speed_refusals_name_descriptor_and_entry() {
             player(json!({
                 "switch": plus_one(input("stats.hands")),
                 "reload": plus_one(input("@state.rage")),
+                "attack": plus_one(input("stats.hands")),
             })),
-            npc("guard", json!({ "switch": input("stats.tempo") })),
+            npc(
+                "guard",
+                json!({ "switch": input("stats.tempo"), "attack": 1.5 }),
+            ),
         ]);
         for (gate, outcome) in both_gates(&ModRoot::new(&accepted, lua)) {
             outcome.unwrap_or_else(|error| panic!("lua={lua} {gate}: {error}"));
@@ -444,7 +467,11 @@ fn weapon_speed_scripting_example_loads_to_the_same_descriptors_in_ts_and_luau()
     ] {
         assert_eq!(
             find(&loaded[0], name).weapon_speed,
-            Some(WeaponSpeedDescriptor { switch, reload }),
+            Some(WeaponSpeedDescriptor {
+                switch,
+                reload,
+                attack: None,
+            }),
             "{name}"
         );
     }

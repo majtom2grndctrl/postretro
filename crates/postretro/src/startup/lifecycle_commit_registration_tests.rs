@@ -4,7 +4,6 @@
 //! See: context/lib/boot_sequence.md §3 · context/lib/networking.md
 
 use postretro_entities::ComponentKind;
-use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
 use postretro_entities::components::light::LightComponent;
 use postretro_entities::presentation_overrides::PresentationComponent;
 use postretro_level_loader::LevelWorld;
@@ -20,7 +19,7 @@ use super::*;
 use crate::netcode::NetEndpoint;
 use crate::startup::settle_hold::SettleHold;
 
-/// The rate `levelLoad` gives the placed lamp.
+/// The rate scale `levelLoad` gives the placed lamp.
 const LEVEL_LOAD_RATE: f32 = 7.0;
 
 /// `furnish`ed world with `reactions`, run on a host with no renderer.
@@ -139,7 +138,7 @@ fn a_level_load_write_replaces_the_captured_placement_override() {
         &mut app,
         vec![serde_json::json!({
             "name": "levelLoad", "primitive": "setEmitterRate", "tag": "lamp",
-            "args": { "rate": LEVEL_LOAD_RATE },
+            "args": { "scale": LEVEL_LOAD_RATE },
         })],
     );
     let recorded_rate = |app: &App| {
@@ -149,7 +148,7 @@ fn a_level_load_write_replaces_the_captured_placement_override() {
             .records
             .values()
             .filter_map(|record| match &record.component {
-                PresentationComponent::Emitter(emitter) => Some(emitter.rate),
+                PresentationComponent::Emitter(emitter) => Some(emitter.rate_scale),
                 _ => None,
             })
             .collect();
@@ -187,16 +186,10 @@ fn a_level_load_write_no_peer_can_take_runs_on_the_host_and_a_joiner_gets_the_pl
         }
     }
     let curve = vec![0.5; KEYS_NO_PEER_TAKES];
-    let reactions = vec![
-        serde_json::json!({
-            "name": "levelLoad", "primitive": "setLightAnimation", "tag": "lamp",
-            "args": { "periodMs": 1000, "brightness": curve },
-        }),
-        serde_json::json!({
-            "name": "levelLoad", "primitive": "setSpinRate", "tag": "lamp",
-            "args": { "animation": { "duration": 1.0, "rate_curve": curve } },
-        }),
-    ];
+    let reactions = vec![serde_json::json!({
+        "name": "levelLoad", "primitive": "setLightAnimation", "tag": "lamp",
+        "args": { "periodMs": 1000, "brightness": curve },
+    })];
     let author_light = |world: &mut LevelWorld| {
         let mut placed = world.map_entities.iter_mut();
         let lamp = placed.find(|entity| entity.classname == LAMP);
@@ -210,7 +203,7 @@ fn a_level_load_write_no_peer_can_take_runs_on_the_host_and_a_joiner_gets_the_pl
     let refused = refused
         .iter()
         .filter(|r| r.message.contains("cannot be encoded"));
-    assert_eq!(refused.count(), 2, "one a write");
+    assert_eq!(refused.count(), 1);
     let ctx = script_ctx(&app);
     let lamp = {
         let registry = ctx.registry.borrow();
@@ -219,13 +212,8 @@ fn a_level_load_write_no_peer_can_take_runs_on_the_host_and_a_joiner_gets_the_pl
             .find(|(id, _)| network_id(&app, *id).is_some())
             .expect("a replicating light");
         let light = registry.get_component::<LightComponent>(lamp).unwrap();
-        let emitter = registry
-            .get_component::<BillboardEmitterComponent>(lamp)
-            .unwrap();
         let brightness = light.animation.as_ref().unwrap().brightness.as_ref();
         assert_eq!(brightness.unwrap().len(), KEYS_NO_PEER_TAKES);
-        let spin = emitter.spin_animation.as_ref().unwrap();
-        assert_eq!(spin.rate_curve.len(), KEYS_NO_PEER_TAKES);
         network_id(&app, lamp).unwrap()
     };
 
@@ -239,8 +227,7 @@ fn a_level_load_write_no_peer_can_take_runs_on_the_host_and_a_joiner_gets_the_pl
     assert_eq!(light.animation, None);
     let emitter = sent.components.iter().find_map(|raw| raw.emitter.as_ref());
     let emitter = emitter.expect("the authored emitter");
-    assert_eq!(emitter.rate, LAMP_RATE);
-    assert_eq!(emitter.spin_animation, None);
+    assert_eq!(emitter.rate_scale, LAMP_RATE);
 }
 
 // `set_relevel_catalog_id` mints a level life per call.

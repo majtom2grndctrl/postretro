@@ -7,6 +7,8 @@ mod drain_bounds;
 mod lightmap_stream;
 mod load_progress;
 mod portal_planes;
+#[cfg(feature = "load-prl")]
+mod priced_load;
 mod prl;
 #[cfg(feature = "load-prl")]
 mod prl_animated_atlas;
@@ -41,6 +43,8 @@ mod prl_probe_depth_tiles;
 mod prl_queries;
 #[cfg(all(test, feature = "load-prl"))]
 mod prl_residency_set_tests;
+#[cfg(feature = "load-prl")]
+mod prl_seam_windows;
 #[cfg(feature = "load-prl")]
 mod prl_seams;
 #[cfg(feature = "load-prl")]

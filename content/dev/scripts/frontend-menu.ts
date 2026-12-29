@@ -287,6 +287,20 @@ export const mapCatalog = defineMapCatalog([
     name: "Seam Pair B",
     tags: ["seam", "test"],
   },
+  // The stress seam pair, too big to hold at once at full size: one seamless
+  // seam, `stress_seam`. See maps/stress-seam.README.md.
+  {
+    id: "stress-seam-a",
+    path: "maps/stress-seam-a.prl",
+    name: "Stress Seam A",
+    tags: ["seam", "stress"],
+  },
+  {
+    id: "stress-seam-b",
+    path: "maps/stress-seam-b.prl",
+    name: "Stress Seam B",
+    tags: ["seam", "stress"],
+  },
 ]);
 
 function hasTag(entry: ModMapEntry, tag: string): boolean {
@@ -1076,6 +1090,14 @@ const REFLECTION_QUALITY_CHOICES = [
   { value: "ultra", id: "optionsReflectionUltra", label: "ULTRA" },
 ] as const;
 
+/// How many particles may collide in one frame: fewer lets more debris fall
+/// through walls when a fight throws a lot of it.
+const PARTICLE_QUALITY_CHOICES = [
+  { value: "low", id: "optionsParticleLow", label: "LOW" },
+  { value: "medium", id: "optionsParticleMedium", label: "MEDIUM" },
+  { value: "high", id: "optionsParticleHigh", label: "HIGH" },
+] as const;
+
 const optionReactions: NamedReactionDescriptor[] = [
   ...WINDOW_MODE_CHOICES.map(({ value }) =>
     defineReaction(`frontend.options.windowMode.${value}`, updateState(options.windowMode, value)),
@@ -1118,6 +1140,12 @@ const optionReactions: NamedReactionDescriptor[] = [
     defineReaction(
       `frontend.options.reflectionQuality.${value}`,
       updateState(options.reflectionQuality, value),
+    ),
+  ),
+  ...PARTICLE_QUALITY_CHOICES.map(({ value }) =>
+    defineReaction(
+      `frontend.options.particleQuality.${value}`,
+      updateState(options.particleQuality, value),
     ),
   ),
   ...RENDER_RESOLUTION_CHOICES.map(({ value }) =>
@@ -1468,6 +1496,17 @@ const graphicsPanel = optionsPanel("optionsPanelGraphics", [
           label,
           stateEquals(options.reflectionQuality, value),
           `frontend.options.reflectionQuality.${value}`,
+        ),
+      ),
+    ),
+    optionLabel("optionsParticleQualityLabel", "PARTICLE QUALITY"),
+    optionChoices(
+      PARTICLE_QUALITY_CHOICES.map(({ value, id, label }) =>
+        radioChoice(
+          id,
+          label,
+          stateEquals(options.particleQuality, value),
+          `frontend.options.particleQuality.${value}`,
         ),
       ),
     ),

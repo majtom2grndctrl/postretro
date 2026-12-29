@@ -40,6 +40,7 @@ fn assert_options_eq(a: &PlayerOptions, b: &PlayerOptions) {
     assert_eq!(a.fog_quality, b.fog_quality);
     assert_eq!(a.surface_depth_quality, b.surface_depth_quality);
     assert_eq!(a.reflection_quality, b.reflection_quality);
+    assert_eq!(a.particle_quality, b.particle_quality);
     assert_eq!(a.render_resolution, b.render_resolution);
     assert_eq!(a.switch_cycle_dwell_ms, b.switch_cycle_dwell_ms);
     assert!(
@@ -62,6 +63,7 @@ fn player_options_roundtrips_through_toml() {
         fog_quality: FogQuality::High,
         surface_depth_quality: SurfaceDepthQuality::Off,
         reflection_quality: ReflectionQuality::Medium,
+        particle_quality: ParticleQuality::Low,
         render_resolution: RenderResolution::Third,
         switch_cycle_dwell_ms: Some(250),
         scroll_notch_pixels: 96.0,
@@ -512,6 +514,34 @@ fn player_options_graphics_quality_roundtrips_and_defaults() {
     let absent = from_toml("invert_y = true\n");
     assert_eq!(absent.shadow_quality, ShadowQuality::High);
     assert_eq!(absent.fog_quality, FogQuality::Medium);
+}
+
+#[test]
+fn particle_quality_persists_each_tier_and_loads_as_high_from_an_older_file() {
+    for (quality, wire) in [
+        (ParticleQuality::Low, "low"),
+        (ParticleQuality::Medium, "medium"),
+        (ParticleQuality::High, "high"),
+    ] {
+        let text = to_toml(&PlayerOptions {
+            particle_quality: quality,
+            ..PlayerOptions::default()
+        });
+        assert!(
+            text.contains(&format!("particle_quality = \"{wire}\"")),
+            "{quality:?} must persist as `{wire}`; got:\n{text}"
+        );
+        assert_eq!(from_toml(&text).particle_quality, quality);
+    }
+    for older in [
+        "invert_y = true\nfog_quality = \"low\"\n",
+        "invert_y = true\nfog_quality = \"low\"\nparticle_quality = \"ultra\"\n",
+    ] {
+        let loaded = from_toml(older);
+        assert_eq!(loaded.particle_quality, ParticleQuality::High, "{older}");
+        assert!(loaded.invert_y);
+        assert_eq!(loaded.fog_quality, FogQuality::Low);
+    }
 }
 
 #[test]

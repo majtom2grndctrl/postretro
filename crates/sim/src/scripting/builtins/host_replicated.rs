@@ -196,8 +196,10 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                quick_melee: Default::default(),
                 clips: None,
                 glow: None,
+                impact: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -256,21 +258,7 @@ mod tests {
         health_only.health = Some(health.clone());
         let mut emitter = light_descriptor("emitter", true);
         emitter.light = None;
-        emitter.emitter = Some(BillboardEmitterComponent {
-            rate: 1.0,
-            burst: None,
-            spread: 0.0,
-            lifetime: 1.0,
-            velocity: [0.0; 3],
-            buoyancy: 0.0,
-            drag: 0.0,
-            size_over_lifetime: vec![1.0].into(),
-            opacity_over_lifetime: vec![1.0].into(),
-            color: [1.0; 3],
-            sprite: "spark".into(),
-            spin_rate: 0.0,
-            spin_animation: None,
-        });
+        emitter.emitter = Some(BillboardEmitterComponent::new("spark"));
         let mut light_mesh = light_descriptor("light_mesh", true);
         light_mesh.mesh = mesh_descriptor("light_mesh", false).mesh;
         let mut emitter_health = emitter.clone();

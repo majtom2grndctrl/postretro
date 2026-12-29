@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §1
 
 use postretro_entities::ScriptCtx;
+use postretro_sim::particle_pool::{CollisionBudget, Viewpoint};
 use postretro_stage_timing::{StageFrame, StageScope, StageSet};
 
 use super::fixed_ticks::TickOutcome;
@@ -13,7 +14,9 @@ use crate::cpu_timing::FrameStage;
 use crate::model_glow::FrameShots;
 use crate::scene_presentation::{
     self, CollectInputs, FrameStep, FrameView, GlowInputs, PresentationCpu, PresentationWorld,
+    StepSpan,
 };
+use crate::startup::render_profile::particle_collision_casts;
 
 /// Moves the frame's scene presentation on and collects what `view` draws, with
 /// the level streaming step between its billboards and its scene draws. That
@@ -35,6 +38,8 @@ pub(super) fn run<'stages>(
     let world = PresentationWorld {
         script_ctx,
         level: app.level.as_ref(),
+        collision: &app.collision_world,
+        movers: &app.kinematic_mover_colliders,
         mesh_clip_tables: &session.mesh_clip_tables,
         hit_zone_store: &session.hit_zone_store,
         environment_volumes: &app.environment_volumes,
@@ -48,13 +53,21 @@ pub(super) fn run<'stages>(
         renderer,
         world,
         FrameStep {
+            span: StepSpan::Whole,
             frame_dt: times.frame_dt,
-            script_delta: times.frame_script_delta,
             alpha: times.alpha,
             presentation_tick,
+            mover_poses: &app.presented_mover_poses,
+            collision_budget: CollisionBudget {
+                casts: particle_collision_casts(session.player_options.particle_quality),
+                viewpoint: Some(Viewpoint {
+                    position: view.eye.camera.eye_position,
+                    view_projection: view.eye.camera.view_projection,
+                }),
+            },
         },
         GlowInputs {
-            ai: &app.ai_runtime,
+            npc_weapons: app.ai_runtime.weapons(),
             suppressed: app.client_weapon.suppressed,
             shots: FrameShots {
                 weapon: &outcome.weapon_script_events,
@@ -89,6 +102,7 @@ pub(super) fn run<'stages>(
             streaming_step::run_streaming_step(StreamingStepInputs {
                 streaming: &mut session.streaming,
                 level: world.level,
+                mirror_is_optional: app.seam_pools.at_window_size(),
                 renderer,
                 scene,
                 cpu_timer: &mut app.cpu_timer,

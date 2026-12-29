@@ -262,14 +262,12 @@ fn disabled_world_render_resets_spot_entity_diagnostics() {
     assert!(disabled.contains("full.promoted_entity_occluders_submitted = 0;"));
 }
 
-// Regression: billboard SH, direct scatter, dynamic diffuse, and isotropic
-// static specular run in `vs_main`; shimmer static specular runs in `fs_main`.
-// The group-6 instance storage buffer is VERTEX-read. wgpu charges
+// Regression: billboard lighting runs in the vertex stage, and wgpu charges
 // `max_storage_buffers_per_shader_stage` against the BGL entry set per stage —
 // every VERTEX-visible storage entry in the Billboard Pipeline Layout counts,
-// whether or not vs_main reads it. The hoist initially left the three group-3
-// anim/scripted-light storage buffers marked VERTEX-visible, pushing the count
-// to 9 > the downlevel-default 8 and crashing `create_pipeline_layout` on real
+// whether or not the stage reads it. Marking all three group-3
+// anim/scripted-light storage buffers VERTEX-visible pushed the count to 9 > the
+// downlevel-default 8 and crashed `create_pipeline_layout` on real
 // GPUs ("Too many bindings of type StorageBuffers in Stage VERTEX") —
 // uncatchable in CI, which has no GPU. This re-derives the count from the same
 // GPU-free BGL builders the layout is composed from and pins it at <= 8. Mirrors
@@ -292,14 +290,13 @@ fn billboard_pipeline_vertex_storage_request_matches_bgl_definitions() {
     // Per-group expectations document the inventory; if a BGL drifts, the failing
     // index points straight at the group. Group 2 contributes its five storage
     // light/chunk buffers (lights, light_influence, spec_lights, chunk_offsets,
-    // chunk_indices); group 6 contributes the one sprite instance buffer. Group 3
-    // (SH volume) contributes ZERO — its three anim/scripted-light storage buffers
-    // are FRAGMENT | COMPUTE only, NOT VERTEX, because vs_main never reads them.
-    // If a group-3 storage entry regains VERTEX visibility this index flips to a
-    // nonzero count and the budget assert below fails before a real GPU would.
+    // chunk_indices); group 3 the animation descriptors and samples, which give
+    // an animated light's live brightness; group 6 the one sprite instance
+    // buffer. Group 3's scripted-light buffer must stay FRAGMENT | COMPUTE: it
+    // would be the ninth.
     assert_eq!(
         per_group,
-        [0, 0, 5, 0, 1],
+        [0, 0, 5, 2, 1],
         "billboard BGL vertex storage-buffer inventory changed"
     );
 
@@ -307,7 +304,7 @@ fn billboard_pipeline_vertex_storage_request_matches_bgl_definitions() {
     // The aggregation helper must agree with the hand-summed inventory above.
     assert_eq!(billboard_pipeline_vertex_storage_buffer_count(), derived);
     // 8 is the downlevel/WebGPU-default ceiling. If the derived count exceeds 8,
-    // trim VERTEX visibility from storage entries vs_main does not read, or
+    // trim VERTEX visibility from storage entries the stage does not read, or
     // consolidate buffers — do NOT raise max_storage_buffers_per_shader_stage in
     // the device limit request (it breaks modest-spec adapters the engine targets).
     assert!(
@@ -318,11 +315,12 @@ fn billboard_pipeline_vertex_storage_request_matches_bgl_definitions() {
     );
 }
 
-// Shimmer evaluates the static chunk-light list in `fs_main`. The shared BGLs
-// already carry group 2's five light/chunk storage entries and group 3's three
-// animated/scripted-light storage entries at FRAGMENT visibility; asserting the
-// exact layout-derived count catches a new entry or widened visibility before a
-// real GPU rejects the pipeline at the WebGPU downlevel limit of eight.
+// The billboard fragment stage reads no storage buffer. The BGLs it shares carry
+// group 2's five light/chunk storage entries and group 3's three
+// animated/scripted-light storage entries at FRAGMENT visibility, for forward and
+// fluid; asserting the exact layout-derived count catches a new entry or widened
+// visibility before a real GPU rejects the pipeline at the WebGPU downlevel limit
+// of eight.
 #[cfg(debug_assertions)]
 #[test]
 fn billboard_pipeline_fragment_storage_request_matches_bgl_definitions() {
@@ -343,7 +341,7 @@ fn billboard_pipeline_fragment_storage_request_matches_bgl_definitions() {
     assert_eq!(billboard_pipeline_fragment_storage_buffer_count(), derived);
     assert_eq!(
         derived, 8,
-        "shimmer consumes the full downlevel fragment budget"
+        "the shared layouts charge the full downlevel fragment budget"
     );
 }
 
@@ -418,12 +416,12 @@ fn fluid_pipeline_vertex_storage_and_sampled_textures_stay_within_limits() {
         groups.iter().map(|entries| count(entries)).collect()
     };
 
-    // Group 2's light/chunk buffers are VERTEX | FRAGMENT for billboards; the
-    // fluid vertex stage reads none of them but is still charged for them.
-    // Group 4's water slot map is the one the vertex stage reads: 5 → 6 of 8.
+    // Group 2's light/chunk buffers and group 3's animation descriptors and
+    // samples carry VERTEX for billboards; the fluid vertex stage reads none of
+    // them but is still charged for them. Group 4's water slot map is the one it
+    // reads, and the last that fits: 8 of 8.
     let vertex_storage = per_group(vertex_storage_buffers);
-    assert_eq!(vertex_storage, [0, 0, 5, 0, 1, 0]);
-    assert_eq!(vertex_storage.iter().sum::<u32>(), 6);
+    assert_eq!(vertex_storage, [0, 0, 5, 2, 1, 0]);
     assert!(vertex_storage.iter().sum::<u32>() <= 8);
 
     // Albedo, emissive, specular and normal (group 1), the SH atlas, depth
@@ -588,10 +586,7 @@ fn reflection_probe_sums_pipeline_compute_bindings_stay_within_limits() {
             .iter()
             .find(|entry| entry.binding == binding)
             .expect("SH entry");
-        assert_eq!(
-            entry.visibility,
-            wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE
-        );
+        assert!(entry.visibility.contains(wgpu::ShaderStages::COMPUTE));
     }
     for entry in probe_sums_pass_bind_group_layout_entries() {
         assert_eq!(entry.visibility, wgpu::ShaderStages::COMPUTE);
@@ -700,6 +695,9 @@ fn forward_bindings_add_only_the_vertex_block_table() {
             (3, 1),
             (3, 2),
             (3, 10),
+            // The animated lights' descriptors and samples, for billboards.
+            (3, 11),
+            (3, 12),
             (3, 14),
             (3, 15),
             (3, 17),

@@ -14,13 +14,16 @@ impl LightmapStreamState {
 
     /// The state the level's install built. It refuses every generation this
     /// one accepted, lands its batches when this one did, and its peaks go on
-    /// from this one's.
+    /// from this one's. Nothing its caller asked of this one's sizes, or of
+    /// how it holds the level, carries over.
     pub(crate) fn rebuilt(&mut self, device: &GpuDevice, writes: &dyn QueueWrites) -> Self {
         let plan = StreamingPoolPlan {
             header: self.header,
             demand: self.model.demand().clone(),
             content_tag: self.content_tag,
             first_generation_layers: self.first_generation_layers,
+            sizing: self.resizes.sizing(),
+            whole_map_bound: self.whole_map_bound(),
             max_array_layers: self.max_array_layers,
         };
         let mut rebuilt = Self::new(device, writes, &plan, self.generation_high_water());

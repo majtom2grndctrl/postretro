@@ -209,5 +209,20 @@ pub(super) fn cases() -> Vec<Case> {
             cut: "checkpoint = east",
             ways: Ways::Either,
         },
+        Case {
+            name: "a seam's prefetch region",
+            prefab: vec![
+                part(
+                    "level_seam",
+                    "seam",
+                    0.0,
+                    &[("name", "east"), ("target", "yard"), protects("name")],
+                ),
+                part("level_seam_prefetch", "region", 64.0, &[("seam", "east")]),
+            ],
+            bad: "seam.name=north",
+            cut: "seam = east",
+            ways: Ways::Either,
+        },
     ]
 }

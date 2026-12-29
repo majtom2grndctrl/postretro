@@ -154,7 +154,10 @@ fn a_missing_grip_warns_nothing() {
 
         links.check_loadouts(&content, &models);
         let rifle = links.view(&content, &models, "rifle");
-        assert!(links.views.resolved(rifle).reload, "its clips resolved");
+        assert!(
+            links.views.resolved(rifle, None).reload,
+            "its clips resolved"
+        );
         logs.assert_nothing_above(Level::Info);
     }
 }

@@ -105,6 +105,8 @@ pub fn engine_default_inputs(command: Command, class: DeviceClass) -> &'static [
             const { &[mouse(MouseButton::Right)] },
             const { &[pad(GilrsButton::LeftTrigger2)] },
         ),
+        // Each game's choice: every free key and button means something to some game.
+        Command::QuickMelee => (NONE, NONE),
         Command::Reload => (
             const { &[key(KeyCode::KeyR)] },
             const { &[pad(GilrsButton::North)] },

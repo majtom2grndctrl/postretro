@@ -3,7 +3,7 @@
 Level surfaces only; the entry script's docstring states the limit.
 """
 
-from . import fittings, floors, glow, machinery, services, walls
+from . import bills, fittings, floors, glow, machinery, market, services, walls
 
 BUILDERS = (
     walls.parapet, walls.coping, walls.brick, walls.stairwell, walls.tile, walls.cladding,
@@ -12,6 +12,10 @@ BUILDERS = (
     services.pipes, services.cable_tray, services.ceiling, services.meters,
     fittings.junction, fittings.door,
     glow.tube_strip, glow.sign, glow.status_panel, glow.lamp_fixture,
+    glow.lightbox, glow.tall_sign,
+    floors.quay, floors.quay_wet,
+    market.canal_wall, market.shutter, market.boards, market.awning, market.condenser,
+    bills.posters,
 )
 
 

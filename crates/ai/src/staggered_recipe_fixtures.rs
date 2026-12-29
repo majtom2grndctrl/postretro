@@ -98,8 +98,8 @@ pub(super) fn knockdown(marker: &str) -> BehaviorActivityDescriptor {
 /// attacks it from where it stands and leaves on losing it, `"*"` reads the
 /// marker, and the knockdown ends once the marker is gone and the rise is over.
 pub(super) fn recipe_on(marker: &str) -> BehaviorGraphDescriptor {
-    let mut blast = contact_attack(BLAST_COOLDOWN_MS);
-    blast.max_range = Some(50.0);
+    let mut blast = crate::body_strike_attack(JAB_DAMAGE, 50.0, BLAST_COOLDOWN_MS);
+    blast.strike.as_mut().unwrap().name = "blastStrike".to_string();
     clip_graph(
         IDLE,
         vec![

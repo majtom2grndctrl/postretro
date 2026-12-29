@@ -18,6 +18,15 @@ struct ActivationRecord {
     invalid_correction: bool,
     shots: Vec<(weapon::ResolvedWeaponShot, weapon::ClientPullPresentation)>,
 }
+impl ActivationRecord {
+    /// Keep it for its last outcomes, and no longer.
+    fn end(&mut self) {
+        if !self.terminal {
+            self.age_ms = 0.0;
+            self.terminal = true;
+        }
+    }
+}
 pub(crate) struct OutcomeEffect {
     pub token: ActivationToken,
     pub weapon: EntityId,
@@ -91,11 +100,8 @@ impl ActivationRecords {
             .is_some_and(|record| !record.answered)
     }
     pub fn local_terminal(&mut self, token: ActivationToken) {
-        if let Some(record) = self.records.get_mut(&token)
-            && !record.terminal
-        {
-            record.age_ms = 0.0;
-            record.terminal = true;
+        if let Some(record) = self.records.get_mut(&token) {
+            record.end();
         }
     }
     pub fn correct_new_shot(&self, shot: &mut weapon::ResolvedWeaponShot) -> bool {
@@ -156,6 +162,8 @@ impl ActivationRecords {
             .get_component::<WeaponComponent>(record.weapon)
             .is_err()
         {
+            // Its weapon went with the gun that named it, and nothing here runs on.
+            record.end();
             return None;
         }
         let (host, charge, recovery, mut cancel) = match outcome {
@@ -220,6 +228,11 @@ impl ActivationRecords {
         if let Ok(postretro_entities::ComponentValue::Weapon(component)) = registry
             .get_component_value_mut(record.weapon, postretro_entities::ComponentKind::Weapon)
         {
+            // The host ended the start's combo here too, whatever this client
+            // has since begun in it.
+            if cancel {
+                component.end_refused_combo(token);
+            }
             if component
                 .state
                 .activation_cursor()
@@ -249,9 +262,8 @@ impl ActivationRecords {
             }
         }
         let terminal = cancel || matches!(outcome, O::Completed { .. });
-        if terminal && !record.terminal {
-            record.age_ms = 0.0;
-            record.terminal = true;
+        if terminal {
+            record.end();
         }
         Some(OutcomeEffect {
             token,
@@ -365,5 +377,30 @@ mod tests {
         assert!(records.records.contains_key(&token));
         records.advance_time(2000.0);
         assert!(!records.records.contains_key(&token));
+    }
+
+    // Regression: a start whose weapon went, as a quick-melee weapon does when the gun
+    // naming it is dropped, stayed for good and took one of the records there are.
+    #[test]
+    fn client_weapon_an_answered_start_of_a_weapon_that_is_gone_expires() {
+        let mut registry = EntityRegistry::new();
+        let weapon = registry.spawn(postretro_entities::Transform::default());
+        let mut records = ActivationRecords::default();
+        let token = ActivationToken {
+            start_tick: 10,
+            lane: postretro_foundation::ActivationLane::Quick,
+        };
+        records.request(token, weapon);
+        let completed = O::Completed {
+            token: WireActivationToken {
+                start_tick: 10,
+                lane: postretro_foundation::ActivationLane::Quick as u8,
+            },
+            weapon: NetworkId(3),
+            recovery_ticks: 8,
+        };
+        assert!(records.outcome(&mut registry, completed).is_none());
+        records.advance_time(123_000.0);
+        assert!(records.records.is_empty());
     }
 }

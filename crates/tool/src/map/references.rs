@@ -76,10 +76,10 @@ pub(crate) struct Reference {
 
 impl Reference {
     /// What it reaches of `members`. A seam counts wherever others share its
-    /// name: a `checkpoint` compares names, and finds none of them closer.
+    /// name: none of them is closer.
     pub(crate) fn within(&self, members: &HashSet<NodeId>) -> Vec<NodeId> {
         let targets = match &self.reach {
-            Reach::Several(seams) if self.reads == Reads::Seam => seams,
+            Reach::Several(seams) if self.reads.names_seam() => seams,
             reach => reach.targets(),
         };
         let targets = targets.iter().copied();
@@ -245,7 +245,7 @@ impl Finder<'_> {
                 Reach::One(node) if self.targets.in_other_copy(at, node) => Reach::OtherCopy(node),
                 reach => reach,
             },
-            Reads::Seam => self.one(self.targets.seam(token)),
+            Reads::Seam | Reads::Checkpoint => self.one(self.targets.seam(token)),
             Reads::Driven => Reach::All(nodes(self.targets.driven(at, token))),
             Reads::Ghosted => Reach::All(nodes(self.targets.ghosted(token))),
             Reads::Member => Reach::All(nodes(self.targets.members(token))),

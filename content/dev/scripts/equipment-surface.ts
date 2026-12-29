@@ -4,7 +4,7 @@
 // gun solved flat against `spine_upper`.
 import {
   activation, brain, candidate, carries, defineAttack, defineAttackMode, defineEntity,
-  defineEquipment, defineGear, defineReaction, npcs, wields,
+  defineEquipment, defineGear, defineReaction, defineStrike, npcs, wields,
 } from "postretro";
 import type { EntityTypeDescriptor } from "postretro";
 import { ballistic } from "./damage-types";
@@ -28,7 +28,7 @@ export const equipmentSurfaceRifle = defineEntity({
       primary: { trigger: "press", recoveryMs: 750, steps: [activation.shot()] },
       projectile: {
         speed: 20, radius: 0.15, lifetimeMs: 2000,
-        visual: { body: { kind: "sprite", sprite: "projectiles/plasma_blue_diamond.png", size: 0.55, emissive: 2.5 } },
+        visual: { body: { kind: "sprite", sprite: "projectiles/plasma_blue_diamond", size: 0.55, emissive: 2.5 } },
       },
       modes: [equipmentBurst, equipmentLong], defaultMode: equipmentBurst,
     },
@@ -42,7 +42,7 @@ export const equipmentSurfacePlasma = defineEntity({
       primary: { trigger: "press", recoveryMs: 500, steps: [activation.shot()] },
       projectile: {
         speed: 25, radius: 0.15, lifetimeMs: 2000,
-        visual: { body: { kind: "sprite", sprite: "projectiles/plasma_blue_diamond.png", size: 0.75, emissive: 3 } },
+        visual: { body: { kind: "sprite", sprite: "projectiles/plasma_blue_diamond", size: 0.75, emissive: 3 } },
       },
     },
   },
@@ -68,9 +68,10 @@ const equipmentSnipe = defineAttack({
 const equipmentBolt = defineAttack({
   weapon: equipmentSurfacePlasma,
 });
-// A contact attack names no weapon, so disarmedKit can still attack.
+// A strike swings the body, not a carried weapon, so disarmedKit can still attack.
+const equipmentJabStrike = defineStrike({ arc: 90, reach: 2, damage: 5 });
 const equipmentJab = defineAttack({
-  damage: 5, maxRange: 2, cooldownMs: 700,
+  strike: equipmentJabStrike, standoffDistance: 1.5, cooldownMs: 700,
 });
 
 export const equipmentSurfaceGrunt = defineEntity<EntityTypeDescriptor>({
@@ -102,7 +103,7 @@ export const equipmentSurfaceGrunt = defineEntity<EntityTypeDescriptor>({
     },
     equipment: [{ set: rifleKit, weight: 3 }, { set: plasmaKit }, { set: disarmedKit, weight: 0 }],
     behavior: {
-      initial: "idle", moveSpeed: 3,
+      initial: "idle", moveSpeed: 3, engagementRadius: 1.5,
       candidateFilter: candidate.died.not(),
       activities: {
         idle: { animation: "idle", motion: "hold" },

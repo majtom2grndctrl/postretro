@@ -347,8 +347,11 @@ impl ShResidencyState {
             time: Some(time),
             ..self.limits.clone()
         };
+        // A size change the running level waits on lands one slice whatever
+        // that level landed.
+        let landed_any = left.landed_bytes > 0 || left.landed_copies > 0;
         let landed = LandedSlices {
-            slices: u64::from(left.landed_bytes > 0 || left.landed_copies > 0),
+            slices: u64::from(landed_any && !self.growth.is_awaited()),
             bytes: left.landed_bytes,
             copies: left.landed_copies,
         };

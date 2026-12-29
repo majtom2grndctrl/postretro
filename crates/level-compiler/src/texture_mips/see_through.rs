@@ -2,12 +2,11 @@
 // held at every level, height sunk under the holes.
 // See: context/lib/build_pipeline.md §Baked texture mips · resource_management.md §4.8
 
+pub(crate) use postretro_level_format::mip_coverage::HOLE_ALPHA_MAX;
+use postretro_level_format::mip_coverage::{Coverage, CutTexels};
 use postretro_level_format::prm::{PrmFormat, PrmSlot, expected_level_count};
 
 use super::{downsample_2x_f32, linear_to_srgb_u8, linear_to_unorm_u8};
-
-/// The largest stored alpha that is a hole: under one half, the draw's cut.
-pub(crate) const HOLE_ALPHA_MAX: u8 = 127;
 
 /// How far a remapped alpha stays from the cut, in stored steps to either
 /// side. Tied texels part here: a wider step keeps the edge a filtered sample
@@ -102,84 +101,19 @@ fn unweighted<const N: usize, const STRIDE: usize>(levels: &[Level]) -> Vec<Vec<
     found
 }
 
-/// The share of a cutout's base texels that pass the cut.
-#[derive(Clone, Copy)]
-struct Coverage {
-    passing: u64,
-    texels: u64,
-}
-
-impl Coverage {
-    fn of_base(rgba: &[u8]) -> Self {
-        let texels = rgba.as_chunks::<4>().0;
-        Self {
-            passing: texels.iter().filter(|t| t[3] > HOLE_ALPHA_MAX).count() as u64,
-            texels: texels.len() as u64,
-        }
-    }
-
-    /// How many of `texels` pass at this share: the nearest count, a half
-    /// rounding up. So a thin wire's last mips go clear and a mostly solid
-    /// plate's go solid, the smaller error either way.
-    fn passing_of(self, texels: usize) -> usize {
-        ((2 * self.passing * texels as u64 + self.texels) / (2 * self.texels)) as usize
-    }
-}
-
-/// A texel's place in an order that scatters any first few of a grid evenly
-/// over it (Bayer's), so a cut through equal alphas leans to no corner. No two
-/// texels of one mip share a place.
-fn scatter_rank(x: u32, y: u32) -> u32 {
-    let diagonal = x ^ y;
-    (0..u16::BITS).fold(0, |rank, bit| {
-        rank << 2 | (diagonal >> bit & 1) << 1 | (y >> bit & 1)
-    })
-}
-
 /// Stored alphas for one mip, exactly `passing` of them over the cut: the
-/// highest `alphas`, equal ones by [`scatter_rank`].
+/// highest `alphas`, equal ones scattered evenly.
 ///
 /// The level picks its own cut, midway between the last alpha that passes and
 /// the first that fails, and stretches each side of it onto its side of one
 /// half. The order of the alphas holds, so the edge a filtered sample finds
 /// still runs between the texels it ran between.
 fn alphas_at_coverage(alphas: &[f32], width: u32, passing: usize) -> Vec<u8> {
-    // Sixteen bits, so rounding noise between equal alphas is a tie; higher
-    // alphas first, then the scatter.
-    const STEPS: f32 = 65535.0;
-    let order = |index: usize, alpha: f32| -> u64 {
-        let steps = (alpha.clamp(0.0, 1.0) * STEPS).round() as u64;
-        let (x, y) = (index as u32 % width, index as u32 / width);
-        (STEPS as u64 - steps) << 32 | u64::from(scatter_rank(x, y))
-    };
-    let alpha_of = |key: u64| (STEPS as u64 - (key >> 32)) as f32 / STEPS;
-
-    let keys: Vec<u64> = alphas
-        .iter()
-        .enumerate()
-        .map(|(index, &alpha)| order(index, alpha))
-        .collect();
-    let mut ranked = keys.clone();
-    // The first key that fails, and through it the lowest alpha that passes.
-    let first_failing = if passing < ranked.len() {
-        *ranked.select_nth_unstable(passing).1
-    } else {
-        u64::MAX
-    };
-    let lowest_passing = ranked[..passing]
-        .iter()
-        .max()
-        .map_or(1.0, |&key| alpha_of(key));
-    let highest_failing = if first_failing == u64::MAX {
-        0.0
-    } else {
-        alpha_of(first_failing)
-    };
-    let cut = (lowest_passing + highest_failing) * 0.5;
-
-    keys.iter()
-        .map(|&key| {
-            let alpha = alpha_of(key);
+    let texels = CutTexels::new(alphas, width, passing);
+    let cut = (texels.lowest_passing + texels.highest_failing) * 0.5;
+    texels
+        .texels()
+        .map(|(alpha, passes)| {
             // Neither quotient divides by zero: `alpha` lies in [0, 1].
             let stretched = if alpha < cut {
                 alpha / cut * 0.5
@@ -189,7 +123,7 @@ fn alphas_at_coverage(alphas: &[f32], width: u32, passing: usize) -> Vec<u8> {
                 0.5
             };
             let stored = linear_to_unorm_u8(stretched);
-            if key < first_failing {
+            if passes {
                 stored.max(HOLE_ALPHA_MAX + 1 + CUT_MARGIN)
             } else {
                 stored.min(HOLE_ALPHA_MAX - CUT_MARGIN)

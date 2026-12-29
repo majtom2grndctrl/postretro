@@ -4,18 +4,12 @@
 
 use super::Renderer;
 use super::debug_ui::PendingTextures;
+use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
 
 const SIDE: u32 = 64;
 
 fn offscreen() -> Option<Renderer> {
-    match Renderer::new_offscreen(SIDE, SIDE) {
-        Ok(renderer) => Some(renderer),
-        Err(error) if error.to_string().contains("requires a GPU adapter") => {
-            eprintln!("debug UI GPU test skipped: no adapter ({error:#})");
-            None
-        }
-        Err(error) => panic!("offscreen renderer initialization failed: {error:#}"),
-    }
+    offscreen_renderer_or_skip("debug UI", SIDE, SIDE)
 }
 
 /// One real egui frame: the texture deltas it emitted and its paint jobs.

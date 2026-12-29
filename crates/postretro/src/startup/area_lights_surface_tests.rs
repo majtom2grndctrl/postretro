@@ -134,7 +134,6 @@ impl Level {
                 &mut app.presentation.light_bridge,
                 &mut app.presentation.fog_volume_bridge,
                 &mut app.presentation.emissive_volume_bridge,
-                &mut app.presentation.emitter_bridge,
             );
         }
 

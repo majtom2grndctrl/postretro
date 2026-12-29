@@ -668,6 +668,9 @@ fn app_records_shot_owners_from_fire_emissions_on_a_level_with_links() {
             origin: Vec3::ZERO,
         },
         weapon: None,
+        shooter: None,
+        damage_type: None,
+        origin: None,
     };
     let unattributed = WeaponEmission {
         shot_id: None,

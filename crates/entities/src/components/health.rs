@@ -27,6 +27,15 @@ pub struct Hitbox {
     pub offset: Vec3,
 }
 
+/// Which way a hit met its contact point.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct HitFacing {
+    /// Away from what was struck; zero where the producer knows none.
+    pub normal: Vec3,
+    /// The unit way the shot was flying; zero for a hit that was no shot.
+    pub direction: Vec3,
+}
+
 /// Attribution facts that travel beside a [`DamagePayload`] at the health
 /// chokepoint. The foundation-owned payload carries hit effects; entity
 /// identity stays here in `postretro-entities`.
@@ -40,9 +49,11 @@ pub struct DamageContext {
     /// is evaluator-only data, never an IR input or command-target token.
     pub producer: DamageProducer,
     /// World-space contact point (engine coordinates, no offset applied) when
-    /// the producer has one. Splash, script, crush and AI contact attacks leave
-    /// it `None`. Evaluator-only data, like `producer`.
+    /// the producer has one. Splash, script and crush damage leave it
+    /// `None`. Evaluator-only data, like `producer`.
     pub point: Option<Vec3>,
+    /// Which way the hit met `point`. Evaluator-only data, like `producer`.
+    pub facing: HitFacing,
     /// The attacker's life counter when its shot was fired, for a shot that
     /// lands later (a projectile, its splash, a remote declaration). A shot
     /// fired before its pawn's latest respawn touches no NPC's awareness
@@ -72,6 +83,7 @@ impl DamageContext {
             zone: None,
             producer,
             point: None,
+            facing: HitFacing::default(),
             attacker_life: None,
             status: None,
             damage_scale: 1.0,
@@ -298,7 +310,7 @@ pub fn apply_damage_with_context(
         return true;
     }
     // Damage perception belongs at the one health chokepoint so hitscan,
-    // contact attacks, and script reactions share identical recency behavior.
+    // swings, and script reactions share identical recency behavior.
     // A Health-only entity has no brain to update, which is intentionally a
     // no-op rather than a modelling error. Post-mortem hits must not revise
     // the perception state frozen by the lethal hit, and a dispatch-only hit
@@ -329,6 +341,7 @@ pub fn apply_damage_with_context(
         stamp: context.stamp,
         producer: context.producer,
         point: context.point,
+        facing: context.facing,
     });
     true
 }
@@ -671,6 +684,7 @@ mod tests {
                 zone: None,
                 producer: DamageProducer::InTick,
                 point: None,
+                facing: Default::default(),
                 attacker_life: None,
                 status: None,
                 damage_scale: 1.0,
@@ -782,6 +796,7 @@ mod tests {
                 zone: Some("torso".to_string()),
                 producer: DamageProducer::InTick,
                 point: None,
+                facing: Default::default(),
                 attacker_life: None,
                 status: None,
                 damage_scale: 1.0,
@@ -804,6 +819,7 @@ mod tests {
                 zone: Some("head".to_string()),
                 producer: DamageProducer::InTick,
                 point: None,
+                facing: Default::default(),
                 attacker_life: None,
                 status: None,
                 damage_scale: 1.0,
@@ -851,6 +867,7 @@ mod tests {
                 zone: None,
                 producer: DamageProducer::InTick,
                 point: None,
+                facing: Default::default(),
                 attacker_life: None,
                 status: None,
                 damage_scale: 1.0,

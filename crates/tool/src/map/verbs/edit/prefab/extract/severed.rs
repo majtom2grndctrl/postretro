@@ -198,7 +198,7 @@ impl Check<'_> {
                 && self.did_reach(at, key)
                 && of_key.all(|own| own.within(&self.inside).is_empty());
         }
-        let one = held.reads.names_one() && held.reads != Reads::Seam;
+        let one = held.reads.names_one() && !held.reads.names_seam();
         let was = self.copy(at).and_then(|copy| self.stood.get(&copy));
         let was = was.and_then(|was| was.property(key));
         // A tag the prefab states already may be for the rest of a map, and

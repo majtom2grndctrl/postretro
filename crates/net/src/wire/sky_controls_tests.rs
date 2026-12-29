@@ -40,6 +40,7 @@ fn envelope(controls: Option<Vec<WireSkyControl>>) -> RawSnapshotMessage {
         ghost_audio: Some(WireGhostAudioState::default()),
         sky_controls: controls.map(|controls| WireSkyControls { controls }),
         input_playout: None,
+        quick_melee: None,
         server_script_time: 9.0,
         level_tick: 0,
     }

@@ -80,8 +80,10 @@ pub(super) fn weapon(resolution: ResolutionMode) -> WeaponDescriptor {
         viewmodel: None,
         placement: None,
         viewmodel_motion: None,
+        quick_melee: Default::default(),
         clips: None,
         glow: None,
+        impact: None,
         muzzle_offset: Some([0.1, -0.1, -0.5]),
         resource: None,
         lower_ms: 0,
@@ -162,6 +164,7 @@ pub(super) fn character(
         glow: None,
     });
     descriptor.inventory = Some(InventoryDescriptor {
+        quick_melee: Default::default(),
         loadout: vec!["rifle".to_string(), "pistol".to_string()],
     });
     descriptor

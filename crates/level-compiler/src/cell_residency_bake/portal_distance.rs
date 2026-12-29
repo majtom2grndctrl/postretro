@@ -199,7 +199,10 @@ impl HubGraph {
     }
 
     /// Cells settled from the last source, with their meters, source included.
-    fn settled_cells<'a>(&'a self, out: &'a HubDistances) -> impl Iterator<Item = (u32, f64)> + 'a {
+    pub(crate) fn settled_cells<'a>(
+        &'a self,
+        out: &'a HubDistances,
+    ) -> impl Iterator<Item = (u32, f64)> + 'a {
         out.touched
             .iter()
             .filter(|&&node| node >= self.portal_count)

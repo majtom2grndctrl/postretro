@@ -1,10 +1,12 @@
 //! Install-time binding of authored actions. Evaluation only reads installed trees.
-use super::{ActivationProgram, ActivationStep, ChargeTiming, MAX_ACTIVATION_STEPS};
+use super::{
+    ActivationProgram, ActivationStep, ChargeTiming, CompiledStrike, MAX_ACTIVATION_STEPS,
+};
 use crate::{
     ActivationCharge, ActivationStepDescriptor, ActivationTrigger, BakedIr, BindingScope,
-    BoundProgram, CURRENT_IR_VERSION, DescriptorError, IrNode, IrType, IrValue, NumberOrIr,
-    ResolvedInput, ResolvedOutput, ShotScaleDescriptor, WeaponActivationDescriptor, bind,
-    eval_value_checked,
+    BoundProgram, CURRENT_IR_VERSION, DescriptorError, IrNode, IrType, IrValue, MAX_ACTION_STRIKES,
+    NumberOrIr, ResolvedInput, ResolvedOutput, ShotScaleDescriptor, StrikeDescriptor,
+    WeaponActivationDescriptor, bind, eval_value_checked,
 };
 use std::sync::Arc;
 
@@ -85,18 +87,29 @@ impl CompiledScalar {
 #[derive(Debug)]
 pub struct CompiledShotScales {
     values: [CompiledScalar; 7],
+    /// What the author calls each axis.
+    fields: &'static ScaleFields,
 }
-const SCALE_FIELDS: [&str; 7] = [
-    "damage",
-    "range",
-    "projectileSpeed",
-    "projectileRadius",
-    "projectileSize",
-    "knockbackSpeed",
-    "resourceCost",
-];
+type ScaleFields = [&'static str; 7];
+const SHOT_SCALE_FIELDS: ScaleFields = scale_fields("range");
+const STRIKE_SCALE_FIELDS: ScaleFields = scale_fields("reach");
+const fn scale_fields(distance: &'static str) -> ScaleFields {
+    [
+        "damage",
+        distance,
+        "projectileSpeed",
+        "projectileRadius",
+        "projectileSize",
+        "knockbackSpeed",
+        "resourceCost",
+    ]
+}
 impl CompiledShotScales {
-    fn compile(scale: &ShotScaleDescriptor, path: &str) -> Result<Self, DescriptorError> {
+    fn compile(
+        scale: &ShotScaleDescriptor,
+        path: &str,
+        fields: &'static ScaleFields,
+    ) -> Result<Self, DescriptorError> {
         let inputs = [
             &scale.damage,
             &scale.range,
@@ -110,16 +123,16 @@ impl CompiledShotScales {
         for (index, input) in inputs.into_iter().enumerate() {
             values.push(CompiledScalar::compile(
                 input,
-                &format!("{path}.{}", SCALE_FIELDS[index]),
+                &format!("{path}.{}", fields[index]),
                 index == 0 || index == 5,
             )?);
         }
         let values = values
             .try_into()
             .map_err(|_| invalid(path, "invalid scale axis count"))?;
-        Ok(Self { values })
+        Ok(Self { values, fields })
     }
-    fn evaluate(&self, charge: f32) -> Result<ResolvedShotScales, ActivationScaleError> {
+    pub(crate) fn evaluate(&self, charge: f32) -> Result<ResolvedShotScales, ActivationScaleError> {
         if !charge.is_finite() || !(0.0..=1.0).contains(&charge) {
             return Err(ActivationScaleError { field: "charge" });
         }
@@ -127,11 +140,11 @@ impl CompiledShotScales {
         let mut result = [1.0; 7];
         for (index, scalar) in self.values.iter().enumerate() {
             result[index] = scalar.evaluate(&scope).map_err(|_| ActivationScaleError {
-                field: SCALE_FIELDS[index],
+                field: self.fields[index],
             })?;
             if !valid_scale(result[index], index == 0 || index == 5) {
                 return Err(ActivationScaleError {
-                    field: SCALE_FIELDS[index],
+                    field: self.fields[index],
                 });
             }
         }
@@ -147,13 +160,30 @@ impl CompiledShotScales {
     }
 }
 
-/// One installed action wraps the canonical timing program, with one scale row per shot.
-#[derive(Debug)]
+/// The scale row of a strike at `path`, listed by an action or named by an
+/// attack.
+pub(crate) fn strike_scales(
+    strike: &StrikeDescriptor,
+    path: &str,
+) -> Result<CompiledShotScales, DescriptorError> {
+    CompiledShotScales::compile(
+        &strike.scale.to_shot_scale(),
+        &format!("{path}.scale"),
+        &STRIKE_SCALE_FIELDS,
+    )
+}
+
+/// One installed action wraps the canonical timing program, with one scale row per
+/// shot. A melee action times one shot per execution, since each strike of its
+/// combo is its own; its scale rows are one per strike.
+#[derive(Debug, Clone)]
 pub struct CompiledActivation {
     pub timing: ActivationProgram,
     pub trigger: ActivationTrigger,
     pub recovery_ms: f32,
     pub scales: Arc<[CompiledShotScales]>,
+    /// The combo, in order; empty for an action that shoots.
+    pub strikes: Arc<[CompiledStrike]>,
 }
 impl CompiledActivation {
     pub fn compile(
@@ -161,9 +191,16 @@ impl CompiledActivation {
         path: &str,
     ) -> Result<Self, DescriptorError> {
         if action.steps.is_empty() || action.steps.len() > MAX_ACTIVATION_STEPS {
-            return Err(invalid(path, "must contain 1–64 steps"));
+            return Err(invalid(&format!("{path}.steps"), "must contain 1–64 steps"));
         }
-        duration(action.recovery_ms, true, &format!("{path}.recoveryMs"))?;
+        // What an author may set is `validate`'s to cap: the weapon behind an
+        // NPC's attack recovers for that attack's cooldown, however long.
+        if !action.recovery_ms.is_finite() || action.recovery_ms < 0.0 {
+            return Err(invalid(
+                &format!("{path}.recoveryMs"),
+                "must be finite and 0 or more",
+            ));
+        }
         let charge = action
             .charge
             .as_ref()
@@ -171,6 +208,7 @@ impl CompiledActivation {
             .transpose()?;
         let mut steps = Vec::with_capacity(action.steps.len());
         let mut scales = Vec::new();
+        let mut strikes = Vec::new();
         for (index, step) in action.steps.iter().enumerate() {
             match step {
                 ActivationStepDescriptor::Shot { scale } => {
@@ -178,10 +216,11 @@ impl CompiledActivation {
                     scales.push(CompiledShotScales::compile(
                         scale,
                         &format!("{path}.steps[{index}].scale"),
+                        &SHOT_SCALE_FIELDS,
                     )?);
                 }
                 ActivationStepDescriptor::Wait { duration_ms } => {
-                    duration(
+                    check_duration(
                         *duration_ms,
                         false,
                         &format!("{path}.steps[{index}].durationMs"),
@@ -190,7 +229,23 @@ impl CompiledActivation {
                         ticks: activation_duration_ticks(*duration_ms),
                     });
                 }
+                ActivationStepDescriptor::Strike(strike) => {
+                    let path = format!("{path}.steps[{index}]");
+                    let last = index + 1 == action.steps.len();
+                    strikes.push(CompiledStrike::compile(strike, &path, last)?);
+                    scales.push(strike_scales(strike, &path)?);
+                }
             }
+        }
+        if !strikes.is_empty() {
+            let path = format!("{path}.steps");
+            if !steps.is_empty() {
+                return Err(invalid(&path, "holds strikes or shots, not both"));
+            }
+            if strikes.len() > MAX_ACTION_STRIKES {
+                return Err(invalid(&path, "must contain 1–16 strikes"));
+            }
+            steps.push(ActivationStep::Shot);
         }
         let timing =
             ActivationProgram::new(steps, charge, activation_duration_ticks(action.recovery_ms))
@@ -200,15 +255,17 @@ impl CompiledActivation {
             trigger: action.trigger,
             recovery_ms: action.recovery_ms,
             scales: scales.into(),
+            strikes: strikes.into(),
         })
     }
+    /// `row`: the shot's ordinal, or a melee execution's strike index.
     pub fn resolve_scales(
         &self,
-        ordinal: u8,
+        row: u8,
         charge: f32,
     ) -> Result<ResolvedShotScales, ActivationScaleError> {
         self.scales
-            .get(usize::from(ordinal))
+            .get(usize::from(row))
             .ok_or(ActivationScaleError { field: "ordinal" })?
             .evaluate(if self.timing.charge.is_some() {
                 charge
@@ -236,8 +293,8 @@ fn compile_charge(
     if trigger != ActivationTrigger::Press {
         return Err(invalid(path, "charge requires trigger `press`"));
     }
-    duration(charge.min_ms, true, &format!("{path}.charge.minMs"))?;
-    duration(charge.full_ms, false, &format!("{path}.charge.fullMs"))?;
+    check_duration(charge.min_ms, true, &format!("{path}.charge.minMs"))?;
+    check_duration(charge.full_ms, false, &format!("{path}.charge.fullMs"))?;
     if charge.min_ms > charge.full_ms {
         return Err(invalid(
             path,
@@ -249,7 +306,12 @@ fn compile_charge(
         full_ticks: activation_duration_ticks(charge.full_ms),
     })
 }
-fn duration(value: f32, zero_allowed: bool, path: &str) -> Result<(), DescriptorError> {
+/// Refuse a duration an action may not author.
+pub(crate) fn check_duration(
+    value: f32,
+    zero_allowed: bool,
+    path: &str,
+) -> Result<(), DescriptorError> {
     if value.is_finite()
         && value <= 60000.0
         && if zero_allowed {
@@ -362,6 +424,8 @@ pub struct WeaponActivationPrograms {
     pub secondary: Option<Arc<CompiledActivation>>,
     /// One entry per listed attack mode, in list order.
     pub modes: Arc<[ModePrograms]>,
+    /// The table the strikes were last timed from.
+    pub(super) timed_from: Option<Arc<super::StrikeTimings>>,
 }
 /// A mode's compiled lane overrides. `None` in a lane the mode overrides means its
 /// action failed to compile, so that lane resolves no program in that mode.
@@ -420,7 +484,16 @@ impl WeaponActivationPrograms {
             primary: install(primary, "components.weapon.primary"),
             secondary: secondary.and_then(|action| install(action, "components.weapon.secondary")),
             modes,
+            timed_from: None,
         }
+    }
+    /// Whether any action swings strikes. A weapon is melee throughout, so its
+    /// own actions answer for its modes'.
+    pub fn runs_strikes(&self) -> bool {
+        [&self.primary, &self.secondary]
+            .into_iter()
+            .flatten()
+            .any(|program| !program.strikes.is_empty())
     }
     /// The program a lane runs in `mode`: the mode's override, else the weapon's own.
     pub fn lane(
@@ -428,17 +501,18 @@ impl WeaponActivationPrograms {
         mode: Option<u8>,
         lane: crate::ActivationLane,
     ) -> Option<&Arc<CompiledActivation>> {
+        let action = lane.action();
         let overridden = mode
             .and_then(|index| self.modes.get(usize::from(index)))
-            .and_then(|mode| match lane {
-                crate::ActivationLane::Primary => mode.primary.as_ref(),
-                crate::ActivationLane::Secondary => mode.secondary.as_ref(),
+            .and_then(|mode| match action {
+                crate::ActivationAction::Primary => mode.primary.as_ref(),
+                crate::ActivationAction::Secondary => mode.secondary.as_ref(),
             });
         match overridden {
             Some(program) => program.as_ref(),
-            None => match lane {
-                crate::ActivationLane::Primary => self.primary.as_ref(),
-                crate::ActivationLane::Secondary => self.secondary.as_ref(),
+            None => match action {
+                crate::ActivationAction::Primary => self.primary.as_ref(),
+                crate::ActivationAction::Secondary => self.secondary.as_ref(),
             },
         }
     }

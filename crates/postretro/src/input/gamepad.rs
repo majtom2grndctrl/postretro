@@ -46,8 +46,9 @@ pub struct GamepadNavOutput {
     pub confirm_released: bool,
     pub directional_released: bool,
     /// Button commands a pad disconnect or pad switch lifted to neutral this
-    /// frame. A lifted Shoot or AltFire is a cancel, never a release, so the
-    /// caller suspends the weapon activation as it does on focus loss.
+    /// frame. A lifted Shoot, AltFire or QuickMelee is a cancel, never a
+    /// release, so the caller suspends the weapon activation as it does on
+    /// focus loss.
     pub lifted_commands: Vec<Action>,
 }
 

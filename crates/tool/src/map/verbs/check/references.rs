@@ -26,12 +26,15 @@ enum Stands {
 /// declares.
 fn stands(reads: Reads) -> Option<Stands> {
     Some(match reads {
-        Reads::Mover | Reads::Waypoint | Reads::Node | Reads::Destination | Reads::Landmark => {
-            Stands::Name
-        }
+        Reads::Mover
+        | Reads::Waypoint
+        | Reads::Node
+        | Reads::Destination
+        | Reads::Landmark
+        | Reads::Seam => Stands::Name,
         Reads::Driven | Reads::Ghosted | Reads::Member => Stands::Tag,
         Reads::Typed => Stands::Either,
-        Reads::Seam | Reads::Undeclared => return None,
+        Reads::Checkpoint | Reads::Undeclared => return None,
     })
 }
 

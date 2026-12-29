@@ -49,7 +49,8 @@ fn geometry<'a>(
 #[test]
 #[ignore = "requires a GPU and a debug build; run on demand"]
 fn install_range_rejection_preserves_offscreen_renderer_state() {
-    let mut renderer = Renderer::new_offscreen(32, 32).expect("offscreen renderer needs a GPU");
+    let mut renderer =
+        Renderer::new_offscreen_for_test(32, 32).expect("offscreen renderer needs a GPU");
     let mut bvh = BvhTree {
         nodes: vec![BvhNode {
             aabb_min: [0.0; 3],

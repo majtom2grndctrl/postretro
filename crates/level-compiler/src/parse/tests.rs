@@ -2758,22 +2758,22 @@ fn map_entity_key_values_serialize_in_canonical_order() {
         )
     };
     let first = parse_inline_map(&map_with_properties(concat!(
-        "\"sprite\" \"campfire\"\n",
-        "\"rate\" \"9.5\"\n",
-        "\"drag\" \"0.4\"",
+        "\"particles\" \"campfire\"\n",
+        "\"rate_scale\" \"9.5\"\n",
+        "\"wave\" \"0.4\"",
     )))
     .expect("first property order should parse");
     let reordered = parse_inline_map(&map_with_properties(concat!(
-        "\"drag\" \"0.4\"\n",
-        "\"sprite\" \"campfire\"\n",
-        "\"rate\" \"9.5\"",
+        "\"wave\" \"0.4\"\n",
+        "\"particles\" \"campfire\"\n",
+        "\"rate_scale\" \"9.5\"",
     )))
     .expect("reordered properties should parse");
 
     let expected = vec![
-        ("drag".to_string(), "0.4".to_string()),
-        ("rate".to_string(), "9.5".to_string()),
-        ("sprite".to_string(), "campfire".to_string()),
+        ("particles".to_string(), "campfire".to_string()),
+        ("rate_scale".to_string(), "9.5".to_string()),
+        ("wave".to_string(), "0.4".to_string()),
     ];
     assert_eq!(first.map_entities[0].key_values, expected);
     assert_eq!(reordered.map_entities[0].key_values, expected);
@@ -4110,7 +4110,7 @@ fn resolve_fog_ellipsoid_rejects_zero_extent_brush() {
 #[test]
 fn resolve_fog_ellipsoid_inv_half_ext_matches_aabb_half_extents() {
     // The acceptance criterion is `inv_half_ext[i] = 1 / ((max[i] - min[i]) * 0.5)`.
-    // The resolver produces `min`/`max`; pack.rs derives `inv_half_ext` from
+    // The resolver produces `min`/`max`; `pack` derives `inv_half_ext` from
     // those. Compose both stages so this test locks the contract end-to-end.
     //
     // Quake brush spans (-64..64, -64..64, -32..32). After `quake_to_engine`
@@ -4160,7 +4160,7 @@ fn resolve_fog_ellipsoid_inv_half_ext_matches_aabb_half_extents() {
         );
     }
 
-    // Compose with pack.rs to confirm `inv_half_ext` lands at
+    // Compose with `pack` to confirm `inv_half_ext` lands at
     // `1 / ((max - min) * 0.5)`. This locks the end-to-end contract that
     // the ellipsoid shader path depends on.
     let section = crate::pack::encode_fog_volumes(std::slice::from_ref(&v), 1);

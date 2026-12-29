@@ -44,8 +44,8 @@ use postretro_entities::components::mesh::{
 };
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::data_descriptors::{
-    ActionVerb, AttackParams, BehaviorActivityDescriptor, BehaviorGraphDescriptor,
-    BehaviorGraphEnvelope, MotionVerb,
+    ActionVerb, BehaviorActivityDescriptor, BehaviorGraphDescriptor, BehaviorGraphEnvelope,
+    MotionVerb,
 };
 use postretro_entities::provenance::{
     DescriptorComponentKind, DescriptorProvenance, DescriptorSpawnPath,
@@ -137,6 +137,7 @@ struct RecordedCommand {
 impl RecordedCommand {
     fn to_sim_command(self) -> SimCommand {
         SimCommand {
+            quick_button: Default::default(),
             attack_mode_selector: Default::default(),
             attack_mode_press: None,
             assist_held: false,
@@ -721,6 +722,7 @@ impl SimHarness {
             sim_command.select_slot = Some(1);
         }
         let remote_pawn_commands = [RemotePawnCommand {
+            quick: None,
             reload_press_tick: None,
             equip: Default::default(),
             real_command: true,
@@ -1562,8 +1564,10 @@ fn spawn_weapon(registry: &mut EntityRegistry) -> EntityId {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                quick_melee: Default::default(),
                 clips: None,
                 glow: None,
+                impact: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -1985,19 +1989,9 @@ fn enemy_graph(move_speed: f32, locomotion_animation: &str) -> BehaviorGraphDesc
         patrol: None,
         attacks: BTreeMap::from([(
             "attack".to_string(),
-            AttackParams {
-                sound: None,
-                weapon: None,
-                damage: Some(7.0),
-                max_range: Some(2.0),
-                cooldown_ms: Some(1000.0),
-                engagement_radius: None,
-                standoff_distance: None,
-                queue_range: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
-            },
+            crate::scripting::builtins::data_archetype_test_fixtures::body_strike_attack(
+                7.0, 2.0, 1000.0,
+            ),
         )]),
         engagement_radius: None,
         move_speed,
@@ -2033,7 +2027,7 @@ fn driven_agent_mesh(current_state: &str) -> MeshComponent {
     )
 }
 
-/// A chasing enemy whose 2 m contact attack fires whenever it is in reach.
+/// A chasing enemy whose 2 m strike attack swings whenever it is in reach.
 pub(super) fn spawn_attacker_at_standoff(
     registry: &mut EntityRegistry,
     position: Vec3,
@@ -2122,6 +2116,7 @@ pub(super) fn run_driven_agent_sim_tick(
     mover_states: &mut MoverTickStateTable,
 ) {
     let command = SimCommand {
+        quick_button: Default::default(),
         attack_mode_selector: Default::default(),
         attack_mode_press: None,
         assist_held: false,
@@ -4655,6 +4650,7 @@ fn simulate_tick_uses_sim_command_fire_button_with_callback_aim() {
     let mover_colliders = Vec::new();
     let mut mover_states = MoverTickStateTable::default();
     let command = SimCommand {
+        quick_button: Default::default(),
         attack_mode_selector: Default::default(),
         attack_mode_press: None,
         assist_held: false,
@@ -4741,6 +4737,7 @@ fn simulate_tick_normalizes_callback_aim_direction_before_weapon_fire() {
     let mover_colliders = Vec::new();
     let mut mover_states = MoverTickStateTable::default();
     let command = SimCommand {
+        quick_button: Default::default(),
         attack_mode_selector: Default::default(),
         attack_mode_press: None,
         assist_held: false,
@@ -4833,6 +4830,7 @@ fn simulate_tick_noops_weapon_fire_for_invalid_callback_aim_direction() {
     let mover_colliders = Vec::new();
     let mut mover_states = MoverTickStateTable::default();
     let command = SimCommand {
+        quick_button: Default::default(),
         attack_mode_selector: Default::default(),
         attack_mode_press: None,
         assist_held: false,
@@ -4930,6 +4928,7 @@ fn simulate_tick_noops_weapon_fire_for_non_finite_callback_aim_origin() {
     let mover_colliders = Vec::new();
     let mut mover_states = MoverTickStateTable::default();
     let command = SimCommand {
+        quick_button: Default::default(),
         attack_mode_selector: Default::default(),
         attack_mode_press: None,
         assist_held: false,
@@ -5031,7 +5030,7 @@ fn clip_timed_jab_graph() -> BehaviorGraphDescriptor {
         "attack",
         Some(ActionVerb::Attack {
             name: "attack".to_string(),
-            at: Some("hit".to_string()),
+            at: Some("hit".into()),
             at_default: false,
         }),
     );

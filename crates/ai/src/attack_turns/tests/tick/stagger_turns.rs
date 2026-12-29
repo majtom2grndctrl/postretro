@@ -63,7 +63,7 @@ fn cooling() -> BehaviorGraphDescriptor {
                 "strike",
                 vec![edge(REST, ge(BRAIN_ATTACKS_FIRED_IN_ACTIVITY_INPUT, 1.0))],
             )],
-            vec![(SLAM, strike(2.0, 100_000.0, vec![token("melee")]))],
+            vec![(SLAM, strike(2.0, 60_000.0, vec![token("melee")]))],
         ),
         REST,
     )
@@ -304,7 +304,9 @@ fn a_queued_row_around_a_stagger_asks_for_no_turn() {
         combat.initial = DOWN.to_string();
         combat.activities.get_mut(DOWN).unwrap().staggered = staggered;
         combat.transitions.clear();
-        graph.attacks.get_mut(SWEEP).unwrap().max_range = Some(2.0);
+        graph
+            .attacks
+            .insert(SWEEP.to_string(), strike(2.0, 100.0, vec![token("heavy")]));
         let mut reg = EntityRegistry::new();
         budgets(&mut reg, (1, 0.0), (1, 0.0));
         let mut runtime = AiRuntime::deciding_every_tick();

@@ -69,6 +69,7 @@ impl ShResidencyState {
             dense_spans,
             cluster_storage,
             pool_bound,
+            first_pool_bound,
             sparse_pool_rows,
             row_capacity,
             sample_regions,
@@ -185,7 +186,9 @@ impl ShResidencyState {
             #[cfg(test)]
             placed_log: Vec::new(),
             pool_bound,
+            first_pool_bound,
             whole_dense_slots,
+            pool_map: None,
             whole_map_refusal_warned: false,
             sparse_compose: std::sync::Arc::new(sparse_compose),
             gpu: None,
@@ -274,7 +277,7 @@ impl ShResidencyState {
             base,
             sources,
             self.direct_compose_required,
-            &self.pool_bound,
+            self.first_pool_bound.as_ref().unwrap_or(&self.pool_bound),
             self.whole_dense_slots,
             limits,
         )?;
@@ -286,6 +289,7 @@ impl ShResidencyState {
             asked
         });
         let bound_bytes = initial_pool.pool_bytes;
+        let map = initial_pool.map.clone();
         // A streamed id-57 payload's tables hold the whole payload from their
         // creation: the pool's share the snapshot reports.
         self.observe_mover_pool(&sh.mover_channel);
@@ -315,12 +319,17 @@ impl ShResidencyState {
                 created.active_capacity_bytes
             ),
             None => log::info!(
-                "[Renderer] streamed SH pool from the mandatory bound: {bound_bytes} bytes, \
+                "[Renderer] streamed SH pool from the mandatory bound of {}: {bound_bytes} bytes, \
                  created with {} dense slot(s), {} bytes",
+                match self.first_pool_bound {
+                    Some(_) => "its seam's window",
+                    None => "the whole map",
+                },
                 created.shape.slots,
                 created.active_capacity_bytes
             ),
         }
+        self.pool_map = Some(map);
         self.mover_channel_rows = sh.mover_channel.rows().clone();
         Ok(())
     }

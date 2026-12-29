@@ -102,8 +102,10 @@ fn follow_into_level(relay: &mut Relay, view: &mut ClientView) -> (u64, SpawnPos
         !view.app.frontend_menu_is_present(),
         "the host's level clears the frontend menu"
     );
-    exchange_until(relay, view, |relay, _| {
+    // The hint crosses the link after the pawn it names is up on the host.
+    exchange_until(relay, view, |relay, view| {
         joined_client_id(relay).is_some_and(|id| relay.pawn(id).is_some())
+            && view.stored_hint().is_some()
     });
     let id = joined_client_id(relay).unwrap();
     let hint = view
@@ -716,6 +718,15 @@ fn participating_client(dir: &std::path::Path, shells: u32) -> (Relay, ClientVie
     save_character_with_shells(&mut view, shells);
     assert!(view.app.join_from_frontend(relay.address()));
     let (id, _) = follow_into_level(&mut relay, &mut view);
+    // The host's pawn comes first; the client learns it takes part a message later.
+    exchange_until(&mut relay, &mut view, |_, view| {
+        let session = view.app.session.as_ref().unwrap();
+        session
+            .net_endpoint
+            .as_ref()
+            .and_then(crate::netcode::NetEndpoint::client_per_owner_save_context)
+            .is_some_and(|(_, participating, _)| participating)
+    });
     (relay, view, id)
 }
 

@@ -19,7 +19,7 @@ pub const GHOST_LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
 
 /// WGSL `pack*unorm` quantization: clamp to `[0, 1]`, scale, round half away
 /// from zero. A NaN packs as 0.
-fn unorm(value: f32, max: f32) -> u32 {
+pub(crate) fn unorm(value: f32, max: f32) -> u32 {
     let clamped = if value.is_nan() {
         0.0
     } else {
@@ -96,27 +96,32 @@ pub fn pack_kinematic_ghost_instance(
     bytes
 }
 
-/// Byte size of one billboard ghost instance, the sprite instance's stride
-/// (`smoke::SPRITE_INSTANCE_SIZE`), so ghost regions lay out like sprite
-/// regions: position and age, size, rotation, then the packed look in place
-/// of the sprite's opacity and pad lanes. Matches `GhostSpriteInstance` in
-/// `billboard_ghost.wgsl`.
+/// Byte size of one billboard ghost instance: position, the frame's array
+/// layer, size, rotation, then the packed look. Matches `GhostSpriteInstance`
+/// in `billboard_ghost.wgsl`.
 pub const GHOST_SPRITE_INSTANCE_SIZE: usize = 32;
 
-/// Append one billboard ghost instance. The look carries the presented
-/// opacity, which already folds in the sprite's own opacity.
+/// Append one billboard ghost instance showing its sprite's `frame`. The look
+/// carries the presented opacity, which already folds in the sprite's own.
 pub fn pack_ghost_sprite_instance(
     position: glam::Vec3,
-    age: f32,
+    frame: u32,
     size: f32,
     rotation: f32,
     look: GhostInstanceLook,
     out: &mut Vec<u8>,
 ) {
-    for value in [position.x, position.y, position.z, age, size, rotation] {
-        out.extend_from_slice(&value.to_ne_bytes());
-    }
-    for lane in look.pack() {
+    let [z, w] = look.pack();
+    for lane in [
+        position.x.to_bits(),
+        position.y.to_bits(),
+        position.z.to_bits(),
+        frame,
+        size.to_bits(),
+        rotation.to_bits(),
+        z,
+        w,
+    ] {
         out.extend_from_slice(&lane.to_ne_bytes());
     }
 }
@@ -250,14 +255,10 @@ mod tests {
         assert_eq!([word(72), word(76)], [0, 0]);
 
         let mut sprite = Vec::new();
-        pack_ghost_sprite_instance(glam::Vec3::X, 0.25, 2.0, 0.5, ghost, &mut sprite);
+        pack_ghost_sprite_instance(glam::Vec3::X, 3, 2.0, 0.5, ghost, &mut sprite);
         assert_eq!(sprite.len(), GHOST_SPRITE_INSTANCE_SIZE);
-        assert_eq!(
-            GHOST_SPRITE_INSTANCE_SIZE,
-            crate::smoke::SPRITE_INSTANCE_SIZE
-        );
         let word = |at: usize| u32::from_ne_bytes(sprite[at..at + 4].try_into().unwrap());
-        assert_eq!(f32::from_bits(word(12)), 0.25, "age rides position's w");
+        assert_eq!(word(12), 3, "the frame follows the position");
         assert_eq!(f32::from_bits(word(16)), 2.0);
         assert_eq!(f32::from_bits(word(20)), 0.5);
         assert_eq!([word(24), word(28)], ghost.pack());

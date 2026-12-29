@@ -23,7 +23,14 @@ pub use reload_feedback::{
 };
 
 mod attack_modes;
+mod early_end;
+mod kept_press;
 mod reload_feedback;
+mod shown_swing;
+mod struck;
+pub use kept_press::KeptPress;
+pub use shown_swing::ShownSwing;
+pub use struck::{MAX_STRIKE_VICTIMS, StruckBodies};
 
 pub const UNKNOWN_WEAPON_CREDIT_SOURCE: &str = "weapon.unknown";
 /// Engine ceiling for the composed hitscan cone half-angle.
@@ -192,6 +199,19 @@ pub struct WeaponComponent {
     /// tick, where it releases if the trigger is still up.
     #[serde(default)]
     pub release_held_over_gate: Option<postretro_foundation::ActivationToken>,
+    /// A press a melee action could not start yet. A mode change leaves it, so
+    /// it starts what its button runs by then; whatever cuts a swing drops it.
+    #[serde(skip)]
+    pub kept_press: Option<KeptPress>,
+    /// The latest swing, for what draws it. Read it through
+    /// [`Self::swing_shown`]; whatever cuts a swing clears it.
+    #[serde(skip)]
+    pub swing: Option<ShownSwing>,
+    /// The last strike that ran to its end or that its owner cancelled, until
+    /// something else cuts the weapon's work. A strike neither live nor named here
+    /// was cut.
+    #[serde(skip)]
+    pub finished_strike: Option<postretro_foundation::ActivationToken>,
     #[serde(default = "default_credit_source")]
     pub credit_source: String,
     /// The registered damage type this weapon's hits deal, by name. `None`
@@ -232,17 +252,73 @@ pub struct WeaponComponent {
     /// Idle time since the last resolved shot in milliseconds.
     #[serde(default)]
     pub bloom_idle_ms: f32,
+    /// What this instance's live strike has hit; a strike cut or replaced takes
+    /// its bodies with it.
+    #[serde(skip)]
+    pub struck: StruckBodies,
     /// Bounded endpoint stream with independent HUD and owner-projection cursors.
     #[serde(skip)]
     pub reload_feedback: ReloadFeedbackStream,
 }
 
 impl WeaponComponent {
-    /// Cancel only future activation work, preserving resources and recovery.
+    /// Cancel only future activation work, preserving resources and recovery. A
+    /// combo ends with it, whether its strike is live or has finished, and so
+    /// do a press kept to start next and the swing still being shown.
     pub fn cancel_activation(&mut self) -> Option<postretro_foundation::ActivationToken> {
+        self.drop_strike_leftovers();
+        if let WieldableState::Chained(_) = self.state {
+            self.state = WieldableState::Idle;
+        }
         let cursor = self.state.activation_cursor()?;
         self.state = WieldableState::Idle;
         Some(cursor.token)
+    }
+
+    /// The chain a start of `lane` in `mode` at client tick `start_tick`
+    /// continues, which waits for no recovery.
+    pub fn continued_chain(
+        &self,
+        lane: postretro_foundation::ActivationLane,
+        mode: Option<u8>,
+        start_tick: u32,
+    ) -> Option<postretro_foundation::StrikeChain> {
+        match self.state {
+            WieldableState::Chained(chain) => Some(chain),
+            _ => None,
+        }
+        .filter(|chain| chain.continues(lane, mode, start_tick))
+    }
+
+    /// A start the host refused ends the combo it belonged to, and never swung.
+    pub fn end_refused_combo(&mut self, refused: postretro_foundation::ActivationToken) {
+        self.swing.take_if(|swing| swing.token == refused);
+        let combo_start = match self.state {
+            WieldableState::Chained(chain) => Some(chain.combo_start),
+            _ => self
+                .state
+                .activation_cursor()
+                .and_then(|cursor| cursor.strike)
+                .map(|strike| strike.combo_start),
+        };
+        if combo_start.is_some_and(|start| {
+            postretro_foundation::refusal_ends_combo(refused.start_tick, start)
+        }) {
+            self.end_combo();
+        }
+    }
+
+    /// Nothing continues the current combo. A strike already under way runs on.
+    pub(super) fn end_combo(&mut self) {
+        match &mut self.state {
+            WieldableState::Chained(_) => self.state = WieldableState::Idle,
+            WieldableState::Charging(cursor) | WieldableState::Executing(cursor) => {
+                if let Some(strike) = cursor.strike.as_mut() {
+                    strike.ticks.chain = None;
+                }
+            }
+            _ => {}
+        }
     }
 
     /// The generic attachment boundary reinstalls the serde-skipped activation
@@ -263,6 +339,19 @@ impl WeaponComponent {
                 );
         }
     }
+
+    /// Time this weapon's strikes by `table`, the host's resolved timing. A
+    /// changed strike cuts a running swing, as any tuning change does.
+    pub fn time_strikes(&mut self, table: &std::sync::Arc<postretro_foundation::StrikeTimings>) {
+        let modes = self.attack_modes.iter().map(|mode| &*mode.name);
+        if self
+            .activation_programs
+            .time_strikes(table, &self.descriptor_identity, modes)
+        {
+            self.cancel_activation();
+        }
+    }
+
     pub fn from_descriptor(desc: &WeaponDescriptor) -> Self {
         Self::from_descriptor_with_canonical(desc, None)
     }
@@ -321,6 +410,9 @@ impl WeaponComponent {
             primary_press_held_over_gate: false,
             secondary_press_held_over_gate: false,
             release_held_over_gate: None,
+            kept_press: None,
+            swing: None,
+            finished_strike: None,
             credit_source: resolve_credit_source(desc, canonical_name),
             damage_type: weapon_damage_type(desc),
             ammo,
@@ -335,6 +427,7 @@ impl WeaponComponent {
             shells_fired: 0,
             bloom_accumulator_degrees: 0.0,
             bloom_idle_ms: 0.0,
+            struck: StruckBodies::default(),
             reload_feedback: ReloadFeedbackStream::default(),
         }
     }
@@ -560,8 +653,10 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -1203,6 +1298,7 @@ mod tests {
         descriptor.knockback = Some(KnockbackDescriptor {
             speed: 12.0,
             upward_bias: 0.25,
+            direction: None,
         });
         let mut component = WeaponComponent::from_descriptor(&descriptor);
         assert!((component.effective().knockback.unwrap().speed - 12.0).abs() < f32::EPSILON);

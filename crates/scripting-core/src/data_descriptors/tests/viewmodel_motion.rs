@@ -146,6 +146,18 @@ fn motion_accepts_each_group_alone_in_both_runtimes() {
             },
         ),
         (
+            format!("{{ quickMelee: {{ {fields}, easeIn: 0.1, easeOut: 0.3 }} }}"),
+            ViewmodelMotionDescriptor {
+                quick_melee: Some(On(ViewmodelQuickMelee {
+                    position_from_center: Some(moved.position_from_center),
+                    rotation: Some(moved.rotation),
+                    ease_in: Some(0.1),
+                    ease_out: Some(0.3),
+                })),
+                ..none
+            },
+        ),
+        (
             "{ lookLag: { yaw: 2, pitch: 1.5, settleRate: 14 } }".to_string(),
             ViewmodelMotionDescriptor {
                 look_lag: Some(On(ViewmodelLookLag {
@@ -203,7 +215,7 @@ fn motion_accepts_each_group_alone_in_both_runtimes() {
 }
 
 #[test]
-fn motion_defaults_omitted_fields_and_keeps_an_omitted_vault_share_absent() {
+fn motion_defaults_omitted_fields_and_keeps_absent_what_another_source_fills() {
     let motion = same_motion(
         "{ lowered: {}, vault: { easeOut: 0.2 }, lookLag: { settleRate: 1 }, \
          fireKick: { rotation: { pitch: 1 }, tension: 1 }, reloadDip: { positionFromCenter: {} }, \
@@ -246,18 +258,37 @@ fn motion_defaults_omitted_fields_and_keeps_an_omitted_vault_share_absent() {
         same_motion("{ vault: {} }").unwrap().vault,
         Some(On(ViewmodelVaultShares::default()))
     );
+    // Only a pose with neither half authored is the `lowered` one, so an empty
+    // half still counts as authored.
+    for (body, position_from_center) in [
+        ("{ quickMelee: {} }", None),
+        (
+            "{ quickMelee: { positionFromCenter: {} } }",
+            Some(ViewmodelMotionOffset::default()),
+        ),
+    ] {
+        assert_eq!(
+            same_motion(body).unwrap().quick_melee,
+            Some(On(ViewmodelQuickMelee {
+                position_from_center,
+                ..Default::default()
+            })),
+            "{body}"
+        );
+    }
 }
 
 #[test]
 fn motion_false_turns_each_group_off_and_null_reads_as_omitted() {
     assert_eq!(
         same_motion(
-            "{ lowered: false, vault: false, lookLag: false, fireKick: false, \
+            "{ lowered: false, vault: false, quickMelee: false, lookLag: false, fireKick: false, \
              landingKick: false, reloadDip: false, idleDrift: false }"
         ),
         Some(ViewmodelMotionDescriptor {
             lowered: Some(Off),
             vault: Some(Off),
+            quick_melee: Some(Off),
             look_lag: Some(Off),
             fire_kick: Some(Off),
             landing_kick: Some(Off),
@@ -304,7 +335,7 @@ fn motion_false_in_either_runtime_stops_a_default_that_an_omitted_group_inherits
 fn motion_accepts_every_range_endpoint_in_both_runtimes() {
     let motion = same_motion(
         "{ lowered: { rotation: { yaw: -180, pitch: 180, roll: -180 } }, \
-         vault: { easeIn: 0, easeOut: 0.5 }, \
+         vault: { easeIn: 0, easeOut: 0.5 }, quickMelee: { easeIn: 0.5, easeOut: 0.5 }, \
          lookLag: { yaw: 0, pitch: 90, settleRate: 0.1 }, \
          fireKick: { tension: 0.1 }, landingKick: { tension: 240 }, \
          reloadDip: { easeIn: 0, easeOut: 1 }, idleDrift: { frequency: 10 } }",
@@ -330,7 +361,7 @@ fn motion_rejects_unknown_keys_at_every_level_naming_them() {
     for (body, expected) in [
         (
             "{ lookLagg: false }",
-            "`@.lookLagg` is not a motion group; expected lowered, vault, lookLag, fireKick, landingKick, reloadDip or idleDrift",
+            "`@.lookLagg` is not a motion group; expected lowered, vault, quickMelee, lookLag, fireKick, landingKick, reloadDip or idleDrift",
         ),
         (
             "{ lowered: { rotaton: {} } }",
@@ -347,6 +378,10 @@ fn motion_rejects_unknown_keys_at_every_level_naming_them() {
         (
             "{ vault: { easeInOut: 0.1 } }",
             "`@.vault.easeInOut` is not a vault field; expected easeIn or easeOut",
+        ),
+        (
+            "{ quickMelee: { tension: 14 } }",
+            "`@.quickMelee.tension` is not a quick melee field; expected positionFromCenter, rotation, easeIn or easeOut",
         ),
         (
             "{ lookLag: { roll: 1, settleRate: 14 } }",
@@ -381,6 +416,7 @@ fn motion_rejects_every_out_of_range_value_naming_its_path() {
     let mut cases = Vec::new();
     for (group, rest) in [
         ("lowered", ""),
+        ("quickMelee", ""),
         ("fireKick", ", tension: 18"),
         ("landingKick", ", tension: 18"),
         ("reloadDip", ""),
@@ -420,6 +456,7 @@ fn motion_rejects_every_out_of_range_value_naming_its_path() {
     for field in ["easeIn", "easeOut"] {
         let half = "must be finite in [0, 0.5]";
         scalar("vault", field, "", half, &["-0.1", "0.51", "NaN"]);
+        scalar("quickMelee", field, "", half, &["-0.1", "0.51", "NaN"]);
         let whole = "must be finite in [0, 1]";
         scalar("reloadDip", field, "", whole, &["-0.1", "1.1", "Infinity"]);
     }

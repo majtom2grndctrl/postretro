@@ -72,6 +72,8 @@ use postretro_level_format::reflection_probes::ReflectionProbesSection;
 #[cfg(feature = "load-prl")]
 use postretro_level_format::sdf_atlas::SdfAtlasSection;
 #[cfg(feature = "load-prl")]
+use postretro_level_format::seam_windows::SeamWindowsSection;
+#[cfg(feature = "load-prl")]
 use postretro_level_format::seams::SeamsSection;
 #[cfg(feature = "load-prl")]
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
@@ -877,6 +879,11 @@ pub struct LevelWorld {
     /// Level-seam regions (id 61), empty when absent.
     #[cfg(feature = "load-prl")]
     pub seams: SeamsSection,
+    /// Seamless seams' windows (id 63), checked against `seams`, the cells and
+    /// id 49's bound. `None` when the section is absent, which a level baked
+    /// before windows and a level with none share.
+    #[cfg(feature = "load-prl")]
+    pub seam_windows: Option<SeamWindowsSection>,
     /// Invisible shapes that stop bodies and nothing else (id 66), in map
     /// order. Empty when absent.
     #[cfg(feature = "load-prl")]
@@ -1087,6 +1094,8 @@ impl LevelWorld {
             ghost_links: GhostLinksSection::default(),
             #[cfg(feature = "load-prl")]
             seams: SeamsSection::default(),
+            #[cfg(feature = "load-prl")]
+            seam_windows: None,
             #[cfg(feature = "load-prl")]
             blocking_volumes: Vec::new(),
             #[cfg(feature = "load-prl")]
@@ -2293,6 +2302,8 @@ mod tests {
             #[cfg(feature = "load-prl")]
             seams: SeamsSection::default(),
             #[cfg(feature = "load-prl")]
+            seam_windows: None,
+            #[cfg(feature = "load-prl")]
             blocking_volumes: Vec::new(),
             #[cfg(feature = "load-prl")]
             assemblies: AssembliesSection::default(),
@@ -2418,6 +2429,8 @@ mod tests {
             #[cfg(feature = "load-prl")]
             seams: SeamsSection::default(),
             #[cfg(feature = "load-prl")]
+            seam_windows: None,
+            #[cfg(feature = "load-prl")]
             blocking_volumes: Vec::new(),
             #[cfg(feature = "load-prl")]
             assemblies: AssembliesSection::default(),
@@ -2496,6 +2509,8 @@ mod tests {
             ghost_links: GhostLinksSection::default(),
             #[cfg(feature = "load-prl")]
             seams: SeamsSection::default(),
+            #[cfg(feature = "load-prl")]
+            seam_windows: None,
             #[cfg(feature = "load-prl")]
             blocking_volumes: Vec::new(),
             #[cfg(feature = "load-prl")]
@@ -6541,7 +6556,7 @@ mod tests {
                 origin: [4.0, 1.0, -2.0],
                 angles: [0.0, std::f32::consts::FRAC_PI_2, 0.0],
                 key_values: vec![
-                    ("rate".to_string(), "12".to_string()),
+                    ("rate_scale".to_string(), "12".to_string()),
                     ("wave".to_string(), "3".to_string()),
                 ],
                 tags: vec!["fx".to_string()],
@@ -6579,7 +6594,7 @@ mod tests {
         let rate = e
             .key_values
             .iter()
-            .find(|(k, _)| k == "rate")
+            .find(|(k, _)| k == "rate_scale")
             .map(|(_, v)| v.as_str());
         let wave = e
             .key_values

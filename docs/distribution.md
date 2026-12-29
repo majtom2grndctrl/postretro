@@ -199,7 +199,7 @@ itself:
 | Refused in `args` | Why |
 |---|---|
 | `-o`, `--release`, `--bake-fidelity`, `--tui`, `--no-tui` | The tool decides what kind of bake a distribution runs. `--release` is the only shippable one, and it always bakes mover lighting at `high` fidelity. |
-| `--baked-root`, `--cache-dir` | These two must stay consistent between the compiler and the engine. The compiler reads the last occurrence of each, so a recipe naming one would override the tool's and silently send the sidecars somewhere the engine does not look. |
+| `--baked-root`, `--core-root`, `--cache-dir` | These must stay consistent between the compiler and the engine. The compiler reads the last occurrence of each, so a recipe naming one would override the tool's and silently send the sidecars somewhere the engine does not look. |
 | `--reflection-probe-cache-max-size` | A shipped map bakes with `--release`, which reads and writes no cache, so a cache budget there would mean nothing. |
 
 A recipe may name `--reflection-probe-tile` to choose how sharp the shipped

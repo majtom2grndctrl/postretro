@@ -12,6 +12,8 @@ use super::equipment_checks::{
     DescriptorTable, check_equipment_declarations, descriptor_table, weapon,
 };
 
+use super::strike_attacks::check_queue_ranges;
+
 mod references;
 
 /// Judge one deduplicated snapshot at mod init: the equipment declaration and
@@ -20,6 +22,7 @@ mod references;
 pub(super) fn check_attack_availability(entities: &[EntityTypeDescriptor]) -> Result<(), String> {
     let table = descriptor_table(entities);
     check_equipment_declarations(entities, &table)?;
+    check_queue_ranges(entities, &table)?;
     check_graphs(entities, &table, &BTreeSet::new(), |_| String::new())
 }
 
@@ -35,7 +38,9 @@ pub(super) fn check_staged_attack_availability(
     incoming: &[EntityTypeDescriptor],
     active: &[EntityTypeDescriptor],
 ) -> Result<(), String> {
-    check_equipment_declarations(incoming, &descriptor_table(incoming))?;
+    let authored = descriptor_table(incoming);
+    check_equipment_declarations(incoming, &authored)?;
+    check_queue_ranges(incoming, &authored)?;
     let table = descriptor_table(active);
     let previous = descriptor_table(old);
     let deleted: BTreeSet<&str> = previous
@@ -135,14 +140,11 @@ fn check_graph(
     };
     check_hand_rules(descriptor)?;
     references::check_equipment_references(descriptor)?;
-    // A contact attack names no weapon, so nothing can make it unfireable.
+    // An attack that names no weapon strikes with the body, so nothing can make
+    // it unfireable.
     let fireable = |attack: &AttackParams| {
         attack.weapon.as_deref().is_none_or(|name| {
-            weapon(table, name).is_some_and(|weapon| {
-                weapon
-                    .resolve_projectile_attack_mode(attack.mode.as_deref())
-                    .is_some()
-            })
+            weapon(table, name).is_some_and(|weapon| weapon.attacks_for_npc(attack.mode.as_deref()))
         })
     };
     let Some(entries) = descriptor.equipment.as_deref() else {
@@ -519,9 +521,10 @@ mod tests {
         check(source).unwrap();
     }
     #[test]
-    fn npc_availability_load_keeps_contact_attacks_available_without_weapons() {
+    fn npc_availability_load_keeps_strike_attacks_available_without_weapons() {
         let mut source = graph();
-        source["attacks"]["shot"] = json!({"damage": 5, "maxRange": 2});
+        source["attacks"]["shot"] =
+            json!({"strike": { "name": "strike", "arc": 90, "reach": 2, "damage": 5 }});
         check_attack_availability(&[guard(source)]).unwrap();
     }
 }

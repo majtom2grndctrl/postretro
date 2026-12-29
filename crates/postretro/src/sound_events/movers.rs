@@ -13,6 +13,8 @@ use crate::runtime_movers::mover_entity;
 /// absent; an edge with neither is dropped.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct MoverEdge {
+    /// Which of the frame's mover events this edge is.
+    pub(crate) event: usize,
     /// Named-reaction address the edge fires, from the mover's `*_event` KVP.
     pub(crate) address: Option<String>,
     /// Sound key the edge plays, from the mover's `*_sound` KVP.
@@ -60,7 +62,8 @@ pub(crate) fn resolve_mover_edges(
 ) -> Vec<MoverEdge> {
     events
         .iter()
-        .filter_map(|(kind, mover_id)| {
+        .enumerate()
+        .filter_map(|(event, (kind, mover_id))| {
             let emitter = mover_entity(scene.registry, *mover_id)?;
             let mover = scene
                 .registry
@@ -73,6 +76,7 @@ pub(crate) fn resolve_mover_edges(
             }
             let point = scene.fire_time_point(emitter);
             Some(MoverEdge {
+                event,
                 address,
                 sound,
                 emitter,
@@ -220,6 +224,7 @@ mod tests {
     #[test]
     fn edge_with_no_point_publishes_no_emitter_and_plays_nothing() {
         let edge = MoverEdge {
+            event: 0,
             address: Some("door.open".to_string()),
             sound: Some("sfx/door_open".to_string()),
             emitter: EntityId::from_raw(3),

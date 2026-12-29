@@ -15,13 +15,14 @@ pub use switching::{
 #[cfg(any(test, feature = "test-support"))]
 pub(super) use commands::run_local_weapon_command;
 pub(super) use commands::{
-    LocalWeaponCommandResult, apply_local_selection_before_drop,
+    LocalWeaponCommandResult, RemoteWeaponScene, apply_local_selection_before_drop,
     apply_remote_selection_before_drop, normalize_all_inventory_liveness,
     normalize_inventory_liveness, refuse_local_switch, run_client_weapon_equip,
     run_local_weapon_command_with_content, run_remote_weapon_commands, weapon_fire_command,
 };
 pub use commands::{ProjectileSource, projectile_model_body_rotation, spawn_projectile};
 pub(crate) use impact::apply_authorized_splash_impact_damage;
+pub(super) use impact::land_weapon_impacts;
 pub use impact::{
     apply_authorized_shot_impact_damage, apply_authorized_weapon_impact_damage,
     apply_gated_weapon_impact,
@@ -59,6 +60,25 @@ pub(super) fn deliver_reload_to_weapon(
     tick_dt: f32,
 ) -> Vec<super::ReloadDelivery> {
     machine::deliver_reload_to_weapon(registry, pawn, weapon, reload_pressed, tick_dt)
+}
+
+/// Abandon the reload `component` runs, keeping the shells it has loaded, which
+/// are returned. `None` when it runs none.
+pub(crate) fn interrupt_reload(
+    component: &mut postretro_entities::components::weapon::WeaponComponent,
+) -> Option<u32> {
+    if !component.state.is_reload_activity() {
+        return None;
+    }
+    let feedback_tick = component.begin_reload_feedback_tick();
+    match state::transition_wieldable_state(
+        component,
+        state::WieldableStateEvent::Interrupt { feedback_tick },
+        None,
+    ) {
+        state::StateTransition::ReloadCancelled { transferred } => Some(transferred),
+        _ => None,
+    }
 }
 
 /// Predicted shell interruption shares the canonical transition and feedback reset.
@@ -378,8 +398,10 @@ mod tests {
                 viewmodel: None,
                 placement: Some(placement),
                 viewmodel_motion: None,
+                quick_melee: Default::default(),
                 clips: None,
                 glow: None,
+                impact: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -453,8 +475,10 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {
                 ammo_type: "bullets.light".to_string(),
@@ -2554,14 +2578,7 @@ mod tests {
                 )
                 .expect("descriptor body attaches at fire time")
                 .collection,
-            derive_collection_id(
-                "sprites/projectiles/test-bolt.png",
-                None,
-                None,
-                0.0,
-                None,
-                None,
-            )
+            derive_collection_id("sprites/projectiles/test-bolt.png", None, 0.0)
         );
         assert!(
             (registry
@@ -2652,18 +2669,21 @@ mod tests {
             let result = run_remote_weapon_commands(
                 &registry,
                 &[remote.clone()],
-                &[projectile_weapon_descriptor(
-                    canonical_name,
-                    placement.clone(),
-                )],
-                Some(&mod_default),
-                &crate::collision::moving::CombinedCollisionWorld::static_only(
-                    &CollisionWorld::new(),
-                    crate::collision::MovingBody::Nobody,
-                ),
-                &HitZoneStore::new(),
-                postretro_entities::LiveFriendlyFire::engine_defaults(),
-                0.0,
+                RemoteWeaponScene {
+                    descriptors: &[projectile_weapon_descriptor(
+                        canonical_name,
+                        placement.clone(),
+                    )],
+                    default_weapon_placement: Some(&mod_default),
+                    collision_world: &crate::collision::moving::CombinedCollisionWorld::static_only(
+                        &CollisionWorld::new(),
+                        crate::collision::MovingBody::Nobody,
+                    ),
+                    hit_zone_store: &HitZoneStore::new(),
+                    friendly_fire: postretro_entities::LiveFriendlyFire::engine_defaults(),
+                    anim_time: 0.0,
+                    mod_block_during_reload: false,
+                },
                 1.0 / 60.0,
             );
 
@@ -2765,15 +2785,18 @@ mod tests {
             let result = run_remote_weapon_commands(
                 &registry,
                 &[remote],
-                &[],
-                placement,
-                &crate::collision::moving::CombinedCollisionWorld::static_only(
-                    &CollisionWorld::new(),
-                    crate::collision::MovingBody::Nobody,
-                ),
-                &HitZoneStore::new(),
-                postretro_entities::LiveFriendlyFire::engine_defaults(),
-                0.0,
+                RemoteWeaponScene {
+                    descriptors: &[],
+                    default_weapon_placement: placement,
+                    collision_world: &crate::collision::moving::CombinedCollisionWorld::static_only(
+                        &CollisionWorld::new(),
+                        crate::collision::MovingBody::Nobody,
+                    ),
+                    hit_zone_store: &HitZoneStore::new(),
+                    friendly_fire: postretro_entities::LiveFriendlyFire::engine_defaults(),
+                    anim_time: 0.0,
+                    mod_block_during_reload: false,
+                },
                 1.0 / 60.0,
             );
             let [authorized] = result.authorized_shots.as_slice() else {
@@ -4730,6 +4753,9 @@ mod tests {
                 address: "reload_started",
                 emitter: crate::emission::Emitter::Entity { id: pawn, origin },
                 weapon: Some("reload_rifle".to_string()),
+                shooter: None,
+                damage_type: None,
+                origin: None,
             }],
             "the tick carries the reload's anchor and weapon, one per delivery",
         );
@@ -5128,8 +5154,11 @@ mod tests {
         let registry = Rc::new(RefCell::new(EntityRegistry::new()));
         let (pawn, target) = {
             let mut registry = registry.borrow_mut();
-            let (pawn, _) = spawn_local_pellet_weapon(&mut registry, "weapon.test.pellet");
+            let (pawn, weapon) = spawn_local_pellet_weapon(&mut registry, "weapon.test.pellet");
             let target = spawn_pellet_target(&mut registry);
+            for (id, name) in [(weapon, "shotgun"), (target, "crate")] {
+                registry.set_component(id, weapon_provenance(name)).unwrap();
+            }
             (pawn, target)
         };
         let mut policy_fires = 0;
@@ -5165,6 +5194,35 @@ mod tests {
         );
         assert_eq!(policy_fires, 1, "target despawn settles before pellet two");
         assert!(!registry.borrow().exists(target));
+
+        // The first pellet removed the body; all eight still say what they hit.
+        let mut bursts = Vec::new();
+        registry
+            .borrow_mut()
+            .drain_impact_particle_requests_into(&mut bursts);
+        assert_eq!(bursts.len(), 8);
+        for (order, burst) in bursts.iter().enumerate() {
+            assert_eq!(
+                burst.target,
+                postretro_foundation::ImpactTarget::Body("crate".into())
+            );
+            assert_eq!(burst.shot.weapon.as_deref(), Some("shotgun"));
+            assert!(burst.direction.abs_diff_eq(Vec3::NEG_Z, 1.0e-5));
+            assert_eq!(burst.order, order as u32);
+        }
+        let Some(crate::emission::Emitter::Contacts(contacts)) = result
+            .weapon_events
+            .iter()
+            .find(|event| event.address == "impact")
+            .map(|event| &event.emitter)
+        else {
+            panic!("the shot's impact carries its contacts");
+        };
+        assert!(
+            contacts
+                .iter()
+                .all(|contact| contact.body.as_deref() == Some("crate"))
+        );
     }
 
     // Regression: a delayed despawn policy left the target live in the
@@ -5275,6 +5333,7 @@ mod tests {
         let impact = weapon::WeaponImpact {
             point: contact,
             normal: Vec3::Z,
+            direction: Vec3::ZERO,
             target: Some(target),
             zone: None,
             outcome: weapon::ActivationOutcome::Hit(weapon::DamagePayload {
@@ -5477,6 +5536,7 @@ mod tests {
         let impact = weapon::WeaponImpact {
             point: Vec3::ZERO,
             normal: Vec3::Y,
+            direction: Vec3::ZERO,
             target: Some(target),
             zone: Some("head".to_string()),
             outcome: weapon::ActivationOutcome::Hit(weapon::DamagePayload {
@@ -5534,6 +5594,7 @@ mod tests {
         let impact = weapon::WeaponImpact {
             point: Vec3::ZERO,
             normal: Vec3::Y,
+            direction: Vec3::ZERO,
             target: Some(target),
             zone: Some("over".to_string()),
             outcome: weapon::ActivationOutcome::Hit(weapon::DamagePayload {

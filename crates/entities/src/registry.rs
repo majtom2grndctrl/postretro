@@ -1,18 +1,24 @@
 // Entity/component registry: the scripting surface that scripts address.
 // See: context/lib/scripting.md
 
+mod impact_intake;
 #[cfg(test)]
 mod impact_particle_tests;
 mod inventory_ownership;
 mod map_groups;
+mod named_throws;
+#[cfg(test)]
+mod named_throws_tests;
+mod names;
 mod presentation_surface;
+mod strike_timing;
+mod volume_index;
 pub use map_groups::{MapGroup, MapGroups};
 use presentation_surface::EmergenceOffset;
 pub use presentation_surface::PresentationSurface;
 
 use std::collections::HashMap;
 use std::fmt;
-use std::time::{Duration, Instant};
 
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
@@ -50,10 +56,7 @@ use crate::components::weapon::WeaponComponent;
 use crate::components::weapon_speed::WeaponSpeedComponent;
 use crate::presentation_correction::PoseCorrection;
 use crate::provenance::DescriptorProvenance;
-use postretro_foundation::{
-    ImpactParticleRequest, MAX_PENDING_IMPACT_PARTICLE_REQUESTS, MAX_PENDING_PRESENTATION_SPAWNS,
-    PresentationSpawn, Seat,
-};
+use postretro_foundation::{MAX_PENDING_PRESENTATION_SPAWNS, PresentationSpawn, Seat};
 
 /// Packed entity identifier: `index: 16 | generation: 16`.
 ///
@@ -80,8 +83,9 @@ impl EntityId {
         (self.0 >> Self::INDEX_BITS) as u16
     }
 
-    /// The registry slot this id addresses, for side tables keyed by slot.
-    pub(crate) fn slot_index(self) -> usize {
+    /// The registry slot this id addresses, for side tables keyed by slot and
+    /// for the slot order every column walk visits in.
+    pub fn slot_index(self) -> usize {
         usize::from(self.index())
     }
 
@@ -266,6 +270,17 @@ pub struct Transform {
     pub position: Vec3,
     pub rotation: Quat,
     pub scale: Vec3,
+}
+
+impl Transform {
+    /// `alpha` of the way to `end`, turning the short way.
+    pub fn blend(&self, end: &Self, alpha: f32) -> Self {
+        Self {
+            position: self.position.lerp(end.position, alpha),
+            rotation: self.rotation.slerp(end.rotation, alpha),
+            scale: self.scale.lerp(end.scale, alpha),
+        }
+    }
 }
 
 impl Default for Transform {
@@ -926,7 +941,7 @@ pub enum RegistryError {
 /// Internal per-slot metadata. `generation` matches the generation a live
 /// `EntityId` must present; `retired` flags a slot permanently removed from
 /// circulation after a generation wrap (see [`EntityRegistry::despawn`]).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Slot {
     generation: u16,
     live: bool,
@@ -954,6 +969,7 @@ struct PresentationCorrectionEntry {
     pinned: bool,
 }
 
+#[derive(Clone)]
 pub struct EntityRegistry {
     slots: Vec<Slot>,
     free_list: Vec<u16>,
@@ -1047,6 +1063,7 @@ pub struct EntityRegistry {
     /// tick it follows. Advanced only by the tick start.
     host_tick: u64,
     npc_lifecycle: npc_lifecycle::NpcLifecycle,
+    volume_index: volume_index::SharedVolumeIndex,
     /// Host-owned NPC carried identities; no item entities or component-wire tag.
     npc_equipment: npc_equipment::NpcEquipmentTable,
     /// The committed damage vocabulary the chokepoint scales hits by. Empty
@@ -1064,15 +1081,14 @@ pub struct EntityRegistry {
     /// The host's evaluator of expression weapon speeds; `None` until the
     /// simulation binds one.
     weapon_speeds: Option<std::rc::Rc<dyn crate::components::weapon_speed::WeaponSpeedSource>>,
+    strike_timing: strike_timing::HostStrikeTiming,
     /// App-side presentation producers enqueue transient spawn facts here. The
     /// registry is the sole bridge between fixed-tick producers and the
     /// frame-time presentation pool; it owns no presentation lifetime or GPU
     /// state.
     presentation_spawns: Vec<PresentationSpawn>,
-    /// Local impact intake; never visited by presentation transport routing.
-    impact_particle_requests: Vec<ImpactParticleRequest>,
-    dropped_impact_particle_requests: usize,
-    last_impact_particle_warning: Option<Instant>,
+    impacts: impact_intake::ImpactIntake,
+    named_throws: named_throws::NamedThrows,
     /// Prefix already offered to transport, retained until local frame intake.
     routed_presentation_spawns: usize,
     /// Sparse worklist for entities with non-empty deferred-effect queues.
@@ -1116,6 +1132,7 @@ impl EntityRegistry {
             impact_dispatches: Vec::new(),
             host_tick: 0,
             npc_lifecycle: Default::default(),
+            volume_index: Default::default(),
             npc_equipment: Default::default(),
             defense_vocabulary: Default::default(),
             statuses: Default::default(),
@@ -1123,10 +1140,10 @@ impl EntityRegistry {
                 postretro_foundation::attack_budget::AttackBudgetVocabulary::shared_default(),
             defense_parameters: None,
             weapon_speeds: None,
+            strike_timing: Default::default(),
             presentation_spawns: Vec::with_capacity(MAX_PENDING_PRESENTATION_SPAWNS),
-            impact_particle_requests: Vec::with_capacity(MAX_PENDING_IMPACT_PARTICLE_REQUESTS),
-            dropped_impact_particle_requests: 0,
-            last_impact_particle_warning: None,
+            impacts: Default::default(),
+            named_throws: Default::default(),
             routed_presentation_spawns: 0,
             active_deferred_effects: Vec::new(),
             end_of_frame_removals: Vec::new(),
@@ -1329,6 +1346,7 @@ impl EntityRegistry {
         #[cfg(any(test, feature = "test-support"))]
         column_walks::record();
         let column = &mut self.components[kind as usize];
+        let volumes = self.volume_index.get_mut();
         for (idx, slot) in self.slots.iter().enumerate() {
             if !slot.live || slot.retired {
                 continue;
@@ -1336,6 +1354,7 @@ impl EntityRegistry {
             let Some(cell) = column.get_mut(idx).and_then(Option::as_mut) else {
                 continue;
             };
+            volumes.mark_written(kind, idx);
             // idx as u16 is valid: slots.len() is bounded to u16::MAX by spawn.
             visit(EntityId::new(idx as u16, slot.generation), cell);
         }
@@ -1364,6 +1383,7 @@ impl EntityRegistry {
         else {
             panic!("for_each_with_kind_mut_reading needs two different kinds");
         };
+        let volumes = self.volume_index.get_mut();
         for (idx, slot) in self.slots.iter().enumerate() {
             if !slot.live || slot.retired {
                 continue;
@@ -1372,6 +1392,7 @@ impl EntityRegistry {
                 continue;
             };
             let sibling = read_column.get(idx).and_then(Option::as_ref);
+            volumes.mark_written(kind, idx);
             // idx as u16 is valid: slots.len() is bounded to u16::MAX by spawn.
             visit(EntityId::new(idx as u16, slot.generation), cell, sibling);
         }
@@ -1424,6 +1445,7 @@ impl EntityRegistry {
             self.undrawn.push(false);
             self.emergence_offsets.push(EmergenceOffset::ZERO);
             self.tags.push(vec![]);
+            self.volume_index.get_mut().add_slot();
             i
         };
 
@@ -1445,6 +1467,7 @@ impl EntityRegistry {
         // its first interpolated transform blends from its own spawn pose.
         self.previous_transforms[index as usize] = Some(transform);
         self.emergence_offsets[index as usize] = EmergenceOffset::ZERO;
+        self.volume_index.get_mut().mark(index as usize);
         id
     }
 
@@ -1469,12 +1492,12 @@ impl EntityRegistry {
     ) -> Result<(), RegistryError> {
         self.validate(id)?;
         if let Ok(inventory) = self.get_component::<Inventory>(id) {
-            for child in inventory.wieldables.iter().flatten() {
+            for (_, child) in inventory.carried() {
                 if self
-                    .inventory_owner(*child)
+                    .inventory_owner(child)
                     .is_some_and(|(holder, _)| holder == id)
                 {
-                    pending.push(*child);
+                    pending.push(child);
                 }
             }
         }
@@ -1496,9 +1519,11 @@ impl EntityRegistry {
         for column in &mut self.components {
             column[index] = None;
         }
+        self.volume_index.get_mut().mark(index);
         self.statuses.clear_entity(index, id);
         self.npc_lifecycle.remove(id);
         self.npc_equipment.remove(id);
+        self.impacts.forget_body(id);
         if had_light {
             self.light_membership_generation = self.light_membership_generation.wrapping_add(1);
         }
@@ -1760,44 +1785,6 @@ impl EntityRegistry {
         std::mem::take(&mut self.impact_dispatches)
     }
 
-    /// Queue one local cosmetic impact burst, preserving raise order across ticks.
-    /// Overflow drops the newest request; producers never access the frame pool.
-    pub fn push_impact_particle_request(&mut self, request: ImpactParticleRequest) {
-        if self.impact_particle_requests.len() < MAX_PENDING_IMPACT_PARTICLE_REQUESTS {
-            self.impact_particle_requests.push(request);
-        } else {
-            self.dropped_impact_particle_requests =
-                self.dropped_impact_particle_requests.saturating_add(1);
-        }
-    }
-
-    /// Move local impact requests into retained frame scratch. Overflow diagnostics
-    /// run here, once per frame, rather than on the fixed-tick producer path.
-    pub fn drain_impact_particle_requests_into(&mut self, out: &mut Vec<ImpactParticleRequest>) {
-        self.drain_impact_particle_requests_at(out, Instant::now());
-    }
-
-    fn drain_impact_particle_requests_at(
-        &mut self,
-        out: &mut Vec<ImpactParticleRequest>,
-        now: Instant,
-    ) {
-        out.clear();
-        out.append(&mut self.impact_particle_requests);
-        if self.dropped_impact_particle_requests != 0
-            && self
-                .last_impact_particle_warning
-                .is_none_or(|last| now.saturating_duration_since(last) >= Duration::from_secs(1))
-        {
-            log::warn!(
-                "[Particles] impact particle request queue full; dropped {} bursts",
-                self.dropped_impact_particle_requests
-            );
-            self.last_impact_particle_warning = Some(now);
-            self.dropped_impact_particle_requests = 0;
-        }
-    }
-
     /// Publish one transient presentation spawn for the app-side frame pool.
     /// Producers deliberately provide facts and an anchor, but no spawn time:
     /// the pool stamps its own frame-time clock when it drains this queue.
@@ -1962,9 +1949,8 @@ impl EntityRegistry {
         self.impact_dispatches.clear();
         self.statuses.clear();
         self.clear_presentation_spawns();
-        self.impact_particle_requests.clear();
-        self.dropped_impact_particle_requests = 0;
-        self.last_impact_particle_warning = None;
+        self.impacts.clear_level();
+        self.named_throws.clear_level();
         self.active_deferred_effects.clear();
         self.end_of_frame_removals.clear();
         self.attack_pool_requests.clear();
@@ -2028,6 +2014,7 @@ impl EntityRegistry {
         if kind == ComponentKind::Inventory {
             return Err(RegistryError::InventoryRequiresReplacement);
         }
+        self.volume_index.get_mut().mark_written(kind, index);
         self.components[kind as usize][index]
             .as_mut()
             .ok_or(RegistryError::ComponentNotFound { id, kind })
@@ -2055,16 +2042,20 @@ impl EntityRegistry {
     fn store_component(
         &mut self,
         id: EntityId,
-        value: ComponentValue,
+        mut value: ComponentValue,
     ) -> Result<(), RegistryError> {
         let index = self.validate(id)?;
         if let ComponentValue::Inventory(inventory) = &value {
             self.replace_inventory_ownership(id, inventory)?;
         }
+        if let ComponentValue::Weapon(weapon) = &mut value {
+            self.strike_timing.apply(weapon);
+        }
         let kind = value.kind();
         let adds_light =
             kind == ComponentKind::Light && self.components[kind as usize][index].is_none();
         self.components[kind as usize][index] = Some(value);
+        self.volume_index.get_mut().mark_written(kind, index);
         if adds_light {
             self.light_membership_generation = self.light_membership_generation.wrapping_add(1);
         }
@@ -2102,6 +2093,7 @@ impl EntityRegistry {
             self.clear_inventory_ownership(id);
         }
         self.components[kind as usize][index] = None;
+        self.volume_index.get_mut().mark_written(kind, index);
         if kind == ComponentKind::Light {
             self.light_membership_generation = self.light_membership_generation.wrapping_add(1);
         }
@@ -2199,10 +2191,17 @@ impl EntityRegistry {
         let index = self.validate(id)?;
         self.components[ComponentKind::Transform as usize][index] =
             Some(ComponentValue::Transform(pose));
+        self.volume_index.get_mut().mark(index);
         // previous == current: the buffer already resolved the final frame pose, so
         // the render blend must reproduce it at any alpha (see doc comment above).
         self.previous_transforms[index] = Some(pose);
         Ok(())
+    }
+
+    /// The pose `id` began the tick at, or the one a teleport put in its place.
+    /// `None` for a stale id or an entity with no `Transform`.
+    pub fn previous_transform(&self, id: EntityId) -> Option<Transform> {
+        self.previous_transforms[self.validate(id).ok()?]
     }
 
     /// Render-stage accessor: the entity's visual transform blended between its
@@ -2229,11 +2228,7 @@ impl EntityRegistry {
         // live entity with a Transform always has one. Fall back to current if
         // it is somehow absent rather than failing the render read.
         let previous = self.previous_transforms[index].as_ref().unwrap_or(current);
-        let blended = Transform {
-            position: previous.position.lerp(current.position, alpha),
-            rotation: previous.rotation.slerp(current.rotation, alpha),
-            scale: previous.scale.lerp(current.scale, alpha),
-        };
+        let blended = previous.blend(current, alpha);
         if self.presentation_corrections.is_empty() {
             return Ok(blended);
         }
@@ -2297,6 +2292,7 @@ impl EntityRegistry {
         }
         self.components[ComponentKind::Transform as usize][index] =
             Some(ComponentValue::Transform(corrected));
+        self.volume_index.get_mut().mark(index);
         if let Some(previous) = self.previous_transforms[index].as_mut() {
             *previous = correction.apply(previous);
         }
@@ -2397,7 +2393,7 @@ mod tests {
     use postretro_foundation::{PresentationFade, PresentationMotion};
 
     use super::*;
-    use crate::components::billboard_emitter::{BillboardEmitterComponent, SpinAnimation};
+    use crate::components::billboard_emitter::BillboardEmitterComponent;
     use crate::components::sprite_visual::SpriteVisual;
     use crate::data_descriptors::{
         AirParams, CapsuleParams, FallParams, GroundParams, PlayerMovementDescriptor, SlopeParams,
@@ -2931,22 +2927,8 @@ mod tests {
         let mut reg = EntityRegistry::new();
         let id = reg.spawn(Transform::default());
         let value = BillboardEmitterComponent {
-            rate: 6.0,
-            burst: Some(3),
-            spread: 0.4,
-            lifetime: 3.0,
-            velocity: [0.0, 1.5, 0.0],
-            buoyancy: 0.2,
-            drag: 0.5,
-            size_over_lifetime: [0.3, 1.0, 0.5].into(),
-            opacity_over_lifetime: [0.0, 0.8, 0.0].into(),
-            color: [1.0, 0.6, 0.2],
-            sprite: "smoke".into(),
-            spin_rate: 1.2,
-            spin_animation: Some(SpinAnimation {
-                duration: 2.0,
-                rate_curve: vec![0.0, 3.5, 0.0],
-            }),
+            particles: "ventSmoke".into(),
+            rate_scale: 0.5,
         };
         reg.set_component(id, value.clone()).unwrap();
         let back = reg.get_component::<BillboardEmitterComponent>(id).unwrap();

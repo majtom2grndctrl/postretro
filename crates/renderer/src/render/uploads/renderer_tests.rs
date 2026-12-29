@@ -2,6 +2,7 @@
 //! See: context/plans/done/per-frame-upload-batching/index.md
 
 use super::UploadCounts;
+use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
 use crate::render::{ClearColor, FirstPersonPass, FrameScene, Renderer, ShSampleRegionSets};
 use glam::{Mat4, Vec3};
 use postretro_level_loader::ShDrainBatch;
@@ -28,18 +29,10 @@ fn regions() -> ShSampleRegionSets<'static> {
     }
 }
 fn renderer() -> Option<Renderer> {
-    match Renderer::new_offscreen(64, 64) {
-        Ok(mut renderer) => {
-            // Level writers need a level: the empty one, no geometry or lights.
-            renderer.install_empty_level_for_test();
-            Some(renderer)
-        }
-        Err(error) if error.to_string().contains("requires a GPU adapter") => {
-            eprintln!("[UploadProof] skipped: no adapter ({error:#})");
-            None
-        }
-        Err(error) => panic!("adapter present but renderer initialization failed: {error:#}"),
-    }
+    let mut renderer = offscreen_renderer_or_skip("renderer uploads", 64, 64)?;
+    // Level writers need a level: the empty one, no geometry or lights.
+    renderer.install_empty_level_for_test();
+    Some(renderer)
 }
 fn assert_submit(renderer: &Renderer, before: UploadCounts, submits: u64) {
     let after = renderer.queue.counts();
@@ -431,14 +424,11 @@ fn mover_and_billboard_ghosts_record_through_their_pipelines_in_both_modes() {
     renderer.register_smoke_collection(
         "ghost-proof",
         "smoke_puff",
-        &root.join("textures"),
+        &[root.join("textures")],
         &root.join("cache"),
         crate::render::SpriteCollectionRegistration {
-            baked_sidecar_eligible: false,
             spec_intensity: 0.0,
             spec_exponent: 16.0,
-            lifetime: 1.0,
-            emissive: 0.0,
         },
     );
     let real = [crate::render::KinematicMoverInstance {
@@ -456,7 +446,7 @@ fn mover_and_billboard_ghosts_record_through_their_pipelines_in_both_modes() {
         look,
     });
     let mut sprites = Vec::new();
-    pack_ghost_sprite_instance(Vec3::new(0.0, 0.0, -3.0), 0.0, 1.0, 0.2, look, &mut sprites);
+    pack_ghost_sprite_instance(Vec3::new(0.0, 0.0, -3.0), 0, 1.0, 0.2, look, &mut sprites);
     let mut font = postretro_ui::text::build_font_system();
     for mode in GhostTransparency::ALL {
         renderer.set_ghost_transparency(mode);

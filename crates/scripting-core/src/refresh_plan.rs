@@ -16,7 +16,7 @@ use presentation::*;
 
 use std::collections::HashMap;
 
-use crate::components::billboard_emitter::BillboardEmitterComponent;
+use crate::components::billboard_emitter::{BillboardEmitterComponent, is_rate_scale};
 use crate::components::defense_layers::DefenseLayersComponent;
 use crate::components::health::HealthComponent;
 use crate::components::light::{FalloffKind, LightComponent, LightKind};
@@ -26,7 +26,7 @@ use crate::components::touchable::TouchableComponent;
 use crate::components::weapon::WeaponComponent;
 use crate::data_descriptors::{EntityTypeDescriptor, LightDescriptor};
 use crate::provenance::{
-    DescriptorComponentKind, DescriptorMapOverride, DescriptorProvenance, parse_bool, parse_f32,
+    DescriptorComponentKind, DescriptorMapOverride, DescriptorProvenance, parse_bool,
     parse_nonneg_f32, parse_vec3,
 };
 use crate::registry::{
@@ -181,14 +181,14 @@ pub fn plan_descriptor_refresh(
 
         match new_descriptor {
             Some(new_descriptor) => {
-                if old_descriptor.is_none() {
+                let Some(old_descriptor) = old_descriptor else {
                     // No prior descriptor snapshot to diff against, so we cannot
                     // tell which live components this provenance row actually
                     // owned. Applying the new descriptor blind could overwrite
                     // components that were never descriptor-owned; skip the
                     // refresh and leave the live entity untouched.
                     continue;
-                }
+                };
                 equipment::plan_equipment(
                     entity,
                     new_descriptor,
@@ -198,7 +198,14 @@ pub fn plan_descriptor_refresh(
                 );
                 npc_movement::plan_npc_movement(entity, new_descriptor, registry, &mut plan);
                 weapon_speed::plan_weapon_speed(entity, Some(new_descriptor), registry, &mut plan);
-                plan_existing_descriptor(entity, &provenance, new_descriptor, registry, &mut plan);
+                plan_existing_descriptor(
+                    entity,
+                    &provenance,
+                    old_descriptor,
+                    new_descriptor,
+                    registry,
+                    &mut plan,
+                );
             }
             None => {
                 weapon_speed::plan_weapon_speed(entity, None, registry, &mut plan);
@@ -354,6 +361,7 @@ fn descriptor_map(descriptors: &[EntityTypeDescriptor]) -> HashMap<&str, &Entity
 fn plan_existing_descriptor(
     entity: EntityId,
     provenance: &DescriptorProvenance,
+    old_descriptor: &EntityTypeDescriptor,
     new_descriptor: &EntityTypeDescriptor,
     registry: &EntityRegistry,
     plan: &mut DescriptorRefreshPlan,
@@ -384,6 +392,7 @@ fn plan_existing_descriptor(
             plan_component_replace(
                 entity,
                 provenance,
+                old_descriptor,
                 new_descriptor,
                 registry,
                 component,
@@ -487,6 +496,7 @@ fn live_component_exists(
 fn plan_component_replace(
     entity: EntityId,
     provenance: &DescriptorProvenance,
+    old_descriptor: &EntityTypeDescriptor,
     new_descriptor: &EntityTypeDescriptor,
     registry: &EntityRegistry,
     component: DescriptorComponentKind,
@@ -501,7 +511,7 @@ fn plan_component_replace(
             plan_light_replace(entity, provenance, new_descriptor, registry)
         }
         DescriptorComponentKind::Emitter => {
-            plan_emitter_replace(entity, provenance, new_descriptor, registry)
+            plan_emitter_replace(entity, provenance, old_descriptor, new_descriptor, registry)
         }
         // Mesh component hot-reload refresh is declined: the per-entity animation
         // runtime carries live state (current state, entry stamps, in-flight
@@ -575,7 +585,6 @@ mod tests {
     use glam::Vec3;
 
     use super::*;
-    use crate::components::billboard_emitter::SpinAnimation;
     use crate::components::player_movement::MovementState;
     use crate::components::wieldable_state::WieldableState;
     use crate::data_descriptors::{
@@ -623,8 +632,10 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                quick_melee: Default::default(),
                 clips: None,
                 glow: None,
+                impact: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -673,25 +684,14 @@ mod tests {
         }
     }
 
-    fn emitter_component(sprite: &str, rate: f32) -> BillboardEmitterComponent {
+    fn emitter_component(particles: &str, rate_scale: f32) -> BillboardEmitterComponent {
         BillboardEmitterComponent {
-            rate,
-            burst: Some(3),
-            spread: 0.5,
-            lifetime: 2.0,
-            velocity: [0.0, 1.0, 0.0],
-            buoyancy: 0.0,
-            drag: 0.1,
-            size_over_lifetime: [1.0].into(),
-            opacity_over_lifetime: [1.0].into(),
-            color: [1.0, 1.0, 1.0],
-            sprite: sprite.to_string(),
-            spin_rate: 1.0,
-            spin_animation: None,
+            particles: particles.to_string(),
+            rate_scale,
         }
     }
 
-    fn emitter_descriptor(name: &str, sprite: &str, rate: f32) -> EntityTypeDescriptor {
+    fn emitter_descriptor(name: &str, particles: &str, rate_scale: f32) -> EntityTypeDescriptor {
         EntityTypeDescriptor {
             life_states: None,
             ghost: false,
@@ -700,7 +700,7 @@ mod tests {
             canonical_name: Some(name.to_string()),
             inventory: None,
             light: None,
-            emitter: Some(emitter_component(sprite, rate)),
+            emitter: Some(emitter_component(particles, rate_scale)),
             npc_movement: None,
             movement: None,
             weapon: None,
@@ -1118,6 +1118,7 @@ mod tests {
                     due_tick: 20,
                     charge: 0.5,
                     mode: None,
+                    strike: None,
                 };
                 weapon.state = if charging {
                     WieldableState::Charging(cursor)
@@ -1730,43 +1731,9 @@ mod tests {
     }
 
     #[test]
-    fn emitter_refresh_preserves_live_burst_and_animation_state() {
-        let old = vec![emitter_descriptor("smoke", "smoke", 5.0)];
-        let new = vec![emitter_descriptor("smoke", "smoke", 12.0)];
-        let mut registry = EntityRegistry::new();
-        let id = registry.spawn(Transform::default());
-        let mut live = old[0].emitter.clone().unwrap();
-        live.burst = None;
-        live.spin_rate = 4.0;
-        live.spin_animation = Some(SpinAnimation {
-            duration: 2.0,
-            rate_curve: vec![0.0, 4.0],
-        });
-        registry.set_component(id, live.clone()).unwrap();
-        registry
-            .set_component(id, provenance("smoke", &[DescriptorComponentKind::Emitter]))
-            .unwrap();
-
-        let plan = plan_descriptor_refresh(&old, &new, &registry);
-
-        assert!(plan.diagnostics.is_empty(), "{:?}", plan.diagnostics);
-        let DescriptorRefreshAction::Replace {
-            component: ComponentValue::BillboardEmitter(component),
-            ..
-        } = &plan.actions[0]
-        else {
-            panic!("expected emitter replacement");
-        };
-        assert_eq!(component.rate, 12.0);
-        assert_eq!(component.burst, None);
-        assert_eq!(component.spin_rate, 4.0);
-        assert_eq!(component.spin_animation, live.spin_animation);
-    }
-
-    #[test]
     fn emitter_refresh_replaces_only_the_emitter_configuration() {
-        let old = vec![emitter_descriptor("smoke", "smoke", 5.0)];
-        let new = vec![emitter_descriptor("smoke", "smoke", 12.0)];
+        let old = vec![emitter_descriptor("vent", "smoke", 0.5)];
+        let new = vec![emitter_descriptor("vent", "steam", 2.0)];
         let mut registry = EntityRegistry::new();
         let emitter_id = registry.spawn(Transform::default());
         registry
@@ -1775,7 +1742,7 @@ mod tests {
         registry
             .set_component(
                 emitter_id,
-                provenance("smoke", &[DescriptorComponentKind::Emitter]),
+                provenance("vent", &[DescriptorComponentKind::Emitter]),
             )
             .unwrap();
         let plan = plan_descriptor_refresh(&old, &new, &registry);
@@ -1785,9 +1752,8 @@ mod tests {
         assert_eq!(
             registry
                 .get_component::<BillboardEmitterComponent>(emitter_id)
-                .unwrap()
-                .rate,
-            12.0,
+                .unwrap(),
+            &emitter_component("steam", 2.0),
         );
         assert_eq!(registry.iter_with_kind(ComponentKind::Transform).count(), 1);
         assert_eq!(
@@ -1796,6 +1762,34 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn emitter_refresh_leaves_a_live_rate_scale_unless_the_authored_one_was_edited() {
+        let old = vec![emitter_descriptor("vent", "smoke", 0.5)];
+        for (edited, expected) in [
+            (emitter_descriptor("vent", "smoke", 0.5), ("smoke", 0.0)),
+            (emitter_descriptor("vent", "steam", 0.5), ("steam", 0.0)),
+            (emitter_descriptor("vent", "smoke", 2.0), ("smoke", 2.0)),
+        ] {
+            let mut registry = EntityRegistry::new();
+            let id = registry.spawn(Transform::default());
+            // Stopped by `setEmitterRate`.
+            registry
+                .set_component(id, emitter_component("smoke", 0.0))
+                .unwrap();
+            registry
+                .set_component(id, provenance("vent", &[DescriptorComponentKind::Emitter]))
+                .unwrap();
+            let plan = plan_descriptor_refresh(&old, &[edited], &registry);
+            apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+            assert_eq!(
+                registry
+                    .get_component::<BillboardEmitterComponent>(id)
+                    .unwrap(),
+                &emitter_component(expected.0, expected.1),
+            );
+        }
     }
 
     #[test]
@@ -1910,7 +1904,7 @@ mod tests {
         registry
             .set_map_kvps(
                 id,
-                HashMap::from([("initial_lifetime".to_string(), "-1.0".to_string())]),
+                HashMap::from([("initial_rate_scale".to_string(), "-1.0".to_string())]),
             )
             .unwrap();
         registry
@@ -1918,7 +1912,7 @@ mod tests {
             .unwrap();
         let mut prov = provenance("smoke", &[DescriptorComponentKind::Emitter]);
         prov.map_overrides
-            .insert(DescriptorMapOverride::EmitterInitialLifetime);
+            .insert(DescriptorMapOverride::EmitterInitialRateScale);
         registry.set_component(id, prov).unwrap();
 
         let plan = plan_descriptor_refresh(&old, &new, &registry);
@@ -1927,7 +1921,7 @@ mod tests {
         let DescriptorRefreshAction::KeepOld { reason, .. } = &plan.actions[0] else {
             panic!("expected keep-old action");
         };
-        assert!(reason.contains("lifetime"));
+        assert!(reason.contains("initial_rate_scale"));
         assert_eq!(plan.diagnostics.len(), 1);
     }
 
@@ -2210,7 +2204,7 @@ mod tests {
                 "moveSpeed": 1,
                 "activities": {"idle": {"motion": "hold"}},
                 "transitions": {},
-                "attacks": {"shot": {"weapon": "rifle", "maxRange": 50, "cooldownMs": 100}}
+                "attacks": {"shot": {"weapon": "rifle"}}
             }))
             .unwrap(),
         );

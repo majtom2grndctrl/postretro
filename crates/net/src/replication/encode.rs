@@ -126,6 +126,7 @@ impl ServerReplication {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action: None,
+                weapon_mode: 0,
                 components: Vec::new(),
             });
         }
@@ -262,6 +263,7 @@ impl ServerReplication {
         }
 
         Some(RawSnapshotMessage {
+            quick_melee: None,
             server_script_time: 0.0,
             level_tick: 0,
             version: SNAPSHOT_VERSION,
@@ -331,8 +333,16 @@ fn entity_record(
         components: entity.components.iter().map(raw_from_payload).collect(),
         rays_pass: entity.rays_pass,
         takes_up_space: entity.takes_up_space,
-        // The action belongs to the weapon the record names.
-        weapon_action: entity.weapon_action.filter(|_| has_active_weapon_archetype),
+        // Both belong to the weapon the record names, but for a quick strike,
+        // which is another weapon's.
+        weapon_action: entity.weapon_action.filter(|action| {
+            has_active_weapon_archetype || (authority.carries_movement && action.kind.is_quick())
+        }),
+        weapon_mode: if has_active_weapon_archetype {
+            entity.weapon_mode
+        } else {
+            0
+        },
     }
 }
 
@@ -341,6 +351,8 @@ fn entity_record(
 /// `owner_client_id` against the recipient client id and never sees an `EntityId`,
 /// the registry, or a movement descriptor.
 struct MovementAuthority {
+    /// Whether the entity is a pawn at all.
+    carries_movement: bool,
     /// Whether `tick` carries a real resolved cursor (mirrors the typed `Option`).
     has_tick: bool,
     /// The resolved cursor value; meaningful only when `has_tick` is `true`.
@@ -416,6 +428,7 @@ impl MovementAuthority {
             None
         };
         Self {
+            carries_movement,
             has_tick: carries_movement && entity.last_processed_client_tick.is_some(),
             tick: if carries_movement {
                 entity.last_processed_client_tick.unwrap_or(0)

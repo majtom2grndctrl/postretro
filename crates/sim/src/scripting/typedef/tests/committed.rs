@@ -454,7 +454,7 @@ fn committed_sdk_types_contain_behavior_graph_without_legacy_ai() {
 }
 
 #[test]
-fn sdk_attack_params_discriminate_weapon_and_contact_entries() {
+fn sdk_attack_params_discriminate_strike_and_weapon_entries() {
     use crate::scripting::typedef::register_all;
     use postretro_entities::ctx::ScriptCtx;
 
@@ -473,17 +473,63 @@ fn sdk_attack_params_discriminate_weapon_and_contact_entries() {
     ))
     .expect("read committed postretro.d.luau");
 
-    let ts_attack_union = "export type AttackParams = { weapon?: never; mode?: never; damage: number; damageType?: DamageType; maxRange: number; queueRange?: number; cooldownMs: number; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] } | { weapon: WeaponEntityDescriptor; mode?: AttackMode; damage?: never; damageType?: never; maxRange?: never; queueRange?: never; cooldownMs?: never; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] };";
-    let luau_attack_union = "export type AttackParams = { weapon: never?, mode: never?, damage: number, damageType: DamageType?, maxRange: number, queueRange: number?, cooldownMs: number, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? } | { weapon: WeaponEntityDescriptor, mode: AttackMode?, damage: never?, damageType: never?, maxRange: never?, queueRange: never?, cooldownMs: never?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? }";
+    let ts_attack_union = "export type AttackParams = { strike: Strike; cooldownMs: number; weapon?: never; mode?: never; queueRange?: number; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] } | { strike?: never; weapon: WeaponEntityDescriptor; mode?: AttackMode; queueRange?: number; cooldownMs?: never; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] };";
+    let luau_attack_union = "export type AttackParams = { strike: Strike, cooldownMs: number, weapon: never?, mode: never?, queueRange: number?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? } | { strike: never?, weapon: WeaponEntityDescriptor, mode: AttackMode?, queueRange: number?, cooldownMs: never?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? }";
 
     assert!(
         generated_ts.contains(ts_attack_union) && committed_ts.contains(ts_attack_union),
-        "TypeScript must expose mutually exclusive contact and weapon attack entries, the weapon a `defineEntity` value"
+        "TypeScript must expose mutually exclusive strike and weapon attack entries, the weapon a `defineEntity` value"
     );
     assert!(
         generated_luau.contains(luau_attack_union) && committed_luau.contains(luau_attack_union),
-        "Luau must expose mutually exclusive contact and weapon attack entries"
+        "Luau must expose mutually exclusive strike and weapon attack entries"
     );
+}
+
+// E16 melee: strikes are handles an action's `steps` list, and attack speed
+// and a push's direction sit on the blocks they belong to.
+#[test]
+fn committed_sdk_types_contain_the_melee_surface() {
+    for (file, needles) in [
+        (
+            "postretro.d.ts",
+            [
+                "| \"melee\"",
+                "steps: WeaponSteps;",
+                "export type WeaponSteps = ReadonlyArray<ActivationStepDescriptor> | ReadonlyArray<Strike>;",
+                "window?: StrikeSpan;",
+                "scale?: StrikeScale;",
+                "direction?: KnockbackDirection;",
+                "attack?: NumberValue;",
+                "export function defineStrike(options: StrikeOptions): Strike;",
+                "export function defineStrike(name: string, options: StrikeOptions): Strike;",
+                "export type AttackParams = { strike: Strike; cooldownMs: number;",
+            ]
+            .as_slice(),
+        ),
+        (
+            "postretro.d.luau",
+            [
+                "| \"melee\"",
+                "steps: WeaponSteps,",
+                "export type WeaponSteps = {ActivationStepDescriptor | Strike}",
+                "window: StrikeSpan?,",
+                "scale: StrikeScale?,",
+                "direction: KnockbackDirection?,",
+                "attack: NumberValue?,",
+                "declare function defineStrike(name: string, options: StrikeOptions): Strike",
+                "defineStrike: typeof(defineStrike),",
+                "export type AttackParams = { strike: Strike, cooldownMs: number,",
+            ]
+            .as_slice(),
+        ),
+    ] {
+        let path = format!("{}/../../sdk/types/{file}", env!("CARGO_MANIFEST_DIR"));
+        let committed = fs::read_to_string(&path).expect("read committed types");
+        for needle in needles {
+            assert!(committed.contains(needle), "{file} lacks `{needle}`");
+        }
+    }
 }
 
 // E16 attack modes: a weapon lists `defineAttackMode` handles, names its

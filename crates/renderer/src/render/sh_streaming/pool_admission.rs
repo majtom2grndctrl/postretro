@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use super::drain_limits::LimitedStep;
 use super::gpu::{DenseGrowthInputs, SparseGrowth};
+use super::growth::{warn_dense_outgrown, warn_sparse_outgrown};
 use super::install::Placement;
 use super::placement::{OpenPlacement, PlaceAdvance, PlacePhase};
 use super::placement_split::PlacementStep;
@@ -81,6 +82,17 @@ impl Departures {
             }
         }
         None
+    }
+
+    /// A departure [`Self::next`] would still return.
+    pub(super) fn any_left(&self, state: &ShResidencyState) -> bool {
+        self.order[self.next..].iter().any(|cluster_id| {
+            !state.targets.contains(cluster_id)
+                && state
+                    .installed
+                    .get(cluster_id)
+                    .is_some_and(|installed| installed.landed)
+        })
     }
 }
 
@@ -526,14 +538,15 @@ impl ShResidencyState {
     }
 
     /// Every family's capacity is the whole map and nothing has ever left any
-    /// pool, so first-fit from empty has left no hole. Eviction has no work
-    /// here, and without eviction this stays true. A level reaching the cap
-    /// any other way reports false and keeps evicting, because victims are
-    /// what recover fragmentation.
+    /// pool, so first-fit from empty has left no hole, and no shrink is about
+    /// to take the size away. Eviction has no work here, and without eviction
+    /// this stays true. A level reaching the cap any other way reports false
+    /// and keeps evicting, because victims are what recover fragmentation.
     pub(super) fn pool_holds_whole_map(&self) -> bool {
         self.gpu
             .as_ref()
             .is_some_and(StreamingGpuPools::holds_whole_map)
+            && self.growth.cap().is_none()
             && !self.dense_slots.has_released()
             && !self.sparse_pools.values().any(SparsePool::has_released)
     }
@@ -589,10 +602,7 @@ impl ShResidencyState {
             },
         )?;
         if pools.shape.layers != layers {
-            log::warn!(
-                "[SH streaming] mandatory demand outgrew the SH dense pool: {layers} -> {} layers",
-                pools.shape.layers
-            );
+            warn_dense_outgrown(layers, pools.shape.layers);
         }
         let growth: BTreeMap<u32, SparseGrowth> = needed
             .sparse
@@ -624,10 +634,7 @@ impl ShResidencyState {
         for (section_id, before) in before {
             let after = capacity(pools, section_id);
             if after != before {
-                log::warn!(
-                    "[SH streaming] mandatory demand outgrew the SH sparse id-{section_id} pool: \
-                     {before:?} -> {after:?} (entries, f16 tiles)"
-                );
+                warn_sparse_outgrown(section_id, before, after);
             }
         }
         Ok(())

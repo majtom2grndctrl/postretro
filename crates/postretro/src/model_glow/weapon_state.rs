@@ -2,8 +2,8 @@
 // knows whether this machine runs the simulation.
 // See: context/lib/networking.md · context/lib/rendering_pipeline.md §7.8, §9
 
-use postretro_ai::AiRuntime;
-use postretro_entities::components::inventory::Inventory;
+use postretro_ai::AiWeaponControllers;
+use postretro_entities::components::inventory::{Inventory, QUICK_MELEE_SLOT};
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::{EntityId, EntityRegistry};
 use postretro_foundation::ActivationToken;
@@ -17,7 +17,7 @@ use crate::netcode::{self, NetEndpoint};
 /// Answers "what are this holder's heat, charge and cell for this weapon?"
 ///
 /// - A machine that runs the simulation answers for every holder. A pawn's
-///   weapons are inventory entities; an NPC's live in the AI runtime.
+///   weapons are inventory entities; an NPC's are the AI's to hold.
 /// - A connected client answers for its own pawn alone: heat and cell from the
 ///   host's owner-private samples, charge from its own prediction.
 ///
@@ -40,7 +40,7 @@ pub(super) struct WeaponAnswer {
 }
 
 enum Source<'a> {
-    Simulation(&'a AiRuntime),
+    Simulation(&'a AiWeaponControllers),
     Client(ReplicatedWeaponProjection),
 }
 
@@ -48,7 +48,7 @@ impl<'a> WeaponStates<'a> {
     pub(crate) fn new(
         registry: &'a EntityRegistry,
         endpoint: Option<&NetEndpoint>,
-        ai: &'a AiRuntime,
+        npc_weapons: &'a AiWeaponControllers,
         suppressed: Option<(EntityId, ActivationToken)>,
     ) -> Self {
         match endpoint {
@@ -57,19 +57,19 @@ impl<'a> WeaponStates<'a> {
                 netcode::client_weapon_projection(endpoint),
                 suppressed,
             ),
-            _ => Self::for_simulation(registry, ai, suppressed),
+            _ => Self::for_simulation(registry, npc_weapons, suppressed),
         }
     }
 
     pub(super) fn for_simulation(
         registry: &'a EntityRegistry,
-        ai: &'a AiRuntime,
+        npc_weapons: &'a AiWeaponControllers,
         suppressed: Option<(EntityId, ActivationToken)>,
     ) -> Self {
         Self {
             registry,
             suppressed,
-            source: Source::Simulation(ai),
+            source: Source::Simulation(npc_weapons),
         }
     }
 
@@ -98,12 +98,12 @@ impl<'a> WeaponStates<'a> {
     /// else of the first carried.
     pub(super) fn answer(&self, holder: EntityId, weapon: &str) -> WeaponAnswer {
         match &self.source {
-            Source::Simulation(ai) => match self.carried(holder, weapon) {
+            Source::Simulation(npc_weapons) => match self.carried(holder, weapon) {
                 Some(carried) => WeaponAnswer {
                     charge: self.pawn_charge(holder, &carried),
                     ..resources(carried.component)
                 },
-                None => ai
+                None => npc_weapons
                     .weapon(holder, weapon)
                     .map(|component| WeaponAnswer {
                         charge: held_charge::held_charge(component).map(|(_, fraction)| fraction),
@@ -126,11 +126,11 @@ impl<'a> WeaponStates<'a> {
         }
     }
 
-    /// The weapon of that name in `holder`'s inventory, the one in hand first.
+    /// The weapon of that name in `holder`'s inventory, the one in hand first and the
+    /// quick-melee ones last.
     fn carried(&self, holder: EntityId, weapon: &str) -> Option<Carried<'a>> {
         let inventory = self.registry.get_component::<Inventory>(holder).ok()?;
-        let at = |slot: usize| {
-            let id = inventory.wieldables.get(slot).copied().flatten()?;
+        let named = |(slot, id): (usize, EntityId)| {
             let component = self.registry.get_component::<WeaponComponent>(id).ok()?;
             (&*component.descriptor_identity == weapon).then_some(Carried {
                 inventory,
@@ -139,13 +139,16 @@ impl<'a> WeaponStates<'a> {
                 component,
             })
         };
-        at(inventory.active_slot).or_else(|| (0..inventory.wieldables.len()).find_map(at))
+        let hand = inventory
+            .active_wieldable()
+            .map(|id| (inventory.active_slot, id));
+        hand.into_iter().chain(inventory.carried()).find_map(named)
     }
 
-    /// The HUD's held fraction, clearing when it does. Only the weapon in hand
-    /// can hold a charge.
+    /// The HUD's held fraction, clearing when it does. Only the weapon in hand's
+    /// and a quick-melee one's count.
     fn pawn_charge(&self, pawn: EntityId, carried: &Carried<'_>) -> Option<f32> {
-        if carried.inventory.active_slot != carried.slot {
+        if ![carried.inventory.active_slot, QUICK_MELEE_SLOT].contains(&carried.slot) {
             return None;
         }
         held_charge::pawn_held_charge(self.registry, pawn, carried.inventory, carried.component)

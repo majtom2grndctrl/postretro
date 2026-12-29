@@ -47,6 +47,7 @@ fn selector() -> WeaponComponent {
 
 pub(super) fn start(tick: u32, lane: ActivationLane) -> ActivationCommand {
     ActivationCommand {
+        quick: Default::default(),
         tick,
         pawn: 7,
         real_command: true,

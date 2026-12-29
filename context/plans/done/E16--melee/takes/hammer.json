@@ -1,0 +1,60 @@
+{
+  "map": "content/dev/maps/melee-dummies.prl",
+  "ticks": 300,
+  "commands": [
+    {
+      "tick": 0,
+      "select_slot": 9,
+      "aim": {
+        "yaw_deg": 0.0,
+        "pitch_deg": -6.0
+      }
+    },
+    {
+      "tick": 80,
+      "fire": true
+    },
+    {
+      "tick": 82
+    },
+    {
+      "tick": 116,
+      "fire": true
+    },
+    {
+      "tick": 118
+    },
+    {
+      "tick": 200,
+      "alt_fire": true
+    },
+    {
+      "tick": 256
+    }
+  ],
+  "capture": {
+    "video": {
+      "output": "target/captures/melee/hammer.mp4",
+      "sheet": "target/captures/melee/hammer.png",
+      "resolution": [
+        960,
+        540
+      ],
+      "from": 70,
+      "to": 295,
+      "slow": [
+        {
+          "from": 80,
+          "to": 150,
+          "factor": 2
+        },
+        {
+          "from": 254,
+          "to": 272,
+          "factor": 3
+        }
+      ],
+      "viewmodel": true
+    }
+  }
+}

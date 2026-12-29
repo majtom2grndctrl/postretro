@@ -25,13 +25,16 @@ use crate::startup::StartupTimings;
 use crate::startup::lifecycle::{
     WorldInstallHandles, install_world_cpu, install_world_gravity_and_nav, populate_level_lights,
 };
+use crate::startup::surface_report::{self, InstalledSurfaces};
 use crate::trigger_pools::TriggerPoolSeedPolicy;
 use postretro_scripting_core::reaction_dispatch::ProgressTracker;
 use postretro_scripting_core::state_crossings::CrossingDetector;
 
 #[cfg(feature = "capture")]
-use super::capture_run::{CaptureRun, RendererInstall, check_capture_outputs, load_capture_level};
-use super::commands::{camera_aim_at, warn_unreachable_commands};
+use super::capture_run::{
+    CaptureRun, RendererInstall, check_capture_encoder, check_capture_outputs, load_capture_level,
+};
+use super::commands::warn_unreachable_commands;
 use super::tick_loop::{TICK_DT, TickInputs, TickLoop, publish_player_slots};
 use super::{
     RunSpec, build_output_document, build_player_summary, parse_runspec, slot_dump,
@@ -42,14 +45,27 @@ use super::{
 /// whole batch synchronously and terminates the process with an exit code — it
 /// never returns a `BootSession`, so `main` never drives a windowless event loop.
 /// Success prints the JSON document to stdout and exits 0; any failure prints a
-/// diagnostic to stderr and exits non-zero with no stdout output. `baked_root`
-/// is `--baked-root`'s directory, which only a capture run reads.
+/// diagnostic to stderr and exits non-zero with no stdout output. `core_root`
+/// holds the engine's own art. `baked_root` is `--baked-root`'s directory and
+/// `ffmpeg` is `--ffmpeg`'s program, which only a capture run reads, or why the
+/// flag was refused, which fails any run.
 pub(crate) fn run_headless(
     runspec_arg: Option<&str>,
     trigger_pool_policy: TriggerPoolSeedPolicy,
+    core_root: &postretro_ui::CoreRoot,
     baked_root: Option<&Path>,
+    ffmpeg: Result<Option<PathBuf>>,
 ) -> ! {
-    match run_headless_inner(runspec_arg, trigger_pool_policy, baked_root) {
+    let run = ffmpeg.and_then(|ffmpeg| {
+        run_headless_inner(
+            runspec_arg,
+            trigger_pool_policy,
+            core_root,
+            baked_root,
+            ffmpeg.as_deref(),
+        )
+    });
+    match run {
         Ok(json) => {
             // stdout carries ONLY the document; a single write after the full
             // build guarantees no partial JSON on any earlier failure.
@@ -71,11 +87,17 @@ pub(crate) fn run_headless(
 fn run_headless_inner(
     runspec_arg: Option<&str>,
     trigger_pool_policy: TriggerPoolSeedPolicy,
+    core_root: &postretro_ui::CoreRoot,
     #[cfg_attr(
         not(feature = "capture"),
         allow(unused_variables, reason = "a run without a renderer reads no bake")
     )]
     baked_root: Option<&Path>,
+    #[cfg_attr(
+        not(feature = "capture"),
+        allow(unused_variables, reason = "a run without a renderer records nothing")
+    )]
+    ffmpeg: Option<&Path>,
 ) -> Result<String> {
     let runspec_path =
         runspec_arg.ok_or_else(|| anyhow!("`--headless` requires a runspec JSON path argument"))?;
@@ -99,6 +121,7 @@ fn run_headless_inner(
     #[cfg(feature = "capture")]
     if let Some(capture) = &runspec.capture {
         check_capture_outputs(capture, &map_path, Path::new(runspec_path))?;
+        check_capture_encoder(capture, ffmpeg)?;
     }
 
     // 2. Load the PRL synchronously (no worker thread; headless has no event
@@ -133,6 +156,15 @@ fn run_headless_inner(
         .context("mod-init failed")?;
     require_headless_mod_manifest(session.scripting.script_runtime.mod_manifest().is_some())?;
     session.scripting.drain_manifest_registrations();
+    crate::startup::effect_sprites::warn_missing_effect_sprites(
+        &session
+            .scripting
+            .script_ctx
+            .data_registry
+            .borrow()
+            .particles,
+        &crate::startup::effect_sprites::sprite_texture_roots(&content_root, core_root),
+    );
 
     // 5. World install, segments A then B, with the map lights' entities between
     //    them as in play: they take the first registry ids, so an entity here has
@@ -213,6 +245,8 @@ fn run_headless_inner(
                 capture,
                 content_root: &content_root,
                 baked_root,
+                ffmpeg,
+                ticks: runspec.ticks,
                 render_profile: session
                     .scripting
                     .script_runtime
@@ -311,6 +345,11 @@ fn run_headless_inner(
         &mut collision_world.teleporters,
         &script_ctx.registry.borrow(),
     );
+    {
+        let data = script_ctx.data_registry.borrow();
+        presentation.surfaces = InstalledSurfaces::install(&world, &data);
+        surface_report::report(&world, &data);
+    }
     crate::startup::lifecycle::resolve_carried_light_bindings_after_mover_spawn(
         &world.kinematic_geometry,
         &products.spawned_mover_entities,
@@ -362,6 +401,8 @@ fn run_headless_inner(
     let presentation_world = crate::scene_presentation::PresentationWorld {
         script_ctx: &script_ctx,
         level: Some(&world),
+        collision: &collision_world,
+        movers: &mover_colliders,
         mesh_clip_tables: &mesh_clip_tables,
         hit_zone_store: &hit_zone_store,
         environment_volumes: &environment_volumes,
@@ -370,8 +411,19 @@ fn run_headless_inner(
     };
     #[cfg(feature = "capture")]
     if let Some(run) = capture_run.as_mut() {
-        run.install_presentation(&content_root, &mut presentation, &world, presentation_world);
-        run.present_installed_level(ticks.ai_runtime(), &mut presentation, presentation_world)?;
+        run.install_presentation(
+            &content_root,
+            core_root,
+            &mut presentation,
+            &world,
+            presentation_world,
+        );
+        run.present_installed_level(
+            ticks.ai_runtime(),
+            ticks.mover_tick_states(),
+            &mut presentation,
+            presentation_world,
+        )?;
     }
 
     for tick in 0..runspec.ticks {
@@ -387,6 +439,7 @@ fn run_headless_inner(
         }
         presentation.anim_time += TICK_DT as f64;
     }
+    let (_, facing_yaw) = ticks.player_look().pitch_yaw();
     let events = ticks.into_events();
 
     // 7. Settle the `player.*` slots for the dump: past any reload endpoint still
@@ -398,8 +451,6 @@ fn run_headless_inner(
     //    the deterministic serializer so two identical runs are byte-identical.
     let player = {
         let registry_ref = registry.borrow();
-        // The last tick's heading; a `ticks: 0` run reports tick 0's.
-        let (_, facing_yaw) = camera_aim_at(&runspec.commands, runspec.ticks.saturating_sub(1));
         build_player_summary(&registry_ref, facing_yaw)
     };
     let mut doc = {
@@ -421,7 +472,13 @@ fn run_headless_inner(
     if runspec.capture.is_some() {
         doc.mark_capture_run();
     }
-    Ok(to_deterministic_json(&doc)?)
+    let json = to_deterministic_json(&doc)?;
+    // Last, so a run that fails leaves no video at its output.
+    #[cfg(feature = "capture")]
+    if let Some(run) = capture_run {
+        run.finish()?;
+    }
+    Ok(json)
 }
 
 fn active_level_tags_for_headless_install() -> Vec<String> {

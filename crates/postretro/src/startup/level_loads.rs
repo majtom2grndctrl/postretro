@@ -66,6 +66,7 @@ pub(crate) struct ActiveLevelLoad {
     /// threads, the settle from the main thread. The loading screen reads it.
     pub(crate) progress: Arc<LevelLoadProgress>,
     pub(crate) order: LoadOrder,
+    pub(crate) set_build: SetBuild,
     pub(crate) phase: ActivePhase,
     /// The renderer's uncaptured-error capture is armed for this load.
     pub(crate) error_capture_armed: bool,
@@ -77,6 +78,7 @@ impl std::fmt::Debug for ActiveLevelLoad {
             .field("generation", &self.generation)
             .field("map_path", &self.map_path)
             .field("order", &self.order)
+            .field("set_build", &self.set_build)
             .field("phase", &self.phase)
             .field("error_capture_armed", &self.error_capture_armed)
             .finish_non_exhaustive()
@@ -88,6 +90,32 @@ impl ActiveLevelLoad {
     pub(crate) fn is_beside(&self) -> bool {
         matches!(self.order, LoadOrder::Beside(_))
     }
+
+    /// Release a parked set build: one still queued then dispatches
+    /// unparked. Changes nothing for a build that is not parked.
+    pub(crate) fn release_set_build(&mut self) {
+        self.set_build = SetBuild::AtOnce;
+        if let ActivePhase::Staged(stages) = &self.phase {
+            stages.release_set_build();
+        }
+    }
+}
+
+/// When a load's set build makes the level's pools.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SetBuild {
+    /// As soon as prep hands the geometry over.
+    AtOnce,
+    /// Once released (`App::release_beside_level_build`): until then the
+    /// load reads, preps and uploads the rest, and never gets ready.
+    // A test-only seam: no production verb parks one yet.
+    #[cfg_attr(not(test), allow(dead_code))]
+    Parked,
+    /// Once the renderer's fit guard finds room for them beside the running
+    /// level: at the size of the level's window at this seam.
+    // A test-only seam: no production verb names one yet.
+    #[cfg_attr(not(test), allow(dead_code))]
+    ThroughSeam(Arc<str>),
 }
 
 /// Which of the pipeline's two commit orders a load runs in.
@@ -96,11 +124,12 @@ pub(crate) enum LoadOrder {
     /// The loading-screen order: the installed level unloaded first, the
     /// loading screen up, the bundle settled behind it, then committed.
     LoadingScreen,
-    /// Beside a running level (test-only; hub U3 owns the swap): no unload,
+    /// Beside a running level (test-only: no production verb swaps levels this
+    /// way yet): no unload,
     /// no loading screen, no `loading.progress` credit, and the
     /// uncaptured-error capture stays disarmed. The request's metadata waits
     /// here until the commit installs it.
-    // A test-only seam until hub U3 adds a production verb that starts one.
+    // A test-only seam: no production verb starts one yet.
     #[cfg_attr(not(test), allow(dead_code))]
     Beside(Box<InFlightLevelLoad>),
 }
@@ -150,23 +179,31 @@ impl LevelLoads {
         content_root: PathBuf,
         progress: Arc<LevelLoadProgress>,
     ) -> u64 {
-        self.start_in(LoadOrder::LoadingScreen, map_path, content_root, progress)
+        self.start_in(
+            LoadOrder::LoadingScreen,
+            SetBuild::AtOnce,
+            map_path,
+            content_root,
+            progress,
+        )
     }
 
     /// Make a queued load of `load` beside the running level the active
     /// one, under the next generation. `progress` is the load's own counter,
     /// which its stages credit and nothing reads into `loading.progress`.
     /// The caller has already cancelled any active load.
-    // A test-only seam until hub U3 adds a production verb that calls it.
+    // A test-only seam: no production verb calls it yet.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn start_beside(
         &mut self,
         load: InFlightLevelLoad,
+        set_build: SetBuild,
         progress: Arc<LevelLoadProgress>,
     ) -> u64 {
         let (map_path, content_root) = (load.map_path.clone(), load.content_root.clone());
         self.start_in(
             LoadOrder::Beside(Box::new(load)),
+            set_build,
             map_path,
             content_root,
             progress,
@@ -176,6 +213,7 @@ impl LevelLoads {
     fn start_in(
         &mut self,
         order: LoadOrder,
+        set_build: SetBuild,
         map_path: PathBuf,
         content_root: PathBuf,
         progress: Arc<LevelLoadProgress>,
@@ -188,6 +226,7 @@ impl LevelLoads {
             content_root,
             progress,
             order,
+            set_build,
             phase: ActivePhase::Queued,
             error_capture_armed: false,
         });

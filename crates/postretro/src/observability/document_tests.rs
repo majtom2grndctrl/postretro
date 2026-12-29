@@ -333,6 +333,32 @@ fn build_document_omits_events_when_flag_off() {
 }
 
 #[test]
+fn build_document_omits_strikes_when_flag_off() {
+    let mut reg = EntityRegistry::new();
+    let blade = serde_json::from_value(serde_json::json!({
+        "damage": 1, "range": 2, "resolution": "melee",
+        "primary": { "trigger": "press", "recoveryMs": 500, "steps": [
+            { "kind": "strike", "name": "poke", "arc": 20 },
+        ] },
+    }))
+    .unwrap();
+    let mut timings = postretro_foundation::StrikeTimings::default();
+    timings.add_weapon("blade", &blade, &|_| None);
+    reg.set_strike_timings(timings, Default::default());
+    let strikes = |on: bool| {
+        let dump = DumpSpec {
+            strikes: on,
+            ..DumpSpec::default()
+        };
+        build_output_document("m.prl", 1, &reg, &dump, &test_world(0), vec![], None)
+            .unwrap()
+            .strikes
+    };
+    assert_eq!(strikes(false), None);
+    assert_eq!(strikes(true).unwrap()[0].strike, "poke");
+}
+
+#[test]
 fn build_document_truncation_surfaces_on_the_document() {
     let mut reg = EntityRegistry::new();
     for _ in 0..4 {

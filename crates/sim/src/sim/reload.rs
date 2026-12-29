@@ -71,7 +71,7 @@ pub(super) fn reaches_millisecond_boundary(elapsed_ms: f64, boundary_ms: u32) ->
 /// Whether this timed state will reach its current boundary on this tick, without
 /// mutating its millisecond or fractional carry. Command ordering uses this to let
 /// an already-due atomic reload complete before an accepted switch starts lowering.
-pub(super) fn timer_expires_this_tick(component: &WeaponComponent, tick_dt: f32) -> bool {
+pub fn timer_expires_this_tick(component: &WeaponComponent, tick_dt: f32) -> bool {
     let carried_ms = if component.state_elapsed_sub_ms.is_finite()
         && component.state_elapsed_sub_ms >= 0.0
         && component.state_elapsed_sub_ms < 1.0
@@ -238,8 +238,10 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                quick_melee: Default::default(),
                 clips: None,
                 glow: None,
+                impact: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,

@@ -1,0 +1,60 @@
+{
+  "map": "content/dev/maps/melee-dummies.prl",
+  "ticks": 260,
+  "commands": [
+    {
+      "tick": 0,
+      "select_slot": 10,
+      "aim": {
+        "yaw_deg": 0.0,
+        "pitch_deg": -6.0
+      }
+    },
+    {
+      "tick": 60,
+      "fire": true
+    },
+    {
+      "tick": 62
+    },
+    {
+      "tick": 74,
+      "fire": true
+    },
+    {
+      "tick": 76
+    },
+    {
+      "tick": 130,
+      "alt_fire": true
+    },
+    {
+      "tick": 174
+    }
+  ],
+  "capture": {
+    "video": {
+      "output": "target/captures/melee/fists.mp4",
+      "sheet": "target/captures/melee/fists.png",
+      "resolution": [
+        960,
+        540
+      ],
+      "from": 50,
+      "to": 215,
+      "slow": [
+        {
+          "from": 60,
+          "to": 95,
+          "factor": 3
+        },
+        {
+          "from": 172,
+          "to": 190,
+          "factor": 4
+        }
+      ],
+      "viewmodel": true
+    }
+  }
+}

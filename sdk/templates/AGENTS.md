@@ -10,7 +10,7 @@ The docs are Markdown files in the SDK install's `docs/` folder, beside the `bin
 - `scripting-reference.md`: the TypeScript API in `start-script.ts` and `scripts/`.
 - `level_design.md`: `.map` authoring, entities, lights, compiler flags.
 - `map-agent-guide.md`: reading and editing a `.map` with `postretro map` (also printed by `postretro map --agent-guide`).
-- `agent-runs.md`: headless runs, frame capture and the live channel. Use these to check your work.
+- `agent-runs.md`: headless runs, their pictures, videos and contact sheets, frame capture and the live channel. Use these to check your work.
 - `external-projects.md`: project layout, the authoring loop, `--baked-root`.
 - `changelog.md`: what changed per SDK version, and upgrade steps.
 
@@ -28,9 +28,9 @@ Run every command from the project root (the folder holding `postretro.toml`). T
 ```bash
 postretro run                                    # boot the mod
 postretro run content/base/maps/arena.prl        # open one level
-postretro run --headless runs/spawn.json > out.json   # scripted run, JSON to stdout, optional PNGs (agent-runs.md)
+postretro run --headless runs/spawn.json > out.json   # scripted run, JSON to stdout, optional PNGs, video or contact sheet (agent-runs.md)
 postretro run --capture scenes/hall.json         # render the level as authored to a PNG (agent-runs.md)
-prl-build content/base/maps/arena.map --baked-root baked \
+prl-build content/base/maps/arena.map --baked-root baked --core-root <SDK>/core \
   --cache-dir .build-caches/prl-cache -o content/base/maps/arena.prl   # compile one level
 postretro map find content/base/maps/arena.map class:light   # read or edit a .map in place
 postretro map check content/base/maps/arena.map   # what is wrong with a map; run it last
@@ -38,7 +38,7 @@ postretro types                                  # refresh .postretro/types/
 postretro dist                                   # bake every catalogued level and build a player payload
 ```
 
-`postretro --help`, `postretro map --help` and `postretro-engine --help` list everything else. Pass `--baked-root baked` to every `prl-build`: a wrong value reports no error, and every world texture renders as a placeholder. Scripts need no build step; the authoring engine compiles `.ts` on launch and hot-reloads edits.
+`postretro --help`, `postretro map --help` and `postretro-engine --help` list everything else. Pass `--baked-root baked` to every `prl-build`: a wrong value reports no error, and every world texture renders as a placeholder. `--core-root` names the SDK's `core/` folder, whose own sprites bake beside the mod's. Scripts need no build step; the authoring engine compiles `.ts` on launch and hot-reloads edits.
 
 To put a prefab in a map, use `postretro map place`; never rename the group it makes. After a prefab changes, run `postretro map update-prefabs <name> maps/`, then `check` ("Prefabs" in `map-agent-guide.md`).
 

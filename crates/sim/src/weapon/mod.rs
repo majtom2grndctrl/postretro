@@ -9,6 +9,7 @@ use glam::Vec3;
 use postretro_entities::components::player_movement::PlayerMovementComponent;
 use postretro_entities::components::weapon::{UNKNOWN_WEAPON_CREDIT_SOURCE, WeaponComponent};
 use postretro_entities::provenance::DescriptorProvenance;
+use postretro_entities::reactions::emitter::freeze_contacts;
 use postretro_entities::registry::{ComponentKind, ComponentValue, EntityId, EntityRegistry};
 use postretro_entities::{Emitter, ImpactContact, LiveFriendlyFire, WeaponEmission};
 use postretro_foundation::{
@@ -50,6 +51,7 @@ mod shot;
 #[cfg(test)]
 mod stat_seam_gate_tests;
 pub use shot::{ResolvedWeaponShot, freeze_weapon_shot};
+mod checkpoint;
 mod client_resolution;
 pub use client_resolution::resolve_client_shot;
 #[cfg(any(test, feature = "test-support"))]
@@ -62,23 +64,24 @@ mod fluid_splash;
 #[cfg(test)]
 mod fluid_splash_tests;
 mod impact;
+pub mod melee;
+pub mod quick_melee;
+pub mod shown_swing;
 pub mod spread;
+mod starts;
+pub use starts::{PRESS_ORDER, StartPermission};
 
 pub use client_pull::{
-    ClientPullEffects, ClientPullPresentation, ClientShotDeclaration, ReplicatedWeaponProjection,
-    SlotSample, client_pull_effects, client_pull_presentation, client_shot_presentation,
+    ClientPullEffects, ClientPullPresentation, ClientShotDeclaration, QuickMeleeProjection,
+    ReplicatedWeaponProjection, SlotSample, client_pull_effects, client_pull_presentation,
+    client_shot_presentation,
 };
 
 pub use damage::DamagePayload;
 pub use fluid_splash::FluidSplashFact;
 pub use impact::{
-    IMPACT_PARTICLE_COUNT, drain_impact_particle_requests, lifetime as impact_lifetime,
-    spawn_impact_effect_at, spawn_impact_effects_for_contacts, spawn_projectile_impact_light,
-};
-pub use impact::{
-    collection_id as impact_collection_id, emissive as impact_emissive,
-    spec_exponent as impact_spec_exponent, spec_intensity as impact_spec_intensity,
-    sprite_collection as impact_sprite_collection,
+    BurstSource, ImpactEffects, LevelSurfaces, drain_impact_effects, spawn_impact_effect_at,
+    spawn_impact_effects_for_contacts, spawn_projectile_impact_light,
 };
 
 /// Minimal weapon construction used by binary-owned gameplay orchestration tests.
@@ -111,8 +114,10 @@ pub mod test_fixtures {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -141,7 +146,7 @@ pub struct WeaponActivation {
     pub direction: Vec3,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct FireButtonState {
     pub pressed: bool,
     pub active: bool,
@@ -349,6 +354,12 @@ impl ClientPredictedShots {
         }
     }
 
+    /// Shots still waiting for a verdict or a refusal.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn kept_for_test(&self) -> usize {
+        self.shots.len()
+    }
+
     #[cfg(test)]
     fn get(&self, shot_id: postretro_foundation::ShotId) -> Option<&PredictedShotRecord> {
         self.shots.get(&shot_id)
@@ -365,6 +376,8 @@ impl ClientPredictedShots {
 pub struct WeaponImpact {
     pub point: Vec3,
     pub normal: Vec3,
+    /// The unit way the shot was flying; zero where none is known.
+    pub direction: Vec3,
     /// The entity struck, when the nearest hit along the ray is an entity
     /// hitbox rather than world geometry. `None` for a world-only hit or when
     /// no targetable entity lies along the ray within range. Spatial targeting
@@ -489,6 +502,9 @@ pub struct WeaponFireEvents {
     pub resolved_shot: Option<ResolvedWeaponShot>,
     pub(crate) activate: Option<WeaponActivation>,
     pub(crate) impacts: Vec<WeaponImpact>,
+    /// The eye a sweep's `impacts` were reached from. A swing hits on ticks after
+    /// the one that activated it.
+    pub(crate) swept_from: Option<Vec3>,
     /// Fluid surfaces each hitscan pellet crossed before its blocking hit, in
     /// pellet order and nearest first within a pellet.
     pub(crate) fluid_splashes: Vec<FluidSplashFact>,
@@ -498,6 +514,14 @@ pub struct WeaponFireEvents {
     pub(crate) dry_fire: bool,
     /// Set by the machine when this activation's shot latched an overheat.
     pub(crate) overheat: bool,
+}
+
+/// An activation's contacts once named and burst, for its `impact` event.
+#[derive(Debug, Default)]
+pub struct PresentedContacts {
+    pub contacts: Vec<ImpactContact>,
+    /// The type the shot deals, the mod's default included.
+    pub damage_type: Option<std::sync::Arc<str>>,
 }
 
 impl ClientFireResolution {
@@ -526,6 +550,9 @@ pub fn mode_select_emission(shooter: &Emitter, weapon: Option<String>) -> Weapon
         address: MODE_SELECT_ADDRESS,
         emitter: shooter.clone(),
         weapon,
+        shooter: None,
+        damage_type: None,
+        origin: None,
     }
 }
 
@@ -535,17 +562,75 @@ pub const MODE_SELECT_ADDRESS: &str = "mode_select";
 impl WeaponFireEvents {
     #[cfg(test)]
     pub fn event_names(&self) -> Vec<&'static str> {
-        self.emissions(&Emitter::Contacts(Vec::new()), None)
-            .into_iter()
-            .map(|emission| emission.address)
+        self.emissions(
+            &Emitter::Contacts(Vec::new()),
+            None,
+            None,
+            self.impact_contacts(),
+        )
+        .into_iter()
+        .map(|emission| emission.address)
+        .collect()
+    }
+
+    /// Every contact of this activation, in pellet order.
+    pub fn impact_contacts(&self) -> Vec<ImpactContact> {
+        self.impacts
+            .iter()
+            .map(|impact| ImpactContact::new(impact.point, impact.normal, impact.target))
             .collect()
     }
 
+    /// Where this activation's contacts were reached from: a sweep's eye, else
+    /// the shot's.
+    fn contact_origin(&self) -> Option<Vec3> {
+        self.swept_from
+            .or_else(|| self.activate.as_ref().map(|activate| activate.origin))
+    }
+
+    /// Name every contact and throw its burst, before any of their damage or
+    /// policy runs: either may remove a body a later contact struck. `weapon` is
+    /// the descriptor name of the weapon, and `world` the one it hit in.
+    pub fn present_contacts(
+        &self,
+        registry: &mut EntityRegistry,
+        weapon: Option<&str>,
+        world: &CombinedCollisionWorld<'_>,
+    ) -> PresentedContacts {
+        let damage_type = self.resolved_shot.as_ref().and_then(|shot| {
+            let index = registry.damage_type_index(shot.damage_type.as_deref());
+            registry.dealt_damage_type_name(index)
+        });
+        let mut contacts = self.impact_contacts();
+        freeze_contacts(registry, &mut contacts, self.contact_origin());
+        spawn_impact_effects_for_contacts(
+            registry,
+            &contacts,
+            &BurstSource {
+                weapon,
+                damage_type: damage_type.as_ref(),
+                world: Some(world),
+                ..Default::default()
+            },
+        );
+        PresentedContacts {
+            contacts,
+            damage_type,
+        }
+    }
+
     /// This activation's named events, in dispatch order. Fire, dry fire,
-    /// spawn and overheat come from `shooter`; one `impact` carries every
-    /// contact of the activation. `weapon` names the weapon descriptor the
-    /// events came from.
-    pub fn emissions(&self, shooter: &Emitter, weapon: Option<String>) -> Vec<WeaponEmission> {
+    /// spawn and overheat come from `shooter`; one `impact` carries `contacts`,
+    /// the activation's own with what the caller froze on them. `weapon` names
+    /// the weapon descriptor the events came from, and `damage_type` the type
+    /// the shot deals.
+    pub fn emissions(
+        &self,
+        shooter: &Emitter,
+        weapon: Option<String>,
+        damage_type: Option<std::sync::Arc<str>>,
+        contacts: Vec<ImpactContact>,
+    ) -> Vec<WeaponEmission> {
         let from_shooter = |address| WeaponEmission {
             sounds: self.resolved_shot.as_ref().map(|shot| shot.sounds.clone()),
             action: if matches!(address, "activate" | "spawned") {
@@ -562,6 +647,9 @@ impl WeaponFireEvents {
             address,
             emitter: shooter.clone(),
             weapon: weapon.clone(),
+            shooter: None,
+            damage_type: damage_type.clone(),
+            origin: None,
         };
         let mut emissions = Vec::with_capacity(3);
         if self.dry_fire {
@@ -570,7 +658,7 @@ impl WeaponFireEvents {
         if self.activate.is_some() {
             emissions.push(from_shooter("activate"));
         }
-        if !self.impacts.is_empty() {
+        if !contacts.is_empty() {
             emissions.push(WeaponEmission {
                 sounds: self.resolved_shot.as_ref().map(|shot| shot.sounds.clone()),
                 action: self
@@ -582,15 +670,14 @@ impl WeaponFireEvents {
                     .as_ref()
                     .map(|shot| shot.activation.shot_id),
                 address: "impact",
-                emitter: Emitter::Contacts(
-                    self.impacts
-                        .iter()
-                        .map(|impact| {
-                            ImpactContact::new(impact.point, impact.normal, impact.target)
-                        })
-                        .collect(),
-                ),
+                emitter: Emitter::Contacts(contacts),
                 weapon: weapon.clone(),
+                shooter: match shooter {
+                    Emitter::Entity { id, .. } => Some(*id),
+                    Emitter::Contacts(_) => None,
+                },
+                damage_type: damage_type.clone(),
+                origin: self.contact_origin(),
             });
         }
         if !self.spawned.is_empty() {
@@ -741,6 +828,7 @@ pub fn tick_resolved_component(
                 shell_counter,
                 pellet_salt_name,
                 active_slot,
+                postretro_foundation::yaw_facing(command.aim_direction),
             );
             if resolution == ResolutionMode::Hitscan {
                 weapon.apply_bloom_shot();
@@ -891,11 +979,13 @@ fn fire_hitscan(
     shell_counter: u32,
     pellet_salt_name: &str,
     active_slot: usize,
+    facing_yaw: f32,
 ) -> WeaponFireEvents {
     let mut events = WeaponFireEvents {
         resolved_shot: None,
         activate: Some(WeaponActivation { origin, direction }),
         impacts: Vec::with_capacity(pellet_count as usize),
+        swept_from: None,
         // Most shots cross no fluid, so this allocates only on a first splash.
         fluid_splashes: Vec::new(),
         projectile_launches: Vec::new(),
@@ -938,7 +1028,9 @@ fn fire_hitscan(
                     &mut events.fluid_splashes,
                 );
                 let mut impact = match nearest {
-                    Some(NearestHit::Entity(entity)) => impact_from_entity(entity, damage),
+                    Some(NearestHit::Entity(entity)) => {
+                        impact_from_entity(entity, pellet_direction, damage)
+                    }
                     // A shot into the sky stops there and leaves no impact.
                     Some(NearestHit::World(world))
                         if crate::collision::shot_queries::contact_is_sky(
@@ -953,6 +1045,7 @@ fn fire_hitscan(
                     Some(NearestHit::World(world)) => WeaponImpact {
                         point: world.point,
                         normal: world.normal,
+                        direction: pellet_direction,
                         target: None,
                         zone: None,
                         outcome: ActivationOutcome::Hit(DamagePayload {
@@ -965,16 +1058,14 @@ fn fire_hitscan(
                 };
                 if let ActivationOutcome::Hit(payload) = &mut impact.outcome {
                     payload.impulse = knockback.map_or(Vec3::ZERO, |config| {
-                        postretro_foundation::knockback_impulse(
-                            config.speed,
-                            config.upward_bias,
-                            pellet_direction,
-                        )
+                        config.impulse(facing_yaw, pellet_direction)
                     });
                 }
                 events.impacts.push(impact);
             }
         }
+        // A strike hits nobody as it starts: its window sweeps (`melee`).
+        ResolutionMode::Melee => {}
         ResolutionMode::Projectile => {
             let Some(projectile) = projectile else {
                 log::warn!(
@@ -994,13 +1085,8 @@ fn fire_hitscan(
                 range,
                 lifetime: projectile.lifetime_ms / 1000.0,
                 damage,
-                knockback_impulse: knockback.map_or(Vec3::ZERO, |config| {
-                    postretro_foundation::knockback_impulse(
-                        config.speed,
-                        config.upward_bias,
-                        direction,
-                    )
-                }),
+                knockback_impulse: knockback
+                    .map_or(Vec3::ZERO, |config| config.impulse(facing_yaw, direction)),
                 credit_source: credit_source.to_string(),
                 damage_type,
                 descriptor: projectile.clone(),
@@ -1289,10 +1375,11 @@ fn resolve_nearest_hit_with_world(
 
 /// Build a [`WeaponImpact`] from a facility entity hit, attaching the damage
 /// payload and carrying the struck zone tag (if any) through to the caller.
-fn impact_from_entity(entity: EntityRayHit, damage: f32) -> WeaponImpact {
+fn impact_from_entity(entity: EntityRayHit, direction: Vec3, damage: f32) -> WeaponImpact {
     WeaponImpact {
         point: entity.point,
         normal: entity.normal,
+        direction,
         target: Some(entity.target),
         zone: entity.zone,
         outcome: ActivationOutcome::Hit(DamagePayload {
@@ -1401,8 +1488,10 @@ pub(crate) mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -1457,8 +1546,10 @@ pub(crate) mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -2084,6 +2175,7 @@ pub(crate) mod tests {
         component.knockback = Some(KnockbackDescriptor {
             speed: 12.0,
             upward_bias: 0.5,
+            direction: None,
         });
         let weapon_id = spawn_weapon(&mut registry, component);
         let camera = TestAim::forward(Vec3::ZERO);
@@ -2167,7 +2259,12 @@ pub(crate) mod tests {
             &wall_world(),
             1.0 / 60.0,
         );
-        let emissions = events.emissions(&shooter, Some("shotgun".to_string()));
+        let emissions = events.emissions(
+            &shooter,
+            Some("shotgun".to_string()),
+            None,
+            events.impact_contacts(),
+        );
 
         let addresses: Vec<_> = emissions.iter().map(|emission| emission.address).collect();
         assert_eq!(
@@ -2228,7 +2325,7 @@ pub(crate) mod tests {
             origin: Vec3::ZERO,
         };
         let addresses: Vec<_> = events
-            .emissions(&shooter, None)
+            .emissions(&shooter, None, None, events.impact_contacts())
             .iter()
             .map(|emission| emission.address)
             .collect();
@@ -3231,7 +3328,7 @@ pub(crate) mod tests {
     /// model origin — a sphere of `radius`. The derived bound is the sphere's box
     /// so the broad phase admits it. Static (no clip), so any anim_time poses the
     /// joint to the origin.
-    fn head_zone_store(
+    pub(crate) fn head_zone_store(
         handle: &str,
         radius: f32,
     ) -> crate::scripting_systems::hit_zones::HitZoneStore {

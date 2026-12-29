@@ -368,7 +368,7 @@ fn gameplay_input_latch_carries_pressed_button_across_zero_tick_frame() {
         .snapshot_for_ticks(&tick_frame_snapshot, 1)
         .expect("fixed tick should receive a gameplay snapshot");
     assert_eq!(
-        gameplay_snapshot.button(Action::Shoot),
+        gameplay_snapshot.for_tick(0).button(Action::Shoot),
         ButtonState::Pressed
     );
 
@@ -376,7 +376,10 @@ fn gameplay_input_latch_carries_pressed_button_across_zero_tick_frame() {
     let later_gameplay = latch
         .snapshot_for_ticks(&later_snapshot, 1)
         .expect("fixed tick should receive a gameplay snapshot");
-    assert_eq!(later_gameplay.button(Action::Shoot), ButtonState::Held);
+    assert_eq!(
+        later_gameplay.for_tick(0).button(Action::Shoot),
+        ButtonState::Held
+    );
 }
 
 #[test]
@@ -400,7 +403,7 @@ fn gameplay_input_latch_preserves_quick_tap_until_fixed_tick_consumes_it() {
         .snapshot_for_ticks(&inactive, 1)
         .expect("fixed tick should receive a gameplay snapshot");
     assert_eq!(
-        gameplay_snapshot.button(Action::Shoot),
+        gameplay_snapshot.for_tick(0).button(Action::Shoot),
         ButtonState::Pressed
     );
 }
@@ -417,7 +420,7 @@ fn gameplay_input_latch_coalesces_zero_tick_drop_presses_into_one_edge() {
         .snapshot_for_ticks(&ActionSnapshot::neutral(), 2)
         .expect("fixed ticks should receive a gameplay snapshot");
     assert_eq!(
-        gameplay_snapshot.button(Action::Drop),
+        gameplay_snapshot.for_tick(0).button(Action::Drop),
         ButtonState::Pressed,
         "consecutive zero-tick presses collapse into one tick-zero drop edge"
     );
@@ -426,7 +429,7 @@ fn gameplay_input_latch_coalesces_zero_tick_drop_presses_into_one_edge() {
         .snapshot_for_ticks(&ActionSnapshot::neutral(), 1)
         .expect("later fixed ticks still receive a gameplay snapshot");
     assert_eq!(
-        following_snapshot.button(Action::Drop),
+        following_snapshot.for_tick(0).button(Action::Drop),
         ButtonState::Inactive,
         "the latched drop edge drains onto the first tick-bearing frame only"
     );

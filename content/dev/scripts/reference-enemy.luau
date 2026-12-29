@@ -18,7 +18,7 @@ local STARTLE_MS = 200
 local JAB_RANGE = 2
 local LUNGE_RANGE = 3
 local SLAM_RANGE = 3.5
--- The charge's `maxRange` both opens its queue and lands its contact.
+-- The charge's reach both opens its queue and lands its blow.
 local CHARGE_REACH = 2.5
 -- Combat slots sit inside jab reach, so the brute fights close enough to jab.
 local CLOSE_STANDOFF = 1.5
@@ -100,39 +100,40 @@ local crouch = defineStance("crouch", {
   breakOn = { damage = 30, to = "flinch" },
 })
 
--- Strikes, each firing at its clip's `hit` unasked; the charge on reach.
+-- Strikes, each firing at its clip's `hit` unasked; the charge on reach. Each
+-- hits whoever stands in its arc, the target or not.
+local jabStrike = defineStrike("jabStrike", { arc = 90, reach = JAB_RANGE, damage = 8 })
 local jab = defineAttack("jab", {
   draws = { AttackTokens.melee },
-  damage = 8,
-  maxRange = JAB_RANGE,
+  strike = jabStrike,
   cooldownMs = 800,
   beginningStance = cock,
   endingStance = overhead,
   release = { animation = "punch_strike" },
 })
+local slamStrike = defineStrike("slamStrike", { arc = 140, reach = SLAM_RANGE, damage = 14 })
 local slam = defineAttack("slam", {
   draws = { AttackTokens.melee:with({ cost = 2 }), AttackTokens.heavy },
-  damage = 14,
-  maxRange = SLAM_RANGE,
+  strike = slamStrike,
   cooldownMs = 1800,
   beginningStance = overhead,
   endingStance = coil,
   release = { animation = "smash_strike" },
 })
+local lungeStrike = defineStrike("lungeStrike", { arc = 100, reach = LUNGE_RANGE, damage = 10 })
 local lunge = defineAttack("lunge", {
   draws = { AttackTokens.melee },
-  damage = 10,
-  maxRange = LUNGE_RANGE,
+  strike = lungeStrike,
   cooldownMs = 1500,
   beginningStance = overhead,
   endingStance = cock,
   release = { animation = "swipe_strike" },
 })
--- It runs for a combat slot at jab reach, inside its contact reach.
+-- It runs for a combat slot at jab reach, inside its own reach.
+local chargeStrike = defineStrike("chargeStrike", { arc = 120, reach = CHARGE_REACH, damage = 16 })
 local charge = defineAttack("charge", {
   draws = { AttackTokens.heavy },
-  damage = 16,
-  maxRange = CHARGE_REACH,
+  strike = chargeStrike,
   standoffDistance = CLOSE_STANDOFF,
   cooldownMs = 5000,
   beginningStance = bellow,
@@ -142,10 +143,10 @@ local charge = defineAttack("charge", {
 })
 -- Three quick jabs, 320 ms apart; one cooldown from the last. The recover
 -- leans back, a held pose that is not the drawn fist.
+local comboStrike = defineStrike("comboStrike", { arc = 90, reach = JAB_RANGE, damage = 5 })
 local combo = defineAttack("combo", {
   draws = { AttackTokens.melee },
-  damage = 5,
-  maxRange = JAB_RANGE,
+  strike = comboStrike,
   cooldownMs = 2400,
   beginningStance = flurry,
   endingStance = coil,
@@ -156,10 +157,10 @@ local combo = defineAttack("combo", {
 -- target, paced to land at the clip's `hit` and never faster than 14x
 -- `moveSpeed` (42 m/s); it slams at the `hit`, a whiff if the target is then
 -- out of slam range.
+local leapStrike = defineStrike("leapStrike", { arc = 140, reach = SLAM_RANGE, damage = 18 })
 local leap = defineAttack("leap", {
   draws = { AttackTokens.melee:with({ cost = 2 }), AttackTokens.heavy },
-  damage = 18,
-  maxRange = SLAM_RANGE,
+  strike = leapStrike,
   queueRange = LEAP_QUEUE_RANGE,
   standoffDistance = CLOSE_STANDOFF,
   cooldownMs = 6000,
@@ -170,7 +171,13 @@ local leap = defineAttack("leap", {
 })
 -- `claw` is not wired into the graph; the explicit `attacks` list keeps it on
 -- the archetype.
-local claw = defineAttack("claw", { damage = 15, damageType = DamageTypes.corrosive, maxRange = 2, cooldownMs = 800 })
+local clawStrike = defineStrike("clawStrike", {
+  arc = 90,
+  reach = 2,
+  damage = 15,
+  damageType = DamageTypes.corrosive,
+})
+local claw = defineAttack("claw", { strike = clawStrike, cooldownMs = 800 })
 
 -- `and` is a Luau keyword, so composition uses bracket spelling; bind the left
 -- operands first so a three-term guard does not repeat its prefix.

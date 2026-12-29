@@ -157,7 +157,8 @@ const MAX_BLOCK_FAILURES: u8 = 2;
 /// hold is logged and counted, never cut short. This is the only hold
 /// ceiling: comments and reports refer to it rather than repeat its value.
 /// A pair the renderer's frame budget cut shares it: a wait past it is
-/// logged and counted the same way.
+/// logged and counted the same way. So does a pool growth made to wait with
+/// the level unheld, whose wait no hold counts.
 pub(crate) const HOLD_CEILING_FRAMES: u32 = 24;
 
 /// Session-local lightmap block policy. It owns demand, reads, and the
@@ -171,6 +172,9 @@ pub(crate) struct LightmapResidencyController {
     /// The camera cell of the latest demand update, which a growth warning
     /// names; `None` before the first.
     camera_cell: Option<u32>,
+    /// The layers each pool's growths reach with no warning: a pool that
+    /// stands below its level's own bound on purpose.
+    pub(super) expected_layers: PerPool<u32>,
     /// The lead L the latest demand update used, fixed point: the
     /// level-scope stage's, for diagnostics and the test-only camera set.
     lead: u32,
@@ -226,6 +230,11 @@ pub(crate) struct LightmapResidencyController {
     held: bool,
     /// Outcomes of the current hold, its request drain's included.
     hold_frames: u32,
+    /// The current hold is a planned resize's.
+    held_for_resize: bool,
+    /// Outcomes in a row that left a sized growth waiting, the level unheld;
+    /// `None` while none waits.
+    growth_wait_frames: Option<u32>,
     /// The level streams beside the running one (`beside.rs`).
     beside: bool,
     permits_in_use: usize,
@@ -248,6 +257,9 @@ pub(crate) struct LightmapResidencyController {
     never_refused_texels: PerPool<u64>,
     pool: LightmapPoolReport,
     refused_blocks: usize,
+    /// A retarget left a resident block one a mirror's pair may take the place
+    /// of: a refused one may be read again.
+    mirror_room_opened: bool,
     /// Refused band blocks by the headroom that lifts them, per pool.
     refusal_index: refusal_lift::RefusalIndex,
     counters: LightmapResidencyCounters,
@@ -351,6 +363,7 @@ impl LightmapResidencyController {
             source,
             demand,
             camera_cell: None,
+            expected_layers: PerPool::default(),
             lead: CellDemand::new(residency_set.max_lead).lead(),
             max_lead: residency_set.max_lead,
             targets: Arc::new(TargetSet::new(block_count)),
@@ -392,6 +405,8 @@ impl LightmapResidencyController {
             drain_outstanding: false,
             held: false,
             hold_frames: 0,
+            held_for_resize: false,
+            growth_wait_frames: None,
             beside: false,
             permits_in_use: 0,
             placed_out: VecDeque::new(),
@@ -403,6 +418,7 @@ impl LightmapResidencyController {
             never_refused_texels: PerPool::default(),
             pool: LightmapPoolReport::default(),
             refused_blocks: 0,
+            mirror_room_opened: false,
             refusal_index: refusal_lift::RefusalIndex::default(),
             counters: LightmapResidencyCounters::default(),
             residency: LightmapResidencyBytes::default(),

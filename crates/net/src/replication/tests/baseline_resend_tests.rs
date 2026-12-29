@@ -150,12 +150,7 @@ fn resend_record_matches_post_ack_delta_except_kind_and_ids() {
         pawn.last_processed_client_tick = Some(9);
         let mut bound = join_budget_bound(3);
         bound.components = vec![ComponentPayload::EmitterState(
-            crate::wire::WireEmitterState {
-                rate: 12.0,
-                spin_rate: 0.0,
-                spin_animation: None,
-                anim_start: None,
-            },
+            crate::wire::WireEmitterState { rate_scale: 12.0 },
         )];
         server.ingest_tick(vec![pawn, projectile(2, 4.0), bound]);
         server.encode_for_client(CLIENT_A, 2).unwrap()
@@ -189,12 +184,7 @@ fn bound_presentation_record_resends_with_its_binding() {
     let first = server.encode_for_client(CLIENT_A, 0).unwrap();
     let mut bound = join_budget_bound(3);
     bound.components = vec![ComponentPayload::EmitterState(
-        crate::wire::WireEmitterState {
-            rate: 12.0,
-            spin_rate: 0.0,
-            spin_animation: None,
-            anim_start: None,
-        },
+        crate::wire::WireEmitterState { rate_scale: 12.0 },
     )];
     server.ingest_tick(vec![bound]);
     let resend = server.encode_for_client(CLIENT_A, 2).unwrap();

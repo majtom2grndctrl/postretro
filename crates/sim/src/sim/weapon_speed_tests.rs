@@ -37,6 +37,7 @@ use crate::scripting::builtins::net_descriptor::spawn_net_slot_pawn;
 use crate::scripting::builtins::npc_equipment::resolved_weapon_names;
 
 mod action_timing_tests;
+mod attack_speed_tests;
 mod client_pass_tests;
 mod npc_timing_tests;
 mod step_stress_tests;
@@ -44,7 +45,11 @@ mod step_stress_tests;
 const DT: f32 = 1.0 / 60.0;
 
 fn speeds(switch: Option<NumberOrIr>, reload: Option<NumberOrIr>) -> Option<WeaponSpeedDescriptor> {
-    Some(WeaponSpeedDescriptor { switch, reload })
+    Some(WeaponSpeedDescriptor {
+        switch,
+        reload,
+        attack: None,
+    })
 }
 
 fn npc(name: &str, weapon_speed: Option<WeaponSpeedDescriptor>) -> EntityTypeDescriptor {
@@ -60,6 +65,7 @@ fn player(weapon_speed: Option<WeaponSpeedDescriptor>) -> EntityTypeDescriptor {
     descriptor.behavior = None;
     descriptor.movement = Some(trigger_movement_descriptor());
     descriptor.inventory = Some(InventoryDescriptor {
+        quick_melee: Default::default(),
         loadout: vec!["rifle".to_string()],
     });
     descriptor

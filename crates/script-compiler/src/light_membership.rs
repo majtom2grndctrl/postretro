@@ -104,7 +104,6 @@ const MEMBER_WRAPPER_LUAU: &[(&str, &str, &str)] = &[
 const MAP_ENTITIES_LUAU: &str = include_str!("../../../sdk/lib/map_entities.luau");
 const GRAVITY_LUAU: &str = include_str!("../../../sdk/lib/gravity.luau");
 const KEYFRAMES_LUAU: &str = include_str!("../../../sdk/lib/util/keyframes.luau");
-const EMITTERS_LUAU: &str = include_str!("../../../sdk/lib/entities/emitters.luau");
 const EXPRESSION_REFS_LUAU: &str = include_str!("../../../sdk/lib/util/expression_refs.luau");
 const ACTIVATION_LUAU: &str = include_str!("../../../sdk/lib/activation.luau");
 const GLOW_SHAPES_LUAU: &str = include_str!("../../../sdk/lib/util/glow_shapes.luau");
@@ -139,9 +138,19 @@ const DATA_SCRIPT_PART_LUAU: &[(&str, &str, &str)] = &[
         "sdk/lib/data_script/attack_budget.luau",
     ),
     (
+        "fists",
+        include_str!("../../../sdk/lib/data_script/fists.luau"),
+        "sdk/lib/data_script/fists.luau",
+    ),
+    (
         "attacks",
         include_str!("../../../sdk/lib/data_script/attacks.luau"),
         "sdk/lib/data_script/attacks.luau",
+    ),
+    (
+        "particles",
+        include_str!("../../../sdk/lib/data_script/particles.luau"),
+        "sdk/lib/data_script/particles.luau",
     ),
     (
         "playerEvents",
@@ -417,7 +426,6 @@ const STUBBED_PRIMITIVES: &[(&str, StubReturn)] = &[
     ("fireTick", StubReturn::Null),
     ("getPlayerTransform", StubReturn::Null),
     ("setEmitterRate", StubReturn::Null),
-    ("setSpinRate", StubReturn::Null),
     ("setFogDensity", StubReturn::Null),
     ("setFogGlow", StubReturn::Null),
     ("setFogEdgeSoftness", StubReturn::Null),
@@ -707,6 +715,10 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "configureCommand",
     "defineFluid",
     "defineGhostStyle",
+    "defineParticles",
+    "defineSurface",
+    "defaultParticles",
+    "spawnParticles",
     "defineMapCatalog",
     "defineWeaponPlacement",
     "defineViewmodelMotion",
@@ -719,9 +731,11 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "defineStatus",
     "defineAttackToken",
     "defaultToken",
+    "fists",
     "defineAttack",
     "defineStance",
     "defineAttackMode",
+    "defineStrike",
     "attackMode",
     "read",
     "fromRuntime",
@@ -766,13 +780,6 @@ pub(crate) fn install_lua_prelude(lua: &Lua, mod_root: &Path) -> mlua::Result<()
 
     let keyframes = eval_lua_table(lua, KEYFRAMES_LUAU, "sdk/lib/util/keyframes.luau")?;
     copy_lua_fields(&globals, &keyframes, &["timeline", "sequence"])?;
-
-    let emitters = eval_lua_table(lua, EMITTERS_LUAU, "sdk/lib/entities/emitters.luau")?;
-    copy_lua_fields(
-        &globals,
-        &emitters,
-        &["emitter", "smokeEmitter", "sparkEmitter", "dustEmitter"],
-    )?;
 
     let expression_refs = eval_lua_table(
         lua,
@@ -834,11 +841,6 @@ pub(crate) fn install_lua_prelude(lua: &Lua, mod_root: &Path) -> mlua::Result<()
     copy_lua_fields(&root, &game_state, &["getGameState"])?;
     copy_lua_fields(&root, &brain, BRAIN_LUAU_FIELDS)?;
     copy_lua_fields(&root, &keyframes, &["timeline", "sequence"])?;
-    copy_lua_fields(
-        &root,
-        &emitters,
-        &["emitter", "smokeEmitter", "sparkEmitter", "dustEmitter"],
-    )?;
     copy_lua_fields(&root, &data, DATA_SCRIPT_FIELDS)?;
     let root = copy_readonly_lua_table(lua, root, 0)?;
     // NumberRef lowering uses table identity. Keep the original frozen action
@@ -1151,6 +1153,7 @@ pub const MIRRORED_GAME_STATE_LEAVES: &[(&str, &str, bool)] = &[
     ("options.fogQuality", "enum", false),
     ("options.surfaceDepthQuality", "enum", false),
     ("options.reflectionQuality", "enum", false),
+    ("options.particleQuality", "enum", false),
     ("options.windowMode", "enum", false),
     ("window.displayModeCanApply", "boolean", false),
     ("window.displayModeWidth", "number", false),

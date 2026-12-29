@@ -110,7 +110,7 @@ Non-binding. Research distilled to what would change the executor's plan.
 - <question> — **delegated**: the executor decides and reports it in the plan of record
 ```
 
-External stress and performance rows follow `context/lib/testing_guide.md` §Resource bounds.
+External stress and performance rows follow `context/lib/testing_guide.md` §Resource bounds. Each names its hypothesis (`context/lib/development_guide.md` §6.3).
 
 **Decisions vs Path.** For each sentence: if the executor deviates from it, is that a defect or a note in the plan of record? Defect → Decisions. Note → Path. "Descriptor surface follows `dash`/`crouch` exactly" is a Decision; where the entry branch sits inside `normal_intent` is Path.
 

@@ -10,6 +10,8 @@ use std::time::Duration;
 use super::super::*;
 use super::common::*;
 
+mod clip_moments;
+
 /// One authoring of a brute that takes `overhead` and strikes `slam` from it.
 /// Each fragment is spliced in verbatim: `stance` and `slam` extend the two
 /// handles, `initial` is the root's `initial` expression, `transitions` adds
@@ -43,7 +45,7 @@ fn js_source(brute: &Brute) -> String {
     format!(
         r#"(() => {{
             const overhead = {{ kind: "stance", name: "overhead", animation: "smash_windup"{stance} }};
-            const slam = {{ kind: "attack", name: "slam", damage: 10, maxRange: 3, cooldownMs: 1000, beginningStance: overhead{slam} }};
+            const slam = {{ kind: "attack", name: "slam", strike: {{ kind: 'strike', name: 'strike', arc: 90, reach: 3, damage: 10 }}, cooldownMs: 1000, beginningStance: overhead{slam} }};
             return {{ canonicalName: "brute", components: {{ {mesh}behavior: {{
                 initial: {initial}, moveSpeed: 3,
                 activities: {{ approach: {{ animation: "walk", motion: "chaseTarget" }} }},
@@ -67,7 +69,7 @@ fn js_source(brute: &Brute) -> String {
 fn lua_source(brute: &Brute) -> String {
     format!(
         r#"local overhead = {{ kind = "stance", name = "overhead", animation = "smash_windup"{stance} }}
-        local slam = {{ kind = "attack", name = "slam", damage = 10, maxRange = 3, cooldownMs = 1000, beginningStance = overhead{slam} }}
+        local slam = {{ kind = "attack", name = "slam", strike = {{ kind = 'strike', name = 'strike', arc = 90, reach = 3, damage = 10 }}, cooldownMs = 1000, beginningStance = overhead{slam} }}
         return {{ canonicalName = "brute", components = {{ {mesh}behavior = {{
             initial = {initial}, moveSpeed = 3,
             activities = {{ approach = {{ animation = "walk", motion = "chaseTarget" }} }},
@@ -351,7 +353,7 @@ const LUA_COMBO: &str = r#", queueRange = 6, release = { animation = "jab_quick"
 
 // A release's `repeat` and an attack's `queueRange` load alike in
 // both runtimes: the release carries its pass count, the attack its queue
-// distance, and `maxRange` stays the hit distance.
+// distance, and the strike's `reach` stays the hit distance.
 #[test]
 fn a_repeating_release_and_a_queue_range_load_in_both_runtimes() {
     let js_mesh = jab_mesh_js(true);
@@ -374,7 +376,7 @@ fn a_repeating_release_and_a_queue_range_load_in_both_runtimes() {
     assert_eq!(js.envelope.activities["slam_release"].passes, Some(3));
     assert_eq!(js.envelope.activities["slam_recover"].passes, None);
     let slam = &js.attacks["slam"];
-    assert_eq!((slam.queue_range, slam.max_range), (Some(6.0), Some(3.0)));
+    assert_eq!((slam.queue_range, slam.reach()), (Some(6.0), Some(3.0)));
 
     // `repeat: 1` is the default, and lowers to no pass count.
     let single = js_loaded(&Brute {
@@ -486,7 +488,7 @@ fn a_malformed_repeat_or_queue_range_rejects_load_in_both_runtimes() {
             ..LUA_BRUTE
         },
         &[
-            "`components.behavior.attacks.slam.queueRange` must be a finite value >= `components.behavior.attacks.slam.maxRange` (3)",
+            "`components.behavior.attacks.slam.queueRange` must be a finite value >= `components.behavior.attacks.slam.strike.reach` (3)",
         ],
     );
 }
@@ -546,7 +548,7 @@ fn a_leaping_release_loads_and_rejects_with_its_path_in_both_runtimes() {
     assert_eq!(release.speed, Some(14.0));
     assert!(matches!(
         release.action,
-        Some(postretro_foundation::ActionVerb::Attack { at: Some(ref at), .. }) if at == "hit"
+        Some(postretro_foundation::ActionVerb::Attack { at: Some(ref at), .. }) if *at == "hit".into()
     ));
 
     assert_rejects_in_both(

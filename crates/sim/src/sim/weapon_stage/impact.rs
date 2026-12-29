@@ -2,7 +2,7 @@ use crate::sim::allegiance::{AllegianceStamp, allegiance_gate};
 use crate::weapon;
 use postretro_entities::components::agent::AgentComponent;
 use postretro_entities::components::health::{
-    DamageContext, DamageProducer, HealthComponent, apply_damage_with_context,
+    DamageContext, DamageProducer, HealthComponent, HitFacing, apply_damage_with_context,
 };
 #[cfg(test)]
 use postretro_entities::components::inventory::Inventory;
@@ -73,6 +73,52 @@ pub fn apply_authorized_weapon_impact_damage(
         credit_source,
         damage_amount,
     )
+}
+
+/// Land what one weapon struck this tick, in order: each impact deals its damage
+/// and settles its impact policies before the next lands. The caller has thrown
+/// their bursts already ([`weapon::WeaponFireEvents::present_contacts`]).
+/// `on_damaged` takes each target the health chokepoint took as damaged.
+#[allow(clippy::too_many_arguments)] // each hit fact the chokepoint context carries.
+pub(in crate::sim) fn land_weapon_impacts(
+    registry: &mut EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'_>,
+    weapon_id: EntityId,
+    attacker: Option<EntityId>,
+    credit_source: &str,
+    impacts: &[weapon::WeaponImpact],
+    on_impact: &mut impl FnMut(&mut EntityRegistry),
+    mut on_damaged: impl FnMut(&EntityRegistry, EntityId),
+) {
+    for impact in impacts {
+        if let Some(target) = impact.target {
+            // Match the host's per-record target check. A policy run for an
+            // earlier impact may have removed the attacker or committed the
+            // target to removal; the cast keeps its FX but does no later damage
+            // or policy work.
+            if !attacker.is_some_and(|attacker| registry.exists(attacker)) {
+                continue;
+            }
+            if !crate::scripting_systems::health::shot_damage_eligible(registry, target, false) {
+                continue;
+            }
+        }
+        if let weapon::ActivationOutcome::Hit(payload) = impact.outcome
+            && apply_authorized_weapon_impact_damage(
+                registry,
+                friendly_fire,
+                weapon_id,
+                attacker,
+                impact,
+                credit_source.to_string(),
+                payload.amount,
+            )
+            && let Some(target) = impact.target
+        {
+            on_damaged(registry, target);
+        }
+        on_impact(registry);
+    }
 }
 
 /// [`apply_authorized_weapon_impact_damage`] for a shot landing after its fire
@@ -219,6 +265,14 @@ pub fn apply_gated_weapon_impact(
             zone: impact.zone.clone(),
             producer: DamageProducer::InTick,
             point,
+            facing: match point {
+                Some(_) => HitFacing {
+                    normal: impact.normal,
+                    direction: impact.direction,
+                },
+                // A blast's facts are its centre's, not the receiver's.
+                None => HitFacing::default(),
+            },
             status: None,
             attacker_life,
             damage_scale: verdict.damage_scale,
@@ -282,6 +336,7 @@ mod tests {
         let impact = weapon::WeaponImpact {
             point: Vec3::ZERO,
             normal: Vec3::Y,
+            direction: Vec3::ZERO,
             target: Some(target),
             zone: None,
             outcome: weapon::ActivationOutcome::Hit(weapon::DamagePayload {
@@ -352,6 +407,7 @@ mod tests {
         let impact = weapon::WeaponImpact {
             point: Vec3::ZERO,
             normal: Vec3::Y,
+            direction: Vec3::ZERO,
             target: Some(target),
             zone: Some("head".into()),
             outcome: weapon::ActivationOutcome::Hit(weapon::DamagePayload {
@@ -399,6 +455,7 @@ mod tests {
         let impact = weapon::WeaponImpact {
             point: Vec3::ZERO,
             normal: Vec3::Y,
+            direction: Vec3::ZERO,
             target: Some(receiver),
             zone: None,
             outcome: weapon::ActivationOutcome::Hit(weapon::DamagePayload {

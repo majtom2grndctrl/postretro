@@ -267,7 +267,7 @@ impl<'c> Comparison<'c> {
             // A tag nothing beside it had is for the rest of the map, and a
             // `checkpoint` no seam beside it has is a script's. One an edit
             // gave the key goes by the value held, which no other instance has.
-            let one = held.reads.names_one() && held.reads != Reads::Seam;
+            let one = held.reads.names_one() && !held.reads.names_seam();
             let anew = reached.is_empty();
             if anew && !one && !edited(&held.id) {
                 continue;

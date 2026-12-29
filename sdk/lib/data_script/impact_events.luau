@@ -167,6 +167,9 @@ IMPACT_TARGET = table.freeze({
   clearStatus = function(_self: TargetHandle, status: Status): Effect
     return impactEffect("clearStatus", { status = status })
   end,
+  spawnParticles = function(_self: TargetHandle, effect: ParticlesHandle): Effect
+    return impactEffect("spawnParticles", { effect = effect })
+  end,
 })
 
 IMPACT_SOURCE = table.freeze({

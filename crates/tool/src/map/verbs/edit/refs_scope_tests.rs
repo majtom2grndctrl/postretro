@@ -429,6 +429,24 @@ fn a_checkpoint_follows_the_seam_it_names() {
     assert!(bench.text().contains("\"checkpoint\" \"boss\""));
 }
 
+/// A prefetch region finds its seam by `name`, and no build takes it without.
+#[test]
+fn a_prefetch_region_follows_the_seam_it_names() {
+    let solid = |class: &str, label: &str, x: f64, keys: &[(&str, &str)]| {
+        held(class, label, "", x, true, keys)
+    };
+    let seam = [("name", "dock"), ("target", "next")];
+    let bench = bench(&[
+        solid("level_seam_prefetch", "region", 0.0, &[("seam", "dock")]),
+        solid("level_seam", "seam", 64.0, &seam),
+    ]);
+    let region = ["label:region: seam = dock"];
+    refuses(&bench, "set", &["label:seam", "name=pier"], &region, &[]);
+    refuses(&bench, "remove", &["label:seam"], &region, &[]);
+    ok(&bench.run("set", &["label:seam", "name=pier", "--with-refs"]));
+    assert!(bench.text().contains("\"seam\" \"pier\""));
+}
+
 /// A key a class declares as plain text names nothing, whatever it says.
 #[test]
 fn a_reactions_name_is_no_reference() {

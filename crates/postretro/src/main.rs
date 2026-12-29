@@ -104,6 +104,8 @@ mod observability;
 // before boot constructs winit state, so this remains independent of UI.
 #[cfg(feature = "capture")]
 mod capture;
+#[cfg(any(feature = "observability", feature = "capture"))]
+mod json_key;
 mod options;
 mod os_preferences;
 // Camera-route playback: flies the windowed camera along a pose file and
@@ -127,6 +129,7 @@ mod runtime_seams;
 mod runtime_teleporters;
 mod scene_presentation;
 mod seam_crossing;
+mod seam_pools;
 use postretro_sim::scripting;
 // Live session-lifetime container: all session-lifetime state (scripting core,
 // audio, net endpoint, input/UI/modal group, and their bridges and registries),
@@ -347,8 +350,10 @@ fn client_drain_control(app: &mut App, controls: Vec<ServerControlMessage>) {
                     endpoint.demote_client_state(&mut registry);
                     registry.clear_presentation_spawns();
                     drop(registry);
-                    app.client_weapon
-                        .suspend(&session.scripting.script_ctx.registry.borrow());
+                    app.client_weapon.suspend(
+                        &session.scripting.script_ctx.registry.borrow(),
+                        &mut session.gameplay_input_latch.activation,
+                    );
                     session.gameplay_input_latch.clear();
                     session.presentation_pool.clear_world_instances();
                     session.client_overlay_facts.clear();
@@ -495,6 +500,9 @@ fn client_drain_control(app: &mut App, controls: Vec<ServerControlMessage>) {
 /// not execute primitive or sequence bodies. An event carrying an emitter
 /// publishes it, so a reaction's `playSound` can play `at: on.emitter`; an
 /// event without one (deaths, follow-ups) publishes none.
+///
+/// Each event happens as it is drained; [`drain_timed_named_events`] takes the
+/// moment of one that happened earlier.
 fn drain_named_events_with_sequences<I, S>(
     events: I,
     origin: postretro_entities::FireOrigin,
@@ -508,8 +516,42 @@ where
     I: IntoIterator<Item = (S, Option<postretro_entities::Emitter>)>,
     S: AsRef<str>,
 {
+    drain_timed_named_events(
+        events
+            .into_iter()
+            .map(|(event_name, emitter)| (event_name, emitter, None)),
+        origin,
+        data_registry,
+        sequence_registry,
+        reaction_registry,
+        system_registry,
+        script_ctx,
+    )
+}
+
+/// [`drain_named_events_with_sequences`] for events that happened inside the
+/// frame, each with its moment where that is known.
+fn drain_timed_named_events<I, S>(
+    events: I,
+    origin: postretro_entities::FireOrigin,
+    data_registry: &postretro_entities::DataRegistry,
+    sequence_registry: &postretro_scripting_core::sequence::SequencedPrimitiveRegistry,
+    reaction_registry: &postretro_scripting_core::reaction_registry::ReactionPrimitiveRegistry,
+    system_registry: &postretro_scripting_core::reaction_registry::SystemReactionRegistry,
+    script_ctx: &postretro_entities::ScriptCtx,
+) -> Vec<(String, postretro_entities::FireOrigin)>
+where
+    I: IntoIterator<
+        Item = (
+            S,
+            Option<postretro_entities::Emitter>,
+            Option<postretro_entities::EventMoment>,
+        ),
+    >,
+    S: AsRef<str>,
+{
     let mut chained = Vec::new();
-    for (event_name, emitter) in events {
+    for (event_name, emitter, moment) in events {
         let event_name = event_name.as_ref();
         let context = Some(
             postretro_scripting_core::reaction_dispatch::NamedEventDispatchContext {
@@ -519,6 +561,7 @@ where
                 origin: origin.clone(),
             },
         );
+        let previous = script_ctx.system_commands.replace_event_moment(moment);
         chained.extend(fire_named_event_with_sequences(
             event_name,
             data_registry,
@@ -528,6 +571,7 @@ where
             script_ctx,
             context,
         ));
+        script_ctx.system_commands.replace_event_moment(previous);
     }
     chained
 }
@@ -769,7 +813,7 @@ struct GamepadPollVotes {
     nav_seen: bool,
     /// `nav.menu` (gamepad Start) was pressed.
     menu_toggle: bool,
-    /// A pad disconnect or switch lifted Shoot or AltFire to neutral.
+    /// A pad disconnect or switch lifted a weapon button to neutral.
     weapon_lifted: bool,
 }
 
@@ -799,10 +843,12 @@ fn poll_gamepad(
     if !gp_nav.presses.is_empty() {
         session.device_family.note_pad(gp_nav.vendor_id);
     }
-    votes.weapon_lifted = gp_nav
-        .lifted_commands
-        .iter()
-        .any(|command| matches!(command, input::Action::Shoot | input::Action::AltFire));
+    votes.weapon_lifted = gp_nav.lifted_commands.iter().any(|command| {
+        matches!(
+            command,
+            input::Action::Shoot | input::Action::AltFire | input::Action::QuickMelee
+        )
+    });
     if capture_prompt {
         // The capture prompt takes the pad's presses; a captured press neither
         // navigates nor opens the menu.
@@ -1151,7 +1197,7 @@ pub(crate) struct App {
     /// Connected-client reload edges derived from replicated slots.
     client_reload_edges: sound_events::ClientReloadEdges,
     /// Connected-client overheat cue derived from the replicated latch.
-    client_overheat_edge: sound_events::ClientOverheatEdge,
+    client_overheat_edges: sound_events::ClientOverheatEdges,
 
     /// Boot state machine: drives the splash → first-level-frame transition.
     /// Subsumes the previous `level_load_fired` one-shot flag.
@@ -1223,6 +1269,12 @@ pub(crate) struct App {
     /// that turn the world into what the renderer draws. Beside `session`, not in
     /// it: suspend and unload clear parts of it with no session present.
     presentation: scene_presentation::PresentationState,
+
+    /// The installed level's live sky preview. Beside `presentation`, not in it:
+    /// that state is copied for a moment between two ticks, and a copy watches
+    /// no file. Cleared with the level's sky controls.
+    #[cfg(all(debug_assertions, feature = "dev-tools"))]
+    sky_preview: Option<sky::SkyPreview>,
 
     /// Per-frame multiplier on the animation clock's advancement. `1.0` is
     /// real-time; `0.5` half-rate; `0.0` holds every clip and fade (pause). The
@@ -1327,6 +1379,9 @@ pub(crate) struct App {
     /// were dispatched, and its progress. See: `startup::level_loads`.
     level_loads: startup::level_loads::LevelLoads,
 
+    /// What size the running level's streamed pools stand at around a seam.
+    seam_pools: seam_pools::SeamPools,
+
     /// A connected client's last `Relevel` naming a known catalog id: the id
     /// and the host level life. A later life naming the active map reinstalls
     /// it; the same life again changes nothing. The reveal declares this life
@@ -1403,10 +1458,10 @@ fn gameplay_snapshot_for_capture_state(
     frame_snapshot: &input::ActionSnapshot,
     ticks: u32,
     ui_captures_gameplay: bool,
-) -> Option<input::ActionSnapshot> {
+) -> Option<input::TickSnapshots> {
     if ui_captures_gameplay {
         latch.clear();
-        return (ticks > 0).then(input::ActionSnapshot::neutral);
+        return (ticks > 0).then(input::TickSnapshots::neutral);
     }
 
     latch.snapshot_for_ticks(frame_snapshot, ticks)
@@ -1505,6 +1560,10 @@ fn build_sim_command(
         secondary_button: postretro_sim::weapon::FireButtonState {
             pressed: snapshot.button(Action::AltFire) == ButtonState::Pressed,
             active: snapshot.button(Action::AltFire).is_active(),
+        },
+        quick_button: postretro_sim::weapon::FireButtonState {
+            pressed: snapshot.button(Action::QuickMelee) == ButtonState::Pressed,
+            active: snapshot.button(Action::QuickMelee).is_active(),
         },
         activation: postretro_foundation::ActivationInput::default(),
         movement: movement::MovementInput {
@@ -1725,6 +1784,9 @@ impl App {
         // dispatch. A cancelled load reports nothing, so a suspended boot
         // load resumes and installs instead of exiting.
         self.cancel_level_load_for_suspend();
+        // The next renderer hands its set ids out from the start, so the level
+        // resumed may take the id of the one these sizes were asked of.
+        self.seam_pools = Default::default();
         // A crossing client's arrival offer clears with the suspend (pin P6),
         // not only at the next install.
         self.spawn_poses.set_seam_offers(Default::default());
@@ -2125,8 +2187,10 @@ impl ApplicationHandler for App {
                         // The release may go to another window.
                         session.ui_dispatch.cancel_pointer();
                         session.input_system.clear_all();
-                        self.client_weapon
-                            .suspend(&session.scripting.script_ctx.registry.borrow());
+                        self.client_weapon.suspend(
+                            &session.scripting.script_ctx.registry.borrow(),
+                            &mut session.gameplay_input_latch.activation,
+                        );
                         session.gameplay_input_latch.clear();
                     }
                     self.diagnostic_inputs.clear_modifiers();
@@ -3241,6 +3305,8 @@ impl App {
     ///
     /// - `PlaySound` → the M12 audio module `play()` on the named bus (default
     ///   `sfx`); silent when audio init failed.
+    /// - `SpawnParticles` → a throw queued on the registry, which the frame's
+    ///   particle step draws beside its hits' own.
     /// - `Rumble` → gilrs force feedback on the active gamepad; warn-once no-op
     ///   when force feedback is unavailable.
     /// - `FlashScreen` → starts the App-side flash-decay state, which writes
@@ -3453,6 +3519,12 @@ impl App {
                             .shake_decay
                             .start(amplitude, duration_ms, frequency);
                     }
+                }
+                SystemReactionCommand::SpawnParticles { effect, at, .. } => {
+                    script_ctx
+                        .registry
+                        .borrow_mut()
+                        .throw_named_effect(&effect, &at);
                 }
                 SystemReactionCommand::PushTree {
                     tree,
@@ -4413,7 +4485,6 @@ impl App {
                             lights: &mut self.presentation.light_bridge,
                             fog: &mut self.presentation.fog_volume_bridge,
                             emissive: &mut self.presentation.emissive_volume_bridge,
-                            emitters: &mut self.presentation.emitter_bridge,
                             map_entities: self
                                 .level
                                 .as_ref()
@@ -4554,6 +4625,11 @@ impl App {
                         Some(cooldown.slot),
                     );
                 }
+                client_weapon::ClientWeaponFrame::adopt_quick_recovery(
+                    &mut registry,
+                    &mut self.client_predicted_shots,
+                    state_slots.weapon_projection(),
+                );
                 if apply_outcome.materialized_remote_entity_presentation {
                     // `mesh_clip_tables` is a disjoint field of the same `session`
                     // bound for the `net_endpoint` match above.
@@ -4600,19 +4676,6 @@ impl App {
             sound_events::ReloadReading::Sample(sample) => Some(sample.weapon),
             _ => None,
         };
-        let overheat = sound_events::OverheatReading::from_projection(&projection, |slot| {
-            let (inventory, weapon, component) =
-                sound_events::local_weapon_in_slot(&registry, slot)?;
-            component.heat?;
-            Some(sound_events::ProjectedHeatWeapon {
-                weapon,
-                wielded: inventory.active_slot == slot,
-            })
-        });
-        let overheat_weapon = match overheat {
-            sound_events::OverheatReading::Sample(sample) => Some(sample.weapon),
-            _ => None,
-        };
         // Edges come only from a sample, which names its weapon.
         let mut cues = Vec::new();
         let reload_addresses = self.client_reload_edges.observe_reading(reading);
@@ -4623,11 +4686,8 @@ impl App {
                     .map(|address| (weapon, address)),
             );
         }
-        if self.client_overheat_edge.observe_reading(overheat)
-            && let Some(weapon) = overheat_weapon
-        {
-            cues.push((weapon, "overheat"));
-        }
+        let overheated = self.client_overheat_edges.observe(&projection, &registry);
+        cues.extend(overheated.map(|weapon| (weapon, "overheat")));
         if cues.is_empty() {
             return;
         }
@@ -4704,6 +4764,8 @@ impl App {
                         source_action,
                         source_sounds,
                         visible,
+                        contact,
+                        damage_type,
                     } => {
                         // The client hears its own predicted projectile land.
                         if visible {
@@ -4713,14 +4775,13 @@ impl App {
                                     action: source_action,
                                     shot_id: Some(shot_id),
                                     address: "impact",
+                                    origin: Some(contact.point - contact.direction),
                                     emitter: postretro_sim::emission::Emitter::Contacts(vec![
-                                        postretro_sim::emission::ImpactContact::new(
-                                            impact.point,
-                                            impact.normal,
-                                            impact.target,
-                                        ),
+                                        contact,
                                     ]),
                                     weapon: source_weapon,
+                                    shooter: None,
+                                    damage_type,
                                 },
                             );
                         }
@@ -5458,7 +5519,12 @@ impl App {
             || resolved.command.fire_button.active
             || resolved.command.secondary_button.pressed
             || resolved.command.secondary_button.active
-            || resolved.command.activation.initiation.is_some();
+            || resolved
+                .command
+                .activation
+                .for_weapon(postretro_foundation::ActivatedWeapon::InHand)
+                .initiation
+                .is_some();
         if weapon.is_none() && wants_fire && weaponless_fire_logged.insert(resolved.pawn) {
             log::warn!(
                 "[Net] pawn {} declared unowned firing slot {}; rejecting remote fire",
@@ -5491,6 +5557,7 @@ impl App {
             client_tick: resolved.client_tick,
             aim_pitch: resolved.aim_pitch,
             start_aim: None,
+            quick: None,
             command: resolved.command.clone(),
         }
     }
@@ -5583,6 +5650,12 @@ impl App {
         tick_dt: f32,
         remote_impacts: &mut Vec<postretro_sim::emission::WeaponEmission>,
     ) {
+        let world = collision::moving::CombinedCollisionWorld::new(
+            &self.collision_world,
+            &self.kinematic_mover_colliders,
+            &self.kinematic_mover_tick_states,
+            collision::MovingBody::Nobody,
+        );
         let Some(netcode::NetEndpoint::Host {
             allocator,
             replication,
@@ -5606,7 +5679,7 @@ impl App {
             open_shots,
             tick_dt,
         );
-        projectile_presentations.present_impacts_on_arrival(&mut registry, remote_impacts);
+        projectile_presentations.present_impacts_on_arrival(&mut registry, &world, remote_impacts);
     }
 
     fn host_note_local_projectile_contacts(&mut self, contacts: &[sim::ProjectileContactEvent]) {
@@ -5661,6 +5734,7 @@ impl App {
         };
 
         let mut registry = script_ctx.registry.borrow_mut();
+        netcode::host_close_cut_swings(&registry, command_queues, open_shots);
         let ready = netcode::host_take_ready_hit_declarations(
             command_queues,
             open_shots,
@@ -5690,7 +5764,12 @@ impl App {
             server,
             &mut registry,
             postretro_entities::LiveFriendlyFire::new(&data_registry.factions, &friendly_fire),
-            &self.collision_world,
+            &collision::moving::CombinedCollisionWorld::new(
+                &self.collision_world,
+                &self.kinematic_mover_colliders,
+                &self.kinematic_mover_tick_states,
+                collision::MovingBody::Nobody,
+            ),
             &identities.allocator(),
             owners,
             open_shots,
@@ -6013,16 +6092,6 @@ impl App {
             return None;
         };
         let mut registry = script_ctx.registry.borrow_mut();
-        let mut command = command.clone();
-        command.firing_slot = registry
-            .local_player_movement_pawn()
-            .and_then(|pawn| {
-                registry
-                    .get_component::<postretro_entities::components::inventory::Inventory>(pawn)
-                    .ok()
-            })
-            .and_then(|inventory| u8::try_from(inventory.active_slot).ok())
-            .unwrap_or_default();
         let combined_collision = collision::moving::CombinedCollisionWorld::new(
             &self.collision_world,
             &self.kinematic_mover_colliders,
@@ -6034,7 +6103,7 @@ impl App {
             client,
             prediction,
             netcode::ClientPredictionTickContext {
-                command: &command,
+                command,
                 collision: &combined_collision,
                 replication,
                 environment_volumes: &self.environment_volumes,
@@ -6271,12 +6340,10 @@ impl App {
         // those modifiers. Accepted because the symmetric stale-state
         // protection is worth more than the one-keystroke regression.
         session.input_system.clear_all();
-        self.client_weapon
-            .suspend(&session.scripting.script_ctx.registry.borrow());
-        session
-            .gameplay_input_latch
-            .activation
-            .set_active(self.client_weapon.suppressed.map(|(_, token)| token));
+        self.client_weapon.suspend(
+            &session.scripting.script_ctx.registry.borrow(),
+            &mut session.gameplay_input_latch.activation,
+        );
         session.gameplay_input_latch.clear();
         self.diagnostic_inputs.clear_modifiers();
     }
@@ -7678,6 +7745,7 @@ mod tests {
         slots[0] = Some(postretro_combat_model::WieldableTuningPayload {
             canonical_name: "reference_pistol".to_string(),
             placement: host_placement.clone(),
+            quick_melee: Default::default(),
             muzzle_offset: Some(host_muzzle),
             range: 64.0,
             primary: postretro_foundation::WeaponActivationDescriptor::single(
@@ -8082,12 +8150,14 @@ mod tests {
             gameplay_snapshot_for_capture_state(&mut latch, &captured_raw_snapshot, 1, true)
                 .expect("simulation still ticks while UI captures");
         assert_eq!(
-            captured_snapshot.axis_value(Action::MoveForward),
+            captured_snapshot
+                .for_tick(0)
+                .axis_value(Action::MoveForward),
             0.0,
             "capturing UI gates gamepad movement from gameplay",
         );
         assert_eq!(
-            captured_snapshot.button(Action::Jump),
+            captured_snapshot.for_tick(0).button(Action::Jump),
             ButtonState::Inactive,
             "capturing UI gates gamepad confirm from gameplay jump",
         );
@@ -8100,7 +8170,7 @@ mod tests {
         )
         .expect("gameplay resumes with a tick");
         assert_eq!(
-            after_capture.button(Action::Jump),
+            after_capture.for_tick(0).button(Action::Jump),
             ButtonState::Inactive,
             "capture clears any previously latched button edge so it cannot replay after close",
         );
@@ -8190,13 +8260,18 @@ mod tests {
 
         // Regression: gamepad Resume/Cancel that closed a capturing pause menu
         // leaked through as Jump/Dash on the same gameplay frame.
-        assert_eq!(gameplay_snapshot.axis_value(Action::MoveForward), 0.0);
         assert_eq!(
-            gameplay_snapshot.button(Action::Jump),
+            gameplay_snapshot
+                .for_tick(0)
+                .axis_value(Action::MoveForward),
+            0.0
+        );
+        assert_eq!(
+            gameplay_snapshot.for_tick(0).button(Action::Jump),
             ButtonState::Inactive
         );
         assert_eq!(
-            gameplay_snapshot.button(Action::Dash),
+            gameplay_snapshot.for_tick(0).button(Action::Dash),
             ButtonState::Inactive
         );
     }
@@ -8367,6 +8442,7 @@ mod tests {
         let mut mover_states = kinematic_mover::MoverTickStateTable::default();
         let remote_inputs = Vec::new();
         let command = sim::SimCommand {
+            quick_button: Default::default(),
             attack_mode_selector: Default::default(),
             attack_mode_press: None,
             assist_held: false,
@@ -8456,6 +8532,9 @@ mod tests {
                 origin: Vec3::ZERO,
             },
             weapon: None,
+            shooter: None,
+            damage_type: None,
+            origin: None,
         };
         let mut pending = Vec::new();
 
@@ -8829,6 +8908,9 @@ mod tests {
             address: "activate",
             emitter: postretro_sim::emission::entity_emitter(&script_ctx.registry.borrow(), pawn),
             weapon: Some("pistol".to_string()),
+            shooter: None,
+            damage_type: None,
+            origin: None,
         };
 
         let descriptor_sound = {
@@ -9360,6 +9442,10 @@ mod tests {
         queues.ingest_for_test(
             client_id,
             &postretro_net::wire::InputCommand {
+                quick_button: postretro_net::wire::WireFireButtonState {
+                    pressed: false,
+                    active: false,
+                },
                 secondary_button: postretro_net::wire::WireFireButtonState {
                     pressed: false,
                     active: false,
@@ -9402,6 +9488,10 @@ mod tests {
         queues.ingest_for_test(
             7,
             &postretro_net::wire::InputCommand {
+                quick_button: postretro_net::wire::WireFireButtonState {
+                    pressed: false,
+                    active: false,
+                },
                 secondary_button: postretro_net::wire::WireFireButtonState {
                     pressed: false,
                     active: false,
@@ -9491,6 +9581,10 @@ mod tests {
         queues.ingest_for_test(
             7,
             &postretro_net::wire::InputCommand {
+                quick_button: postretro_net::wire::WireFireButtonState {
+                    pressed: false,
+                    active: false,
+                },
                 secondary_button: postretro_net::wire::WireFireButtonState {
                     pressed: false,
                     active: false,
@@ -9573,6 +9667,7 @@ mod tests {
         let mut mover_states = kinematic_mover::MoverTickStateTable::default();
         let remote_inputs = Vec::new();
         let command = sim::SimCommand {
+            quick_button: Default::default(),
             attack_mode_selector: Default::default(),
             attack_mode_press: None,
             assist_held: false,
@@ -9800,6 +9895,7 @@ mod tests {
         assert_eq!(author.glyphs.xbox.as_deref(), Some("ui/glyphs/xbox"));
 
         let facts = crate::input::RelevanceFacts {
+            quick_melee: false,
             attack_modes: 0,
             dash: true,
             crouch: true,
@@ -10484,7 +10580,7 @@ mod tests {
                 "optionsTabGraphics",
                 "graphics",
                 "optionsPanelGraphics",
-                14,
+                16,
                 &[
                     "optionsWindowed",
                     "optionsBorderless",
@@ -10505,6 +10601,9 @@ mod tests {
                     "optionsReflectionHigh",
                     "optionsReflectionVeryHigh",
                     "optionsReflectionUltra",
+                    "optionsParticleLow",
+                    "optionsParticleMedium",
+                    "optionsParticleHigh",
                     "optionsRenderResolutionAuto",
                     "optionsRenderResolutionNative",
                     "optionsRenderResolutionHalf",
@@ -10756,6 +10855,9 @@ mod tests {
                 "options.reflectionQuality",
                 "ultra",
             ),
+            ("optionsParticleLow", "options.particleQuality", "low"),
+            ("optionsParticleMedium", "options.particleQuality", "medium"),
+            ("optionsParticleHigh", "options.particleQuality", "high"),
         ] {
             let button =
                 find_button(graphics_panel, id).unwrap_or_else(|| panic!("{id} is a radio button"));
@@ -11267,6 +11369,9 @@ mod tests {
                     entity_faction_names: Vec::new(),
                     fluids: Default::default(),
                     ghost_styles: Default::default(),
+                    particles: Default::default(),
+                    surfaces: Default::default(),
+                    impact_defaults: Default::default(),
                     maps: Vec::new(),
                     reactions: Vec::new(),
                     crossings: Vec::new(),
@@ -12276,6 +12381,11 @@ mod tests {
             Some(&SlotValue::Enum("high".to_string())),
             "reflection-quality working copy defaults to the high enum",
         );
+        assert_eq!(
+            snapshot.get("options.particleQuality"),
+            Some(&SlotValue::Enum("high".to_string())),
+            "particle-quality working copy defaults to the high enum",
+        );
         for slot in [
             "window.displayModeWidth",
             "window.displayModeHeight",
@@ -12407,6 +12517,8 @@ mod tests {
             snapshot.get("player.attackMode"),
             Some(&SlotValue::Number(0.0))
         );
+        // The particle quality option defaults to a tier and is value-bearing.
+        assert!(snapshot.contains_key("options.particleQuality"));
         // Every player-list row field has a default, so each row slot appears.
         let list_slots: usize = postretro_entities::engine_state_catalog::engine_state_catalog()
             .unwrap()
@@ -12420,7 +12532,7 @@ mod tests {
         );
         assert_eq!(
             snapshot.len(),
-            85 + list_slots,
+            86 + list_slots,
             "only value-bearing player, screen, input, loading, session, saves, UI, options, accessibility and window slots appear, plus the explicitly set player.health",
         );
     }

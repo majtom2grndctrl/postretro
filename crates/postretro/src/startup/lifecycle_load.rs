@@ -65,8 +65,9 @@ impl App {
         {
             return;
         }
-        let (generation, map_path, content_root, progress) = (
+        let (generation, set_build, map_path, content_root, progress) = (
             active.generation,
+            active.set_build.clone(),
             active.map_path.clone(),
             active.content_root.clone(),
             std::sync::Arc::clone(&active.progress),
@@ -93,7 +94,8 @@ impl App {
         if capture && let Some(renderer) = self.renderer.as_ref() {
             renderer.arm_load_error_capture(generation);
         }
-        let Some(stages) = self.begin_level_load_stages(group, map_path, content_root, progress)
+        let Some(stages) =
+            self.begin_level_load_stages(group, map_path, content_root, &set_build, progress)
         else {
             if capture && let Some(renderer) = self.renderer.as_ref() {
                 renderer.disarm_load_error_capture();

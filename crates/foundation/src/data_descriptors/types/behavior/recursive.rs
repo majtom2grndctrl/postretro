@@ -13,6 +13,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use super::activity_motion::validate_reposition;
 use super::attack_turn_marks::validate_attack_turn_marks;
+use super::attacks::validate_attacks;
 use super::clip_timed_actions::{imply_attack_turn, reject_row_at, validate_action};
 use super::staggered_attacks::validate_staggered_activities;
 use super::stance_defaults::MAX_RELEASE_REPEAT;
@@ -51,7 +52,7 @@ pub struct GuardedRow {
     /// A row to an attack, written only by lowering: the attack, by name, a
     /// stance's rest strikes through this row. The row passes only once that
     /// attack's turn reads held, the target is within its queue distance
-    /// (`queueRange`, else `maxRange`) when it declares one, its own
+    /// (`queueRange`, else its reach) when it declares one, its own
     /// cooldown has elapsed, and its `when` passes;
     /// while all but the turn pass, the resting enemy requests the turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -472,7 +473,7 @@ impl BehaviorGraphDescriptor {
             Some(ActionVerb::Attack { name, .. }) => self
                 .attacks
                 .get(name)
-                .and_then(|attack| attack.engagement_radius.or(attack.max_range))
+                .and_then(|attack| attack.engagement_radius.or_else(|| attack.reach()))
                 .unwrap_or_else(|| self.engagement_radius()),
             None | Some(ActionVerb::Wield { .. }) => self.engagement_radius(),
         }
@@ -1227,16 +1228,23 @@ fn validate_guard(when: &IrNode, path: &str) -> Result<(), DescriptorError> {
 
 /// A leaf's own `leap`: it paces itself to arrive by its own attack's clip
 /// moment, so the leaf's action must fire `at` a clip event, and the moment
-/// comes once: a repeating release (`passes` above 1) has no one moment to
-/// arrive by.
+/// comes once: a list of events, or a repeating release (`passes` above 1), has
+/// no one moment to arrive by.
 fn validate_leap(activity: &BehaviorActivityDescriptor, path: &str) -> Result<(), DescriptorError> {
-    if !matches!(
-        activity.action,
-        Some(ActionVerb::Attack { at: Some(_), .. })
-    ) {
+    let Some(ActionVerb::Attack {
+        at: Some(moments), ..
+    }) = &activity.action
+    else {
         return Err(DescriptorError::InvalidShape {
             reason: format!(
                 "`{path}.motion` is \"leap\", which arrives at its attack's clip moment, so `{path}.action` must name an attack with `at`"
+            ),
+        });
+    };
+    if moments.count() > 1 {
+        return Err(DescriptorError::InvalidShape {
+            reason: format!(
+                "`{path}.motion` is \"leap\", which arrives at one clip moment, so `{path}.action.at` must name one clip event"
             ),
         });
     }
@@ -1281,114 +1289,6 @@ fn validate_motion(
     } else {
         Ok(())
     }
-}
-
-fn validate_attacks(attacks: &BTreeMap<String, AttackParams>) -> Result<(), DescriptorError> {
-    for (name, attack) in attacks {
-        let inline_stats = [
-            ("damage", attack.damage),
-            ("maxRange", attack.max_range),
-            ("queueRange", attack.queue_range),
-            ("cooldownMs", attack.cooldown_ms),
-        ];
-        if attack.weapon.is_some() {
-            if let Some(mode) = attack.mode.as_deref() {
-                crate::data_descriptors::validate_ascii_identifier(
-                    &format!("components.behavior.attacks.{name}.mode"),
-                    mode,
-                )?;
-            }
-            if attack.damage_type.is_some() {
-                return Err(DescriptorError::InvalidShape {
-                    reason: format!(
-                        "`components.behavior.attacks.{name}.damageType` must be omitted when `components.behavior.attacks.{name}.weapon` is present; a weapon attack deals its weapon's or attack mode's type"
-                    ),
-                });
-            }
-            if let Some((field, _)) = inline_stats.iter().find(|(_, value)| value.is_some()) {
-                return Err(DescriptorError::InvalidShape {
-                    reason: format!(
-                        "`components.behavior.attacks.{name}.{field}` must be omitted when `components.behavior.attacks.{name}.weapon` is present"
-                    ),
-                });
-            }
-        } else {
-            if attack.mode.is_some() {
-                return Err(DescriptorError::InvalidShape {
-                    reason: format!(
-                        "`components.behavior.attacks.{name}.mode` needs `components.behavior.attacks.{name}.weapon`; only a weapon attack fires a mode"
-                    ),
-                });
-            }
-            let damage = attack.damage.ok_or_else(|| DescriptorError::InvalidShape {
-                reason: format!(
-                    "`components.behavior.attacks.{name}.damage` is required when `components.behavior.attacks.{name}.weapon` is absent"
-                ),
-            })?;
-            let max_range = attack.max_range.ok_or_else(|| DescriptorError::InvalidShape {
-                reason: format!(
-                    "`components.behavior.attacks.{name}.maxRange` is required when `components.behavior.attacks.{name}.weapon` is absent"
-                ),
-            })?;
-            let cooldown_ms = attack.cooldown_ms.ok_or_else(|| DescriptorError::InvalidShape {
-                reason: format!(
-                    "`components.behavior.attacks.{name}.cooldownMs` is required when `components.behavior.attacks.{name}.weapon` is absent"
-                ),
-            })?;
-
-            if !damage.is_finite() || damage < 0.0 {
-                return Err(DescriptorError::InvalidShape {
-                    reason: format!(
-                        "`components.behavior.attacks.{name}.damage` must be a finite value >= 0.0, got {damage}"
-                    ),
-                });
-            }
-            validate_positive(&format!("attacks.{name}.maxRange"), max_range)?;
-            validate_positive(&format!("attacks.{name}.cooldownMs"), cooldown_ms)?;
-            if let Some(queue_range) = attack.queue_range
-                && (!queue_range.is_finite() || queue_range < max_range)
-            {
-                return Err(DescriptorError::InvalidShape {
-                    reason: format!(
-                        "`components.behavior.attacks.{name}.queueRange` must be a finite value >= `components.behavior.attacks.{name}.maxRange` ({max_range}), got {queue_range}; it is how far out the attack waits in line, and `maxRange` how far it hits"
-                    ),
-                });
-            }
-
-            if let Some(radius) = attack.engagement_radius {
-                validate_positive(&format!("attacks.{name}.engagementRadius"), radius)?;
-                if radius > max_range {
-                    return Err(DescriptorError::InvalidShape {
-                        reason: format!(
-                            "`components.behavior.attacks.{name}.engagementRadius` must be <= `components.behavior.attacks.{name}.maxRange` ({max_range}), got {radius}"
-                        ),
-                    });
-                }
-            }
-        }
-        if attack.weapon.is_some()
-            && let Some(radius) = attack.engagement_radius
-        {
-            validate_positive(&format!("attacks.{name}.engagementRadius"), radius)?;
-        }
-        if let Some(standoff_distance) = attack.standoff_distance {
-            validate_positive(
-                &format!("attacks.{name}.standoffDistance"),
-                standoff_distance,
-            )?;
-        }
-        if let Some(sound) = attack.sound.as_deref() {
-            validate_sound_key(&format!("components.behavior.attacks.{name}.sound"), sound)?;
-        }
-        if let Some(draws) = &attack.draws {
-            crate::attack_budget::check_draw_shapes(
-                &format!("components.behavior.attacks.{name}.draws"),
-                draws,
-            )
-            .map_err(|reason| DescriptorError::InvalidShape { reason })?;
-        }
-    }
-    Ok(())
 }
 
 fn validate_patrol(patrol: Option<&PatrolDescriptor>) -> Result<(), DescriptorError> {
@@ -1481,6 +1381,14 @@ mod tests {
         assert!(unknown.to_string().contains("wait"), "{unknown}");
     }
 
+    fn body_strike_attack(damage: f32, reach: f32, cooldown_ms: f32) -> AttackParams {
+        serde_json::from_value(serde_json::json!({
+            "strike": { "name": "strike", "arc": 90, "reach": reach, "damage": damage },
+            "cooldownMs": cooldown_ms,
+        }))
+        .expect("a strike attack")
+    }
+
     #[test]
     fn standoff_distance_defaults_to_per_attack_engagement_radius_override() {
         let graph = BehaviorGraphDescriptor {
@@ -1497,17 +1405,8 @@ mod tests {
             attacks: BTreeMap::from([(
                 "slam".to_string(),
                 AttackParams {
-                    sound: None,
-                    weapon: None,
-                    damage: Some(1.0),
-                    max_range: Some(4.0),
-                    cooldown_ms: Some(1.0),
                     engagement_radius: Some(3.0),
-                    standoff_distance: None,
-                    queue_range: None,
-                    damage_type: None,
-                    draws: None,
-                    mode: None,
+                    ..body_strike_attack(1.0, 4.0, 1.0)
                 },
             )]),
             engagement_radius: Some(2.0),
@@ -1579,17 +1478,8 @@ mod tests {
         let attacks = BTreeMap::from([(
             "slam".to_string(),
             AttackParams {
-                sound: None,
-                weapon: None,
-                damage: Some(1.0),
-                max_range: Some(4.0),
-                cooldown_ms: Some(1.0),
-                engagement_radius: None,
                 standoff_distance: Some(0.0),
-                queue_range: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
+                ..body_strike_attack(1.0, 4.0, 1.0)
             },
         )]);
 
@@ -1608,8 +1498,7 @@ mod tests {
                 (
                     format!("attack{index}"),
                     serde_json::json!({
-                        "damage": 1.0,
-                        "maxRange": standoff + 1.0,
+                        "strike": { "name": "strike", "arc": 90, "reach": standoff + 1.0, "damage": 1.0 },
                         "cooldownMs": 500.0,
                         "standoffDistance": standoff,
                     }),
@@ -1771,22 +1660,20 @@ mod tests {
     }
 
     #[test]
-    fn validate_attacks_accepts_weapon_entries_and_preserves_contact_wire_shape() {
-        let contact: AttackParams = serde_json::from_value(serde_json::json!({
-            "damage": 8.0,
-            "maxRange": 2.0,
+    fn validate_attacks_accepts_and_preserves_the_wire_shape_of_both_forms() {
+        let claw: AttackParams = serde_json::from_value(serde_json::json!({
+            "strike": { "name": "strike", "arc": 90, "reach": 2.0, "damage": 8.0 },
             "cooldownMs": 1200.0,
             "engagementRadius": 1.5,
             "standoffDistance": 1.0,
         }))
-        .expect("legacy contact attack must deserialize");
-        validate_attacks(&BTreeMap::from([("claw".to_string(), contact.clone())]))
-            .expect("legacy contact attack must remain valid");
+        .expect("strike attack must deserialize");
+        validate_attacks(&BTreeMap::from([("claw".to_string(), claw.clone())]))
+            .expect("strike attack must be valid");
         assert_eq!(
-            serde_json::to_value(contact).expect("contact attack must serialize"),
+            serde_json::to_value(&claw).expect("strike attack must serialize"),
             serde_json::json!({
-                "damage": 8.0,
-                "maxRange": 2.0,
+                "strike": serde_json::to_value(claw.strike).unwrap(),
                 "cooldownMs": 1200.0,
                 "engagementRadius": 1.5,
                 "standoffDistance": 1.0,
@@ -1800,7 +1687,7 @@ mod tests {
         }))
         .expect("weapon attack must deserialize");
         validate_attacks(&BTreeMap::from([("shoot".to_string(), weapon.clone())]))
-            .expect("weapon attack must be valid without inline contact stats");
+            .expect("weapon attack must be valid");
         assert_eq!(
             serde_json::to_value(weapon).expect("weapon attack must serialize"),
             serde_json::json!({
@@ -1812,66 +1699,14 @@ mod tests {
     }
 
     #[test]
-    fn validate_attacks_rejects_each_weapon_inline_stat_conflict_by_field_name() {
-        for (field, attack) in [
-            (
-                "damage",
-                AttackParams {
-                    sound: None,
-                    weapon: Some("enemy_rifle".to_string()),
-                    damage: Some(8.0),
-                    max_range: None,
-                    cooldown_ms: None,
-                    engagement_radius: None,
-                    standoff_distance: None,
-                    queue_range: None,
-                    damage_type: None,
-                    draws: None,
-                    mode: None,
-                },
-            ),
-            (
-                "maxRange",
-                AttackParams {
-                    sound: None,
-                    weapon: Some("enemy_rifle".to_string()),
-                    damage: None,
-                    max_range: Some(12.0),
-                    cooldown_ms: None,
-                    engagement_radius: None,
-                    standoff_distance: None,
-                    queue_range: None,
-                    damage_type: None,
-                    draws: None,
-                    mode: None,
-                },
-            ),
-            (
-                "cooldownMs",
-                AttackParams {
-                    sound: None,
-                    weapon: Some("enemy_rifle".to_string()),
-                    damage: None,
-                    max_range: None,
-                    cooldown_ms: Some(250.0),
-                    engagement_radius: None,
-                    standoff_distance: None,
-                    queue_range: None,
-                    damage_type: None,
-                    draws: None,
-                    mode: None,
-                },
-            ),
-        ] {
-            let error = validate_attacks(&BTreeMap::from([("shoot".to_string(), attack)]))
-                .expect_err("weapon attack must reject an inline contact stat");
-            assert!(
-                error
-                    .to_string()
-                    .contains(&format!("attacks.shoot.{field}")),
-                "{error}"
-            );
-        }
+    fn validate_attacks_rejects_a_cooldown_beside_a_weapon() {
+        let attack: AttackParams =
+            serde_json::from_value(serde_json::json!({ "weapon": "rifle", "cooldownMs": 250.0 }))
+                .expect("the attack parses");
+        let error = validate_attacks(&BTreeMap::from([("shoot".to_string(), attack)]))
+            .expect_err("a weapon attack takes its weapon's recovery")
+            .to_string();
+        assert!(error.contains("attacks.shoot.cooldownMs"), "{error}");
     }
 
     #[test]
@@ -2062,7 +1897,7 @@ mod tests {
         let graph: BehaviorGraphDescriptor = serde_json::from_value(serde_json::json!({
             "initial": "idle",
             "moveSpeed": 3.0,
-            "attacks": { "bite": { "damage": 1.0, "maxRange": 2.0, "cooldownMs": 500.0 } },
+            "attacks": { "bite": { "strike": { "name": "strike", "arc": 90, "reach": 2.0, "damage": 1.0 }, "cooldownMs": 500.0 } },
             "patrol": { "mode": "loop", "points": [[0.0, 0.0], [6.0, 0.0]] },
             "activities": {
                 "idle": { "animation": "idle", "motion": "hold" },
@@ -2189,7 +2024,7 @@ mod tests {
         serde_json::json!({
             "initial": "overhead",
             "moveSpeed": 3.0,
-            "attacks": { "slam": { "damage": 14.0, "maxRange": 3.5, "cooldownMs": 1800.0 } },
+            "attacks": { "slam": { "strike": { "name": "strike", "arc": 90, "reach": 3.5, "damage": 14.0 }, "cooldownMs": 1800.0 } },
             "activities": {
                 "overhead": { "animation": "smash_windup", "motion": "hold", "pose": "overhead" },
                 "slam_overhead": {
@@ -2388,7 +2223,7 @@ mod tests {
         serde_json::json!({
             "initial": "coil",
             "moveSpeed": 3.0,
-            "attacks": { "slam": { "damage": 14.0, "maxRange": 3.5, "cooldownMs": 1800.0 } },
+            "attacks": { "slam": { "strike": { "name": "strike", "arc": 90, "reach": 3.5, "damage": 14.0 }, "cooldownMs": 1800.0 } },
             "activities": {
                 "coil": { "animation": "swipe_windup", "motion": "hold", "pose": "coil" },
                 "slam_release": {
@@ -2427,7 +2262,7 @@ mod tests {
             release.action,
             Some(ActionVerb::Attack {
                 name: "slam".to_string(),
-                at: Some("hit".to_string()),
+                at: Some("hit".into()),
                 at_default: true,
             })
         );
@@ -2610,6 +2445,13 @@ mod tests {
         );
         reject(
             &|json| {
+                json["activities"]["slam_release"]["action"]["at"] =
+                    serde_json::json!(["hit", "hit_2"]);
+            },
+            "so `components.behavior.activities.slam_release.action.at` must name one clip event",
+        );
+        reject(
+            &|json| {
                 json["activities"]["roam"] = serde_json::json!({
                     "layers": { "move": [
                         { "when": { "op": "const", "value": true }, "motion": "leap" },
@@ -2621,16 +2463,15 @@ mod tests {
         );
     }
 
-    // `queueRange` is a contact attack's, at least its `maxRange`,
-    // and a weapon attack rejects it as it rejects `maxRange`. Omitted, the
-    // queue distance is `maxRange`; combat slots still derive from `maxRange`.
+    // Omitted, the queue distance is the strike's reach; combat slots derive
+    // from the reach whatever the queue range.
     #[test]
-    fn queue_range_is_a_contact_attacks_at_least_its_max_range() {
+    fn queue_range_is_at_least_the_strikes_reach() {
         let attack = |fields: serde_json::Value| -> AttackParams {
             serde_json::from_value(fields).expect("the attack parses")
         };
         let leap = attack(serde_json::json!({
-            "damage": 30.0, "maxRange": 3.0, "queueRange": 15.0, "cooldownMs": 4000.0
+            "strike": { "name": "strike", "arc": 90, "reach": 3.0, "damage": 30.0 }, "queueRange": 15.0, "cooldownMs": 4000.0
         }));
         validate_attacks(&BTreeMap::from([("leap".to_string(), leap.clone())]))
             .expect("a queue range past the hit distance loads");
@@ -2651,8 +2492,9 @@ mod tests {
         assert_eq!(graph.engagement_radius_for_action(Some(&action)), 3.0);
         assert_eq!(graph.standoff_distance_for_action(Some(&action)), 3.0);
 
-        let jab =
-            attack(serde_json::json!({ "damage": 5.0, "maxRange": 2.0, "cooldownMs": 900.0 }));
+        let jab = attack(
+            serde_json::json!({ "strike": { "name": "strike", "arc": 90, "reach": 2.0, "damage": 5.0 }, "cooldownMs": 900.0 }),
+        );
         assert_eq!(
             jab.queue_distance(),
             Some(2.0),
@@ -2665,19 +2507,19 @@ mod tests {
                 .is_none()
         );
         let equal = attack(serde_json::json!({
-            "damage": 5.0, "maxRange": 2.0, "queueRange": 2.0, "cooldownMs": 900.0
+            "strike": { "name": "strike", "arc": 90, "reach": 2.0, "damage": 5.0 }, "queueRange": 2.0, "cooldownMs": 900.0
         }));
         validate_attacks(&BTreeMap::from([("jab".to_string(), equal)]))
             .expect("a queue range equal to the reach loads");
 
         for (fields, needle) in [
             (
-                serde_json::json!({ "damage": 5.0, "maxRange": 2.0, "queueRange": 1.5, "cooldownMs": 900.0 }),
-                "`components.behavior.attacks.jab.queueRange` must be a finite value >= `components.behavior.attacks.jab.maxRange` (2)",
+                serde_json::json!({ "strike": { "name": "strike", "arc": 90, "reach": 2.0, "damage": 5.0 }, "queueRange": 1.5, "cooldownMs": 900.0 }),
+                "`components.behavior.attacks.jab.queueRange` must be a finite value >= `components.behavior.attacks.jab.strike.reach` (2)",
             ),
             (
-                serde_json::json!({ "weapon": "rifle", "queueRange": 15.0 }),
-                "`components.behavior.attacks.jab.queueRange` must be omitted when `components.behavior.attacks.jab.weapon` is present",
+                serde_json::json!({ "weapon": "blade", "queueRange": 0.0 }),
+                "`components.behavior.attacks.jab.queueRange` must be a finite value > 0.0",
             ),
         ] {
             let error = validate_attacks(&BTreeMap::from([("jab".to_string(), attack(fields))]))

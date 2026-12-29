@@ -13,7 +13,8 @@ entity, mover, trigger, and animated-lighting paths under load.
 The `env-volumes` preset adds test zones (stress_zones.py) plus fluid/gravity
 volumes and particle emitters (stress_environment.py). The `street` preset is
 not a warren: it writes the occluder classifier's street map (stress_street.py,
-stress-street.README.md).
+stress-street.README.md). Nor is `seam-pair`: it writes two maps joined by one
+seamless level seam (stress_seam_pair.py, stress-seam.README.md).
 
 The binding engine constraint
 -----------------------------
@@ -206,6 +207,7 @@ import sys
 # when this file is loaded by path (the tests do) rather than run as a script.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stress_environment  # noqa: E402
+import stress_seam_pair  # noqa: E402
 import stress_street  # noqa: E402
 import stress_zones  # noqa: E402
 
@@ -1174,7 +1176,7 @@ def generate(nx, ny, nz, seed, braid_prob, shaft_prob, lights_mode, light_every,
              crates_per_room, spot_frac, static_frac, lights_per_room, stairs,
              n_arenas, n_enemies, n_weapons, n_doors, door_activation, n_lifts,
              n_closets, animated_frac, n_env_volumes=0, n_emitters=0,
-             emitter_rate=0.0, emitter_lifetime=0.0, zoned=False):
+             emitter_rate_scale=1.0, zoned=False):
     rng = random.Random(seed)
     spot_stride = max(1, round(1.0 / spot_frac)) if spot_frac > 0 else 0
     # center the grid near origin
@@ -1682,8 +1684,8 @@ def generate(nx, ny, nz, seed, braid_prob, shaft_prob, lights_mode, light_every,
                         (n_emitters - n_particle, emitter_sets[0][1], 0)]
     for count, room_ids, salt in emitter_sets:
         emitted, emitter_anchors = stress_environment.emitter_entities(
-            count, seed, [env_rooms[n][1] for n in room_ids], emitter_rate,
-            emitter_lifetime, salt)
+            count, seed, [env_rooms[n][1] for n in room_ids],
+            emitter_rate_scale, salt)
         entities.extend(emitted)
         for local, anchor in emitter_anchors:
             n = room_ids[local]
@@ -1941,9 +1943,11 @@ def emit_room_lights(out, x0i, x1i, y0i, y1i, zf, zc, crate_bases, rng, lights_m
     return added, n_script
 
 
-def write_map(path, brushes, spawn, generated_by, entities, data_script):
+def write_map(path, brushes, spawn, generated_by, entities, data_script,
+              worldspawn=(), spawn_angle=0):
     """`generated_by` is the knob summary the header names (never a path, so a
-    map written elsewhere stays byte-identical to the committed one)."""
+    map written elsewhere stays byte-identical to the committed one).
+    `worldspawn` holds extra `(key, value)` pairs."""
     lines = []
     lines.append("// Game: Postretro")
     lines.append("// Format: Standard")
@@ -1964,6 +1968,7 @@ def write_map(path, brushes, spawn, generated_by, entities, data_script):
         # .map directory.
         rel = os.path.relpath(data_script, os.path.dirname(os.path.abspath(path)))
         lines.append(f'"data_script" "{rel}"')
+    lines += [f'"{key}" "{value}"' for key, value in worldspawn]
     for n, b in enumerate(brushes):
         lines.append(f"// brush {n}")
         lines.append(b.rstrip("\n"))
@@ -1973,7 +1978,7 @@ def write_map(path, brushes, spawn, generated_by, entities, data_script):
     lines.append("{")
     lines.append('"classname" "player_spawn"')
     lines.append(f'"origin" "{spawn[0]} {spawn[1]} {spawn[2]}"')
-    lines.append('"angle" "0"')
+    lines.append(f'"angle" "{spawn_angle}"')
     lines.append("}")
     for ent in entities:
         n += 1
@@ -2043,6 +2048,44 @@ def write_street(args):
     print(f"wrote {args.out}")
 
 
+def write_seam_pair(args, parser):
+    """Write both maps of the seam-pair preset (stress_seam_pair.py)."""
+    stem = args.out
+    if stem.endswith((".map", "/", os.sep)):
+        parser.error("--preset seam-pair writes two maps: give --out a stem, such as "
+                     "content/dev/maps/stress-seam")
+    if not os.path.isdir(os.path.dirname(os.path.abspath(stem))):
+        parser.error(f"--out: no folder {os.path.dirname(stem)}")
+    bays = tuple(args.hall_bays or stress_seam_pair.DEFAULT_BAYS)
+    paths = [f"{stem}-{style.suffix}.map" for style in stress_seam_pair.STYLES]
+    names = [os.path.splitext(os.path.basename(path))[0] for path in paths]
+    try:
+        sides = stress_seam_pair.generate(bays, names, box_brush, light_entity)
+    except ValueError as error:
+        parser.error(str(error))
+    generated_by = f"--preset seam-pair --hall-bays {bays[0]} {bays[1]}"
+    for path, side in zip(paths, sides):
+        write_map(path, side.brushes, side.spawn, generated_by, side.entities, None,
+                  worldspawn=stress_seam_pair.WORLDSPAWN, spawn_angle=side.spawn_angle)
+        kinds = [kind for kind, _, _ in side.lights]
+        print(f"side {side.suffix}: {len(side.brushes)} world brushes "
+              f"({side.seam_brush_count} in the shared seam block); {len(kinds)} baked lights "
+              f"({kinds.count('hall')} in the hall, {kinds.count('pulse')} pulsing)")
+        for name, point, facing in side.poses:
+            print(f"pose {name:<11} --start-pose={stress_seam_pair.engine_pose(point, facing)}")
+        print(f"wrote {path}")
+    print(f"seam to hall: {stress_seam_pair.path_length_m():.0f} m of approach "
+          f"({stress_seam_pair.needed_path_m():.0f} m needed)")
+
+
+def refuse_unused_knobs(args, parser, used):
+    """A fixed layout ignores the warren's knobs, so naming one is a mistake."""
+    unused = [f"--{name.replace('_', '-')}" for name, value in vars(args).items()
+              if name not in used and value != parser.get_default(name)]
+    if unused:
+        parser.error(f"--preset {args.preset} does not take {', '.join(unused)}")
+
+
 def main(argv):
     # Presets set a known-good bundle of knobs. Each preset value is applied
     # ONLY where the user did not pass that flag explicitly (we default the
@@ -2080,7 +2123,7 @@ def main(argv):
         ),
         # env-volumes: the environment-resolution stress fixture -- ~1000
         #           fluid/gravity volumes, 64 AI agents and ~10,000 live
-        #           particles (40 emitters x 50/s x 5 s) on a statically lit
+        #           particles (40 emitters x 250) on a statically lit
         #           grid whose bake is deliberately long (about a minute; see
         #           the fixture README). `--env-volumes 0` gives its baseline.
         "env-volumes": dict(
@@ -2093,7 +2136,7 @@ def main(argv):
             door_prob=0.3, shaft_prob=1.0, lights_per_room=4, arenas=1,
             enemies=64, weapons=8, doors=6, door_activation="use", lifts=2,
             monster_closets=3, animated_frac=1.0, zones=True,
-            env_volumes=1000, emitters=40, emitter_rate=50.0, emitter_lifetime=5.0,
+            env_volumes=1000, emitters=40,
         ),
         # street:   the occluder classifier's proving ground (stress_street.py): a
         #           street canyon snaking round two corners, a promenade under an
@@ -2102,6 +2145,11 @@ def main(argv):
         #           fixed layout: the warren knobs do not apply. See
         #           stress-street.README.md.
         "street": dict(street=True, out="content/dev/maps/stress-street.map"),
+        # seam-pair: two maps joined by one seamless seam (stress_seam_pair.py),
+        #           each with a dense hall well away from it: too big to hold
+        #           both at full size, and small enough at the seam's window. A
+        #           fixed layout but for --hall-bays. See stress-seam.README.md.
+        "seam-pair": dict(seam_pair=True, out="content/dev/maps/stress-seam"),
     }
 
     ap = argparse.ArgumentParser(description=__doc__,
@@ -2118,14 +2166,22 @@ def main(argv):
                          "resolution stress fixture (1000 fluid/gravity volumes, 64 "
                          "enemies, ~10,000 live particles); add --env-volumes 0 for "
                          "its baseline. 'street' => the occluder classifier's street "
-                         "map (fixed layout; the warren knobs do not apply).")
+                         "map (fixed layout; the warren knobs do not apply). "
+                         "'seam-pair' => two maps joined by a seamless level seam; "
+                         "takes only --out and --hall-bays.")
     ap.add_argument("--grid", nargs=3, type=int, default=None,
                     metavar=("NX", "NY", "NZ"),
                     help="cells along X, Y, and vertical layers (default 7 6 3, "
                          "a conservative size for the added corridor shells)")
     ap.add_argument("-o", "--out", default=None,
                     help="map to write (default content/dev/maps/stress-warren.map; "
-                         "the street preset defaults to stress-street.map)")
+                         "the street preset defaults to stress-street.map). The "
+                         "seam-pair preset takes a stem and writes <stem>-a.map and "
+                         "<stem>-b.map (default content/dev/maps/stress-seam)")
+    ap.add_argument("--hall-bays", nargs=2, type=int, default=None, metavar=("NX", "NY"),
+                    help="seam-pair only: size of each map's dense hall in bays of "
+                         f"{stress_seam_pair.BAY} units (default "
+                         f"{stress_seam_pair.DEFAULT_BAYS[0]} {stress_seam_pair.DEFAULT_BAYS[1]})")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--data-script", default=None, metavar="PATH",
                     help="where to write (and reference) the generated data-script "
@@ -2151,7 +2207,7 @@ def main(argv):
                     default=None,
                     help="add lights per room. 'dynamic' = light_dynamic "
                          "(runtime, no bake; stresses the per-frame forward "
-                         "light loop + the 96-slot spot / 6-slot cube shadow "
+                         "light loop + the 48-slot spot / 6-slot cube shadow "
                          "pools). 'static' = light (baked; stresses the lightmap "
                          "+ SH bake -- much slower compile). 'mixed' = a per-room "
                          "blend of both (see --static-frac), stressing the bake "
@@ -2232,12 +2288,12 @@ def main(argv):
     ap.add_argument("--emitters", type=int, default=None, metavar="N",
                     help="number of billboard_emitter particle emitters near room "
                          "centres, alternating rising and falling. (default 0)")
-    ap.add_argument("--emitter-rate", type=float, default=None, metavar="R",
-                    help="particles per second per emitter (default 50)")
-    ap.add_argument("--emitter-lifetime", type=float, default=None, metavar="S",
-                    help="particle lifetime in seconds; rate x lifetime is an "
-                         "emitter's steady-state live count and must stay within "
-                         "the 4096 per-emitter cap. (default 5)")
+    ap.add_argument("--emitter-rate-scale", type=float, default=None, metavar="S",
+                    help="multiplies the rate of every emitter's effect, which "
+                         f"holds {stress_environment.EMITTER_LIVE_PARTICLES} live "
+                         "particles at 1; the product must stay within the "
+                         f"{stress_environment.MAX_SPRITES_PER_EMITTER} per-emitter "
+                         "cap. (default 1)")
     ap.add_argument("--no-stairs", action="store_true",
                     help="do NOT thread jump-stair spirals up through shafts. By "
                          "default every shaft gets a compact spiral of jumpable "
@@ -2246,6 +2302,8 @@ def main(argv):
                          "marks the ceiling gap. Disable only if the extra step "
                          "brushes make a large grid expensive to build.")
     args = ap.parse_args(argv)
+    if args.hall_bays and args.preset != "seam-pair":
+        ap.error("--hall-bays needs --preset seam-pair")
 
     # Resolve each knob: explicit CLI value wins; else the preset's value (if a
     # preset was named and sets it); else the original committed default.
@@ -2255,12 +2313,16 @@ def main(argv):
     if preset.get("street"):
         write_street(args)
         return
+    if preset.get("seam_pair"):
+        refuse_unused_knobs(args, ap, used=("preset", "out", "hall_bays"))
+        write_seam_pair(args, ap)
+        return
     _DEFAULTS = dict(grid=[7, 6, 3], door_prob=0.15, shaft_prob=0.5,
                      lights="none", light_every=1, crates=0, spot_frac=1.0,
                      lights_per_room=4, animated_frac=0.0, arenas=0, enemies=0,
                      weapons=0, doors=0, door_activation="touch", lifts=0,
                      monster_closets=0, zones=False, env_volumes=0, emitters=0,
-                     emitter_rate=50.0, emitter_lifetime=5.0)
+                     emitter_rate_scale=1.0)
 
     def resolve(name):
         if getattr(args, name) is not None:
@@ -2288,16 +2350,14 @@ def main(argv):
     args.zones = resolve("zones")
     args.env_volumes = resolve("env_volumes")
     args.emitters = resolve("emitters")
-    args.emitter_rate = resolve("emitter_rate")
-    args.emitter_lifetime = resolve("emitter_lifetime")
+    args.emitter_rate_scale = resolve("emitter_rate_scale")
     stairs = not args.no_stairs
-    for flag, value in (("--emitter-rate", args.emitter_rate),
-                        ("--emitter-lifetime", args.emitter_lifetime)):
-        if not math.isfinite(value) or value < 0:
-            ap.error(f"{flag} must be a finite number >= 0 (got {value:g})")
-    per_emitter = args.emitter_rate * args.emitter_lifetime
+    if not math.isfinite(args.emitter_rate_scale) or args.emitter_rate_scale < 0:
+        ap.error("--emitter-rate-scale must be a finite number >= 0 "
+                 f"(got {args.emitter_rate_scale:g})")
+    per_emitter = stress_environment.EMITTER_LIVE_PARTICLES * args.emitter_rate_scale
     if args.emitters and per_emitter > stress_environment.MAX_SPRITES_PER_EMITTER:
-        ap.error(f"--emitter-rate x --emitter-lifetime = {per_emitter:g} exceeds the "
+        ap.error(f"--emitter-rate-scale holds {per_emitter:g} particles, over the "
                  f"{stress_environment.MAX_SPRITES_PER_EMITTER}-particle per-emitter cap")
 
     nx, ny, nz = args.grid
@@ -2319,7 +2379,7 @@ def main(argv):
         args.static_frac, args.lights_per_room, stairs,
         args.arenas, args.enemies, args.weapons, args.doors, args.door_activation,
         args.lifts, args.monster_closets, args.animated_frac,
-        args.env_volumes, args.emitters, args.emitter_rate, args.emitter_lifetime,
+        args.env_volumes, args.emitters, args.emitter_rate_scale,
         args.zones)
     data_script = None
     if n_script_lights or nclosets:

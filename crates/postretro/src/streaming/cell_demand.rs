@@ -75,6 +75,7 @@ impl CellDemand {
             camera_cell,
             path,
             visible_cells,
+            main_view_cells: None,
             lead: self.lead,
         }
     }
@@ -125,6 +126,9 @@ pub(crate) struct DemandFrame<'a> {
     pub(crate) camera_cell: u32,
     pub(crate) path: VisibilityPath,
     pub(crate) visible_cells: &'a VisibleCells,
+    /// While the cells only the planar mirror shows are an optional demand,
+    /// the cells the main view draws: any other of `visible_cells` is one.
+    pub(crate) main_view_cells: Option<&'a VisibleCells>,
     /// The stage's lead L, fixed point.
     pub(crate) lead: u32,
 }

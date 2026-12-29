@@ -6,6 +6,8 @@
 
 use super::*;
 use crate::client_weapon::{ClientWeaponFrame, SwitchDeclaration};
+use crate::collision::moving::{CombinedCollisionWorld, MoverCollider};
+use crate::collision::test_movers::DoorPoses;
 use crate::weapon;
 use glam::{Vec2, Vec3};
 use postretro_ai::AiRuntime;
@@ -70,6 +72,7 @@ fn mandated_link() -> LinkConfig {
 
 fn neutral() -> sim::SimCommand {
     sim::SimCommand {
+        quick_button: Default::default(),
         attack_mode_selector: Default::default(),
         attack_mode_press: None,
         assist_held: false,
@@ -118,6 +121,7 @@ fn held(lane: ActivationLane, pressed: bool) -> sim::SimCommand {
     match lane {
         ActivationLane::Primary => command.fire_button = button,
         ActivationLane::Secondary => command.secondary_button = button,
+        ActivationLane::Quick => command.quick_button = button,
     }
     command
 }
@@ -236,6 +240,38 @@ fn descriptor_with_damage(
         .unwrap()
 }
 
+/// Movers that stand on every peer where the test puts them.
+#[derive(Default)]
+struct Doors {
+    colliders: Vec<MoverCollider>,
+    poses: DoorPoses,
+}
+
+impl Doors {
+    /// `level` with these in it.
+    fn world<'a>(
+        &'a self,
+        level: &'a crate::collision::CollisionWorld,
+    ) -> CombinedCollisionWorld<'a> {
+        CombinedCollisionWorld::new(
+            level,
+            &self.colliders,
+            &self.poses,
+            crate::collision::MovingBody::Nobody,
+        )
+    }
+}
+
+/// A contact on no body, as production declares one.
+fn world_record(point: Vec3, normal: Vec3) -> wire::HitRecord {
+    wire::HitRecord {
+        target: u32::MAX,
+        point: point.to_array(),
+        normal: normal.to_array(),
+        zone: None,
+    }
+}
+
 struct Actors {
     pawn: EntityId,
     weapon: EntityId,
@@ -347,6 +383,10 @@ struct Fixture {
     local: Rc<RefCell<EntityRegistry>>,
     host_actors: Actors,
     local_actors: Actors,
+    /// The target's network id, which outlasts the host's copy of it.
+    target_network: wire::NetworkId,
+    /// Opt-in: the target replicates as a descriptor's body.
+    struck: Option<struck_target::Replicated>,
     allocator: netcode::NetworkIdAllocator,
     owners: netcode::MovementOwners,
     queues: netcode::HostCommandQueues,
@@ -358,6 +398,7 @@ struct Fixture {
     predicted: weapon::ClientPredictedShots,
     projection: weapon::ReplicatedWeaponProjection,
     world: crate::collision::CollisionWorld,
+    doors: Doors,
     zones: postretro_sim::scripting_systems::hit_zones::HitZoneStore,
     ai: AiRuntime,
     progress: ProgressTracker,
@@ -426,6 +467,7 @@ struct Fixture {
     /// starts, set at each resolution with its velocity cleared, as its
     /// movement would have left it.
     host_pose: Option<fn(u32) -> Vec3>,
+    melee: melee::ClientMelee,
 }
 
 impl Fixture {
@@ -461,7 +503,7 @@ impl Fixture {
         let local_actors = actors(&mut local, &descriptor, false);
         let mut allocator = netcode::NetworkIdAllocator::for_test();
         allocator.stamp(host_actors.pawn);
-        allocator.stamp(host_actors.target);
+        let target_network = allocator.stamp(host_actors.target);
         let mut owners = netcode::MovementOwners::default();
         owners.set_for_test(host_actors.pawn, CLIENT);
         let mut down_link = link;
@@ -496,6 +538,8 @@ impl Fixture {
             local: Rc::new(RefCell::new(local)),
             host_actors,
             local_actors,
+            target_network,
+            struck: None,
             allocator,
             owners,
             queues: Default::default(),
@@ -507,6 +551,7 @@ impl Fixture {
             predicted: weapon::ClientPredictedShots::new(),
             projection: Default::default(),
             world: crate::collision::CollisionWorld::new(),
+            doors: Doors::default(),
             zones: postretro_sim::scripting_systems::hit_zones::HitZoneStore::new(),
             ai: AiRuntime::new(),
             progress: ProgressTracker::new(),
@@ -547,6 +592,7 @@ impl Fixture {
             switch_receive: None,
             vault_ticks: None,
             host_pose: None,
+            melee: Default::default(),
         };
         for _ in 0..256 {
             fixture.transport();
@@ -563,6 +609,19 @@ impl Fixture {
 
     /// Give both peers' pawns a second weapon in slot 1. Returns the host instance.
     fn equip_second(&mut self, descriptor: &WeaponDescriptor) -> EntityId {
+        self.equip(descriptor, "conditioned-second", |inventory, weapon| {
+            inventory.wieldables[1] = Some(weapon);
+        })
+    }
+
+    /// Spawn a weapon on each peer and `place` it in that peer's inventory.
+    /// Returns the host instance.
+    fn equip(
+        &mut self,
+        descriptor: &WeaponDescriptor,
+        name: &str,
+        place: impl Fn(&mut Inventory, EntityId),
+    ) -> EntityId {
         let mut host_weapon = None;
         for (registry, pawn) in [
             (&self.host, self.host_actors.pawn),
@@ -573,28 +632,25 @@ impl Fixture {
             registry
                 .set_component(
                     weapon,
-                    WeaponComponent::from_descriptor_with_canonical(
-                        descriptor,
-                        Some("conditioned-second"),
-                    ),
+                    WeaponComponent::from_descriptor_with_canonical(descriptor, Some(name)),
                 )
-                .expect("second weapon component attaches");
+                .expect("weapon component attaches");
             registry
                 .set_component(
                     weapon,
                     DescriptorProvenance {
-                        canonical_name: "conditioned-second".into(),
+                        canonical_name: name.into(),
                         owned_components: BTreeSet::from([DescriptorComponentKind::Weapon]),
                         map_overrides: BTreeSet::new(),
                         spawn_path: DescriptorSpawnPath::DefaultWeapon,
                     },
                 )
-                .expect("second weapon provenance attaches");
+                .expect("weapon provenance attaches");
             let mut inventory = registry
                 .get_component::<Inventory>(pawn)
                 .expect("pawn holds an inventory")
                 .clone();
-            inventory.wieldables[1] = Some(weapon);
+            place(&mut inventory, weapon);
             registry
                 .set_component(pawn, inventory)
                 .expect("pawn inventory updates");
@@ -626,6 +682,8 @@ impl Fixture {
         for packet in self.client.packets_to_send() {
             if self.cut_up {
                 self.cut_up_packets += 1;
+            } else if let Some(stalled) = self.melee.stalled.as_mut() {
+                stalled.push(packet);
             } else {
                 self.up.enqueue(packet);
             }
@@ -684,6 +742,13 @@ impl Fixture {
                                     effect.weapon,
                                     component,
                                     recovery,
+                                );
+                            }
+                            if effect.rejected {
+                                self.frame.swings.retract(
+                                    &mut self.predicted,
+                                    effect.token,
+                                    effect.weapon,
                                 );
                             }
                             if self.mirror_rejection_despawn && effect.rejected {
@@ -745,7 +810,11 @@ impl Fixture {
         // Fixed fixture data, not an alternative serializer or queue: actual
         // bitcode and the production incoming converter handle these messages.
         let input = wire::InputCommand {
-            teleport_yaw_stamp: 0.0,
+            quick_button: wire::WireFireButtonState {
+                pressed: command.quick_button.pressed,
+                active: command.quick_button.active,
+            },
+            teleport_yaw_stamp: self.melee.teleport_yaw_stamp(tick),
             client_tick: tick,
             movement: wire::WireMovementInput {
                 assist_held: false,
@@ -779,7 +848,11 @@ impl Fixture {
                         release_tick: release.release_tick,
                     }),
                 cancel: command.activation.cancel.map(wire_token),
-                attack_mode_press: 0,
+                attack_mode_press: command.attack_mode_press.map_or(0, |press| press.mode),
+                strike_speed: self
+                    .melee
+                    .sent_speed(command.activation.strike.speed_thousandths),
+                strike_index: self.melee.sent_index(command.activation.strike.index),
             },
         };
         if let Some(receive) = self.receive.as_mut().filter(|_| !self.weapon_only_input) {
@@ -860,17 +933,14 @@ impl Fixture {
                 wire::HitDeclaration {
                     shot_id: netcode::wire_convert::shot_id_to_wire(shot),
                     records,
+                    client_tick: 0,
                 },
             )));
     }
 
     fn target_record(&self) -> wire::HitRecord {
         wire::HitRecord {
-            target: self
-                .allocator
-                .network_id_for_entity(self.host_actors.target)
-                .unwrap()
-                .0,
+            target: self.target_network.0,
             point: [0.0, 0.5, -4.0],
             normal: [0.0, 0.0, 1.0],
             zone: None,
@@ -881,7 +951,7 @@ impl Fixture {
         command.input_tick = tick;
         // Match the real main loop: equip/switch first, fixed activation second,
         // spatial resolution last. This catches accidental double advancement.
-        let (accepted_switch, _) = crate::client_weapon::client_equip_tick(
+        let equip = crate::client_weapon::client_equip_tick(
             &self.local,
             &self.world,
             &self.zones,
@@ -894,9 +964,12 @@ impl Fixture {
         );
         // Production declares an accepted switch on Input just before the
         // command it was made on, stamped with that command's tick.
+        let accepted_switch = equip.accepted_switch;
         let declaration = accepted_switch
             .map(|switch| self.declare_switch(SwitchDeclaration::accepted(switch), tick));
         let pawn_network = self.pawn_network();
+        command.activation.strike.speed_thousandths =
+            postretro_foundation::attack_speed_thousandths(self.client_attack_speed());
         self.frame.predict(
             &mut self.local.borrow_mut(),
             command,
@@ -905,22 +978,26 @@ impl Fixture {
             DT * 1000.0,
             WeaponPlacementDescriptor::default(),
             &self.projection,
+            equip.hand_lowers(),
         );
         self.observe_owner_tick(accepted_switch, declaration);
         for queued in std::mem::take(&mut self.frame.due) {
             let id = queued.shot.activation.shot_id;
+            if queued.shot.resolution == postretro_foundation::ResolutionMode::Melee {
+                self.frame.swings.begin(&mut self.predicted, queued);
+                continue;
+            }
+            let origin = Vec3::new(0.0, 0.5, 0.0);
+            let world = self.doors.world(&self.world);
             let resolution = weapon::resolve_client_shot(
                 Some(queued.pawn),
                 queued.component,
                 &queued.pellet_salt,
                 queued.slot,
-                Vec3::new(0.0, 0.5, 0.0),
+                origin,
                 Vec3::NEG_Z,
                 &queued.placement,
-                &crate::collision::moving::CombinedCollisionWorld::static_only(
-                    &self.world,
-                    crate::collision::MovingBody::Nobody,
-                ),
+                &world,
                 postretro_collision::EnvironmentView::level_only(0.0),
                 &self.local.borrow(),
                 &self.zones,
@@ -928,17 +1005,27 @@ impl Fixture {
                 0.0,
                 queued.shot.clone(),
             );
-            if let Some(receive) = self.receive.as_mut() {
-                let effects = weapon::client_pull_effects(
-                    queued.presentation,
-                    resolution.projectile_launch.is_some(),
-                    !resolution.impact_contacts().is_empty(),
-                );
-                if effects.addresses.contains(&"activate") {
-                    receive
-                        .fire_cues
-                        .push((id, queued.shot.sounds.fire.clone()));
-                }
+            let pull = crate::client_weapon::PullContacts::freeze(
+                &mut self.local.borrow_mut(),
+                queued.weapon,
+                &queued.shot,
+                &resolution,
+                origin,
+            );
+            let effects = weapon::client_pull_effects(
+                queued.presentation,
+                resolution.projectile_launch.is_some(),
+                !pull.contacts.is_empty(),
+            );
+            if effects.addresses.contains(&"impact") {
+                pull.throw_bursts(&mut self.local.borrow_mut(), &world);
+            }
+            if let Some(receive) = self.receive.as_mut()
+                && effects.addresses.contains(&"activate")
+            {
+                receive
+                    .fire_cues
+                    .push((id, queued.shot.sounds.fire.clone()));
             }
             self.predicted.predict(
                 id,
@@ -958,7 +1045,7 @@ impl Fixture {
                     launch,
                     Some(id),
                     sim::ProjectileSource {
-                        weapon: Some("conditioned-weapon".into()),
+                        weapon: pull.weapon,
                         activation: None,
                         attackerless: false,
                     },
@@ -975,11 +1062,7 @@ impl Fixture {
                 }
             } else {
                 let target = self.local_actors.target;
-                let target_network = self
-                    .allocator
-                    .network_id_for_entity(self.host_actors.target)
-                    .unwrap()
-                    .0;
+                let target_network = self.target_network.0;
                 let records = resolution
                     .hits
                     .into_iter()
@@ -995,10 +1078,17 @@ impl Fixture {
                             zone: hit.zone,
                         }
                     })
+                    .chain(
+                        resolution
+                            .world_contacts
+                            .into_iter()
+                            .map(|contact| world_record(contact.point, contact.normal)),
+                    )
                     .collect();
                 self.declare(id, records);
             }
         }
+        self.sweep_swings(tick, command.movement.facing_yaw);
     }
 
     fn advance_projectiles(&mut self) {
@@ -1006,10 +1096,7 @@ impl Fixture {
         sim::advance_predicted(
             &self.local,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
-                &self.world,
-                postretro_physics::collision::MovingBody::Nobody,
-            ),
+            &self.doors.world(&self.world),
             &self.zones,
             0.0,
             DT,
@@ -1020,21 +1107,13 @@ impl Fixture {
                 sim::PredictedProjectileResolution::Impact {
                     shot_id, impact, ..
                 } => {
-                    assert_eq!(impact.target, Some(self.local_actors.target));
-                    let target = self
-                        .allocator
-                        .network_id_for_entity(self.host_actors.target)
-                        .unwrap()
-                        .0;
-                    self.declare(
-                        shot_id,
-                        vec![wire::HitRecord {
-                            target,
-                            point: impact.point.to_array(),
-                            normal: impact.normal.to_array(),
-                            zone: impact.zone,
-                        }],
-                    );
+                    let mut record = world_record(impact.point, impact.normal);
+                    if let Some(target) = impact.target {
+                        assert_eq!(target, self.local_actors.target);
+                        record.target = self.target_network.0;
+                        record.zone = impact.zone;
+                    }
+                    self.declare(shot_id, vec![record]);
                 }
                 sim::PredictedProjectileResolution::Expired { shot_id } => {
                     self.expired.push(shot_id);
@@ -1297,7 +1376,7 @@ impl Fixture {
             &mut self.server,
             &mut self.host.borrow_mut(),
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &self.world,
+            &self.doors.world(&self.world),
             &self.allocator,
             &self.owners,
             &self.queues,
@@ -1306,7 +1385,7 @@ impl Fixture {
             self.tick,
             |_| {},
             |_, _, _| None,
-            |_| {},
+            |impact| self.melee.host_impacts.push((self.tick, impact)),
         );
         netcode::host_settle_switches(
             &mut self.host.borrow_mut(),
@@ -1327,6 +1406,7 @@ impl Fixture {
                 DT,
             );
         }
+        self.sweep_replicated_target();
         self.publish_receive_snapshots();
         self.tick = self.tick.wrapping_add(1);
     }
@@ -1833,6 +1913,7 @@ fn conditioned_activation_release_before_admission_and_same_tick_early_release_a
             initiation: Some(start),
             release: Some(release),
             cancel: None,
+            ..Default::default()
         };
         fixture.predict(start.start_tick, &mut initiating);
         // The release arrives first on the reliable stream, while command
@@ -3167,6 +3248,7 @@ fn host_player_shots(descriptor: &WeaponDescriptor, ticks: u32) -> usize {
             weapon::execution::advance_weapon_activation(
                 &mut component,
                 weapon::execution::ActivationCommand {
+                    quick: Default::default(),
                     tick,
                     pawn: 1,
                     real_command: true,
@@ -3795,8 +3877,10 @@ fn conditioned_cancel_mid_burst_keeps_every_round_fired_before_it_after_a_stall(
 // Late tuning payloads on join: composition waits, then lands on the host slot.
 mod late_join;
 mod life_states;
+mod melee;
 mod owner_seat;
 mod receive_alternate;
+mod struck_target;
 // Reload, use and drop edges and switches delivered once, in client-tick order,
 // across a lost datagram and a two-second outage.
 mod lane_delivery;
@@ -4071,7 +4155,10 @@ fn vault_charged(projectile: bool, vault: Option<bool>) -> WeaponDescriptor {
         .as_mut()
         .and_then(|secondary| secondary.charge.as_mut())
         .expect("the fixture's secondary charges");
-    charge.interrupted_by = vault.map(|vault| postretro_foundation::ChargeInterrupts { vault });
+    charge.interrupted_by = vault.map(|vault| postretro_foundation::ChargeInterrupts {
+        quick_melee: true,
+        vault,
+    });
     descriptor
 }
 

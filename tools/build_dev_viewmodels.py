@@ -3,6 +3,10 @@
 From the checkout root with Blender 5.3:
     blender -b --factory-startup --python-exit-code 1 -P tools/build_dev_viewmodels.py
 
+The rifle's clips are idle, fire, draw, reload and butt. Butt is a 360 ms strike
+with the stock that starts and ends at rest; its `hit` span is the contact. The
+arms have one clip, hold.
+
 Coordinates here are Blender metres (X right, Y forward, Z up). The rifle uses
 reference-rifle.ts placement, arms use up = -0.25. Leave the source models,
 their material bundles and the third-person mount untouched.
@@ -10,16 +14,19 @@ their material bundles and the third-person mount untouched.
 
 import json
 import math
+import struct
 import tempfile
 from pathlib import Path
 
+import bpy  # First: outside Blender, this is what makes bmesh and mathutils importable.
 import bmesh
-import bpy
 from mathutils import Euler, Matrix, Quaternion, Vector
 
 MODELS = Path(__file__).resolve().parents[1] / "content/dev/models"
 RIFLE = MODELS / "cyberpunk_weapons/rifle"
 EXO = MODELS / "exo_red"
+# The arms are cut from the full-detail body; the runtime body is decimated.
+EXO_SOURCE = Path(__file__).resolve().parents[1] / "art-source/models/exo_red"
 FPS = 60
 ZERO = (0, 0, 0)
 
@@ -81,6 +88,20 @@ def key(rig, name, frame, rotation, offset=None):
         bone.keyframe_insert("location", frame=frame)
 
 
+def end_at(doc, data, clip, seconds):
+    """Move the last key of `clip`, for a length that falls between two frames."""
+    used = {s["input"] for s in clip["samplers"]}
+    index, = used
+    assert not any(s["input"] in used for a in doc["animations"] if a is not clip
+                   for s in a["samplers"])
+    times = doc["accessors"][index]
+    end = (doc["bufferViews"][times["bufferView"]].get("byteOffset", 0)
+           + times.get("byteOffset", 0) + 4 * times["count"])
+    assert struct.unpack_from("<f", data, end - 8)[0] < seconds
+    times["max"] = [seconds]
+    return data[:end - 4] + struct.pack("<f", seconds) + data[end:]
+
+
 def export(folder, stem, sockets):
     # Keep the original named PNGs. Never export textures back over the
     # originals or let Blender rename their associated material bundles.
@@ -122,12 +143,14 @@ def export(folder, stem, sockets):
         nodes[name]["extras"] = {"socket": name}
     if stem == "view":
         clips = {a["name"]: a for a in doc["animations"]}
-        assert clips.keys() == {"idle", "fire", "reload", "draw"}
+        assert clips.keys() == {"idle", "fire", "reload", "draw", "butt"}
         clips["reload"]["extras"] = {"events": [
             {"name": "mag_out", "time": 18 / FPS},
             {"name": "release_l", "time": 34 / FPS, "end": 54 / FPS},
             {"name": "mag_in", "time": 66 / FPS},
         ]}
+        clips["butt"]["extras"] = {"events": [{"name": "hit", "time": .11, "end": .17}]}
+        data = end_at(doc, data, clips["butt"], .36)
     else:
         assert [a["name"] for a in doc["animations"]] == ["hold"]
         for side in ("Left", "Right"):
@@ -212,6 +235,13 @@ def rifle():
         (54, .18, -.10, -.54, 12, -5, -5),
         (61, 0, .045, -.125, 0, 0, 0), (66, *rest), (90, *rest),
     ])
+    action(rig, "butt")
+    track("receiver", [
+        (0, *rest), (3, .01, -.05, -.02, 6, -4, 12),
+        (6, -.25, .03, .22, 38, -8, 88), (8, -.41, .11, .30, 45, -8, 122),
+        (10, -.42, .11, .31, 45, -8, 126), (14, -.24, .0, .19, 32, -4, 80),
+        (19, .01, -.02, -.02, 4, 0, 8), (22, *rest),
+    ])
     export(RIFLE, "view", sockets)
 
 
@@ -221,7 +251,7 @@ THUMB_L = ((-0.04, 0.99, -0.13), (-0.66, 0.75, -0.06), (-0.82, 0.27, -0.51))
 
 
 def arms():
-    mesh = load(EXO)
+    mesh = load(EXO_SOURCE)
     old = mesh.parent
     mesh.parent = None
     mesh.modifiers.clear()

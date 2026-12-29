@@ -287,6 +287,40 @@ fn a_checkpoint_no_seam_has_is_no_finding() {
     assert_eq!(rules(&on_floor(&[spawn])), []);
 }
 
+/// A prefetch region finds its seam by the seam's `name`.
+#[test]
+fn a_prefetch_region_naming_a_seam_the_map_lacks_dangles() {
+    let map = |named| {
+        let seam = brushes(
+            "level_seam",
+            &[("name", "airlock"), ("target", "next")],
+            plain([64.0; 3], [96.0; 3]),
+        );
+        let region = brushes(
+            "level_seam_prefetch",
+            &[("seam", named)],
+            plain([0.0; 3], [32.0; 3]),
+        );
+        found(&on_floor(&[seam, region]), &(vec![], sealed))
+    };
+    let dangling = |found: &[(Rule, Vec<String>, String)]| {
+        found
+            .iter()
+            .filter(|(rule, ..)| *rule == Rule::DanglingReference)
+            .map(|(.., message)| message.clone())
+            .collect::<Vec<_>>()
+    };
+    let right = map("airlock");
+    assert!(dangling(&right).is_empty(), "{right:#?}");
+    let typo = map("airlok");
+    let messages = dangling(&typo);
+    let [message] = messages.as_slice() else {
+        panic!("one dangling reference: {typo:#?}");
+    };
+    assert!(message.contains("`seam` names `airlok`"), "{message}");
+    assert!(message.contains("did you mean `airlock`"), "{message}");
+}
+
 /// The build makes no fog of either, so neither takes a place under the cap.
 #[test]
 fn fog_with_no_shape_counts_against_no_cap() {

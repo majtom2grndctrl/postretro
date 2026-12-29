@@ -15,14 +15,26 @@ M.STANCE_REFERENCE_ENEMY_CLASSNAME = "stance_reference_enemy"
 
 local DETECTION_RANGE = 16
 local JAB_RANGE = 2
+-- Where the fixture stands to jab: inside its reach, so it never rests just out
+-- of it.
+local JAB_STANDOFF = 1.5
 local POSE_FIXTURE_AGGRO_RANGE = 50
 local STRIKE_RANGE = 2.5
+local STRIKE_STANDOFF = 2
 
--- An attack is a handle; Luau passes its name. `draws` names the attack tokens
--- a turn for the jab takes from its target's allowance. `defaultToken` is what
--- an attack without `draws` draws; a mod declares its own with
--- `defineAttackToken`.
-local jab = defineAttack("jab", { draws = { defaultToken }, damage = 8, maxRange = JAB_RANGE, cooldownMs = 1200 })
+-- A strike is what a swing hits: whoever stands in its arc, within its reach.
+local jabStrike = defineStrike("jabStrike", { arc = 90, reach = JAB_RANGE, damage = 8 })
+
+-- An attack is a handle; Luau passes its name. It swings its `strike`. `draws`
+-- names the attack tokens a turn for the jab takes from its target's allowance.
+-- `defaultToken` is what an attack without `draws` draws; a mod declares its own
+-- with `defineAttackToken`.
+local jab = defineAttack("jab", {
+  draws = { defaultToken },
+  strike = jabStrike,
+  standoffDistance = JAB_STANDOFF,
+  cooldownMs = 1200,
+})
 
 M.poseFixtureEnemyEntity = defineEntity({
   canonicalName = M.POSE_FIXTURE_ENEMY_CLASSNAME,
@@ -50,7 +62,7 @@ M.poseFixtureEnemyEntity = defineEntity({
       initial = "idle",
       moveSpeed = 3,
       -- No `attacks` list: the behavior has the attacks its activities fire.
-      engagementRadius = JAB_RANGE,
+      engagementRadius = JAB_STANDOFF,
       candidateFilter = candidate.died["not"](candidate.died)["and"](
         candidate.died["not"](candidate.died),
         candidate.distance:le(POSE_FIXTURE_AGGRO_RANGE)
@@ -102,16 +114,16 @@ local guard = defineStance("guard", {
   animation = "guard",
   breakOn = { damage = 20, to = "flinch" }, -- enough damage in the pose makes it flinch
 })
+local chopStrike = defineStrike("chopStrike", { arc = 60, reach = STRIKE_RANGE, damage = 8 })
+local thrustStrike = defineStrike("thrustStrike", { arc = 30, reach = STRIKE_RANGE, damage = 12 })
 local chop = defineAttack("chop", {
-  damage = 8,
-  maxRange = STRIKE_RANGE,
+  strike = chopStrike,
   cooldownMs = 1200,
   beginningStance = guard,
   release = { animation = "chop" }, -- fires at the clip's `hit`, or on entry without one
 })
 local thrust = defineAttack("thrust", {
-  damage = 12,
-  maxRange = STRIKE_RANGE,
+  strike = thrustStrike,
   cooldownMs = 2000,
   beginningStance = guard,
   release = { animation = "thrust" },
@@ -147,6 +159,7 @@ M.stanceReferenceEnemyEntity = defineEntity({
     behavior = {
       initial = "idle",
       moveSpeed = 3,
+      engagementRadius = STRIKE_STANDOFF,
       -- Exhaustive when present: only these attacks exist. Omitted, the
       -- behavior has the attacks its rows, actions and marks reference.
       attacks = { chop, thrust },

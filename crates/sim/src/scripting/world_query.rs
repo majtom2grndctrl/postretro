@@ -72,9 +72,8 @@ fn collect_transform_handles_json(ctx: &ScriptCtx, members: &Members) -> serde_j
     Value::Array(arr)
 }
 
-/// Collect billboard-emitter handles as JSON. `BillboardEmitterComponent` has
-/// `#[serde(rename_all = "snake_case")]` so direct serialization gives the wire
-/// field names without a manual mapping.
+/// Collect billboard-emitter handles as JSON. `BillboardEmitterComponent`
+/// serializes in camelCase, so it needs no manual mapping.
 fn collect_emitter_handles_json(ctx: &ScriptCtx, members: &Members) -> serde_json::Value {
     let reg = ctx.registry.borrow();
     let mut arr: Vec<Value> = Vec::new();

@@ -100,9 +100,7 @@ impl SwitchWeight {
             },
             from,
         });
-        let progress = timer
-            .presented_progress(clock.tick_dt, clock.alpha)
-            .unwrap_or(1.0);
+        let progress = timer.presented_progress(clock).unwrap_or(1.0);
         // A lower only rises. A restart hides when the new lower's first tick
         // reads the same as the old one's, and its alpha starts over.
         (from + (1.0 - from) * smoothstep(progress)).max(self.weight.presented())
@@ -126,9 +124,7 @@ impl SwitchWeight {
             },
             from: 1.0,
         });
-        let progress = timer
-            .presented_progress(clock.tick_dt, clock.alpha)
-            .unwrap_or(1.0);
+        let progress = timer.presented_progress(clock).unwrap_or(1.0);
         let weight = 1.0 - smoothstep(progress);
         if running.is_some() {
             // Rounding between one tick's end and the next one's start never

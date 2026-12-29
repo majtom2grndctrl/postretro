@@ -6,15 +6,16 @@
 //! above it, makes an external game project there by following the bundle's own
 //! docs, bakes its fixture level with the bundle's `bin/prl-build` and boots it
 //! headless through `bin/postretro run --headless`, captures it from a scripted
-//! run, then runs the bundle's `bin/postretro dist` in it. A pass proves a game
-//! developer holding only a bundle can build, run, capture and ship a level.
+//! run, records a contact sheet and a video of another, then runs the bundle's
+//! `bin/postretro dist` in it. A pass proves a game developer holding only a
+//! bundle can build, run, capture, record and ship a level.
 //!
 //! No engine boot opens a window. The headless run needs no GPU, so it runs on
-//! CI runners that have no adapter; the capture run needs one, and is skipped
-//! aloud without it unless `POSTRETRO_REQUIRE_GPU` is set. Camera-route
-//! playback, the one windowed run that exits on its own, stays out: it waits
-//! behind the first-launch accessibility panel of an app name that has never
-//! launched.
+//! CI runners that have no adapter; the capture and video runs need one, and are
+//! skipped aloud without it unless `POSTRETRO_REQUIRE_GPU` is set. The MP4 needs
+//! the machine's own ffmpeg, on the same terms. Camera-route playback, the one
+//! windowed run that exits on its own, stays out: it waits behind the
+//! first-launch accessibility panel of an app name that has never launched.
 //!
 //! See: context/lib/build_pipeline.md §Distribution packaging (§SDK bundle)
 
@@ -31,9 +32,11 @@ mod capture;
 mod headless;
 mod project;
 mod verify;
+mod video;
 
 use capture::CaptureOutcome;
 use verify::{ExpectedPayload, verify_payload};
+use video::VideoOutcome;
 
 /// The SDK bundle's fixed name under the workspace's `dist/`: the tool's
 /// `SDK_BUNDLE_NAME`, which a test below pins by source text.
@@ -57,7 +60,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
     }
     let started = Instant::now();
 
-    println!("sdk-check 1/7: build the SDK bundle (sdk-dist)");
+    println!("sdk-check 1/8: build the SDK bundle (sdk-dist)");
     let code = dist::sdk_dist(Vec::new())?;
     if code != 0 {
         return Err(format!("sdk-check: sdk-dist exited with {code}"));
@@ -104,13 +107,13 @@ fn bundle_command(program: &Path, project_root: &Path) -> Command {
     command
 }
 
-/// Steps 2 through 7, all inside `scratch`, which the caller keeps on failure.
+/// Steps 2 through 8, all inside `scratch`, which the caller keeps on failure.
 fn check_outside_repository(bundle: &Path, scratch: &Path) -> Result<(), String> {
-    println!("sdk-check 2/7: copy the bundle to {}", scratch.display());
+    println!("sdk-check 2/8: copy the bundle to {}", scratch.display());
     let installed = scratch.join(SDK_BUNDLE_NAME);
     copy_tree(bundle, &installed)?;
 
-    println!("sdk-check 3/7: create an external project from the bundle's starter");
+    println!("sdk-check 3/8: create an external project from the bundle's starter");
     let project_root = scratch.join(project::PACKAGE);
     project::create(&installed, &project_root)?;
     project::check_agent_guides(&installed, &project_root)?;
@@ -122,11 +125,10 @@ fn check_outside_repository(bundle: &Path, scratch: &Path) -> Result<(), String>
     project::check_editor_types(&project_root)?;
 
     println!(
-        "sdk-check 4/7: bake the fixture level with bin/prl-build and boot it with \
+        "sdk-check 4/8: bake the fixture level with bin/prl-build and boot it with \
          bin/postretro run --headless"
     );
-    let prl_build = installed.join("bin").join(binary_name(PRL_BUILD_STEM));
-    headless::bake_fixture(&prl_build, &project_root)?;
+    headless::bake_fixture(&installed, &project_root)?;
     let report = headless::boot(&tool, &project_root)?;
     println!(
         "  headless run passed: {} entity records, player standing at {:?}",
@@ -134,7 +136,7 @@ fn check_outside_repository(bundle: &Path, scratch: &Path) -> Result<(), String>
     );
 
     println!(
-        "sdk-check 5/7: capture the fixture level from a scripted run, which the release engine \
+        "sdk-check 5/8: capture the fixture level from a scripted run, which the release engine \
          must refuse"
     );
     let release_engine = installed.join("bin").join(binary_name(RELEASE_ENGINE_STEM));
@@ -146,13 +148,29 @@ fn check_outside_repository(bundle: &Path, scratch: &Path) -> Result<(), String>
         ),
     }
 
-    println!("sdk-check 6/7: bin/postretro dist in the project");
+    println!(
+        "sdk-check 6/8: record a scripted run, as a contact sheet with no ffmpeg to be found and \
+         as an MP4 with one"
+    );
+    match video::check(&tool, &project_root)? {
+        VideoOutcome::Recorded => println!("  video run passed: contact sheet and MP4 written"),
+        VideoOutcome::SkippedWithoutAdapter => println!(
+            "  video run SKIPPED: no GPU adapter; set POSTRETRO_REQUIRE_GPU to fail instead. \
+             The refusal of an MP4 without ffmpeg passed"
+        ),
+        VideoOutcome::SheetAlone(refusal) => println!(
+            "  MP4 SKIPPED: no ffmpeg to use; set POSTRETRO_REQUIRE_GPU to fail instead. The \
+             contact sheet passed. The engine said:\n  {refusal}"
+        ),
+    }
+
+    println!("sdk-check 7/8: bin/postretro dist in the project");
     run_checked(
         &mut bundle_tool(&tool, &project_root, "dist"),
         "sdk-check: bundle postretro dist",
     )?;
 
-    println!("sdk-check 7/7: verify the payload");
+    println!("sdk-check 8/8: verify the payload");
     let payload = project_root.join("dist").join(project::PACKAGE);
     verify_payload(
         &payload,

@@ -57,6 +57,9 @@ fn impact(network_id: u32, pawn: u32, tick: u32, x: f32, target: Option<NetworkI
         tick,
         projectile: Some(NetworkId(network_id)),
         damaged_pawns: Vec::new(),
+        weapon: None,
+        damage_type: None,
+        origin: None,
     }
 }
 

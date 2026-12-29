@@ -67,9 +67,122 @@ someone holding the previous version's bundle takes.
     step onto a ledge more than 1 cm taller than their step height, where before
     they climbed one up to about 10 cm taller. Lower the ledge, or raise the
     player's `ground.stepHeight` or the map's `nav_step_height`.
+13. **Give a runspec's `aim` two angles.** A headless run now refuses
+    `aim.origin` and `aim.direction`, naming them as unknown fields. Write
+    `aim: { yaw_deg, pitch_deg }`, both in degrees. For an old `direction` of
+    `[x, y, z]`, `yaw_deg` is `atan2(-x, -z)` and `pitch_deg` is
+    `atan2(y, sqrt(x² + z²))`, from −89 to 89. Drop `origin`: shots start from
+    the player's eye, wherever they have moved to. Where `origin` was not at the
+    eye, work the angles out again from the eye to the target. For a `direction`
+    straight up or down, write the last heading as `yaw_deg` and 89 or −89 as
+    `pitch_deg`.
+
+    Two runs that already parse may play out differently. Until its first `aim`,
+    a run now faces the way the spawn does, where it faced −z before: to keep
+    that, aim at `yaw_deg` 0, `pitch_deg` 0 on tick 0. And a teleporter's turn
+    now lasts until the next `aim`: to undo it, repeat the `aim` on the tick
+    after the teleport. See "Commands" in `docs/agent-runs.md`.
+14. **Move every particle emitter to a named effect.** Declare the look with
+    `defineParticles`, list it in `defineMod`'s `particles`, and name it:
+    - A `billboard_emitter` names it in `particles`. Its old keys (`rate`,
+      `lifetime`, `sprite` and the rest) do nothing, and each warns at level load.
+    - `components.emitter` is `{ particles, rateScale? }`, a projectile's
+      `visual.trail` is the effect, and a status's `presentation.emitter` is
+      `presentation.particles`. The old fields fail load.
+    - `emitter()`, `smokeEmitter`, `sparkEmitter` and `dustEmitter` are gone.
+    - `setEmitterRate` takes `{ scale }`, a multiple of the authored rate, where it
+      took `{ rate }`. An emitter's `setSpinRate` is gone; a mover's stays.
+    - `getMapEntities("emitter")` gives each `component` as `{ particles, rateScale }`.
+      The old fields are gone from it.
+    - A placement's `initial_rate`, `initial_sprite` and other emitter overrides do
+      nothing, and each warns. `initial_particles` and `initial_rate_scale` work.
+
+    In the effect, `lifetimeMs` is in milliseconds, `spreadDegrees` and
+    `spinDegreesPerSecond` are in degrees, and `gravityScale` is the old `buoyancy`
+    with its sign turned round. See "Particle effects" in
+    `docs/scripting-reference.md`.
+
+14. **Move `damage`, `maxRange` and `damageType` off every enemy attack.** They
+    fail load there now, and the message names the attack. Declare a strike and
+    name it on the attack:
+
+    ```ts
+    // before
+    const slam = defineAttack({ damage: 14, maxRange: 3.5, damageType: shock, cooldownMs: 1800 });
+    // after
+    const smash = defineStrike({ arc: 140, reach: 3.5, damage: 14, damageType: shock });
+    const slam = defineAttack({ strike: smash, cooldownMs: 1800 });
+    ```
+
+    `arc` is new and required: how wide the swing is, in degrees. The attack keeps
+    its pace and its reach on level ground, with four differences. It hits
+    everyone in reach and in the arc, not only the target. It counts height, so an
+    enemy no longer swings at someone on a ledge above it. With a clip's `hit`
+    event it swings at that moment even when the target has stepped away. And it
+    hits what a shot can: give a player whose `health` has no `hitbox` one. See
+    "Attacks" in `docs/scripting-reference.md`.
+15. **Check the `standoffDistance` of enemies that chase.** An enemy whose
+    standoff equals its reach can settle just outside it and never swing. Set
+    `standoffDistance` to 0.8 of the strike's `reach` or less. See "Reach,
+    `queueRange`, `standoffDistance` and `engagementRadius`" in
+    `docs/scripting-reference.md`.
+16. **Check behavior that counts on a target switch during an attack.** An enemy
+    now keeps its target from the start of a tell until the attack and its
+    recovery end. Before, a nearer player or one who hurt it could take over the
+    tell or cut a burst short. Your own rows still end an attack where they did.
+    See "An enemy keeps its target through an attack" in
+    `docs/scripting-reference.md`.
+17. **Rename any entity of yours called `fists`, and choose your quick melee.**
+    `fists` is now the SDK's own weapon, and every player with an `inventory` can
+    swing it once `quick_melee` is bound. The engine binds nothing by itself. For a
+    game without it, set `inventory.quickMelee: false` and name none on a weapon. The
+    controls panel lists the command until you do. See "Quick melee" in
+    `docs/scripting-reference.md`.
+18. **Fix misspelled `inventory` fields.** A key the block does not know now fails
+    load, where it was ignored.
 
 ### Added
 
+- Melee weapons. `resolution: "melee"` makes a weapon that swings: its actions
+  list strikes from `defineStrike`, each with its own arc, reach, damage and
+  timing. Several strikes make a combo, attack modes make stances with a pose of
+  their own, and a clip's `hit` span times the swing. `weaponSpeed.attack` speeds
+  it up. Enemies swing strikes too, with their bodies or with a weapon they carry.
+  See "Strikes and melee weapons" in `docs/scripting-reference.md`.
+- Several hits in one enemy swing. An attack's `at` takes a list of clip events,
+  `at: ["hit_right", "hit_front", "hit_left"]`, and the attack hits at each, on
+  one turn and one cooldown. See "Several hits in one clip" in
+  `docs/scripting-reference.md`.
+- Quick melee. `inventory.quickMelee` names a melee weapon the player swings
+  without putting the one in hand away, and a weapon's own `quickMelee` replaces it
+  while that weapon is in hand. It can swing beside the weapon in hand, which dips by
+  `viewmodelMotion.quickMelee`, or move that weapon by a clip or a pose, as a rifle
+  butt does. Bind the new `quick_melee` command in your `input` block to use it. A
+  runspec's command entry takes `quick_melee` too. See "Quick melee" in
+  `docs/scripting-reference.md`.
+- Wind-up clips. An action's `charge` takes a `view` and a `body` clip, shown while
+  the button is held, on guns and melee weapons alike. See "A wind-up for a charge"
+  in `docs/scripting-reference.md`.
+- `alt_fire` in a runspec's command entry holds the secondary trigger, so a
+  headless run can use a weapon's secondary action or change its mode. See
+  "Commands" in `docs/agent-runs.md`.
+- A run's document lists every strike's timing under `strikes`, and says whether a
+  clip or your numbers set it. See "Strikes" in `docs/agent-runs.md`.
+- `knockback.direction` pushes the way you say, relative to the attacker: up, to
+  one side, or back toward them. See "Hit and blast knockback" in
+  `docs/scripting-reference.md`.
+- An attack mode takes `clips`, the pose its weapon rests in while the mode is on.
+  See "Stances for a melee weapon" in `docs/scripting-reference.md`.
+- Particle effects. `defineParticles` names an effect made of layers, and map
+  emitters, entities, projectile trails and statuses throw it. A turned
+  `billboard_emitter` turns its particles with it. A hit throws the effect of the
+  surface or the body it strikes, by damage type where you say so, and a weapon can
+  add its own or replace it. With nothing declared, hits throw sparks, chips, dust or
+  blood by surface and body, where each threw the same spark burst before. A
+  reaction throws an effect with `spawnParticles`. Put `options.particleQuality` on
+  your options menu, and match sprites to your textures with
+  `render.particles.pixelsPerMeter`. See `docs/particles.md`, and "Particle effects" in
+  `docs/scripting-reference.md` and "Particle Emitters" in `docs/level_design.md`.
 - Skies. A texture that `materials.toml` gives a `sky` key shows a sky from
   your mod's `skies.ts` or `skies.luau`: flat layers of your own images, with
   controls a level script moves for a blackout, a falling tower or a storm. A
@@ -154,6 +267,21 @@ someone holding the previous version's bundle takes.
   particles, dynamic lights, fog, ghosts and animated characters. Such a run
   needs a GPU; one without the section still needs none. See "Captures" in
   `docs/agent-runs.md`.
+- A headless run records a video. `capture.video` in the runspec writes a span
+  of the run as an MP4 at 60 frames a second, from the player's view or from a
+  camera that stands still or flies through poses you list. The MP4 needs your
+  own ffmpeg, from your `PATH` or named with `--ffmpeg`. See "Video" in
+  `docs/agent-runs.md`.
+- Contact sheets. `sheet` in `capture.video` writes one PNG of stills spread
+  over the video, each labelled with its tick, for a coding agent or a report
+  that cannot play a video. It needs no ffmpeg. See "The contact sheet" in
+  `docs/agent-runs.md`.
+- Slow motion. `slow` in `capture.video` shows spans of ticks 2 to 60 times
+  slower, with everything that moves drawn between ticks too. The game runs as
+  it did, so the document stays the same. See "Slow motion" in
+  `docs/agent-runs.md`.
+- A runspec switches weapons. `select_slot` on a command is a press of that
+  slot's number key. See "Commands" in `docs/agent-runs.md`.
 - An activity can declare `staggered: true`, for a knockdown, a stun or a pose
   held until a reveal. Entering it ends the attack in progress. Until it leaves,
   the enemy attacks nothing, keeps its target, does not turn to it and ignores a
@@ -201,9 +329,25 @@ someone holding the previous version's bundle takes.
   you can see straight through, the room behind it keeps drawing. The warning
   names the mover and says where each gap is. See "Cells and Portals" in
   `docs/level_design.md`.
+- The build works out what each seamless `level_seam` will cost. Crossing one
+  without a loading screen is not in the game yet, so nothing changes in play.
+  The Build Summary prints a line for each with its window and this map's share
+  of memory, reading "at least" when scripts may load more. It warns when a
+  share is over half of what two maps can have between them, and when a seam
+  has no window because none of its space can hold a player.
+- `level_seam_prefetch` will mark where the next map starts loading. Draw the
+  brush over the space a player crosses on the way to a seamless seam, and set
+  its `seam` key to the seam's `name`. Run `bin/postretro trenchbroom install`
+  again to get it. The build fails when `seam` names no seam in the map, or when
+  two brushes name the same seam. It ignores the brush, with a warning, when the
+  seam is classic. See "Seamless seams" in `docs/level-seams.md`.
 
 ### Changed
 
+- An enemy's swing is committed. Setting `aggro: false` on an enemy partway
+  through a swing lets it finish, and it stands down then. An enemy still in its
+  tell, or firing a gun, stands down at once as before. See "A swing is
+  committed" in `docs/scripting-reference.md`.
 - Players and enemies climb ramps and stairs at their own speed. Before, no climb
   rose faster than about 1.2 m/s, so a run up a 30° ramp fell to a crawl, and
   ordinary stairs could stop one. Landing on a ramp now keeps your speed. Treads
@@ -245,7 +389,7 @@ someone holding the previous version's bundle takes.
   activity on a marker status instead. See "Flinches" in
   `docs/scripting-reference.md`.
 - An enemy whose own switch to an activity's animation failed holds its fire
-  until one succeeds, so one whose model did not load fires nothing. Its contact
+  until one succeeds, so one whose model did not load fires nothing. Its
   strikes still land.
 - Large UI text, 32 screen pixels high and up, puts its letters on whole pixels,
   so a screen of new text costs less to draw the first time. Text widths can
@@ -274,6 +418,10 @@ someone holding the previous version's bundle takes.
   colour through it, light stopped at it, and a `stream_split_volume` across
   one failed the build. Compile a map again to pick this up. The same goes for
   a small gap at a closed door, which now draws the room behind it.
+- At most 48 dynamic spot lights cast shadows at once, down from 96, which frees
+  192 MiB of video memory at the default shadow quality. The lights that matter
+  most from where the player stands keep their shadows. One past the limit still
+  lights surfaces, but shines through walls and shows no beam in fog.
 - `postretro map` judges a reference by what it reaches, as a build does, not by
   its text. A rename or removal refuses when a reference loses what it reached,
   even if another copy of the group holds the same name, and `--with-refs`
@@ -282,6 +430,9 @@ someone holding the previous version's bundle takes.
 
 ### Fixed
 
+- An enemy whose release repeats with a burst weapon fires its burst on every
+  pass. Before, it stopped once it had fired as many shots as the release has
+  passes.
 - A script reload that edits a player's `movement` reaches players at any height.
   Before, one whose new capsule reached below world height 0 kept the old values,
   and one on a higher floor sank into it if the capsule grew. The feet now stay
@@ -388,9 +539,9 @@ model may need baking again (step 11).
   body. The photosensitivity limiter covers all of it. See "Model
   glow" in `docs/scripting-reference.md`. A capture scene's `model_glow` key
   stands in for a script's glow on placed props; see `docs/agent-runs.md`.
-- The first-person weapon moves. It lowers and raises on a switch, and lowers
-  while a climb blocks fire, with nothing to author. `viewmodelMotion` on a
-  weapon and `defaultViewmodelMotion` in `defineMod`, built with
+- The first-person weapon moves. It lowers and raises on a switch, lowers while a
+  climb blocks fire and dips beside a quick melee, with nothing to author.
+  `viewmodelMotion` on a weapon and `defaultViewmodelMotion` in `defineMod`, built with
   `defineViewmodelMotion`, tune that and add look lag, fire and landing kicks,
   a reload dip and an idle drift. See "First-person weapon motion" in
   `docs/scripting-reference.md`. Look lag, the kicks and the idle drift follow

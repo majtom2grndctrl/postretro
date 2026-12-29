@@ -51,7 +51,7 @@ pub(super) fn stored_tiles(probe: u32) -> (Vec<u8>, Vec<u8>) {
 
 /// `count` water probes: probe p binds fluid face p and sits in cell
 /// p mod the fixture's cells, so the first [`PROBES`] are one per cell.
-pub(super) fn section_of(count: u32, bound: u32) -> ReflectionProbesSection {
+pub(crate) fn section_of(count: u32, bound: u32) -> ReflectionProbesSection {
     let tiles: Vec<_> = (0..count).map(stored_tiles).collect();
     ReflectionProbesSection {
         tile_border: REFLECTION_PROBE_TILE_BORDER,
@@ -99,7 +99,7 @@ pub(super) fn section_of(count: u32, bound: u32) -> ReflectionProbesSection {
     }
 }
 
-fn environment(faces: u32) -> EnvironmentVolumesSection {
+pub(crate) fn environment(faces: u32) -> EnvironmentVolumesSection {
     let plane = |normal: [f32; 3], distance: f32| EnvironmentPlane { normal, distance };
     let extent = FIXTURE_CELLS as f32;
     let face = |x: f32| EnvironmentSurfaceFace {

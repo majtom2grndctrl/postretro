@@ -1,4 +1,4 @@
-import { activation, defineEntity, defineReaction, defineWeaponPlacement, glow } from "postretro";
+import { activation, defineEntity, defineReaction, defineStrike, defineWeaponPlacement, glow } from "postretro";
 import { rumble } from "postretro/ui";
 import { ballistic } from "./damage-types";
 
@@ -18,6 +18,31 @@ export const rifleBody = {
   fire: { state: "rifle_fire" },
   reload: { state: "rifle_reload", events: { swap: { sound: "weapons/rifle_mag_in" } } },
 };
+
+// Timed by the `hit` span of the rifle's own `butt` clip.
+export const butt = defineStrike({ arc: 70, view: { clip: "butt" } });
+
+// The quick melee of any gun on the rifle's viewmodel: it swings the gun in hand.
+export const rifleButtEntity = defineEntity({
+  canonicalName: "rifle_butt",
+  components: {
+    weapon: {
+      resolution: "melee",
+      damage: 30,
+      damageType: ballistic,
+      range: 1.8,
+      knockback: { speed: 7 },
+      primary: { trigger: "press", recoveryMs: 650, steps: [butt] },
+      viewmodel: "models/cyberpunk_weapons/rifle/view.gltf",
+      placement: riflePlacement,
+      // Stand-ins: the dev mod ships no swing sound.
+      sounds: {
+        fire: "weapons/shotgun_pump_forward",
+        impact: "fixtures/pellet_hit",
+      },
+    },
+  },
+});
 
 export const referenceRifleEntity = defineEntity({
   canonicalName: "reference_rifle",
@@ -47,6 +72,7 @@ export const referenceRifleEntity = defineEntity({
       spreadVerticalBias: 0.3,
       viewmodel: "models/cyberpunk_weapons/rifle/view.gltf",
       placement: riflePlacement,
+      quickMelee: rifleButtEntity,
       // Eight shots in a row light it fully; it holds between them, since the
       // delay outlasts the recovery, then dims over a second and a half.
       glow: glow.byHeat({

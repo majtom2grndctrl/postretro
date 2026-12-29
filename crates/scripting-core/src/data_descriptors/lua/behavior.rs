@@ -3,6 +3,7 @@
 
 use super::super::*;
 use super::entity::validate_optional_string_field_lua;
+use super::strict_block::raw_value_from_lua;
 use std::collections::HashSet;
 
 /// Tables a raw-table walk has already checked, by identity. A handle shared
@@ -13,9 +14,10 @@ type VisitedTables = HashSet<*const std::ffi::c_void>;
 /// Validate the behavior graph's raw Luau fields the JSON bridge would
 /// launder into `null`, read as omitted: every stance and attack handle's
 /// declaration, wherever the handle stands (the `attacks` list, an action, a
-/// mark, a row, `initial`, another handle), a `wield` action's own fields, and
-/// each activity's `sound` and `staggered` (every envelope, root and nested
-/// layers). Walks the raw tables directly, before that bridge runs.
+/// mark, a row, `initial`, another handle) with the strike an attack names, a
+/// `wield` action's own fields, and each activity's `sound` and `staggered`
+/// (every envelope, root and nested layers). Walks the raw tables directly,
+/// before that bridge runs.
 pub(super) fn validate_behavior_raw_fields_lua(behavior: &Table) -> Result<(), DescriptorError> {
     validate_handle_fields_lua(
         behavior,
@@ -46,6 +48,7 @@ fn validate_handle_fields_lua(
     match table.raw_get::<LuaValue>("kind").map_err(lua_err)? {
         LuaValue::String(kind) if kind == "attack" => {
             validate_handle_declaration_lua(table, path, &["release", "recover"])?;
+            validate_attack_strike_lua(table, path)?;
         }
         LuaValue::String(kind) if kind == "stance" => {
             validate_handle_declaration_lua(table, path, &["breakOn"])?;
@@ -93,6 +96,26 @@ fn validate_handle_declaration_lua(
     Ok(())
 }
 
+/// The strike handle an attack names; lowering names anything else there.
+fn validate_attack_strike_lua(attack: &Table, path: &str) -> Result<(), DescriptorError> {
+    let raw: LuaValue = attack.raw_get("strike").map_err(lua_err)?;
+    let LuaValue::Table(strike) = &raw else {
+        return Ok(());
+    };
+    match strike.raw_get::<LuaValue>("kind").map_err(lua_err)? {
+        LuaValue::String(kind) if kind == "strike" => {}
+        _ => return Ok(()),
+    }
+    let name = match attack.raw_get::<LuaValue>("name").map_err(lua_err)? {
+        LuaValue::String(name) => name.to_str().ok().map(|name| name.to_string()),
+        _ => None,
+    };
+    match raw_value_from_lua(raw, STRIKE_BLOCK_DEPTH)? {
+        Some(strike) => check_attack_strike(name.as_deref(), strike, path),
+        None => Ok(()),
+    }
+}
+
 /// Whether the JSON bridge turns `value`, which is not nil, into `null`: a
 /// function, userdata, thread, vector or buffer.
 fn crosses_as_null(value: &LuaValue) -> bool {
@@ -108,7 +131,7 @@ fn crosses_as_null(value: &LuaValue) -> bool {
 }
 
 /// Reject any value among `table`'s own fields that [`crosses_as_null`].
-fn reject_vm_values_lua(table: &Table, path: &str) -> Result<(), DescriptorError> {
+pub(super) fn reject_vm_values_lua(table: &Table, path: &str) -> Result<(), DescriptorError> {
     for pair in table.pairs::<LuaValue, LuaValue>() {
         let (key, value) = pair.map_err(lua_err)?;
         if crosses_as_null(&value) {

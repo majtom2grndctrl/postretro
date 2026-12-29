@@ -28,6 +28,8 @@ pub(super) struct SyntheticMap {
     /// carries one entry.
     empty_rows: BTreeSet<(u32, u32)>,
     density_levels: Vec<u8>,
+    /// By cluster: above zero, its box is one merged node.
+    node_scales: Vec<u8>,
     /// Sparse rows (every family) homed on a cluster other than the one
     /// naming the brick's base probes, so evicting that cluster leaves the row
     /// resident through its base: a partial eviction.
@@ -62,6 +64,7 @@ impl SyntheticMap {
             sparse_sections: &SPARSE_SECTIONS,
             empty_rows: BTreeSet::new(),
             density_levels: Vec::new(),
+            node_scales: Vec::new(),
             sparse_row_homes: BTreeMap::new(),
             halo_bricks: BTreeMap::new(),
             moved_probes: BTreeMap::new(),
@@ -108,6 +111,14 @@ impl SyntheticMap {
     pub(super) fn with_density_levels(mut self, levels: &[u8]) -> Self {
         assert_eq!(levels.len(), self.cluster_count() as usize);
         self.density_levels = levels.to_vec();
+        self
+    }
+
+    /// The same map with each cluster's box one stored node of scale
+    /// `scales[cluster]`, a box of `1 << scale` bricks an axis.
+    pub(super) fn with_node_scales(mut self, scales: &[u8]) -> Self {
+        assert_eq!(scales.len(), self.cluster_count() as usize);
+        self.node_scales = scales.to_vec();
         self
     }
 
@@ -319,7 +330,7 @@ impl SyntheticMap {
                             .get(cluster as usize)
                             .copied()
                             .unwrap_or(0),
-                        node_scale: 0,
+                        node_scale: self.node_scales.get(cluster as usize).copied().unwrap_or(0),
                         mean_distance: synthetic_moments(dense)[0],
                         mean_sq_distance: synthetic_moments(dense)[1],
                     }

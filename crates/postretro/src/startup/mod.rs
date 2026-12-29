@@ -13,6 +13,8 @@ pub(crate) mod app_dirs;
 mod area_lights_surface_tests;
 #[cfg(test)]
 mod assist_rebind_tests;
+#[cfg(test)]
+mod attack_fields_gate_tests;
 pub(crate) mod audio_profile;
 #[cfg(test)]
 mod blocking_volumes_surface_tests;
@@ -37,6 +39,7 @@ mod coop_activation_tests;
 pub(crate) mod data_script_staleness;
 #[cfg(test)]
 mod e16_content_tests;
+pub(crate) mod effect_sprites;
 #[cfg(test)]
 mod emissive_volumes_surface_tests;
 mod entry_pose;
@@ -71,6 +74,8 @@ mod movement_names_gate_tests;
 #[cfg(test)]
 mod movement_vault_surface_tests;
 #[cfg(test)]
+mod particles_surface_tests;
+#[cfg(test)]
 mod player_death_surface_tests;
 #[cfg(test)]
 mod player_events_surface_tests;
@@ -104,6 +109,7 @@ mod starter_template_tests;
 mod status_content_tests;
 #[cfg(test)]
 mod stress_gate_harness_tests;
+pub(crate) mod surface_report;
 #[cfg(test)]
 mod teleporter_unload_tests;
 #[cfg(test)]

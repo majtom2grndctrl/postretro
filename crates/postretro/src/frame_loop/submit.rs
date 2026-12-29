@@ -108,11 +108,8 @@ pub(super) fn render_and_present(
     } = view.visible;
     let renderer = app.renderer.as_mut().expect("render prep has a renderer");
     let session = app.session.as_mut().expect("running session installed");
-    let particle_collections: Vec<(&str, &[u8])> = app
-        .presentation
-        .particle_render
-        .iter_collections()
-        .collect();
+    let particle_collections: Vec<render::SpriteCollectionDraw<'_>> =
+        app.presentation.particle_render.sprite_draws().collect();
 
     drop(prep_scope);
     let render_scope = cpu_stages.scope(cpu_timing::FrameStage::Render);

@@ -101,7 +101,8 @@ fn followed(registry: &EntityRegistry) -> Option<(EntityId, &PlayerMovementCompo
     ))
 }
 
-fn look_allowed(registry: &EntityRegistry) -> bool {
+/// Whether the local player's life state lets them turn their view.
+pub(crate) fn look_allowed(registry: &EntityRegistry) -> bool {
     followed(registry)
         .and_then(|(_, movement)| player_capability(movement, Capability::Look))
         .unwrap_or(true)

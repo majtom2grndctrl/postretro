@@ -15,6 +15,7 @@ pub(crate) mod manifest;
 mod mesh_types;
 mod movement_types;
 pub mod store;
+mod strikes;
 mod viewmodel_motion;
 mod weapon_clips;
 pub(crate) mod world;
@@ -111,34 +112,23 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
     mesh_types::register_locomotiondescriptor(registry);
     entity_types::register_entitytypedescriptor(registry);
     registry
-        .register_type("BillboardEmitterComponent")
-        .doc("Engine-managed particle emitter. It creates camera-facing sprite particles; prefer the SDK `emitter()` builder or presets such as `smokeEmitter()` so their defaults and validation are applied.")
-        .field("rate", "f32", "How many particles start each second. Must be a finite number ≥ 0; use 0 to stop the steady stream. A `burst` is separate.")
-        .field("burst", "Option<u32>", "Optional one-time particle count. The engine emits it once when this component is materialized, then clears it; null means no one-off puff.")
-        .field("spread", "f32", "How widely directions vary around `velocity`, in radians. Must be finite and ≥ 0; 0 keeps the exact direction.")
-        .field("lifetime", "f32", "How long every particle remains alive, in seconds. Must be finite and greater than 0; 0.5 means half a second.")
-        .field("velocity", "Vec3", "Starting particle movement in metres per second. Its x, y, and z values set direction and speed before `spread`; y is up.")
-        .field("buoyancy", "f32", "How gravity affects particles: -1 falls at normal gravity, 0 floats, positive values rise, and values below -1 fall faster. Must be finite.")
-        .field("drag", "f32", "How quickly particle movement slows, in 1/seconds. Must be finite and ≥ 0; 0 keeps speed except for gravity.")
-        .field("size_over_lifetime", "Vec<f32>", "One or more finite size multipliers, sampled evenly from particle birth to death. For example, [0.2, 1] grows over time.")
-        .field("opacity_over_lifetime", "Vec<f32>", "One or more finite opacity multipliers, sampled evenly from particle birth to death. For example, [1, 0] fades out.")
-        .field("color", "Vec3", "RGB tint multiplied into every particle. [1, 1, 1] keeps the sprite's normal color; values above 1 are available for intentionally bright HDR tints.")
-        .field("sprite", "String", "Non-empty sprite or material identifier for the particle image, such as `smoke` or `spark`.")
-        .field("spin_rate", "f32", "Billboard rotation speed in radians per second. 0 does not rotate; positive and negative values turn opposite ways.")
-        .field("spin_animation", "Option<SpinAnimation>", "Optional change to `spin_rate` over time. null keeps the chosen spin rate constant.")
+        .register_type("EmitterDescriptor")
+        .doc("Emitter preset attached to `EntityTypeDescriptor.components.emitter`. The entity throws the effect for as long as it is drawn, out of its own top and turning with it.")
+        .field("particles", "ParticlesHandle", "The effect it throws, as `defineParticles` returns it.")
+        .field("rateScale?", "f32", "Multiplies the `rate` of each of the effect's layers. From 0 to 1000; defaults to 1. At 0 no `rate` throws, and a `burst` still does.")
         .finish();
     registry
-        .register_type("SpinAnimation")
-        .doc("A timed change to a billboard emitter's rotation speed. The engine samples the supplied curve evenly during the duration.")
+        .register_type("BillboardEmitterComponent")
+        .doc("An emitter as `getMapEntities(\"emitter\")` reads it back.")
         .field(
-            "duration",
-            "f32",
-            "How long the rotation-speed change lasts, in seconds. Must be finite and greater than 0.",
+            "particles",
+            "String",
+            "The name of the effect it throws; empty for one that names none.",
         )
         .field(
-            "rate_curve",
-            "Vec<f32>",
-            "One or more rotation speeds in radians per second, sampled evenly from the start to the end of `duration`. Positive and negative values turn opposite ways.",
+            "rateScale",
+            "f32",
+            "What multiplies its effect's rates now: 1 as authored, 0 stopped.",
         )
         .finish();
     registry
@@ -148,7 +138,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("size", "f32", "Billboard size multiplier for this frame.")
         .field("opacity", "f32", "Billboard opacity for this frame, in [0, 1].")
         .field("rotation", "f32", "Billboard rotation in radians for this frame.")
-        .field("tint", "[f32; 3]", "RGB tint applied to the sprite. CPU-side only at this stage; the GPU sprite instance layout has no color channel yet.")
+        .field("tint", "[f32; 3]", "RGB tint of the sprite. Stored but not drawn.")
         .finish();
     registry
         .register_type("FogAnimation")
@@ -267,6 +257,15 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .register_type("InventoryDescriptor")
         .doc("Ordered weapon descriptor references composed beside a player pawn at spawn. The SDK lowers them to canonical wieldable archetype names before the manifest crosses FFI. The ten-slot engine capacity truncates longer authored lists.")
         .field("loadout?", "Vec<WeaponEntityDescriptor>", "Ordered references returned by `defineEntity` for descriptors declaring a weapon block. Omission is an empty loadout.")
+        .field("quickMelee?", "QuickMeleeChoice", "This player's own quick melee, which the `quick_melee` command swings unless the weapon in hand names another: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Defaults to the SDK's `fists`. It takes no slot, so no switch, drop or pickup reaches it, and it always runs its default mode. The command has no engine default input: bind `quick_melee` in the mod's `input` block.")
+        .finish();
+    registry
+        .register_type("QuickMeleeChoice")
+        .doc("A melee weapon's `defineEntity` value, or `false` for no quick melee.")
+        .alias(
+            "WeaponEntityDescriptor | false",
+            "WeaponEntityDescriptor | false",
+        )
         .finish();
     registry
         .register_enum("ActivationTrigger")
@@ -288,6 +287,10 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
             "projectile",
             "Launch a straight-line projectile that resolves contact on a later simulation pass. Without `splash`, contact applies one direct hit; with `splash`, contact anchors radial damage and applies no separate direct hit.",
         )
+        .variant(
+            "melee",
+            "Swing strikes from `defineStrike`. Every action the weapon and its modes hold lists strikes in place of shots, and the weapon takes no spread, bloom, `projectile`, `splash` or `muzzleOffset`, and no `pelletCount` above 1.",
+        )
         .finish();
     registry
         .register_type("ProjectileDescriptor")
@@ -302,7 +305,8 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .register_type("KnockbackDescriptor")
         .doc("Direct-hit velocity change independent of damage. Omit the block for no direct knockback.")
         .field("speed", "f32", "Added speed in metres/sec. Must be finite in 0..=1000; 0 disables push.")
-        .field("upwardBias?", "f32", "Blend hit travel direction toward world up before normalization. Defaults to 0; finite in 0..=1. A zero or cancelled direction falls back to up.")
+        .field("upwardBias?", "f32", "Blend hit travel direction toward world up before normalization. Defaults to 0; finite in 0..=1. A zero or cancelled direction falls back to up. Never beside `direction`.")
+        .field("direction?", "KnockbackDirection", "Which way to push, relative to where the attacker faces. Defaults to the shot's travel direction, or straight away from the wielder for a strike. Never beside `upwardBias`.")
         .finish();
     registry
         .register_type("SplashKnockbackDescriptor")
@@ -330,9 +334,9 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .finish();
     registry
         .register_type("ProjectileVisual")
-        .doc("The visible parts of a flying projectile. A body is required; optional trail particles, a travelling light, and a contact flash are cosmetic presentation.")
+        .doc("The visible parts of a flying projectile. A body is required; an optional particle trail, a travelling light, and a contact flash are cosmetic presentation.")
         .field("body", "ProjectileBodyVisual", "The main thing players see: choose either a camera-facing `sprite` or a rigid 3D `model` by setting its `kind`.")
-        .field("trail?", "ProjectileTrailVisual", "Optional small sprite particles that follow the projectile, such as smoke or sparks. Leave it out when the projectile should have no trail.")
+        .field("trail?", "ParticlesHandle", "Optional effect the projectile throws as it flies, as `defineParticles` returns it. A layer's `\"normal\"` direction is the back of the flight, and a vector keeps to the world's axes. The projectile's size never scales it. Leave it out when the projectile should have no trail.")
         .field("light?", "ProjectileLight", "Optional dynamic point light that travels with the body. It affects nearby surfaces only; it never changes damage or hit detection.")
         .field("impactLight?", "ProjectileImpactLight", "Optional stationary point light at a resolved impact. It fades locally and never changes damage or hit detection.")
         .finish();
@@ -343,7 +347,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("intensity", "f32", "Linear multiplier on `color` that sets how bright the cast light is. Use a finite number of 0 or greater. Under the default `Linear` falloff, the near-field radiance on a surface is roughly `colorChannel * intensity` (bounded), and a surface blooms once that result exceeds the bloom threshold of 1.0 — so keep `intensity` at about 1.0 or below for a bright glow that does not bloom.")
         .field("falloffRange", "f32", "The distance in metres over which the light attenuates to zero. Use a finite number greater than 0.")
         .field("falloffModel?", "FalloffKind", "How the light attenuates with distance. Optional; defaults to `Linear`. `Linear` — bounded attenuation in `[0, 1]`, the default and least likely to bloom. `InverseDistance` — `1/d` falloff. `InverseSquared` — physically-accurate `1/d²` falloff; unbounded near the source so it blooms easily, use with care on fast or close projectiles.")
-        .field("followGlow?", "bool", "When true, `intensity` is multiplied each frame by the strength the body's `glow` shows, so the light dims and brightens with it. Defaults to false, a steady light. Requires a `model` body that declares `glow`. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model or trail.")
+        .field("followGlow?", "bool", "When true, `intensity` is multiplied each frame by the strength the body's `glow` shows, so the light dims and brightens with it. Defaults to false, a steady light. Requires a `model` body that declares `glow`. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model.")
         .finish();
     registry
         .register_type("ProjectileImpactLight")
@@ -357,7 +361,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
     registry
         .register_type("ProjectileSpriteBodyVisual")
         .doc("The settings used when `body.kind` is `sprite`. A sprite is a flat image that always turns to face the camera.")
-        .field("sprite", "String", "The image to draw, as a non-empty path relative to the mod's content textures, such as `projectiles/plasma_blue_orb.png`. Use forward slashes and do not use `..` to go up folders.")
+        .field("sprite", "String", "The sprite to draw: the folder of its numbered frames, as a non-empty path under `textures/`, such as `projectiles/plasma_blue_orb`. Letter case does not matter. Use forward slashes and do not use `..` to go up folders.")
         .field("size?", "f32", "The sprite's width and height in metres. The default is `0.35`. Use a finite number greater than 0.")
         .field("opacity?", "f32", "How transparent the sprite is: `1` is fully visible and `0` is invisible. The default is `1`. Any finite number is accepted.")
         .field("rotation?", "f32", "How far to turn the flat sprite, in radians. `0` leaves it upright; about `1.57` is a quarter turn. The default is `0`; use a finite number.")
@@ -369,7 +373,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .register_type("ProjectileModelBodyVisual")
         .doc("The settings used when `body.kind` is `model`. The model is a rigid 3D object: it does not play an animation while flying.")
         .field("model", "String", "The glTF model to draw, as a non-empty path relative to the mod's content, such as `models/projectiles/rocket.gltf`. Use forward slashes and do not use `..` to go up folders. Author the front of the model along local `+Z`; the engine turns that front toward the firing aim.")
-        .field("glow?", "Glow", "Optional glow of the model's glowing materials, built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Omit it to leave them as authored. Set `light.followGlow` to make the projectile's light follow it. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model or trail.")
+        .field("glow?", "Glow", "Optional glow of the model's glowing materials, built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Omit it to leave them as authored. Set `light.followGlow` to make the projectile's light follow it. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model.")
         .finish();
     registry
         .register_tagged_union("ProjectileBodyVisual")
@@ -385,29 +389,6 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
             "ProjectileModelBodyVisual",
             "A rigid 3D glTF model that turns to face the direction fired. Use this for a rocket or other shaped projectile.",
         )
-        .finish();
-    registry
-        .register_type("ProjectileTrailVisual")
-        .doc("Optional sprite-particle trail that follows a projectile, such as smoke or sparks. It is visual only: changing it never changes the projectile's damage or collision.")
-        .field("sprite", "String", "The image used for every trail particle, as a non-empty path relative to the mod's content textures, such as `smoke_puff/smoke_puff_00.png`. Use forward slashes and do not use `..` to go up folders.")
-        .field("rate?", "f32", "How many new particles to make every second. For example, `30` makes about 30 particles per second. The default is `30`; use `0` to stop the continuous trail. Use a finite number of 0 or greater.")
-        .field("lifetime?", "f32", "How long each trail particle stays on screen, in seconds. For example, `0.4` is just under half a second. The default is `0.4`; use a finite number greater than 0.")
-        .field("burst?", "Option<u32>", "An optional one-time number of particles to make when the projectile appears. Use a whole number of 0 or greater, such as `8` for an opening puff. Leave it out when you do not want that one-off burst.")
-        .field("spread?", "f32", "How much to randomize each particle's starting direction around `velocity`, measured in radians. `0` keeps the exact direction. The default is `0`; use a finite number of 0 or greater.")
-        .field("velocity?", "[f32; 3]", "The particle's starting movement as exactly three numbers: `[x, y, z]` metres per second. `x` moves right/left, `y` moves up/down, and `z` moves forward/back in world space. For example, `[0, 0.2, 0]` starts each puff moving upward. A single number is not accepted. The default is `[0, 0, 0]`; all three numbers must be finite.")
-        .field("buoyancy?", "f32", "How gravity affects trail particles: `-1` falls normally, `0` floats, positive values rise, and values below `-1` fall faster. The default is `0`; use a finite number.")
-        .field("drag?", "f32", "How quickly each particle slows down, in 1/seconds. `0` keeps its starting speed except for gravity; larger numbers make it slow sooner. The default is `0`; use a finite number of 0 or greater.")
-        .field("sizeOverLifetime?", "Vec<f32>", "One or more size values in an array, sampled evenly from particle birth to death. For example, `[1, 0]` shrinks a particle to nothing. A single number is not accepted. The default is `[0.2, 0.12, 0]`; every value must be finite.")
-        .field("opacityOverLifetime?", "Vec<f32>", "One or more transparency values in an array, sampled evenly from particle birth to death. For example, `[1, 0]` fades from fully visible to invisible. A single number is not accepted. The default is `[0.8, 0.45, 0]`; every value must be finite.")
-        .field("color?", "[f32; 3]", "A color multiplier written as exactly three numbers: `[red, green, blue]`. `[1, 1, 1]` means white/no tint and is the default. A single number is not accepted; each number must be finite. This value is stored today but the billboard renderer does not yet apply particle tint visibly.")
-        .field("spinRate?", "f32", "How quickly each flat particle turns, in radians per second. `0` means no turning; positive and negative values turn in opposite directions. The default is `0`; use a finite number.")
-        .field("spinAnimation?", "ProjectileTrailSpinAnimation", "Optional instructions for changing `spinRate` over time. Leave it out to keep a constant rotation speed.")
-        .finish();
-    registry
-        .register_type("ProjectileTrailSpinAnimation")
-        .doc("A timed change to the rotation speed of each trail particle. The engine moves evenly through the numbers in `rateCurve` over `duration`.")
-        .field("duration", "f32", "How long the rotation-speed change lasts, in seconds. For example, `0.5` changes it over half a second. Use a finite number greater than 0.")
-        .field("rateCurve", "Vec<f32>", "One or more rotation speeds in an array, in radians per second. The first number is the starting speed and the last is the ending speed; for example, `[0, 8]` speeds up. A single number is not accepted. Positive and negative values turn in opposite directions.")
         .finish();
     registry
         .register_enum("ReloadStyle")
@@ -475,6 +456,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .finish();
     viewmodel_motion::register_types(registry);
     weapon_clips::register_types(registry);
+    strikes::register_types(registry);
     glow::register_types(registry);
     registry
         .register_type("ActivationCharge")
@@ -482,11 +464,14 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("minMs", "f32", "Minimum held duration in milliseconds. Finite and >= 0; must be <= fullMs.")
         .field("fullMs", "f32", "Held duration giving normalized charge 1. Finite milliseconds in (0, 60000]; charge grows linearly from zero elapsed time.")
         .field("interruptedBy?", "ChargeInterrupts", "Optional map of what may cut the charge short before its shot fires. Omitted sources interrupt it.")
+        .field("view?", "ViewClipEntry", "First-person wind-up: a clip of the weapon's `viewmodel`, stretched to `fullMs`. It holds its last frame until the charge is released or ends; then the strike's or shot's own clip fades in. Omitted, a charging weapon shows its `idle`. A weapon's own action requires `viewmodel` for it; a mode's does not.")
+        .field("body?", "BodyClipEntry", "The same wind-up on a player's body, for other players: a state of the wielder's `mesh.animations`.")
         .finish();
     registry
         .register_type("ChargeInterrupts")
-        .doc("What may cancel a charge that is still charging, keyed by interrupt source. Every key is optional and defaults to true; unknown keys reject content. Only `vault` exists today; more sources (taking damage, NPC interactions) will join this map. Once the charged shot fires, normal rules apply.")
+        .doc("What may cancel a charge that is still charging, keyed by interrupt source. Every key is optional and defaults to true; unknown keys reject content. More sources (taking damage, NPC interactions) will join this map. Once the charged shot fires, normal rules apply.")
         .field("vault?", "bool", "Whether a climb with `movement.vault.allowFire` off cancels the charge. Defaults to true. False keeps it charging through the climb; a release made during the climb fires on the first tick after it, unless the trigger is pressed again first. Death, switching and dropping still cancel it.")
+        .field("quickMelee?", "bool", "Whether the wielder's quick melee cancels the charge and swings. Defaults to true. False keeps the charge and spends the quick-melee press.")
         .finish();
     registry
         .register_type("ActivationSounds")
@@ -530,21 +515,21 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .finish();
     registry
         .register_type("WeaponActivationDescriptor")
-        .doc("Bounded primary or secondary action data. At most 64 steps and 16 shots; first/last steps are shots and every pair of shots has a positive wait. One execution owns the weapon; actions share resources and recovery. No callback or runtime repetition is retained.")
+        .doc("Bounded primary or secondary action data. A shot action has at most 64 steps and 16 shots; its first/last steps are shots and every pair of shots has a positive wait. A melee action has 1 to 16 strikes; each press runs one. One execution owns the weapon; actions share resources and recovery. No callback or runtime repetition is retained.")
         .field("trigger", "ActivationTrigger", "Press starts once per fresh edge; hold restarts after execution and recovery while held. Charge requires press.")
-        .field("recoveryMs", "f32", "Shared start-gate recovery after each accepted shot, in finite milliseconds [0, 60000]. Zero is allowed; remaining recovery survives completion/cancellation.")
-        .field("steps", "Vec<ActivationStepDescriptor>", "Closed shot/wait program: at most 64 steps, 16 shots, first and last shots, positive waits between shots, and at most 60 seconds of quantized waits.")
-        .field("charge?", "ActivationCharge", "Optional charge timing for press only. minMs may be 0 and must be <= fullMs; fullMs is positive and <= 60000.")
+        .field("recoveryMs", "f32", "Shared start-gate recovery after each accepted shot or strike, in finite milliseconds [0, 60000]. Zero is allowed; remaining recovery survives completion/cancellation.")
+        .field("steps", "WeaponSteps", "Strike handles from `defineStrike`, 1 to 16, on a melee weapon; more than one is a combo. On any other weapon, a closed shot/wait program: at most 64 steps, 16 shots, first and last shots, positive waits between shots, and at most 60 seconds of quantized waits.")
+        .field("charge?", "ActivationCharge", "Optional charge timing and wind-up clips, for press only. minMs may be 0 and must be <= fullMs; fullMs is positive and <= 60000.")
         .field("sounds?", "ActivationSounds", "Optional per-action fire/impact overrides of weapon defaults.")
         .field("emits?", "ActivationEmits", "Optional named reactions added alongside built-in activate/impact events.")
         .finish();
     registry
         .register_type("WeaponDescriptor")
         .doc("Authored weapon component preset. Descriptor-owned tuning data; maps do not override these params. Spawn-time player equip materializes a separate wieldable instance entity from this descriptor.")
-        .field("knockback?", "KnockbackDescriptor", "Optional direct-hit push. Applies per hitscan pellet or projectile entity contact, independently of damage. Composes with splash.knockback when both are authored.")
-        .field("damage", "f32", "Base weapon damage. Hitscan shells apply it per pellet; direct projectiles apply it on contact; splash applies it at the blast center before distance falloff. Must be finite and ≥ 0.")
+        .field("knockback?", "KnockbackDescriptor", "Optional direct-hit push. Applies per hitscan pellet, projectile entity contact or entity a strike hits, independently of damage. Composes with splash.knockback when both are authored.")
+        .field("damage", "f32", "Base weapon damage. Hitscan shells apply it per pellet; direct projectiles apply it on contact; splash applies it at the blast center before distance falloff; a strike applies it to each entity it hits unless it sets its own. Must be finite and ≥ 0.")
         .field("damageType?", "DamageType", "Optional damage type this weapon deals, a handle `defineMod({ damageTypes })` registers. Omit to deal the mod's `defaultDamageType`. Applies to every direct hit and splash.")
-        .field("pelletCount?", "u32", "Pellets resolved per hitscan shell. Range: 1..=32; defaults to 1. Projectile weapons require exactly 1.")
+        .field("pelletCount?", "u32", "Pellets resolved per hitscan shell. Range: 1..=32; defaults to 1. Projectile and melee weapons require exactly 1.")
         .field("spreadDegrees?", "f32", "Uniform-cone half-angle in degrees for each shell's pellets. Range: 0..=45; defaults to 0 (exact aim axis).")
         .field("bloomPerShotDegrees?", "f32", "Hitscan-only sustained-fire bloom added after each resolved hitscan shell, in degrees. Range: 0..=45; defaults to 0.")
         .field("bloomMaxDegrees?", "f32", "Maximum hitscan-only sustained-fire bloom above base spread, in degrees. Range: 0..=45; defaults to 0.")
@@ -552,12 +537,12 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("bloomDecayDelayMs?", "f32", "Idle delay before hitscan-only sustained-fire bloom begins to decay, in milliseconds. Must be finite and >= 0; defaults to 0.")
         .field("movementSpreadDegrees?", "f32", "Maximum movement-derived hitscan spread at authored run speed, in degrees. Range: 0..=45; defaults to 0.")
         .field("spreadVerticalBias?", "f32", "Upward tilt applied to the hitscan spread cone axis. Range: 0..=1; defaults to 0 (no tilt).")
-        .field("range", "f32", "Maximum hitscan distance in metres, or the second travel cap for a projectile. Must be finite and > 0.")
-        .field("primary", "WeaponActivationDescriptor", "Required primary action. Press/hold trigger, recovery, and bounded shot/wait steps; use activation.shot() and activation.wait().")
+        .field("range", "f32", "Maximum hitscan distance in metres, the second travel cap for a projectile, or the reach of a strike that sets none. Must be finite and > 0.")
+        .field("primary", "WeaponActivationDescriptor", "Required primary action. Press/hold trigger, recovery, and bounded shot/wait steps from activation.shot() and activation.wait(), or strikes from `defineStrike` on a melee weapon.")
         .field("secondary?", "WeaponSecondary", "Optional alternate-fire action using the same weapon tuning, resource storage, and recovery, or an alt-fire route from `attackMode.cycle()` or `attackMode.select(mode)` that changes the weapon's mode instead. Secondary wins simultaneous fresh starts; both wait until the current execution finishes. A route acts only on a weapon listing two or more modes; a `select` route names a listed mode.")
-        .field("resolution", "ResolutionMode", "Shot resolution mode. `projectile` requires the descriptor-owned `projectile` block.")
-        .field("projectile?", "ProjectileDescriptor", "Required exactly when `resolution` is `projectile`; omit for hitscan. Projectile tuning is descriptor-owned and never an FGD KVP.")
-        .field("splash?", "SplashDescriptor", "Optional radial damage applied at projectile impact. It is a peer of `projectile`, not projectile travel tuning, and must be omitted for hitscan weapons; `radius` must be finite and greater than 0.")
+        .field("resolution", "ResolutionMode", "How the weapon's actions hit. `projectile` requires the descriptor-owned `projectile` block; `melee` takes strikes.")
+        .field("projectile?", "ProjectileDescriptor", "Required exactly when `resolution` is `projectile`; omit for hitscan and melee. Projectile tuning is descriptor-owned and never an FGD KVP.")
+        .field("splash?", "SplashDescriptor", "Optional radial damage applied at projectile impact. It is a peer of `projectile`, not projectile travel tuning, and must be omitted for hitscan and melee weapons; `radius` must be finite and greater than 0.")
         .field("creditSource?", "String", "Optional combat attribution source id for this weapon. Must be non-empty ASCII, at most 64 bytes, and use only [A-Za-z0-9_.:-]. Omit to use the resolved canonical weapon name at spawn.")
         .field("viewmodel?", "String", "Optional content-relative model rendered as this weapon's first-person viewmodel. Must be non-empty, use forward slashes, and contain neither an absolute path nor parent traversal.")
         .field("sounds?", "WeaponSounds", "Optional sound keys for this weapon's events, played whoever wields it. Each key names a sound under the mod's `sounds/` directory without its extension (`sfx/pistol_fire`). Presentation only; resolved fire/impact keys accompany observer cues, while weapon tuning excludes sound keys.")
@@ -573,6 +558,8 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("modes?", "Vec<AttackMode>", "Optional attack modes this weapon offers, handles from `defineAttackMode`, in index order: `select_attack_mode_1` reaches the first. At most 10, each listed once. A mode overrides the weapon's lanes, reach, damage type and projectile; every other field stays weapon-wide. Empty or omitted, the weapon has no modes.")
         .field("defaultMode?", "AttackMode", "Optional mode a fresh instance starts in, a handle `modes` lists. Defaults to the first listed mode.")
         .field("modeSwitchMs?", "u32", "Optional hold on new starts after a selection changes this weapon's mode, in whole milliseconds, beside recovery. Range: 0..=60000; defaults to 0.")
+        .field("quickMelee?", "QuickMeleeChoice", "What the `quick_melee` command swings while a player holds this weapon, in place of the player's own `inventory.quickMelee`: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Omitted, the player's own swings. Any weapon may name one, and weapons that name the same one share its recovery, heat and cell. Not read on a weapon while it swings as quick melee, nor by an NPC.")
+        .field("impact?", "WeaponImpact", "What this weapon's shots do to the effect their target throws: `add` throws one beside it, `replace` one instead of it. Applies to contacts the weapon makes. Optional; omitted, each target throws its own. Presentation only: each peer reads it from its own content.")
         .finish();
     registry
         .register_type("WeaponSecondary")
@@ -614,6 +601,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("zoneMultipliers?", "ZoneMultipliers", "Per-skeletal-zone damage multipliers, tag → factor (e.g. `{ head: 1.5 }`). A shot on a tagged zone scales the weapon's payload by this factor; an absent zone or unlisted tag applies 1.0. Each factor must be finite and >= 0. Optional; defaults to empty.")
         .field("layers?", "Vec<DefenseLayerEntry>", "Defense layers in drain order. Every hit drains them before health, scaled per damage type; an empty layer is skipped. Each kind may appear once. Optional; defaults to none.")
         .field("resist?", "DefenseResistMap", "Health's own resistance per damage type, keyed by the type's name: scales that type on health only (the body; entity-wide on an unlayered entity). Each value is a literal in [0, 64] or a Number expression, clamped there. A missing type is ×1. Optional.")
+        .field("impact?", "ImpactBlock", "How this body answers a hit: the effect it throws, by damage type where one differs, or `false` for none. Optional; omitted, the mod's `impact.body`. Presentation only.")
         .finish();
     registry
         .register_type("DefenseLayerEntry")
@@ -681,10 +669,10 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
     action_types::register_actionverb(registry);
     registry
         .register_type("AttackParams")
-        .doc("An enemy attack's engine fields, declared with `defineAttack`. A contact attack supplies all three inline combat stats and may name a `damageType` handle. A weapon attack takes the weapon's `defineEntity` value as `weapon`, never its name, and must omit those stats; its effective combat stats resolve later from that descriptor. Its optional `mode`, an attack-mode handle the weapon lists, is the mode it fires; omitted, the weapon's default mode. Positioning fields are valid on either shape. A contact attack's optional `queueRange` (finite, at least `maxRange`, default `maxRange`) is how far out a row into it waits in line and requests its turn; `maxRange` stays how far it hits, and its combat slot (`engagementRadius`, `standoffDistance`) still defaults from `maxRange`. Optional `sound` is a sound key played at the enemy when the attack fires; a weapon attack also plays the weapon's own sounds. Optional `draws` lists the attack tokens the attack draws, each a token handle (cost 1) or the token's `with({ cost })` (`melee.with(...)` in TypeScript, `melee:with(...)` in Luau); omitted, it draws `defaultToken`, and `[]` opts out of the attack budget. At most 8 tokens, each drawn once.")
+        .doc("An enemy attack's engine fields, declared with `defineAttack`, in one of two forms. A strike attack hits with the enemy's body: `strike` takes a handle from `defineStrike`, which must set `reach` and `damage`, and `cooldownMs` is required, whole milliseconds, 0 or more. Everyone the swing reaches is hit, and a target too far above or below is out of reach. The swing reads no `view`, `body`, `swingMs` or `chain`, since `release` animates it and the behavior's rows chain its attacks. A weapon attack takes the weapon's `defineEntity` value as `weapon`, never its name, and an optional `mode`, an attack-mode handle the weapon lists; omitted, it uses the weapon's default mode. With a projectile weapon it shoots; with a melee weapon it swings the first strike of the weapon's primary action. Optional `queueRange` is how far out a row into the attack waits in line and requests its turn: at least the reach, measured in height too for a strike or a melee weapon; omitted, it is the reach. A weapon that shoots takes none. `engagementRadius` and `standoffDistance` default from the reach. Optional `sound` is a sound key played at the enemy when the attack fires; a weapon attack also plays the weapon's own sounds. Optional `draws` lists the attack tokens the attack draws, each a token handle (cost 1) or the token's `with({ cost })` (`melee.with(...)` in TypeScript, `melee:with(...)` in Luau); omitted, it draws `defaultToken`, and `[]` opts out of the attack budget. At most 8 tokens, each drawn once.")
         .alias(
-            "{ weapon?: never; mode?: never; damage: number; damageType?: DamageType; maxRange: number; queueRange?: number; cooldownMs: number; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] } | { weapon: WeaponEntityDescriptor; mode?: AttackMode; damage?: never; damageType?: never; maxRange?: never; queueRange?: never; cooldownMs?: never; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] }",
-            "{ weapon: never?, mode: never?, damage: number, damageType: DamageType?, maxRange: number, queueRange: number?, cooldownMs: number, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? } | { weapon: WeaponEntityDescriptor, mode: AttackMode?, damage: never?, damageType: never?, maxRange: never?, queueRange: never?, cooldownMs: never?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? }",
+            "{ strike: Strike; cooldownMs: number; weapon?: never; mode?: never; queueRange?: number; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] } | { strike?: never; weapon: WeaponEntityDescriptor; mode?: AttackMode; queueRange?: number; cooldownMs?: never; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] }",
+            "{ strike: Strike, cooldownMs: number, weapon: never?, mode: never?, queueRange: number?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? } | { strike: never?, weapon: WeaponEntityDescriptor, mode: AttackMode?, queueRange: number?, cooldownMs: never?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? }",
         )
         .finish();
     registry

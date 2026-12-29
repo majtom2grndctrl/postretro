@@ -5,6 +5,7 @@
 // harness's original run: 100° 16:9, pitch 0, reads racing real time.
 
 use glam::Vec3;
+use postretro_camera_route::RUN_SPEED;
 
 use super::cores::Cores;
 use super::sh_walk::sh_requested_from_env;
@@ -14,6 +15,9 @@ const HFOV_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_HFOV";
 const ASPECT_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_ASPECT";
 const PITCH_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_PITCH";
 const READS_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_READS";
+/// The camera's speed along the walks, in metres per second: see
+/// [`parse_speed`].
+const SPEED_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_SPEED";
 const RECORD_OUT_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_TRIP_RECORD_OUT";
 const RECORD_IN_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_TRIP_RECORD_IN";
 const PLANAR_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_PLANAR";
@@ -85,6 +89,8 @@ pub(super) struct WalkModes {
     pub(super) pitch: f32,
     pub(super) pitch_degrees: f32,
     pub(super) reads: ReadsMode,
+    /// Metres per second; `None` is the route's own `RUN_SPEED`.
+    pub(super) speed: Option<f32>,
     /// Where this run writes its per-frame trip record.
     pub(super) record_out: Option<String>,
     /// A pre-change run's record this run is paired with.
@@ -137,6 +143,8 @@ impl WalkModes {
                 other => panic!("{READS_ENV} = realtime | completed, not {other:?}"),
             };
         }
+        modes.speed =
+            var(SPEED_ENV).map(|speed| parse_speed(&speed).unwrap_or_else(|why| panic!("{why}")));
         modes.record_out = var(RECORD_OUT_ENV);
         modes.record_in = var(RECORD_IN_ENV);
         if let Some(planar) = var(PLANAR_ENV) {
@@ -151,17 +159,35 @@ impl WalkModes {
         modes
     }
 
-    /// Projection, pitch and read mode: a paired run must match all three.
+    pub(super) fn metres_per_second(&self) -> f32 {
+        self.speed.unwrap_or(RUN_SPEED)
+    }
+
+    /// Projection, pitch, read mode and any speed set: a paired run must
+    /// match them all.
     /// Planar stays out, so a planar-on run pairs with the same walk's
     /// planar-off record: the bake-gap gate with planar on (§4). SH and the
     /// core count stay out too: the results line carries them.
     pub(super) fn label(&self) -> String {
+        let speed = self
+            .speed
+            .map_or_else(String::new, |speed| format!(", {speed} m/s"));
         format!(
-            "{}, pitch {} deg, {}",
+            "{}, pitch {} deg, {}{speed}",
             self.projection.label(),
             self.pitch_degrees,
             self.reads.label()
         )
+    }
+}
+
+/// A positive speed in metres per second.
+fn parse_speed(value: &str) -> Result<f32, String> {
+    match value.trim().parse::<f32>() {
+        Ok(speed) if speed.is_finite() && speed > 0.0 => Ok(speed),
+        _ => Err(format!(
+            "{SPEED_ENV}: {value:?} is not a positive speed in metres per second"
+        )),
     }
 }
 
@@ -185,5 +211,34 @@ pub(super) fn render_camera(
         forward: look,
         view_matrix: view,
         view_projection: proj * view,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_speed_is_positive_metres_per_second_and_refused_by_name_otherwise() {
+        assert_eq!(parse_speed(" 15 "), Ok(15.0));
+        assert_eq!(parse_speed("7.5"), Ok(7.5));
+        for value in ["0", "-8", "nan", "inf", "fast"] {
+            let why = parse_speed(value).unwrap_err();
+            assert!(why.contains(SPEED_ENV), "{why}");
+        }
+    }
+
+    // An unset speed leaves the label, and so every earlier run's pairing.
+    #[test]
+    fn a_set_speed_is_the_walks_and_joins_its_label() {
+        let unset = WalkModes::default();
+        assert_eq!(unset.metres_per_second(), RUN_SPEED);
+        assert!(!unset.label().contains("m/s"));
+        let fast = WalkModes {
+            speed: Some(15.0),
+            ..WalkModes::default()
+        };
+        assert_eq!(fast.metres_per_second(), 15.0);
+        assert_eq!(fast.label(), unset.label() + ", 15 m/s");
     }
 }

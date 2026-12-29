@@ -69,7 +69,7 @@ struct Entry {
 /// Presented membership per ghost key, ramping linearly toward each frame's
 /// target at the photosensitivity limiter's rate cap and reversing from the
 /// presented value. Storage is reused frame to frame.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct MembershipTable {
     entries: HashMap<GhostKey, Entry>,
     members: Vec<GhostMember>,

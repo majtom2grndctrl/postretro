@@ -20,9 +20,10 @@ Owner-requested capability (2026-11-18): an author decides what an NPC does once
 ### Scripting surface
 Proposed names, pending the owner (Open questions). Normative once settled.
 ```ts
-import { brain, candidate, defineAttack, defineEntity } from "postretro";
+import { brain, candidate, defineAttack, defineEntity, defineStrike } from "postretro";
 
-const jab = defineAttack({ damage: 8, maxRange: 2, cooldownMs: 1200 });
+const jabStrike = defineStrike({ damage: 8, reach: 2, arc: 90 });
+const jab = defineAttack({ strike: jabStrike, cooldownMs: 1200 });
 
 export const warden = defineEntity({
   canonicalName: "warden",

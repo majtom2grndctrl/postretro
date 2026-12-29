@@ -193,7 +193,7 @@ impl<'w> Words<'w> {
         let list = |nodes: &[NodeId]| listed(nodes, named);
         let (lost, gained) = (&changed.lost, &changed.gained);
         let how = match &changed.finds {
-            Reach::Several(found) if !lost.is_empty() && changed.reads != Reads::Seam => format!(
+            Reach::Several(found) if !lost.is_empty() && !changed.reads.names_seam() => format!(
                 "would find {} equally close, and so reach none of them",
                 list(found)
             ),

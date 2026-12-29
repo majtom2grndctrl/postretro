@@ -366,9 +366,8 @@ mod tests {
     use postretro_entities::{ComponentKind, EntityId, MeshDescriptor, Transform};
     use postretro_foundation::{
         AirParams, CapsuleParams, FallParams, GroundParams, NavAgentParams,
-        PlayerMovementDescriptor, ProjectileBodyVisual, ProjectileDescriptor,
-        ProjectileTrailSpinAnimation, ProjectileTrailVisual, ProjectileVisual, ResolutionMode,
-        SlopeParams, SpeedParams, WeaponDescriptor,
+        PlayerMovementDescriptor, ProjectileBodyVisual, ProjectileDescriptor, ProjectileVisual,
+        ResolutionMode, SlopeParams, SpeedParams, WeaponDescriptor,
     };
     use std::collections::HashMap;
 
@@ -509,24 +508,7 @@ mod tests {
                         emissive: 0.0,
                         frame_duration_ms: None,
                     },
-                    trail: Some(ProjectileTrailVisual {
-                        sprite: "sprites/projectiles/trail.png".to_string(),
-                        rate: 20.0,
-                        lifetime: 0.3,
-                        burst: None,
-                        spread: 0.0,
-                        velocity: [0.0; 3],
-                        buoyancy: 0.0,
-                        drag: 0.0,
-                        size_over_lifetime: vec![0.2, 0.0],
-                        opacity_over_lifetime: vec![1.0, 0.0],
-                        color: [1.0; 3],
-                        spin_rate: 0.0,
-                        spin_animation: Some(ProjectileTrailSpinAnimation {
-                            duration: 0.5,
-                            rate_curve: vec![0.0, 1.0],
-                        }),
-                    }),
+                    trail: Some("bolt_trail".to_string()),
                     light: None,
                     impact_light: None,
                 },
@@ -536,8 +518,10 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -749,7 +733,7 @@ mod tests {
                     emissive,
                     frame_duration_ms,
                     ..
-                } => derive_collection_id(sprite, None, *frame_duration_ms, *emissive, None, None,),
+                } => derive_collection_id(sprite, *frame_duration_ms, *emissive),
                 ProjectileBodyVisual::Model { .. } =>
                     panic!("fixture projectile uses a sprite body"),
             }
@@ -765,13 +749,8 @@ mod tests {
         let trail = reg
             .get_component::<postretro_entities::components::billboard_emitter::BillboardEmitterComponent>(id)
             .unwrap();
-        assert_eq!(trail.sprite, "sprites/projectiles/trail.png");
-        let animation = trail
-            .spin_animation
-            .as_ref()
-            .expect("remote trail keeps descriptor spin animation");
-        assert!((animation.duration - 0.5).abs() <= f32::EPSILON);
-        assert_eq!(animation.rate_curve, [0.0, 1.0]);
+        assert_eq!(trail.particles, "bolt_trail");
+        assert_eq!(trail.rate_scale, 1.0);
         assert_eq!(
             reg.get_component::<DescriptorProvenance>(id)
                 .expect("projectile presentation keeps descriptor provenance")
@@ -835,14 +814,7 @@ mod tests {
             reg.get_component::<postretro_entities::components::sprite_visual::SpriteVisual>(id)
                 .unwrap()
                 .collection,
-            derive_collection_id(
-                "sprites/projectiles/grenade.png",
-                None,
-                None,
-                0.0,
-                None,
-                None
-            ),
+            derive_collection_id("sprites/projectiles/grenade.png", None, 0.0),
             "the mode's own body"
         );
         assert_eq!(

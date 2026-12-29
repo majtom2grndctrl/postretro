@@ -104,10 +104,9 @@ function setupLevel(_ctx)
     raw("coop.atmosphere.fogGlow", "setFogGlow", "coop_fog", { glow = 0.15 }),
     raw("coop.atmosphere.fogEdge", "setFogEdgeSoftness", "coop_fog", { edgeSoftness = 0.5 }),
     raw("coop.atmosphere.fogFalloff", "setFogFalloff", "coop_fog", { falloff = 2 }),
-    raw("coop.atmosphere.mapEmitter", "setEmitterRate", "coop_map_emitter", { rate = 0 }),
-    raw("coop.atmosphere.spin", "setSpinRate", "coop_map_emitter", { animation = { duration = 5, rate_curve = { 0.5, 6.28 } } }),
+    raw("coop.atmosphere.mapEmitter", "setEmitterRate", "coop_map_emitter", { scale = 0 }),
     raw("coop.atmosphere.descriptorLights", "setLightAnimation", "coop_descriptor_light", { periodMs = 2000, brightness = { 0.2, 1, 0.2 } }),
-    raw("coop.atmosphere.descriptorEmitter", "setEmitterRate", "coop_descriptor_emitter", { rate = 0 }),
+    raw("coop.atmosphere.descriptorEmitter", "setEmitterRate", "coop_descriptor_emitter", { scale = 0 }),
     raw("coop.atmosphere.prop", "setAnimationState", "coop_mesh_prop", { state = "alert" }),
     Postretro.defineReaction("coop.atmosphere.door", { sequence = doorStart }),
     -- The north-wall sign dims and the green lamp turns red; a joiner after

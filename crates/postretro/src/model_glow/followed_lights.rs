@@ -10,7 +10,7 @@ use postretro_level_loader::MapLight;
 
 /// The strengths the light bridge packs following lights at. Presentation
 /// only: a light's component keeps its authored intensity.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct FollowedLights {
     strengths: HashMap<EntityId, f32>,
 }

@@ -794,6 +794,7 @@ mod tests {
                 waiting_on_stream: 2,
                 ..Default::default()
             },
+            mirror_misses: 6,
             installs: 8,
             evictions: 9,
             retries: 10,
@@ -856,6 +857,7 @@ mod tests {
         // The wait's bucket beside the others (AC 35).
         assert_eq!(lifecycle["miss_waiting_on_stream"], 2);
         assert_eq!(lifecycle["misses"], 9);
+        assert_eq!(lifecycle["mirror_misses"], 6, "counted in no miss bucket");
         assert_eq!(lifecycle["miss_unit"], "episodes");
         assert_eq!(lifecycle["retries"], 10);
         assert_eq!(lifecycle["lead_clusters"], 8);

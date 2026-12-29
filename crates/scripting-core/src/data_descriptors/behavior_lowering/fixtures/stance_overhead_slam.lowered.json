@@ -3,7 +3,7 @@
   "moveSpeed": 3,
   "restExits": { "overhead": ["slam_overhead", "approach"] },
   "attacks": {
-    "slam": { "damage": 14, "maxRange": 3.5, "cooldownMs": 1800 }
+    "slam": { "strike": { "name": "strike", "arc": 90, "reach": 3.5, "damage": 14 }, "cooldownMs": 1800 }
   },
   "activities": {
     "approach": { "animation": "walk", "motion": "chaseTarget" },

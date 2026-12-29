@@ -101,6 +101,7 @@ impl Fixture {
             PredictedTick {
                 switch,
                 declaration,
+                quick_start: self.frame.quick_start,
                 pulls: &self.frame.due,
             },
         );
@@ -114,7 +115,10 @@ impl Fixture {
         let owner = &*owner;
         let registry = self.local.borrow();
         let pawn = registry.local_player_movement_pawn();
+        // The quick-melee one while the view draws it.
         let weapon = crate::local_active_wieldable(&registry).map(|(_, weapon)| weapon);
+        let quick = owner.actions.swing_in_view().quick;
+        let weapon = quick.map(|quick| quick.weapon).or(weapon);
         let strings = |marks: Vec<(EntityId, &str)>| -> Vec<String> {
             let marks = marks.into_iter();
             marks
@@ -251,6 +255,7 @@ impl Fixture {
             FrameInputs {
                 host_reload: owner.actions.host_reload(),
                 resolved_clips: owner.actions.view_clips(),
+                swing: owner.actions.swing_in_view(),
                 ..FrameInputs::quiet(pawn, clock)
             },
         );

@@ -181,16 +181,19 @@ fn sh_volume_view(
 
 /// The lightmap family's CPU plan: the static pool and the animated atlas,
 /// from the same inputs the oracle install plans from. A streamed pool's
-/// first generation is `first_generation` where that names one.
+/// first generation is `first_generation` where that names one, else what
+/// `window`, a bound short of the whole map's, sizes.
 pub(super) fn plan_lightmap(
     world: &LevelWorld,
     payloads: &GpuLightingPayloads,
     limits: &DeviceLimits,
     first_generation: PerPool<Option<u32>>,
+    window: Option<PerPool<u32>>,
 ) -> LightmapFamilyPlan {
     // The plan reads no material.
     let mut geometry = level_world_to_geometry(world, &[]);
     if let Some(streaming) = geometry.lightmap_streaming.as_mut() {
+        streaming.pool_sizing.first_bound = window;
         let sizing = &mut streaming.pool_sizing.first_generation_override;
         sizing.lightmap = first_generation.lightmap.or(sizing.lightmap);
         sizing.mask = first_generation.mask.or(sizing.mask);

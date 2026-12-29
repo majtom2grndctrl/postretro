@@ -363,6 +363,7 @@ fn client_predicted_shot_reports_the_same_fluid_splashes_as_the_host() {
     let advance = activation_prediction::advance_predicted_weapon_tick(
         &mut client_weapon,
         execution::ActivationCommand {
+            quick: Default::default(),
             tick: 1,
             pawn: 0,
             real_command: true,

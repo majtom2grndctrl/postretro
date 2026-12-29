@@ -31,12 +31,14 @@ pub const SCATTER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float
 // `sample_sh_indirect_corners_depth_aware`,
 // `sample_sh_indirect_corners_without_depth`) — fog must not redeclare them. See
 // rendering_pipeline.md §8.
-const FOG_SHADER_SOURCE: &str = concat!(
+pub(super) const FOG_SHADER_SOURCE: &str = concat!(
     include_str!("../shaders/fog_volume.wgsl"),
     "\n",
     include_str!("../shaders/sh_indirection.wgsl"),
     "\n",
     include_str!("../shaders/sh_sample.wgsl"),
+    "\n",
+    include_str!("../shaders/hg_phase.wgsl"),
 );
 
 /// Group 6 binding indices. Mirrored in fog_volume.wgsl and fog_composite.wgsl.
@@ -396,10 +398,11 @@ impl FogPass {
             mapped_at_creation: false,
         });
 
-        // Spots buffer: fixed at SHADOW_POOL_SIZE capacity; never reallocated.
+        // Spots buffer: fixed at MAX_SPOT_SHADOW_SLOTS capacity; never reallocated.
         let spots_buffer = device.new_buffer(&wgpu::BufferDescriptor {
             label: Some("Fog Spot Lights Buffer"),
-            size: (crate::lighting::spot_shadow::SHADOW_POOL_SIZE * FOG_SPOT_LIGHT_SIZE) as u64,
+            size: (crate::lighting::spot_shadow::MAX_SPOT_SHADOW_SLOTS * FOG_SPOT_LIGHT_SIZE)
+                as u64,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -764,7 +767,7 @@ impl FogPass {
     ) {
         let capped = spots
             .len()
-            .min(crate::lighting::spot_shadow::SHADOW_POOL_SIZE);
+            .min(crate::lighting::spot_shadow::MAX_SPOT_SHADOW_SLOTS);
         let bytes = fog_volume::pack_fog_spot_lights(&spots[..capped]);
         if !bytes.is_empty() {
             queue.write_buffer(&self.spots_buffer, 0, bytes);

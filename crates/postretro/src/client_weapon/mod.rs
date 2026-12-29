@@ -3,11 +3,16 @@
 // See: context/lib/networking.md §Combat authority · context/lib/input.md
 mod equip;
 mod frame;
+mod pull_contacts;
+mod quick_melee;
 mod reconcile;
 mod slot_resync;
+mod swings;
 mod switch_declaration;
 pub(crate) use equip::client_equip_tick;
-pub(crate) use frame::{ClientWeaponFrame, QueuedShot, TickAim};
+pub(crate) use frame::{ClientWeaponFrame, PredictedStep, QueuedShot, TickAim};
+pub(crate) use pull_contacts::PullContacts;
+pub(crate) use quick_melee::{local_live_execution, local_quick_weapon_of_host};
 pub(crate) use reconcile::ActivationRecords;
 #[cfg(test)]
 pub(crate) use slot_resync::ACTIVE_SLOT_RESYNC_WINDOW_SECS;
@@ -17,7 +22,7 @@ pub(crate) use switch_declaration::SwitchDeclaration;
 use crate::{App, PresentedAimPose, input, netcode, sim, weapon};
 use postretro_entities::EntityRegistry;
 use postretro_entities::components::inventory::Inventory;
-use postretro_entities::components::weapon::WeaponComponent;
+use postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED;
 
 /// Settle the host's answer to this client's newest switch declaration on the
 /// local inventory and selection. A refusal rolls the inventory back and resets
@@ -125,6 +130,7 @@ impl App {
         command: &mut sim::SimCommand,
         tick: u32,
         dt: f32,
+        hand_lowers: bool,
     ) {
         let Some(network_pawn) = netcode::client_local_pawn_network_id(
             self.session.as_ref().and_then(|s| s.net_endpoint.as_ref()),
@@ -135,25 +141,32 @@ impl App {
             return;
         };
         let mut registry = session.scripting.script_ctx.registry.borrow_mut();
-        let Some((slot, id)) = crate::local_active_wieldable(&registry) else {
-            return;
-        };
-        let Some(terms) = session
-            .net_endpoint
-            .as_ref()
-            .and_then(|endpoint| match endpoint {
-                netcode::NetEndpoint::Client { tuning, .. } => tuning.as_deref(),
-                _ => None,
-            })
-            .and_then(|tuning| crate::client_fire_muzzle_terms(tuning, slot))
-        else {
-            return;
-        };
-        if let Ok(postretro_entities::ComponentValue::Weapon(component)) =
-            registry.get_component_value_mut(id, postretro_entities::ComponentKind::Weapon)
+        // An empty hand fires nothing, but quick melee needs none.
+        let hand = crate::local_active_wieldable(&registry).and_then(|(slot, id)| {
+            let Some(netcode::NetEndpoint::Client { tuning, .. }) = session.net_endpoint.as_ref()
+            else {
+                return None;
+            };
+            Some((
+                id,
+                crate::client_fire_muzzle_terms(tuning.as_deref()?, slot)?,
+            ))
+        });
+        if let Some((id, terms)) = &hand
+            && let Ok(postretro_entities::ComponentValue::Weapon(component)) =
+                registry.get_component_value_mut(*id, postretro_entities::ComponentKind::Weapon)
         {
             component.muzzle_offset = terms.muzzle_offset;
         }
+        command.activation.strike.speed_thousandths =
+            postretro_foundation::attack_speed_thousandths(
+                session
+                    .net_endpoint
+                    .as_ref()
+                    .map_or(NEUTRAL_WEAPON_SPEED, |endpoint| {
+                        endpoint.client_weapon_attack_speed()
+                    }),
+            );
         let projection = netcode::client_weapon_projection(session.net_endpoint.as_ref());
         let owner_alive = self.client_weapon.apply_owner_liveness(
             &mut registry,
@@ -163,12 +176,16 @@ impl App {
         self.client_weapon.predict_with_liveness(
             &mut registry,
             command,
-            tick,
-            network_pawn.0,
-            dt * 1000.0,
-            terms.placement,
+            PredictedStep {
+                tick,
+                pawn_network: network_pawn.0,
+                dt_ms: dt * 1000.0,
+                owner_alive,
+                block_during_reload: self.switching.block_during_reload,
+                hand_lowers,
+            },
+            hand.map(|(_, terms)| terms.placement),
             &projection,
-            owner_alive,
         );
         if let Some(press) = command.attack_mode_press
             && let Some(netcode::NetEndpoint::Client { time_sync, .. }) =
@@ -176,11 +193,7 @@ impl App {
         {
             time_sync.attack_mode_selections.record_press(press.tick);
         }
-        let active = registry
-            .get_component::<WeaponComponent>(id)
-            .ok()
-            .and_then(|component| component.state.activation_cursor())
-            .map(|cursor| cursor.token);
+        let active = local_live_execution(&registry).map(|(_, token)| token);
         session.gameplay_input_latch.activation.set_active(active);
     }
 
@@ -237,11 +250,23 @@ impl App {
             {
                 continue;
             }
+            if queued.shot.resolution == postretro_foundation::ResolutionMode::Melee {
+                self.begin_client_swing(&mut ctx.registry.borrow_mut(), queued, pending);
+                continue;
+            }
             let id = queued.shot.activation.shot_id;
             let (origin, direction) = match queued.tick_aim {
                 Some(tick) if tick.teleport != frame_teleport => tick.pose.aim_ray(),
                 _ => presented_ray,
             };
+            // The client's shot sees movers where its movement prediction has
+            // them, never at the presented pose.
+            let collision_world = crate::collision::moving::CombinedCollisionWorld::new(
+                &self.collision_world,
+                &self.kinematic_mover_colliders,
+                &self.kinematic_mover_tick_states,
+                crate::collision::MovingBody::Nobody,
+            );
             let resolution = {
                 let registry = ctx.registry.borrow();
                 let data_registry = ctx.data_registry.borrow();
@@ -256,14 +281,7 @@ impl App {
                     origin,
                     direction,
                     &queued.placement,
-                    // The client's shot sees movers where its movement
-                    // prediction has them, never at the presented pose.
-                    &crate::collision::moving::CombinedCollisionWorld::new(
-                        &self.collision_world,
-                        &self.kinematic_mover_colliders,
-                        &self.kinematic_mover_tick_states,
-                        crate::collision::MovingBody::Nobody,
-                    ),
+                    &collision_world,
                     postretro_collision::EnvironmentView::new(
                         level_gravity,
                         &self.environment_volumes,
@@ -294,26 +312,24 @@ impl App {
                 queued.cooldown_after,
                 queued.presentation,
             );
-            let (shooter, name) = {
-                let registry = ctx.registry.borrow();
-                (
-                    postretro_sim::emission::entity_emitter(&registry, queued.pawn),
-                    postretro_sim::emission::descriptor_name(&registry, queued.weapon),
-                )
-            };
-            let contacts = resolution.impact_contacts();
+            let pull = PullContacts::freeze(
+                &mut ctx.registry.borrow_mut(),
+                queued.weapon,
+                &queued.shot,
+                &resolution,
+                origin,
+            );
+            let shooter =
+                postretro_sim::emission::entity_emitter(&ctx.registry.borrow(), queued.pawn);
             let effects = weapon::client_pull_effects(
                 queued.presentation,
                 resolution.projectile_launch.is_some(),
-                !contacts.is_empty(),
+                !pull.contacts.is_empty(),
             );
             // The burst follows the `impact` address: a dry or silent pull raises
             // neither, and a later verdict never retracts it.
             if effects.addresses.contains(&"impact") {
-                weapon::spawn_impact_effects_for_contacts(
-                    &mut ctx.registry.borrow_mut(),
-                    &contacts,
-                );
+                pull.throw_bursts(&mut ctx.registry.borrow_mut(), &collision_world);
             }
             for address in effects.addresses {
                 pending.push(postretro_entities::WeaponEmission {
@@ -322,11 +338,14 @@ impl App {
                     shot_id: Some(id),
                     address,
                     emitter: if address == "impact" {
-                        postretro_entities::Emitter::Contacts(contacts.clone())
+                        postretro_entities::Emitter::Contacts(pull.contacts.clone())
                     } else {
                         shooter.clone()
                     },
-                    weapon: name.clone(),
+                    weapon: pull.weapon.clone(),
+                    shooter: None,
+                    damage_type: pull.damage_type.clone(),
+                    origin: (address == "impact").then_some(origin),
                 });
             }
             let mut spawned = false;
@@ -341,7 +360,7 @@ impl App {
                     launch,
                     Some(id),
                     sim::ProjectileSource {
-                        weapon: name,
+                        weapon: pull.weapon,
                         activation: None,
                         attackerless: false,
                     },
@@ -366,12 +385,14 @@ impl App {
                 let _ = netcode::client_send_hit_declaration(
                     self.session.as_mut().and_then(|s| s.net_endpoint.as_mut()),
                     id,
+                    0,
                     hits,
                     world,
                 );
             }
             self.client_fire_resolutions.push(resolution);
         }
+        self.sweep_client_swings(anim_time, pending);
         self.advance_client_predicted_projectiles(frame_dt, anim_time, pending);
     }
 }

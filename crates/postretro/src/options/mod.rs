@@ -21,7 +21,8 @@ pub use accessibility::AccessibilityOptions;
 pub(crate) use bridge::OptionsBridge;
 use document::StoredDocument;
 pub use graphics::{
-    FogQuality, ReflectionQuality, RenderResolution, ShadowQuality, SurfaceDepthQuality,
+    FogQuality, ParticleQuality, ReflectionQuality, RenderResolution, ShadowQuality,
+    SurfaceDepthQuality,
 };
 #[cfg(test)]
 pub(crate) use panel_actions::numeric_field_range_and_step;
@@ -58,6 +59,7 @@ pub(crate) mod keys {
     pub(crate) const FOG_QUALITY: &str = "fog_quality";
     pub(crate) const SURFACE_DEPTH_QUALITY: &str = "surface_depth_quality";
     pub(crate) const REFLECTION_QUALITY: &str = "reflection_quality";
+    pub(crate) const PARTICLE_QUALITY: &str = "particle_quality";
     pub(crate) const WINDOW_MODE: &str = "window_mode";
     pub(crate) const RENDER_RESOLUTION: &str = "render_resolution";
     pub(crate) const SWITCH_CYCLE_DWELL_MS: &str = "switch_cycle_dwell_ms";
@@ -207,6 +209,10 @@ pub struct PlayerOptions {
     /// full-init and at each level install.
     pub reflection_quality: ReflectionQuality,
 
+    /// Particle collision tier, applied live: each rendered frame's particle
+    /// step reads it.
+    pub particle_quality: ParticleQuality,
+
     /// Scene render resolution, applied live and re-applied on renderer
     /// full-init before the scene targets are built.
     pub render_resolution: RenderResolution,
@@ -260,6 +266,7 @@ impl PartialEq for PlayerOptions {
             && self.fog_quality == other.fog_quality
             && self.surface_depth_quality == other.surface_depth_quality
             && self.reflection_quality == other.reflection_quality
+            && self.particle_quality == other.particle_quality
             && self.render_resolution == other.render_resolution
             && self.window_mode == other.window_mode
             && self.display_mode == other.display_mode
@@ -312,6 +319,7 @@ impl Default for PlayerOptions {
             fog_quality: FogQuality::default(),
             surface_depth_quality: SurfaceDepthQuality::default(),
             reflection_quality: ReflectionQuality::default(),
+            particle_quality: ParticleQuality::default(),
             render_resolution: RenderResolution::default(),
             window_mode: WindowMode::default(),
             display_mode: None,

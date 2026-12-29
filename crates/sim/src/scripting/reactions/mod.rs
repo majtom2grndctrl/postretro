@@ -14,7 +14,7 @@ use postretro_scripting_core::reaction_registry::{
 use postretro_scripting_core::sequence::SequencedPrimitiveRegistry;
 use postretro_scripting_core::state_crossings::{CrossingDetector, CrossingFire};
 
-pub(crate) use crate::fx::emitter_reactions::{set_emitter_rate, set_spin_rate};
+pub(crate) use crate::fx::emitter_reactions::set_emitter_rate;
 pub(crate) use crate::fx::fog_reactions::{
     set_fog_animation, set_fog_density, set_fog_edge_softness, set_fog_falloff, set_fog_glow,
     set_fog_params,

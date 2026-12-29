@@ -281,14 +281,7 @@
 {
 "classname" "billboard_emitter"
 "origin" "448 256 24"
-"sprite" "smoke_puff"
-"rate" "18"
-"lifetime" "4"
-"spread" "0.3"
-"buoyancy" "0.1"
-"drag" "0.5"
-"initial_velocity_y" "0.8"
-"spin_rate" "0.5"
+"particles" "coop_smoke"
 "_tags" "coop_map_emitter"
 }
 {

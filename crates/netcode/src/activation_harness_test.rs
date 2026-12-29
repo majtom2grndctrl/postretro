@@ -28,6 +28,7 @@ fn program(charge: bool) -> ActivationProgram {
 }
 fn command(tick: u32, activation: ActivationInput) -> wire::InputCommand {
     let command = SimCommand {
+        quick_button: Default::default(),
         attack_mode_selector: Default::default(),
         attack_mode_press: None,
         assist_held: false,
@@ -326,6 +327,7 @@ fn activation_competing_release_delivers_live_cancel_before_due_shot() {
             release_tick: competing.start_tick,
         }),
         cancel: Some(live),
+        ..Default::default()
     };
     assert!(queues.ingest(7, &command(competing.start_tick, input)));
     let resolved = queues.resolve_tick(7).unwrap();
@@ -583,6 +585,7 @@ fn activation_backlog_trimmed_start_is_retained_and_delivered_once_with_its_rele
             initiation: (tick == 1).then_some(start),
             release: (tick == 3).then_some(release),
             cancel: None,
+            ..Default::default()
         };
         assert!(queues.ingest(7, &command(tick, input)));
     }
@@ -791,7 +794,8 @@ fn activation_future_declaration_waits_for_ordinal_decision_and_cancellation_rej
         7,
         wire::HitDeclaration {
             shot_id: wire_convert::shot_id_to_wire(future),
-            records: Vec::new()
+            records: Vec::new(),
+            client_tick: 0,
         },
         100
     ));
@@ -825,6 +829,7 @@ fn activation_pending_unknown_duplicate_expiry_and_overflow_reject_newest() {
             ordinal: 0,
         },
         records: Vec::new(),
+        client_tick: 0,
     };
     assert!(pending.push_at(7, make(1), 0));
     assert!(pending.push_at(7, make(1), 119));

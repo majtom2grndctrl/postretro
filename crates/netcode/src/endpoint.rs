@@ -1006,6 +1006,19 @@ impl NetEndpoint {
         )
     }
 
+    /// The speed this client's own strikes start at, read and dropped as
+    /// [`Self::client_weapon_switch_speed`] is.
+    pub fn client_weapon_attack_speed(&self) -> f32 {
+        match self {
+            Self::Client { tuning, .. } => tuning.as_deref(),
+            Self::Host { .. } => None,
+        }
+        .map_or(
+            postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
+            |payload| payload.weapon_attack_speed,
+        )
+    }
+
     /// Install a host tuning payload. A pawn tuning change rematerializes the
     /// armed local pawn: the first payload composes its inventory (a pawn armed
     /// before it holds none), and a later one merges into the live inventory
@@ -1028,7 +1041,7 @@ impl NetEndpoint {
             return;
         };
         let generation_before = *tuning_generation;
-        let instances_before = tuning.as_deref().map(slot_host_instances);
+        let instances_before = tuning.as_deref().map(host_instances);
         let pinned_revision = replication.armed_local_pawn().and_then(|armed| {
             registry
                 .get_component::<postretro_foundation::PlayerMovementComponent>(armed.entity_id)
@@ -1045,10 +1058,10 @@ impl NetEndpoint {
         // An environment-only change keeps the generation: nothing pawn-side to
         // rematerialize, and prediction reads the new level gravity next tick.
         let pawn_tuning_changed = *tuning_generation != generation_before;
-        // A resend that moves a slot's host instance (a pickup) keeps the
+        // A resend that moves only a host instance (a pickup) keeps the
         // generation, so nothing is rebuilt, yet the armed pawn still takes it
         // on arrival: the new instance adopts the host's mode.
-        let host_instances_moved = tuning.as_deref().map(slot_host_instances) != instances_before;
+        let host_instances_moved = tuning.as_deref().map(host_instances) != instances_before;
         if pawn_tuning_changed || host_instances_moved {
             if let Some(armed) = replication.armed_local_pawn() {
                 apply_installed_movement_tuning_to_armed_pawn(
@@ -1112,6 +1125,9 @@ mod tests {
             tick: 0,
             projectile: None,
             damaged_pawns: Vec::new(),
+            weapon: None,
+            damage_type: None,
+            origin: None,
         };
         let NetEndpoint::Client { time_sync, .. } = &mut endpoint else {
             unreachable!();

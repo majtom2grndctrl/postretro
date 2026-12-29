@@ -15452,7 +15452,26 @@
 					"interpolation": "STEP",
 					"output": 1232
 				}
-			]
+			],
+			"extras": {
+				"events": [
+					{
+						"name": "hit_right",
+						"time": 0.215,
+						"end": 0.257
+					},
+					{
+						"name": "hit_front",
+						"time": 0.257,
+						"end": 0.3
+					},
+					{
+						"name": "hit_left",
+						"time": 0.3,
+						"end": 0.342
+					}
+				]
+			}
 		},
 		{
 			"channels": [

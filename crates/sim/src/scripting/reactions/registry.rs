@@ -68,7 +68,7 @@ mod tests {
         let mut r = ReactionPrimitiveRegistry::new();
         register_emitter_reaction_primitives(&mut r);
         assert!(r.contains("setEmitterRate"));
-        assert!(r.contains("setSpinRate"));
+        assert!(!r.contains("setSpinRate"));
         assert!(r.contains("setAnimationState"));
         assert!(r.contains("applyDamage"));
         assert!(!r.contains("setLightAnimation"));

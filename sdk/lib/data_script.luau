@@ -71,7 +71,7 @@ export type ProgressReactionDescriptor = {
 --- carrying it (fog, emitter and animation primitives have no typed builder).
 --- True system reactions carry neither and enqueue typed engine commands such
 --- as `playSound`, `rumble`, `flashScreen`, and the UI-stack reactions. `args`
---- carries the primitive's typed payload (e.g. `{ rate = 0 }` for
+--- carries the primitive's typed payload (e.g. `{ scale = 0 }` for
 --- `setEmitterRate`).
 export type PrimitiveReactionDescriptor = {
   primitive: string,
@@ -184,17 +184,9 @@ export type PlayerEventDescriptor = {
   levels: {string}?,
 }
 
---- Tween shape used by the billboard-emitter reaction primitive
---- `setSpinRate`. Mirrors the Rust `SpinAnimation` storage struct.
-export type SpinAnimation = {
-  duration: number,
-  rate_curve: {number},
-}
-
 --- One step in a `sequence` reaction body. Sequence steps target a single
---- `EntityId`; tag-targeted primitives (`setEmitterRate`, billboard-emitter
---- `setSpinRate`) belong on the `reactions:` -> `Primitive` path, not on
---- `sequence`.
+--- `EntityId`; tag-targeted primitives (`setEmitterRate`) belong on the
+--- `reactions:` -> `Primitive` path, not on `sequence`.
 export type SetLightAnimationStep = {
   id: number,
   primitive: "setLightAnimation",
@@ -454,7 +446,7 @@ export type TriggerEventParams = {
   occupancy: RuntimeRead,
 }
 --- Opaque anchor for where the current named gameplay event happened. Legal
---- only as `playSound`'s `at`.
+--- only as the `at` of `playSound` and `spawnParticles`.
 export type EmitterTarget = { __emitterTarget: true }
 --- Dispatch values published by a named gameplay event: weapon, reload,
 --- impact, enemy, movement and mover events.
@@ -714,11 +706,12 @@ local lowerWeaponSpeedReferences = dataScriptParts.entityReferences.lowerWeaponS
 
 
 --- Identity builder for an entity type. Validates each behavior `action.wield`
---- and leaves its handle for the engine to lower; lowers loadout weapons and
---- mount `item` weapons or gear to canonical names; lowers fluent refs in life
---- states, health and `weaponSpeed` to IR.
+--- and each `quickMelee` and leaves the handle for the engine to lower;
+--- lowers loadout weapons and mount `item` weapons or gear to canonical names;
+--- lowers fluent refs in life states, health and `weaponSpeed` to IR.
 function DataScriptSdk.defineEntity<T>(descriptor: T & EntityTypeDescriptor): T
   dataScriptParts.entityReferences.validateWieldReferences(descriptor)
+  dataScriptParts.entityReferences.validateQuickMeleeReferences(descriptor)
   lowerLoadoutReferences(descriptor)
   lowerMountReferences(descriptor)
   lowerAssistableReferences(descriptor)
@@ -731,7 +724,7 @@ end
 --- `config.name`, `config.id`, and `config.version` are required. The id gates
 --- multiplayer admission; the version is display-only and never compared. The
 --- first committed id and version remain active across staged reloads. Optional
---- arrays include `entities`, `factions`, `sentiment`, `friendlyFire`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`,
+--- arrays include `entities`, `factions`, `sentiment`, `friendlyFire`, `fluids`, `ghostStyles`, `particles`, `surfaces`, `maps`, `uiTrees`, `presentationTemplates`,
 --- `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`,
 --- `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. Pure: no engine side
 --- effects until the manifest is returned and validated. `factionSentimentDecay`
@@ -1077,7 +1070,9 @@ end
 for _, part in ipairs({
   dataScriptParts.impactEvents,
   dataScriptParts.attackBudget,
+  dataScriptParts.fists,
   dataScriptParts.attacks,
+  dataScriptParts.particles,
   dataScriptParts.equipment,
   dataScriptParts.playerEvents,
   dataScriptParts.npcEvents,

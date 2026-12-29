@@ -53,7 +53,7 @@ impl ViewChanges {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct HostReload {
     pawn: Option<EntityId>,
     cuts: ReloadCuts,
@@ -90,7 +90,8 @@ impl HostReload {
         }
     }
 
-    /// A shot that cancels the shell `weapon` may be loading.
+    /// A start that ends the reload `weapon` may be running: a shot over a shell, or
+    /// quick melee over either kind.
     pub(super) fn cut_by_shot(&mut self, weapon: EntityId, start: ActivationToken, at: f64) {
         self.cuts.cut(weapon, CutBy::Start(start), at);
     }

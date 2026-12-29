@@ -23,11 +23,18 @@ fn streamed_views_drain_under_the_production_cap() {
         .expect("a capture run's streaming owner");
     let (constructor, _) = constructor.split_once("\n    }\n").unwrap();
     let mut sources = vec![("with_sh_mode".to_owned(), constructor.to_owned())];
-    for entry in std::fs::read_dir(crate_src.join("observability/capture_run")).unwrap() {
-        let path = entry.unwrap().path();
-        let name = path.display().to_string();
-        if !name.ends_with("_tests.rs") {
-            sources.push((name, std::fs::read_to_string(&path).unwrap()));
+    let mut folders = vec![crate_src.join("observability/capture_run")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            let name = path.display().to_string();
+            if !name.ends_with("_tests.rs") {
+                sources.push((name, std::fs::read_to_string(&path).unwrap()));
+            }
         }
     }
     assert!(sources.len() > 1);

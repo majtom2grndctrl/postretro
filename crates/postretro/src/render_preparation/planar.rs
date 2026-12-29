@@ -31,6 +31,7 @@ use cell_sets::{culled_list, merge_ascending, seed_domain};
 /// sample regions on every path (lightmap demand holds rather than reads on a
 /// non-walk path), and join SH visible targeting only on a completed mirror
 /// walk with the main view on a walk path.
+#[derive(Clone)]
 pub(crate) struct PlanarRenderPreparation {
     candidates: PlanarCandidates,
     /// The plane selected last frame: selection's hysteresis input. Cleared at

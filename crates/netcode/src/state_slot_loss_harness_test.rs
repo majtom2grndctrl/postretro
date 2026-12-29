@@ -181,8 +181,10 @@ fn spawn_owned_ammo_weapons(registry: &mut EntityRegistry, pawn: EntityId) -> (E
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {
                 ammo_type: ammo_type.to_string(),
@@ -513,6 +515,7 @@ fn snapshot_with_state(
         ghost_audio: None,
         sky_controls: None,
         input_playout: None,
+        quick_melee: None,
         server_script_time: 0.0,
         level_tick: 0,
     }

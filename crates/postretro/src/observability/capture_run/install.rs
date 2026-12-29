@@ -15,7 +15,9 @@ use postretro_stage_timing::TimingGate;
 use super::gpu_errors::{hold_gpu_errors, or_raised};
 use super::list::CaptureList;
 use super::residency::RunResidency;
+use super::section::CaptureRequest;
 use super::settle::mount_weapons;
+use super::video::VideoTake;
 use super::{CaptureRun, CaptureSection, render_options};
 use crate::capture::note_software_adapter;
 use crate::fluid_presentation::{local_terminal_velocity, reflecting_volumes, surface_drift};
@@ -23,11 +25,12 @@ use crate::render::Renderer;
 use crate::scene_presentation::{PresentationCpu, PresentationState, PresentationWorld};
 use crate::scripting_systems::hit_zones::ModelLoadWarningOwner;
 use crate::scripting_systems::mesh_anim::MeshClipTables;
+use crate::sky::SkyControls;
 use crate::startup::StartupTimings;
 use crate::startup::lifecycle::{
-    LevelSpriteInputs, LevelSpritePass, ParsedSweepModel, install_level_ghost_links,
-    install_level_into_renderer, install_level_sprites, start_installed_presentation_animations,
-    upload_level_fog_masks, upload_parsed_models,
+    LevelSpriteInputs, ParsedSweepModel, install_level_ghost_links, install_level_into_renderer,
+    install_level_sprites, start_installed_presentation_animations, upload_level_fog_masks,
+    upload_parsed_models,
 };
 use crate::startup::worker::resolve_prm_root;
 
@@ -38,6 +41,10 @@ pub(crate) struct RendererInstall<'a> {
     pub(crate) content_root: &'a Path,
     /// `--baked-root`: the directory holding the project's baked `materials/`.
     pub(crate) baked_root: Option<&'a Path>,
+    /// `--ffmpeg`: the program that encodes a video.
+    pub(crate) ffmpeg: Option<&'a Path>,
+    /// How many ticks the run has.
+    pub(crate) ticks: u32,
     /// The mod's own, from its manifest.
     pub(crate) render_profile: ModRenderProfile,
     pub(crate) script_ctx: &'a ScriptCtx,
@@ -59,18 +66,23 @@ impl CaptureRun {
         crate::render::validate_level_geometry_ranges(&world.bvh.leaves, world.indices.len())
             .context("capture level failed the indirect index-range check")?;
 
-        let CaptureSection { mode, frames, .. } = inputs.capture;
-        let resolution = frames
-            .first()
-            .context("a capture section names at least one frame")?
-            .resolution;
+        let CaptureSection { mode, request, .. } = inputs.capture;
+        let resolution = inputs
+            .capture
+            .resolution()
+            .context("a capture section names at least one frame")?;
         let [width, height] = resolution;
         let mut renderer = Renderer::new_offscreen(width, height)
             .context("failed to initialize the capture run's offscreen renderer")?;
         note_software_adapter(renderer.capture_adapter_identity());
         hold_gpu_errors(&renderer);
         crate::telemetry::settle_gpu_timing(renderer.gpu_timing_support());
-        render_options::apply(&mut renderer, inputs.capture, inputs.render_profile);
+        render_options::apply(
+            &mut renderer,
+            &mut presentation.particle_render,
+            inputs.capture,
+            inputs.render_profile,
+        );
         install_planar_candidates(inputs, world, presentation, &mut renderer);
 
         let prm_cache_root = resolve_prm_root(inputs.content_root, inputs.baked_root);
@@ -78,6 +90,13 @@ impl CaptureRun {
             .context("the renderer refused the capture run's level")
             .and_then(|()| RunResidency::open(*mode, world, &mut renderer));
         let residency = or_raised(residency, &renderer)?;
+        let (captures, video) = match request {
+            CaptureRequest::Frames(frames) => (frames.clone(), None),
+            CaptureRequest::Video(video) => (
+                Vec::new(),
+                Some(VideoTake::start(video, inputs.ticks, inputs.ffmpeg)?),
+            ),
+        };
         Ok(Self {
             mode: *mode,
             renderer,
@@ -86,7 +105,9 @@ impl CaptureRun {
             cpu: PresentationCpu::new(TimingGate::OFF),
             presented_mover_poses: Default::default(),
             aim_pitch: 0.0,
-            captures: CaptureList::new(frames.clone()),
+            captures: CaptureList::new(captures),
+            video,
+            slow_tick: None,
             resolution,
         })
     }
@@ -111,17 +132,20 @@ impl CaptureRun {
     }
 
     /// Readies presentation over what segment B spawned, as play does once
-    /// `levelLoad` has fired: ghost links, fluid drift, weapon clips, the
-    /// weapon on the player's body, install-time animations, fog masks and sprites.
+    /// `levelLoad` has fired: ghost links, sky controls, fluid drift, weapon clips,
+    /// the weapon on the player's body, install-time animations, fog masks and
+    /// sprites.
     pub(crate) fn install_presentation(
         &mut self,
         content_root: &Path,
+        core_root: &postretro_ui::CoreRoot,
         presentation: &mut PresentationState,
         level: &LevelWorld,
         world: PresentationWorld<'_>,
     ) {
         let script_ctx = world.script_ctx;
         presentation.ghost_links = install_level_ghost_links(level, script_ctx);
+        presentation.sky_controls = SkyControls::of(level);
         let terminal_velocity = local_terminal_velocity(
             &script_ctx.registry.borrow(),
             &script_ctx.data_registry.borrow(),
@@ -142,21 +166,17 @@ impl CaptureRun {
             &mut presentation.light_bridge,
             &mut presentation.fog_volume_bridge,
             &mut presentation.emissive_volume_bridge,
-            &mut presentation.emitter_bridge,
         );
         upload_level_fog_masks(&mut self.renderer, level);
-        // `levelLoad` has fired, so one pass finds everything play's two do.
         install_level_sprites(
             &mut self.renderer,
             &mut presentation.particle_render,
             LevelSpriteInputs {
-                map_entities: &level.map_entities,
                 script_ctx,
                 content_root,
+                core_root,
                 prm_cache_root: &self.prm_cache_root,
-                suppress: false,
             },
-            LevelSpritePass::Install,
         );
     }
 }

@@ -68,7 +68,9 @@ A test guarding two representations against divergence — a Rust enum vs. its g
 
 ### Paths in assertions
 
-A test that compares a path against a literal compares the path's components joined by `/`, never the host's path string. The host string uses `\` on Windows and `/` elsewhere, so a test that compares it passes on one host and fails on the other. This covers a source-tree scan, such as a grep gate or a single-caller check, and a path made relative to a root, such as a directory walk's result. A path compared with another path the same host produced needs no conversion.
+A test that compares a path against a literal compares the path's components joined by `/`, never the host's path string. The host string uses `\` on Windows and `/` elsewhere, so a test that compares it passes on one host and fails on the other. This covers a source-tree scan, such as a grep gate or a single-caller check, and a path made relative to a root, such as a directory walk's result. For a file name alone, take `Path::file_name`; splitting the string at `/` returns the whole path on Windows.
+
+A path compared with another path the same host produced needs no conversion when both are compared as paths. Compared as printed text, such as a tool's `--json` output, the expected path is joined one part at a time: `join("maps").join("a.map")`, never `join("maps/a.map")`. Windows keeps the `/` inside a joined part, so the text differs from what a directory walk prints.
 
 ### Log assertions
 
@@ -179,6 +181,20 @@ Manual stress and performance runs pin the fixture, inputs, machine class, worke
 
 Tests run via `cargo test` with no window. The renderer's data-logic/GPU-interaction split ([Development Guide](./development_guide.md) §4.1) keeps most logic testable as pure functions. A test that needs a device builds a headless one through the renderer's shared harness and skips when no adapter exists, so adapter absence never fails CI. `POSTRETRO_REQUIRE_GPU` (any non-empty value but `0`) turns that skip into a failure; a run that must prove a GPU result sets it. App-crate tests that build an offscreen renderer follow the same policy through one shared helper, and a grep gate keeps every app offscreen constructor behind it. Integration tests that run the engine to capture follow it through `tests/capture_support`.
 
+### Shared artifacts
+
+A repeated setup costs more than most assertions. Before a test makes an artifact (a baked map, built binary, evaluated mod manifest, encoded video or renderer), look for one it can read.
+
+- **Once per process.** Tests that need the same expensive, immutable input make it once and share it through a `static`. A `static` is never dropped, so its files go where a later run clears them, never in a `TempDir`. Each file directly under `tests/` runs as its own process, so tests that share an artifact no cache holds live in one file.
+- **Baked maps.** Bake through the stage cache, `prl-build`'s default. `--release` and `--no-cache` bypass it; use them only where the bake itself is under test, as in a warm-against-cold comparison. A test that needs ship lighting passes `--bake-fidelity high`: the same bytes as `--release`, cached (`build_pipeline.md` §Build Cache). A `.prl` left by an earlier build may be stale; rebake it through the cache.
+- **Built binaries.** A test that runs `prl-build` or `scripts-build` from another crate asks `postretro-test-built-binary` for it. A plain nested `cargo run` or `cargo build` selects other features and compiles many crates again.
+- **Encoded video.** The same crate finds the stand-in encoder, which takes `ffmpeg`'s place and saves the frames it is sent. A test that reads a video's frames uses it, because an encoded file varies with the `ffmpeg` version.
+- **Renderers and pipelines.** Shader compilation is most of a GPU test's time. A test of one pass builds a device and that pass, not a whole renderer. A harness that draws many cases through one shader builds its pipeline once. Cases that differ only in what they draw run through one renderer in one test.
+
+**No overlapping artifacts.** Never make a near-copy map, or bake a second time, for a difference the test could derive or set at run time. Give one map every subject its tests need, unless one changes another's result. Frame captures vary the rest in the scene file: camera, mover travel, light terms.
+
+**Private artifacts.** A test makes its own when the setup is its subject, such as whether two cold bakes agree, or when it changes the artifact. Mutable state built on a shared artifact stays private to each test.
+
 ### Sandboxed test runs
 
 In the web/sandbox environment, run tests with `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off cargo test` — split debuginfo fails to link there. Local runs need no flag.
@@ -186,6 +202,11 @@ In the web/sandbox environment, run tests with `CARGO_PROFILE_TEST_SPLIT_DEBUGIN
 The session-start hook installs Mesa's lavapipe, so frame captures and GPU tests run there with no GPU. Set `POSTRETRO_REQUIRE_GPU=1` to prove they did not skip. If no adapter is found, install `mesa-vulkan-drivers`; the hook runs in the background and may not have finished.
 
 Never set `LP_NATIVE_VECTOR_WIDTH`. Mesa's shader cache is not keyed on it (seen in 25.2.8), so runs at two widths corrupt each other: a crash, or a wrong picture from a run that exits 0. If it was ever set, delete `~/.cache/mesa_shader_cache` before trusting a capture.
+
+Size each job to the container (4 cores, 15 GB, 2026-12):
+
+- Compile the engine crate's tests alone. That build peaks above 9 GB; a second compile or heavy suite beside it runs out of memory.
+- Give each background command one suite. A session kills a command at its time cap, and every suite queued in it is lost.
 
 Network integration tests need permission to bind ephemeral localhost sockets.
 `Operation not permitted` at the bind is an environment restriction; rerun with
@@ -195,15 +216,18 @@ local socket access before diagnosing gameplay or transport behavior.
 
 Some suites are expensive and must not be run reflexively:
 
-- `postretro-level-compiler` is about four fifths of a full run: 16 of 20 minutes on four cores (Linux, 2026-12). A bare `cargo test -p postretro-level-compiler` is not cheap. Name the target or filter the change touches.
+- `postretro-level-compiler` is the longest suite: 16 minutes on four cores (Linux, 2026-12). A bare `cargo test -p postretro-level-compiler` is not cheap. Name the target or filter the change touches.
 - Its **bin** target (`--bin prl-build`) is half of that. Mover-bounce, mover-window and runtime-cell tests bake small maps in-process and take most of its time.
 - Its `tests/` suites are the other half: they run `prl-build` for whole bakes. The mover set-piece suites, warm-against-cold suites and mover goldens lead.
 - Only its heaviest bakes are `#[ignore]`-gated. Select one on demand, for example `cargo test -p postretro-level-compiler --test animated_weight_maps_fixtures -- --ignored`.
+- `postretro-renderer` takes 12 minutes on four cores with software Vulkan (Linux, 2026-12). Its GPU tests crash when they run in parallel inside one process, and a process that runs hundreds of them grows to 4 GB. Run them in short processes, one per core:
+
+  ```bash
+  export POSTRETRO_REQUIRE_GPU=1 CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off
+  bin=$(cargo test -p postretro-renderer --lib --no-run --message-format=json | jq -r 'select(.executable).executable')
+  "$bin" --list | sed -n 's/: test$//p' | xargs -P 4 -n 24 "$bin" --exact --test-threads=1
+  ```
 - Compiling the large maps (`stress-warren*`, `campaign-test`) is slow. Routine, non-`#[ignore]` tests use only small, focused fixtures — synthetic in-memory structures or tiny purpose-built fixture maps. Heavy-map harnesses are `#[ignore]`-gated, on-demand only.
-
-A repeated setup costs more than most assertions. Tests that need the same expensive, immutable input make it once per process and share it: a cold reference bake, baked textures, an evaluated mod manifest. Each test still gets its own mutable state. A test whose subject is that setup makes its own.
-
-A test that runs `prl-build` or `scripts-build` from another crate asks `postretro-test-built-binary` for it. A plain nested `cargo run` or `cargo build` selects other features and compiles about a hundred crates again.
 
 A blanket `--ignored` also selects manual measurements and historical comparisons.
 Read their ignore reasons and provide their inputs, or exclude them explicitly with
@@ -272,7 +296,7 @@ Test files (both `mod tests` blocks and fixture modules) are exempt from the sou
 
 ### Test fixtures
 
-Prefer minimal, purpose-built test data over production assets. A test PRL should contain only the sections needed for the behavior under test — not a full level. Small fixtures keep tests fast and make the input-output relationship legible.
+Reuse or extend an existing fixture before adding one (§3, Shared artifacts). Prefer minimal, purpose-built test data over production assets. A test PRL should contain only the sections needed for the behavior under test — not a full level. Small fixtures keep tests fast and make the input-output relationship legible.
 
 ---
 

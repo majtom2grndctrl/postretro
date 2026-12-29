@@ -148,4 +148,4 @@ Bitcode wire mirrors; no manual layout (`networking.md` §Wire/codec invariants)
 Both TypeScript and Luau ship it, through the generated `sdk/types/postretro.d.ts` and `postretro.d.luau`.
 
 ## Open questions
-- None.
+- **A swing's later victims.** A melee shot strikes on several ticks but draws one verdict, for its first declaration (`networking.md` §`shot_id`). That verdict cannot name the handover tick of a push on a later victim. Raised by `E16--melee`.

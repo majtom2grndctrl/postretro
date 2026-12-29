@@ -12,6 +12,9 @@ pub(crate) struct ShResidencyCounters {
     pub(crate) misses: u64,
     /// `misses` by cause; the buckets sum to it.
     pub(crate) miss_buckets: postretro_renderer::ShMissBuckets,
+    /// Episodes of a cluster only the mirror draws, as an optional demand: in
+    /// `misses`, its buckets and the last frame's gauge never.
+    pub(crate) mirror_misses: u64,
     /// Requests issued for a cluster evicted earlier in the level, whatever
     /// class requests it: a hysteresis-class read of a departing cluster
     /// counts as well as one the view or reach waits on.
@@ -34,7 +37,8 @@ pub(crate) struct ShResidencyCounters {
     pub(crate) budget_limited_drains: u64,
     /// Clusters the latest frame drew while not Sampleable, whatever their
     /// episode: a gauge in cluster-frames, where `misses` counts episodes.
-    /// Zero on a frame that counts no misses (full demand).
+    /// None that only an optional mirror draws. Zero on a frame that counts no
+    /// misses (full demand).
     pub(crate) last_frame_drawn_not_resident: u32,
 }
 

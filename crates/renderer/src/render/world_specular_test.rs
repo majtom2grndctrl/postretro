@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-use super::gpu_test_harness::{gpu_or_skip, wgsl_const_line, wgsl_function};
+use super::gpu_test_harness::{PipelineCtx, wgsl_const_line, wgsl_function};
 use super::world_specular_harness::{
     Case, EMPTY, FORWARD_WGSL, Face, Geometry, LATTICE, Light, MATERIAL_SHADING_WGSL, March,
     MaterialCase, MaterialObserve, MaterialPath, NO_OWNERS, PIXELS_PER_TEXEL, Style, TEXEL_TARGET,
@@ -67,7 +67,8 @@ fn two_faces(left: [u16; 4], right: [u16; 4]) -> [Face; 2] {
 
 #[test]
 fn owner_specular_lights_only_the_face_that_owns_the_light() {
-    let Some(ctx) = gpu_or_skip("owner_specular_lights_only_the_face_that_owns_the_light") else {
+    let Some(ctx) = PipelineCtx::or_skip("owner_specular_lights_only_the_face_that_owns_the_light")
+    else {
         return;
     };
     // Two point lights at the same spot over the shared edge, both in range of
@@ -99,7 +100,8 @@ fn owner_specular_lights_only_the_face_that_owns_the_light() {
 
 #[test]
 fn owner_specular_follows_the_baked_mask_of_its_channel() {
-    let Some(ctx) = gpu_or_skip("owner_specular_follows_the_baked_mask_of_its_channel") else {
+    let Some(ctx) = PipelineCtx::or_skip("owner_specular_follows_the_baked_mask_of_its_channel")
+    else {
         return;
     };
     let lights = [Light::point(WHITE)];
@@ -163,7 +165,8 @@ fn owner_specular_follows_the_baked_mask_of_its_channel() {
 
 #[test]
 fn owner_position_selects_its_own_channel_in_either_mask_group() {
-    let Some(ctx) = gpu_or_skip("owner_position_selects_its_own_channel_in_either_mask_group")
+    let Some(ctx) =
+        PipelineCtx::or_skip("owner_position_selects_its_own_channel_in_either_mask_group")
     else {
         return;
     };
@@ -235,7 +238,8 @@ fn owner_position_selects_its_own_channel_in_either_mask_group() {
 
 #[test]
 fn empty_owner_ends_the_entry_and_out_of_range_owner_adds_nothing() {
-    let Some(ctx) = gpu_or_skip("empty_owner_ends_the_entry_and_out_of_range_owner_adds_nothing")
+    let Some(ctx) =
+        PipelineCtx::or_skip("empty_owner_ends_the_entry_and_out_of_range_owner_adds_nothing")
     else {
         return;
     };
@@ -264,7 +268,8 @@ fn empty_owner_ends_the_entry_and_out_of_range_owner_adds_nothing() {
 
 #[test]
 fn sdf_specular_comes_only_from_the_fragment_selection() {
-    let Some(ctx) = gpu_or_skip("sdf_specular_comes_only_from_the_fragment_selection") else {
+    let Some(ctx) = PipelineCtx::or_skip("sdf_specular_comes_only_from_the_fragment_selection")
+    else {
         return;
     };
     let mut sdf_light = Light::point(BLUE);
@@ -317,9 +322,9 @@ fn sdf_specular_comes_only_from_the_fragment_selection() {
 // was.
 #[test]
 fn unreadable_owners_drop_static_specular_and_keep_sdf_specular_unchanged() {
-    let Some(ctx) =
-        gpu_or_skip("unreadable_owners_drop_static_specular_and_keep_sdf_specular_unchanged")
-    else {
+    let Some(ctx) = PipelineCtx::or_skip(
+        "unreadable_owners_drop_static_specular_and_keep_sdf_specular_unchanged",
+    ) else {
         return;
     };
     let mut sdf_light = Light::point(BLUE);
@@ -349,7 +354,8 @@ fn unreadable_owners_drop_static_specular_and_keep_sdf_specular_unchanged() {
 
 #[test]
 fn directional_owner_highlight_follows_its_aim_not_its_origin() {
-    let Some(ctx) = gpu_or_skip("directional_owner_highlight_follows_its_aim_not_its_origin")
+    let Some(ctx) =
+        PipelineCtx::or_skip("directional_owner_highlight_follows_its_aim_not_its_origin")
     else {
         return;
     };
@@ -418,7 +424,8 @@ fn directional_owner_highlight_follows_its_aim_not_its_origin() {
 // that origin gets — while an owned directional follows its aim.
 #[test]
 fn sdf_directional_specular_stays_keyed_on_its_origin() {
-    let Some(ctx) = gpu_or_skip("sdf_directional_specular_stays_keyed_on_its_origin") else {
+    let Some(ctx) = PipelineCtx::or_skip("sdf_directional_specular_stays_keyed_on_its_origin")
+    else {
         return;
     };
     let tilted = [0.6, -0.8, 0.0];
@@ -568,7 +575,8 @@ fn bits(value: [f32; 3]) -> [u32; 3] {
 
 #[test]
 fn pixel_specular_is_constant_inside_a_magnified_texel() {
-    let Some(ctx) = gpu_or_skip("pixel_specular_is_constant_inside_a_magnified_texel") else {
+    let Some(ctx) = PipelineCtx::or_skip("pixel_specular_is_constant_inside_a_magnified_texel")
+    else {
         return;
     };
     for (name, light) in [
@@ -615,7 +623,7 @@ fn pixel_specular_is_constant_inside_a_magnified_texel() {
 
 #[test]
 fn smooth_specular_varies_inside_a_magnified_texel() {
-    let Some(ctx) = gpu_or_skip("smooth_specular_varies_inside_a_magnified_texel") else {
+    let Some(ctx) = PipelineCtx::or_skip("smooth_specular_varies_inside_a_magnified_texel") else {
         return;
     };
     for (name, light) in [
@@ -633,7 +641,7 @@ fn smooth_specular_varies_inside_a_magnified_texel() {
 
 #[test]
 fn pixel_seam_band_lies_between_neighbouring_texels() {
-    let Some(ctx) = gpu_or_skip("pixel_seam_band_lies_between_neighbouring_texels") else {
+    let Some(ctx) = PipelineCtx::or_skip("pixel_seam_band_lies_between_neighbouring_texels") else {
         return;
     };
     let out = render_texels(
@@ -681,7 +689,8 @@ fn pixel_seam_band_lies_between_neighbouring_texels() {
 
 #[test]
 fn pixel_specular_holds_across_range_and_cone_boundaries() {
-    let Some(ctx) = gpu_or_skip("pixel_specular_holds_across_range_and_cone_boundaries") else {
+    let Some(ctx) = PipelineCtx::or_skip("pixel_specular_holds_across_range_and_cone_boundaries")
+    else {
         return;
     };
     for (name, light) in [("range", ranged_light()), ("cone", spot_light())] {
@@ -709,7 +718,8 @@ fn pixel_specular_holds_across_range_and_cone_boundaries() {
 
 #[test]
 fn pixel_point_anchors_on_the_fragment_uv_under_a_march() {
-    let Some(ctx) = gpu_or_skip("pixel_point_anchors_on_the_fragment_uv_under_a_march") else {
+    let Some(ctx) = PipelineCtx::or_skip("pixel_point_anchors_on_the_fragment_uv_under_a_march")
+    else {
         return;
     };
     let lights = [flank_light()];
@@ -767,7 +777,8 @@ fn pixel_point_anchors_on_the_fragment_uv_under_a_march() {
 
 #[test]
 fn pixel_specular_scales_by_each_fragments_own_visibility() {
-    let Some(ctx) = gpu_or_skip("pixel_specular_scales_by_each_fragments_own_visibility") else {
+    let Some(ctx) = PipelineCtx::or_skip("pixel_specular_scales_by_each_fragments_own_visibility")
+    else {
         return;
     };
     let sdf_light = Light {
@@ -816,7 +827,8 @@ fn pixel_specular_scales_by_each_fragments_own_visibility() {
 
 #[test]
 fn degenerate_jacobian_specular_matches_the_per_pixel_evaluation() {
-    let Some(ctx) = gpu_or_skip("degenerate_jacobian_specular_matches_the_per_pixel_evaluation")
+    let Some(ctx) =
+        PipelineCtx::or_skip("degenerate_jacobian_specular_matches_the_per_pixel_evaluation")
     else {
         return;
     };
@@ -852,7 +864,8 @@ fn degenerate_jacobian_specular_matches_the_per_pixel_evaluation() {
 
 #[test]
 fn smooth_specular_matches_the_frozen_pre_change_function() {
-    let Some(ctx) = gpu_or_skip("smooth_specular_matches_the_frozen_pre_change_function") else {
+    let Some(ctx) = PipelineCtx::or_skip("smooth_specular_matches_the_frozen_pre_change_function")
+    else {
         return;
     };
     let sdf_light = Light {
@@ -1152,7 +1165,7 @@ fn smoothness_byte(tx: u32, ty: u32) -> u8 {
 fn sharpness_decode_matches_the_cpu_reference() {
     use super::specular_slot_fixtures::{SlotFormat, white_material};
     use postretro_render_cpu::specular_texel::texel_exponent;
-    let Some(ctx) = gpu_or_skip("sharpness_decode_matches_the_cpu_reference") else {
+    let Some(ctx) = PipelineCtx::or_skip("sharpness_decode_matches_the_cpu_reference") else {
         return;
     };
     let material = white_material(&ctx, LATTICE, SlotFormat::Rgba8, &|tx, ty| {
@@ -1275,7 +1288,7 @@ fn assert_rgb_close(actual: [f32; 4], expected: [f32; 3], what: &str) {
 fn tint_mix_matches_the_cpu_reference() {
     use super::specular_slot_fixtures::{SlotFormat, material_textures};
     use postretro_render_cpu::specular_texel::{tint_amount, tint_color};
-    let Some(ctx) = gpu_or_skip("tint_mix_matches_the_cpu_reference") else {
+    let Some(ctx) = PipelineCtx::or_skip("tint_mix_matches_the_cpu_reference") else {
         return;
     };
     let material = material_textures(
@@ -1395,7 +1408,9 @@ fn varied_albedo(tx: u32, ty: u32) -> [u8; 4] {
 #[test]
 fn untinted_specular_matches_the_frozen_pre_change_function() {
     use super::specular_slot_fixtures::{SlotFormat, material_textures};
-    let Some(ctx) = gpu_or_skip("untinted_specular_matches_the_frozen_pre_change_function") else {
+    let Some(ctx) =
+        PipelineCtx::or_skip("untinted_specular_matches_the_frozen_pre_change_function")
+    else {
         return;
     };
     let lights = material_lights();
@@ -1474,7 +1489,7 @@ fn untinted_specular_matches_the_frozen_pre_change_function() {
 #[test]
 fn diffuse_is_identical_with_and_without_tint() {
     use super::specular_slot_fixtures::{SlotFormat, material_textures};
-    let Some(ctx) = gpu_or_skip("diffuse_is_identical_with_and_without_tint") else {
+    let Some(ctx) = PipelineCtx::or_skip("diffuse_is_identical_with_and_without_tint") else {
         return;
     };
     let lights = material_lights();
@@ -1540,7 +1555,8 @@ fn diffuse_is_identical_with_and_without_tint() {
 #[test]
 fn marker_slots_keep_their_meaning_through_filtering() {
     use super::specular_slot_fixtures::{SlotFormat, white_material};
-    let Some(ctx) = gpu_or_skip("marker_slots_keep_their_meaning_through_filtering") else {
+    let Some(ctx) = PipelineCtx::or_skip("marker_slots_keep_their_meaning_through_filtering")
+    else {
         return;
     };
     let lights = material_lights();
@@ -1594,7 +1610,7 @@ fn marker_slots_keep_their_meaning_through_filtering() {
 #[test]
 fn narrow_specular_slots_shade_in_raw_albedo() {
     use super::specular_slot_fixtures::{SlotFormat, material_textures};
-    let Some(ctx) = gpu_or_skip("narrow_specular_slots_shade_in_raw_albedo") else {
+    let Some(ctx) = PipelineCtx::or_skip("narrow_specular_slots_shade_in_raw_albedo") else {
         return;
     };
     let lights = material_lights();
@@ -1659,7 +1675,7 @@ fn narrow_specular_slots_shade_in_raw_albedo() {
 fn tint_only_bundles_shade_at_each_prefix_exponent() {
     use super::specular_slot_fixtures::{SlotFormat, white_material};
     use postretro_render_data::material::Material;
-    let Some(ctx) = gpu_or_skip("tint_only_bundles_shade_at_each_prefix_exponent") else {
+    let Some(ctx) = PipelineCtx::or_skip("tint_only_bundles_shade_at_each_prefix_exponent") else {
         return;
     };
     // One `_t`-only bundle's bytes, as the content-addressed sidecar two

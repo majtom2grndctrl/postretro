@@ -190,6 +190,21 @@ impl ProbeResidencyController {
         self.full_demand = full_demand;
     }
 
+    /// Starts on the cell an earlier controller of the level held, for a caller
+    /// that keeps none from view to view. Only a view with no camera cell of its
+    /// own reads it.
+    #[cfg(any(test, feature = "capture"))]
+    pub(crate) fn hold_cell(&mut self, cell: Option<u32>, lead: u32) {
+        self.key = cell.map(|cell| (Some(cell), lead, DrawnDemand::Held));
+    }
+
+    /// The cell whose id-51 set is in force; `None` before any camera cell with
+    /// a set.
+    #[cfg(any(test, feature = "capture"))]
+    pub(crate) fn held_cell(&self) -> Option<u32> {
+        self.key.and_then(|(cell, _, _)| cell)
+    }
+
     /// Applies one frame. Demand recomputes only when the cell whose id-51
     /// set is in force, L, the path's drawn rule or the main view's drawn
     /// cells change; time alone moves only hysteresis, which runs from when

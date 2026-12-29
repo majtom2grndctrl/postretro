@@ -97,6 +97,7 @@ impl Peer {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action,
+                weapon_mode: 0,
                 components,
             }
         } else {
@@ -115,6 +116,7 @@ impl Peer {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action,
+                weapon_mode: 0,
                 components,
             }
         };
@@ -208,6 +210,7 @@ impl Told {
         self.server.ingest_tick(vec![EntitySnapshot {
             active_weapon_archetype: Some(weapon.to_owned()),
             weapon_action: action,
+            weapon_mode: 0,
             ..EntitySnapshot::unowned(PAWN.0, vec![transform(), movement_on(ground)])
         }]);
     }

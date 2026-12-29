@@ -120,6 +120,7 @@ impl Host {
     ) -> Self {
         let mut owner = player(weapon_speed);
         owner.inventory = Some(InventoryDescriptor {
+            quick_melee: Default::default(),
             loadout: weapons
                 .iter()
                 .map(|weapon| weapon.canonical_name.clone().unwrap())
@@ -192,12 +193,9 @@ impl Host {
             0.0,
             (0.0, 0.0),
             &mut ProgressTracker::new(),
-            |registry: &mut EntityRegistry,
-             dt,
-             inputs: AiTickInputs<'_>,
-             host: &mut SimAiHost<'_>| {
+            |registry: &mut EntityRegistry, dt, step: AiStep<'_>, host: &mut SimAiHost<'_>| {
                 mid_tick(registry);
-                run_ai(registry, dt, inputs, host)
+                run_ai(registry, dt, step, host)
             },
             &[],
             &mut MoverTickStateTable::default(),
@@ -334,7 +332,7 @@ impl Host {
 /// Names the signature the runner's closure is inferred from.
 fn ai_stage<R, F>(run: F) -> F
 where
-    F: FnMut(&mut EntityRegistry, f32, AiTickInputs<'_>, &mut SimAiHost<'_>) -> R,
+    F: FnMut(&mut EntityRegistry, f32, AiStep<'_>, &mut SimAiHost<'_>) -> R,
 {
     run
 }
@@ -800,6 +798,7 @@ fn an_action_in_flight_across_a_hot_reload_keeps_its_end_tick() {
     let edit = |host: &Host| {
         let mut edited = player(speeds(Some(lit(4.0)), Some(lit(2.0))));
         edited.inventory = Some(InventoryDescriptor {
+            quick_melee: Default::default(),
             loadout: vec!["rifle".to_string(), "shotgun".to_string()],
         });
         hot_reload(&host.ctx, edited);

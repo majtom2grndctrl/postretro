@@ -19,6 +19,7 @@ mod model_cache;
 mod model_key;
 mod model_prediction;
 mod products;
+mod seam_load;
 mod stages;
 mod tasks;
 mod upload;
@@ -69,6 +70,7 @@ pub(crate) use products::{
     PrepTimings, PreparedGpuLevel, PreparedLevel, PreparedModel, PreparedModels,
     PreparedPresentation,
 };
+pub(crate) use seam_load::SeamLoad;
 #[cfg(test)]
 pub(crate) use stages::start_level_load_stages;
 pub(crate) use stages::{BundleSet, LevelBundle, LevelLoadStages, LoadRetirement};
@@ -175,6 +177,11 @@ impl LevelPrep {
     pub(crate) fn cancel_in_place(&self) {
         self.shared.cancel();
         self.group.cancel_in_place();
+    }
+
+    /// What a load through a seam told of itself, once it has.
+    pub(crate) fn seam_load(&self) -> Option<Arc<SeamLoad>> {
+        self.shared.seam_load()
     }
 
     /// Whether the parse returned an accepting verdict. Tests only: an owner

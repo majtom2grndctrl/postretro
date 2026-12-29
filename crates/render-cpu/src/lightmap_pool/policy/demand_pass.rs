@@ -170,12 +170,9 @@ impl LightmapPoolModel {
     /// Hold room for `item` from free space, or stamp it tried, at the back
     /// of the tried queue, to wait for a free.
     fn try_room(&mut self, kind: PoolKind, item: u32) {
-        let cancel = self.plan_state.cancel.as_deref();
-        let pool = &mut self.pools[kind];
-        let (width, height) = pool.alloc_extent(item);
-        match pool.allocate_in_layers(width, height, cancel) {
+        match self.allocate_item(kind, item) {
             Some(slot) => self.reserve(kind, item, slot),
-            None => pool.roomless.mark_tried(item),
+            None => self.pools[kind].roomless.mark_tried(item),
         }
     }
 

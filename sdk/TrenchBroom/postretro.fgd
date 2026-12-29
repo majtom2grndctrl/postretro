@@ -257,8 +257,9 @@
 
 // Dynamic-tier lights. The primary lighting split is bake participation: these
 // lights bake into NOTHING (no lightmap, no SH) and are evaluated entirely at
-// runtime, rationed by the 96-slot shadow-map pool. Static baked lights can also
-// be compiler-selected for entity-shadow promotion when moving receivers enter
+// runtime, with shadow maps for at most 48 spots and 6 points at once. The rest
+// light without shadows, and such a spot shows no beam in fog. Static baked
+// lights can also be compiler-selected for entity-shadow promotion when moving receivers enter
 // their influence; dynamic lights remain the authored path for script-driven
 // (gameplay) intensity/color — a script curve can't be baked.
 //
@@ -332,19 +333,9 @@
     = billboard_emitter : "Billboard Particle Emitter"
 [
     origin(origin)
-    rate(float) : "Particles per second (0 = dormant)" : "6.0"
-    lifetime(float) : "Particle lifetime (seconds)" : "3.0"
-    spread(float) : "Cone half-angle in radians" : "0.4"
-    buoyancy(float) : "Buoyancy (-1=falls, 0=floats, >0=rises)" : "0.2"
-    drag(float) : "Velocity damping per second" : "0.8"
-    sprite(string) : "Sprite sheet collection name" : "smoke"
-    initial_velocity_x(float) : "Initial velocity X" : "0.0"
-    initial_velocity_y(float) : "Initial velocity Y" : "0.8"
-    initial_velocity_z(float) : "Initial velocity Z" : "0.0"
-    color_r(float) : "Tint R (linear, 0-1)" : "1.0"
-    color_g(float) : "Tint G (linear, 0-1)" : "1.0"
-    color_b(float) : "Tint B (linear, 0-1)" : "1.0"
-    spin_rate(float) : "Spin rate (radians/sec)" : "0.0"
+    particles(string) : "Particle effect, by the name its defineParticles gives it. Empty draws nothing" : ""
+    rate_scale(float) : "Multiplies the effect's rates (1 = as authored, 0 = stopped, at most 1000)" : "1"
+    angles(angles) : "Turn (pitch yaw roll, degrees). Particles leave by the entity's top" : "0 0 0"
 ]
 
 // Static skinned-model prop. At level load the engine spawns one entity per
@@ -557,6 +548,15 @@
     ]
     on_arrive(string) : "Reaction on arrival" : "" : "Reaction the destination seam fires once per arriving player."
     _tags(string) : "Space-delimited tags" : ""
+]
+
+// Seam-prefetch brushwork is a non-solid union marking where a seamless seam starts
+// loading its next map. It replaces the region the compiler works out by itself.
+@SolidClass base(MapLabel)
+    color(250 210 120)
+    = level_seam_prefetch : "Seam prefetch region (where a seamless seam starts loading)"
+[
+    seam(string) : "Seam name" : "" : "Required. The `name` of one seamless level_seam in this map; one region per seam."
 ]
 
 // Ghost-link brushwork is a non-solid union over one room copy; while armed, its

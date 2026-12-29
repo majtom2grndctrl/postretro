@@ -1,5 +1,6 @@
 //! World-install stages of the model sweep's CPU half: table resets and mount
-//! checks, the distinct model list, and each mesh entity's clip and zone bindings.
+//! checks, the distinct model list, each mesh entity's clip and zone bindings, and
+//! the strikes the models' clips time.
 //! See: context/lib/boot_sequence.md §3
 
 use super::lifecycle_model_sweep::ModelSweep;
@@ -93,5 +94,14 @@ pub(super) fn bind_models(handles: &mut WorldInstallHandles<'_>, state: &WorldIn
     crate::warn_unknown_zone_multipliers(
         &script_ctx.data_registry.borrow().entities,
         handles.hit_zone_store,
+    );
+}
+
+/// Time every strike by the clips just installed. Whatever ran since the last
+/// level was timed without any.
+pub(super) fn time_strikes(handles: &WorldInstallHandles<'_>) {
+    postretro_sim::sim::strike_timings::install_strike_timings(
+        handles.script_ctx,
+        Some(handles.hit_zone_store),
     );
 }

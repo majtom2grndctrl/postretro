@@ -446,13 +446,7 @@ fn npc_equipment_runtime_release_whiffed_while_switching_starts_cooldown_when_le
             ("retreat", act("idle", None)),
         ],
         vec![("fire", vec![exit])],
-        vec![(
-            RELEASE,
-            AttackParams {
-                weapon: Some(FIRST.to_string()),
-                ..contact_attack(1000.0)
-            },
-        )],
+        vec![(RELEASE, crate::weapon_attack(FIRST))],
     );
     let (mut scene, enemy) = switch_scene(&graph, &[("hit", 0.3)], 50, 50, false);
     scene.enter(enemy, "fire");

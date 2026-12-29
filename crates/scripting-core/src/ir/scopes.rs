@@ -1002,6 +1002,7 @@ mod tests {
             stamp: None,
             producer: crate::components::health::DamageProducer::InTick,
             point: None,
+            facing: Default::default(),
         }
     }
 

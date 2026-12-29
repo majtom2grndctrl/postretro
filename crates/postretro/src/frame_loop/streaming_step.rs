@@ -16,6 +16,9 @@ use crate::session::level_streaming::{
 pub(super) struct StreamingStepInputs<'a, 'stages> {
     pub(super) streaming: &'a mut SessionStreaming,
     pub(super) level: Option<&'a LevelWorld>,
+    /// The cells only the mirror shows are an optional demand
+    /// (`SeamPools::at_window_size`).
+    pub(super) mirror_is_optional: bool,
     pub(super) renderer: &'a mut Renderer,
     pub(super) scene: BeforeDraws<'a>,
     pub(super) cpu_timer: &'a mut cpu_timing::CpuFrameTimer,
@@ -33,6 +36,7 @@ pub(super) fn run_streaming_step(inputs: StreamingStepInputs<'_, '_>) -> Result<
     let StreamingStepInputs {
         streaming,
         level,
+        mirror_is_optional,
         renderer,
         scene,
         cpu_timer,
@@ -52,7 +56,8 @@ pub(super) fn run_streaming_step(inputs: StreamingStepInputs<'_, '_>) -> Result<
                 .active_level_set()
                 .context("[Streaming] no level set holds the running level")?,
             level,
-            view: StreamingView::of(scene.planar, scene.visible),
+            view: StreamingView::of(scene.planar, scene.visible)
+                .with_optional_mirror(mirror_is_optional),
             settling: false,
         }),
         None => None,

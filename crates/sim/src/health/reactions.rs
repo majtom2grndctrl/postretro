@@ -125,6 +125,7 @@ pub fn dispatch(
                 zone: None,
                 producer: DamageProducer::AppDrain,
                 point: None,
+                facing: Default::default(),
                 attacker_life: None,
                 status: None,
                 damage_scale: 1.0,

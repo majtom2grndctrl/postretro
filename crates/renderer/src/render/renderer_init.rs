@@ -168,6 +168,7 @@ impl Renderer {
             last_acquire_nanos: None,
             sh_withdrawn: Vec::new(),
             streaming_spend: super::streaming_spend::StreamingSpend::default(),
+            fit_guard: super::fit_guard::FitGuard::default(),
             cpu_frame: std::rc::Rc::default(),
             drain_cpu: std::rc::Rc::default(),
             has_multi_draw_indirect,
@@ -178,6 +179,7 @@ impl Renderer {
             fluid_reflection_style: Default::default(),
             ghost_transparency: Default::default(),
             specular_style: Default::default(),
+            sprite_pixels_per_meter: postretro_render_cpu::smoke::DEFAULT_PIXELS_PER_METER,
             // High until the app applies the player's option, which it does
             // before full init.
             reflection_quality: Default::default(),
@@ -204,8 +206,14 @@ impl Renderer {
         )
     }
 
-    /// `new_offscreen` whose install-pipeline build waits, on the upload
-    /// thread, until the returned handle is released or dropped. Tests hold
+    /// `new_offscreen` on [`test_instance_from_env`].
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn new_offscreen_for_test(capture_width: u32, capture_height: u32) -> Result<Self> {
+        Self::new_offscreen_on(&test_instance_from_env()?, capture_width, capture_height)
+    }
+
+    /// `new_offscreen_for_test` whose install-pipeline build waits, on the
+    /// upload thread, until the returned handle is released or dropped. Tests hold
     /// it to observe the renderer while the build is in flight.
     #[cfg(any(test, feature = "test-seams"))]
     pub fn new_offscreen_holding_pipeline_build(
@@ -215,7 +223,7 @@ impl Renderer {
         let gate = super::install_pipelines::PipelineBuildGate::default();
         let release = gate.release_handle();
         let renderer = Self::new_offscreen_with_gate(
-            &offscreen_instance_from_env()?,
+            &test_instance_from_env()?,
             capture_width,
             capture_height,
             Some(gate),
@@ -308,6 +316,7 @@ impl Renderer {
             last_acquire_nanos: None,
             sh_withdrawn: Vec::new(),
             streaming_spend: super::streaming_spend::StreamingSpend::default(),
+            fit_guard: super::fit_guard::FitGuard::default(),
             cpu_frame: std::rc::Rc::default(),
             drain_cpu: std::rc::Rc::default(),
             has_multi_draw_indirect,
@@ -322,6 +331,7 @@ impl Renderer {
             // Capture loads no manifest: pixel-style highlights until its
             // scene's `specular_style` says otherwise.
             specular_style: Default::default(),
+            sprite_pixels_per_meter: postretro_render_cpu::smoke::DEFAULT_PIXELS_PER_METER,
             // Capture has no player: the default tier, high, which the fluid
             // pass was built at.
             reflection_quality: Default::default(),
@@ -441,6 +451,20 @@ fn offscreen_instance_from_env() -> Result<wgpu::Instance> {
     Ok(wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends,
         flags: renderer_instance_flags_from_env(),
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    }))
+}
+
+/// [`offscreen_instance_from_env`] without shader debug info, which no test
+/// reads. Writing it counts each shader statement's line from the top of its
+/// source, about a third of the time a debug build takes to make a renderer. On
+/// Vulkan the flag also routes the driver layers' messages to the log; wgpu's own
+/// validation stays on.
+#[cfg(any(test, feature = "test-seams"))]
+fn test_instance_from_env() -> Result<wgpu::Instance> {
+    Ok(wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: renderer_backends_from_env()?,
+        flags: renderer_instance_flags_from_env() - wgpu::InstanceFlags::DEBUG,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     }))
 }

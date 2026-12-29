@@ -563,13 +563,13 @@ mod tests {
     use glam::Quat;
     use postretro_entities::components::agent::AgentComponent;
     use postretro_entities::components::brain::BrainComponent;
-    use postretro_entities::components::health::HealthComponent;
+    use postretro_entities::components::health::{HealthComponent, Hitbox};
     use postretro_entities::components::light::LightComponent;
     use postretro_entities::components::player_movement::PlayerMovementComponent;
     use postretro_entities::provenance::DescriptorProvenance;
     use postretro_scripting_core::data_descriptors::{
-        ActionVerb, AirParams, AttackParams, BehaviorActivityDescriptor, CapsuleParams,
-        EntityTypeDescriptor, FallParams, GroundParams, LightDescriptor, MotionVerb, NamedReaction,
+        ActionVerb, AirParams, BehaviorActivityDescriptor, CapsuleParams, EntityTypeDescriptor,
+        FallParams, GroundParams, LightDescriptor, MotionVerb, NamedReaction,
         PlayerMovementDescriptor, ProgressDescriptor, ReactionDescriptor, SlopeParams, SpeedParams,
     };
     use postretro_scripting_core::data_registry::DataRegistry;
@@ -701,7 +701,10 @@ mod tests {
                 HealthComponent {
                     max: 100.0,
                     current: 100.0,
-                    hitbox: None,
+                    hitbox: Some(Hitbox {
+                        half_extents: Vec3::new(0.3, 0.9, 0.3),
+                        offset: Vec3::ZERO,
+                    }),
                     death_handled: false,
                     pending_kill_credit: None,
                     zone_multipliers: Default::default(),
@@ -1055,19 +1058,9 @@ mod tests {
             .expect("behavior enemy fixture declares a graph");
         behavior.attacks.insert(
             "slam".to_string(),
-            AttackParams {
-                sound: None,
-                weapon: None,
-                damage: Some(12.0),
-                max_range: Some(2.0),
-                cooldown_ms: Some(0.0),
-                engagement_radius: None,
-                standoff_distance: None,
-                queue_range: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
-            },
+            crate::scripting::builtins::data_archetype_test_fixtures::body_strike_attack(
+                12.0, 2.0, 0.0,
+            ),
         );
         behavior
             .envelope

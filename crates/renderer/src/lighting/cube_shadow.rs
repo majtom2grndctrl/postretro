@@ -29,8 +29,8 @@ pub const CUBE_NEAR_CLIP: f32 = 0.1;
 /// VRAM justification: a `Depth32Float` cube-array is
 /// `CUBE_FACE_RESOLUTION² × 4 B × 6 faces × CUBE_COUNT`.
 /// At 512² / 6 slots that is `512*512*4*6*6` = 36 MiB — within the budget left
-/// after the 96-slot spot pool (96 × 1024² × 4 B = 384 MiB) and the lightmap
-/// atlases. Six concurrent entity-shadow-casting point lights is generous for a
+/// after the spot pool (`DEFAULT_SPOT_SHADOW_SLOTS`) and the lightmap atlases.
+/// Six concurrent entity-shadow-casting point lights is generous for a
 /// retro-FPS combat arena once PVS + influence ranking have culled the set, and
 /// the lower angular detail of omni faces tolerates the 512² resolution.
 pub const CUBE_COUNT: usize = 6;

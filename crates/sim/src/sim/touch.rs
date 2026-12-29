@@ -22,11 +22,14 @@ use crate::collision::moving::CombinedCollisionWorld;
 use crate::scripting::builtins::data_archetype::{
     descriptor_mesh_component_with_equipment, find_descriptor,
 };
-use crate::scripting::builtins::wieldable_inventory::{acquire_wieldable, release_wieldable};
+use crate::scripting::builtins::wieldable_inventory::{
+    acquire_wieldable, release_wieldable, settle_picked_up,
+};
 use crate::sim::weapon_stage::transition_to_idle;
 use crate::trigger_system::{
     AuthoritativePlayer, PlayerId, canonical_player_capsules, range_distance,
 };
+use crate::weapon::quick_melee::cut_quick_melee;
 
 /// Policy inputs computed for every overlapping player/item pair.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -284,6 +287,7 @@ impl TouchSystem {
             }
         }
 
+        settle_picked_up(registry, descriptors);
         tick_events.repointed_pawns.extend(repointed);
         tick_events.repointed_pawns.sort_unstable();
         tick_events.repointed_pawns.dedup();
@@ -368,6 +372,7 @@ impl TouchSystem {
             if release_wieldable(registry, pawn, active_slot) != Some(item) {
                 continue;
             }
+            cut_quick_melee(registry, pawn);
 
             let mut item_transform = *registry
                 .get_component::<Transform>(item)
@@ -760,8 +765,10 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {
                 ammo_type: "cells".to_string(),
@@ -909,8 +916,10 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                quick_melee: Default::default(),
                 clips: None,
                 glow: None,
+                impact: None,
                 muzzle_offset: None,
                 resource: Some(WeaponResource::Ammo(AmmoResource {
                     ammo_type: "cells".to_string(),
@@ -1641,6 +1650,7 @@ mod tests {
                     due_tick: 20,
                     charge: 0.5,
                     mode: None,
+                    strike: None,
                 };
                 weapon.state = if charging {
                     WieldableState::Charging(cursor)
@@ -2891,6 +2901,7 @@ mod tests {
             due_tick: 20,
             charge: 1.0,
             mode: None,
+            strike: None,
         };
         before.state = WieldableState::Executing(cursor);
         before.cooldown_remaining_ms = 87.0;

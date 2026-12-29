@@ -60,7 +60,7 @@ durable form, not a compromise.
 | **Attribution is modder-owned.** | Each damage application carries a modder-controlled **source id**. The engine keeps a bounded per-target ledger keyed by it. The mod's policy picks credit from pre-reduced facts. Granularity (per-weapon, per-element, per-player) is whatever the mod stamps. |
 | **Declare, don't drive.** | Handlers, filters, and reward math are data declared at load. The VM drops. Rust evaluates the policy each time the event fires. No live script in the combat loop. |
 | **Compute over the scope, write the store.** | A computed policy is behavior-IR bound to a `CombatScope` (the event's facts) reading and writing the mod state store. Reuses the shipped IR substrate; the combat event is a new binding scope, not a new evaluator. |
-| **Resources are engine-owned; currencies are mod-owned.** | Mod currencies (XP, score, meters, combo) are mod store slots, freely written. Core resources (health, ammo, armor) are engine-owned and readonly to scripts — granting them flows through a blessed chokepoint, the inverse of `applyDamage`. |
+| **Carried counts are engine-owned; progress is mod-owned.** | Progress (XP, score, meters, combo) and facts about the world are mod store slots, freely written. Anything a player carries and spends (health, ammo, armor, cash) is engine-owned and readonly to scripts — granting them flows through a blessed chokepoint, the inverse of `applyDamage`. |
 | **Kill is sweep-authoritative.** | The kill moment fires once, from the death sweep, for every confirmed death including hit-less ones (DoT, environmental, deferred-despawn). It is never derived from a co-located hit. |
 
 ---

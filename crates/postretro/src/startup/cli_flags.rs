@@ -22,6 +22,7 @@ pub(crate) const WINDOWED_FLAG: &str = "--windowed";
 pub(crate) const POOL_SEED_FLAG: &str = "--pool-seed";
 pub(crate) const HEADLESS_FLAG: &str = "--headless";
 pub(crate) const CAPTURE_FLAG: &str = "--capture";
+pub(crate) const FFMPEG_FLAG: &str = "--ffmpeg";
 pub(crate) const OBSERVE_LIVE_FLAG: &str = "--observe-live";
 /// Retired: refused by name with a pointer to `--mod`, so it stays registered
 /// (hidden from help) to reach that message instead of the unknown-flag one.
@@ -202,6 +203,12 @@ pub(crate) static FLAGS: &[FlagSpec] = &[
         Value::Required("SCENE"),
         "capture",
         "Render a capture scene spec offscreen and exit; no window opens.",
+    ),
+    gated(
+        FFMPEG_FLAG,
+        Value::Required("PATH"),
+        "capture",
+        "The ffmpeg program that encodes a runspec's video. Default: the ffmpeg on PATH.",
     ),
     gated(
         OBSERVE_LIVE_FLAG,

@@ -1,6 +1,6 @@
 # Body spacing — design contract
 
-Players and living NPCs keep a minimum distance, and character meshes dissolve just before the camera would cut into them. The outcome that matters: the camera never shows the inside of a model. Melee (`drafts/E16--melee/`) builds on the distance set here.
+Players and living NPCs keep a minimum distance, and character meshes dissolve just before the camera would cut into them. The outcome that matters: the camera never shows the inside of a model. Melee (`done/E16--melee/`) builds on the distance set here.
 
 Read at `a0228ea2`.
 

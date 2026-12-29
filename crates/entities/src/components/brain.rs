@@ -34,13 +34,18 @@ use postretro_foundation::{
 
 use super::mesh::MeshComponent;
 
+mod attack_pace;
 mod attack_turns;
+mod attack_underway;
 mod awareness;
 mod clip_clock;
+mod letting_go;
+pub use attack_pace::AttackPace;
 pub use attack_turns::{
     AttackPoolId, AttackTokenId, AttackTurnState, HeldTurn, MAX_ATTACK_DRAWS, MAX_HELD_TURNS,
     MAX_UNDRAWN_TURNS, ResolvedDraw, ResolvedDraws, TurnRequest, WaitClock,
 };
+pub use attack_underway::{AttackUnderway, PathAttack, SeatedPath};
 pub use awareness::{
     AWARENESS_FULL_EPSILON, AWARENESS_METER_CAPACITY, AwarenessCheck, AwarenessMeter,
     AwarenessMeters,
@@ -302,6 +307,10 @@ pub struct BrainComponent {
     /// a restored brain holds nothing and arbitrates from scratch.
     #[serde(skip)]
     pub attack_turns: AttackTurnState,
+    /// The attack speed the strike under way runs at, from its release to the
+    /// end of its recover.
+    #[serde(skip)]
+    pub attack_pace: Option<AttackPace>,
     /// The `ai_attack_pool` this enemy takes turns in, assigned by a pool's
     /// start or a tagged spawn's join and cleared by its stop. `None` is the
     /// default pool. Serialized: a restored enemy keeps its assignment rather
@@ -315,14 +324,16 @@ pub struct BrainComponent {
     /// so absent values default open.
     #[serde(default = "default_aggro_armed")]
     pub aggro_armed: bool,
-    /// The aggro gate closed since this brain last ran. Set by
-    /// [`Self::set_aggro_armed`]`(false)` and cleared by the AI at the brain's
-    /// next run, which stands it down as a closed gate does (target, combat
-    /// slot and turns dropped, path reseated to `initial`) even when the gate
-    /// has reopened by then. Until that run a hit is still judged against the
-    /// target it holds. Old serialized brains carry no pending close.
+    /// The aggro gate closed and this brain has yet to stand down for it. Set by
+    /// [`Self::set_aggro_armed`]`(false)`. The brain's next run stands it down
+    /// (target, combat slot and turns dropped, path reseated to `initial`) and
+    /// clears this, even when the gate has reopened by then. A swing begun while
+    /// the gate was open is committed: the brain finishes it first, starting
+    /// nothing else, and the first run after it stands down instead. Until then
+    /// a hit is still judged against the target it holds. Old serialized brains
+    /// carry no pending close.
     #[serde(default)]
-    pub aggro_closed_since_run: bool,
+    pub stand_down_due: bool,
     /// Cached nav-path verdict for the selected target. It is recomputed on
     /// acquisition-due ticks and deliberately omitted from serialized brain
     /// state so a restored brain never trusts a path query from an older map
@@ -413,8 +424,8 @@ pub struct BrainComponent {
     pub attacks_held_in_activity: [u32; MAX_BEHAVIOR_NESTING_DEPTH],
     /// The holds of attacks with no clip moment, one per attack: which depths
     /// have already counted it, so a hold lasting many ticks counts once at
-    /// each depth. An attack's own launched shot or landed contact strike ends
-    /// its hold; a depth's entry and exit clear that depth for every hold.
+    /// each depth. An attack's own launched shot or started swing ends its
+    /// hold; a depth's entry and exit clear that depth for every hold.
     /// Another attack's shot or strike, or another attack becoming held, leaves
     /// a hold running.
     /// A held attack is one the graph names, so the list stays that short; an
@@ -525,10 +536,11 @@ impl BrainComponent {
             clip_clock: ClipClock::default(),
             engaged_motion: EngagedMotionMemory::None,
             leap_spot: None,
+            attack_pace: None,
             attack_turns: AttackTurnState::default(),
             attack_pool: None,
             aggro_armed: true,
-            aggro_closed_since_run: false,
+            stand_down_due: false,
             target_reachable: false,
             acquired_target: None,
             acquired_target_life: 0,
@@ -825,76 +837,21 @@ impl BrainComponent {
     /// Open or close the aggro gate. Closing it empties every awareness
     /// meter at the close itself, even if it reopens before the NPC next
     /// runs: the next sighting of anyone is a first sighting. A close also
-    /// latches [`Self::aggro_closed_since_run`], so the NPC's next run stands
-    /// it down even when the gate has reopened by then.
+    /// latches [`Self::stand_down_due`], so the NPC stands down even when the
+    /// gate has reopened by its next run.
     pub fn set_aggro_armed(&mut self, armed: bool) {
         if !armed {
             self.awareness.empty();
-            self.aggro_closed_since_run = true;
+            self.stand_down_due = true;
         }
         self.aggro_armed = armed;
     }
 
-    /// The closed gate's stand-down, for a run that finds the gate reopened
-    /// since a close it has not yet run under: the target, its retaliation
-    /// mark and combat slot drop, every turn, request and wait clock ends,
-    /// and the path reseats to `initial`. Returns whether the path moved.
-    pub fn stand_down_closed_gate(&mut self) -> bool {
-        self.acquired_target = None;
-        self.acquired_target_life = 0;
-        self.retaliation_acquired_target = None;
-        self.combat_slot = None;
-        self.combat_slot_hold_ticks = 0;
-        self.beyond_tactical_range = false;
-        self.attack_turns.clear();
-        !self.is_seated_at_initial() && self.reseat_to_initial()
-    }
-
-    /// The respawn drop: forget what this NPC keeps about every pawn that
-    /// respawned since it was stamped. `life_of` gives a pawn's life counter
-    /// now, `None` for an entity that is no pawn. A target lost this way
-    /// frees its combat slot and retaliation mark; turns on the pawn end
-    /// (arbitration records their refresh and stops a burst on them); the
-    /// wait clock and request on it clear; its ledger entry and meter go, so
-    /// it is noticed again through a fresh fill. Returns whether the target
-    /// dropped.
-    pub fn drop_respawned(&mut self, life_of: impl Fn(EntityId) -> Option<u32>) -> bool {
-        let stale = |pawn: EntityId, life: u32| life_of(pawn).is_some_and(|now| now != life);
-        let target_dropped = self
-            .acquired_target
-            .is_some_and(|target| stale(target, self.acquired_target_life));
-        if target_dropped {
-            self.acquired_target = None;
-            self.acquired_target_life = 0;
-            self.retaliation_acquired_target = None;
-            self.combat_slot = None;
-            self.combat_slot_hold_ticks = 0;
-            self.beyond_tactical_range = false;
-        }
-        self.attack_turns
-            .retain_held(|turn| !stale(turn.target, turn.target_life));
-        if self
-            .attack_turns
-            .wait
-            .is_some_and(|wait| stale(wait.target, wait.target_life))
-        {
-            self.attack_turns.wait = None;
-        }
-        if self
-            .attack_turns
-            .request
-            .is_some_and(|request| stale(request.target, request.target_life))
-        {
-            self.attack_turns.request = None;
-        }
-        for entry in self.recent_attackers.iter_mut() {
-            if entry.is_some_and(|entry| stale(entry.attacker, entry.life)) {
-                *entry = None;
-            }
-        }
-        self.awareness
-            .forget_where(|meter| stale(meter.candidate, meter.life));
-        target_dropped
+    /// Whether this brain's body follows its path: its aggro gate is open, or a
+    /// closed one waits for a committed swing to end
+    /// ([`Self::stand_down_due`]).
+    pub fn acts(&self) -> bool {
+        self.aggro_armed || self.stand_down_due
     }
 
     /// Lookup used by the allocation-free candidate refresh path.
@@ -980,7 +937,7 @@ impl BrainComponent {
         self.held_holds.iter().any(|hold| hold.attack == attack)
     }
 
-    /// A shot of `attack` launched or its contact strike landed: its hold ends,
+    /// A shot of `attack` launched or a swing of it started: its hold ends,
     /// so its next hold counts afresh. Other attacks' holds keep running.
     pub fn end_held_hold(&mut self, attack: &str) {
         self.held_holds.retain(|hold| hold.attack != attack);
@@ -1024,6 +981,7 @@ impl BrainComponent {
             .activities
             .keys()
             .position(|name| name == &self.graph.envelope.initial);
+        self.attack_pace = None;
         // A reseat seats the graph afresh, a pose included: it never carries
         // a pose's facts, even onto a pose-mate of the activity it replaces.
         initial_index.is_some_and(|index| self.enter_activity_at_inner(0, index, emit_event, false))
@@ -1130,10 +1088,7 @@ impl BrainComponent {
         // entered one starts its own. A flinch belongs to the mesh, not the
         // activity: only an entry that draws over it ends it, which the AI
         // tick decides once the path has settled.
-        self.clip_clock.release_elapsed = 0.0;
-        self.clip_clock.release_resolved = false;
-        self.clip_clock.release_moments = 0;
-        self.clip_clock.release_cut_short = false;
+        self.clip_clock.begin_entry();
         self.entry_pending = false;
         self.entry_event_pending = false;
         self.active_activity_path_len = depth;
@@ -1596,105 +1551,6 @@ mod tests {
 
     // The walk-cycle rate scaling on host and client reads a state as the
     // locomotion clip's variant only by this naming rule.
-    // P47: the respawn drop forgets, for every pawn whose life moved on since
-    // it was stamped, the target with its slot and retaliation mark, turns,
-    // wait clock, request, ledger entry and meter; another pawn's stay.
-    #[test]
-    fn drop_respawned_forgets_only_what_was_kept_about_an_earlier_life() {
-        let respawned = EntityId::from_raw(7);
-        let other = EntityId::from_raw(8);
-        let mut brain = BrainComponent::from_graph(&authored_graph());
-        brain.acquired_target = Some(respawned);
-        brain.retaliation_acquired_target = Some(respawned);
-        brain.combat_slot = Some(Vec3::X);
-        brain.combat_slot_hold_ticks = 5;
-        for (target, attack) in [(respawned, 0), (other, 1)] {
-            assert!(brain.attack_turns.hold(HeldTurn {
-                attack,
-                target,
-                target_life: 0,
-                pool: AttackPoolId::Default,
-                draws: ResolvedDraws::NONE,
-                until_cooldown: true,
-                granted_tick: 1,
-            }));
-        }
-        brain.attack_turns.wait = Some(WaitClock {
-            since_tick: 3,
-            target: respawned,
-            target_life: 0,
-        });
-        brain.record_attacker_damage_in_life(respawned, 4.0, 0);
-        brain.record_attacker_damage_in_life(other, 2.0, 0);
-        brain.awareness.record_hit(respawned, 3.0, 0);
-        brain.awareness.record_hit(other, 3.0, 0);
-        let life_of = |pawn: EntityId| Some(u32::from(pawn == respawned));
-
-        assert!(brain.drop_respawned(life_of), "the target dropped");
-        assert_eq!(brain.acquired_target, None);
-        assert_eq!(brain.retaliation_acquired_target, None);
-        assert_eq!(brain.combat_slot, None);
-        assert_eq!(brain.combat_slot_hold_ticks, 0);
-        let held: Vec<_> = brain.attack_turns.held().map(|turn| turn.target).collect();
-        assert_eq!(held, vec![other]);
-        assert_eq!(brain.attack_turns.wait, None);
-        assert_eq!(brain.recent_attacker(respawned), None);
-        assert!(brain.recent_attacker(other).is_some());
-        assert!(brain.awareness.meter(respawned).is_none());
-        assert!(brain.awareness.meter(other).is_some());
-        assert!(
-            !brain.drop_respawned(life_of),
-            "nothing left to drop: a stored difference, applied once"
-        );
-        // A pawn that is no pawn of the pass drops nothing.
-        brain.record_attacker_damage_in_life(other, 1.0, 5);
-        brain.drop_respawned(|_| None);
-        assert!(brain.recent_attacker(other).is_some());
-    }
-
-    // P41: a close latches until the NPC's next run, whatever opens the gate
-    // again before it; the stand-down that run applies drops the target, its
-    // slot and turns, and leaves the meters the close emptied.
-    #[test]
-    fn closing_the_aggro_gate_latches_its_stand_down_until_the_next_run() {
-        let target = EntityId::from_raw(7);
-        let mut brain = BrainComponent::from_graph(&authored_graph());
-        brain.awareness.record_hit(target, 3.0, 0);
-        brain.acquired_target = Some(target);
-        brain.combat_slot = Some(Vec3::X);
-        brain.combat_slot_hold_ticks = 5;
-        brain.beyond_tactical_range = true;
-        assert!(brain.attack_turns.hold(HeldTurn {
-            attack: 0,
-            target,
-            target_life: 0,
-            pool: AttackPoolId::Default,
-            draws: ResolvedDraws::NONE,
-            until_cooldown: true,
-            granted_tick: 1,
-        }));
-        assert!(!brain.aggro_closed_since_run, "a fresh brain has no close");
-
-        brain.set_aggro_armed(false);
-        brain.set_aggro_armed(true);
-        assert!(brain.aggro_armed);
-        assert!(brain.aggro_closed_since_run, "the reopen keeps the latch");
-        assert!(brain.awareness.is_empty(), "the close emptied the meters");
-        assert_eq!(
-            brain.acquired_target,
-            Some(target),
-            "the target stands until the run"
-        );
-
-        brain.stand_down_closed_gate();
-        assert_eq!(brain.acquired_target, None);
-        assert_eq!(brain.combat_slot, None);
-        assert_eq!(brain.combat_slot_hold_ticks, 0);
-        assert!(!brain.beyond_tactical_range);
-        assert!(!brain.attack_turns.holds_any());
-        assert!(brain.is_seated_at_initial());
-    }
-
     #[test]
     fn travel_variant_of_state_names_only_the_base_and_its_three_suffixes() {
         assert_eq!(
@@ -1726,9 +1582,9 @@ mod tests {
         }
     }
 
-    fn authored_graph() -> BehaviorGraphDescriptor {
+    pub(super) fn authored_graph() -> BehaviorGraphDescriptor {
         use crate::data_descriptors::{
-            AttackParams, BehaviorActivityDescriptor, BehaviorGraphEnvelope, GuardedRow, MotionVerb,
+            BehaviorActivityDescriptor, BehaviorGraphEnvelope, GuardedRow, MotionVerb,
         };
         use postretro_foundation::{BRAIN_TARGET_DISTANCE_INPUT, IrNode, IrValue};
 
@@ -1801,19 +1657,11 @@ mod tests {
             patrol: None,
             attacks: std::collections::BTreeMap::from([(
                 "claw".to_string(),
-                AttackParams {
-                    sound: None,
-                    weapon: None,
-                    damage: Some(5.0),
-                    max_range: Some(2.0),
-                    cooldown_ms: Some(900.0),
-                    engagement_radius: None,
-                    standoff_distance: None,
-                    queue_range: None,
-                    damage_type: None,
-                    draws: None,
-                    mode: None,
-                },
+                serde_json::from_value(serde_json::json!({
+                    "strike": { "name": "claw", "arc": 90, "reach": 2, "damage": 5 },
+                    "cooldownMs": 900,
+                }))
+                .expect("a strike attack"),
             )]),
             engagement_radius: None,
             move_speed: 4.0,

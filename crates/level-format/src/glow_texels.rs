@@ -17,6 +17,19 @@ pub fn build_srgb_to_linear_lut() -> [f32; 256] {
     lut
 }
 
+/// The IEC 61966-2-1 sRGB byte nearest a linear value, clamped to `[0, 1]`.
+/// Encodes through `libm`, as the lookup decodes.
+pub fn linear_to_srgb_u8(linear: f32) -> u8 {
+    let linear = linear.clamp(0.0, 1.0);
+    let encoded = if linear < 0.0031308 {
+        12.92 * linear
+    } else {
+        1.055 * libm::powf(linear, 1.0 / 2.4) - 0.055
+    };
+    // The encode can leave a value just past the range at its seam.
+    (encoded.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
 /// A glow texel: any non-zero `_e` RGB channel. Black is zero glow.
 pub fn is_glow_texel(rgba: &[u8]) -> bool {
     rgba[..3].iter().any(|&channel| channel != 0)

@@ -107,11 +107,12 @@ impl DemandRoom {
 }
 
 impl LightmapPoolModel {
-    /// Hold `slot`, already allocated in `kind`'s pool, for `item`.
+    /// Hold `slot`, already allocated in `kind`'s live pool, for `item`.
     pub(super) fn reserve(&mut self, kind: PoolKind, item: u32, slot: Slot) {
         self.touch(kind.block_of(item));
-        let tried = self.pools[kind].roomless.tried_stamp(item);
-        self.pools[kind].hold_room(item, slot);
+        let pool = &mut self.pools[kind];
+        let tried = pool.roomless.tried_stamp(item);
+        pool.hold_room(item, slot);
         self.journal.push(JournalOp::Reserve {
             kind,
             item,
@@ -128,7 +129,7 @@ impl LightmapPoolModel {
         }
         self.touch(kind.block_of(item));
         let pool = &mut self.pools[kind];
-        let slot = pool.take_room(item).expect("checked above");
+        let slot = pool.take_room(item).expect("it holds room");
         pool.attach(item, slot);
         self.journal.push(JournalOp::Land { kind, item, slot });
         true
@@ -142,14 +143,14 @@ impl LightmapPoolModel {
     }
 
     /// Give `item`'s reserved room back to its pool, if it holds any.
-    fn return_item_room(&mut self, kind: PoolKind, item: u32) {
-        let Some(slot) = self.pools[kind].room.slot(item) else {
+    pub(super) fn return_item_room(&mut self, kind: PoolKind, item: u32) {
+        if self.pools[kind].room.slot(item).is_none() {
             return;
-        };
+        }
         self.touch(kind.block_of(item));
         let cancel = self.plan_state.cancel.as_deref();
         let pool = &mut self.pools[kind];
-        pool.take_room(item);
+        let slot = pool.take_room(item).expect("it holds room");
         pool.free_slot(slot, cancel);
         self.journal
             .push(JournalOp::ReturnRoom { kind, item, slot });

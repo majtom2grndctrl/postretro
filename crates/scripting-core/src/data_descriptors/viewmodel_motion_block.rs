@@ -5,7 +5,7 @@
 use postretro_foundation::data_descriptors::{
     ViewmodelIdleDrift, ViewmodelKick, ViewmodelLookLag, ViewmodelMotionDescriptor,
     ViewmodelMotionGroup, ViewmodelMotionOffset, ViewmodelMotionPose, ViewmodelMotionRotation,
-    ViewmodelReloadDip, ViewmodelVaultShares,
+    ViewmodelQuickMelee, ViewmodelReloadDip, ViewmodelVaultShares,
 };
 
 use super::DescriptorError;
@@ -45,9 +45,10 @@ pub(crate) fn viewmodel_motion_from_value(
     let Some(value) = value else {
         return Ok(None);
     };
-    const GROUPS: [&str; 7] = [
+    const GROUPS: [&str; 8] = [
         "lowered",
         "vault",
+        "quickMelee",
         "lookLag",
         "fireKick",
         "landingKick",
@@ -58,6 +59,7 @@ pub(crate) fn viewmodel_motion_from_value(
     Ok(Some(ViewmodelMotionDescriptor {
         lowered: group(&mut motion, "lowered", lowered)?,
         vault: group(&mut motion, "vault", vault)?,
+        quick_melee: group(&mut motion, "quickMelee", quick_melee)?,
         look_lag: group(&mut motion, "lookLag", look_lag)?,
         fire_kick: group(&mut motion, "fireKick", kick)?,
         landing_kick: group(&mut motion, "landingKick", kick)?,
@@ -85,38 +87,40 @@ fn group<T>(
     }
 }
 
-/// The delta fields every pose-like group holds.
+/// The delta fields every pose-like group holds. An omitted half moves nothing.
 fn pose(group: &mut Fields) -> Result<ViewmodelMotionPose, DescriptorError> {
-    let position_from_center = match group.take(POSITION) {
-        None => ViewmodelMotionOffset::default(),
-        Some((value, path)) => {
-            let mut offset = open(value, path, "position field", &["right", "up", "forward"])?;
-            ViewmodelMotionOffset {
-                right: offset.channel("right", Range::finite())?,
-                up: offset.channel("up", Range::finite())?,
-                forward: offset.channel("forward", Range::finite())?,
-            }
-        }
-    };
-    let rotation = match group.take(ROTATION) {
-        None => ViewmodelMotionRotation::default(),
-        Some((value, path)) => {
-            let angle = Range::closed(
-                -ViewmodelMotionRotation::MAX_ANGLE,
-                ViewmodelMotionRotation::MAX_ANGLE,
-            );
-            let mut rotation = open(value, path, "rotation field", &["yaw", "pitch", "roll"])?;
-            ViewmodelMotionRotation {
-                yaw: rotation.channel("yaw", angle)?,
-                pitch: rotation.channel("pitch", angle)?,
-                roll: rotation.channel("roll", angle)?,
-            }
-        }
-    };
     Ok(ViewmodelMotionPose {
-        position_from_center,
-        rotation,
+        position_from_center: position(group)?.unwrap_or_default(),
+        rotation: rotation(group)?.unwrap_or_default(),
     })
+}
+
+fn position(group: &mut Fields) -> Result<Option<ViewmodelMotionOffset>, DescriptorError> {
+    let Some((value, path)) = group.take(POSITION) else {
+        return Ok(None);
+    };
+    let mut offset = open(value, path, "position field", &["right", "up", "forward"])?;
+    Ok(Some(ViewmodelMotionOffset {
+        right: offset.channel("right", Range::finite())?,
+        up: offset.channel("up", Range::finite())?,
+        forward: offset.channel("forward", Range::finite())?,
+    }))
+}
+
+fn rotation(group: &mut Fields) -> Result<Option<ViewmodelMotionRotation>, DescriptorError> {
+    let Some((value, path)) = group.take(ROTATION) else {
+        return Ok(None);
+    };
+    let angle = Range::closed(
+        -ViewmodelMotionRotation::MAX_ANGLE,
+        ViewmodelMotionRotation::MAX_ANGLE,
+    );
+    let mut rotation = open(value, path, "rotation field", &["yaw", "pitch", "roll"])?;
+    Ok(Some(ViewmodelMotionRotation {
+        yaw: rotation.channel("yaw", angle)?,
+        pitch: rotation.channel("pitch", angle)?,
+        roll: rotation.channel("roll", angle)?,
+    }))
 }
 
 fn rate() -> Range {
@@ -137,12 +141,34 @@ fn lowered(value: RawValue, path: String) -> Result<ViewmodelMotionPose, Descrip
 
 /// Shares stay optional: a missing one comes from the pawn's vault pose row.
 fn vault(value: RawValue, path: String) -> Result<ViewmodelVaultShares, DescriptorError> {
-    let share = Range::closed(0.0, ViewmodelVaultShares::MAX_SHARE);
     let mut group = open(value, path, "vault field", &["easeIn", "easeOut"])?;
-    Ok(ViewmodelVaultShares {
-        ease_in: group.number("easeIn", share)?.map(|value| value as f32),
-        ease_out: group.number("easeOut", share)?.map(|value| value as f32),
+    let [ease_in, ease_out] = optional_shares(&mut group, ViewmodelVaultShares::MAX_SHARE)?;
+    Ok(ViewmodelVaultShares { ease_in, ease_out })
+}
+
+/// Each half of the pose stays optional too: with neither, the weapon goes to its
+/// `lowered` pose.
+fn quick_melee(value: RawValue, path: String) -> Result<ViewmodelQuickMelee, DescriptorError> {
+    let allowed = [POSITION, ROTATION, "easeIn", "easeOut"];
+    let mut group = open(value, path, "quick melee field", &allowed)?;
+    let position_from_center = position(&mut group)?;
+    let rotation = rotation(&mut group)?;
+    let [ease_in, ease_out] = optional_shares(&mut group, ViewmodelQuickMelee::MAX_SHARE)?;
+    Ok(ViewmodelQuickMelee {
+        position_from_center,
+        rotation,
+        ease_in,
+        ease_out,
     })
+}
+
+/// `easeIn` and `easeOut`, each up to `most` of the whole on its own.
+fn optional_shares(group: &mut Fields, most: f32) -> Result<[Option<f32>; 2], DescriptorError> {
+    let mut share = |key| {
+        let share = group.number(key, Range::closed(0.0, most))?;
+        Ok(share.map(|value| value as f32))
+    };
+    Ok([share("easeIn")?, share("easeOut")?])
 }
 
 fn look_lag(value: RawValue, path: String) -> Result<ViewmodelLookLag, DescriptorError> {

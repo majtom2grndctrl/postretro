@@ -315,6 +315,12 @@ fn player_events_twins_install_through_level_load_and_level_up_only_the_crossing
             .iter()
             .filter(|record| record.level <= log::Level::Warn)
             .filter(|record| !record.message.starts_with("[HitZones]"))
+            // The dev hammer's sweep clip has no `hit` span on purpose.
+            .filter(|record| {
+                !record
+                    .message
+                    .starts_with("[Strikes] `dev_hammer` primary strike 1 (`sweep`)")
+            })
             .collect();
         assert!(
             loud.is_empty(),

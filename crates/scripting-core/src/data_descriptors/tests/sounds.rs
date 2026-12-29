@@ -173,7 +173,7 @@ fn js_graph(attack_extra: &str, activity_extra: &str) -> String {
     format!(
         r#"({{ components: {{ behavior: {{
             initial: "idle", moveSpeed: 3,
-            attacks: [{{ kind: "attack", name: "bite", damage: 10, maxRange: 2, cooldownMs: 800{attack_extra} }}],
+            attacks: [{{ kind: "attack", name: "bite", strike: {{ kind: 'strike', name: 'strike', arc: 90, reach: 2, damage: 10 }}, cooldownMs: 800{attack_extra} }}],
             activities: {{
                 idle: {{ animation: "idle", motion: "hold" }},
                 alerted: {{ animation: "idle", motion: "hold"{activity_extra} }}
@@ -187,7 +187,7 @@ fn lua_graph(attack_extra: &str, activity_extra: &str) -> String {
     format!(
         r#"return {{ components = {{ behavior = {{
             initial = "idle", moveSpeed = 3,
-            attacks = {{ {{ kind = "attack", name = "bite", damage = 10, maxRange = 2, cooldownMs = 800{attack_extra} }} }},
+            attacks = {{ {{ kind = "attack", name = "bite", strike = {{ kind = 'strike', name = 'strike', arc = 90, reach = 2, damage = 10 }}, cooldownMs = 800{attack_extra} }} }},
             activities = {{
                 idle = {{ animation = "idle", motion = "hold" }},
                 alerted = {{ animation = "idle", motion = "hold"{activity_extra} }}

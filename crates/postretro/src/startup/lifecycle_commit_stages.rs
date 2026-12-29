@@ -4,7 +4,6 @@
 //! See: context/lib/boot_sequence.md §3
 
 use super::lifecycle_commit_run::CommitState;
-use super::lifecycle_install_presentation::LevelSpritePass;
 use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
 use super::{
@@ -176,6 +175,10 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         Some("model_bindings"),
         |handles, state| models::bind_models(handles, state),
     ),
+    // The boot pawn already holds its weapons; this times them by their clips.
+    world("strike_timings", None, |handles, _| {
+        models::time_strikes(handles);
+    }),
     world("first_player_bind", None, |handles, state| {
         archetypes::bind_first_player(handles, state);
     }),
@@ -196,11 +199,8 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         Some("sprite_collections"),
         Presented,
         |app, state| {
-            state.count_sprites(app.install_level_sprite_collections(
-                &state.prm_cache_root,
-                state.role.suppress,
-                LevelSpritePass::Install,
-            ));
+            state.report.sprite_created =
+                app.install_level_sprite_collections(&state.prm_cache_root);
         },
     ),
     world("level_load", None, |handles, _| {
@@ -214,24 +214,12 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         Some("level_load_event"),
         |handles, _| level_load::bind_level_load_spawned_models(handles),
     ),
-    // The same two registrations, for what `levelLoad` spawned.
+    // The same registration, for what `levelLoad` spawned.
     app(
         "level_load_registration",
         Some("level_load_registration"),
         World,
         |app, _| app.host_register_level(),
-    ),
-    app(
-        "level_load_sprites",
-        Some("level_load_sprites"),
-        Presented,
-        |app, state| {
-            state.count_sprites(app.install_level_sprite_collections(
-                &state.prm_cache_root,
-                state.role.suppress,
-                LevelSpritePass::AfterLevelLoad,
-            ));
-        },
     ),
     world("link_bindings", None, |handles, state| {
         level_load::build_link_bindings(handles, state);
@@ -250,6 +238,9 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
     }),
     app("sky_controls", None, World, |app, _| {
         app.install_level_sky_controls();
+    }),
+    app("surfaces", None, Level, |app, _| {
+        app.install_level_surfaces();
     }),
     // The level's trees joined the tree set.
     app("accessibility_entry", None, World, |app, _| {

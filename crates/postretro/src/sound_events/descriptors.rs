@@ -12,8 +12,9 @@ use postretro_entities::{
     ReactionDescriptor, ScriptCtx, WeaponEmission,
 };
 use postretro_foundation::{
-    BehaviorActivityDescriptor, BehaviorGraphEnvelope, BehaviorLayerDescriptor, FluidRegistry,
-    PlayerMovementComponent, WeaponClipAction, WeaponClips, WeaponSounds,
+    ActivationStepDescriptor, BehaviorActivityDescriptor, BehaviorGraphEnvelope,
+    BehaviorLayerDescriptor, BodyClipEntry, FluidRegistry, PlayerMovementComponent, ViewClipEntry,
+    WeaponActivationDescriptor, WeaponClipAction, WeaponSounds,
 };
 
 use super::anchors::AnchorScene;
@@ -239,6 +240,9 @@ pub(crate) fn ai_sounds(
                     address: "activate",
                     weapon: params.weapon.clone(),
                     emitter: emission.emitter.clone(),
+                    shooter: None,
+                    damage_type: None,
+                    origin: None,
                 },
                 scene,
             ) {
@@ -256,31 +260,42 @@ pub(crate) fn ai_sounds(
     requests
 }
 
-/// Name each sound a weapon's clip events play, in both views.
-fn name_clip_sounds(clips: &WeaponClips, owner: &str, name: &mut impl FnMut(&str, String)) {
-    for action in WeaponClipAction::ALL {
-        let origin = |view: &str, event: &str| {
-            let action = action.key();
-            format!("`{owner}` weapon.clips.{view}.{action}.events.{event}.sound")
+/// Name each sound the events of the entries at `origin` play, in both views.
+fn name_entry_sounds(
+    view: Option<&ViewClipEntry>,
+    body: Option<&BodyClipEntry>,
+    origin: impl Fn(&str) -> String,
+    name: &mut impl FnMut(&str, String),
+) {
+    for (event, played) in view.iter().flat_map(|entry| &entry.events) {
+        if let Some(sound) = &played.sound {
+            name(sound, format!("{}.events.{event}.sound", origin("view")));
+        }
+    }
+    for (event, played) in body.iter().flat_map(|entry| &entry.events) {
+        name(
+            &played.sound,
+            format!("{}.events.{event}.sound", origin("body")),
+        );
+    }
+}
+
+/// Name each sound that the clips of `action`'s charge and strikes play.
+fn name_action_clip_sounds(
+    action: &WeaponActivationDescriptor,
+    origin: &str,
+    name: &mut impl FnMut(&str, String),
+) {
+    if let Some(charge) = &action.charge {
+        let origin = |view: &str| format!("{origin}.charge.{view}");
+        name_entry_sounds(charge.view.as_ref(), charge.body.as_ref(), origin, name);
+    }
+    for step in &action.steps {
+        let ActivationStepDescriptor::Strike(strike) = step else {
+            continue;
         };
-        for (event, played) in clips
-            .view
-            .get(action)
-            .iter()
-            .flat_map(|entry| &entry.events)
-        {
-            if let Some(sound) = &played.sound {
-                name(sound, origin("view", event));
-            }
-        }
-        for (event, played) in clips
-            .body
-            .get(action)
-            .iter()
-            .flat_map(|entry| &entry.events)
-        {
-            name(&played.sound, origin("body", event));
-        }
+        let origin = |view: &str| format!("{origin} strike `{}` {view}", strike.name);
+        name_entry_sounds(strike.view.as_ref(), strike.body.as_ref(), origin, name);
     }
 }
 
@@ -314,9 +329,28 @@ pub(crate) fn warn_unknown_sound_keys(
             .as_ref()
             .and_then(|weapon| weapon.clips.as_ref())
         {
-            name_clip_sounds(clips, owner, &mut name);
+            for action in WeaponClipAction::ALL {
+                let key = action.key();
+                name_entry_sounds(
+                    clips.view.get(action),
+                    clips.body.get(action),
+                    |view| format!("`{owner}` weapon.clips.{view}.{key}"),
+                    &mut name,
+                );
+            }
         }
         if let Some(weapon) = &descriptor.weapon {
+            for mode in &weapon.modes {
+                let Some(clips) = &mode.clips else {
+                    continue;
+                };
+                name_entry_sounds(
+                    clips.view.as_ref().and_then(|view| view.idle.as_ref()),
+                    clips.body.as_ref().and_then(|body| body.idle.as_ref()),
+                    |view| format!("`{owner}` weapon.modes.{}.clips.{view}.idle", mode.name),
+                    &mut name,
+                );
+            }
             // The weapon's own lanes, then each mode's overrides.
             // stat-seam: descriptor walk over every authored action.
             let lanes = std::iter::once(("primary".to_string(), &weapon.primary))
@@ -335,6 +369,7 @@ pub(crate) fn warn_unknown_sound_keys(
                         .chain(mode.secondary.as_ref().map(|a| (at("secondary"), a)))
                 }));
             for (lane, action) in lanes {
+                name_action_clip_sounds(action, &format!("`{owner}` weapon.{lane}"), &mut name);
                 if let Some(sounds) = &action.sounds {
                     for (field, key) in [
                         ("fire", sounds.fire.as_deref()),
@@ -484,7 +519,7 @@ mod tests {
     use glam::Vec3;
     use postretro_audio::SoundAnchor;
     use postretro_entities::{
-        BehaviorGraphDescriptor, ContactHit, Emitter, EntityId, EntityRegistry, ImpactContact,
+        BehaviorGraphDescriptor, Emitter, EntityId, EntityRegistry, ImpactContact,
         KinematicMoverComponent, KinematicMoverConfig, KinematicMoverMode, NamedReaction,
         PrimitiveDescriptor, Transform,
     };
@@ -544,7 +579,7 @@ mod tests {
                 "initial": "idle",
                 "moveSpeed": 3.0,
                 "attacks": {
-                    "bite": { "damage": 10.0, "maxRange": 2.0, "cooldownMs": 800.0, "sound": "sfx/bite" },
+                    "bite": { "strike": { "name": "strike", "arc": 90, "reach": 2.0, "damage": 10.0 }, "cooldownMs": 800.0, "sound": "sfx/bite" },
                     "shoot": { "weapon": "enemy.rifle", "sound": "sfx/grunt" }
                 },
                 "activities": {
@@ -623,6 +658,9 @@ mod tests {
                 ImpactContact::new(Vec3::Y, Vec3::Z, None),
             ]),
             weapon: Some("shotgun".to_string()),
+            shooter: None,
+            damage_type: None,
+            origin: None,
         };
         let request = weapon_emission_sound(&table, &impact, &mut scene).expect("impact plays");
         assert_eq!(request.sound, "sfx/pellet_hit");
@@ -746,6 +784,7 @@ mod tests {
             let attempt = weapon::activation_prediction::advance_predicted_weapon_tick(
                 &mut component,
                 weapon::execution::ActivationCommand {
+                    quick: Default::default(),
                     tick: 8,
                     pawn: 1,
                     real_command: true,
@@ -774,6 +813,9 @@ mod tests {
                     address,
                     emitter: emitter(&registry, pawn),
                     weapon: Some("shotgun".into()),
+                    shooter: None,
+                    damage_type: None,
+                    origin: None,
                 };
                 assert_eq!(
                     weapon_emission_sound(&replacement, &emission, &mut scene)
@@ -795,6 +837,9 @@ mod tests {
                 address: "reload_started",
                 emitter: emitter(&registry, pawn),
                 weapon: Some("shotgun".into()),
+                shooter: None,
+                damage_type: None,
+                origin: None,
             };
             assert_eq!(
                 weapon_emission_sound(&replacement, &reload, &mut scene)
@@ -865,6 +910,8 @@ mod tests {
                 graph: graph(),
                 attack: "shoot".to_string(),
             },
+            weapon: None,
+            damage_type: None,
         };
         let played: Vec<_> = ai_sounds(&table, &attack, &mut scene)
             .into_iter()
@@ -884,12 +931,11 @@ mod tests {
             action: None,
             shot_id: None,
             address: "impact",
-            emitter: Emitter::Contacts(vec![ImpactContact {
-                point: Vec3::new(0.0, 1.0, 0.0),
-                normal: Vec3::Y,
-                hit: ContactHit::World,
-            }]),
+            emitter: Emitter::Contacts(vec![ImpactContact::new(Vec3::Y, Vec3::Y, None)]),
             weapon: Some("enemy.rifle".to_string()),
+            shooter: None,
+            damage_type: None,
+            origin: None,
         };
         assert_eq!(
             weapon_emission_sound(&table, &contact, &mut scene).map(|request| request.sound),
@@ -942,6 +988,8 @@ mod tests {
                 graph: graph.clone(),
                 path: vec![alerted],
             },
+            weapon: None,
+            damage_type: None,
         };
         let played = ai_sounds(&table, &entry, &mut scene);
         assert_eq!(played.len(), 1);
@@ -1326,6 +1374,64 @@ mod tests {
             None
         );
         capture.assert_not_logged(log::Level::Warn, "");
+    }
+
+    #[test]
+    fn an_unknown_sound_of_a_strike_a_charge_or_a_stance_is_named_where_it_stands() {
+        let sounding = |entry: &str, name: &str, key: &str| {
+            let sound = serde_json::json!({ "sound": key });
+            serde_json::json!({ entry: name, "events": { "mark": sound } })
+        };
+        let weapon: postretro_foundation::WeaponDescriptor =
+            serde_json::from_value(serde_json::json!({
+                "damage": 5, "range": 2.0, "resolution": "melee",
+                "primary": {
+                    "trigger": "press", "recoveryMs": 300,
+                    "charge": {
+                        "minMs": 100, "fullMs": 200,
+                        "view": sounding("clip", "windup", "sfx/creak"),
+                        "body": sounding("state", "windup", "sfx/grunt"),
+                    },
+                    "steps": [{
+                        "kind": "strike", "name": "slam", "arc": 90, "swingMs": 400,
+                        "window": { "startMs": 100, "endMs": 200 },
+                        "view": sounding("clip", "slam", "sfx/whoosh"),
+                        "body": sounding("state", "slam", "sfx/step"),
+                    }],
+                },
+                "modes": [
+                    { "name": "high" },
+                    {
+                        "name": "low",
+                        "clips": { "view": { "idle": sounding("clip", "low", "sfx/hum") } },
+                    },
+                ],
+            }))
+            .expect("the weapon parses");
+        let mut hammer = weapon_descriptor("hammer", Default::default());
+        hammer.weapon = Some(weapon);
+        let ctx = ScriptCtx::new();
+        ctx.data_registry.borrow_mut().entities = vec![hammer];
+        let capture = LogCapture::start();
+        assert_eq!(warn_unknown_sound_keys(&ctx, |_| false).len(), 5);
+        for (key, origin) in [
+            ("creak", "weapon.primary.charge.view.events.mark.sound"),
+            ("grunt", "weapon.primary.charge.body.events.mark.sound"),
+            (
+                "whoosh",
+                "weapon.primary strike `slam` view.events.mark.sound",
+            ),
+            (
+                "step",
+                "weapon.primary strike `slam` body.events.mark.sound",
+            ),
+            ("hum", "weapon.modes.low.clips.view.idle.events.mark.sound"),
+        ] {
+            capture.assert_logged_once(
+                log::Level::Warn,
+                &format!("unknown sound key `sfx/{key}` (named by `hammer` {origin})"),
+            );
+        }
     }
 
     #[test]

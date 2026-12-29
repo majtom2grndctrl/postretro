@@ -14,6 +14,7 @@ const PUBLISH: &str = "render/renderer_resources/publish.rs";
 const WORLD_GEOMETRY: &str = "render/renderer_resources/world_geometry.rs";
 const BOOT: &str = "render/renderer_full_init.rs";
 const LEVEL_BUILD: &str = "render/level_build.rs";
+const LEVEL_BUILD_GEOMETRY: &str = "render/level_build/geometry.rs";
 const INIT: &str = "render/renderer_init.rs";
 const PIPELINES: &str = "render/renderer_init_pipelines.rs";
 const WORLD_INDEX_UPLOAD: &str = "let index_buffer = device.new_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(\"World Index Buffer\"), contents: &index_data, usage: wgpu::BufferUsages::INDEX, });";
@@ -32,12 +33,18 @@ fn is_owner(site: &Site, path: &str, owner: &str, function: &str) -> bool {
     site.path == path && site.owner == owner && site.function == function
 }
 
-/// The windowed constructor and the offscreen instance helper (shared by
-/// `new_offscreen` and its held-pipeline-build test variant) own the
-/// renderer's instances.
+/// The windowed constructor and the offscreen instance helper own the
+/// renderer's instances; the test-seam helper owns the tests'.
 fn is_renderer_instance_owner(site: &Site) -> bool {
     is_owner(site, INIT, "Renderer", "new")
         || is_owner(site, INIT, "", "offscreen_instance_from_env")
+        || is_test_instance_owner(site)
+}
+
+/// Its instance alone may drop a flag, and only `DEBUG`: shader debug info, and
+/// on Vulkan the driver layers' messages.
+fn is_test_instance_owner(site: &Site) -> bool {
+    is_owner(site, INIT, "", "test_instance_from_env")
 }
 
 fn rust_violations(sources: &[Source]) -> Vec<String> {
@@ -199,10 +206,12 @@ fn site_violations(sites: &[Site]) -> Vec<String> {
                     && is_owner(site, "indirect_draw_plan.rs", "", "draw_indirect_buckets")
             }
             ("call", "Instance::new") => {
-                is_renderer_instance_owner(site)
-                    && site
-                        .text
-                        .contains("flags:renderer_instance_flags_from_env(),")
+                let flags = if is_test_instance_owner(site) {
+                    "flags:renderer_instance_flags_from_env()-wgpu::InstanceFlags::DEBUG,"
+                } else {
+                    "flags:renderer_instance_flags_from_env(),"
+                };
+                is_renderer_instance_owner(site) && site.text.contains(flags)
             }
             ("path" | "import", "Instance") => !site.text.starts_with("wgpu::Instance"),
             (
@@ -462,8 +471,8 @@ fn indirect_contract_production_consumers_keep_guarded_ownership() {
         ("call", "ComputeCullPipeline::new", 1),
         ("method", "draw_indirect", 2),
         ("method", "draw_indirect_subset", 14),
-        ("call", "Instance::new", 2),
-        ("call", "renderer_instance_flags_from_env", 2),
+        ("call", "Instance::new", 3),
+        ("call", "renderer_instance_flags_from_env", 3),
         ("literal", "WGPU_VALIDATION_INDIRECT_CALL", 1),
         ("literal", "World Index Buffer", 1),
     ] {
@@ -574,7 +583,7 @@ fn indirect_contract_install_recreates_culls_for_checked_full_index_array() {
     // receipt only file the set it returns as resident.
     let oracle_build = function(functions, INSTALL, "build_level_set_at");
     let install = function(functions, INSTALL, "build_level_set_core");
-    let off_main_build = function(functions, LEVEL_BUILD, "build_geometry_set");
+    let off_main_build = function(functions, LEVEL_BUILD_GEOMETRY, "build_geometry_set");
     let receipt = function(functions, LEVEL_BUILD, "receive_level_set");
     for caller in [oracle_build, off_main_build] {
         assert_eq!(caller.matches("build_level_set_core(").count(), 1);

@@ -47,7 +47,7 @@ fn clear_replaced_presentation_overlay_state(
 }
 
 /// Renderer profile (bloom, reflection and specular style, ghost
-/// transparency) a staged manifest result commits, if any.
+/// transparency, particle grid) a staged manifest result commits, if any.
 ///
 /// `None` means "leave the active profile alone" — every non-`Committed`
 /// outcome (stale, failed build, rejected, release no-op) plus a committed
@@ -143,8 +143,9 @@ pub(crate) fn staged_mover_auto_close_ms(
 impl App {
     /// Recompose and validate installed-level reactions after a successful mod
     /// commit, before subscribers and trigger bindings copy validated bodies.
-    /// The spawn authority first refreshes its spawn cache and rebinds the
-    /// mounts of NPCs whose carried items the commit changed.
+    /// The spawn authority first refreshes its spawn cache, gives each player
+    /// the quick-melee weapons the commit names, and rebinds the mounts of NPCs
+    /// whose carried items the commit changed.
     pub(crate) fn rebuild_reactions_after_staged_commit(&mut self) {
         // A parked tail is a snapshot of a body the author may have just
         // edited away, so a hot reload drops every pending instance (O40) —
@@ -161,6 +162,10 @@ impl App {
                     .scripting
                     .spawn_context
                     .refresh_npc_descriptors(&data.entities);
+                postretro_sim::scripting::builtins::refresh_quick_melee(
+                    &mut session.scripting.script_ctx.registry.borrow_mut(),
+                    &data.entities,
+                );
                 // Reload exceptions change canonical carried items even in a
                 // frame with no fixed tick. Rebind their CPU mounts before
                 // presentation.
@@ -282,6 +287,7 @@ impl App {
                     StagedManifestBuildStatus::NoStartScript => Vec::new(),
                     StagedManifestBuildStatus::Failed => Vec::new(),
                 };
+                let level_installed = self.has_installed_level();
                 if let Some(session) = self.session.as_mut() {
                     let mod_id = session
                         .scripting
@@ -315,6 +321,22 @@ impl App {
                     );
                     postretro_sim::sim::weapon_speeds::WeaponSpeeds::install(
                         &session.scripting.script_ctx,
+                    );
+                    postretro_sim::sim::strike_timings::install_strike_timings(
+                        &session.scripting.script_ctx,
+                        level_installed.then_some(&session.hit_zone_store),
+                    );
+                    crate::startup::effect_sprites::warn_missing_effect_sprites(
+                        &session
+                            .scripting
+                            .script_ctx
+                            .data_registry
+                            .borrow()
+                            .particles,
+                        &crate::startup::effect_sprites::sprite_texture_roots(
+                            &self.content_root,
+                            &self.core_root,
+                        ),
                     );
                     // The commit replaces the mod's `occupancy` references whole,
                     // before the state schema resets and crossings rebind below.
@@ -364,15 +386,18 @@ impl App {
                 // the installed level's fluid volumes against the new table.
                 self.refresh_environment_fluids();
                 self.refresh_ghost_styles();
+                self.refresh_level_surfaces();
             }
             // Ahead of the UI commit so the first frame that presents the
             // reloaded UI already renders through the reloaded bloom profile,
-            // reflection style, specular style and ghost transparency.
+            // reflection style, specular style, ghost transparency and
+            // particle grid.
             if let Some(render_profile) = staged_render_profile(&result, &outcome) {
                 self.apply_mod_bloom_render_profile(render_profile);
                 self.apply_mod_reflection_profile(render_profile);
                 self.apply_mod_specular_style(render_profile);
                 self.apply_mod_ghost_transparency(render_profile);
+                self.apply_mod_particle_profile(render_profile);
             }
             if let Some(audio_profile) = staged_audio_profile(&result, &outcome) {
                 self.apply_mod_audio_profile(audio_profile);
@@ -424,6 +449,9 @@ mod tests {
                 style: postretro_scripting_core::runtime::ModSpecularStyle::Smooth,
             },
             ghosts: postretro_scripting_core::runtime::ModGhostTransparency::Dither,
+            particles: postretro_scripting_core::runtime::ModParticleProfile {
+                pixels_per_meter: 16.0,
+            },
         }
     }
 
@@ -464,6 +492,9 @@ mod tests {
                 entity_faction_names: Vec::new(),
                 fluids: Default::default(),
                 ghost_styles: Default::default(),
+                particles: Default::default(),
+                surfaces: Default::default(),
+                impact_defaults: Default::default(),
                 maps: Vec::new(),
                 reactions: Vec::new(),
                 crossings: Vec::new(),

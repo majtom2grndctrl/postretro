@@ -434,19 +434,10 @@ pub struct WireFogAnimation {
     pub light_range: Option<Vec<f32>>,
 }
 
-/// Written emitter state; elapsed animation time stays off the wire.
+/// Written emitter state. The effect it throws is each peer's own content.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct WireEmitterState {
-    pub rate: f32,
-    pub spin_rate: f32,
-    pub spin_animation: Option<WireSpinAnimation>,
-    pub anim_start: Option<f64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Encode, Decode)]
-pub struct WireSpinAnimation {
-    pub duration: f32,
-    pub rate_curve: Vec<f32>,
+    pub rate_scale: f32,
 }
 
 fn curve_is_finite<T>(curve: &Option<Vec<T>>, finite: impl Fn(&T) -> bool) -> bool {
@@ -506,16 +497,6 @@ impl WireFogAnimation {
             ]
             .iter()
             .all(|curve| curve_has_valid_length(curve))
-    }
-}
-
-impl WireSpinAnimation {
-    fn all_finite(&self) -> bool {
-        self.duration.is_finite() && self.rate_curve.iter().all(|value| value.is_finite())
-    }
-
-    fn has_valid_bounds(&self) -> bool {
-        self.duration > 0.0 && (1..=MAX_WIRE_CURVE_KEYS).contains(&self.rate_curve.len())
     }
 }
 
@@ -589,24 +570,8 @@ impl WireFogState {
 impl WireEmitterState {
     /// Shared receive and producer/capture gate for presentation state.
     pub fn validate(&self) -> Result<(), ValidationError> {
-        if !(self.rate.is_finite()
-            && self.spin_rate.is_finite()
-            && self.anim_start.is_none_or(f64::is_finite)
-            && self
-                .spin_animation
-                .as_ref()
-                .is_none_or(WireSpinAnimation::all_finite))
-        {
+        if !self.rate_scale.is_finite() {
             return Err(ValidationError::NonFinitePresentationState(
-                COMPONENT_KIND_BILLBOARD_EMITTER,
-            ));
-        }
-        if !self
-            .spin_animation
-            .as_ref()
-            .is_none_or(WireSpinAnimation::has_valid_bounds)
-        {
-            return Err(ValidationError::InvalidPresentationState(
                 COMPONENT_KIND_BILLBOARD_EMITTER,
             ));
         }
@@ -974,15 +939,7 @@ mod tests {
     }
 
     fn emitter_state() -> WireEmitterState {
-        WireEmitterState {
-            rate: 15.0,
-            spin_rate: -1.5,
-            spin_animation: Some(WireSpinAnimation {
-                duration: 2.0,
-                rate_curve: vec![3.0; MAX_WIRE_CURVE_KEYS],
-            }),
-            anim_start: Some(7.0),
-        }
+        WireEmitterState { rate_scale: 0.25 }
     }
 
     fn roundtrip(raw: RawComponentPayload, expected: ComponentPayload) {
@@ -1022,17 +979,10 @@ mod tests {
     }
 
     #[test]
-    fn emitter_state_roundtrip_none_and_maximum_curves() {
-        for animated in [false, true] {
-            let mut state = emitter_state();
-            if !animated {
-                state.spin_animation = None;
-                state.anim_start = None;
-            }
-            let mut raw = empty_raw(COMPONENT_KIND_BILLBOARD_EMITTER);
-            raw.emitter = Some(state.clone());
-            roundtrip(raw, ComponentPayload::EmitterState(state));
-        }
+    fn emitter_state_roundtrips() {
+        let mut raw = empty_raw(COMPONENT_KIND_BILLBOARD_EMITTER);
+        raw.emitter = Some(emitter_state());
+        roundtrip(raw, ComponentPayload::EmitterState(emitter_state()));
     }
 
     #[test]
@@ -1202,44 +1152,13 @@ mod tests {
     }
 
     #[test]
-    fn emitter_state_rejects_nonfinite_fields_and_invalid_curve_bounds() {
-        let mutations: &[fn(&mut WireEmitterState, f32)] = &[
-            |s, v| s.rate = v,
-            |s, v| s.spin_rate = v,
-            |s, v| s.anim_start = Some(f64::from(v)),
-            |s, v| s.spin_animation.as_mut().unwrap().duration = v,
-            |s, v| s.spin_animation.as_mut().unwrap().rate_curve[0] = v,
-        ];
-        for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-            for mutate in mutations {
-                let mut state = emitter_state();
-                mutate(&mut state, value);
-                let mut raw = empty_raw(COMPONENT_KIND_BILLBOARD_EMITTER);
-                raw.emitter = Some(state);
-                assert_eq!(
-                    raw.validate(),
-                    Err(ValidationError::NonFinitePresentationState(
-                        COMPONENT_KIND_BILLBOARD_EMITTER
-                    ))
-                );
-            }
-        }
-        for duration in [0.0, -1.0] {
-            let mut state = emitter_state();
-            state.spin_animation.as_mut().unwrap().duration = duration;
+    fn emitter_state_rejects_a_nonfinite_rate_scale() {
+        for rate_scale in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut raw = empty_raw(COMPONENT_KIND_BILLBOARD_EMITTER);
+            raw.emitter = Some(WireEmitterState { rate_scale });
             assert_eq!(
-                state.validate(),
-                Err(ValidationError::InvalidPresentationState(
-                    COMPONENT_KIND_BILLBOARD_EMITTER
-                ))
-            );
-        }
-        for length in [0, MAX_WIRE_CURVE_KEYS + 1] {
-            let mut state = emitter_state();
-            state.spin_animation.as_mut().unwrap().rate_curve = vec![1.0; length];
-            assert_eq!(
-                state.validate(),
-                Err(ValidationError::InvalidPresentationState(
+                raw.validate(),
+                Err(ValidationError::NonFinitePresentationState(
                     COMPONENT_KIND_BILLBOARD_EMITTER
                 ))
             );

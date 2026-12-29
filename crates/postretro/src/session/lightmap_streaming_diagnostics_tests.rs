@@ -208,6 +208,23 @@ fn log_line_reports_not_resident_misses_by_cause_in_block_frames() {
 }
 
 #[test]
+fn an_optional_mirrors_misses_reach_the_line_apart_from_the_rest() {
+    let capture = LogCapture::start();
+    let mut rig = Rig::corridor(None);
+    rig.main_view = Some(VisibleCells::Culled(vec![0]));
+    let mut live = LightmapStreamingLiveDiagnostics::default();
+    let ledger = LightmapRouteLedger::default();
+    let mut window = LightmapStreamingLogWindow::default();
+    window.observe(0.0, &live, || None);
+    rig.portal(0, &[0, 5, 6]);
+    rig.controller.count_visible_misses();
+    assemble_live_diagnostics(&mut live, &rig.controller, &ledger, None, None);
+    assert_eq!((live.drawn_not_resident, live.mirror_misses), (1, 2));
+    window.observe(DIAGNOSTICS_LOG_INTERVAL_SECONDS, &live, || None);
+    capture.assert_logged_once(log::Level::Info, "failed 0), 2 an optional mirror's");
+}
+
+#[test]
 fn log_line_fires_once_per_interval_while_activity_occurs_and_never_when_idle() {
     let capture = LogCapture::start();
     let mut window = LightmapStreamingLogWindow::default();
@@ -433,6 +450,10 @@ fn lightmap_window_event_and_line_agree_on_the_miss_causes() {
         drawn_not_resident: 12,
         holds: 1,
         hold_deferrals: 2,
+        resize_holds_past_ceiling: 6,
+        growth_waits: 7,
+        longest_growth_wait_frames: 8,
+        growth_waits_past_ceiling: 9,
         miss_buckets: postretro_renderer::LightmapMissBuckets {
             read_in_flight: 2,
             waiting_on_in_hand_cap: 3,
@@ -450,7 +471,11 @@ fn lightmap_window_event_and_line_agree_on_the_miss_causes() {
         "12 not resident (reach 0, in flight 2, permit 0, in-hand cap 3, budget 1, \
          renderer drain 0, deferred 0, hold 2, stream 4, frame budget 5, refused 0, failed 0)",
     );
-    capture.assert_logged_once(log::Level::Info, "1 holds (2 pairs waited, 0 past ceiling)");
+    capture.assert_logged_once(
+        log::Level::Info,
+        "1 holds (2 pairs waited, 0 past ceiling, 6 resizes past it), 7 growths made to wait \
+         (9 past ceiling), 0 failed installs",
+    );
     let events = lightmap_windows(&hub);
     assert_eq!(events.len(), 1);
     let delta = &events[0]["delta"];
@@ -467,6 +492,10 @@ fn lightmap_window_event_and_line_agree_on_the_miss_causes() {
     assert_eq!(delta["miss_frame_budget"], 5);
     assert_eq!(delta["holds"], 1);
     assert_eq!(delta["hold_deferrals"], 2);
+    assert_eq!(delta["resize_holds_past_ceiling"], 6);
+    assert_eq!(delta["growth_waits"], 7);
+    assert_eq!(delta["growth_waits_past_ceiling"], 9);
+    assert_eq!(events[0]["now"]["longest_growth_wait_frames"], 8);
     assert_eq!(delta["miss_refused"], 0);
     assert_eq!(delta["miss_failed"], 0);
 }

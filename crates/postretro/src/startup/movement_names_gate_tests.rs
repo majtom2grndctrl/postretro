@@ -30,7 +30,7 @@ const ALLOWED: &[&str] = &["docs/changelog.md", "sdk/type-tests/npc-movement.ts"
 const TEXT_EXTENSIONS: &[&str] = &["ts", "luau", "lua", "js", "md"];
 
 /// `path` relative to `root`, its components joined by `/`.
-fn relative_slashed(root: &Path, path: &Path) -> String {
+pub(super) fn relative_slashed(root: &Path, path: &Path) -> String {
     path.strip_prefix(root)
         .unwrap()
         .components()
@@ -45,7 +45,7 @@ fn is_build_output(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext == "js") && path.with_extension("ts").is_file()
 }
 
-fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
+pub(super) fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -67,7 +67,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// Whether `rest`, the text after a name, assigns it.
-fn is_assigned(rest: &str) -> bool {
+pub(super) fn is_assigned(rest: &str) -> bool {
     rest.trim_start().starts_with([':', '='])
 }
 

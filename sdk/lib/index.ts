@@ -165,6 +165,10 @@ export {
   configureCommand,
   defineFluid,
   defineGhostStyle,
+  defineParticles,
+  defineSurface,
+  defaultParticles,
+  spawnParticles,
   defineMapCatalog,
   defineWeaponPlacement,
   defineViewmodelMotion,
@@ -175,9 +179,11 @@ export {
   defineStatus,
   defineAttackToken,
   defaultToken,
+  fists,
   defineAttack,
   defineStance,
   defineAttackMode,
+  defineStrike,
   attackMode,
   read,
   fromRuntime,
@@ -198,16 +204,3 @@ export {
   entersLifeState,
   assist,
 } from "./data_script";
-
-export type {
-  BillboardEmitter,
-  SpinAnimation,
-  EmitterProps,
-  ComponentDescriptor,
-} from "./entities/emitters";
-export {
-  emitter,
-  smokeEmitter,
-  sparkEmitter,
-  dustEmitter,
-} from "./entities/emitters";

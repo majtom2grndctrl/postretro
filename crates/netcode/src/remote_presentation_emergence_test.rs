@@ -267,6 +267,9 @@ fn run(setup: Setup) -> Run {
                 tick: super::observer_cue_tick(tick),
                 projectile: Some(network_id),
                 damaged_pawns: Vec::new(),
+                weapon: None,
+                damage_type: None,
+                origin: None,
             };
             h.server.send_weapon_cues(CLIENT_ID, vec![cue]);
         }

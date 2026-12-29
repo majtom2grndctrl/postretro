@@ -4,8 +4,8 @@
 // context/lib/audio.md · context/lib/scripting.md §12
 
 use glam::Vec3;
-use postretro_entities::reactions::emitter::{ContactHit, Emitter, ImpactContact};
-use postretro_entities::{AiCue, EntityId, EntityRegistry};
+use postretro_entities::reactions::emitter::{ContactHit, Emitter, ImpactContact, shot_direction};
+use postretro_entities::{AiCue, EntityId, EntityRegistry, EntityTypeDescriptor};
 use postretro_foundation::{ShotId, WeaponActivationDescriptor};
 use postretro_net::wire::{self, NetworkId, WeaponCue, WeaponCueAnchor, WeaponCueContact};
 
@@ -13,7 +13,15 @@ use super::{
     ClientReplication, HostProjectilePresentations, MovementOwners, NetEndpoint, NetServer,
     NetworkIdAllocator,
 };
+use crate::carried_name::carried_name;
 pub use postretro_net::wire::WeaponCueKind;
+
+mod bursts;
+mod shot;
+#[cfg(test)]
+mod shot_tests;
+pub use bursts::{ObserverScene, cue_late_secs, spawn_observer_impact_bursts};
+pub use shot::CueShot;
 
 /// Normalize an explicitly identified producer pawn once at publication. Callers
 /// retain the returned id with delayed contacts instead of reinterpreting raw ids.
@@ -48,7 +56,8 @@ pub fn damaged_pawn_ids(
 /// on impacts whose firing entity has already despawned. Owner routing is separate.
 /// `tick` comes from [`crate::observer_cue_tick`] for the event's fixed tick.
 /// `projectile` and `damaged_pawns` are stated by the producer, never inferred
-/// here; an activate cue carrying either is refused.
+/// here; an activate cue carrying either is refused. `shot` is the producer's
+/// too; what of it the wire refuses is left out alone.
 #[allow(clippy::too_many_arguments)]
 pub fn freeze_observer_weapon_cue(
     shot_id: ShotId,
@@ -57,6 +66,7 @@ pub fn freeze_observer_weapon_cue(
     action: Option<&WeaponActivationDescriptor>,
     fallback_sound: Option<&str>,
     additional_sound: Option<&str>,
+    shot: CueShot<'_>,
     emitter: &Emitter,
     allocator: &NetworkIdAllocator,
     tick: u32,
@@ -100,6 +110,7 @@ pub fn freeze_observer_weapon_cue(
                         normal: contact.normal.to_array(),
                         target: match contact.hit {
                             ContactHit::Entity(id) => allocator.network_id_for_entity(id),
+                            ContactHit::AbsentBody(id) => Some(NetworkId(id)),
                             ContactHit::World => None,
                         },
                     })
@@ -119,6 +130,12 @@ pub fn freeze_observer_weapon_cue(
         tick,
         projectile,
         damaged_pawns,
+        weapon: carried_name("shot cues", "weapon", shot.weapon),
+        damage_type: carried_name("shot cues", "damage type", shot.damage_type),
+        origin: shot
+            .origin
+            .filter(|origin| kind == WeaponCueKind::Impact && origin.is_finite())
+            .map(|origin| origin.to_array()),
     };
     cue.is_valid().then_some(cue)
 }
@@ -153,7 +170,6 @@ pub(crate) fn host_tick_cues(
 ) -> Vec<(WeaponCue, Option<u64>)> {
     let tick = crate::observer_cue_tick(in_tick_counter);
     let mut cues = Vec::new();
-    let mut produced = Vec::<(ShotId, ShotId, Option<u64>)>::new();
     for emission in events.weapon.iter().filter(|e| e.address == "activate") {
         let (Some(raw), Emitter::Entity { id: pawn, .. }) = (emission.shot_id, &emission.emitter)
         else {
@@ -161,7 +177,6 @@ pub(crate) fn host_tick_cues(
         };
         let shot = observer_shot_id(allocator, *pawn, raw);
         let owner = owners.owner_of(*pawn);
-        produced.push((raw, shot, owner));
         if let Some(cue) = freeze_observer_weapon_cue(
             shot,
             NetworkId(shot.pawn),
@@ -169,6 +184,7 @@ pub(crate) fn host_tick_cues(
             emission.action.as_deref(),
             emission.sounds.as_ref().and_then(|s| s.fire.as_deref()),
             None,
+            CueShot::of_weapon(emission),
             &emission.emitter,
             allocator,
             tick,
@@ -185,7 +201,6 @@ pub(crate) fn host_tick_cues(
         };
         let shot = observer_shot_id(allocator, *pawn, raw);
         let owner = owners.owner_of(*pawn);
-        produced.push((raw, shot, owner));
         let extra = match &emission.cue {
             AiCue::Attack { graph, attack } => {
                 graph.attacks.get(attack).and_then(|a| a.sound.as_deref())
@@ -199,6 +214,7 @@ pub(crate) fn host_tick_cues(
             emission.action.as_deref(),
             emission.sounds.as_ref().and_then(|s| s.fire.as_deref()),
             extra,
+            CueShot::of_ai(emission),
             &emission.emitter,
             allocator,
             tick,
@@ -212,14 +228,15 @@ pub(crate) fn host_tick_cues(
         let Some(raw) = emission.shot_id else {
             continue;
         };
-        // Same-tick hitscan uses the explicitly identified producer above.
-        // Later gameplay flights were normalized at mirror registration;
-        // they are local/AI authoritative flights (remote flights use HIT).
-        let (shot, owner) = produced
-            .iter()
-            .find(|(id, _, _)| *id == raw)
-            .map(|(_, shot, owner)| (*shot, *owner))
-            .unwrap_or((raw, None));
+        // A flight's id was normalized at mirror registration: it is a local or
+        // AI authoritative flight (remote flights use HIT). Hitscan and a swing,
+        // which may land ticks after it started, name their shooter instead.
+        let (shot, owner) = emission.shooter.map_or((raw, None), |shooter| {
+            (
+                observer_shot_id(allocator, shooter, raw),
+                owners.owner_of(shooter),
+            )
+        });
         let from_projectile = events
             .local_projectile_contacts
             .iter()
@@ -242,6 +259,7 @@ pub(crate) fn host_tick_cues(
             emission.action.as_deref(),
             emission.sounds.as_ref().and_then(|s| s.impact.as_deref()),
             None,
+            CueShot::of_weapon(emission),
             &emission.emitter,
             allocator,
             tick,
@@ -296,18 +314,28 @@ pub struct ObserverWeaponCueDelivery {
     pub additional_sound: Option<String>,
     pub alias: Option<String>,
     pub emitter: Emitter,
+    /// The shot's weapon by canonical name; `None` when the cue names none.
+    pub weapon: Option<String>,
+    /// The type the shot deals, by name; `None` when the cue names none.
+    pub damage_type: Option<std::sync::Arc<str>>,
 }
 
 /// Missing entities keep the producer's captured world position. Contacts keep
-/// their original positions/normals even when their optional target retired.
+/// their original positions/normals even when their optional target retired,
+/// and the retired target's name while this client remembers it. `descriptors`
+/// are this client's own, for a projectile contact's radius.
 pub fn materialize_observer_weapon_cue(
     cue: WeaponCue,
     replication: &ClientReplication,
-    registry: &EntityRegistry,
+    registry: &mut EntityRegistry,
+    descriptors: &[EntityTypeDescriptor],
 ) -> Option<ObserverWeaponCueDelivery> {
     if !cue.is_valid() {
         return None;
     }
+    let shot_origin = cue.origin.map(Vec3::from_array);
+    // A bolt whose flight this client never saw has a radius all the same.
+    let radius = bursts::projectile_radius(descriptors, cue.weapon.as_deref());
     let emitter = match cue.anchor {
         WeaponCueAnchor::Entity { entity, origin } => {
             let origin = Vec3::from_array(origin);
@@ -323,14 +351,24 @@ pub fn materialize_observer_weapon_cue(
             contacts
                 .into_iter()
                 .map(|contact| {
-                    ImpactContact::new(
-                        Vec3::from_array(contact.point),
-                        Vec3::from_array(contact.normal),
-                        contact
+                    let point = Vec3::from_array(contact.point);
+                    ImpactContact {
+                        point,
+                        normal: Vec3::from_array(contact.normal),
+                        hit: match contact.target {
+                            Some(target) => replication
+                                .entity_for_network_id(target)
+                                .filter(|id| registry.exists(*id))
+                                .map_or(ContactHit::AbsentBody(target.0), ContactHit::Entity),
+                            None => ContactHit::World,
+                        },
+                        body: contact
                             .target
-                            .and_then(|target| replication.entity_for_network_id(target))
-                            .filter(|id| registry.exists(*id)),
-                    )
+                            .and_then(|target| replication.body_name(registry, target)),
+                        direction: shot_origin
+                            .map_or(Vec3::ZERO, |origin| shot_direction(origin, point)),
+                        radius,
+                    }
                 })
                 .collect(),
         ),
@@ -343,37 +381,16 @@ pub fn materialize_observer_weapon_cue(
         additional_sound: cue.additional_sound,
         alias: cue.alias,
         emitter,
+        damage_type: cue.damage_type.map(|name| registry.intern_name(&name)),
+        weapon: cue.weapon,
     })
-}
-
-/// Spawn the built-in impact burst for each observed impact cue's contacts.
-/// This is the only route by which a peer that did not simulate the shot sees
-/// its burst: the firing peer's own simulation spawns it, and the firing owner
-/// is excluded from cue delivery, so nothing spawns twice. Only an impact cue
-/// anchored at contacts has a surface to burst from; activation cues spawn none.
-///
-/// Invariant: every `impact` producer emits contact anchors. A delivery cannot
-/// tell a contact anchor from an unresolved entity anchor, which
-/// `materialize_observer_weapon_cue` turns into one zero-normal contact at the
-/// producer's origin. An entity-anchored impact cue would burst there. Producers
-/// guarantee it never occurs; this function does not enforce it.
-pub fn spawn_observer_impact_bursts(
-    registry: &mut EntityRegistry,
-    cues: &[ObserverWeaponCueDelivery],
-) {
-    for cue in cues {
-        if cue.kind != WeaponCueKind::Impact {
-            continue;
-        }
-        if let Emitter::Contacts(contacts) = &cue.emitter {
-            crate::weapon::spawn_impact_effects_for_contacts(registry, contacts);
-        }
-    }
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::collision::CollisionWorld;
+    use crate::collision::moving::EMPTY_MOVER_POSES;
     use postretro_foundation::{
         ActivationEmits, ActivationLane, ActivationSounds, ActivationTrigger,
     };
@@ -455,6 +472,7 @@ pub(crate) mod tests {
                 Some(&action),
                 Some(&key),
                 Some(&key),
+                CueShot::default(),
                 &Emitter::Contacts(vec![ImpactContact::new(Vec3::ZERO, Vec3::Z, None)]),
                 &allocator,
                 0,
@@ -499,6 +517,9 @@ pub(crate) mod tests {
                         tick: 22,
                         projectile: None,
                         damaged_pawns: Vec::new(),
+                        weapon: Some("rifle".into()),
+                        damage_type: Some("kinetic".into()),
+                        origin: (kind == WeaponCueKind::Impact).then_some([0.0, 2.0, 3.0]),
                     };
                     assert_eq!(
                         send_observer_weapon_cue_to_server(&mut server, firing_owner, cue.clone()),
@@ -561,6 +582,7 @@ pub(crate) mod tests {
             Some(&action),
             Some("common"),
             None,
+            CueShot::default(),
             &Emitter::Contacts(vec![ImpactContact::new(
                 Vec3::new(2.0, 3.0, 4.0),
                 Vec3::Y,
@@ -576,7 +598,8 @@ pub(crate) mod tests {
         registry.despawn(pawn).unwrap();
         allocator.forget(pawn);
         let delivery =
-            materialize_observer_weapon_cue(cue, &ClientReplication::new(), &registry).unwrap();
+            materialize_observer_weapon_cue(cue, &ClientReplication::new(), &mut registry, &[])
+                .unwrap();
         assert_eq!(delivery.sound.as_deref(), Some("old_impact"));
         assert_eq!(delivery.alias.as_deref(), Some("alt_impact"));
         assert_eq!(delivery.shot_id, id);
@@ -584,7 +607,11 @@ pub(crate) mod tests {
             panic!("contact emitter");
         };
         assert!(contacts[0].point.distance(Vec3::new(2.0, 3.0, 4.0)) < 1.0e-6);
-        assert_eq!(contacts[0].hit, ContactHit::World);
+        assert_eq!(
+            contacts[0].hit,
+            ContactHit::AbsentBody(id.pawn),
+            "a retired body is still a body"
+        );
     }
 
     #[test]
@@ -604,6 +631,7 @@ pub(crate) mod tests {
                 Some(&action),
                 None,
                 None,
+                CueShot::default(),
                 &Emitter::Contacts(vec![ImpactContact::new(Vec3::ZERO, Vec3::Y, None)]),
                 &allocator,
                 0,
@@ -621,6 +649,7 @@ pub(crate) mod tests {
                 Some(&action),
                 None,
                 None,
+                CueShot::default(),
                 &Emitter::Contacts(vec![ImpactContact::new(Vec3::ZERO, Vec3::Y, None)]),
                 &allocator,
                 0,
@@ -637,6 +666,7 @@ pub(crate) mod tests {
                 None,
                 None,
                 None,
+                CueShot::default(),
                 &Emitter::Contacts(vec![
                     ImpactContact::new(Vec3::ZERO, Vec3::Y, None);
                     wire::MAX_WEAPON_CUE_CONTACTS + 1
@@ -650,13 +680,14 @@ pub(crate) mod tests {
         );
     }
 
-    fn burst_particles(
-        registry: &mut EntityRegistry,
-    ) -> postretro_sim::particle_pool::ParticlePool {
-        let mut pool = postretro_sim::particle_pool::ParticlePool::new();
-        pool.configure_impact_collection(0);
-        crate::weapon::drain_impact_particle_requests(registry, &mut pool, &mut Vec::new());
-        pool
+    /// The point and normal of each burst the next frame draws.
+    fn bursts_raised(registry: &mut EntityRegistry) -> Vec<(Vec3, Vec3)> {
+        let mut bursts = Vec::new();
+        registry.drain_impact_particle_requests_into(&mut bursts);
+        bursts
+            .iter()
+            .map(|burst| (burst.point, burst.normal))
+            .collect()
     }
 
     /// Freeze `emitter` as a cue of `kind`, then materialize it as a client would.
@@ -670,6 +701,7 @@ pub(crate) mod tests {
             None,
             Some("sound"),
             None,
+            CueShot::default(),
             emitter,
             &allocator,
             0,
@@ -677,8 +709,29 @@ pub(crate) mod tests {
             Vec::new(),
         )
         .expect("valid cue");
-        materialize_observer_weapon_cue(cue, &ClientReplication::new(), &EntityRegistry::new())
-            .expect("valid cue materializes")
+        materialize_observer_weapon_cue(
+            cue,
+            &ClientReplication::new(),
+            &mut EntityRegistry::new(),
+            &[],
+        )
+        .expect("valid cue materializes")
+    }
+
+    /// Spawn `cues`' bursts in an empty level.
+    fn burst(registry: &mut EntityRegistry, cues: &[ObserverWeaponCueDelivery]) {
+        spawn_observer_impact_bursts(
+            registry,
+            cues,
+            &mut ClientReplication::new(),
+            &ObserverScene {
+                level: &CollisionWorld::new(),
+                movers: &[],
+                poses: &EMPTY_MOVER_POSES,
+                render_server_tick: None,
+                tick_dt: 1.0 / 60.0,
+            },
+        );
     }
 
     #[test]
@@ -691,30 +744,17 @@ pub(crate) mod tests {
         let cue = delivered(WeaponCueKind::Impact, &Emitter::Contacts(contacts));
         let mut registry = EntityRegistry::new();
 
-        spawn_observer_impact_bursts(&mut registry, &[cue]);
+        burst(&mut registry, &[cue]);
 
-        let particles = burst_particles(&mut registry);
         assert_eq!(
-            particles.len(),
-            3 * crate::weapon::IMPACT_PARTICLE_COUNT,
-            "a zero normal still bursts, along the burst's own fallback"
+            bursts_raised(&mut registry),
+            [
+                (Vec3::X, Vec3::X),
+                (Vec3::X * 2.0, Vec3::Y),
+                (Vec3::X * 3.0, Vec3::ZERO),
+            ],
+            "a contact with no normal still bursts"
         );
-        for (index, particle) in particles.iter().enumerate() {
-            let normal = if index < crate::weapon::IMPACT_PARTICLE_COUNT {
-                Vec3::X
-            } else {
-                Vec3::Y
-            };
-            assert!(
-                particle.velocity.dot(normal) > 0.0,
-                "each contact uses its own normal or fallback"
-            );
-            let contact_x = 1.0 + (index / crate::weapon::IMPACT_PARTICLE_COUNT) as f32;
-            assert!(
-                (particle.position - (Vec3::new(contact_x, 0.0, 0.0) + normal * 0.03)).length()
-                    < 1.0e-6
-            );
-        }
     }
 
     #[test]
@@ -733,13 +773,10 @@ pub(crate) mod tests {
         );
         let mut registry = EntityRegistry::new();
 
-        spawn_observer_impact_bursts(&mut registry, &[activate, entity_anchored]);
-        assert_eq!(burst_particles(&mut registry).len(), 0);
+        burst(&mut registry, &[activate, entity_anchored]);
+        assert_eq!(bursts_raised(&mut registry).len(), 0);
 
-        spawn_observer_impact_bursts(&mut registry, &[impact]);
-        assert_eq!(
-            burst_particles(&mut registry).len(),
-            crate::weapon::IMPACT_PARTICLE_COUNT
-        );
+        burst(&mut registry, &[impact]);
+        assert_eq!(bursts_raised(&mut registry).len(), 1);
     }
 }

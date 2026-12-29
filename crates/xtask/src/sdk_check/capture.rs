@@ -20,7 +20,7 @@ use super::{bundle_command, bundle_tool};
 
 /// The runspec, relative to the project root, as the docs' command names it.
 const RUNSPEC: &str = "runs/sdk-check-capture.json";
-const OUTPUT_FOLDER: &str = "captures";
+pub(super) const OUTPUT_FOLDER: &str = "captures";
 /// The player's own view of the installed level, and a placed camera's view of
 /// the run's end.
 const PLAYER_VIEW: &str = "captures/player.png";
@@ -30,7 +30,7 @@ const RESOLUTION: [u32; 2] = [320, 180];
 
 /// What the offscreen renderer reports when no adapter exists, pinned to its
 /// source by a test below.
-const NO_ADAPTER: &str = "frame capture requires a GPU adapter";
+pub(super) const NO_ADAPTER: &str = "frame capture requires a GPU adapter";
 /// What an engine built without `observability` says to `--headless`, pinned to
 /// its source by a test below.
 const RELEASE_REFUSAL: &str = "`--headless` requires the `observability` feature";
@@ -97,7 +97,7 @@ fn runspec() -> Value {
 }
 
 /// The same policy the GPU tests read: any value but empty and `0`.
-fn gpu_required() -> bool {
+pub(super) fn gpu_required() -> bool {
     std::env::var("POSTRETRO_REQUIRE_GPU").is_ok_and(|value| !value.is_empty() && value != "0")
 }
 
@@ -127,7 +127,8 @@ fn check_run(stdout: &[u8], project_root: &Path) -> Result<(), String> {
     for output in [PLAYER_VIEW, CAMERA_VIEW] {
         let path = project_root.join(output);
         let bytes = fs::read(&path).map_err(|error| format!("read {}: {error}", path.display()))?;
-        check_png(&bytes).map_err(|problem| format!("{}: {problem}", path.display()))?;
+        check_png(&bytes, RESOLUTION)
+            .map_err(|problem| format!("{}: {problem}", path.display()))?;
         pictures.push(bytes);
     }
     if pictures[0] == pictures[1] {
@@ -136,9 +137,9 @@ fn check_run(stdout: &[u8], project_root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// A PNG of [`RESOLUTION`], read from its signature and its IHDR chunk, which
+/// A PNG of `size` pixels, read from its signature and its IHDR chunk, which
 /// always comes first.
-fn check_png(bytes: &[u8]) -> Result<(), String> {
+pub(super) fn check_png(bytes: &[u8], size: [u32; 2]) -> Result<(), String> {
     const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
     let side = |at: usize| {
         bytes
@@ -150,8 +151,8 @@ fn check_png(bytes: &[u8]) -> Result<(), String> {
         return Err("is not a PNG".into());
     }
     match (side(16), side(20)) {
-        (Some(width), Some(height)) if [width, height] == RESOLUTION => Ok(()),
-        size => Err(format!("is {size:?}, expected {RESOLUTION:?}")),
+        (Some(width), Some(height)) if [width, height] == size => Ok(()),
+        read => Err(format!("is {read:?}, expected {size:?}")),
     }
 }
 
@@ -174,11 +175,12 @@ mod tests {
 
     #[test]
     fn only_a_png_of_the_asked_size_passes() {
-        assert_eq!(check_png(&png(320, 180)), Ok(()));
-        assert!(check_png(&png(180, 320)).is_err());
-        assert!(check_png(&png(320, 180)[..20]).is_err());
-        assert!(check_png(b"").is_err());
-        assert!(check_png(&[0; 64]).is_err());
+        let check = |bytes: &[u8]| check_png(bytes, [320, 180]);
+        assert_eq!(check(&png(320, 180)), Ok(()));
+        assert!(check(&png(180, 320)).is_err());
+        assert!(check(&png(320, 180)[..20]).is_err());
+        assert!(check(b"").is_err());
+        assert!(check(&[0; 64]).is_err());
     }
 
     /// The step reads these messages, so a rewording must reach here.

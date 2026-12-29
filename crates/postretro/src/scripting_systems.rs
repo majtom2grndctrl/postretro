@@ -6,10 +6,6 @@ pub(crate) use postretro_sim::scripting_systems::{
     weapon_mounts,
 };
 
-pub(crate) fn eval_curve(curve: &[f32], t: f32) -> f32 {
-    postretro_sim::scripting_systems::eval_curve(curve, t)
-}
-
 #[path = "scripting/frame_systems/action_layer.rs"]
 mod action_layer;
 #[path = "scripting/frame_systems/attachments.rs"]
@@ -38,6 +34,8 @@ pub(crate) mod mover_ghost_render;
 pub(crate) mod particle_render;
 #[path = "scripting/frame_systems/presentation_cells.rs"]
 pub(crate) mod presentation_cells;
+#[path = "scripting/frame_systems/resample.rs"]
+mod resample;
 
 #[path = "scripting/frame_systems/presentation_bindings.rs"]
 pub(crate) mod presentation_bindings;

@@ -9,10 +9,26 @@ use postretro_entities::{EntityId, EntityRegistry};
 
 use crate::{netcode, sim};
 
+/// What the equip pass did to the weapon in hand on one tick.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct EquipTick {
+    /// The switch it accepted, to declare to the host.
+    pub accepted_switch: Option<sim::AcceptedSwitch>,
+    /// The pawn whose hand it moved to the next weapon.
+    pub repointed: Option<EntityId>,
+}
+
+impl EquipTick {
+    /// Whether the weapon in hand as the tick began was put away on it. By now the
+    /// next one may be up, so its state no longer says so.
+    pub fn hand_lowers(&self) -> bool {
+        self.accepted_switch.is_some() || self.repointed.is_some()
+    }
+}
+
 /// Advance the local pawn's equip machine one fixed tick. A switch `command`
 /// begins or re-targets latches the speed `endpoint`'s installed payload names
-/// now. Returns that switch, which the caller declares, and the pawn a
-/// completed lower repointed.
+/// now.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn client_equip_tick(
     registry: &Rc<RefCell<EntityRegistry>>,
@@ -24,12 +40,12 @@ pub(crate) fn client_equip_tick(
     command: &sim::SimCommand,
     anim_time: f64,
     tick_dt: f32,
-) -> (Option<sim::AcceptedSwitch>, Option<EntityId>) {
+) -> EquipTick {
     let switch_speed = endpoint.map_or(
         postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
         netcode::NetEndpoint::client_weapon_switch_speed,
     );
-    sim::simulate_client_wieldable_tick(
+    let (accepted_switch, repointed) = sim::simulate_client_wieldable_tick(
         registry.clone(),
         collision,
         hit_zones,
@@ -41,5 +57,9 @@ pub(crate) fn client_equip_tick(
         anim_time,
         tick_dt,
         switch_speed,
-    )
+    );
+    EquipTick {
+        accepted_switch,
+        repointed,
+    }
 }

@@ -94,8 +94,8 @@ struct AnimationDescriptor {
 @group(5) @binding(0) var spot_shadow_depth: texture_depth_2d_array;
 @group(5) @binding(1) var spot_shadow_compare: sampler_comparison;
 
-// The array length MUST match `SHADOW_POOL_SIZE` in `lighting/spot_shadow.rs`
-// (pinned by `light_space_matrices_array_len_matches_pool`); 96 × mat4x4<f32>
+// The array length MUST match `MAX_SPOT_SHADOW_SLOTS` in `lighting/spot_shadow.rs`
+// (pinned by `light_space_matrices_array_len_matches_slot_limit`); 96 × mat4x4<f32>
 // is 6144 bytes, well under the 16 KiB uniform cap.
 struct LightSpaceMatrices {
     m: array<mat4x4<f32>, 96>,
@@ -269,10 +269,8 @@ struct FogSpotLight {
 // concatenated after this source at pipeline-build time (fog_pass.rs
 // `FOG_SHADER_SOURCE`). Fog uses the no-depth entry point: no surface normal
 // (the evaluation direction is supplied by the fog pass), so validity exclusion
-// of in-wall probes applies but backface and depth visibility do not.
-
-const PI: f32 = 3.141592653589793;
-const HG_MAX_G: f32 = 0.9;
+// of in-wall probes applies but backface and depth visibility do not. The phase
+// function (`hg_phase`, `HG_MAX_G`) comes from `hg_phase.wgsl` the same way.
 
 // Interleaved Gradient Noise (Jimenez, "Next Generation Post Processing in
 // Call of Duty: Advanced Warfare"). A cheap, well-distributed screen-space hash
@@ -284,20 +282,6 @@ const HG_MAX_G: f32 = 0.9;
 // aesthetic.
 fn interleaved_gradient_noise(pixel: vec2<f32>) -> f32 {
     return fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
-}
-
-// Henyey-Greenstein phase: the standard cheap, single-parameter scattering lobe
-// for fog/aerosol media — `g` alone shapes forward bias, so it maps directly
-// onto the authored `scatter_bias` with no extra coefficients to bake.
-// Not called in the hot path — `fog_directional_sh_weight` is built from this
-// shape, and both serve as the mathematical derivation exercised by the CPU
-// reference test in fog_pass.rs (see `directional_sh_weight_reference`).
-// At runtime cos_theta is always 1.0, so `saturate(g)` is used directly.
-fn hg_phase(cos_theta: f32, g: f32) -> f32 {
-    let clamped_g = clamp(g, 0.0, HG_MAX_G);
-    let g2 = clamped_g * clamped_g;
-    let denom = 1.0 + g2 - 2.0 * clamped_g * clamp(cos_theta, -1.0, 1.0);
-    return (1.0 - g2) / (4.0 * PI * pow(max(denom, 1.0e-4), 1.5));
 }
 
 // Returns a 0->1 blend weight steering how far the SH ambient shifts from the
@@ -601,7 +585,7 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     // Loop over the CPU-tracked prefix (`fog.spot_count`) instead of
     // `arrayLength(&fog_spots)` so a frame that uploads fewer spots than the
     // previous frame doesn't re-iterate stale records left in the buffer
-    // (the buffer is sized for SHADOW_POOL_SIZE and never shrinks).
+    // (the buffer is sized for MAX_SPOT_SHADOW_SLOTS and never shrinks).
     // Dynamic direct is one term across all receivers, so its frame-uniform
     // gate disables both spot-beam and point-light scatter together.
     let use_dynamic_direct =

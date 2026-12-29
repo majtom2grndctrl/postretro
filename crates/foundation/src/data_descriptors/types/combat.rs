@@ -2,8 +2,11 @@
 // See: context/lib/scripting.md
 
 mod attack_mode;
+mod fists;
 mod glow;
 mod health;
+mod melee_attack;
+mod melee_validation;
 mod projectile_attack;
 mod projectile_validation;
 mod weapon_speed;
@@ -12,9 +15,11 @@ mod weapon_validation;
 pub use attack_mode::{
     AttackModeDescriptor, AttackModeRoute, MAX_ATTACK_MODES, MAX_MODE_SWITCH_MS,
 };
+pub use fists::{FISTS_NAME, fists_weapon};
 pub use health::{AuthoredHandle, DefenseLayerEntry, HealthDescriptor, HitboxDescriptor};
+pub use melee_attack::ResolvedMeleeMode;
 pub use projectile_attack::ResolvedProjectileMode;
-pub use weapon_speed::{WEAPON_SPEED_RANGE, WeaponSpeedDescriptor};
+pub use weapon_speed::{WEAPON_SPEED_RANGE, WeaponSpeedDescriptor, composed_duration_ms};
 
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
@@ -23,7 +28,7 @@ use crate::data_descriptors::types::light::FalloffKind;
 use crate::data_descriptors::types::weapon_resource::{CellResource, HeatResource};
 use crate::data_descriptors::{
     DescriptorError, GlowDescriptor, KnockbackDescriptor, SplashKnockbackDescriptor,
-    ViewmodelMotionDescriptor, WeaponClips, WeaponGlowDescriptor,
+    ViewmodelMotionDescriptor, WeaponClips, WeaponGlowDescriptor, WeaponImpactBlock,
     is_portable_content_relative_asset_path, validate_ascii_identifier, validate_sound_key,
 };
 
@@ -35,6 +40,8 @@ pub const MAX_EQUIP_MS: u32 = 60_000;
 pub enum ResolutionMode {
     Hitscan,
     Projectile,
+    /// Its actions hold strikes, which sweep the bodies around the wielder.
+    Melee,
 }
 
 /// Descriptor-owned tuning for a straight-line direct-impact projectile.
@@ -90,8 +97,10 @@ const fn default_splash_self_damage() -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct ProjectileVisual {
     pub body: ProjectileBodyVisual,
+    /// The effect that trails it, by name. An authored handle is lowered to its
+    /// name before this is read.
     #[serde(default)]
-    pub trail: Option<ProjectileTrailVisual>,
+    pub trail: Option<String>,
     /// Optional dynamic point light materialized with the projectile body.
     /// Descriptor content is shared between peers; this is never a wire field.
     #[serde(default)]
@@ -186,49 +195,6 @@ pub enum ProjectileBodyVisual {
     },
 }
 
-/// Optional descriptor-owned billboard-emitter trail. Defaults make the short
-/// form `{ sprite: "sprites/trail.png" }` useful while retaining the existing
-/// emitter component's complete presentation controls.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectileTrailVisual {
-    pub sprite: String,
-    #[serde(default = "default_projectile_trail_rate")]
-    pub rate: f32,
-    #[serde(default = "default_projectile_trail_lifetime")]
-    pub lifetime: f32,
-    #[serde(default)]
-    pub burst: Option<u32>,
-    #[serde(default)]
-    pub spread: f32,
-    #[serde(default)]
-    pub velocity: [f32; 3],
-    #[serde(default)]
-    pub buoyancy: f32,
-    #[serde(default)]
-    pub drag: f32,
-    #[serde(default = "default_projectile_trail_size_curve")]
-    pub size_over_lifetime: Vec<f32>,
-    #[serde(default = "default_projectile_trail_opacity_curve")]
-    pub opacity_over_lifetime: Vec<f32>,
-    #[serde(default = "default_projectile_sprite_tint")]
-    pub color: [f32; 3],
-    #[serde(default)]
-    pub spin_rate: f32,
-    #[serde(default)]
-    pub spin_animation: Option<ProjectileTrailSpinAnimation>,
-}
-
-/// Optional spin-rate tween for a projectile trail emitter. Projectile
-/// descriptors use camelCase authoring while the stored emitter component uses
-/// the equivalent engine-side shape.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectileTrailSpinAnimation {
-    pub duration: f32,
-    pub rate_curve: Vec<f32>,
-}
-
 const fn default_projectile_sprite_size() -> f32 {
     0.35
 }
@@ -239,22 +205,6 @@ const fn default_projectile_sprite_opacity() -> f32 {
 
 const fn default_projectile_sprite_tint() -> [f32; 3] {
     [1.0, 1.0, 1.0]
-}
-
-const fn default_projectile_trail_rate() -> f32 {
-    30.0
-}
-
-const fn default_projectile_trail_lifetime() -> f32 {
-    0.4
-}
-
-fn default_projectile_trail_size_curve() -> Vec<f32> {
-    vec![0.2, 0.12, 0.0]
-}
-
-fn default_projectile_trail_opacity_curve() -> Vec<f32> {
-    vec![0.8, 0.45, 0.0]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -512,6 +462,10 @@ pub struct WeaponDescriptor {
     /// serialized; the script readers set it after deserializing the rest.
     #[serde(skip)]
     pub glow: Option<WeaponGlowDescriptor>,
+    /// What the weapon does to the effect its target throws, on every contact
+    /// it makes. Local and never serialized, like `glow`.
+    #[serde(skip)]
+    pub impact: Option<WeaponImpactBlock>,
     /// Optional model-local projectile origin in metres. This composes through
     /// the resolved steady first-person placement at fire time.
     #[serde(default)]
@@ -540,6 +494,10 @@ pub struct WeaponDescriptor {
     /// Hold on new starts after an applied selection, beside recovery.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub mode_switch_ms: u32,
+    /// What its wielder's quick melee swings while this is in hand. Omitted, the
+    /// player's own does. An NPC has none.
+    #[serde(default, skip_serializing_if = "crate::QuickMeleeChoice::is_omitted")]
+    pub quick_melee: crate::QuickMeleeChoice,
 }
 
 fn is_zero_u32(value: &u32) -> bool {
@@ -749,8 +707,10 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
+            impact: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -939,13 +899,13 @@ mod tests {
     }
 
     #[test]
-    fn projectile_visual_and_trail_validation_name_the_invalid_field() {
+    fn projectile_visual_validation_names_the_invalid_field() {
         let mut descriptor = weapon_descriptor(None);
         descriptor.resolution = ResolutionMode::Projectile;
         descriptor.projectile = Some(projectile_descriptor());
 
         type InvalidShapeCase = (&'static str, fn(&mut ProjectileDescriptor));
-        let invalid_shapes: [InvalidShapeCase; 9] = [
+        let invalid_shapes: [InvalidShapeCase; 2] = [
             ("body.sprite", |projectile| {
                 let ProjectileBodyVisual::Sprite { sprite, .. } = &mut projectile.visual.body
                 else {
@@ -958,54 +918,6 @@ mod tests {
                     model: "C:/outside.gltf".to_string(),
                     glow: None,
                 };
-            }),
-            ("trail.sprite", |projectile| {
-                projectile.visual.trail = Some(ProjectileTrailVisual {
-                    sprite: "../outside.png".to_string(),
-                    ..valid_projectile_trail()
-                });
-            }),
-            ("trail.rate", |projectile| {
-                projectile.visual.trail = Some(ProjectileTrailVisual {
-                    rate: -1.0,
-                    ..valid_projectile_trail()
-                });
-            }),
-            ("trail.lifetime", |projectile| {
-                projectile.visual.trail = Some(ProjectileTrailVisual {
-                    lifetime: 0.0,
-                    ..valid_projectile_trail()
-                });
-            }),
-            ("trail.sizeOverLifetime", |projectile| {
-                projectile.visual.trail = Some(ProjectileTrailVisual {
-                    size_over_lifetime: vec![],
-                    ..valid_projectile_trail()
-                });
-            }),
-            ("trail.velocity", |projectile| {
-                projectile.visual.trail = Some(ProjectileTrailVisual {
-                    velocity: [f32::NAN, 0.0, 0.0],
-                    ..valid_projectile_trail()
-                });
-            }),
-            ("spinAnimation.duration", |projectile| {
-                projectile.visual.trail = Some(ProjectileTrailVisual {
-                    spin_animation: Some(ProjectileTrailSpinAnimation {
-                        duration: 0.0,
-                        rate_curve: vec![0.0, 1.0],
-                    }),
-                    ..valid_projectile_trail()
-                });
-            }),
-            ("spinAnimation.rateCurve", |projectile| {
-                projectile.visual.trail = Some(ProjectileTrailVisual {
-                    spin_animation: Some(ProjectileTrailSpinAnimation {
-                        duration: 1.0,
-                        rate_curve: Vec::new(),
-                    }),
-                    ..valid_projectile_trail()
-                });
             }),
         ];
 
@@ -1223,62 +1135,6 @@ mod tests {
         };
         *frame_duration_ms = Some(60.0);
         assert!(descriptor.validate().is_ok());
-    }
-
-    #[test]
-    fn projectile_trail_keeps_signed_emitter_controls_valid() {
-        let mut descriptor = weapon_descriptor(None);
-        descriptor.resolution = ResolutionMode::Projectile;
-        descriptor.projectile = Some(projectile_descriptor());
-        let projectile = descriptor
-            .projectile
-            .as_mut()
-            .expect("projectile is present");
-        projectile.visual.body = ProjectileBodyVisual::Model {
-            model: "models/projectiles/rocket.gltf".to_string(),
-            glow: None,
-        };
-        projectile.visual.trail = Some(ProjectileTrailVisual {
-            buoyancy: -1.0,
-            spin_rate: -2.5,
-            ..valid_projectile_trail()
-        });
-
-        assert!(descriptor.validate().is_ok());
-    }
-
-    #[test]
-    fn projectile_trail_accepts_spin_animation_shape() {
-        let mut descriptor = weapon_descriptor(None);
-        descriptor.resolution = ResolutionMode::Projectile;
-        descriptor.projectile = Some(projectile_descriptor());
-        descriptor.projectile.as_mut().unwrap().visual.trail = Some(ProjectileTrailVisual {
-            spin_animation: Some(ProjectileTrailSpinAnimation {
-                duration: 0.75,
-                rate_curve: vec![0.0, 2.0, -1.0],
-            }),
-            ..valid_projectile_trail()
-        });
-
-        assert!(descriptor.validate().is_ok());
-    }
-
-    fn valid_projectile_trail() -> ProjectileTrailVisual {
-        ProjectileTrailVisual {
-            sprite: "sprites/projectiles/trail.png".to_string(),
-            rate: 30.0,
-            lifetime: 0.4,
-            burst: None,
-            spread: 0.0,
-            velocity: [0.0, 0.0, 0.0],
-            buoyancy: 0.0,
-            drag: 0.0,
-            size_over_lifetime: vec![0.2, 0.0],
-            opacity_over_lifetime: vec![0.8, 0.0],
-            color: [1.0, 1.0, 1.0],
-            spin_rate: 0.0,
-            spin_animation: None,
-        }
     }
 
     #[test]

@@ -80,7 +80,7 @@ impl GlowInstance {
     }
 }
 
-/// The weapon the local pawn shows in first person.
+/// A weapon the local pawn shows in first person.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FirstPersonWeapon<'a> {
     pub(crate) pawn: EntityId,
@@ -98,7 +98,8 @@ pub(crate) struct GlowFrame<'a> {
     pub(crate) shots: FrameShots<'a>,
     /// On a connected client, what names its display copies.
     pub(crate) replication: Option<&'a ClientReplication>,
-    pub(crate) first_person: Option<FirstPersonWeapon<'a>>,
+    /// The weapon in hand, and the quick-melee weapon while that is drawn beside it.
+    pub(crate) first_person: [Option<FirstPersonWeapon<'a>>; 2],
     /// The clock poses sample, with this frame's pending stamps resolved.
     pub(crate) anim_time: f64,
     /// The ghosts' limiter input; `None` for a capture.
@@ -108,6 +109,7 @@ pub(crate) struct GlowFrame<'a> {
 }
 
 /// A model some instance declares a glow on, by path.
+#[derive(Clone)]
 struct GlowingModel {
     handle: ModelHandle,
     /// Reported as declaring a glow its materials cannot show.
@@ -116,7 +118,7 @@ struct GlowingModel {
 
 /// The frame's glows, limited. An instance absent here declares none and draws
 /// as authored.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct ModelGlow {
     weapons: WeaponGlows,
     clocks: GlowClocks,
@@ -128,7 +130,8 @@ pub(crate) struct ModelGlow {
     bodies: HashMap<EntityId, PresentedGlow>,
     /// By holder and index into its attachments.
     mounts: HashMap<(EntityId, usize), PresentedGlow>,
-    first_person: Option<PresentedGlow>,
+    /// By the entity each weapon's model is seeded by.
+    first_person: HashMap<EntityId, PresentedGlow>,
     /// The strength each following light multiplies its intensity by.
     followed: HashMap<EntityId, f32>,
 }
@@ -150,9 +153,9 @@ impl ModelGlow {
         self.mounts.get(&(holder, index)).copied()
     }
 
-    /// The glow the first-person weapon draws.
-    pub(crate) fn first_person(&self) -> Option<PresentedGlow> {
-        self.first_person
+    /// The glow the first-person weapon seeded by `seed` draws.
+    pub(crate) fn first_person(&self, seed: EntityId) -> Option<PresentedGlow> {
+        self.first_person.get(&seed).copied()
     }
 
     /// The strengths following lights take, by entity.
@@ -167,7 +170,7 @@ impl ModelGlow {
         self.weapons.sync(frame.content);
         self.bodies.clear();
         self.mounts.clear();
-        self.first_person = None;
+        self.first_person.clear();
         self.followed.clear();
         self.clocks.begin_frame(frame.anim_time);
         self.clamp.begin_frame(frame.limiter);
@@ -222,17 +225,19 @@ impl ModelGlow {
                 self.mounts.insert((id, index), presented);
             }
         }
-        if let Some(held) = frame.first_person
-            && let Some((weapon, glow)) = self.weapons.get(held.weapon)
-        {
+        for held in frame.first_person.into_iter().flatten() {
+            let Some((weapon, glow)) = self.weapons.get(held.weapon) else {
+                continue;
+            };
             let instance = GlowInstance::FirstPerson {
                 seed: held.seed,
                 weapon,
             };
             let reading = self.reading(frame, held.pawn, weapon, held.weapon, &glow);
-            self.first_person = Some(self.held_weapon(
+            let presented = self.held_weapon(
                 frame, instance, held.pawn, weapon, &glow, reading, held.model,
-            ));
+            );
+            self.first_person.insert(held.seed, presented);
         }
 
         self.clamp.end_frame();
@@ -378,19 +383,13 @@ impl ModelGlow {
     /// not.
     fn warm_fired_weapons(&mut self, frame: &GlowFrame<'_>) {
         let Self { weapons, heats, .. } = self;
-        frame.shots.each(
-            frame.registry,
-            frame.content,
-            &weapons.hand_firers,
-            frame.replication,
-            |holder, name| {
-                if let Some((weapon, glow)) = weapons.get(name)
-                    && let UnchargedGlow::ByVisualHeat { visual_heat, .. } = &glow.uncharged
-                {
-                    heats.fire((holder, weapon), *visual_heat, frame.anim_time);
-                }
-            },
-        );
+        frame.shots.each(|holder, name| {
+            if let Some((weapon, glow)) = weapons.get(name)
+                && let UnchargedGlow::ByVisualHeat { visual_heat, .. } = &glow.uncharged
+            {
+                heats.fire((holder, weapon), *visual_heat, frame.anim_time);
+            }
+        });
     }
 
     /// Follow the overheat latch of every weapon a pawn or NPC carries, so one

@@ -14,7 +14,7 @@ use scripted_run::actors::{
     ACTOR_X, FUSE_CUT, FUSE_FADE, FUSE_RECUT, HALL, PADDLE_PIVOT_Z, TURNER,
 };
 use scripted_run::{
-    Camera, Eye, FixtureMod, Frame, Hue, Input, MapPoint, Run, Shot, UNIT, View, centroid,
+    Aim, Camera, Eye, FixtureMod, Frame, Hue, Input, MapPoint, Run, Shot, UNIT, View, centroid,
     component, map_point, room_y,
 };
 
@@ -164,7 +164,7 @@ fn isolated_override_fogs_at_settled_weight() {
         Run::new(ticks).input(
             0,
             Input {
-                aim: Some([0.0, 0.0, -1.0]),
+                aim: Some(Aim::AHEAD),
                 forward: true,
                 ..Input::default()
             },

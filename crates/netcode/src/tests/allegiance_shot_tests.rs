@@ -13,7 +13,7 @@ use postretro_entities::{
 };
 use postretro_foundation::FACTION_STATE_FIELD;
 
-fn set_faction(fixture: &mut HitIngestFixture, entity: EntityId, faction: f32) {
+pub(super) fn set_faction(fixture: &mut HitIngestFixture, entity: EntityId, faction: f32) {
     fixture
         .registry
         .entity_state_mut(entity)
@@ -22,7 +22,7 @@ fn set_faction(fixture: &mut HitIngestFixture, entity: EntityId, faction: f32) {
 }
 
 /// The fixture's shooter as a player whose shot froze the player faction.
-fn player_shooter(fixture: &mut HitIngestFixture) {
+pub(super) fn player_shooter(fixture: &mut HitIngestFixture) {
     let pawn = fixture.pawn;
     set_faction(fixture, pawn, PLAYER_FACTION_INDEX);
     fixture.shot_mut().pawn_faction = Some(PLAYER_FACTION_INDEX);
@@ -40,7 +40,7 @@ fn same_faction_row(damage: f32) -> FactionRegistry {
     same_faction(FriendlyFireRowDescriptor::damage(damage))
 }
 
-fn same_faction(row: FriendlyFireRowDescriptor) -> FactionRegistry {
+pub(super) fn same_faction(row: FriendlyFireRowDescriptor) -> FactionRegistry {
     FactionRegistry::default()
         .with_friendly_fire(
             Vec::<FriendlyFireDescriptor>::new(),

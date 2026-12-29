@@ -86,6 +86,7 @@ fn a_loadout_weapon_added_with_its_entry_in_one_reload_mounts_nothing_until_the_
     let before = descriptors();
     let mut staged = before.clone();
     staged[0].inventory = Some(InventoryDescriptor {
+        quick_melee: Default::default(),
         loadout: vec!["rifle".into(), "pistol".into(), "pickup".into()],
     });
     staged[0]

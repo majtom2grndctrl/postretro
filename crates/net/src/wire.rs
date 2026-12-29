@@ -41,6 +41,7 @@ mod ghost;
 mod ghost_audio;
 mod input_playout;
 mod npc_equipment;
+mod quick_melee;
 pub use npc_equipment::WireNpcEquipment;
 mod sky_controls;
 mod spaced_body;
@@ -63,8 +64,7 @@ pub use components::{
     COMPONENT_KIND_WEAPON, COMPONENT_KIND_WEAPON_SPEED, ComponentPayload, MAX_WIRE_CURVE_KEYS,
     RawComponentPayload, WireEmitterState, WireFogAnimation, WireFogState, WireGroundRef,
     WireKinematicMoverState, WireLightAnimation, WireLightState, WireMeshAnimationState,
-    WireMovementState, WirePlayerMovementState, WireSpinAnimation, WireStatusPresence,
-    WireTransform,
+    WireMovementState, WirePlayerMovementState, WireStatusPresence, WireTransform,
 };
 pub use emissive::{WireEmissiveAnimation, WireEmissiveState};
 pub use ghost::{
@@ -79,6 +79,7 @@ pub use ghost_audio::{
 pub use input_playout::{
     INPUT_PLAYOUT_TARGET_CEILING, INPUT_PLAYOUT_TARGET_FLOOR, InputPlayoutFault, WireInputPlayout,
 };
+pub use quick_melee::WireQuickMelee;
 pub use sky_controls::{
     MAX_WIRE_SKY_CONTROL_NAME_BYTES, MAX_WIRE_SKY_CONTROLS, SKY_CONTROL_PLAY, SKY_CONTROL_SET,
     SkyControlFault, WireSkyControl, WireSkyControls,
@@ -86,7 +87,10 @@ pub use sky_controls::{
 pub use teleport::{
     NO_WIRE_TELEPORTER, WireTeleportState, WireTeleporterState, teleport_yaw_is_valid,
 };
-pub use weapon_action::{WireWeaponAction, WireWeaponActionKind};
+pub use weapon_action::{
+    WireCharge, WireStrike, WireWeaponAction, WireWeaponActionKind, weapon_mode_at,
+    weapon_mode_position,
+};
 
 mod control;
 pub use control::{
@@ -225,6 +229,14 @@ pub enum PresentationCommand {
         duration_ms: f32,
         frequency: Option<f32>,
     },
+    /// Throw a named particle effect at a point. A zero `normal` or `direction`
+    /// means none.
+    SpawnParticles {
+        effect: String,
+        point: [f32; 3],
+        normal: [f32; 3],
+        direction: [f32; 3],
+    },
 }
 
 /// Frozen scalar facts for a descriptor-backed observer projectile. Assets stay local.
@@ -283,6 +295,11 @@ pub const MAX_WEAPON_CUE_DAMAGED_PAWNS: usize = 9;
 /// `projectile` names an impact's projectile presentation, so a client retires
 /// that projectile at the drawn contact; `damaged_pawns` lists the player pawns
 /// the contact or blast damaged. Both are empty on activate cues.
+///
+/// `weapon` and `damage_type` are the shot's own, frozen at the shot: the
+/// weapon's canonical name and the resolved type, the mod's default included.
+/// `origin` is a point each contact was approached from, so contact minus origin
+/// is the way that pellet flew; activate cues carry none. `None` means unknown.
 /// See: context/lib/networking.md §Presentation events vs. replicated state.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct WeaponCue {
@@ -295,15 +312,20 @@ pub struct WeaponCue {
     pub tick: u32,
     pub projectile: Option<NetworkId>,
     pub damaged_pawns: Vec<NetworkId>,
+    pub weapon: Option<String>,
+    pub damage_type: Option<String>,
+    pub origin: Option<[f32; 3]>,
+}
+
+/// Whether `name` may ride a presentation message: not blank, and within
+/// [`MAX_WEAPON_CUE_NAME_BYTES`].
+pub fn presentation_name_fits(name: &str) -> bool {
+    !name.trim().is_empty() && name.len() <= MAX_WEAPON_CUE_NAME_BYTES
 }
 
 impl WeaponCue {
     pub fn is_valid(&self) -> bool {
-        let name = |value: &Option<String>| {
-            value.as_ref().is_none_or(|value| {
-                !value.trim().is_empty() && value.len() <= MAX_WEAPON_CUE_NAME_BYTES
-            })
-        };
+        let name = |value: &Option<String>| value.as_deref().is_none_or(presentation_name_fits);
         let builtin = match self.kind {
             WeaponCueKind::Activate => "activate",
             WeaponCueKind::Impact => "impact",
@@ -312,10 +334,17 @@ impl WeaponCue {
             && name(&self.sound)
             && name(&self.additional_sound)
             && name(&self.alias)
+            && name(&self.weapon)
+            && name(&self.damage_type)
             && self.alias.as_deref() != Some(builtin)
             && self.damaged_pawns.len() <= MAX_WEAPON_CUE_DAMAGED_PAWNS
             && (self.kind == WeaponCueKind::Impact
-                || (self.projectile.is_none() && self.damaged_pawns.is_empty()))
+                || (self.projectile.is_none()
+                    && self.damaged_pawns.is_empty()
+                    && self.origin.is_none()))
+            && self
+                .origin
+                .is_none_or(|origin| origin.iter().all(|v| v.is_finite()))
             && match &self.anchor {
                 WeaponCueAnchor::Entity { origin, .. } => origin.iter().all(|v| v.is_finite()),
                 WeaponCueAnchor::Contacts(contacts) => {
@@ -334,7 +363,7 @@ impl WeaponCue {
 }
 
 fn valid_presentation_shot_id(id: WireShotId) -> bool {
-    id.lane <= 1 && id.ordinal < 16
+    id.lane <= MAX_ACTIVATION_LANE && id.ordinal < 16
 }
 
 /// Reliable cues are participation-framed independently of owner-private Input facts.
@@ -432,7 +461,11 @@ impl WeaponCuesMessage {
 /// Bumped to 33 for the weapon action on entity records and the rate scale on
 /// the mesh-animation payload.
 /// Bumped to 34 for the envelope's level-scoped sky-control record.
-pub const SNAPSHOT_VERSION: u16 = 34;
+/// Bumped to 35 for the emitter state's rate scale.
+/// Bumped to 36 for the envelope's per-recipient quick-melee record, and on entity
+/// records the applied `weapon_mode` and the weapon action's `Strike` and `Charge`
+/// kinds.
+pub const SNAPSHOT_VERSION: u16 = 36;
 
 /// The highest [`WirePresentationBinding::kind`] byte a binding may carry.
 pub const MAX_PRESENTATION_BINDING_KIND: u8 = 3;
@@ -537,11 +570,16 @@ pub struct RawEntityRecord {
     /// The space this entity takes up, `None` when it takes up none. Valid only
     /// beside a `Transform`. Always `None` on tombstones.
     pub takes_up_space: Option<WireSpacedBody>,
-    /// What the pawn is doing with its active weapon; `None` when no timed
-    /// action runs. Valid only beside an `active_weapon_archetype`. A record
-    /// without `PlayerMovementState` says nothing about the action, so its
-    /// `None` clears nothing. Always `None` on tombstones.
+    /// What the pawn is doing with a weapon; `None` when it does nothing.
+    /// A quick strike or charge needs no weapon in hand; any other action is valid only
+    /// beside an `active_weapon_archetype`. A record without
+    /// `PlayerMovementState` says nothing about the action, so its `None`
+    /// clears nothing. Always `None` on tombstones.
     pub weapon_action: Option<WireWeaponAction>,
+    /// The mode the active weapon applies, by its position from 1 in the
+    /// weapon's list; 0 for none. Valid only beside an
+    /// `active_weapon_archetype`. Always 0 on tombstones.
+    pub weapon_mode: u8,
 }
 
 /// Raw snapshot envelope as it crosses the wire. `version` is checked against
@@ -585,6 +623,9 @@ pub struct RawSnapshotMessage {
     /// resolved yet); the client then holds its time scale at 1. Per
     /// recipient, so the host sets it after encoding each client's envelope.
     pub input_playout: Option<WireInputPlayout>,
+    /// The recipient's own quick-melee weapon; `None` when its pawn has none.
+    /// Per recipient, so the host sets it as it does [`Self::input_playout`].
+    pub quick_melee: Option<WireQuickMelee>,
     pub server_script_time: f64,
     /// The host scheduler's level tick when this snapshot was assembled: the
     /// fixed ticks it has evaluated since the current level's clock started
@@ -641,6 +682,8 @@ pub enum EntityRecord {
         takes_up_space: Option<WireSpacedBody>,
         /// See [`RawEntityRecord::weapon_action`].
         weapon_action: Option<WireWeaponAction>,
+        /// See [`RawEntityRecord::weapon_mode`].
+        weapon_mode: u8,
     },
     Delta {
         network_id: u32,
@@ -664,6 +707,8 @@ pub enum EntityRecord {
         takes_up_space: Option<WireSpacedBody>,
         /// See `FullBaseline::weapon_action`.
         weapon_action: Option<WireWeaponAction>,
+        /// See `FullBaseline::weapon_mode`.
+        weapon_mode: u8,
     },
     Despawn {
         network_id: u32,
@@ -770,6 +815,10 @@ pub enum ValidationError {
     WeaponActionWithoutActiveWeapon,
     /// A weapon action lasted zero milliseconds; the host records none instead.
     ZeroWeaponActionDuration,
+    /// A strike or a charge named a lane past the last one.
+    UnknownWeaponActionLane(u8),
+    /// An applied mode rode a record that names no active weapon.
+    WeaponModeWithoutActiveWeapon,
     /// A `PlayerMovementState` payload carried a non-finite float (NaN/inf) in one
     /// of its replicated fields (velocity, timers, active-state values, or capsule
     /// dimensions). Rejected before typed apply so no non-finite movement state
@@ -808,6 +857,8 @@ pub enum ValidationError {
     /// The per-recipient input-playout record named a target outside the
     /// host's floor and ceiling.
     InvalidInputPlayout(InputPlayoutFault),
+    /// A quick-melee record held a negative or non-finite amount.
+    InvalidQuickMelee,
     /// A record took up space without a `Transform`, or with a radius or half
     /// extent that is not finite and positive.
     InvalidSpacedBody,
@@ -894,6 +945,9 @@ impl std::fmt::Display for ValidationError {
                 f,
                 "has_last_processed_client_tick=false but last_processed_client_tick={last_processed_client_tick} is nonzero"
             ),
+            ValidationError::InvalidQuickMelee => {
+                write!(f, "quick-melee record with a negative or non-finite amount")
+            }
             ValidationError::MetadataOnDespawn => {
                 write!(f, "forbidden metadata on a despawn record")
             }
@@ -919,6 +973,12 @@ impl std::fmt::Display for ValidationError {
             }
             ValidationError::ZeroWeaponActionDuration => {
                 write!(f, "weapon action lasting zero milliseconds")
+            }
+            ValidationError::UnknownWeaponActionLane(lane) => {
+                write!(f, "weapon action on unknown activation lane {lane}")
+            }
+            ValidationError::WeaponModeWithoutActiveWeapon => {
+                write!(f, "weapon mode on a record without an active weapon")
             }
             ValidationError::ActiveWeaponMetadataWithoutMovement => write!(
                 f,
@@ -981,6 +1041,9 @@ impl RawSnapshotMessage {
                 .validate()
                 .map_err(ValidationError::InvalidInputPlayout)?;
         }
+        if self.quick_melee.is_some_and(|record| !record.is_valid()) {
+            return Err(ValidationError::InvalidQuickMelee);
+        }
         let records = self
             .records
             .iter()
@@ -1019,7 +1082,8 @@ pub struct WireMovementInput {
     pub aim_pitch: f32,
     /// Slot the client currently declares as the source of its fire intent. This
     /// is a level like `reload`, not a switch edge: a held value survives input-gap
-    /// replay and the host resolves it against the pawn's possessed inventory.
+    /// replay and the host resolves it against the pawn's possessed inventory. An
+    /// empty hand names no slot of it.
     pub firing_slot: u8,
     /// The client-resolved `assist` level (`WIRE_VERSION` 39). A level like
     /// `reload`: a gap-held command carries it. The host never derives Use
@@ -1059,7 +1123,15 @@ pub struct InputCommand {
     pub reload: bool,
     pub secondary_button: WireFireButtonState,
     pub activation: WireActivationInput,
+    /// The quick-melee button, answered by the pawn's quick weapon whatever is
+    /// in hand.
+    pub quick_button: WireFireButtonState,
 }
+
+/// Lane tag of quick melee, which another weapon than the one in hand runs.
+pub const QUICK_ACTIVATION_LANE: u8 = 2;
+/// Highest lane tag a token or shot id may carry: primary, secondary, quick.
+pub const MAX_ACTIVATION_LANE: u8 = QUICK_ACTIVATION_LANE;
 
 /// Explicit activation identity mirrors; unknown lane/ordinal tags reject at intake.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Encode, Decode)]
@@ -1088,6 +1160,11 @@ pub struct WireActivationInput {
     /// interned number of the mode it left the owner's weapon in; 0 for none
     /// (`WIRE_VERSION` 47). An edge: the host retains it on its press lane.
     pub attack_mode_press: u32,
+    /// Attack speed a strike's start latched, in thousandths; 0 when the start
+    /// is no strike.
+    pub strike_speed: u16,
+    /// The strike's index in its action; 0 when the start is no strike.
+    pub strike_index: u8,
 }
 /// Reliable owner-private activation lifecycle. Recovery is whole fixed ticks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Encode, Decode)]
@@ -1144,6 +1221,9 @@ pub struct HitRecord {
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct HitDeclaration {
     pub shot_id: WireShotId,
+    /// Client tick of these contacts. Read for a melee shot, which takes a
+    /// declaration on each tick that finds new victims; ignored for any other.
+    pub client_tick: u32,
     pub records: Vec<HitRecord>,
 }
 
@@ -1419,6 +1499,9 @@ pub fn decode<'a, T: Decode<'a>>(bytes: &'a [u8]) -> Result<T, WireError> {
 }
 
 #[cfg(test)]
+mod hit_declaration_bytes_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1609,6 +1692,7 @@ mod tests {
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
             components,
         }
     }
@@ -1636,11 +1720,16 @@ mod tests {
             ghost_audio: None,
             sky_controls: None,
             input_playout: None,
+            quick_melee: None,
         }
     }
 
     fn sample_input() -> InputCommand {
         InputCommand {
+            quick_button: WireFireButtonState {
+                pressed: true,
+                active: false,
+            },
             teleport_yaw_stamp: 0.0,
             secondary_button: WireFireButtonState {
                 pressed: false,
@@ -1764,6 +1853,7 @@ mod tests {
             ghost_audio: None,
             sky_controls: None,
             input_playout: None,
+            quick_melee: None,
         };
         assert!(round_trips(&raw));
         // The state fields survive a decode and reach the typed apply model.
@@ -1857,6 +1947,7 @@ mod tests {
                 ordinal: 0,
             },
             records: Vec::new(),
+            client_tick: 0,
         };
         assert!(round_trips(&empty));
 
@@ -1881,6 +1972,7 @@ mod tests {
                     zone: None,
                 },
             ],
+            client_tick: 0,
         };
         assert!(round_trips(&declaration));
         let msg = ClientMessage::HitDeclaration(declaration.clone());
@@ -2079,6 +2171,7 @@ mod tests {
                     point: [1.0, 2.0, 3.0],
                     zone: Some("torso".to_string()),
                 }],
+                client_tick: 0,
             }),
         ];
         for msg in variants {
@@ -2297,6 +2390,12 @@ mod tests {
                 duration_ms: 250.0,
                 frequency: Some(18.0),
             },
+            PresentationCommand::SpawnParticles {
+                effect: "robotHit".to_string(),
+                point: [1.0, 2.0, 3.0],
+                normal: [0.0, 1.0, 0.0],
+                direction: [0.0; 3],
+            },
         ];
         for command in commands {
             let message = ServerPresentationMessage {
@@ -2342,6 +2441,7 @@ mod tests {
             ghost_audio: None,
             sky_controls: None,
             input_playout: None,
+            quick_melee: None,
         };
         let typed = raw.validate().expect("well-formed snapshot validates");
         assert_eq!(typed.sequence, 4);
@@ -2362,6 +2462,7 @@ mod tests {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action: None,
+                weapon_mode: 0,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::PlayerMovementState(sample_movement()),
@@ -2393,6 +2494,7 @@ mod tests {
             ghost_audio: None,
             sky_controls: None,
             input_playout: None,
+            quick_melee: None,
         };
         let typed = raw.validate().expect("well-formed delta validates");
         assert_eq!(
@@ -2412,6 +2514,7 @@ mod tests {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action: None,
+                weapon_mode: 0,
                 components: vec![ComponentPayload::Transform(sample_transform())],
             }]
         );
@@ -2433,6 +2536,7 @@ mod tests {
             ghost_audio: None,
             sky_controls: None,
             input_playout: None,
+            quick_melee: None,
         };
         let typed = raw.validate().expect("tombstone-only despawn validates");
         assert_eq!(
@@ -2493,6 +2597,7 @@ mod tests {
             ghost_audio: None,
             sky_controls: None,
             input_playout: None,
+            quick_melee: None,
         };
         let bytes = encode(&raw);
         let truncated = &bytes[..bytes.len() - 1];
@@ -2531,6 +2636,7 @@ mod tests {
             ghost_audio: None,
             sky_controls: None,
             input_playout: None,
+            quick_melee: None,
         };
         // Decodes cleanly into the raw envelope...
         let bytes = encode(&raw);
@@ -2578,6 +2684,7 @@ mod tests {
             ghost_audio: None,
             sky_controls: None,
             input_playout: None,
+            quick_melee: None,
         };
         let bytes = encode(&raw);
         let decoded: RawSnapshotMessage = decode(&bytes).expect("invalid kind still decodes");
@@ -2686,6 +2793,7 @@ mod tests {
             ghost_audio: None,
             sky_controls: None,
             input_playout: None,
+            quick_melee: None,
         };
         assert_eq!(
             raw.validate(),
@@ -2724,6 +2832,7 @@ mod tests {
             ghost_audio: None,
             sky_controls: None,
             input_playout: None,
+            quick_melee: None,
         };
         assert_eq!(raw.validate(), Err(ValidationError::UnknownRecordKind(77)));
     }
@@ -2798,6 +2907,7 @@ mod tests {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action: None,
+                weapon_mode: 0,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::KinematicMoverState(sample_mover_state()),
@@ -2818,6 +2928,7 @@ mod tests {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action: None,
+                weapon_mode: 0,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::KinematicMoverState(sample_mover_state()),
@@ -2935,6 +3046,7 @@ mod tests {
             ghost_audio: None,
             sky_controls: None,
             input_playout: None,
+            quick_melee: None,
         };
         let bytes = encode(&raw);
         let decoded: RawSnapshotMessage = decode(&bytes).expect("snapshot decodes");
@@ -2955,6 +3067,7 @@ mod tests {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action: None,
+                weapon_mode: 0,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::PlayerMovementState(sample_movement()),
@@ -2992,6 +3105,7 @@ mod tests {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action: None,
+                weapon_mode: 0,
                 components: vec![ComponentPayload::PlayerMovementState(sample_movement())],
             }
         );
@@ -3255,6 +3369,7 @@ mod tests {
             ghost_audio: None,
             sky_controls: None,
             input_playout: None,
+            quick_melee: None,
         };
         let bytes = encode(&raw);
         let decoded: RawSnapshotMessage = decode(&bytes).expect("snapshot decodes");
@@ -3275,6 +3390,7 @@ mod tests {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action: None,
+                weapon_mode: 0,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::PlayerMovementState(sample_movement()),
@@ -3308,6 +3424,7 @@ mod tests {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action: None,
+                weapon_mode: 0,
                 components: vec![ComponentPayload::Transform(sample_transform())],
             }
         );
@@ -3348,6 +3465,7 @@ mod tests {
                 rays_pass: false,
                 takes_up_space: None,
                 weapon_action: None,
+                weapon_mode: 0,
                 components: vec![ComponentPayload::Transform(sample_transform())],
             }
         );
@@ -3962,7 +4080,7 @@ mod tests {
         }
         for id in [
             WireShotId {
-                lane: 2,
+                lane: MAX_ACTIVATION_LANE + 1,
                 ..projectile_facts().shot_id.unwrap()
             },
             WireShotId {
@@ -4001,6 +4119,9 @@ mod tests {
             tick: 0x0001_0203,
             projectile: Some(NetworkId(12)),
             damaged_pawns: vec![NetworkId(7), NetworkId(3)],
+            weapon: Some("shotgun".into()),
+            damage_type: Some("kinetic".into()),
+            origin: Some([4.0, 5.0, 6.0]),
         }
     }
 
@@ -4031,7 +4152,26 @@ mod tests {
         cue.projectile = None;
         assert!(!cue.is_valid());
         cue.damaged_pawns.clear();
+        assert!(!cue.is_valid(), "nor a shot origin");
+        cue.origin = None;
         assert!(cue.is_valid());
+    }
+
+    #[test]
+    fn weapon_cue_shot_facts_round_trip_and_an_absent_one_stays_absent() {
+        let mut bare = weapon_cue();
+        bare.weapon = None;
+        bare.damage_type = None;
+        bare.origin = None;
+        for cue in [weapon_cue(), bare] {
+            assert!(cue.is_valid());
+            assert_eq!(decode::<WeaponCue>(&encode(&cue)).unwrap(), cue);
+        }
+        for origin in [[f32::NAN, 0.0, 0.0], [0.0, f32::INFINITY, 0.0]] {
+            let mut cue = weapon_cue();
+            cue.origin = Some(origin);
+            assert!(!cue.is_valid());
+        }
     }
 
     #[test]
@@ -4041,7 +4181,10 @@ mod tests {
             cues: vec![weapon_cue()],
         });
         assert!(round_trips(&message));
-        for lane in [2, 255] {
+        let mut quick = weapon_cue();
+        quick.shot_id.lane = QUICK_ACTIVATION_LANE;
+        assert!(quick.is_valid(), "quick melee's shots cue as any do");
+        for lane in [MAX_ACTIVATION_LANE + 1, 255] {
             let mut cue = weapon_cue();
             cue.shot_id.lane = lane;
             assert!(!cue.is_valid());
@@ -4058,7 +4201,13 @@ mod tests {
             cue.sound = Some(value.clone());
             assert!(!cue.is_valid());
             let mut cue = weapon_cue();
-            cue.alias = Some(value);
+            cue.alias = Some(value.clone());
+            assert!(!cue.is_valid());
+            let mut cue = weapon_cue();
+            cue.weapon = Some(value.clone());
+            assert!(!cue.is_valid());
+            let mut cue = weapon_cue();
+            cue.damage_type = Some(value);
             assert!(!cue.is_valid());
         }
         let mut cue = weapon_cue();
@@ -4206,12 +4355,7 @@ mod tests {
 
     #[test]
     fn presentation_binding_and_script_clock_roundtrip_and_reject_invalid_shapes() {
-        let state = ComponentPayload::EmitterState(WireEmitterState {
-            rate: 3.0,
-            spin_rate: 2.0,
-            spin_animation: None,
-            anim_start: Some(4.25),
-        });
+        let state = ComponentPayload::EmitterState(WireEmitterState { rate_scale: 3.0 });
         let mut record = raw_record(
             RECORD_KIND_FULL_BASELINE,
             7,
@@ -4816,7 +4960,7 @@ mod activation_tests {
     fn activation_wire_round_trips_full_identity_and_terminal_outcomes() {
         let token = WireActivationToken {
             start_tick: u32::MAX,
-            lane: 1,
+            lane: MAX_ACTIVATION_LANE,
         };
         let id = WireShotId {
             pawn: 41,
@@ -4827,6 +4971,7 @@ mod activation_tests {
         let declaration = HitDeclaration {
             shot_id: id,
             records: Vec::new(),
+            client_tick: 0,
         };
         assert_eq!(
             decode::<HitDeclaration>(&encode(&declaration)).unwrap(),

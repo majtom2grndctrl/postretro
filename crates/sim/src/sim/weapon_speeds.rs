@@ -1,5 +1,5 @@
-// Bound weapon speeds: the evaluator behind each wielder's switch and reload
-// speed, and the tick-start step that runs it before any switch or reload can
+// Bound weapon speeds: the evaluator behind each wielder's switch, reload and
+// attack speed, and the tick-start step that runs it before any of them can
 // begin. Spawn, seat bind, join seed, respawn and hot reload evaluate on
 // demand.
 // See: context/lib/scripting.md §11 (Adopters) · context/lib/entity_model.md §Components
@@ -19,6 +19,7 @@ use super::entity_expressions::{BoundValue, EntityExpressions};
 struct BoundSpeeds {
     switch: BoundValue,
     reload: BoundValue,
+    attack: BoundValue,
 }
 
 /// The host's bound weapon speeds, keyed by descriptor canonical name.
@@ -50,13 +51,21 @@ impl WeaponSpeeds {
             } else {
                 LayerScopeEntity::Other
             });
-            let [switch, reload] = authored
+            let [switch, reload, attack] = authored
                 .entries()
                 .map(|(path, value)| expressions.bind_entry(name, path, value));
-            if switch.is_literal() && reload.is_literal() {
+            let bound = BoundSpeeds {
+                switch,
+                reload,
+                attack,
+            };
+            if [&bound.switch, &bound.reload, &bound.attack]
+                .into_iter()
+                .all(BoundValue::is_literal)
+            {
                 continue;
             }
-            entries.insert(name.to_string(), BoundSpeeds { switch, reload });
+            entries.insert(name.to_string(), bound);
         }
         Self {
             authoritative: ctx.owner_slot_writes_enabled.clone(),
@@ -93,6 +102,7 @@ impl WeaponSpeeds {
         for (value, target) in [
             (&bound.switch, &mut component.switch),
             (&bound.reload, &mut component.reload),
+            (&bound.attack, &mut component.attack),
         ] {
             self.expressions
                 .evaluate_into(value, WEAPON_SPEED_RANGE, target, shared_tick);

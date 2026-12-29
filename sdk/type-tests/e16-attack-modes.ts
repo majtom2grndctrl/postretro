@@ -1,4 +1,4 @@
-import { activation, attackMode, becomes, defineAttack, defineAttackMode, defineDamageType, defineEntity, players, type BoolRef } from "postretro";
+import { activation, attackMode, becomes, defineAttack, defineAttackMode, defineDamageType, defineEntity, defineStrike, players, type BoolRef } from "postretro";
 
 const shock = defineDamageType({ health: 1 });
 const shot = activation.shot();
@@ -36,8 +36,9 @@ const spray = defineAttack({ weapon: selectorRifle, mode: burst, standoffDistanc
 const named = defineAttack({ weapon: "selector_rifle", standoffDistance: 6 });
 // @ts-expect-error a mode's name is no longer a mode reference
 const namedMode = defineAttack({ weapon: selectorRifle, mode: "burst", standoffDistance: 6 });
-// @ts-expect-error a contact attack fires no mode
-const contactMode = defineAttack({ damage: 8, maxRange: 2, cooldownMs: 400, mode: burst });
+const claw = defineStrike({ arc: 90, reach: 2, damage: 8 });
+// @ts-expect-error a strike attack fires no mode
+const strikeMode = defineAttack({ strike: claw, cooldownMs: 400, mode: burst });
 // @ts-expect-error `attackMode.select` takes a handle
 attackMode.select("burst");
 
@@ -47,4 +48,4 @@ const onBurst = players().on(becomes(inBurst), ["burstReady"]);
 // @ts-expect-error `attackMode.is` takes a handle
 attackMode.is("burst");
 
-void [spray, named, namedMode, contactMode, onBurst];
+void [spray, named, namedMode, strikeMode, onBurst];

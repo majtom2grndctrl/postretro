@@ -396,7 +396,7 @@ mod tests {
     use postretro_level_loader::{FalloffModel, ShadowType};
     use proptest::prelude::*;
 
-    const SPOT_CAPACITY: usize = 96;
+    const SPOT_CAPACITY: usize = 48;
     const CUBE_CAPACITY: usize = 6;
 
     fn spot_light(origin: [f64; 3], falloff_range: f32, is_dynamic: bool) -> MapLight {

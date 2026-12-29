@@ -15,7 +15,7 @@ fn build(runtime: &str, entry: &str, source: &str) -> StagedManifestBuildResult 
 
 fn ts_mod(read: &str) -> String {
     format!(
-        r#"const slam = defineAttack("slam", {{ damage: 8, maxRange: 2, cooldownMs: 1200 }});
+        r#"const slam = defineAttack("slam", {{ strike: {{ kind: 'strike', name: 'strike', arc: 90, reach: 2, damage: 8 }}, cooldownMs: 1200 }});
            globalThis.__postretroModManifest = defineMod({{ name: "M", id: "m", version: "1",
              entities: [{{ canonicalName: "grunt", components: {{ behavior: {{
                initial: "idle", moveSpeed: 3,
@@ -30,9 +30,9 @@ fn ts_mod(read: &str) -> String {
 
 fn luau_mod(read: &str) -> String {
     format!(
-        r#"local slam = defineAttack("slam", {{ damage = 8, maxRange = 2, cooldownMs = 1200 }})
+        r#"local slam = defineAttack("slam", {{ strike = {{ kind = 'strike', name = 'strike', arc = 90, reach = 2, damage = 8 }}, cooldownMs = 1200 }})
            -- Declared but referenced by nothing, so a read of it names no attack.
-           local jab = defineAttack("jab", {{ damage = 4, maxRange = 2, cooldownMs = 500 }})
+           local jab = defineAttack("jab", {{ strike = {{ kind = 'strike', name = 'strike', arc = 90, reach = 2, damage = 4 }}, cooldownMs = 500 }})
            return defineMod({{ name = "M", id = "m", version = "1",
              entities = {{ {{ canonicalName = "grunt", components = {{ behavior = {{
                initial = "idle", moveSpeed = 3,

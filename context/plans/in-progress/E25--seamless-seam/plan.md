@@ -326,6 +326,19 @@ The swap by its verb (Task 6), same pair, machine and size, 8 crossings by turns
 - **The swap frame's overage is the light rows** (H17), composed all at once. On this pair no row composes again in the 60 frames after, so none of them read anything the commit changed.
 - **Still not counted:** a window's resolve, UI, billboards and first-person weapon.
 
+**GTX 1660 Super**, into the horde level only, same size, Balanced power plan, before (`c464d4694`) and after (`90d80fa87`) by turns, 5 processes each. Milliseconds, median (range).
+
+| | Before | After |
+|---|---|---|
+| Swap frame, CPU | 5.7 (5.7 to 10.6) | 5.5 (5.2 to 5.5) |
+| Swap frame, GPU | 12.2 (5.0 to 27.3) | 11.7 (10.3 to 27.5) |
+| Last stepper frame, CPU | 16.1 (15.7 to 20.5) | 10.0 (9.8 to 10.5) |
+| The crowd's first tick | 9.5 (9.3 to 12.2) | 3.6 (3.4 to 3.7) |
+| Steady tick | 1.9 (1.9 to 2.1) | 1.9 (1.9 to 2.1) |
+
+- **H18 holds here too.** The last stepper frame passed the CPU limit in 1 of 5 processes before, in none after.
+- **The swap frame's GPU passed the limit in 3 of the 10,** at 25 to 28 ms, on both builds. Cause unknown. Task 8f runs here again and has to explain it, or show that it is gone.
+
 ## Review of Tasks 3 to 7b
 2026-12-28, at ef5db3684: 12 read-only reviewers over about 16,600 changed Rust lines, before the gate instead of after it, since reading needs no quiet Mac. No breach of R1 to R4. Every row of these tasks is met in code. A loading-screen entry installs what `main` does, in the same order. Its one difference in play was the NPC first run, below.
 

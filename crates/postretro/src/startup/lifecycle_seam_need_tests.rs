@@ -73,7 +73,7 @@ fn a_need_past_the_window_grows_beside_a_held_level_that_is_kept_without_a_warni
     pair.causes();
     // Room for what the need takes, and not for the regrow that would take it
     // in.
-    let growth_only = pair.held_bytes() + 6 * LAYER_BYTES + LAYER_BYTES / 2;
+    let growth_only = pair.target_with_room_for(6 * LAYER_BYTES + LAYER_BYTES / 2);
     pair.set_target(growth_only);
     let capture = LogCapture::start();
     // Someone else keeps it: here a crossing that waits.

@@ -2,8 +2,6 @@
 //! turned into asks, warnings and a release.
 //! See: context/lib/rendering_pipeline.md §4 (Seam windows, Fit guard)
 
-use std::sync::Arc;
-
 use postretro_level_format::lightmap_pool::PoolKind;
 
 use super::SeamPools;
@@ -30,7 +28,11 @@ impl App {
         let streaming = self.session.as_mut().map(|session| &mut session.streaming);
         self.seam_pools
             .follow_held(&self.level_loads, renderer, streaming);
-        if let Some(release) = self.seam_pools.release(&self.eye_cells, renderer) {
+        let superseded = self.seam_transition.supersedes_next();
+        let release = self
+            .seam_pools
+            .release(&self.eye_cells, superseded, renderer);
+        if let Some(release) = release {
             self.release_for_window(release);
         }
         if let (Some(renderer), Some(session)) = (self.renderer.as_mut(), self.session.as_mut()) {
@@ -62,7 +64,8 @@ impl App {
             GuardedPools::First => "first",
         };
         let map = self.beside_map();
-        if self.end_prefetch(PrefetchEnd::NeedGrowth) {
+        let warns = self.seam_transition.gives_way_to_a_need();
+        if self.end_prefetch(PrefetchEnd::NeedGrowth) && warns {
             log::warn!(
                 "[Streaming] the running level's {pools} pools need a growth that would hold \
                  {projected_bytes} bytes beside {map}, past the GPU memory target; the level \
@@ -72,29 +75,24 @@ impl App {
     }
 
     pub(crate) fn release_for_window(&mut self, release: Release) {
-        let map = self.beside_map();
-        let seam = self.level_loads.active().and_then(|active| {
-            let SetBuild::ThroughSeam(seam) = &active.set_build else {
-                return None;
-            };
-            Some(Arc::clone(seam))
-        });
-        let why = match release {
-            Release::WindowEmpty => PrefetchEnd::WindowEmpty,
-            Release::NoEntryWindow => PrefetchEnd::NoEntryWindow,
-        };
-        if !self.end_prefetch(why) {
+        if release == Release::WindowEmpty {
+            self.end_prefetch(PrefetchEnd::WindowEmpty);
             return;
         }
-        match release {
-            Release::WindowEmpty => {
-                log::debug!("[Streaming] no player is near the seam {map} was held for");
-            }
-            Release::NoEntryWindow => log::warn!(
+        let map = self.beside_map();
+        let seam = self
+            .level_loads
+            .active()
+            .and_then(|active| match &active.set_build {
+                SetBuild::ThroughSeam(seam) => Some(seam.to_string()),
+                SetBuild::AtOnce | SetBuild::Parked => None,
+            });
+        if self.end_prefetch(PrefetchEnd::NoEntryWindow) {
+            log::warn!(
                 "[Loader] {map} has no window at seam `{}`, so it is not loaded beside the \
                  running level",
-                seam.as_deref().unwrap_or_default(),
-            ),
+                seam.unwrap_or_default(),
+            );
         }
     }
 
@@ -162,7 +160,12 @@ impl SeamPools {
     }
 
     /// The policy's step: the size wanted is kept for [`Self::size_running`].
-    fn release(&mut self, eyes: &EyeCells, renderer: &mut Renderer) -> Option<Release> {
+    fn release(
+        &mut self,
+        eyes: &EyeCells,
+        superseded: bool,
+        renderer: &mut Renderer,
+    ) -> Option<Release> {
         let running = self.running.as_mut()?;
         let grown = running.turns.below_whole_map_only(
             take_need_growth(renderer, running.set),
@@ -174,6 +177,7 @@ impl SeamPools {
                 exit: &held.exit,
                 entry: held.entry_window(),
             }),
+            superseded,
             grown,
             wait_open: self.crossing.wait_open,
             swap_queued: self.crossing.swap_queued,

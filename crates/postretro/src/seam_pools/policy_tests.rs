@@ -65,6 +65,7 @@ struct Script {
     policy: ResizePolicy,
     eyes: EyeCells,
     held: Option<(Arc<SeamWindow>, EntryWindow)>,
+    superseded: bool,
     wait_open: bool,
     swap_queued: bool,
 }
@@ -94,6 +95,7 @@ impl Script {
                 exit,
                 entry: *entry,
             }),
+            superseded: self.superseded,
             grown,
             wait_open: self.wait_open,
             swap_queued: self.swap_queued,
@@ -233,6 +235,11 @@ fn a_level_held_at_a_second_seam_from_the_firsts_hop_ring_starts_no_regrow() {
     let mut script = Script::default();
     script.hold(&first, EntryWindow::Known);
     script.step(&[local(REGION)]);
+    // The frame it is picked on still holds the first's.
+    script.superseded = true;
+    let picked = script.step(&[local(HOP_RING)]);
+    assert_eq!((picked.want, picked.release), (Want::AsTheyStand, None));
+    script.superseded = false;
     script.hold(&second, EntryWindow::Unread);
     let unread = script.step(&[local(OTHER_REGION)]);
     assert_eq!((unread.want, unread.release), (Want::AsTheyStand, None));

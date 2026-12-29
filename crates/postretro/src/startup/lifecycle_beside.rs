@@ -160,6 +160,9 @@ impl App {
                 BesideLoadStep::Ended
             }
             BundlePoll::Held => {
+                if let Some(ready) = self.level_loads.active() {
+                    self.seam_transition.load_ready(ready.generation);
+                }
                 self.make_room_for_held_entities();
                 BesideLoadStep::Held
             }
@@ -227,7 +230,7 @@ impl App {
     /// retiring, and nothing else. No state change toward Frontend, no exit:
     /// the running level stays Running with its cache entries (pin P31).
     pub(in crate::startup) fn finish_beside_level_failure(&mut self, reason: &str) {
-        self.end_prefetch(PrefetchEnd::Failed);
+        self.end_prefetch(PrefetchEnd::Failed(reason));
         log::error!(
             "[Loader] {reason}; the load beside the running level failed and it keeps running"
         );

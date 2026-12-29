@@ -275,9 +275,10 @@ impl Watched {
     /// A's pools at its window's size, B held at its own and settled there.
     fn cross_to_held(&mut self, beside: &CommitCase) -> LevelSetId {
         let whole = self.layers(self.running());
+        let uploads = self.rig.uploads.clone();
         self.frame(Phase::Stages, |app| {
             let through = SetBuild::ThroughSeam(Arc::from(SEAM));
-            begin_beside_building(app, beside, through, |_| {});
+            begin_beside_building(app, beside, through, move |inputs| uploads.watch(inputs));
         });
         self.until("A shrunk and B's pools made", Phase::Stages, |watched| {
             held(&watched.rig.app)

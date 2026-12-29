@@ -895,6 +895,7 @@ pub(crate) fn lifecycle_events(
                 Kind::LoadPhases
                     | Kind::Unload
                     | Kind::GeometryInstall
+                    | Kind::TransitionPrefetch
                     | Kind::TransitionSwap
                     | Kind::ShStreamingWindow
                     | Kind::LightmapStreamingWindow

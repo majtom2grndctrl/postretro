@@ -51,16 +51,28 @@ impl App {
         let Some(windows) = windows else {
             return;
         };
+        let watches = |seam: u16| {
+            let window = windows.record_for(usize::from(seam));
+            window.is_some_and(|window| self.eye_cells.any_in(&window.window_cells))
+        };
+        let need_released = self.seam_transition.need_released;
+        let loads = |seam: u16| {
+            let held = self.seam_transition.prefetch.as_ref();
+            held.is_some_and(|held| held.seam == seam)
+        };
+        let need_released = need_released.filter(|&seam| loads(seam) || watches(seam));
         let occupied: Vec<u16> = windows
             .records
             .iter()
             .filter(|record| self.eye_cells.any_in(&record.region_cells))
             .filter_map(|record| u16::try_from(record.seam_index).ok())
             .collect();
-        let transition = &self.seam_transition;
-        self.seam_transition.target = pick_target(&TargetFacts {
+        let transition = &mut self.seam_transition;
+        transition.need_released = need_released;
+        transition.target = pick_target(&TargetFacts {
             current: transition
                 .prefetch
+                .as_ref()
                 .map(|prefetch| prefetch.seam)
                 .or(transition.target),
             current_waits_or_queued: self.seam_pools.crosses(),

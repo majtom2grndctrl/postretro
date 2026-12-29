@@ -452,6 +452,7 @@ pub(in crate::render) fn build_level_set_core(
         planar_app_candidate: None,
         loaded_textures: Vec::new(),
         gpu_textures: Vec::new(),
+        surface_depth: context.tiers.surface_depth,
         stored_texture_materials: geometry.texture_materials.to_vec(),
         texture_surfaces: geometry.texture_surfaces.to_vec(),
         has_cutout_texture: geometry

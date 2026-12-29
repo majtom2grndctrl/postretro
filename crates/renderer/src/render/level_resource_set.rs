@@ -19,6 +19,7 @@ pub use lookup::LevelSetMiss;
 pub(in crate::render) use lookup::StreamingLevelSet;
 use postretro_level_format::surface_class::{SurfaceClass, TextureSurface};
 use postretro_render_cpu::render_extent::Extent;
+use postretro_render_cpu::surface_depth::SurfaceDepthTier;
 
 /// One build's key, minted by the renderer per [`Renderer::build_level_set`]
 /// and never a catalog id, so two loads of one map are two sets.
@@ -154,6 +155,8 @@ pub(in crate::render) struct LevelTextures {
     /// GPU textures indexed by texture index; never empty (a level with no
     /// textures holds one placeholder slot).
     pub(in crate::render) gpu_textures: Vec<GpuMaterial>,
+    /// The Surface Depth tier `gpu_textures`' uniforms hold.
+    pub(in crate::render) surface_depth: SurfaceDepthTier,
     pub(in crate::render) stored_texture_materials: Vec<TextureMaterial>,
     /// Samplers the materials' bind groups needed that the renderer's
     /// add-only maps lacked; merged into those maps when the set publishes.
@@ -214,6 +217,8 @@ pub(in crate::render) struct LevelResourceSet {
     // --- World materials ---
     pub(in crate::render) loaded_textures: Vec<LoadedTexture>,
     pub(in crate::render) gpu_textures: Vec<GpuMaterial>,
+    /// The Surface Depth tier their uniforms hold.
+    pub(in crate::render) surface_depth: SurfaceDepthTier,
     /// Per-texture material properties derived from texture names.
     pub(in crate::render) stored_texture_materials: Vec<TextureMaterial>,
     /// Per-texture see-through class and rules (id 64), by material bucket.
@@ -419,6 +424,7 @@ impl LevelResourceSet {
         }
         self.loaded_textures = textures.loaded_textures;
         self.gpu_textures = textures.gpu_textures;
+        self.surface_depth = textures.surface_depth;
         self.samplers.absorb(&mut textures.samplers);
     }
 
@@ -508,6 +514,7 @@ impl LevelResourceSet {
         LevelTextures {
             loaded_textures: std::mem::take(&mut self.loaded_textures),
             gpu_textures: std::mem::take(&mut self.gpu_textures),
+            surface_depth: self.surface_depth,
             stored_texture_materials: std::mem::take(&mut self.stored_texture_materials),
             samplers: std::mem::take(&mut self.samplers),
         }

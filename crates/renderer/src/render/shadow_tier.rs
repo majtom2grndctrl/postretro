@@ -8,9 +8,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, Weak};
 
 use super::dynamic_depth_cache::{
-    DynamicCacheAllocation, DynamicCacheTexture, DynamicCacheTextures,
+    DYNAMIC_CUBE_CACHE_SLOTS, DYNAMIC_SPOT_CACHE_LAYERS, DynamicCacheAllocation,
+    DynamicCacheTexture, DynamicCacheTextures,
 };
 use super::promoted_depth_cache::PromotedDepthTextures;
+use super::renderer_types::{MAX_PROMOTED_CUBE, MAX_PROMOTED_SPOT};
+use crate::lighting::cube_shadow::{CUBE_FACE_RESOLUTION, CUBE_FACES};
 use crate::lighting::spot_shadow::{DEFAULT_SPOT_SHADOW_SLOTS, SpotShadowTextures};
 
 /// Every GPU texture coupled to one spot shadow resolution: the live spot
@@ -51,6 +54,16 @@ impl ShadowTier {
             dynamic_spot: OnceLock::new(),
             dynamic_cube: OnceLock::new(),
         }
+    }
+
+    /// The bytes of a tier at `resolution` with every cache a level's lights
+    /// can ask of it.
+    pub(in crate::render) fn most_bytes(resolution: u32) -> u64 {
+        // Every map is 32-bit depth.
+        let maps = |count: usize, size: u32| count as u64 * u64::from(size).pow(2) * 4;
+        let spots = DEFAULT_SPOT_SHADOW_SLOTS + MAX_PROMOTED_SPOT + DYNAMIC_SPOT_CACHE_LAYERS;
+        let cubes = (MAX_PROMOTED_CUBE + DYNAMIC_CUBE_CACHE_SLOTS) * CUBE_FACES;
+        maps(spots, resolution) + maps(cubes, CUBE_FACE_RESOLUTION)
     }
 
     pub(in crate::render) fn resolution(&self) -> u32 {

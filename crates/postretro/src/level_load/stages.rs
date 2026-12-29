@@ -216,16 +216,6 @@ impl App {
         });
         Some(start_level_load_stages(group, inputs, upload, progress))
     }
-
-    /// The tiers the active load was dispatched at, once dispatched.
-    #[cfg(test)]
-    pub(crate) fn dispatched_level_tiers(&self) -> Option<LevelTiers> {
-        match &self.level_loads.active()?.phase {
-            crate::startup::level_loads::ActivePhase::Staged(stages) => Some(stages.tiers),
-            crate::startup::level_loads::ActivePhase::Queued
-            | crate::startup::level_loads::ActivePhase::Ready(_) => None,
-        }
-    }
 }
 
 /// The main thread's half of the set build.
@@ -339,6 +329,11 @@ impl LevelLoadStages {
             return None;
         }
         Some(self.bundle(renderer))
+    }
+
+    /// The tiers every stage builds at.
+    pub(crate) fn tiers(&self) -> LevelTiers {
+        self.tiers
     }
 
     /// Release the set build's geometry if it is parked. Never waits.

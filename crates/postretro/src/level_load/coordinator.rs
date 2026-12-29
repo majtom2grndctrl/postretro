@@ -242,7 +242,7 @@ impl PrepShared {
             inputs.upload.take(),
             Arc::clone(progress.phase(LoadPhase::Upload)),
             #[cfg(test)]
-            inputs.hooks.after_upload_part.clone(),
+            inputs.hooks.upload_parts.clone(),
         );
         Arc::new(Self {
             inputs,

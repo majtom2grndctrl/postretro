@@ -9,6 +9,9 @@ use std::sync::Arc;
 use postretro_entities::{EntityId, Transform};
 use postretro_foundation::PlayerMovementComponent;
 use postretro_level_format::lightmap::{DIRECTION_TEXEL_BYTES, IRRADIANCE_TEXEL_BYTES};
+use postretro_level_format::memory_target::{
+    SHARED_FRAME_STAGING_BYTES, SHARED_UPLOAD_BLOCK_BYTES,
+};
 use postretro_memory::{Family, Lifetime};
 use postretro_render_cpu::fit_guard::ChangeCause;
 use postretro_renderer::{ShPoolStepStage, WeighedChange};
@@ -93,6 +96,9 @@ pub(super) struct Pair {
     pub(super) staged: Vec<LevelStaging>,
     /// Every size the running level's pool stood at, repeats left out.
     pub(super) sizes: Vec<u32>,
+    /// A growth the running level needs may pass the target, beside a load that
+    /// holds nothing yet.
+    pub(super) needs_pass_the_target: bool,
 }
 
 impl Pair {
@@ -111,6 +117,7 @@ impl Pair {
             staging: None,
             staged: Vec::new(),
             sizes: Vec::new(),
+            needs_pass_the_target: false,
         })
     }
 
@@ -127,6 +134,26 @@ impl Pair {
     pub(super) fn held_bytes(&self) -> u64 {
         let families = self.renderer().memory_snapshot().families;
         families.iter().map(|family| family.bytes()).sum()
+    }
+
+    /// What the ledger holds but for staging.
+    pub(super) fn held_but_staging(&self) -> u64 {
+        let families = self.renderer().memory_snapshot().families;
+        let rest = families.iter().filter(|row| row.family != Family::Staging);
+        rest.map(|row| row.bytes()).sum()
+    }
+
+    /// All the staging a change is weighed at: the most the device may hold,
+    /// whatever it holds now, and what the levels do. The upload thread lets
+    /// its own go after a second of rest, so a target must not read that.
+    pub(super) fn staging_weighed(&self) -> u64 {
+        let levels: u64 = self.level_staging().values().sum();
+        SHARED_UPLOAD_BLOCK_BYTES + SHARED_FRAME_STAGING_BYTES + levels
+    }
+
+    /// A target that leaves `room` past what is held.
+    pub(super) fn target_with_room_for(&self, room: u64) -> u64 {
+        self.held_but_staging() + self.staging_weighed() + room
     }
 
     /// What each level holds to stage its own streaming in.
@@ -276,7 +303,8 @@ impl Pair {
                 "{past} bytes past its projection, {CAPTURE_BYTES} allowed for captures \
                  and {grown} for levels' own staging: {change:?}, {seen:?}"
             );
-            assert!(change.projected_bytes <= target, "{change:?}");
+            let passes = self.needs_pass_the_target && change.cause == ChangeCause::RunningNeed;
+            assert!(passes || change.projected_bytes <= target, "{change:?}");
             self.ended.push(change);
             // The next may have begun in this very frame.
             if let Some(seen) = &mut self.staging {

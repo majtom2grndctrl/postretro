@@ -57,6 +57,8 @@
 //! ```
 //! See: context/lib/rendering_pipeline.md §4 (Streaming frame bounds, Two loads), §12 · context/lib/boot_sequence.md §1 (Commit edge)
 
+use std::sync::Mutex;
+
 use glam::Vec3;
 use postretro_entities::Transform;
 use postretro_entities::components::health::HealthComponent;
@@ -69,13 +71,13 @@ use crate::cpu_timing::{CpuFrameTimer, FrameStage, StreamingStage};
 use crate::frame_loop::offscreen_frame::{DrawInstead, OffscreenFrame};
 use crate::level_load::test_support::offscreen_renderer_sized_or_skip;
 use crate::local_eye::pawn_eye_position;
-use crate::render::Renderer;
+use crate::render::{LevelBuildPart, Renderer};
 use crate::render_preparation::VisibleRenderPreparation;
 use crate::seam_transition::{SettleKey, SettleTarget};
 use crate::startup::presented_pose::PresentedPose;
 use crate::startup::start_pose::{StartPose, parse_start_pose, place_local_pawn};
 use first_use::{After, FirstUse};
-use report::{FrameCost, Phase, STAGES, ms, print_commit_stages};
+use report::{FrameCost, Phase, STAGES, UploadSpan, ms, print_commit_stages};
 
 #[path = "lifecycle_compose_cost_measurement.rs"]
 mod compose;
@@ -140,8 +142,49 @@ const LATE_DRAWS: usize = 10;
 /// leaves, and what it saw.
 type HeldWalk = (PresentedPose, BundleView, VisibleRenderPreparation);
 
+/// A part an upload thread ran: when it began, and when its last write was
+/// submitted.
+type UploadedPart = (LevelBuildPart, Instant, Option<Instant>);
+
+/// The parts a load's upload thread ran, until a frame takes the finished ones.
+#[derive(Clone, Default)]
+struct UploadClock(Arc<Mutex<Vec<UploadedPart>>>);
+
+impl UploadClock {
+    fn watch(&self, inputs: &mut LevelPrepInputs) {
+        let (began, done) = (Arc::clone(&self.0), Arc::clone(&self.0));
+        let hooks = &mut inputs.hooks.upload_parts;
+        hooks.before = Some(Arc::new(move |part| {
+            began.lock().unwrap().push((part, Instant::now(), None));
+        }));
+        // One job runs at a time, so the part that ends is the last begun.
+        hooks.after = Some(Arc::new(move |_| {
+            let mut parts = done.lock().unwrap();
+            parts.last_mut().expect("a part began").2 = Some(Instant::now());
+        }));
+    }
+
+    fn take(&self, frame: Instant) -> Vec<UploadSpan> {
+        let from = |at: Instant| match at.checked_duration_since(frame) {
+            Some(after) => ms(after),
+            None => -ms(frame - at),
+        };
+        let mut parts = self.0.lock().unwrap();
+        let done = parts.extract_if(.., |(.., submitted)| submitted.is_some());
+        done.filter_map(|(part, started, submitted)| {
+            Some(UploadSpan {
+                part,
+                started: from(started),
+                submitted: from(submitted?),
+            })
+        })
+        .collect()
+    }
+}
+
 struct Rig {
     app: App,
+    uploads: UploadClock,
     exit: TestExit,
     started: Instant,
     paced: bool,
@@ -199,6 +242,7 @@ impl Rig {
         first_use.set_up(&mut app);
         Some(Self {
             app,
+            uploads: UploadClock::default(),
             exit: TestExit::default(),
             started: Instant::now(),
             paced: true,
@@ -448,6 +492,7 @@ impl Rig {
                 .and_then(LevelStreaming::last_frame_lightmap_misses)
                 .unwrap_or(0),
             stages: [0.0; STAGES],
+            uploads: self.uploads.take(ready.start),
             passes: Vec::new(),
         };
         let renderer = self.app.renderer.as_mut().unwrap();
@@ -543,8 +588,9 @@ impl Rig {
 
         let swaps_through = seam.clone().filter(|_| swap::commits_by_swap());
         let set_build = seam.map_or(SetBuild::AtOnce, SetBuild::ThroughSeam);
+        let uploads = self.uploads.clone();
         self.frame(Phase::Stages, |app| {
-            begin_beside_building(app, into, set_build, |_| {});
+            begin_beside_building(app, into, set_build, move |inputs| uploads.watch(inputs));
         });
         let begun = self.started;
         let deadline = Instant::now() + APP_LOAD_TIMEOUT;

@@ -33,6 +33,7 @@ use super::test_support::{
     HOLD_TIMEOUT, PrepProbe, inputs_for, offscreen_renderer_or_skip, prediction_inputs, test_pool,
     write_diffuse_prm,
 };
+use super::upload::level_build_snapshot;
 use super::*;
 use crate::lightmap_streaming::prl_test_fixture::StreamedLightmapPrl;
 use crate::load_pool::LoadPool;
@@ -132,12 +133,16 @@ fn load_inputs(
     inputs
 }
 
-/// Load to a bundle on `renderer`.
+/// Load to a bundle on `renderer`. The first load's Surface Depth tier is the
+/// renderer's too: a publish at another one stages writes no frame here submits.
 fn load(
     renderer: &mut Renderer,
     pool: &LoadPool,
     inputs: LevelPrepInputs,
 ) -> (LevelLoadStages, LevelBundle) {
+    if renderer.active_level_set().is_none() {
+        renderer.set_surface_depth(level_build_snapshot(inputs.tiers).surface_depth);
+    }
     let (mut stages, _progress) = start_with_renderer(renderer, pool, inputs);
     let bundle = poll_outcome(&mut stages, Some(renderer))
         .unwrap_or_else(|failure| panic!("the load failed: {failure}"));
@@ -895,7 +900,7 @@ fn model_cache_release_and_commit_lifetimes() {
     let mut inputs = load_inputs(map_f.path(), &content, &prm, None);
     {
         let hold = hold.clone();
-        inputs.hooks.after_upload_part = Some(Arc::new(move |part| {
+        inputs.hooks.upload_parts.after = Some(Arc::new(move |part| {
             if part == LevelBuildPart::Model {
                 hold.wait();
             }
@@ -961,7 +966,7 @@ fn cancelled_late_insert_rolls_back_before_next_lookup() {
     let mut inputs = load_inputs(map.path(), &content, &prm, None);
     {
         let hold = hold.clone();
-        inputs.hooks.after_upload_part = Some(Arc::new(move |part| {
+        inputs.hooks.upload_parts.after = Some(Arc::new(move |part| {
             if part == LevelBuildPart::Textures {
                 hold.wait();
             }

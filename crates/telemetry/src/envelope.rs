@@ -48,12 +48,13 @@ pub enum Kind {
     BakeSummary,
     PlaybackWindow,
     PlaybackMemoryWindow,
+    TransitionPrefetch,
     TransitionSwap,
     TextureSurfaces,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 19] = [
+    pub const ALL: [Kind; 20] = [
         Kind::RunStart,
         Kind::ProducerState,
         Kind::RunEnd,
@@ -71,6 +72,7 @@ impl Kind {
         Kind::BakeSummary,
         Kind::PlaybackWindow,
         Kind::PlaybackMemoryWindow,
+        Kind::TransitionPrefetch,
         Kind::TransitionSwap,
         Kind::TextureSurfaces,
     ];
@@ -94,6 +96,7 @@ impl Kind {
             Kind::BakeSummary => "bake_summary",
             Kind::PlaybackWindow => "playback_window",
             Kind::PlaybackMemoryWindow => "playback_memory_window",
+            Kind::TransitionPrefetch => "transition_prefetch",
             Kind::TransitionSwap => "transition_swap",
             Kind::TextureSurfaces => "texture_surfaces",
         }
@@ -103,8 +106,9 @@ impl Kind {
         Kind::ALL.into_iter().find(|kind| kind.as_str() == name)
     }
 
-    /// The load family, a swap to a level among it: the latest of each stays
-    /// pinned in the live ring so a late client still reads the latest load.
+    /// The load family, a load ahead of a seam and a swap to its level among
+    /// it: the latest of each stays pinned in the live ring so a late client
+    /// still reads the latest load.
     pub fn is_load_family(self) -> bool {
         matches!(
             self,
@@ -113,6 +117,7 @@ impl Kind {
                 | Kind::LoadPhases
                 | Kind::Unload
                 | Kind::GeometryInstall
+                | Kind::TransitionPrefetch
                 | Kind::TransitionSwap
                 | Kind::TextureSurfaces
         )
@@ -239,8 +244,9 @@ mod tests {
             Kind::BakeSummary => 14,
             Kind::PlaybackWindow => 15,
             Kind::PlaybackMemoryWindow => 16,
-            Kind::TransitionSwap => 17,
-            Kind::TextureSurfaces => 18,
+            Kind::TransitionPrefetch => 17,
+            Kind::TransitionSwap => 18,
+            Kind::TextureSurfaces => 19,
         }
     }
 

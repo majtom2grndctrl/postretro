@@ -51,8 +51,9 @@ fn parts_done(events: &Events) -> Vec<LevelBuildPart> {
     let events = events.lock().unwrap();
     events
         .iter()
-        .map(|event| match event {
-            LevelBuildEvent::PartDone(part) => *part,
+        .filter_map(|event| match event {
+            LevelBuildEvent::PartStarted(_) => None,
+            LevelBuildEvent::PartDone(part) => Some(*part),
             LevelBuildEvent::Failed => panic!("the build reported a failure"),
         })
         .collect()

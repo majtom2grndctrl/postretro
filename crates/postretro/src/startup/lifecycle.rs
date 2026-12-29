@@ -309,6 +309,16 @@ pub(crate) fn level_source_for_load_entry(entry: &LevelLoadEntry) -> LevelSource
     }
 }
 
+impl InFlightLevelLoad {
+    /// The name a peer knows its level by.
+    pub(crate) fn identity(&self) -> String {
+        level_identity(
+            &level_source_for_load_entry(&self.entry),
+            &self.content_root,
+        )
+    }
+}
+
 /// Stable logical identity for the level parity gate. Catalog loads use their
 /// author-declared handle; raw paths are lexically normalized relative to the
 /// content root (or retain an absolute identity when outside it). A `path:` tag

@@ -336,10 +336,11 @@ fn a_load_still_parked_builds_unweighed_once_the_running_level_has_left() {
 }
 
 // The level beside is let go of for a growth, and another load begins before
-// the growth could start: with no room beside that one either, it is named too.
+// the growth could start. That one holds nothing, priced or not, so the growth
+// starts beside it as it would alone, and nothing else is asked to leave.
 #[test]
-fn a_growth_that_still_waits_as_another_load_begins_asks_its_release_too() {
-    let test = "a_growth_that_still_waits_as_another_load_begins_asks_its_release_too";
+fn a_growth_that_still_waits_as_another_load_begins_starts_beside_it() {
+    let test = "a_growth_that_still_waits_as_another_load_begins_starts_beside_it";
     let Some(mut play) = Play::guarded(test) else {
         return;
     };
@@ -349,12 +350,26 @@ fn a_growth_that_still_waits_as_another_load_begins_asks_its_release_too() {
     play.until("the first release", |play| play.releases.len() == 1);
     assert!(play.sets.renderer.release_level_set(gone));
     let load = Load::begin(&mut play);
-    play.until("the second", |play| play.releases.len() == 2);
-    play_on(&mut play, 12);
-    assert_eq!(play.releases.len(), 2, "each load once");
-    load.builder.cancel();
-    drop(load);
+    let own = load.queue_with_unplaced();
+    let bytes = load.price_at(&mut play, &own);
+    let models = play.device_models();
+    let made = |play: &Play| play.set_bytes(load.set) + play.device_models() - models;
+    let growth = GuardedChange::lightmap(running);
+    play.until("the growth begins", |play| {
+        load.run_queued(play);
+        assert_eq!(made(play), 0, "beside a growth that waits");
+        play.changing() == [growth]
+    });
+    play.until_over(growth);
     play.until("the block lands", |play| play.lightmap_wants.is_empty());
+    assert_eq!(play.releases.len(), 1, "the first load alone");
+    load.run_priced(&mut play);
+    assert_eq!(made(&play), bytes.parked);
+
+    // A growth past that one asks for its release: it holds something now.
+    play.lightmap_wants
+        .extend([2, 3, 4].map(|block| (running, block)));
+    play.until("the second release", |play| play.releases.len() == 2);
 }
 
 // What the price says its textures and models take is what they take, a model
@@ -551,9 +566,6 @@ fn a_growth_needed_before_a_load_is_priced_is_over_before_its_parts_upload() {
     let made = |play: &Play| play.set_bytes(load.set) + play.device_models() - models;
     play.target(0);
     play.lightmap_wants.push((running, 1));
-    play.until("the growth waits", |play| play.waiting(growth).is_some());
-    let exact = play.settled() + play.waiting(growth).unwrap().1;
-    play.target(exact);
     play.until("the growth begins", |play| play.changing() == [growth]);
     let bytes = load.price_at(&mut play, &own);
     while play.ended.is_empty() {
@@ -562,8 +574,8 @@ fn a_growth_needed_before_a_load_is_priced_is_over_before_its_parts_upload() {
         play.frame();
     }
     let over = play.until_over(growth);
-    assert_eq!(over.projected_bytes, exact);
-    assert!(over.peak_bytes <= exact);
+    assert!(over.peak_bytes <= over.projected_bytes);
+    play.target(u64::MAX);
     load.run_priced(&mut play);
     assert_eq!(made(&play), bytes.parked);
 

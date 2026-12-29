@@ -1048,7 +1048,7 @@ fn suspend_mid_load_retires_stages() {
             }
             SuspendPoint::Upload => {
                 let parked = parked.clone();
-                inputs.hooks.after_upload_part = Some(Arc::new(move |_| parked.park()));
+                inputs.hooks.upload_parts.after = Some(Arc::new(move |_| parked.park()));
             }
         });
         let exit = TestExit::default();
@@ -1253,7 +1253,7 @@ fn hold_upload(hold: &Hold) -> impl Fn(&mut LevelPrepInputs) + 'static {
     let hold = hold.clone();
     move |inputs: &mut LevelPrepInputs| {
         let parked = hold.clone();
-        inputs.hooks.after_upload_part = Some(Arc::new(move |_| parked.park()));
+        inputs.hooks.upload_parts.after = Some(Arc::new(move |_| parked.park()));
     }
 }
 
@@ -1540,7 +1540,7 @@ fn runtime_request_during_boot_load_refused_per_stage() {
         let prep_hook = prep_hook.clone();
         inputs.hooks.before_model_parse = Some(Arc::new(move |_| prep_hook.park()));
         let upload_hook = upload_hook.clone();
-        inputs.hooks.after_upload_part = Some(Arc::new(move |_| upload_hook.park()));
+        inputs.hooks.upload_parts.after = Some(Arc::new(move |_| upload_hook.park()));
     });
     let exit = TestExit::default();
     let capture = LogCapture::start();
@@ -2168,7 +2168,12 @@ fn tiers_snapshot_at_dispatch_not_enqueue() {
     app.session.as_mut().unwrap().player_options.shadow_quality = changed;
     // The next frame's drain dispatches.
     frame(&mut app, &exit);
-    let tiers = app.dispatched_level_tiers().expect("dispatched");
+    let tiers = app
+        .level_loads
+        .active()
+        .unwrap()
+        .tiers()
+        .expect("dispatched");
     assert_eq!(tiers.shadow_quality, changed, "the change reached the load");
     upload.release();
     run_to_commit(&mut app, &exit, "the load");
@@ -2267,7 +2272,7 @@ fn load_progress_spans_every_phase() {
             let samples = Arc::clone(&part_samples);
             let phases = Arc::clone(&part_phases);
             let counter = Arc::clone(&part_counter);
-            inputs.hooks.after_upload_part = Some(Arc::new(move |part| {
+            inputs.hooks.upload_parts.after = Some(Arc::new(move |part| {
                 if let Some(counter) = counter.lock().unwrap().as_ref() {
                     samples
                         .lock()

@@ -15,6 +15,7 @@ use postretro_render_cpu::device_limits::DeviceLimits;
 use super::coordinator::PrepShared;
 use super::{LevelPrep, LevelPrepInputs, LevelTiers, PrepKind};
 use crate::load_pool::LoadPool;
+use crate::render::{LevelBuildEvent, LevelBuildPart};
 
 /// A hold's patience: a hold that waits this long fails its test.
 pub(crate) const HOLD_TIMEOUT: Duration = Duration::from_secs(20);
@@ -60,9 +61,7 @@ pub(crate) struct PrepTestHooks {
     /// queued: blocking here lets the parse and its tasks run ahead of the
     /// rest of dispatch.
     pub(crate) after_parse_queued: Option<ProbeHook>,
-    /// Runs on the upload thread as each set-build part reports done:
-    /// blocking here holds the upload thread, with later parts queued.
-    pub(crate) after_upload_part: Option<UploadPartHook>,
+    pub(crate) upload_parts: UploadPartHooks,
     /// Runs in each prep task, on the thread that runs it, with its kind,
     /// just before its body: a probe of where each kind's work ran.
     pub(crate) on_task_run: Option<TaskRunHook>,
@@ -77,7 +76,31 @@ pub(crate) enum UploadFault {
 
 type BeforeModelParse = Arc<dyn Fn(usize) + Send + Sync>;
 type TaskRunHook = Arc<dyn Fn(PrepKind) + Send + Sync>;
-pub(crate) type UploadPartHook = Arc<dyn Fn(crate::render::LevelBuildPart) + Send + Sync>;
+pub(crate) type UploadPartHook = Arc<dyn Fn(LevelBuildPart) + Send + Sync>;
+
+/// Run on the upload thread with each set-build part: blocking in one holds
+/// that thread, with later parts queued.
+#[derive(Clone, Default)]
+pub(crate) struct UploadPartHooks {
+    /// As the part's job begins.
+    pub(crate) before: Option<UploadPartHook>,
+    /// As the part reports done.
+    pub(crate) after: Option<UploadPartHook>,
+}
+
+impl UploadPartHooks {
+    pub(super) fn run(&self, event: LevelBuildEvent) {
+        let (hook, part) = match event {
+            LevelBuildEvent::PartStarted(part) => (&self.before, part),
+            LevelBuildEvent::PartDone(part) => (&self.after, part),
+            LevelBuildEvent::Failed => return,
+        };
+        if let Some(hook) = hook {
+            hook(part);
+        }
+    }
+}
+
 type ProbeHook = Arc<dyn Fn(&PrepProbe) + Send + Sync>;
 
 impl std::fmt::Debug for PrepTestHooks {

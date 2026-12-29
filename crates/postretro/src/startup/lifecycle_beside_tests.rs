@@ -496,7 +496,7 @@ fn hold_after_hit_and_miss(hold: &Hold) -> impl Fn(&mut LevelPrepInputs) + 'stat
     move |inputs: &mut LevelPrepInputs| {
         let parked = hold.clone();
         let seen = Arc::new(std::sync::Mutex::new((false, false)));
-        inputs.hooks.after_upload_part = Some(Arc::new(move |part| {
+        inputs.hooks.upload_parts.after = Some(Arc::new(move |part| {
             let both = {
                 let mut seen = seen.lock().unwrap();
                 match part {
@@ -1123,7 +1123,8 @@ fn beside_commit_check_failure_keeps_level_running() {
 // Running frame while a load runs beside the level do not reach the load:
 // its bundle carries the dispatch tiers and its set matches one built
 // beside the same level with no change; the live Surface Depth rewrite
-// touches only the running level's materials.
+// touches only the running level's materials. The commit rewrites the
+// bundle's, before anything draws them.
 #[test]
 fn running_frame_tier_change_skips_beside_load() {
     use crate::options::{ShadowQuality, SurfaceDepthQuality};
@@ -1156,19 +1157,13 @@ fn running_frame_tier_change_skips_beside_load() {
     } else {
         SurfaceDepthQuality::On
     };
-    let running_materials: usize = {
-        let summary = app
-            .renderer
-            .as_ref()
-            .unwrap()
-            .active_level_resource_summary()
-            .unwrap();
-        summary
-            .split("gpu_textures=")
-            .nth(1)
-            .and_then(|rest| rest.split(' ').next())
-            .and_then(|count| count.parse().ok())
-            .expect("the summary counts materials")
+    let materials = |app: &App| -> usize {
+        let summary = app.renderer.as_ref().unwrap();
+        let summary = summary.active_level_resource_summary().unwrap();
+        let counted = summary.split("gpu_textures=").nth(1);
+        let counted = counted.and_then(|rest| rest.split(' ').next());
+        let counted = counted.and_then(|count| count.parse().ok());
+        counted.expect("the summary counts materials")
     };
     // A Running frame's options step applies both changes.
     running_frame(&mut app, &exit).unwrap();
@@ -1182,7 +1177,7 @@ fn running_frame_tier_change_skips_beside_load() {
     app.apply_player_surface_depth_quality(depth);
     capture.assert_logged_once(
         log::Level::Info,
-        &format!("({running_materials} materials)"),
+        &format!("range ({} materials)", materials(&app)),
     );
     upload.release();
     run_running_until(&mut app, &exit, "the bundle", held, |_, _| {});
@@ -1196,8 +1191,10 @@ fn running_frame_tier_change_skips_beside_load() {
         reference,
         "built as one dispatched at the old tiers"
     );
-    assert!(app.cancel_beside_level_load());
-    retire_on_running_frames(&mut app, &exit, |_, _| {});
+    app.commit_ready_beside_bundle().expect("a held bundle");
+    let rewritten = format!("as the level publishes ({} materials)", materials(&app));
+    capture.assert_logged_once(log::Level::Info, &rewritten);
+    retire_all(&mut app);
 }
 
 // Settings and extent 2, P16's Running half: two scene-extent changes on

@@ -123,7 +123,7 @@ impl BuildShared {
     /// Hand `event` to the caller's hook, if any. A panicking hook comes back
     /// as an error for the caller to end the build with: it must never skip
     /// the build's delivery.
-    fn report(&self, event: LevelBuildEvent) -> Result<(), UploadError> {
+    pub(super) fn report(&self, event: LevelBuildEvent) -> Result<(), UploadError> {
         let Some(hook) = self.events.get() else {
             return Ok(());
         };

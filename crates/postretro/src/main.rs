@@ -1784,6 +1784,8 @@ impl App {
             self.boot_phase()
         );
         self.window_state = None;
+        // An unload would forget which seam the load beside its level is for.
+        self.end_prefetch(seam_transition::PrefetchEnd::Suspend);
         // While the level's renderer and its players' bindings exist. The rest
         // of the suspend then finds no level installed.
         self.unload_swap_under_way_for_suspend();

@@ -9,6 +9,7 @@ use postretro_level_format::memory_target::{
 use postretro_memory::{Family, Lifetime, RowState};
 
 use super::dynamic_depth_cache::DynamicCacheAllocation;
+use super::shadow_tier::ShadowTier;
 use crate::render::gpu_test_harness::{live_label_bytes, offscreen_renderer_or_skip};
 
 const SHADOWS: [&str; 6] = [
@@ -61,6 +62,10 @@ fn a_renderer_with_no_level_allocates_the_shared_cost() {
 
     let shadows = live_label_bytes(&renderer.device, None, &SHADOWS);
     assert_eq!(shadows, SHARED_SHADOW_BYTES);
+    // The live cube maps are no tier's.
+    let resolution = renderer.full().shadow_tier.resolution();
+    let cubes = live_label_bytes(&renderer.device, None, &SHADOWS[1..2]);
+    assert_eq!(shadows - cubes, ShadowTier::most_bytes(resolution));
 
     let screen = live_label_bytes(&renderer.device, None, &SCREEN_TARGETS);
     let ui_depth = u64::from(width) * u64::from(height) * 4;

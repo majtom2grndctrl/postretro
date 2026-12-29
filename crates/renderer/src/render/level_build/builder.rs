@@ -77,8 +77,17 @@ impl LevelSetBuilderProbe {
         Some(LevelSetBuilder { shared })
     }
 
+    /// The spot resolution of the shadow tier the build makes for itself, no
+    /// level it found holding one at its own; `None` where it shares one.
+    pub(in crate::render) fn own_shadow_tier(&self) -> Option<u32> {
+        let context = &self.shared.upgrade()?.context;
+        let resolution = context.tiers.spot_shadow_map_resolution;
+        context.shadow_tier.is_none().then_some(resolution)
+    }
+
     /// Bytes the build's models hold as the device's, not as its set's: those
-    /// it offers the shared cache, one still being made among them. `None` once every part of it has run.
+    /// it offers the shared cache, one still being made among them. `None` once
+    /// every part of it has run.
     pub(in crate::render) fn device_model_bytes(&self) -> Option<u64> {
         let shared = self.shared.upgrade()?;
         let bytes = shared.state().device_model_bytes.load(Ordering::Acquire);
@@ -517,6 +526,9 @@ impl LevelSetBuilder {
                 move |upload: &UploadContext| {
                     if job_shared.state().ended() {
                         return Ok(Ok(PartDone::Skipped));
+                    }
+                    if let Some(part) = part {
+                        job_shared.report(LevelBuildEvent::PartStarted(part))?;
                     }
                     let before = gpu_creation_counts();
                     let outcome = work(&job_shared, upload);

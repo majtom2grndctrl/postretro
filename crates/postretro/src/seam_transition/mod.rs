@@ -6,6 +6,7 @@
 mod arrivals;
 mod dispatch;
 mod eye_cells;
+mod report;
 mod settle;
 mod target;
 
@@ -14,6 +15,10 @@ pub(crate) use eye_cells::{EyeCells, Viewer};
 #[cfg(test)]
 pub(crate) use settle::SettleKey;
 pub(crate) use settle::SettleTarget;
+
+use std::time::Instant;
+
+use report::PrefetchNames;
 
 use crate::App;
 
@@ -26,13 +31,28 @@ pub(crate) struct SeamTransition {
     prefetch: Option<Prefetch>,
     /// Seams whose load failed. None loads again before a level change.
     failed: Vec<u16>,
+    /// The seam whose load gave way to a growth the running level needed. What
+    /// loads for it next gives way unwarned, until no eye is in its window.
+    need_released: Option<u16>,
 }
 
 /// The seam the load beside the running level is for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Prefetch {
     seam: u16,
     generation: u64,
+    dispatched: Instant,
+    /// Its load was seen to hold its bundle.
+    ready: bool,
+    names: PrefetchNames,
+}
+
+impl SeamTransition {
+    /// The next redraw loads for another seam in place of the one loaded for.
+    pub(crate) fn supersedes_next(&self) -> bool {
+        let held = self.prefetch.as_ref().map(|held| held.seam);
+        held.is_some() && self.target.is_some() && self.target != held
+    }
 }
 
 impl App {
@@ -49,7 +69,7 @@ impl App {
     /// Turn the held prefetch's streaming to where the players arrive, once a
     /// Running frame ahead of its streaming step.
     pub(crate) fn settle_held_prefetch(&mut self) {
-        let Some(Prefetch { seam, .. }) = self.seam_transition.prefetch else {
+        let Some(&Prefetch { seam, .. }) = self.seam_transition.prefetch.as_ref() else {
             return;
         };
         if let Some(arrivals) = self.mapped_arrivals(seam) {
@@ -67,10 +87,15 @@ impl SeamTransition {
 
     /// The seam loaded for, and that load's generation.
     pub(crate) fn prefetch(&self) -> Option<(u16, u64)> {
-        self.prefetch.map(|held| (held.seam, held.generation))
+        let held = self.prefetch.as_ref()?;
+        Some((held.seam, held.generation))
     }
 
     pub(crate) fn failed(&self) -> &[u16] {
         &self.failed
+    }
+
+    pub(crate) fn need_released(&self) -> Option<u16> {
+        self.need_released
     }
 }

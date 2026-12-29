@@ -473,6 +473,7 @@ fn frame(
             exit: &window(2),
             entry: EntryWindow::Known,
         }),
+        superseded: false,
         grown: level.turns.below_whole_map_only(grown, changed),
         wait_open: true,
         swap_queued: false,

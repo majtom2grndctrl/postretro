@@ -9,6 +9,7 @@ use serde::{Serialize, Serializer};
 
 use super::Rig;
 use crate::cpu_timing::FrameStage;
+use crate::render::LevelBuildPart;
 
 /// What a rig frame leaves out of a windowed one, and what it adds. Printed
 /// with every report.
@@ -128,8 +129,27 @@ pub(super) struct FrameCost {
     /// The frame's own stages, by [`FrameStage`]; fixed ticks as a count.
     #[serde(serialize_with = "by_label")]
     pub(super) stages: [f64; STAGES],
+    /// The parts of a load whose last write was submitted since the frame before
+    /// this one ended.
+    pub(super) uploads: Vec<UploadSpan>,
     /// Each pass the GPU ran, under `POSTRETRO_GPU_TIMING=1`; else empty.
     pub(super) passes: Vec<(&'static str, f32)>,
+}
+
+/// One part of a load on the upload thread, in milliseconds from its frame's
+/// start; under 0 is before it. Its GPU work is over by the end of the first
+/// frame submitted after `submitted`: each waits for all the GPU was given.
+#[derive(Debug, Clone, Serialize)]
+pub(super) struct UploadSpan {
+    #[serde(serialize_with = "by_name")]
+    pub(super) part: LevelBuildPart,
+    pub(super) started: f64,
+    /// Its last submit, where its job ends.
+    pub(super) submitted: f64,
+}
+
+fn by_name<S: Serializer>(part: &LevelBuildPart, out: S) -> Result<S::Ok, S::Error> {
+    out.collect_str(&format_args!("{part:?}"))
 }
 
 fn by_label<S: Serializer>(stages: &[f64; STAGES], out: S) -> Result<S::Ok, S::Error> {

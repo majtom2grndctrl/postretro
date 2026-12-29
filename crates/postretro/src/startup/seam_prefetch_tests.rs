@@ -7,16 +7,21 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use log::Level;
+use postretro_telemetry::Kind;
 use postretro_test_log_capture::LogCapture;
 
 use super::lifecycle_beside::BesideLoadStep;
 use super::lifecycle_load_tests::TestExit;
 use super::lifecycle_swap_test_fixtures::{pace, redraw, step_to_the_end};
-use super::lifecycle_test_fixtures::connect_test_app_as_client;
+use super::lifecycle_test_fixtures::{
+    connect_test_app_as_client, lifecycle_events, payload_generation, telemetry_hub,
+};
 use super::seam_prefetch_test_fixtures::*;
 use super::seam_test_fixtures::*;
+use super::session_membership::LeaveCause;
 use super::*;
 use crate::LevelRequest;
+use crate::seam_pools::Crossing;
 use crate::seam_transition::PrefetchEnd;
 use crate::startup::level_loads::{LoadOrder, SetBuild};
 
@@ -164,24 +169,57 @@ fn a_bundle_without_a_window_at_its_seam_is_dropped_with_one_warning() {
     assert_eq!(target_and_load(&app), (None, None));
 }
 
+/// Every `transition_prefetch` told, as its state and reason.
+fn told(hub: &postretro_telemetry::Hub) -> Vec<(String, Option<String>)> {
+    let word = |value: &serde_json::Value| value.as_str().map(str::to_owned);
+    let events = prefetch_events(hub).into_iter();
+    let told = events.map(|event| {
+        let state = word(&event.payload["state"]).expect("a state");
+        (state, word(&event.payload["reason"]))
+    });
+    told.collect()
+}
+
+fn prefetch_events(hub: &postretro_telemetry::Hub) -> Vec<postretro_telemetry::Envelope> {
+    let events = lifecycle_events(hub).into_iter();
+    events
+        .filter(|event| event.kind == Kind::TransitionPrefetch)
+        .collect()
+}
+
+fn ended(state: &str, reason: &str) -> Vec<(String, Option<String>)> {
+    vec![(state.to_owned(), Some(reason.to_owned()))]
+}
+
 #[test]
 fn only_an_end_that_would_recur_is_remembered_as_a_failure() {
     use PrefetchEnd::*;
     let ends = [
-        (WindowEmpty, false),
-        (NoEntryWindow, true),
-        (Superseded, false),
-        (NeedGrowth, false),
-        (Failed, true),
-        (LevelGone, false),
-        (Swapped, false),
+        (WindowEmpty, false, "released", "window_empty"),
+        (NoEntryWindow, true, "failed", "no_entry_window"),
+        (Superseded, false, "released", "superseded"),
+        (NeedGrowth, false, "released", "need_growth"),
+        (TierRestart, false, "restarted", "shadow_tier"),
+        (Failed("unreadable"), true, "failed", "unreadable"),
+        (LevelRequest, false, "released", "level_request"),
+        (Suspend, false, "released", "suspend"),
+        (SessionEnd, false, "released", "session_end"),
+        (LevelGone, false, "released", "level_gone"),
     ];
-    for (why, fails) in ends {
+    for (why, fails, state, reason) in ends {
         let mut app = loading_past_the_door();
+        let crossing = Crossing {
+            wait_open: true,
+            swap_queued: false,
+        };
+        app.seam_pools.set_crossing(crossing);
+        let (hub, _scope) = telemetry_hub();
         assert!(app.end_prefetch(why), "{why:?}");
+        assert_eq!(told(&hub), ended(state, reason), "{why:?}");
         assert!(!app.level_loads.beside_active(), "{why:?} cancels");
         assert_eq!(target_and_load(&app), (None, None), "{why:?}");
         assert_eq!(app.seam_transition.prefetch(), None, "{why:?}");
+        assert!(app.seam_pools.crosses(), "{why:?} ends no crossing's wait");
         let failed: &[u16] = if fails { &[DOOR_SEAM] } else { &[] };
         assert_eq!(app.seam_transition.failed(), failed, "{why:?}");
         frame(&mut app, DOOR_REGION);
@@ -195,68 +233,226 @@ type End = fn(&mut App);
 
 #[test]
 fn whatever_ends_a_load_beside_the_level_leaves_no_prefetch_naming_it() {
-    let request = |app: &mut App, request| {
+    fn request(app: &mut App, request: crate::LevelRequest) {
         app.enqueue_level_request(request);
         app.drain_level_requests();
-    };
-    let ends: &[(&str, bool, End)] = &[
-        ("cancelled", false, |app| {
+    }
+    let gone = Some(("released", "level_gone"));
+    let asked = Some(("released", "level_request"));
+    /// How it ended, whether it was held by then, and what was told of it.
+    type Case<'a> = (&'a str, bool, Option<(&'a str, &'a str)>, End);
+    let ends: &[Case<'_>] = &[
+        ("cancelled", false, gone, |app| {
             app.cancel_active_level_load();
         }),
-        ("cancelled beside", false, |app| {
+        ("cancelled beside", false, gone, |app| {
             app.cancel_beside_level_load();
         }),
-        ("failed", false, |app| {
+        ("failed", false, Some(("failed", "unreadable")), |app| {
             app.finish_level_failure("unreadable".into(), &TestExit::default());
         }),
-        ("suspended", false, App::cancel_level_load_for_suspend),
-        ("no level runs", false, |app| {
+        (
+            "suspended",
+            false,
+            Some(("released", "suspend")),
+            App::suspend_platform,
+        ),
+        ("left", false, Some(("released", "session_end")), |app| {
+            connect_test_app_as_client(app);
+            assert!(app.leave_session(LeaveCause::Own));
+        }),
+        ("no level runs", false, gone, |app| {
             app.boot_state = BootState::Frontend;
             app.poll_beside_level_load(&TestExit::default());
         }),
-        ("another beside", false, |app| {
+        ("another beside", false, gone, |app| {
             let load = load_entry(THIRD);
             assert!(app.begin_level_load_beside(load, SetBuild::AtOnce));
         }),
-        ("another through a seam", false, |app| {
+        ("another through a seam", false, gone, |app| {
             let hatch = SetBuild::ThroughSeam(Arc::from(HATCH));
             assert!(app.begin_level_load_beside(load_entry(THIRD), hatch));
         }),
-        ("held and cancelled", true, |app| {
+        ("a level request", false, asked, |app| {
+            request(app, LevelRequest::Load(LevelSource::Catalog(THIRD.into())));
+        }),
+        ("an unload", false, asked, |app| {
+            request(app, LevelRequest::Unload);
+        }),
+        ("held and cancelled", true, gone, |app| {
             app.cancel_active_level_load();
         }),
-        ("committed", true, App::commit_held_level_without_renderer),
-        ("swapped to", true, |app| {
+        // The swap tells its own.
+        (
+            "committed",
+            true,
+            None,
+            App::commit_held_level_without_renderer,
+        ),
+        ("swapped to", true, None, |app| {
             assert!(app.swap_through_seam(DOOR));
         }),
     ];
-    let requests = [
-        (
-            "a level request",
-            LevelRequest::Load(LevelSource::Catalog(THIRD.into())),
-        ),
-        ("an unload", LevelRequest::Unload),
-    ];
-    let check = |label: &str, app: &App, generation: u64| {
-        assert_eq!(app.seam_transition.prefetch(), None, "{label}");
-        let active = app.level_loads.active().map(|active| active.generation);
-        assert_ne!(active, Some(generation), "{label}: the load ended");
-    };
-    for &(label, held, end) in ends {
+    for &(label, held, tells, end) in ends {
         let mut app = loading_past_the_door();
         let (_, generation) = app.seam_transition.prefetch().unwrap();
         if held {
             deliver(&mut app, beyond_the_door(), Some(&[0]));
         }
+        let (hub, _scope) = telemetry_hub();
         end(&mut app);
-        check(label, &app, generation);
+        assert_eq!(app.seam_transition.prefetch(), None, "{label}");
+        let active = app.level_loads.active().map(|active| active.generation);
+        assert_ne!(active, Some(generation), "{label}: the load ended");
+        let tells = tells.map_or(Vec::new(), |(state, reason)| ended(state, reason));
+        assert_eq!(told(&hub), tells, "{label}");
     }
-    for (label, level_request) in requests {
-        let mut app = loading_past_the_door();
-        let (_, generation) = app.seam_transition.prefetch().unwrap();
-        request(&mut app, level_request);
-        check(label, &app, generation);
+}
+
+#[test]
+fn a_load_ahead_tells_its_start_ready_and_end_once_each_and_names_both_levels() {
+    let (hub, _scope) = telemetry_hub();
+    let capture = LogCapture::start();
+    let mut app = loading_past_the_door();
+    let (_, generation) = app.seam_transition.prefetch().unwrap();
+    deliver(&mut app, beyond_the_door(), Some(&[0]));
+    for _ in 0..3 {
+        frame(&mut app, DOOR_REGION);
     }
+    frame(&mut app, HATCH_REGION);
+    frame(&mut app, HATCH_REGION);
+    let (_, next) = app.seam_transition.prefetch().unwrap();
+    let events = prefetch_events(&hub);
+    let read = |event: &postretro_telemetry::Envelope| {
+        let text = |key: &str| event.payload[key].as_str().map(str::to_owned);
+        (
+            text("seam").unwrap(),
+            text("from").unwrap(),
+            text("to").unwrap(),
+            payload_generation(event).unwrap(),
+            text("state").unwrap(),
+            text("reason"),
+        )
+    };
+    let read: Vec<_> = events.iter().map(read).collect();
+    let row = |(seam, to, of): (&str, &str, u64), state: &str, reason: Option<&str>| {
+        let reason = reason.map(str::to_owned);
+        (
+            seam.into(),
+            SOURCE.into(),
+            to.into(),
+            of,
+            state.into(),
+            reason,
+        )
+    };
+    let (door, hatch) = ((DOOR, DESTINATION, generation), (HATCH, THIRD, next));
+    assert_eq!(
+        read,
+        [
+            row(door, "started", None),
+            row(door, "ready", None),
+            row(door, "released", Some("superseded")),
+            row(hatch, "started", None),
+        ]
+    );
+    let since: Vec<f64> = events
+        .iter()
+        .map(|event| event.payload["since_dispatch_ms"].as_f64().unwrap())
+        .collect();
+    assert_eq!((since[0], since[3]), (0.0, 0.0));
+    assert!(0.0 < since[1] && since[1] <= since[2], "{since:?}");
+    for said in ["started at 0.0ms", "ready at ", "released at "] {
+        let line = format!(
+            "[Loader] load {generation} ahead of seam `{DOOR}`, `{SOURCE}` to `{DESTINATION}`, {said}"
+        );
+        capture.assert_logged_once(Level::Info, &line);
+    }
+}
+
+#[test]
+fn a_shadow_tier_change_loads_the_seam_again_at_the_new_tier_each_time() {
+    use crate::options::ShadowQuality::{High, Low, Medium};
+    let mut app = loading_past_the_door();
+    let set_tier = |app: &mut App, tier| {
+        let session = app.session.as_mut().unwrap();
+        session.player_options.shadow_quality = tier;
+    };
+    let mut last = app.seam_transition.prefetch().unwrap();
+    // Not dispatched, it has read no tier: it will read the new one.
+    set_tier(&mut app, Low);
+    frame(&mut app, DOOR_REGION);
+    assert_eq!(app.seam_transition.prefetch(), Some(last));
+
+    app.seam_pools.set_crossing(Crossing {
+        wait_open: true,
+        swap_queued: false,
+    });
+    for (built, wanted) in [(High, Low), (Low, Medium), (Medium, High)] {
+        deliver_at(&mut app, built);
+        set_tier(&mut app, built);
+        frame(&mut app, DOOR_REGION);
+        assert_eq!(app.seam_transition.prefetch(), Some(last), "its own tier");
+        let (hub, _scope) = telemetry_hub();
+        set_tier(&mut app, wanted);
+        frame(&mut app, DOOR_REGION);
+        let next = app.seam_transition.prefetch().expect("it loads again");
+        assert!(next.0 == DOOR_SEAM && next.1 > last.1, "{next:?}");
+        assert!(app.level_loads.held_bundle().is_none());
+        let restarted = ("restarted".to_owned(), Some("shadow_tier".to_owned()));
+        assert_eq!(told(&hub), [restarted, ("started".to_owned(), None)]);
+        assert!(app.seam_pools.crosses(), "the crossing waits on");
+        last = next;
+    }
+    assert_eq!(app.seam_transition.failed(), [0; 0]);
+
+    // Toward another seam it is no restart, but the other's load.
+    deliver_at(&mut app, Low);
+    app.seam_pools.set_crossing(Crossing::default());
+    set_tier(&mut app, Low);
+    frame(&mut app, HATCH_REGION);
+    set_tier(&mut app, High);
+    let (hub, _scope) = telemetry_hub();
+    frame(&mut app, HATCH_REGION);
+    assert_eq!(told(&hub)[0], ended("released", "superseded")[0]);
+}
+
+/// [`deliver`] the level past the door, built at shadow tier `built`.
+fn deliver_at(app: &mut App, built: crate::options::ShadowQuality) {
+    deliver(app, beyond_the_door(), Some(&[0]));
+    let held = app.level_loads.held_bundle_mut().expect("just delivered");
+    held.tiers.shadow_quality = built;
+}
+
+#[test]
+fn a_need_warns_once_for_a_seam_until_no_eye_is_in_its_window() {
+    let mut app = loading_past_the_door();
+    let give_way = |app: &mut App| {
+        let warns = app.seam_transition.gives_way_to_a_need();
+        assert!(app.end_prefetch(PrefetchEnd::NeedGrowth));
+        warns
+    };
+    let load_again = |app: &mut App, cell| {
+        frame(app, cell);
+        frame(app, DOOR_REGION);
+        frame(app, DOOR_REGION);
+        assert!(app.seam_transition.prefetch().is_some());
+    };
+    assert!(give_way(&mut app));
+    // From the region, and across its window with a player still there.
+    for cell in [DOOR_REGION, BETWEEN] {
+        load_again(&mut app, cell);
+        assert_eq!(app.seam_transition.need_released(), Some(DOOR_SEAM));
+        assert!(!give_way(&mut app), "{cell}");
+    }
+    // The window empty, the next need is news, loaded for by then or not.
+    frame(&mut app, CLEAR);
+    assert_eq!(app.seam_transition.need_released(), None);
+    load_again(&mut app, CLEAR);
+    assert!(give_way(&mut app));
+    load_again(&mut app, DOOR_REGION);
+    app.end_prefetch(PrefetchEnd::WindowEmpty);
+    assert_eq!(app.seam_transition.need_released(), None);
 }
 
 // The level entered stands its player in its own seam's region, so the way back

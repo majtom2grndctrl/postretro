@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use winit::event_loop::ActiveEventLoop;
 
 use crate::App;
+use crate::seam_transition::PrefetchEnd;
 use crate::startup::{BootState, LevelRequest, LevelSource};
 
 #[cfg(feature = "dev-tools")]
@@ -331,7 +332,7 @@ impl App {
                     // before that level unloads, and nothing after it records.
                     #[cfg(feature = "dev-tools")]
                     self.recording_level_ends();
-                    self.cancel_beside_level_load();
+                    self.end_prefetch(PrefetchEnd::LevelRequest);
                     if self.level_is_installed_state() {
                         self.unload_level_crossing(seam.as_deref());
                     }
@@ -347,7 +348,7 @@ impl App {
                     #[cfg(feature = "dev-tools")]
                     self.recording_level_ends();
                     let played = self.played_level_present();
-                    self.cancel_beside_level_load();
+                    self.end_prefetch(PrefetchEnd::LevelRequest);
                     self.abandon_level_load_for_frontend();
                     if self.level_is_installed_state() {
                         self.unload_level();

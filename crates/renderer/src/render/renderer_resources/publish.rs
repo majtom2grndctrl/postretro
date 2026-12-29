@@ -101,9 +101,11 @@ impl Renderer {
     /// once the replaced set has given its own up (counted by
     /// [`Renderer::glossy_target_builds`]), so a level change never holds
     /// two sets of them; its sampler map merges into the renderer's add-only
-    /// maps; the active spot pool and depth caches point at its shadow tier,
-    /// every slot unoccupied and every cache layer cold; and per-frame draw
-    /// inputs the previous level's ids index clear. `previous` says what
+    /// maps; its materials' uniforms are rewritten in place if the Surface
+    /// Depth tier moved since they were written; the active spot pool and
+    /// depth caches point at its shadow tier, every slot unoccupied and every
+    /// cache layer cold; and per-frame draw inputs the previous level's ids
+    /// index clear. `previous` says what
     /// becomes of the set it replaces: retired, or kept resident (its key
     /// returned) without its glossy targets. Publishing the active set, or
     /// an unknown key, changes nothing and returns `None`.
@@ -113,7 +115,13 @@ impl Renderer {
         previous: PreviousLevelSet,
     ) -> Option<LevelSetId> {
         let scene = self.scene_extent();
-        let Self { device, full, .. } = self;
+        let surface_depth = self.surface_depth;
+        let Self {
+            device,
+            queue,
+            full,
+            ..
+        } = self;
         let full = full
             .as_mut()
             .expect("renderer full-init must complete before full-ready paths run");
@@ -132,6 +140,16 @@ impl Renderer {
         if extent_changed {
             rebuild_level_extent_groups(device, full, &mut level, scene);
             full.extent_rebuilds += 1;
+        }
+        if level.surface_depth != surface_depth {
+            rewrite_level_surface_depth(queue, &level.gpu_textures, surface_depth);
+            level.surface_depth = surface_depth;
+            log::info!(
+                "[Renderer] Surface Depth: {:?} at {}x range as the level publishes ({} materials)",
+                surface_depth.quality,
+                surface_depth.range,
+                level.gpu_textures.len(),
+            );
         }
         full.samplers.absorb(&mut level.samplers);
         shadow_pools::publish_shadow_tier(full, &level.shadow);

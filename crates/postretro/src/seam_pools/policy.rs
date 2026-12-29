@@ -45,6 +45,8 @@ pub(crate) struct Facts<'a> {
     pub(crate) eyes: &'a EyeCells,
     /// `None` too once a load failed, a superseding one among them.
     pub(crate) held: Option<HeldLevel<'a>>,
+    /// Another seam's level takes the held one's place at the next redraw.
+    pub(crate) superseded: bool,
     /// Growths that landed since the last frame, in pools that stood below the
     /// whole map's size, their family's shrink over or not.
     pub(crate) grown: NeedReached,
@@ -117,7 +119,7 @@ impl ResizePolicy {
         let release = facts.held.and_then(|held| releases(held, facts));
         self.follow_needs(facts, release);
         Decision {
-            want: self.want(facts.held, facts.eyes.of(Viewer::Local)),
+            want: self.want(facts),
             release,
         }
     }
@@ -149,10 +151,14 @@ impl ResizePolicy {
         }
     }
 
-    /// `local` is the local eye's cell.
-    fn want(&mut self, held: Option<HeldLevel<'_>>, local: Option<u32>) -> Want {
+    fn want(&mut self, facts: &Facts<'_>) -> Want {
+        // A regrow would only be taken back for the next one.
+        if facts.held.is_some() && facts.superseded {
+            return Want::AsTheyStand;
+        }
+        let local = facts.eyes.of(Viewer::Local);
         let in_region = |window: &SeamWindow| local.is_some_and(|c| window.cells.in_region(c));
-        if let Some(held) = held.filter(|held| in_region(held.exit)) {
+        if let Some(held) = facts.held.filter(|held| in_region(held.exit)) {
             return match held.entry {
                 // No regrow either: it may follow a level held at another
                 // seam, whose window the pools go on from.

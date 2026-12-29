@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use postretro_level_loader::LevelLoadProgress;
 
-use crate::level_load::{CheckedLevelBundle, LevelLoadFailure, LevelLoadStages};
+use crate::level_load::{CheckedLevelBundle, LevelLoadFailure, LevelLoadStages, LevelTiers};
 use crate::seam_transition::SettleTarget;
 use crate::startup::InFlightLevelLoad;
 use crate::startup::settle_hold::SettleHold;
@@ -90,6 +90,15 @@ impl ActiveLevelLoad {
     /// The load runs beside a running level.
     pub(crate) fn is_beside(&self) -> bool {
         matches!(self.order, LoadOrder::Beside(_))
+    }
+
+    /// The player's tiers it was dispatched at, once dispatched.
+    pub(crate) fn tiers(&self) -> Option<LevelTiers> {
+        match &self.phase {
+            ActivePhase::Queued => None,
+            ActivePhase::Staged(stages) => Some(stages.tiers()),
+            ActivePhase::Ready(held) => Some(held.bundle.tiers),
+        }
     }
 
     /// Release a parked set build: one still queued then dispatches

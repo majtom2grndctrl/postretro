@@ -268,8 +268,15 @@ impl App {
         seen.unwrap_or_default()
     }
 
+    /// The name a peer knows the running level by.
+    pub(crate) fn running_level_identity(&self) -> String {
+        let source = self.active_level_source.as_ref();
+        source
+            .map(|source| level_identity(source, &self.content_root))
+            .unwrap_or_default()
+    }
+
     fn new_swap_report(&self, seam: &str) -> SwapReport {
-        let from = self.active_level_source.as_ref();
         let active = self.level_loads.active();
         let to = active.and_then(|active| match &active.order {
             LoadOrder::Beside(load) => Some(load),
@@ -277,17 +284,8 @@ impl App {
         });
         SwapReport {
             seam: seam.to_string(),
-            from: from
-                .map(|source| level_identity(source, &self.content_root))
-                .unwrap_or_default(),
-            to: to
-                .map(|load| {
-                    level_identity(
-                        &level_source_for_load_entry(&load.entry),
-                        &load.content_root,
-                    )
-                })
-                .unwrap_or_default(),
+            from: self.running_level_identity(),
+            to: to.map(|load| load.identity()).unwrap_or_default(),
             generation: active.map_or(0, |active| active.generation),
             swap_frame: Duration::ZERO,
             swap_frame_stages: Vec::new(),

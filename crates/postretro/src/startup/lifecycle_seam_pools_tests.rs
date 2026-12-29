@@ -210,10 +210,9 @@ impl Pair {
 }
 
 /// Room to shrink the running level's pool, and then for the pools of the one
-/// beside; not for those beside it whole, nor to regrow it beside them. The
-/// staging they share takes up to a layer of it.
+/// beside; not for those beside it whole, nor to regrow it beside them.
 fn tight(pair: &Pair) -> u64 {
-    pair.held_bytes() + 4 * LAYER_BYTES + LAYER_BYTES / 2
+    pair.target_with_room_for(4 * LAYER_BYTES + LAYER_BYTES / 2)
 }
 
 #[test]

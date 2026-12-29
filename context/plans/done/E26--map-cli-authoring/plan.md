@@ -1,18 +1,18 @@
 # E26--map-cli-authoring — plan of record
 
 mode: resumable
-status: approved
+status: done, 2026-12-29, but for the owner's Manual 1 and 3
 read at: 539ef54d (phases 1 to 3); 3edcb0f4a (phase 4)
 
-The owner approved phase 4 on 2026-12-27. Phases 1 to 3 are built and merged.
+The owner approved phase 4 on 2026-12-27 and had it landed on 2026-12-29. Phases 1 to 3 landed on 2026-12-26.
 
 Baseline at 539ef54d: `cargo test -p postretro-cli --no-fail-fast`, 1,124 passed, 0 failed, 8 ignored, over 8 test binaries.
 
 ## Scope of this plan
 
-Phases 1, 2 and 3 are built; their Decisions and rows moved to `phases-1-to-3.md` on 2026-12-26. Phase 4, prefabs, is planned in §Phase 4 plan, its rows and its tasks below. Its detail review ended on 2026-12-27, with no Blocker in three rounds.
+Phases 1, 2 and 3 are built; their Decisions and rows moved to `phases-1-to-3.md` on 2026-12-26. Phase 4, prefabs, is in §Phase 4 plan, its rows and its tasks below. Its detail review ended on 2026-12-27, with no Blocker in three rounds.
 
-**Landing.** Tasks run in phase order on one branch, a commit a task. `/preflight` and `/review-panel` run at the end of each phase, so phase 2 builds on reviewed code. One pull request landed phases 1 to 3. A second lands phase 4, and the brief then moves to `done/`.
+**Landing.** Tasks run in phase order on one branch, a commit a task. `/preflight` and `/review-panel` run at the end of each phase, so phase 2 builds on reviewed code. One pull request landed phases 1 to 3. A second lands phase 4.
 
 **Planned stop.** Task 9 measures the chain's speed. If a recipe at stress size takes minutes, work stops there with the figure and the options, as the brief's Path asks. That is likely: one edit on the 69,066-brush fixture took about 7 s, so 200 lines stay under a minute only if the chain saves over 95% of that.
 
@@ -75,6 +75,7 @@ No Decision premise was found false. What differs from the brief's Path, or adds
 - The link proof as the current test → only its slack and `Motion` carry over. `match_instances` compares brushes in file order, by plane and texture name. It reads no projection, key or group, so the content comparison is new code.
 - "`rename-texture`'s batch save is the seam for `update-prefabs`" → true there. `extract` also needs a file that does not exist yet, which `Batch` cannot hold. `Batch` gains such an entry, written by `save::create`, so every save test still runs before the first write.
 - `check`'s `REFERENCES` as the list of references → it asks whether anything in the map has the name, not what a reference reaches, and it has no `checkpoint`. One table replaces it, with the classes each key reaches. `check` still reports no `checkpoint` that matches nothing: a script may name it.
+- The Decision lists the references as of its writing. `main` has since gained a `level_seam_prefetch`'s `seam`, which names a seam as a `checkpoint` does. By the rule the list rests on, the compiler's lookup, it counts too. A build needs it, so `check` reports one that finds no seam.
 - `refs::losses` asks whether anything in the map still has a name or tag → it becomes a lookup of each reference before and after. The warnings about scripts stay by name.
 - Protected keys "as TrenchBroom does" → `linked_keys::protected_keys` splits at every `;` today and reads no escape. One reader and writer replaces it for every verb.
 

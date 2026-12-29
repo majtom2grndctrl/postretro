@@ -290,7 +290,7 @@ May not be cut: every `PrefetchEnd` row; the wait outside the load; `QueuedSwap.
 |---|---|
 | P109, "no other row" | Unowned. The per-light fix closes it; name it in the Tasks table |
 | Readiness of promoted lights | No task number. Task 9b |
-| A's frame time while B is held | Report-only (Manual 3). Owner question |
+| A's frame time from dispatch to swap | AC 12's manual row: pass or fail on the horde and airlock pairs, reported on the oversized one (§10) |
 | `pick_seam_level_request` takes every activation | Against D7's multi-seam table. Task 12 |
 | `drain_level_requests` cancels a held B | Against D8's keep. Task 13 |
 | A held set plans pending rows only | Blocks predicted rows composing while held. Task 9b |
@@ -313,4 +313,4 @@ May not be cut: every `PrefetchEnd` row; the wait outside the load; `QueuedSwap.
 
 **The owner's**
 
-1. **A's frames while B is held.** Recommendation: AC 12's manual row also holds A's frames from dispatch to swap to the limit on the horde pair, and reports them on the oversized pair. A player approaching a door gets the promise a player crossing it has. A designer gets one more reported figure and no new constraint.
+1. **A's frames from dispatch to swap: answered, pass or fail** (owner, 2026-12-29). AC 12's manual row holds them to the limit, and only reports them on the oversized pair.

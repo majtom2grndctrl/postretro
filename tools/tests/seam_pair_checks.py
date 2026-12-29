@@ -114,6 +114,20 @@ def samples(box, counts, inset=2):
     return [(x, y, z) for x in axes[0] for y in axes[1] for z in axes[2]]
 
 
+def check_shut_doors_hide(test, solids, doors, eyes):
+    """Fails unless the doors, shut in their doorways, keep every eye from seeing
+    out of either end. Each door's doorway runs along X."""
+    for door in doors:
+        x = door[0] - 1 if door[0] < 0 else door[3] + 1
+        mouth = samples((x - 1, door[1], 0, x + 1, door[4], door[5]), (2, 5, 3), inset=1)
+        head_on = ((door[0] + door[3]) / 2 + (192 if door[0] < 0 else -192),
+                   (door[1] + door[4]) / 2, 40)
+        test.assertFalse(all(blocked(head_on, p, solids) for p in mouth), "the check can fail")
+        for eye in eyes:
+            for point in mouth:
+                test.assertTrue(blocked(eye, point, solids + doors), f"{eye} sees {point}")
+
+
 class SeamPairChecks:
     """A test case mixes this in and names its preset, its layout module, its
     maps' stem, the arguments its checks run with, and the plan rect inside the

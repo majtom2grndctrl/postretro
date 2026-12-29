@@ -233,7 +233,9 @@ def build_side(style, target, box_brush, light_entity, enemy_entity):
     add_solids(side, [turned_box(b, turned) for box in boxes for b in pillars(box)],
                (style.bump_tex,) * 3, box_brush)
 
-    # One light a room keeps its runtime part, so NPCs cast shadows from it.
+    # Only two lights here cast moving shadows, this one and the lift's. Every
+    # NPC such a light reaches is drawn each frame, seen or not, so the rooms'
+    # lights are baked only, and the horde is not drawn from the seam.
     light("approach", (-1344, 64, 208), 480, 220)
     light("approach", (-960, 256, 208), 448, 200, bake_only=True)
     light("approach", (-960, -160, 208), 448, 200, bake_only=True)
@@ -241,8 +243,8 @@ def build_side(style, target, box_brush, light_entity, enemy_entity):
     light("lift", LIFT_LIGHT, LIFT_LIGHT_FALLOFF, 220)
     light("stub", (736, -320, 144), 256, 140, bake_only=True)
     for box in boxes:
-        for n, slot in enumerate(LIGHT_SLOTS):
-            light("room", (*slot_point(box, *slot), 200), 480, 220, bake_only=n > 0)
+        for slot in LIGHT_SLOTS:
+            light("room", (*slot_point(box, *slot), 200), 480, 220, bake_only=True)
     if style.horde:
         light("start", (*middle(START), 144), 320, 160, bake_only=True)
 

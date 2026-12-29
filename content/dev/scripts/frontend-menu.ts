@@ -315,6 +315,20 @@ export const mapCatalog = defineMapCatalog([
     name: "Horde Seam B",
     tags: ["seam", "combat", "stress"],
   },
+  // The airlock seam pair: a small airlock as the seamless seam `airlock_seam`.
+  // See maps/airlock-seam.README.md.
+  {
+    id: "airlock-seam-a",
+    path: "maps/airlock-seam-a.prl",
+    name: "Airlock Seam A",
+    tags: ["seam", "test"],
+  },
+  {
+    id: "airlock-seam-b",
+    path: "maps/airlock-seam-b.prl",
+    name: "Airlock Seam B",
+    tags: ["seam", "test"],
+  },
   // The oversized seam pair: a lit hall as the seamless seam `oversized_seam`,
   // with a prefetch region too small for it. See maps/oversized-seam.README.md.
   {

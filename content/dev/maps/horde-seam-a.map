@@ -758,7 +758,7 @@
 "_falloff_range" "480"
 "delay" "0"
 "style" "0"
-"_bake_only" "0"
+"_bake_only" "1"
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
@@ -784,7 +784,7 @@
 "_falloff_range" "480"
 "delay" "0"
 "style" "0"
-"_bake_only" "0"
+"_bake_only" "1"
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
@@ -810,7 +810,7 @@
 "_falloff_range" "480"
 "delay" "0"
 "style" "0"
-"_bake_only" "0"
+"_bake_only" "1"
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }
@@ -836,7 +836,7 @@
 "_falloff_range" "480"
 "delay" "0"
 "style" "0"
-"_bake_only" "0"
+"_bake_only" "1"
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
 }

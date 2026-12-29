@@ -70,6 +70,8 @@ pub(super) enum Phase {
     ComposeView,
     /// That frame composing the seam's own cells and no more of its view.
     ComposeSeam,
+    /// Frames in which the lights in view fade to their live shadows.
+    Fade,
     /// Frames that bring a level back to rest between two measured ones.
     CatchUp,
 }

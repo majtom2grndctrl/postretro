@@ -7,8 +7,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from seam_pair_checks import (GENERATOR, CommandLineChecks, SeamPairChecks,  # noqa: E402
-                              blocked, contains, distance, of_class, origin, overlap, quietly,
-                              samples)
+                              blocked, check_shut_doors_hide, contains, distance, of_class,
+                              origin, overlap, quietly, samples)
 
 PAIR = GENERATOR.oversized_seam_pair
 STRESS_PAIR = GENERATOR.stress_seam_pair
@@ -47,18 +47,8 @@ class OversizedSeamTests(SeamPairChecks, unittest.TestCase):
             movers = self.movers(entities)
             shut = [movers[name][1] for name in ("seam_door_near", "seam_door_far")]
             self.assertEqual(shut, list(PAIR.door_boxes(BAYS)))
-            eyes = samples((-hx, -hy, 0, hx, hy, PAIR.HALL_Z), (5, 5, 3))
-            for door in shut:
-                x = door[0] - 1 if door[0] < 0 else door[3] + 1
-                mouth = samples((x - 1, door[1], 0, x + 1, door[4], door[5]), (2, 5, 3), inset=1)
-                head_on = ((door[0] + door[3]) / 2 + (256 if door[0] < 0 else -256),
-                           (door[1] + door[4]) / 2, 40)
-                self.assertFalse(all(blocked(head_on, p, solids) for p in mouth),
-                                 "the check can fail")
-                for eye in eyes:
-                    for point in mouth:
-                        self.assertTrue(blocked(eye, point, solids + shut),
-                                        f"{eye} sees {point}")
+            check_shut_doors_hide(self, solids, shut,
+                                  samples((-hx, -hy, 0, hx, hy, PAIR.HALL_Z), (5, 5, 3)))
 
     def test_the_doors_spawn_shut_and_open_on_use(self):
         for entities in self.maps:

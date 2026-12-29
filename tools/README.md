@@ -440,21 +440,22 @@ text summary each sit in their own module, and memory mode's pool block sits
 apart from its summary. The package is stdlib-only and has no entry point of
 its own.
 
-`gen_stress_map.py` imports six sibling helper modules: `stress_environment.py`
+`gen_stress_map.py` imports seven sibling helper modules: `stress_environment.py`
 (environment-volume shapes and particle emitters), `stress_zones.py` (zoned
 layout for `--preset env-volumes`), `stress_street.py` (the street map for
 `--preset street`), `stress_seam_pair.py` (two maps joined by a seamless seam,
 for `--preset seam-pair`), `horde_seam_pair.py` (the same with 270 NPCs
-behind an open seam, for `--preset horde-seam`) and `oversized_seam_pair.py` (a
-whole lit hall as the seam, for `--preset oversized-seam`). All are stdlib-only and are not
+behind an open seam, for `--preset horde-seam`), `oversized_seam_pair.py` (a
+whole lit hall as the seam, for `--preset oversized-seam`) and
+`airlock_seam_pair.py` (a small airlock, for `--preset airlock-seam`). All are stdlib-only and are not
 entry points. Beside the maps in `content/dev/maps/`,
 `stress-env-volumes.README.md`, `stress-street.README.md`,
-`stress-seam.README.md`, `horde-seam.README.md` and `oversized-seam.README.md`
-describe the fixtures.
+`stress-seam.README.md`, `horde-seam.README.md`, `oversized-seam.README.md` and
+`airlock-seam.README.md` describe the fixtures.
 
 The generator's tests run with the standard library:
 `python3 -m unittest discover -s tools/tests -p test_gen_stress_map.py`, and
-`-p 'test_*_seam_pair.py'` for the three seam pairs.
+`-p 'test_*_seam_pair.py'` for the four seam pairs.
 
 `gen_normal.py` imports `numpy` inside a `try`/`except`: if it's missing, the
 script still runs but falls back to a flat/neutral normal map instead of the

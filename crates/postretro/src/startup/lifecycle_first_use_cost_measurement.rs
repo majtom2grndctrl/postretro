@@ -78,7 +78,7 @@ use crate::frame_loop::offscreen_frame::CLEAR;
 use crate::startup::lifecycle::lifecycle_commit_run::StageRun;
 
 /// A box no light reaches: with it for every reachable cell, none may cast.
-const NOWHERE: &[(Vec3, Vec3)] = &[(Vec3::splat(-2.0e6), Vec3::splat(-1.0e6))];
+pub(super) const NOWHERE: &[(Vec3, Vec3)] = &[(Vec3::splat(-2.0e6), Vec3::splat(-1.0e6))];
 
 /// What the horde and stress pairs' sprite stages take of a commit's CPU.
 const SPRITE_STAGE: Duration = Duration::from_millis(9);

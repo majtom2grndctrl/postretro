@@ -66,6 +66,15 @@ A is lit cool and B warm.
 - **Stub**, a small closed room past the far mouth. A player who outruns the
   load ends up there. Walking back into the seam starts the wait again.
 
+## Shadow-casting lights
+
+Only two lights cast moving shadows, both in the approach room: the one over the
+lift and one by the far door. The rooms' lights are baked only, so the NPCs
+there cast none. A moving body that a casting light reaches is drawn into that
+light's shadow maps every frame, whether or not the camera can see it. A casting
+light in every room would draw the whole horde from the seam, and leave the
+level entered no time in its frame to judge a swap by.
+
 ## The horde
 
 Every NPC is a `reference_enemy` tagged `enemy`, placed in the map, with no

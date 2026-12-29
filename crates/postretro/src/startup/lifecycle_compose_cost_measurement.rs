@@ -6,11 +6,21 @@
 //! the cells it is given. It is compared with a frame after one that drew
 //! nothing and staled no row, since the GPU idles through either. Animated
 //! rows, and those a mesh or a mover stands in, compose in both.
+//!
+//! And what a light's fade to its live shadow costs during play: every light in
+//! view loses its shadow, then takes it back, frame after frame.
 //! See: context/lib/rendering_pipeline.md §4
 
 use postretro_render_cpu::seam_window::SeamWindow;
 
+use super::first_use::NOWHERE;
 use super::*;
+
+/// Longer than a light keeps its shadow slot and fades out of it.
+const HIDDEN_FRAMES: usize = 90;
+/// A fade in, at 60 frames a second.
+const FADE_FRAMES: usize = 18;
+const FADE_ROUNDS: usize = 10;
 
 /// The level's first seamless seam with cells of its own: its name, those
 /// cells, and a place to see from in one of them.
@@ -119,6 +129,41 @@ fn first_compose_cost() {
         } else {
             println!("  no seamless seam with cells of its own: only the view is priced");
         }
+        rig.report(test, name);
+    }
+}
+
+/// Stands where `POSTRETRO_FRAME_COST_SEAM` says, or at the spawn.
+#[test]
+#[ignore = "measurement helper; a baked dev map, release, a quiet machine"]
+fn light_fade_cost() {
+    let test = "light_fade_cost";
+    let Some((names, cases)) = maps("oversized-seam-b") else {
+        return;
+    };
+    for (name, case) in names.split(',').zip(&cases) {
+        let Some(mut rig) = Rig::new(test) else {
+            return;
+        };
+        rig.enter(case);
+        if let Some((_, place)) = seam_place() {
+            rig.stand_body_at(place);
+        }
+        rig.run_until_still();
+        for _ in 0..FADE_ROUNDS {
+            for _ in 0..HIDDEN_FRAMES {
+                let hidden = DrawInstead {
+                    shadow_reach: Some(NOWHERE),
+                    ..DrawInstead::default()
+                };
+                rig.frame_drawing(Phase::CatchUp, hidden, |_| {});
+            }
+            rig.frames(Phase::Fade, FADE_FRAMES);
+            // Weights stop moving before the frames it is compared with.
+            rig.frames(Phase::CatchUp, RECOMPOSE_GAP);
+            rig.frames(Phase::Steady, HIDDEN_FRAMES);
+        }
+        rig.print_gpu_over(Phase::Fade, Phase::Steady);
         rig.report(test, name);
     }
 }

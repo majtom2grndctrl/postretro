@@ -16,7 +16,8 @@ not a warren: it writes the occluder classifier's street map (stress_street.py,
 stress-street.README.md). Nor are `seam-pair`, `horde-seam` and `oversized-seam`:
 each writes two maps joined by one seamless level seam (stress_seam_pair.py,
 stress-seam.README.md; horde_seam_pair.py, horde-seam.README.md;
-oversized_seam_pair.py, oversized-seam.README.md).
+oversized_seam_pair.py, oversized-seam.README.md; airlock_seam_pair.py,
+airlock-seam.README.md).
 
 The binding engine constraint
 -----------------------------
@@ -208,6 +209,7 @@ import sys
 # Sibling content module; the directory is added so the import also resolves
 # when this file is loaded by path (the tests do) rather than run as a script.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import airlock_seam_pair  # noqa: E402
 import horde_seam_pair  # noqa: E402
 import oversized_seam_pair  # noqa: E402
 import stress_environment  # noqa: E402
@@ -2124,6 +2126,15 @@ def write_oversized_seam(args, parser):
     print(f"hall: about {oversized_seam_pair.hall_bricks(bays):.0f} SH probe blocks")
 
 
+def write_airlock_seam(args, parser):
+    """Write both maps of the airlock-seam preset (airlock_seam_pair.py)."""
+    paths, names = pair_paths(args, parser, airlock_seam_pair.STYLES)
+    sides = airlock_seam_pair.generate(names, box_brush, light_entity)
+    for path, side in zip(paths, sides):
+        write_side(path, side, "--preset airlock-seam", f"{len(side.lights)} baked lights",
+                   worldspawn=airlock_seam_pair.WORLDSPAWN)
+
+
 def refuse_unused_knobs(args, parser, used):
     """A fixed layout ignores the warren's knobs, so naming one is a mistake."""
     unused = [f"--{name.replace('_', '-')}" for name, value in vars(args).items()
@@ -2205,6 +2216,10 @@ def main(argv):
         #           (oversized_seam_pair.py). A fixed layout but for
         #           --hall-bays. See oversized-seam.README.md.
         "oversized-seam": dict(oversized_seam=True, out="content/dev/maps/oversized-seam"),
+        # airlock-seam: two small maps joined by a seamless airlock with a door
+        #           at each end (airlock_seam_pair.py). A fixed layout. See
+        #           airlock-seam.README.md.
+        "airlock-seam": dict(airlock_seam=True, out="content/dev/maps/airlock-seam"),
     }
 
     ap = argparse.ArgumentParser(description=__doc__,
@@ -2233,9 +2248,10 @@ def main(argv):
     ap.add_argument("-o", "--out", default=None,
                     help="map to write (default content/dev/maps/stress-warren.map; "
                          "the street preset defaults to stress-street.map). The "
-                         "seam-pair, horde-seam and oversized-seam presets take a "
-                         "stem and write <stem>-a.map and <stem>-b.map (default "
-                         "content/dev/maps/stress-seam, horde-seam or oversized-seam)")
+                         "seam-pair, horde-seam, oversized-seam and airlock-seam "
+                         "presets take a stem and write <stem>-a.map and <stem>-b.map "
+                         "(default content/dev/maps/ and the preset's name, stress-seam "
+                         "for seam-pair)")
     ap.add_argument("--hall-bays", nargs=2, type=int, default=None, metavar=("NX", "NY"),
                     help="the seam pairs' hall size in bays. seam-pair: bays of "
                          f"{stress_seam_pair.BAY} units (default "
@@ -2381,6 +2397,10 @@ def main(argv):
     if preset.get("horde_seam"):
         refuse_unused_knobs(args, ap, used=("preset", "out"))
         write_horde_seam(args, ap)
+        return
+    if preset.get("airlock_seam"):
+        refuse_unused_knobs(args, ap, used=("preset", "out"))
+        write_airlock_seam(args, ap)
         return
     if preset.get("oversized_seam"):
         refuse_unused_knobs(args, ap, used=("preset", "out", "hall_bays"))

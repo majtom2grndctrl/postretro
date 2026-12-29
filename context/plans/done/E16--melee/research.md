@@ -228,7 +228,7 @@ It leaves `steps` meaning nothing on a melee weapon, and gives one list to a wea
 
 Rival, multipliers only, as a shot's `scale` is:
 ```ts
-const overhead = defineStrike({ arc: 50, scale: { range: 1.18, damage: 1.83 }, swingMs: 600 });
+const overhead = defineStrike({ arc: 50, scale: { reach: 1.18, damage: 1.83 }, swingMs: 600 });
 ```
 An attack's strike has no weapon to scale from.
 

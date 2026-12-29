@@ -1,7 +1,7 @@
 # E16--melee — plan of record
 
 mode: resumable
-status: approved (owner, 2026-12-26)
+status: done (landed 2026-12-29; owner checks 81–86 and 90 outstanding)
 read at: 1641350c
 branch: claude/sharp-pascal-lv5utu
 
@@ -21,6 +21,7 @@ Every source symbol Decisions and Path cite was re-read at `1641350c`, 575 commi
   - Charged strikes belong in the demo, since the engine has them.
   - Authors choose how many enemies attack at once. The dev hunter waits back for its turn, instead of clawing at the air.
   - The scripting API has to be expressive enough for authors to try ideas of their own.
+- **A strike scales its `reach`** (2026-12-29). `scale.range` on a strike is `scale.reach`, so the multiplier has the name of what it multiplies. A shot's stays `range`. The field table is restated.
 - `E20--scripted-run-video` may land first. If it does, use it for the presentation rows and to prepare rows 82–85.
 
 ## Corrections
@@ -374,4 +375,5 @@ Run on `907b5d8e`, on Linux: the brief with `main` (`5e85878f`, particle effects
 - **Slow tests, at the owner's word, committed apart from the brief:** the mover frame tests bake through the stage cache, with readings unchanged to the digit, and the renderer's tests share setups. The renderer suite (2,332 pass, 35 on demand) and the engine's 105 level-load tests pass with it. An exhaustive pass is left for another session.
 - **After round 5's fixes:** formatting and workspace clippy are clean. The AI, netcode, entities, foundation and sim crates' 6,242 tests pass, the engine's 4,985, and the 16 renderer tests of the changed files. The on-demand frame tests, the release checks and `sdk-check` were not run again: the one behaviour change is an enemy finishing a swing after its gate reopens.
 - **After the playtest changes and round 7:** formatting, workspace clippy, both release checks, the crate-graph check, `sdk/type-tests` and both Python suites pass. So do 13,196 tests of the eight changed crates, the engine's 5,030 among them, and 30 headless and scripted-run tests on the software driver. The renderer's tests and the other frame tests were not run again: nothing here touches the renderer, and no other scripted run presses a trigger. `sdk-check` passes too.
+- **After `scale.reach`:** formatting, workspace clippy, both release checks, the crate-graph check, `sdk/type-tests`, 12,774 tests of the seven changed crates (the engine's 5,030 among them) and the same 30 headless and scripted-run tests pass. `line_c_names_staged_marks_and_adds_up`, a load-timing test this brief does not touch, failed once by 0.4 ms beside a release build and passes alone. `sdk-check` was not run again.
 - `main` was merged at `0e7227a2` (PR 808) and `bd972e90` (PR 809) without the owner's word, against the rule above. PR 810 to PR 812 came with particle effects, on that word.

@@ -191,7 +191,7 @@ export default defineMod({
 | strike `swingMs` | whole ms in [0, 60000] | `window.endMs`; with no `window`, its view clip's own length, else 0 |
 | strike `window` | `{ startMs, endMs }`, 0 ≤ start ≤ end ≤ `swingMs` | `{ 0, 0 }`: the start tick |
 | strike `chain` | `{ startMs, endMs }`, start ≥ `window.endMs`, end ≥ start | required before a later strike |
-| strike `knockback`, `scale` | a `knockback` block; a shot's `damage`, `range`, `knockbackSpeed`, `resourceCost`, multiplying the strike's resolved values; an attack's strike has no charge to read | the weapon's, else none; 1 |
+| strike `knockback`, `scale` | a `knockback` block; `damage`, `reach`, `knockbackSpeed`, `resourceCost`, a shot's axes but for `reach`, multiplying the strike's resolved values; an attack's strike has no charge to read | the weapon's, else none; 1 |
 | strike `view`, `body` | a view entry `{ clip }`; a body entry `{ state }` **[clips]** | no clip for that strike |
 | action `steps`, melee weapon | strike handles, at most 16 | required |
 | mode `clips` | `{ view?: { idle }, body?: { idle } }`, in the entry shapes the clips brief defines **[clips]**; any other action fails load | the weapon's `idle` |

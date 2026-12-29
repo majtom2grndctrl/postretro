@@ -260,6 +260,38 @@ fn a_seam_with_both_faults_logs_both() {
 }
 
 #[test]
+fn a_seam_drawn_past_its_doors_is_not_blind_with_them_open() {
+    let mut map = airlock();
+    map.mover("west", &[WEST_DOOR], 100.0)
+        .mover("east", &[EAST_DOOR], 100.0);
+    // 40 units into each room beside the lock.
+    seam(
+        &mut map,
+        "seamless",
+        &[([216.0, 0.0, 0.0], [808.0, 256.0, 128.0])],
+    );
+    let map = map.parse();
+    let (shut, open) = with_inputs(&map, |inputs| {
+        let locator = crate::pack::encode_cell_locator(inputs.tree).unwrap();
+        let world =
+            LevelWorld::visibility_only_from_sections(inputs.cells, inputs.portals, &locator)
+                .unwrap();
+        let seam = &inputs.windows[0].seam;
+        let eyes = eyes_inside(&inputs.seams.seams[0].brushes, seam, &world);
+        let doors = sealed_by(inputs.movers.unwrap().movers.iter(), inputs.portals);
+        let mut scratch = PortalWalkScratch::new();
+        let mut blind_eyes = |closed: &[bool]| {
+            eyes.iter()
+                .filter(|&&eye| blind(eye, seam, &world, closed, &mut scratch) == Blind::Blind)
+                .count()
+        };
+        (blind_eyes(&doors), blind_eyes(&vec![false; doors.len()]))
+    });
+    assert!(shut > 0, "shut, the doors hide the lock's middle");
+    assert_eq!(open, 0, "open, every place in the seam sees past it");
+}
+
+#[test]
 fn a_walk_with_no_answer_says_so() {
     let mut map = airlock();
     seam(&mut map, "seamless", &[MIDDLE]);

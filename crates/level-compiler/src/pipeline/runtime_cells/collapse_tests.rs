@@ -52,6 +52,7 @@ fn record_of(cells: &Cells) -> CollapseRecord {
         cells.partition.tier.clone(),
         &cells.full_exterior,
         &cells.partition.doors,
+        &cells.partition.seams,
         &cells.partition.split_hints,
         cells.partition.pitch_m,
     )
@@ -1203,6 +1204,7 @@ fn collapse_on_two_threads_gives_each_compile_its_cells_alone() {
         doorless_cells.partition.tier.clone(),
         &doorless_cells.full_exterior,
         &door_cells.partition.doors,
+        &[],
         &[],
         doorless_cells.partition.pitch_m,
     )

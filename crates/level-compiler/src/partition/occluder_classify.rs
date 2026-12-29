@@ -319,6 +319,35 @@ impl<'a> OpenSpace<'a> {
         open
     }
 
+    /// True when any of `region` lies in open space.
+    pub(crate) fn any_open_in(&self, region: RegionPolytope) -> bool {
+        if self.tree.leaves.is_empty() {
+            return false;
+        }
+        let root = if self.tree.nodes.is_empty() {
+            BspChild::Leaf(0)
+        } else {
+            BspChild::Node(0)
+        };
+        let mut pending = vec![(root, region)];
+        while let Some((child, region)) = pending.pop() {
+            if region.vertices().next().is_none() {
+                continue;
+            }
+            match child {
+                BspChild::Leaf(index) if self.blocks(index) => {}
+                BspChild::Leaf(_) => return true,
+                BspChild::Node(index) => {
+                    let node = &self.tree.nodes[index];
+                    let (front, back) = region.clip(node.plane_normal, node.plane_distance);
+                    pending.push((node.front.clone(), front));
+                    pending.push((node.back.clone(), back));
+                }
+            }
+        }
+        false
+    }
+
     /// First parameter in `t0..t1` along the segment where it enters a leaf
     /// that `wanted` accepts.
     fn first_leaf(

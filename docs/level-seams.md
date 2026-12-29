@@ -82,6 +82,12 @@ ships, `mode` `seamless` changes nothing in play, but the compiler already works
 out each seamless seam's window and prints what it costs, so you can build for
 it now. A classic seam has no window and prints nothing.
 
+Draw a seamless seam's brushes flush with the walls and doors around them. The
+crossing waits until no player in the seam can see past it. A side drawn more
+than 1 metre short of a wall or door leaves the space between outside the seam
+and in plain view, so the crossing happens in fewer places, or never. Only a
+brush's sides end the seam: open space over or under the brush stays part of it.
+
 ### `level_seam_prefetch`
 
 This brush marks where the next map starts loading. Draw it over the space a

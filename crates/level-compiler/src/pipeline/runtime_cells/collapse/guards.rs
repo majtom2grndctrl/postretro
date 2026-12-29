@@ -1,5 +1,6 @@
-// The collapse pass's guards that keep a split whatever its sides see: a
-// door's planes, and a split a `stream_split_volume` crosses.
+// What the collapse pass's guards read to keep a split whatever its sides see:
+// a door's planes, a split a `stream_split_volume` crosses, and the region a
+// level seam's brush would cut.
 // See: context/lib/build_pipeline.md §Compiler pipeline
 
 use std::collections::HashSet;
@@ -8,7 +9,8 @@ use glam::DVec3;
 
 use crate::map_data::MapStreamingHintRegion;
 use crate::partition::brush_bsp::{REGION_CLASSIFICATION_EPSILON, planes_equivalent};
-use crate::partition::{Aabb, BspTree, CellTree, OccluderTier};
+use crate::partition::region_polytope::RegionPolytope;
+use crate::partition::{Aabb, BspTree, CellTree, OccluderTier, SeamCuts, TierLeaf};
 use crate::portals;
 use crate::streaming_hints::CheckedSplitRegion;
 
@@ -23,10 +25,7 @@ pub(crate) struct DoorPlanes {
 impl DoorPlanes {
     /// True when `plane` is one of the door's planes, either facing.
     pub(crate) fn on_plane(&self, plane: (DVec3, f64)) -> bool {
-        self.planes.iter().any(|&(normal, distance)| {
-            planes_equivalent((normal, distance), plane)
-                || planes_equivalent((-normal, -distance), plane)
-        })
+        self.planes.iter().any(|&own| same_plane(own, plane))
     }
 
     /// True when `bounds` overlap the door's closed bounds by more than
@@ -50,6 +49,11 @@ impl DoorPlanes {
     }
 }
 
+/// True when `a` and `b` are one plane, either facing.
+fn same_plane(a: (DVec3, f64), b: (DVec3, f64)) -> bool {
+    planes_equivalent(a, b) || planes_equivalent((-a.0, -a.1), b)
+}
+
 /// The doors in `doors` that `bounds`, one open full-tree leaf's box, reach,
 /// by index. A side's doors are those its open leaves reach, one leaf at a
 /// time: a door's closed slab is open doorway air, so the side holding the
@@ -59,6 +63,39 @@ pub(super) fn doors_reached(doors: &[DoorPlanes], bounds: &Aabb) -> Vec<usize> {
     (0..doors.len())
         .filter(|&door| doors[door].reaches(bounds))
         .collect()
+}
+
+/// The planes that bound the region a split cuts into `front` and `back`: a
+/// side's planes are its parent's plus the split's own, last.
+pub(super) fn split_planes<'a>(front: &'a TierLeaf, back: &TierLeaf) -> &'a [(DVec3, f64)] {
+    let planes = &front.defining_planes[..front.defining_planes.len() - 1];
+    debug_assert_eq!(
+        planes,
+        &back.defining_planes[..back.defining_planes.len() - 1],
+        "both sides bound their parent's region plus one plane"
+    );
+    planes
+}
+
+/// True when a level seam's brush cuts, on `plane`, the region a split makes
+/// `front` and `back` of.
+pub(super) fn seam_cuts_on(
+    seams: &SeamCuts<'_>,
+    plane: (DVec3, f64),
+    front: &TierLeaf,
+    back: &TierLeaf,
+) -> bool {
+    let mut bounds = front.bounds.clone();
+    bounds.expand_aabb(&back.bounds);
+    let region = split_planes(front, back)
+        .iter()
+        .fold(RegionPolytope::from_aabb(&bounds), |region, plane| {
+            region.clip(plane.0, plane.1).0
+        });
+    seams
+        .sides_cutting(&region)
+        .into_iter()
+        .any(|side| same_plane(side, plane))
 }
 
 /// The tier nodes whose own runtime portal, among the portals of `tier`

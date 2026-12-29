@@ -218,6 +218,7 @@ fn run_after_parsing(
         full_tree_portal_count,
         void_reach: _,
         doors,
+        seams: seam_brushes,
         split_hints,
         pitch_m,
     } = partition_stage::run_partitioning(
@@ -263,6 +264,7 @@ fn run_after_parsing(
             tier,
             full_exterior_leaves: &full_exterior_leaves,
             doors: &doors,
+            seams: &seam_brushes,
             split_hints: &split_hints,
             pitch_m,
             full_tree_portal_count,

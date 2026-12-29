@@ -26,6 +26,7 @@ fn check_fixture(name: &str, from: &[[f64; 3]]) -> (MapData, LeakCheck) {
         &map.brush_volumes,
         &vec![false; map.brush_volumes.len()],
         &map.kinematic_movers,
+        &map.seams,
         runtime_cells::quake_pitch_m(),
     )
     .expect("partitions");

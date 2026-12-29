@@ -24,7 +24,7 @@ local overhead: Strike = defineStrike("overhead", {
   swingMs = 600,
   window = { startMs = 250, endMs = 330 },
   knockback = push,
-  scale = { damage = activation.charge:times(5):plus(1), range = 1.5, knockbackSpeed = 0, resourceCost = 2 },
+  scale = { damage = activation.charge:times(5):plus(1), reach = 1.5, knockbackSpeed = 0, resourceCost = 2 },
 })
 
 -- One handle stands in many places: twice in a combo, and in two weapons.

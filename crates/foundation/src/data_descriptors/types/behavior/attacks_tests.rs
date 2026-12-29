@@ -52,7 +52,7 @@ fn a_strike_attack_takes_the_fields_of_its_form() {
         json!({ "window": { "startMs": 0, "endMs": 200 }, "damageType": "blunt" }),
         json!({ "swingMs": 400, "chain": { "startMs": 100, "endMs": 200 } }),
         json!({ "view": { "clip": "slam" }, "body": { "state": "slam" } }),
-        json!({ "scale": { "range": 2.0 } }),
+        json!({ "scale": { "reach": 2.0 } }),
     ] {
         check(slam(json!({}), strike.clone())).unwrap_or_else(|error| panic!("{strike}: {error}"));
     }
@@ -99,9 +99,9 @@ fn a_strike_attack_refuses_what_its_form_does_not_take() {
         ),
         (
             json!({ "queueRange": 5.0 }),
-            json!({ "scale": { "range": 2.0 } }),
+            json!({ "scale": { "reach": 2.0 } }),
             "queueRange",
-            "strike.reach` (3) times its `scale.range`, which is 6,",
+            "strike.reach` (3) times its `scale.reach`, which is 6,",
         ),
         (
             json!({ "engagementRadius": 3.1 }),
@@ -111,9 +111,9 @@ fn a_strike_attack_refuses_what_its_form_does_not_take() {
         ),
         (
             json!({ "engagementRadius": 2.0 }),
-            json!({ "scale": { "range": 0.5 } }),
+            json!({ "scale": { "reach": 0.5 } }),
             "engagementRadius",
-            "strike.reach` (3) times its `scale.range`, which is 1.5,",
+            "strike.reach` (3) times its `scale.reach`, which is 1.5,",
         ),
         (
             json!({}),
@@ -135,9 +135,15 @@ fn a_strike_attack_refuses_what_its_form_does_not_take() {
         ),
         (
             json!({}),
-            json!({ "scale": { "range": 0.0 } }),
-            "strike.scale.range",
+            json!({ "scale": { "reach": 0.0 } }),
+            "strike.scale.reach",
             "",
+        ),
+        (
+            json!({}),
+            json!({ "scale": { "reach": { "op": "const", "value": 0.0 } } }),
+            "strike.scale.reach",
+            "must give a usable multiplier at charge 1",
         ),
     ] {
         let error = check(slam(extra, strike)).expect_err(field);
@@ -182,9 +188,9 @@ fn reach_queue_engagement_and_standoff_default_from_the_strike() {
         )
     };
     assert_eq!(with(slam(json!({}), json!({}))), (Some(3.0), 3.0, 3.0));
-    let literal = json!({ "scale": { "range": 0.5 } });
+    let literal = json!({ "scale": { "reach": 0.5 } });
     assert_eq!(with(slam(json!({}), literal)), (Some(1.5), 1.5, 1.5));
-    let at_full_charge = json!({ "scale": { "range": {
+    let at_full_charge = json!({ "scale": { "reach": {
         "op": "mul", "a": { "op": "input", "name": "charge" }, "b": { "op": "const", "value": 2.0 }
     } } });
     assert_eq!(with(slam(json!({}), at_full_charge)), (Some(6.0), 6.0, 6.0));

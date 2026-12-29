@@ -29,7 +29,7 @@ pub(super) fn register_types(registry: &mut PrimitiveRegistry) {
         .register_type("StrikeScale")
         .doc("Multipliers for one strike, each defaulting to 1. Each is a number or a Number expression that reads only `activation.charge`.")
         .field("damage?", "NumberValue", "Damage multiplier. 0 to 64.")
-        .field("range?", "NumberValue", "Reach multiplier. Above 0, at most 64.")
+        .field("reach?", "NumberValue", "Reach multiplier. Above 0, at most 64.")
         .field("knockbackSpeed?", "NumberValue", "Knockback speed multiplier. 0 to 64.")
         .field("resourceCost?", "NumberValue", "Ammo, heat or cell cost multiplier. Above 0, at most 64; ammo costs round up.")
         .finish();

@@ -11,7 +11,7 @@ fn charged() -> Value {
         blade["primary"]["charge"] = json!({ "minMs": 200, "fullMs": 1000 });
         for step in 0..2 {
             blade["primary"]["steps"][step]["scale"] =
-                json!({ "damage": by_charge.clone(), "range": by_charge.clone() });
+                json!({ "damage": by_charge.clone(), "reach": by_charge.clone() });
         }
     })
 }

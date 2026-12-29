@@ -178,7 +178,7 @@ pub(crate) fn check_knockback(value: RawValue, path: &str) -> Result<(), Descrip
 fn check_scale(value: RawValue, path: String) -> Result<(), DescriptorError> {
     let axes = [
         ("damage", Range::closed(0.0, MAX_SCALE)),
-        ("range", Range::positive(MAX_SCALE)),
+        ("reach", Range::positive(MAX_SCALE)),
         ("knockbackSpeed", Range::closed(0.0, MAX_SCALE)),
         ("resourceCost", Range::positive(MAX_SCALE)),
     ];

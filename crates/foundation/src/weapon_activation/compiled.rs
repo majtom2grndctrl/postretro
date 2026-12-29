@@ -87,18 +87,29 @@ impl CompiledScalar {
 #[derive(Debug)]
 pub struct CompiledShotScales {
     values: [CompiledScalar; 7],
+    /// What the author calls each axis.
+    fields: &'static ScaleFields,
 }
-const SCALE_FIELDS: [&str; 7] = [
-    "damage",
-    "range",
-    "projectileSpeed",
-    "projectileRadius",
-    "projectileSize",
-    "knockbackSpeed",
-    "resourceCost",
-];
+type ScaleFields = [&'static str; 7];
+const SHOT_SCALE_FIELDS: ScaleFields = scale_fields("range");
+const STRIKE_SCALE_FIELDS: ScaleFields = scale_fields("reach");
+const fn scale_fields(distance: &'static str) -> ScaleFields {
+    [
+        "damage",
+        distance,
+        "projectileSpeed",
+        "projectileRadius",
+        "projectileSize",
+        "knockbackSpeed",
+        "resourceCost",
+    ]
+}
 impl CompiledShotScales {
-    fn compile(scale: &ShotScaleDescriptor, path: &str) -> Result<Self, DescriptorError> {
+    fn compile(
+        scale: &ShotScaleDescriptor,
+        path: &str,
+        fields: &'static ScaleFields,
+    ) -> Result<Self, DescriptorError> {
         let inputs = [
             &scale.damage,
             &scale.range,
@@ -112,14 +123,14 @@ impl CompiledShotScales {
         for (index, input) in inputs.into_iter().enumerate() {
             values.push(CompiledScalar::compile(
                 input,
-                &format!("{path}.{}", SCALE_FIELDS[index]),
+                &format!("{path}.{}", fields[index]),
                 index == 0 || index == 5,
             )?);
         }
         let values = values
             .try_into()
             .map_err(|_| invalid(path, "invalid scale axis count"))?;
-        Ok(Self { values })
+        Ok(Self { values, fields })
     }
     pub(crate) fn evaluate(&self, charge: f32) -> Result<ResolvedShotScales, ActivationScaleError> {
         if !charge.is_finite() || !(0.0..=1.0).contains(&charge) {
@@ -129,11 +140,11 @@ impl CompiledShotScales {
         let mut result = [1.0; 7];
         for (index, scalar) in self.values.iter().enumerate() {
             result[index] = scalar.evaluate(&scope).map_err(|_| ActivationScaleError {
-                field: SCALE_FIELDS[index],
+                field: self.fields[index],
             })?;
             if !valid_scale(result[index], index == 0 || index == 5) {
                 return Err(ActivationScaleError {
-                    field: SCALE_FIELDS[index],
+                    field: self.fields[index],
                 });
             }
         }
@@ -155,7 +166,11 @@ pub(crate) fn strike_scales(
     strike: &StrikeDescriptor,
     path: &str,
 ) -> Result<CompiledShotScales, DescriptorError> {
-    CompiledShotScales::compile(&strike.scale.to_shot_scale(), &format!("{path}.scale"))
+    CompiledShotScales::compile(
+        &strike.scale.to_shot_scale(),
+        &format!("{path}.scale"),
+        &STRIKE_SCALE_FIELDS,
+    )
 }
 
 /// One installed action wraps the canonical timing program, with one scale row per
@@ -201,6 +216,7 @@ impl CompiledActivation {
                     scales.push(CompiledShotScales::compile(
                         scale,
                         &format!("{path}.steps[{index}].scale"),
+                        &SHOT_SCALE_FIELDS,
                     )?);
                 }
                 ActivationStepDescriptor::Wait { duration_ms } => {

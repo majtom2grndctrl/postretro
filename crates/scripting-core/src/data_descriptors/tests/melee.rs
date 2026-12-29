@@ -322,8 +322,8 @@ fn an_absent_strike_field_reads_as_omitted() {
 // Regression: a null inside a weapon strike's block failed load without a path.
 #[test]
 fn a_null_inside_a_strikes_block_reads_as_omitted() {
-    let nulls = "damageType: null, view: { clip: 'Slash', crossfadeMs: null }, scale: { damage: null, range: 2 }, knockback: { speed: 4, direction: { up: null, forward: 1 } }";
-    let omitted = "view: { clip: 'Slash' }, scale: { range: 2 }, knockback: { speed: 4, direction: { forward: 1 } }";
+    let nulls = "damageType: null, view: { clip: 'Slash', crossfadeMs: null }, scale: { damage: null, reach: 2 }, knockback: { speed: 4, direction: { up: null, forward: 1 } }";
+    let omitted = "view: { clip: 'Slash' }, scale: { reach: 2 }, knockback: { speed: 4, direction: { forward: 1 } }";
     let [with_nulls, _] = strike_pair(nulls, "");
     let [without, _] = strike_pair(omitted, "");
     assert_eq!(with_nulls.unwrap(), without.unwrap());

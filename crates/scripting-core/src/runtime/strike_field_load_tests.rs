@@ -75,7 +75,7 @@ fn each_strike_field_loads_alone() {
         json!({ "knockback": { "speed": 9, "upwardBias": 0.5 } }),
         json!({ "scale": { "damage": 0 } }),
         json!({ "scale": { "damage": 64 } }),
-        json!({ "scale": { "range": 1.5 } }),
+        json!({ "scale": { "reach": 1.5 } }),
         json!({ "scale": { "knockbackSpeed": 0 } }),
         json!({ "scale": { "resourceCost": 2 } }),
         json!({ "scale": { "damage": charge } }),
@@ -213,8 +213,8 @@ fn each_refused_strike_field_names_its_step() {
             "must be finite in [0, 64]",
         ),
         (
-            json!({ "scale": { "range": 0 } }),
-            at("scale.range"),
+            json!({ "scale": { "reach": 0 } }),
+            at("scale.reach"),
             "must be finite in (0, 64]",
         ),
         (

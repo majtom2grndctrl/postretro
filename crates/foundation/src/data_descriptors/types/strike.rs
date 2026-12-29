@@ -25,7 +25,7 @@ pub struct StrikeSpanMs {
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct StrikeScaleDescriptor {
     pub damage: NumberOrIr,
-    pub range: NumberOrIr,
+    pub reach: NumberOrIr,
     pub knockback_speed: NumberOrIr,
     pub resource_cost: NumberOrIr,
 }
@@ -34,7 +34,7 @@ impl Default for StrikeScaleDescriptor {
     fn default() -> Self {
         Self {
             damage: 1.0.into(),
-            range: 1.0.into(),
+            reach: 1.0.into(),
             knockback_speed: 1.0.into(),
             resource_cost: 1.0.into(),
         }
@@ -42,11 +42,12 @@ impl Default for StrikeScaleDescriptor {
 }
 
 impl StrikeScaleDescriptor {
-    /// The same axes as a shot's scale, whose projectile axes stay at one.
+    /// The same axes as a shot's scale, whose `range` a strike calls its reach and
+    /// whose projectile axes stay at one.
     pub fn to_shot_scale(&self) -> ShotScaleDescriptor {
         ShotScaleDescriptor {
             damage: self.damage.clone(),
-            range: self.range.clone(),
+            range: self.reach.clone(),
             knockback_speed: self.knockback_speed.clone(),
             resource_cost: self.resource_cost.clone(),
             ..Default::default()

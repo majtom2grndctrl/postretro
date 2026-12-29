@@ -71,7 +71,7 @@ mod tests {
         if let Some(reach) = reach {
             strike["reach"] = json!(reach);
         }
-        strike["scale"] = json!({ "range": 1.5 });
+        strike["scale"] = json!({ "reach": 1.5 });
         json!({ "trigger": "press", "recoveryMs": recovery_ms, "steps": [strike] })
     }
 

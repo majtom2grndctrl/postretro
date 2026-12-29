@@ -85,7 +85,7 @@ fn an_attack_names_a_strike_and_builds_its_own_melee_weapon() {
         "strike": slam(json!({
             "damageType": { "kind": "damageType", "name": "steel" },
             "window": { "startMs": 0, "endMs": 200 },
-            "knockback": { "speed": 9 }, "scale": { "range": 1.5 },
+            "knockback": { "speed": 9 }, "scale": { "reach": 1.5 },
         })),
     }));
     let entities = [

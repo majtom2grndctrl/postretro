@@ -146,7 +146,7 @@ fn conditioned_melee_charge_swings_from_its_release_at_the_speed_its_press_decla
     action["charge"] = json!({ "minMs": 200, "fullMs": 1000 });
     for step in 0..2 {
         action["steps"][step]["scale"] =
-            json!({ "damage": by_charge.clone(), "range": by_charge.clone() });
+            json!({ "damage": by_charge.clone(), "reach": by_charge.clone() });
     }
     const RELEASE: u32 = START + 30;
     for link in links() {

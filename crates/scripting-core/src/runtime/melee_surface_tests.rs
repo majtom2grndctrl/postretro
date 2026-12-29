@@ -250,7 +250,7 @@ fn a_strike_handle_carries_fluent_scales_and_is_shared_between_weapons() {
         &ts_mod(
             r#"const heavy = defineStrike({
   arc: 90, damageType: steel, chain: { startMs: 0, endMs: 100 },
-  scale: { damage: activation.charge.times(5).plus(1), range: 1.5 },
+  scale: { damage: activation.charge.times(5).plus(1), reach: 1.5 },
 });
 const other = defineStrike("heavy", { arc: 45 });"#,
             &["heavy, heavy, other", "heavy"],
@@ -258,7 +258,7 @@ const other = defineStrike("heavy", { arc: 45 });"#,
         &luau_mod(
             r#"local heavy = defineStrike("heavy", {
   arc = 90, damageType = steel, chain = { startMs = 0, endMs = 100 },
-  scale = { damage = activation.charge:times(5):plus(1), range = 1.5 },
+  scale = { damage = activation.charge:times(5):plus(1), reach = 1.5 },
 })
 local other = defineStrike("heavy", { arc = 45 })"#,
             &["heavy, heavy, other", "heavy"],
@@ -278,7 +278,7 @@ local other = defineStrike("heavy", { arc = 45 })"#,
         "{:?}",
         heavy.scale
     );
-    assert_eq!(heavy.scale.range, NumberOrIr::Literal(1.5));
+    assert_eq!(heavy.scale.reach, NumberOrIr::Literal(1.5));
 }
 
 #[test]

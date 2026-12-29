@@ -831,7 +831,7 @@ declare module "postretro" {
     /** Damage multiplier. 0 to 64. */
     damage?: NumberValue;
     /** Reach multiplier. Above 0, at most 64. */
-    range?: NumberValue;
+    reach?: NumberValue;
     /** Knockback speed multiplier. 0 to 64. */
     knockbackSpeed?: NumberValue;
     /** Ammo, heat or cell cost multiplier. Above 0, at most 64; ammo costs round up. */

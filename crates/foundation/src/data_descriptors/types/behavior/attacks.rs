@@ -70,7 +70,7 @@ impl AttackParams {
     /// here, so a tick reads the reach its bind resolved instead.
     pub fn reach(&self) -> Option<f32> {
         let strike = self.strike.as_ref()?;
-        let scale = strike.scale.range.literal().or_else(|| {
+        let scale = strike.scale.reach.literal().or_else(|| {
             let scales = strike_scales(strike, "strike").ok()?;
             Some(scales.evaluate(1.0).ok()?.range)
         })?;
@@ -185,7 +185,7 @@ impl AttackParams {
         let authored = self.strike.as_ref().and_then(|strike| strike.reach);
         match authored.filter(|authored| *authored != scaled) {
             Some(authored) => format!(
-                "`{path}.strike.reach` ({authored}) times its `scale.range`, which is {scaled}"
+                "`{path}.strike.reach` ({authored}) times its `scale.reach`, which is {scaled}"
             ),
             None => format!("`{path}.strike.reach` ({scaled})"),
         }

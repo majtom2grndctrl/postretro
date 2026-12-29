@@ -18,7 +18,7 @@ const overhead = defineStrike({
   swingMs: 600,
   window: { startMs: 250, endMs: 330 },
   knockback: { speed: 9, direction: { forward: 1, up: 0.6 } },
-  scale: { damage: activation.charge.times(5).plus(1), range: 1.5, knockbackSpeed: 0, resourceCost: 2 },
+  scale: { damage: activation.charge.times(5).plus(1), reach: 1.5, knockbackSpeed: 0, resourceCost: 2 },
 });
 const rising = defineStrike("rising", { arc: 60 });
 

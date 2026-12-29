@@ -2337,7 +2337,7 @@ combo, in a mode, in several weapons, in an enemy's attack.
 | `window` | `{ startMs, endMs }`, inside `swingMs` | the strike hits on the tick it starts |
 | `chain` | `{ startMs, endMs }`, starting no sooner than `window` ends | required before another strike |
 | `knockback` | a [`knockback`](#hit-and-blast-knockback) block, replacing the weapon's whole | the weapon's |
-| `scale` | `{ damage?, range?, knockbackSpeed?, resourceCost? }`, each a number or an expression over `activation.charge` | 1 each |
+| `scale` | `{ damage?, reach?, knockbackSpeed?, resourceCost? }`, each a number or an expression over `activation.charge` | 1 each |
 | `view` | a [`view` entry](#weapon-clips): `{ clip, crossfadeMs?, events? }` | no first-person clip |
 | `body` | a [`body` entry](#weapon-clips): `{ state, events? }` | no third-person clip |
 
@@ -4477,7 +4477,7 @@ one with no `knockback` does not push.
   late. With a point or no event, the strike's own `window` counts from the
   tick the swing starts.
 - **`queueRange` is optional:** how far out the enemy lines up for its turn, at
-  least the strike's `reach` times its `scale.range`. Omitted, it is that same
+  least the strike's `reach` times its `scale.reach`. Omitted, it is that same
   distance. See
   [Reach, `queueRange`, `standoffDistance` and `engagementRadius`](#reach-queuerange-standoffdistance-and-engagementradius).
 - **The kill feed and logs name it `<archetype>:<attack>`,** as `brute:slam`.
@@ -6108,7 +6108,7 @@ See [Movers](level_design.md#movers) for how doors and lifts affect enemies.
 Four separate knobs that are easy to conflate:
 
 - **A strike's `reach` is how far it hits,** from the enemy's body in every
-  direction, height included. A strike with a `scale.range` hits out to its `reach`
+  direction, height included. A strike with a `scale.reach` hits out to its `reach`
   times that, and the knobs below read the product. A state may select an attack
   at any distance; the reach is what stops a jab connecting from across the room.
   A weapon's reach is its `range`.

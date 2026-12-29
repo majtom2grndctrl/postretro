@@ -370,8 +370,8 @@ The swap by its verb (Task 6), same pair, machine and size, 8 crossings by turns
 - **The horde level's ordinary frame is now at 16.1 ms,** so it leaves the swap no room. The shading pass alone takes about 10. That is the map's cost, on both builds.
 - **Spikes of 20 to 37 ms** land on the swap or a stepper frame in 4 of 9 crossings in, and on under 0.4 % of ordinary frames. In a trace, those frames' passes cost an ordinary frame's, and the GPU starts them late. H21 and H22 did not explain them. The frame that spikes most is both the first to draw the crowd and one whose CPU work runs about 14 ms, and the rig never overlaps CPU and GPU as play does. The gate in a window answers which it is.
 
-### Way forward, proposed 2026-12-28
-An independent reviewer read the code and the raw frames, and the executor agreed the following with it. It waits for the owner.
+### Way forward
+Approved by the owner, 2026-12-28, after an independent reviewer read the code and the raw frames and agreed it with the executor. The next release ships without this branch, so it can take the time to be right (owner). A contract between Tasks 9, 10, 12, 13, 13b and 14 and item 4 below is agreed before any of them is built. Items 1 and 2 do not wait for it.
 
 1. **A light that switches recomposes only its own rows.** Today one changed promotion weight stales every row holding any static light that can promote (`PassStaleness::fire`), against `rendering_pipeline.md` §4: "the direct rows carrying its term". An index from light to rows, built from the light list each id-41 row brings at install plus the mover channel's promotable rows, replaces the blanket trigger. Direct passes only: bounce gains no weight trigger, and the index stays out of `MoverChannelRows`. Proof: the compose-plan oracle with a weight per light, untouched rows byte for byte, then one before-and-after run on the oversized pair that takes in a promotion during play.
 2. **8e finishes.** Rows and frames are printed as facts, the time as "composing takes at least". Nothing compares it with the crossing time until window runs show what a whole settle costs.

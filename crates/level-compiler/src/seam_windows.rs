@@ -15,9 +15,13 @@ use crate::cell_residency_bake::lead_map::{dilate_one_hop, portal_neighbours};
 use crate::map_data::MapSeamPrefetchRegion;
 use crate::partition::CellHull;
 
+mod crossing;
+
+pub(crate) use crossing::RegionCrossing;
+
 /// The top of the sustained player speeds the engine sizes streaming for
 /// (`lead_map::MAX_LEAD_METERS`).
-const SUSTAINED_SPEED_METERS_PER_SECOND: f64 = 15.0;
+pub(crate) const SUSTAINED_SPEED_METERS_PER_SECOND: f64 = 15.0;
 /// Provisional: the slowest load on the slowest target, 1.9 s, plus the slowest
 /// settle beside a running level there, 2.2 s.
 const DISPATCH_TO_READY_SECONDS: f64 = 4.1;

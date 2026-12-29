@@ -6,13 +6,8 @@
 #[cfg(any(test, feature = "test-seams"))]
 use super::compose_plan::ComposePass;
 use super::*;
-
-/// Row-passes a held level composes in a frame that draws another, and a
-/// published one spends on rows left over at its commit. A row-pass is one
-/// affinity row through one compose pass. Sized to about 1 ms of GPU at
-/// about 10 us a row-pass on a Radeon Pro 5300M, a target GPU. Provisional until
-/// measured on the slowest supported GPU.
-pub const HELD_ROW_PASSES_BESIDE: usize = 100;
+pub use postretro_level_format::sh_held_compose::HELD_ROW_PASSES_BESIDE;
+use postretro_level_format::sh_held_compose::{RowPassRoom, ShDirectPasses, row_probes, run_rows};
 
 /// Row-passes a held level composes in a frame that draws no world, whose GPU
 /// is otherwise idle: about 6 ms at the same cost, inside a 60 Hz frame.
@@ -72,25 +67,6 @@ struct Arrival {
     rows: Vec<u32>,
     /// None before this waited when the last frame planned.
     composed: usize,
-}
-
-/// What is left of one frame's row-passes.
-struct Room {
-    left: usize,
-    untouched: bool,
-}
-
-impl Room {
-    /// Take `cost`, or refuse it. A frame with any room takes one group
-    /// whatever it costs, so compose always advances.
-    fn take(&mut self, cost: usize) -> bool {
-        if cost > self.left && !(self.untouched && self.left > 0) {
-            return false;
-        }
-        self.left = self.left.saturating_sub(cost);
-        self.untouched = false;
-        true
-    }
 }
 
 impl ComposePace {
@@ -226,14 +202,11 @@ impl ShResidencyState {
         if !records {
             return Ok(());
         }
-        let mut room = Room {
-            left: match pace.phase {
-                ComposePhase::Held => held_cap,
-                ComposePhase::Entering { drawn: true } => HELD_ROW_PASSES_BESIDE,
-                _ => 0,
-            },
-            untouched: true,
-        };
+        let mut room = RowPassRoom::new(match pace.phase {
+            ComposePhase::Held => held_cap,
+            ComposePhase::Entering { drawn: true } => HELD_ROW_PASSES_BESIDE,
+            _ => 0,
+        });
         // A sampled row goes first. A frame that draws the set takes every
         // one, whatever the cap, for it samples them.
         for at in 0..pace.waiting.len() {
@@ -324,9 +297,9 @@ impl ShResidencyState {
     fn take_first_time_rows(
         &self,
         pace: &mut ComposePace,
-        room: &mut Room,
+        room: &mut RowPassRoom,
     ) -> Result<(), ShResidencyDrainError> {
-        if room.left == 0 || pace.waiting.is_empty() {
+        if room.is_spent() || pace.waiting.is_empty() {
             return Ok(());
         }
         for at in 0..pace.arrivals.len() {
@@ -350,7 +323,7 @@ impl ShResidencyState {
     fn take_first_time(
         &self,
         pace: &mut ComposePace,
-        room: &mut Room,
+        room: &mut RowPassRoom,
         row: u32,
     ) -> Result<bool, ShResidencyDrainError> {
         let cost = self.waiting_group_cost(pace, row)?;
@@ -395,9 +368,14 @@ impl ShResidencyState {
 
     /// The compose passes `row` is resident in.
     fn row_passes(&self, row: u32) -> usize {
-        let indirect = usize::from(self.indirect_resident_rows.contains(&row));
-        let direct = usize::from(self.direct_compose_required && self.direct_compose_resident(row));
-        indirect + direct * (1 + usize::from(self.animated_direct_compose_required))
+        let passes = ShDirectPasses {
+            direct: self.direct_compose_required,
+            animated: self.animated_direct_compose_required,
+        };
+        passes.row_passes(
+            self.indirect_resident_rows.contains(&row),
+            self.direct_compose_resident(row),
+        )
     }
 
     /// Every resident row whose storage changed since it last composed, or
@@ -544,39 +522,6 @@ impl ShResidencyState {
         }
         Ok(())
     }
-}
-
-/// The dense probes of affinity `row`, cut at the grid's far faces.
-fn row_probes([width, height, depth]: [u32; 3], row: u32) -> impl Iterator<Item = u32> {
-    let [across, up] = [width.div_ceil(4), height.div_ceil(4)];
-    let corner = [row % across, row / across % up, row / (across * up)].map(|at| at * 4);
-    let end = |at: u32, size: u32| (at + 4).min(size);
-    (corner[2]..end(corner[2], depth)).flat_map(move |z| {
-        (corner[1]..end(corner[1], height)).flat_map(move |y| {
-            (corner[0]..end(corner[0], width)).map(move |x| x + width * (y + height * z))
-        })
-    })
-}
-
-/// The affinity rows a run of `len` probes from dense index `start` crosses,
-/// each once per crossing.
-fn run_rows([width, height, _]: [u32; 3], start: u32, len: u32) -> impl Iterator<Item = u32> {
-    let [across, up] = [width.div_ceil(4), height.div_ceil(4)];
-    let end = start + len;
-    let mut dense = start;
-    std::iter::from_fn(move || {
-        if dense >= end {
-            return None;
-        }
-        let [x, y, z] = [
-            dense % width,
-            dense / width % height,
-            dense / (width * height),
-        ];
-        // To the next row along x, or the next line of the grid.
-        dense += (4 - x % 4).min(width - x);
-        Some(x / 4 + across * (y / 4 + up * (z / 4)))
-    })
 }
 
 #[cfg(test)]

@@ -270,7 +270,9 @@ so SH settles only once the settle set's rows have composed and their words have
   row through one pass. Beside a running level the cap is `HELD_ROW_PASSES_BESIDE`, less the
   rows that level's own streaming made it compose; with no world it is
   `HELD_ROW_PASSES_LOADING`. Rows go cluster by cluster in landing order, each with the
-  scaled-node writer its tile needs.
+  scaled-node writer its tile needs. The beside cap and the row rule have one source, shared
+  with the compiler, which prints a seam's frames from them
+  (`crates/level-format/src/sh_held_compose.rs`).
 - *Promotion.* A drain asks whether a cluster's rows have composed on time another level left,
   which owes it no first record. So the frame keeps count, and the drain looks only at the rows
   the last frame took: a check that grew with the cluster would starve promotion for ever.

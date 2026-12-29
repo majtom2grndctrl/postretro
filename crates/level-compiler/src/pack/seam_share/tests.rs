@@ -77,8 +77,22 @@ fn door(window_bytes: u64) -> PricedSeam {
     PricedSeam {
         name: "door".to_owned(),
         window_bytes,
+        settle: HeldComposeWork {
+            rows: 3505,
+            row_passes: 10515,
+            frames: 107,
+        },
+        crossing: RegionCrossing::WayIn(4.5),
     }
 }
+
+/// What every `door` prints under its share.
+const DOOR_COSTS: [&str; 2] = [
+    "  entering this map here: 3505 rows of probe lighting for the whole seam, 10515 row-passes, \
+     107 frames; composing takes at least 1.8 s at 60 frames a second",
+    "  leaving it here: a player at 15 m/s reaches the seam 0.3 s after entering its prefetch \
+     region",
+];
 
 fn logged_warnings(report: &SeamShareReport) -> Vec<String> {
     let capture = LogCapture::start();
@@ -97,14 +111,12 @@ fn a_share_warns_above_half_of_what_two_maps_have_and_not_at_it() {
     let room = SEAM_SIDE_BYTES - load.total();
 
     let at_limit = SeamShareReport::new(vec![door(room)], load);
-    assert_eq!(
-        at_limit.lines(),
-        [format!(
-            "Seam window \"door\": {} of lighting; this map's share while the seam holds two \
-             maps: 817.5 MiB of 817.5 MiB",
-            mib(room)
-        )]
+    let share = format!(
+        "Seam window \"door\": {} of lighting; this map's share while the seam holds two maps: \
+         817.5 MiB of 817.5 MiB",
+        mib(room)
     );
+    assert_eq!(at_limit.lines(), [&share, DOOR_COSTS[0], DOOR_COSTS[1]]);
     assert!(
         logged_warnings(&at_limit).is_empty(),
         "exactly at the limit is not above it"
@@ -112,12 +124,12 @@ fn a_share_warns_above_half_of_what_two_maps_have_and_not_at_it() {
 
     let over = SeamShareReport::new(vec![door(room + 1)], load);
     let lines = over.lines();
-    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines.len(), 4, "{lines:?}");
     let warnings = logged_warnings(&over);
     let [warning] = warnings.as_slice() else {
         panic!("one warning: {warnings:?}");
     };
-    let text = lines[1].strip_prefix("  warning: ").expect("a warning");
+    let text = lines[3].strip_prefix("  warning: ").expect("a warning");
     assert_eq!(*warning, format!("[Compiler] {text}"));
     assert!(text.contains("\"door\""), "{text}");
     assert!(
@@ -131,7 +143,7 @@ fn each_seam_is_judged_on_its_own_window() {
     let load = load(0, None);
     let report = SeamShareReport::new(vec![door(1), door(SEAM_SIDE_BYTES)], load);
     assert_eq!(logged_warnings(&report).len(), 1);
-    assert_eq!(report.lines().len(), 3);
+    assert_eq!(report.lines().len(), 7);
 }
 
 #[test]
@@ -160,7 +172,7 @@ fn a_share_scripts_can_raise_reads_as_at_least_without_a_warning() {
     assert!(load.is_lower_bound());
     let report = SeamShareReport::new(vec![door(1), door(2)], load);
     let lines = report.lines();
-    let [first, second, note] = lines.as_slice() else {
+    let [first, _, _, second, _, _, note] = lines.as_slice() else {
         panic!("two seams and one note: {lines:?}");
     };
     for line in [first, second] {
@@ -168,8 +180,8 @@ fn a_share_scripts_can_raise_reads_as_at_least_without_a_warning() {
     }
     assert_eq!(
         note,
-        "  at least: counts the models this map places and the build can read; scripts may load \
-         more"
+        "  share at least: counts the models this map places and the build can read; scripts may \
+         load more"
     );
     assert!(logged_warnings(&report).is_empty());
 }
@@ -177,8 +189,11 @@ fn a_share_scripts_can_raise_reads_as_at_least_without_a_warning() {
 #[test]
 fn a_share_nothing_can_raise_reads_as_exact() {
     let lines = SeamShareReport::new(vec![door(1)], load(0, None)).lines();
-    assert_eq!(lines.len(), 1);
-    assert!(!lines[0].contains("at least"), "{lines:?}");
+    let [share, ..] = lines.as_slice() else {
+        panic!("a line for the share");
+    };
+    assert!(!share.contains("at least"), "{lines:?}");
+    assert!(!lines.iter().any(|line| line.contains("share at least")));
 }
 
 #[test]
@@ -193,12 +208,43 @@ fn a_map_without_a_seamless_seam_prints_nothing() {
     }
 }
 
+#[test]
+fn a_region_with_no_way_in_or_no_way_out_says_so() {
+    let line = |crossing| {
+        let seam = PricedSeam {
+            crossing,
+            ..door(1)
+        };
+        SeamShareReport::new(vec![seam], load(0, None)).lines()[2].clone()
+    };
+    let covers = line(RegionCrossing::FarEnd(30.0));
+    assert!(covers.contains("every way to the seam"), "{covers}");
+    assert!(covers.contains("2.0 s from the far end"), "{covers}");
+    let apart = line(RegionCrossing::Apart);
+    assert!(apart.contains("no way leads"), "{apart}");
+}
+
 fn dense_bound(worst_dense_slots: u32) -> ShMandatoryBoundEntry {
     ShMandatoryBoundEntry {
         lead: 0,
         worst_dense_slots,
         worst_cell: 0,
         families: Vec::new(),
+    }
+}
+
+fn empty_directory() -> ClusterDirectorySection {
+    ClusterDirectorySection {
+        runtime_cell_count: 0,
+        primitive_limit: 0,
+        cell_limit: 0,
+        clusters: Vec::new(),
+        resources: Vec::new(),
+        members: Vec::new(),
+        ranges: Vec::new(),
+        seam_portal_ids: Vec::new(),
+        cluster_hints: Vec::new(),
+        mandatory_bound: Vec::new(),
     }
 }
 
@@ -227,7 +273,8 @@ fn direct_window(records: &[MoverDirectRecord]) -> (WindowCost, u64) {
     let pool = StreamedShPool {
         demand: &demand,
         level_bound: &[dense_bound(20_000)],
-        resources: &[],
+        directory: &empty_directory(),
+        settle_clusters: &[],
         mover_direct_records: records,
     };
     let sh = windowed_sh_pool(emission, &pool).unwrap().unwrap();
@@ -327,6 +374,14 @@ fn a_window_pays_for_the_lightmap_layers_its_own_record_holds() {
             seams: &seams,
             emission,
             sh_pool: None,
+            cells: &CellsSection {
+                cells: Vec::new(),
+                portal_refs: Vec::new(),
+            },
+            portals: &PortalsSection {
+                vertices: Vec::new(),
+                portals: Vec::new(),
+            },
             lightmap: &lightmap,
             shadowmask: None,
             lightmap_streams: true,

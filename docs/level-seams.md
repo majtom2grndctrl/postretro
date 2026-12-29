@@ -106,12 +106,16 @@ name the same one. A region naming a classic seam is ignored, with a warning.
 
 ### What the build prints
 
-The Build Summary prints one line for each seamless seam that has a window:
+The Build Summary prints three lines for each seamless seam that has a window:
 
 ```text
 Seam window "airlock": 96.0 MiB of lighting; this map's share while the seam holds two maps: at least 512.3 MiB of 817.5 MiB
-  at least: counts the models this map places and the build can read; scripts may load more
+  entering this map here: 325 rows of probe lighting for the whole seam, 975 row-passes, 10 frames; composing takes at least 0.2 s at 60 frames a second
+  leaving it here: a player at 15 m/s reaches the seam 3.8 s after entering its prefetch region
+  share at least: counts the models this map places and the build can read; scripts may load more
 ```
+
+**Memory.** The first line:
 
 - **The first figure** is the window: the lighting kept while both maps are
   loaded. On a small map it can be the whole map's lighting.
@@ -121,12 +125,31 @@ Seam window "airlock": 96.0 MiB of lighting; this map's share while the seam hol
   graphics memory. Shadow maps, screen buffers and other parts that both maps
   use come off first, and each map gets half of the rest.
 
-"At least" is normal, and needs no action. The build counts the models your map
-places as `prop_mesh`. It does not count models that scripts load, such as
-enemies, so the real share can be a little or a lot higher. The models of the
-player, their weapons and projectiles load on every map, and the limit is not
-reduced for them. The build does not count them either. Leave room for all of
-these.
+"At least" in a share is normal, and needs no action. The build counts the
+models your map places as `prop_mesh`. It does not count models that scripts
+load, such as enemies, so the real share can be a little or a lot higher. The
+models of the player, their weapons and projectiles load on every map, and the
+limit is not reduced for them. The build does not count them either. Leave room
+for all of these.
+
+**Time.** The other two lines are there to inform you, and never warn.
+
+- **Entering this map here** is the lighting the engine composes before a player
+  can cross into this map. It does a little each frame, so the map they are
+  leaving stays smooth. It counts everything seen from anywhere in the seam. A
+  bigger seam, or one that sees a large space, has more rows. The time is for
+  composing alone, and is the least that can take. Loading the map and streaming
+  its lighting in add to it, often by more than composing takes.
+- **Leaving it here** is the time a fast player has from the edge of the
+  prefetch region to the seam, by the shortest way in. A way that opens straight
+  into the seam is not counted, since it crosses no region. If the region takes
+  in every way to the seam, the time is from its far end instead, and the line
+  says so.
+
+The two are about different maps. The next map loads during the leaving time,
+and its composing time is in its own build. A composing time leaves out much of
+the wait, so it cannot tell you that a region is large enough. Give the region a
+good margin, then play the crossing and watch whether the door waits.
 
 ### When the build warns
 

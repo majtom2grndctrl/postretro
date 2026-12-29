@@ -4,11 +4,12 @@
 
 mod prl_build_support;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::sync::OnceLock;
 
+use postretro_level_format::cell_residency_set::DEFAULT_LEAD;
 use postretro_level_format::content_root::content_root_for_map;
 use postretro_level_format::level_load_cost::{
     LevelLoadCost, LevelLoadSections, LoadAssets, LoadTerm, ModelLoad, price_level_load,
@@ -18,6 +19,7 @@ use postretro_level_format::pool_window_cost::{
     PoolWindow, WindowCost, WindowedLightmapPools, WindowedPools, WindowedShPool, price_pool_window,
 };
 use postretro_level_format::prm::cache_filename_for_key;
+use postretro_level_format::sh_held_compose::{HeldComposeWork, HeldShLevel, ShDirectPasses};
 use postretro_level_format::sh_pool_cost::{ShDenseSlotTextures, sh_dense_slot_bytes};
 use postretro_level_format::sh_pool_size::{ShPoolBound, ShPoolMap, ShSparseRows};
 use postretro_level_format::{SectionId, read_container, read_section_data};
@@ -278,6 +280,72 @@ fn runtime_price(prl: &Path) -> (WindowCost, LevelLoadCost) {
         price_pool_window(&pools, &window).unwrap(),
         price_level_load(&level, &mut assets),
     )
+}
+
+/// What the runtime composes before a player enters the one seam, from the
+/// written file as it reads it: the seam cells' id-51 sets at its lead.
+fn runtime_settle(prl: &Path) -> HeldComposeWork {
+    let world = load_world(prl);
+    let manifest = world.sh_stream_manifest().expect("the map streams SH");
+    let directory = manifest.cluster_directory();
+    let sources = manifest.sources();
+    let residency = world.cell_residency_set.as_ref().expect("id 51");
+    let windows = world.seam_windows.as_ref().expect("a seamless seam");
+    let record = windows.record_for(0).expect("the one seam's record");
+    let settled: BTreeSet<u32> = record
+        .seam_cells
+        .iter()
+        .flat_map(|&cell| residency.entries_for(cell as usize))
+        .filter(|entry| entry.lead <= DEFAULT_LEAD)
+        .map(|entry| entry.cell_id)
+        .collect();
+    assert!(directory.cluster_hints.is_empty(), "the map pins nothing");
+    let clusters: Vec<u32> = (0..)
+        .zip(&directory.clusters)
+        .filter(|(_, cluster)| {
+            let start = cluster.member_start as usize;
+            let members = &directory.members[start..start + cluster.member_count as usize];
+            members.iter().any(|cell| settled.contains(cell))
+        })
+        .map(|(id, _)| id)
+        .collect();
+    let animated = sources.animated_direct_delta.is_some();
+    HeldShLevel {
+        directory,
+        grid_dimensions: manifest.base().grid_dimensions,
+        probes: &manifest.base().probes,
+        direct_base: sources.direct.is_some(),
+        // The map has no mover to gate a static direct term.
+        passes: ShDirectPasses {
+            direct: sources.direct_delta.is_some() || animated,
+            animated,
+        },
+    }
+    .compose_work(&clusters)
+    .unwrap()
+}
+
+#[test]
+fn the_build_summary_counts_the_rows_the_runtime_settles_for_a_seamless_seam_alone() {
+    let [classic, seamless] = pair();
+    let work = runtime_settle(&seamless.prl);
+    assert!(work.rows > 0, "the seam's cells hold probes");
+    let line = format!(
+        "  entering this map here: {} rows of probe lighting for the whole seam, {} row-passes, \
+         {} frames; composing takes at least ",
+        work.rows, work.row_passes, work.frames,
+    );
+    let printed = |built: &Built, text: &str| built.text.matches(text).count();
+    assert_eq!(
+        printed(seamless, &line),
+        1,
+        "`{line}` in\n{}",
+        seamless.text
+    );
+    assert_eq!(printed(seamless, "\n  leaving it here: "), 1);
+    for text in ["entering this map here", "leaving it here"] {
+        assert_eq!(printed(classic, text), 0, "a classic seam costs neither");
+    }
 }
 
 #[test]

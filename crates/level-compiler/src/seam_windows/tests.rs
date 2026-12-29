@@ -272,3 +272,59 @@ fn a_region_holds_a_seam_cell_that_no_portal_reaches() {
     assert_eq!(windows[0].region, [0]);
     assert_eq!(windows[0].window, [0]);
 }
+
+/// How long the corridor's window for `door` takes to cross.
+fn crossing(door: SeamRecord, authored_cells: Option<&[u32]>) -> RegionCrossing {
+    let corridor = corridor();
+    let regions: Vec<_> = authored_cells
+        .map(|cells| authored(0, cells))
+        .into_iter()
+        .collect();
+    let windows = corridor.plan(&seams(vec![door]), &regions);
+    let window = &windows[0];
+    let hubs = HubGraph::new(&portal_graph_from_sections(
+        &corridor.cells,
+        &corridor.portals,
+    ));
+    RegionCrossing::of(&hubs, &window.seam, &window.region, &window.window)
+}
+
+fn door_in(cell: u32) -> SeamRecord {
+    seam("door", SeamMode::Seamless, &[cell])
+}
+
+#[test]
+fn a_generated_region_is_crossed_from_its_far_doorway_to_the_seams_edge() {
+    // In at the doorway between cells 6 and 7: 10 m through each of cells 1 to
+    // 3, 5 + 2 m round the bend in cell 4, 10 m through each of cells 5 and 6.
+    let crossing = crossing(door_in(0), None);
+    assert_eq!(crossing, RegionCrossing::WayIn(57.0));
+    assert_eq!(crossing.seconds(), Some(3.8), "at 15 m/s");
+}
+
+#[test]
+fn an_authored_region_is_crossed_from_its_own_edge_and_not_the_generated_ones() {
+    assert_eq!(
+        crossing(door_in(0), Some(&[1, 2])),
+        RegionCrossing::WayIn(20.0)
+    );
+    // Cell 3 opens straight into the seam, past no region.
+    assert_eq!(
+        crossing(door_in(2), Some(&[1])),
+        RegionCrossing::WayIn(10.0)
+    );
+    assert_eq!(
+        crossing(door_in(0), Some(&[0])),
+        RegionCrossing::WayIn(0.0),
+        "a region of the seam alone gives no time at all"
+    );
+}
+
+#[test]
+fn a_region_with_no_way_in_is_crossed_from_its_far_end_and_one_apart_from_its_seam_is_not() {
+    // Every cell lies within the distance of cell 4; cell 10 is the farthest.
+    assert_eq!(crossing(door_in(4), None), RegionCrossing::FarEnd(55.0));
+    let apart = crossing(buried_seam(), Some(&[2]));
+    assert_eq!(apart, RegionCrossing::Apart);
+    assert_eq!(apart.seconds(), None);
+}

@@ -72,6 +72,7 @@ pub mod sdf_atlas;
 pub mod seam_windows;
 pub mod seams;
 pub mod sh_body;
+pub mod sh_held_compose;
 pub mod sh_pool_cost;
 pub mod sh_pool_size;
 pub mod sh_reconstruct;

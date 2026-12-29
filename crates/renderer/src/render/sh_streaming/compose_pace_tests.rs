@@ -8,6 +8,7 @@ use super::super::contributing_rows_tests::{Frame, Harness, Planned};
 use super::super::drain_limits::{DrainBudget, DrainCeilings, DrainLimits};
 use super::super::install_tests::SyntheticMap;
 use super::*;
+use postretro_level_format::sh_held_compose::{HeldComposeWork, HeldShLevel};
 
 /// Compose passes a row of these maps is resident in.
 const PASSES: usize = 3;
@@ -280,18 +281,65 @@ fn an_unpublished_level_no_frame_was_told_to_light_brings_no_cluster() {
     assert!(brings(&level));
 }
 
+/// The build prints `HeldShLevel::compose_work`. For the same clusters landing
+/// in the same order, a held level composes those rows in those frames.
 #[test]
-fn a_run_of_probes_names_the_rows_it_crosses() {
-    // Seven probes across is two rows, the second three probes wide.
-    let grid = [7, 5, 1];
-    let rows = |start, len| run_rows(grid, start, len).collect::<Vec<_>>();
-    assert_eq!(rows(2, 1), [0]);
-    assert_eq!(rows(2, 5), [0, 1]);
-    assert_eq!(rows(5, 4), [1, 0], "onto the next line");
-    assert_eq!(rows(28, 7), [2, 3]);
-    for row in 0..4 {
-        let crossed: Vec<u32> = (0..35).filter(|&dense| rows(dense, 1) == [row]).collect();
-        assert_eq!(row_probes(grid, row).collect::<Vec<_>>(), crossed);
+fn a_held_level_composes_the_rows_and_frames_the_build_counts() {
+    let plain = || SyntheticMap::new([64, 16, 8], [2, 2, 1]);
+    let boxes = |level: u8, scale: u8| {
+        let map = SyntheticMap::new([64, 16, 8], [2, 2, 2]);
+        let count = map.cluster_count() as usize;
+        map.with_density_levels(&vec![level; count])
+            .with_node_scales(&vec![scale; count])
+    };
+    let maps = [
+        ("every pass", plain()),
+        ("no animated light", plain().without_animated_direct()),
+        ("a direct base alone", plain().direct_base_only()),
+        (
+            "shared and partial rows",
+            plain()
+                .with_halo_brick(0, 9)
+                .with_sparse_row_home(3, 5)
+                .with_moved_probes(0..32, 7),
+        ),
+        ("nodes over several bricks", boxes(1, 1)),
+    ];
+    for (name, map) in maps {
+        let clusters: Vec<u32> = (0..map.cluster_count()).rev().collect();
+        let base = map.base();
+        let sources = map.sources();
+        let mut level = held(map, &clusters);
+        let counted = HeldShLevel {
+            directory: &level.map.directory(),
+            grid_dimensions: base.grid_dimensions,
+            probes: &base.probes,
+            direct_base: sources.direct.is_some(),
+            passes: ShDirectPasses {
+                direct: sources.direct_delta.is_some() || sources.animated_direct_delta.is_some(),
+                animated: sources.animated_direct_delta.is_some(),
+            },
+        }
+        .compose_work(&clusters)
+        .unwrap();
+
+        let mut rows = BTreeSet::new();
+        let mut composed = HeldComposeWork::default();
+        loop {
+            let planned = level.held_frame(HELD_ROW_PASSES_BESIDE, Frame::idle());
+            let row_passes: usize = planned.iter().map(Vec::len).sum();
+            if row_passes == 0 {
+                break;
+            }
+            composed.row_passes += row_passes;
+            composed.frames += 1;
+            rows.extend(planned.into_iter().flatten());
+        }
+        composed.rows = rows.len();
+        assert_eq!(composed, counted, "{name}");
+        assert!(composed.frames > 1, "{name}: the cap spreads them");
+        level.promote();
+        assert_eq!(sampleable(&level).len(), clusters.len(), "{name}");
     }
 }
 

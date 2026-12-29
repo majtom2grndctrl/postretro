@@ -241,7 +241,7 @@ impl SyntheticMap {
         probes.into_iter().collect()
     }
 
-    fn directory(&self) -> ClusterDirectorySection {
+    pub(super) fn directory(&self) -> ClusterDirectorySection {
         let mut resources = vec![ClusterResourceRecord {
             section_id: INDIRECT_BASE_ID,
             domain: ClusterResourceDomain::DenseProbe,

@@ -86,6 +86,15 @@ pub struct HubDistances {
     touched: Vec<usize>,
 }
 
+/// How far each cell and portal lies past the edge of a set of cells: the
+/// portals that lead out of the set, or between two of its cells, are at 0.
+pub struct EdgeMeters {
+    /// By cell. 0 inside the set, infinite where no path outside it leads.
+    pub cells: Vec<f64>,
+    /// The two cells each portal joins, and its metres.
+    pub portals: Vec<([u32; 2], f64)>,
+}
+
 impl HubGraph {
     pub fn new(graph: &PortalGraphInput) -> Self {
         let cell_count = graph.cells.len();
@@ -182,6 +191,49 @@ impl HubGraph {
             }
         }
         meters
+    }
+
+    /// Metres from the edge of `inside`, along paths that never enter it.
+    pub fn meters_past(&self, inside: &[u32]) -> EdgeMeters {
+        let mut out = self.scratch();
+        let hubs: Vec<usize> = inside
+            .iter()
+            .filter_map(|&cell| self.hub_node.get(cell as usize).copied().flatten())
+            .collect();
+        // At 0 already, these hubs are never settled, so no path crosses them.
+        for &hub in &hubs {
+            out.distances[hub] = 0.0;
+        }
+        let edge: Vec<usize> = hubs
+            .iter()
+            .flat_map(|&hub| self.adjacency[hub].iter().map(|&(portal, _)| portal))
+            .collect();
+        bounded_dijkstra(
+            &self.adjacency,
+            &edge,
+            f64::INFINITY,
+            &mut out.distances,
+            &mut out.touched,
+        );
+        let mut cells = vec![f64::INFINITY; self.hub_node.len()];
+        for (at, &cell) in self.hub_cell.iter().enumerate() {
+            cells[cell as usize] = out.distances[self.portal_count + at];
+        }
+        for &cell in inside {
+            if let Some(meters) = cells.get_mut(cell as usize) {
+                *meters = 0.0;
+            }
+        }
+        let cell_of = |hub: usize| self.hub_cell[hub - self.portal_count];
+        let portals = (0..self.portal_count)
+            .filter_map(|portal| match self.adjacency[portal].as_slice() {
+                &[(front, _), (back, _)] => {
+                    Some(([cell_of(front), cell_of(back)], out.distances[portal]))
+                }
+                _ => None,
+            })
+            .collect();
+        EdgeMeters { cells, portals }
     }
 
     pub fn scratch(&self) -> HubDistances {
@@ -407,6 +459,19 @@ mod tests {
             [far, far, far, far, far, far, 0.0]
         );
         assert_eq!(row().meters_from(&[]), [far; 7]);
+    }
+
+    #[test]
+    fn meters_past_a_set_start_at_its_edge_and_never_cross_it() {
+        let far = f64::INFINITY;
+        let past = row().meters_past(&[1, 2]);
+        assert_eq!(past.cells, [1.0, 0.0, 0.0, 1.0, 3.0, far, far]);
+        let portals = [([0, 1], 0.0), ([1, 2], 0.0), ([2, 3], 0.0), ([3, 4], 2.0)];
+        assert_eq!(past.portals, portals);
+        // Cell 0 lies past cell 1 alone.
+        assert_eq!(row().meters_past(&[2]).cells[0], 3.0);
+        let nothing = row().meters_past(&[]);
+        assert_eq!(nothing.cells, [far; 7]);
     }
 
     // The compiler's one-source walk and the many-source one are one measure.

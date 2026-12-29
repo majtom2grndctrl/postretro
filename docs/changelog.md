@@ -257,7 +257,9 @@ someone holding the previous version's bundle takes.
   The Build Summary prints a line for each with its window and this map's share
   of memory, reading "at least" when scripts may load more. It warns when a
   share is over half of what two maps can have between them, and when a seam
-  has no window because none of its space can hold a player.
+  has no window because none of its space can hold a player. Two more lines give
+  the lighting the map composes before a player can enter it at that seam, and
+  the time a player takes to cross the seam's prefetch region.
 - `level_seam_prefetch` will mark where the next map starts loading. Draw the
   brush over the space a player crosses on the way to a seamless seam, and set
   its `seam` key to the seam's `name`. Run `bin/postretro trenchbroom install`

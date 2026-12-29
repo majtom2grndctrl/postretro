@@ -95,7 +95,7 @@ fn play(hz: u32, limited: bool, bolts: u32, charges: bool) -> Vec<Frame> {
             weapon: if shoots { &shots } else { &[] },
             ..Default::default()
         });
-        let shown = stage.glow.first_person().unwrap().strength();
+        let shown = stage.in_hand().unwrap().strength();
         assert_eq!(stage.mount(pawn, 0), shown, "third person");
         let held = stage.registry.get_component::<WeaponComponent>(weapon);
         frames.push(Frame {

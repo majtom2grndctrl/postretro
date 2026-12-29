@@ -8,17 +8,21 @@ use crate::wire::{
     WireWeaponAction, WireWeaponActionKind,
 };
 
-const OWNER: u64 = 1;
-const OBSERVER: u64 = 2;
-const PAWN: u32 = 7;
+pub(super) const OWNER: u64 = 1;
+pub(super) const OBSERVER: u64 = 2;
+pub(super) const PAWN: u32 = 7;
 
-const SHELL: WireWeaponAction = WireWeaponAction {
+pub(super) const SHELL: WireWeaponAction = WireWeaponAction {
     kind: WireWeaponActionKind::Reload,
     start_tick: 40,
     duration_ms: 320,
 };
 
-fn pawn(weapon: Option<&str>, action: Option<WireWeaponAction>, scale: f32) -> EntitySnapshot {
+pub(super) fn pawn(
+    weapon: Option<&str>,
+    action: Option<WireWeaponAction>,
+    scale: f32,
+) -> EntitySnapshot {
     let mut snapshot = EntitySnapshot::unowned(
         PAWN,
         vec![
@@ -64,7 +68,11 @@ fn pawn(weapon: Option<&str>, action: Option<WireWeaponAction>, scale: f32) -> E
 
 /// The pawn's record in the next snapshot to `client`, through the byte codec,
 /// acked so the one after it is a delta.
-fn receive(server: &mut ServerReplication, client: u64, tick: u32) -> Option<EntityRecord> {
+pub(super) fn receive(
+    server: &mut ServerReplication,
+    client: u64,
+    tick: u32,
+) -> Option<EntityRecord> {
     let sent = server.encode_for_client(client, tick).unwrap();
     let raw: RawSnapshotMessage = wire::decode(&wire::encode(&sent)).unwrap();
     let record = raw.validate().unwrap().records.pop()?;

@@ -1,14 +1,15 @@
-import { attackTurnFree, attackTurnHeld, defineAttack, defineEntity, defineStance } from "postretro";
+import { attackTurnFree, attackTurnHeld, defineAttack, defineEntity, defineStance, defineStrike } from "postretro";
 
 const overhead = defineStance({ animation: "smash_windup", holdMs: [500, 1200] });
+const slamStrike = defineStrike({ arc: 140, reach: 3.5, damage: 14 });
+const jabStrike = defineStrike({ arc: 90, reach: 2, damage: 8 });
 const slam = defineAttack({
-  damage: 14,
-  maxRange: 3.5,
+  strike: slamStrike,
   cooldownMs: 1800,
   beginningStance: overhead,
   release: { animation: "smash_strike", at: "hit" },
 });
-const jab = defineAttack("jab", { damage: 8, maxRange: 2, cooldownMs: 400 });
+const jab = defineAttack("jab", { strike: jabStrike, cooldownMs: 400 });
 
 // Handles type-check everywhere an attack is meant.
 defineEntity({
@@ -49,7 +50,7 @@ defineEntity({
       initial: "idle",
       moveSpeed: 3,
       // @ts-expect-error The retired name-keyed `attacks` map is not a list of handles.
-      attacks: { slam: { damage: 14, maxRange: 3.5, cooldownMs: 1800 } },
+      attacks: { slam: { strike: slamStrike, cooldownMs: 1800 } },
       activities: { idle: { animation: "idle", motion: "hold" } },
       transitions: {},
     },
@@ -94,16 +95,14 @@ attackTurnHeld("slam");
 attackTurnHeld(overhead);
 
 defineAttack({
-  damage: 1,
-  maxRange: 1,
+  strike: jabStrike,
   cooldownMs: 1,
   // @ts-expect-error `beginningStance` takes a stance handle, not its name.
   beginningStance: "overhead",
 });
 
 defineAttack({
-  damage: 1,
-  maxRange: 1,
+  strike: jabStrike,
   cooldownMs: 1,
   // @ts-expect-error `endingStance` takes a stance handle, not an attack.
   endingStance: jab,

@@ -12,7 +12,7 @@ use postretro_foundation::{
     ArmsDescriptor, WeaponDescriptor, WeaponImpactBlock, WeaponImpactThrow,
 };
 
-fn descriptor(name: &str) -> EntityTypeDescriptor {
+pub(super) fn descriptor(name: &str) -> EntityTypeDescriptor {
     EntityTypeDescriptor {
         life_states: None,
         ghost: false,
@@ -37,6 +37,14 @@ fn descriptor(name: &str) -> EntityTypeDescriptor {
 
 /// A rifle's descriptor with `clips`.
 fn rifle(clips: Option<serde_json::Value>) -> WeaponDescriptor {
+    rifle_in_mode(clips, None)
+}
+
+/// [`rifle`], whose one mode has `pose`.
+fn rifle_in_mode(
+    clips: Option<serde_json::Value>,
+    pose: Option<serde_json::Value>,
+) -> WeaponDescriptor {
     let mut weapon = serde_json::json!({
         "damage": 1.0, "range": 64.0, "resolution": "hitscan",
         "primary": {"trigger": "press", "recoveryMs": 100.0, "steps": [{"kind": "shot"}]},
@@ -46,8 +54,14 @@ fn rifle(clips: Option<serde_json::Value>) -> WeaponDescriptor {
     if let Some(clips) = clips {
         weapon["clips"] = clips;
     }
+    let posed = pose.is_some();
+    weapon["modes"] = serde_json::json!([{ "name": "braced", "rangeScale": 1.5 }]);
+    if let Some(pose) = pose {
+        weapon["modes"][0]["clips"] = pose;
+    }
     let weapon: WeaponDescriptor = serde_json::from_value(weapon).unwrap();
     assert_eq!(weapon.clips.is_some(), clipped);
+    assert_eq!(weapon.modes[0].clips.is_some(), posed);
     weapon
 }
 
@@ -125,4 +139,25 @@ fn tuning_payload_carries_no_weapon_impact() {
         particles: WeaponImpactThrow::Add("blast".to_string()),
     });
     assert_eq!(encoded(throwing, None), encoded(rifle(None), None));
+}
+
+// The same bytes again, so an edit to a mode's pose resends nothing either.
+#[test]
+fn tuning_payload_names_no_pose_of_an_attack_mode() {
+    let pose = |clip: &str, state: &str| {
+        Some(serde_json::json!({
+            "view": { "idle": { "clip": clip, "crossfadeMs": 90.0 } },
+            "body": { "idle": { "state": state } },
+        }))
+    };
+    let bare = encoded(rifle(None), None);
+    let braced = encoded(rifle_in_mode(None, pose("braced", "rifle_braced")), None);
+    assert_eq!(braced, bare, "a pose");
+    let edited = encoded(rifle_in_mode(None, pose("crouched", "rifle_low")), None);
+    assert_eq!(edited, bare, "an edited pose");
+    let json = String::from_utf8(bare).unwrap();
+    assert!(
+        json.contains("\"braced\""),
+        "the mode itself travels: {json}"
+    );
 }

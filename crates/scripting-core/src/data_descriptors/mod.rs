@@ -62,9 +62,10 @@ mod allegiance;
 mod arms_block;
 mod attack_budgets;
 mod attack_mode_lowering;
+mod attack_strike_lowering;
 mod audio_profile;
 mod behavior_lowering;
-mod charge_interrupts;
+mod charge_block;
 mod declaration_list;
 mod effect_references;
 mod equipment_lowering;
@@ -77,6 +78,7 @@ mod glow_block;
 mod hit_declarations;
 mod impact_block;
 mod input_block;
+mod inventory_block;
 mod life_states;
 mod loading_manifest;
 mod movement_sounds;
@@ -89,6 +91,7 @@ mod runtime_manifest;
 mod saves_manifest;
 mod shared_movement_block;
 mod strict_block;
+mod strike_block;
 mod surfaces;
 mod swim_block;
 mod text_shadows;
@@ -104,6 +107,7 @@ mod weapon_speed;
 mod js {
     mod arms;
     pub mod audio_profile;
+    mod behavior;
     pub mod entity;
     mod equipment;
     mod glow;
@@ -158,13 +162,16 @@ pub use allegiance::{
 pub(crate) use arms_block::*;
 pub use attack_budgets::{drain_attack_budgets_js, drain_attack_budgets_lua};
 pub(crate) use attack_mode_lowering::{lower_attack_weapon_and_mode, lower_weapon_attack_modes};
+pub(crate) use attack_strike_lowering::{
+    check_attack_strike, lower_attack_strike, refuse_strike_fields,
+};
 pub(crate) use audio_profile::*;
 #[cfg(test)]
 pub(crate) use behavior_lowering::lowering_runs;
 pub(crate) use behavior_lowering::{
     lower_behavior, staggered_type_error, stance_floor_warning_scope,
 };
-pub(crate) use charge_interrupts::*;
+pub(crate) use charge_block::*;
 pub(crate) use effect_references::{emitter_component_from_json, lower_projectile_trails};
 pub(crate) use equipment_lowering::equipment_entries_from_json;
 pub use error::*;
@@ -177,6 +184,7 @@ pub(crate) use glow_block::*;
 pub(crate) use hit_declarations::HitDeclarations;
 pub use impact_block::{drain_impact_defaults_js, drain_impact_defaults_lua};
 pub(crate) use impact_block::{health_descriptor_from_json, take_weapon_impact};
+pub(crate) use inventory_block::{inventory_from_json, lower_quick_melee};
 pub(crate) use life_states::*;
 pub(crate) use movement_sounds::*;
 pub use particles::{drain_particles_js, drain_particles_lua};
@@ -185,6 +193,7 @@ pub use presentation_overlays::{drain_presentation_overlays_js, drain_presentati
 pub use runtime_manifest::*;
 pub(crate) use shared_movement_block::*;
 pub(crate) use strict_block::{MAX_INHERITANCE_WALK, RawBlock, RawValue};
+pub(crate) use strike_block::*;
 pub use surfaces::{drain_surfaces_js, drain_surfaces_lua};
 pub(crate) use swim_block::*;
 pub(crate) use text_shadows::*;

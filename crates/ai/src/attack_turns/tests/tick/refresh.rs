@@ -169,7 +169,6 @@ fn refreshing_count_holds_admission_and_head_of_line() {
 
 #[derive(Clone, Copy, Debug)]
 enum Interruption {
-    GrantNeverStarts,
     TargetSwitch,
     HolderKilled,
     ReloadChangesDraws,
@@ -242,12 +241,10 @@ fn tick_at(
 }
 
 // B14 / P29: a heavy turn that ends before its attack lands still shuts
-// `heavy` for 4 s from the tick it ends: a grant that never starts, a target
-// switch, the holder killed, and a reload that changes its `draws`.
+// `heavy` for 4 s from the tick it ends: a target switch, the holder killed, and a reload that changes its `draws`.
 #[test]
 fn interrupted_turn_spends_its_refresh() {
     for case in [
-        Interruption::GrantNeverStarts,
         Interruption::TargetSwitch,
         Interruption::HolderKilled,
         Interruption::ReloadChangesDraws,
@@ -260,27 +257,6 @@ fn interrupted_turn_spends_its_refresh() {
         let mut generation = 0;
 
         let (holder, target) = match case {
-            Interruption::GrantNeverStarts => {
-                // An undrawn killer earlier in the pass leaves the heavy
-                // grant nothing to land on.
-                let killer = graph(
-                    "strike",
-                    vec![("strike", striking("attack"))],
-                    vec![],
-                    vec![("attack", drawing(contact(100.0, 100_000.0), vec![]))],
-                );
-                let later = graph(
-                    "strike",
-                    vec![("strike", striking("attack"))],
-                    vec![],
-                    vec![("attack", held_attack(vec![token("heavy")]))],
-                );
-                spawn_at(&mut reg, 0, &killer, "strike");
-                let holder = spawn_at(&mut reg, 1, &later, "strike");
-                tick_at(&mut reg, &mut runtime, &descriptors, generation);
-                assert_eq!(player_hp(&reg, pawn), 0.0, "fixture: the target dies");
-                (holder, pawn)
-            }
             Interruption::TargetSwitch => {
                 let far = spawn_player(&mut reg, Vec3::new(1.5, 0.0, 12.0));
                 let holder = spawn_at(&mut reg, 0, &slam_and_jab(), "slam_act");

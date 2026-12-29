@@ -1676,7 +1676,7 @@ sight = "stop"              # "pass" | "stop"; default: pass for both see-throug
 surface = "opaque"
 ```
 
-- **`shots`** covers hitscan, projectiles, blasts and enemies' melee strikes. **`sight`** covers what enemies see. Either rule holds for the whole face: a shot through a fence never hits a bar.
+- **`shots`** covers hitscan, projectiles, blasts and melee swings, a player's or an enemy's. **`sight`** covers what enemies see. Either rule holds for the whole face: a shot through a fence never hits a bar.
 - **Bodies stop at every class.** Players and enemies walk on a grate and collide with a fence, and a dropped item rests on a grate.
 - **Enemies see the player through glass but hold their attacks,** and take no firing spot behind it (see `brain.targetVisible` in [scripting-reference.md](scripting-reference.md)).
 - **Glass keeps its highlights and its glow.** `_s` highlights and `_e` glow draw at full strength however clear the texel, so etching or a neon line can sit on glass you barely see.

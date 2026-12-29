@@ -238,6 +238,7 @@ fn a_throw_at_a_shots_impact_shows_once_a_contact_on_every_machine() {
         weapon: None,
         damage_type: None,
         origin: Some(origin),
+        shooter: None,
     };
     drain(
         &h.host,

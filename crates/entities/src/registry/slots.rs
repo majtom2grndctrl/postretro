@@ -204,6 +204,7 @@ impl EntityRegistry {
         self.undrawn.push(false);
         self.emergence_offsets.push(EmergenceOffset::ZERO);
         self.tags.push(vec![]);
+        self.volume_index.get_mut().add_slot();
         index
     }
 
@@ -228,6 +229,7 @@ impl EntityRegistry {
         // its first interpolated transform blends from its own spawn pose.
         self.previous_transforms[index as usize] = Some(transform);
         self.emergence_offsets[index as usize] = EmergenceOffset::ZERO;
+        self.volume_index.get_mut().mark(index as usize);
         self.note_spawn_in_hold(id);
         id
     }
@@ -276,12 +278,12 @@ impl EntityRegistry {
     ) -> Result<(), RegistryError> {
         self.validate(id)?;
         if let Ok(inventory) = self.get_component::<Inventory>(id) {
-            for child in inventory.wieldables.iter().flatten() {
+            for (_, child) in inventory.carried() {
                 if self
-                    .inventory_owner(*child)
+                    .inventory_owner(child)
                     .is_some_and(|(holder, _)| holder == id)
                 {
-                    pending.push(*child);
+                    pending.push(child);
                 }
             }
         }
@@ -303,6 +305,7 @@ impl EntityRegistry {
         for column in &mut self.components {
             column[index] = None;
         }
+        self.volume_index.get_mut().mark(index);
         self.statuses.clear_entity(index, id);
         self.npc_lifecycle.remove(id);
         self.npc_equipment.remove(id);

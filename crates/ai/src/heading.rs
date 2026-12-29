@@ -68,7 +68,7 @@ pub(super) fn resolve(
     );
     let steering_velocity = path_state.map(|path| path.steering_velocity());
     let facing_policy = resolve_facing_policy(
-        brain.aggro_armed.then(|| declared_facing(brain)).flatten(),
+        brain.acts().then(|| declared_facing(brain)).flatten(),
         query.motion,
         || {
             verb_facing_policy(
@@ -92,8 +92,8 @@ pub(super) fn resolve(
         query.aim_direction,
         brain.launch.impact_yaw,
     );
-    // If no horizontal yaw is derivable (for example, melee contact's
-    // vertical eye-to-aim segment), apply leaves the transform untouched;
+    // If no horizontal yaw is derivable (for example, a target straight
+    // overhead gives a vertical eye-to-aim segment), apply leaves the transform untouched;
     // the firing check therefore reads that unchanged heading.
     let post_slew_yaw = facing_direction
         .and_then(|direction| {

@@ -35,12 +35,15 @@ import {
   lava,
 } from "./scripts/status-hazards";
 import { elementalRifleEntity, overload, shieldedEnemyEntity } from "./scripts/damage-triangle";
+import { devBladeEntity } from "./scripts/dev-blade";
+import { devFistsEntity, devPunchEntity } from "./scripts/dev-fists";
+import { devHammerEntity } from "./scripts/dev-hammer";
 import { selectorRifleEntity } from "./scripts/selector-rifle";
 import { playerEntity } from "./scripts/player";
 import { setupPlayerDeath } from "./scripts/player-death";
 import { coopPresentationEntities, coopDummyLifecycle, coopPropSmoke, coopWeaponLifecycle } from "./scripts/coop-presentation-entities";
 import { referencePistolEntity } from "./scripts/reference-pistol";
-import { magSeated, referenceRifleEntity } from "./scripts/reference-rifle";
+import { magSeated, referenceRifleEntity, rifleButtEntity } from "./scripts/reference-rifle";
 import { referenceShotgunEntity } from "./scripts/reference-shotgun";
 import {
   referencePlasmaBoltEntity,
@@ -53,6 +56,7 @@ import {
   wieldableFixturePressEntity,
 } from "./scripts/wieldable-fixture-weapons";
 import { animDemoGruntEntity } from "./scripts/anim-demo-grunt";
+import { meleePreviewEntities } from "./scripts/melee-preview";
 import { targetDummyEntity } from "./scripts/target-dummy";
 import { cyberpunkWarriorEntity } from "./scripts/cyberpunk-warrior";
 import { sciFiTrooperEntity } from "./scripts/sci-fi-trooper";
@@ -479,6 +483,13 @@ export default defineMod({
     incendiaryRifleEntity,
     // DEV FIXTURE: four attack modes cycled on alt-fire (scripts/selector-rifle.ts).
     selectorRifleEntity,
+    // DEV FIXTURE: the melee weapons and the quick melees (scripts/dev-blade.ts, dev-fists.ts,
+    // dev-hammer.ts and reference-rifle.ts).
+    devBladeEntity,
+    devFistsEntity,
+    devPunchEntity,
+    rifleButtEntity,
+    devHammerEntity,
     // The traps' single shot, and the limitator's and rifle squads' modal rifle.
     enemyRifleEntity,
     squadRifleEntity,
@@ -515,5 +526,7 @@ export default defineMod({
     mendPistolEntity,
     droneCompanionEntity,
     ...referenceEntities,
+    // Display-only mesh loops in maps/melee-preview.map.
+    ...meleePreviewEntities,
   ],
 });

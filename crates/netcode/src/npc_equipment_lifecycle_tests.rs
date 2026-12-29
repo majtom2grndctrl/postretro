@@ -32,6 +32,7 @@ use std::{
 const DT: f32 = 1.0 / 60.0;
 fn command() -> SimCommand {
     SimCommand {
+        quick_button: Default::default(),
         input_tick: 0,
         assist_held: false,
         attack_mode_selector: Default::default(),
@@ -143,7 +144,7 @@ impl FullSession {
                 d.behavior=Some(serde_json::from_value(serde_json::json!({"initial":"idle","moveSpeed":1,
                     "activities":{"idle":{"animation":"idle","motion":"hold"},"shoot":{"animation":"idle","motion":"hold","action":{"attack":"rifleShot"}}},
                     "transitions":{"idle":[{"to":"shoot","when":{"op":"const","value":true}}]},
-                    "attacks":{"rifleShot":{"weapon":"rifle","maxRange":100,"cooldownMs":100}}})).unwrap());
+                    "attacks":{"rifleShot":{"weapon":"rifle"}}})).unwrap());
                 let mesh = d.mesh.as_mut().unwrap();
                 mesh.attachments.clear();
                 mesh.mounts
@@ -280,7 +281,10 @@ impl FullSession {
             f64::from(self.tick) * f64::from(DT),
             (0.0, 0.0),
             &mut ProgressTracker::new(),
-            |reg, dt, inputs, host| {
+            |reg, dt, step, host| {
+                let postretro_sim::ai_host::AiStep::Act(inputs) = step else {
+                    return postretro_ai::run_ai_step(reg, runtime, dt, step, host);
+                };
                 runs.extend(
                     reg.iter_with_kind(ComponentKind::Brain)
                         .map(|(id, _)| (id, inputs.schedule.run(id))),

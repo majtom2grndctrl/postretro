@@ -11,7 +11,7 @@ use super::common::*;
 const DOWN: &str = "components.behavior.activities.down";
 
 fn slam() -> Value {
-    json!({ "kind": "attack", "name": "slam", "damage": 9, "maxRange": 3, "cooldownMs": 1500 })
+    json!({ "kind": "attack", "name": "slam", "strike": { "kind": "strike", "name": "strike", "arc": 90, "reach": 3, "damage": 9 }, "cooldownMs": 1500 })
 }
 
 /// `slam` struck from the stance [`guard`], so a row may target it.

@@ -315,7 +315,7 @@ impl Level {
     /// then the frame-end drains in `frame_loop` order.
     fn frame(&mut self) -> Seen {
         let ctx = self.ctx.clone();
-        let (pawn, champion, hit) = (self.pawn, self.champion, self.hit.take());
+        let (pawn, champion, mut hit) = (self.pawn, self.champion, self.hit.take());
         let ai = &mut self.ai;
         let app = &mut self.app;
         let session = app.session.as_mut().unwrap();
@@ -327,6 +327,7 @@ impl Level {
             active: false,
         };
         let command = SimCommand {
+            quick_button: Default::default(),
             attack_mode_selector: Default::default(),
             attack_mode_press: None,
             assist_held: false,
@@ -366,8 +367,8 @@ impl Level {
             self.anim_time,
             (0.0, 0.0),
             &mut session.progress_tracker,
-            |registry, tick_dt, inputs, host| {
-                if let Some(amount) = hit {
+            |registry, tick_dt, step, host| {
+                if let Some(amount) = hit.take() {
                     let mut context =
                         DamageContext::new("champion-fixture", DamageProducer::InTick);
                     context.attacker = Some(pawn);
@@ -383,7 +384,7 @@ impl Level {
                     );
                     postretro_sim::ai_host::AiHost::on_impact(host, registry);
                 }
-                postretro_ai::run_ai_tick_with_host(registry, ai, tick_dt, inputs, host)
+                postretro_ai::run_ai_step(registry, ai, tick_dt, step, host)
             },
             &app.kinematic_mover_colliders,
             &mut app.kinematic_mover_tick_states,

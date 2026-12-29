@@ -39,14 +39,14 @@ pub struct ClipClock {
     /// tick its time falls in `(previous_time, time]`.
     #[serde(default)]
     pub previous_time: f64,
-    /// Open while the active `at` attack's moment is still pending this entry.
-    /// Reaching the moment, leaving the activity, a knockback launch, a foreign
-    /// animation switch or a recovery closes it.
+    /// Open while the active `at` attack has a moment still pending this entry.
+    /// Reaching the last one, leaving the activity, a knockback launch, a
+    /// foreign animation switch or a recovery closes it.
     #[serde(default)]
     pub moment_open: bool,
-    /// This entry drew a clip that times its moment. Once it has, a closed
-    /// latch is spent: a later clip lacking the event (a travel variant's)
-    /// does not fire the attack as without `at`.
+    /// This entry drew a clip that times a moment of its attack. Once it has,
+    /// a closed latch is spent: a later clip lacking the event (a travel
+    /// variant's) does not fire the attack as without `at`.
     #[serde(default)]
     pub moment_timed: bool,
     /// The tracked state restarted before its clip resolved, at 0: a loop
@@ -72,6 +72,16 @@ pub struct ClipClock {
     /// request: the flinch ends in a redraw of its own.
     #[serde(default)]
     pub redraw: bool,
+    /// Which entry of an activity this is, counted up by each. A charge or a
+    /// burst outlives the entry that pressed it, and its blow counts for that
+    /// one alone.
+    #[serde(default)]
+    pub entry: u32,
+    /// The enemy stood down behind a closed aggro gate in this entry, so its
+    /// clip plays no committed swing until it swings under an opened gate.
+    /// Cleared by that and by every entry.
+    #[serde(default)]
+    pub stood_down: bool,
     /// Clip time advanced since the active path's last entry, summed across
     /// the restarts a travel-variant switch makes, never game time: a slowed
     /// stride counts slower. A stance release's one pass of its clip reads it.
@@ -83,10 +93,20 @@ pub struct ClipClock {
     /// `afterMoment` rows open on the next evaluation. Cleared by every entry.
     #[serde(default)]
     pub release_resolved: bool,
-    /// The entered release's moments resolved so far (fired or whiffed), one
-    /// per pass of a release that repeats (`passes`). Cleared by every entry.
+    /// Passes of the entered activity's clip whose moments have all resolved,
+    /// fired or whiffed: up to `passes` on a release that repeats, 1 anywhere
+    /// else. Cleared by every entry.
     #[serde(default)]
-    pub release_moments: u32,
+    pub passes_done: u32,
+    /// The moments of the pass under way already reached, a bit each by their
+    /// place in the attack's `at`, so a clip drawn afresh repeats none. Cleared
+    /// by every entry and as a pass ends.
+    #[serde(default)]
+    pub moments_done: u16,
+    /// The pass whose first swing last started its attack's cooldown: its later
+    /// moments leave that cooldown running. Cleared by every entry.
+    #[serde(default)]
+    pub cooldown_pass: Option<u32>,
     /// A recovery ended the entered release: leaving it is no whiff, so it
     /// starts no cooldown. Cleared by every entry.
     #[serde(default)]
@@ -143,6 +163,18 @@ pub struct ClipFacts {
 }
 
 impl ClipClock {
+    /// Forget what the entered activity's moments and passes had come to.
+    pub(super) fn begin_entry(&mut self) {
+        self.entry = self.entry.wrapping_add(1);
+        self.stood_down = false;
+        self.release_elapsed = 0.0;
+        self.release_resolved = false;
+        self.passes_done = 0;
+        self.moments_done = 0;
+        self.cooldown_pass = None;
+        self.release_cut_short = false;
+    }
+
     /// Whether the clock tracks `base` drawn with travel-variant `suffix`.
     /// Compared piecewise, so the per-tick check composes no name.
     pub fn tracks(&self, base: &str, suffix: &str) -> bool {
@@ -167,9 +199,13 @@ impl PartialEq for ClipClock {
             && self.late_restart == other.late_restart
             && self.mesh_switches == other.mesh_switches
             && self.redraw == other.redraw
+            && self.entry == other.entry
+            && self.stood_down == other.stood_down
             && self.release_elapsed == other.release_elapsed
             && self.release_resolved == other.release_resolved
-            && self.release_moments == other.release_moments
+            && self.passes_done == other.passes_done
+            && self.moments_done == other.moments_done
+            && self.cooldown_pass == other.cooldown_pass
             && self.release_cut_short == other.release_cut_short
             && self.flinch == other.flinch
             && self.own_switch_failed == other.own_switch_failed
@@ -303,6 +339,8 @@ mod tests {
     #[test]
     fn clip_clock_serializes_its_clock_latch_gate_and_switch_count_but_not_its_clip_cache() {
         let clock = ClipClock {
+            entry: 7,
+            stood_down: true,
             state: Some(Arc::from("walk_left")),
             time: 1.25,
             previous_time: 1.25 - 1.0 / 60.0,
@@ -314,7 +352,9 @@ mod tests {
             redraw: true,
             release_elapsed: 0.5,
             release_resolved: true,
-            release_moments: 2,
+            passes_done: 2,
+            moments_done: 0b101,
+            cooldown_pass: Some(1),
             release_cut_short: true,
             flinch: Some(Flinch {
                 elapsed: 0.1,
@@ -348,7 +388,10 @@ mod tests {
         assert_eq!(old.mesh_switches, None, "and binds to the mesh's count");
         assert!(!old.redraw && !old.late_restart);
         assert!(
-            !old.release_resolved && old.release_moments == 0 && old.flinch.is_none(),
+            !old.release_resolved
+                && old.passes_done == 0
+                && old.moments_done == 0
+                && old.flinch.is_none(),
             "a clock saved before the release exit holds no gate and no flinch"
         );
         assert!(!old.own_switch_failed && !old.recovered && !old.release_cut_short);

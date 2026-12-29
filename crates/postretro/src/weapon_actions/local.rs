@@ -2,14 +2,24 @@
 // tick.
 // See: context/lib/entity_model.md §Components (Weapon clips)
 
+use postretro_entities::components::inventory::Inventory;
+use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::{Emitter, EntityId, EntityRegistry, WeaponEmission};
+use postretro_foundation::{ActivatedWeapon, ActivationToken, activation_ticks_ms};
 use postretro_model::elapsed_over_ticks_ms;
 
 use super::host_reload::ViewChanges;
-use super::track::{ActionFact, ActionTrack, Arrival, FittedAction, FittedBegin, WeaponKey};
+use super::plays::{ChargeRef, StrikeRef};
+use super::quick_view::{KnownWeapon, QuickView};
+use super::track::{
+    ActionFact, ActionTrack, Arrival, FittedAction, FittedBegin, HeldCharge, Swing, WeaponKey,
+};
 use crate::sim::{AcceptedSwitch, ReloadDelivery, ReloadOutcome, TickEvents};
 use crate::viewmodel::motion::FrameClock;
 use crate::viewmodel::motion::signals::{EquipPhase, StateTimer, WeaponInHand, weapon_in_hand};
+use crate::weapon::held_charge::{pawn_drops_charge, running_charge};
+use crate::weapon::quick_melee::quick_in_play;
+use crate::weapon::shown_swing::quick_swing;
 
 /// The latched time given to a reload step or a lower that began and ended inside
 /// one tick. Its own is gone by then, and any this short counts as run out.
@@ -28,8 +38,8 @@ pub(crate) struct TickOutcome<'a> {
     pub(crate) shot_weapon: Option<EntityId>,
     /// Shots a connected client predicts, which raises none of `weapon_events`.
     pub(crate) predicted_shots: usize,
-    /// Whether those shots end the shell the host may be loading.
-    pub(crate) ends_shell: bool,
+    /// Whether this client's press ends the reload the host may be running.
+    pub(crate) ends_reload: bool,
 }
 
 impl<'a> TickOutcome<'a> {
@@ -45,23 +55,46 @@ impl<'a> TickOutcome<'a> {
     }
 }
 
-/// Everything that shows the local pawn's weapon. Each hears every fact.
+/// Everything that shows the local pawn's weapons.
 pub(super) struct LocalTracks<'a> {
     /// `None` on a connected client, whose body follows the host.
     pub(super) body: Option<&'a mut ActionTrack>,
+    /// The weapon in hand, in its view.
     pub(super) view: &'a mut ActionTrack,
+    pub(super) quick: &'a mut QuickView,
     pub(super) view_changes: &'a mut ViewChanges,
 }
 
 impl LocalTracks<'_> {
+    /// Tell the body and the weapon in hand.
     fn push(&mut self, at: f64, fact: ActionFact) {
         if let Some(body) = &mut self.body {
             body.push(at, fact);
         }
         self.view.push(at, fact);
-        if fact != ActionFact::Shot {
+        // The rest leave a reload that the host runs as it is.
+        if !matches!(
+            fact,
+            ActionFact::Shot | ActionFact::SwingEnd | ActionFact::ChargeEnd | ActionFact::Mode(_)
+        ) {
             self.view_changes.note(at);
         }
+    }
+
+    /// Begin a swing or a charge. The view draws one of the quick-melee weapon on that
+    /// weapon where it draws one of its own, and else on the one in hand.
+    fn begin(&mut self, at: f64, Activation { begin, beside }: Activation) {
+        let Some(weapon) = beside else {
+            self.quick.end(at);
+            self.push(at, ActionFact::Begin(begin));
+            return;
+        };
+        if let Some(body) = &mut self.body {
+            body.push(at, ActionFact::Begin(begin));
+        }
+        self.view.push(at, ActionFact::End);
+        self.view_changes.note(at);
+        self.quick.begin(at, weapon, begin);
     }
 
     fn reset(&mut self) {
@@ -69,6 +102,7 @@ impl LocalTracks<'_> {
             body.reset();
         }
         self.view.reset();
+        self.quick.reset();
         *self.view_changes = ViewChanges::default();
     }
 }
@@ -85,6 +119,11 @@ pub(super) struct LocalWeapon {
     hand: Option<WeaponInHand>,
     /// The archetype of the weapon in `hand`.
     key: Option<WeaponKey>,
+    /// The swing pushed to the tracks and not ended since, and the charge.
+    swing: Option<ActivationToken>,
+    charge: Option<ActivationToken>,
+    /// The quick-melee weapon, from its latest swing or charge on.
+    quick: Option<EntityId>,
 }
 
 impl LocalWeapon {
@@ -111,20 +150,31 @@ impl LocalWeapon {
         Some((self.hand?.weapon, self.key?))
     }
 
+    /// The mode the weapon in hand applies.
+    pub(super) fn mode(&self) -> Option<u8> {
+        self.hand?.mode
+    }
+
+    /// The quick-melee weapon that swung or charged last.
+    pub(super) fn quick(&self) -> Option<EntityId> {
+        self.quick
+    }
+
     /// Watch no pawn. The next one seen starts afresh.
     pub(super) fn reset(&mut self) {
         *self = Self::default();
     }
 
-    /// Push what this tick did to `tracks`. `key_of` names a weapon entity's
-    /// archetype, and is asked once for each weapon taken in hand.
+    /// Push what this tick did to `tracks`. `known` finds a weapon entity's
+    /// archetype, and is asked once for each weapon taken in hand and each quick swing or
+    /// charge.
     pub(super) fn observe_tick(
         &mut self,
         registry: &EntityRegistry,
         pawn: Option<EntityId>,
         tick_dt: f32,
         outcome: TickOutcome<'_>,
-        key_of: impl FnOnce(EntityId) -> Option<WeaponKey>,
+        known: impl FnMut(EntityId) -> Option<KnownWeapon>,
         mut tracks: LocalTracks<'_>,
     ) {
         if self.pawn != pawn {
@@ -137,7 +187,7 @@ impl LocalWeapon {
         };
         self.tick += 1;
         let at = self.latest_tick();
-        self.read_hand(registry, pawn, at, tick_dt, outcome, key_of, tracks);
+        self.read_hand(registry, pawn, at, tick_dt, outcome, known, tracks);
     }
 
     /// Push what changed outside any tick: a refusal gives the old weapon back on the
@@ -146,13 +196,13 @@ impl LocalWeapon {
         &mut self,
         registry: &EntityRegistry,
         clock: FrameClock,
-        key_of: impl FnOnce(EntityId) -> Option<WeaponKey>,
+        known: impl FnMut(EntityId) -> Option<KnownWeapon>,
         tracks: LocalTracks<'_>,
     ) {
         if let Some(pawn) = self.pawn {
             let at = self.presented(clock);
             let nothing = TickOutcome::default();
-            self.read_hand(registry, pawn, at, clock.tick_dt, nothing, key_of, tracks);
+            self.read_hand(registry, pawn, at, clock.tick_dt, nothing, known, tracks);
         }
     }
 
@@ -164,10 +214,12 @@ impl LocalWeapon {
         at: f64,
         tick_dt: f32,
         outcome: TickOutcome<'_>,
-        key_of: impl FnOnce(EntityId) -> Option<WeaponKey>,
+        mut known: impl FnMut(EntityId) -> Option<KnownWeapon>,
         tracks: LocalTracks<'_>,
     ) {
         let hand = weapon_in_hand(registry, pawn);
+        let swing = self.read_swing(registry, pawn, hand, &mut known);
+        let charge = self.read_charge(registry, pawn, hand, &mut known);
         let was = std::mem::replace(&mut self.hand, hand);
         let mut tick = TickFacts {
             at,
@@ -175,7 +227,25 @@ impl LocalWeapon {
             pawn,
             outcome,
             tracks,
+            begins: charge.begins.or(swing.begins),
         };
+        if swing.ends {
+            tick.push(ActionFact::SwingEnd);
+        }
+        if charge.ends {
+            tick.push(ActionFact::ChargeEnd);
+        }
+        // Either of a swing and a charge that began as it followed through can outlast
+        // the other.
+        let swings =
+            (self.swing).is_some_and(|swing| swing.lane.weapon() == ActivatedWeapon::Quick);
+        if tick.begins.is_none() {
+            if charge.ends && swings {
+                tick.tracks.quick.end_charge(at);
+            } else if charge.ends || (swing.ends && self.charge.is_none()) {
+                tick.tracks.quick.end(at);
+            }
+        }
         let same_weapon = was.zip(hand).filter(|(was, now)| was.weapon == now.weapon);
         if let Some((was, now)) = same_weapon {
             tick.weapon_kept(&was, &now);
@@ -185,8 +255,11 @@ impl LocalWeapon {
             tick.weapon_left(&was, hand.as_ref());
         }
         if was.is_some() || hand.is_some() {
-            self.key = hand.and_then(|hand| key_of(hand.weapon));
-            tick.push(ActionFact::Weapon(self.key));
+            self.key = hand.and_then(|hand| Some(known(hand.weapon)?.key));
+            tick.push(ActionFact::Weapon(
+                self.key,
+                hand.and_then(|hand| hand.mode),
+            ));
         }
         if let Some(now) = hand {
             // One that a drop puts in hand can fire on the tick it arrives. A shot of the
@@ -195,8 +268,141 @@ impl LocalWeapon {
                 tick.shots();
             }
             tick.weapon_taken(&now);
+        } else {
+            tick.begin_activation();
         }
     }
+
+    /// The swing that `pawn` shows, of whichever of its weapons, beside the one it last
+    /// showed.
+    fn read_swing(
+        &mut self,
+        registry: &EntityRegistry,
+        pawn: EntityId,
+        hand: Option<WeaponInHand>,
+        known: &mut impl FnMut(EntityId) -> Option<KnownWeapon>,
+    ) -> ActivationStep {
+        let quick = quick_swing(registry, pawn);
+        let swinging = quick.and_then(|(_, component)| component.swing_begun());
+        let swinging = swinging.or_else(|| {
+            let component = registry.get_component::<WeaponComponent>(hand?.weapon);
+            component.ok()?.swing_begun()
+        });
+        let token = swinging.map(|(swing, _)| swing.token);
+        let was = std::mem::replace(&mut self.swing, token);
+        if was == token {
+            return ActivationStep::default();
+        }
+        let begins = swinging.and_then(|(swing, age)| {
+            let strike = StrikeRef {
+                action: swing.token.lane.action(),
+                mode: swing.mode,
+                index: swing.index,
+            };
+            let action = |quick| FittedAction::Strike(Swing { strike, quick });
+            let quick = quick.map(|(weapon, _)| weapon);
+            self.activation(action, quick, hand, age, swing.length_ms, known)
+        });
+        ActivationStep {
+            ends: was.is_some() && begins.is_none(),
+            begins,
+        }
+    }
+
+    /// The charge that `pawn` holds, of whichever of its weapons, beside the one it last
+    /// held.
+    fn read_charge(
+        &mut self,
+        registry: &EntityRegistry,
+        pawn: EntityId,
+        hand: Option<WeaponInHand>,
+        known: &mut impl FnMut(EntityId) -> Option<KnownWeapon>,
+    ) -> ActivationStep {
+        let inventory = registry.get_component::<Inventory>(pawn).ok();
+        let inventory = inventory.filter(|it| !pawn_drops_charge(registry, pawn, it));
+        let held_by = |weapon: Option<EntityId>| {
+            inventory?;
+            running_charge(registry.get_component::<WeaponComponent>(weapon?).ok()?)
+        };
+        let quick = inventory.and_then(|inventory| quick_in_play(registry, inventory));
+        let quick = quick.map(|quick| quick.weapon);
+        let quick = held_by(quick).zip(quick);
+        let held = (quick.map(|(held, _)| held)).or_else(|| held_by(hand.map(|hand| hand.weapon)));
+        let token = held.map(|held| held.token);
+        let was = std::mem::replace(&mut self.charge, token);
+        if was == token {
+            return ActivationStep::default();
+        }
+        let begins = held.and_then(|held| {
+            let charge = ChargeRef {
+                action: held.token.lane.action(),
+                mode: held.mode,
+            };
+            let action = |quick| FittedAction::Charge(HeldCharge { charge, quick });
+            let full_ms = activation_ticks_ms(held.full_ticks) as u32;
+            let quick = quick.map(|(_, weapon)| weapon);
+            self.activation(action, quick, hand, held.elapsed_ticks, full_ms, known)
+        });
+        ActivationStep {
+            ends: was.is_some(),
+            begins,
+        }
+    }
+
+    /// What `action` begins on the tracks, `age` ticks ago. `quick` is the quick-melee
+    /// weapon, where that does it. `None` where this machine's content lacks it, and
+    /// nothing shows what it does.
+    fn activation(
+        &mut self,
+        action: impl FnOnce(Option<WeaponKey>) -> FittedAction,
+        quick: Option<EntityId>,
+        hand: Option<WeaponInHand>,
+        age: u32,
+        total_ms: u32,
+        known: &mut impl FnMut(EntityId) -> Option<KnownWeapon>,
+    ) -> Option<Activation> {
+        let quick = match quick {
+            Some(weapon) => {
+                self.quick = Some(weapon);
+                Some(known(weapon)?)
+            }
+            None => None,
+        };
+        let action = action(quick.map(|quick| quick.key));
+        let beside = quick.filter(|quick| {
+            let hand = hand.and_then(|hand| known(hand.weapon));
+            quick.is_beside(hand)
+        });
+        Some(Activation {
+            begin: FittedBegin {
+                action,
+                start: self.latest_tick() - f64::from(age),
+                total_ms,
+                lead_ms: 0.0,
+                // One further along began before this pawn was watched.
+                arrival: match age {
+                    0 => Arrival::PaysPassed,
+                    _ => Arrival::SkipsPassed,
+                },
+            },
+            beside: beside.map(|quick| quick.key),
+        })
+    }
+}
+
+/// A swing or a charge that begins.
+#[derive(Debug, Clone, Copy)]
+struct Activation {
+    begin: FittedBegin,
+    /// The quick-melee weapon, where the view draws that beside the one in hand.
+    beside: Option<WeaponKey>,
+}
+
+/// What became of the pawn's swing, or of its charge, since it was last read.
+#[derive(Debug, Clone, Copy, Default)]
+struct ActivationStep {
+    ends: bool,
+    begins: Option<Activation>,
 }
 
 /// One tick's facts, in the order they take hold: what ended, then the shots, then
@@ -207,6 +413,8 @@ struct TickFacts<'a> {
     pawn: EntityId,
     outcome: TickOutcome<'a>,
     tracks: LocalTracks<'a>,
+    /// The swing or charge that began this tick, not pushed yet.
+    begins: Option<Activation>,
 }
 
 /// What the reload steps of a tick left running.
@@ -247,7 +455,11 @@ impl TickFacts<'_> {
         if step == ReloadStep::Earlier && now.reload.is_none() {
             self.push(ActionFact::End);
         }
+        if was.mode != now.mode {
+            self.push(ActionFact::Mode(now.mode));
+        }
         self.shots();
+        self.begin_activation();
         if let Some(timer) = now.reload.filter(|_| step != ReloadStep::Earlier) {
             self.begin(FittedAction::Reload, timer);
         }
@@ -271,10 +483,17 @@ impl TickFacts<'_> {
     }
 
     fn weapon_taken(&mut self, now: &WeaponInHand) {
+        self.begin_activation();
         if let Some(timer) = now.reload {
             self.begin(FittedAction::Reload, timer);
         }
         self.begin_equip(now);
+    }
+
+    fn begin_activation(&mut self) {
+        if let Some(activation) = self.begins.take() {
+            self.tracks.begin(self.at, activation);
+        }
     }
 
     fn begin_equip(&mut self, now: &WeaponInHand) {
@@ -330,11 +549,11 @@ impl TickFacts<'_> {
     fn shots(&mut self) {
         for event in self.outcome.weapon_events {
             let ours = matches!(event.emitter, Emitter::Entity { id, .. } if id == self.pawn);
-            if ours && event.is_shot() {
+            if ours && event.is_shot_in_hand() {
                 self.push(ActionFact::Shot);
             }
         }
-        if self.outcome.ends_shell {
+        if self.outcome.ends_reload {
             self.push(ActionFact::End);
         }
         for _ in 0..self.outcome.predicted_shots {

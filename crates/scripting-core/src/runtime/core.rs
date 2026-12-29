@@ -1397,6 +1397,7 @@ mod tests {
             viewmodel: viewmodel.map(str::to_string),
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
             impact: None,
@@ -1443,6 +1444,7 @@ mod tests {
             tolerance: None,
             canonical_name: Some(name.to_string()),
             inventory: inventory_weapon.map(|name| InventoryDescriptor {
+                quick_melee: Default::default(),
                 loadout: vec![name.to_string()],
             }),
             light: None,

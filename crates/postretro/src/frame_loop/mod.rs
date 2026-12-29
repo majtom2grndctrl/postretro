@@ -27,6 +27,8 @@ mod sounds;
 pub(crate) mod source;
 mod streaming_step;
 mod submit;
+#[cfg(test)]
+pub(crate) mod tapped_triggers_tests;
 mod visibility;
 
 use std::time::Instant;

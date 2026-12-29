@@ -209,6 +209,9 @@ A weapon's `impact` changes what its target throws:
   own effect, on every target.
 - `impact: { particles: { replace: rocketBlast } }` throws the blast instead.
 
+A melee strike's hits throw like a shot's, an enemy's own strikes included. A strike
+hits bodies only, so one that meets a wall throws nothing.
+
 A projectile that runs out of range or time throws neither. Its `visual.trail` names an
 effect that streams from it in flight.
 

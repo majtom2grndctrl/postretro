@@ -1,0 +1,33 @@
+{
+  "map": "content/dev/maps/melee-hunter.prl",
+  "ticks": 235,
+  "commands": [],
+  "capture": {
+    "video": {
+      "output": "target/captures/melee/hunter-claw.mp4",
+      "sheet": "target/captures/melee/hunter-claw.png",
+      "resolution": [
+        960,
+        540
+      ],
+      "from": 160,
+      "to": 235,
+      "slow": [
+        {
+          "from": 188,
+          "to": 208,
+          "factor": 3
+        }
+      ],
+      "camera": {
+        "position": [
+          -2.7,
+          1.3,
+          -4.6
+        ],
+        "yaw_deg": 90.0,
+        "pitch_deg": -6.0
+      }
+    }
+  }
+}

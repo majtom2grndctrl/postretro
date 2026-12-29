@@ -351,6 +351,7 @@ impl HostSeatRig {
             &HitDeclaration {
                 shot_id: crate::wire_convert::shot_id_to_wire(self.shot_id),
                 records,
+                client_tick: 0,
             },
         ));
     }
@@ -470,7 +471,9 @@ fn shot(shot_id: ShotId, range: f32, splash: Option<SplashDescriptor>) -> Author
         splash_on_path_tolerance: marched.then_some(0.25),
         is_projectile: true,
         fire_origin: Vec3::ZERO,
+        facing_yaw: 0.0,
         timeout_budget_ticks: 180,
+        melee: None,
         damage_type: None,
     }
 }
@@ -714,6 +717,7 @@ fn impact_emission(shot_id: ShotId, contact: Vec3) -> WeaponEmission {
         address: "impact",
         emitter: Emitter::Contacts(vec![ImpactContact::new(contact, Vec3::Z, None)]),
         weapon: None,
+        shooter: None,
         damage_type: None,
         origin: None,
     }

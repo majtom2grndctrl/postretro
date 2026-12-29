@@ -320,6 +320,7 @@ fn each_target_has_its_own_allowance() {
         1_000.0,
     );
     set_faction(&mut reg, ally, ALLIES);
+    set_enemy_hitbox(&mut reg, ally, THIN_BODY);
     attackers.push(pair(&mut reg, 2.0));
     // The rival stands between a monster on one side and an ally on the other.
     let rival = spawn_enemy(
@@ -329,6 +330,7 @@ fn each_target_has_its_own_allowance() {
         1_000.0,
     );
     set_faction(&mut reg, rival, RIVALS);
+    set_enemy_hitbox(&mut reg, rival, THIN_BODY);
     let monster = spawn_enemy(
         &mut reg,
         at(-1.5, 3.0),
@@ -394,7 +396,7 @@ fn each_target_has_its_own_allowance() {
 /// time.
 #[test]
 fn default_token_needs_no_registration_and_draws_beside_mod_tokens() {
-    let unauthored = striker(100_000.0);
+    let unauthored = striker(60_000.0);
     let clawing = graph(
         "strike",
         vec![("strike", striking("claw"))],

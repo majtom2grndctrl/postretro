@@ -239,7 +239,7 @@ fn reload_changing_resolved_draws_releases_holders() {
     // `jab` has no `draws`, so it draws `defaultToken`; `chip` draws nothing.
     let original = marked_graph(vec![
         ("slam", held_attack(vec![token("heavy")])),
-        ("jab", contact(1.0, 100_000.0)),
+        ("jab", blow(1.0, 60_000.0)),
         ("chip", held_attack(Vec::new())),
     ]);
     let mut reg = EntityRegistry::new();

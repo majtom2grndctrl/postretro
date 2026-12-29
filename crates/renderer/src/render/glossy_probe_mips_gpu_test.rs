@@ -319,8 +319,12 @@ fn fold_texels(interior: u32) -> Vec<(u32, u32)> {
     texels
 }
 
+fn renderer() -> Option<Renderer> {
+    offscreen_renderer_or_skip("glossy_probe_mips_gpu_test", FRAME, FRAME)
+}
+
 fn installed(shape: Shape) -> Option<Renderer> {
-    let mut renderer = offscreen_renderer_or_skip("glossy_probe_mips_gpu_test", FRAME, FRAME)?;
+    let mut renderer = renderer()?;
     labelled_level(shape).install(&mut renderer);
     Some(renderer)
 }
@@ -546,10 +550,11 @@ fn the_overlay_selects_the_sections_own_mips_at_every_tile_size() {
         world_class(TILE),
         world_class(256),
     ];
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
     for shape in shapes {
-        let Some(renderer) = installed(shape) else {
-            return;
-        };
+        labelled_level(shape).install(&mut renderer);
         // Toward texel centres of the sharpest mip a selection reads, near
         // the folds: authored mip 1 of a full chain (the world class's mip
         // 0), mip 0 of a one-mip one.
@@ -635,5 +640,6 @@ fn the_overlay_selects_the_sections_own_mips_at_every_tile_size() {
                 "{shape:?}: deepest {deepest}"
             );
         }
+        renderer.release_level_resources();
     }
 }

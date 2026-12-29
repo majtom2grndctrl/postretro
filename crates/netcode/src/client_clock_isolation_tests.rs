@@ -565,7 +565,7 @@ impl CombatLog {
                 continue;
             };
             let verdict =
-                queues.activation_cadence(CLIENT_ID, weapon, firing_slot, token.start_tick);
+                queues.activation_cadence(CLIENT_ID, weapon, firing_slot, token.start_tick, false);
             let refusal = if resolution.source != ResolutionSource::Real {
                 Some("delivered on a resolution that is not real".to_string())
             } else if verdict == CadenceVerdict::Refused {
@@ -583,6 +583,7 @@ impl CombatLog {
                         token,
                         weapon,
                         RECOVERY_TICKS[usize::from(firing_slot)],
+                        None,
                         false,
                     );
                     self.admitted.push(Admission {

@@ -255,6 +255,9 @@ const _: fn() = || {
 #[derive(Default)]
 pub struct HitZoneStore {
     models: HashMap<String, ModelHitZones>,
+    /// Names this content among every store's: 0 for a store never filled or
+    /// cleared since, else drawn fresh on each change to `models`.
+    revision: u64,
     /// Per-level diagnostics emitted by load-time attachment resolution. Remote
     /// presentation can invoke the shared resolver repeatedly, so unresolved
     /// attachment errors need explicit deduplication rather than log spam.
@@ -262,6 +265,8 @@ pub struct HitZoneStore {
     /// Failed CPU model loads already reported for this level. The renderer owns
     /// graphical-path diagnostics; this set deduplicates renderer-free installs.
     model_load_warnings: HashSet<String>,
+    /// What strike timing already reported of this level's viewmodel clips.
+    strike_timing_warnings: RefCell<HashSet<String>>,
     /// Handles whose loaded model carries a presentation pose
     /// stack. The collector uses this cache-side metadata to opt those models
     /// out of animation time-slicing without carrying the stack per instance.
@@ -278,6 +283,11 @@ pub struct HitZoneStore {
     foot_probe_pose: RefCell<FootProbePose>,
 }
 
+fn fresh_revision() -> u64 {
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
+}
+
 /// Reused storage for [`sample_world_pose_for_probe_into`].
 #[derive(Debug, Default)]
 pub(crate) struct FootProbePose {
@@ -289,8 +299,10 @@ impl HitZoneStore {
     pub fn new() -> Self {
         Self {
             models: HashMap::new(),
+            revision: 0,
             attachment_resolution_warnings: RefCell::new(HashSet::new()),
             model_load_warnings: HashSet::new(),
+            strike_timing_warnings: RefCell::new(HashSet::new()),
             pose_modified_models: HashSet::new(),
             foot_probe_candidates: RefCell::new(Vec::new()),
             foot_probe_pose: RefCell::new(FootProbePose::default()),
@@ -301,8 +313,10 @@ impl HitZoneStore {
     /// `MeshClipTables::clear` so a new level starts from an empty store.
     pub fn clear(&mut self) {
         self.models.clear();
+        self.revision = 0;
         self.attachment_resolution_warnings.get_mut().clear();
         self.model_load_warnings.clear();
+        self.strike_timing_warnings.get_mut().clear();
         self.pose_modified_models.clear();
         self.foot_probe_candidates.get_mut().clear();
     }
@@ -370,6 +384,7 @@ impl HitZoneStore {
     ) {
         let handle = ModelHandle::from(model_rel.to_string());
         self.models.remove(handle.as_str());
+        self.revision = fresh_revision();
         self.pose_modified_models.remove(&handle);
 
         let zones = match built {
@@ -393,6 +408,11 @@ impl HitZoneStore {
             self.pose_modified_models.insert(handle.clone());
         }
         self.models.insert(handle.as_str().to_owned(), zones);
+    }
+
+    /// Reads under one revision, of whichever store, derive the same volumes.
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// The retained hit-zone data for a model handle, or `None` if the model was
@@ -467,6 +487,12 @@ impl HitZoneStore {
         self.attachment_resolution_warnings.borrow_mut().insert(key)
     }
 
+    /// Whether `message` is new to this level, noting it.
+    pub(crate) fn mark_strike_timing_warning(&self, message: &str) -> bool {
+        let mut warned = self.strike_timing_warnings.borrow_mut();
+        !warned.contains(message) && warned.insert(message.to_owned())
+    }
+
     /// True when `handle` has precise capsule zones available. Renderer
     /// time-slicing uses this to keep drawn palettes frame-fresh for models whose
     /// hitscan path can produce exact capsule hits.
@@ -493,6 +519,7 @@ impl HitZoneStore {
     #[cfg(any(test, feature = "test-support"))]
     pub fn insert_for_test(&mut self, handle: ModelHandle, model: ModelHitZones) {
         self.models.insert(handle.as_str().to_owned(), model);
+        self.revision = fresh_revision();
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -928,95 +955,21 @@ pub(crate) fn nearest_entity_hit_ignoring(
     let mut nearest: Option<EntityRayHit> = None;
 
     for_each_hittable_candidate(registry, |id| {
-        if ignored(id) {
-            return;
-        }
-        let Ok(transform) = registry.get_component::<Transform>(id) else {
-            return;
-        };
-
         // Terminal despawn keeps the id live through presentation and reaps it
         // at frame end, but it must stop intercepting later hit queries.
-        if registry.is_leaving_frame(id) || registry.rays_pass(id) {
+        if ignored(id) || registry.is_leaving_frame(id) || registry.rays_pass(id) {
             return;
         }
-
-        let hitbox = entity_hitbox(registry, id);
-
-        // Prefer the zone-bearing path when the entity's model carries tagged
-        // joints; otherwise fall back to the authored AABB. A no-tag model (or a
-        // model whose derived bound came out non-finite) has no derived bound and
-        // falls through to AABB.
-        let zoned = zone_bearing_entry(registry, store, id);
-
-        let hit = match zoned {
-            Some(zoned) => {
-                // The entity's animation, if any, drives the posed skeleton; a
-                // mesh with no animation block holds the authored rest pose. The
-                // animation is cloned LAZILY
-                // — only AFTER the broad phase survives — so a broad-phase reject
-                // never deep-clones the state map. The closure keeps the registry
-                // borrow live so the reject path allocates nothing.
-                match nearest_zone_hit(
-                    zoned.zones,
-                    transform,
-                    zoned.origin_offset,
-                    zoned.body_frame,
-                    || {
-                        registry
-                            .get_component::<MeshComponent>(id)
-                            .ok()
-                            .and_then(|m| m.animation.clone())
-                    },
-                    anim_time,
-                    id,
-                    origin,
-                    direction,
-                    range,
-                    projectile_radius,
-                ) {
-                    // Pose available AND trustworthy: the capsule result is
-                    // AUTHORITATIVE. A `Resolved(None)` is a genuine miss
-                    // (broad-phase reject or no capsule on the ray) — a real posed
-                    // model uses its capsules, never its coarse AABB — so do NOT
-                    // fall back.
-                    ZoneResolve::Resolved(hit) => hit,
-                    // Pose NON-AUTHORITATIVE — either unreconstructable (a chained
-                    // smooth interrupt whose snapshot needs draw-only data) or
-                    // a degenerate static-identity zone set whose origin-ball miss
-                    // is untrustworthy. Never report a no-hit the coarse phase
-                    // would have caught: degrade to the authored AABB when present,
-                    // else the model's derived reach bound, so a drawn zone-bearing
-                    // enemy is never unshootable.
-                    ZoneResolve::Unavailable => coarse_fallback_hit(
-                        origin,
-                        direction,
-                        transform,
-                        zoned.origin_offset,
-                        zoned.body_frame,
-                        hitbox,
-                        zoned.zones,
-                        range,
-                        projectile_radius,
-                        id,
-                    ),
-                }
-            }
-            // No zone-bearing model: the authored AABB is both broad and narrow
-            // phase. Health without a hitbox is not targetable.
-            None => hitbox.and_then(|hitbox| {
-                aabb_hit(
-                    origin,
-                    direction,
-                    transform,
-                    hitbox,
-                    range,
-                    projectile_radius,
-                    id,
-                )
-            }),
-        };
-
+        let hit = entity_hit(
+            registry,
+            store,
+            anim_time,
+            id,
+            origin,
+            direction,
+            range,
+            projectile_radius,
+        );
         if let Some(hit) = hit
             && nearest.as_ref().is_none_or(|n| hit.toi < n.toi)
         {
@@ -1025,6 +978,98 @@ pub(crate) fn nearest_entity_hit_ignoring(
     });
 
     nearest
+}
+
+/// Where the ray enters one entity, whatever its liveness: [`nearest_entity_hit`]'s
+/// narrow phase, for a finite, unit `direction`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn entity_hit(
+    registry: &EntityRegistry,
+    store: &HitZoneStore,
+    anim_time: f64,
+    id: EntityId,
+    origin: Vec3,
+    direction: Vec3,
+    range: f32,
+    projectile_radius: f32,
+) -> Option<EntityRayHit> {
+    let transform = registry.get_component::<Transform>(id).ok()?;
+
+    let hitbox = entity_hitbox(registry, id);
+
+    // Prefer the zone-bearing path when the entity's model carries tagged
+    // joints; otherwise fall back to the authored AABB. A no-tag model (or a
+    // model whose derived bound came out non-finite) has no derived bound and
+    // falls through to AABB.
+    let zoned = zone_bearing_entry(registry, store, id);
+
+    match zoned {
+        Some(zoned) => {
+            // The entity's animation, if any, drives the posed skeleton; a
+            // mesh with no animation block holds the authored rest pose. The
+            // animation is cloned LAZILY
+            // — only AFTER the broad phase survives — so a broad-phase reject
+            // never deep-clones the state map. The closure keeps the registry
+            // borrow live so the reject path allocates nothing.
+            match nearest_zone_hit(
+                zoned.zones,
+                transform,
+                zoned.origin_offset,
+                zoned.body_frame,
+                || {
+                    registry
+                        .get_component::<MeshComponent>(id)
+                        .ok()
+                        .and_then(|m| m.animation.clone())
+                },
+                anim_time,
+                id,
+                origin,
+                direction,
+                range,
+                projectile_radius,
+            ) {
+                // Pose available AND trustworthy: the capsule result is
+                // AUTHORITATIVE. A `Resolved(None)` is a genuine miss
+                // (broad-phase reject or no capsule on the ray) — a real posed
+                // model uses its capsules, never its coarse AABB — so do NOT
+                // fall back.
+                ZoneResolve::Resolved(hit) => hit,
+                // Pose NON-AUTHORITATIVE — either unreconstructable (a chained
+                // smooth interrupt whose snapshot needs draw-only data) or
+                // a degenerate static-identity zone set whose origin-ball miss
+                // is untrustworthy. Never report a no-hit the coarse phase
+                // would have caught: degrade to the authored AABB when present,
+                // else the model's derived reach bound, so a drawn zone-bearing
+                // enemy is never unshootable.
+                ZoneResolve::Unavailable => coarse_fallback_hit(
+                    origin,
+                    direction,
+                    transform,
+                    zoned.origin_offset,
+                    zoned.body_frame,
+                    hitbox,
+                    zoned.zones,
+                    range,
+                    projectile_radius,
+                    id,
+                ),
+            }
+        }
+        // No zone-bearing model: the authored AABB is both broad and narrow
+        // phase. Health without a hitbox is not targetable.
+        None => hitbox.and_then(|hitbox| {
+            aabb_hit(
+                origin,
+                direction,
+                transform,
+                hitbox,
+                range,
+                projectile_radius,
+                id,
+            )
+        }),
+    }
 }
 
 /// Ray targeting may use a display copy's authored volume without granting health.

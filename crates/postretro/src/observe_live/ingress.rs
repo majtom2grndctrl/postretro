@@ -196,6 +196,7 @@ fn no_world_document(memory: LiveMemorySection) -> OutputDocument {
         events: Vec::new(),
         player: None,
         cell_visibility: None,
+        strikes: None,
         slots: None,
         cpu_timing: None,
         memory: Some(memory),

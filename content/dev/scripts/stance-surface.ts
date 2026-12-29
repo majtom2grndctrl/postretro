@@ -5,7 +5,7 @@
 // test keeps their lowered descriptors equal.
 // See: context/lib/entity_model.md §7c (Stances and attacks)
 
-import { brain, candidate, defineAttack, defineEntity, defineStance } from "postretro";
+import { brain, candidate, defineAttack, defineEntity, defineStance, defineStrike } from "postretro";
 import type { EntityTypeDescriptor } from "postretro";
 import { heavy, melee } from "./attack-tokens";
 
@@ -24,11 +24,16 @@ const overhead = defineStance({
 const coil = defineStance({ animation: "swipe_windup" });
 const bellow = defineStance({ animation: "roar" });
 
-// Strikes. Two begin in `overhead`: same pose, different hit.
+// Strikes: what each attack's swing reaches, and what it does.
+const slamStrike = defineStrike({ arc: 140, reach: 3.5, damage: 14 });
+const sweepStrike = defineStrike({ arc: 180, reach: 3.5, damage: 8 });
+const lungeStrike = defineStrike({ arc: 60, reach: 3.5, damage: 10 });
+const chargeStrike = defineStrike({ arc: 120, reach: 2.5, damage: 18 });
+
+// Attacks. Two begin in `overhead`: same pose, different hit.
 const slam = defineAttack({
   draws: [melee.with({ cost: 2 }), heavy],
-  damage: 14,
-  maxRange: 3.5,
+  strike: slamStrike,
   cooldownMs: 1800,
   beginningStance: overhead,
   endingStance: coil, // lands coiled, ready to lunge
@@ -36,27 +41,26 @@ const slam = defineAttack({
 });
 const sweep = defineAttack({
   draws: [melee],
-  damage: 8,
-  maxRange: 3.5,
+  strike: sweepStrike,
   cooldownMs: 1200,
   beginningStance: overhead, // ends back in `overhead`
   release: { animation: "swipe_strike" }, // fires at its clip's `hit` by default
 });
 const lunge = defineAttack({
   draws: [melee],
-  damage: 10,
-  maxRange: 3.5,
+  strike: lungeStrike,
   cooldownMs: 1500,
   beginningStance: coil,
   release: { animation: "swipe_strike", at: "hit" },
 });
 const charge = defineAttack({
   draws: [heavy],
-  damage: 18,
-  maxRange: 12,
+  strike: chargeStrike,
+  queueRange: 12,
+  standoffDistance: 1.5,
   cooldownMs: 4000,
   beginningStance: bellow,
-  release: { animation: "run", motion: "chaseTarget", speed: 2, ms: 1500, at: false }, // hits on reach
+  release: { animation: "run", motion: "chaseTarget", speed: 2, ms: 1500, at: false }, // hits once in reach
   recover: { animation: "idle", ms: 600 }, // required after a moving release
 });
 

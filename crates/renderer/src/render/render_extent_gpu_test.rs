@@ -8,21 +8,13 @@ use postretro_render_cpu::render_extent::{Extent, RenderResolutionPolicy, scene_
 use super::Renderer;
 use super::bloom::bloom_level_dimensions_table;
 use super::fog_pass::scatter_dims_for;
-use super::gpu_test_harness::{GpuCtx, read_texture_rgba8_staged};
+use super::gpu_test_harness::{GpuCtx, offscreen_renderer_or_skip, read_texture_rgba8_staged};
 use super::sdf_shadow::compute_half_res;
 
 fn offscreen(width: u32, height: u32) -> Option<Renderer> {
-    match Renderer::new_offscreen(width, height) {
-        Ok(renderer) => {
-            eprintln!("[UploadProof] extent adapter case ran");
-            Some(renderer)
-        }
-        Err(error) if error.to_string().contains("requires a GPU adapter") => {
-            eprintln!("[UploadProof] skipped: no extent adapter ({error:#})");
-            None
-        }
-        Err(error) => panic!("extent renderer initialization failed: {error:#}"),
-    }
+    let renderer = offscreen_renderer_or_skip("render extent", width, height)?;
+    eprintln!("[UploadProof] extent adapter case ran");
+    Some(renderer)
 }
 
 fn texture_extent(texture: &wgpu::Texture) -> Extent {

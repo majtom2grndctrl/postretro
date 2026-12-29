@@ -131,6 +131,7 @@ pub(crate) fn every_channel() -> ViewmodelMotionDescriptor {
         landing_kick: landing_kick(delta(0.0, -4.0), 8.0).landing_kick,
         reload_dip: reload_dip(0.2, 0.2).reload_dip,
         idle_drift: idle_drift(delta(0.03, 2.0), 1.0).idle_drift,
+        quick_melee: None,
     }
 }
 
@@ -475,6 +476,7 @@ impl Rig {
             active: pressed,
         };
         let command = sim::SimCommand {
+            quick_button: Default::default(),
             attack_mode_selector: Default::default(),
             attack_mode_press: None,
             assist_held: false,
@@ -511,6 +513,7 @@ impl Rig {
             command.fire_button = button(true);
             command.activation.initiation = Some(start);
             sim::RemotePawnCommand {
+                quick: None,
                 reload_press_tick: None,
                 equip: Default::default(),
                 real_command: true,

@@ -7,6 +7,12 @@ use crate::registry::EntityId;
 
 /// Number of inventory positions addressable by the number-row bindings.
 pub const WIELDABLE_SLOT_CAPACITY: usize = 10;
+/// Firing slot of the quick-melee weapons, just past the ones a player can
+/// select. Nothing that walks `wieldables` ever meets it.
+pub const QUICK_MELEE_SLOT: usize = WIELDABLE_SLOT_CAPACITY;
+
+mod quick_melee;
+pub use quick_melee::{HandQuickMelee, QuickStartSlots, START_SLOT_CAPACITY};
 
 /// Ordered pawn-owned wieldable instances.
 ///
@@ -16,6 +22,15 @@ pub const WIELDABLE_SLOT_CAPACITY: usize = 10;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Inventory {
     pub wieldables: [Option<EntityId>; WIELDABLE_SLOT_CAPACITY],
+    /// The pawn's own quick-melee weapon, swung with no weapon in hand and over
+    /// every one that chooses no other. No switch, pickup or drop reaches it.
+    #[serde(default)]
+    pub own_quick_melee: Option<EntityId>,
+    /// What quick melee swings over the weapon in each wieldable slot. Two that
+    /// name one weapon, or one that names the pawn's own, share its instance.
+    /// Read through [`Self::quick_melee`]: an entry is ignored once its slot is empty.
+    #[serde(default)]
+    pub hand_quick_melee: [HandQuickMelee; WIELDABLE_SLOT_CAPACITY],
     pub active_slot: usize,
     pub switch_target: Option<usize>,
     /// Slot active when the current local switch began. It lets a delayed host
@@ -39,6 +54,8 @@ impl Default for Inventory {
     fn default() -> Self {
         Self {
             wieldables: [None; WIELDABLE_SLOT_CAPACITY],
+            own_quick_melee: None,
+            hand_quick_melee: [HandQuickMelee::Unresolved; WIELDABLE_SLOT_CAPACITY],
             active_slot: 0,
             switch_target: None,
             switch_origin: None,
@@ -63,6 +80,51 @@ impl Inventory {
     pub fn end_switch(&mut self) -> Option<u32> {
         self.switch_target = None;
         self.switch_raise_ms.take()
+    }
+
+    /// Every weapon this pawn owns, each once, with its firing slot: the
+    /// wieldables in order, then the quick-melee ones, which share theirs.
+    pub fn carried(&self) -> impl Iterator<Item = (usize, EntityId)> + '_ {
+        self.wieldables
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, item)| item.map(|item| (slot, item)))
+            .chain(self.quick_weapons().map(|item| (QUICK_MELEE_SLOT, item)))
+    }
+
+    /// Forget every weapon that is not `live`. Whether there was one.
+    pub fn forget_dead(&mut self, live: impl Fn(EntityId) -> bool) -> bool {
+        let mut changed = false;
+        for slot in 0..WIELDABLE_SLOT_CAPACITY {
+            if self.wieldables[slot].is_some_and(|item| !live(item)) {
+                self.wieldables[slot] = None;
+                self.hand_quick_melee[slot] = HandQuickMelee::Unresolved;
+                changed = true;
+            }
+            if matches!(self.hand_quick_melee[slot], HandQuickMelee::Weapon(item) if !live(item)) {
+                self.hand_quick_melee[slot] = HandQuickMelee::Unresolved;
+                changed = true;
+            }
+        }
+        if self.own_quick_melee.is_some_and(|item| !live(item)) {
+            self.own_quick_melee = None;
+            changed = true;
+        }
+        changed
+    }
+
+    pub fn carries(&self, item: EntityId) -> bool {
+        self.carried().any(|(_, carried)| carried == item)
+    }
+
+    /// The weapon that fires from `firing_slot`: for the quick-melee one, the
+    /// weapon it swings over the weapon in hand.
+    pub fn weapon_at(&self, firing_slot: usize) -> Option<EntityId> {
+        if firing_slot == QUICK_MELEE_SLOT {
+            self.quick_melee()
+        } else {
+            self.wieldables.get(firing_slot).copied().flatten()
+        }
     }
 
     pub const fn active_wieldable(&self) -> Option<EntityId> {

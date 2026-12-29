@@ -298,8 +298,6 @@ fn capture_timing_window(snapshot: frame_timing::FrameTimingSnapshot) -> Capture
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn capture_entries_write_the_mover_depth_tiles_once_before_scene_composition() {
         let source = include_str!("renderer_capture.rs");
@@ -339,10 +337,10 @@ mod tests {
     #[test]
     #[ignore = "on-demand GPU coverage"]
     fn offscreen_measurement_exposes_plain_adapter_identity_without_leaking_wgpu() {
-        let renderer = match Renderer::new_offscreen(1, 1) {
-            Ok(renderer) => renderer,
-            Err(error) if error.to_string().contains("requires a GPU adapter") => return,
-            Err(error) => panic!("offscreen measurement renderer must initialize: {error:#}"),
+        let Some(renderer) =
+            crate::render::gpu_test_harness::offscreen_renderer_or_skip("capture identity", 1, 1)
+        else {
+            return;
         };
 
         let adapter = renderer.capture_adapter_identity();

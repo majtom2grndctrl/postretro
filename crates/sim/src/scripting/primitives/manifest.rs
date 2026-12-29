@@ -570,6 +570,10 @@ const COMMAND_IDS: &[(&str, &str)] = &[
         "Secondary fire. Accepts only `press`. Relevant only when a weapon declares a secondary activation or an alt-fire selection route that can change its mode.",
     ),
     (
+        "quick_melee",
+        "Swing the quick melee of the weapon in hand, or else the player's own. Accepts only `press`. Relevant while a player's `inventory.quickMelee` is not `false`, or any weapon's `quickMelee` names a weapon; unbound by default.",
+    ),
+    (
         "reload",
         "Reload. Relevant only when a weapon uses a magazine resource.",
     ),

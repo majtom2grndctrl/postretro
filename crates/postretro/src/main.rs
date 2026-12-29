@@ -351,8 +351,10 @@ fn client_drain_control(app: &mut App, controls: Vec<ServerControlMessage>) {
                     endpoint.demote_client_state(&mut registry);
                     registry.clear_presentation_spawns();
                     drop(registry);
-                    app.client_weapon
-                        .suspend(&session.scripting.script_ctx.registry.borrow());
+                    app.client_weapon.suspend(
+                        &session.scripting.script_ctx.registry.borrow(),
+                        &mut session.gameplay_input_latch.activation,
+                    );
                     session.gameplay_input_latch.clear();
                     session.presentation_pool.clear_world_instances();
                     session.client_overlay_facts.clear();
@@ -812,7 +814,7 @@ struct GamepadPollVotes {
     nav_seen: bool,
     /// `nav.menu` (gamepad Start) was pressed.
     menu_toggle: bool,
-    /// A pad disconnect or switch lifted Shoot or AltFire to neutral.
+    /// A pad disconnect or switch lifted a weapon button to neutral.
     weapon_lifted: bool,
 }
 
@@ -842,10 +844,12 @@ fn poll_gamepad(
     if !gp_nav.presses.is_empty() {
         session.device_family.note_pad(gp_nav.vendor_id);
     }
-    votes.weapon_lifted = gp_nav
-        .lifted_commands
-        .iter()
-        .any(|command| matches!(command, input::Action::Shoot | input::Action::AltFire));
+    votes.weapon_lifted = gp_nav.lifted_commands.iter().any(|command| {
+        matches!(
+            command,
+            input::Action::Shoot | input::Action::AltFire | input::Action::QuickMelee
+        )
+    });
     if capture_prompt {
         // The capture prompt takes the pad's presses; a captured press neither
         // navigates nor opens the menu.
@@ -1194,7 +1198,7 @@ pub(crate) struct App {
     /// Connected-client reload edges derived from replicated slots.
     client_reload_edges: sound_events::ClientReloadEdges,
     /// Connected-client overheat cue derived from the replicated latch.
-    client_overheat_edge: sound_events::ClientOverheatEdge,
+    client_overheat_edges: sound_events::ClientOverheatEdges,
 
     /// Boot state machine: drives the splash → first-level-frame transition.
     /// Subsumes the previous `level_load_fired` one-shot flag.
@@ -1465,10 +1469,10 @@ fn gameplay_snapshot_for_capture_state(
     frame_snapshot: &input::ActionSnapshot,
     ticks: u32,
     ui_captures_gameplay: bool,
-) -> Option<input::ActionSnapshot> {
+) -> Option<input::TickSnapshots> {
     if ui_captures_gameplay {
         latch.clear();
-        return (ticks > 0).then(input::ActionSnapshot::neutral);
+        return (ticks > 0).then(input::TickSnapshots::neutral);
     }
 
     latch.snapshot_for_ticks(frame_snapshot, ticks)
@@ -1567,6 +1571,10 @@ fn build_sim_command(
         secondary_button: postretro_sim::weapon::FireButtonState {
             pressed: snapshot.button(Action::AltFire) == ButtonState::Pressed,
             active: snapshot.button(Action::AltFire).is_active(),
+        },
+        quick_button: postretro_sim::weapon::FireButtonState {
+            pressed: snapshot.button(Action::QuickMelee) == ButtonState::Pressed,
+            active: snapshot.button(Action::QuickMelee).is_active(),
         },
         activation: postretro_foundation::ActivationInput::default(),
         movement: movement::MovementInput {
@@ -2199,8 +2207,10 @@ impl ApplicationHandler for App {
                         // The release may go to another window.
                         session.ui_dispatch.cancel_pointer();
                         session.input_system.clear_all();
-                        self.client_weapon
-                            .suspend(&session.scripting.script_ctx.registry.borrow());
+                        self.client_weapon.suspend(
+                            &session.scripting.script_ctx.registry.borrow(),
+                            &mut session.gameplay_input_latch.activation,
+                        );
                         session.gameplay_input_latch.clear();
                     }
                     self.diagnostic_inputs.clear_modifiers();
@@ -4636,6 +4646,11 @@ impl App {
                         Some(cooldown.slot),
                     );
                 }
+                client_weapon::ClientWeaponFrame::adopt_quick_recovery(
+                    &mut registry,
+                    &mut self.client_predicted_shots,
+                    state_slots.weapon_projection(),
+                );
                 if apply_outcome.materialized_remote_entity_presentation {
                     // `mesh_clip_tables` is a disjoint field of the same `session`
                     // bound for the `net_endpoint` match above.
@@ -4682,19 +4697,6 @@ impl App {
             sound_events::ReloadReading::Sample(sample) => Some(sample.weapon),
             _ => None,
         };
-        let overheat = sound_events::OverheatReading::from_projection(&projection, |slot| {
-            let (inventory, weapon, component) =
-                sound_events::local_weapon_in_slot(&registry, slot)?;
-            component.heat?;
-            Some(sound_events::ProjectedHeatWeapon {
-                weapon,
-                wielded: inventory.active_slot == slot,
-            })
-        });
-        let overheat_weapon = match overheat {
-            sound_events::OverheatReading::Sample(sample) => Some(sample.weapon),
-            _ => None,
-        };
         // Edges come only from a sample, which names its weapon.
         let mut cues = Vec::new();
         let reload_addresses = self.client_reload_edges.observe_reading(reading);
@@ -4705,11 +4707,8 @@ impl App {
                     .map(|address| (weapon, address)),
             );
         }
-        if self.client_overheat_edge.observe_reading(overheat)
-            && let Some(weapon) = overheat_weapon
-        {
-            cues.push((weapon, "overheat"));
-        }
+        let overheated = self.client_overheat_edges.observe(&projection, &registry);
+        cues.extend(overheated.map(|weapon| (weapon, "overheat")));
         if cues.is_empty() {
             return;
         }
@@ -4802,6 +4801,7 @@ impl App {
                                         contact,
                                     ]),
                                     weapon: source_weapon,
+                                    shooter: None,
                                     damage_type,
                                 },
                             );
@@ -5541,7 +5541,12 @@ impl App {
             || resolved.command.fire_button.active
             || resolved.command.secondary_button.pressed
             || resolved.command.secondary_button.active
-            || resolved.command.activation.initiation.is_some();
+            || resolved
+                .command
+                .activation
+                .for_weapon(postretro_foundation::ActivatedWeapon::InHand)
+                .initiation
+                .is_some();
         if weapon.is_none() && wants_fire && weaponless_fire_logged.insert(resolved.pawn) {
             log::warn!(
                 "[Net] pawn {} declared unowned firing slot {}; rejecting remote fire",
@@ -5574,6 +5579,7 @@ impl App {
             client_tick: resolved.client_tick,
             aim_pitch: resolved.aim_pitch,
             start_aim: None,
+            quick: None,
             command: resolved.command.clone(),
         }
     }
@@ -5750,6 +5756,7 @@ impl App {
         };
 
         let mut registry = script_ctx.registry.borrow_mut();
+        netcode::host_close_cut_swings(&registry, command_queues, open_shots);
         let ready = netcode::host_take_ready_hit_declarations(
             command_queues,
             open_shots,
@@ -6107,16 +6114,6 @@ impl App {
             return None;
         };
         let mut registry = script_ctx.registry.borrow_mut();
-        let mut command = command.clone();
-        command.firing_slot = registry
-            .local_player_movement_pawn()
-            .and_then(|pawn| {
-                registry
-                    .get_component::<postretro_entities::components::inventory::Inventory>(pawn)
-                    .ok()
-            })
-            .and_then(|inventory| u8::try_from(inventory.active_slot).ok())
-            .unwrap_or_default();
         let combined_collision = collision::moving::CombinedCollisionWorld::new(
             &self.collision_world,
             &self.kinematic_mover_colliders,
@@ -6128,7 +6125,7 @@ impl App {
             client,
             prediction,
             netcode::ClientPredictionTickContext {
-                command: &command,
+                command,
                 collision: &combined_collision,
                 replication,
                 environment_volumes: &self.environment_volumes,
@@ -6365,12 +6362,10 @@ impl App {
         // those modifiers. Accepted because the symmetric stale-state
         // protection is worth more than the one-keystroke regression.
         session.input_system.clear_all();
-        self.client_weapon
-            .suspend(&session.scripting.script_ctx.registry.borrow());
-        session
-            .gameplay_input_latch
-            .activation
-            .set_active(self.client_weapon.suppressed.map(|(_, token)| token));
+        self.client_weapon.suspend(
+            &session.scripting.script_ctx.registry.borrow(),
+            &mut session.gameplay_input_latch.activation,
+        );
         session.gameplay_input_latch.clear();
         self.diagnostic_inputs.clear_modifiers();
     }
@@ -7798,6 +7793,7 @@ mod tests {
         slots[0] = Some(postretro_combat_model::WieldableTuningPayload {
             canonical_name: "reference_pistol".to_string(),
             placement: host_placement.clone(),
+            quick_melee: Default::default(),
             muzzle_offset: Some(host_muzzle),
             range: 64.0,
             primary: postretro_foundation::WeaponActivationDescriptor::single(
@@ -8202,12 +8198,14 @@ mod tests {
             gameplay_snapshot_for_capture_state(&mut latch, &captured_raw_snapshot, 1, true)
                 .expect("simulation still ticks while UI captures");
         assert_eq!(
-            captured_snapshot.axis_value(Action::MoveForward),
+            captured_snapshot
+                .for_tick(0)
+                .axis_value(Action::MoveForward),
             0.0,
             "capturing UI gates gamepad movement from gameplay",
         );
         assert_eq!(
-            captured_snapshot.button(Action::Jump),
+            captured_snapshot.for_tick(0).button(Action::Jump),
             ButtonState::Inactive,
             "capturing UI gates gamepad confirm from gameplay jump",
         );
@@ -8220,7 +8218,7 @@ mod tests {
         )
         .expect("gameplay resumes with a tick");
         assert_eq!(
-            after_capture.button(Action::Jump),
+            after_capture.for_tick(0).button(Action::Jump),
             ButtonState::Inactive,
             "capture clears any previously latched button edge so it cannot replay after close",
         );
@@ -8310,13 +8308,18 @@ mod tests {
 
         // Regression: gamepad Resume/Cancel that closed a capturing pause menu
         // leaked through as Jump/Dash on the same gameplay frame.
-        assert_eq!(gameplay_snapshot.axis_value(Action::MoveForward), 0.0);
         assert_eq!(
-            gameplay_snapshot.button(Action::Jump),
+            gameplay_snapshot
+                .for_tick(0)
+                .axis_value(Action::MoveForward),
+            0.0
+        );
+        assert_eq!(
+            gameplay_snapshot.for_tick(0).button(Action::Jump),
             ButtonState::Inactive
         );
         assert_eq!(
-            gameplay_snapshot.button(Action::Dash),
+            gameplay_snapshot.for_tick(0).button(Action::Dash),
             ButtonState::Inactive
         );
     }
@@ -8487,6 +8490,7 @@ mod tests {
         let mut mover_states = kinematic_mover::MoverTickStateTable::default();
         let remote_inputs = Vec::new();
         let command = sim::SimCommand {
+            quick_button: Default::default(),
             attack_mode_selector: Default::default(),
             attack_mode_press: None,
             assist_held: false,
@@ -8576,6 +8580,7 @@ mod tests {
                 origin: Vec3::ZERO,
             },
             weapon: None,
+            shooter: None,
             damage_type: None,
             origin: None,
         };
@@ -8951,6 +8956,7 @@ mod tests {
             address: "activate",
             emitter: postretro_sim::emission::entity_emitter(&script_ctx.registry.borrow(), pawn),
             weapon: Some("pistol".to_string()),
+            shooter: None,
             damage_type: None,
             origin: None,
         };
@@ -9484,6 +9490,10 @@ mod tests {
         queues.ingest_for_test(
             client_id,
             &postretro_net::wire::InputCommand {
+                quick_button: postretro_net::wire::WireFireButtonState {
+                    pressed: false,
+                    active: false,
+                },
                 secondary_button: postretro_net::wire::WireFireButtonState {
                     pressed: false,
                     active: false,
@@ -9526,6 +9536,10 @@ mod tests {
         queues.ingest_for_test(
             7,
             &postretro_net::wire::InputCommand {
+                quick_button: postretro_net::wire::WireFireButtonState {
+                    pressed: false,
+                    active: false,
+                },
                 secondary_button: postretro_net::wire::WireFireButtonState {
                     pressed: false,
                     active: false,
@@ -9615,6 +9629,10 @@ mod tests {
         queues.ingest_for_test(
             7,
             &postretro_net::wire::InputCommand {
+                quick_button: postretro_net::wire::WireFireButtonState {
+                    pressed: false,
+                    active: false,
+                },
                 secondary_button: postretro_net::wire::WireFireButtonState {
                     pressed: false,
                     active: false,
@@ -9697,6 +9715,7 @@ mod tests {
         let mut mover_states = kinematic_mover::MoverTickStateTable::default();
         let remote_inputs = Vec::new();
         let command = sim::SimCommand {
+            quick_button: Default::default(),
             attack_mode_selector: Default::default(),
             attack_mode_press: None,
             assist_held: false,
@@ -9924,6 +9943,7 @@ mod tests {
         assert_eq!(author.glyphs.xbox.as_deref(), Some("ui/glyphs/xbox"));
 
         let facts = crate::input::RelevanceFacts {
+            quick_melee: false,
             attack_modes: 0,
             dash: true,
             crouch: true,

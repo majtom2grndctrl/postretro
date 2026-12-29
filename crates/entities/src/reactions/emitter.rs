@@ -149,6 +149,10 @@ pub struct WeaponEmission {
     pub address: &'static str,
     pub emitter: Emitter,
     pub weapon: Option<String>,
+    /// On an impact whose `shot_id` still names its pawn as this machine does,
+    /// the entity that swung or fired. `None` on an impact whose id already
+    /// names a network pawn, and where the emitter is the shooter.
+    pub shooter: Option<EntityId>,
     /// The type the shot deals, the mod's default included, frozen at the
     /// shot. `None` on an event that is no shot.
     pub damage_type: Option<Arc<str>>,
@@ -162,6 +166,17 @@ impl WeaponEmission {
     /// pellets it throws. A dry pull, a reload and an impact are not.
     pub fn is_shot(&self) -> bool {
         self.address == "activate"
+    }
+
+    /// Whether this is a shot of the weapon in its pawn's hand, whose `fire` clip
+    /// and kick show it. A strike shows by a clip of its own, and a quick-melee
+    /// swing leaves another weapon.
+    pub fn is_shot_in_hand(&self) -> bool {
+        self.is_shot()
+            && !self.action.as_ref().is_some_and(|action| action.is_melee())
+            && self.shot_id.is_none_or(|shot| {
+                shot.lane.weapon() == postretro_foundation::ActivatedWeapon::InHand
+            })
     }
 }
 

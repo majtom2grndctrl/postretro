@@ -2,6 +2,9 @@
 // spawn as a map's placements do.
 // See: context/lib/entity_model.md §7c
 
+use glam::Vec3;
+use postretro_entities::Transform;
+use postretro_entities::components::agent::AgentComponent;
 use postretro_entities::components::brain::{BrainComponent, attach_brain_graph};
 use postretro_sim::scripting::builtins::data_archetype::apply_data_archetype_dispatch;
 use postretro_sim::scripting::builtins::data_archetype_test_fixtures::{
@@ -172,4 +175,41 @@ fn archetypes_that_hold_one_graph_keep_their_own_tables() {
         &entry(npcs[1]).tables.programs
     ));
     assert!(!Arc::ptr_eq(&entry(npcs[0]).tables, &entry(npcs[1]).tables));
+}
+
+// Production change this catches: strike distances resolved for each NPC because
+// each stands somewhere else.
+#[test]
+fn strikes_resolve_once_for_a_crowd_and_again_only_for_another_body() {
+    let descriptors = [behavior_enemy_descriptor("grunt")];
+    let (mut registry, npcs) = level(&descriptors, &["grunt", "grunt", "grunt"]);
+    for (at, &npc) in npcs.iter().enumerate() {
+        let position = Vec3::new(7.3 * at as f32, 1.1 * at as f32, -3.7);
+        let mut transform = *registry.get_component::<Transform>(npc).unwrap();
+        transform.position = position;
+        registry.set_component(npc, transform).unwrap();
+    }
+    // One placed before a reload keeps the capsule it spawned with.
+    let mut wider = registry
+        .get_component::<AgentComponent>(npcs[2])
+        .unwrap()
+        .clone();
+    wider.radius += 0.4;
+    registry.set_component(npcs[2], wider).unwrap();
+
+    let mut programs = BrainPrograms::new();
+    programs.sync(&registry, &descriptors, 1, &mut HashSet::new());
+    let entry = |npc: EntityId| programs.get(npc).unwrap();
+    let built_in = |npc: EntityId| {
+        let (.., weapon) = entry(npc).strike_attacks().built_in().next().unwrap();
+        Arc::clone(weapon)
+    };
+    assert!(Arc::ptr_eq(&entry(npcs[0]).tables, &entry(npcs[1]).tables));
+    assert!(Arc::ptr_eq(&built_in(npcs[0]), &built_in(npcs[1])));
+    assert!(!Arc::ptr_eq(&entry(npcs[0]).tables, &entry(npcs[2]).tables));
+    assert!(Arc::ptr_eq(
+        &entry(npcs[0]).tables.programs,
+        &entry(npcs[2]).tables.programs
+    ));
+    assert_eq!(programs.archetypes.len(), 2, "one set for each body");
 }

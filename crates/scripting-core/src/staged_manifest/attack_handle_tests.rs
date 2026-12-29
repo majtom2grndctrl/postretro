@@ -86,7 +86,7 @@ fn attack_and_stance_handles_cross_with_their_declarations_in_both_runtimes() {
             import { defineAttack, defineStance } from "postretro";
             const overhead = defineStance({ animation: "smash_windup", holdMs: [500, 1200], breakOn: { damage: 25, to: "flinch" } });
             const slam = defineAttack({
-              damage: 14, maxRange: 3.5, cooldownMs: 1800,
+              strike: { kind: 'strike', name: 'strike', arc: 90, reach: 3.5, damage: 14 }, cooldownMs: 1800,
               beginningStance: overhead,
               release: { animation: "smash_strike", at: "hit" },
             });
@@ -114,7 +114,7 @@ fn attack_and_stance_handles_cross_with_their_declarations_in_both_runtimes() {
             r#"
             local overhead = defineStance("overhead", { animation = "smash_windup", holdMs = { 500, 1200 }, breakOn = { damage = 25, to = "flinch" } })
             return defineAttack("slam", {
-              damage = 14, maxRange = 3.5, cooldownMs = 1800,
+              strike = { kind = 'strike', name = 'strike', arc = 90, reach = 3.5, damage = 14 }, cooldownMs = 1800,
               beginningStance = overhead,
               release = { animation = "smash_strike", at = "hit" },
             })
@@ -126,7 +126,7 @@ fn attack_and_stance_handles_cross_with_their_declarations_in_both_runtimes() {
 
     let expected = json!({
         "kind": "attack", "name": "slam",
-        "damage": 14, "maxRange": 3.5, "cooldownMs": 1800,
+        "strike": { "kind": "strike", "name": "strike", "arc": 90, "reach": 3.5, "damage": 14 }, "cooldownMs": 1800,
         "beginningStance": {
             "kind": "stance", "name": "overhead",
             "animation": "smash_windup", "holdMs": [500, 1200],
@@ -146,7 +146,7 @@ fn an_unnamed_attack_or_stance_throws_the_binding_name_diagnostic() {
     for (definer, call) in [
         (
             "defineAttack",
-            "defineAttack({ damage: 1, maxRange: 1, cooldownMs: 1 })",
+            "defineAttack({ strike: { kind: 'strike', name: 'strike', arc: 90, reach: 1, damage: 1 }, cooldownMs: 1 })",
         ),
         ("defineStance", "defineStance({ animation: \"idle\" })"),
     ] {
@@ -225,8 +225,8 @@ fn ts_source(case: &Authoring, wrapped: bool) -> String {
     };
     format!(
         r#"const overhead = defineStance("overhead", {{ animation: "smash_windup" }});
-           const slam = defineAttack("slam", {{ damage: 8, maxRange: 2, cooldownMs: 1200{slam_extra} }});
-           const jab = defineAttack("jab", {{ damage: 4, maxRange: 2, cooldownMs: 500 }});
+           const slam = defineAttack("slam", {{ strike: {{ kind: 'strike', name: 'strike', arc: 90, reach: 2, damage: 8 }}, cooldownMs: 1200{slam_extra} }});
+           const jab = defineAttack("jab", {{ strike: {{ kind: 'strike', name: 'strike', arc: 90, reach: 2, damage: 4 }}, cooldownMs: 500 }});
            globalThis.__postretroModManifest = defineMod({{ name: "M", id: "m", version: "1",
              entities: [{entity}] }});"#,
         slam_extra = case.slam_extra,
@@ -263,8 +263,8 @@ fn luau_source(case: &Authoring, wrapped: bool) -> String {
     };
     format!(
         r#"local overhead = defineStance("overhead", {{ animation = "smash_windup" }})
-           local slam = defineAttack("slam", {{ damage = 8, maxRange = 2, cooldownMs = 1200{slam_extra} }})
-           local jab = defineAttack("jab", {{ damage = 4, maxRange = 2, cooldownMs = 500 }})
+           local slam = defineAttack("slam", {{ strike = {{ kind = 'strike', name = 'strike', arc = 90, reach = 2, damage = 8 }}, cooldownMs = 1200{slam_extra} }})
+           local jab = defineAttack("jab", {{ strike = {{ kind = 'strike', name = 'strike', arc = 90, reach = 2, damage = 4 }}, cooldownMs = 500 }})
            return defineMod({{ name = "M", id = "m", version = "1",
              entities = {{ {entity} }} }})"#,
         slam_extra = case.slam_extra.replace(": ", " = "),
@@ -302,7 +302,10 @@ fn a_handle_authoring_loads_through_define_entity_and_a_bare_entity() {
         assert_eq!(js.entities, luau.entities);
         let behavior = js.entities[0].behavior.as_ref().expect("behavior");
         assert_eq!(behavior.attacks.keys().collect::<Vec<_>>(), ["slam"]);
-        assert_eq!(behavior.attacks["slam"].damage, Some(8.0));
+        assert_eq!(
+            behavior.attacks["slam"].strike.as_ref().unwrap().damage,
+            Some(8.0)
+        );
         assert_eq!(
             behavior.envelope.activities["engage"].action,
             Some(ActionVerb::Attack {
@@ -338,11 +341,11 @@ fn a_string_where_an_attack_handle_is_expected_rejects_load_everywhere() {
         (
             "name_keyed_map",
             Authoring {
-                attacks: "{ slam: { damage: 8, maxRange: 2, cooldownMs: 1200 } }",
+                attacks: "{ slam: { strike: { kind: 'strike', name: 'strike', arc: 90, reach: 2, damage: 8 }, cooldownMs: 1200 } }",
                 ..JS_OK
             },
             Authoring {
-                attacks: "{ slam = { damage = 8, maxRange = 2, cooldownMs = 1200 } }",
+                attacks: "{ slam = { strike = { kind = 'strike', name = 'strike', arc = 90, reach = 2, damage = 8 }, cooldownMs = 1200 } }",
                 ..JS_OK
             },
             "`components.behavior.attacks` is a name-keyed map",
@@ -423,7 +426,7 @@ fn a_string_where_an_attack_handle_is_expected_rejects_load_everywhere() {
 // re-`require` makes copies) and reject, naming both places, when unequal.
 #[test]
 fn same_name_handles_load_when_equal_and_reject_when_unequal() {
-    const ATTACKS_LUAU: &str = r#"return { slam = defineAttack("slam", { damage = 8, maxRange = 2, cooldownMs = 1200 }) }"#;
+    const ATTACKS_LUAU: &str = r#"return { slam = defineAttack("slam", { strike = { kind = 'strike', name = 'strike', arc = 90, reach = 2, damage = 8 }, cooldownMs = 1200 }) }"#;
     let copies = built(
         "equal_copies_luau",
         &[
@@ -451,7 +454,7 @@ fn same_name_handles_load_when_equal_and_reject_when_unequal() {
             "start-script.js",
             &ts_source(
                 &Authoring {
-                    attacks: "[defineAttack(\"slam\", { damage: 8, maxRange: 2, cooldownMs: 1200 })]",
+                    attacks: "[defineAttack(\"slam\", { strike: { kind: 'strike', name: 'strike', arc: 90, reach: 2, damage: 8 }, cooldownMs: 1200 })]",
                     ..JS_OK
                 },
                 true,
@@ -468,7 +471,7 @@ fn same_name_handles_load_when_equal_and_reject_when_unequal() {
             "start-script.js",
             &ts_source(
                 &Authoring {
-                    attacks: "[defineAttack(\"slam\", { damage: 9, maxRange: 2, cooldownMs: 1200 })]",
+                    attacks: "[defineAttack(\"slam\", { strike: { kind: 'strike', name: 'strike', arc: 90, reach: 2, damage: 9 }, cooldownMs: 1200 })]",
                     ..JS_OK
                 },
                 true,
@@ -482,7 +485,7 @@ fn same_name_handles_load_when_equal_and_reject_when_unequal() {
             "start-script.luau",
             &luau_source(
                 &Authoring {
-                    attacks: "{ defineAttack(\"slam\", { damage = 9, maxRange = 2, cooldownMs = 1200 }) }",
+                    attacks: "{ defineAttack(\"slam\", { strike = { kind = 'strike', name = 'strike', arc = 90, reach = 2, damage = 9 }, cooldownMs = 1200 }) }",
                     ..JS_OK
                 },
                 false,
@@ -606,7 +609,7 @@ fn one_handle_serves_two_archetypes_by_name() {
         "two_archetypes_js",
         &[(
             "start-script.js",
-            r#"const slam = defineAttack("slam", { damage: 8, maxRange: 2, cooldownMs: 1200 });
+            r#"const slam = defineAttack("slam", { strike: { kind: 'strike', name: 'strike', arc: 90, reach: 2, damage: 8 }, cooldownMs: 1200 });
                const graph = (activity) => ({ initial: activity, moveSpeed: 3,
                  activities: { [activity]: { animation: "walk", motion: "chaseTarget", action: { attack: slam } } },
                  transitions: {} });
@@ -621,7 +624,7 @@ fn one_handle_serves_two_archetypes_by_name() {
         "two_archetypes_luau",
         &[(
             "start-script.luau",
-            r#"local slam = defineAttack("slam", { damage = 8, maxRange = 2, cooldownMs = 1200 })
+            r#"local slam = defineAttack("slam", { strike = { kind = 'strike', name = 'strike', arc = 90, reach = 2, damage = 8 }, cooldownMs = 1200 })
                local function graph(activity)
                  return { initial = activity, moveSpeed = 3,
                    activities = { [activity] = { animation = "walk", motion = "chaseTarget", action = { attack = slam } } },
@@ -637,7 +640,10 @@ fn one_handle_serves_two_archetypes_by_name() {
     assert_eq!(ts.entities, luau.entities);
     for (entity, activity) in ts.entities.iter().zip(["pound", "crush"]) {
         let behavior = entity.behavior.as_ref().expect("behavior");
-        assert_eq!(behavior.attacks["slam"].damage, Some(8.0));
+        assert_eq!(
+            behavior.attacks["slam"].strike.as_ref().unwrap().damage,
+            Some(8.0)
+        );
         assert_eq!(
             behavior.envelope.activities[activity].action,
             Some(ActionVerb::Attack {
@@ -800,7 +806,7 @@ fn lowering_runs_once_per_mod_load_and_staged_reload_never_per_level() {
 fn a_hold_below_the_floor_warns_once_per_mod_load_across_archetypes() {
     let capture = LogCapture::start();
     let js = r#"const overhead = defineStance("overhead", { animation: "smash_windup", holdMs: [100, 900] });
-        const slam = defineAttack("slam", { damage: 8, maxRange: 2, cooldownMs: 1200,
+        const slam = defineAttack("slam", { strike: { kind: 'strike', name: 'strike', arc: 90, reach: 2, damage: 8 }, cooldownMs: 1200,
           beginningStance: overhead, release: { animation: "smash_strike" } });
         const brute = (name) => defineEntity({ canonicalName: name, components: { behavior: {
           initial: "approach", moveSpeed: 3,
@@ -812,7 +818,7 @@ fn a_hold_below_the_floor_warns_once_per_mod_load_across_archetypes() {
         globalThis.__postretroModManifest = defineMod({ name: "M", id: "m", version: "1",
           entities: [brute("brute"), brute("ogre")] });"#;
     let luau = r#"local overhead = defineStance("overhead", { animation = "smash_windup", holdMs = { 100, 900 } })
-        local slam = defineAttack("slam", { damage = 8, maxRange = 2, cooldownMs = 1200,
+        local slam = defineAttack("slam", { strike = { kind = 'strike', name = 'strike', arc = 90, reach = 2, damage = 8 }, cooldownMs = 1200,
           beginningStance = overhead, release = { animation = "smash_strike" } })
         local function brute(name)
           return defineEntity({ canonicalName = name, components = { behavior = {
@@ -862,9 +868,9 @@ fn an_unreached_rests_row_reading_an_unlisted_attack_drops_and_loads() {
     let capture = LogCapture::start();
     let js = r#"const overhead = defineStance("overhead", { animation: "smash_windup" });
         const coil = defineStance("coil", { animation: "swipe_windup" });
-        const slam = defineAttack("slam", { damage: 8, maxRange: 2, cooldownMs: 1200,
+        const slam = defineAttack("slam", { strike: { kind: 'strike', name: 'strike', arc: 90, reach: 2, damage: 8 }, cooldownMs: 1200,
           beginningStance: overhead, endingStance: coil, release: { animation: "smash_strike" } });
-        const sweep = defineAttack("sweep", { damage: 4, maxRange: 2, cooldownMs: 900,
+        const sweep = defineAttack("sweep", { strike: { kind: 'strike', name: 'strike', arc: 90, reach: 2, damage: 4 }, cooldownMs: 900,
           beginningStance: overhead, release: { animation: "swipe_strike" } });
         globalThis.__postretroModManifest = defineMod({ name: "M", id: "m", version: "1",
           entities: [defineEntity({ canonicalName: "brute", components: { behavior: {

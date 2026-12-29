@@ -887,6 +887,10 @@ mod tests {
     /// Forward command at the given monotonic client tick, dash optional.
     fn forward_command(client_tick: u32, dash_pressed: bool) -> InputCommand {
         InputCommand {
+            quick_button: postretro_net::wire::WireFireButtonState {
+                pressed: false,
+                active: false,
+            },
             teleport_yaw_stamp: 0.0,
             secondary_button: postretro_net::wire::WireFireButtonState {
                 pressed: false,

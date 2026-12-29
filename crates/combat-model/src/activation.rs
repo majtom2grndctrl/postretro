@@ -55,6 +55,7 @@ pub fn start_activation(
         due_tick: host_tick,
         charge: if program.charge.is_some() { 0.0 } else { 1.0 },
         mode: None,
+        strike: None,
     }
 }
 /// One call per fixed tick. Holds/jumps of movement time never change authored waits.
@@ -121,9 +122,17 @@ pub fn advance_activation(
         cursor.charge = bounded as f32 / timing.full_ticks as f32;
         cursor.phase = ActivationPhase::Executing;
         cursor.due_tick = host_tick;
+        if let Some(strike) = cursor.strike.as_mut() {
+            strike.base_tick = release.release_tick;
+        }
         result.execution_charge = Some(cursor.charge);
     }
     if host_tick.wrapping_sub(cursor.due_tick) >= 1 << 31 {
+        return result;
+    }
+    if cursor.phase == ActivationPhase::Swinging {
+        cursor.phase = ActivationPhase::Terminal;
+        result.terminal = Some(ActivationTermination::Completed);
         return result;
     }
     // Positive waits between authored shots limit advancement to one shot per tick.
@@ -145,7 +154,12 @@ pub fn advance_activation(
                     charge: cursor.charge,
                 });
                 cursor.ordinal += 1;
-                if usize::from(cursor.step) == program.steps.len() {
+                if let Some(live) = cursor.strike.map(|strike| strike.ticks.live_last)
+                    && live > 0
+                {
+                    cursor.phase = ActivationPhase::Swinging;
+                    cursor.due_tick = host_tick.wrapping_add(live);
+                } else if usize::from(cursor.step) == program.steps.len() {
                     cursor.phase = ActivationPhase::Terminal;
                     result.terminal = Some(ActivationTermination::Completed);
                 } else if let Some(ActivationStep::Wait { ticks }) =
@@ -327,6 +341,7 @@ mod tests {
                 }),
                 cancel: Some(token(5)),
                 initiation: None,
+                ..Default::default()
             },
         );
         assert_eq!(result.terminal, Some(ActivationTermination::Cancelled));

@@ -521,7 +521,7 @@ use postretro_net::state_slots::{
 
 use super::client::baseline_is_newer;
 use crate::netcode::command_queue::{MovementOwners, WeaponOwners};
-use crate::weapon::{ReplicatedWeaponProjection, SlotSample};
+use crate::weapon::{QuickMeleeProjection, ReplicatedWeaponProjection, SlotSample};
 use postretro_entities::EntityId;
 #[cfg(test)]
 use postretro_entities::components::health::HealthComponent;
@@ -999,8 +999,19 @@ impl ClientStateApply {
 
     /// The owner-private weapon values as last committed, each with the host
     /// wieldable slot it describes.
-    pub(crate) fn weapon_projection(&self) -> &ReplicatedWeaponProjection {
+    pub fn weapon_projection(&self) -> &ReplicatedWeaponProjection {
         &self.weapon_projection
+    }
+
+    /// Hold the newest snapshot's quick-melee record. It rides every snapshot
+    /// whole, so an absent one says the pawn has none for the hand its host sees.
+    pub(crate) fn hold_quick_melee(&mut self, record: Option<postretro_net::wire::WireQuickMelee>) {
+        self.weapon_projection.quick_melee = record.map(|record| QuickMeleeProjection {
+            instance: record.instance,
+            cooldown_ms: record.cooldown_ms,
+            overheated: record.overheated,
+            cell: record.cell,
+        });
     }
 
     /// Hold `projection` as last committed, without a snapshot. For other
@@ -2146,6 +2157,7 @@ mod tests {
             .set_component(
                 weapon,
                 WeaponComponent {
+                    struck: Default::default(),
                     mode_switch_hold_until: None,
                     primary_held_past_selection: false,
                     secondary_held_past_selection: false,
@@ -2165,6 +2177,7 @@ mod tests {
                     mode_switch_ms: 0,
                     descriptor_identity: "weapon.test".into(),
                     activation_clock: 0,
+                    swing: None,
                     last_activation_tick: None,
                     secondary_press_consumed: false,
                     activation_programs: Default::default(),
@@ -2192,6 +2205,8 @@ mod tests {
                     primary_press_held_over_gate: false,
                     secondary_press_held_over_gate: false,
                     release_held_over_gate: None,
+                    kept_press: None,
+                    finished_strike: None,
                     credit_source: "weapon.test".to_string(),
                     ammo: None,
                     magazine: 0,
@@ -2240,6 +2255,7 @@ mod tests {
             .set_component(
                 weapon,
                 WeaponComponent {
+                    struck: Default::default(),
                     mode_switch_hold_until: None,
                     primary_held_past_selection: false,
                     secondary_held_past_selection: false,
@@ -2259,6 +2275,7 @@ mod tests {
                     mode_switch_ms: 0,
                     descriptor_identity: "weapon.test".into(),
                     activation_clock: 0,
+                    swing: None,
                     last_activation_tick: None,
                     secondary_press_consumed: false,
                     activation_programs: Default::default(),
@@ -2286,6 +2303,8 @@ mod tests {
                     primary_press_held_over_gate: false,
                     secondary_press_held_over_gate: false,
                     release_held_over_gate: None,
+                    kept_press: None,
+                    finished_strike: None,
                     credit_source: "weapon.test.ammo".to_string(),
                     ammo: Some(WeaponAmmoTuning {
                         ammo_type: spec.ammo_type.to_string(),

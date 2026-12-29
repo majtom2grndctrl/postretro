@@ -41,6 +41,25 @@ pub(super) fn throwing_bolts(mut cast: Cast) -> Cast {
     cast
 }
 
+/// The first weapon is a blade long enough to reach the target from the start.
+fn striking(mut cast: Cast) -> Cast {
+    cast.edit(0, |_, weapon| {
+        let blade = serde_json::json!({
+            "damage": 5, "range": 20.0, "resolution": "melee",
+            "primary": { "trigger": "press", "recoveryMs": 0, "steps": [{
+                "kind": "strike", "name": "lunge", "arc": 60, "swingMs": 200,
+                "window": { "startMs": 0, "endMs": 60 },
+            }] },
+            "lowerMs": 0, "raiseMs": 0,
+        });
+        let blade: WeaponDescriptor = serde_json::from_value(blade).unwrap();
+        let damage_type = weapon.damage_type.take();
+        *weapon = blade.validate().unwrap();
+        weapon.damage_type = damage_type;
+    });
+    cast
+}
+
 /// What the target is, wherever a peer looks it up.
 fn body(enemy: bool) -> EntityTypeDescriptor {
     let (_, entities) = dev_mod_descriptors();
@@ -221,5 +240,25 @@ fn every_peer_has_each_pellets_own_way_however_late_it_hears() {
         } else {
             assert!(ticks_late < 1.0, "{peer}: {ticks_late}");
         }
+    }
+}
+
+#[test]
+fn a_strike_names_its_body_once_on_every_peer_even_one_the_host_removed_first() {
+    for removed_first in [false, true] {
+        let link = if removed_first {
+            delayed(100)
+        } else {
+            LinkConfig::perfect()
+        };
+        let mut watched = facing_a_body(striking(arms()), false, link);
+        watched.press(firing(), 1);
+        if removed_first {
+            watched.fixture.remove_target();
+        }
+        watched.idle(120);
+        let body = ImpactTarget::Body(BODY.into());
+        let case = format!("removed first {removed_first}");
+        assert_one_burst_each_on(&mut watched, &body, &case);
     }
 }

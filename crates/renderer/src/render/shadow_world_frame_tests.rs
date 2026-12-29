@@ -5,6 +5,7 @@ use super::shadow_world_draws::ShadowRegion;
 use super::{
     ClearColor, FrameScene, LevelGeometry, LevelGeometryShStorage, Renderer, ShSampleRegionSets,
 };
+use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
 use glam::{Mat4, Vec3};
 use postretro_level_format::cell_draw_index::{CellDrawIndexSection, Span};
 use postretro_level_format::surface_class::TextureSurface;
@@ -21,14 +22,7 @@ mod movers;
 const PORTAL: VisibilityPath = VisibilityPath::PrlPortal { walk_reach: 1 };
 
 fn renderer() -> Option<Renderer> {
-    match Renderer::new_offscreen(32, 32) {
-        Ok(renderer) => Some(renderer),
-        Err(error) if error.to_string().contains("requires a GPU adapter") => {
-            eprintln!("[ShadowWorldFrameProof] skipped: no adapter ({error:#})");
-            None
-        }
-        Err(error) => panic!("adapter present but renderer initialization failed: {error:#}"),
-    }
+    offscreen_renderer_or_skip("shadow world", 32, 32)
 }
 
 /// One unit-box cell per centre, one triangle per cell, cell-major indices.

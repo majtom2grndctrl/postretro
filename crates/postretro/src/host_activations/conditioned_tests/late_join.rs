@@ -166,7 +166,7 @@ impl Fixture {
         command.input_tick = tick;
 
         let pawn = self.local.borrow().local_player_movement_pawn();
-        let (accepted_switch, _) = crate::client_weapon::client_equip_tick(
+        let equip = crate::client_weapon::client_equip_tick(
             &self.local,
             &self.world,
             &self.zones,
@@ -177,7 +177,7 @@ impl Fixture {
             0.0,
             DT,
         );
-        if let Some(switch) = accepted_switch {
+        if let Some(switch) = equip.accepted_switch {
             self.declare_switch(SwitchDeclaration::accepted(switch), tick);
         }
         // Observed after this frame's declaration, as production's re-sync
@@ -203,7 +203,7 @@ impl Fixture {
         }
         self.send_input(tick, &command);
         self.host_tick();
-        accepted_switch.is_some() || resynced.is_some()
+        equip.accepted_switch.is_some() || resynced.is_some()
     }
 
     fn join_tick(&mut self, input: &mut JoinInput, tick: u32, press: Option<Action>) -> bool {

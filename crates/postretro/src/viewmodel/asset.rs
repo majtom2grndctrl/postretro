@@ -1,4 +1,4 @@
-// Which first-person model and authored placement the held weapon draws.
+// Which first-person model and authored placement each weapon in view draws.
 // See: context/lib/entity_model.md §Components
 
 use postretro_combat_model::TuningPayload;
@@ -9,7 +9,7 @@ use postretro_foundation::{WeaponPlacementDescriptor, resolve_weapon_placement};
 
 use crate::netcode::NetEndpoint;
 
-/// The first-person model one frame draws.
+/// A first-person model one frame draws.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct DrawnViewmodel<'a> {
     /// The entity whose raw id seeds the model's animation phase.
@@ -20,9 +20,24 @@ pub(crate) struct DrawnViewmodel<'a> {
     pub(crate) placement: WeaponPlacementDescriptor,
 }
 
-/// What this session draws for `local_pawn` this frame: a connected client
-/// takes its placement from the host, everyone else from local content.
-pub(crate) fn drawn_viewmodel<'a>(
+/// What this session draws for `local_pawn` this frame, the weapon in hand first. A
+/// connected client takes placements from the host, everyone else from local content.
+/// `quick` is the quick-melee weapon while the view draws it
+/// (`WeaponActions::swing_in_view`).
+pub(crate) fn drawn_viewmodels<'a>(
+    registry: &'a EntityRegistry,
+    local_pawn: EntityId,
+    content: &'a DataRegistry,
+    endpoint: Option<&'a NetEndpoint>,
+    quick: Option<EntityId>,
+) -> [Option<DrawnViewmodel<'a>>; 2] {
+    [
+        hand_viewmodel(registry, local_pawn, content, endpoint),
+        quick.and_then(|quick| quick_viewmodel(registry, quick, content, endpoint)),
+    ]
+}
+
+fn hand_viewmodel<'a>(
     registry: &'a EntityRegistry,
     local_pawn: EntityId,
     content: &'a DataRegistry,
@@ -42,6 +57,34 @@ pub(crate) fn drawn_viewmodel<'a>(
         ),
         _ => host_viewmodel(registry, local_pawn, content),
     }
+}
+
+/// The quick-melee weapon in its own placement, over the peer's own choice of model.
+fn quick_viewmodel<'a>(
+    registry: &'a EntityRegistry,
+    quick: EntityId,
+    content: &'a DataRegistry,
+    endpoint: Option<&NetEndpoint>,
+) -> Option<DrawnViewmodel<'a>> {
+    let weapon = weapon_archetype(registry, quick)?;
+    let (model, placement) = viewmodel_asset_for_archetype(weapon, &content.entities)?;
+    let placement = match endpoint {
+        Some(NetEndpoint::Client { tuning, .. }) => {
+            tuning.as_deref()?.placement_for_archetype(weapon)?.clone()
+        }
+        _ => resolve_weapon_placement(
+            content.default_weapon_placement.as_ref(),
+            None,
+            placement.as_ref(),
+            None,
+        ),
+    };
+    Some(DrawnViewmodel {
+        seed: quick,
+        weapon,
+        model,
+        placement,
+    })
 }
 
 /// What a host or single-player session draws: the active weapon, placed by

@@ -39,7 +39,7 @@ fn has_attack_turn_reads_the_previous_ticks_turns() {
                 vec![edge("lost", not(reads(BRAIN_HAS_ATTACK_TURN_INPUT)))],
             ),
         ],
-        vec![("slam", contact(1.0, 100_000.0))],
+        vec![("slam", blow(1.0, 60_000.0))],
     );
     let mut reg = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
@@ -88,8 +88,8 @@ fn attack_turn_held_names_one_attack() {
             ],
         )],
         vec![
-            ("rifle", contact(1.0, 100_000.0)),
-            ("slam", contact(1.0, 100_000.0)),
+            ("rifle", blow(1.0, 60_000.0)),
+            ("slam", blow(1.0, 60_000.0)),
         ],
     );
     let mut reg = EntityRegistry::new();
@@ -111,9 +111,9 @@ fn attack_turn_held_names_one_attack() {
 fn attack_turn_free_reads_target_and_own_turns() {
     let attacks = || {
         vec![
-            ("jab", contact(1.0, 100_000.0)),
-            ("slam", contact(1.0, 100_000.0)),
-            ("rifle", contact(1.0, 100_000.0)),
+            ("jab", blow(1.0, 60_000.0)),
+            ("slam", blow(1.0, 60_000.0)),
+            ("rifle", blow(1.0, 60_000.0)),
         ]
     };
     // No target: nothing is free.
@@ -188,15 +188,12 @@ fn attack_turn_free_leaves_out_the_readers_own_request() {
             ("slam_wait", vec![edge("jab_free", attack_turn_free("jab"))]),
             ("jab_wait", vec![edge("jab_free", attack_turn_free("jab"))]),
         ],
-        vec![
-            ("slam", contact(1.0, 100_000.0)),
-            ("jab", contact(1.0, 100_000.0)),
-        ],
+        vec![("slam", blow(1.0, 60_000.0)), ("jab", blow(1.0, 60_000.0))],
     );
     let mut reg = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
     spawn_player(&mut reg, player_spot());
-    let x = spawn_at(&mut reg, 0, &striker(100_000.0), "strike");
+    let x = spawn_at(&mut reg, 0, &striker(60_000.0), "strike");
     // The line forms first; the readers' guards start on the next tick.
     let b = spawn_at(&mut reg, 1, &graph, "slam_hold");
     let c = spawn_at(&mut reg, 2, &graph, "jab_hold");

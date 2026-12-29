@@ -1,5 +1,6 @@
-// Enemy clip clock: game-time clip time for the drawn animation state, the
-// clip-timed attack's once-per-entry moment, and `brain.animationDone`.
+// Enemy clip clock: game-time clip time for the drawn animation state, and
+// `brain.animationDone`. The moments a clip-timed attack fires at are in
+// `moments`.
 // See: context/lib/entity_model.md §7c (Clip-timed attacks; Stances and
 //      attacks, Release exit)
 
@@ -8,7 +9,6 @@ use std::sync::Arc;
 use postretro_entities::components::brain::{BrainComponent, ClipClock, ClipFacts, TravelVariant};
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::{EntityId, EntityRegistry};
-use postretro_foundation::ActionVerb;
 
 use super::graph_eval::animation_for_path;
 use super::{LocomotionIntent, launch, travel_variants};
@@ -16,14 +16,20 @@ use crate::agent_steering;
 use crate::scripting_systems::hit_zones::{HitZoneStore, instance_phase};
 
 mod flinch;
+mod moments;
 mod release;
+mod span;
 mod warnings;
 mod wield;
 pub(crate) use flinch::{flinch_due, flinch_ends_in_redraw, note_foreign_switch, settle_entry};
-use release::{
-    release_gate, release_passes, resolve_on_passes, resolve_release, whiff_unreached_passes,
+use moments::reached;
+use moments::timed_owner;
+pub(crate) use moments::{Moment, attack_to_come, seconds_to_moment, settle};
+pub(crate) use release::{
+    awaits_moment, is_release, moment_spent, rewind_release, spend_entry, strike_limit,
+    turn_is_spent, whiffed_release,
 };
-pub(crate) use release::{repeating_release_struck, rewind_release, strike_limit, whiffed_release};
+pub(crate) use span::moment_span_ms;
 pub(crate) use warnings::{clips_bound, warn_unclipped_moments};
 pub(crate) use wield::{WieldEvent, wield_event};
 
@@ -41,27 +47,6 @@ pub(super) struct ClipSource<'a> {
     pub(super) registry: &'a EntityRegistry,
     pub(super) clips: Option<&'a HitZoneStore>,
     pub(super) id: EntityId,
-}
-
-/// Whether the active path's attack may form a proposal this tick.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Moment {
-    /// No clip-timed attack on the path, or one its drawn clip cannot time
-    /// (the clip did not resolve or lacks the event) while this entry's moment
-    /// is unspent. The untimed rule: the attack may propose from its first
-    /// dwell tick. A stance release whose moment an earlier clip of this
-    /// entry timed reads [`Moment::Pending`] instead.
-    Untimed,
-    /// The moment falls on this tick and its once-per-entry latch was open.
-    Reached,
-    /// Before the moment, or this entry's one chance is spent.
-    Pending,
-}
-
-impl Moment {
-    pub(super) fn allows_proposal(self) -> bool {
-        !matches!(self, Moment::Pending)
-    }
 }
 
 /// The top of an enemy's compute tick, before any guard reads the clock.
@@ -180,176 +165,6 @@ pub(super) fn entered_animation_done(
     Some(read.is_none_or(|read| !read.looping && read.duration.is_none()))
 }
 
-/// The depth of the activity on the path whose own action fires at a clip
-/// event. Read from the path's activities, not the action a selector resolves
-/// this tick: a `move` selector resolving a position goal suppresses the action
-/// for that tick, and must neither close the latch on entry nor defer the
-/// moment past its tick. Only leaves author an action, so the deepest one owns
-/// the path's.
-fn timed_owner(brain: &BrainComponent) -> Option<usize> {
-    let (depth, action) = (0..brain.active_depth()).rev().find_map(|depth| {
-        brain
-            .activity_at_depth(depth)
-            .and_then(|(_, activity)| activity.action.as_ref())
-            .map(|action| (depth, action))
-    })?;
-    matches!(action, ActionVerb::Attack { at: Some(_), .. }).then_some(depth)
-}
-
-/// The Attack block's clip work, after transitions and heading: the moment
-/// latch opens on its activity's entry; a knockback launch closes it; the
-/// clock restarts when the drawn state changed; then the moment is read, and
-/// reaching it spends the latch whether or not this tick's gates pass or a
-/// selector resolves the action.
-pub(super) fn settle(
-    brain: &mut BrainComponent,
-    source: &ClipSource<'_>,
-    entry_depth: Option<usize>,
-    travel_variant: TravelVariant,
-) -> Moment {
-    let owner = timed_owner(brain);
-    let clock = &mut brain.clip_clock;
-    match (entry_depth, owner) {
-        (Some(entry), Some(owner)) if entry <= owner => {
-            clock.moment_open = true;
-            clock.moment_timed = false;
-        }
-        (Some(_), None) => {
-            clock.moment_open = false;
-            clock.moment_timed = false;
-        }
-        _ => {}
-    }
-    // Whatever clip shows, a launched swing never connects, including one
-    // entered mid-air after drag spent the knockback.
-    if launch::launched(&brain.launch) {
-        brain.clip_clock.moment_open = false;
-    }
-    sync_drawn_state(brain, source, travel_variant);
-    let gate = release_gate(brain);
-    let passes = gate.map_or(1, |depth| release_passes(brain, depth));
-    if gate.is_some() && brain.clip_clock.release_cut_short {
-        // Its rows open on the next decide. Until then a release whose clip
-        // times no moment would begin its attack over again.
-        return Moment::Pending;
-    }
-
-    let Some(owner) = owner else {
-        // No moment: the release lasts its passes of its clip.
-        if gate.is_some() {
-            resolve_on_passes(&mut brain.clip_clock, passes);
-        }
-        return Moment::Untimed;
-    };
-    let timing = event_timing(brain, source, owner);
-    let defaulted = brain
-        .activity_at_depth(owner)
-        .and_then(|(_, activity)| activity.action.as_ref())
-        .is_some_and(|action| {
-            matches!(
-                action,
-                ActionVerb::Attack {
-                    at_default: true,
-                    ..
-                }
-            )
-        });
-    let gated = gate == Some(owner);
-    let clock = &mut brain.clip_clock;
-    let Some((event, facts)) = timing else {
-        if gated && clock.moment_timed {
-            // A release's moment an earlier clip of this entry timed (or one
-            // resolved on its entry tick) stays pending on a later clip that
-            // cannot time it, such as a travel variant's lacking the event:
-            // it never fires mid-swing as without `at`. Unreached within its
-            // summed pass of the clip, it whiffs.
-            whiff_unreached_passes(clock, passes);
-            resolve_release(clock, passes);
-            return Moment::Pending;
-        }
-        // A clip that cannot time the moment fires as without `at`, unless
-        // this entry already spent a moment a clip timed.
-        let moment = if clock.moment_timed && !clock.moment_open {
-            Moment::Pending
-        } else {
-            Moment::Untimed
-        };
-        if gated && defaulted {
-            // A defaulted `hit` the clip lacks is no moment at all: the
-            // attack fires on its first passing tick, once, while the
-            // release lasts its passes of the clip.
-            resolve_on_passes(clock, passes);
-        } else if gated {
-            // A named moment its clip cannot time resolves on this, the
-            // release's entry tick, for every pass: the attack fires now if
-            // its gates pass, and nothing fires later in the entry.
-            clock.moment_timed = true;
-            clock.moment_open = false;
-            clock.release_moments = passes;
-            resolve_release(clock, passes);
-        }
-        return moment;
-    };
-    if clock.redraw {
-        // The clock holds its old clip time until the redraw restarts it, so
-        // no moment is reached on it and the latch stays as it is.
-        return Moment::Pending;
-    }
-    clock.moment_timed = true;
-    let moment =
-        if clock.moment_open && reached(clock.previous_time, clock.time, f64::from(event), facts) {
-            clock.moment_open = false;
-            Moment::Reached
-        } else {
-            Moment::Pending
-        };
-    if gated {
-        // A repeating release reopens its latch for the next pass's moment.
-        if moment == Moment::Reached {
-            clock.release_moments += 1;
-            clock.moment_open = clock.release_moments < passes;
-        }
-        whiff_unreached_passes(clock, passes);
-        resolve_release(clock, passes);
-    }
-    moment
-}
-
-/// Game seconds from now until the path's clip moment, read after [`settle`]:
-/// it falls on the first later tick whose clip time, advancing at the drawn
-/// rate, reaches it (the window [`reached`] tests). `None` once this entry's
-/// moment is spent, while a redraw is pending, or when the drawn clip cannot
-/// time it. A `leap` arrives by it.
-pub(super) fn seconds_to_moment(brain: &BrainComponent, source: &ClipSource<'_>) -> Option<f32> {
-    let clock = &brain.clip_clock;
-    if !clock.moment_open || clock.redraw {
-        return None;
-    }
-    let (event, facts) = event_timing(brain, source, timed_owner(brain)?)?;
-    let state = clock.state.as_deref()?;
-    // The rate the clock advances at: the mesh's drawn rate once it draws
-    // the tracked state (`begin_tick`), else 1.
-    let rate = source
-        .registry
-        .get_component::<MeshComponent>(source.id)
-        .ok()
-        .and_then(|mesh| mesh.animation.as_ref())
-        .filter(|animation| animation.current_state == state)
-        .map_or(1.0, |animation| f64::from(animation.drawn_rate()));
-    if rate <= 0.0 {
-        return None;
-    }
-    let now = clock.time + CLIP_TIME_SLACK;
-    let event = f64::from(event);
-    let duration = f64::from(facts.duration);
-    let pass = if facts.looping && duration > 0.0 {
-        event + (((now - event) / duration).floor() + 1.0) * duration
-    } else {
-        event
-    };
-    Some(((pass - now) / rate).max(0.0) as f32)
-}
-
 /// The brain's own draw put the tracked state on the mesh from its clip's start
 /// (over a flinch, the launch's airborne clip or a fresh mesh, or where an
 /// earlier draw had failed). The drawn clip starts over, so clip time does too, as
@@ -361,41 +176,6 @@ pub(super) fn redrawn(clock: &mut ClipClock, id: EntityId) {
     let facts = clock.clip;
     restart(clock, id, facts);
     clock.late_restart = true;
-}
-
-/// The owner's event time in the drawn state's resolved clip, with the clip's
-/// facts. `None` when the clip did not resolve or lacks the event.
-fn event_timing(
-    brain: &BrainComponent,
-    source: &ClipSource<'_>,
-    owner: usize,
-) -> Option<(f32, ClipFacts)> {
-    let (_, activity) = brain.activity_at_depth(owner)?;
-    let Some(ActionVerb::Attack {
-        at: Some(event), ..
-    }) = activity.action.as_ref()
-    else {
-        return None;
-    };
-    let read = read_clip(
-        source,
-        brain.clip_clock.state.as_deref()?,
-        Some(event.as_str()),
-    )?;
-    Some((read.event?, read.facts()?))
-}
-
-/// Whether a moment at `event` seconds falls in this tick's window. A loop
-/// tests the first pass after the window opens; clip time never wraps.
-fn reached(previous: f64, time: f64, event: f64, facts: ClipFacts) -> bool {
-    let (open, close) = (previous + CLIP_TIME_SLACK, time + CLIP_TIME_SLACK);
-    let duration = f64::from(facts.duration);
-    let pass = if facts.looping && duration > 0.0 {
-        event + (((open - event) / duration).floor() + 1.0) * duration
-    } else {
-        event
-    };
-    open < pass && pass <= close
 }
 
 /// Track the drawn state: the path's animation state with the travel variant
@@ -482,8 +262,8 @@ fn drawn_state<'b>(
     source: &ClipSource<'_>,
     wanted: TravelVariant,
 ) -> Option<(&'b str, TravelVariant)> {
-    // The stride apply reads: steering velocity alone, behind the aggro gate.
-    let moving = brain.aggro_armed
+    // The stride apply reads: steering velocity alone, while the brain acts.
+    let moving = brain.acts()
         && agent_steering::path_state(source.registry, source.id)
             .is_some_and(|path| LocomotionIntent::from_velocity(path.steering_velocity()).moving);
     let base = animation_for_path(brain, moving)?;
@@ -548,41 +328,4 @@ fn read_clip(source: &ClipSource<'_>, state: &str, event: Option<&str>) -> Optio
 
 fn clip_facts(source: &ClipSource<'_>, state: &str) -> Option<ClipFacts> {
     read_clip(source, state, None).and_then(ClipRead::facts)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // A loop played at a fixed 2.5× (`playbackRate`) advances clip time by
-    // `dt × 2.5` per tick, and every pass of its moment falls in exactly one
-    // tick's window: once per pass, never skipped or doubled.
-    #[test]
-    fn a_loop_at_two_and_a_half_times_reaches_its_moment_once_per_pass() {
-        const DT: f64 = 1.0 / 60.0;
-        const RATE: f64 = 2.5;
-        let facts = ClipFacts {
-            duration: 0.8,
-            looping: true,
-            zero_phase: false,
-        };
-        let ticks = 600; // 10 s of game time: 25 s of clip time.
-        let mut time = 0.0f64;
-        let mut reached_ticks = Vec::new();
-        for tick in 0..ticks {
-            let previous = time;
-            time += DT * RATE;
-            if reached(previous, time, 0.4, facts) {
-                reached_ticks.push(tick);
-            }
-        }
-        // Passes at 0.4, 1.2, … 24.4 s of clip time: 31 of them.
-        assert_eq!(reached_ticks.len(), 31, "{reached_ticks:?}");
-        assert!(
-            reached_ticks
-                .windows(2)
-                .all(|pair| (19..=20).contains(&(pair[1] - pair[0]))),
-            "one pass per 0.32 s of game time: {reached_ticks:?}"
-        );
-    }
 }

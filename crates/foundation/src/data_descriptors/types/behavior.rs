@@ -80,23 +80,24 @@ impl MotionVerb {
 /// What an activity does besides moving. An attack name resolves against the
 /// root graph's `attacks` map, including from nested layers.
 ///
-/// Authored as exactly one of `{ attack: NAME, at?: EVENT }` and
+/// Authored as exactly one of `{ attack: NAME, at?: EVENT | EVENTS }` and
 /// `{ wield: WEAPON, at?: EVENT }`; unknown keys reject. Stance lowering may
 /// add `atDefault: true` only to an attack; authors never write that marker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "RawActionVerb", into = "RawActionVerb")]
 pub enum ActionVerb {
-    /// Fire the attack `name`. `at` names a clip event: the attack fires on
-    /// the tick the activity's clip reaches it, once per entry, instead of on
-    /// entry. Only an activity's own action may carry it, and it implies the
-    /// attack's turn mark (`entity_model.md` §7c, Clip-timed attacks).
+    /// Fire the attack `name`. `at` names one clip event or several: the attack
+    /// fires on the tick the activity's clip reaches each, once per entry,
+    /// instead of on entry. Only an activity's own action may carry it, and it
+    /// implies the attack's turn mark (`entity_model.md` §7c, Clip-timed
+    /// attacks).
     ///
     /// `at_default` marks an `at` that stance lowering filled in (a release's
     /// omitted `at` defaults to `hit`): a clip without the event binds
     /// silently and fires as without `at` (Stances and attacks, Release exit).
     Attack {
         name: String,
-        at: Option<String>,
+        at: Option<ClipMoments>,
         at_default: bool,
     },
     /// Switch to a carried weapon; absent `at` uses the default swap event.
@@ -121,7 +122,7 @@ impl ActionVerb {
     pub fn attack_at(name: &str, event: &str) -> ActionVerb {
         ActionVerb::Attack {
             name: name.to_string(),
-            at: Some(event.to_string()),
+            at: Some(event.into()),
             at_default: false,
         }
     }
@@ -158,7 +159,7 @@ struct RawActionVerb {
     )]
     wield: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    at: Option<String>,
+    at: Option<ClipMoments>,
     #[serde(
         default,
         rename = "atDefault",
@@ -190,7 +191,10 @@ impl TryFrom<RawActionVerb> for ActionVerb {
                 at: raw.at,
                 at_default: raw.at_default.unwrap_or(false),
             }),
-            (None, Some(name)) if raw.at_default.is_none() => Ok(Self::Wield { name, at: raw.at }),
+            (None, Some(name)) if raw.at_default.is_none() => Ok(Self::Wield {
+                name,
+                at: raw.at.map(ClipMoments::only).transpose()?,
+            }),
             (None, Some(_)) => Err("`atDefault` belongs only to an attack action".into()),
             _ => Err("an action must name exactly one of `attack` or `wield`".into()),
         }
@@ -213,69 +217,10 @@ impl From<ActionVerb> for RawActionVerb {
             ActionVerb::Wield { name, at } => Self {
                 attack: None,
                 wield: Some(name),
-                at,
+                at: at.as_deref().map(ClipMoments::from),
                 at_default: None,
             },
         }
-    }
-}
-
-/// Tuning consumed by a named [`ActionVerb::Attack`] entry.
-///
-/// Contact attacks retain their inline combat stats. Weapon attacks instead
-/// name a canonical weapon descriptor and leave those stats absent until the
-/// runtime resolves them into derived evaluator state.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct AttackParams {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub weapon: Option<String>,
-    /// The attack mode a weapon attack fires, by name; its weapon's default
-    /// mode when omitted.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mode: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub damage: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_range: Option<f32>,
-    /// A contact attack's queue distance: how far out a row into it waits in
-    /// line and requests its turn. At least `max_range`, which stays the hit
-    /// distance; omitted, the queue distance is `max_range`. It moves no
-    /// combat slot: `engagement_radius` and `standoff_distance` still default
-    /// from `max_range`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub queue_range: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cooldown_ms: Option<f32>,
-    #[serde(default)]
-    pub engagement_radius: Option<f32>,
-    #[serde(default)]
-    pub standoff_distance: Option<f32>,
-    /// Presentation-only sound key played at the enemy when this attack fires.
-    /// A weapon attack plays it as well as the weapon's own sounds.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sound: Option<String>,
-    /// A contact attack's damage type. A weapon attack takes its weapon's,
-    /// so naming one beside `weapon` rejects load.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub damage_type: Option<crate::AuthoredHandle>,
-    /// The attack tokens this attack draws, each a handle or
-    /// `token.with({ cost })`. `None` draws `defaultToken`; an empty list
-    /// opts out of the attack budget.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "crate::attack_budget::deserialize_draws"
-    )]
-    pub draws: Option<Vec<crate::attack_budget::TokenDraw>>,
-}
-
-impl AttackParams {
-    /// How far out a queued row into this attack waits in line and requests
-    /// its turn: `queue_range`, else `max_range`. `None` for a weapon attack,
-    /// which queues at any distance.
-    pub fn queue_distance(&self) -> Option<f32> {
-        self.queue_range.or(self.max_range)
     }
 }
 
@@ -348,6 +293,8 @@ where
 
 mod activity_motion;
 mod attack_turn_marks;
+mod attacks;
+mod clip_moments;
 mod clip_timed_actions;
 mod recursive;
 mod staggered_attacks;
@@ -356,6 +303,8 @@ pub mod stance_defaults;
 pub use activity_motion::{
     COMBAT_RING_STEP_DEG, DEFAULT_REPOSITION_ARC_DEG, FacingPolicy, RepositionParams,
 };
+pub use attacks::{AttackParams, built_in_weapon_name};
+pub use clip_moments::{ClipMoments, MAX_CLIP_MOMENTS};
 pub use recursive::*;
 pub use staggered_attacks::attack_inside_staggered;
 

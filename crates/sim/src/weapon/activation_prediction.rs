@@ -3,7 +3,10 @@
 use super::execution::{
     ActivationCommand, WeaponActivationAdvance, advance_weapon_activation_with_shell_preemption,
 };
-use postretro_combat_model::activation::{ActivationAdvance, advance_activation, start_activation};
+use super::starts::StartPermission;
+use postretro_combat_model::activation::{
+    ActivationAdvance, ActivationTermination, advance_activation, start_activation,
+};
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_foundation::{ActivationInput, ActivationPhase, ActivationProgram, ActivationToken};
@@ -41,11 +44,10 @@ impl ClientActivationTiming {
             return ActivationAdvance::default();
         };
         let result = advance_activation(&mut cursor, program, tick, true, input);
-        *state = match cursor.phase {
-            ActivationPhase::Charging => WieldableState::Charging(cursor),
-            ActivationPhase::Executing => WieldableState::Executing(cursor),
-            ActivationPhase::Terminal => WieldableState::Idle,
-        };
+        *state = WieldableState::after_advance(
+            cursor,
+            result.terminal == Some(ActivationTermination::Completed),
+        );
         result
     }
     pub fn cancel(&mut self, state: &mut WieldableState, token: ActivationToken) {
@@ -71,7 +73,7 @@ pub fn advance_predicted_weapon_tick(
         command,
         reload,
         dt_ms,
-        allow_start,
+        StartPermission::open_if(allow_start),
         true,
     )
 }
@@ -83,7 +85,7 @@ pub fn advance_predicted_weapon_tick_with_reload_gate(
     command: ActivationCommand,
     reload: bool,
     dt_ms: f32,
-    allow_start: bool,
+    permission: StartPermission,
     reload_allowed: bool,
 ) -> WeaponActivationAdvance {
     let fresh_reload = reload && !weapon.reload_press_consumed && reload_allowed;
@@ -94,7 +96,11 @@ pub fn advance_predicted_weapon_tick_with_reload_gate(
         command,
         dt_ms,
         true,
-        allow_start && !fresh_reload,
+        if fresh_reload {
+            StartPermission::Refused
+        } else {
+            permission
+        },
         true,
         true,
         |weapon| {
@@ -102,10 +108,7 @@ pub fn advance_predicted_weapon_tick_with_reload_gate(
         },
     );
     if let Some(token) = cancelled {
-        result.terminal = Some((
-            token,
-            postretro_combat_model::activation::ActivationTermination::Cancelled,
-        ));
+        result.terminal = Some((token, ActivationTermination::Cancelled));
     }
     result
 }

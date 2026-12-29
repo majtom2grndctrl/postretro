@@ -53,7 +53,7 @@ fn setup(
             "draw":{"animation":"draw","motion":"hold","action":{"wield":"pistol"}},
             "shot":{"animation":"fire","motion":"hold","action":{"attack":"shot"}}},
         "transitions":{},"attacks":{"shot":{"weapon":"rifle"},"cannonShot":{"weapon":"cannon"},
-            "contact":{"damage":2,"maxRange":2}}}))
+            "claw":{"strike": { "name": "strike", "arc": 90, "reach": 2, "damage": 2 }}}}))
         .unwrap();
     let mut rig = descriptor("guard");
     rig.behavior = Some(std::sync::Arc::new(graph.clone()));
@@ -141,7 +141,7 @@ fn npc_equipment_guards_read_canonical_carried_hand_and_builtin_not_attack_list(
     assert!(!bound.can_enter_wield("cannon"));
     assert!(!bound.can_enter_wield("missing"));
     assert!(
-        bound.attack_available("contact")
+        bound.attack_available("claw")
             && bound.attack_available("shot")
             && bound.attack_available("cannonShot")
     );

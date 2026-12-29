@@ -225,6 +225,7 @@ fn glow_in_hand(watched: &mut Watched, glow: &mut ModelGlow) -> f32 {
         endpoint: None,
         npc_weapons: AiRuntime::new().weapons(),
         suppressed: None,
+        quick: None,
         shots: FrameShots {
             observed: &cues,
             ..Default::default()

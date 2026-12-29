@@ -502,6 +502,10 @@ mod tests {
 
     fn forward_command(client_tick: u32, dash_pressed: bool) -> InputCommand {
         InputCommand {
+            quick_button: postretro_net::wire::WireFireButtonState {
+                pressed: false,
+                active: false,
+            },
             teleport_yaw_stamp: 0.0,
             secondary_button: postretro_net::wire::WireFireButtonState {
                 pressed: false,
@@ -532,6 +536,10 @@ mod tests {
 
     fn neutral_command(client_tick: u32) -> InputCommand {
         InputCommand {
+            quick_button: postretro_net::wire::WireFireButtonState {
+                pressed: false,
+                active: false,
+            },
             teleport_yaw_stamp: 0.0,
             secondary_button: postretro_net::wire::WireFireButtonState {
                 pressed: false,

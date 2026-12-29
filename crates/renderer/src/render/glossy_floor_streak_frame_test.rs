@@ -9,6 +9,7 @@
 // confidence is the same bits either way.
 // See: context/lib/testing_guide.md · context/lib/rendering_pipeline.md §7.3a (Glossy world faces, Floors)
 
+use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
 use glam::{UVec2, Vec2, Vec3, Vec3Swizzles, Vec4Swizzles};
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 use postretro_render_cpu::fluid_surface::reflection_style::FluidReflectionStyle;
@@ -165,17 +166,9 @@ fn variants() -> String {
 
 /// A renderer at [`SCENE`]² with bloom off, or `None` without an adapter.
 fn renderer() -> Option<Renderer> {
-    match Renderer::new_offscreen(SCENE, SCENE) {
-        Ok(mut renderer) => {
-            renderer.full_mut().bloom.set_enabled(false);
-            Some(renderer)
-        }
-        Err(error) if error.to_string().contains("requires a GPU adapter") => {
-            eprintln!("[GlossyFloorStreak] skipped: no adapter ({error:#})");
-            None
-        }
-        Err(error) => panic!("adapter present but renderer initialization failed: {error:#}"),
-    }
+    let mut renderer = offscreen_renderer_or_skip("glossy floor streak", SCENE, SCENE)?;
+    renderer.full_mut().bloom.set_enabled(false);
+    Some(renderer)
 }
 
 /// One frame's floor layer through `view`, by the variant `entry` or, with

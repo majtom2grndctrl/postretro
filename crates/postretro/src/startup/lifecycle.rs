@@ -136,6 +136,9 @@ mod lifecycle_sprite_collections;
 #[path = "lifecycle_streaming_window_tests.rs"]
 mod lifecycle_streaming_window_tests;
 #[cfg(test)]
+#[path = "lifecycle_strike_timing_tests.rs"]
+mod lifecycle_strike_timing_tests;
+#[cfg(test)]
 #[path = "lifecycle_surface_report_tests.rs"]
 mod lifecycle_surface_report_tests;
 #[path = "lifecycle_swap.rs"]

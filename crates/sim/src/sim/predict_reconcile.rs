@@ -47,6 +47,7 @@ pub(crate) struct PrototypeCommand {
 impl PrototypeCommand {
     fn to_sim_command(self) -> SimCommand {
         SimCommand {
+            quick_button: Default::default(),
             attack_mode_selector: Default::default(),
             attack_mode_press: None,
             assist_held: false,

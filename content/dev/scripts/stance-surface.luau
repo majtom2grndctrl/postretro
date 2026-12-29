@@ -20,11 +20,16 @@ local overhead = defineStance("overhead", {
 local coil = defineStance("coil", { animation = "swipe_windup" })
 local bellow = defineStance("bellow", { animation = "roar" })
 
--- Strikes. Two begin in `overhead`: same pose, different hit.
+-- Strikes: what each attack's swing reaches, and what it does.
+local slamStrike = defineStrike("slamStrike", { arc = 140, reach = 3.5, damage = 14 })
+local sweepStrike = defineStrike("sweepStrike", { arc = 180, reach = 3.5, damage = 8 })
+local lungeStrike = defineStrike("lungeStrike", { arc = 60, reach = 3.5, damage = 10 })
+local chargeStrike = defineStrike("chargeStrike", { arc = 120, reach = 2.5, damage = 18 })
+
+-- Attacks. Two begin in `overhead`: same pose, different hit.
 local slam = defineAttack("slam", {
   draws = { AttackTokens.melee:with({ cost = 2 }), AttackTokens.heavy },
-  damage = 14,
-  maxRange = 3.5,
+  strike = slamStrike,
   cooldownMs = 1800,
   beginningStance = overhead,
   endingStance = coil,
@@ -32,24 +37,23 @@ local slam = defineAttack("slam", {
 })
 local sweep = defineAttack("sweep", {
   draws = { AttackTokens.melee },
-  damage = 8,
-  maxRange = 3.5,
+  strike = sweepStrike,
   cooldownMs = 1200,
   beginningStance = overhead,
   release = { animation = "swipe_strike" },
 })
 local lunge = defineAttack("lunge", {
   draws = { AttackTokens.melee },
-  damage = 10,
-  maxRange = 3.5,
+  strike = lungeStrike,
   cooldownMs = 1500,
   beginningStance = coil,
   release = { animation = "swipe_strike", at = "hit" },
 })
 local charge = defineAttack("charge", {
   draws = { AttackTokens.heavy },
-  damage = 18,
-  maxRange = 12,
+  strike = chargeStrike,
+  queueRange = 12,
+  standoffDistance = 1.5,
   cooldownMs = 4000,
   beginningStance = bellow,
   release = { animation = "run", motion = "chaseTarget", speed = 2, ms = 1500, at = false },

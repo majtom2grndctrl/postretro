@@ -44,6 +44,7 @@ fn baseline(network_id: u32, baseline_id: u32, components: Vec<ComponentPayload>
         rays_pass: false,
         takes_up_space: None,
         weapon_action: None,
+        weapon_mode: 0,
         components,
     }
 }
@@ -65,6 +66,7 @@ fn delta(network_id: u32, baseline_ref: u32, components: Vec<ComponentPayload>) 
         rays_pass: false,
         takes_up_space: None,
         weapon_action: None,
+        weapon_mode: 0,
     }
 }
 

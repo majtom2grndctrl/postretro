@@ -1,6 +1,7 @@
 // A mode-only projectile makes a hitscan descriptor fireable yet immediately removable.
 // See: context/lib/boot_sequence.md §6 · context/lib/entity_model.md §7c
 use super::*;
+use postretro_entities::components::health::Hitbox;
 
 #[derive(Clone, Copy)]
 struct CombatSpec {
@@ -83,7 +84,7 @@ const added=defineEquipment('added',{{weapons:[rifle,cannon]}});
 const pistolShot=defineAttack('pistolShot',{{weapon:pistol,mode:bolt}});
 const rifleShot=defineAttack('rifleShot',{{weapon:rifle,mode:bolt}});
 const cannonShot=defineAttack('cannonShot',{{weapon:cannon,mode:bolt}});
-const jab=defineAttack('jab',{{damage:0.01,maxRange:100,cooldownMs:100}});
+const jab=defineAttack('jab',{{strike:defineStrike('jab',{{arc:360,reach:100,damage:0.01}}),cooldownMs:100}});
 const grunt=defineEntity({{canonicalName:'grunt',components:{{health:{{max:100}},{equipment}
 mesh:{{model:'{EXO_RIG}',animations:{{idle:{{clip:'idle',loop:true}},draw:{{clip:'draw'}}}},defaultState:'idle',mounts:[
 {{item:rifle,attachments:{{hand_r:'{RIFLE_EXO}'}},holstered:{{back:'{SLING}'}}}},
@@ -91,7 +92,7 @@ mesh:{{model:'{EXO_RIG}',animations:{{idle:{{clip:'idle',loop:true}},draw:{{clip
 behavior:{{initial:'idle',moveSpeed:1,activities:{{idle:{{animation:'idle',motion:'hold'}},{pistol_activity}{draw_activities}
 rifleShot:{{animation:'idle',motion:'hold',action:{{attack:rifleShot}}}},
 cannonShot:{{animation:'idle',motion:'hold',action:{{attack:cannonShot}}}},jab:{{animation:'idle',motion:'hold',action:{{attack:jab}}}}}},
-transitions:{{idle:[{draw_rows}{pistol_row}{{to:'rifleShot',when:state('gun').gt(0)}},{{to:'jab',when:state('contact').gt(0)}},{{to:'cannonShot'}}],
+transitions:{{idle:[{draw_rows}{pistol_row}{{to:'rifleShot',when:state('gun').gt(0)}},{{to:'jab',when:state('jabs').gt(0)}},{{to:'cannonShot'}}],
 {pistol_transition}{draw_transitions}rifleShot:[{{to:'idle'}}],cannonShot:[{{to:'idle'}}],jab:[{{to:'idle'}}]}}}}
 }}}});
 globalThis.__postretroModManifest=defineMod({{name:'Equipment reload combat',id:'equipment_reload_combat',version:'1',entities:[rifle,{pistol_registration}cannon,grunt]}});
@@ -272,22 +273,30 @@ impl ReloadSession {
         for projectile in projectiles {
             self.sim.net.host.despawn(projectile).unwrap();
         }
-        let health = self
+        let mut pawn_health = self
             .sim
             .net
             .host
             .get_component::<HealthComponent>(self.sim.pawn)
             .unwrap()
-            .current;
-        self.state(id, "contact", 1.0);
+            .clone();
+        let health = pawn_health.current;
+        // A body the jab can touch.
+        pawn_health.hitbox = Some(Hitbox {
+            half_extents: Vec3::new(0.3, 0.9, 0.3),
+            offset: Vec3::ZERO,
+        });
+        self.sim
+            .net
+            .host
+            .set_component(self.sim.pawn, pawn_health)
+            .unwrap();
+        self.state(id, "jabs", 1.0);
         let mut hit = false;
         let mut jab = false;
         for _ in 0..20 {
             self.sim.step(false, false, None);
-            assert!(
-                self.sim.shots.is_empty(),
-                "only contact attacks run in this phase"
-            );
+            assert!(self.sim.shots.is_empty(), "only the jab runs in this phase");
             jab |= self
                 .sim
                 .net
@@ -307,7 +316,7 @@ impl ReloadSession {
         }
         assert!(
             jab && hit,
-            "surviving contact activity actually lands with no in-flight projectile"
+            "the surviving jab actually lands with no in-flight projectile"
         );
     }
 }

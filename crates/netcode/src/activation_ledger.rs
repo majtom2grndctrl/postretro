@@ -1,6 +1,7 @@
 //! Owner-scoped activation settlement independent of movement-command progress.
 use postretro_foundation::{
-    ActivationId, ActivationProgram, ActivationStep, ActivationToken, ShotId,
+    ActivatedWeapon, ActivationId, ActivationLane, ActivationProgram, ActivationStep,
+    ActivationToken, ShotId,
 };
 use std::collections::{HashMap, VecDeque};
 
@@ -13,6 +14,45 @@ pub enum OrdinalStatus {
     Authorized,
     Rejected,
 }
+
+/// At most one token for each of a pawn's two weapons, such as what each runs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WeaponTokens([Option<ActivationToken>; ActivatedWeapon::COUNT]);
+
+impl WeaponTokens {
+    pub fn on(self, weapon: ActivatedWeapon) -> Option<ActivationToken> {
+        self.0[weapon.index()]
+    }
+
+    pub fn iter(self) -> impl Iterator<Item = ActivationToken> {
+        self.0.into_iter().flatten()
+    }
+
+    pub fn contains(self, token: ActivationToken) -> bool {
+        self.on(token.lane.weapon()) == Some(token)
+    }
+
+    pub fn filter(self, keep: impl Fn(ActivationToken) -> bool) -> Self {
+        Self(self.0.map(|token| token.filter(|&token| keep(token))))
+    }
+}
+
+impl FromIterator<ActivationToken> for WeaponTokens {
+    fn from_iter<I: IntoIterator<Item = ActivationToken>>(tokens: I) -> Self {
+        let mut held = Self::default();
+        for token in tokens {
+            held.0[token.lane.weapon().index()] = Some(token);
+        }
+        held
+    }
+}
+
+impl From<Option<ActivationToken>> for WeaponTokens {
+    fn from(token: Option<ActivationToken>) -> Self {
+        token.into_iter().collect()
+    }
+}
+
 #[derive(Debug, Clone)]
 struct LiveActivation {
     id: ActivationId,
@@ -29,9 +69,23 @@ struct TerminalActivation {
 }
 #[derive(Debug, Default)]
 struct ClientLedger {
-    live: Option<LiveActivation>,
+    /// One execution for each of the pawn's weapons. What may run beside what
+    /// is the pawn gate's to say, which every start passes in the machine.
+    live: [Option<LiveActivation>; ActivatedWeapon::COUNT],
     terminal: VecDeque<TerminalActivation>,
-    settled_start: Option<u32>,
+    /// The newest settled start of each lane.
+    settled_start: [Option<u32>; ActivationLane::COUNT],
+}
+impl ClientLedger {
+    fn live(&self, id: ActivationId) -> Option<&LiveActivation> {
+        self.live[id.token.lane.weapon().index()]
+            .as_ref()
+            .filter(|live| live.id == id)
+    }
+    fn is_settled(&self, token: ActivationToken) -> bool {
+        self.settled_start[token.lane.index()]
+            .is_some_and(|watermark| tick_le(token.start_tick, watermark))
+    }
 }
 #[derive(Debug, Default)]
 pub struct HostActivationLedger {
@@ -42,25 +96,34 @@ impl HostActivationLedger {
     /// shot. Only its successful initiation subsequently creates a live record.
     pub fn can_accept(&self, client: u64, id: ActivationId, tick: u32) -> bool {
         self.clients.get(&client).is_none_or(|state| {
-            state.live.is_none()
+            state.live[id.token.lane.weapon().index()].is_none()
                 && !state.terminal.iter().any(|record| {
                     record.live.id == id
                         && tick.wrapping_sub(record.terminated_tick) < RETENTION_TICKS
                 })
-                && !state
-                    .settled_start
-                    .is_some_and(|watermark| tick_le(id.token.start_tick, watermark))
+                && !state.is_settled(id.token)
         })
     }
 
-    /// The one instance owned by this client's current execution. Terminal
-    /// bindings are deliberately excluded from command routing.
+    /// The one instance owned by this client's current execution on `weapon`.
+    /// Terminal bindings are deliberately excluded from command routing.
     pub fn live_binding(
         &self,
         client: u64,
+        weapon: ActivatedWeapon,
     ) -> Option<(ActivationId, postretro_entities::EntityId)> {
-        let live = self.clients.get(&client)?.live.as_ref()?;
+        let live = self.clients.get(&client)?.live[weapon.index()].as_ref()?;
         Some((live.id, live.weapon?))
+    }
+
+    /// Every execution this client has live.
+    pub fn live(&self, client: u64) -> WeaponTokens {
+        self.clients
+            .get(&client)
+            .into_iter()
+            .flat_map(|state| state.live.iter().flatten())
+            .map(|live| live.id.token)
+            .collect()
     }
 
     /// Bind an admitted initiation to the instance outside this pure identity ledger.
@@ -90,7 +153,7 @@ impl HostActivationLedger {
         if program.charge.is_none() {
             schedule(&mut live, program, tick);
         }
-        state.live = Some(live);
+        state.live[id.token.lane.weapon().index()] = Some(live);
         true
     }
     pub fn execution(
@@ -103,7 +166,7 @@ impl HostActivationLedger {
         if let Some(live) = self
             .clients
             .get_mut(&client)
-            .and_then(|s| s.live.as_mut())
+            .and_then(|s| s.live[token.lane.weapon().index()].as_mut())
             .filter(|l| l.id.token == token)
         {
             schedule(live, program, tick);
@@ -115,18 +178,13 @@ impl HostActivationLedger {
         id: ActivationId,
     ) -> Option<postretro_entities::EntityId> {
         let state = self.clients.get(&client)?;
-        state
-            .live
-            .as_ref()
-            .filter(|live| live.id == id)
-            .and_then(|live| live.weapon)
-            .or_else(|| {
-                state
-                    .terminal
-                    .iter()
-                    .find(|record| record.live.id == id)
-                    .and_then(|record| record.live.weapon)
-            })
+        state.live(id).and_then(|live| live.weapon).or_else(|| {
+            state
+                .terminal
+                .iter()
+                .find(|record| record.live.id == id)
+                .and_then(|record| record.live.weapon)
+        })
     }
     pub fn settle_shot(&mut self, client: u64, shot: ShotId, authorized: bool) {
         if shot.ordinal >= 16 {
@@ -135,7 +193,7 @@ impl HostActivationLedger {
         if let Some(live) = self
             .clients
             .get_mut(&client)
-            .and_then(|s| s.live.as_mut())
+            .and_then(|s| s.live[shot.lane.weapon().index()].as_mut())
             .filter(|l| l.id == shot.activation() && shot.ordinal < l.shot_count)
         {
             let bit = 1 << shot.ordinal;
@@ -155,31 +213,21 @@ impl HostActivationLedger {
         if state.terminal.iter().any(|t| t.live.id == id) {
             return;
         }
-        let owns_live = state.live.as_ref().is_some_and(|l| l.id == id);
-        if !owns_live
-            && state
-                .settled_start
-                .is_some_and(|watermark| tick_le(id.token.start_tick, watermark))
-        {
+        let settled = state.is_settled(id.token);
+        let live = state.live[id.token.lane.weapon().index()].take_if(|live| live.id == id);
+        if live.is_none() && settled {
             return;
         }
-        let live = if state.live.as_ref().is_some_and(|l| l.id == id) {
-            state.live.take().unwrap()
-        } else {
-            LiveActivation {
-                id,
-                weapon: None,
-                shot_count: 0,
-                decided: 0,
-                authorized: 0,
-                deadlines: [tick; 16],
-            }
-        };
-        if state
-            .settled_start
-            .is_none_or(|watermark| !tick_le(id.token.start_tick, watermark))
-        {
-            state.settled_start = Some(id.token.start_tick);
+        let live = live.unwrap_or(LiveActivation {
+            id,
+            weapon: None,
+            shot_count: 0,
+            decided: 0,
+            authorized: 0,
+            deadlines: [tick; 16],
+        });
+        if !settled {
+            state.settled_start[id.token.lane.index()] = Some(id.token.start_tick);
         }
         if state.terminal.len() == RECORD_LIMIT {
             state.terminal.pop_front();
@@ -193,7 +241,7 @@ impl HostActivationLedger {
         let Some(state) = self.clients.get(&client) else {
             return OrdinalStatus::Unknown;
         };
-        if let Some(live) = state.live.as_ref().filter(|l| l.id == shot.activation()) {
+        if let Some(live) = state.live(shot.activation()) {
             if shot.ordinal >= live.shot_count {
                 return OrdinalStatus::Rejected;
             }
@@ -217,10 +265,7 @@ impl HostActivationLedger {
                 OrdinalStatus::Rejected
             };
         }
-        if state
-            .settled_start
-            .is_some_and(|watermark| tick_le(shot.start_tick, watermark))
-        {
+        if state.is_settled(shot.activation().token) {
             OrdinalStatus::Rejected
         } else {
             OrdinalStatus::Unknown
@@ -291,11 +336,14 @@ mod tests {
         let weapon = postretro_entities::EntityId::from_raw(9);
         assert!(ledger.can_accept(7, id(10), 100));
         assert!(
-            ledger.live_binding(7).is_none(),
+            ledger.live_binding(7, ActivatedWeapon::InHand).is_none(),
             "checking admission does not start execution"
         );
         assert!(ledger.accept(7, id(10), weapon, &program(), 100));
-        assert_eq!(ledger.live_binding(7), Some((id(10), weapon)));
+        assert_eq!(
+            ledger.live_binding(7, ActivatedWeapon::InHand),
+            Some((id(10), weapon))
+        );
         assert!(!ledger.can_accept(7, id(11), 100));
         assert!(!ledger.accept(
             7,
@@ -305,13 +353,13 @@ mod tests {
             100
         ));
         assert_eq!(
-            ledger.live_binding(7),
+            ledger.live_binding(7, ActivatedWeapon::InHand),
             Some((id(10), weapon)),
             "refusing another request cannot repoint the live binding"
         );
         ledger.settle_shot(7, shot(id(10), 0), true);
         ledger.terminal(7, id(10), 101);
-        assert!(ledger.live_binding(7).is_none());
+        assert!(ledger.live_binding(7, ActivatedWeapon::InHand).is_none());
         assert_eq!(ledger.bound_weapon(7, id(10)), Some(weapon));
         assert!(!ledger.can_accept(7, id(10), 101));
         assert!(ledger.can_accept(7, id(11), 101));
@@ -319,6 +367,46 @@ mod tests {
             ledger.status(7, shot(id(10), 0), 101),
             OrdinalStatus::Authorized
         );
+    }
+
+    #[test]
+    fn a_quick_start_runs_beside_the_hands_execution_and_each_lane_settles_alone() {
+        let entity = postretro_entities::EntityId::from_raw;
+        let on = |lane, start_tick| ActivationId {
+            pawn: 4,
+            token: ActivationToken { start_tick, lane },
+        };
+        let mut ledger = HostActivationLedger::default();
+        let (rifle, knife) = (
+            on(ActivationLane::Primary, 10),
+            on(ActivationLane::Quick, 10),
+        );
+        assert_ne!(shot(rifle, 0), shot(knife, 0), "one tick, two shots");
+        assert!(ledger.accept(7, rifle, entity(9), &program(), 100));
+        assert!(
+            ledger.accept(7, knife, entity(8), &program(), 100),
+            "the same client tick, on the other weapon"
+        );
+        assert_eq!(ledger.live(7).iter().count(), 2);
+        ledger.settle_shot(7, shot(knife, 0), true);
+        ledger.terminal(7, rifle, 101);
+        assert_eq!(
+            ledger.live_binding(7, ActivatedWeapon::Quick),
+            Some((knife, entity(8)))
+        );
+        assert_eq!(
+            ledger.status(7, shot(knife, 0), 101),
+            OrdinalStatus::Authorized
+        );
+        assert!(!ledger.can_accept(7, on(ActivationLane::Quick, 11), 101));
+        ledger.terminal(7, knife, 101);
+        assert!(!ledger.can_accept(7, knife, 101), "a replay");
+        ledger.terminal(7, on(ActivationLane::Primary, 40), 101);
+        assert!(
+            ledger.can_accept(7, on(ActivationLane::Quick, 11), 101),
+            "a later start settled on another lane"
+        );
+        assert!(!ledger.can_accept(7, on(ActivationLane::Primary, 11), 101));
     }
 
     #[test]

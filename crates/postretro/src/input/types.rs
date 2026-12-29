@@ -22,6 +22,7 @@ pub enum Action {
     Drop,
     Shoot,
     AltFire,
+    QuickMelee,
     Reload,
     SelectWieldable1,
     SelectWieldable2,

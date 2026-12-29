@@ -20,10 +20,7 @@ fn always() -> IrNode {
     }
 }
 fn attack(weapon: &str) -> AttackParams {
-    AttackParams {
-        weapon: Some(weapon.to_string()),
-        ..contact_attack(1000.0)
-    }
+    crate::weapon_attack(weapon)
 }
 fn row(to: &str) -> GuardedRow {
     edge(to, always())
@@ -62,6 +59,7 @@ fn fixture_graph() -> BehaviorGraphDescriptor {
             (
                 BAD,
                 AttackParams {
+                    strike: None,
                     mode: Some("hitscan".to_string()),
                     ..attack(RIFLE)
                 },
@@ -214,33 +212,27 @@ fn no_equipment_selector_skips_unavailable_rows_before_record_and_keeps_its_acti
 }
 
 #[test]
-fn no_equipment_modes_gate_per_attack_and_contact_always_fires() {
-    for contact in [false, true] {
+fn no_equipment_modes_gate_per_attack_and_a_strike_always_swings() {
+    for strike in [false, true] {
         let mut graph = fixture_graph();
         let mut descriptor = rifle();
         descriptor.weapon.as_mut().unwrap().default_mode = Some("hitscan".to_string());
         graph.attacks.insert(BAD.to_string(), attack(RIFLE)); // default is unfireable
         graph.attacks.get_mut(SHOT).unwrap().mode = Some("live".to_string());
-        if contact {
-            graph
-                .attacks
-                .insert(SHOT.to_string(), contact_attack(1000.0));
+        if strike {
+            graph.attacks.insert(SHOT.to_string(), jab_attack(1000.0));
         }
         graph
             .envelope
             .transitions
             .insert("idle".to_string(), vec![row("bad"), row("ready")]);
         let (mut scene, enemy) = scene(&graph, "idle");
-        scene.descriptors = if contact {
-            Vec::new()
-        } else {
-            vec![descriptor]
-        };
+        scene.descriptors = if strike { Vec::new() } else { vec![descriptor] };
         let hp = player_hp(&scene.reg, scene.pawn);
         let result = scene.tick();
         assert_eq!(scene.state(enemy), "ready");
-        assert_eq!(result.projectile_spawns.len(), usize::from(!contact));
-        assert_eq!(player_hp(&scene.reg, scene.pawn) < hp, contact);
+        assert_eq!(result.projectile_spawns.len(), usize::from(!strike));
+        assert_eq!(player_hp(&scene.reg, scene.pawn) < hp, strike);
         assert_eq!(held_names(&scene, enemy), vec![SHOT]);
         assert!(
             !scene

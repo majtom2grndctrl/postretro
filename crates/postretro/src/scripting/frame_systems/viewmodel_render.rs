@@ -1,4 +1,4 @@
-// The first-person weapon's draw input, and the pose it draws for whatever is drawn
+// Each first-person weapon's draw input, and the pose it draws for whatever is drawn
 // with it.
 // See: context/lib/rendering_pipeline.md §9
 
@@ -20,7 +20,7 @@ use super::attachments::SocketPoseResolver;
 use super::hit_zones::HitZoneStore;
 use super::viewmodel_arms::{ArmsDraw, GripWeights, arms_instance, hand_targets, hold_sample};
 
-/// The first-person weapon one frame draws.
+/// A first-person weapon one frame draws.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ViewmodelDraw<'a> {
     pub(crate) model: &'a str,
@@ -36,7 +36,7 @@ pub(crate) struct ViewmodelDraw<'a> {
     pub(crate) arms: Option<ArmsDraw<'a>>,
 }
 
-/// The first-person weapon as this frame draws it.
+/// A first-person weapon as this frame draws it.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PosedViewmodel<'a> {
     pub(crate) model: &'a ModelHandle,
@@ -60,7 +60,7 @@ struct Drawn {
     seed: u32,
 }
 
-/// Resolves the first-person weapon to its draw input, one a frame at most.
+/// Resolves first-person weapons to their draw inputs.
 #[derive(Clone, Debug, Default)]
 pub(super) struct ViewmodelCollector {
     /// Each path's handle and number, kept so a steady frame allocates nothing.
@@ -68,6 +68,7 @@ pub(super) struct ViewmodelCollector {
     /// How many numbers were ever given. None is given twice, since the renderer's
     /// cached palettes may outlive `models`.
     numbered: u32,
+    /// The one collected last.
     drawn: Option<Drawn>,
     joints: Vec<Mat4>,
     grip_weights: GripWeights,
@@ -97,6 +98,7 @@ impl ViewmodelCollector {
         self.grip_weights.end_collection();
     }
 
+    /// The weapon collected last.
     pub(super) fn posed(&self) -> Option<PosedViewmodel<'_>> {
         let drawn = self.drawn.as_ref()?;
         Some(PosedViewmodel {

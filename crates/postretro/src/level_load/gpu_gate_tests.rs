@@ -29,6 +29,7 @@ const PRODUCTION: &[(&str, &str, usize)] = &[
 const CONSTRUCTIONS: &[&str] = &[
     "Renderer::new",
     "new_offscreen",
+    "new_offscreen_for_test",
     "new_offscreen_holding_pipeline_build",
     "new_offscreen_on",
     "Instance::new",

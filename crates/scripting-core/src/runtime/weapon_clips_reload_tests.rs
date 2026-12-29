@@ -181,6 +181,33 @@ fn a_refused_reload_keeps_the_live_clips() {
     assert_eq!(reloads.clips(), None);
 }
 
+/// A charge's wind-up sits in the action, which a live weapon carries, but reloads as
+/// `clips` do.
+#[test]
+fn a_wind_up_edit_applies_at_once() {
+    let winding = |clip: &str| {
+        let steps = r#"steps: [{ kind: "shot" }]"#;
+        rifle(FIRE).replace(
+            steps,
+            &format!(r#"{steps}, charge: {{ minMs: 0, fullMs: 500, view: {{ clip: "{clip}" }} }}"#),
+        )
+    };
+    let mut reloads = Reloads::installed(&[winding("windup"), player(OLD_ARMS)]);
+    let wound = |reloads: &Reloads| {
+        let charge = reloads.named("rifle").weapon.unwrap().primary.charge;
+        charge.unwrap().view.unwrap().clip
+    };
+    assert_eq!(wound(&reloads), "windup");
+    reloads.commit(&[winding("windup_v2"), player(OLD_ARMS)]);
+    assert_eq!(wound(&reloads), "windup_v2");
+    assert!(
+        !reloads
+            .runtime
+            .install_deferred_mesh_descriptors(&reloads.ctx),
+        "nothing waits for a level load"
+    );
+}
+
 /// The clips are of the new viewmodel, but the installed one plays what it has of them.
 #[test]
 fn clips_apply_while_their_viewmodel_waits() {

@@ -4,13 +4,12 @@
 #![deny(unsafe_code)]
 
 use std::collections::{HashMap, HashSet};
-#[cfg(any(test, feature = "test-support"))]
-use std::{borrow::Cow, cell::RefCell};
 
 use glam::{Quat, Vec3};
 
 mod apply;
 mod attack_cut;
+mod attack_pace;
 mod attack_turns;
 mod brain_programs;
 mod brain_scope;
@@ -24,6 +23,7 @@ mod engine_floor;
 mod facing;
 mod graph_eval;
 mod heading;
+mod kept_target;
 mod launch;
 mod leap;
 mod npc_equipment;
@@ -32,6 +32,8 @@ mod pawn_index;
 mod perception;
 mod steering;
 mod targeting;
+#[cfg(any(test, feature = "test-support"))]
+mod test_runners;
 mod travel_variants;
 mod weapon_controller;
 
@@ -50,6 +52,10 @@ pub(crate) use postretro_physics::{kinematic_mover, movement};
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub use postretro_sim as __postretro_sim;
+#[cfg(test)]
+pub(crate) use postretro_sim::scripting::builtins::data_archetype_test_fixtures::{
+    body_strike_attack, weapon_attack,
+};
 pub(crate) use postretro_sim::{
     agent_steering, ai_host, combat_positioning, emission, nav, scripting, scripting_systems, sim,
     weapon,
@@ -65,26 +71,29 @@ pub(crate) use postretro_sim::{
 #[global_allocator]
 static ALLOCATOR: alloc_probe::CountingAllocator = alloc_probe::CountingAllocator;
 
-#[cfg(any(test, feature = "test-support"))]
-use crate::ai_host::SimAiHost;
-use crate::ai_host::{AiHost, AiRun, AiTickInputs, AiTickResult, ai_stage};
+use crate::ai_host::{AiHost, AiRun, AiStep, AiTickInputs, AiTickResult, ai_stage};
 use crate::sim::cpu_stages::SimStage;
-#[cfg(any(test, feature = "test-support"))]
-use crate::{collision::CollisionWorld, nav::NavGraph};
 use brain_programs::BrainPrograms;
 use combat_slots::resolve_combat_slots;
 use engine_floor::SteeringIntent;
 use perception::LosGrace;
+#[cfg(test)]
+use postretro_entities::LiveFriendlyFire;
 use postretro_entities::components::brain::BrainComponent;
 use postretro_entities::{
     ComponentKind, ComponentValue, EntityId, EntityRegistry, LiveFactionSentiment, Transform,
 };
-#[cfg(any(test, feature = "test-support"))]
-use postretro_entities::{FactionRegistry, FactionSentimentState, LiveFriendlyFire};
 use postretro_foundation::{ARCHETYPE_TOLERANCE_STATE_FIELD, FACTION_STATE_FIELD};
 #[cfg(test)]
 use postretro_foundation::{locomotion_animation, rest_animation};
 use targeting::TargetPawn;
+#[cfg(any(test, feature = "test-support"))]
+pub use test_runners::run_ai_tick;
+#[cfg(test)]
+use test_runners::{
+    run_ai_tick_with_friendly_fire_and_impact, run_ai_tick_with_navigation,
+    run_ai_tick_with_navigation_and_impact,
+};
 
 #[cfg(test)]
 use apply::should_switch_animation;
@@ -105,12 +114,12 @@ use postretro_foundation::DamagePayload;
 #[cfg(test)]
 use targeting::{scanned_offers, select_target, target_candidate};
 
-/// Event name fired once per enemy attack that lands this tick. Mirrors the
-/// weapon-fire event precedent (`"activate"`/`"impact"`): the tick returns the
-/// names it raised and the app drains them through the sequence-aware named
-/// dispatcher after the tick loop settles.
+/// Event name fired once per enemy swing that starts this tick, whether or not
+/// it hits, and once per shot launched. Mirrors the weapon-fire event precedent
+/// (`"activate"`/`"impact"`): the tick returns the names it raised and the app
+/// drains them through the sequence-aware named dispatcher after the tick loop
+/// settles.
 pub const ENEMY_ATTACK_EVENT: &str = "enemyAttack";
-const ENEMY_ATTACK_SOURCE_ID: &str = "enemy.attack";
 
 /// Compatibility tolerance for a relationship without authored pair or
 /// archetype data. No finite normal damage total can exceed it, so retaliation
@@ -222,8 +231,7 @@ pub(crate) struct EnemyOutcome {
     state_changed: bool,
     entry_depth: Option<usize>,
     /// Immutable fire resolution selected by compute. The mutable cooldown and
-    /// activity-count commit waits for apply to revalidate the target against
-    /// earlier outcomes in the same batch.
+    /// activity-count commit waits for apply, once the attack starts.
     attack: Option<PendingAttack>,
     /// The attack the active path's action fires this tick, by attack index;
     /// `None` when the path names no attack.
@@ -266,27 +274,20 @@ pub(crate) struct EnteredActivity {
     path: Vec<usize>,
 }
 
-/// One successful fire-latch's engine-owned resolution. Contact attacks keep
-/// their direct-damage path; weapon attacks propose controller input. Apply
-/// advances the persistent component after the immutable registry borrow ends.
+/// One successful fire-latch's engine-owned resolution: input for the weapon
+/// controller. Apply advances the persistent component after the immutable
+/// registry borrow ends.
 pub(crate) struct PendingAttack {
     attack_name: String,
-    cooldown_ms: f32,
     effect: AttackOutcome,
 }
 
 pub(crate) enum AttackOutcome {
-    Contact {
-        damage: f32,
-        /// The attack's damage type by name; `None` deals the mod default.
-        damage_type: Option<String>,
-        /// Proposed on its clip moment: a held strike whiffs that moment.
-        clip_moment: bool,
-        /// Shots pass along the eye's line. Otherwise the strike is held.
-        shot_line_clear: bool,
-    },
     Projectile {
         request: weapon_controller::WeaponAttackRequest,
+    },
+    Swing {
+        request: weapon_controller::SwingRequest,
     },
 }
 
@@ -295,10 +296,8 @@ impl AttackOutcome {
     /// starts: apply holds it.
     fn shot_line_clear(&self) -> bool {
         match self {
-            Self::Contact {
-                shot_line_clear, ..
-            } => *shot_line_clear,
             Self::Projectile { request } => request.shot_line_clear,
+            Self::Swing { request } => request.shot_line_clear,
         }
     }
 }
@@ -464,83 +463,33 @@ impl Default for AiRuntime {
 #[macro_export]
 macro_rules! tick_runner {
     ($runtime:expr) => {
-        |registry, tick_dt, inputs, host| {
-            $crate::run_ai_tick_with_host(registry, $runtime, tick_dt, inputs, host)
-        }
+        |registry, tick_dt, step, host| $crate::run_ai_step(registry, $runtime, tick_dt, step, host)
     };
 }
 
-/// Adapt `postretro-sim`'s unit-test crate identity to AI's normal sim
-/// dependency. Cargo compiles those as distinct crate instances in the
-/// sim(dev) -> AI -> sim(normal) cycle, even though their lower-layer entity,
-/// collision, and descriptor values are shared.
-#[cfg(any(test, feature = "test-support"))]
-#[doc(hidden)]
-#[macro_export]
-macro_rules! test_tick_runner {
-    ($runtime:expr) => {
-        $crate::test_tick_runner!($runtime, None)
-    };
-    // `$clips` is an `Option<&HitZoneStore>` of AI's own sim build, loaded
-    // from the same models as the caller's store, for clip-timed attacks.
-    ($runtime:expr, $clips:expr) => {
-        |registry, tick_dt, inputs, host| {
-            let rebuilt_nav = inputs.nav_graph.map(|graph| {
-                $crate::__postretro_sim::nav::NavGraph::from_section(&graph.to_section_for_test())
-            });
-            let external_inputs = $crate::__postretro_sim::ai_host::AiTickInputs {
-                nav_graph: rebuilt_nav.as_ref(),
-                // The runner bridges two builds of `postretro_sim`, whose dock
-                // tables are different types; a gate test drives `ai` directly.
-                mover_nav: $crate::__postretro_sim::nav::MoverNav::none(),
-                collision_world: inputs.collision_world,
-                descriptors: inputs.descriptors,
-                descriptor_generation: inputs.descriptor_generation,
-                factions: inputs.factions,
-                faction_sentiment: inputs.faction_sentiment,
-                // The clip store is a type of the other `postretro_sim` build,
-                // so the caller's cannot cross this bridge: without one built
-                // in AI's build, every clip runs unresolved.
-                clips: $clips,
-                // The stage frame is the other build's `SimStage` too: AI
-                // sub-stages report only through the same-build runner.
-                schedule: Default::default(),
-                cpu: None,
-            };
-            let friendly_fire = host.friendly_fire();
-            let mut on_impact = |registry: &mut $crate::__postretro_entities::EntityRegistry| {
-                host.on_impact(registry)
-            };
-            let mut concrete_host =
-                $crate::__postretro_sim::ai_host::SimAiHost::new(friendly_fire, &mut on_impact);
-            let result = $crate::run_ai_tick_with_host(
-                registry,
-                $runtime,
-                tick_dt,
-                external_inputs,
-                &mut concrete_host,
-            );
-            (
-                result.events,
-                result
-                    .projectile_spawns
-                    .into_iter()
-                    .map(|spawn| (spawn.projectile, spawn.descriptor_class))
-                    .collect::<Vec<_>>(),
-            )
+/// Run one call of the simulation's AI runner: the AI stage, or its sweep of
+/// the swings that stage left open.
+pub fn run_ai_step<H>(
+    registry: &mut EntityRegistry,
+    runtime: &mut AiRuntime,
+    tick_dt: f32,
+    step: AiStep<'_>,
+    host: &mut H,
+) -> AiTickResult
+where
+    H: AiHost,
+{
+    match step {
+        AiStep::Act(inputs) => run_ai_tick_with_host(registry, runtime, tick_dt, inputs, host),
+        AiStep::Sweep(world) => {
+            runtime.weapons.sweep(registry, world, host);
+            AiTickResult::default()
         }
-    };
+    }
 }
 
-/// Drive every enemy brain one tick. Returns the event addresses raised this
-/// tick — one [`ENEMY_ATTACK_EVENT`] per enemy that attacked, plus each entered
-/// state's authored `on_enter` after a transition/reseat — for the app's
-/// post-tick event drain. Fresh initial seating is event-silent. `tick_dt` is
-/// the fixed tick delta in seconds.
-///
-/// The return is `Cow` so the static attack event costs nothing to raise while
-/// an authored address still travels as an owned `String`; the owning clone
-/// happens once per state ENTRY, never per tick.
+/// Drive every scheduled enemy brain through the AI stage. `tick_dt` is the
+/// fixed tick delta in seconds.
 ///
 /// Ordering inside the tick, PER enemy:
 /// 1. Tick cooldowns and every active activity clock. Close a pending clip
@@ -548,17 +497,20 @@ macro_rules! test_tick_runner {
 ///    advance the clip clock at the previous tick's playback rate.
 /// 2. Evaluate outer-to-inner transition rows, `"*"` before source-keyed rows,
 ///    declaration order, first true wins. Every guard is evaluated every armed
-///    tick; a closed aggro gate is the sole exception, standing the brain down
-///    to `initial` and skipping evaluation entirely.
+///    tick; a closed aggro gate is the sole exception. Once a committed swing
+///    has ended, it stands the brain down to `initial` and skips evaluation
+///    entirely.
 /// 3. On entry, reset the entered path suffix. Raise its leaf `onEnter` unless
 ///    this is the fresh spawn's initial seating.
 /// 4. Latch-fire an active leaf's action on its first dwell tick that passes its
-///    cooldown, range, live-target, LOS, and post-slew-facing gates. An
-///    unmarked attack ready to fire requests an attack turn; the hard gate
-///    drops any drawn attack whose enemy holds no turn for it. An action fired
-///    `at` a clip event instead proposes only on the tick its clip reaches the
-///    event, once per entry; a launch closes the moment, and a changed drawn
-///    state restarts the clip clock first.
+///    cooldown, range, live-target, LOS, and post-slew-facing gates. Of these a
+///    swing at its clip moment reads its cooldown alone, and at a later moment
+///    of one entry none (`compute/swing.rs`). An unmarked attack ready to fire
+///    requests an attack turn; the hard gate drops any drawn attack whose enemy
+///    holds no turn for it. An action fired `at` clip events instead proposes only on a run that
+///    reaches one, at each of them once per entry, or per pass of a repeating
+///    release; a launch closes those to come, and a changed drawn state restarts
+///    the clip clock first.
 /// 5. On an activity change, locomotion stop/resume, or an airborne launch's
 ///    `jump_loop` starting or ending, request the one animation state resolved
 ///    from the active nested path, or `jump_loop` while it plays. A switch
@@ -568,84 +520,8 @@ macro_rules! test_tick_runner {
 /// Between compute and apply run the batch stages, across all enemies: combat
 /// slots, then attack-turn arbitration (releases, requests, grants, the hard
 /// gate). Apply then commits each outcome and releases an unmarked grant whose
-/// attack did not start.
-#[cfg(any(test, feature = "test-support"))]
-pub fn run_ai_tick(
-    registry: &mut EntityRegistry,
-    runtime: &mut AiRuntime,
-    tick_dt: f32,
-) -> Vec<Cow<'static, str>> {
-    run_ai_tick_with_navigation(registry, runtime, tick_dt, None, None)
-}
-
-#[cfg(any(test, feature = "test-support"))]
-pub(crate) fn run_ai_tick_with_navigation(
-    registry: &mut EntityRegistry,
-    runtime: &mut AiRuntime,
-    tick_dt: f32,
-    nav_graph: Option<&NavGraph>,
-    collision_world: Option<&CollisionWorld>,
-) -> Vec<Cow<'static, str>> {
-    let factions = FactionRegistry::default();
-    let faction_sentiment = RefCell::new(FactionSentimentState::default());
-    run_ai_tick_with_navigation_and_impact(
-        registry,
-        runtime,
-        tick_dt,
-        AiTickInputs {
-            nav_graph,
-            mover_nav: crate::nav::MoverNav::none(),
-            collision_world,
-            descriptors: &[],
-            descriptor_generation: 0,
-            factions: &factions,
-            faction_sentiment: &faction_sentiment,
-            clips: None,
-            schedule: Default::default(),
-            cpu: None,
-        },
-        |_| {},
-    )
-    .events
-    .into_iter()
-    .filter_map(|emission| emission.address)
-    .collect()
-}
-
-#[cfg(any(test, feature = "test-support"))]
-pub(crate) fn run_ai_tick_with_navigation_and_impact(
-    registry: &mut EntityRegistry,
-    runtime: &mut AiRuntime,
-    tick_dt: f32,
-    inputs: AiTickInputs<'_>,
-    on_impact: impl FnMut(&mut EntityRegistry),
-) -> AiTickResult {
-    let friendly_fire = LiveFriendlyFire::with_empty_overlay(inputs.factions);
-    run_ai_tick_with_friendly_fire_and_impact(
-        registry,
-        runtime,
-        tick_dt,
-        inputs,
-        friendly_fire,
-        on_impact,
-    )
-}
-
-/// [`run_ai_tick_with_navigation_and_impact`] reading `friendly_fire`, live
-/// rows included, for contact strikes.
-#[cfg(any(test, feature = "test-support"))]
-pub(crate) fn run_ai_tick_with_friendly_fire_and_impact(
-    registry: &mut EntityRegistry,
-    runtime: &mut AiRuntime,
-    tick_dt: f32,
-    inputs: AiTickInputs<'_>,
-    friendly_fire: LiveFriendlyFire<'_>,
-    mut on_impact: impl FnMut(&mut EntityRegistry),
-) -> AiTickResult {
-    let mut host = SimAiHost::new(friendly_fire, &mut on_impact);
-    run_ai_tick_with_host(registry, runtime, tick_dt, inputs, &mut host)
-}
-
+/// attack did not start. A swing it starts is swept later, in [`run_ai_step`]'s
+/// second call, once every body has moved.
 pub fn run_ai_tick_with_host<H>(
     registry: &mut EntityRegistry,
     runtime: &mut AiRuntime,
@@ -696,6 +572,7 @@ where
         programs.warn_unclipped_moments(registry, clips, tick_dt, warned);
     }
     weapons.sync(registry, programs, descriptors, descriptor_generation);
+    weapons.begin_sweeps(perception::agent_height(nav_graph));
     weapons.begin_tick(registry, dt_ms, |registry, actor| {
         host.is_quiescent(registry, actor)
     });
@@ -859,6 +736,7 @@ where
             sight_world.as_ref(),
             &live_factions,
             turns,
+            weapons,
             clips,
             cpu,
             nav_scratch,

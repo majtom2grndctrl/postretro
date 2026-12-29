@@ -125,7 +125,6 @@ fn from_values(read: impl Fn(&str) -> Option<String>) -> PlanarLaunchSeed {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::Renderer;
     use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
     use postretro_render_cpu::planar_reflection::planar_preset;
 
@@ -206,13 +205,10 @@ mod tests {
     // not yet taken.
     #[test]
     fn planar_launch_seed_presets_the_first_planar_tier_and_a_tier_change_resets_it() {
-        let mut renderer = match Renderer::new_offscreen(16, 16) {
-            Ok(renderer) => renderer,
-            Err(error) if error.to_string().contains("requires a GPU adapter") => {
-                eprintln!("[PlanarLaunch] skipped: no adapter ({error:#})");
-                return;
-            }
-            Err(error) => panic!("adapter present but renderer initialization failed: {error:#}"),
+        let Some(mut renderer) =
+            crate::render::gpu_test_harness::offscreen_renderer_or_skip("planar launch", 16, 16)
+        else {
+            return;
         };
         let seed = seeded(&[
             ("POSTRETRO_PLANAR_SCALE", "1"),

@@ -33,6 +33,7 @@ use crate::sim::{RemoteEquipGate, RemotePawnCommand, SimCommand, TickEvents};
 
 fn command(assist_held: bool) -> SimCommand {
     SimCommand {
+        quick_button: Default::default(),
         attack_mode_selector: Default::default(),
         attack_mode_press: None,
         assist_held,
@@ -67,6 +68,7 @@ fn command(assist_held: bool) -> SimCommand {
 
 fn remote(pawn: EntityId, assist_held: bool) -> RemotePawnCommand {
     RemotePawnCommand {
+        quick: None,
         reload_press_tick: None,
         equip: RemoteEquipGate::default(),
         real_command: true,

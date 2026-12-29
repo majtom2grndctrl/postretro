@@ -58,7 +58,7 @@ fn a_revived_enemy_drops_its_flinch() {
                 "jab",
                 vec![("jab", act("idle", Some(untimed(JAB))))],
                 vec![],
-                vec![(JAB, contact_attack(10.0))],
+                vec![(JAB, jab_attack(10.0))],
             );
             let enemy = scene.spawn(0, &graph, "jab");
             let block = life_states();
@@ -177,7 +177,7 @@ fn an_enemy_killed_and_revived_mid_apply_drops_the_switch_made_between() {
                 ("strike", act("idle", Some(untimed("slam")))),
             ],
             vec![],
-            vec![("slam", contact_attack(10_000.0))],
+            vec![("slam", jab_attack(10_000.0))],
         );
         let striker = scene.spawn(0, &striker, "wait");
         let enemy = scene.spawn(1, &standing(act("idle", None)), "only");

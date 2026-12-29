@@ -240,6 +240,7 @@ pub(super) fn arm_players(app: &App) {
     for player in &mut data.entities {
         if player.movement.is_some() {
             player.inventory = Some(InventoryDescriptor {
+                quick_melee: Default::default(),
                 loadout: vec![GUN.to_string()],
             });
         }

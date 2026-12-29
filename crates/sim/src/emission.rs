@@ -98,6 +98,7 @@ pub(crate) fn reload_emission(
         address: delivery.outcome.event_name(),
         emitter: entity_emitter(registry, delivery.pawn()),
         weapon: descriptor_name(registry, delivery.weapon()),
+        shooter: None,
         damage_type: None,
         origin: None,
     }

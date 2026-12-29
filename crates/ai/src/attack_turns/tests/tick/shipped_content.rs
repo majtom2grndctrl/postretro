@@ -83,6 +83,11 @@ pub(crate) fn durable_player(reg: &mut EntityRegistry, position: Vec3) -> Entity
     let mut health = reg.get_component::<HealthComponent>(pawn).unwrap().clone();
     health.max = DURABLE_HP;
     health.current = DURABLE_HP;
+    // The dev player's.
+    health.hitbox = Some(Hitbox {
+        half_extents: Vec3::new(0.2, 1.0, 0.2),
+        offset: Vec3::ZERO,
+    });
     reg.set_component(pawn, health).unwrap();
     pawn
 }

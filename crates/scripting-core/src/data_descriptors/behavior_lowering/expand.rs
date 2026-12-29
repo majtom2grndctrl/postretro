@@ -1,4 +1,4 @@
-// Stance expansion: each level's reached rests and strikes, lowered to activities and rows.
+// Stance expansion: each level's reached rests and the attacks made from them, lowered to activities and rows.
 // See: context/lib/entity_model.md §7c (Stances and attacks)
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,7 +10,7 @@ use postretro_foundation::{
 };
 use serde_json::{Map, Value, json};
 
-use super::declarations::{At, Catalog, StanceDecl, StrikeDecl};
+use super::declarations::{At, Catalog, StanceDecl, StancedAttack};
 use super::floor::warn_below_floor;
 use super::{DescriptorError, handle_kind, kind_of, shape};
 
@@ -18,9 +18,9 @@ use super::{DescriptorError, handle_kind, kind_of, shape};
 #[derive(Default)]
 pub(super) struct Reach {
     pub(super) rests: BTreeSet<String>,
-    /// Each rest's struck attacks, in the order its rows first strike them.
-    pub(super) strikes: BTreeMap<String, Vec<String>>,
-    /// The first row to strike an attack from anywhere but its beginning
+    /// Each rest's attacks, in the order its rows first lead to them.
+    pub(super) attacks: BTreeMap<String, Vec<String>>,
+    /// The first row to lead to an attack from anywhere but its beginning
     /// stance's rest: `(row path, source, attack)`. Expansion rejects it once
     /// name collisions, which explain such a row better, are ruled out.
     pub(super) misplaced: Option<(String, String, String)>,
@@ -41,9 +41,9 @@ pub(super) fn is_rest_key(source: &str, authored: &BTreeSet<String>, catalog: &C
     !authored.contains(source) && catalog.stances.contains_key(source)
 }
 
-/// The rests this level reaches and the strikes made from them, to a fixed
+/// The rests this level reaches and the attacks made from them, to a fixed
 /// point: the stances `initial` and the authored and `"*"` rows take, then
-/// those a reached rest's rows take and every struck attack's ending stance.
+/// those a reached rest's rows take and each such attack's ending stance.
 pub(super) fn reach(envelope: &Map<String, Value>, path: &str, catalog: &Catalog) -> Reach {
     let authored = authored_activities(envelope);
     let transitions = envelope.get("transitions").and_then(Value::as_object);
@@ -85,18 +85,18 @@ pub(super) fn reach(envelope: &Map<String, Value>, path: &str, catalog: &Catalog
             }
             let attack = handle_name(target);
             let row_path = format!("{path}.transitions.{rest}[{index}]");
-            let strike = match catalog.strikes.get(&attack) {
-                Some(strike) if strike.beginning == rest => strike,
+            let stanced = match catalog.stanced_attacks.get(&attack) {
+                Some(stanced) if stanced.beginning == rest => stanced,
                 _ => {
                     reach.misplace(row_path, &rest, attack);
                     continue;
                 }
             };
-            let struck = reach.strikes.entry(rest.clone()).or_default();
-            if !struck.contains(&attack) {
-                struck.push(attack);
+            let attacks = reach.attacks.entry(rest.clone()).or_default();
+            if !attacks.contains(&attack) {
+                attacks.push(attack);
             }
-            pending.push(strike.ending.clone());
+            pending.push(stanced.ending.clone());
         }
     }
     reach
@@ -109,7 +109,7 @@ impl Reach {
     }
 }
 
-/// Expand one level's stances and strikes into activities and rows, lower
+/// Expand one level's stances and their attacks into activities and rows, lower
 /// its row targets and `initial` to the names it generates, and record each
 /// rest's authored exits in `restExits`. `ancestor_exit`
 /// says whether an outer level has a row that can leave this one. Returns the
@@ -125,7 +125,7 @@ pub(super) fn expand_level(
     let authored = authored_activities(envelope);
     let generated = generated_names(&reach, &authored, path)?;
     if let Some((row_path, source, attack)) = &reach.misplaced {
-        return Err(strike_outside_its_rest(row_path, source, attack, catalog));
+        return Err(attack_outside_its_rest(row_path, source, attack, catalog));
     }
     reject_unreached_rest_rows(envelope, path, &authored, &reach, catalog)?;
     reject_names_of_generated(envelope, path, &generated, &reach)?;
@@ -167,8 +167,8 @@ pub(super) fn expand_level(
         rest_rows.extend(authored_rows);
         rows.insert(rest.clone(), Value::Array(rest_rows));
 
-        for attack in reach.strikes.get(rest).into_iter().flatten() {
-            let strike = &catalog.strikes[attack];
+        for attack in reach.attacks.get(rest).into_iter().flatten() {
+            let stanced = &catalog.stanced_attacks[attack];
             if stance.hold_authored && stance.hold_ms[0] < f64::from(STANCE_HOLD_FLOOR_MS) {
                 warn_below_floor(rest, stance.hold_ms[0]);
             }
@@ -181,10 +181,10 @@ pub(super) fn expand_level(
             hold_rows.push(json!({ "to": rest, "when": not(turn_held(attack)) }));
             hold_rows.push(json!({ "to": release, "releaseAfter": stance.hold_ms }));
             rows.insert(hold, Value::Array(hold_rows));
-            activities.insert(release.clone(), release_activity(strike, attack));
-            rows.insert(release, json!([release_row(&recover, strike.release.ms)]));
-            activities.insert(recover.clone(), recover_activity(strike, attack));
-            rows.insert(recover, json!([recover_row(&strike.ending, strike)]));
+            activities.insert(release.clone(), release_activity(stanced, attack));
+            rows.insert(release, json!([release_row(&recover, stanced.release.ms)]));
+            activities.insert(recover.clone(), recover_activity(stanced, attack));
+            rows.insert(recover, json!([recover_row(&stanced.ending, stanced)]));
         }
     }
 
@@ -245,7 +245,7 @@ fn generated_names(
     for rest in &reach.rests {
         claim(rest.clone(), format!("stance \"{rest}\"'s rest"))?;
     }
-    for (rest, attacks) in &reach.strikes {
+    for (rest, attacks) in &reach.attacks {
         for attack in attacks {
             claim(
                 hold_name(attack, rest),
@@ -397,11 +397,11 @@ fn hold_activity(stance: &StanceDecl, rest: &str, attack: &str) -> Value {
     json!({ "animation": stance.animation, "motion": "hold", "pose": rest, "attackTurn": attack })
 }
 
-fn release_activity(strike: &StrikeDecl, attack: &str) -> Value {
-    let release = &strike.release;
+fn release_activity(stanced: &StancedAttack, attack: &str) -> Value {
+    let release = &stanced.release;
     let action = match &release.at {
         At::Default => json!({ "attack": attack, "at": "hit", "atDefault": true }),
-        At::Named(event) => json!({ "attack": attack, "at": event }),
+        At::Named(moments) => json!({ "attack": attack, "at": moments }),
         At::OnEntry => json!({ "attack": attack }),
     };
     let mut activity = json!({
@@ -409,7 +409,7 @@ fn release_activity(strike: &StrikeDecl, attack: &str) -> Value {
         "action": action,
         "attackTurn": attack,
         "motion": release.motion.as_deref().unwrap_or("hold"),
-        "flinchTo": strike.ending,
+        "flinchTo": stanced.ending,
     });
     if let Some(speed) = release.speed {
         activity["speed"] = json!(speed);
@@ -420,17 +420,17 @@ fn release_activity(strike: &StrikeDecl, attack: &str) -> Value {
     activity
 }
 
-fn recover_activity(strike: &StrikeDecl, attack: &str) -> Value {
-    let animation = strike
+fn recover_activity(stanced: &StancedAttack, attack: &str) -> Value {
+    let animation = stanced
         .recover
         .as_ref()
         .and_then(|recover| recover.animation.as_ref())
-        .unwrap_or(&strike.release.animation);
+        .unwrap_or(&stanced.release.animation);
     json!({
         "animation": animation,
         "attackTurn": attack,
         "motion": "hold",
-        "flinchTo": strike.ending,
+        "flinchTo": stanced.ending,
     })
 }
 
@@ -447,8 +447,8 @@ fn release_row(recover: &str, ms: Option<f64>) -> Value {
 
 /// The recover's one row into the ending stance's rest: after its authored
 /// `ms`, or else once its clip plays through or the default duration passes.
-fn recover_row(rest: &str, strike: &StrikeDecl) -> Value {
-    let when = match strike.recover.as_ref().and_then(|recover| recover.ms) {
+fn recover_row(rest: &str, stanced: &StancedAttack) -> Value {
+    let when = match stanced.recover.as_ref().and_then(|recover| recover.ms) {
         Some(ms) => ge(BRAIN_TIME_IN_ACTIVITY_MS_INPUT, ms),
         None => json!({
             "op": "or",
@@ -544,19 +544,19 @@ pub(super) fn has_rows(envelope: &Map<String, Value>, source: &str) -> bool {
         .is_some_and(|rows| !rows.is_empty())
 }
 
-fn strike_outside_its_rest(
+fn attack_outside_its_rest(
     row_path: &str,
     source: &str,
     attack: &str,
     catalog: &Catalog,
 ) -> DescriptorError {
-    match catalog.strikes.get(attack) {
+    match catalog.stanced_attacks.get(attack) {
         None => shape(format!(
-            "`{row_path}.to` strikes attack \"{attack}\", which names no `beginningStance`; a row strikes only an attack that begins in a stance"
+            "`{row_path}.to` names attack \"{attack}\", which has no `beginningStance`; a row leads only to an attack that begins in a stance"
         )),
-        Some(strike) => shape(format!(
-            "`{row_path}.to` strikes attack \"{attack}\" from `{source}`; a strike leaves only from its beginning stance \"{}\"'s rest, keyed `transitions.{}`",
-            strike.beginning, strike.beginning
+        Some(stanced) => shape(format!(
+            "`{row_path}.to` starts attack \"{attack}\" from `{source}`; an attack starts only from its beginning stance \"{}\"'s rest, keyed `transitions.{}`",
+            stanced.beginning, stanced.beginning
         )),
     }
 }

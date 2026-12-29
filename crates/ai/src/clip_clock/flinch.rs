@@ -32,7 +32,6 @@ pub(super) fn advance(clock: &mut ClipClock, mesh: Option<&MeshAnimation>, tick_
 ///
 /// The compute pass calls this before transitions, so a switch landing before
 /// the AI pass on the tick a release is entered plays under the hold's path.
-/// Apply calls it again for a switch an earlier outcome made since.
 pub(crate) fn note_foreign_switch(clock: &mut ClipClock, source: &ClipSource<'_>) -> bool {
     let Some(animation) = source
         .registry
@@ -98,10 +97,10 @@ fn cap_reached(clock: &ClipClock) -> bool {
 
 /// Whether this tick's apply ends the flinch in a redraw, read once the tick's
 /// rows have run. The end keeps its own time, on a decide or between two and
-/// behind a closed aggro gate. Only an activity that routes its flinch holds
-/// it for the decide that takes the route.
+/// once the brain has stood down for a closed aggro gate. Only an activity that
+/// routes its flinch holds it for the decide that takes the route.
 pub(crate) fn flinch_ends_in_redraw(brain: &BrainComponent, decide: bool) -> bool {
-    flinch_due(&brain.clip_clock) && (decide || !brain.aggro_armed || !routes_flinches(brain))
+    flinch_due(&brain.clip_clock) && (decide || !brain.acts() || !routes_flinches(brain))
 }
 
 /// An entry this tick owes its draw over whatever the mesh shows, so it ends a

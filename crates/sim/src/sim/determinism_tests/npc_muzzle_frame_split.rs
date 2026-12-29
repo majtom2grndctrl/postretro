@@ -7,6 +7,7 @@
 // See: context/lib/entity_model.md §2 (Weapon mounts) · §7c (Clip-timed attacks)
 
 use super::*;
+use crate::scripting::builtins::data_archetype_test_fixtures::weapon_attack;
 use crate::scripting_systems::hit_zones::ModelLoadWarningOwner;
 use crate::scripting_systems::muzzle_pose::{ClipPose, MuzzleMount, posed_muzzle_world};
 use postretro_ai::__postretro_sim::scripting_systems::hit_zones as ai_hit_zones;
@@ -162,10 +163,7 @@ fn burst_graph() -> BehaviorGraphDescriptor {
             ("rest".to_string(), vec![after_ms("fire", 100.0)]),
         ]),
     };
-    let mut volley = graph.attacks.values().next().expect("an attack").clone();
-    volley.weapon = Some(RIFLE.to_string());
-    (volley.damage, volley.max_range, volley.cooldown_ms) = (None, None, None);
-    graph.attacks = BTreeMap::from([("volley".to_string(), volley)]);
+    graph.attacks = BTreeMap::from([("volley".to_string(), weapon_attack(RIFLE))]);
     graph
 }
 

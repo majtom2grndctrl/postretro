@@ -553,6 +553,7 @@ impl TimedSlotHarness {
             &[],
             &mut MoverTickStateTable::default(),
             &[RemotePawnCommand {
+                quick: None,
                 reload_press_tick: None,
                 equip: Default::default(),
                 real_command: true,
@@ -944,6 +945,7 @@ fn resource_descriptor(resource: serde_json::Value, recovery_ms: f32) -> WeaponD
 
 fn idle_command(tick: u32, reload: bool) -> SimCommand {
     SimCommand {
+        quick_button: Default::default(),
         attack_mode_selector: Default::default(),
         attack_mode_press: None,
         assist_held: false,

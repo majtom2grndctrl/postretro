@@ -231,6 +231,7 @@ fn fog_volume() -> FogVolumeComponent {
 
 fn idle_command() -> SimCommand {
     SimCommand {
+        quick_button: Default::default(),
         attack_mode_selector: Default::default(),
         attack_mode_press: None,
         assist_held: false,
@@ -535,6 +536,7 @@ impl PersistentAtmosphereHarness {
             &[],
             &mut mover_states,
             &[RemotePawnCommand {
+                quick: None,
                 reload_press_tick: None,
                 equip: Default::default(),
                 real_command: true,
@@ -614,6 +616,7 @@ impl PersistentAtmosphereHarness {
             ghost_audio: None,
             sky_controls: None,
             input_playout: None,
+            quick_melee: None,
             server_script_time: 0.0,
             level_tick: 0,
         };

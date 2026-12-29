@@ -43,16 +43,21 @@ pub(super) fn presented_scale(slider: f32, reduce_motion: bool) -> f32 {
 }
 
 /// Which channels hold the weapon off its placement, before any scale: lower,
-/// reload dip, look lag, fire kick, landing kick, idle drift. A frame with no
-/// length moves none of them, so it reads what each one presents.
+/// reload dip, look lag, fire kick, landing kick, idle drift. The quick-melee dip needs
+/// a second weapon in view (`quick_dip_tests.rs`). A frame with no length moves none of
+/// them, so it reads what each one presents.
 pub(super) fn moving(motion: &ViewmodelMotion) -> [bool; 6] {
     let ViewmodelMotion {
         lowered_weight,
         mut reload_dip,
-        look_lag,
-        mut fire_kick,
-        mut landing_kick,
         mut idle_drift,
+        hand:
+            DrawnMotion {
+                look_lag,
+                mut fire_kick,
+                mut landing_kick,
+                ..
+            },
         ..
     } = *motion;
     let off = |pose: ViewmodelMotionPose| pose != ViewmodelMotionPose::default();

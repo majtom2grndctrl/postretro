@@ -28,6 +28,8 @@ fn action(multiplier: f32) -> WeaponActivationDescriptor {
         min_ms: 200.0,
         full_ms: 1000.0,
         interrupted_by: None,
+        view: None,
+        body: None,
     });
     result.steps = vec![ActivationStepDescriptor::Shot {
         scale: Box::new(ShotScaleDescriptor {
@@ -295,4 +297,33 @@ fn uncharged_action_reads_full_charge_independently_of_cursor_input() {
     descriptor.charge = None;
     let compiled = CompiledActivation::compile(&descriptor, "fixture").unwrap();
     assert_eq!(compiled.resolve_scales(0, 0.0).unwrap().damage, 3.0);
+}
+
+#[test]
+fn a_stripped_action_keeps_its_tuning_and_names_no_sound_or_clip() {
+    let action = |sounds: serde_json::Value, clips: serde_json::Value| {
+        let with_clips = |mut value: serde_json::Value| {
+            let fields = clips.as_object().unwrap().clone();
+            value.as_object_mut().unwrap().extend(fields);
+            value
+        };
+        serde_json::from_value::<WeaponActivationDescriptor>(serde_json::json!({
+            "trigger": "press", "recoveryMs": 400,
+            "charge": with_clips(serde_json::json!({
+                "minMs": 200, "fullMs": 1000, "interruptedBy": { "vault": false },
+            })),
+            "steps": [with_clips(serde_json::json!({ "kind": "strike", "name": "smash", "arc": 90 }))],
+            "sounds": sounds,
+        }))
+        .unwrap()
+    };
+    let mut stripped = action(
+        serde_json::json!({ "fire": "sfx/smash" }),
+        serde_json::json!({ "view": { "clip": "windup" }, "body": { "state": "windup" } }),
+    );
+    stripped.strip_local_presentation();
+    assert_eq!(
+        stripped,
+        action(serde_json::Value::Null, serde_json::json!({}))
+    );
 }

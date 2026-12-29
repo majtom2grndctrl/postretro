@@ -1,6 +1,7 @@
 //! Equivalent action ingestion through the two real VM boundaries.
 use super::super::*;
 use super::common::*;
+use postretro_foundation::ChargeInterrupts;
 
 fn sdk_pair(js_step: &str, lua_step: &str) -> [Result<EntityTypeDescriptor, String>; 2] {
     use crate::luau::{LuauConfig, LuauSubsystem, Which};
@@ -263,32 +264,39 @@ fn charge_pair(
 // interrupting; both runtimes build the same descriptor from it.
 #[test]
 fn charge_interrupts_parse_alike_in_both_runtimes_and_default_to_interrupting() {
-    for (js, lua, interrupted_by, survives) in [
-        ("", "", None, false),
-        (",interruptedBy:{}", ",interruptedBy={}", Some(true), false),
+    let interrupts = |vault, quick_melee| Some(ChargeInterrupts { vault, quick_melee });
+    for (js, lua, interrupted_by) in [
+        ("", "", None),
         (
-            ",interruptedBy:{vault:true}",
-            ",interruptedBy={vault=true}",
-            Some(true),
-            false,
+            ",interruptedBy:{}",
+            ",interruptedBy={}",
+            interrupts(true, true),
+        ),
+        (
+            ",interruptedBy:{vault:true,quickMelee:true}",
+            ",interruptedBy={vault=true,quickMelee=true}",
+            interrupts(true, true),
         ),
         (
             ",interruptedBy:{vault:false}",
             ",interruptedBy={vault=false}",
-            Some(false),
-            true,
+            interrupts(false, true),
+        ),
+        (
+            ",interruptedBy:{quickMelee:false}",
+            ",interruptedBy={quickMelee=false}",
+            interrupts(true, false),
         ),
     ] {
         let [js, lua] = charge_pair(js, lua).map(Result::unwrap);
         assert_eq!(js.weapon, lua.weapon, "{interrupted_by:?}");
         let action = js.weapon.unwrap().primary;
         let charge = action.charge.as_ref().unwrap();
-        assert_eq!(
-            charge.interrupted_by.map(|interrupts| interrupts.vault),
-            interrupted_by
-        );
-        assert_eq!(charge.interrupted_by_vault(), !survives);
-        assert_eq!(action.charge_survives_vault(), survives);
+        assert_eq!(charge.interrupted_by, interrupted_by);
+        let read = interrupted_by.unwrap_or_default();
+        assert_eq!(charge.interrupted_by_vault(), read.vault);
+        assert_eq!(charge.interrupted_by_quick_melee(), read.quick_melee);
+        assert_eq!(action.charge_survives_vault(), !read.vault);
     }
 }
 
@@ -302,12 +310,14 @@ fn charge_interrupts_reject_unknown_sources_and_wrong_types_with_one_diagnostic(
         (
             ",interruptedBy:{damage:false}",
             ",interruptedBy={damage=false}",
-            format!("`{path}.damage` is not a charge interrupt source; expected `vault`"),
+            format!(
+                "`{path}.damage` is not a charge interrupt source; expected `vault`, `quickMelee`"
+            ),
         ),
         (
             ",interruptedBy:{vault:false,zz:true}",
             ",interruptedBy={vault=false,zz=true}",
-            format!("`{path}.zz` is not a charge interrupt source; expected `vault`"),
+            format!("`{path}.zz` is not a charge interrupt source; expected `vault`, `quickMelee`"),
         ),
         (
             ",interruptedBy:{vault:1}",
@@ -318,6 +328,11 @@ fn charge_interrupts_reject_unknown_sources_and_wrong_types_with_one_diagnostic(
             ",interruptedBy:{vault:'no'}",
             ",interruptedBy={vault='no'}",
             format!("`{path}.vault` must be a boolean"),
+        ),
+        (
+            ",interruptedBy:{quickMelee:0}",
+            ",interruptedBy={quickMelee=0}",
+            format!("`{path}.quickMelee` must be a boolean"),
         ),
         (
             ",interruptedBy:true",
@@ -349,6 +364,39 @@ fn charge_interrupts_reject_unknown_sources_and_wrong_types_with_one_diagnostic(
     );
     let [_, lua] = charge_pair("", ",interruptedBy={false}");
     assert!(lua.unwrap_err().to_string().contains(&format!(
-        "`{path}` keys must be interrupt source names; expected `vault`"
+        "`{path}` keys must be interrupt source names; expected `vault`, `quickMelee`"
     )));
+}
+
+// Only one runtime can hold each of these spellings of an omitted field.
+#[test]
+fn an_absent_wind_up_field_reads_as_omitted() {
+    let [plain, _] = charge_pair("", "").map(Result::unwrap);
+    for clips in ["view:null,body:null", "view:undefined,body:undefined"] {
+        let [js, _] = charge_pair(&format!(",{clips}"), "");
+        assert_eq!(js.unwrap(), plain, "{clips}");
+    }
+    let [js, lua] = charge_pair(
+        ",body:{state:'windup',events:null}",
+        ",body={state='windup',events={}}",
+    )
+    .map(Result::unwrap);
+    assert_eq!(js.weapon, lua.weapon);
+    let charge = js.weapon.unwrap().primary.charge.unwrap();
+    assert_eq!(charge.body.unwrap().state, "windup");
+}
+
+// The bridge carries own keys alone, so an inherited wind-up would vanish.
+#[test]
+fn an_inherited_wind_up_is_refused_in_both_runtimes() {
+    for result in pair(
+        "{trigger:'press',recoveryMs:0,steps:[{kind:'shot'}],charge:Object.assign(Object.create({body:{state:'windup'}}),{minMs:0,fullMs:100})}",
+        "{trigger='press',recoveryMs=0,steps={{kind='shot'}},charge=setmetatable({minMs=0,fullMs=100},{__index={body={state='windup'}}})}",
+    ) {
+        let error = result.unwrap_err().to_string();
+        assert!(
+            error.contains("`components.weapon.primary.charge.body` is inherited"),
+            "{error}"
+        );
+    }
 }

@@ -21,7 +21,7 @@ postretro_sim::hold_steps! {
             "followed_player_pawn",
             "local_player_ground",
             "local_wieldable_occupancy",
-            "local_active_wieldable",
+            "crate::client_weapon::local_live_execution",
             "crate::runtime_teleporters::local_teleport_identity",
             "crate::runtime_teleporters::local_teleported_since",
             "crate::local_eye::eye_endpoint",

@@ -325,6 +325,11 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         FrameThenStepper,
         models::bind_models,
     ),
+    // The boot pawn already holds its weapons; this times them by their clips,
+    // which the swap frame has. An NPC's attack waits for its own model.
+    world("strike_timings", None, FrameThenStepper, |handles, _| {
+        models::time_strikes(handles);
+    }),
     world("first_player_bind", None, Frame, |handles, state| {
         archetypes::bind_first_player(handles, state);
     }),

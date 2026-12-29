@@ -74,6 +74,35 @@ impl Shipped {
         )
     }
 
+    /// One AI tick on `world` and `nav`, then the steering it asked for.
+    fn tick_and_steer(&mut self, world: &CollisionWorld, nav: &crate::nav::NavGraph) {
+        run_ai_tick_with_navigation_and_impact(
+            &mut self.reg,
+            &mut self.runtime,
+            DT,
+            AiTickInputs {
+                mover_nav: crate::nav::MoverNav::none(),
+                nav_graph: Some(nav),
+                collision_world: Some(world),
+                descriptors: &self.manifest.entities,
+                descriptor_generation: 0,
+                factions: &FactionRegistry::default(),
+                faction_sentiment: &RefCell::new(FactionSentimentState::default()),
+                clips: Some(&self.clips),
+                schedule: Default::default(),
+                cpu: None,
+            },
+            |_| {},
+        );
+        agent_steering::tick(
+            &mut self.reg,
+            world,
+            Some(nav),
+            postretro_collision::EnvironmentView::level_only(STEER_GRAVITY),
+            DT,
+        );
+    }
+
     fn path(&self, enemy: EntityId) -> String {
         enemy_state_path(&self.reg, enemy)
     }
@@ -428,31 +457,7 @@ fn brute_run_in(
             .position;
         let cooldown = shipped.cooldown(brute, attack);
         let hp = player_hp(&shipped.reg, shipped.player);
-        run_ai_tick_with_navigation_and_impact(
-            &mut shipped.reg,
-            &mut shipped.runtime,
-            DT,
-            AiTickInputs {
-                mover_nav: crate::nav::MoverNav::none(),
-                nav_graph: Some(&nav),
-                collision_world: Some(&world),
-                descriptors: &shipped.manifest.entities,
-                descriptor_generation: 0,
-                factions: &FactionRegistry::default(),
-                faction_sentiment: &RefCell::new(FactionSentimentState::default()),
-                clips: Some(&shipped.clips),
-                schedule: Default::default(),
-                cpu: None,
-            },
-            |_| {},
-        );
-        agent_steering::tick(
-            &mut shipped.reg,
-            &world,
-            Some(&nav),
-            postretro_collision::EnvironmentView::level_only(STEER_GRAVITY),
-            DT,
-        );
+        shipped.tick_and_steer(&world, &nav);
         run.rates.push(shipped.pose_rate(brute));
         if shipped.cooldown(brute, attack) > cooldown {
             run.fired.push(tick);
@@ -522,7 +527,7 @@ fn charge_run(place: impl Fn(&Shipped, EntityId) -> Option<Vec3>) -> BruteRun {
     )
 }
 
-// Sp6, shipped: the brute's charge under `bellow` lands its contact on reach,
+// Sp6, shipped: the brute's charge under `bellow` starts its slam on reach,
 // once per entry. A target in reach as the release begins is hit on its entry
 // tick; one that backed off is chased down at twice the brute's pace and hit
 // on reach; one too far to catch sees no hit, and the recover fires nothing.
@@ -554,13 +559,13 @@ fn shipped_brute_charge_lands_on_reach_once_or_recovers_with_no_hit() {
     assert_eq!(
         backed_off.fired.len(),
         1,
-        "one contact per entry: {:?}",
+        "one swing per entry: {:?}",
         backed_off.paths
     );
     let fired = backed_off.fired[0];
     assert!(
         (release + 1..recover).contains(&fired),
-        "the contact lands after the chase, before the recover: {fired} in {release}..{recover}"
+        "the swing lands after the chase, before the recover: {fired} in {release}..{recover}"
     );
     assert!(
         backed_off.steering[release..recover]
@@ -923,8 +928,8 @@ fn shipped_brute_leap_lands_on_its_spot_at_the_clip_hit_from_near_and_far() {
 // A target that sidesteps 8 m during the leap is out of slam range at the
 // clip's `hit`. The leap does not re-aim: it still lands on the spot it fixed
 // on takeoff, and whiffs, deals nothing, and still recovers and rests coiled.
-// The enemy committed, so the whiff starts the leap's 6000 ms cooldown as it
-// leaves the release, and it does not leap again until that has run out.
+// The swing starts the leap's 6000 ms cooldown at the `hit`, whoever it hits,
+// and it does not leap again until that has run out.
 #[test]
 fn shipped_brute_leap_lands_on_its_spot_and_whiffs_when_the_target_sidesteps() {
     const LEAP_COOLDOWN_MS: f32 = 6000.0;
@@ -961,15 +966,15 @@ fn shipped_brute_leap_lands_on_its_spot_and_whiffs_when_the_target_sidesteps() {
     );
     assert_eq!(
         run.fired.first(),
-        Some(&recover),
-        "the whiff starts the cooldown on leaving the release, not before: {:?}",
+        Some(&moment),
+        "the swing starts the cooldown at its moment: {:?}",
         run.fired
     );
     assert_eq!(
-        run.cooldowns[recover], LEAP_COOLDOWN_MS,
+        run.cooldowns[moment], LEAP_COOLDOWN_MS,
         "the leap's full cooldown"
     );
-    let ready = recover + (LEAP_COOLDOWN_MS / 1000.0 / DT).floor() as usize;
+    let ready = moment + (LEAP_COOLDOWN_MS / 1000.0 / DT).floor() as usize;
     assert!(
         run.cooldowns.len() > ready + 60,
         "fixture: the run outlasts the cooldown"
@@ -1778,6 +1783,12 @@ fn shipped_brute_combo_and_leap_land_within_one_decide_interval_at_every_phase()
 // E10 npc-weapon-mounts: NPC shots from the posed muzzle, end to end.
 #[path = "npc_muzzle_tests.rs"]
 mod npc_muzzle;
+
+#[path = "brute_start_tick_tests.rs"]
+mod brute_start_ticks;
+
+#[path = "hunter_start_tick_tests.rs"]
+mod hunter_start_ticks;
 
 #[path = "corpse_release_tests.rs"]
 mod corpse_release;

@@ -47,6 +47,7 @@ impl PawnWeapons {
             components,
             active_weapon_archetype,
             weapon_action,
+            weapon_mode,
             ..
         }
         | EntityRecord::Delta {
@@ -54,6 +55,7 @@ impl PawnWeapons {
             components,
             active_weapon_archetype,
             weapon_action,
+            weapon_mode,
             ..
         }) = record
         else {
@@ -70,6 +72,7 @@ impl PawnWeapons {
             server_tick,
             pawn.unsure_after.unwrap_or(last_accepted),
             active_weapon_archetype.as_deref(),
+            *weapon_mode,
             *weapon_action,
         );
         let delta = matches!(record, EntityRecord::Delta { .. });

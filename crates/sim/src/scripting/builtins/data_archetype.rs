@@ -1734,6 +1734,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                quick_melee: Default::default(),
                 clips: None,
                 glow: None,
                 impact: None,
@@ -1782,6 +1783,7 @@ mod tests {
             tolerance: None,
             canonical_name: Some(classname.to_string()),
             inventory: Some(postretro_entities::InventoryDescriptor {
+                quick_melee: Default::default(),
                 loadout: loadout.iter().map(|name| (*name).to_string()).collect(),
             }),
             light: None,

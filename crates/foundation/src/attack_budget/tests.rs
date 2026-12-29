@@ -104,12 +104,12 @@ fn draws_resolve_to_token_ids_and_costs() {
 #[test]
 fn empty_luau_draws_table_reads_as_an_empty_list() {
     let attack: crate::AttackParams = serde_json::from_value(json!({
-        "damage": 1, "maxRange": 2, "cooldownMs": 100, "draws": {}
+        "strike": { "name": "strike", "arc": 90, "reach": 2, "damage": 1 }, "cooldownMs": 100, "draws": {}
     }))
     .unwrap();
     assert_eq!(attack.draws, Some(Vec::new()));
     let attack: crate::AttackParams =
-        serde_json::from_value(json!({ "damage": 1, "maxRange": 2, "cooldownMs": 100 })).unwrap();
+        serde_json::from_value(json!({ "strike": { "name": "strike", "arc": 90, "reach": 2, "damage": 1 }, "cooldownMs": 100 })).unwrap();
     assert_eq!(attack.draws, None);
 }
 

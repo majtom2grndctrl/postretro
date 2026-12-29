@@ -1877,6 +1877,10 @@ export type AttackTokenRef = { token: AttackToken, cost: number?, limit: number?
 --- `draws` draws. Every mod has it and never lists it in `attackTokens`; a
 --- profile may override it.
 declare defaultToken: AttackToken
+--- The engine's own fists: 15 damage at 2 m, one short punch. Every mod has it
+--- and never lists it in `entities`. What `inventory.quickMelee` swings when
+--- omitted.
+declare fists: WeaponEntityDescriptor
 --- Declare an attack token by its default budget. Luau passes the name
 --- explicitly. Register it with `defineMod({ attackTokens = { token } })`.
 declare function defineAttackToken(name: string, budget: AttackTokenBudget?): AttackToken
@@ -1898,24 +1902,28 @@ export type StanceOptions = {
 --- A stance handle from `defineStance`. It crosses as `{ kind, name, ...options }`,
 --- nested in each attack that names it.
 export type Stance = { kind: "stance", name: string } & StanceOptions
---- An attack's strike: its own animation state, an optional `ms` that only
---- holds it longer, the clip event `at` it fires at (`false` fires on entry),
---- an optional `motion` and `speed` multiplier replacing the planted hold
+--- An attack's release: its own animation state, an optional `ms` that only
+--- holds it longer, the clip event `at` it fires at, or a list of them, `hit`
+--- when omitted (`false` fires on entry; an event with an `end` is a melee
+--- swing's window; each event of a list, in the order the clip plays them,
+--- starts the strike anew, so one body can be hit once at each, under one
+--- turn), an optional `motion` and `speed` multiplier replacing the planted hold
 --- (`"leap"` fixes a landing spot the attack's standoff short of the target on
 --- entry (or on the first tick with a target) and arrives there by the clip
 --- moment, `speed` capping its pace; the spot is ground the enemy's own
 --- `slopes` climb, and with no route to it the enemy stands; it never re-aims,
---- so a target that moves off the spot is missed, and it needs a moment, so not `at = false` or a
---- `["repeat"]` above 1), and
---- `["repeat"]` (a Luau keyword, so the key is quoted): how many passes of its
---- clip it plays back to back, striking at `at` on each, a whole number from
---- 1 to 8 (default 1). A repeating release plays a looping state, stands still, never fires
---- on entry, and needs a `recover` with its own animation; one turn and one
+--- so a target that moves off the spot is missed, and it needs a moment, so
+--- not `at = false`, a list of more than one event or a `["repeat"]` above 1),
+--- and `["repeat"]` (a Luau keyword, so the key is quoted): how many passes of
+--- its clip it plays back to back, striking at `at` on each, a whole number from
+--- 1 to 8 (default 1).
+--- A repeating release plays a looping state, stands still, never fires on
+--- entry, and needs a `recover` with its own animation; one turn and one
 --- cooldown cover every pass.
 export type AttackRelease = {
   animation: string,
   ms: number?,
-  at: (string | false)?,
+  at: (string | {string} | false)?,
   motion: ("hold" | "chaseTarget" | "strafe" | "reposition" | "leap")?,
   speed: number?,
   ["repeat"]: number?,
@@ -1951,7 +1959,9 @@ declare function defineStance(name: string, options: StanceOptions): Stance
 --- `rangeScale` (finite, > 0) multiplies the weapon's `range` beneath every
 --- step's range scale; `damageType` is a handle
 --- `defineMod({ damageTypes })` registers; `projectile` makes every shot a
---- projectile on a one-pellet weapon; `splash` needs projectile shots.
+--- projectile on a one-pellet weapon; `splash` needs projectile shots;
+--- `clips` is the pose the weapon rests in while the mode is applied, its own
+--- idle when omitted.
 export type AttackModeDeclaration = {
   label: string?,
   primary: WeaponActivationDescriptor?,
@@ -1960,6 +1970,15 @@ export type AttackModeDeclaration = {
   damageType: DamageType?,
   projectile: ProjectileDescriptor?,
   splash: SplashDescriptor?,
+  clips: AttackModeClips?,
+}
+--- An attack mode's own idle pose, in the shapes a weapon's `clips` takes:
+--- `view` is a clip of the weapon's own `viewmodel` and does nothing without
+--- one; `body` is a state of the wielder's `mesh.animations`. Any other
+--- action rejects load.
+export type AttackModeClips = {
+  view: { idle: ViewClipEntry? }?,
+  body: { idle: BodyClipEntry? }?,
 }
 --- An attack-mode handle from `defineAttackMode`. Its name is its identity
 --- game-wide: two declarations of one name are one mode when equal and fail
@@ -1993,6 +2012,15 @@ declare attackMode: AttackModeRoutes
 --- at most 64 bytes in `[A-Za-z0-9_.:-]`. A weapon that lists the handle in
 --- `modes` offers the mode; no separate registration.
 declare function defineAttackMode(name: string, declaration: AttackModeDeclaration): AttackMode
+
+--- A strike handle from `defineStrike`. It crosses as
+--- `{ kind, name, ...options }`. List it in the `steps` of a melee weapon's
+--- action; one handle may stand in many places, and two strikes may share a
+--- name.
+export type Strike = { kind: "strike", name: string } & StrikeOptions
+--- Declare a strike, one swing of a melee weapon or of an enemy's `strike`
+--- attack. Luau passes the name explicitly; it labels the strike in messages.
+declare function defineStrike(name: string, options: StrikeOptions): Strike
 
 --- Lift a number or boolean state ref into the fluent impact-expression algebra.
 declare read: ((ref: StateRef<number>) -> NumberRef) & ((ref: StateRef<boolean>) -> BoolRef)
@@ -2585,7 +2613,7 @@ export type BrainInputs = {
   damageInActivity: RuntimeGuardNode,
   --- Highest awareness of any candidate, 0 to 1; 1 once it has a target. A guard on a decide reads the value that decide's acquisition check produced (number).
   awareness: RuntimeGuardNode,
-  --- Attacks held since the currently-evaluated activity was entered, a gun's by a blocked near path, and a gun's or a contact strike's at any distance by a surface on the sightline that passes sight and stops shots, such as glass: a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a landed contact strike ends that attack's hold. Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only (number).
+  --- Attacks held since the currently-evaluated activity was entered, a gun's by a blocked near path, and a gun's or a swing's at any distance by a surface on the sightline that passes sight and stops shots, such as glass: a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a swing that starts ends that attack's hold. Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only (number).
   attacksHeldInActivity: RuntimeGuardNode,
 }
 

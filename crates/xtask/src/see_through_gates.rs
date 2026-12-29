@@ -52,8 +52,8 @@ const DOC_FACTS: &[(&str, &[&str])] = &[
         "docs/scripting-reference.md",
         &[
             "it can read `true` through glass while every attack is held",
-            "at any distance and for a contact strike too, the sightline crosses a surface that passes sight and stops shots",
-            "A launched shot or a landed contact strike ends that attack's hold.",
+            "at any distance and for a strike too, the sightline crosses a surface that passes sight and stops shots",
+            "A launched shot or a swing that starts ends that attack's hold.",
             "a closed opaque door hides the target, and a shut gate or glass door does not",
         ],
     ),
@@ -63,7 +63,7 @@ const DOC_FACTS: &[(&str, &[&str])] = &[
             "Glass holds an attack at any distance.",
             "a surface that passes sight and stops shots",
             "These holds count in `brain.attacksHeldInActivity`",
-            "An attack's hold ends when a shot of it launches or a contact strike of it lands",
+            "An attack's hold ends when a shot of it launches or a swing of it starts",
         ],
     ),
 ];
@@ -90,7 +90,7 @@ const BRAIN_COMMENT_FACTS: &[&str] = &[
     "true through glass while every attack is held",
     "on static geometry and on movers at their current pose",
     "at any distance by a surface on the sightline that passes sight and stops shots",
-    "a landed contact strike ends that attack's hold",
+    "launched shot or a swing that starts ends that attack's hold",
 ];
 
 /// The compiler test holding the authoring example it proves.

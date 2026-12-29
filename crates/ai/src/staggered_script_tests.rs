@@ -115,8 +115,8 @@ fn documented() -> [(&'static str, Authored); 2] {
             .to_string()
     };
     let typescript = format!(
-        r#"import {{ defineAttack, defineEntity, defineMod }} from "postretro";
-const blast = defineAttack({{ damage: 8, maxRange: 50, cooldownMs: 500 }});
+        r#"import {{ defineAttack, defineEntity, defineMod, defineStrike }} from "postretro";
+const blast = defineAttack({{ strike: defineStrike("blastStrike", {{ arc: 90, reach: 50, damage: 8 }}), cooldownMs: 500 }});
 {}
 const champion = defineEntity({{
   canonicalName: "champion",
@@ -143,7 +143,7 @@ export function setupLevel() {{ return {{ reactions: [] }}; }}
     let _ = std::fs::remove_file(&entry);
     let luau = format!(
         r#"local Postretro = require("postretro")
-local blast = Postretro.defineAttack("blast", {{ damage = 8, maxRange = 50, cooldownMs = 500 }})
+local blast = Postretro.defineAttack("blast", {{ strike = Postretro.defineStrike("blastStrike", {{ arc = 90, reach = 50, damage = 8 }}), cooldownMs = 500 }})
 {}
 local champion = Postretro.defineEntity({{
   canonicalName = "champion",

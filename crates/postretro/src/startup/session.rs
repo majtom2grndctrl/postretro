@@ -416,7 +416,7 @@ pub(crate) fn build_session() -> Result<BootSession> {
         pending_teleport_sounds: Vec::new(),
         client_predicted_shots: crate::weapon::ClientPredictedShots::new(),
         client_reload_edges: Default::default(),
-        client_overheat_edge: Default::default(),
+        client_overheat_edges: Default::default(),
         host_spawn_points: Vec::new(),
         level_spawn_points: Vec::new(),
         spawn_poses: Default::default(),

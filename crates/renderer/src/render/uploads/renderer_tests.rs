@@ -2,6 +2,7 @@
 //! See: context/plans/done/per-frame-upload-batching/index.md
 
 use super::UploadCounts;
+use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
 use crate::render::{ClearColor, FirstPersonPass, FrameScene, Renderer, ShSampleRegionSets};
 use glam::{Mat4, Vec3};
 use postretro_level_loader::ShDrainBatch;
@@ -28,18 +29,10 @@ fn regions() -> ShSampleRegionSets<'static> {
     }
 }
 fn renderer() -> Option<Renderer> {
-    match Renderer::new_offscreen(64, 64) {
-        Ok(mut renderer) => {
-            // Level writers need a level: the empty one, no geometry or lights.
-            renderer.install_empty_level_for_test();
-            Some(renderer)
-        }
-        Err(error) if error.to_string().contains("requires a GPU adapter") => {
-            eprintln!("[UploadProof] skipped: no adapter ({error:#})");
-            None
-        }
-        Err(error) => panic!("adapter present but renderer initialization failed: {error:#}"),
-    }
+    let mut renderer = offscreen_renderer_or_skip("renderer uploads", 64, 64)?;
+    // Level writers need a level: the empty one, no geometry or lights.
+    renderer.install_empty_level_for_test();
+    Some(renderer)
 }
 fn assert_submit(renderer: &Renderer, before: UploadCounts, submits: u64) {
     let after = renderer.queue.counts();

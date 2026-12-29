@@ -172,7 +172,13 @@ fn remote_reload_runs_composed_and_meter_follows() {
 #[test]
 fn speeds_at_one_change_no_tick() {
     let one = || Some(NumberOrIr::Literal(1.0));
-    let entries = |switch, reload| Some(WeaponSpeedDescriptor { switch, reload });
+    let entries = |switch, reload| {
+        Some(WeaponSpeedDescriptor {
+            switch,
+            reload,
+            attack: None,
+        })
+    };
     for link in [LinkConfig::perfect(), mandated_link()] {
         let trace = |weapon_speed| {
             let mut fixture = Fixture::with_switch_timing(100, 200, link);

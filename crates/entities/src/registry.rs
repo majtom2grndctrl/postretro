@@ -14,6 +14,8 @@ mod names;
 mod presentation_surface;
 mod script_visibility;
 mod slots;
+mod strike_timing;
+mod volume_index;
 pub use map_groups::{MapGroup, MapGroups};
 use presentation_surface::EmergenceOffset;
 pub use presentation_surface::PresentationSurface;
@@ -86,8 +88,9 @@ impl EntityId {
         (self.0 >> Self::INDEX_BITS) as u16
     }
 
-    /// The registry slot this id addresses, for side tables keyed by slot.
-    pub(crate) fn slot_index(self) -> usize {
+    /// The registry slot this id addresses, for side tables keyed by slot and
+    /// for the slot order every column walk visits in.
+    pub fn slot_index(self) -> usize {
         usize::from(self.index())
     }
 
@@ -1061,6 +1064,7 @@ pub struct EntityRegistry {
     /// tick it follows. Advanced only by the tick start.
     host_tick: u64,
     npc_lifecycle: npc_lifecycle::NpcLifecycle,
+    volume_index: volume_index::SharedVolumeIndex,
     /// Host-owned NPC carried identities; no item entities or component-wire tag.
     npc_equipment: npc_equipment::NpcEquipmentTable,
     /// The committed damage vocabulary the chokepoint scales hits by. Empty
@@ -1078,6 +1082,7 @@ pub struct EntityRegistry {
     /// The host's evaluator of expression weapon speeds; `None` until the
     /// simulation binds one.
     weapon_speeds: Option<std::rc::Rc<dyn crate::components::weapon_speed::WeaponSpeedSource>>,
+    strike_timing: strike_timing::HostStrikeTiming,
     /// App-side presentation producers enqueue transient spawn facts here. The
     /// registry is the sole bridge between fixed-tick producers and the
     /// frame-time presentation pool; it owns no presentation lifetime or GPU
@@ -1130,6 +1135,7 @@ impl EntityRegistry {
             impact_dispatches: Vec::new(),
             host_tick: 0,
             npc_lifecycle: Default::default(),
+            volume_index: Default::default(),
             npc_equipment: Default::default(),
             defense_vocabulary: Default::default(),
             statuses: Default::default(),
@@ -1137,6 +1143,7 @@ impl EntityRegistry {
                 postretro_foundation::attack_budget::AttackBudgetVocabulary::shared_default(),
             defense_parameters: None,
             weapon_speeds: None,
+            strike_timing: Default::default(),
             presentation_spawns: Vec::with_capacity(MAX_PENDING_PRESENTATION_SPAWNS),
             impacts: Default::default(),
             named_throws: Default::default(),
@@ -1344,6 +1351,7 @@ impl EntityRegistry {
         #[cfg(any(test, feature = "test-support"))]
         column_walks::record();
         let column = &mut self.components[kind as usize];
+        let volumes = self.volume_index.get_mut();
         for (idx, slot) in self.slots.iter().enumerate() {
             if !slot.live || slot.retired {
                 continue;
@@ -1351,6 +1359,7 @@ impl EntityRegistry {
             let Some(cell) = column.get_mut(idx).and_then(Option::as_mut) else {
                 continue;
             };
+            volumes.mark_written(kind, idx);
             // idx as u16 is valid: slots.len() is bounded to u16::MAX by spawn.
             visit(EntityId::new(idx as u16, slot.generation), cell);
         }
@@ -1395,6 +1404,7 @@ impl EntityRegistry {
         else {
             panic!("for_each_with_kind_mut_reading needs two different kinds");
         };
+        let volumes = self.volume_index.get_mut();
         for (idx, slot) in self.slots.iter().enumerate() {
             if !slot.live || slot.retired {
                 continue;
@@ -1403,6 +1413,7 @@ impl EntityRegistry {
                 continue;
             };
             let sibling = read_column.get(idx).and_then(Option::as_ref);
+            volumes.mark_written(kind, idx);
             // idx as u16 is valid: slots.len() is bounded to u16::MAX by spawn.
             visit(EntityId::new(idx as u16, slot.generation), cell, sibling);
         }
@@ -1853,6 +1864,7 @@ impl EntityRegistry {
         if kind == ComponentKind::Inventory {
             return Err(RegistryError::InventoryRequiresReplacement);
         }
+        self.volume_index.get_mut().mark_written(kind, index);
         self.components[kind as usize][index]
             .as_mut()
             .ok_or(RegistryError::ComponentNotFound { id, kind })
@@ -1880,16 +1892,20 @@ impl EntityRegistry {
     fn store_component(
         &mut self,
         id: EntityId,
-        value: ComponentValue,
+        mut value: ComponentValue,
     ) -> Result<(), RegistryError> {
         let index = self.validate(id)?;
         if let ComponentValue::Inventory(inventory) = &value {
             self.replace_inventory_ownership(id, inventory)?;
         }
+        if let ComponentValue::Weapon(weapon) = &mut value {
+            self.strike_timing.apply(weapon);
+        }
         let kind = value.kind();
         let adds_light =
             kind == ComponentKind::Light && self.components[kind as usize][index].is_none();
         self.components[kind as usize][index] = Some(value);
+        self.volume_index.get_mut().mark_written(kind, index);
         if adds_light {
             self.light_membership_generation = self.light_membership_generation.wrapping_add(1);
         }
@@ -1927,6 +1943,7 @@ impl EntityRegistry {
             self.clear_inventory_ownership(id);
         }
         self.components[kind as usize][index] = None;
+        self.volume_index.get_mut().mark_written(kind, index);
         if kind == ComponentKind::Light {
             self.light_membership_generation = self.light_membership_generation.wrapping_add(1);
         }
@@ -2024,6 +2041,7 @@ impl EntityRegistry {
         let index = self.validate(id)?;
         self.components[ComponentKind::Transform as usize][index] =
             Some(ComponentValue::Transform(pose));
+        self.volume_index.get_mut().mark(index);
         // previous == current: the buffer already resolved the final frame pose, so
         // the render blend must reproduce it at any alpha (see doc comment above).
         self.previous_transforms[index] = Some(pose);
@@ -2124,6 +2142,7 @@ impl EntityRegistry {
         }
         self.components[ComponentKind::Transform as usize][index] =
             Some(ComponentValue::Transform(corrected));
+        self.volume_index.get_mut().mark(index);
         if let Some(previous) = self.previous_transforms[index].as_mut() {
             *previous = correction.apply(previous);
         }

@@ -138,7 +138,7 @@ mod tests {
         serde_json::from_value::<BehaviorGraphDescriptor>(json!({
             "initial": "engage",
             "moveSpeed": 3.0,
-            "attacks": { "slam": { "damage": 9, "maxRange": 3, "cooldownMs": 1500 } },
+            "attacks": { "slam": { "strike": { "name": "strike", "arc": 90, "reach": 3, "damage": 9 }, "cooldownMs": 1500 } },
             "activities": {
                 "engage": { "animation": "walk", "action": { "attack": "slam" }, "attackTurn": "slam" },
                 "down": down,

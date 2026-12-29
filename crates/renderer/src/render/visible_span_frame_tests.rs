@@ -3,6 +3,7 @@
 
 use super::{ClearColor, FrameScene, Renderer, ShSampleRegionSets};
 use crate::indirect_draw_plan::IndirectDrawCommand;
+use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
 use glam::{Mat4, Vec3};
 use postretro_level_format::surface_class::{SurfaceClass, TextureSurface};
 use postretro_level_loader::MapLight;
@@ -22,14 +23,7 @@ const CLEAR: ClearColor = ClearColor {
 };
 
 fn renderer() -> Option<Renderer> {
-    match Renderer::new_offscreen(32, 32) {
-        Ok(renderer) => Some(renderer),
-        Err(error) if error.to_string().contains("requires a GPU adapter") => {
-            eprintln!("[VisibleSpanFrameProof] skipped: no adapter ({error:#})");
-            None
-        }
-        Err(error) => panic!("adapter present but renderer initialization failed: {error:#}"),
-    }
+    offscreen_renderer_or_skip("visible spans", 32, 32)
 }
 
 fn ranges(rows: &[(u32, u32, u32)]) -> Vec<BucketRange> {

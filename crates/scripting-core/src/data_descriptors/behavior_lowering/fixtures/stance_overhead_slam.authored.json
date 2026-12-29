@@ -20,7 +20,7 @@
       {
         "to": {
           "kind": "attack", "name": "slam",
-          "damage": 14, "maxRange": 3.5, "cooldownMs": 1800,
+          "strike": { "kind": "strike", "name": "strike", "arc": 90, "reach": 3.5, "damage": 14 }, "cooldownMs": 1800,
           "beginningStance": {
             "kind": "stance", "name": "overhead",
             "animation": "smash_windup", "sound": "brute/stance_overhead",

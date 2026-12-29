@@ -1,8 +1,13 @@
 // Correlated start/release/cancel recovery beside movement playout.
 // See: context/lib/networking.md §Combat authority · §`shot_id`: the security spine
+use crate::activation_ledger::WeaponTokens;
 use crate::prediction::client_tick_le;
 use crate::sim::RemoteStartAim;
-use postretro_foundation::{ActivationInput, ActivationRelease, ActivationToken};
+use postretro_entities::components::inventory::QuickStartSlots;
+use postretro_foundation::{
+    ActivatedWeapon, ActivationInput, ActivationLane, ActivationRelease, ActivationToken,
+    DeclaredStrike,
+};
 use postretro_sim::weapon::pawn_gate::VaultSparedCharges;
 use std::collections::VecDeque;
 
@@ -48,12 +53,15 @@ pub(crate) struct RetainedStart {
     /// start is due once the resolved cursor reaches it and never fires ahead
     /// of its own aim.
     pub token: ActivationToken,
-    /// Firing slot the carrying command named.
+    /// Firing slot the carrying command named: the weapon in hand, over which a quick
+    /// start swings the one that weapon names.
     pub firing_slot: u8,
     /// Aim the carrying command declared, already through intake sanitization.
     /// The start's shot fires along it, whichever later command delivers it.
     pub aim: RemoteStartAim,
     pub teleport_yaw_stamp: f32,
+    /// The strike the carrying command declared.
+    pub strike: DeclaredStrike,
     /// Host tick at which playout first found it due. Expiry runs from here, so
     /// a start playout has not reached yet is never refused for waiting.
     due_since: Option<u32>,
@@ -88,20 +96,23 @@ pub(crate) enum DueStart {
 pub(crate) struct ActivationEdges {
     edges: VecDeque<RetainedEdge>,
     starts: VecDeque<RetainedStart>,
-    /// The start most recently taken from the lane, for its shot's aim.
-    delivered: Option<RetainedStart>,
+    /// The start most recently taken from the lane for each of the pawn's
+    /// weapons, for its shot's aim.
+    delivered: [Option<RetainedStart>; ActivatedWeapon::COUNT],
     /// The start most recently refused from the lane and why, for its own
     /// weapon's recovery in the refusal.
     refused: Option<(RetainedStart, LaneRefusal)>,
     admitted: VecDeque<ActivationToken>,
     overflow_cancel: Option<ActivationToken>,
-    settled_start: [Option<u32>; 2],
+    settled_start: [Option<u32>; ActivationLane::COUNT],
     /// `(client tick, fire gate)` as each recently resolved tick started,
     /// oldest first, at most `FIRE_GATE_HISTORY` ticks.
     fire_gates: VecDeque<(u32, bool)>,
-    /// The shooter's firing-slot actions whose charge a vault spares, as of
-    /// the latest resolution (`set_vault_spared_charges`).
+    /// The shooter's actions whose charge a vault spares, as of the latest
+    /// resolution (`set_vault_spared_charges`).
     vault_spared: VaultSparedCharges,
+    /// The quick weapon each hand swings, as the latest resolution began.
+    quick_start_slots: QuickStartSlots,
 }
 impl ActivationEdges {
     /// Retain a start in intake order, received on host tick `tick`.
@@ -122,7 +133,14 @@ impl ActivationEdges {
         aim: RemoteStartAim,
         tick: u32,
     ) {
-        self.observe_start_stamped(token, firing_slot, aim, 0.0, tick);
+        self.observe_start_stamped(
+            token,
+            firing_slot,
+            aim,
+            0.0,
+            DeclaredStrike::default(),
+            tick,
+        );
     }
 
     pub fn observe_start_stamped(
@@ -131,6 +149,7 @@ impl ActivationEdges {
         firing_slot: u8,
         aim: RemoteStartAim,
         teleport_yaw_stamp: f32,
+        strike: DeclaredStrike,
         tick: u32,
     ) {
         if self.is_settled(token)
@@ -142,7 +161,8 @@ impl ActivationEdges {
         }
         // A closed tick recorded after the start's own: it arrives late. A
         // charge the vault spares misses only one after its known release.
-        let missed = if self.vault_spared.spares(firing_slot, token.lane) {
+        let start_slot = self.start_slot_of(token, firing_slot);
+        let missed = if self.vault_spared.spares(start_slot, token.lane) {
             self.known_release(token)
                 .and_then(|release| self.first_closed_after(release))
         } else {
@@ -153,6 +173,7 @@ impl ActivationEdges {
             .is_some_and(|closed| !self.retain(token, None, Some(closed), tick))
             .then_some(true);
         self.starts.push_back(RetainedStart {
+            strike,
             teleport_yaw_stamp,
             token,
             firing_slot,
@@ -186,7 +207,7 @@ impl ActivationEdges {
         let admitted = self.admit(token);
         if let Some(start) = taken {
             if admitted {
-                self.delivered = Some(start);
+                self.delivered[token.lane.weapon().index()] = Some(start);
             } else {
                 self.refused = Some((start, LaneRefusal::Settled));
             }
@@ -211,13 +232,17 @@ impl ActivationEdges {
             None
         }
     }
-    /// Whether a retained start from `firing_slot` is due: its command tick
+    /// Whether a retained start from `start_slot` is due: its command tick
     /// has resolved, so the client stamped it before the resolving command.
-    pub fn has_due_start(&self, firing_slot: u8, resolved_tick: u32) -> bool {
+    pub fn has_due_start(&self, start_slot: u8, resolved_tick: u32) -> bool {
         self.starts.iter().any(|start| {
-            start.firing_slot == firing_slot
+            self.start_slot(start) == start_slot
                 && client_tick_le(start.token.start_tick, resolved_tick)
         })
+    }
+    /// Whether `token`'s start is still retained.
+    pub fn retains_start(&self, token: ActivationToken) -> bool {
+        self.starts.iter().any(|start| start.token == token)
     }
     /// Command tick of the oldest start still retained. Presses stamped after
     /// it wait, so none reaches the weapon ahead of that start.
@@ -233,11 +258,35 @@ impl ActivationEdges {
             .find(|edge| edge.token == token && edge.release_pending())
             .and_then(|edge| edge.release_tick)
     }
-    /// Firing slot `token`'s start named, once the lane has refused it.
+    /// Whether the client had cancelled `token` by `client_tick`.
+    pub fn cancelled_by(&self, token: ActivationToken, client_tick: u32) -> bool {
+        self.edges
+            .iter()
+            .filter(|edge| edge.token == token)
+            .filter_map(|edge| edge.cancel_client_tick)
+            .any(|cancel| client_tick_le(cancel, client_tick))
+    }
+    pub fn set_quick_start_slots(&mut self, slots: QuickStartSlots) {
+        self.quick_start_slots = slots;
+    }
+
+    /// Start slot (`Inventory::quick_start_slot`) of the weapon `start` is for.
+    pub fn start_slot(&self, start: &RetainedStart) -> u8 {
+        self.start_slot_of(start.token, start.firing_slot)
+    }
+
+    fn start_slot_of(&self, token: ActivationToken, firing_slot: u8) -> u8 {
+        match token.lane.weapon() {
+            ActivatedWeapon::InHand => firing_slot,
+            ActivatedWeapon::Quick => self.quick_start_slots.over(firing_slot),
+        }
+    }
+
+    /// Start slot of the weapon `token`'s start was for, once the lane has refused it.
     pub fn refused_slot(&self, token: ActivationToken) -> Option<u8> {
         self.refused
             .filter(|(start, _)| start.token == token)
-            .map(|(start, _)| start.firing_slot)
+            .map(|(start, _)| self.start_slot(&start))
     }
     /// Why the lane refused `token`'s start, once it has.
     pub fn refusal(&self, token: ActivationToken) -> Option<LaneRefusal> {
@@ -274,7 +323,11 @@ impl ActivationEdges {
             }
         };
         let gates = &self.fire_gates;
-        for start in self.starts.iter_mut().chain(self.delivered.iter_mut()) {
+        for start in self
+            .starts
+            .iter_mut()
+            .chain(self.delivered.iter_mut().flatten())
+        {
             let own_tick = start.token.start_tick;
             if start.fire_blocked.is_some() || !client_tick_le(own_tick, resolved_tick) {
                 continue;
@@ -302,14 +355,15 @@ impl ActivationEdges {
     ///
     /// An execution the closed tick spares (`vault_spares`) takes none: its
     /// client kept charging it through the vault.
-    pub fn cancel_before(&mut self, client_tick: u32, live: Option<ActivationToken>, tick: u32) {
+    pub fn cancel_before(&mut self, client_tick: u32, live: impl Into<WeaponTokens>, tick: u32) {
         let before = |token: ActivationToken| !client_tick_le(client_tick, token.start_tick);
-        let delivered = self
-            .delivered
-            .map(|start| start.token)
-            .filter(|&token| before(token));
-        for token in live.into_iter().chain(delivered) {
-            let slot = self.firing_slot(token);
+        let delivered = self.delivered.map(|start| {
+            start
+                .map(|start| start.token)
+                .filter(|&token| before(token))
+        });
+        for token in live.into().iter().chain(delivered.into_iter().flatten()) {
+            let slot = self.known_start_slot(token);
             if !self.vault_spares(token, slot, client_tick) {
                 self.retain(token, None, Some(client_tick), tick);
             }
@@ -317,7 +371,7 @@ impl ActivationEdges {
         // `retain` never reads the retained starts.
         let mut starts = std::mem::take(&mut self.starts);
         for start in starts.iter_mut().filter(|start| before(start.token)) {
-            if self.vault_spares(start.token, Some(start.firing_slot), client_tick) {
+            if self.vault_spares(start.token, Some(self.start_slot(start)), client_tick) {
                 continue;
             }
             if !self.retain(start.token, None, Some(client_tick), tick) {
@@ -326,7 +380,7 @@ impl ActivationEdges {
         }
         self.starts = starts;
     }
-    /// Record which of the shooter's firing-slot actions charge through a
+    /// Record which of the shooter's actions charge through a
     /// vault, read from its inventory as this resolution starts.
     pub fn set_vault_spared_charges(&mut self, spared: VaultSparedCharges) {
         self.vault_spared = spared;
@@ -334,29 +388,29 @@ impl ActivationEdges {
     /// Whether the gate closed at client tick `closed` spares `live`, as the
     /// client spared it: the caller must not cancel it at once.
     pub fn vault_spares_live(&self, live: ActivationToken, closed: u32) -> bool {
-        self.vault_spares(live, self.firing_slot(live), closed)
+        self.vault_spares(live, self.known_start_slot(live), closed)
     }
     /// Whether a fire gate closed at client tick `closed` spares `token`'s
-    /// execution, as the client's gate did: its action, in `firing_slot`,
+    /// execution, as the client's gate did: its action, in `start_slot`,
     /// charges through a vault, and no release the client stamped before
     /// `closed` is known, so it was still charging as that tick began. The
     /// client holds a spared charge's release until the gate opens, so a
     /// release stamped at or after `closed` never fired it before the vault.
     /// An unknown slot spares nothing, as before.
-    fn vault_spares(&self, token: ActivationToken, firing_slot: Option<u8>, closed: u32) -> bool {
-        firing_slot.is_some_and(|slot| self.vault_spared.spares(slot, token.lane))
+    fn vault_spares(&self, token: ActivationToken, start_slot: Option<u8>, closed: u32) -> bool {
+        start_slot.is_some_and(|slot| self.vault_spared.spares(slot, token.lane))
             && self
                 .known_release(token)
                 .is_none_or(|release| client_tick_le(closed, release))
     }
-    /// The firing slot `token`'s start named: retained, or the start most
-    /// recently delivered, which is the live execution's.
-    fn firing_slot(&self, token: ActivationToken) -> Option<u8> {
+    /// Start slot of the weapon `token`'s start is for: retained, or the start most
+    /// recently delivered to its weapon, which is the live execution's.
+    fn known_start_slot(&self, token: ActivationToken) -> Option<u8> {
         self.starts
             .iter()
-            .chain(self.delivered.iter())
+            .chain(self.delivered.iter().flatten())
             .find(|start| start.token == token)
-            .map(|start| start.firing_slot)
+            .map(|start| self.start_slot(start))
     }
     /// Client release tick of `token`'s release, received, delivered or not.
     fn known_release(&self, token: ActivationToken) -> Option<u32> {
@@ -366,22 +420,22 @@ impl ActivationEdges {
             .and_then(|edge| edge.release_tick)
     }
     /// The first closed gate recorded after client tick `tick`.
-    fn first_closed_after(&self, tick: u32) -> Option<u32> {
+    pub fn first_closed_after(&self, tick: u32) -> Option<u32> {
         self.fire_gates
             .iter()
             .find(|&&(gate_tick, gate)| gate && !client_tick_le(gate_tick, tick))
             .map(|&(gate_tick, _)| gate_tick)
     }
-    /// The live execution whose pending release must wait, this resolution,
+    /// The live executions whose pending release must wait, this resolution,
     /// for its own client tick: a charge a vault spared, released ahead of
-    /// `resolved`. `None` while nothing has resolved.
+    /// `resolved`, which is `None` while nothing has resolved.
     ///
     /// Its client held the release over the vault and stamped it on the first
     /// open tick after it (`pawn_gate::hold_release_over_gate`), so it reaches
     /// intake about a buffer's depth before that tick resolves. Delivered then,
     /// it would fire the charged shot on the host mid-climb, from below the lip
     /// and along an earlier command's aim, while the client fired from the top.
-    /// The execution counts as spared when its action, in its firing slot,
+    /// The execution counts as spared when its action, in its start slot,
     /// charges through a vault and a closed gate recorded after its start is
     /// at or before the release. That gate passed over it (`vault_spares`).
     /// Every other release keeps its timing.
@@ -399,34 +453,42 @@ impl ActivationEdges {
     /// A release that reaches intake before the vault's first closed tick
     /// resolves on the host, possible only when the vault is shorter than the
     /// playout lead, has no closed gate yet and goes at once, as before.
-    fn release_held_to_its_tick(&self, resolved: Option<u32>) -> Option<ActivationToken> {
-        let start = self.delivered?;
-        let token = start.token;
-        let release = self.undelivered_release(token)?;
-        let spared = self.vault_spared.spares(start.firing_slot, token.lane)
-            && self
-                .first_closed_after(token.start_tick)
-                .is_some_and(|closed| client_tick_le(closed, release));
-        let ahead = resolved.is_none_or(|resolved| !client_tick_le(release, resolved));
-        (spared && ahead).then_some(token)
+    fn releases_held_to_their_tick(&self, resolved: Option<u32>) -> WeaponTokens {
+        let held = |start: &RetainedStart| {
+            let token = start.token;
+            let release = self.undelivered_release(token)?;
+            let spared = self.vault_spared.spares(self.start_slot(start), token.lane)
+                && self
+                    .first_closed_after(token.start_tick)
+                    .is_some_and(|closed| client_tick_le(closed, release));
+            let ahead = resolved.is_none_or(|resolved| !client_tick_le(release, resolved));
+            (spared && ahead).then_some(token)
+        };
+        self.delivered.iter().flatten().filter_map(held).collect()
+    }
+    /// `token`'s start, once the lane has delivered it.
+    fn delivered(&self, token: ActivationToken) -> Option<&RetainedStart> {
+        self.delivered[token.lane.weapon().index()]
+            .as_ref()
+            .filter(|start| start.token == token)
     }
     /// The fire gate stamped on `token`'s start, once the lane delivered it.
     pub fn delivered_fire_blocked(&self, token: ActivationToken) -> Option<bool> {
-        self.delivered
-            .filter(|start| start.token == token)
-            .and_then(|start| start.fire_blocked)
+        self.delivered(token).and_then(|start| start.fire_blocked)
     }
     /// Aim captured with `token`'s start, once the lane has delivered it.
     pub fn delivered_aim(&self, token: ActivationToken) -> Option<RemoteStartAim> {
-        self.delivered
-            .filter(|start| start.token == token)
-            .map(|start| start.aim)
+        self.delivered(token).map(|start| start.aim)
+    }
+
+    /// Slot of the weapon that `token`'s client held as it started it, once the lane has
+    /// delivered it.
+    pub fn delivered_hand_slot(&self, token: ActivationToken) -> Option<u8> {
+        self.delivered(token).map(|start| start.firing_slot)
     }
 
     pub fn delivered_teleport_yaw_stamp(&self, token: ActivationToken) -> Option<f32> {
-        self.delivered
-            .filter(|start| start.token == token)
-            .map(|start| start.teleport_yaw_stamp)
+        self.delivered(token).map(|start| start.teleport_yaw_stamp)
     }
     /// Retain the release and cancel edges a command at `client_tick` carried,
     /// received on host tick `tick`.
@@ -441,7 +503,7 @@ impl ActivationEdges {
             self.retain(release.token, Some(release.release_tick), None, tick);
             let token = release.token;
             if self
-                .firing_slot(token)
+                .known_start_slot(token)
                 .is_some_and(|slot| self.vault_spared.spares(slot, token.lane))
                 && let Some(closed) = self
                     .known_release(token)
@@ -524,11 +586,12 @@ impl ActivationEdges {
         self.admitted.push_back(token);
         true
     }
-    /// Deliver at most one cancel and one release. `horizon`: client tick the
-    /// live execution's clock has reached; a cancel stamped after it waits, so
+    /// Deliver at most one cancel and one release. `horizons`: client tick the
+    /// clock of each weapon's live execution has reached, which its own cancels
+    /// read; a cancel stamped after it waits, so
     /// every shot the client fired before cancelling is minted first. A cancel
     /// never overtakes a release of its own execution stamped before it, since
-    /// that release may fire a charge; `spent_release` names the execution
+    /// that release may fire a charge; `spent_releases` names the executions
     /// whose release can no longer fire anything (it does not charge or,
     /// defensively, its charge already fired), whose cancel goes regardless of
     /// a pending release. That cancel is still gated by `horizon` (`reached`)
@@ -543,18 +606,18 @@ impl ActivationEdges {
         &mut self,
         command: &mut ActivationInput,
         tick: u32,
-        live: Option<ActivationToken>,
-        horizon: Option<u32>,
-        spent_release: Option<ActivationToken>,
+        live: WeaponTokens,
+        horizons: [Option<u32>; ActivatedWeapon::COUNT],
+        spent_releases: WeaponTokens,
         resolved: Option<u32>,
     ) {
         self.prune(tick);
         command.release = None;
         command.cancel = None;
-        let held = self.release_held_to_its_tick(resolved);
+        let held = self.releases_held_to_their_tick(resolved);
         let reached = |edge: &RetainedEdge| {
             edge.cancel_client_tick
-                .zip(horizon)
+                .zip(horizons[edge.token.lane.weapon().index()])
                 .is_none_or(|(stamped, horizon)| client_tick_le(stamped, horizon))
         };
         // Queue admission does not authorize a competing start. Its edges must not
@@ -565,15 +628,17 @@ impl ActivationEdges {
             .filter(|edge| {
                 edge.cancel
                     && !edge.cancel_delivered
-                    && (!edge.release_pending() || spent_release == Some(edge.token))
+                    && (!edge.release_pending() || spent_releases.contains(edge.token))
                     && reached(edge)
                     && self.admitted.contains(&edge.token)
             })
-            .min_by_key(|edge| live != Some(edge.token));
+            .min_by_key(|edge| !live.contains(edge.token));
         let prefer_retained = cancel_edge
             .as_ref()
-            .is_some_and(|edge| live == Some(edge.token))
-            && self.overflow_cancel != live;
+            .is_some_and(|edge| live.contains(edge.token))
+            && self
+                .overflow_cancel
+                .is_some_and(|token| !live.contains(token));
         if self.overflow_cancel.is_some() && !prefer_retained {
             command.cancel = self.overflow_cancel.take();
         } else if let Some(edge) = cancel_edge {
@@ -587,10 +652,10 @@ impl ActivationEdges {
             .filter(|edge| {
                 edge.release_pending()
                     && command.cancel != Some(edge.token)
-                    && held != Some(edge.token)
+                    && !held.contains(edge.token)
                     && self.admitted.contains(&edge.token)
             })
-            .min_by_key(|edge| live != Some(edge.token))
+            .min_by_key(|edge| !live.contains(edge.token))
         {
             command.release = edge.release_tick.map(|release_tick| ActivationRelease {
                 token: edge.token,
@@ -609,7 +674,7 @@ impl ActivationEdges {
         settle(&mut self.settled_start, token);
     }
     fn is_settled(&self, token: ActivationToken) -> bool {
-        self.settled_start[token.lane as usize]
+        self.settled_start[token.lane.index()]
             .is_some_and(|watermark| (token.start_tick.wrapping_sub(watermark) as i32) <= 0)
     }
     /// Age out unknown edges. The edges of a retained start, or of the start
@@ -620,9 +685,14 @@ impl ActivationEdges {
     /// start's own refusal or terminal settles a start.
     fn prune(&mut self, tick: u32) {
         let starts = &self.starts;
-        let delivered = self.delivered.map(|start| start.token);
+        let delivered: WeaponTokens = self
+            .delivered
+            .iter()
+            .flatten()
+            .map(|start| start.token)
+            .collect();
         let own = |token: ActivationToken| {
-            delivered == Some(token) || starts.iter().any(|start| start.token == token)
+            delivered.contains(token) || starts.iter().any(|start| start.token == token)
         };
         let shields = |token: ActivationToken| {
             starts.iter().any(|start| {
@@ -660,8 +730,8 @@ impl ActivationEdges {
         });
     }
 }
-fn settle(watermarks: &mut [Option<u32>; 2], token: ActivationToken) {
-    let watermark = &mut watermarks[token.lane as usize];
+fn settle(watermarks: &mut [Option<u32>; ActivationLane::COUNT], token: ActivationToken) {
+    let watermark = &mut watermarks[token.lane.index()];
     if watermark.is_none_or(|old| (token.start_tick.wrapping_sub(old) as i32) > 0) {
         *watermark = Some(token.start_tick);
     }
@@ -676,6 +746,25 @@ mod tests {
             start_tick: tick,
             lane: ActivationLane::Secondary,
         }
+    }
+    /// Every token of these tests is the hand's.
+    fn deliver(
+        edges: &mut ActivationEdges,
+        command: &mut ActivationInput,
+        tick: u32,
+        live: Option<ActivationToken>,
+        horizon: Option<u32>,
+        spent_release: Option<ActivationToken>,
+        resolved: Option<u32>,
+    ) {
+        edges.deliver(
+            command,
+            tick,
+            live.into(),
+            [horizon, None],
+            spent_release.into(),
+            resolved,
+        );
     }
     fn aim(yaw: f32) -> RemoteStartAim {
         RemoteStartAim { pitch: 0.1, yaw }
@@ -738,9 +827,25 @@ mod tests {
             "its own tick's gate, not the stamping resolution's"
         );
         let mut delivered = ActivationInput::default();
-        edges.deliver(&mut delivered, 4, Some(token(10)), Some(10), None, None);
+        deliver(
+            &mut edges,
+            &mut delivered,
+            4,
+            Some(token(10)),
+            Some(10),
+            None,
+            None,
+        );
         assert_eq!(delivered.cancel, None);
-        edges.deliver(&mut delivered, 5, Some(token(10)), Some(11), None, None);
+        deliver(
+            &mut edges,
+            &mut delivered,
+            5,
+            Some(token(10)),
+            Some(11),
+            None,
+            None,
+        );
         assert_eq!(
             delivered.cancel,
             Some(token(10)),
@@ -780,12 +885,28 @@ mod tests {
         );
         assert!(edges.take_start(token(6)));
         let mut delivered = ActivationInput::default();
-        edges.deliver(&mut delivered, 2, None, Some(8), None, None);
+        deliver(&mut edges, &mut delivered, 2, None, Some(8), None, None);
         assert_eq!(delivered.release, release.release);
         assert_eq!(delivered.cancel, None);
-        edges.deliver(&mut delivered, 3, Some(token(6)), Some(9), None, None);
+        deliver(
+            &mut edges,
+            &mut delivered,
+            3,
+            Some(token(6)),
+            Some(9),
+            None,
+            None,
+        );
         assert_eq!(delivered, ActivationInput::default());
-        edges.deliver(&mut delivered, 4, Some(token(6)), Some(10), None, None);
+        deliver(
+            &mut edges,
+            &mut delivered,
+            4,
+            Some(token(6)),
+            Some(10),
+            None,
+            None,
+        );
         assert_eq!(delivered.cancel, Some(token(6)));
 
         // Nothing holding the cancel still never lets it overtake the release.
@@ -793,10 +914,26 @@ mod tests {
         edges.admit(token(6));
         edges.observe(release, 8, 0);
         edges.cancel_before(10, Some(token(6)), 1);
-        edges.deliver(&mut delivered, 2, Some(token(6)), None, None, None);
+        deliver(
+            &mut edges,
+            &mut delivered,
+            2,
+            Some(token(6)),
+            None,
+            None,
+            None,
+        );
         assert_eq!(delivered.release, release.release);
         assert_eq!(delivered.cancel, None);
-        edges.deliver(&mut delivered, 3, Some(token(6)), None, None, None);
+        deliver(
+            &mut edges,
+            &mut delivered,
+            3,
+            Some(token(6)),
+            None,
+            None,
+            None,
+        );
         assert_eq!(delivered.cancel, Some(token(6)));
     }
     // With the edge table full, a retained start that cannot carry its vault
@@ -884,10 +1021,26 @@ mod tests {
             );
             assert!(edges.take_start(token(6)));
             let mut delivered = ActivationInput::default();
-            edges.deliver(&mut delivered, 2, Some(token(6)), Some(10), None, None);
+            deliver(
+                &mut edges,
+                &mut delivered,
+                2,
+                Some(token(6)),
+                Some(10),
+                None,
+                None,
+            );
             assert_eq!(delivered.cancel, Some(token(6)));
             assert_eq!(delivered.release, None, "never delivered");
-            edges.deliver(&mut delivered, 3, Some(token(6)), Some(20), None, None);
+            deliver(
+                &mut edges,
+                &mut delivered,
+                3,
+                Some(token(6)),
+                Some(20),
+                None,
+                None,
+            );
             assert_eq!(delivered, ActivationInput::default());
         }
     }
@@ -903,13 +1056,37 @@ mod tests {
         edges.cancel_before(10, None, 0);
         assert!(edges.take_start(token(6)));
         let mut delivered = ActivationInput::default();
-        edges.deliver(&mut delivered, 1, Some(token(6)), Some(9), None, None);
+        deliver(
+            &mut edges,
+            &mut delivered,
+            1,
+            Some(token(6)),
+            Some(9),
+            None,
+            None,
+        );
         assert_eq!(delivered.cancel, None, "held until the clock reaches 10");
-        edges.deliver(&mut delivered, 2, Some(token(6)), Some(10), None, None);
+        deliver(
+            &mut edges,
+            &mut delivered,
+            2,
+            Some(token(6)),
+            Some(10),
+            None,
+            None,
+        );
         assert_eq!(delivered.cancel, Some(token(6)));
         edges.terminal(token(6));
         assert!(edges.take_start(token(10)));
-        edges.deliver(&mut delivered, 3, Some(token(10)), Some(30), None, None);
+        deliver(
+            &mut edges,
+            &mut delivered,
+            3,
+            Some(token(10)),
+            Some(30),
+            None,
+            None,
+        );
         assert_eq!(
             delivered.cancel, None,
             "a start on the closed tick is not cancelled"
@@ -926,7 +1103,15 @@ mod tests {
             8,
             1,
         );
-        edges.deliver(&mut delivered, 2, Some(token(4)), Some(8), None, None);
+        deliver(
+            &mut edges,
+            &mut delivered,
+            2,
+            Some(token(4)),
+            Some(8),
+            None,
+            None,
+        );
         assert_eq!(delivered.cancel, Some(token(4)), "the earlier stamp wins");
     }
     #[test]
@@ -998,7 +1183,7 @@ mod tests {
         }
         let late = RETENTION_TICKS * 2;
         let mut delivered = ActivationInput::default();
-        edges.deliver(&mut delivered, late, None, None, None, None);
+        deliver(&mut edges, &mut delivered, late, None, None, None, None);
         assert!(edges.take_start(front));
         edges.terminal(front);
         let Some(DueStart::Start(start)) = edges.due_start(6, late) else {
@@ -1008,14 +1193,14 @@ mod tests {
             edges.take_start(start.token),
             "never settled while retained"
         );
-        edges.deliver(&mut delivered, late + 1, None, None, None, None);
+        deliver(&mut edges, &mut delivered, late + 1, None, None, None, None);
         assert_eq!(
             delivered.release.map(|release| release.token),
             Some(behind),
             "its own release still follows it"
         );
         // Nothing retained shields the expired unknown edge now; it settles.
-        edges.deliver(&mut delivered, late + 2, None, None, None, None);
+        deliver(&mut edges, &mut delivered, late + 2, None, None, None, None);
         edges.observe_start(unknown, 0, aim(0.0), 0);
         assert!(edges.starts.is_empty());
     }
@@ -1033,17 +1218,17 @@ mod tests {
         };
         edges.observe(release, 0, 10);
         let mut delivered = ActivationInput::default();
-        edges.deliver(&mut delivered, 10, None, None, None, None);
+        deliver(&mut edges, &mut delivered, 10, None, None, None, None);
         assert_eq!(delivered.release, release.release);
         let cancel = ActivationInput {
             cancel: Some(token),
             ..ActivationInput::default()
         };
         edges.observe(cancel, 0, 11);
-        edges.deliver(&mut delivered, 11, None, None, None, None);
+        deliver(&mut edges, &mut delivered, 11, None, None, None, None);
         assert_eq!(delivered.cancel, Some(token));
         edges.observe(cancel, 0, 12);
-        edges.deliver(&mut delivered, 12, None, None, None, None);
+        deliver(&mut edges, &mut delivered, 12, None, None, None, None);
         assert_eq!(delivered, ActivationInput::default());
     }
     #[test]
@@ -1061,11 +1246,11 @@ mod tests {
         edges.admit(token);
         edges.observe(input, 0, 0);
         let mut delivered = ActivationInput::default();
-        edges.deliver(&mut delivered, 1, None, None, None, None);
+        deliver(&mut edges, &mut delivered, 1, None, None, None, None);
         assert_eq!(delivered.cancel, Some(token));
         assert!(delivered.release.is_none());
         edges.observe(input, 0, 2);
-        edges.deliver(&mut delivered, 2, None, None, None, None);
+        deliver(&mut edges, &mut delivered, 2, None, None, None, None);
         assert_eq!(delivered, ActivationInput::default());
     }
     #[test]
@@ -1080,7 +1265,7 @@ mod tests {
         edges.observe(input, 0, 119);
         edges.admit(token);
         let mut delivered = ActivationInput::default();
-        edges.deliver(&mut delivered, 120, None, None, None, None);
+        deliver(&mut edges, &mut delivered, 120, None, None, None, None);
         assert!(delivered.cancel.is_none());
     }
     #[test]
@@ -1111,10 +1296,10 @@ mod tests {
             1,
         );
         let mut delivered = ActivationInput::default();
-        edges.deliver(&mut delivered, 1, None, None, None, None);
+        deliver(&mut edges, &mut delivered, 1, None, None, None, None);
         assert_eq!(delivered.cancel, Some(active));
         assert_eq!(edges.edges.len(), 64);
-        edges.deliver(&mut delivered, 2, None, None, None, None);
+        deliver(&mut edges, &mut delivered, 2, None, None, None, None);
         assert_eq!(delivered.cancel, Some(token(0)));
     }
     #[test]
@@ -1134,7 +1319,7 @@ mod tests {
             0,
         );
         let mut delivered = ActivationInput::default();
-        edges.deliver(&mut delivered, 1, None, None, None, None);
+        deliver(&mut edges, &mut delivered, 1, None, None, None, None);
         edges.observe(
             ActivationInput {
                 cancel: Some(token),
@@ -1143,7 +1328,7 @@ mod tests {
             0,
             119,
         );
-        edges.deliver(&mut delivered, 120, None, None, None, None);
+        deliver(&mut edges, &mut delivered, 120, None, None, None, None);
         assert_eq!(delivered.cancel, Some(token));
         edges.observe(
             ActivationInput {
@@ -1153,7 +1338,7 @@ mod tests {
             0,
             121,
         );
-        edges.deliver(&mut delivered, 121, None, None, None, None);
+        deliver(&mut edges, &mut delivered, 121, None, None, None, None);
         assert!(delivered.cancel.is_none());
     }
     #[test]
@@ -1169,10 +1354,10 @@ mod tests {
         let mut edges = ActivationEdges::default();
         edges.observe(release, 0, 0);
         let mut delivered = ActivationInput::default();
-        edges.deliver(&mut delivered, 120, None, None, None, None);
+        deliver(&mut edges, &mut delivered, 120, None, None, None, None);
         edges.observe(release, 0, 121);
         edges.admit(token);
-        edges.deliver(&mut delivered, 122, None, None, None, None);
+        deliver(&mut edges, &mut delivered, 122, None, None, None, None);
         assert_eq!(delivered, ActivationInput::default());
         assert!(edges.edges.is_empty());
         assert!(edges.admitted.is_empty());
@@ -1191,7 +1376,7 @@ mod tests {
         };
         edges.observe(release, 0, 0);
         let mut delivered = ActivationInput::default();
-        edges.deliver(&mut delivered, 1, None, None, None, None);
+        deliver(&mut edges, &mut delivered, 1, None, None, None, None);
         assert_eq!(delivered.release, release.release);
         edges.observe(
             ActivationInput {
@@ -1201,9 +1386,9 @@ mod tests {
             0,
             0,
         );
-        edges.deliver(&mut delivered, 120, None, None, None, None);
+        deliver(&mut edges, &mut delivered, 120, None, None, None, None);
         edges.observe(release, 0, 121);
-        edges.deliver(&mut delivered, 121, None, None, None, None);
+        deliver(&mut edges, &mut delivered, 121, None, None, None, None);
         assert_eq!(delivered, ActivationInput::default());
         edges.observe(
             ActivationInput {
@@ -1213,7 +1398,7 @@ mod tests {
             0,
             122,
         );
-        edges.deliver(&mut delivered, 122, None, None, None, None);
+        deliver(&mut edges, &mut delivered, 122, None, None, None, None);
         assert_eq!(delivered.cancel, Some(live));
     }
 
@@ -1246,13 +1431,29 @@ mod tests {
         assert!(edges.vault_spares_live(token(6), 8));
         edges.observe(release_at(6, 12), 12, 2);
         let mut delivered = ActivationInput::default();
-        edges.deliver(&mut delivered, 3, Some(token(6)), Some(12), None, Some(12));
+        deliver(
+            &mut edges,
+            &mut delivered,
+            3,
+            Some(token(6)),
+            Some(12),
+            None,
+            Some(12),
+        );
         assert_eq!(
             delivered,
             release_at(6, 12),
             "the release goes, uncancelled"
         );
-        edges.deliver(&mut delivered, 4, Some(token(6)), Some(13), None, None);
+        deliver(
+            &mut edges,
+            &mut delivered,
+            4,
+            Some(token(6)),
+            Some(13),
+            None,
+            None,
+        );
         assert_eq!(delivered.cancel, None);
 
         // A retained start the closed tick passes over keeps no cancel either.
@@ -1262,7 +1463,15 @@ mod tests {
         edges.stamp_fire_gate(8, true);
         edges.cancel_before(8, None, 1);
         assert!(edges.take_start(token(6)));
-        edges.deliver(&mut delivered, 2, Some(token(6)), Some(9), None, None);
+        deliver(
+            &mut edges,
+            &mut delivered,
+            2,
+            Some(token(6)),
+            Some(9),
+            None,
+            None,
+        );
         assert_eq!(delivered.cancel, None);
 
         // Released before the vault, or in a slot the vault interrupts.
@@ -1288,11 +1497,27 @@ mod tests {
             edges.cancel_before(8, Some(token(6)), 1);
             assert!(!edges.vault_spares_live(token(6), 8), "{spared:?}");
             if released.is_some() {
-                edges.deliver(&mut delivered, 2, Some(token(6)), Some(7), None, None);
+                deliver(
+                    &mut edges,
+                    &mut delivered,
+                    2,
+                    Some(token(6)),
+                    Some(7),
+                    None,
+                    None,
+                );
                 assert_eq!(delivered.release, release_at(6, 7).release);
                 assert_eq!(delivered.cancel, None, "the release goes first");
             }
-            edges.deliver(&mut delivered, 3, Some(token(6)), Some(8), None, None);
+            deliver(
+                &mut edges,
+                &mut delivered,
+                3,
+                Some(token(6)),
+                Some(8),
+                None,
+                None,
+            );
             assert_eq!(delivered.cancel, Some(token(6)), "{spared:?}");
         }
     }
@@ -1311,7 +1536,15 @@ mod tests {
         edges.observe(release_at(6, 14), 14, 0);
         assert!(edges.take_start(token(6)));
         let mut delivered = ActivationInput::default();
-        edges.deliver(&mut delivered, 1, Some(token(6)), Some(14), None, Some(14));
+        deliver(
+            &mut edges,
+            &mut delivered,
+            1,
+            Some(token(6)),
+            Some(14),
+            None,
+            Some(14),
+        );
         assert_eq!(delivered, release_at(6, 14));
 
         // Released at 8, before the vault: cancelled at 10, behind the release.
@@ -1327,13 +1560,29 @@ mod tests {
                 edges.observe(release_at(6, 8), 8, 0);
             }
             assert!(edges.take_start(token(6)));
-            edges.deliver(&mut delivered, 1, Some(token(6)), Some(8), None, None);
+            deliver(
+                &mut edges,
+                &mut delivered,
+                1,
+                Some(token(6)),
+                Some(8),
+                None,
+                None,
+            );
             assert_eq!(
                 delivered,
                 release_at(6, 8),
                 "release first: {release_first}"
             );
-            edges.deliver(&mut delivered, 2, Some(token(6)), Some(10), None, None);
+            deliver(
+                &mut edges,
+                &mut delivered,
+                2,
+                Some(token(6)),
+                Some(10),
+                None,
+                None,
+            );
             assert_eq!(
                 delivered.cancel,
                 Some(token(6)),
@@ -1358,7 +1607,8 @@ mod tests {
         // Each resolution delivers, then stamps its tick and closes its gate.
         let resolve =
             |edges: &mut ActivationEdges, resolved: u32, delivered: &mut ActivationInput| {
-                edges.deliver(
+                deliver(
+                    edges,
                     delivered,
                     resolved,
                     Some(token(6)),
@@ -1405,7 +1655,15 @@ mod tests {
                 edges.stamp_fire_gate(resolved, false);
             }
             edges.observe(release_at(6, 20), 20, 18);
-            edges.deliver(&mut delivered, 18, Some(token(6)), Some(20), None, Some(18));
+            deliver(
+                &mut edges,
+                &mut delivered,
+                18,
+                Some(token(6)),
+                Some(20),
+                None,
+                Some(18),
+            );
             assert_eq!(delivered, release_at(6, 20), "{spared:?}: at once");
         }
     }

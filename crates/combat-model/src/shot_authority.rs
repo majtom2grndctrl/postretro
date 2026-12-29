@@ -63,7 +63,52 @@ pub struct AuthorizedShot {
     /// the wire.
     pub is_projectile: bool,
     pub fire_origin: Vec3,
+    /// The yaw the pawn fired along: the frame of an authored push direction.
+    /// A strike's is its own tick's instead.
+    pub facing_yaw: f32,
     pub timeout_budget_ticks: u32,
+    /// The swing this shot is, for a strike; `range` is then its reach.
+    pub melee: Option<MeleeShot>,
+}
+
+/// A swing's host-side record: what its declarations are judged by and what
+/// they have settled so far. Never on the wire.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MeleeShot {
+    pub arc_degrees: f32,
+    /// The client tick the strike began on.
+    pub base_tick: u32,
+    /// First and last client tick the hit window is open on.
+    pub window: (u32, u32),
+    /// The latest client tick whose contacts were judged. Each is judged once.
+    pub judged: Option<u32>,
+    /// Network ids of the bodies the strike already hit; it hits none twice. The
+    /// host may have removed one since.
+    pub struck: Vec<u32>,
+    /// The swing's one verdict went out with its first declaration.
+    pub answered: bool,
+    /// Host tick by which the window's last client tick had resolved. The shot
+    /// ages from here: a stream that stalls mid-swing sends its declarations
+    /// with the commands it owes.
+    pub closed_tick: Option<u32>,
+}
+
+impl MeleeShot {
+    /// Close the window on the client tick before `cut`, on which the swing no
+    /// longer ran. A declaration stamped earlier still lands.
+    pub fn cut_at(&mut self, cut: u32) {
+        let last = cut.wrapping_sub(1);
+        if self.window.1.wrapping_sub(last) as i32 > 0 {
+            self.window.1 = last;
+        }
+    }
+
+    /// Whether the window is open on client tick `tick`. A swing cut ahead of
+    /// its window opens on none.
+    pub fn open_on(&self, tick: u32) -> bool {
+        let (first, last) = self.window;
+        tick.wrapping_sub(first) as i32 >= 0 && last.wrapping_sub(tick) as i32 >= 0
+    }
 }
 
 /// Keep a projectile declaration open through its maximum authored travel time
@@ -104,4 +149,69 @@ pub fn projectile_timeout_budget_ticks(
 pub struct OpenAuthorizedShot {
     pub shot: AuthorizedShot,
     pub owner_client_id: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ticks to try either side of a window's first tick.
+    const AROUND: std::ops::Range<i32> = -6..16;
+
+    fn swing(first: u32, ticks: u32) -> MeleeShot {
+        MeleeShot {
+            arc_degrees: 90.0,
+            base_tick: first,
+            window: (first, first.wrapping_add(ticks - 1)),
+            judged: None,
+            struck: Vec::new(),
+            answered: false,
+            closed_tick: None,
+        }
+    }
+
+    /// The ticks the window is open on, counted from `first`.
+    fn open(swing: &MeleeShot, first: u32) -> Vec<i32> {
+        AROUND
+            .filter(|&offset| swing.open_on(first.wrapping_add_signed(offset)))
+            .collect()
+    }
+
+    #[test]
+    fn a_cut_leaves_open_the_window_ticks_before_it_and_no_other() {
+        // The last two run the window and its cuts across the tick's wrap.
+        for first in [100, u32::MAX - 2, u32::MAX] {
+            for (what, cut, still_open) in [
+                ("well before the window", -5, vec![]),
+                ("on its first tick", 0, vec![]),
+                ("on its second", 1, vec![0]),
+                ("mid-window", 3, vec![0, 1, 2]),
+                ("on its last", 4, vec![0, 1, 2, 3]),
+                ("on the tick after it", 5, vec![0, 1, 2, 3, 4]),
+                ("well after it", 9, vec![0, 1, 2, 3, 4]),
+            ] {
+                let mut swing = swing(first, 5);
+                assert_eq!(open(&swing, first), [0, 1, 2, 3, 4]);
+                swing.cut_at(first.wrapping_add_signed(cut));
+                assert_eq!(open(&swing, first), still_open, "{what}, from {first}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_later_cut_reopens_nothing() {
+        for first in [100, u32::MAX - 2] {
+            let mut swing = swing(first, 5);
+            swing.cut_at(first.wrapping_add(2));
+            swing.cut_at(first.wrapping_add(4));
+            assert_eq!(open(&swing, first), [0, 1]);
+        }
+    }
+
+    #[test]
+    fn a_one_tick_window_opens_on_that_tick() {
+        for first in [100, u32::MAX, 0] {
+            assert_eq!(open(&swing(first, 1), first), [0]);
+        }
+    }
 }

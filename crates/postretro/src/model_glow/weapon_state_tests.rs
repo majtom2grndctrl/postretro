@@ -214,7 +214,7 @@ fn a_glow_that_follows_a_resource_its_weapon_lacks_shows_rest() {
     let shown = |stage: &mut Stage, slot: usize| {
         stage.edit::<Inventory>(pawn, |inventory| inventory.active_slot = slot);
         stage.frame();
-        stage.glow.first_person().unwrap().strength()
+        stage.in_hand().unwrap().strength()
     };
     stage.set_heat(blaster, 75.0, false);
     stage.edit::<WeaponComponent>(bolter, |weapon| {
@@ -227,6 +227,57 @@ fn a_glow_that_follows_a_resource_its_weapon_lacks_shows_rest() {
     stage.edit::<WeaponComponent>(bolter, |weapon| weapon.cell = None);
     assert_eq!(shown(&mut stage, 0), 0.0, "cold");
     assert_eq!(shown(&mut stage, 1), 1.0, "full");
+}
+
+#[test]
+fn a_quick_weapon_glows_by_its_own_state_while_the_view_draws_it() {
+    let mut stage = Stage::unlimited(vec![
+        heat_weapon("blaster", None),
+        heat_weapon("torch", None),
+    ]);
+    let pawn = stage.spawn_pawn();
+    let blaster = stage.give(pawn, 0, "blaster");
+    let torch = stage.give(pawn, 1, "torch");
+    stage.edit::<Inventory>(pawn, |inventory| {
+        inventory.own_quick_melee = inventory.wieldables[1].take();
+    });
+    stage.set_heat(blaster, 25.0, false);
+    stage.set_heat(torch, 75.0, false);
+    for quick in [None, Some(torch), None] {
+        stage.quick = quick;
+        stage.frame();
+        let strength = |weapon| stage.glow.first_person(weapon).map(|glow| glow.strength());
+        assert_eq!(
+            strength(blaster),
+            Some(0.25),
+            "the one in hand stays in view"
+        );
+        assert_eq!(strength(torch), quick.map(|_| 0.75));
+    }
+}
+
+#[test]
+fn a_quick_weapon_glows_by_the_charge_it_holds() {
+    let mut stage = Stage::new(vec![charge_weapon("lance"), charge_weapon("maul")]);
+    let pawn = stage.spawn_pawn();
+    stage.give(pawn, 0, "lance");
+    let maul = stage.give(pawn, 1, "maul");
+    stage.edit::<Inventory>(pawn, |inventory| {
+        inventory.own_quick_melee = inventory.wieldables[1].take();
+    });
+    stage.edit::<WeaponComponent>(maul, |weapon| hold_charge(weapon, 30));
+    for states in [
+        WeaponStates::for_client(&stage.registry, Default::default(), None),
+        WeaponStates::for_simulation(&stage.registry, stage.ai.weapons(), None),
+    ] {
+        assert_eq!(states.answer(pawn, "lance").charge, None);
+        assert_eq!(
+            states.answer(pawn, "maul").charge,
+            held_charge::held_charge(stage.registry.get_component(maul).unwrap())
+                .map(|(_, held)| held)
+        );
+        assert!(states.answer(pawn, "maul").charge.is_some());
+    }
 }
 
 // Regression risk: two readers of one held charge. Every way the HUD's clears,

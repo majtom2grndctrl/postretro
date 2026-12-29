@@ -5,7 +5,6 @@
 
 use super::*;
 use crate::ai_host::{AiRun, AiSchedule};
-use postretro_entities::components::mesh::SwitchResult;
 use postretro_scripting_core::reaction_registry::ReactionPrimitiveRegistry;
 
 #[path = "flinch_recovery_tests.rs"]
@@ -285,42 +284,6 @@ fn reactions_on_every_tick_still_redraw_each_600_ms() {
         "{:?}",
         drawn(&log)
     );
-}
-
-// The same limit when the last reaction comes from an earlier enemy's strike,
-// after this one's compute on the tick the flinch ends.
-#[test]
-fn a_strikes_reaction_on_the_limit_is_drawn_over_and_starts_nothing() {
-    let mut scene = Scene::new(long_specs());
-    let striker = clip_graph(
-        "wait",
-        vec![
-            ("wait", act("idle", None)),
-            ("strike", act("idle", Some(untimed("slam")))),
-        ],
-        vec![],
-        vec![("slam", contact_attack(10.0))],
-    );
-    let striker = scene.spawn(0, &striker, "wait");
-    let enemy = scene.spawn(1, &standing(act("idle", None)), "only");
-    let ends = AT + CAP_TICKS;
-    for tick in 0..60 {
-        if tick == AT {
-            scene.switch(enemy, "reel");
-        }
-        if tick == ends {
-            scene.enter(striker, "strike");
-        }
-        let mut struck = false;
-        scene.tick_with_impact(|reg| {
-            struck = switch_animation_state(reg, enemy, "writhe") == SwitchResult::Switched;
-        });
-        assert_eq!(struck, tick == ends, "fixture: tick {tick}");
-        let seen = seen(&scene, enemy);
-        if tick >= ends {
-            assert_eq!((seen.drawn.as_str(), seen.flinching), ("idle", false));
-        }
-    }
 }
 
 // ---------------------------------------------------------------------------

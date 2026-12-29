@@ -54,6 +54,8 @@ pub(super) struct ClipSpec {
     pub(super) duration: f32,
     pub(super) looping: bool,
     pub(super) events: Vec<(&'static str, f32)>,
+    /// Events that last, each from its first time to its second.
+    pub(super) spans: Vec<(&'static str, f32, f32)>,
     /// The state's clip resolved at load. An unresolved state names a clip
     /// the model lacks and holds no clip index.
     pub(super) resolved: bool,
@@ -70,6 +72,7 @@ pub(super) fn one_shot(
         duration,
         looping: false,
         events: events.to_vec(),
+        spans: Vec::new(),
         resolved: true,
     }
 }
@@ -133,10 +136,16 @@ pub(super) fn rig(specs: Vec<ClipSpec>) -> (MeshComponent, HitZoneStore, MeshCli
                 events: spec
                     .events
                     .iter()
-                    .map(|&(name, time)| ClipEvent {
+                    .map(|&(name, time)| (name, time, None))
+                    .chain(
+                        spec.spans
+                            .iter()
+                            .map(|&(name, time, end)| (name, time, Some(end))),
+                    )
+                    .map(|(name, time, end)| ClipEvent {
                         name: name.to_string(),
                         time,
-                        end: None,
+                        end,
                     })
                     .collect(),
             });
@@ -202,7 +211,7 @@ pub(super) fn rig(specs: Vec<ClipSpec>) -> (MeshComponent, HitZoneStore, MeshCli
 pub(super) fn timed(attack: &str, event: &str) -> ActionVerb {
     ActionVerb::Attack {
         name: attack.to_string(),
-        at: Some(event.to_string()),
+        at: Some(event.into()),
         at_default: false,
     }
 }
@@ -228,20 +237,8 @@ pub(super) fn act(animation: &str, action: Option<ActionVerb>) -> BehaviorActivi
     activity
 }
 
-pub(super) fn contact_attack(cooldown_ms: f32) -> AttackParams {
-    AttackParams {
-        sound: None,
-        weapon: None,
-        damage: Some(JAB_DAMAGE),
-        max_range: Some(2.0),
-        cooldown_ms: Some(cooldown_ms),
-        engagement_radius: None,
-        standoff_distance: None,
-        queue_range: None,
-        damage_type: None,
-        draws: None,
-        mode: None,
-    }
+pub(super) fn jab_attack(cooldown_ms: f32) -> AttackParams {
+    crate::body_strike_attack(JAB_DAMAGE, 2.0, cooldown_ms)
 }
 
 pub(super) fn clip_graph(
@@ -282,7 +279,7 @@ pub(super) fn jab_graph(action: ActionVerb, rows: Vec<GuardedRow>) -> BehaviorGr
             ("jab", act("attack_jab", Some(action))),
         ],
         vec![("jab", rows)],
-        vec![(JAB, contact_attack(10.0))],
+        vec![(JAB, jab_attack(10.0))],
     )
 }
 
@@ -392,8 +389,8 @@ impl Scene {
         )
     }
 
-    /// Run `ticks` ticks and return the indices of those on which a contact
-    /// attack hit the player, the first run tick being 0.
+    /// Run `ticks` ticks and return the indices of those on which a strike
+    /// hit the player, the first run tick being 0.
     pub(super) fn hits(&mut self, ticks: usize) -> Vec<usize> {
         self.hits_with(ticks, |_, _| {})
     }

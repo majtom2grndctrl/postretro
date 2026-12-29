@@ -2,12 +2,13 @@
 // See: context/lib/scripting.md §2, §11
 
 use crate::data_descriptors::EntityTypeDescriptor;
+use postretro_foundation::{ActivationStepDescriptor, WeaponActivationDescriptor};
 use std::collections::BTreeMap;
 
-/// Check every descriptor's layer and resist names, every weapon's and attack
-/// mode's damage type, and every attack's `draws`, against the registered
-/// vocabularies, naming the failing key path. Runs the mod-wide attack-mode
-/// merge first.
+/// Check every descriptor's layer and resist names, every weapon's, strike's
+/// and attack mode's damage type, and every attack's `draws`, against the
+/// registered vocabularies, naming the failing key path. Runs the mod-wide
+/// attack-mode merge first.
 pub(crate) fn check_entity_defense_references(
     entities: &[EntityTypeDescriptor],
     vocabulary: &postretro_foundation::defense::DefenseVocabulary,
@@ -15,45 +16,90 @@ pub(crate) fn check_entity_defense_references(
 ) -> Result<(), String> {
     check_attack_mode_declarations(entities)?;
     for (index, descriptor) in entities.iter().enumerate() {
-        let components = format!("entities[{index}].components");
-        if let Some(health) = &descriptor.health {
-            vocabulary.check_health(&format!("{components}.health"), health)?;
+        check_descriptor_references(index, descriptor, vocabulary, attack_budgets).map_err(
+            |error| {
+                let owner = descriptor.canonical_name.as_deref().unwrap_or("<unnamed>");
+                format!("descriptor `{owner}`: {error}")
+            },
+        )?;
+    }
+    Ok(())
+}
+
+fn check_descriptor_references(
+    index: usize,
+    descriptor: &EntityTypeDescriptor,
+    vocabulary: &postretro_foundation::defense::DefenseVocabulary,
+    attack_budgets: &postretro_foundation::attack_budget::AttackBudgetVocabulary,
+) -> Result<(), String> {
+    let components = format!("entities[{index}].components");
+    if let Some(health) = &descriptor.health {
+        vocabulary.check_health(&format!("{components}.health"), health)?;
+    }
+    if let Some(weapon) = &descriptor.weapon {
+        if let Some(handle) = &weapon.damage_type {
+            vocabulary.check_damage_type(&format!("{components}.weapon.damageType"), handle)?;
         }
-        if let Some(weapon) = &descriptor.weapon {
-            if let Some(handle) = &weapon.damage_type {
-                vocabulary.check_damage_type(&format!("{components}.weapon.damageType"), handle)?;
+        check_strike_damage_types(
+            &format!("{components}.weapon"),
+            [Some(&weapon.primary), weapon.secondary.as_ref()],
+            vocabulary,
+        )?;
+        for (position, mode) in weapon.modes.iter().enumerate() {
+            let path = format!("{components}.weapon.modes[{position}]");
+            if let Some(handle) = &mode.damage_type {
+                vocabulary.check_damage_type(&format!("{path}.damageType"), handle)?;
             }
-            for (position, mode) in weapon.modes.iter().enumerate() {
-                if let Some(handle) = &mode.damage_type {
-                    vocabulary.check_damage_type(
-                        &format!("{components}.weapon.modes[{position}].damageType"),
-                        handle,
-                    )?;
-                }
-            }
+            check_strike_damage_types(
+                &path,
+                [mode.primary.as_ref(), mode.secondary.as_ref()],
+                vocabulary,
+            )?;
         }
-        if let Some(behavior) = &descriptor.behavior {
-            // A brain guard's `defense(h)` reads the entity's own layer by name.
-            if let Ok(graph) = serde_json::to_value(behavior) {
-                check_guard_layer_reads(&graph, &format!("{components}.behavior"), vocabulary)?;
-                // `attackTurnHeld(a)` and `attackTurnFree(a)` name one of the
-                // archetype's own attacks.
-                check_guard_attack_turn_reads(
-                    &graph,
-                    &format!("{components}.behavior"),
-                    &behavior.attacks,
+    }
+    if let Some(behavior) = &descriptor.behavior {
+        // A brain guard's `defense(h)` reads the entity's own layer by name.
+        if let Ok(graph) = serde_json::to_value(behavior) {
+            check_guard_layer_reads(&graph, &format!("{components}.behavior"), vocabulary)?;
+            // `attackTurnHeld(a)` and `attackTurnFree(a)` name one of the
+            // archetype's own attacks.
+            check_guard_attack_turn_reads(
+                &graph,
+                &format!("{components}.behavior"),
+                &behavior.attacks,
+            )?;
+        }
+        for (name, attack) in &behavior.attacks {
+            if let Some(handle) = attack.strike.as_ref().and_then(|s| s.damage_type.as_ref()) {
+                vocabulary.check_damage_type(
+                    &format!("{components}.behavior.attacks.{name}.strike.damageType"),
+                    handle,
                 )?;
             }
-            for (name, attack) in &behavior.attacks {
-                if let Some(handle) = &attack.damage_type {
-                    vocabulary.check_damage_type(
-                        &format!("{components}.behavior.attacks.{name}.damageType"),
-                        handle,
-                    )?;
-                }
-                attack_budgets.check_draws(
-                    &format!("{components}.behavior.attacks.{name}.draws"),
-                    attack.draws.as_deref(),
+            attack_budgets.check_draws(
+                &format!("{components}.behavior.attacks.{name}.draws"),
+                attack.draws.as_deref(),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// The damage type of every strike in the `[primary, secondary]` actions of a
+/// weapon or one of its modes; `path` names which.
+fn check_strike_damage_types(
+    path: &str,
+    actions: [Option<&WeaponActivationDescriptor>; 2],
+    vocabulary: &postretro_foundation::defense::DefenseVocabulary,
+) -> Result<(), String> {
+    for (lane, action) in ["primary", "secondary"].into_iter().zip(actions) {
+        for (index, step) in action.into_iter().flat_map(|a| &a.steps).enumerate() {
+            if let ActivationStepDescriptor::Strike(strike) = step
+                && let Some(handle) = &strike.damage_type
+            {
+                vocabulary.check_damage_type(
+                    &format!("{path}.{lane}.steps[{index}].damageType"),
+                    handle,
                 )?;
             }
         }
@@ -186,19 +232,11 @@ mod guard_attack_turn_read_tests {
     fn attack_turn_reads_naming_no_archetype_attack_fail_load() {
         let attacks = BTreeMap::from([(
             "slam".to_string(),
-            AttackParams {
-                weapon: None,
-                damage: Some(8.0),
-                max_range: Some(2.0),
-                cooldown_ms: Some(1000.0),
-                engagement_radius: None,
-                standoff_distance: None,
-                queue_range: None,
-                sound: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
-            },
+            serde_json::from_value::<AttackParams>(serde_json::json!({
+                "strike": { "name": "slam", "arc": 90, "reach": 2, "damage": 8 },
+                "cooldownMs": 1000,
+            }))
+            .expect("a strike attack"),
         )]);
         let guard = |name: &str| {
             serde_json::json!({ "transitions": { "idle": [

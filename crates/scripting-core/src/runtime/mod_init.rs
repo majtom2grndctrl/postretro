@@ -253,6 +253,7 @@ impl ScriptRuntime {
             crate::store_identity::run_scoped_slot_names(&manifest.store_declarations);
 
         super::npc_reload_speed::warn_unused_reload_speeds(&installed_entities);
+        super::strike_attacks::warn_unread_strike_fields(&installed_entities);
         log::info!("[Mod-init] mod `{}` initialized", manifest.name);
         self.mod_manifest = Some(manifest);
         let committed_identity = self

@@ -1,4 +1,4 @@
-// Validation of a weapon's `clips` block, shared by both runtimes.
+// Validation of a weapon's `clips` block and an attack mode's, shared by both runtimes.
 // See: context/lib/entity_model.md §Components (Weapon clips) · context/lib/scripting.md §1 (parser twins)
 
 use std::collections::BTreeMap;
@@ -41,14 +41,46 @@ pub(crate) fn weapon_clips_from_value(
     if let Some((_, path)) = &view
         && !has_viewmodel
     {
-        return Err(invalid(format!(
-            "`{path}` names clips of the weapon's viewmodel; author `{WEAPON}.viewmodel` too"
-        )));
+        return Err(view_needs_viewmodel(path));
     }
     Ok(Some(WeaponClips {
         view: clip_set(view, view_entry)?,
         body: clip_set(clips.take("body"), body_entry)?,
     }))
+}
+
+/// `path` names clips of a viewmodel the weapon does not have.
+pub(super) fn view_needs_viewmodel(path: &str) -> DescriptorError {
+    invalid(format!(
+        "`{path}` names clips of the weapon's viewmodel; author `{WEAPON}.viewmodel` too"
+    ))
+}
+
+/// Judge the `clips` of the attack mode at `mode`, whose fields then cross in the
+/// mode's own declaration.
+pub(crate) fn check_mode_clips(value: Option<RawValue>, mode: &str) -> Result<(), DescriptorError> {
+    let Some(value) = value else {
+        return Ok(());
+    };
+    let path = format!("{mode}.{WEAPON_CLIPS_KEY}");
+    let mut clips = open(value, path, "clips view", &["view", "body"])?;
+    if let Some((pose, path)) = mode_pose(clips.take("view"))? {
+        view_entry(pose, path)?;
+    }
+    if let Some((pose, path)) = mode_pose(clips.take("body"))? {
+        body_entry(pose, path)?;
+    }
+    Ok(())
+}
+
+/// A mode's one entry for a view.
+fn mode_pose(
+    view: Option<(RawValue, String)>,
+) -> Result<Option<(RawValue, String)>, DescriptorError> {
+    let Some((value, path)) = view else {
+        return Ok(None);
+    };
+    Ok(open(value, path, "clip of an attack mode", &["idle"])?.take("idle"))
 }
 
 /// One view's entries, each read by `entry` from its value and full path.
@@ -68,7 +100,7 @@ fn clip_set<T>(
     })
 }
 
-fn view_entry(value: RawValue, path: String) -> Result<ViewClipEntry, DescriptorError> {
+pub(super) fn view_entry(value: RawValue, path: String) -> Result<ViewClipEntry, DescriptorError> {
     let allowed = ["clip", "crossfadeMs", "events"];
     let mut entry = open(value, path, "view clip field", &allowed)?;
     Ok(ViewClipEntry {
@@ -80,7 +112,7 @@ fn view_entry(value: RawValue, path: String) -> Result<ViewClipEntry, Descriptor
     })
 }
 
-fn body_entry(value: RawValue, path: String) -> Result<BodyClipEntry, DescriptorError> {
+pub(super) fn body_entry(value: RawValue, path: String) -> Result<BodyClipEntry, DescriptorError> {
     let mut entry = open(value, path, "body clip field", &["state", "events"])?;
     Ok(BodyClipEntry {
         state: entry.required_name("state")?,

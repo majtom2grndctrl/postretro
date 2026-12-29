@@ -147,7 +147,7 @@ hold_steps! {
         Traps: Skipped ["crate::traps::run_trap_stage"],
         PostMovement: Runs ["post_movement"],
         Agents: Skipped ["agent_steering::tick_with_mover_pins"],
-        NpcPose: Skipped ["update_brain_animation_playback_rates", "update_wield_rate_scales"],
+        NpcPose: Skipped ["update_brain_animation_playback_rates", "update_npc_rate_scales"],
         PlayerPose: Runs ["update_player_animation_locomotion", "update_presentation_pose_inputs"],
         WeaponResources: Carried ["weapon_stage::tick_weapon_resources"],
         Weapons: Runs [

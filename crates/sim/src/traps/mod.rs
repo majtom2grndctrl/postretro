@@ -162,6 +162,7 @@ fn advance_trap_weapon(
     let executing = runtime.weapon.state.activation_cursor().is_some();
     let checkpoint = WeaponActivationCheckpoint::capture(&runtime.weapon);
     let command = ActivationCommand {
+        quick: Default::default(),
         tick: runtime.clock,
         pawn: trap.to_raw(),
         real_command: true,
@@ -223,7 +224,7 @@ fn launch_trap_shot(registry: &mut EntityRegistry, due: DueShot, output: &mut Tr
             lifetime: projectile.lifetime_ms / 1000.0,
             damage: shot.activation.values.damage,
             knockback_impulse: shot.knockback.map_or(Vec3::ZERO, |push| {
-                postretro_foundation::knockback_impulse(push.speed, push.upward_bias, direction)
+                push.impulse(postretro_foundation::yaw_facing(direction), direction)
             }),
             credit_source: shot.credit_source.clone(),
             damage_type: registry.damage_type_index(shot.damage_type.as_deref()),
@@ -269,6 +270,7 @@ fn launch_trap_shot(registry: &mut EntityRegistry, due: DueShot, output: &mut Tr
             origin: pose.position,
         },
         weapon: Some(canonical_weapon),
+        shooter: None,
         damage_type: registry.dealt_damage_type_name(damage_type),
         origin: None,
     });

@@ -48,7 +48,7 @@ impl Peer {
             duration_ms: 1500,
         };
         self.timeline
-            .observe(stamp, stamp - 2, Some("rifle"), Some(action));
+            .observe(stamp, stamp - 2, Some("rifle"), 0, Some(action));
     }
 
     /// One frame at `tick`; returns the number of sounds.
@@ -75,7 +75,7 @@ impl Peer {
 #[test]
 fn a_steady_frame_of_another_pawn_allocates_nothing() {
     let mut peer = Peer::new();
-    peer.timeline.observe(100, 98, Some("rifle"), None);
+    peer.timeline.observe(100, 98, Some("rifle"), 0, None);
     peer.frame(100.0, true);
     peer.reload(110);
     peer.frame(111.0, true);
@@ -85,7 +85,7 @@ fn a_steady_frame_of_another_pawn_allocates_nothing() {
         // News that changes nothing comes with each one.
         let running = peer.timeline.in_hand().unwrap().action;
         peer.timeline
-            .observe(tick, tick - 1, Some("rifle"), running);
+            .observe(tick, tick - 1, Some("rifle"), 0, running);
         peer.frame(f64::from(tick), true);
     }
     assert_eq!(probe.allocs_since(), 0);
@@ -100,7 +100,7 @@ fn a_steady_frame_of_another_pawn_allocates_nothing() {
 #[test]
 fn a_pawn_that_goes_and_returns_is_first_seen_again() {
     let mut peer = Peer::new();
-    peer.timeline.observe(100, 98, Some("rifle"), None);
+    peer.timeline.observe(100, 98, Some("rifle"), 0, None);
     peer.frame(100.0, true);
     peer.reload(110);
     assert_eq!(peer.frame(110.0, true), 1, "its start sounds");
@@ -131,7 +131,7 @@ fn a_body_no_longer_presented_drops_its_clip() {
     let removed =
         (peer.rig.ctx.registry.borrow_mut()).remove_component::<PlayerMovementComponent>(peer.pawn);
     removed.unwrap();
-    peer.timeline.observe(100, 98, Some("rifle"), None);
+    peer.timeline.observe(100, 98, Some("rifle"), 0, None);
     peer.frame(100.0, true);
     peer.reload(110);
     peer.frame(112.0, true);
@@ -145,7 +145,7 @@ fn a_body_no_longer_presented_drops_its_clip() {
 fn a_shot_ends_only_what_began_before_it() {
     let shown_after = |shot: u32| {
         let mut peer = Peer::new();
-        peer.timeline.observe(100, 98, Some("rifle"), None);
+        peer.timeline.observe(100, 98, Some("rifle"), 0, None);
         peer.frame(100.0, true);
         peer.reload(110);
         peer.frame(114.0, true);
@@ -226,12 +226,13 @@ fn a_body_out_of_sight_sounds_like_one_in_view() {
     // The same of the far one's, where its clip stood still: at rest, and held.
     let mut still = [(0, 0); 2];
     let mut before = None;
-    peer.timeline.observe(FIRST, FIRST - 2, Some("rifle"), None);
+    peer.timeline
+        .observe(FIRST, FIRST - 2, Some("rifle"), 0, None);
     for tick in FIRST..FIRST + FRAMES {
         match tick {
             110 => peer.reload(110),
             // It ran out ten ticks ago.
-            210 => peer.timeline.observe(210, 209, Some("rifle"), None),
+            210 => peer.timeline.observe(210, 209, Some("rifle"), 0, None),
             _ => {}
         }
         peer.timeline.present(Some(f64::from(tick)));

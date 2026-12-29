@@ -29,6 +29,7 @@ fn descriptors(loadout: &[&str], table: Option<Vec<MountDescriptor>>) -> Vec<Ent
     let mut player = mesh_descriptor("player", false);
     player.mesh.as_mut().unwrap().mounts = table;
     player.inventory = Some(InventoryDescriptor {
+        quick_melee: Default::default(),
         loadout: loadout.iter().map(|name| name.to_string()).collect(),
     });
     vec![

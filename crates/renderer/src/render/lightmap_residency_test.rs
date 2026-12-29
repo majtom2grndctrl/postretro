@@ -268,13 +268,12 @@ fn a_rejected_atlas_meters_its_placeholder_not_the_rejected_size() {
 #[ignore = "on-demand GPU coverage"]
 fn offscreen_renderer_meter_is_empty_with_no_active_set() {
     use crate::lighting::lightmap::test_fixtures::{block_fixture, zero_texels};
-    use crate::render::Renderer;
     use postretro_level_format::lightmap::LIGHTMAP_POOL_LAYER_EDGE;
 
-    let mut renderer = match Renderer::new_offscreen(8, 8) {
-        Ok(renderer) => renderer,
-        Err(error) if error.to_string().contains("requires a GPU adapter") => return,
-        Err(error) => panic!("offscreen renderer must initialize: {error:#}"),
+    let Some(mut renderer) =
+        crate::render::gpu_test_harness::offscreen_renderer_or_skip("lightmap residency", 8, 8)
+    else {
+        return;
     };
     let boot = renderer
         .lightmap_residency_report()
@@ -290,7 +289,7 @@ fn offscreen_renderer_meter_is_empty_with_no_active_set() {
     // sections.
     let level_a_blocks = block_fixture(&[(1024, 1024); 5], 2, &zero_texels());
     let layer_bytes = u64::from(LIGHTMAP_POOL_LAYER_EDGE * LIGHTMAP_POOL_LAYER_EDGE * 8);
-    let install = |renderer: &mut Renderer,
+    let install = |renderer: &mut crate::render::Renderer,
                    index: Option<&postretro_level_format::lightmap::LightmapBlockIndex>,
                    payloads| {
         let empty_bvh = crate::render::BvhTree {

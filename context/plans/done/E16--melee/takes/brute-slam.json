@@ -1,0 +1,33 @@
+{
+  "map": "content/dev/maps/melee-brute.prl",
+  "ticks": 690,
+  "commands": [],
+  "capture": {
+    "video": {
+      "output": "target/captures/melee/brute-slam.mp4",
+      "sheet": "target/captures/melee/brute-slam.png",
+      "resolution": [
+        960,
+        540
+      ],
+      "from": 540,
+      "to": 690,
+      "slow": [
+        {
+          "from": 600,
+          "to": 655,
+          "factor": 3
+        }
+      ],
+      "camera": {
+        "position": [
+          -1.9,
+          1.5,
+          -4.6
+        ],
+        "yaw_deg": 90.0,
+        "pitch_deg": 4.0
+      }
+    }
+  }
+}

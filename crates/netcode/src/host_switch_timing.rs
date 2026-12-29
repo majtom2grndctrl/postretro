@@ -12,6 +12,7 @@ use postretro_net::transport::NetServer;
 use postretro_net::wire::{
     ClientSwitchDeclaration, SwitchDeclarationKind, WireWeaponAction, WireWeaponActionKind,
 };
+use postretro_sim::weapon::pawn_gate::VaultSparedCharges;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PendingLower {
@@ -38,6 +39,9 @@ pub(crate) struct HostSwitchTiming {
     pub lower: Option<PendingLower>,
     raise: Option<RaiseGate>,
     deferred_begin: Option<EntityId>,
+    /// The client tick of the first switch this resolution answered, which cut
+    /// what its client was running. The switch lane takes it.
+    pub cut_tick: Option<u32>,
 }
 /// The independent lanes before starts and presses drain this resolution.
 #[derive(Debug, Clone, Copy)]
@@ -342,6 +346,12 @@ fn apply(
         refuse(timing, registry, server, pawn, client, declaration);
         return;
     }
+    // The client put its weapon away as it made the switch, whatever the answer. A
+    // re-sync cuts nothing: its client switched earlier, and may have swung since.
+    if declaration.kind == SwitchDeclarationKind::Switch {
+        crate::weapon::quick_melee::cut_all_weapons(registry, pawn);
+        timing.cut_tick.get_or_insert(declaration.client_tick);
+    }
     let Some((mut inventory, active_changed)) =
         crate::sim::normalize_wieldable_inventory(registry, pawn)
     else {
@@ -378,7 +388,8 @@ fn apply(
             timing.deferred_begin = None;
         }
         // A lagged owner projection can resync an already-held active weapon.
-        // Accept without interrupting its charge, burst or remaining raise gate.
+        // Accept without interrupting its charge, burst or remaining raise gate:
+        // only a switch cut the first two, above.
         reply(server, client, declaration, Some(stamp));
         return;
     }
@@ -465,6 +476,10 @@ pub fn host_resolve_remote_commands_with_switches(
         if let Some(timing) = queues.switch_timing_mut(client) {
             repair(timing, registry, server, pawn, client, weapon_owners);
         }
+        let inventory = registry.get_component::<Inventory>(pawn);
+        let quick = inventory.map(Inventory::quick_start_slots);
+        let spared = VaultSparedCharges::of_pawn(registry, pawn);
+        queues.note_start_slots(client, quick.unwrap_or_default(), spared);
         let mut callback = |timing: &mut HostSwitchTiming, action, frontier| {
             apply(
                 timing,

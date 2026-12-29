@@ -40,6 +40,7 @@ pub(super) fn wieldable_descriptor() -> WeaponDescriptor {
         viewmodel: None,
         placement: None,
         viewmodel_motion: None,
+        quick_melee: Default::default(),
         clips: None,
         glow: None,
         impact: None,
@@ -332,7 +333,9 @@ fn descriptor_hit_credits_owner_and_despawns(meshless: bool) {
         splash_on_path_tolerance: None,
         is_projectile: false,
         fire_origin: Vec3::ZERO,
+        facing_yaw: 0.0,
         timeout_budget_ticks: 180,
+        melee: None,
         damage_type: None,
     };
     let ctx = ScriptCtx::new();

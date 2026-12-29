@@ -597,6 +597,7 @@ mod tests {
     fn player_with_loadout(loadout: &[&str]) -> EntityTypeDescriptor {
         let mut descriptor = player_descriptor();
         descriptor.inventory = Some(postretro_entities::InventoryDescriptor {
+            quick_melee: Default::default(),
             loadout: loadout.iter().map(|weapon| (*weapon).to_string()).collect(),
         });
         descriptor
@@ -640,6 +641,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                quick_melee: Default::default(),
                 clips: None,
                 glow: None,
                 impact: None,
@@ -903,7 +905,9 @@ mod tests {
                 splash_on_path_tolerance: None,
                 is_projectile: false,
                 fire_origin: glam::Vec3::ZERO,
+                facing_yaw: 0.0,
                 timeout_budget_ticks: MAX_OPEN_SHOT_AGE_TICKS,
+                melee: None,
                 damage_type: None,
             },
             CLIENT_A,
@@ -913,6 +917,7 @@ mod tests {
             postretro_net::wire::HitDeclaration {
                 shot_id: crate::wire_convert::shot_id_to_wire(shot_id),
                 records: Vec::new(),
+                client_tick: 0,
             },
         );
         weaponless_fire_logged.insert(pawn);
@@ -1306,7 +1311,9 @@ mod tests {
                 splash_on_path_tolerance: None,
                 is_projectile: false,
                 fire_origin: glam::Vec3::ZERO,
+                facing_yaw: 0.0,
                 timeout_budget_ticks: MAX_OPEN_SHOT_AGE_TICKS,
+                melee: None,
                 damage_type: None,
             },
             CLIENT_A,
@@ -1316,6 +1323,7 @@ mod tests {
             postretro_net::wire::HitDeclaration {
                 shot_id: crate::wire_convert::shot_id_to_wire(shot_id),
                 records: Vec::new(),
+                client_tick: 0,
             },
         );
         weaponless_fire_logged.insert(old_pawn);

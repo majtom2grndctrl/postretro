@@ -20,7 +20,7 @@ pub fn simulate_started_tick_with_presentation_aim<AiResult>(
     anim_time: f64,
     mut presentation_camera_aim: (f32, f32),
     progress_tracker: &mut ProgressTracker,
-    mut run_ai: impl FnMut(&mut EntityRegistry, f32, AiTickInputs<'_>, &mut SimAiHost<'_>) -> AiResult,
+    mut run_ai: impl FnMut(&mut EntityRegistry, f32, AiStep<'_>, &mut SimAiHost<'_>) -> AiResult,
     schedule: Option<crate::npc_tiers::ScheduleInput<'_>>,
     mover_colliders: &[MoverCollider],
     mover_tick_states: &mut MoverTickStateTable,
@@ -448,6 +448,7 @@ where
         controller_starts: true,
         primary: command.fire_button,
         secondary: command.secondary_button,
+        quick: command.quick_button,
     };
     let drop_tick_selection = weapon_stage::apply_selections_before_drop(
         &mut registry.borrow_mut(),
@@ -535,18 +536,18 @@ where
     let tiers = schedule.as_ref().map(|schedule| &schedule.scheduler.tiers);
     let ai_run = |id| tiers.map_or(crate::ai_host::AiRun::Run, |tiers| tiers.ai_run(id));
     let stage = cpu.scope(SimStage::Ai);
-    let ai_result: AiTickResult = if hold.runs(TickStep::Ai) {
+    let (ai_result, strikes_open): (AiTickResult, bool) = if hold.runs(TickStep::Ai) {
         let mut registry = registry.borrow_mut();
         // Attack-pool requests apply after this tick's triggers fired and
         // before arbitration: a trigger-bound start acts on this tick, and
         // every request issued since the last drain applies first, all in
         // issue order.
         crate::attack_pools::apply_attack_pool_requests(&mut registry);
-        let mut host = SimAiHost::new(friendly_fire, &mut on_impact);
-        run_ai(
+        let mut host = SimAiHost::new(&mut on_impact);
+        let result = run_ai(
             &mut registry,
             tick_dt,
-            AiTickInputs {
+            AiStep::Act(AiTickInputs {
                 nav_graph,
                 mover_nav: crate::nav::MoverNav {
                     gate: crate::nav::NavGate::new(mover_tick_states.docks()),
@@ -561,12 +562,12 @@ where
                 clips: Some(hit_zone_store),
                 schedule: crate::ai_host::AiSchedule::scheduled(&ai_run),
                 cpu: Some(&cpu),
-            },
+            }),
             &mut host,
-        )
-        .into()
+        );
+        (result.into(), host.strikes_open())
     } else {
-        AiTickResult::default()
+        Default::default()
     };
     let AiTickResult {
         events: ai,
@@ -635,7 +636,7 @@ where
         update_player_animation_locomotion(&mut registry, hit_zone_store, anim_time);
         if hold.runs(TickStep::NpcPose) {
             update_brain_animation_playback_rates(&mut registry, hit_zone_store, anim_time);
-            update_wield_rate_scales(&mut registry, anim_time);
+            update_npc_rate_scales(&mut registry, anim_time);
         }
         update_presentation_pose_inputs(
             &mut registry,
@@ -688,15 +689,37 @@ where
         MovingBody::Nobody,
     );
     weapon_stage::tick_weapon_resources(&mut registry.borrow_mut(), tick_dt);
+    // Every body has moved: what an NPC swings this tick meets them where a
+    // player's swing below does.
+    let npc_strike_impacts = if strikes_open && hold.runs(TickStep::Ai) {
+        let mut host = SimAiHost::new(&mut on_impact);
+        let _ = run_ai(
+            &mut registry.borrow_mut(),
+            tick_dt,
+            AiStep::Sweep(super::strike_stage::StrikeWorld {
+                collision: &shot_world,
+                hit_zones: hit_zone_store,
+                friendly_fire,
+                anim_time,
+            }),
+            &mut host,
+        );
+        host.into_strike_impacts()
+    } else {
+        Vec::new()
+    };
     let remote_weapon_result = weapon_stage::run_remote_weapon_commands(
         &registry,
         &remote_pawn_commands,
-        descriptors,
-        default_weapon_placement,
-        &shot_world,
-        hit_zone_store,
-        friendly_fire,
-        anim_time,
+        weapon_stage::RemoteWeaponScene {
+            descriptors,
+            default_weapon_placement,
+            collision_world: &shot_world,
+            hit_zone_store,
+            friendly_fire,
+            anim_time,
+            mod_block_during_reload,
+        },
         tick_dt,
     );
     let own_pawn = {
@@ -739,6 +762,7 @@ where
     let weapon_impact_points = local_result.weapon_impact_points;
     weapon.extend(remote_weapon_result.weapon_events);
     weapon.extend(trap_output.emissions);
+    weapon.extend(npc_strike_impacts);
     // Projectile contacts fire `impact` as hitscan contacts do, one per
     // shot per tick, whoever fired them.
     weapon.extend(projectile_stage::projectile_impact_emissions(

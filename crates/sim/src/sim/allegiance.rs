@@ -99,12 +99,9 @@ impl<'a> ShotAllegiance<'a> {
     }
 }
 
-/// Land a hit that pushes nothing, an NPC contact strike or a status tick,
-/// through the gate and the damage chokepoint. Returns what the chokepoint
-/// returns; a hit the row reduces to nothing never reaches it and returns
-/// `false`. That return says only whether the hit landed: a contact strike
-/// reduced to nothing still counts as a fired attack
-/// (`AiHost::apply_contact_damage`).
+/// Land a hit that pushes nothing, a status tick, through the gate and the
+/// damage chokepoint. Returns what the chokepoint returns; a hit the row
+/// reduces to nothing never reaches it and returns `false`.
 pub fn apply_gated_damage(
     registry: &mut EntityRegistry,
     friendly_fire: LiveFriendlyFire<'_>,

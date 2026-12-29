@@ -21,8 +21,7 @@ fn stance(name: &str, options: Value) -> Value {
 }
 
 fn attack(name: &str, declaration: Value) -> Value {
-    let mut handle =
-        json!({ "kind": "attack", "name": name, "damage": 10, "maxRange": 3, "cooldownMs": 1000 });
+    let mut handle = json!({ "kind": "attack", "name": name, "strike": { "kind": "strike", "name": "strike", "arc": 90, "reach": 3, "damage": 10 }, "cooldownMs": 1000 });
     handle
         .as_object_mut()
         .unwrap()
@@ -200,7 +199,7 @@ fn a_level_gains_only_the_rests_and_strikes_it_reaches() {
     let mut expected = untouched;
     expected["activities"]["engage"]["layers"]["offense"]["activities"]["stalk"]["action"] =
         json!({ "attack": "charge" });
-    expected["attacks"] = json!({ "charge": { "damage": 10, "maxRange": 3, "cooldownMs": 1000 } });
+    expected["attacks"] = json!({ "charge": { "strike": { "name": "strike", "arc": 90, "reach": 3, "damage": 10 }, "cooldownMs": 1000 } });
     assert_eq!(
         behavior, expected,
         "a level that targets nothing gains nothing"
@@ -594,7 +593,10 @@ fn malformed_stances_attacks_and_rows_reject_load_with_pathed_errors() {
         (
             "breakOn.to names no sibling",
             with_overhead(|s| s["breakOn"]["to"] = json!("nowhere")),
-            vec!["breakOn.to".to_string(), "breaks to \"nowhere\", which names no activity".to_string()],
+            vec![
+                "breakOn.to".to_string(),
+                "breaks to \"nowhere\", which names no activity".to_string(),
+            ],
         ),
         (
             "string to naming a generated activity",
@@ -609,33 +611,48 @@ fn malformed_stances_attacks_and_rows_reject_load_with_pathed_errors() {
             "row to an attack outside its stance's rest",
             {
                 let mut b = offense();
-                b["transitions"]["approach"].as_array_mut().unwrap().push(json!({ "to": sweep() }));
+                b["transitions"]["approach"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({ "to": sweep() }));
                 b
             },
-            vec!["transitions.approach[1].to` strikes attack \"sweep\" from `approach`".to_string()],
+            vec!["transitions.approach[1].to` starts attack \"sweep\" from `approach`".to_string()],
         ),
         (
             "row to an attack from another stance's rest",
             {
                 let mut b = offense();
-                b["transitions"]["coil"].as_array_mut().unwrap().insert(0, json!({ "to": sweep() }));
+                b["transitions"]["coil"]
+                    .as_array_mut()
+                    .unwrap()
+                    .insert(0, json!({ "to": sweep() }));
                 b
             },
-            vec!["transitions.coil[0].to` strikes attack \"sweep\" from `coil`".to_string()],
+            vec!["transitions.coil[0].to` starts attack \"sweep\" from `coil`".to_string()],
         ),
         (
             "row to an attack with no beginningStance",
             {
                 let mut b = offense();
-                b["transitions"]["overhead"].as_array_mut().unwrap().insert(0, json!({ "to": attack("jab", json!({})) }));
+                b["transitions"]["overhead"]
+                    .as_array_mut()
+                    .unwrap()
+                    .insert(0, json!({ "to": attack("jab", json!({})) }));
                 b
             },
-            vec!["transitions.overhead[0].to` strikes attack \"jab\", which names no `beginningStance`".to_string()],
+            vec![
+                "transitions.overhead[0].to` names attack \"jab\", which has no `beginningStance`"
+                    .to_string(),
+            ],
         ),
         (
             "holdMs min > max",
             with_overhead(|s| s["holdMs"] = json!([900, 500])),
-            vec![format!("{approach_row}.holdMs"), "minimum 900 exceeds its maximum 500".to_string()],
+            vec![
+                format!("{approach_row}.holdMs"),
+                "minimum 900 exceeds its maximum 500".to_string(),
+            ],
         ),
         (
             "holdMs negative",
@@ -645,42 +662,97 @@ fn malformed_stances_attacks_and_rows_reject_load_with_pathed_errors() {
         (
             "breakOn.damage zero",
             with_overhead(|s| s["breakOn"]["damage"] = json!(0)),
-            vec![format!("{approach_row}.breakOn.damage"), "must be > 0".to_string()],
+            vec![
+                format!("{approach_row}.breakOn.damage"),
+                "must be > 0".to_string(),
+            ],
         ),
         (
             "breakOn.damage negative",
             with_overhead(|s| s["breakOn"]["damage"] = json!(-5)),
-            vec![format!("{approach_row}.breakOn.damage"), "must be > 0".to_string()],
+            vec![
+                format!("{approach_row}.breakOn.damage"),
+                "must be > 0".to_string(),
+            ],
         ),
         (
             "negative release.ms",
             with_sweep(|a| a["release"]["ms"] = json!(-1)),
-            vec![format!("{sweep_row}.release.ms"), "must be >= 0".to_string()],
+            vec![
+                format!("{sweep_row}.release.ms"),
+                "must be >= 0".to_string(),
+            ],
         ),
         (
             "negative recover.ms",
             with_sweep(|a| a["recover"] = json!({ "ms": -1 })),
-            vec![format!("{sweep_row}.recover.ms"), "must be >= 0".to_string()],
+            vec![
+                format!("{sweep_row}.recover.ms"),
+                "must be >= 0".to_string(),
+            ],
         ),
         (
             "release.at breaking the clip event rule",
             with_sweep(|a| a["release"]["at"] = json!("1hit")),
-            vec![format!("{sweep_row}.release.at"), "must name a clip event".to_string()],
+            vec![
+                format!("{sweep_row}.release.at"),
+                "must name a clip event".to_string(),
+            ],
         ),
         (
             "release.at true",
             with_sweep(|a| a["release"]["at"] = json!(true)),
-            vec![format!("{sweep_row}.release.at"), "found `true`".to_string()],
+            vec![
+                format!("{sweep_row}.release.at"),
+                "found `true`".to_string(),
+            ],
+        ),
+        (
+            "release.at listing nothing",
+            with_sweep(|a| a["release"]["at"] = json!([])),
+            vec![format!("{sweep_row}.release.at` lists no clip event")],
+        ),
+        (
+            "release.at an empty Luau table",
+            with_sweep(|a| a["release"]["at"] = json!({})),
+            vec![format!("{sweep_row}.release.at` lists no clip event")],
+        ),
+        (
+            "release.at repeating a name",
+            with_sweep(|a| a["release"]["at"] = json!(["hit", "hit_2", "hit"])),
+            vec![format!("{sweep_row}.release.at[2]` names \"hit\" again")],
+        ),
+        (
+            "release.at listing a bad name",
+            with_sweep(|a| a["release"]["at"] = json!(["hit", "2hit"])),
+            vec![
+                format!("{sweep_row}.release.at[1]` (\"2hit\")"),
+                "must name a clip event".to_string(),
+            ],
+        ),
+        (
+            "release.at listing false",
+            with_sweep(|a| a["release"]["at"] = json!(["hit", false])),
+            vec![
+                format!("{sweep_row}.release.at[1]`"),
+                "found `false`".to_string(),
+            ],
         ),
         (
             "release.at a number",
             with_sweep(|a| a["release"]["at"] = json!(3)),
-            vec![format!("{sweep_row}.release.at"), "found a number".to_string()],
+            vec![
+                format!("{sweep_row}.release.at"),
+                "found a number".to_string(),
+            ],
         ),
         (
             "release.speed zero",
             with_sweep(|a| a["release"]["speed"] = json!(0)),
-            vec![format!("{sweep_row}.release.speed"), "must be a multiplier > 0".to_string()],
+            vec![
+                format!("{sweep_row}.release.speed"),
+                "must be a multiplier > 0".to_string(),
+            ],
         ),
         (
             "activity speed zero",
@@ -689,17 +761,26 @@ fn malformed_stances_attacks_and_rows_reject_load_with_pathed_errors() {
                 b["activities"]["approach"]["speed"] = json!(0);
                 b
             },
-            vec!["components.behavior.activities.approach.speed".to_string(), "> 0.0".to_string()],
+            vec![
+                "components.behavior.activities.approach.speed".to_string(),
+                "> 0.0".to_string(),
+            ],
         ),
         (
             "release.motion a position goal",
             with_sweep(|a| a["release"]["motion"] = json!("patrol")),
-            vec![format!("{sweep_row}.release.motion"), "found \"patrol\"".to_string()],
+            vec![
+                format!("{sweep_row}.release.motion"),
+                "found \"patrol\"".to_string(),
+            ],
         ),
         (
             "moving release without recover",
             with_sweep(|a| a["release"]["motion"] = json!("chaseTarget")),
-            vec![format!("{sweep_row}.recover` is missing"), "release moves".to_string()],
+            vec![
+                format!("{sweep_row}.recover` is missing"),
+                "release moves".to_string(),
+            ],
         ),
         (
             "beginningStance without release",
@@ -715,16 +796,23 @@ fn malformed_stances_attacks_and_rows_reject_load_with_pathed_errors() {
                 b["activities"]["approach"]["action"] = json!({ "attack": attack("jab", json!({ "release": { "animation": "punch" } })) });
                 b
             },
-            vec!["activities.approach.action.attack.release`".to_string(), "no `beginningStance`".to_string()],
+            vec![
+                "activities.approach.action.attack.release`".to_string(),
+                "no `beginningStance`".to_string(),
+            ],
         ),
         (
             "endingStance without beginningStance",
             {
                 let mut b = offense();
-                b["activities"]["approach"]["action"] = json!({ "attack": attack("jab", json!({ "endingStance": coil() })) });
+                b["activities"]["approach"]["action"] =
+                    json!({ "attack": attack("jab", json!({ "endingStance": coil() })) });
                 b
             },
-            vec!["activities.approach.action.attack.endingStance`".to_string(), "no `beginningStance`".to_string()],
+            vec![
+                "activities.approach.action.attack.endingStance`".to_string(),
+                "no `beginningStance`".to_string(),
+            ],
         ),
         (
             "a misspelled stance option",
@@ -734,7 +822,9 @@ fn malformed_stances_attacks_and_rows_reject_load_with_pathed_errors() {
         (
             "an authored lowering-only field on a stance",
             with_overhead(|s| s["pose"] = json!("overhead")),
-            vec![format!("{approach_row}.pose` is written only by load-time lowering")],
+            vec![format!(
+                "{approach_row}.pose` is written only by load-time lowering"
+            )],
         ),
     ];
     for (label, behavior, needles) in cases {

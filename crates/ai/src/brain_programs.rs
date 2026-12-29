@@ -16,7 +16,6 @@ use postretro_entities::{
 };
 use postretro_foundation::attack_budget::AttackBudgetVocabulary;
 use postretro_foundation::{AwarenessDescriptor, BehaviorGraphDescriptor, BoundProgram};
-use postretro_physics::movement::body_spacing::{BodySize, min_body_distance};
 
 use super::attack_turns::{ATTACK_DRAW_WARNING, live_descriptor};
 use super::brain_scope::BrainScope;
@@ -27,7 +26,8 @@ mod attack_rows;
 pub(crate) mod equipment;
 mod graph_programs;
 mod projectile_attacks;
-use archetype_tables::ArchetypeTableList;
+mod strike_attacks;
+use archetype_tables::{ArchetypeKey, ArchetypeTableList};
 pub(crate) use archetype_tables::{ArchetypeTables, LiveContent};
 pub(crate) use attack_rows::RowLead;
 use equipment::EquipmentSnapshot;
@@ -36,6 +36,8 @@ use graph_programs::GraphProgramTable;
 pub(crate) use graph_programs::GraphPrograms;
 pub(crate) use graph_programs::{BoundEnvelope, BoundLayer};
 pub(crate) use projectile_attacks::ResolvedProjectileAttack;
+use strike_attacks::Stance;
+pub(crate) use strike_attacks::{ResolvedStrikeAttack, StrikeAttacks, StrikeWeapon};
 
 /// One NPC's side-table entry.
 pub(crate) struct BrainEntityPrograms {
@@ -198,8 +200,10 @@ impl BrainPrograms {
                 continue;
             }
             entry.clips_checked = true;
+            let strikes = entry.strike_attacks();
             crate::clip_clock::warn_unclipped_moments(
                 entry.graph(),
+                &|attack| strikes.get(attack).is_some(),
                 registry,
                 clips,
                 entity,
@@ -263,21 +267,13 @@ impl BrainPrograms {
                 descriptor_generation,
                 attack_budgets: &self.attack_budgets,
             };
-            let archetype = archetype_name(registry, entity);
+            let key = ArchetypeKey {
+                name: archetype_name(registry, entity),
+                stance: Stance::of(registry, entity, live),
+            };
             let tables = self
                 .archetypes
-                .get_or_resolve(&programs, archetype, live, content, warned);
-            if stale {
-                // Its own capsule is in the distance this checks.
-                warn_unreachable_contact_attacks(
-                    registry,
-                    entity,
-                    &brain.graph,
-                    descriptors,
-                    descriptor_generation,
-                    warned,
-                );
-            }
+                .get_or_resolve(&programs, key, live, content, warned);
             match self.entries.get_mut(&entity) {
                 Some(entry) if !graph_changed => {
                     if stale {
@@ -313,7 +309,13 @@ pub(super) fn bind_alone(
         descriptor_generation: 0,
         attack_budgets: &AttackBudgetVocabulary::default(),
     };
-    let tables = ArchetypeTables::resolve(Arc::new(programs), None, None, content, warned);
+    let tables = ArchetypeTables::resolve(
+        Arc::new(programs),
+        ArchetypeKey::default(),
+        None,
+        content,
+        warned,
+    );
     BrainEntityPrograms::new(Arc::new(tables), 0)
 }
 
@@ -360,53 +362,6 @@ fn tactical_range_m(
     line.metres
 }
 
-/// Prefix of the warn-once keys for a contact attack body spacing keeps out of
-/// reach: one per archetype, attack and descriptor generation.
-const SPACING_REACH_WARNING: &str = "spacing-reach:";
-
-/// Warns of each contact attack that cannot reach a player, because the
-/// archetype's `movement.spacingRadius` holds them farther apart than its
-/// `maxRange`.
-fn warn_unreachable_contact_attacks(
-    registry: &EntityRegistry,
-    entity: postretro_entities::EntityId,
-    graph: &BehaviorGraphDescriptor,
-    descriptors: &[EntityTypeDescriptor],
-    descriptor_generation: u64,
-    warned: &mut HashSet<String>,
-) {
-    let descriptor = live_descriptor(registry, entity, descriptors);
-    let Some(authored) = descriptor
-        .and_then(|descriptor| descriptor.npc_movement.as_ref())
-        .and_then(|movement| movement.shared.spacing_radius)
-    else {
-        return;
-    };
-    let behavior = descriptor
-        .and_then(|descriptor| descriptor.behavior.as_deref())
-        .unwrap_or(graph);
-    let size = registry
-        .get_component::<postretro_entities::components::agent::AgentComponent>(entity)
-        .map_or(BodySize::npc(0.0), |agent| BodySize::npc(agent.radius))
-        .reaching(Some(authored));
-    // The least distance to a player of any size.
-    let distance = min_body_distance(BodySize::player(0.0), size);
-    for (name, attack) in &behavior.attacks {
-        let Some(reach) = attack.max_range.filter(|reach| *reach <= distance) else {
-            continue;
-        };
-        let archetype = archetype_name(registry, entity).unwrap_or("<unnamed>");
-        if warned.insert(format!(
-            "{SPACING_REACH_WARNING}{archetype}:{name}:{descriptor_generation}"
-        )) {
-            log::warn!(
-                "[AI] `{archetype}`: attack `{name}` cannot reach a player; its maxRange {reach} m \
-                 is within the {distance:.2} m that spacingRadius {authored} m keeps them away",
-            );
-        }
-    }
-}
-
 #[cfg(test)]
 mod shared_graph_tests;
 
@@ -425,6 +380,7 @@ mod tests {
     use postretro_test_log_capture::LogCapture;
 
     use super::*;
+    use crate::weapon_attack;
 
     const FLOAT_EPSILON: f32 = 1e-6;
 
@@ -433,22 +389,6 @@ mod tests {
             (actual - expected).abs() <= FLOAT_EPSILON,
             "expected {expected}, got {actual}"
         );
-    }
-
-    fn weapon_attack(weapon: &str) -> AttackParams {
-        AttackParams {
-            sound: None,
-            weapon: Some(weapon.to_string()),
-            damage: None,
-            max_range: None,
-            cooldown_ms: None,
-            engagement_radius: None,
-            standoff_distance: None,
-            queue_range: None,
-            damage_type: None,
-            draws: None,
-            mode: None,
-        }
     }
 
     fn graph_with_attacks(attacks: BTreeMap<String, AttackParams>) -> BehaviorGraphDescriptor {
@@ -553,6 +493,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                quick_melee: Default::default(),
                 clips: None,
                 glow: None,
                 impact: None,
@@ -601,48 +542,6 @@ mod tests {
             )
             .unwrap();
         (registry, enemy)
-    }
-
-    #[test]
-    fn a_contact_attack_inside_the_spacing_distance_warns_once_per_generation() {
-        use postretro_sim::scripting::builtins::data_archetype_test_fixtures::{
-            behavior_enemy_descriptor, repeating_release_graph,
-        };
-
-        // One 2.5 m attack.
-        let mut descriptor = behavior_enemy_descriptor("jabber");
-        descriptor.behavior = Some(Arc::new(repeating_release_graph("jab")));
-        let mut count = |radius: Option<f32>, generations: &[u64]| {
-            let mut movement = postretro_foundation::NpcMovementDescriptor::default();
-            movement.shared.spacing_radius = radius;
-            descriptor.npc_movement = Some(movement);
-            let registry = registry_with_archetype(&descriptor).0;
-            let mut programs = BrainPrograms::new();
-            let mut warned = HashSet::new();
-            let capture = LogCapture::start();
-            for &generation in generations {
-                programs.sync(
-                    &registry,
-                    std::slice::from_ref(&descriptor),
-                    generation,
-                    &mut warned,
-                );
-            }
-            capture
-                .records()
-                .iter()
-                .filter(|record| {
-                    record.level == Level::Warn
-                        && record
-                            .message
-                            .contains("attack `combo` cannot reach a player")
-                })
-                .count()
-        };
-        assert_eq!(count(None, &[1]), 0);
-        assert_eq!(count(Some(0.75), &[1]), 0);
-        assert_eq!(count(Some(2.3), &[1, 1]), 1);
-        assert_eq!(count(Some(2.3), &[1, 2]), 2);
     }
 
     // AC 36: the tactical line follows the live descriptor on each committed

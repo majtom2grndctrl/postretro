@@ -51,6 +51,7 @@ fn emitted(address: &'static str, emitter: Emitter, weapon: &str) -> WeaponEmiss
         address,
         emitter,
         weapon: Some(weapon.to_owned()),
+        shooter: None,
         damage_type: None,
         origin: None,
     }
@@ -76,7 +77,7 @@ fn fire(stage: &mut Stage, holder: EntityId, weapon: &str, count: usize) {
 }
 
 fn first_person(stage: &Stage) -> f32 {
-    stage.glow.first_person().unwrap().strength()
+    stage.in_hand().unwrap().strength()
 }
 
 fn near(actual: f32, expected: f32) {
@@ -210,7 +211,7 @@ fn attack(npc: EntityId, launched: bool) -> AiEmission {
         "moveSpeed": 3.0,
         "attacks": {
             "shoot": { "weapon": "rifle" },
-            "bite": { "damage": 10.0, "maxRange": 2.0, "cooldownMs": 800.0 },
+            "bite": { "strike": { "name": "strike", "arc": 90, "reach": 2.0, "damage": 10.0 }, "cooldownMs": 800.0 },
         },
         "activities": { "idle": { "animation": "idle", "motion": "hold" } },
         "transitions": { "*": [] },

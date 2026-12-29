@@ -1,7 +1,10 @@
 // Weapon-only raw VM guards and descriptor lowering.
+use super::super::strict_block::inherited_key;
 use super::super::*;
 use super::glow::weapon_glows_from_js;
-use super::strict_block::{has_own_string_key_js, own_field_from_js};
+use super::strict_block::{
+    field_from_js, has_own_string_key_js, own_field_from_js, raw_value_from_js,
+};
 
 pub(super) fn weapon_descriptor_from_js<'js>(
     ctx: &Ctx<'js>,
@@ -12,13 +15,26 @@ pub(super) fn weapon_descriptor_from_js<'js>(
     let mut glows = WeaponGlows::default();
     if let Some(weapon) = raw.as_object() {
         viewmodel_motion = weapon_motion_from_js(weapon)?;
-        clips = weapon_clips_from_js(weapon)?;
+        let has_viewmodel = has_viewmodel_js(weapon)?;
+        clips = weapon_clips_from_js(weapon, has_viewmodel)?;
         glows = weapon_glows_from_js(weapon)?;
         validate_optional_weapon_model_paths_js(weapon)?;
         validate_optional_weapon_placement_shape_js(weapon)?;
         validate_optional_projectile_shapes_js(weapon)?;
-        validate_activation_shapes(weapon, "components.weapon")?;
-        validate_mode_activation_shapes(weapon)?;
+        if let Some(knockback) = field_from_js(weapon, "knockback", KNOCKBACK_BLOCK_DEPTH)? {
+            check_knockback(knockback, "components.weapon.knockback")?;
+        }
+        let resolution: JsValue = weapon.get("resolution").map_err(js_err)?;
+        let melee = match resolution.as_string() {
+            Some(text) => text.to_string().map_err(js_err)? == "melee",
+            None => false,
+        };
+        let facts = WeaponFacts {
+            melee,
+            has_viewmodel,
+        };
+        validate_activation_shapes(weapon, "components.weapon", facts)?;
+        validate_mode_shapes(weapon, facts)?;
     }
     let mut json = conv::js_to_json(ctx, raw).map_err(js_err)?;
     // Already validated from the raw value; the bridge would have dropped or
@@ -29,8 +45,12 @@ pub(super) fn weapon_descriptor_from_js<'js>(
         weapon.remove(GLOW_KEY);
     }
     let impact = take_weapon_impact(&mut json)?;
+    // Before any other lowering: a mode named in more than one place is compared as
+    // authored, nulls and all.
     lower_weapon_attack_modes(&mut json)?;
+    drop_checked_nulls(&mut json);
     lower_projectile_trails(&mut json)?;
+    lower_quick_melee(&mut json, "components.weapon")?;
     // A `null` opt-in reads as omitted, as Luau `nil` does; serde's default
     // covers only a missing key.
     if let Some(projectile) = json.get_mut("projectile").and_then(|p| p.as_object_mut())
@@ -40,7 +60,7 @@ pub(super) fn weapon_descriptor_from_js<'js>(
     {
         projectile.remove("ghost");
     }
-    validate_optional_knockback_object(&json, "components.weapon.knockback")?;
+    refuse_spread_on_melee(&json)?;
     if let Some(splash) = json.get("splash") {
         validate_optional_knockback_object(splash, "components.weapon.splash.knockback")?;
     }
@@ -67,19 +87,25 @@ fn weapon_motion_from_js(
     viewmodel_motion_from_value(value, WEAPON_MOTION_PATH)
 }
 
-fn weapon_clips_from_js(weapon: &Object<'_>) -> Result<Option<WeaponClips>, DescriptorError> {
+fn weapon_clips_from_js(
+    weapon: &Object<'_>,
+    has_viewmodel: bool,
+) -> Result<Option<WeaponClips>, DescriptorError> {
     let value = own_field_from_js(
         weapon,
         WEAPON_CLIPS_KEY,
         CLIPS_BLOCK_DEPTH,
         inherited_weapon_clips,
     )?;
-    // The bridge carries only own keys, so an inherited `viewmodel` is none.
-    let viewmodel: JsValue = weapon.get("viewmodel").map_err(js_err)?;
-    let has_viewmodel = !viewmodel.is_null()
-        && !viewmodel.is_undefined()
-        && has_own_string_key_js(weapon, "viewmodel")?;
     weapon_clips_from_value(value, has_viewmodel)
+}
+
+/// The bridge carries only own keys, so an inherited `viewmodel` is none.
+fn has_viewmodel_js(weapon: &Object<'_>) -> Result<bool, DescriptorError> {
+    let viewmodel: JsValue = weapon.get("viewmodel").map_err(js_err)?;
+    Ok(!viewmodel.is_null()
+        && !viewmodel.is_undefined()
+        && has_own_string_key_js(weapon, "viewmodel")?)
 }
 
 /// Reject unsupported VM values before the JSON bridge turns them into null
@@ -160,9 +186,10 @@ fn optional_object_field_js<'js>(
     Ok(raw.as_object().cloned())
 }
 
-/// Each listed mode handle's lanes get the weapon's raw-value checks; anything
-/// else in `modes` is left to lowering, which names it.
-fn validate_mode_activation_shapes(weapon: &Object<'_>) -> Result<(), DescriptorError> {
+/// Each listed mode handle's lanes and clips get the weapon's raw-value checks;
+/// anything else in `modes` is left to lowering, which names it.
+fn validate_mode_shapes(weapon: &Object<'_>, facts: WeaponFacts) -> Result<(), DescriptorError> {
+    let shared = facts.of_a_shared_mode();
     let raw: JsValue = weapon.get("modes").map_err(js_err)?;
     let Some(modes) = raw.as_array() else {
         return Ok(());
@@ -172,14 +199,22 @@ fn validate_mode_activation_shapes(weapon: &Object<'_>) -> Result<(), Descriptor
         if raw.type_of() == rquickjs::Type::Object
             && let Some(mode) = raw.as_object()
         {
-            validate_activation_shapes(mode, &format!("components.weapon.modes[{index}]"))?;
+            let path = format!("components.weapon.modes[{index}]");
+            validate_activation_shapes(mode, &path, shared)?;
+            let inherited = || inherited_key(&path, WEAPON_CLIPS_KEY);
+            let clips = own_field_from_js(mode, WEAPON_CLIPS_KEY, CLIPS_BLOCK_DEPTH, inherited)?;
+            check_mode_clips(clips, &path)?;
         }
     }
     Ok(())
 }
 
 /// `parent` is a weapon or a mode handle; `prefix` names it.
-fn validate_activation_shapes(parent: &Object<'_>, prefix: &str) -> Result<(), DescriptorError> {
+fn validate_activation_shapes(
+    parent: &Object<'_>,
+    prefix: &str,
+    facts: WeaponFacts,
+) -> Result<(), DescriptorError> {
     for lane in ["primary", "secondary"] {
         let path = format!("{prefix}.{lane}");
         let Some(action) = optional_object_field_js(parent, lane, &path, true)? else {
@@ -194,6 +229,9 @@ fn validate_activation_shapes(parent: &Object<'_>, prefix: &str) -> Result<(), D
             optional_object_field_js(&action, "charge", &format!("{path}.charge"), true)?
         {
             validate_charge_interrupts_js(&charge, &path)?;
+            if let Some(charge) = raw_value_from_js(charge.into_value(), CHARGE_BLOCK_DEPTH)? {
+                check_charge(charge, &path, facts.has_viewmodel)?;
+            }
         }
         for child in ["sounds", "emits"] {
             if let Some(object) =
@@ -221,29 +259,41 @@ fn validate_activation_shapes(parent: &Object<'_>, prefix: &str) -> Result<(), D
                 reason: format!("`{path}.steps` must be an array"),
             });
         };
-        if steps.len() > postretro_foundation::MAX_ACTIVATION_STEPS {
-            return Err(DescriptorError::InvalidShape {
-                reason: format!("`{path}.steps` must contain at most 64 steps"),
-            });
-        }
+        check_step_count(&format!("{path}.steps"), steps.len(), facts.melee)?;
         for index in 0..steps.len() {
             let raw: JsValue = steps.get(index).map_err(js_err)?;
-            if raw.type_of() != rquickjs::Type::Object {
-                return Err(DescriptorError::InvalidShape {
-                    reason: format!("`{path}.steps[{index}]` must be an object"),
-                });
-            }
-            if let Some(step) = raw.as_object() {
-                optional_object_field_js(
-                    step,
-                    "scale",
-                    &format!("{path}.steps[{index}].scale"),
-                    true,
-                )?;
-            }
+            validate_step(raw, &format!("{path}.steps[{index}]"))?;
         }
     }
     Ok(())
+}
+
+fn validate_step(raw: JsValue<'_>, path: &str) -> Result<(), DescriptorError> {
+    if let Some(text) = raw.as_string() {
+        return Err(step_is_a_string(path, &text.to_string().map_err(js_err)?));
+    }
+    let step = match raw.as_object() {
+        Some(step) if raw.type_of() == rquickjs::Type::Object => step,
+        _ => {
+            return Err(DescriptorError::InvalidShape {
+                reason: format!("`{path}` must be an object"),
+            });
+        }
+    };
+    let kind: JsValue = step.get("kind").map_err(js_err)?;
+    let kind = kind
+        .as_string()
+        .map(|kind| kind.to_string())
+        .transpose()
+        .map_err(js_err)?;
+    if !step_is_a_strike(path, kind.as_deref())? {
+        optional_object_field_js(step, "scale", &format!("{path}.scale"), true)?;
+        return Ok(());
+    }
+    match raw_value_from_js(raw, STRIKE_BLOCK_DEPTH)? {
+        Some(strike) => check_strike_step(strike, path),
+        None => Ok(()),
+    }
 }
 
 /// `charge.interruptedBy` reaches the JSON bridge only as a closed map of

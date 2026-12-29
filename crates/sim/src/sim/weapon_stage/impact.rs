@@ -75,6 +75,52 @@ pub fn apply_authorized_weapon_impact_damage(
     )
 }
 
+/// Land what one weapon struck this tick, in order: each impact deals its damage
+/// and settles its impact policies before the next lands. The caller has thrown
+/// their bursts already ([`weapon::WeaponFireEvents::present_contacts`]).
+/// `on_damaged` takes each target the health chokepoint took as damaged.
+#[allow(clippy::too_many_arguments)] // each hit fact the chokepoint context carries.
+pub(in crate::sim) fn land_weapon_impacts(
+    registry: &mut EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'_>,
+    weapon_id: EntityId,
+    attacker: Option<EntityId>,
+    credit_source: &str,
+    impacts: &[weapon::WeaponImpact],
+    on_impact: &mut impl FnMut(&mut EntityRegistry),
+    mut on_damaged: impl FnMut(&EntityRegistry, EntityId),
+) {
+    for impact in impacts {
+        if let Some(target) = impact.target {
+            // Match the host's per-record target check. A policy run for an
+            // earlier impact may have removed the attacker or committed the
+            // target to removal; the cast keeps its FX but does no later damage
+            // or policy work.
+            if !attacker.is_some_and(|attacker| registry.exists(attacker)) {
+                continue;
+            }
+            if !crate::scripting_systems::health::shot_damage_eligible(registry, target, false) {
+                continue;
+            }
+        }
+        if let weapon::ActivationOutcome::Hit(payload) = impact.outcome
+            && apply_authorized_weapon_impact_damage(
+                registry,
+                friendly_fire,
+                weapon_id,
+                attacker,
+                impact,
+                credit_source.to_string(),
+                payload.amount,
+            )
+            && let Some(target) = impact.target
+        {
+            on_damaged(registry, target);
+        }
+        on_impact(registry);
+    }
+}
+
 /// [`apply_authorized_weapon_impact_damage`] for a shot landing after its fire
 /// tick (a projectile, a remote declaration): `attacker_life` is its firer's
 /// life counter when it was fired, so a shot from before a respawn touches no

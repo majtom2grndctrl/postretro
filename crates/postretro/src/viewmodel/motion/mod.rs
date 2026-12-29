@@ -11,6 +11,7 @@ mod kick;
 pub(crate) mod layer;
 mod look_lag;
 pub(crate) mod offset;
+mod quick_dip;
 mod reload_dip;
 pub(crate) mod signals;
 mod switch_weight;
@@ -42,7 +43,32 @@ pub(crate) struct ResolvedClips {
     pub(crate) draw: bool,
     pub(crate) put_away: bool,
     pub(crate) reload: bool,
+    /// Its idle, or a strike's swing in place of it.
     pub(crate) idle: bool,
+}
+
+/// What the pawn's strikes and charges ask of the view beside their clips.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct SwingInView {
+    pub(crate) quick: Option<QuickInView>,
+    /// The quick-melee weapon while it charges or swings and nothing shows it: it draws no
+    /// model of its own, and the weapon in hand has no clip for it.
+    pub(crate) unseen: Option<QuickInView>,
+    /// Strikes this frame began that no clip shows. The weapon in hand kicks for each.
+    pub(crate) bare_strikes: u32,
+}
+
+/// How far the quick-melee weapon is through its swing, or through a charge ahead of one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct QuickInView {
+    pub(crate) weapon: EntityId,
+    /// How far along the swing is, or how full the charge, 0..=1.
+    pub(crate) progress: f32,
+    /// What the whole of it takes, seconds.
+    pub(crate) length_s: f32,
+    pub(crate) charges: bool,
+    /// [`SwingInView::bare_strikes`] of its own.
+    pub(crate) bare_strikes: u32,
 }
 
 /// What one frame gives the layer beside the registry and the content.
@@ -60,6 +86,7 @@ pub(crate) struct FrameInputs<'a> {
     pub(crate) weapon_events: &'a [WeaponEmission],
     pub(crate) movement_events: &'a [MovementEmission],
     pub(crate) resolved_clips: ResolvedClips,
+    pub(crate) swing: SwingInView,
     /// The presented view-feel scale, 0 under reduced motion.
     pub(crate) view_feel_scale: f32,
     pub(crate) clock: FrameClock,
@@ -89,6 +116,7 @@ impl FrameInputs<'_> {
             weapon_events: &[],
             movement_events: &[],
             resolved_clips: ResolvedClips::default(),
+            swing: SwingInView::default(),
             view_feel_scale: 1.0,
             clock,
         }

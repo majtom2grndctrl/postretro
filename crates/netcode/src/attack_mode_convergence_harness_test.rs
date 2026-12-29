@@ -429,6 +429,7 @@ impl Rig {
                 release_tick: tick,
             });
         let mut activation = ActivationCommand {
+            quick: Default::default(),
             tick,
             pawn: NETWORK_ID,
             real_command: true,
@@ -439,6 +440,7 @@ impl Rig {
                 }),
                 release,
                 cancel: None,
+                ..Default::default()
             },
             controller_starts: false,
             primary: FireButtonState {
@@ -471,6 +473,7 @@ impl Rig {
         self.client.set_component(weapon_id, weapon).unwrap();
 
         let command = SimCommand {
+            quick_button: Default::default(),
             attack_mode_selector: Default::default(),
             attack_mode_press: press,
             assist_held: false,
@@ -559,6 +562,7 @@ impl Rig {
                     inventory.wieldables[usize::from(resolved.command.firing_slot)]
                 });
             let remote = RemotePawnCommand {
+                quick: None,
                 reload_press_tick: resolved.reload_press_tick,
                 equip: Default::default(),
                 real_command: resolved.source == ResolutionSource::Real,

@@ -10,7 +10,7 @@ const ALARM: f32 = 9.0;
 
 fn shown(stage: &mut Stage) -> f32 {
     stage.frame();
-    stage.glow.first_person().unwrap().strength()
+    stage.in_hand().unwrap().strength()
 }
 
 // The host names a slot, not a weapon. Here its tuning lands before its samples,

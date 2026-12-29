@@ -85,7 +85,7 @@ impl EntityRegistry {
         }
         let owned: Vec<EntityId> = self
             .get_component::<Inventory>(id)
-            .map(|inventory| inventory.wieldables.iter().flatten().copied().collect())
+            .map(|inventory| inventory.carried().map(|(_, item)| item).collect())
             .unwrap_or_default();
         if let Some(hold) = &mut self.level_hold {
             hold.carried.insert(id);
@@ -107,7 +107,7 @@ impl EntityRegistry {
             && hold.carried.contains(&holder)
         {
             hold.carried
-                .extend(inventory.wieldables.iter().flatten().copied());
+                .extend(inventory.carried().map(|(_, item)| item));
         }
     }
 
@@ -168,6 +168,35 @@ mod tests {
 
         registry.release_level_hold();
         assert!(!registry.is_held(placed));
+    }
+
+    // Regression: only what a player could wield was theirs, so their quick-melee
+    // weapon was held with the level.
+    #[test]
+    fn a_hold_leaves_a_players_quick_melee_weapon_with_them() {
+        use crate::components::inventory::HandQuickMelee;
+        let mut registry = EntityRegistry::new();
+        let [pawn, gun, own, guns] = [0; 4].map(|_| registry.spawn(Transform::default()));
+        let mut inventory = owning(gun);
+        inventory.own_quick_melee = Some(own);
+        inventory.hand_quick_melee[0] = HandQuickMelee::Weapon(guns);
+        registry.set_component(pawn, inventory).unwrap();
+        registry.mark_local_player_pawn(pawn).unwrap();
+
+        registry.hold_level();
+        for carried in [pawn, gun, own, guns] {
+            assert!(!registry.is_held(carried));
+        }
+
+        let [guest, knife] = [0; 2].map(|_| registry.spawn(Transform::default()));
+        let inventory = Inventory {
+            own_quick_melee: Some(knife),
+            ..Inventory::default()
+        };
+        registry.set_component(guest, inventory).unwrap();
+        assert!(registry.is_held(knife));
+        registry.carry_through_hold(guest);
+        assert!(!registry.is_held(knife), "a guest's goes on with them");
     }
 
     /// Production change this catches: a hold that takes whatever moves as a

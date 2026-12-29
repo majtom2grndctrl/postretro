@@ -53,6 +53,7 @@ fn all_facts() -> RelevanceFacts {
         crouch: true,
         magazine: true,
         secondary: true,
+        quick_melee: true,
         assistable: true,
     }
 }
@@ -594,6 +595,32 @@ fn an_irrelevant_command_opens_no_prompt() {
         session(&app).modal_stack.active_name(),
         Some(CONTROLS_PANEL_NAME)
     );
+}
+
+// Quick melee has no engine input: the panel lists it empty, and one capture binds it.
+#[test]
+fn an_unbound_quick_melee_is_listed_and_accepts_a_rebind_on_each_class() {
+    let mut app = test_app();
+    let session_ref = app.session.as_ref().unwrap();
+    let registry = &session_ref.scripting.script_ctx.data_registry;
+    let mut player = crate::mod_digest::tests::entity_descriptor();
+    player.inventory = Some(postretro_entities::InventoryDescriptor {
+        loadout: Vec::new(),
+        quick_melee: Default::default(),
+    });
+    registry.borrow_mut().replace_entity_types(vec![player]);
+    app.open_controls_panel();
+    let bindings = &session(&app).bindings;
+    assert!(
+        listed(&controls_rows(bindings.table(), bindings.author())).contains(&Command::QuickMelee)
+    );
+    // The right shoulder's own command is irrelevant: no weapon here has modes.
+    for (class, input) in [(KBM, key(KeyCode::KeyV)), (PAD, pad(Button::RightTrigger))] {
+        assert!(inputs(&app, Command::QuickMelee, class).is_empty());
+        open_capture(&mut app, Command::QuickMelee, class, 0);
+        capture(&mut app, input);
+        assert_eq!(inputs(&app, Command::QuickMelee, class), [input]);
+    }
 }
 
 #[test]

@@ -13,8 +13,8 @@ use std::rc::Rc;
 
 const DOOR: u32 = 6;
 
-struct Rig {
-    f: HitIngestFixture,
+pub(super) struct Rig {
+    pub(super) f: HitIngestFixture,
     fire_tick: u32,
     tick: u32,
 }
@@ -25,7 +25,11 @@ impl Rig {
     }
 
     /// A rig whose shot `edit` adjusts before FIRE opens its march.
-    fn with(world: CollisionWorld, radius: f32, edit: impl FnOnce(&mut AuthorizedShot)) -> Self {
+    pub(super) fn with(
+        world: CollisionWorld,
+        radius: f32,
+        edit: impl FnOnce(&mut AuthorizedShot),
+    ) -> Self {
         let mut f = HitIngestFixture::new(world);
         f.configure_projectile_splash(radius);
         f.shot_mut().range = 30.0;
@@ -49,7 +53,7 @@ impl Rig {
         };
     }
 
-    fn declare(&mut self, records: Vec<wire::HitRecord>) {
+    pub(super) fn declare(&mut self, records: Vec<wire::HitRecord>) {
         let declaration = self.f.declaration(records);
         let bound = self.f.ingest_result(7, &declaration);
         assert!(bound.deferred, "binds to the march");
@@ -65,7 +69,7 @@ impl Rig {
     }
 
     /// Step until release; ticks since FIRE and what released.
-    fn run(&mut self) -> (u32, HitDeclarationResult) {
+    pub(super) fn run(&mut self) -> (u32, HitDeclarationResult) {
         let budget = self
             .march()
             .map_or(0, |march| march.shot.timeout_budget_ticks);
@@ -83,11 +87,11 @@ impl Rig {
         }
     }
 
-    fn target(&mut self, position: Vec3) -> EntityId {
+    pub(super) fn target(&mut self, position: Vec3) -> EntityId {
         self.f.spawn_splash_target(position)
     }
 
-    fn enemy_record(&mut self, enemy: EntityId, point: Vec3) -> wire::HitRecord {
+    pub(super) fn enemy_record(&mut self, enemy: EntityId, point: Vec3) -> wire::HitRecord {
         let net = self.f.allocator.stamp(enemy);
         wire::HitRecord {
             normal: [-1.0, 0.0, 0.0],
@@ -456,6 +460,7 @@ fn declared_enemy_the_host_flight_passes_by_is_the_impact_target_with_its_push()
         shot.knockback = Some(postretro_foundation::KnockbackDescriptor {
             speed: 6.0,
             upward_bias: 0.0,
+            direction: None,
         });
     });
     // The enemy stands just off the host's line: the host flight passes it.
@@ -650,7 +655,9 @@ fn a_declaration_that_never_arrives_sets_off_nothing_and_its_march_expires() {
     let budget = rig.march().unwrap().shot.timeout_budget_ticks;
     rig.steps(20);
     assert!(rig.march().is_some(), "waits for its declaration");
-    rig.f.open_shots.prune_stale(rig.fire_tick + budget + 1);
+    rig.f
+        .open_shots
+        .prune_stale(&HostCommandQueues::new(), rig.fire_tick + budget + 1);
     assert!(rig.march().is_none());
 }
 

@@ -362,12 +362,16 @@ export type PostretroModule = {
   defineAttackToken: typeof(defineAttackToken),
   --- The SDK's attack token at the default budget; every mod has it.
   defaultToken: AttackToken,
+  --- The engine's own fists, which every mod has.
+  fists: WeaponEntityDescriptor,
   --- Declare an attack; its handle carries its declaration.
   defineAttack: typeof(defineAttack),
   --- Declare a stance an attack begins or ends in.
   defineStance: typeof(defineStance),
   --- Declare an attack mode a weapon offers; its handle carries its declaration.
   defineAttackMode: typeof(defineAttackMode),
+  --- Declare a strike, one swing of a melee weapon or of an enemy's `strike` attack.
+  defineStrike: typeof(defineStrike),
   --- Alt-fire routes: `attackMode.cycle()` and `attackMode.select(mode)`.
   attackMode: AttackModeRoutes,
   --- Read a state ref into an expression value.

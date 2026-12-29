@@ -1,6 +1,6 @@
 // What NPCs of one archetype and graph resolve alike from the live descriptors:
-// weapon attacks, draws, weapon names, tactical line and awareness. A level's
-// crowd binds on one tick, so each archetype resolves once.
+// weapon attacks, strikes, draws, weapon names, tactical line and awareness. A
+// level's crowd binds on one tick, so each archetype resolves once.
 // See: context/lib/entity_model.md §7c
 
 use std::collections::{HashMap, HashSet};
@@ -14,6 +14,7 @@ use postretro_foundation::attack_budget::AttackBudgetVocabulary;
 use super::equipment::WeaponNames;
 use super::graph_programs::GraphPrograms;
 use super::projectile_attacks::{ResolvedProjectileAttack, resolve_projectile_attacks};
+use super::strike_attacks::{Stance, StrikeAttacks, resolve_strike_attacks};
 use super::tactical_range_m;
 use crate::attack_turns::resolve_graph_draws;
 
@@ -25,6 +26,15 @@ pub(crate) struct LiveContent<'a> {
     pub(crate) attack_budgets: &'a AttackBudgetVocabulary,
 }
 
+/// Which NPCs share tables: those of one archetype whose bodies are alike.
+#[derive(Clone, Copy, Default)]
+pub(super) struct ArchetypeKey<'a> {
+    /// The canonical name the NPCs were materialized from, if any.
+    pub(super) name: Option<&'a str>,
+    /// A strike's distances are measured from the body.
+    pub(super) stance: Stance,
+}
+
 /// One archetype's tables over one graph's programs. Nothing here changes once
 /// resolved.
 #[derive(Clone)]
@@ -32,7 +42,9 @@ pub(crate) struct ArchetypeTables {
     pub(super) programs: Arc<GraphPrograms>,
     /// The canonical name the NPCs were materialized from, if any.
     archetype: Option<String>,
+    stance: Stance,
     pub(super) resolved_projectile_attacks: HashMap<String, ResolvedProjectileAttack>,
+    pub(super) strike_attacks: StrikeAttacks,
     /// Each attack's resolved draws, in the graph's attack-name order.
     pub(super) attack_draws: Vec<ResolvedDraws>,
     pub(super) weapon_names: Arc<WeaponNames>,
@@ -44,9 +56,9 @@ pub(crate) struct ArchetypeTables {
 impl ArchetypeTables {
     /// `live` is the archetype's live descriptor, `None` once a reload dropped
     /// it: what it no longer declares comes from the graph.
-    pub(crate) fn resolve(
+    pub(super) fn resolve(
         programs: Arc<GraphPrograms>,
-        archetype: Option<&str>,
+        key: ArchetypeKey<'_>,
         live: Option<&EntityTypeDescriptor>,
         content: LiveContent<'_>,
         warned: &mut HashSet<String>,
@@ -65,16 +77,25 @@ impl ArchetypeTables {
                 descriptors,
                 warned,
             ),
+            strike_attacks: resolve_strike_attacks(
+                key,
+                graph,
+                behavior,
+                descriptors,
+                descriptor_generation,
+                warned,
+            ),
             attack_draws: resolve_graph_draws(graph, behavior, attack_budgets, warned),
             weapon_names: Arc::new(WeaponNames::resolve(graph, descriptors, live)),
             tactical_range_m: tactical_range_m(
-                archetype,
+                key.name,
                 behavior.unwrap_or(graph),
                 descriptor_generation,
                 warned,
             ),
             awareness: behavior.unwrap_or(graph).awareness(),
-            archetype: archetype.map(str::to_string),
+            archetype: key.name.map(str::to_string),
+            stance: key.stance,
             programs,
         }
     }
@@ -97,24 +118,26 @@ impl ArchetypeTableList {
         }
     }
 
-    /// The tables of `archetype` over `programs`, resolved on the first call.
+    /// The tables of `key` over `programs`, resolved on the first call.
     pub(super) fn get_or_resolve(
         &mut self,
         programs: &Arc<GraphPrograms>,
-        archetype: Option<&str>,
+        key: ArchetypeKey<'_>,
         live: Option<&EntityTypeDescriptor>,
         content: LiveContent<'_>,
         warned: &mut HashSet<String>,
     ) -> Arc<ArchetypeTables> {
         let found = self.resolved.iter().find(|tables| {
-            Arc::ptr_eq(&tables.programs, programs) && tables.archetype.as_deref() == archetype
+            Arc::ptr_eq(&tables.programs, programs)
+                && tables.archetype.as_deref() == key.name
+                && tables.stance == key.stance
         });
         if let Some(tables) = found {
             return Arc::clone(tables);
         }
         let programs = Arc::clone(programs);
         let tables = Arc::new(ArchetypeTables::resolve(
-            programs, archetype, live, content, warned,
+            programs, key, live, content, warned,
         ));
         self.resolved.push(Arc::clone(&tables));
         tables

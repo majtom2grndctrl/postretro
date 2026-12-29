@@ -366,9 +366,22 @@ The swap by its verb (Task 6), same pair, machine and size, 8 crossings by turns
 | Ordinary frame of the level entered | 16.1 | 16.1 | 12.6 | 12.7 |
 
 - **The CPU fits:** 16.1 ms at worst over 18 crossings.
-- **H19 holds going in and misses coming out.** The swap frame composes no row for the first time either way. It costs an ordinary frame's GPU going in, and 3.1 ms more than one coming out, where 2 was asked.
+- **H19 holds going in. Coming out, the rig cannot say.** The swap frame composes no row for the first time either way. Going in it costs an ordinary frame's GPU. The level outside is lighter, and its frames swing between about 7 and 15 ms on the same rows and meshes, one after the other, so a median of them is no ruler for 2 ms. The horde level's frames do not swing.
 - **The horde level's ordinary frame is now at 16.1 ms,** so it leaves the swap no room. The shading pass alone takes about 10. That is the map's cost, on both builds.
-- **Spikes of 20 to 37 ms** land on the swap or a stepper frame in 4 of 9 crossings in, and on under 0.4 % of ordinary frames. In a trace, those frames' passes cost an ordinary frame's, and the GPU starts them late. H21, that they are first uses, is not confirmed: with the horde level entered once before, 2 of 6 crossings still spiked.
+- **Spikes of 20 to 37 ms** land on the swap or a stepper frame in 4 of 9 crossings in, and on under 0.4 % of ordinary frames. In a trace, those frames' passes cost an ordinary frame's, and the GPU starts them late. H21 and H22 did not explain them. The frame that spikes most is both the first to draw the crowd and one whose CPU work runs about 14 ms, and the rig never overlaps CPU and GPU as play does. The gate in a window answers which it is.
+
+### Way forward, proposed 2026-12-28
+An independent reviewer read the code and the raw frames, and the executor agreed the following with it. It waits for the owner.
+
+1. **A light that switches recomposes only its own rows.** Today one changed promotion weight stales every row holding any static light that can promote (`PassStaleness::fire`), against `rendering_pipeline.md` §4: "the direct rows carrying its term". An index from light to rows, built from the light list each id-41 row brings at install plus the mover channel's promotable rows, replaces the blanket trigger. Direct passes only: bounce gains no weight trigger, and the index stays out of `MoverChannelRows`. Proof: the compose-plan oracle with a weight per light, untouched rows byte for byte, then one before-and-after run on the oversized pair that takes in a promotion during play.
+2. **8e finishes.** Rows and frames are printed as facts, the time as "composing takes at least". Nothing compares it with the crossing time until window runs show what a whole settle costs.
+3. **Task 9 no longer waits for the gate,** and takes the 30 ms frame before B is ready. Task 10 runs beside it if a builder is free.
+4. **A held level picks its promoted lights ahead,** from the arrival view, the placements at spawn state and the carried players, whose pose in B the seam gives. A wrong pick costs that light's rows, never the level's.
+5. **A small airlock map, then Task 12,** so the first crossing in a window is the ideal pair.
+6. **The gate (8f) moves into a window.** Its limit is relative, as *Delegated answers* states. Held and settling frames get a row. `transition_swap` carries each stepper frame's count of meshes drawn for the first time. The horde pair is lightened first by extent or surface count, to about 12 ms, and keeps its lights and lift.
+7. Then 11 and 13 to 20.
+
+Not in this brief: the indirect pass recomposes every lit row each frame while any light's curve runs, 8 to 10 ms of the oversized hall's ordinary frame, and the horde level's shading pass takes about 10.
 
 ## Review of Tasks 3 to 7b
 2026-12-28, at ef5db3684: 12 read-only reviewers over about 16,600 changed Rust lines, before the gate instead of after it, since reading needs no quiet Mac. No breach of R1 to R4. Every row of these tasks is met in code. A loading-screen entry installs what `main` does, in the same order. Its one difference in play was the NPC first run, below.
@@ -446,7 +459,7 @@ The GTX 1660 Super runs H12, H13 and H14 first. The Mac runs all four, and its f
 | H19. A held level that composes its own light leaves the swap frame an ordinary frame's GPU cost | The gate again, 5 processes each way, before and after on the rebaked horde pair; then the oversized pair | The swap frame's GPU is within 2 ms of B's ordinary frame at the arrival pose, no row composes for the first time on it, and A's frames while B is held stay under 16.7 ms | Other first-time work is left on the frame, or the held compose pushes A's frames over | Confirmed: Task 9. Refuted: trace the frame before anything else |
 | H20. What shadow work a first frame owes is known from the arrival pose and the placements at spawn state | One traced swap each way on the rebaked horde pair and the oversized pair, listing each shadow map filled and light promoted, against what a dry run of the light slots picks while B is held | The dry run names every map the swap frame fills | The slots depend on state the commit makes | Confirmed: fill them while held. Refuted: the owner chooses among the spike's options. **The spike:** the maps cost next to nothing; the promoted lights' rows are the cost |
 | H21. The spikes beside a swap are the crowd's first use of staging and bone memory | The horde pair, 6 processes in, that level entered once before | No swap or stepper frame passes 20 ms | One does | **Not confirmed:** 2 of 6 did |
-| H22. The spikes are the freeing of the level left behind, which lands on the frames after the swap | The same crossing, 10 processes with the freeing put off by 3 s, by turns with 10 without | None with it put off; some without | Spikes in both | Confirmed: free in shares, or later. Refuted: trace a spiking frame's waits |
+| H22. The spikes are the freeing of the level left behind, which lands on the frames after the swap | The same crossing, 10 processes with the freeing put off by 3 s, by turns with 10 without | None with it put off; some without | Spikes in both | Confirmed: free in shares, or later. Refuted: trace a spiking frame's waits. **Refuted:** 7 of 10 spiked with it put off, 5 of 10 without. Both arms ran one program, built while Task 8e's edits were in the tree |
 
 ## Overlap with open work
 Read on 2026-12-27; recheck at each merge of `main`.

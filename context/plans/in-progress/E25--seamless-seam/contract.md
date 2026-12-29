@@ -146,11 +146,15 @@ pub(in crate::render) struct PromotionFacts<'a> {
     mesh_receivers: &'a [Aabb], mover_receivers: &'a [Aabb],   // world bounds, mirror-only instances left out
     effective_brightness: &'a [f32], animated_window_brightness: &'a [f32],
     static_states: &'a [PromotedBakedLightState], animated_states: &'a [PromotedBakedLightState],  // incumbents
-    spot_capacity: usize, cube_capacity: usize,       // and the promoted caps
+    frame_dt: f32,                                    // a fade that ends within the step frees its slot before ranking
+    spot_capacity: usize, spot_promoted_cap: usize,
+    cube_capacity: usize, cube_promoted_cap: usize,   // capacity 0 means no cube pool
     held_mirror_only: &'a [bool],
     prior_spot: &'a [u32], prior_cube: &'a [u32],     // last frame's seats of dynamic lights; empty in the dry run
 }
-fn pick_promotions(level: &LevelResourceSet, facts: &PromotionFacts<'_>) -> PromotionPick;   // candidates chosen, by pool
+fn pick_promotions(candidates: &ShadowCandidates<'_>, facts: &PromotionFacts<'_>) -> PromotionPick;
+// `ShadowCandidates::of(level)` borrows the set's lists, so the pick is tested without a device.
+// The pick holds the slots by pool, and the gates and lookup the lifecycle step after it reads.
 ```
 
 *Then:* `Renderer::predict_held_promotions(&mut self, set: LevelSetId, facts: &HeldPromotionFacts)`, where the engine supplies only what the renderer cannot know: the mapped local eye, the carried players' bounds at their mapped arrival, and the bounds of the placements the swap frame spawns (model-local bounds are in the model cache before the commit, `model_cache.rs`). The renderer adds the settle cells' bounds as the reach, B's movers at spawn, B's lights as authored, its own capacities, and no dynamic light.
@@ -162,7 +166,7 @@ fn pick_promotions(level: &LevelResourceSet, facts: &PromotionFacts<'_>) -> Prom
 - **The first frame seats it. This is new code in the pick.** Today a state without `pool_kind` is no incumbent (`build_slot_incumbents`) and a failed gate keeps a light out of the candidates (`assign_shadow_pool_slots_with_promoted_baked`), so a predicted light the first camera does not reach would get no seat and reset. `pick_promotions` enters an unseated state as a candidate whatever its gate; the lifecycle still reads the real gate. Seated with its gate failed, it keeps weight 1 while its sticky time runs, then fades as any light in play. The first frame's whole step cannot zero it before ranking: `promoted_incumbent_reaches_zero` needs `pool_kind` and no sticky time, and a predicted state has neither. Only a light the pool refuses resets, and that light's rows recompose (P109). A light the frame promotes that prediction missed starts whole.
 - **What the settle asks.** No row of the key's set awaits its first compose, as today, and the row-passes stale for B's current weights, added lights and dropped ones alike, number at most `SWAP_ROW_PASSES` (**new**; starts at `HELD_ROW_PASSES_BESIDE`, sized at the window gate). That many on a swap frame is an ordinary frame.
 - **Pacing is bounded.** Sticky time lets a light flip at most once each way in `STICKY_SECONDS`, and a flip costs that light's rows once. B stays ready while they fit in the cap; when they do not, the door waits the frames they take.
-- **A's seats must not reach B's first pick.** The pools' `slot_assignment` is indexed by the running level's candidates and `ShadowRankingState::of` reads it as last frame's seats. Only `clear_shadow_seats` empties it, and no swap path was seen to call it. 9b checks, and clears at the swap if not.
+- **A's seats must not reach B's first pick.** The pools' `slot_assignment` is indexed by the running level's candidates and the frame passes it to the pick as `prior_spot` and `prior_cube`, last frame's seats. Only `clear_shadow_seats` empties it, and no swap path was seen to call it. 9b checks, and clears at the swap if not.
 - Direct only. No weight fires the indirect pass or a mover trigger.
 
 **Task 10 — blind check.** Pure; holds no state.

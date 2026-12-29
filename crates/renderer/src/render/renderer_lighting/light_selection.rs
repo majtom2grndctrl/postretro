@@ -99,7 +99,7 @@ pub(crate) fn filter_dynamic_lights(
 /// (`entity_occluder_eligible`), not whether the slot exists.
 ///
 /// Ranking runs downstream in `assign_shadow_pool_slots_with_promoted_baked`
-/// (renderer_light_slots.rs): it scores this candidate slice and competes the
+/// (promotion_pick.rs): it scores this candidate slice and competes the
 /// dynamic and promoted-baked lights for the pool's slots.
 #[cfg(test)]
 pub(crate) fn filter_entity_shadow_candidates(

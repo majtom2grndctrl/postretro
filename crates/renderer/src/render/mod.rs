@@ -57,6 +57,12 @@ mod mover_depth_tiles;
 mod mover_travel;
 mod planar_reflection;
 mod promoted_depth_cache;
+mod promotion_lifecycle;
+mod promotion_pick;
+#[cfg(test)]
+mod promotion_pick_test_fixtures;
+#[cfg(test)]
+mod promotion_pick_tests;
 pub(crate) mod queue_writes;
 mod reflection_probe_residency;
 mod reflection_probe_resources;
@@ -510,17 +516,17 @@ pub(crate) use material_plan::*;
 pub use mover_travel::MoverTravel;
 pub(crate) use pipeline_layout::*;
 pub use postretro_render_cpu::fluid_surface::FluidSurfaceDraw;
+/// Time the baked-light promotion ramp takes to reach full runtime shadow
+/// contribution. The game-side light bridge uses the same duration as its
+/// animated-light brightness lookahead window, so a candidate starts ramping
+/// before its next bright interval.
+pub use promotion_lifecycle::PROMOTE_SECONDS;
 pub use renderer_geometry::level_world_to_geometry;
 pub(crate) use renderer_geometry::{
     SPEC_OWNER_MASK_OFFSET_AT, SPEC_OWNER_STRIDE, build_default_view_projection,
     build_line_indices_from_triangles, bytemuck_cast_slice_u32, cast_spec_owners_to_bytes,
     cast_world_vertices_to_bytes,
 };
-/// Time the baked-light promotion ramp takes to reach full runtime shadow
-/// contribution. The game-side light bridge uses the same duration as its
-/// animated-light brightness lookahead window, so a candidate starts ramping
-/// before its next bright interval.
-pub use renderer_light_slots::PROMOTE_SECONDS;
 pub(crate) use renderer_lighting::*;
 pub use renderer_mirror_lights::{AdmissionOccupancy, ShadowPoolOccupancy};
 #[cfg(feature = "dev-tools")]

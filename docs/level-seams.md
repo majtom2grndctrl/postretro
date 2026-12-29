@@ -263,6 +263,50 @@ names the largest part. What to cut depends on which it is:
 
 If none of that is enough, split the map in two.
 
+### Lights that shine in from outside
+
+A light outside a seamless seam that shines into it is in one map only. When the
+maps change, its light goes or another takes its place, and the players see the
+room change brightness around them. The build warns for each seam that a light
+shines straight into, and names up to four of those lights, strongest reach
+first, with how many faces and light probes in the seam each one reaches.
+Probes light the players, the weapons and other things that move. The build cuts
+walls into pieces, so a large wall can count as several faces.
+
+Do one of these:
+
+- **Move the light into the seam,** and build it the same in both maps.
+- **Block it** with a wall or a bend, or lower its `_falloff_range` so it ends
+  before the seam.
+- **Leave it,** if the other map has the same light in the same place and the
+  same way for it to shine in. The build sees one map at a time, so it warns
+  all the same.
+
+**A shut door does not block it on walls and floors.** Their light is baked as if
+no door were there, so a lamp behind a shut door still lights the floor past it.
+At the probes a shut door does block, and the count leaves those out.
+
+If a seam brush covers a doorway, the doorway's own floor and sides and the probes
+inside the door count too, even though the shut door hides them. The build cannot
+tell you that a light reaches only those, so look before you move it.
+
+What counts as outside:
+
+- A light on the seam's edge, or right on a wall of it, is in the seam.
+- An open doorway that the seam ends at can count as part of the seam, because
+  the build joins it to a room beside it. A light or a wall in it then counts as
+  inside. A doorway with a door in it is outside, unless a seam brush covers it.
+- A `light_sun` is always outside. If the sun comes into a seam, give both maps
+  the same sun and the same openings.
+- A `light_area` is in the seam when every face that shines is.
+- A `light_dynamic` never warns, since nothing of it is baked. A light that
+  flickers or that a script animates is baked, and warns as any other.
+- A light inside a solid wall lights nothing and has a warning of its own.
+
+The build does not check light that bounces in off a wall outside the seam, or
+the probes just past the seam's edge, whose light blends into it. Both can still
+change the room a little, so play the crossing and watch the walls.
+
 ### Reading the log
 
 The log tells what each seamless seam did. Lines about loading and waiting start

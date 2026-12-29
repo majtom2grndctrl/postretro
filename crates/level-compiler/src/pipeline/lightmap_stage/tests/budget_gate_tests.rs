@@ -57,6 +57,7 @@ fn budget_gate_compiles_over_256_layers_and_pre_cut_area_above_the_retired_cap()
         prepared,
         None,
         None,
+        None,
     )
     .unwrap();
     assert_eq!(out.lightmap.layer_count, 257);
@@ -93,6 +94,7 @@ fn budget_gate_one_below_the_boundary_reports_and_completes_equal_to_cold() {
             &primitives,
             &config(false),
             prepared,
+            None,
             None,
             None,
         )

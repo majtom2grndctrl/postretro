@@ -40,6 +40,7 @@ mod partition_stage;
 mod probe_grid_stage;
 pub(crate) mod runtime_cells;
 mod sdf_stage;
+mod seam_light_stage;
 mod sh_analysis_span;
 mod sh_analysis_stage;
 mod sh_base_stage;
@@ -525,6 +526,22 @@ fn run_after_parsing(
         windows: &mut windows,
     })?;
 
+    let mut seam_lights = seam_light_stage::find_seam_lights(seam_light_stage::SeamProbeInputs {
+        map_data: &map_data,
+        runtime: &runtime,
+        leaves: &vis_result.leaves_section,
+        movers: kinematic_geometry_section.as_ref(),
+        sh_ctx: &sh_ctx,
+        probe_layout: &probe_grid.layout,
+        alpha_lights: &alpha_lights_ns,
+        static_embedded: &static_embedded_emitters,
+        animated_embedded: &animated_embedded_emitters,
+        mutable_descriptors: &script_mutable_descriptor_slots,
+        direct_half: mover_direct_half.as_ref(),
+        governor: &governor,
+        timings: &mut timings,
+    })?;
+
     let sh_analysis_span::ShAnalysisSpan {
         delta_sections,
         sh_volume_section,
@@ -697,6 +714,7 @@ fn run_after_parsing(
         full_exterior_leaves: &full_exterior_leaves,
         coverage: &coverage,
         mover_poses: &mover_poses,
+        seam_lights: &mut seam_lights,
         cell_residency_set_section: &cell_residency_set_section,
         static_light_count,
         final_lightmap_density,
@@ -949,6 +967,21 @@ fn run_after_parsing(
         movers: kinematic_geometry_section.as_ref(),
     };
     seam_sight::warn(&seam_sight::check(&seam_sight)?, &seam_sight, args.format);
+    seam_light_stage::warn(
+        seam_lights,
+        &seam_light_stage::SeamWarningInputs {
+            map_data: &map_data,
+            static_lights: &static_baked_lights,
+            animated_lights: &animated_baked_lights,
+            animated_chunks: animated_light_chunks_section.as_ref(),
+            animated_weights: animated_light_weight_maps_section.as_ref(),
+            charts: &face_charts,
+            bvh: &bvh,
+            primitives: &bvh_primitives,
+            geometry: &geo_result,
+            governor: &governor,
+        },
+    );
     let finalized_cluster_metadata =
         build_finalized_cluster_metadata(FinalizedClusterMetadataInputs {
             partition: cell_partition,

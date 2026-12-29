@@ -230,6 +230,7 @@ fn compile_adjacent_stages(
         prepared,
         None,
         None,
+        None,
     )
 }
 

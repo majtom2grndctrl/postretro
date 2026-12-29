@@ -6,15 +6,21 @@
 mod arrivals;
 mod dispatch;
 mod eye_cells;
+mod promotions;
 mod report;
 mod settle;
+mod sight;
 mod target;
 
 pub(crate) use dispatch::PrefetchEnd;
 pub(crate) use eye_cells::{EyeCells, Viewer};
 #[cfg(test)]
+pub(crate) use promotions::PromotionScene;
+#[cfg(test)]
 pub(crate) use settle::SettleKey;
 pub(crate) use settle::SettleTarget;
+#[cfg(test)]
+pub(crate) use sight::SeamSight;
 
 use std::time::Instant;
 
@@ -66,8 +72,8 @@ impl App {
         self.step_seam_pools();
     }
 
-    /// Turn the held prefetch's streaming to where the players arrive, once a
-    /// Running frame ahead of its streaming step.
+    /// Turn the held prefetch's streaming, and its lights, to where the players
+    /// arrive, once a Running frame ahead of its streaming step.
     pub(crate) fn settle_held_prefetch(&mut self) {
         let Some(&Prefetch { seam, .. }) = self.seam_transition.prefetch.as_ref() else {
             return;
@@ -75,6 +81,7 @@ impl App {
         if let Some(arrivals) = self.mapped_arrivals(seam) {
             let key = self.settle_key(seam, &arrivals);
             self.drive_held_level(&key);
+            self.predict_held_promotions(&arrivals);
         }
     }
 }

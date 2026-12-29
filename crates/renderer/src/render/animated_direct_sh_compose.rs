@@ -580,7 +580,8 @@ mod tests {
         states[0].pool_kind = Some(PromotedShadowPoolKind::Spot);
         states[17].weight = 0.75;
         states[17].pool_kind = Some(PromotedShadowPoolKind::Cube);
-        states[2].weight = 0.9;
+        // Predicted for a held level: a weight, and no slot yet.
+        states[2].weight = 1.0;
         // An entry past the fixed shader uniform must not bleed into its last
         // valid neighbor.
         states[MAX_ANIMATED_BAKED_LIGHTS].weight = 1.0;
@@ -604,9 +605,10 @@ mod tests {
         assert!((compose_factor(0) - 0.75).abs() < f32::EPSILON);
         assert!((compose_factor(17) - 0.25).abs() < f32::EPSILON);
         assert!(
-            (compose_factor(2) - 1.0).abs() < f32::EPSILON,
-            "a detached row retains its full baked delta despite stale nonzero state",
+            compose_factor(2).abs() < f32::EPSILON,
+            "a predicted row composes as the frame that seats it will",
         );
+        assert!((compose_factor(3) - 1.0).abs() < f32::EPSILON);
         assert!((compose_factor(MAX_ANIMATED_BAKED_LIGHTS - 1) - 1.0).abs() < f32::EPSILON);
         assert!(bytes[8..16].iter().all(|&byte| byte == 0));
     }

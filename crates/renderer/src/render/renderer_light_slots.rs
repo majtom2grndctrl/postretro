@@ -7,9 +7,8 @@ use super::promotion_lifecycle::{
     promotion_frame_dt, reset_animated_promotion_without_receiver,
 };
 use super::promotion_pick::{
-    BRIGHTNESS_SUPPRESSION_THRESHOLD, PromotionCandidateLookup, PromotionFacts, PromotionPick,
-    ShadowCandidates, candidate_gate_brightness, candidate_slot_score, mesh_receiver_bounds,
-    pick_promotions,
+    BRIGHTNESS_SUPPRESSION_THRESHOLD, PromotionCandidateLookup, PromotionFacts, ShadowCandidates,
+    candidate_gate_brightness, candidate_slot_score, mesh_receiver_bounds, pick_promotions,
 };
 use super::renderer_lighting::LIGHT_INFLUENCE_SIZE;
 use super::renderer_mirror_lights::{
@@ -98,6 +97,15 @@ fn refresh_shadow_candidates_from_uploads(level: &mut LevelResourceSet) {
             );
             influence.radius = read_light_float(record, 12);
         }
+    }
+}
+
+impl LevelResourceSet {
+    /// Seconds of promotion lifecycle since its last step, which `now_seconds`
+    /// becomes. `None` on the first.
+    pub(super) fn promotion_elapsed(&mut self, now_seconds: f64) -> Option<f32> {
+        let previous = self.promoted_baked_last_update_time.replace(now_seconds);
+        previous.map(|t| (now_seconds - t).clamp(0.0, 0.25) as f32)
     }
 }
 
@@ -255,21 +263,24 @@ impl Renderer {
         let mut held_mirror_only = std::mem::take(&mut self.level_mut().mirror_lighting.held);
         let level = self.level_mut();
         refresh_shadow_candidates_from_uploads(level);
-        let previous = level.promoted_baked_last_update_time.replace(now_seconds);
         let frame_dt = promotion_frame_dt(
-            previous.map(|t| (now_seconds - t).clamp(0.0, 0.25) as f32),
+            level.promotion_elapsed(now_seconds),
             std::mem::take(&mut level.promotions_start_whole),
         );
 
-        let pick = {
+        // The last pick's lists, refilled.
+        let mut pick = std::mem::take(&mut self.full_mut().promotion_pick);
+        let mut receivers = std::mem::take(&mut self.full_mut().promotion_receivers);
+        {
             let full = self.full();
             let level = self.level();
-            let mesh_receivers = mesh_receiver_bounds(promotion_mesh_frame_plan);
-            let mover_receivers: Vec<_> = full
-                .mover_receiver_aabbs
-                .iter()
-                .map(|mover| mover.world_aabb)
-                .collect();
+            receivers.clear();
+            receivers.extend(mesh_receiver_bounds(promotion_mesh_frame_plan));
+            receivers.extend(
+                full.mover_receiver_aabbs
+                    .iter()
+                    .map(|mover| mover.world_aabb),
+            );
             let (cube_capacity, prior_cube) = match &full.cube_shadow_pool {
                 Some(pool) => (
                     crate::lighting::cube_shadow::CUBE_COUNT,
@@ -284,8 +295,8 @@ impl Renderer {
                     camera_near_clip,
                     reachable_cell_aabbs,
                     mirror_reach: &mirror_reach,
-                    mesh_receivers: &mesh_receivers,
-                    mover_receivers: &mover_receivers,
+                    receivers: &receivers,
+                    dynamic_lights: true,
                     effective_brightness,
                     animated_window_brightness,
                     static_states: &level.promoted_static_states,
@@ -299,29 +310,23 @@ impl Renderer {
                     prior_spot: &full.spot_shadow_pool.slot_assignment,
                     prior_cube,
                 },
-            )
-        };
+                &mut pick,
+            );
+        }
         self.level_mut().mirror_lighting.return_reach(mirror_reach);
-        let PromotionPick {
-            spot: mut slot_assignment,
-            cube: mut cube_slot_assignment,
-            eligible: visible_lights,
-            mirror_only: mirror_only_lights,
-            has_receiver: promoted_baked_has_shadow_receiver,
-            lookup: promotion_candidate_lookup,
-        } = pick;
+        self.full_mut().promotion_receivers = receivers;
 
         let stride = self.full().shadow_vs_stride as usize;
-        self.upload_cube_light_slots(&cube_slot_assignment, stride);
+        self.upload_cube_light_slots(&pick.cube, stride);
         self.update_promoted_baked_weights_and_records(
-            &slot_assignment,
-            &cube_slot_assignment,
-            &visible_lights,
-            &promoted_baked_has_shadow_receiver,
+            &pick.spot,
+            &pick.cube,
+            &pick.eligible,
+            &pick.has_receiver,
             camera_position,
             camera_near_clip,
             frame_dt,
-            &promotion_candidate_lookup,
+            &pick.lookup,
         );
         {
             let full = self.full();
@@ -334,22 +339,22 @@ impl Renderer {
                 &level.promoted_static_weights,
                 &level.shadow_candidate_animated_baked_indices,
                 &level.promoted_animated_states,
-                &mut slot_assignment,
+                &mut pick.spot,
             );
             clear_zero_weight_promoted_assignments(
                 &level.shadow_candidate_selection_indices,
                 &level.promoted_static_weights,
                 &level.shadow_candidate_animated_baked_indices,
                 &level.promoted_animated_states,
-                &mut cube_slot_assignment,
+                &mut pick.cube,
             );
         }
         // This frame's mirror-only seats, from the final assignments.
         update_held_as_mirror_only(
-            &slot_assignment,
-            &cube_slot_assignment,
-            &visible_lights,
-            &mirror_only_lights,
+            &pick.spot,
+            &pick.cube,
+            &pick.eligible,
+            &pick.mirror_only,
             &mut held_mirror_only,
         );
         let mirror_view_differs = held_mirror_only.iter().any(|&held| held);
@@ -361,13 +366,13 @@ impl Renderer {
                 .expect("a level-gated renderer path requires an active level set");
             level.mirror_lighting.held = held_mirror_only;
             let spot = pool_occupancy(
-                &slot_assignment,
+                &pick.spot,
                 full.spot_shadow_pool.textures.slots,
                 level,
                 &level.mirror_lighting.held,
             );
             let cube = pool_occupancy(
-                &cube_slot_assignment,
+                &pick.cube,
                 if full.cube_shadow_pool.is_some() {
                     crate::lighting::cube_shadow::CUBE_COUNT
                 } else {
@@ -405,11 +410,11 @@ impl Renderer {
                 upload_promoted_static_weights(queue, level);
             }
         }
-        if !cube_slot_assignment.is_empty()
+        if !pick.cube.is_empty()
             && let Some(pool) = self.full_mut().cube_shadow_pool.as_mut()
         {
             let mut live_slots = [false; crate::lighting::cube_shadow::CUBE_COUNT];
-            for &slot in &cube_slot_assignment {
+            for &slot in &pick.cube {
                 if slot != postretro_lighting::NO_SHADOW_SLOT
                     && let Some(live) = live_slots.get_mut(slot as usize)
                 {
@@ -427,7 +432,7 @@ impl Renderer {
                     pool.face_matrices[layer] = None;
                 }
             }
-            pool.slot_assignment = cube_slot_assignment.clone();
+            pool.slot_assignment.clone_from(&pick.cube);
         }
 
         // The GPU lights buffer is keyed on `level_lights`. Translate slot
@@ -448,8 +453,8 @@ impl Renderer {
                 .as_ref()
                 .expect("a level-gated renderer path requires an active level set");
             let held = &level.mirror_lighting.held;
-            fill_level_slots(level, &slot_assignment, held, &mut level_slots);
-            fill_level_slots(level, &cube_slot_assignment, held, &mut level_cube_slots);
+            fill_level_slots(level, &pick.spot, held, &mut level_slots);
+            fill_level_slots(level, &pick.cube, held, &mut level_cube_slots);
         }
 
         // Patch the per-light spot AND cube shadow-slot fields onto the CPU
@@ -476,8 +481,8 @@ impl Renderer {
             let mut mirror = std::mem::take(&mut level.mirror_lighting.scratch);
             let mut mirror_spot = std::mem::take(&mut level.mirror_lighting.spot_level_slots);
             let mut mirror_cube = std::mem::take(&mut level.mirror_lighting.cube_level_slots);
-            fill_level_slots(level, &slot_assignment, &[], &mut mirror_spot);
-            fill_level_slots(level, &cube_slot_assignment, &[], &mut mirror_cube);
+            fill_level_slots(level, &pick.spot, &[], &mut mirror_spot);
+            fill_level_slots(level, &pick.cube, &[], &mut mirror_cube);
             build_count_split_light_upload(level, &mirror_spot, &mirror_cube, &mut mirror);
             level.mirror_lighting.scratch = mirror;
             level.mirror_lighting.spot_level_slots = mirror_spot;
@@ -488,7 +493,7 @@ impl Renderer {
             clear_mirror_only_promoted_slots(
                 &mut scratch,
                 level,
-                &promotion_candidate_lookup,
+                &pick.lookup,
                 &level.mirror_lighting.held,
             );
         }
@@ -570,7 +575,7 @@ impl Renderer {
 
         // Upload slot matrices to both the fragment-side uniform (group 5 binding 2)
         // and vertex-side dynamic-offset uniform buffer. Matrices come from
-        // the candidate list — that's the index space `slot_assignment` is
+        // the candidate list — that's the index space the slots are
         // keyed on.
         const MAT_BYTES: usize = 64;
         let mut fragment_matrices =
@@ -584,7 +589,7 @@ impl Renderer {
             [None; crate::lighting::spot_shadow::MAX_SPOT_SHADOW_SLOTS];
         full.spot_shadow_pool.slot_entity_eligible =
             [false; crate::lighting::spot_shadow::MAX_SPOT_SHADOW_SLOTS];
-        for (light_idx, &slot) in slot_assignment.iter().enumerate() {
+        for (light_idx, &slot) in pick.spot.iter().enumerate() {
             if slot == crate::lighting::spot_shadow::NO_SHADOW_SLOT {
                 continue;
             }
@@ -623,7 +628,8 @@ impl Renderer {
         );
         queue.write_buffer(&full.shadow_vs_uniform_buffer, 0, &vertex_uniforms);
 
-        full.spot_shadow_pool.slot_assignment = slot_assignment;
+        std::mem::swap(&mut full.spot_shadow_pool.slot_assignment, &mut pick.spot);
+        full.promotion_pick = pick;
 
         // Dynamic-tier cache planning follows the existing rank result, but its
         // key is the source identity plus the current uploaded projection, never the
@@ -1285,7 +1291,10 @@ impl Renderer {
 
 /// Write the selected-static promotion weights the direct-SH handoff compose
 /// reads. A one-float placeholder keeps the binding valid with no selection.
-fn upload_promoted_static_weights(queue: &mut uploads::UploadQueue, level: &mut LevelResourceSet) {
+pub(super) fn upload_promoted_static_weights(
+    queue: &mut uploads::UploadQueue,
+    level: &mut LevelResourceSet,
+) {
     level.promoted_static_weight_scratch.clear();
     level
         .promoted_static_weight_scratch
@@ -2812,14 +2821,18 @@ mod tests {
         };
 
         assert!(
-            !baked_light_reaches_receiver(&light, Some(&influence), &mesh_receiver_bounds(None)),
+            !baked_light_reaches_receiver(
+                &light,
+                Some(&influence),
+                &mesh_receiver_bounds(None).collect::<Vec<_>>()
+            ),
             "without a planned/renderable mesh set, raw mesh inputs must not promote a static light",
         );
         assert!(
             baked_light_reaches_receiver(
                 &light,
                 Some(&influence),
-                &mesh_receiver_bounds(Some(&plan)),
+                &mesh_receiver_bounds(Some(&plan)).collect::<Vec<_>>(),
             ),
             "planned shadow-only instances may promote selected static lights",
         );

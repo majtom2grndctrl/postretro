@@ -21,6 +21,7 @@ use postretro_render_cpu::lightmap_family::LightmapFamilyPlan;
 use postretro_render_cpu::sh_residency::ShResidencyPlan;
 
 use super::collision::LevelCollision;
+use super::first_light::FirstLight;
 use super::model_cache::{self, ModelPart};
 use super::model_key::ModelInstallParams;
 use super::products::ModelUpload;
@@ -787,6 +788,9 @@ impl PrepShared {
                 prm_cache_root: self.inputs.prm_cache_root.clone(),
             })
         };
+        let models = PreparedModels::new(models);
+        let movers = &collision.spawn_state;
+        let first_light = FirstLight::of_level(&world, movers, &self.inputs.models, &models);
         let prepared = PreparedLevel {
             world,
             gpu,
@@ -794,7 +798,8 @@ impl PrepShared {
             streaming,
             presentation: PreparedPresentation {
                 sounds,
-                models: PreparedModels::new(models),
+                models,
+                first_light,
             },
             timings: PrepTimings {
                 parse: state.parse_time,

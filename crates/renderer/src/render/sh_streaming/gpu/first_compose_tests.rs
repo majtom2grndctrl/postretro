@@ -431,6 +431,57 @@ fn a_promoted_lamp_recomposes_its_row_to_a_full_composes_bytes() {
     }
 }
 
+/// A light a held level promotes ahead composes its own rows in the frames that
+/// hold the level, rows never composed first. The frame that first draws it
+/// recomposes the rows of a light whose weight that frame changed, and no other.
+#[test]
+fn a_held_levels_promoted_lights_compose_ahead_and_a_refused_one_alone_again() {
+    let test = "a_held_levels_promoted_lights_compose_ahead_and_a_refused_one_alone_again";
+    let Some(gpu) = Gpu::new(test) else {
+        return;
+    };
+    let predicted = PromotedBakedLightState {
+        weight: 1.0,
+        ..PromotedBakedLightState::default()
+    };
+    let none = Vec::<u32>::new;
+    let hold = |set: &mut Set, passes: [Vec<u32>; 3]| {
+        assert_eq!(set.held_frame(HELD_ROW_PASSES_BESIDE), passes);
+        set.drain();
+    };
+    for (refuse, rows) in [
+        ("neither", [none(), none(), none()]),
+        ("the static light", [none(), vec![0], vec![0]]),
+        ("the lamp", [none(), none(), vec![1]]),
+    ] {
+        let mut set = gpu.set_with_promotable_lights(false);
+        set.retarget(&[], &[0, 1]);
+        hold(&mut set, [[0, 1]; 3].map(Vec::from));
+        hold(&mut set, [none(), none(), none()]);
+        let plain = set.composed();
+
+        set.light.static_weights[0] = 1.0;
+        set.light.animated_promotions[1] = predicted;
+        hold(&mut set, [none(), vec![0], vec![0, 1]]);
+        hold(&mut set, [none(), none(), none()]);
+        let held = set.composed();
+        assert!(plain[..2] == held[..2], "bounce and the free atlas hold");
+        assert!(plain[2] != held[2], "the light left the handoff atlas");
+
+        // Published, the frame seats both lights but the one it refuses.
+        set.f.state.enter_play();
+        set.light.animated_promotions[1].pool_kind = Some(PromotedShadowPoolKind::Spot);
+        match refuse {
+            "the static light" => set.light.static_weights[0] = 0.0,
+            "the lamp" => set.light.animated_promotions[1] = Default::default(),
+            _ => {}
+        }
+        assert_eq!(set.drawn_frame(), rows, "refused: {refuse}");
+        assert_eq!(set.first_time_row_passes(), 0);
+        set.assert_equals_a_full_compose();
+    }
+}
+
 /// P69: whichever pass fails, no frame samples the clusters it left
 /// uncomposed, the settle is told, and the next frame tries them again.
 #[test]

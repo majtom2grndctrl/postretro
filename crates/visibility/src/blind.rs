@@ -82,8 +82,8 @@ pub fn cells_in_all_directions(
 }
 
 /// Six 90° seeded walks from the eye's own cell, one per cube face, the near
-/// plane through the eye. `visit` takes each face's reach in turn and returns
-/// whether to go on.
+/// plane through the eye. `visit` takes that cell, then each face's reach in
+/// turn, and returns whether to go on.
 fn walk_all_directions(
     eye: Vec3,
     world: &LevelWorld,
@@ -102,6 +102,10 @@ fn walk_all_directions(
         .is_some_and(|cell| !cell.is_solid && !cell.is_exterior)
     {
         return Err(Blind::EyeNotInOpenCell);
+    }
+    // An eye outside the set sees out of it before any walk.
+    if !visit(&[seed as u32]) {
+        return Ok(());
     }
     for (direction, up) in CUBE_FACES {
         let near = FrustumPlane {
@@ -142,5 +146,7 @@ fn face_projection() -> Mat4 {
     )
 }
 
+#[cfg(test)]
+mod cost_tests;
 #[cfg(test)]
 mod tests;

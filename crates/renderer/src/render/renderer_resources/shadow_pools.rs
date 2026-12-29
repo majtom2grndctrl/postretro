@@ -53,13 +53,13 @@ pub(in crate::render) fn publish_shadow_tier(full: &mut FullRenderer, shadow: &L
     full.shadow_tier = shadow.tier.clone();
     full.spot_shadow_pool = SpotShadowPool::over(shadow.tier.spot.clone());
     full.promoted_depth_cache = shadow.promoted.clone().map(PromotedDepthCache::over);
-    full.promoted_depth_cache_frame_plan = PromotedDepthCacheFramePlan::default();
     full.promoted_depth_cache_missing_layer_warned = false;
     full.promoted_depth_cache_promoted_count = 0;
     full.promoted_depth_cache_world_render_skips = 0;
     full.promoted_depth_cache_timing_open = false;
     full.dynamic_depth_cache = DynamicDepthCacheGpu::over(shadow.dynamic.clone());
-    full.dynamic_depth_cache_frame_plan = DynamicDepthCachePlan::default();
+    // The cube pool outlives its level, and seats go by the level's candidates.
+    full.clear_shadow_seats();
     full.dynamic_depth_cache_diagnostics = Default::default();
     full.promoted_entity_occluders_submitted = 0;
 }

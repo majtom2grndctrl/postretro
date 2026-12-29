@@ -264,7 +264,9 @@ renormalized and an all-miss sample reaches the ambient floor.
 *Held compose.* An unpublished ("held") set composes on frames that do not draw it, from its
 own light and mover state: its lights as authored, animated ones at the clock's current value,
 its movers where they spawn. A level is ready when its first frame would be an ordinary one,
-so SH settles only once the settle set's rows have composed and their words have landed.
+so SH settles only once the settle set's rows have composed and their words have landed. A
+level held for a seam also waits until the rows its promoted lights left stale fit one frame
+(`SWAP_ROW_PASSES`).
 - *Where.* Its passes record after everything the running level records. A frame that shows no
   world, or acquires no surface, composes it too. A set nothing has lit composes nothing: one
   just built, or a replaced one kept resident.
@@ -278,11 +280,27 @@ so SH settles only once the settle set's rows have composed and their words have
 - *Promotion.* A drain asks whether a cluster's rows have composed on time another level left,
   which owes it no first record. So the frame keeps count, and the drain looks only at the rows
   the last frame took: a check that grew with the cluster would starve promotion for ever.
-- *Changing light.* A held frame composes a row once for what it stores. A light, mover or
+- *Changing light.* A held frame composes a row once for what it stores. A curve, mover or
   light-term change stales the row as in play, and the first frame that draws the set
-  recomposes it, in the passes that input feeds.
-- *Publish.* The planner and the composed atlases go over whole. The first drawn frame composes
-  no row for the first time. After a timed-out settle, the clusters still uncomposed are
+  recomposes it, in the passes that input feeds. Only a promotion weight recomposes a row
+  ahead: under the same cap, after every row that waits for its first compose. No weight
+  reaches bounce.
+- *Promoted lights.* Which baked lights the first drawn frame promotes decides the direct light
+  of the rows they reach. Each Running frame chooses them ahead for a level held for a seam, by
+  play's own pick (`Renderer::predict_held_promotions`), so the same facts give the same lights.
+  The engine names the facts: the local eye where it would arrive, the settled cells as the
+  reach, and as receivers the level's movers and swap-frame placements where they spawn and the
+  players' bodies where they arrive. No dynamic light takes part. While the local player only
+  walks up to the seam, nothing is chosen: they have no arrival to choose for.
+  - *No seat.* A light so chosen has full weight and no shadow slot: the pools stay the running
+    level's. The first drawn frame seats it. A light the pools refuse there drops its weight,
+    and its own rows alone recompose.
+  - *Whole steps.* Weight is 0 or 1 ahead of the swap, never a fade. A light the pick keeps but
+    whose gate fails holds its weight for the sticky time, so a light on the edge of a gate
+    costs its rows at most twice in that time.
+- *Publish.* The planner, the composed atlases and the promotion weights go over whole; no
+  shadow seat of the replaced level does. The first drawn frame composes no row for the first
+  time. After a timed-out settle, the clusters still uncomposed are
   awaiting-compose misses, and each later frame composes at most `HELD_ROW_PASSES_BESIDE` of
   their row-passes until none is left. A row some probe already samples never waits for a cap
   on a drawn set: a changed one recomposes that frame.

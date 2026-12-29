@@ -60,9 +60,14 @@ mod promoted_depth_cache;
 mod promotion_lifecycle;
 mod promotion_pick;
 #[cfg(test)]
+mod promotion_pick_generated_tests;
+#[cfg(test)]
 mod promotion_pick_test_fixtures;
 #[cfg(test)]
+mod promotion_pick_test_frame;
+#[cfg(test)]
 mod promotion_pick_tests;
+mod promotion_prediction;
 pub(crate) mod queue_writes;
 mod reflection_probe_residency;
 mod reflection_probe_resources;
@@ -521,6 +526,7 @@ pub use postretro_render_cpu::fluid_surface::FluidSurfaceDraw;
 /// animated-light brightness lookahead window, so a candidate starts ramping
 /// before its next bright interval.
 pub use promotion_lifecycle::PROMOTE_SECONDS;
+pub use promotion_prediction::HeldPromotionFacts;
 pub use renderer_geometry::level_world_to_geometry;
 pub(crate) use renderer_geometry::{
     SPEC_OWNER_MASK_OFFSET_AT, SPEC_OWNER_STRIDE, build_default_view_projection,

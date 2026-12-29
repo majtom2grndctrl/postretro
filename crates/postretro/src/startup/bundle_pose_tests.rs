@@ -43,7 +43,7 @@ fn bundle_pose(
     world: &postretro_level_loader::LevelWorld,
 ) -> PresentedPose {
     let collision = LevelCollision::from_level(world).expect("fixture collision is valid");
-    let entry = EntryPoints::of_level(world);
+    let entry = EntryPoints::of_level(world, &collision.spawn_state);
     let bundle = BundleLevel {
         world,
         collision: &collision,

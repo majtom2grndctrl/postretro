@@ -144,6 +144,10 @@ pub(in crate::render) struct FullRenderer {
     /// Those of `mover_receiver_aabbs` that cast a dynamic shadow: all that
     /// rigid shadow occluder recording reads.
     pub(in crate::render) mover_occluder_aabbs: Vec<rigid_occluder_depth::MoverOccluderAabb>,
+    /// The last slot pick, a drawn frame's or a held level's: its lists are
+    /// refilled by the next, never read before it.
+    pub(in crate::render) promotion_pick: promotion_pick::PromotionPick,
+    pub(in crate::render) promotion_receivers: Vec<postretro_render_data::cone_frustum::Aabb>,
     /// The latest frame's mover travel states, one per present mover of the
     /// active level; empty with no level and at every level boundary.
     pub(in crate::render) mover_travel: mover_travel::MoverTravelTable,

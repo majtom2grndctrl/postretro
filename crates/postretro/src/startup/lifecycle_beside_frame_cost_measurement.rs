@@ -73,7 +73,7 @@ use crate::level_load::test_support::offscreen_renderer_sized_or_skip;
 use crate::local_eye::pawn_eye_position;
 use crate::render::{LevelBuildPart, Renderer};
 use crate::render_preparation::VisibleRenderPreparation;
-use crate::seam_transition::{SettleKey, SettleTarget};
+use crate::seam_transition::{PromotionScene, SettleKey, SettleTarget};
 use crate::startup::presented_pose::PresentedPose;
 use crate::startup::start_pose::{StartPose, parse_start_pose, place_local_pawn};
 use first_use::{After, FirstUse};
@@ -302,12 +302,19 @@ impl Rig {
             return;
         };
         let cells = view.planar().drawn_cells(&seen.visible_cells).clone();
+        let camera_cell = seen.stats.camera_cell;
+        self.put_back((pose, view, seen));
+        let bundle = self.app.level_loads.held_bundle().expect("it is held");
+        let settled_on = match &cells {
+            VisibleCells::Culled(cells) => cells.as_slice(),
+            VisibleCells::DrawAll => &[],
+        };
         let target = SettleTarget {
             key: self.settle_key(0),
-            camera_cell: seen.stats.camera_cell,
+            camera_cell,
+            promotions: PromotionScene::over(bundle, settled_on, &[]),
             cells,
         };
-        self.put_back((pose, view, seen));
         if let Some(held) = self.app.level_loads.held_mut() {
             held.settle_target = Some(target);
         }
@@ -319,8 +326,11 @@ impl Rig {
             return self.walk_held();
         };
         let seam = self.app.seam_stage.index_by_name(name);
-        let key = self.settle_key(seam.expect("the running level has the seam"));
-        self.app.drive_held_level(&key);
+        let seam = seam.expect("the running level has the seam");
+        self.app.drive_held_level(&self.settle_key(seam));
+        if let Some(arrivals) = self.app.mapped_arrivals(seam) {
+            self.app.predict_held_promotions(&arrivals);
+        }
         let pose = self
             .beside_at
             .or_else(|| Some(self.app.bundle_presented_pose(self.app.held_level()?)));

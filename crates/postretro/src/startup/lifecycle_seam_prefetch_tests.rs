@@ -18,7 +18,7 @@ fn settle_key(walk: &Walk) -> Option<SettleKey> {
     Some(app.settle_key(seam, &app.mapped_arrivals(seam)?))
 }
 
-fn settled(walk: &Walk) -> bool {
+pub(super) fn settled(walk: &Walk) -> bool {
     settle_key(walk).is_some_and(|key| walk.pair.app.held_settled(&key))
 }
 

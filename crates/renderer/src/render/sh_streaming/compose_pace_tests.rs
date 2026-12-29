@@ -180,6 +180,94 @@ fn a_held_level_leaves_a_light_term_change_to_the_first_frame_that_draws_it() {
     assert_eq!(level.frame(dimmed), in_every_pass(&[0, 1, 2]));
 }
 
+/// The one static light reaches every row, in the static pass and through it
+/// the animated one: two passes a row, and none of the bounce's.
+fn reweighed(rows: impl IntoIterator<Item = u32>) -> Planned {
+    let rows: Vec<u32> = rows.into_iter().collect();
+    [vec![], rows.clone(), rows]
+}
+
+/// Every one of `rows` rows composed at weight zero.
+fn composed_unpromoted(rows: u32) -> Harness {
+    let all: Vec<u32> = (0..rows).collect();
+    let mut level = held(row_clusters(rows), &all);
+    level.held_frame(PASSES * rows as usize, Frame::idle());
+    level.promote();
+    level
+}
+
+#[test]
+fn a_held_frame_composes_waiting_rows_then_those_a_weight_left_stale() {
+    let mut level = held(row_clusters(5), &[0, 1, 2, 3, 4]);
+    let lit = Frame::weighed(1.0);
+    assert_eq!(level.held_frame(6, Frame::idle()), in_every_pass(&[0, 1]));
+    assert_eq!(level.held_frame(6, lit.clone()), in_every_pass(&[2, 3]));
+    // The last waiting row leaves room for one of the stale two.
+    let mut mixed = in_every_pass(&[4]);
+    mixed[1] = vec![0, 4];
+    mixed[2] = vec![0, 4];
+    assert_eq!(level.held_frame(6, lit.clone()), mixed);
+    assert_eq!(level.held_frame(6, lit.clone()), reweighed([1]));
+    assert_eq!(level.held_frame(6, lit.clone()), Planned::default());
+    level.promote();
+    level.state.enter_play();
+    assert_eq!(
+        level.frame(lit),
+        Planned::default(),
+        "drawn, nothing is left"
+    );
+}
+
+/// The light goes off again: its rows change back, once.
+#[test]
+fn a_held_level_is_ready_for_a_swap_once_its_stale_rows_fit_one_frame() {
+    let rows = SWAP_ROW_PASSES as u32;
+    let mut level = composed_unpromoted(rows);
+    assert!(level.state.reweighed_rows_fit_a_swap());
+    for weight in [1.0, 0.0] {
+        let mut took = Vec::new();
+        for (cap, left) in [
+            (SWAP_ROW_PASSES, rows / 2),
+            (SWAP_ROW_PASSES - 2, 1),
+            (SWAP_ROW_PASSES, 0),
+        ] {
+            let [indirect, direct, animated] = level.held_frame(cap, Frame::weighed(weight));
+            assert_eq!((indirect, &direct), (vec![], &animated));
+            took.extend(direct);
+            assert_eq!(took.len() as u32, rows - left);
+            assert!(level.state.reweighed_rows_fit_a_swap(), "{left} are left");
+        }
+        took.sort_unstable();
+        assert_eq!(took, (0..rows).collect::<Vec<_>>(), "each once");
+    }
+    // One row past what a swap frame takes.
+    let mut level = composed_unpromoted(rows / 2 + 1);
+    level.state.observe_light_weights(&[1.0], &[]);
+    assert!(!level.state.reweighed_rows_fit_a_swap());
+    level.held_frame(2, Frame::weighed(1.0));
+    assert!(level.state.reweighed_rows_fit_a_swap());
+}
+
+/// A light that goes on and off as fast as sticky time lets one, over many
+/// times the rows a held frame composes: every spell still ends ready.
+#[test]
+fn a_light_that_flips_as_fast_as_it_can_does_not_hold_a_large_level_off() {
+    let spell = (super::super::super::promotion_lifecycle::STICKY_SECONDS * 60.0) as usize;
+    let rows = 10 * HELD_ROW_PASSES_BESIDE as u32;
+    let mut level = composed_unpromoted(rows);
+    for (turn, weight) in [1.0, 0.0, 1.0, 0.0].into_iter().enumerate() {
+        let mut ready = 0;
+        for _ in 0..spell {
+            let took = level.held_frame(HELD_ROW_PASSES_BESIDE, Frame::weighed(weight));
+            let row_passes: usize = took.iter().map(Vec::len).sum();
+            assert!(row_passes <= HELD_ROW_PASSES_BESIDE);
+            ready += usize::from(level.state.reweighed_rows_fit_a_swap());
+        }
+        // Twenty frames of rows, the last of which a swap frame may take.
+        assert_eq!(ready, spell - 18, "turn {turn}");
+    }
+}
+
 /// Every resident row's work, once a level is published with rows left over.
 fn published_with_rows_left(clusters: u32, composed: usize) -> Harness {
     let all: Vec<u32> = (0..clusters).collect();

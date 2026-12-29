@@ -55,7 +55,10 @@ impl BundleView {
     }
 
     /// Take the level's movers at their spawn state: what they seal, and what
-    /// they light. Once: the level is held, so none moves.
+    /// they light. Once: the level is held, so none moves. A door that sets off
+    /// by itself is among those shut, as the level's first frame draws it;
+    /// whether a player who arrives sees past it is another question
+    /// ([`SpawnStateMovers::portals_held_shut`]).
     pub(crate) fn stand_movers(&mut self, movers: &SpawnStateMovers, world: &LevelWorld) {
         if self.blocked_portals.is_some() {
             return;

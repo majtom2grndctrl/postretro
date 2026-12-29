@@ -91,7 +91,7 @@ One source each. A reader that needs a fact on another frame asks again; it keep
 | Arrival fits | none: computed | `arrival_fits(&MappedArrival)` (**new**, Task 12): one collision query, only for the host's seat of a seam under evaluation | `read_seam` | this tick |
 | Settle key | `SettleKey` (**new**, Task 9) | generation, seam, and the start each local viewer outside the seam settles at | the held drive, the evaluation | one tick |
 | Settle answer | B's `LevelStreaming` and renderer set | `held_settled()` (§4, Task 9b extends) valid only for the key the drive last targeted (P55) | the evaluation | the last drive |
-| Blind answer | none: computed | `blind(WalkSide, eye, seam_cells)` (**new**, Task 10) | the evaluation | this tick |
+| Blind answer | none: computed | `App::seam_sight` (Task 10) | the evaluation | this tick |
 | Predicted lights | the renderer, as B's own promotion state | `Renderer::predict_held_promotions` (**new**, Task 9b) | held compose; B's first frame, as unseated candidates | the hold |
 | Holders, wait clock | `SeamWait` | the evaluation | log, `transition_wait`, the dump | the last evaluation |
 | What a swap keeps | one table beside `release_level`, keyed by `LevelEntry` (**new** table, Task 14) | — | swap, D8, classic unload | the unload |
@@ -157,7 +157,7 @@ fn pick_promotions(candidates: &ShadowCandidates<'_>, facts: &PromotionFacts<'_>
 // The pick holds the slots by pool, and the gates and lookup the lifecycle step after it reads.
 ```
 
-*Then:* `Renderer::predict_held_promotions(&mut self, set: LevelSetId, facts: &HeldPromotionFacts)`, where the engine supplies only what the renderer cannot know: the mapped local eye, the carried players' bounds at their mapped arrival, and the bounds of the placements the swap frame spawns (model-local bounds are in the model cache before the commit, `model_cache.rs`). The renderer adds the settle cells' bounds as the reach, B's movers at spawn, B's lights as authored, its own capacities, and no dynamic light.
+*Then:* `Renderer::predict_held_promotions(&mut self, set: LevelSetId, facts: &HeldPromotionFacts)`, where the engine supplies only what the renderer cannot know: the mapped local eye, the carried players' bounds at their mapped arrival, and the bounds of the placements the swap frame spawns (model-local bounds are in the model cache before the commit, `model_cache.rs`). The engine also gives the settle cells' bounds as the reach, B's movers at spawn and its animated lights' brightness, which the renderer does not hold. The renderer adds B's lights as authored, its own capacities, and no dynamic light. A local player still outside the seam, with nobody inside it, has no arrival, so nothing is predicted until one is.
 
 - **Same facts, same pick.** The first frame and the dry run call `pick_promotions`. Test: a level installed and drawn at a pose, and the same level held with facts built for that pose, choose the same lights.
 - **The reach is the settle set's cells**, not a walk from the eye. It is wider than the first camera's, so it over-predicts; the lifecycle below pays for that as play does.
@@ -172,14 +172,15 @@ fn pick_promotions(candidates: &ShadowCandidates<'_>, facts: &PromotionFacts<'_>
 **Task 10 — blind check.** Pure; holds no state.
 
 ```rust
-pub(crate) enum WalkSide<'a> { Running { level: &'a LevelWorld, blocked: &'a [bool] },   // seal_blocked_portals' mask
-                               Held { world: &'a LevelWorld, blocked: &'a [bool] } }       // HeldSeam::blocked_at_spawn
-pub(crate) enum Blind { Blind, Sees { cell: u32 }, Capped, NoReach, EyeNotInOpenCell }
-pub(crate) fn blind(side: WalkSide<'_>, eye: Vec3, seam_cells: &[u32]) -> Blind;
-pub(crate) fn blocked_at_spawn(world: &LevelWorld, movers: &SpawnStateMovers) -> Vec<bool>;
+pub enum Blind { Blind, Sees { cell: u32 }, Capped, NoReach, EyeNotInOpenCell }             // postretro_visibility
+pub(crate) struct SeamSight { running: Blind, held: Blind }                                 // is_blind(): both sides Blind
+impl App {
+    fn live_doors(&self) -> Option<LiveDoors>;                 // once an evaluation, after the last tick
+    fn seam_sight(&self, seam: u16, arrival: &MappedArrival, doors: &mut LiveDoors) -> Option<SeamSight>;   // each player inside
+}
 ```
 
-Task 10 adds `HeldSeam::blocked_at_spawn` and builds it where Task 9 builds the rest. It counts a sealing mover closed only with two or more waypoints and not `start_on_spawn`. A mapped eye whose cell is outside B's seam cells is `Sees` (P100). `eye` is the one place U4 widens.
+`None` means it cannot be told, which is not blind. `HeldSeam::blocked_at_spawn` is built with the load. It counts a sealing mover closed only with two or more waypoints and not `start_on_spawn` (`holds_shut_from_start`, shared with the compiler's warning). A mapped eye whose cell is outside B's seam cells is `Sees` (P100). `eye` is the one place U4 widens.
 
 **Task 12 — activation, waits, events.**
 
@@ -242,7 +243,7 @@ Seam order, host, Running frame N. T is N's last fixed tick.
 | C7 | The settle answer is used only with an equal `SettleKey` | P55: a host stepping out on the evaluation tick swaps that frame |
 | C8 | Only `Blind::Blind` lets a seam swap | AC 16: a capped face swaps |
 | C9 | Same facts, same pick; prediction takes no slot and writes only B's state | the paired-pose test differs; A's promoted count changes while B is held; B holds a `pool_kind` before its first frame |
-| C10 | B's held states follow play's lifecycle in whole steps: a light flips at most once each way in `STICKY_SECONDS` | a receiver pacing in and out of a light stales its rows more often; a held weight is neither 0 nor 1 |
+| C10 | B's held states follow play's lifecycle in whole steps: a light whose gate fails flips at most once each way in `STICKY_SECONDS`. One the pick drops, or an animated one with no receiver, resets at once | a receiver pacing in and out of a light stales its rows more often; a held weight is neither 0 nor 1 |
 | C11 | A swap frame recomposes rows only for lights the pool refused and lights whose facts changed. An over-predicted light keeps its seat and weight | P109's count exceeds those lights' rows; a predicted light out of the first camera's reach resets on the swap frame |
 | C12 | No promotion weight fires the indirect pass or a mover trigger | the planner test sees such a row |
 | C13 | `Viewer`, never a bare "local player", in `EyeCells`, `MappedArrival`, `Holder` | a two-seat table test cannot name the remote holder |

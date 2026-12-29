@@ -111,9 +111,10 @@ impl ShResidencyState {
         result
     }
 
-    /// Plan a held set's frame: at most `row_passes` of its waiting rows, and
-    /// nothing a gate or a light's change would add, for no frame samples it.
-    /// What such a change stales stays stale for the first frame that does.
+    /// Plan a held set's frame: at most `row_passes`, of its waiting rows and
+    /// then of those a light's weight left stale. No frame samples it, so a
+    /// gate adds nothing, and what a curve, a mover or the light terms stale
+    /// stays stale for the first frame that does.
     pub(in crate::render) fn prepare_held_compose(
         &mut self,
         row_passes: usize,
@@ -160,15 +161,15 @@ impl ShResidencyState {
         self.prune_nonresident_dirty_rows();
         self.pace_waiting_rows(rows.records_compose, rows.held_cap)?;
         self.mark_taken_rows()?;
-
-        self.compose_animated_weights.clear();
-        self.compose_animated_weights
-            .extend((0..MAX_ANIMATED_BAKED_LIGHTS).map(|index| {
-                1.0 - animated_baked_promotion_weight(
-                    index,
-                    inputs.promoted_animated_states.get(index),
-                )
-            }));
+        if self.compose_pace.is_held() {
+            self.observe_light_weights(
+                inputs.promoted_static_weights,
+                inputs.promoted_animated_states,
+            );
+            self.take_reweighed_rows();
+        } else {
+            self.fill_compose_animated_weights(inputs.promoted_animated_states);
+        }
 
         // Only rows whose row-ref presence changed since the last plan
         // can have changed membership; the planner re-observes just
@@ -209,6 +210,17 @@ impl ShResidencyState {
         self.compose_frame_plan = Some(frame_plan);
         self.compose_membership_changes = membership_changes;
         Ok(())
+    }
+
+    pub(super) fn fill_compose_animated_weights(
+        &mut self,
+        promoted_animated_states: &[PromotedBakedLightState],
+    ) {
+        self.compose_animated_weights.clear();
+        self.compose_animated_weights
+            .extend((0..MAX_ANIMATED_BAKED_LIGHTS).map(|index| {
+                1.0 - animated_baked_promotion_weight(index, promoted_animated_states.get(index))
+            }));
     }
 
     /// Mark the waiting rows this frame takes as planned work, in every pass

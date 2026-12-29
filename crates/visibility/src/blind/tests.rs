@@ -127,4 +127,9 @@ fn a_capped_walk_is_not_blind_even_with_every_cell_in_the_set() {
     let every: Vec<u32> = (0..grid.world.cells.len() as u32).collect();
     let eye = grid.centre(grid.cell_at(20, 30, 0)) + Vec3::splat(0.01);
     assert_eq!(look(eye, &every, &grid.world, &[]), Blind::Capped);
+    // Its own cell answers ahead of any walk.
+    let own = grid.cell_at(20, 30, 0) as u32;
+    let others: Vec<u32> = every.into_iter().filter(|&cell| cell != own).collect();
+    let sees = Blind::Sees { cell: own };
+    assert_eq!(look(eye, &others, &grid.world, &[]), sees);
 }

@@ -24,6 +24,8 @@ pub(crate) struct HeldSeam<'a> {
     pub(crate) stage: &'a SeamStage,
     /// Its movers where they spawn.
     pub(crate) movers: &'a SpawnStateMovers,
+    /// Per portal, whether one of them holds it shut from the level's start.
+    pub(crate) blocked_at_spawn: &'a [bool],
 }
 
 /// One player in the held level.
@@ -65,6 +67,7 @@ impl App {
             index: stage.index_by_name(name)?,
             stage,
             movers: &bundle.collision.spawn_state,
+            blocked_at_spawn: &bundle.entry.blocked_at_spawn,
         })
     }
 

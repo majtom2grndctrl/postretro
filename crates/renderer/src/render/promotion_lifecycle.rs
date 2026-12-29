@@ -154,6 +154,28 @@ pub(super) fn advance_animated_promoted_baked_state(
     advance_promoted_baked_state(state, assigned, frame_dt);
 }
 
+/// Advance a baked light of a level no frame draws yet: play's lifecycle in
+/// whole steps, with no fade and no seat. `picked` says whether its gate
+/// passed; `None` is a light the pick left out. A light is promoted exactly
+/// while sticky time is left, so a later drawn frame never meets one it would
+/// fade at once.
+pub(super) fn advance_unseated_state(
+    state: &mut PromotedBakedLightState,
+    picked: Option<bool>,
+    frame_dt: f32,
+) {
+    let sticky_remaining = match picked {
+        Some(true) => STICKY_SECONDS,
+        Some(false) if state.weight > 0.0 => (state.sticky_remaining - frame_dt).max(0.0),
+        _ => 0.0,
+    };
+    *state = PromotedBakedLightState {
+        weight: if sticky_remaining > 0.0 { 1.0 } else { 0.0 },
+        sticky_remaining,
+        ..PromotedBakedLightState::default()
+    };
+}
+
 /// Unlike a normal eligibility or brightness miss (which participates in the
 /// sticky crossfade), no receiver means no
 /// runtime shadow term exists to cover a partially reduced baked delta. Clear

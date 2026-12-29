@@ -49,7 +49,7 @@ fn reserve(
     world: &postretro_level_loader::LevelWorld,
 ) -> BTreeMap<u64, ResolvedSpawn> {
     let collision = LevelCollision::from_level(world).unwrap();
-    let entry = EntryPoints::of_level(world);
+    let entry = EntryPoints::of_level(world, &collision.spawn_state);
     let load = load_entry(DESTINATION);
     let reserved = relay.app.reserve_bundle_spawn_poses(BundleLevel {
         world,

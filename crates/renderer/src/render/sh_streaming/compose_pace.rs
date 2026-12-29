@@ -14,6 +14,11 @@ use postretro_level_format::sh_held_compose::{RowPassRoom, ShDirectPasses, row_p
 /// Provisional until measured.
 pub const HELD_ROW_PASSES_LOADING: usize = 600;
 
+/// Row-passes a held level may leave stale by its lights' weights and still be
+/// swapped in: the frame that first draws it composes them, and one held
+/// frame's share makes that an ordinary frame. Provisional until measured.
+const SWAP_ROW_PASSES: usize = HELD_ROW_PASSES_BESIDE;
+
 /// Which rows a frame of this set composes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum ComposePhase {
@@ -50,6 +55,9 @@ pub(super) struct ComposePace {
     listed: RowBitSet,
     /// The last held frame left a sampled row waiting.
     sampled_left: bool,
+    /// What a held frame has left once every waiting row is taken; `None` with
+    /// one still waiting.
+    spare_room: Option<RowPassRoom>,
     first_time_row_passes: usize,
     residency_row_passes: usize,
     /// Compose passes that fail to encode (tests).
@@ -184,6 +192,7 @@ impl ShResidencyState {
     ) -> Result<(), ShResidencyDrainError> {
         pace.first_time_row_passes = 0;
         pace.sampled_left = false;
+        pace.spare_room = None;
         for row in pace.waiting.drain(..) {
             pace.deferred.remove(&row);
         }
@@ -229,7 +238,41 @@ impl ShResidencyState {
                 ComposePhase::Entering { drawn: true }
             };
         }
-        self.take_first_time_rows(pace, &mut room)
+        self.take_first_time_rows(pace, &mut room)?;
+        if pace.is_held() && pace.rows_left() == 0 {
+            pace.spare_room = Some(room);
+        }
+        Ok(())
+    }
+
+    /// Bring the planner up to the lights' weights, which stales the rows of
+    /// each light whose weight moved.
+    pub(in crate::render) fn observe_light_weights(
+        &mut self,
+        static_weights: &[f32],
+        animated_states: &[PromotedBakedLightState],
+    ) {
+        self.fill_compose_animated_weights(animated_states);
+        self.compose_planner.observe_weights(
+            &self.direct_light_rows,
+            static_weights,
+            &self.compose_animated_weights,
+        );
+    }
+
+    /// With every waiting row taken, a held frame spends what is left of its
+    /// cap on the rows stale by a light's weight.
+    pub(super) fn take_reweighed_rows(&mut self) {
+        if let Some(mut room) = self.compose_pace.spare_room.take() {
+            self.compose_planner
+                .take_reweighed_rows(self.compose_pace.deferred(), &mut room);
+        }
+    }
+
+    /// Whether the rows a light's weight left stale fit the frame that first
+    /// draws the set ([`SWAP_ROW_PASSES`]).
+    pub(in crate::render) fn reweighed_rows_fit_a_swap(&self) -> bool {
+        self.compose_planner.reweighed_rows_fit(SWAP_ROW_PASSES)
     }
 
     /// Bring the arrivals up to date with what landed, promoted or left, and

@@ -68,9 +68,10 @@ struct Held {
 
 impl Held {
     fn new(world: LevelWorld) -> Self {
+        let collision = LevelCollision::from_level(&world).unwrap();
         Self {
-            collision: LevelCollision::from_level(&world).unwrap(),
-            entry: EntryPoints::of_level(&world),
+            entry: EntryPoints::of_level(&world, &collision.spawn_state),
+            collision,
             view: BundleView::default(),
             world,
         }

@@ -15,6 +15,7 @@ mod commit;
 mod coordinator;
 mod entry;
 mod failure;
+mod first_light;
 mod inputs;
 mod model_cache;
 mod model_key;

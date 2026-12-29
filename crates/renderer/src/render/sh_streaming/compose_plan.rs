@@ -7,6 +7,7 @@ use super::compose_staleness::{PassStaleness, PassTriggers};
 use super::light_rows::{DirectLightRows, WeightSnapshot};
 use super::{AnimatedDirectShDebugOverride, DirectShDebugOverride, RowBitSet};
 use crate::render::mover_channel::MoverChannelRows;
+use postretro_level_format::sh_held_compose::RowPassRoom;
 
 /// The three streamed passes in their required encode order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,8 +71,9 @@ pub(super) struct ComposePlannerFrame<'a> {
     pub(super) mover_rows: &'a MoverChannelRows,
     /// Rows no pass composes this frame, pending or stale; `None` in play.
     pub(super) deferred: Option<&'a RowBitSet>,
-    /// Plan pending rows alone, and leave a full repair owed: no frame
-    /// samples the set yet, so a stale row waits for the frame that does.
+    /// Plan pending rows alone, and leave a full repair owed: no frame samples
+    /// the set yet, so a row stale by anything but a weight
+    /// ([`StreamedComposePlanner::take_reweighed_rows`]) waits for one that does.
     pub(super) pending_only: bool,
 }
 
@@ -308,22 +310,11 @@ impl StreamedComposePlanner {
         self.indirect_was_active = frame.indirect_active;
         self.animated_direct_was_active = frame.animated_direct_active;
 
-        // A light whose promotion weight moved stales only the direct rows
-        // its term reaches: a static light's in Pass A (and in Pass B through
-        // Pass A's planned rows below), an animated-baked light's in Pass B.
-        // Bounce holds no promotion, so no weight stales an indirect row.
-        self.static_weights
-            .observe(frame.effective_static_weights, |light| {
-                for &row in frame.light_rows.static_direct.rows(light) {
-                    self.static_direct.mark_stale(row);
-                }
-            });
-        self.animated_weights
-            .observe(frame.effective_animated_weights, |light| {
-                for &row in frame.light_rows.animated_direct.rows(light) {
-                    self.animated_direct.mark_stale(row);
-                }
-            });
+        self.observe_weights(
+            frame.light_rows,
+            frame.effective_static_weights,
+            frame.effective_animated_weights,
+        );
 
         // A travelling mover stales only rows carrying its entries, in only
         // the passes those entries feed: static lights Pass A (and Pass B
@@ -370,6 +361,86 @@ impl StreamedComposePlanner {
             scope,
             &mut plan.animated_direct,
         );
+    }
+
+    /// A light whose promotion weight moved stales only the direct rows its
+    /// term reaches: a static light's in Pass A (and in Pass B through Pass A's
+    /// planned rows), an animated-baked light's in Pass B. Bounce holds no
+    /// promotion, so no weight stales an indirect row. Weights seen already
+    /// stale nothing again.
+    pub(super) fn observe_weights(
+        &mut self,
+        light_rows: &DirectLightRows,
+        static_weights: &[f32],
+        animated_weights: &[f32],
+    ) {
+        self.static_weights.observe(static_weights, |light| {
+            for &row in light_rows.static_direct.rows(light) {
+                self.static_direct.mark_reweighed(row);
+            }
+        });
+        self.animated_weights.observe(animated_weights, |light| {
+            for &row in light_rows.animated_direct.rows(light) {
+                self.animated_direct.mark_reweighed(row);
+            }
+        });
+    }
+
+    /// Plan the rows stale by a light's weight while `room` lasts, for a set no
+    /// frame samples. A row in `deferred` waits for its first compose, which
+    /// takes the weight with it.
+    pub(super) fn take_reweighed_rows(
+        &mut self,
+        deferred: Option<&RowBitSet>,
+        room: &mut RowPassRoom,
+    ) {
+        self.static_direct.retain_reweighed();
+        self.animated_direct.retain_reweighed();
+        let waits = |row: u32| deferred.is_some_and(|rows| rows.contains(&row));
+        for at in 0..self.static_direct.reweighed_len() {
+            let row = self.static_direct.reweighed_at(at);
+            if self.static_direct.is_pending(row) || waits(row) {
+                continue;
+            }
+            if !room.take(self.static_row_passes(row)) {
+                return;
+            }
+            self.static_direct.mark_pending(row);
+        }
+        for at in 0..self.animated_direct.reweighed_len() {
+            let row = self.animated_direct.reweighed_at(at);
+            // A row Pass A takes this frame goes through Pass B with it.
+            if self.animated_direct.is_pending(row)
+                || self.static_direct.is_pending(row)
+                || waits(row)
+            {
+                continue;
+            }
+            if !room.take(1) {
+                return;
+            }
+            self.animated_direct.mark_pending(row);
+        }
+    }
+
+    /// Whether the rows stale by a light's weight compose in `row_passes`.
+    /// Looks at no more of them than that.
+    pub(super) fn reweighed_rows_fit(&self, row_passes: usize) -> bool {
+        let fixed = self.static_direct.reweighed_rows();
+        let fixed = fixed.map(|row| self.static_row_passes(row));
+        let animated = self.animated_direct.reweighed_rows();
+        let animated = animated.filter(|&row| !self.static_direct.is_reweighed(row));
+        let mut left = row_passes;
+        fixed.chain(animated.map(|_| 1)).all(|cost| {
+            let fits = cost <= left;
+            left = left.saturating_sub(cost);
+            fits
+        })
+    }
+
+    /// Pass A's rewrite of a row, and Pass B's after it.
+    fn static_row_passes(&self, row: u32) -> usize {
+        1 + usize::from(self.animated_direct.resident(row))
     }
 
     pub(super) fn commit_pass(&mut self, plan: &ComposePassPlan) {

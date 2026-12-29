@@ -497,3 +497,51 @@ fn building_draw_lists_after_warmup_allocates_nothing_even_for_a_record_reach() 
     assert_eq!(most_cells, 64, "a record reach: every cell");
     assert!(most_ranges >= small_len);
 }
+
+/// Measurement: the CPU of each walk that finds what a cold cache layer draws,
+/// for every light a baked map may promote: one a spot, six a point light. In
+/// release:
+///
+/// ```text
+/// POSTRETRO_PREDICTION_COST_MAP=content/dev/maps/horde-seam-b.prl \
+///   cargo test --release -p postretro-renderer --lib \
+///   walk_cost_under_a_maps_lights -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "a measurement over a baked map, named by the environment"]
+fn walk_cost_under_a_maps_lights() {
+    let map = std::env::var("POSTRETRO_PREDICTION_COST_MAP").expect("it names a map");
+    let world = postretro_level_loader::load_prl(&map).expect("the map loads");
+    let mut draws = ShadowWorldDraws::install(Some(&world.bvh), world.indices.len() as u32);
+    let matrices: Vec<Mat4> = world
+        .entity_shadow_lights()
+        .iter()
+        .flat_map(|&light| {
+            let light = &world.lights[light as usize];
+            match light.light_type {
+                LightType::Spot => vec![postretro_lighting::light_space_matrix(light)],
+                _ => cube_face_matrices(light).to_vec(),
+            }
+        })
+        .collect();
+    let mut costs = Vec::new();
+    for _ in 0..200 {
+        draws.begin_frame();
+        for matrix in &matrices {
+            let started = std::time::Instant::now();
+            std::hint::black_box(draws.ranges(ShadowRegion::Spot(0), matrix).len());
+            costs.push(started.elapsed());
+        }
+        assert_eq!(draws.walks as usize, matrices.len());
+        draws.trace.clear();
+    }
+    costs.sort_unstable();
+    println!(
+        "{map}: {} walks over {} leaves: median {:?}, 99th {:?}, worst {:?}",
+        matrices.len(),
+        world.bvh.leaves.len(),
+        costs[costs.len() / 2],
+        costs[costs.len() * 99 / 100],
+        costs[costs.len() - 1],
+    );
+}

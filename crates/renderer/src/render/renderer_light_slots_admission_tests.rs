@@ -449,7 +449,11 @@ fn mirror_only_instance_gives_a_promoted_light_no_shadow_receiver() {
     };
     let receiver_at = Vec3::new(3.0, 0.0, 0.0);
     let has_receiver = |plan: &postretro_render_cpu::mesh_instances::MeshFramePlan| {
-        baked_light_reaches_receiver(&baked, Some(&influence), &mesh_receiver_bounds(Some(plan)))
+        baked_light_reaches_receiver(
+            &baked,
+            Some(&influence),
+            &mesh_receiver_bounds(Some(plan)).collect::<Vec<_>>(),
+        )
     };
     let only = world_plan(vec![planned_instance(receiver_at, MirrorReach::Only)]);
     let also_main = world_plan(vec![planned_instance(receiver_at, MirrorReach::AlsoMain)]);

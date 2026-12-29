@@ -15,6 +15,8 @@ use crate::streaming::request::StreamResource;
 mod level;
 #[path = "lifecycle_seam_prefetch_tests.rs"]
 mod prefetch;
+#[path = "lifecycle_seam_promotion_tests.rs"]
+mod promotion;
 #[path = "lifecycle_seam_sh_tests.rs"]
 mod sh_pools;
 #[path = "lifecycle_seam_stress_pair_tests.rs"]

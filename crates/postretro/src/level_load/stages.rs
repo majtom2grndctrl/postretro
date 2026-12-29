@@ -479,7 +479,7 @@ impl LevelLoadStages {
         };
         self.ended = true;
         Ok(LevelBundle {
-            entry: EntryPoints::of_level(&world),
+            entry: EntryPoints::of_level(&world, &collision.spawn_state),
             seam: self.seam_load(),
             view: BundleView::default(),
             world,

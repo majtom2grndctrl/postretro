@@ -21,6 +21,12 @@ const CARRIED: u8 = 1 << 2;
 const PENDING: u8 = 1 << 3;
 /// The row has an entry in `pending_rows`; keeps that list duplicate-free.
 const LISTED: u8 = 1 << 4;
+/// Of what the row carries, some is a light's weight that moved.
+const REWEIGHED: u8 = 1 << 5;
+/// The row has an entry in `reweighed_rows`.
+const REWEIGHED_LISTED: u8 = 1 << 6;
+/// Which lists hold the row, whatever becomes of its membership.
+const LISTS: u8 = LISTED | REWEIGHED_LISTED;
 
 /// Epoch sources that can fire for a pass in one planned frame.
 #[derive(Debug, Clone, Copy, Default)]
@@ -50,6 +56,8 @@ pub(super) struct PassStaleness {
     /// contributed then but was only resident by this frame's plan.
     last_frame_fired: bool,
     pending_rows: Vec<u32>,
+    /// Every row stale by a light's weight, and some no longer so.
+    reweighed_rows: Vec<u32>,
     resident_count: usize,
     /// Current resident rows, those that do not contribute then those that
     /// do. Lag is maintained from these so diagnostics never walk the
@@ -77,6 +85,7 @@ impl PassStaleness {
             contributing_epoch: 0,
             last_frame_fired: false,
             pending_rows: Vec::new(),
+            reweighed_rows: Vec::new(),
             resident_count: 0,
             current: [0; 2],
             full_repair_pending: false,
@@ -95,6 +104,7 @@ impl PassStaleness {
         self.last_frame_fired = false;
         self.full_repair_pending = false;
         self.pending_rows.clear();
+        self.reweighed_rows.clear();
         self.composed.fill(0);
         self.current = [0; 2];
         for flags in &mut self.flags {
@@ -110,6 +120,7 @@ impl PassStaleness {
     pub(super) fn clear_membership(&mut self) {
         self.flags.fill(0);
         self.pending_rows.clear();
+        self.reweighed_rows.clear();
         self.resident_count = 0;
         self.current = [0; 2];
     }
@@ -136,7 +147,7 @@ impl PassStaleness {
                 self.flags[index] = RESIDENT
                     | members
                     | if carried { CARRIED } else { 0 }
-                    | (old & (PENDING | LISTED));
+                    | (old & (PENDING | LISTS));
                 self.resident_count += 1;
                 if !carried {
                     self.current[bucket(members)] += 1;
@@ -147,7 +158,7 @@ impl PassStaleness {
                     self.current[bucket(old)] -= 1;
                 }
                 self.resident_count -= 1;
-                self.flags[index] = members | (old & (PENDING | LISTED));
+                self.flags[index] = members | (old & (PENDING | LISTS));
             }
             (true, true) => {
                 if old & CONTRIBUTING == members {
@@ -180,26 +191,77 @@ impl PassStaleness {
     }
 
     /// Make one resident row stale until it next commits: a mover whose t′
-    /// moved, or a light whose weight did, has a term there. Unlike
-    /// `mark_pending` it keeps the view gate, so a row outside it lags and
-    /// composes when it re-enters. A non-resident row needs nothing: its
-    /// residency entry composes it.
+    /// moved has a term there. Unlike `mark_pending` it keeps the view gate, so
+    /// a row outside it lags and composes when it re-enters. A non-resident row
+    /// needs nothing: its residency entry composes it.
     pub(super) fn mark_stale(&mut self, row: u32) {
+        self.carry(row);
+    }
+
+    /// [`Self::mark_stale`] for a light whose weight moved. The row is told
+    /// apart from what else is stale, for a held set composes it ahead.
+    pub(super) fn mark_reweighed(&mut self, row: u32) {
+        if !self.carry(row) {
+            return;
+        }
+        let flags = &mut self.flags[row as usize];
+        if *flags & REWEIGHED_LISTED == 0 {
+            self.reweighed_rows.push(row);
+        }
+        *flags |= REWEIGHED | REWEIGHED_LISTED;
+    }
+
+    pub(super) fn is_reweighed(&self, row: u32) -> bool {
+        self.flags
+            .get(row as usize)
+            .is_some_and(|flags| flags & (REWEIGHED | RESIDENT) == REWEIGHED | RESIDENT)
+    }
+
+    /// Every resident row stale by a light's weight, once each.
+    pub(super) fn reweighed_rows(&self) -> impl Iterator<Item = u32> + '_ {
+        let rows = self.reweighed_rows.iter().copied();
+        rows.filter(|&row| self.is_reweighed(row))
+    }
+
+    pub(super) fn reweighed_len(&self) -> usize {
+        self.reweighed_rows.len()
+    }
+
+    pub(super) fn reweighed_at(&self, at: usize) -> u32 {
+        self.reweighed_rows[at]
+    }
+
+    /// Forget the listed rows that have composed since, or left.
+    pub(super) fn retain_reweighed(&mut self) {
+        let flags = &mut self.flags;
+        self.reweighed_rows.retain(|&row| {
+            let flags = &mut flags[row as usize];
+            let keep = *flags & (REWEIGHED | RESIDENT) == REWEIGHED | RESIDENT;
+            if !keep {
+                *flags &= !(REWEIGHED | REWEIGHED_LISTED);
+            }
+            keep
+        });
+    }
+
+    /// Whether `row` is resident, and stale until it next commits.
+    fn carry(&mut self, row: u32) -> bool {
         let Some(&flags) = self.flags.get(row as usize) else {
             debug_assert!(false, "compose row {row} exceeds the planner row space");
-            return;
+            return false;
         };
         #[cfg(test)]
         {
             self.visited += 1;
         }
         if flags & RESIDENT == 0 {
-            return;
+            return false;
         }
         if !self.is_stale(row) {
             self.current[bucket(flags)] -= 1;
         }
         self.flags[row as usize] |= CARRIED;
+        true
     }
 
     /// Drop pending work for rows that are no longer resident. O(pending).
@@ -365,7 +427,7 @@ impl PassStaleness {
                 self.current[bucket(self.flags[index])] += 1;
             }
             self.composed[index] = plan.generation;
-            self.flags[index] &= !(CARRIED | PENDING);
+            self.flags[index] &= !(CARRIED | PENDING | REWEIGHED);
         }
         if plan.full_repair {
             self.full_repair_pending = false;

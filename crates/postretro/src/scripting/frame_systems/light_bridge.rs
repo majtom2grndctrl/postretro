@@ -1964,6 +1964,10 @@ fn settled_radiance(component: &LightComponent) -> f32 {
         .fold(0.0, f32::max)
 }
 
+#[path = "light_bridge/authored.rs"]
+mod authored;
+pub(crate) use authored::AuthoredAnimatedLights;
+
 #[cfg(test)]
 mod tests {
     use super::*;

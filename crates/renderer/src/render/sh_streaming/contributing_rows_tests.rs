@@ -73,6 +73,14 @@ impl Frame {
         }
     }
 
+    /// The static light at `weight` of its promotion, and nothing moving.
+    pub(super) fn weighed(weight: f32) -> Self {
+        Self {
+            static_weight: weight,
+            ..Self::idle()
+        }
+    }
+
     /// The indirect pass's animated trigger alone.
     pub(super) fn animated_bounce() -> Self {
         Self {

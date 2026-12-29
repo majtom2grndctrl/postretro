@@ -419,6 +419,8 @@ pub(crate) fn build_full_renderer(
         kinematic_mover_shadow_draws: Vec::new(),
         mover_receiver_aabbs: Vec::new(),
         mover_occluder_aabbs: Vec::new(),
+        promotion_pick: Default::default(),
+        promotion_receivers: Vec::new(),
         mover_travel: Default::default(),
         ambient_floor,
         indirect_scale: DEFAULT_INDIRECT_SCALE,

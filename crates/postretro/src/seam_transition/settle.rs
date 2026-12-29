@@ -12,9 +12,11 @@ use postretro_visibility::{VisibilityPath, VisibleCells};
 
 use super::Viewer;
 use super::arrivals::MappedArrival;
+use super::promotions::PromotionScene;
 use crate::App;
 use crate::app::world_less_frame::HeldLevelView;
 use crate::camera::RenderCamera;
+use crate::render::Renderer;
 use crate::session::level_streaming::{LevelFrame, StreamingView};
 use crate::startup::level_loads::HeldBundle;
 use crate::streaming::cell_demand::CellDemand;
@@ -38,6 +40,7 @@ pub(crate) struct SettleTarget {
     /// Where its baked demand is read.
     pub(crate) camera_cell: u32,
     pub(crate) cells: VisibleCells,
+    pub(crate) promotions: PromotionScene,
 }
 
 /// A little past a right angle: a pitch stops short of vertical, so faces of
@@ -116,15 +119,21 @@ impl App {
         }
     }
 
-    /// Whether the held level holds all `key` asks for, lit. False for a key
-    /// the last frame did not drive.
+    /// Whether the held level holds all `key` asks for, lit, and lit for the
+    /// lights its first frame would promote. False for a key the last frame did
+    /// not drive.
     // Nothing in play decides a swap yet.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn held_settled(&self, key: &SettleKey) -> bool {
         self.level_loads.held().is_some_and(|held| {
             let driven = held.settle_target.as_ref();
+            let lit = |renderer: &Renderer| {
+                let set = held.bundle.set;
+                set.is_none_or(|set| renderer.held_promotions_composed(set))
+            };
             driven.is_some_and(|target| target.key == *key)
                 && self.settle_answer(held.bundle.set).0.settled()
+                && self.renderer.as_ref().is_none_or(lit)
         })
     }
 
@@ -147,13 +156,17 @@ impl App {
             (*seam.first()?, cells)
         };
         self.stand_held_movers();
-        if !key.starts.is_empty() {
-            self.add_views_from_the_start(&mut cells);
-        }
+        let seen_first = match key.starts.is_empty() {
+            true => Vec::new(),
+            false => self.add_views_from_the_start(&mut cells),
+        };
+        let cells: Vec<u32> = cells.into_iter().collect();
+        let bundle = self.level_loads.held_bundle()?;
         Some(SettleTarget {
             key: key.clone(),
             camera_cell,
-            cells: VisibleCells::Culled(cells.into_iter().collect()),
+            promotions: PromotionScene::over(bundle, &cells, &seen_first),
+            cells: VisibleCells::Culled(cells),
         })
     }
 
@@ -172,13 +185,13 @@ impl App {
     }
 
     /// All the first player could see from their start, whichever way they
-    /// face as they appear there.
-    fn add_views_from_the_start(&mut self, cells: &mut BTreeSet<u32>) {
+    /// face as they appear there. The cells they see as the level presents them.
+    fn add_views_from_the_start(&mut self, cells: &mut BTreeSet<u32>) -> Vec<u32> {
         let Some((pose, cell)) = self.held_level().map(|level| {
             let pose = self.bundle_first_start(level).pose;
             (pose, level.world.locate_cell(pose.position) as u32)
         }) else {
-            return;
+            return Vec::new();
         };
         if let Some(bundle) = self.level_loads.held_bundle() {
             add_baked_demand(&bundle.world, cell, cells);
@@ -198,9 +211,12 @@ impl App {
         // The pose they present goes last: the mirror it picks is the one the
         // level's commit takes over.
         let presented = pose.held_view(self.camera.aspect());
-        for view in faces.iter().chain([&presented]) {
+        for view in &faces {
             cells.extend(self.held_cells_seen_from(view));
         }
+        let seen_first = self.held_cells_seen_from(&presented);
+        cells.extend(&seen_first);
+        seen_first
     }
 }
 

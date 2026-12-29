@@ -7,7 +7,9 @@
 use glam::{DVec3, Vec3};
 use postretro_level_format::cells::CellsSection;
 use postretro_level_format::environment_volumes::EnvironmentBrush;
-use postretro_level_format::kinematic_geometry::{KinematicGeometrySection, KinematicMoverRecord};
+use postretro_level_format::kinematic_geometry::{
+    KinematicGeometrySection, KinematicMoverRecord, holds_shut_from_start,
+};
 use postretro_level_format::portals::{PortalRecord, PortalsSection};
 use postretro_level_format::seams::SeamsSection;
 use postretro_level_loader::LevelWorld;
@@ -74,8 +76,9 @@ pub(crate) fn check(inputs: &SeamSightInputs<'_>) -> anyhow::Result<Vec<(u32, Se
 fn check_world(inputs: &SeamSightInputs<'_>, world: &LevelWorld) -> Vec<(u32, SeamSightFault)> {
     let movers = inputs.movers.map_or(&[][..], |section| &section.movers);
     let closed = sealed_by(movers.iter(), inputs.portals);
-    let closes_at_start =
-        |mover: &&KinematicMoverRecord| mover.nodes.len() >= 2 && !mover.start_on_spawn;
+    let closes_at_start = |mover: &&KinematicMoverRecord| {
+        holds_shut_from_start(mover.nodes.len(), mover.start_on_spawn)
+    };
     let closed_at_start = sealed_by(movers.iter().filter(closes_at_start), inputs.portals);
     let mut faults = Vec::new();
     for window in inputs.windows {

@@ -110,7 +110,7 @@ fn case(label: &'static str, weight: Weight, seams: &[(&str, u32)]) -> CommitCas
 }
 
 /// Every cell drawn, under the one light its sparse rows hold.
-fn lit(world: &mut LevelWorld) {
+pub(super) fn lit(world: &mut LevelWorld) {
     for cell in &mut world.cells {
         cell.is_drawable = true;
     }

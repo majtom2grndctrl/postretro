@@ -17,6 +17,7 @@ const LOAD_STAGE_MODULES: &[&str] = &[
     "level_load/entry.rs",
     "level_load/failure.rs",
     "level_load/failure_tests.rs",
+    "level_load/first_light.rs",
     "level_load/gpu_gate_tests.rs",
     "level_load/inputs.rs",
     "level_load/mod.rs",

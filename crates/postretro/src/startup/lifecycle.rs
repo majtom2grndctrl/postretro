@@ -201,6 +201,9 @@ mod seam_prefetch_tests;
 #[path = "seam_settle_tests.rs"]
 mod seam_settle_tests;
 #[cfg(test)]
+#[path = "seam_sight_tests.rs"]
+mod seam_sight_tests;
+#[cfg(test)]
 #[path = "seam_test_fixtures.rs"]
 mod seam_test_fixtures;
 #[cfg(test)]

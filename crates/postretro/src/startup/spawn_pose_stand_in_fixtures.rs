@@ -224,7 +224,7 @@ impl ClientView {
         drop_in_flight_load(&mut self.app);
         let world = world_with_starts(&self.points);
         self.first_spawn = first_spawn_pose(
-            &EntryPoints::of_level(&world).spawn_points,
+            &EntryPoints::of_level(&world, &Default::default()).spawn_points,
             None,
             &descriptors(),
             None,

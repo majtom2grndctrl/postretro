@@ -99,9 +99,10 @@ pub(crate) fn hold_level(
 /// `world` as the checks pass it, read through `seam`. No renderer built it: it
 /// has no set.
 pub(crate) fn checked_bundle(world: LevelWorld, seam: Option<Arc<SeamLoad>>) -> CheckedLevelBundle {
+    let collision = LevelCollision::from_level(&world).expect("fixture collision is valid");
     CheckedLevelBundle {
-        collision: LevelCollision::from_level(&world).expect("fixture collision is valid"),
-        entry: EntryPoints::of_level(&world),
+        entry: EntryPoints::of_level(&world, &collision.spawn_state),
+        collision,
         seam,
         world,
         presentation: Default::default(),

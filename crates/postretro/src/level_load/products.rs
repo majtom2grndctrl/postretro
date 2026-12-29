@@ -17,9 +17,11 @@ use postretro_render_cpu::fluid_surface::prepared::PreparedFluidSurfaces;
 use postretro_render_cpu::lightmap_family::LightmapFamilyPlan;
 use postretro_render_cpu::sh_residency::ShResidencyPlan;
 use postretro_render_cpu::texture_prep::PreparedWorldTextures;
+use postretro_render_data::cone_frustum::Aabb;
 use postretro_render_data::material::TextureMaterial;
 
 use super::collision::LevelCollision;
+use super::first_light::FirstLight;
 use super::model_cache::ModelCacheUse;
 use super::{LevelTiers, PrepKind};
 use crate::scripting_systems::hit_zones::ModelHitZones;
@@ -92,6 +94,7 @@ pub(crate) struct PreparedPresentation {
     /// had no audio, as the install then loads none.
     pub(crate) sounds: Option<DecodedLevelSounds>,
     pub(crate) models: PreparedModels,
+    pub(crate) first_light: FirstLight,
 }
 
 /// Every predicted model, prepared, in predicted order and keyed by handle.
@@ -121,6 +124,13 @@ impl PreparedModels {
     pub(crate) fn take(&mut self, handle: &str) -> Option<PreparedModel> {
         let index = self.by_handle.remove(handle)?;
         self.models[index].take()
+    }
+
+    /// `handle`'s bounds in its own space. `None` for a model that was not
+    /// prepared, failed to, or is taken.
+    pub(super) fn bounds(&self, handle: &str) -> Option<Aabb> {
+        let model = self.models[*self.by_handle.get(handle)?].as_ref()?;
+        model.parsed.is_ok().then_some(model.clip_entry.bounds)
     }
 
     /// Those not taken yet, in predicted order.

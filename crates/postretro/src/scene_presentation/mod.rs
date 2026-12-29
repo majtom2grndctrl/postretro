@@ -32,9 +32,11 @@ pub(crate) use collect::{BeforeDraws, CollectInputs, collect};
 #[cfg(all(test, feature = "capture", feature = "observability"))]
 pub(crate) use scene_draws::{SceneInputs, collect_mesh_instances};
 pub(crate) use state::PresentationState;
-pub(crate) use view::{prepare_mirror, prepare_view, seal_blocked_portals};
 #[cfg(test)]
-pub(crate) use view::{prepare_planar_mirror, rebuild_blocked_portals};
+pub(crate) use view::prepare_planar_mirror;
+pub(crate) use view::{
+    prepare_mirror, prepare_view, rebuild_blocked_portals, seal_blocked_portals,
+};
 
 use crate::collision::CollisionWorld;
 use crate::collision::moving::MoverCollider;

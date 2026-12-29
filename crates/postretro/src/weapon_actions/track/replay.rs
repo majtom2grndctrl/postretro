@@ -124,7 +124,7 @@ impl<'a> Replay<'_, 'a> {
             Pace::Looped => return None,
         };
         let tick_ms = elapsed_over_ticks_ms(1.0, self.tick_dt);
-        (tick_ms > 0.0).then(|| playback.start + length_ms / tick_ms)
+        (tick_ms > 0.0).then_some(playback.start + length_ms / tick_ms)
     }
 
     /// The fade `playback` brings, no longer than it runs itself.

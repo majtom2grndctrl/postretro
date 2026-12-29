@@ -22,7 +22,15 @@ const RUN_LIMIT: Duration = Duration::from_secs(30);
 
 /// Runs the engine to its exit, or kills it and fails the test once it passes
 /// [`RUN_LIMIT`].
+///
+/// It starts from a home with no player options. Two launches that read a
+/// player's choice of exclusive fullscreen abort: only one program may hold
+/// the display.
 fn run_bounded(command: &mut Command, what: &str) -> Output {
+    let home = tempfile::tempdir().unwrap();
+    for variable in ["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"] {
+        command.env(variable, home.path());
+    }
     let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

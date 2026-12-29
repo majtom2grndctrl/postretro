@@ -1,16 +1,22 @@
-//! Loading the next level ahead of a seam: from the region a player's eye is
-//! in to a load beside the running level, held and settling. It names that load
-//! by its generation and leaves its phase to `LevelLoads`.
+//! Crossing a seam with no loading screen: from the region a player's eye is in
+//! to a load beside the running level, held and settling; and from the seam's
+//! activation, through the wait at its door, to the swap. It names that load by
+//! its generation and leaves its phase to `LevelLoads`.
 //! See: context/lib/entity_model.md §7e · context/lib/rendering_pipeline.md §4 (Seam windows)
 
 mod arrivals;
 mod dispatch;
+mod evaluate;
 mod eye_cells;
+mod fallback;
 mod promotions;
+mod queued_swap;
 mod report;
 mod settle;
 mod sight;
+mod table;
 mod target;
+mod wait;
 
 pub(crate) use dispatch::PrefetchEnd;
 pub(crate) use eye_cells::{EyeCells, Viewer};
@@ -21,10 +27,14 @@ pub(crate) use settle::SettleKey;
 pub(crate) use settle::SettleTarget;
 #[cfg(test)]
 pub(crate) use sight::SeamSight;
+#[cfg(test)]
+pub(crate) use table::{Holder, Side};
 
 use std::time::Instant;
 
-use report::PrefetchNames;
+use queued_swap::QueuedSwap;
+use report::CrossingNames;
+use wait::SeamWait;
 
 use crate::App;
 
@@ -36,10 +46,21 @@ pub(crate) struct SeamTransition {
     target: Option<u16>,
     prefetch: Option<Prefetch>,
     /// Seams whose load failed. None loads again before a level change.
-    failed: Vec<u16>,
+    failed: Vec<FailedSeam>,
     /// The seam whose load gave way to a growth the running level needed. What
     /// loads for it next gives way unwarned, until no eye is in its window.
     need_released: Option<u16>,
+    /// The one seam players wait at.
+    wait: Option<SeamWait>,
+    /// Set by an evaluation, taken at the next redraw boundary.
+    queued: Option<QueuedSwap>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FailedSeam {
+    seam: u16,
+    /// A warning has said why it cannot be loaded ahead.
+    warned: bool,
 }
 
 /// The seam the load beside the running level is for.
@@ -50,7 +71,7 @@ struct Prefetch {
     dispatched: Instant,
     /// Its load was seen to hold its bundle.
     ready: bool,
-    names: PrefetchNames,
+    names: CrossingNames,
 }
 
 impl SeamTransition {
@@ -58,6 +79,29 @@ impl SeamTransition {
     pub(crate) fn supersedes_next(&self) -> bool {
         let held = self.prefetch.as_ref().map(|held| held.seam);
         held.is_some() && self.target.is_some() && self.target != held
+    }
+
+    /// The seam the load beside the running level is for.
+    fn loaded_for(&self) -> Option<u16> {
+        self.prefetch.as_ref().map(|held| held.seam)
+    }
+
+    fn waiting_seam(&self) -> Option<u16> {
+        self.wait.as_ref().map(|wait| wait.seam)
+    }
+
+    /// Players wait at a seam for the level beyond it.
+    pub(crate) fn wait_open(&self) -> bool {
+        self.wait.is_some()
+    }
+
+    /// The next redraw boundary swaps to the held level.
+    pub(crate) fn swap_queued(&self) -> bool {
+        self.queued.is_some()
+    }
+
+    fn has_failed(&self, seam: u16) -> bool {
+        self.failed.iter().any(|failed| failed.seam == seam)
     }
 }
 
@@ -98,11 +142,49 @@ impl SeamTransition {
         Some((held.seam, held.generation))
     }
 
-    pub(crate) fn failed(&self) -> &[u16] {
-        &self.failed
+    pub(crate) fn failed(&self) -> Vec<u16> {
+        self.failed.iter().map(|failed| failed.seam).collect()
     }
 
     pub(crate) fn need_released(&self) -> Option<u16> {
         self.need_released
+    }
+
+    /// The seam that waits, and since when it reads its load unready.
+    pub(crate) fn wait(&self) -> Option<(u16, Option<Instant>)> {
+        let wait = self.wait.as_ref()?;
+        Some((wait.seam, wait.loading_since))
+    }
+
+    pub(crate) fn wait_holders(&self) -> Vec<Holder> {
+        let wait = self.wait.as_ref();
+        wait.map(|wait| wait.holders.iter().copied().collect())
+            .unwrap_or_default()
+    }
+
+    /// The seam and generation of the swap queued.
+    pub(crate) fn queued(&self) -> Option<(u16, u64)> {
+        self.queued.map(|swap| (swap.seam, swap.generation))
+    }
+
+    /// Stand a wait at `seam`, for a test no player walks through.
+    pub(crate) fn stand_wait_at(&mut self, seam: u16) {
+        self.wait = Some(SeamWait::open(
+            seam,
+            table::PrefetchReading::Loading,
+            table::Holders::from([Holder::NotReady]),
+            CrossingNames::default(),
+            Instant::now(),
+        ));
+    }
+
+    /// Queue the swap through `seam` to the load of `generation`, likewise.
+    pub(crate) fn stand_swap(&mut self, seam: u16, generation: u64) {
+        self.queued = Some(QueuedSwap { seam, generation });
+    }
+
+    /// No player waits and no swap is queued.
+    pub(crate) fn clear_crossing(&mut self) {
+        (self.wait, self.queued) = (None, None);
     }
 }

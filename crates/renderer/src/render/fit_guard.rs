@@ -20,7 +20,6 @@ mod price;
 use super::Renderer;
 use super::level_build::{BuildProgress, LevelSetBuilder, LevelSetBuilderProbe};
 use super::level_resource_set::LevelSetId;
-use super::shadow_tier::ShadowTier;
 pub(super) use facts::Permit;
 use facts::PoolsState;
 pub use price::{LoadBytes, LoadPrice};
@@ -189,20 +188,12 @@ impl Renderer {
     /// the next weighing with no change in flight, and none waiting that the
     /// running level needs: every later change is weighed with them, and one
     /// let start before is over. Its pools wait until this is said and its
-    /// build is finished but for them. A shadow tier it makes for itself counts
-    /// with them, whole: which caches its lights ask for is not known yet.
-    /// Nothing for any other load.
+    /// build is finished but for them. The shadow maps it makes count with
+    /// them, read as it is weighed. Nothing for any other load.
     pub fn price_load_beside(&mut self, set: LevelSetId, bytes: LoadBytes) {
-        let own_tier = self
-            .level_build(set)
-            .and_then(LevelSetBuilderProbe::own_shadow_tier);
-        let shadows = own_tier.map_or(0, ShadowTier::most_bytes);
         let first = self.fit_guard.scope.as_mut().and_then(|s| s.first.as_mut());
         if let Some(first) = first.filter(|first| first.set == set) {
-            first.price = Some(LoadBytes {
-                total: bytes.total.saturating_add(shadows),
-                ..bytes
-            });
+            first.price = Some(bytes);
         }
     }
 
@@ -397,10 +388,14 @@ impl Renderer {
                     0
                 };
                 let parked_whole = self.parked_bytes_made(first).max(let_go);
+                let shadows = self
+                    .level_build(first.set)
+                    .map_or(0, LevelSetBuilderProbe::shadow_bytes_to_make);
+                let total = price.total.saturating_add(shadows);
                 reading.waiting.push(WaitingChange {
                     key,
                     cause: ChangeCause::FirstAllocation,
-                    transient_bytes: price.total.saturating_sub(parked_whole),
+                    transient_bytes: total.saturating_sub(parked_whole),
                     passed_over: false,
                 });
             }

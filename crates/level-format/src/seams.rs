@@ -29,7 +29,8 @@ pub enum SeamActivation {
 #[repr(u8)]
 pub enum SeamMode {
     Classic = 0,
-    /// Crosses exactly as classic until the seamless unit lands.
+    /// Swaps to its next map with no loading screen, once that map is ready and
+    /// nobody would see it happen.
     Seamless = 1,
 }
 

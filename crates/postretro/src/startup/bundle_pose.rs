@@ -8,7 +8,7 @@
 use glam::Vec3;
 use postretro_combat_model::CarriedState;
 use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor, Transform};
-use postretro_foundation::{NavAgentParams, PlayerMovementComponent, Seat};
+use postretro_foundation::{CapsuleParams, NavAgentParams, PlayerMovementComponent, Seat};
 use postretro_sim::sim::player_life::SpawnedBody;
 
 use super::entry_pose::{EntryPose, FollowedBody};
@@ -147,6 +147,13 @@ impl App {
     /// the seam.
     pub(crate) fn bundle_first_start(&self, bundle: BundleLevel<'_>) -> BundleStart {
         self.bundle_started_player(bundle).start_in(bundle)
+    }
+
+    /// The standing capsule the held level spawns its first player with; `None`
+    /// where none spawns, or its class has no body.
+    pub(crate) fn bundle_first_capsule(&self, bundle: BundleLevel<'_>) -> Option<CapsuleParams> {
+        let body = self.bundle_started_player(bundle).body;
+        body.map(|body| body.capsule)
     }
 
     /// Where a swap to the held level starts a player who joined this one's:

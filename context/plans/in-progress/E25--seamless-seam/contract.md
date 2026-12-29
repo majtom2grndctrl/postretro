@@ -188,7 +188,7 @@ impl App {
 pub(crate) enum PrefetchReading { Failed, Loading, Ready }
 pub(crate) enum Holder { NotReady, BlockedArrival, Eye { viewer: Viewer, side: Side }, Npc }   // Holders: sorted set
 pub(crate) struct SeamReading { inside: Vec<Viewer>, armed: bool, prefetch: PrefetchReading, holders: Holders }
-pub(crate) enum Outcome { Nothing, EndWait, Cancelled, Waiting, Hold, Swap { ready_event: bool }, Fallback }
+pub(crate) enum Outcome { Nothing, Cancelled, Waiting, Hold, Swap { ready_event: bool }, Fallback }   // an emptied or disarmed wait is a cancel
 pub(crate) fn d7(reading: &SeamReading, wait_open: bool, clock_expired: bool) -> Outcome;      // pure, first row first
 impl App { fn evaluate_seams(&mut self, now: Instant); fn commit_queued_swap(&mut self); }
 ```

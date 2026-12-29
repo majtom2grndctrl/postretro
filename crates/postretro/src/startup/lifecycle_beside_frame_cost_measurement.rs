@@ -79,6 +79,8 @@ use crate::startup::start_pose::{StartPose, parse_start_pose, place_local_pawn};
 use first_use::{After, FirstUse};
 use report::{FrameCost, Phase, STAGES, UploadSpan, ms, print_commit_stages};
 
+#[path = "lifecycle_airlock_walk_tests.rs"]
+mod airlock_walk;
 #[path = "lifecycle_compose_cost_measurement.rs"]
 mod compose;
 #[path = "lifecycle_first_use_cost_measurement.rs"]

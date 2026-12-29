@@ -306,7 +306,6 @@ pub(in crate::render) fn build_level_set_core(
             context.shadow_tier_for_build(),
             context.cube_array_supported,
             geometry,
-            &selection,
         )
     };
     let promoted = in_family(Family::Lights, || {

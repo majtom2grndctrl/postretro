@@ -98,6 +98,7 @@ impl OffscreenFrame {
             }
             let swap_under_way = app.swap_under_way();
             app.drain_level_requests();
+            app.commit_queued_swap();
             app.step_level_swap(swap_under_way);
             if let Some(session) = app.session.as_ref() {
                 session.scripting.scheduler.begin_frame();

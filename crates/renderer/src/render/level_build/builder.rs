@@ -27,6 +27,7 @@ use crate::render::loaded_texture::upload_prepared_textures;
 use crate::render::model_cache::{CachedModel, ModelCacheHandle, ModelCacheOffer};
 use crate::render::renderer_models;
 use crate::render::renderer_textures::{build_level_textures, placeholder_level_textures};
+use crate::render::shadow_tier::{ShadowCaches, ShadowTier};
 use crate::render::smoke::{SpriteCollectionAssetSource, SpriteCollectionRegistration};
 use crate::render::upload_thread::{self, UploadContext, UploadError};
 #[cfg(feature = "test-seams")]
@@ -77,12 +78,19 @@ impl LevelSetBuilderProbe {
         Some(LevelSetBuilder { shared })
     }
 
-    /// The spot resolution of the shadow tier the build makes for itself, no
-    /// level it found holding one at its own; `None` where it shares one.
-    pub(in crate::render) fn own_shadow_tier(&self) -> Option<u32> {
-        let context = &self.shared.upgrade()?.context;
-        let resolution = context.tiers.spot_shadow_map_resolution;
-        context.shadow_tier.is_none().then_some(resolution)
+    /// Bytes of shadow maps the geometry part, once queued, has yet to make:
+    /// the depth caches its lights ask for and the tier it shares does not hold
+    /// now, or a tier of its own.
+    pub(in crate::render) fn shadow_bytes_to_make(&self) -> u64 {
+        let Some(shared) = self.shared.upgrade() else {
+            return 0;
+        };
+        let caches = shared.state().shadow_caches;
+        let context = &shared.context;
+        match &context.shadow_tier {
+            Some(tier) => tier.bytes_to_make(caches),
+            None => ShadowTier::bytes_of_new(context.tiers.spot_shadow_map_resolution, caches),
+        }
     }
 
     /// Bytes the build's models hold as the device's, not as its set's: those
@@ -234,8 +242,6 @@ impl LevelSetBuilder {
                         fog_cell_masks: world.fog_cell_masks.as_deref(),
                     },
                 );
-                // The part's share of the level drops here, before its result
-                // is delivered.
             }),
             GeometryRest {
                 gpu_lighting_payloads,
@@ -248,8 +254,12 @@ impl LevelSetBuilder {
     }
 
     /// The geometry part over any owned level data that lends a
-    /// [`LevelGeometry`] on the upload thread (a world, or a test fixture).
-    pub(in crate::render) fn geometry_from(&self, source: GeometrySource, rest: GeometryRest) {
+    /// [`LevelGeometry`] (a world, or a test fixture).
+    pub(in crate::render) fn geometry_from(&self, mut source: GeometrySource, rest: GeometryRest) {
+        let cubes = self.shared.context.cube_array_supported;
+        let mut caches = ShadowCaches::default();
+        source(&mut |geometry, _| caches = ShadowCaches::of_level(geometry, cubes));
+        self.shared.state().shadow_caches = caches;
         self.queue_or_park(LevelBuildPart::Geometry, move |shared, upload| {
             let context = &shared.context;
             if shared.state().set.is_some() {
@@ -268,6 +278,8 @@ impl LevelSetBuilder {
                     ));
                 }
             });
+            // The part's share of the level goes before its result is delivered.
+            drop(source);
             let set = built.unwrap_or(Err(LevelBuildError::MissingGeometry))?;
             let mut state = shared.state();
             if state.ended() {

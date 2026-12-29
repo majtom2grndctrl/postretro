@@ -347,6 +347,8 @@ pub(crate) struct LoadTestSeams {
     pub(crate) world_without_a_renderer: bool,
     /// Times the next swap's commit.
     pub(crate) swap_clock: Option<crate::startup::lifecycle::StageClock>,
+    /// When a stand-in frame asks about its seams; the time itself with none.
+    pub(crate) evaluated_at: Option<std::time::Instant>,
     /// The last swap whose commit ended, whole or not.
     pub(crate) ended_swap: Option<crate::startup::lifecycle::SwapReport>,
 }

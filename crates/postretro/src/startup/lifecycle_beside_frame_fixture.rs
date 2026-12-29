@@ -69,8 +69,9 @@ pub(super) fn running_frame_mirrored(
 }
 
 /// [`running_frame_in`] `cells`, and all play does of the level beyond a seam:
-/// the frame starts the load the last one picked, and settles a held level where
-/// the players would arrive.
+/// the frame makes the swap the last one queued or starts the load it picked, asks
+/// about its seams as its ticks would leave them, and settles a held level where the
+/// players would arrive.
 pub(super) fn running_frame_as_played(
     app: &mut App,
     exit: &TestExit,
@@ -99,6 +100,9 @@ fn running_frame_with(
     if super::super::lifecycle_boot_state::boot_state_drains_level_requests(&app.boot_state) {
         let swap_under_way = app.swap_under_way();
         app.drain_level_requests();
+        if matches!(beside, Beside::AsPlayed) {
+            app.commit_queued_swap();
+        }
         app.step_level_swap(swap_under_way);
     }
     if app.boot_state != BootState::Running {
@@ -113,6 +117,10 @@ fn running_frame_with(
     if let Some(session) = app.session.as_mut() {
         session.streaming.advance_clock(DT);
         session.scripting.scheduler.begin_frame();
+    }
+    if matches!(beside, Beside::AsPlayed) {
+        let now = app.level_loads.test.evaluated_at;
+        app.evaluate_seams(now.unwrap_or_else(Instant::now));
     }
     app.commit_render_extents();
     app.count_what_a_swap_drew_missing(drawn);

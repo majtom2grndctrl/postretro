@@ -21,6 +21,8 @@ mod promotion;
 mod sh_pools;
 #[path = "lifecycle_seam_stress_pair_tests.rs"]
 mod stress_pair;
+#[path = "lifecycle_seam_through_tests.rs"]
+mod through;
 #[path = "lifecycle_seam_turnaround_tests.rs"]
 mod turnaround;
 #[path = "lifecycle_seam_walk_test_fixture.rs"]

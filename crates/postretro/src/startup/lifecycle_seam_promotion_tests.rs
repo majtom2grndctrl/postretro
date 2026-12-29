@@ -63,10 +63,6 @@ fn with_a_door(world: &mut LevelWorld) {
 
 /// More baked lights along the level than either pool promotes, at uneven
 /// steps so that no two score alike.
-///
-/// Both levels take these. The shadow caches they share are made for the first
-/// level whose lights can be promoted, and the fit guard's price of a held one
-/// does not count them.
 fn furnished(world: &mut LevelWorld) {
     lit(world);
     world.map_entities = placements();
@@ -162,7 +158,10 @@ fn near(left: &Aabb, right: &Aabb) -> bool {
 #[test]
 fn a_held_level_is_lit_for_the_lights_its_first_frame_promotes() {
     let test = "a_held_level_is_lit_for_the_lights_its_first_frame_promotes";
-    let left = placed(left_case_at(REGION), furnished);
+    let left = placed(left_case_at(REGION), |world| {
+        lit(world);
+        world.map_entities = placements();
+    });
     let entered = placed(entered_case(SEAM), with_a_door);
     let in_the_seam = Vec3::new(middle_of(REGION), 1.0, 0.5) + OFF_MIDDLE;
     let clear_of_it = Vec3::new(middle_of(OUTSIDE), 1.0, 0.5);

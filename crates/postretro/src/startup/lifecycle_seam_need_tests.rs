@@ -77,10 +77,7 @@ fn a_need_past_the_window_grows_beside_a_held_level_that_is_kept_without_a_warni
     pair.set_target(growth_only);
     let capture = LogCapture::start();
     // Someone else keeps it: here a crossing that waits.
-    pair.app.seam_pools.set_crossing(Crossing {
-        wait_open: true,
-        swap_queued: false,
-    });
+    pair.app.seam_transition.stand_wait_at(0);
     pair.eye = OUTSIDE;
     pair.until("the growth", |pair| pair.need_growths() == 1);
     pair.frames(10);
@@ -112,10 +109,7 @@ fn a_need_past_the_window_that_does_not_fit_releases_a_level_kept_for_another_re
         assert!(pair.begin(&entered));
         pair.until("the held bundle", |pair| held(&pair.app));
         if wait_open {
-            pair.app.seam_pools.set_crossing(Crossing {
-                wait_open,
-                swap_queued: false,
-            });
+            pair.app.seam_transition.stand_wait_at(0);
         } else {
             joined_player_at(&mut pair.app, REGION as f32 + 0.5);
         }
@@ -160,10 +154,8 @@ fn a_need_that_does_not_fit_with_a_swap_queued_releases_nothing() {
     let full = pair.held_bytes() + LAYER_BYTES;
     pair.set_target(full);
     let capture = LogCapture::start();
-    pair.app.seam_pools.set_crossing(Crossing {
-        wait_open: false,
-        swap_queued: true,
-    });
+    let held_load = pair.app.level_loads.active().unwrap().generation;
+    pair.app.seam_transition.stand_swap(0, held_load);
     pair.eye = OUTSIDE;
     pair.frames(60);
     assert!(held(&pair.app));

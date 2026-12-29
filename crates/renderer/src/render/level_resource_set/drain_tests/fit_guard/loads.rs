@@ -7,16 +7,19 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use postretro_level_format::level_load_cost::{LevelLoadCost, LevelModels};
 use postretro_level_format::pool_window_cost::WindowRoleBytes;
+use postretro_level_loader::{LightType, MapLight};
 use postretro_model::gltf_loader::LoadedModel;
 use postretro_render_cpu::texture_prep::{PreparedModelMaterials, prepare_model_materials};
 
 use super::*;
 use crate::render::fit_guard::{GuardedPools, LoadBytes, LoadPrice};
 use crate::render::gpu_create::{GpuCreate, metered};
+use crate::render::gpu_test_harness::live_label_bytes;
 use crate::render::level_build::tests::{
     LegacyFixture, MODEL, dev_root, legacy_fixture, parsed_model, smoke_request,
 };
 use crate::render::level_load_price_tests::{UNPLACED_MODEL, legacy_price, legacy_price_with};
+use crate::render::level_resource_set_tests::spot_light;
 use crate::render::{LevelSetBuilder, ModelCacheOffer, ModelContentKey, PendingLevelSet};
 
 /// A load beside the running level, parked, nothing queued yet.
@@ -28,7 +31,14 @@ struct Load {
 }
 
 impl Load {
+    /// Unlit, so it asks for no shadow cache.
     fn begin(play: &mut Play) -> Self {
+        let mut fixture = legacy_fixture(0x5A);
+        fixture.lights.clear();
+        Self::begin_with(play, fixture)
+    }
+
+    fn begin_with(play: &mut Play, fixture: LegacyFixture) -> Self {
         let renderer = &mut play.sets.renderer;
         let (builder, pending) = renderer.begin_level_set_build(renderer.level_build_tiers());
         builder.park_assets();
@@ -36,7 +46,7 @@ impl Load {
         let set = pending.id();
         renderer.guard_load_beside(set);
         Self {
-            fixture: legacy_fixture(0x5A),
+            fixture,
             builder,
             pending,
             set,
@@ -641,4 +651,88 @@ fn a_level_with_no_pool_to_resize_holds_no_other_back() {
         !play.ended.is_empty()
     });
     assert_eq!(play.ended[0].change, GuardedChange::sh(running));
+}
+
+/// The world-depth caches levels at one shadow tier share.
+const SHADOW_CACHES: [&str; 4] = [
+    "Promoted Spot World Depth Cache",
+    "Promoted Cube World Depth Cache",
+    "Dynamic Spot World Depth Cache",
+    "Dynamic Cube World Depth Cache",
+];
+
+// A load shares the running level's shadow tier, and a cache joins the tier
+// with the first level whose lights ask for it. One the load would make is the
+// device's, not the load's, so only its weighing can count it; one a level made
+// before is held.
+#[test]
+fn a_load_is_weighed_with_the_shadow_caches_no_level_has_made() {
+    let test = "a_load_is_weighed_with_the_shadow_caches_no_level_has_made";
+    let Some(mut play) = regrown_alone(test) else {
+        return;
+    };
+    if !play.sets.renderer.cube_array_supported {
+        eprintln!("skipping {test}: the adapter has no cube arrays");
+        return;
+    }
+    let made = |play: &Play| {
+        SHADOW_CACHES.map(|cache| {
+            let device = &play.sets.renderer.device;
+            live_label_bytes(device, Some(Lifetime::Device), &[cache])
+        })
+    };
+    assert_eq!(made(&play), [0; 4], "the running level asks for none");
+
+    let baked = MapLight {
+        is_dynamic: false,
+        ..spot_light()
+    };
+    let point = MapLight {
+        light_type: LightType::Point,
+        ..spot_light()
+    };
+    let every = vec![baked.clone(), spot_light(), point];
+    for (lights, makes) in [
+        (vec![baked], [true, true, false, false]),
+        (every.clone(), [false, false, true, true]),
+        (every, [false; 4]),
+    ] {
+        let before = made(&play);
+        let mut fixture = legacy_fixture(0x5A);
+        fixture.lights = lights;
+        fixture.entity_shadow_lights = vec![0];
+        let mut load = Load::begin_with(&mut play, fixture);
+        let bytes = load.price(&mut play);
+        load.queue();
+        play.target(0);
+        load.run_priced(&mut play);
+        let own = play.set_bytes(load.set) - play.sprite_bytes(load.set);
+        let exact = play.weighed();
+        let shadows = exact - (play.settled() + bytes.total - own);
+
+        play.target(exact - 1);
+        play_on(&mut play, 8);
+        load.run_queued(&play);
+        assert!(!load.received(&mut play), "{makes:?}: a byte short");
+        assert_eq!(made(&play), before);
+        play.target(exact);
+        play.until("the load builds", |play| load.received(play));
+        let over = play.until_over(GuardedChange {
+            set: load.set,
+            pools: GuardedPools::First,
+        });
+        assert_eq!(over.projected_bytes, exact);
+        assert!(over.peak_bytes <= exact, "{makes:?}: {over:?}");
+        let after = made(&play);
+        let gained = [0, 1, 2, 3].map(|cache| after[cache] - before[cache]);
+        assert_eq!(gained.map(|bytes| bytes > 0), makes);
+        assert_eq!(shadows, gained.iter().sum::<u64>());
+
+        assert!(play.sets.renderer.release_level_set(load.set));
+        let gone = load.set;
+        drop(load);
+        play.until("the load leaves", |play| {
+            play.sets.renderer.level_set_has_left(gone)
+        });
+    }
 }

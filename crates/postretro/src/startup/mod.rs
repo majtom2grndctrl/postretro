@@ -184,12 +184,15 @@ pub(crate) enum LevelRequest {
     /// backdrop load. Only the relevel-following path makes one:
     /// `follow_relevel_catalog`, including its adoption of a queued load.
     HostLevel(String),
-    /// A level seam's classic level change: the catalog level its activated
-    /// seam targets, carrying the seam's name for the arrival harvest, the
-    /// level-start save and the destination's spawn set.
+    /// A level seam's change behind a loading screen: the catalog level its
+    /// activated seam targets, carrying the seam's name for the arrival harvest,
+    /// the level-start save and the destination's spawn set.
     Seam {
         catalog_id: String,
         seam: String,
+        /// The load ahead of the seam the change should go on with. `None` loads
+        /// the level afresh.
+        held: Option<u64>,
     },
     #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
     Unload,

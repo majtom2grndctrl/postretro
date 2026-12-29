@@ -130,16 +130,9 @@ impl SeamSpawnArrival {
         collision: &CombinedCollisionWorld<'_>,
         spawned: &CapsuleParams,
     ) -> bool {
-        let collision = &collision.for_body(postretro_physics::collision::MovingBody::Player);
-        let body = self.body_point();
-        body.is_finite()
-            && self.view_yaw().is_finite()
+        self.view_yaw().is_finite()
             && self.motion.view_pitch.is_finite()
-            && postretro_physics::collision::capsule_fits_combined(
-                collision,
-                body,
-                self.capsule(spawned),
-            )
+            && body_fits_level(collision, self.body_point(), self.capsule(spawned))
     }
 
     /// Whether the arrival capsule fits the level ([`Self::fits_level`]) and
@@ -159,6 +152,17 @@ impl SeamSpawnArrival {
         !PlacementOccupancy::new(registry, arriving, std::iter::empty())
             .live_pawn_overlaps(feet, Some(capsule))
     }
+}
+
+/// Whether a player's `capsule` fits the static world and movers at `body`.
+pub(crate) fn body_fits_level(
+    collision: &CombinedCollisionWorld<'_>,
+    body: Vec3,
+    capsule: &CapsuleParams,
+) -> bool {
+    let collision = &collision.for_body(postretro_physics::collision::MovingBody::Player);
+    body.is_finite()
+        && postretro_physics::collision::capsule_fits_combined(collision, body, capsule)
 }
 
 /// Read every seated pawn inside seam `seam` into the landmark's frame. The

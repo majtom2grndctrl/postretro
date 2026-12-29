@@ -4,7 +4,7 @@
 
 use glam::Vec3;
 use postretro_entities::EntityId;
-use postretro_foundation::{PlayerMovementComponent, Seat};
+use postretro_foundation::{CapsuleParams, PlayerMovementComponent, Seat};
 use postretro_sim::seam_stage::SeamStage;
 
 use super::Viewer;
@@ -39,6 +39,8 @@ pub(crate) struct MappedArrival {
     /// Outside the seam, the start they take, among those the level spawns at
     /// through this seam in map order. `None` too in a level with none.
     pub(crate) start: Option<u32>,
+    /// The capsule they cross in where it is not a standing one.
+    pub(crate) crouched: Option<CapsuleParams>,
 }
 
 impl MappedArrival {
@@ -50,6 +52,7 @@ impl MappedArrival {
             yaw: start.pose.yaw,
             inside_seam: false,
             start: start.index,
+            crouched: None,
         }
     }
 }
@@ -123,6 +126,7 @@ impl App {
                         yaw: arrival.view_yaw(),
                         inside_seam: true,
                         start: None,
+                        crouched: arrival.motion.crouched_capsule.clone(),
                     }
                 }
                 None => {

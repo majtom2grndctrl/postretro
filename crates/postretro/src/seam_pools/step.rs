@@ -11,7 +11,7 @@ use super::turns::Family;
 use crate::App;
 use crate::level_load::SeamLoad;
 use crate::render::{BesideRelease, GuardedPools, LevelSetId, LightmapPoolStepCause, Renderer};
-use crate::seam_transition::{EyeCells, PrefetchEnd, Viewer};
+use crate::seam_transition::{EyeCells, PrefetchEnd, SeamTransition, Viewer};
 use crate::session::level_streaming::SessionStreaming;
 use crate::startup::level_loads::{ActivePhase, LevelLoads, SetBuild};
 
@@ -28,10 +28,9 @@ impl App {
         let streaming = self.session.as_mut().map(|session| &mut session.streaming);
         self.seam_pools
             .follow_held(&self.level_loads, renderer, streaming);
-        let superseded = self.seam_transition.supersedes_next();
         let release = self
             .seam_pools
-            .release(&self.eye_cells, superseded, renderer);
+            .release(&self.eye_cells, &self.seam_transition, renderer);
         if let Some(release) = release {
             self.release_for_window(release);
         }
@@ -50,7 +49,7 @@ impl App {
         let Some(renderer) = self.renderer.as_mut() else {
             return;
         };
-        let swap_queued = self.seam_pools.swap_queued();
+        let swap_queued = self.seam_transition.swap_queued();
         let Some(BesideRelease {
             growth,
             projected_bytes,
@@ -163,7 +162,7 @@ impl SeamPools {
     fn release(
         &mut self,
         eyes: &EyeCells,
-        superseded: bool,
+        transition: &SeamTransition,
         renderer: &mut Renderer,
     ) -> Option<Release> {
         let running = self.running.as_mut()?;
@@ -177,10 +176,10 @@ impl SeamPools {
                 exit: &held.exit,
                 entry: held.entry_window(),
             }),
-            superseded,
+            superseded: transition.supersedes_next(),
             grown,
-            wait_open: self.crossing.wait_open,
-            swap_queued: self.crossing.swap_queued,
+            wait_open: transition.wait_open(),
+            swap_queued: transition.swap_queued(),
         });
         running.want = decision.want;
         decision.release

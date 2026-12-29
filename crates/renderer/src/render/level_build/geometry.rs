@@ -44,12 +44,13 @@ pub struct LevelGeometryParts {
     pub planar_candidate: Option<bool>,
 }
 
-/// What a geometry part builds from: owned level data that, called on the
-/// upload thread, lends its [`LevelGeometry`] and the fluid and fog inputs
-/// beside it to the visitor. The data drops when the call returns, before
-/// the part's result is delivered.
+/// What a geometry part builds from: owned level data that, when called, lends
+/// its [`LevelGeometry`] and the fluid and fog inputs beside it to the visitor.
+/// Read as the part is queued, for what its lights ask of the shadow tier, and
+/// on the upload thread, for the build. The data drops there, before the part's
+/// result is delivered.
 pub(in crate::render) type GeometrySource =
-    Box<dyn FnOnce(&mut dyn FnMut(&LevelGeometry<'_>, GeometryExtras<'_>)) + Send>;
+    Box<dyn FnMut(&mut dyn FnMut(&LevelGeometry<'_>, GeometryExtras<'_>)) + Send>;
 
 /// The level data a geometry part reads beside its [`LevelGeometry`].
 pub(in crate::render) struct GeometryExtras<'a> {

@@ -14,7 +14,6 @@ use super::seam_prefetch_test_fixtures::*;
 use super::seam_test_fixtures::*;
 use super::spawn_pose_handoff_fixtures::standing_on;
 use super::*;
-use crate::seam_pools::Crossing;
 use crate::seam_transition::{SettleKey, Viewer};
 
 const INSIDE: Vec3 = Vec3::new(21.0, 1.2, 1.0);
@@ -89,10 +88,9 @@ fn a_settle_names_a_start_only_for_the_local_player_and_only_once_someone_crosse
     ];
     for (label, host, guest, wait_open, starts) in cases {
         let (mut app, _) = held_with(host, guest);
-        app.seam_pools.set_crossing(Crossing {
-            wait_open,
-            swap_queued: false,
-        });
+        if wait_open {
+            app.seam_transition.stand_wait_at(DOOR_SEAM);
+        }
         let arrivals = app.mapped_arrivals(DOOR_SEAM).unwrap();
         let (_, generation) = app.seam_transition.prefetch().unwrap();
         let named = SettleKey {

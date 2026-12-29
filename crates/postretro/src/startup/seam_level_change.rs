@@ -35,7 +35,8 @@ impl App {
     }
 
     /// Frame end, after the frame's last system-command drain: pick one seam
-    /// request from this frame's activations. A script level request this
+    /// request from the classic seams this frame activated; the evaluation after
+    /// its ticks answered the seamless ones. A script level request this
     /// frame drops them all. Otherwise the first activated seam in map order
     /// whose target the catalog knows requests a classic level change carrying
     /// its name; an unknown target warns once and requests nothing. Picking
@@ -43,7 +44,7 @@ impl App {
     /// earlier one's: the request queue keeps only the last load.
     pub(crate) fn pick_seam_level_request(&mut self) {
         let script_request = std::mem::take(&mut self.script_level_request_this_frame);
-        let mut activated = self.seam_stage.take_activations();
+        let mut activated = self.seam_stage.take_activations(SeamMode::Classic);
         if activated.is_empty() || script_request || self.seam_stage.is_inert() {
             return;
         }
@@ -53,50 +54,52 @@ impl App {
             return;
         }
         activated.sort_unstable();
-        for index in activated {
-            let Some(record) = self.seam_stage.record(index) else {
-                continue;
-            };
-            let (seam, target) = (record.name.clone(), record.target.clone());
-            let known = self.session.as_ref().is_some_and(|session| {
-                session
-                    .scripting
-                    .script_ctx
-                    .data_registry
-                    .borrow()
-                    .maps
-                    .iter()
-                    .any(|entry| entry.id == target)
-            });
-            if !known {
-                if self.seam_stage.warn_unknown_target_once(index) {
-                    log::warn!(
-                        "[Loader] seam `{seam}` targets unknown map id `{target}`; no level change"
-                    );
-                }
-                continue;
-            }
-            self.warn_without_seam_window(index);
-            // Unlike `loadLevel`, a seam clears no pushed tree.
-            self.enqueue_level_request(LevelRequest::Seam {
-                catalog_id: target,
-                seam,
-            });
-            return;
+        let picked = activated
+            .into_iter()
+            .find(|&index| self.seam_leads_somewhere(index));
+        if let Some(index) = picked {
+            self.request_seam_change(index);
         }
+    }
+
+    /// Whether the catalog knows the level past seam `index`. An unknown one
+    /// warns once a level.
+    pub(crate) fn seam_leads_somewhere(&mut self, index: u16) -> bool {
+        let Some(record) = self.seam_stage.record(index) else {
+            return false;
+        };
+        let (seam, target) = (record.name.clone(), record.target.clone());
+        let known = self.session.as_ref().is_some_and(|session| {
+            let data_registry = session.scripting.script_ctx.data_registry.borrow();
+            data_registry.maps.iter().any(|entry| entry.id == target)
+        });
+        if !known && self.seam_stage.warn_unknown_target_once(index) {
+            log::warn!("[Loader] seam `{seam}` targets unknown map id `{target}`; no level change");
+        }
+        known
+    }
+
+    /// Ask for the level past seam `index` behind a loading screen. Unlike
+    /// `loadLevel`, a seam clears no pushed tree.
+    pub(crate) fn request_seam_change(&mut self, index: u16) {
+        let Some(record) = self.seam_stage.record(index) else {
+            return;
+        };
+        self.enqueue_level_request(LevelRequest::Seam {
+            catalog_id: record.target.clone(),
+            seam: record.name.clone(),
+            held: None,
+        });
     }
 
     /// A seamless seam the compiled level holds no window for can only cross
     /// behind a loading screen: say so as it does. Every level baked before
-    /// windows lacks the whole section, which a rebuild adds.
-    fn warn_without_seam_window(&self, index: u16) {
+    /// windows lacks the whole section, which a rebuild adds. Whether it warned.
+    pub(crate) fn warn_without_seam_window(&self, index: u16) -> bool {
         let (Some(record), Some(world)) = (self.seam_stage.record(index), self.level.as_ref())
         else {
-            return;
+            return false;
         };
-        if record.mode != SeamMode::Seamless {
-            return;
-        }
         let name = &record.name;
         match &world.seam_windows {
             None => log::warn!(
@@ -107,8 +110,9 @@ impl App {
                 "[Loader] seamless seam `{name}` crosses behind a loading screen: its window \
                  holds no cell a player can stand in"
             ),
-            Some(_) => {}
+            Some(_) => return false,
         }
+        true
     }
 
     /// The top of unload, before its first teardown step: drop any arrival a

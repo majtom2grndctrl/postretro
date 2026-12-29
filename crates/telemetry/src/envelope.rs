@@ -49,12 +49,13 @@ pub enum Kind {
     PlaybackWindow,
     PlaybackMemoryWindow,
     TransitionPrefetch,
+    TransitionWait,
     TransitionSwap,
     TextureSurfaces,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 20] = [
+    pub const ALL: [Kind; 21] = [
         Kind::RunStart,
         Kind::ProducerState,
         Kind::RunEnd,
@@ -73,6 +74,7 @@ impl Kind {
         Kind::PlaybackWindow,
         Kind::PlaybackMemoryWindow,
         Kind::TransitionPrefetch,
+        Kind::TransitionWait,
         Kind::TransitionSwap,
         Kind::TextureSurfaces,
     ];
@@ -97,6 +99,7 @@ impl Kind {
             Kind::PlaybackWindow => "playback_window",
             Kind::PlaybackMemoryWindow => "playback_memory_window",
             Kind::TransitionPrefetch => "transition_prefetch",
+            Kind::TransitionWait => "transition_wait",
             Kind::TransitionSwap => "transition_swap",
             Kind::TextureSurfaces => "texture_surfaces",
         }
@@ -106,9 +109,9 @@ impl Kind {
         Kind::ALL.into_iter().find(|kind| kind.as_str() == name)
     }
 
-    /// The load family, a load ahead of a seam and a swap to its level among
-    /// it: the latest of each stays pinned in the live ring so a late client
-    /// still reads the latest load.
+    /// The load family, a load ahead of a seam, a wait for it and a swap to its
+    /// level among it: the latest of each stays pinned in the live ring so a
+    /// late client still reads the latest load.
     pub fn is_load_family(self) -> bool {
         matches!(
             self,
@@ -118,6 +121,7 @@ impl Kind {
                 | Kind::Unload
                 | Kind::GeometryInstall
                 | Kind::TransitionPrefetch
+                | Kind::TransitionWait
                 | Kind::TransitionSwap
                 | Kind::TextureSurfaces
         )
@@ -245,8 +249,9 @@ mod tests {
             Kind::PlaybackWindow => 15,
             Kind::PlaybackMemoryWindow => 16,
             Kind::TransitionPrefetch => 17,
-            Kind::TransitionSwap => 18,
-            Kind::TextureSurfaces => 19,
+            Kind::TransitionWait => 18,
+            Kind::TransitionSwap => 19,
+            Kind::TextureSurfaces => 20,
         }
     }
 

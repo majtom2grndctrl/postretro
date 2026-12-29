@@ -44,6 +44,7 @@ fn seam_request(target: &str, seam: &str) -> LevelRequest {
     LevelRequest::Seam {
         catalog_id: target.into(),
         seam: seam.into(),
+        held: None,
     }
 }
 

@@ -150,7 +150,7 @@ fn leaving_the_door_unlatches_it_and_coming_back_goes_through() {
         if matches!(then, Then::ComesBack) {
             assert!(matches!(
                 back,
-                Some(LevelRequest::Seam { catalog_id, seam })
+                Some(LevelRequest::Seam { catalog_id, seam, .. })
                     if catalog_id == SOURCE && seam == DOOR
             ));
         } else {

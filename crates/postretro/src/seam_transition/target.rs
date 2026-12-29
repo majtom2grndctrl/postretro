@@ -69,16 +69,16 @@ impl App {
             .collect();
         let transition = &mut self.seam_transition;
         transition.need_released = need_released;
+        let current = transition.loaded_for().or(transition.target);
+        let waiting = transition.waiting_seam();
+        let queued = transition.queued.map(|swap| swap.seam);
+        let failed: Vec<u16> = transition.failed.iter().map(|failed| failed.seam).collect();
         transition.target = pick_target(&TargetFacts {
-            current: transition
-                .prefetch
-                .as_ref()
-                .map(|prefetch| prefetch.seam)
-                .or(transition.target),
-            current_waits_or_queued: self.seam_pools.crosses(),
+            current,
+            current_waits_or_queued: current.is_some() && (waiting == current || queued == current),
             occupied: &occupied,
-            waiting_elsewhere: None,
-            failed: &transition.failed,
+            waiting_elsewhere: waiting.filter(|_| waiting != current),
+            failed: &failed,
         });
     }
 }

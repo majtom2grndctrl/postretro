@@ -7,14 +7,67 @@ use crate::render::GpuDevice;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, Weak};
 
+use super::LevelGeometry;
 use super::dynamic_depth_cache::{
-    DYNAMIC_CUBE_CACHE_SLOTS, DYNAMIC_SPOT_CACHE_LAYERS, DynamicCacheAllocation,
-    DynamicCacheTexture, DynamicCacheTextures,
+    DynamicCacheAllocation, DynamicCacheTexture, DynamicCacheTextures,
 };
 use super::promoted_depth_cache::PromotedDepthTextures;
-use super::renderer_types::{MAX_PROMOTED_CUBE, MAX_PROMOTED_SPOT};
-use crate::lighting::cube_shadow::{CUBE_FACE_RESOLUTION, CUBE_FACES};
+use super::renderer_lighting::animated_baked_shadow_candidates_with_direct_delta;
+use super::texture_bytes::texture_bytes;
 use crate::lighting::spot_shadow::{DEFAULT_SPOT_SHADOW_SLOTS, SpotShadowTextures};
+
+/// The world-depth caches a level's lights ask of its shadow tier.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(in crate::render) struct ShadowCaches {
+    /// The level has a promoted source: selected-static and section-45
+    /// animated candidates share the fixed-projection cache.
+    pub(in crate::render) promoted: bool,
+    pub(in crate::render) dynamic: DynamicCacheAllocation,
+}
+
+impl ShadowCaches {
+    pub(in crate::render) fn of_level(
+        geometry: &LevelGeometry<'_>,
+        cube_array_supported: bool,
+    ) -> Self {
+        let promotes_animated = || {
+            let (descriptors, affinity) = geometry.animated_baked_roster();
+            let candidates = animated_baked_shadow_candidates_with_direct_delta(
+                geometry.lights,
+                geometry.light_influences,
+                descriptors,
+                affinity,
+            );
+            !candidates.is_empty()
+        };
+        Self {
+            promoted: !geometry.entity_shadow_lights.is_empty() || promotes_animated(),
+            dynamic: DynamicCacheAllocation::for_lights(geometry.lights, cube_array_supported),
+        }
+    }
+
+    fn without(self, made: Self) -> Self {
+        Self {
+            promoted: self.promoted && !made.promoted,
+            dynamic: DynamicCacheAllocation {
+                spot: self.dynamic.spot && !made.dynamic.spot,
+                cube: self.dynamic.cube && !made.dynamic.cube,
+            },
+        }
+    }
+
+    /// Their bytes at one spot resolution, from the maps they are made of.
+    fn bytes(self, resolution: u32) -> u64 {
+        let promoted = self
+            .promoted
+            .then(|| PromotedDepthTextures::maps(resolution));
+        let spot = self.dynamic.spot;
+        let spot = spot.then(|| DynamicCacheTexture::spot_maps(resolution));
+        let cube = self.dynamic.cube.then(DynamicCacheTexture::cube_maps);
+        let maps = promoted.into_iter().flatten().chain(spot).chain(cube);
+        maps.map(|maps| texture_bytes(&maps).bytes).sum()
+    }
+}
 
 /// Every GPU texture coupled to one spot shadow resolution: the live spot
 /// pool's, and the promoted and dynamic world-depth caches', each cache
@@ -56,14 +109,23 @@ impl ShadowTier {
         }
     }
 
-    /// The bytes of a tier at `resolution` with every cache a level's lights
-    /// can ask of it.
-    pub(in crate::render) fn most_bytes(resolution: u32) -> u64 {
-        // Every map is 32-bit depth.
-        let maps = |count: usize, size: u32| count as u64 * u64::from(size).pow(2) * 4;
-        let spots = DEFAULT_SPOT_SHADOW_SLOTS + MAX_PROMOTED_SPOT + DYNAMIC_SPOT_CACHE_LAYERS;
-        let cubes = (MAX_PROMOTED_CUBE + DYNAMIC_CUBE_CACHE_SLOTS) * CUBE_FACES;
-        maps(spots, resolution) + maps(cubes, CUBE_FACE_RESOLUTION)
+    /// The bytes of the maps a new tier at `resolution` makes, for a level that
+    /// asks for `caches`.
+    pub(in crate::render) fn bytes_of_new(resolution: u32, caches: ShadowCaches) -> u64 {
+        let pool = SpotShadowTextures::maps(resolution, DEFAULT_SPOT_SHADOW_SLOTS);
+        texture_bytes(&pool).bytes + caches.bytes(resolution)
+    }
+
+    /// The bytes of those of `caches` this tier does not hold yet.
+    pub(in crate::render) fn bytes_to_make(&self, caches: ShadowCaches) -> u64 {
+        let made = ShadowCaches {
+            promoted: self.promoted.get().is_some(),
+            dynamic: DynamicCacheAllocation {
+                spot: self.dynamic_spot.get().is_some(),
+                cube: self.dynamic_cube.get().is_some(),
+            },
+        };
+        caches.without(made).bytes(self.resolution())
     }
 
     pub(in crate::render) fn resolution(&self) -> u32 {
@@ -97,12 +159,18 @@ impl ShadowTier {
         DynamicCacheTextures {
             spot: allocation.spot.then(|| {
                 self.dynamic_spot
-                    .get_or_init(|| Arc::new(DynamicCacheTexture::spot(device, self.resolution())))
+                    .get_or_init(|| {
+                        let maps = DynamicCacheTexture::spot_maps(self.resolution());
+                        Arc::new(DynamicCacheTexture::new(device, &maps))
+                    })
                     .clone()
             }),
             cube: allocation.cube.then(|| {
                 self.dynamic_cube
-                    .get_or_init(|| Arc::new(DynamicCacheTexture::cube(device)))
+                    .get_or_init(|| {
+                        let maps = DynamicCacheTexture::cube_maps();
+                        Arc::new(DynamicCacheTexture::new(device, &maps))
+                    })
                     .clone()
             }),
         }

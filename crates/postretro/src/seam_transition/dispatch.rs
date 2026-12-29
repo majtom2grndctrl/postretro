@@ -4,8 +4,9 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use super::report::PrefetchNames;
-use super::{Prefetch, SeamTransition};
+use super::report::CrossingNames;
+use super::wait::WaitEnd;
+use super::{FailedSeam, Prefetch, SeamTransition};
 use crate::App;
 use crate::startup::LevelSource;
 use crate::startup::level_loads::SetBuild;
@@ -55,7 +56,8 @@ impl SeamTransition {
         ended.tell_ended(why);
         self.target = None;
         if why.is_failure() {
-            self.fail(ended.seam);
+            // Whoever ends one for want of a window warns of it.
+            self.fail(ended.seam, why == PrefetchEnd::NoEntryWindow);
         }
         if why == PrefetchEnd::WindowEmpty {
             self.need_released.take_if(|seam| *seam == ended.seam);
@@ -81,9 +83,9 @@ impl SeamTransition {
         self.need_released.replace(seam) != Some(seam)
     }
 
-    fn fail(&mut self, seam: u16) {
-        if !self.failed.contains(&seam) {
-            self.failed.push(seam);
+    fn fail(&mut self, seam: u16, warned: bool) {
+        if !self.has_failed(seam) {
+            self.failed.push(FailedSeam { seam, warned });
         }
     }
 }
@@ -97,7 +99,7 @@ impl App {
         let Some(seam) = transition.target else {
             return;
         };
-        if transition.failed.contains(&seam) {
+        if transition.has_failed(seam) {
             return;
         }
         let held = transition.prefetch.as_ref();
@@ -120,7 +122,7 @@ impl App {
             return;
         };
         self.end_prefetch(why);
-        let names = PrefetchNames {
+        let names = CrossingNames {
             seam: name.to_string(),
             from: self.running_level_identity(),
             to: load.identity(),
@@ -159,17 +161,32 @@ impl App {
     /// every frame.
     fn refuse_target(&mut self, seam: u16) {
         self.seam_transition.target = None;
-        self.seam_transition.fail(seam);
+        self.seam_transition.fail(seam, true);
     }
 
     /// Stop the load beside the running level, for `why`. Returns whether there
-    /// was one.
+    /// was one. A wait stands at its door through every end but those that take
+    /// the level or its players away.
     pub(crate) fn end_prefetch(&mut self, why: PrefetchEnd<'_>) -> bool {
+        self.end_crossing(why);
         let beside = self.level_loads.active().filter(|load| load.is_beside());
         let Some(generation) = beside.map(|load| load.generation) else {
             return false;
         };
         self.seam_transition.end_load(generation, why);
         self.cancel_beside_level_load()
+    }
+
+    /// The level is to change, or stop: nobody waits at a door of it, and no swap
+    /// leaves it.
+    fn end_crossing(&mut self, why: PrefetchEnd<'_>) {
+        let ended = match why {
+            PrefetchEnd::LevelRequest => WaitEnd::LevelRequest,
+            PrefetchEnd::Suspend => WaitEnd::Suspend,
+            PrefetchEnd::SessionEnd => WaitEnd::SessionEnd,
+            _ => return,
+        };
+        self.seam_transition.end_wait(ended, Instant::now());
+        self.seam_transition.queued = None;
     }
 }

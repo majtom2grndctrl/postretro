@@ -186,6 +186,12 @@ mod seam_checkpoint_tests;
 #[path = "seam_coop_tests.rs"]
 mod seam_coop_tests;
 #[cfg(test)]
+#[path = "seam_doorway_test_fixtures.rs"]
+mod seam_doorway_test_fixtures;
+#[cfg(test)]
+#[path = "seam_hold_tests.rs"]
+mod seam_hold_tests;
+#[cfg(test)]
 #[path = "seam_install_tests.rs"]
 mod seam_install_tests;
 #[cfg(test)]
@@ -203,6 +209,9 @@ mod seam_settle_tests;
 #[cfg(test)]
 #[path = "seam_sight_tests.rs"]
 mod seam_sight_tests;
+#[cfg(test)]
+#[path = "seam_swap_tests.rs"]
+mod seam_swap_tests;
 #[cfg(test)]
 #[path = "seam_test_fixtures.rs"]
 mod seam_test_fixtures;

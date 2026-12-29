@@ -111,9 +111,17 @@ pub(super) fn seam_world(
     points: &[MapEntity],
 ) -> postretro_level_loader::LevelWorld {
     let mut world = level_world("seam", 1);
-    world.map_entities = points.iter().map(record_of).collect();
+    place_spawn_points(&mut world, points);
     place_seams(&mut world, seams);
     world
+}
+
+/// Give `world` the starts `points` and no other entity.
+pub(super) fn place_spawn_points(
+    world: &mut postretro_level_loader::LevelWorld,
+    points: &[MapEntity],
+) {
+    world.map_entities = points.iter().map(record_of).collect();
 }
 
 /// Give `world` the seams `seams`, in map order, each with its id-29 companion
@@ -336,6 +344,7 @@ pub(super) fn request_seam(app: &mut App, target: &str, seam: &str) {
     app.enqueue_level_request(crate::startup::LevelRequest::Seam {
         catalog_id: target.into(),
         seam: seam.into(),
+        held: None,
     });
 }
 

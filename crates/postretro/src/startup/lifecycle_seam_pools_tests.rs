@@ -25,7 +25,6 @@ use super::*;
 use crate::level_load::PrepKind;
 use crate::lightmap_streaming::controller::BlockPhase;
 use crate::lightmap_streaming::prl_test_fixture::{FIXTURE_CELLS, StreamedLightmapPrl};
-use crate::seam_pools::Crossing;
 
 #[path = "lifecycle_seam_both_families_tests.rs"]
 mod both_families;

@@ -25,16 +25,6 @@ use turns::{Family, Turns};
 pub(crate) struct SeamPools {
     running: Option<RunningPools>,
     held: Option<HeldLoad>,
-    crossing: Crossing,
-}
-
-/// How far a crossing to the held level has come.
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct Crossing {
-    /// An activated seam waits for the held level.
-    pub(crate) wait_open: bool,
-    /// The swap to it is queued.
-    pub(crate) swap_queued: bool,
 }
 
 #[derive(Debug)]
@@ -120,26 +110,6 @@ impl SeamPools {
             missing: false,
             quiet: false,
         });
-    }
-
-    // Nothing opens a wait or queues a swap to a held level yet.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn set_crossing(&mut self, crossing: Crossing) {
-        self.crossing = crossing;
-    }
-
-    /// A crossing waits for the held level, or its swap is queued.
-    pub(crate) fn crosses(&self) -> bool {
-        self.crossing.wait_open || self.crossing.swap_queued
-    }
-
-    /// A crossing waits for the held level.
-    pub(crate) fn wait_open(&self) -> bool {
-        self.crossing.wait_open
-    }
-
-    pub(crate) fn swap_queued(&self) -> bool {
-        self.crossing.swap_queued
     }
 
     /// Whether any of the running level's streamed pools stand at a seam

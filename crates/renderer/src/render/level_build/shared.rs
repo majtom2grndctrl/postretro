@@ -11,6 +11,7 @@ use super::{LevelBuildContext, LevelBuildError, LevelBuildEvent, LevelBuildPart}
 use crate::render::gpu_create::GpuCreationCounts;
 use crate::render::level_resource_set::{LevelResourceSet, LevelTextures, SamplerMaps};
 use crate::render::mesh_pass::LevelModels;
+use crate::render::shadow_tier::ShadowCaches;
 use crate::render::smoke::SmokeLevelCollections;
 use crate::render::upload_thread::{self, UploadError, UploadSubmitter};
 #[cfg(test)]
@@ -84,6 +85,8 @@ pub(super) struct BuildState {
     /// Bytes made so far of the models offered to the shared cache: the
     /// device's in the ledger, where no row names the build that made them.
     pub(super) device_model_bytes: Arc<AtomicU64>,
+    /// The depth caches its geometry part will ask of the shadow tier.
+    pub(super) shadow_caches: ShadowCaches,
     /// The textures and models held back so far; `None` when each queues as
     /// it comes, the default.
     pub(super) parked_assets: Option<Vec<BuildPart>>,

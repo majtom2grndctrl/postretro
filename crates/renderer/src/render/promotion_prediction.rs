@@ -93,6 +93,15 @@ impl Renderer {
             .collect()
     }
 
+    /// From here on, whether `set`'s lights leave more rows stale than a swap
+    /// takes, whatever they do leave.
+    #[cfg(feature = "test-seams")]
+    pub fn set_held_lights_too_stale(&mut self, set: LevelSetId, too_stale: bool) {
+        let level = self.level_set_mut(set).expect("a resident set");
+        let streaming = level.sh_streaming.as_mut().expect("the set streams SH");
+        streaming.set_too_stale_for_a_swap(too_stale);
+    }
+
     /// `set` as if nothing had been predicted for it.
     #[cfg(feature = "test-seams")]
     pub fn forget_predicted_promotions(&mut self, set: LevelSetId) {

@@ -84,8 +84,6 @@ impl App {
     /// False, changing nothing, unless a level runs whole, this machine places
     /// its players, and the held level's load has a window at `seam`: a warning
     /// says which it was.
-    // Only tests call it: nothing in play activates a seamless seam yet.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn swap_through_seam(&mut self, seam: &str) -> bool {
         let cells = match self.arrival_cells_through(seam) {
             Ok(cells) => cells,

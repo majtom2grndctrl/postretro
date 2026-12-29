@@ -88,7 +88,7 @@ impl App {
     /// player walking up to it would settle a start they are about to give up.
     pub(crate) fn settle_key(&self, seam: u16, arrivals: &[MappedArrival]) -> SettleKey {
         let crosses =
-            self.seam_pools.wait_open() || arrivals.iter().any(|arrival| arrival.inside_seam);
+            self.seam_transition.wait_open() || arrivals.iter().any(|arrival| arrival.inside_seam);
         let starts = arrivals
             .iter()
             .filter(|arrival| crosses && arrival.viewer == Viewer::Local)
@@ -122,8 +122,6 @@ impl App {
     /// Whether the held level holds all `key` asks for, lit, and lit for the
     /// lights its first frame would promote. False for a key the last frame did
     /// not drive.
-    // Nothing in play decides a swap yet.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn held_settled(&self, key: &SettleKey) -> bool {
         self.level_loads.held().is_some_and(|held| {
             let driven = held.settle_target.as_ref();

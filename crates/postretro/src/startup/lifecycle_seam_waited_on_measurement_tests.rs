@@ -6,7 +6,6 @@ use postretro_level_format::memory_target::GPU_MEMORY_TARGET_BYTES;
 
 use super::*;
 use crate::render::{LightmapPoolStepCause, ShPoolResize};
-use crate::seam_pools::Crossing;
 
 /// Frames nothing may land in for a run to count as over.
 const LANDED_FRAMES: usize = 120;
@@ -101,10 +100,8 @@ fn how_much_later_data_lands_behind_a_waited_on_resize() {
     let (mut still, mut waiting, mut behind) = (0, [0; 2], 0);
     let from = Instant::now();
     watched.frame(Phase::Held, |app| {
-        app.seam_pools.set_crossing(Crossing {
-            wait_open: false,
-            swap_queued: true,
-        });
+        let held_load = app.level_loads.active().unwrap().generation;
+        app.seam_transition.stand_swap(0, held_load);
         app.renderer.as_mut().unwrap().set_fit_guard_target(0);
         stand_at(app, hall());
     });

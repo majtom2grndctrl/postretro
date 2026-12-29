@@ -63,6 +63,9 @@ pub(super) struct ComposePace {
     /// Compose passes that fail to encode (tests).
     #[cfg(any(test, feature = "test-seams"))]
     failing: Vec<ComposePass>,
+    /// Lights' weights leave more rows stale than a swap takes (tests).
+    #[cfg(feature = "test-seams")]
+    too_stale: bool,
 }
 
 /// A landed cluster on its way through compose.
@@ -272,7 +275,16 @@ impl ShResidencyState {
     /// Whether the rows a light's weight left stale fit the frame that first
     /// draws the set ([`SWAP_ROW_PASSES`]).
     pub(in crate::render) fn reweighed_rows_fit_a_swap(&self) -> bool {
+        #[cfg(feature = "test-seams")]
+        if self.compose_pace.too_stale {
+            return false;
+        }
         self.compose_planner.reweighed_rows_fit(SWAP_ROW_PASSES)
+    }
+
+    #[cfg(feature = "test-seams")]
+    pub(in crate::render) fn set_too_stale_for_a_swap(&mut self, too_stale: bool) {
+        self.compose_pace.too_stale = too_stale;
     }
 
     /// Bring the arrivals up to date with what landed, promoted or left, and

@@ -111,10 +111,12 @@ pub(super) fn pace(app: &mut App, cost: impl Fn(&str) -> Duration + 'static) -> 
     ran
 }
 
-/// One redraw's boot dispatch: the request drain, then the stepper.
+/// One redraw's boot dispatch: the request drain, a queued swap, then the
+/// stepper.
 pub(super) fn redraw(app: &mut App) {
     let swap = app.swap_under_way();
     app.drain_level_requests();
+    app.commit_queued_swap();
     app.step_level_swap(swap);
 }
 

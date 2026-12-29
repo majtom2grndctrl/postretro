@@ -8,6 +8,7 @@ use postretro_visibility::{Blind, PortalWalkScratch, blind};
 
 use super::Viewer;
 use super::arrivals::MappedArrival;
+use super::table::Side;
 use crate::App;
 use crate::local_eye::pawn_eye_position;
 use crate::scene_presentation::rebuild_blocked_portals;
@@ -21,11 +22,14 @@ pub(crate) struct SeamSight {
     pub(crate) held: Blind,
 }
 
-#[cfg_attr(not(test), expect(dead_code))]
 impl SeamSight {
-    /// They see nothing past the seam in either level. Nothing less is blind.
-    pub(crate) fn is_blind(&self) -> bool {
-        [self.running, self.held] == [Blind::Blind; 2]
+    /// They see nothing past the seam in the level on `side`. A swap wants both.
+    pub(crate) fn is_blind_in(&self, side: Side) -> bool {
+        let seen = match side {
+            Side::Running => self.running,
+            Side::Held => self.held,
+        };
+        seen == Blind::Blind
     }
 }
 
@@ -63,7 +67,6 @@ impl<'a> WalkSide<'a> {
     }
 }
 
-#[cfg_attr(not(test), expect(dead_code))]
 impl App {
     /// `None` without a level running.
     pub(crate) fn live_doors(&self) -> Option<LiveDoors> {

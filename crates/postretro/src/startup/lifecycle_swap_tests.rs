@@ -661,6 +661,7 @@ fn the_stepper_runs_between_the_request_drain_and_the_ticks() {
         &[
             "let swap_under_way = self.swap_under_way();",
             "self.drain_level_requests();",
+            "self.commit_queued_swap();",
             "self.step_level_swap(swap_under_way);",
         ],
     );

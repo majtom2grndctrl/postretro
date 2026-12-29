@@ -107,6 +107,12 @@ impl App {
             if self.playback_take_exit(event_loop) {
                 return false;
             }
+            self.commit_queued_swap();
+            // Leaving its level ends a route too.
+            #[cfg(feature = "dev-tools")]
+            if self.playback_take_exit(event_loop) {
+                return false;
+            }
             // A waiting host or join press runs once the unload it waited for
             // has drained and any ended host's close is done. Splash and the
             // first-launch hold drain nothing, so nothing resumes there.
@@ -306,9 +312,9 @@ impl App {
             let (source, host_named, seam) = match request {
                 LevelRequest::Load(source) => (Some(source), false, None),
                 LevelRequest::HostLevel(id) => (Some(LevelSource::Catalog(id)), true, None),
-                LevelRequest::Seam { catalog_id, seam } => {
-                    (Some(LevelSource::Catalog(catalog_id)), false, Some(seam))
-                }
+                LevelRequest::Seam {
+                    catalog_id, seam, ..
+                } => (Some(LevelSource::Catalog(catalog_id)), false, Some(seam)),
                 LevelRequest::Unload => (None, false, None),
             };
             match source {

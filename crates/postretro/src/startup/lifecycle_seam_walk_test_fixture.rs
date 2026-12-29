@@ -284,9 +284,28 @@ impl Walk {
     /// The held level commits, and the running one leaves.
     pub(super) fn commit(&mut self) {
         commit_held(&mut self.pair.app);
-        self.weight = Weight::Heavier;
+        self.entered(Weight::Heavier);
+    }
+
+    fn entered(&mut self, weight: Weight) {
+        self.weight = weight;
         self.settled = false;
         self.sizes.clear();
+    }
+
+    /// The frame that makes the swap the last one queued, to a level of the
+    /// other weight, its eye in `eye`.
+    pub(super) fn swap(&mut self, eye: u32) {
+        assert!(self.pair.app.seam_transition.swap_queued());
+        let left = self.pair.running();
+        self.pair.eye = eye;
+        self.follow_staging();
+        self.pair.frame();
+        assert_ne!(self.pair.running(), left, "it swapped");
+        self.entered(match self.weight {
+            Weight::Lighter => Weight::Heavier,
+            Weight::Heavier => Weight::Lighter,
+        });
     }
 
     pub(super) fn bytes(&self, set: LevelSetId, family: Family) -> u64 {

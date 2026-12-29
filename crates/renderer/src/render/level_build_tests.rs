@@ -42,7 +42,7 @@ use crate::render::upload_thread::tests::wait_for;
 use crate::render::upload_thread::{UploadContext, UploadThread};
 use crate::render::upload_writes::UPLOAD_SUBMIT_CHUNK_BYTES;
 use crate::render::{
-    LevelGeometryShStorage, LevelInstallError, level_world_to_geometry, sh_streaming,
+    LevelGeometry, LevelGeometryShStorage, LevelInstallError, level_world_to_geometry, sh_streaming,
 };
 
 /// Poll `pending` until it reports, failing after a bound; its outcome is
@@ -127,7 +127,9 @@ pub(in crate::render) struct LegacyFixture {
     materials: Vec<TextureMaterial>,
     pub(in crate::render) sh: postretro_level_format::sh_volume::OctahedralShVolumeSection,
     pub(in crate::render) direct: postretro_level_format::direct_sh_volume::DirectShVolumeSection,
-    lights: Vec<postretro_level_loader::MapLight>,
+    pub(in crate::render) lights: Vec<postretro_level_loader::MapLight>,
+    /// Those of `lights` selected to cast entity shadows.
+    pub(in crate::render) entity_shadow_lights: Vec<u32>,
 }
 
 pub(in crate::render) fn legacy_fixture(fill: u8) -> LegacyFixture {
@@ -153,6 +155,7 @@ pub(in crate::render) fn legacy_fixture(fill: u8) -> LegacyFixture {
         sh,
         direct,
         lights: vec![spot_light()],
+        entity_shadow_lights: Vec::new(),
     }
 }
 
@@ -218,9 +221,15 @@ impl LegacyFixture {
             self.direct.clone(),
             self.lights.clone(),
         );
+        let entity_shadow_lights = self.entity_shadow_lights.clone();
         Box::new(move |visit| {
             with_one_triangle(&materials, Some(&sh), Some(&direct), &lights, |geometry| {
-                visit(geometry, no_extras())
+                let geometry = LevelGeometry {
+                    entity_shadow_lights: &entity_shadow_lights,
+                    sh_storage: LevelGeometryShStorage::Legacy,
+                    ..*geometry
+                };
+                visit(&geometry, no_extras())
             })
         })
     }
@@ -589,8 +598,8 @@ fn off_main_build_matches_the_oracle_set_on_dev_maps() {
         builder.textures(prepared, materials);
         builder.geometry_from(
             Box::new(move |visit| {
-                let world = source_world;
-                let geometry = level_world_to_geometry(&world, &source_materials);
+                let world = &source_world;
+                let geometry = level_world_to_geometry(world, &source_materials);
                 visit(
                     &geometry,
                     GeometryExtras {

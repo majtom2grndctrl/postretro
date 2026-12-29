@@ -68,6 +68,14 @@ fn a_level_loads_and_settles_ahead_of_its_seam_while_the_running_one_plays() {
         walk.frame();
         assert!(settled(&walk));
     }
+    // But for its lights' stale rows, which the renderer alone counts.
+    let set = walk.beside().unwrap();
+    for (too_stale, settles) in [(true, false), (false, true)] {
+        let renderer = walk.pair.app.renderer.as_mut().unwrap();
+        renderer.set_held_lights_too_stale(set, too_stale);
+        walk.frame();
+        assert_eq!(settled(&walk), settles, "too stale: {too_stale}");
+    }
 
     walk.look_from(HOP_RING);
     walk.frames(5);
@@ -116,7 +124,12 @@ fn a_level_with_no_window_at_the_seam_loads_once_and_makes_no_pool() {
 impl Walk {
     /// [`Self::until`]; until the pools of `gone` leave the ledger, no other
     /// level beside makes any and the running level's stay as they are.
-    fn until_after(&mut self, gone: LevelSetId, what: &str, done: impl Fn(&Self) -> bool) {
+    pub(super) fn until_after(
+        &mut self,
+        gone: LevelSetId,
+        what: &str,
+        done: impl Fn(&Self) -> bool,
+    ) {
         let deadline = Instant::now() + PATIENCE;
         while !done(self) {
             assert!(Instant::now() < deadline, "{what}: never happened");
@@ -145,7 +158,7 @@ impl Walk {
 
     /// `beyond` held for the first seam from its region, both levels' pools at
     /// their windows' sizes; the held set.
-    fn hold(&mut self, beyond: &CommitCase) -> LevelSetId {
+    pub(super) fn hold(&mut self, beyond: &CommitCase) -> LevelSetId {
         let window = SeamSizes::left(self.world(), SEAM).window;
         self.pair.play_toward(beyond);
         self.look_from(REGION);

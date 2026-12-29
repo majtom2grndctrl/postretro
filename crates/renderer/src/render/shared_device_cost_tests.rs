@@ -9,7 +9,7 @@ use postretro_level_format::memory_target::{
 use postretro_memory::{Family, Lifetime, RowState};
 
 use super::dynamic_depth_cache::DynamicCacheAllocation;
-use super::shadow_tier::ShadowTier;
+use super::shadow_tier::{ShadowCaches, ShadowTier};
 use crate::render::gpu_test_harness::{live_label_bytes, offscreen_renderer_or_skip};
 
 const SHADOWS: [&str; 6] = [
@@ -35,6 +35,11 @@ const SCREEN_TARGETS: [&str; 7] = [
 /// The one-texel layer bound while no UI draws, under the UI layer's label.
 const EMPTY_UI_LAYER_BYTES: u64 = 4;
 
+const EVERY_DYNAMIC: DynamicCacheAllocation = DynamicCacheAllocation {
+    spot: true,
+    cube: true,
+};
+
 #[test]
 fn a_renderer_with_no_level_allocates_the_shared_cost() {
     let test = "a_renderer_with_no_level_allocates_the_shared_cost";
@@ -51,13 +56,7 @@ fn a_renderer_with_no_level_allocates_the_shared_cost() {
         let _claim = postretro_memory::scope(Family::Shadows, Lifetime::Device);
         let tier = &renderer.full().shadow_tier;
         tier.promoted(&renderer.device, true);
-        tier.dynamic(
-            &renderer.device,
-            DynamicCacheAllocation {
-                spot: true,
-                cube: true,
-            },
-        );
+        tier.dynamic(&renderer.device, EVERY_DYNAMIC);
     }
 
     let shadows = live_label_bytes(&renderer.device, None, &SHADOWS);
@@ -65,7 +64,12 @@ fn a_renderer_with_no_level_allocates_the_shared_cost() {
     // The live cube maps are no tier's.
     let resolution = renderer.full().shadow_tier.resolution();
     let cubes = live_label_bytes(&renderer.device, None, &SHADOWS[1..2]);
-    assert_eq!(shadows - cubes, ShadowTier::most_bytes(resolution));
+    let every = ShadowCaches {
+        promoted: true,
+        dynamic: EVERY_DYNAMIC,
+    };
+    assert_eq!(shadows - cubes, ShadowTier::bytes_of_new(resolution, every));
+    assert_eq!(renderer.full().shadow_tier.bytes_to_make(every), 0);
 
     let screen = live_label_bytes(&renderer.device, None, &SCREEN_TARGETS);
     let ui_depth = u64::from(width) * u64::from(height) * 4;

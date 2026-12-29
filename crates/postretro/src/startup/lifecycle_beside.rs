@@ -209,7 +209,7 @@ impl App {
     /// loading screen (no visual hand-off is built for it yet), and what the
     /// load streamed becomes the running level's. `None`, changing nothing,
     /// when no beside load holds a ready bundle.
-    // A test-only seam: no production verb commits one yet.
+    // Tests alone commit one whole: play swaps to it.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn commit_ready_beside_bundle(&mut self) -> Option<LevelCommitReport> {
         if !self.level_loads.beside_active() {

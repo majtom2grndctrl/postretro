@@ -21,7 +21,6 @@ use super::seam_test_fixtures::*;
 use super::session_membership::LeaveCause;
 use super::*;
 use crate::LevelRequest;
-use crate::seam_pools::Crossing;
 use crate::seam_transition::PrefetchEnd;
 use crate::startup::level_loads::{LoadOrder, SetBuild};
 
@@ -208,18 +207,20 @@ fn only_an_end_that_would_recur_is_remembered_as_a_failure() {
     ];
     for (why, fails, state, reason) in ends {
         let mut app = loading_past_the_door();
-        let crossing = Crossing {
-            wait_open: true,
-            swap_queued: false,
-        };
-        app.seam_pools.set_crossing(crossing);
+        let (seam, generation) = app.seam_transition.prefetch().unwrap();
+        app.seam_transition.stand_wait_at(seam);
+        app.seam_transition.stand_swap(seam, generation);
         let (hub, _scope) = telemetry_hub();
         assert!(app.end_prefetch(why), "{why:?}");
         assert_eq!(told(&hub), ended(state, reason), "{why:?}");
         assert!(!app.level_loads.beside_active(), "{why:?} cancels");
         assert_eq!(target_and_load(&app), (None, None), "{why:?}");
         assert_eq!(app.seam_transition.prefetch(), None, "{why:?}");
-        assert!(app.seam_pools.crosses(), "{why:?} ends no crossing's wait");
+        // The level or its players go: nobody waits, and nothing is left to swap.
+        let leaves = matches!(why, LevelRequest | Suspend | SessionEnd);
+        assert_eq!(app.seam_transition.wait_open(), !leaves, "{why:?}");
+        assert_eq!(app.seam_transition.swap_queued(), !leaves, "{why:?}");
+        app.seam_transition.clear_crossing();
         let failed: &[u16] = if fails { &[DOOR_SEAM] } else { &[] };
         assert_eq!(app.seam_transition.failed(), failed, "{why:?}");
         frame(&mut app, DOOR_REGION);
@@ -384,10 +385,8 @@ fn a_shadow_tier_change_loads_the_seam_again_at_the_new_tier_each_time() {
     frame(&mut app, DOOR_REGION);
     assert_eq!(app.seam_transition.prefetch(), Some(last));
 
-    app.seam_pools.set_crossing(Crossing {
-        wait_open: true,
-        swap_queued: false,
-    });
+    app.seam_transition.stand_wait_at(DOOR_SEAM);
+    let waits = app.seam_transition.wait();
     for (built, wanted) in [(High, Low), (Low, Medium), (Medium, High)] {
         deliver_at(&mut app, built);
         set_tier(&mut app, built);
@@ -401,14 +400,18 @@ fn a_shadow_tier_change_loads_the_seam_again_at_the_new_tier_each_time() {
         assert!(app.level_loads.held_bundle().is_none());
         let restarted = ("restarted".to_owned(), Some("shadow_tier".to_owned()));
         assert_eq!(told(&hub), [restarted, ("started".to_owned(), None)]);
-        assert!(app.seam_pools.crosses(), "the crossing waits on");
+        assert_eq!(
+            app.seam_transition.wait(),
+            waits,
+            "it waits on, its clock too"
+        );
         last = next;
     }
     assert_eq!(app.seam_transition.failed(), [0; 0]);
 
     // Toward another seam it is no restart, but the other's load.
     deliver_at(&mut app, Low);
-    app.seam_pools.set_crossing(Crossing::default());
+    app.seam_transition.clear_crossing();
     set_tier(&mut app, Low);
     frame(&mut app, HATCH_REGION);
     set_tier(&mut app, High);

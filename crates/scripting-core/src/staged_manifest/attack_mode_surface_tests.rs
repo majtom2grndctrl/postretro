@@ -834,3 +834,102 @@ return defineMod({
         &["attackMode.is takes an attack-mode handle"],
     );
 }
+
+/// A rifle mod in both languages whose one mode takes `clips`, a literal of each.
+fn posed_mods(clips_ts: &str, clips_luau: &str) -> (String, String) {
+    (
+        ts_weapon_mod(
+            &format!(
+                r#"const braced = defineAttackMode("braced", {{ clips: {clips_ts} }} as any);"#
+            ),
+            "modes: [braced],",
+        ),
+        luau_weapon_mod(
+            &format!(r#"local braced = defineAttackMode("braced", {{ clips = {clips_luau} }})"#),
+            "modes = { braced },",
+        ),
+    )
+}
+
+// The rifle has no `viewmodel`, on which a mode's `view` does nothing.
+#[test]
+fn a_mode_takes_an_idle_pose_for_each_view_on_any_weapon() {
+    let cases = [
+        (
+            r#"{ view: { idle: { clip: "braced", crossfadeMs: 90 } }, body: { idle: { state: "rifle_braced" } } }"#,
+            r#"{ view = { idle = { clip = "braced", crossfadeMs = 90 } }, body = { idle = { state = "rifle_braced" } } }"#,
+            [Some("braced"), Some("rifle_braced")],
+        ),
+        (
+            r#"{ view: { idle: { clip: "braced" } } }"#,
+            r#"{ view = { idle = { clip = "braced" } } }"#,
+            [Some("braced"), None],
+        ),
+        (
+            r#"{ body: { idle: { state: "rifle_braced" } } }"#,
+            r#"{ body = { idle = { state = "rifle_braced" } } }"#,
+            [None, Some("rifle_braced")],
+        ),
+        (
+            "{ view: {}, body: {} }",
+            "{ view = {}, body = {} }",
+            [None; 2],
+        ),
+    ];
+    for (index, (clips_ts, clips_luau, expected)) in cases.into_iter().enumerate() {
+        let (ts, luau) = posed_mods(clips_ts, clips_luau);
+        let label = format!("mode_pose_{index}");
+        let manifests = [
+            built_ts(&label, &[("start-script.ts", ts.as_str())]),
+            built(&label, &[("start-script.luau", luau.as_str())]),
+        ];
+        let [from_ts, from_luau] = manifests.map(|manifest| {
+            let rifle = entity(&manifest.entities, "rifle").weapon.clone().unwrap();
+            rifle.modes[0].clips.clone().expect("the mode has clips")
+        });
+        assert_eq!(from_ts, from_luau, "{label}");
+        let view = from_ts.view.and_then(|view| view.idle);
+        let body = from_ts.body.and_then(|body| body.idle);
+        assert_eq!(view.as_ref().map(|idle| idle.clip.as_str()), expected[0]);
+        assert_eq!(body.as_ref().map(|idle| idle.state.as_str()), expected[1]);
+    }
+}
+
+#[test]
+fn a_modes_pose_rejects_any_other_action_key_or_shape() {
+    for (index, (clips_ts, clips_luau, path)) in [
+        (
+            r#"{ view: { fire: { clip: "fire" } } }"#,
+            r#"{ view = { fire = { clip = "fire" } } }"#,
+            "view.fire",
+        ),
+        (
+            r#"{ body: { reload: { state: "reload" } } }"#,
+            r#"{ body = { reload = { state = "reload" } } }"#,
+            "body.reload",
+        ),
+        (
+            r#"{ feet: { idle: { clip: "braced" } } }"#,
+            r#"{ feet = { idle = { clip = "braced" } } }"#,
+            "feet",
+        ),
+        (
+            r#"{ view: { idle: { state: "braced" } } }"#,
+            r#"{ view = { idle = { state = "braced" } } }"#,
+            "view.idle.state",
+        ),
+        (
+            r#"{ body: { idle: {} } }"#,
+            r#"{ body = { idle = {} } }"#,
+            "body.idle.state",
+        ),
+        (r#"{ view: "braced" }"#, r#"{ view = "braced" }"#, "view"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (ts, luau) = posed_mods(clips_ts, clips_luau);
+        let path = format!("components.weapon.modes[0].clips.{path}`");
+        assert_both_reject(&format!("bad_pose_{index}"), &ts, &luau, &["rifle", &path]);
+    }
+}

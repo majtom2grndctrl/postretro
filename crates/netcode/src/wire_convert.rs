@@ -24,6 +24,10 @@ pub(crate) fn sim_command_to_input(cmd: &SimCommand, client_tick: u32) -> InputC
             pressed: cmd.secondary_button.pressed,
             active: cmd.secondary_button.active,
         },
+        quick_button: WireFireButtonState {
+            pressed: cmd.quick_button.pressed,
+            active: cmd.quick_button.active,
+        },
         activation: postretro_net::wire::WireActivationInput {
             // The press rides the tick it was pressed on; nothing else stamps it.
             attack_mode_press: cmd
@@ -72,6 +76,10 @@ pub(crate) fn input_command_to_sim(input: &InputCommand) -> SimCommand {
         secondary_button: FireButtonState {
             pressed: input.secondary_button.pressed,
             active: input.secondary_button.active,
+        },
+        quick_button: FireButtonState {
+            pressed: input.quick_button.pressed,
+            active: input.quick_button.active,
         },
         activation: activation_input_from_wire(input.activation),
         movement: MovementInput {
@@ -191,6 +199,10 @@ mod tests {
                 pressed: false,
                 active: false,
             },
+            quick_button: FireButtonState {
+                pressed: true,
+                active: true,
+            },
             activation: postretro_foundation::ActivationInput::default(),
             movement: MovementInput {
                 wish_dir: Vec2::new(0.5, -0.75),
@@ -228,6 +240,7 @@ mod tests {
         assert_eq!(a.movement.drop_pressed, b.movement.drop_pressed);
         assert_eq!(a.fire_button.pressed, b.fire_button.pressed);
         assert_eq!(a.fire_button.active, b.fire_button.active);
+        assert_eq!(a.quick_button, b.quick_button);
         assert_eq!(a.reload, b.reload);
         assert_eq!(a.firing_slot, b.firing_slot);
         assert_eq!(a.use_pressed, b.use_pressed);
@@ -356,6 +369,8 @@ fn activation_input_to_wire(
             }),
         cancel: input.cancel.map(token_to_wire),
         attack_mode_press: postretro_foundation::NO_ATTACK_MODE,
+        strike_speed: input.strike.speed_thousandths,
+        strike_index: input.strike.index,
     }
 }
 pub(crate) fn activation_input_from_wire(
@@ -370,18 +385,33 @@ pub(crate) fn activation_input_from_wire(
                 release_tick: r.release_tick,
             }),
         cancel: input.cancel.map(token_from_wire),
+        strike: postretro_foundation::DeclaredStrike {
+            speed_thousandths: input.strike_speed,
+            index: input.strike_index,
+        },
     }
 }
 
 #[cfg(test)]
 mod activation_tests {
     use super::*;
+    use postretro_foundation::ActivationLane;
+
+    // The wire crate knows no lanes, so nothing else ties its tags to them.
+    #[test]
+    fn the_wire_names_the_engines_lanes() {
+        use postretro_net::wire::{MAX_ACTIVATION_LANE, QUICK_ACTIVATION_LANE};
+        assert_eq!(QUICK_ACTIVATION_LANE, ActivationLane::Quick as u8);
+        let last = ActivationLane::from_tag(MAX_ACTIVATION_LANE);
+        assert_eq!(last, ActivationLane::ALL.last().copied());
+    }
+
     #[test]
     fn activation_wire_rejects_unknown_lane_and_mismatched_initiation_tick() {
         let mut input = sim_command_to_input(&super::tests::sample_sim_command(), 4);
         input.activation.initiation = Some(postretro_net::wire::WireActivationToken {
             start_tick: 4,
-            lane: 2,
+            lane: postretro_net::wire::MAX_ACTIVATION_LANE + 1,
         });
         assert!(sanitize_input_command(&input).is_none());
         input.activation.initiation = Some(postretro_net::wire::WireActivationToken {
@@ -395,6 +425,33 @@ mod activation_tests {
             lane: 0,
             ordinal: 16
         }));
+    }
+
+    #[test]
+    fn a_strikes_start_reaches_the_host_with_the_speed_and_index_it_declared() {
+        use postretro_foundation::{ActivationLane, ActivationToken, DeclaredStrike};
+        use postretro_net::wire::{self, ClientMessage};
+
+        for lane in ActivationLane::ALL {
+            for (speed_thousandths, index) in [(1000, 0), (100, 2), (10_000, 15)] {
+                let mut sent = super::tests::sample_sim_command();
+                sent.activation.initiation = Some(ActivationToken {
+                    start_tick: 4,
+                    lane,
+                });
+                sent.activation.strike = DeclaredStrike {
+                    speed_thousandths,
+                    index,
+                };
+                let message = ClientMessage::Input(sim_command_to_input(&sent, 4));
+                let Ok(ClientMessage::Input(received)) = wire::decode(&wire::encode(&message))
+                else {
+                    panic!("a command crosses the codec");
+                };
+                let received = sanitize_input_command(&received).expect("a valid start");
+                assert_eq!(input_command_to_sim(&received).activation, sent.activation);
+            }
+        }
     }
 }
 

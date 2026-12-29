@@ -9,9 +9,9 @@ const TIMINGS: [EquipDurations; 4] = [equip(100, 40), equip(9, 50), equip(0, 300
 
 /// A connected client `App` holding the fixture's admitted pawn, sending over
 /// the fixture's participating transport.
-struct Shipped {
-    app: App,
-    fixture: Fixture,
+pub(in crate::host_activations::conditioned_tests) struct Shipped {
+    pub(in crate::host_activations::conditioned_tests) app: App,
+    pub(in crate::host_activations::conditioned_tests) fixture: Fixture,
 }
 
 impl Shipped {
@@ -19,7 +19,7 @@ impl Shipped {
         Self::over(Fixture::with_slot_timings(TIMINGS, LinkConfig::perfect()))
     }
 
-    fn over(mut fixture: Fixture) -> Self {
+    pub(in crate::host_activations::conditioned_tests) fn over(mut fixture: Fixture) -> Self {
         let spare = netcode::NetEndpoint::from_role(
             &netcode::NetRole::Connect {
                 addr: std::net::SocketAddr::from((Ipv4Addr::LOCALHOST, 1)),
@@ -45,7 +45,7 @@ impl Shipped {
     /// The equip pass and declaration of one connected-client frame tick.
     fn tick(&mut self, tick: u32, select: Option<usize>) {
         let command = select.map_or_else(neutral, selecting);
-        let (accepted, _) = crate::client_weapon::client_equip_tick(
+        let equip = crate::client_weapon::client_equip_tick(
             &self.fixture.local,
             &self.fixture.world,
             &self.fixture.zones,
@@ -56,13 +56,15 @@ impl Shipped {
             0.0,
             DT,
         );
-        if let Some(switch) = accepted {
+        if let Some(switch) = equip.accepted_switch {
             self.app.client_declare_switch(switch, tick);
         }
     }
 
-    /// Every switch declaration the host receives from the app now.
-    fn received(&mut self) -> Vec<wire::ClientSwitchDeclaration> {
+    /// Every Input message the host receives from the app now.
+    pub(in crate::host_activations::conditioned_tests) fn sent(
+        &mut self,
+    ) -> Vec<wire::ClientMessage> {
         let Some(netcode::NetEndpoint::Client { client, .. }) =
             self.app.session.as_mut().unwrap().net_endpoint.as_mut()
         else {
@@ -75,7 +77,15 @@ impl Shipped {
             .server
             .drain_input(CLIENT)
             .iter()
-            .filter_map(|bytes| match wire::decode(bytes).unwrap() {
+            .map(|bytes| wire::decode(bytes).unwrap())
+            .collect()
+    }
+
+    /// Every switch declaration among [`Self::sent`].
+    fn received(&mut self) -> Vec<wire::ClientSwitchDeclaration> {
+        self.sent()
+            .into_iter()
+            .filter_map(|message| match message {
                 wire::ClientMessage::SwitchDeclaration(declaration) => Some(declaration),
                 _ => None,
             })

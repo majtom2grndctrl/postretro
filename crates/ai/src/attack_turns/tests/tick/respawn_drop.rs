@@ -1,7 +1,8 @@
 // The respawn drop on turns, at production cadence: a player respawning
-// while NPCs fight them ends every turn on them (recording its refresh),
-// stops a burst aimed at them, frees the slot, and clears the wait clock, on
-// the respawn tick; noticing them again starts a new wait.
+// while NPCs fight them ends every turn on them but an open swing's and a begun
+// release's (recording its refresh), stops a burst aimed at them, frees the
+// slot, and clears the wait clock, on the respawn tick; noticing them again
+// starts a new wait.
 // See: context/plans/done/E10--ai-tick-scheduling/index.md (Acquiring,
 //      losing and resets; P47)
 //      context/lib/entity_model.md §7c (Attack budget)
@@ -24,7 +25,7 @@ fn asker() -> BehaviorGraphDescriptor {
         "ask",
         vec![("ask", marked(striking("attack"), "attack"))],
         vec![],
-        vec![("attack", contact(1.0, 100_000.0))],
+        vec![("attack", blow(1.0, 60_000.0))],
     )
 }
 
@@ -62,7 +63,7 @@ fn respawn_drop_stops_the_burst_and_frees_turns_slot_and_line_on_the_respawn_tic
     refreshing_limit(&mut runtime, 2);
     let player = spawn_player(&mut reg, player_spot());
     let shooter = spawn_engaged_at(&mut reg, 0, &burst, "strike", player, 0);
-    let holder = spawn_engaged_at(&mut reg, 1, &striker(100_000.0), "strike", player, 0);
+    let holder = spawn_engaged_at(&mut reg, 1, &striker(60_000.0), "strike", player, 0);
     let waiter = spawn_engaged_at(&mut reg, 2, &asker(), "ask", player, 0);
     let shots = tick_with(&mut reg, &mut runtime, &descriptors)
         .projectile_spawns
@@ -113,7 +114,7 @@ fn respawn_drop_requeues_a_waiter_behind_those_already_waiting() {
     let mut runtime = AiRuntime::new();
     refreshing_limit(&mut runtime, 1);
     let player = spawn_player(&mut reg, player_spot());
-    let blocker = spawn_engaged_at(&mut reg, 0, &striker(100_000.0), "strike", player, 0);
+    let blocker = spawn_engaged_at(&mut reg, 0, &striker(60_000.0), "strike", player, 0);
     let waiter = spawn_engaged_at(&mut reg, 1, &asker(), "ask", player, 0);
     tick(&mut reg, &mut runtime);
     assert_eq!(held(&reg, blocker), vec!["attack"]);
@@ -125,7 +126,7 @@ fn respawn_drop_requeues_a_waiter_behind_those_already_waiting() {
     // The respawn; two NPCs engage the new life at once: one takes the
     // player's turn, one waits behind it.
     respawn_in_place(&mut reg, player);
-    let new_holder = spawn_engaged_at(&mut reg, 3, &striker(100_000.0), "strike", player, 1);
+    let new_holder = spawn_engaged_at(&mut reg, 3, &striker(60_000.0), "strike", player, 1);
     let early = spawn_engaged_at(&mut reg, 4, &asker(), "ask", player, 1);
     let respawn_tick = 12;
     tick(&mut reg, &mut runtime);

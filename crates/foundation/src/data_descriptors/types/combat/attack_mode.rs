@@ -7,7 +7,7 @@ use super::projectile_validation::{validate_projectile_descriptor, validate_spla
 use super::{
     AuthoredHandle, ProjectileDescriptor, ResolutionMode, SplashDescriptor, WeaponDescriptor,
 };
-use crate::data_descriptors::{DescriptorError, validate_ascii_identifier};
+use crate::data_descriptors::{AttackModeClips, DescriptorError, validate_ascii_identifier};
 
 /// At most this many modes per weapon, so every mode has an index command.
 pub const MAX_ATTACK_MODES: usize = 10;
@@ -79,6 +79,10 @@ pub struct AttackModeDescriptor {
     /// Splash for this mode's projectile shots; replaces the weapon's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub splash: Option<SplashDescriptor>,
+    /// Presentation only: each peer reads it from its own content, and the tuning
+    /// payload never carries it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clips: Option<AttackModeClips>,
     /// The game-wide interned number of `name`, stamped when the descriptor
     /// installs (`AttackModeNumbers`); 0 until then. Never authored or persisted.
     #[serde(skip)]

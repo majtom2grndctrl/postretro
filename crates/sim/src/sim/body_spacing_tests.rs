@@ -4,7 +4,7 @@
 
 use glam::Vec2;
 use postretro_ai::AiRuntime;
-use postretro_entities::components::health::HealthComponent;
+use postretro_entities::components::health::{HealthComponent, Hitbox};
 use postretro_entities::{HealthDescriptor, Transform};
 use postretro_foundation::{DashParams, LifeStateProfile, enter_life_state};
 
@@ -25,7 +25,7 @@ const NPC_RADIUS: f32 = 0.35;
 const NPC_PRESS_DEPTH: f32 = 0.05 + 0.001;
 const TEAMMATE_PRESS_DEPTH: f32 = 0.1 + 0.001;
 /// Centre of every scene, well inside the 64 m nav graph.
-const MID: Vec2 = Vec2::new(32.0, 32.0);
+pub(super) const MID: Vec2 = Vec2::new(32.0, 32.0);
 
 /// Quads over the floor plane, each with the winding that faces the scene.
 #[derive(Default)]
@@ -93,7 +93,7 @@ impl Scene {
     }
 }
 
-fn open_floor() -> CollisionWorld {
+pub(super) fn open_floor() -> CollisionWorld {
     Scene::default().floor((-500.0, 500.0), 0.0).build()
 }
 
@@ -208,7 +208,7 @@ impl Rig {
     fn tick_with<R: Into<AiTickResult>>(
         &mut self,
         inputs: &[(EntityId, MovementInput)],
-        run_ai: impl FnMut(&mut EntityRegistry, f32, AiTickInputs<'_>, &mut SimAiHost<'_>) -> R,
+        run_ai: impl FnMut(&mut EntityRegistry, f32, AiStep<'_>, &mut SimAiHost<'_>) -> R,
     ) {
         let local = self.registry.borrow().local_player_movement_pawn();
         let mut command = sim_command(false, false);
@@ -775,7 +775,7 @@ fn bodies_that_take_up_no_space_leave_a_walk_untouched() {
     );
 }
 
-// B6. A 2 m attack, at the standoff the reference enemy takes and at one closer
+// B6. A 2 m strike, at the standoff the reference enemy takes and at one closer
 // than the enemy may come.
 #[test]
 fn a_melee_enemy_reaches_a_still_player_and_lands_its_hit() {
@@ -787,6 +787,15 @@ fn a_melee_enemy_reaches_a_still_player_and_lands_its_hit() {
             Vec3::new(MID.x - 5.0, 0.9 + SKIN_DISTANCE, MID.y),
             standoff,
         );
+        let mut body = full_health();
+        body.hitbox = Some(Hitbox {
+            half_extents: Vec3::new(PLAYER_RADIUS, 0.9, PLAYER_RADIUS),
+            offset: Vec3::ZERO,
+        });
+        rig.registry
+            .borrow_mut()
+            .set_component(player, body)
+            .unwrap();
         let stood = rig.at(player);
         let mut ai = AiRuntime::noticing_on_sight();
         for _ in 0..240 {

@@ -10,6 +10,7 @@ use super::Renderer;
 use super::cutout_frame_test_fixtures::{Worn, install, plain};
 use super::cutout_sprite_frame_test::{frame_with_sprites, register_art};
 use super::fluid_reflection_frame_test_fixtures::{FRAME, View, view_from};
+use super::gpu_test_harness::{NamedCase, named_cases};
 use super::see_through_frame_test::glass_renderer;
 use super::see_through_frame_test_fixtures::room;
 
@@ -128,11 +129,32 @@ impl Stage {
     }
 }
 
+/// Every case, on one stage: a case changes only the sprite it draws and how
+/// many pixels a metre holds.
 #[test]
-fn pixel_look_sprite_gains_whole_grid_pixels_of_one_size_as_it_grows() {
+fn pixel_look_keeps_a_sprite_on_its_grid() {
     let Some(mut stage) = Stage::new() else {
         return;
     };
+    let cases: [NamedCase<Stage>; 6] = named_cases![
+        pixel_look_sprite_gains_whole_grid_pixels_of_one_size_as_it_grows,
+        sprite_off_the_grid_scales_and_turns_smoothly_and_only_a_cutout_one_loses_pixels,
+        pixel_look_sprite_turns_by_sixteenths_and_moves_freely,
+        stretched_sprite_trails_its_travel_at_stepped_angles_and_ignores_its_own_turn,
+        fading_pixel_look_sprite_only_loses_whole_pixels_and_keeps_the_rest_at_full_strength,
+        sprite_too_far_to_show_its_grid_dims_where_additive_and_thins_where_cutout,
+    ];
+    for (name, case) in cases {
+        eprintln!("case: {name}");
+        stage
+            .renderer
+            .set_sprite_pixels_per_meter(DEFAULT_PIXELS_PER_METER);
+        case(&mut stage);
+    }
+    stage.renderer.release_level_resources();
+}
+
+fn pixel_look_sprite_gains_whole_grid_pixels_of_one_size_as_it_grows(stage: &mut Stage) {
     for blend in BLENDS {
         for across in [4, 8, 10, 12] {
             let whole = stage.draw(blend, sprite(SOLID, across as f32));
@@ -172,14 +194,11 @@ fn pixel_look_sprite_gains_whole_grid_pixels_of_one_size_as_it_grows() {
         assert_eq!(whole, 16 * 16, "{blend:?}");
         assert!((112..=144).contains(&left), "{blend:?}: {left} of 256");
     }
-    stage.renderer.release_level_resources();
 }
 
-#[test]
-fn sprite_off_the_grid_scales_and_turns_smoothly_and_only_a_cutout_one_loses_pixels() {
-    let Some(mut stage) = Stage::new() else {
-        return;
-    };
+fn sprite_off_the_grid_scales_and_turns_smoothly_and_only_a_cutout_one_loses_pixels(
+    stage: &mut Stage,
+) {
     let smooth = |frame, across, opacity| SpriteInstance {
         opacity,
         pixel_look: false,
@@ -213,14 +232,9 @@ fn sprite_off_the_grid_scales_and_turns_smoothly_and_only_a_cutout_one_loses_pix
         assert_ne!(angles[0], angles[1], "{blend:?}");
         assert_ne!(angles[1], angles[2], "{blend:?}");
     }
-    stage.renderer.release_level_resources();
 }
 
-#[test]
-fn pixel_look_sprite_turns_by_sixteenths_and_moves_freely() {
-    let Some(mut stage) = Stage::new() else {
-        return;
-    };
+fn pixel_look_sprite_turns_by_sixteenths_and_moves_freely(stage: &mut Stage) {
     for blend in BLENDS {
         let mut turned = |degrees: f32| {
             let turned = SpriteInstance {
@@ -251,14 +265,11 @@ fn pixel_look_sprite_turns_by_sixteenths_and_moves_freely() {
         let moved: Vec<_> = upright.lit().iter().map(|&(x, y)| (x + 1, y)).collect();
         assert_eq!(nudged.lit(), moved, "{blend:?}");
     }
-    stage.renderer.release_level_resources();
 }
 
-#[test]
-fn stretched_sprite_trails_its_travel_at_stepped_angles_and_ignores_its_own_turn() {
-    let Some(mut stage) = Stage::new() else {
-        return;
-    };
+fn stretched_sprite_trails_its_travel_at_stepped_angles_and_ignores_its_own_turn(
+    stage: &mut Stage,
+) {
     // `along` grid pixels of travel, `degrees` from straight up.
     let streak = |frame, along: f32, degrees: f32| {
         let way = Vec2::from_angle((90.0 + degrees).to_radians()) * along;
@@ -325,15 +336,12 @@ fn stretched_sprite_trails_its_travel_at_stepped_angles_and_ignores_its_own_turn
             .all(|&(x, y)| (6..10).contains(&x) && (8..10).contains(&y)),
         "{right:?}"
     );
-    stage.renderer.release_level_resources();
 }
 
-#[test]
-fn fading_pixel_look_sprite_only_loses_whole_pixels_and_keeps_the_rest_at_full_strength() {
+fn fading_pixel_look_sprite_only_loses_whole_pixels_and_keeps_the_rest_at_full_strength(
+    stage: &mut Stage,
+) {
     const ACROSS: u32 = 12;
-    let Some(mut stage) = Stage::new() else {
-        return;
-    };
     for blend in BLENDS {
         let mut halves = Vec::new();
         for noise_seed in [0.0, 0.375] {
@@ -376,15 +384,10 @@ fn fading_pixel_look_sprite_only_loses_whole_pixels_and_keeps_the_rest_at_full_s
             "{blend:?}: each seed fades its own way"
         );
     }
-    stage.renderer.release_level_resources();
 }
 
 // Three grid pixels to a screen pixel.
-#[test]
-fn sprite_too_far_to_show_its_grid_dims_where_additive_and_thins_where_cutout() {
-    let Some(mut stage) = Stage::new() else {
-        return;
-    };
+fn sprite_too_far_to_show_its_grid_dims_where_additive_and_thins_where_cutout(stage: &mut Stage) {
     stage
         .renderer
         .set_sprite_pixels_per_meter((CELL * 3) as f32 * DEFAULT_PIXELS_PER_METER);
@@ -411,5 +414,4 @@ fn sprite_too_far_to_show_its_grid_dims_where_additive_and_thins_where_cutout() 
         assert!(left.iter().all(|pixel| before.contains(pixel)));
         before = left;
     }
-    stage.renderer.release_level_resources();
 }

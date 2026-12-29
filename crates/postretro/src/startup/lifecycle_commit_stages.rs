@@ -175,6 +175,10 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         Some("model_bindings"),
         |handles, state| models::bind_models(handles, state),
     ),
+    // The boot pawn already holds its weapons; this times them by their clips.
+    world("strike_timings", None, |handles, _| {
+        models::time_strikes(handles);
+    }),
     world("first_player_bind", None, |handles, state| {
         archetypes::bind_first_player(handles, state);
     }),

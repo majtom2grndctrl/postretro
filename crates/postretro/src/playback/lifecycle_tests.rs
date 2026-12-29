@@ -818,7 +818,12 @@ fn playback_suspends_gameplay_input_from_settling_through_the_route() {
         assert!(gate, "frame {step}: playback captures gameplay");
         let snapshot = crate::gameplay_snapshot_for_capture_state(&mut latch, &held, 1, gate)
             .expect("the sim ticks under playback");
-        assert_eq!(snapshot.axis_value(crate::input::Action::MoveForward), 0.0);
+        assert_eq!(
+            snapshot
+                .for_tick(0)
+                .axis_value(crate::input::Action::MoveForward),
+            0.0
+        );
         frame(&mut run.app, now, true, true);
     }
     assert!(!run.app.playback.captures_gameplay(), "the run ended");

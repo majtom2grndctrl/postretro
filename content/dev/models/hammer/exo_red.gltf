@@ -1,0 +1,156 @@
+{
+  "asset": {
+    "version": "2.0",
+    "generator": "tools/view_to_mount.py"
+  },
+  "scene": 0,
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "mesh": 0,
+      "name": "hammer",
+      "extras": {
+        "mount": {
+          "barrel": [
+            0.09572,
+            0.558967,
+            -0.823646
+          ],
+          "up": [
+            0.690111,
+            0.559037,
+            0.459591
+          ],
+          "euler": [
+            40.002121,
+            -15.740813,
+            39.613235
+          ]
+        }
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "hammer",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1,
+            "TEXCOORD_0": 2
+          },
+          "indices": 3,
+          "material": 0
+        }
+      ]
+    }
+  ],
+  "accessors": [
+    {
+      "bufferView": 0,
+      "componentType": 5126,
+      "count": 3800,
+      "type": "VEC3",
+      "min": [
+        -0.37522807717323303,
+        -0.16354769468307495,
+        -0.17982642352581024
+      ],
+      "max": [
+        0.15229159593582153,
+        0.5263111591339111,
+        0.08746028691530228
+      ]
+    },
+    {
+      "bufferView": 1,
+      "componentType": 5126,
+      "count": 3800,
+      "type": "VEC3"
+    },
+    {
+      "bufferView": 2,
+      "componentType": 5126,
+      "count": 3800,
+      "type": "VEC2"
+    },
+    {
+      "bufferView": 3,
+      "componentType": 5123,
+      "count": 5664,
+      "type": "SCALAR"
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 45600,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 45600,
+      "byteLength": 45600,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 91200,
+      "byteLength": 30400,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 121600,
+      "byteLength": 11328,
+      "target": 34963
+    }
+  ],
+  "buffers": [
+    {
+      "byteLength": 132928,
+      "uri": "exo_red.bin"
+    }
+  ],
+  "materials": [
+    {
+      "name": "Enamel",
+      "extras": {
+        "emissive": 1.6
+      },
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0.45,
+        "roughnessFactor": 0.39
+      }
+    }
+  ],
+  "textures": [
+    {
+      "source": 0,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "uri": "metal.png"
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9728,
+      "minFilter": 9984
+    }
+  ]
+}

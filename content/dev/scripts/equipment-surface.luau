@@ -63,8 +63,9 @@ local equipmentSnipe = P.defineAttack("equipmentSnipe", {
 local equipmentBolt = P.defineAttack("equipmentBolt", {
   weapon = M.equipmentSurfacePlasma,
 })
+local equipmentJabStrike = P.defineStrike("equipmentJabStrike", { arc = 90, reach = 2, damage = 5 })
 local equipmentJab = P.defineAttack("equipmentJab", {
-  damage = 5, maxRange = 2, cooldownMs = 700,
+  strike = equipmentJabStrike, standoffDistance = 1.5, cooldownMs = 700,
 })
 
 local noTarget = P.brain.hasTarget["not"](P.brain.hasTarget)
@@ -107,7 +108,7 @@ M.equipmentSurfaceGrunt = P.defineEntity({
     },
     equipment = { { set = M.rifleKit, weight = 3 }, { set = M.plasmaKit }, { set = M.disarmedKit, weight = 0 } },
     behavior = {
-      initial = "idle", moveSpeed = 3,
+      initial = "idle", moveSpeed = 3, engagementRadius = 1.5,
       candidateFilter = P.candidate.died["not"](P.candidate.died),
       activities = {
         idle = { animation = "idle", motion = "hold" },

@@ -13,6 +13,7 @@ use super::cutout_sprite_frame_test::{CHIP_SIZE, frame_with_sprites};
 use super::fluid_baked_frame_test_fixtures::dynamic_directional;
 use super::fluid_reflection_frame_test_fixtures::{FRAME, View, view_from};
 use super::glossy_overlay_frame_test_fixtures::renderer;
+use super::gpu_test_harness::{NamedCase, named_cases};
 use super::sprite_light_frame_test_fixtures::{BakedLight, DIRECT, Sheet, install};
 
 /// Metres from the eye to the sprite, and from the sprite to a light.
@@ -97,11 +98,29 @@ fn runtime_flat(light: &MapLight) -> f32 {
     }
 }
 
+/// Every case, on one renderer: each installs the whole level it draws.
 #[test]
-fn additive_sprite_glows_between_the_eye_and_a_light_baked_or_runtime() {
+fn direct_light_shapes_a_sprites_glow_and_glint() {
     let Some(mut stage) = Stage::new() else {
         return;
     };
+    let cases: [NamedCase<Stage>; 7] = named_cases![
+        additive_sprite_glows_between_the_eye_and_a_light_baked_or_runtime,
+        directional_glow_follows_the_light_direction_wherever_its_entity_stands,
+        sprite_the_bake_leaves_dark_neither_glows_nor_glints,
+        glow_turns_to_one_animated_light_as_the_other_goes_dark,
+        sdf_shadowed_light_neither_lights_a_sprite_nor_turns_its_glow_or_glint,
+        cutout_glint_follows_the_eye_and_needs_a_normal_map,
+        sprite_color_tints_its_glow_and_glint_and_emissive_adds_to_them,
+    ];
+    for (name, case) in cases {
+        eprintln!("case: {name}");
+        case(&mut stage);
+        stage.renderer.release_level_resources();
+    }
+}
+
+fn additive_sprite_glows_between_the_eye_and_a_light_baked_or_runtime(stage: &mut Stage) {
     for is_dynamic in [false, true] {
         let light = MapLight {
             is_dynamic,
@@ -122,14 +141,9 @@ fn additive_sprite_glows_between_the_eye_and_a_light_baked_or_runtime() {
             }
         }
     }
-    stage.renderer.release_level_resources();
 }
 
-#[test]
-fn directional_glow_follows_the_light_direction_wherever_its_entity_stands() {
-    let Some(mut stage) = Stage::new() else {
-        return;
-    };
+fn directional_glow_follows_the_light_direction_wherever_its_entity_stands(stage: &mut Stage) {
     for is_dynamic in [false, true] {
         for origin in [Vec3::new(-20.0, 3.0, -10.0), Vec3::new(5.0, 0.0, 30.0)] {
             // Shines along -Z, so its light comes from +Z.
@@ -152,15 +166,10 @@ fn directional_glow_follows_the_light_direction_wherever_its_entity_stands() {
             }
         }
     }
-    stage.renderer.release_level_resources();
 }
 
 // The light list still names the light: only the bake knows of the wall.
-#[test]
-fn sprite_the_bake_leaves_dark_neither_glows_nor_glints() {
-    let Some(mut stage) = Stage::new() else {
-        return;
-    };
+fn sprite_the_bake_leaves_dark_neither_glows_nor_glints(stage: &mut Stage) {
     let view = seen_from(Vec3::NEG_Z);
     // Each light is placed where a leak would show most: beyond an additive
     // sprite, on the eye's side of a cutout one.
@@ -188,17 +197,12 @@ fn sprite_the_bake_leaves_dark_neither_glows_nor_glints() {
         let dark = middle(1.0).max_element();
         assert!(dark < 1.0e-3, "{blend:?} behind the wall: {dark}");
     }
-    stage.renderer.release_level_resources();
 }
 
 // Two animated lights stand on opposite sides of the sprite, the first beyond
 // it and the second behind the eye. Each frame's light is divided by how much
 // of it there is, which leaves only where it comes from.
-#[test]
-fn glow_turns_to_one_animated_light_as_the_other_goes_dark() {
-    let Some(mut stage) = Stage::new() else {
-        return;
-    };
+fn glow_turns_to_one_animated_light_as_the_other_goes_dark(stage: &mut Stage) {
     let lights = [(Vec3::Z, 0), (Vec3::NEG_Z, 1)].map(|(side, slot)| MapLight {
         animated_slot: Some(slot),
         ..point(side * LIGHT)
@@ -227,14 +231,9 @@ fn glow_turns_to_one_animated_light_as_the_other_goes_dark() {
         1.0 > behind && behind > behind_alone && (behind_alone / expected - 1.0).abs() < 0.05,
         "toward the one behind the eye: {behind}, {behind_alone}, not {expected}"
     );
-    stage.renderer.release_level_resources();
 }
 
-#[test]
-fn sdf_shadowed_light_neither_lights_a_sprite_nor_turns_its_glow_or_glint() {
-    let Some(mut stage) = Stage::new() else {
-        return;
-    };
+fn sdf_shadowed_light_neither_lights_a_sprite_nor_turns_its_glow_or_glint(stage: &mut Stage) {
     let baked = point(Vec3::NEG_Z * LIGHT);
     let beside = |shadow_type| MapLight {
         intensity: 20.0,
@@ -266,16 +265,11 @@ fn sdf_shadowed_light_neither_lights_a_sprite_nor_turns_its_glow_or_glint() {
     }
     let sdf_alone = drawn(&[beside(ShadowType::Sdf)], BakedLight::NONE);
     assert_eq!(sdf_alone, [[Vec3::ZERO; 2]; 2], "it lights no sprite");
-    stage.renderer.release_level_resources();
 }
 
 // The sheet's normals lean out from its middle column, as a pillar's do, so its
 // highlight stands on the side that faces the light.
-#[test]
-fn cutout_glint_follows_the_eye_and_needs_a_normal_map() {
-    let Some(mut stage) = Stage::new() else {
-        return;
-    };
+fn cutout_glint_follows_the_eye_and_needs_a_normal_map(stage: &mut Stage) {
     let light = [point(Vec3::NEG_Z * LIGHT)];
     let flat = Vec3::splat(DIRECT);
     for sheet in [Sheet::Domed, Sheet::Plain] {
@@ -297,14 +291,9 @@ fn cutout_glint_follows_the_eye_and_needs_a_normal_map() {
             }
         }
     }
-    stage.renderer.release_level_resources();
 }
 
-#[test]
-fn sprite_color_tints_its_glow_and_glint_and_emissive_adds_to_them() {
-    let Some(mut stage) = Stage::new() else {
-        return;
-    };
+fn sprite_color_tints_its_glow_and_glint_and_emissive_adds_to_them(stage: &mut Stage) {
     let color = [1.0, 0.25, 0.0];
     for (blend, light) in [
         (ParticleBlend::Additive, Vec3::Z),
@@ -329,5 +318,4 @@ fn sprite_color_tints_its_glow_and_glint_and_emissive_adds_to_them() {
             assert_near(drawn, expected, &format!("{blend:?}, emissive {emissive}"));
         }
     }
-    stage.renderer.release_level_resources();
 }

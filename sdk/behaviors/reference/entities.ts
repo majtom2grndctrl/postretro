@@ -5,7 +5,15 @@
 //
 // See: context/lib/scripting.md §2
 
-import { brain, candidate, defaultToken, defineAttack, defineEntity, defineStance } from "postretro";
+import {
+  brain,
+  candidate,
+  defaultToken,
+  defineAttack,
+  defineEntity,
+  defineStance,
+  defineStrike,
+} from "postretro";
 import type { EntityTypeDescriptor } from "postretro";
 
 /** Classname for a bare placeholder archetype, with no light and no emitter. */
@@ -22,14 +30,26 @@ export const STANCE_REFERENCE_ENEMY_CLASSNAME = "stance_reference_enemy";
 
 const DETECTION_RANGE = 16;
 const JAB_RANGE = 2;
+// Where the fixture stands to jab: inside its reach, so it never rests just out
+// of it.
+const JAB_STANDOFF = 1.5;
 const POSE_FIXTURE_AGGRO_RANGE = 50;
 const STRIKE_RANGE = 2.5;
+const STRIKE_STANDOFF = 2;
 
-// An attack is a handle its binding names. `draws` names the attack tokens a
-// turn for the jab takes from its target's allowance. `defaultToken` is what
-// an attack without `draws` draws; a mod declares its own with
-// `defineAttackToken`.
-const jab = defineAttack({ draws: [defaultToken], damage: 8, maxRange: JAB_RANGE, cooldownMs: 1200 });
+// A strike is what a swing hits: whoever stands in its arc, within its reach.
+const jabStrike = defineStrike({ arc: 90, reach: JAB_RANGE, damage: 8 });
+
+// An attack is a handle its binding names. It swings its `strike`. `draws` names
+// the attack tokens a turn for the jab takes from its target's allowance.
+// `defaultToken` is what an attack without `draws` draws; a mod declares its own
+// with `defineAttackToken`.
+const jab = defineAttack({
+  draws: [defaultToken],
+  strike: jabStrike,
+  standoffDistance: JAB_STANDOFF,
+  cooldownMs: 1200,
+});
 
 /**
  * A deliberately minimal AI fixture for E21 pose-modifier verification. Its
@@ -62,7 +82,7 @@ export const poseFixtureEnemyEntity: EntityTypeDescriptor = defineEntity({
       initial: "idle",
       moveSpeed: 3,
       // No `attacks` list: the behavior has the attacks its activities fire.
-      engagementRadius: JAB_RANGE,
+      engagementRadius: JAB_STANDOFF,
       candidateFilter: candidate.died.not().and(
         candidate.distance.le(POSE_FIXTURE_AGGRO_RANGE),
       ),
@@ -108,16 +128,16 @@ const guard = defineStance({
   animation: "guard",
   breakOn: { damage: 20, to: "flinch" }, // enough damage in the pose makes it flinch
 });
+const chopStrike = defineStrike({ arc: 60, reach: STRIKE_RANGE, damage: 8 });
+const thrustStrike = defineStrike({ arc: 30, reach: STRIKE_RANGE, damage: 12 });
 const chop = defineAttack({
-  damage: 8,
-  maxRange: STRIKE_RANGE,
+  strike: chopStrike,
   cooldownMs: 1200,
   beginningStance: guard,
   release: { animation: "chop" }, // fires at the clip's `hit`, or on entry without one
 });
 const thrust = defineAttack({
-  damage: 12,
-  maxRange: STRIKE_RANGE,
+  strike: thrustStrike,
   cooldownMs: 2000,
   beginningStance: guard,
   release: { animation: "thrust" },
@@ -155,6 +175,7 @@ export const stanceReferenceEnemyEntity: EntityTypeDescriptor = defineEntity({
     behavior: {
       initial: "idle",
       moveSpeed: 3,
+      engagementRadius: STRIKE_STANDOFF,
       // Exhaustive when present: only these attacks exist. Omitted, the
       // behavior has the attacks its rows, actions and marks reference.
       attacks: [chop, thrust],

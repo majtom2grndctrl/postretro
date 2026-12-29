@@ -4,6 +4,7 @@
 // only: every pull the fire gate passes is predicted and declared as a fire.
 // See: context/lib/networking.md §Combat authority: FIRE vs HIT
 
+use postretro_entities::components::inventory::QUICK_MELEE_SLOT;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_foundation::ReloadStyle;
 
@@ -44,9 +45,62 @@ pub struct ReplicatedWeaponProjection {
     pub cell: Option<SlotSample<Option<f32>>>,
     /// `player.cellCapacity`, with the same absence as [`Self::cell`].
     pub cell_capacity: Option<SlotSample<Option<f32>>>,
+    /// The quick-melee weapon for the hand its host sees, which every snapshot
+    /// carries whole and apart from the active slot's values; `None` for a hand with
+    /// none.
+    pub quick_melee: Option<QuickMeleeProjection>,
+}
+
+/// The host's copy of one of this client's own quick-melee weapons.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct QuickMeleeProjection {
+    /// Which one: the host instance its tuning row names. Host and client switch
+    /// guns a round trip apart, and one weapon's state is not another's.
+    pub instance: u32,
+    pub cooldown_ms: f32,
+    pub overheated: bool,
+    pub cell: Option<f32>,
 }
 
 impl ReplicatedWeaponProjection {
+    /// The projection that `weapon`, a quick-melee weapon, reads for its own pulls: its
+    /// values, under its firing slot. Empty when the host last spoke of another.
+    pub fn of_quick_melee(&self, weapon: &WeaponComponent) -> Self {
+        let Some(quick) = self.quick_melee_of(weapon) else {
+            return Self::default();
+        };
+        let slot = QUICK_MELEE_SLOT;
+        Self {
+            cooldown: Some(SlotSample {
+                slot,
+                value: quick.cooldown_ms,
+            }),
+            overheated: Some(SlotSample {
+                slot,
+                value: quick.overheated,
+            }),
+            cell: Some(SlotSample {
+                slot,
+                value: quick.cell,
+            }),
+            ..Self::default()
+        }
+    }
+
+    /// What the host last said of `weapon`, a quick-melee weapon, if it was the one
+    /// spoken of.
+    pub fn quick_melee_of(&self, weapon: &WeaponComponent) -> Option<QuickMeleeProjection> {
+        self.quick_melee
+            .filter(|quick| weapon.host_instance == Some(quick.instance))
+    }
+
+    /// Whether the host runs a reload of the weapon in `slot`, as far as this
+    /// client has heard. A flag held at full progress is a reload just done.
+    pub fn reloads(&self, slot: usize) -> bool {
+        sample_for_slot(self.reload_active, slot) == Some(true)
+            && sample_for_slot(self.reload_progress, slot).is_some_and(|progress| progress < 1.0)
+    }
+
     /// Take every value `fresh` carries and keep the rest. A fresh absence is
     /// carried: it replaces the held count.
     pub fn merge(&mut self, fresh: &Self) {
@@ -531,6 +585,7 @@ mod tests {
         crate::weapon::activation_prediction::advance_predicted_weapon_tick(
             weapon,
             crate::weapon::execution::ActivationCommand {
+                quick: Default::default(),
                 tick: 1,
                 pawn: 0,
                 real_command: true,

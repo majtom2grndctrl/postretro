@@ -289,7 +289,7 @@ export type EntityCommonComponents = {
   inventory: InventoryDescriptor?,
   --- Weapon tuning preset. Weapon archetypes are instantiated as wieldable entities when named by `components.inventory.loadout`.
   weapon: WeaponDescriptor?,
-  --- How fast this player or NPC switches and reloads whatever weapon it wields. Valid only beside `movement` or `behavior`; omit for the weapon's authored durations.
+  --- How fast this player or NPC switches, reloads and swings whatever weapon it wields. Valid only beside `movement` or `behavior`; omit for the weapon's authored durations.
   weaponSpeed: WeaponSpeedDescriptor?,
   --- First-person arms this player shows while the weapon in hand has a grip socket. Valid only beside `movement`.
   arms: ArmsDescriptor?,
@@ -330,7 +330,12 @@ export type EntityTypeComponents = EntityCommonComponents & { behavior: Behavior
 export type InventoryDescriptor = {
   --- Ordered references returned by `defineEntity` for descriptors declaring a weapon block. Omission is an empty loadout.
   loadout: {WeaponEntityDescriptor}?,
+  --- This player's own quick melee, which the `quick_melee` command swings unless the weapon in hand names another: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Defaults to the SDK's `fists`. It takes no slot, so no switch, drop or pickup reaches it, and it always runs its default mode. The command has no engine default input: bind `quick_melee` in the mod's `input` block.
+  quickMelee: QuickMeleeChoice?,
 }
+
+--- A melee weapon's `defineEntity` value, or `false` for no quick melee.
+export type QuickMeleeChoice = WeaponEntityDescriptor | false
 
 --- Valid values: `press`, `hold`.
 export type ActivationTrigger =
@@ -346,12 +351,14 @@ export type TouchMode =
   --- Require an explicit use press while overlapping before touch policy can take the item.
   | "press"
 
---- Valid values: `hitscan`, `projectile`.
+--- Valid values: `hitscan`, `projectile`, `melee`.
 export type ResolutionMode =
   --- Resolve instantly against the world collision ray: surfaces that stop shots, on static geometry and on movers at their current pose.
   "hitscan"
   --- Launch a straight-line projectile that resolves contact on a later simulation pass. Without `splash`, contact applies one direct hit; with `splash`, contact anchors radial damage and applies no separate direct hit.
   | "projectile"
+  --- Swing strikes from `defineStrike`. Every action the weapon and its modes hold lists strikes in place of shots, and the weapon takes no spread, bloom, `projectile`, `splash` or `muzzleOffset`, and no `pelletCount` above 1.
+  | "melee"
 
 --- Settings for a projectile that travels in a straight line and hits later. This block is required when the weapon's `resolution` is `projectile`; it controls the projectile itself, not map placement.
 export type ProjectileDescriptor = {
@@ -371,8 +378,10 @@ export type ProjectileDescriptor = {
 export type KnockbackDescriptor = {
   --- Added speed in metres/sec. Must be finite in 0..=1000; 0 disables push.
   speed: number,
-  --- Blend hit travel direction toward world up before normalization. Defaults to 0; finite in 0..=1. A zero or cancelled direction falls back to up.
+  --- Blend hit travel direction toward world up before normalization. Defaults to 0; finite in 0..=1. A zero or cancelled direction falls back to up. Never beside `direction`.
   upwardBias: number?,
+  --- Which way to push, relative to where the attacker faces. Defaults to the shot's travel direction, or straight away from the wielder for a strike. Never beside `upwardBias`.
+  direction: KnockbackDirection?,
 }
 
 --- Radial push using the blast radius and occlusion, independently of damage and selfDamage.
@@ -611,6 +620,18 @@ export type ViewmodelVaultShares = {
   easeOut: number?,
 }
 
+--- The pose the weapon in hand goes to while a quick-melee weapon swings, and the shares of the swing it dips and returns over. It is back up as the swing ends. With neither `positionFromCenter` nor `rotation`, it goes to the weapon's own `lowered` pose. Each ramp lasts at least 0.1 s, up to half the swing.
+export type ViewmodelQuickMelee = {
+  --- Optional offset from the weapon's placement, in metres along the camera's axes. Omit fields for 0.
+  positionFromCenter: ViewmodelMotionOffset?,
+  --- Optional turn about the weapon's own origin, in degrees. Omit fields for 0.
+  rotation: ViewmodelMotionRotation?,
+  --- Share of the swing the weapon dips over. Range: [0, 0.5]; defaults to 0.3.
+  easeIn: number?,
+  --- Share of the swing the weapon returns over. Range: [0, 0.5]; defaults to 0.4.
+  easeOut: number?,
+}
+
 --- How far the weapon trails the player's look, swinging about the camera.
 export type ViewmodelLookLag = {
   --- Largest sideways trail in degrees. Range: [0, 90]; defaults to 0.
@@ -659,6 +680,9 @@ export type ViewmodelLoweredGroup = ViewmodelMotionPose | false
 --- The vault shares, or `false` to keep the weapon up through a vault.
 export type ViewmodelVaultGroup = ViewmodelVaultShares | false
 
+--- The quick-melee dip, or `false` to keep the weapon where it is.
+export type ViewmodelQuickMeleeGroup = ViewmodelQuickMelee | false
+
 --- Look lag, or `false` for none.
 export type ViewmodelLookLagGroup = ViewmodelLookLag | false
 
@@ -671,12 +695,14 @@ export type ViewmodelReloadDipGroup = ViewmodelReloadDip | false
 --- Idle drift, or `false` for none.
 export type ViewmodelIdleDriftGroup = ViewmodelIdleDrift | false
 
---- How the first-person weapon moves, built with `defineViewmodelMotion`. Every group is optional and resolves on its own, replacing the next tier's group whole: per-instance (future) > weapon `viewmodelMotion` > character (future) > mod `defaultViewmodelMotion` > engine. Omit a group to inherit it; set it to `false` to turn its motion off. The engine lowers the weapon on a switch, and on a vault that blocks fire, and leaves every other group off. Presentation only: no group changes when a weapon may fire. Unknown keys reject content at every level.
+--- How the first-person weapon moves, built with `defineViewmodelMotion`. Every group is optional and resolves on its own, replacing the next tier's group whole: per-instance (future) > weapon `viewmodelMotion` > character (future) > mod `defaultViewmodelMotion` > engine. Omit a group to inherit it; set it to `false` to turn its motion off. The engine lowers the weapon on a switch, on a vault that blocks fire and beside a quick-melee swing, and leaves every other group off. Presentation only: no group changes when a weapon may fire. Unknown keys reject content at every level.
 export type ViewmodelMotionDescriptor = {
   --- The fully lowered pose, reached over the switch's own lower and raise times (`lowerMs` and `raiseMs` divided by the wielder's switch speed) and over the `vault` shares on a vault that blocks fire. The engine default drops the weapon 0.5 m and pitches it -15 degrees. The model swaps while fully lowered, so the pose must take the weapon out of view.
   lowered: ViewmodelLoweredGroup?,
   --- How a vault that blocks fire times the lower. A vault with `allowFire` true never lowers the weapon. `false` keeps the weapon up through a vault; fire stays blocked.
   vault: ViewmodelVaultGroup?,
+  --- How this weapon, in hand, makes way for the quick-melee weapon drawn beside it. On in every mod: with no pose of its own it goes to `lowered`. `false` keeps the weapon where it is, as for an off-hand knife beside a pistol. Read from the weapon in hand, never from the one that swings. When the quick-melee weapon has no viewmodel, or has this weapon's own and no clip in it for the strike, this weapon moves only to a pose set here, which shows the blow in place of `fireKick`. A clip in this weapon's own viewmodel moves it alone.
+  quickMelee: ViewmodelQuickMeleeGroup?,
   --- How far the weapon trails the player's look. Off unless a tier sets it.
   lookLag: ViewmodelLookLagGroup?,
   --- A kick per accepted shot. Off unless a tier sets it.
@@ -723,9 +749,9 @@ export type BodyClipEntry = {
 
 --- First-person clips by weapon action. An action with no entry keeps the motion layer's procedural stand-in.
 export type WeaponViewClips = {
-  --- Loops at its own rate while no other entry plays, charging included. It also keeps playing through an action with no entry.
+  --- Loops at its own rate while no other entry plays, and through a charge that names no clip of its own. It also keeps playing through an action with no entry.
   idle: ViewClipEntry?,
-  --- Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it.
+  --- Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it. A strike never plays it: a strike shows its own `view` and `body`.
   fire: ViewClipEntry?,
   --- Stretches to the reload's length, so the reload ends the clip. A per-shell reload plays it once per shell.
   reload: ViewClipEntry?,
@@ -737,9 +763,9 @@ export type WeaponViewClips = {
 
 --- Body states by weapon action, played over the wielder's locomotion on player pawns only.
 export type WeaponBodyClips = {
-  --- Loops at its own rate while no other entry plays, charging included. It also keeps playing through an action with no entry.
+  --- Loops at its own rate while no other entry plays, and through a charge that names no clip of its own. It also keeps playing through an action with no entry.
   idle: BodyClipEntry?,
-  --- Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it.
+  --- Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it. A strike never plays it: a strike shows its own `view` and `body`.
   fire: BodyClipEntry?,
   --- Stretches to the reload's length, so the reload ends the clip. A per-shell reload plays it once per shell.
   reload: BodyClipEntry?,
@@ -763,6 +789,65 @@ export type ArmsDescriptor = {
   model: string,
   --- Where the arms sit before the offsets the weapon in hand takes. Position uses metres from screen center and rotation uses degrees. Omit it to put the model's origin at the eye; no weapon or mod default placement applies. An edit applies at once on hot reload.
   placement: WeaponPlacementDescriptor?,
+}
+
+--- One swing of a melee weapon, or of an enemy's `strike` attack, declared with `defineStrike`. Only `arc` is required; the weapon supplies the rest. An attack's strike has no weapon, so it also needs `reach` and `damage`. Times count from the start of the swing, in whole milliseconds at an attack speed of 1. Unknown keys are rejected.
+export type StrikeOptions = {
+  --- Full angle of the swing in degrees, half to each side of where the wielder faces. Above 0, at most 360. Required.
+  arc: number,
+  --- How far the swing hits, in metres from the wielder's body. Above 0. Defaults to the weapon's `range`.
+  reach: number?,
+  --- Damage to each entity the swing hits. At least 0. Defaults to the weapon's `damage`.
+  damage: number?,
+  --- Damage type of the swing, a handle `defineMod({ damageTypes })` registers. Defaults to the weapon's.
+  damageType: DamageType?,
+  --- Length of the swing in milliseconds, 0 to 60000. A `hit` span on the `view` clip sets it instead, to the length of the clip. Defaults to the end of `window`; with no `window`, to the length of the `view` clip, else 0.
+  swingMs: number?,
+  --- When the swing hits. It hits each entity at most once, and must end within `swingMs`. A `hit` span on the `view` clip sets it instead. Defaults to the moment the swing starts.
+  window: StrikeSpan?,
+  --- When another press starts the next strike of the action. It must not start before `window` ends. Required on every strike but the last; the last strike ignores it.
+  chain: StrikeSpan?,
+  --- Push on each entity hit, replacing the weapon's `knockback` whole. Defaults to the weapon's.
+  knockback: KnockbackDescriptor?,
+  --- Multipliers for this strike, each defaulting to 1.
+  scale: StrikeScale?,
+  --- First-person clip of the swing. An event named `hit` with an `end` on the clip sets `swingMs` and `window`. Without one those numbers time the swing, and with neither number it lasts its clip.
+  view: ViewClipEntry?,
+  --- Body state of the swing, on player pawns only.
+  body: BodyClipEntry?,
+}
+
+--- Part of a swing, in whole milliseconds from its start. Both are required, from 0 to 60000, and `endMs` must not be less than `startMs`.
+export type StrikeSpan = {
+  --- Start of the span.
+  startMs: number,
+  --- End of the span.
+  endMs: number,
+}
+
+--- Multipliers for one strike, each defaulting to 1. Each is a number or a Number expression that reads only `activation.charge`.
+export type StrikeScale = {
+  --- Damage multiplier. 0 to 64.
+  damage: NumberValue?,
+  --- Reach multiplier. Above 0, at most 64.
+  reach: NumberValue?,
+  --- Knockback speed multiplier. 0 to 64.
+  knockbackSpeed: NumberValue?,
+  --- Ammo, heat or cell cost multiplier. Above 0, at most 64; ammo costs round up.
+  resourceCost: NumberValue?,
+}
+
+--- What an action runs: shots and waits, or strikes on a weapon whose `resolution` is `melee`. One action never holds both.
+export type WeaponSteps = {ActivationStepDescriptor | Strike}
+
+--- Which way a hit pushes, relative to where the attacker faces. Only the direction counts, not the length. Each axis defaults to 0, and at least one must not be 0.
+export type KnockbackDirection = {
+  --- Toward the attacker's right. Negative pushes left.
+  right: number?,
+  --- Straight up. Negative pushes down.
+  up: number?,
+  --- The way the attacker faces, level with the ground. Negative pulls toward the attacker.
+  forward: number?,
 }
 
 --- One glow brightness and tint. Unknown keys reject content.
@@ -912,12 +997,18 @@ export type ActivationCharge = {
   fullMs: number,
   --- Optional map of what may cut the charge short before its shot fires. Omitted sources interrupt it.
   interruptedBy: ChargeInterrupts?,
+  --- First-person wind-up: a clip of the weapon's `viewmodel`, stretched to `fullMs`. It holds its last frame until the charge is released or ends; then the strike's or shot's own clip fades in. Omitted, a charging weapon shows its `idle`. A weapon's own action requires `viewmodel` for it; a mode's does not.
+  view: ViewClipEntry?,
+  --- The same wind-up on a player's body, for other players: a state of the wielder's `mesh.animations`.
+  body: BodyClipEntry?,
 }
 
---- What may cancel a charge that is still charging, keyed by interrupt source. Every key is optional and defaults to true; unknown keys reject content. Only `vault` exists today; more sources (taking damage, NPC interactions) will join this map. Once the charged shot fires, normal rules apply.
+--- What may cancel a charge that is still charging, keyed by interrupt source. Every key is optional and defaults to true; unknown keys reject content. More sources (taking damage, NPC interactions) will join this map. Once the charged shot fires, normal rules apply.
 export type ChargeInterrupts = {
   --- Whether a climb with `movement.vault.allowFire` off cancels the charge. Defaults to true. False keeps it charging through the climb; a release made during the climb fires on the first tick after it, unless the trigger is pressed again first. Death, switching and dropping still cancel it.
   vault: boolean?,
+  --- Whether the wielder's quick melee cancels the charge and swings. Defaults to true. False keeps the charge and spends the quick-melee press.
+  quickMelee: boolean?,
 }
 
 --- Action-specific fire and impact sound keys, at most 256 UTF-8 bytes each. Each authored field overrides its weapon default; omission inherits that default. Uses the originating action for delayed impacts.
@@ -973,15 +1064,15 @@ export type ActivationStepDescriptor =
   --- A positive fixed-tick delay in milliseconds.
   | (ActivationWaitStep & { kind: "wait" })
 
---- Bounded primary or secondary action data. At most 64 steps and 16 shots; first/last steps are shots and every pair of shots has a positive wait. One execution owns the weapon; actions share resources and recovery. No callback or runtime repetition is retained.
+--- Bounded primary or secondary action data. A shot action has at most 64 steps and 16 shots; its first/last steps are shots and every pair of shots has a positive wait. A melee action has 1 to 16 strikes; each press runs one. One execution owns the weapon; actions share resources and recovery. No callback or runtime repetition is retained.
 export type WeaponActivationDescriptor = {
   --- Press starts once per fresh edge; hold restarts after execution and recovery while held. Charge requires press.
   trigger: ActivationTrigger,
-  --- Shared start-gate recovery after each accepted shot, in finite milliseconds [0, 60000]. Zero is allowed; remaining recovery survives completion/cancellation.
+  --- Shared start-gate recovery after each accepted shot or strike, in finite milliseconds [0, 60000]. Zero is allowed; remaining recovery survives completion/cancellation.
   recoveryMs: number,
-  --- Closed shot/wait program: at most 64 steps, 16 shots, first and last shots, positive waits between shots, and at most 60 seconds of quantized waits.
-  steps: {ActivationStepDescriptor},
-  --- Optional charge timing for press only. minMs may be 0 and must be <= fullMs; fullMs is positive and <= 60000.
+  --- Strike handles from `defineStrike`, 1 to 16, on a melee weapon; more than one is a combo. On any other weapon, a closed shot/wait program: at most 64 steps, 16 shots, first and last shots, positive waits between shots, and at most 60 seconds of quantized waits.
+  steps: WeaponSteps,
+  --- Optional charge timing and wind-up clips, for press only. minMs may be 0 and must be <= fullMs; fullMs is positive and <= 60000.
   charge: ActivationCharge?,
   --- Optional per-action fire/impact overrides of weapon defaults.
   sounds: ActivationSounds?,
@@ -991,13 +1082,13 @@ export type WeaponActivationDescriptor = {
 
 --- Authored weapon component preset. Descriptor-owned tuning data; maps do not override these params. Spawn-time player equip materializes a separate wieldable instance entity from this descriptor.
 export type WeaponDescriptor = {
-  --- Optional direct-hit push. Applies per hitscan pellet or projectile entity contact, independently of damage. Composes with splash.knockback when both are authored.
+  --- Optional direct-hit push. Applies per hitscan pellet, projectile entity contact or entity a strike hits, independently of damage. Composes with splash.knockback when both are authored.
   knockback: KnockbackDescriptor?,
-  --- Base weapon damage. Hitscan shells apply it per pellet; direct projectiles apply it on contact; splash applies it at the blast center before distance falloff. Must be finite and ≥ 0.
+  --- Base weapon damage. Hitscan shells apply it per pellet; direct projectiles apply it on contact; splash applies it at the blast center before distance falloff; a strike applies it to each entity it hits unless it sets its own. Must be finite and ≥ 0.
   damage: number,
   --- Optional damage type this weapon deals, a handle `defineMod({ damageTypes })` registers. Omit to deal the mod's `defaultDamageType`. Applies to every direct hit and splash.
   damageType: DamageType?,
-  --- Pellets resolved per hitscan shell. Range: 1..=32; defaults to 1. Projectile weapons require exactly 1.
+  --- Pellets resolved per hitscan shell. Range: 1..=32; defaults to 1. Projectile and melee weapons require exactly 1.
   pelletCount: number?,
   --- Uniform-cone half-angle in degrees for each shell's pellets. Range: 0..=45; defaults to 0 (exact aim axis).
   spreadDegrees: number?,
@@ -1013,17 +1104,17 @@ export type WeaponDescriptor = {
   movementSpreadDegrees: number?,
   --- Upward tilt applied to the hitscan spread cone axis. Range: 0..=1; defaults to 0 (no tilt).
   spreadVerticalBias: number?,
-  --- Maximum hitscan distance in metres, or the second travel cap for a projectile. Must be finite and > 0.
+  --- Maximum hitscan distance in metres, the second travel cap for a projectile, or the reach of a strike that sets none. Must be finite and > 0.
   range: number,
-  --- Required primary action. Press/hold trigger, recovery, and bounded shot/wait steps; use activation.shot() and activation.wait().
+  --- Required primary action. Press/hold trigger, recovery, and bounded shot/wait steps from activation.shot() and activation.wait(), or strikes from `defineStrike` on a melee weapon.
   primary: WeaponActivationDescriptor,
   --- Optional alternate-fire action using the same weapon tuning, resource storage, and recovery, or an alt-fire route from `attackMode.cycle()` or `attackMode.select(mode)` that changes the weapon's mode instead. Secondary wins simultaneous fresh starts; both wait until the current execution finishes. A route acts only on a weapon listing two or more modes; a `select` route names a listed mode.
   secondary: WeaponSecondary?,
-  --- Shot resolution mode. `projectile` requires the descriptor-owned `projectile` block.
+  --- How the weapon's actions hit. `projectile` requires the descriptor-owned `projectile` block; `melee` takes strikes.
   resolution: ResolutionMode,
-  --- Required exactly when `resolution` is `projectile`; omit for hitscan. Projectile tuning is descriptor-owned and never an FGD KVP.
+  --- Required exactly when `resolution` is `projectile`; omit for hitscan and melee. Projectile tuning is descriptor-owned and never an FGD KVP.
   projectile: ProjectileDescriptor?,
-  --- Optional radial damage applied at projectile impact. It is a peer of `projectile`, not projectile travel tuning, and must be omitted for hitscan weapons; `radius` must be finite and greater than 0.
+  --- Optional radial damage applied at projectile impact. It is a peer of `projectile`, not projectile travel tuning, and must be omitted for hitscan and melee weapons; `radius` must be finite and greater than 0.
   splash: SplashDescriptor?,
   --- Optional combat attribution source id for this weapon. Must be non-empty ASCII, at most 64 bytes, and use only [A-Za-z0-9_.:-]. Omit to use the resolved canonical weapon name at spawn.
   creditSource: string?,
@@ -1055,6 +1146,8 @@ export type WeaponDescriptor = {
   defaultMode: AttackMode?,
   --- Optional hold on new starts after a selection changes this weapon's mode, in whole milliseconds, beside recovery. Range: 0..=60000; defaults to 0.
   modeSwitchMs: number?,
+  --- What the `quick_melee` command swings while a player holds this weapon, in place of the player's own `inventory.quickMelee`: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Omitted, the player's own swings. Any weapon may name one, and weapons that name the same one share its recovery, heat and cell. Not read on a weapon while it swings as quick melee, nor by an NPC.
+  quickMelee: QuickMeleeChoice?,
   --- What this weapon's shots do to the effect their target throws: `add` throws one beside it, `replace` one instead of it. Applies to contacts the weapon makes. Optional; omitted, each target throws its own. Presentation only: each peer reads it from its own content.
   impact: WeaponImpact?,
 }
@@ -1134,6 +1227,8 @@ export type WeaponSpeedDescriptor = {
   switch: NumberValue?,
   --- Reload speed: scales the weapon's `reloadMs`. Defaults to 1. An NPC never reloads, so authoring it beside `behavior` without `movement` warns once per load.
   reload: NumberValue?,
+  --- Attack speed of a melee weapon: scales a strike's `swingMs`, `window` and `chain`, and the recovery after it. A strike keeps the speed it started at. Defaults to 1. A weapon that shoots ignores it.
+  attack: NumberValue?,
 }
 
 --- What a behavior activity does with the enemy's movement. Closed vocabulary: the engine owns steering; the activity picks the mode. Valid values: `chaseTarget`, `moveToAnchor`, `moveToLastKnown`, `patrol`, `hold`, `freeze`, `strafe`, `reposition`, `leap`.
@@ -1172,11 +1267,11 @@ export type RepositionParams = {
   minTravel: number?,
 }
 
---- An attack handle or a carried weapon to wield. `attack` is an attack handle; the behavior has every attack its actions, marks and rows reference, unless its `attacks` list says otherwise. `wield` is a carried weapon to switch to; it belongs only to an activity's own action and never implies a turn, and it defaults to the `swap` clip event (a silent timer fallback when the clip has none). `at` names a clip event, matching `[A-Za-z_][A-Za-z0-9_]*`; a selector row's `at` rejects at load. On an attack, the attack fires on the tick the activity's clip reaches the event, once per entry, instead of on entry, and `at` implies its turn mark. On a `wield`, the switch still starts on entry and `at` names the clip event that swaps the hand.
-export type ActionVerb = { attack: Attack, wield: nil?, at: string? } | { wield: WeaponEntityDescriptor, attack: nil?, at: string? }
+--- An attack handle or a carried weapon to wield. `attack` is an attack handle; the behavior has every attack its actions, marks and rows reference, unless its `attacks` list says otherwise. `wield` is a carried weapon to switch to; it belongs only to an activity's own action and never implies a turn, and it defaults to the `swap` clip event (a silent timer fallback when the clip has none). `at` names a clip event, matching `[A-Za-z_][A-Za-z0-9_]*`; a selector row's `at` rejects at load. On an attack, `at` takes one event or a list of them, the attack fires on the tick the activity's clip reaches each, once per entry, instead of on entry, and `at` implies its turn mark. On a `wield`, the switch still starts on entry and `at` names the clip event that swaps the hand.
+export type ActionVerb = { attack: Attack, wield: nil?, at: (string | {string})? } | { wield: WeaponEntityDescriptor, attack: nil?, at: string? }
 
---- An enemy attack's engine fields, declared with `defineAttack`. A contact attack supplies all three inline combat stats and may name a `damageType` handle. A weapon attack takes the weapon's `defineEntity` value as `weapon`, never its name, and must omit those stats; its effective combat stats resolve later from that descriptor. Its optional `mode`, an attack-mode handle the weapon lists, is the mode it fires; omitted, the weapon's default mode. Positioning fields are valid on either shape. A contact attack's optional `queueRange` (finite, at least `maxRange`, default `maxRange`) is how far out a row into it waits in line and requests its turn; `maxRange` stays how far it hits, and its combat slot (`engagementRadius`, `standoffDistance`) still defaults from `maxRange`. Optional `sound` is a sound key played at the enemy when the attack fires; a weapon attack also plays the weapon's own sounds. Optional `draws` lists the attack tokens the attack draws, each a token handle (cost 1) or the token's `with({ cost })` (`melee.with(...)` in TypeScript, `melee:with(...)` in Luau); omitted, it draws `defaultToken`, and `[]` opts out of the attack budget. At most 8 tokens, each drawn once.
-export type AttackParams = { weapon: never?, mode: never?, damage: number, damageType: DamageType?, maxRange: number, queueRange: number?, cooldownMs: number, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? } | { weapon: WeaponEntityDescriptor, mode: AttackMode?, damage: never?, damageType: never?, maxRange: never?, queueRange: never?, cooldownMs: never?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? }
+--- An enemy attack's engine fields, declared with `defineAttack`, in one of two forms. A strike attack hits with the enemy's body: `strike` takes a handle from `defineStrike`, which must set `reach` and `damage`, and `cooldownMs` is required, whole milliseconds, 0 or more. Everyone the swing reaches is hit, and a target too far above or below is out of reach. The swing reads no `view`, `body`, `swingMs` or `chain`, since `release` animates it and the behavior's rows chain its attacks. A weapon attack takes the weapon's `defineEntity` value as `weapon`, never its name, and an optional `mode`, an attack-mode handle the weapon lists; omitted, it uses the weapon's default mode. With a projectile weapon it shoots; with a melee weapon it swings the first strike of the weapon's primary action. Optional `queueRange` is how far out a row into the attack waits in line and requests its turn: at least the reach, measured in height too for a strike or a melee weapon; omitted, it is the reach. A weapon that shoots takes none. `engagementRadius` and `standoffDistance` default from the reach. Optional `sound` is a sound key played at the enemy when the attack fires; a weapon attack also plays the weapon's own sounds. Optional `draws` lists the attack tokens the attack draws, each a token handle (cost 1) or the token's `with({ cost })` (`melee.with(...)` in TypeScript, `melee:with(...)` in Luau); omitted, it draws `defaultToken`, and `[]` opts out of the attack budget. At most 8 tokens, each drawn once.
+export type AttackParams = { strike: Strike, cooldownMs: number, weapon: never?, mode: never?, queueRange: number?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? } | { strike: never?, weapon: WeaponEntityDescriptor, mode: AttackMode?, queueRange: number?, cooldownMs: never?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? }
 
 --- How a patrol route continues when it reaches an endpoint. Valid values: `loop`, `pingPong`.
 export type PatrolMode =
@@ -1327,7 +1422,7 @@ export type NpcMovementDescriptor = {
   slopes: SlopesDescriptor?,
   --- Optional impulse response. Omit for default scale 1, groundDrag 8, airDrag 0, control 1.
   knockback: KnockbackResponse?,
-  --- Optional metres; finite and > 0. How far this character's head and chest reach from its centre while it stands and moves. Teammates stop at least 0.3 m past the longer reach of the two, and a player and an NPC at least 0.3 m past the NPC's, never closer than their capsules touch. Set it for a hunched or bulky model, or a player can press into its face. Omitted, or smaller than the capsule's radius (for an NPC, the level's navigation agent's), that radius applies. It changes no hitbox, collision or path. An NPC's contact attack needs a `maxRange` greater than that whole distance to land.
+  --- Optional metres; finite and > 0. How far this character's head and chest reach from its centre while it stands and moves. Teammates stop at least 0.3 m past the longer reach of the two, and a player and an NPC at least 0.3 m past the NPC's, never closer than their capsules touch. Set it for a hunched or bulky model, or a player can press into its face. Omitted, or smaller than the capsule's radius (for an NPC, the level's navigation agent's), that radius applies. It changes no hitbox, collision or path. An NPC's strike needs a `reach` long enough to touch a player that far away; one too short warns.
   spacingRadius: number?,
 }
 
@@ -1345,7 +1440,7 @@ export type PlayerMovementDescriptor = {
   slopes: SlopesDescriptor?,
   --- Optional impulse response. Omit for default scale 1, groundDrag 8, airDrag 0, control 1.
   knockback: KnockbackResponse?,
-  --- Optional metres; finite and > 0. How far this character's head and chest reach from its centre while it stands and moves. Teammates stop at least 0.3 m past the longer reach of the two, and a player and an NPC at least 0.3 m past the NPC's, never closer than their capsules touch. Set it for a hunched or bulky model, or a player can press into its face. Omitted, or smaller than the capsule's radius (for an NPC, the level's navigation agent's), that radius applies. It changes no hitbox, collision or path. An NPC's contact attack needs a `maxRange` greater than that whole distance to land.
+  --- Optional metres; finite and > 0. How far this character's head and chest reach from its centre while it stands and moves. Teammates stop at least 0.3 m past the longer reach of the two, and a player and an NPC at least 0.3 m past the NPC's, never closer than their capsules touch. Set it for a hunched or bulky model, or a player can press into its face. Omitted, or smaller than the capsule's radius (for an NPC, the level's navigation agent's), that radius applies. It changes no hitbox, collision or path. An NPC's strike needs a `reach` long enough to touch a player that far away; one too short warns.
   spacingRadius: number?,
   --- Optional dash tuning. When omitted, dash is disabled. When present, all of its fields are required.
   dash: DashParams?,
@@ -1877,7 +1972,7 @@ export type AudioProfile = {
   ghost: AudioGhostProfile?,
 }
 
---- Stable ID of an engine command that an `input` block can label, show or hide, and bind. The set is engine-closed. Valid values: `move_forward`, `move_back`, `move_left`, `move_right`, `move_up`, `move_down`, `look_x`, `look_y`, `sprint`, `jump`, `dash`, `crouch`, `use`, `assist`, `drop`, `shoot`, `alt_fire`, `reload`, `select_wieldable_1`, `select_wieldable_2`, `select_wieldable_3`, `select_wieldable_4`, `select_wieldable_5`, `select_wieldable_6`, `select_wieldable_7`, `select_wieldable_8`, `select_wieldable_9`, `select_wieldable_10`, `cycle_wieldable_next`, `cycle_wieldable_previous`, `toggle_last_wieldable`, `cycle_attack_mode_next`, `cycle_attack_mode_previous`, `select_attack_mode_1`, `select_attack_mode_2`, `select_attack_mode_3`, `select_attack_mode_4`, `select_attack_mode_5`, `select_attack_mode_6`, `select_attack_mode_7`, `select_attack_mode_8`, `select_attack_mode_9`, `select_attack_mode_10`, `nav_up`, `nav_down`, `nav_left`, `nav_right`, `nav_next`, `nav_prev`, `nav_tab_next`, `nav_tab_prev`, `nav_confirm`, `nav_cancel`, `nav_menu`, `nav_options`, `text_backspace`, `text_space`, `text_commit`.
+--- Stable ID of an engine command that an `input` block can label, show or hide, and bind. The set is engine-closed. Valid values: `move_forward`, `move_back`, `move_left`, `move_right`, `move_up`, `move_down`, `look_x`, `look_y`, `sprint`, `jump`, `dash`, `crouch`, `use`, `assist`, `drop`, `shoot`, `alt_fire`, `quick_melee`, `reload`, `select_wieldable_1`, `select_wieldable_2`, `select_wieldable_3`, `select_wieldable_4`, `select_wieldable_5`, `select_wieldable_6`, `select_wieldable_7`, `select_wieldable_8`, `select_wieldable_9`, `select_wieldable_10`, `cycle_wieldable_next`, `cycle_wieldable_previous`, `toggle_last_wieldable`, `cycle_attack_mode_next`, `cycle_attack_mode_previous`, `select_attack_mode_1`, `select_attack_mode_2`, `select_attack_mode_3`, `select_attack_mode_4`, `select_attack_mode_5`, `select_attack_mode_6`, `select_attack_mode_7`, `select_attack_mode_8`, `select_attack_mode_9`, `select_attack_mode_10`, `nav_up`, `nav_down`, `nav_left`, `nav_right`, `nav_next`, `nav_prev`, `nav_tab_next`, `nav_tab_prev`, `nav_confirm`, `nav_cancel`, `nav_menu`, `nav_options`, `text_backspace`, `text_space`, `text_commit`.
 export type CommandId =
   --- Move forward. Digital; a half-axis stick input carries its magnitude. Accepts `press` or `hold`.
   "move_forward"
@@ -1913,6 +2008,8 @@ export type CommandId =
   | "shoot"
   --- Secondary fire. Accepts only `press`. Relevant only when a weapon declares a secondary activation or an alt-fire selection route that can change its mode.
   | "alt_fire"
+  --- Swing the quick melee of the weapon in hand, or else the player's own. Accepts only `press`. Relevant while a player's `inventory.quickMelee` is not `false`, or any weapon's `quickMelee` names a weapon; unbound by default.
+  | "quick_melee"
   --- Reload. Relevant only when a weapon uses a magazine resource.
   | "reload"
   --- Select wieldable slot 1.
@@ -4202,6 +4299,10 @@ export type AttackTokenRef = { token: AttackToken, cost: number?, limit: number?
 --- `draws` draws. Every mod has it and never lists it in `attackTokens`; a
 --- profile may override it.
 declare defaultToken: AttackToken
+--- The engine's own fists: 15 damage at 2 m, one short punch. Every mod has it
+--- and never lists it in `entities`. What `inventory.quickMelee` swings when
+--- omitted.
+declare fists: WeaponEntityDescriptor
 --- Declare an attack token by its default budget. Luau passes the name
 --- explicitly. Register it with `defineMod({ attackTokens = { token } })`.
 declare function defineAttackToken(name: string, budget: AttackTokenBudget?): AttackToken
@@ -4223,24 +4324,28 @@ export type StanceOptions = {
 --- A stance handle from `defineStance`. It crosses as `{ kind, name, ...options }`,
 --- nested in each attack that names it.
 export type Stance = { kind: "stance", name: string } & StanceOptions
---- An attack's strike: its own animation state, an optional `ms` that only
---- holds it longer, the clip event `at` it fires at (`false` fires on entry),
---- an optional `motion` and `speed` multiplier replacing the planted hold
+--- An attack's release: its own animation state, an optional `ms` that only
+--- holds it longer, the clip event `at` it fires at, or a list of them, `hit`
+--- when omitted (`false` fires on entry; an event with an `end` is a melee
+--- swing's window; each event of a list, in the order the clip plays them,
+--- starts the strike anew, so one body can be hit once at each, under one
+--- turn), an optional `motion` and `speed` multiplier replacing the planted hold
 --- (`"leap"` fixes a landing spot the attack's standoff short of the target on
 --- entry (or on the first tick with a target) and arrives there by the clip
 --- moment, `speed` capping its pace; the spot is ground the enemy's own
 --- `slopes` climb, and with no route to it the enemy stands; it never re-aims,
---- so a target that moves off the spot is missed, and it needs a moment, so not `at = false` or a
---- `["repeat"]` above 1), and
---- `["repeat"]` (a Luau keyword, so the key is quoted): how many passes of its
---- clip it plays back to back, striking at `at` on each, a whole number from
---- 1 to 8 (default 1). A repeating release plays a looping state, stands still, never fires
---- on entry, and needs a `recover` with its own animation; one turn and one
+--- so a target that moves off the spot is missed, and it needs a moment, so
+--- not `at = false`, a list of more than one event or a `["repeat"]` above 1),
+--- and `["repeat"]` (a Luau keyword, so the key is quoted): how many passes of
+--- its clip it plays back to back, striking at `at` on each, a whole number from
+--- 1 to 8 (default 1).
+--- A repeating release plays a looping state, stands still, never fires on
+--- entry, and needs a `recover` with its own animation; one turn and one
 --- cooldown cover every pass.
 export type AttackRelease = {
   animation: string,
   ms: number?,
-  at: (string | false)?,
+  at: (string | {string} | false)?,
   motion: ("hold" | "chaseTarget" | "strafe" | "reposition" | "leap")?,
   speed: number?,
   ["repeat"]: number?,
@@ -4276,7 +4381,9 @@ declare function defineStance(name: string, options: StanceOptions): Stance
 --- `rangeScale` (finite, > 0) multiplies the weapon's `range` beneath every
 --- step's range scale; `damageType` is a handle
 --- `defineMod({ damageTypes })` registers; `projectile` makes every shot a
---- projectile on a one-pellet weapon; `splash` needs projectile shots.
+--- projectile on a one-pellet weapon; `splash` needs projectile shots;
+--- `clips` is the pose the weapon rests in while the mode is applied, its own
+--- idle when omitted.
 export type AttackModeDeclaration = {
   label: string?,
   primary: WeaponActivationDescriptor?,
@@ -4285,6 +4392,15 @@ export type AttackModeDeclaration = {
   damageType: DamageType?,
   projectile: ProjectileDescriptor?,
   splash: SplashDescriptor?,
+  clips: AttackModeClips?,
+}
+--- An attack mode's own idle pose, in the shapes a weapon's `clips` takes:
+--- `view` is a clip of the weapon's own `viewmodel` and does nothing without
+--- one; `body` is a state of the wielder's `mesh.animations`. Any other
+--- action rejects load.
+export type AttackModeClips = {
+  view: { idle: ViewClipEntry? }?,
+  body: { idle: BodyClipEntry? }?,
 }
 --- An attack-mode handle from `defineAttackMode`. Its name is its identity
 --- game-wide: two declarations of one name are one mode when equal and fail
@@ -4318,6 +4434,15 @@ declare attackMode: AttackModeRoutes
 --- at most 64 bytes in `[A-Za-z0-9_.:-]`. A weapon that lists the handle in
 --- `modes` offers the mode; no separate registration.
 declare function defineAttackMode(name: string, declaration: AttackModeDeclaration): AttackMode
+
+--- A strike handle from `defineStrike`. It crosses as
+--- `{ kind, name, ...options }`. List it in the `steps` of a melee weapon's
+--- action; one handle may stand in many places, and two strikes may share a
+--- name.
+export type Strike = { kind: "strike", name: string } & StrikeOptions
+--- Declare a strike, one swing of a melee weapon or of an enemy's `strike`
+--- attack. Luau passes the name explicitly; it labels the strike in messages.
+declare function defineStrike(name: string, options: StrikeOptions): Strike
 
 --- Lift a number or boolean state ref into the fluent impact-expression algebra.
 declare read: ((ref: StateRef<number>) -> NumberRef) & ((ref: StateRef<boolean>) -> BoolRef)
@@ -4862,7 +4987,7 @@ export type BrainInputs = {
   damageInActivity: RuntimeGuardNode,
   --- Highest awareness of any candidate, 0 to 1; 1 once it has a target. A guard on a decide reads the value that decide's acquisition check produced (number).
   awareness: RuntimeGuardNode,
-  --- Attacks held since the currently-evaluated activity was entered, a gun's by a blocked near path, and a gun's or a contact strike's at any distance by a surface on the sightline that passes sight and stops shots, such as glass: a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a landed contact strike ends that attack's hold. Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only (number).
+  --- Attacks held since the currently-evaluated activity was entered, a gun's by a blocked near path, and a gun's or a swing's at any distance by a surface on the sightline that passes sight and stops shots, such as glass: a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a swing that starts ends that attack's hold. Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only (number).
   attacksHeldInActivity: RuntimeGuardNode,
 }
 
@@ -5303,12 +5428,16 @@ export type PostretroModule = {
   defineAttackToken: typeof(defineAttackToken),
   --- The SDK's attack token at the default budget; every mod has it.
   defaultToken: AttackToken,
+  --- The engine's own fists, which every mod has.
+  fists: WeaponEntityDescriptor,
   --- Declare an attack; its handle carries its declaration.
   defineAttack: typeof(defineAttack),
   --- Declare a stance an attack begins or ends in.
   defineStance: typeof(defineStance),
   --- Declare an attack mode a weapon offers; its handle carries its declaration.
   defineAttackMode: typeof(defineAttackMode),
+  --- Declare a strike, one swing of a melee weapon or of an enemy's `strike` attack.
+  defineStrike: typeof(defineStrike),
   --- Alt-fire routes: `attackMode.cycle()` and `attackMode.select(mode)`.
   attackMode: AttackModeRoutes,
   --- Read a state ref into an expression value.

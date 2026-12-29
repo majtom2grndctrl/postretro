@@ -127,7 +127,9 @@ const LUAU_CAPTURE: &str = "\ndo\n  local original = setupLevel\n  setupLevel = 
 /// install fills, so the AI tick cannot switch a monster's animation state
 /// either (`[AI] enemy animation state`). The teleporter fixture's install
 /// logs the same set.
-const UNRELATED_WARNINGS: [&str; 5] = [
+const UNRELATED_WARNINGS: [&str; 6] = [
+    // The dev hammer's sweep clip has no `hit` span on purpose.
+    "[Strikes] `dev_hammer` primary strike 1 (`sweep`)",
     "[HitZones] archetype",
     "[Model] mesh entity references uncached model",
     "[Material] Unknown prefix 'debug'",
@@ -607,6 +609,7 @@ impl Level {
             use_edges.insert(PlayerId::Remote(PARTNER_CLIENT), true);
         }
         let command = SimCommand {
+            quick_button: Default::default(),
             attack_mode_selector: Default::default(),
             attack_mode_press: None,
             assist_held: false,
@@ -644,6 +647,7 @@ impl Level {
             partner_command.use_pressed = partner_use;
             partner_command.movement.use_pressed = partner_use;
             vec![RemotePawnCommand {
+                quick: None,
                 reload_press_tick: None,
                 equip: Default::default(),
                 real_command: true,

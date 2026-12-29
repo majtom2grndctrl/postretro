@@ -51,6 +51,7 @@ pub(crate) fn weapon_viewmodel_descriptor(
             viewmodel: viewmodel.map(str::to_owned),
             placement,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
             impact: None,

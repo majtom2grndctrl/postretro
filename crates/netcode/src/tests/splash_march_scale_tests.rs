@@ -184,6 +184,7 @@ fn splash_march_scale_row() {
                             Vec3::new(16.0, 1.5, shooter_origin(k).z),
                             Vec3::NEG_X,
                         )],
+                        client_tick: 0,
                     },
                 );
                 open_shots.retire(id);

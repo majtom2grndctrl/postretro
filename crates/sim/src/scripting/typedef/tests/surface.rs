@@ -1339,8 +1339,9 @@ fn behavior_descriptor_typedefs_match_the_foundation_enums() {
         "patrol points must retain their fixed `[x, z]` arity"
     );
     assert!(
-        ts.contains("at?: string;") && luau.contains("at: string?,"),
-        "emitted `ActionVerb` must carry its optional clip event `at`"
+        ts.contains("at?: string | readonly string[] }")
+            && luau.contains("at: (string | {string})? }"),
+        "emitted `ActionVerb` must carry its optional clip events `at`"
     );
     assert!(ts.contains("arc?: readonly [number, number];"));
     assert!(

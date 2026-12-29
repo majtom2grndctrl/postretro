@@ -33,12 +33,18 @@ fn is_owner(site: &Site, path: &str, owner: &str, function: &str) -> bool {
     site.path == path && site.owner == owner && site.function == function
 }
 
-/// The windowed constructor and the offscreen instance helper (shared by
-/// `new_offscreen` and its held-pipeline-build test variant) own the
-/// renderer's instances.
+/// The windowed constructor and the offscreen instance helper own the
+/// renderer's instances; the test-seam helper owns the tests'.
 fn is_renderer_instance_owner(site: &Site) -> bool {
     is_owner(site, INIT, "Renderer", "new")
         || is_owner(site, INIT, "", "offscreen_instance_from_env")
+        || is_test_instance_owner(site)
+}
+
+/// Its instance alone may drop a flag, and only `DEBUG`: shader debug info, and
+/// on Vulkan the driver layers' messages.
+fn is_test_instance_owner(site: &Site) -> bool {
+    is_owner(site, INIT, "", "test_instance_from_env")
 }
 
 fn rust_violations(sources: &[Source]) -> Vec<String> {
@@ -200,10 +206,12 @@ fn site_violations(sites: &[Site]) -> Vec<String> {
                     && is_owner(site, "indirect_draw_plan.rs", "", "draw_indirect_buckets")
             }
             ("call", "Instance::new") => {
-                is_renderer_instance_owner(site)
-                    && site
-                        .text
-                        .contains("flags:renderer_instance_flags_from_env(),")
+                let flags = if is_test_instance_owner(site) {
+                    "flags:renderer_instance_flags_from_env()-wgpu::InstanceFlags::DEBUG,"
+                } else {
+                    "flags:renderer_instance_flags_from_env(),"
+                };
+                is_renderer_instance_owner(site) && site.text.contains(flags)
             }
             ("path" | "import", "Instance") => !site.text.starts_with("wgpu::Instance"),
             (
@@ -463,8 +471,8 @@ fn indirect_contract_production_consumers_keep_guarded_ownership() {
         ("call", "ComputeCullPipeline::new", 1),
         ("method", "draw_indirect", 2),
         ("method", "draw_indirect_subset", 14),
-        ("call", "Instance::new", 2),
-        ("call", "renderer_instance_flags_from_env", 2),
+        ("call", "Instance::new", 3),
+        ("call", "renderer_instance_flags_from_env", 3),
         ("literal", "WGPU_VALIDATION_INDIRECT_CALL", 1),
         ("literal", "World Index Buffer", 1),
     ] {

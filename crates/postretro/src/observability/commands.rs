@@ -1,10 +1,11 @@
 // How a runspec's sparse command timeline resolves at one tick: the entry in
-// force, the entry that arrives on it, and the fire button's edge.
+// force, the entry that arrives on it, and the triggers' edges.
 // See: context/lib/boot_sequence.md §3
 
 use glam::Vec2;
 
 use super::CommandEntry;
+use crate::input::ButtonState;
 use crate::movement::MovementInput;
 use crate::weapon::FireButtonState;
 
@@ -26,6 +27,16 @@ pub(super) fn fire_button_state(fire_active: bool, prev_fire_active: bool) -> Fi
     FireButtonState {
         pressed: fire_active && !prev_fire_active,
         active: fire_active,
+    }
+}
+
+/// The edge a trigger makes as its level goes from `was_held` to `held`.
+pub(super) fn trigger_edge(held: bool, was_held: bool) -> ButtonState {
+    match (was_held, held) {
+        (false, true) => ButtonState::Pressed,
+        (true, true) => ButtonState::Held,
+        (true, false) => ButtonState::Released,
+        (false, false) => ButtonState::Inactive,
     }
 }
 

@@ -1,6 +1,8 @@
 //! Closed authoring data for weapon actions. Runtime programs live beside the component.
 use serde::{Deserialize, Serialize};
 
+use super::{BodyClipEntry, StrikeDescriptor, ViewClipEntry};
+use crate::weapon_activation::{CompiledActivation, check_duration};
 use crate::{DescriptorError, NumberOrIr, validate_sound_key};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,6 +21,13 @@ pub struct ActivationCharge {
     /// every source does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interrupted_by: Option<ChargeInterrupts>,
+    /// The first-person wind-up, stretched to `full_ms` and held on its last frame
+    /// until the charge ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<ViewClipEntry>,
+    /// The wind-up on a player's body.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<BodyClipEntry>,
 }
 
 impl ActivationCharge {
@@ -28,12 +37,20 @@ impl ActivationCharge {
             .as_ref()
             .is_none_or(|interrupts| interrupts.vault)
     }
+
+    /// Whether a quick melee press cancels this charge and swings. Defaults to
+    /// true.
+    pub fn interrupted_by_quick_melee(&self) -> bool {
+        self.interrupted_by
+            .as_ref()
+            .is_none_or(|interrupts| interrupts.quick_melee)
+    }
 }
 
 /// Closed map from an interrupt source to whether it cancels a charge still
-/// charging. Every key is optional and defaults to `true`. Only `vault` exists
-/// today; further sources (taking damage, NPC interactions) join this map, so
-/// an unknown key rejects rather than being read as a source it is not.
+/// charging. Every key is optional and defaults to `true`. Further sources
+/// (taking damage, NPC interactions) join this map, so an unknown key rejects
+/// rather than being read as a source it is not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ChargeInterrupts {
@@ -41,11 +58,17 @@ pub struct ChargeInterrupts {
     /// the climb; its release fires once the climb ends.
     #[serde(default = "interrupts_by_default")]
     pub vault: bool,
+    /// The wielder's quick melee. `false` keeps the charge and spends the press.
+    #[serde(default = "interrupts_by_default")]
+    pub quick_melee: bool,
 }
 
 impl Default for ChargeInterrupts {
     fn default() -> Self {
-        Self { vault: true }
+        Self {
+            vault: true,
+            quick_melee: true,
+        }
     }
 }
 
@@ -54,7 +77,7 @@ fn interrupts_by_default() -> bool {
 }
 
 /// Interrupt sources `ChargeInterrupts` accepts, in authored spelling.
-pub const CHARGE_INTERRUPT_SOURCES: [&str; 1] = ["vault"];
+pub const CHARGE_INTERRUPT_SOURCES: [&str; 2] = ["vault", "quickMelee"];
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -114,6 +137,8 @@ pub enum ActivationStepDescriptor {
         #[serde(rename = "durationMs")]
         duration_ms: f32,
     },
+    /// One strike of a melee action's combo. Never beside a shot or a wait.
+    Strike(Box<StrikeDescriptor>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -145,6 +170,13 @@ impl WeaponActivationDescriptor {
         }
     }
 
+    /// Whether this action runs strikes rather than shots.
+    pub fn is_melee(&self) -> bool {
+        self.steps
+            .iter()
+            .any(|step| matches!(step, ActivationStepDescriptor::Strike(_)))
+    }
+
     /// Whether this action's charge keeps charging through a vault that blocks
     /// fire (`charge.interruptedBy.vault: false`). False for an uncharged action.
     pub fn charge_survives_vault(&self) -> bool {
@@ -153,8 +185,25 @@ impl WeaponActivationDescriptor {
             .is_some_and(|charge| !charge.interrupted_by_vault())
     }
 
+    /// Clear what each peer reads from its own content: the action's sounds, and
+    /// the clips of its charge and its strikes.
+    pub fn strip_local_presentation(&mut self) {
+        self.sounds = None;
+        if let Some(charge) = &mut self.charge {
+            charge.view = None;
+            charge.body = None;
+        }
+        for step in &mut self.steps {
+            if let ActivationStepDescriptor::Strike(strike) = step {
+                strike.view = None;
+                strike.body = None;
+            }
+        }
+    }
+
     pub fn validate(&self, path: &str) -> Result<(), DescriptorError> {
-        crate::weapon_activation::CompiledActivation::compile(self, path)?;
+        check_duration(self.recovery_ms, true, &format!("{path}.recoveryMs"))?;
+        CompiledActivation::compile(self, path)?;
         if let Some(sounds) = &self.sounds {
             for (field, key) in [
                 ("fire", sounds.fire.as_deref()),

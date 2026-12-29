@@ -72,10 +72,10 @@ local BrainSdk = {}
 --- awareness of any candidate, 0 to 1, 1 once it has a target; a guard on a
 --- decide reads the value that decide's acquisition check produced), and
 --- `attacksHeldInActivity` (number; attacks held since the current activity
---- entered, a gun's by a blocked near path, and a gun's or a contact strike's
---- at any distance by a surface on the sightline that passes sight and stops
---- shots, such as glass; a launched shot or a landed contact strike ends that
---- attack's hold; visible to guards on the next refresh; host-only).
+--- entered, a gun's by a blocked near path, and a gun's or a swing's at any
+--- distance by a surface on the sightline that passes sight and stops shots,
+--- such as glass; a launched shot or a swing that starts ends that attack's
+--- hold; visible to guards on the next refresh; host-only).
 BrainSdk.brain = table.freeze({
   hasTarget = input("@brain.hasTarget"),
   targetDistance = input("@brain.targetDistance"),

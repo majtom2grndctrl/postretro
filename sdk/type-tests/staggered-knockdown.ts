@@ -11,6 +11,7 @@ import {
   defineMod,
   defineReaction,
   defineStatus,
+  defineStrike,
   hasStatus,
   npcs,
   type BehaviorActivities,
@@ -22,7 +23,8 @@ const POISE_LIMIT = 60;
 // Longer than the fall clip. Registered in `defineMod`'s `statuses`.
 export const broken = defineStatus({ damage: 0, tickMs: 100, durationMs: 2000 });
 
-const blast = defineAttack({ damage: 8, maxRange: 50, cooldownMs: 500 });
+const blastStrike = defineStrike({ arc: 90, reach: 50, damage: 8 });
+const blast = defineAttack({ strike: blastStrike, cooldownMs: 500 });
 
 const activities: BehaviorActivities = {
   idle: { animation: "idle", motion: "hold" },

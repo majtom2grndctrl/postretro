@@ -13,7 +13,7 @@
 // skipped run proves nothing. Set `POSTRETRO_REQUIRE_GPU` to any non-empty
 // value other than `0` to make a missing adapter fail instead.
 
-use super::gpu_test_harness::{GpuCtx, wgsl_const_line, wgsl_function, wgsl_item};
+use super::gpu_test_harness::{PipelineCtx, wgsl_const_line, wgsl_function, wgsl_item};
 use super::specular_slot_fixtures::MaterialTextures;
 use postretro_render_cpu::frame_uniforms::{
     SPEC_SHADOWMASK_FLAG_FORCE_ONE, SPEC_SHADOWMASK_FLAG_STYLE_SMOOTH,
@@ -567,7 +567,12 @@ pub(super) fn key_is_centre(key: i64) -> bool {
 }
 
 /// Render `faces` with `lights` under `case`; one RGB specular sum per column.
-pub(super) fn render(ctx: &GpuCtx, lights: &[Light], faces: &[Face], case: Case) -> Vec<[f32; 3]> {
+pub(super) fn render(
+    ctx: &PipelineCtx,
+    lights: &[Light],
+    faces: &[Face],
+    case: Case,
+) -> Vec<[f32; 3]> {
     draw(
         ctx,
         &owner_shader_source(),
@@ -581,7 +586,7 @@ pub(super) fn render(ctx: &GpuCtx, lights: &[Light], faces: &[Face], case: Case)
 /// Render the texel target under `case`, one face owned by `owners`; one RGB
 /// specular sum per pixel, row-major.
 pub(super) fn render_texels(
-    ctx: &GpuCtx,
+    ctx: &PipelineCtx,
     lights: &[Light],
     owners: [u16; 4],
     case: TexelCase,
@@ -864,7 +869,7 @@ impl MaterialCase {
 /// Render the material harness over the texel target, one face owned by
 /// `owners`, sampling `material`; one RGBA per pixel, row-major.
 pub(super) fn render_material(
-    ctx: &GpuCtx,
+    ctx: &PipelineCtx,
     lights: &[Light],
     owners: [u16; 4],
     material: &MaterialTextures,
@@ -888,7 +893,7 @@ pub(super) fn render_material(
 /// Draw `faces`, each a run of whole columns, into a `width`×`height`
 /// `Rgba32Float` target; returns every pixel's RGB, row-major.
 fn draw(
-    ctx: &GpuCtx,
+    ctx: &PipelineCtx,
     source: &str,
     (width, height): (u32, u32),
     uniform: &[u8],
@@ -907,7 +912,7 @@ fn draw(
 /// [`draw`], binding `material` at bindings 2..=4 when given, returning every
 /// pixel's RGBA.
 fn draw_rgba(
-    ctx: &GpuCtx,
+    ctx: &PipelineCtx,
     source: &str,
     (width, height): (u32, u32),
     uniform: &[u8],
@@ -918,10 +923,6 @@ fn draw_rgba(
     use wgpu::util::DeviceExt;
 
     let device = &ctx.device;
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("world_specular_test shader"),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
-    });
 
     let mut positions: Vec<u8> = Vec::new();
     let mut owners: Vec<u8> = Vec::new();
@@ -978,41 +979,47 @@ fn draw_rgba(
         offset: 0,
         shader_location: 1,
     }];
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("world_specular_test pipeline"),
-        layout: None,
-        vertex: wgpu::VertexState {
-            module: &module,
-            entry_point: Some("vs_main"),
-            compilation_options: Default::default(),
-            buffers: &[
-                Some(wgpu::VertexBufferLayout {
-                    array_stride: 8,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &position_attributes,
-                }),
-                Some(wgpu::VertexBufferLayout {
-                    array_stride: 8,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &owner_attributes,
-                }),
-            ],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &module,
-            entry_point: Some("fs_main"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: target_format,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        multiview_mask: None,
-        cache: None,
+    let pipeline = ctx.pipeline(source, || {
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("world_specular_test shader"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("world_specular_test pipeline"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: 8,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &position_attributes,
+                    }),
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: 8,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &owner_attributes,
+                    }),
+                ],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: target_format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        })
     });
 
     let mut entries = vec![

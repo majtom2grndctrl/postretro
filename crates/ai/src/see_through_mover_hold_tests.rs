@@ -109,7 +109,7 @@ fn a_shut_glass_door_holds_the_attack_counting_once_until_it_opens() {
 }
 
 #[test]
-fn a_contact_strike_across_a_shut_glass_door_follows_the_shot_rule() {
+fn a_strike_across_a_shut_glass_door_follows_the_shot_rule() {
     for (label, action) in [
         ("no clip moment", act("aim", Some(untimed(JAB)))),
         ("clip-timed", act("strike", Some(timed(JAB, "kick")))),
@@ -118,7 +118,7 @@ fn a_contact_strike_across_a_shut_glass_door_follows_the_shot_rule() {
             "jab",
             vec![("jab", action)],
             vec![],
-            vec![(JAB, contact_attack(0.0))],
+            vec![(JAB, jab_attack(0.0))],
         );
         for (surface, lands, holds) in [
             (glass(), false, 1),

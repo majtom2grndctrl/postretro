@@ -14,7 +14,7 @@ use super::{InputSystem, author_layer_from_block, default_bindings};
 const KBM: DeviceClass = DeviceClass::KeyboardMouse;
 const PAD: DeviceClass = DeviceClass::Gamepad;
 
-fn bind(input: &str) -> ModInputBinding {
+pub(super) fn bind(input: &str) -> ModInputBinding {
     ModInputBinding {
         input: input.to_string(),
         activator: None,
@@ -22,7 +22,7 @@ fn bind(input: &str) -> ModInputBinding {
     }
 }
 
-fn bind_with(input: &str, activator: &str, threshold: Option<f64>) -> ModInputBinding {
+pub(super) fn bind_with(input: &str, activator: &str, threshold: Option<f64>) -> ModInputBinding {
     ModInputBinding {
         input: input.to_string(),
         activator: Some(activator.to_string()),
@@ -30,7 +30,7 @@ fn bind_with(input: &str, activator: &str, threshold: Option<f64>) -> ModInputBi
     }
 }
 
-fn command(
+pub(super) fn command(
     id: &str,
     keyboard_mouse: Option<Vec<ModInputBinding>>,
     gamepad: Option<Vec<ModInputBinding>>,
@@ -44,7 +44,7 @@ fn command(
 }
 
 /// A block of `commands` at list positions 1, 2, 3, …
-fn block(commands: Vec<ModInputCommand>) -> ModInputBlock {
+pub(super) fn block(commands: Vec<ModInputCommand>) -> ModInputBlock {
     ModInputBlock {
         commands: commands
             .into_iter()
@@ -60,6 +60,7 @@ fn block(commands: Vec<ModInputCommand>) -> ModInputBlock {
 
 fn all_facts() -> RelevanceFacts {
     RelevanceFacts {
+        quick_melee: false,
         dash: true,
         crouch: true,
         magazine: true,
@@ -1162,8 +1163,9 @@ fn a_luau_device_list_with_a_gap_falls_back_to_the_engine_default_on_that_class(
     );
 }
 
-/// The dev mod's `input` block as the retired map form drained it: entries in
-/// the map's key order, which QuickJS kept.
+/// The dev mod's `input` block as the retired map form drained it, entries in
+/// the map's key order, which QuickJS kept. Quick melee's two entries came
+/// after the map form.
 const DEV_INPUT_BEFORE_MIGRATION: &str = "[
     { command: 'move_forward', label: 'Forward', category: 'MOVEMENT', order: 10 },
     { command: 'move_back', label: 'Back', category: 'MOVEMENT', order: 11 },
@@ -1181,6 +1183,8 @@ const DEV_INPUT_BEFORE_MIGRATION: &str = "[
       gamepad: [{ input: 'left_stick_press', activator: 'tap', threshold: 0.2 }] },
     { command: 'shoot', label: 'Fire', category: 'COMBAT', order: 40 },
     { command: 'alt_fire', label: 'Alt fire', category: 'COMBAT', order: 41 },
+    { command: 'quick_melee', label: 'Melee', category: 'COMBAT', order: 46,
+      keyboardMouse: [{ input: 'KeyV' }], gamepad: [{ input: 'right_shoulder' }] },
     { command: 'reload', label: 'Reload', category: 'COMBAT', order: 42 },
     { command: 'use', label: 'Use', category: 'COMBAT', order: 43 },
     { command: 'drop', label: 'Drop weapon', category: 'COMBAT', order: 44 },
@@ -1188,13 +1192,14 @@ const DEV_INPUT_BEFORE_MIGRATION: &str = "[
     { command: 'cycle_wieldable_next', label: 'Next weapon', category: 'WEAPONS', order: 50 },
     { command: 'cycle_wieldable_previous', label: 'Previous weapon', category: 'WEAPONS', order: 51 },
     { command: 'toggle_last_wieldable', label: 'Last weapon', category: 'WEAPONS', order: 52 },
+    { command: 'cycle_attack_mode_next', gamepad: [] },
     { command: 'nav_confirm', label: 'Select', category: 'MENUS', order: 60 },
     { command: 'nav_cancel', label: 'Back', category: 'MENUS', order: 61 },
     { command: 'nav_menu', label: 'Pause', category: 'MENUS', order: 62 },
 ]";
 
-#[test]
-fn dev_mod_input_block_resolves_to_the_layer_its_pre_migration_map_did() {
+/// The `input` block the dev mod's own start script declares.
+pub(super) fn dev_mod_input() -> ModInputBlock {
     use postretro_scripting_core::staged_manifest::{
         StagedManifestBuildConfig, StagedManifestBuildStatus, build_staged_manifest,
     };
@@ -1208,8 +1213,12 @@ fn dev_mod_input_block_resolves_to_the_layer_its_pre_migration_map_did() {
     let StagedManifestBuildStatus::Built(manifest) = result.status else {
         panic!("dev manifest did not build: {:?}", result.diagnostics);
     };
-    let migrated = manifest.input.expect("the dev mod declares an input block");
+    manifest.input.expect("the dev mod declares an input block")
+}
 
+#[test]
+fn dev_mod_input_block_resolves_to_the_layer_its_pre_migration_map_did() {
+    let migrated = dev_mod_input();
     let [(_, before), _] = drained(DEV_INPUT_BEFORE_MIGRATION);
     let before = ModInputBlock {
         glyphs: migrated.glyphs.clone(),

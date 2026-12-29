@@ -1,10 +1,12 @@
 // Binary orchestration exercised without a window or GPU.
 // See: context/lib/networking.md §Combat authority · context/lib/testing_guide.md
-use super::ClientWeaponFrame;
+use super::{ClientWeaponFrame, PredictedStep};
 #[path = "fire_kick_tests.rs"]
 mod fire_kick_tests;
 #[path = "life_state_tests.rs"]
 mod life_state_tests;
+#[path = "melee_press_tests.rs"]
+mod melee_press_tests;
 use crate::{sim, weapon};
 use glam::Vec3;
 use postretro_entities::components::{
@@ -105,6 +107,7 @@ fn predict(
         1000.0 / 60.0,
         WeaponPlacementDescriptor::default(),
         &Default::default(),
+        false,
     );
 }
 
@@ -393,8 +396,7 @@ fn client_weapon_zero_tick_suspend_refocus_then_fixed_cancel_produces_no_shot() 
         .activation_cursor()
         .as_ref()
         .unwrap();
-    frame.suspend(&registry);
-    capture.suspend();
+    frame.suspend(&registry, &mut capture);
     assert_eq!(
         *registry
             .get_component::<WeaponComponent>(id)
@@ -667,6 +669,7 @@ fn client_weapon_hidden_stale_resource_flights_still_contact_after_history_evict
                 1000.0 / 60.0,
                 WeaponPlacementDescriptor::default(),
                 &projection,
+                false,
             );
             let queued = frame.due.pop().unwrap();
             assert_eq!(queued.presentation, expected);
@@ -812,6 +815,7 @@ fn client_weapon_charge_correction_uses_frozen_zero_scale_and_preserves_live_fli
             release_tick: 5,
         }),
         cancel: None,
+        ..Default::default()
     };
     let mut frame = ClientWeaponFrame::default();
     predict(&mut frame, &mut registry, &mut start, 5);
@@ -1186,12 +1190,16 @@ fn client_weapon_owner_death_projection_clears_charge_hud_without_a_tick() {
     frame.predict_with_liveness(
         &mut ctx.registry.borrow_mut(),
         &mut next,
-        11,
-        77,
-        1000.0 / 60.0,
-        Default::default(),
+        PredictedStep {
+            tick: 11,
+            pawn_network: 77,
+            dt_ms: 1000.0 / 60.0,
+            owner_alive: false,
+            block_during_reload: false,
+            hand_lowers: false,
+        },
+        Some(Default::default()),
         &Default::default(),
-        false,
     );
     assert!(
         frame.due.is_empty(),

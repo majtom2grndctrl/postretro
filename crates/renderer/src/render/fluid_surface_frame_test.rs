@@ -6,6 +6,7 @@
 use super::{
     ClearColor, FirstPersonPass, FluidSurfaceDraw, FrameScene, Renderer, ShSampleRegionSets,
 };
+use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use postretro_level_format::environment_volumes::{
     EnvironmentSurfaceFace, EnvironmentSurfaceVertex, EnvironmentVolumeRecord,
@@ -50,18 +51,10 @@ const WHITE: ClearColor = ClearColor {
 const ALL: VisibleCells = VisibleCells::DrawAll;
 
 pub(super) fn renderer() -> Option<Renderer> {
-    match Renderer::new_offscreen(SIDE, SIDE) {
-        Ok(mut renderer) => {
-            // The level the fluid installs into: no geometry, no lighting.
-            renderer.install_empty_level_for_test();
-            Some(renderer)
-        }
-        Err(error) if error.to_string().contains("requires a GPU adapter") => {
-            eprintln!("[FluidSurfaceProof] skipped: no adapter ({error:#})");
-            None
-        }
-        Err(error) => panic!("adapter present but renderer initialization failed: {error:#}"),
-    }
+    let mut renderer = offscreen_renderer_or_skip("fluid surface", SIDE, SIDE)?;
+    // The level the fluid installs into: no geometry, no lighting.
+    renderer.install_empty_level_for_test();
+    Some(renderer)
 }
 
 fn clear_draw(volume_index: u32, opacity: f32) -> FluidSurfaceDraw {

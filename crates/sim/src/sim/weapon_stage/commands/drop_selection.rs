@@ -61,7 +61,7 @@ pub(in crate::sim) fn apply_remote_selection_before_drop(
     };
     let held = registry
         .get_component::<Inventory>(remote.pawn)
-        .is_ok_and(|inventory| inventory.wieldables.contains(&Some(weapon_id)));
+        .is_ok_and(|inventory| inventory.carries(weapon_id));
     if !held {
         return false;
     }

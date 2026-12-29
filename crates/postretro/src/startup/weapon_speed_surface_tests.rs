@@ -76,6 +76,7 @@ fn world() -> World {
                 owner: None,
             })),
             reload: Some(NumberOrIr::Literal(1.25)),
+            attack: None,
         });
         data.upsert_entity_type(player);
     }

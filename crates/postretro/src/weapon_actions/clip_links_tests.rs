@@ -6,7 +6,7 @@ use WeaponClipAction as Action;
 use log::Level;
 use postretro_entities::EntityTypeDescriptor;
 use postretro_entities::components::animation::DEFAULT_CROSSFADE_MS;
-use postretro_foundation::{BodyClipEvent, WeaponClips};
+use postretro_foundation::{BodyClipEvent, WeaponClipAction, WeaponClips};
 use postretro_model::ModelHandle;
 use postretro_test_log_capture::LogCapture;
 
@@ -101,9 +101,9 @@ fn each_clip_asset_error_warns_once_and_degrades() {
 
     // The entries that name nothing are absent, and the event does nothing.
     let entry = |links: &ClipLinks, action| links.body_entry(wielder, found, action).is_some();
-    assert!(!entry(&links, Action::Idle));
-    assert!(!entry(&links, Action::Fire));
-    let reload = links.body_entry(wielder, found, Action::Reload).unwrap();
+    assert!(!entry(&links, Plays::Idle(None)));
+    assert!(!entry(&links, Plays::Fire));
+    let reload = links.body_entry(wielder, found, Plays::Reload).unwrap();
     let events: Vec<_> = reload
         .events
         .iter()
@@ -126,12 +126,12 @@ fn each_clip_asset_error_warns_once_and_degrades() {
     });
     links.sync(&content, &models);
     logs.assert_logged_once(Level::Warn, "declares no animation state `gone`");
-    assert!(!entry(&links, Action::Reload));
+    assert!(!entry(&links, Plays::Reload));
     edit_clips(&mut content, "found", |clips| {
         *clips = body_clips(&[Action::Idle])
     });
     links.sync(&content, &models);
-    assert!(entry(&links, Action::Idle));
+    assert!(entry(&links, Plays::Idle(None)));
 
     // The next level warns afresh.
     links.clear_level();
@@ -176,7 +176,7 @@ fn each_view_asset_error_warns_once_a_level_and_gives_the_stand_ins_back() {
         "`rifle` clips.view.idle on viewmodel `models/view.glb`: the model has no clip `gone`",
         "`rifle` clips.view.reload on viewmodel `models/view.glb`: clip `rifle_reload` has no \
          event `no_event`",
-        "`club` clips.view: viewmodel `models/rigid.glb` has no skin",
+        "`club` view clips: viewmodel `models/rigid.glb` has no skin",
     ];
     let actions = [Action::Idle, Action::Reload, Action::Draw];
     let rifle = viewed("rifle", &actions, |clips| {
@@ -213,15 +213,15 @@ fn each_view_asset_error_warns_once_a_level_and_gives_the_stand_ins_back() {
         draw: true,
         ..ResolvedClips::default()
     };
-    assert_eq!(links.views.resolved(rifle), resolved);
-    assert!(links.views.entry(rifle, Action::Idle).is_none());
-    let reload = links.views.entry(rifle, Action::Reload).unwrap();
+    assert_eq!(links.views.resolved(rifle, None), resolved);
+    assert!(links.views.entry(rifle, Plays::Idle(None)).is_none());
+    let reload = links.views.entry(rifle, Plays::Reload).unwrap();
     assert!(reload.events.is_empty());
     assert!(
         !links.views.voices_reload("rifle", |_| true),
         "its keys play"
     );
-    assert_eq!(links.views.resolved(club), ResolvedClips::default());
+    assert_eq!(links.views.resolved(club, None), ResolvedClips::default());
     assert!(!links.views.voices_reload("club", |_| true));
 
     // Quiet for the rest of the level, though everything resolves again.
@@ -235,12 +235,12 @@ fn each_view_asset_error_warns_once_a_level_and_gives_the_stand_ins_back() {
     });
     links.sync(&content, &models);
     logs.assert_logged_once(Level::Warn, "the model has no clip `lost`");
-    assert!(!links.views.resolved(rifle).reload);
+    assert!(!links.views.resolved(rifle, None).reload);
     let mended = viewed("rifle", &actions, |_| {});
     let mended = mended.weapon.unwrap().clips.unwrap();
     edit_clips(&mut content, "rifle", |clips| *clips = mended);
     links.sync(&content, &models);
-    assert!(links.views.resolved(rifle).idle);
+    assert!(links.views.resolved(rifle, None).idle);
     assert!(links.views.voices_reload("rifle", |_| true));
 
     // The next level warns afresh.
@@ -307,14 +307,17 @@ fn a_view_entry_takes_its_own_fade_or_the_animation_default() {
     let mut links = ClipLinks::default();
     let logs = LogCapture::start();
     let rifle = links.view(&content, &models, "rifle");
-    let reload = links.views.entry(rifle, Action::Reload).unwrap();
+    let reload = links.views.entry(rifle, Plays::Reload).unwrap();
     let model = view_model(1.0);
     assert_eq!(model.clips[reload.clip_index].name, "rifle_reload");
     assert_eq!((reload.length, reload.crossfade_ms), (1.0, 40.0));
-    let fire = links.views.entry(rifle, Action::Fire).unwrap();
+    let fire = links.views.entry(rifle, Plays::Fire).unwrap();
     assert_eq!(fire.crossfade_ms, DEFAULT_CROSSFADE_MS);
     let unloaded = links.view(&content, &models, "unloaded");
-    assert_eq!(links.views.resolved(unloaded), ResolvedClips::default());
+    assert_eq!(
+        links.views.resolved(unloaded, None),
+        ResolvedClips::default()
+    );
     logs.assert_not_logged(Level::Warn, "[Weapon clips]");
 }
 
@@ -327,7 +330,7 @@ fn a_body_whose_model_is_missing_plays_nothing_and_says_so() {
     let mut links = ClipLinks::default();
     let logs = LogCapture::start();
     let (wielder, rifle) = links.body(&content, &HitZoneStore::new(), PLAYER, "rifle");
-    assert!(links.body_entry(wielder, rifle, Action::Reload).is_none());
+    assert!(links.body_entry(wielder, rifle, Plays::Reload).is_none());
     logs.assert_logged_once(Level::Warn, "the model has no clip `rifle_reload`");
 }
 
@@ -347,16 +350,20 @@ fn an_entry_takes_its_clip_and_fade_from_the_wielders_state() {
     links.check_loadouts(&content, &models());
 
     let (wielder, rifle) = links.body(&content, &models(), PLAYER, "rifle");
-    let reload = links.body_entry(wielder, rifle, Action::Reload).unwrap();
+    let reload = links.body_entry(wielder, rifle, Plays::Reload).unwrap();
     let model = body_model(1.0);
     assert_eq!(model.clips[reload.clip_index].name, "rifle_reload");
     assert_eq!((reload.length, reload.crossfade_ms), (1.0, 70.0));
     assert_eq!(
-        links.body_sound(wielder, rifle, Action::Reload, "early"),
+        links.body_sound(wielder, rifle, Plays::Reload, "early"),
         Some("reload_early")
     );
-    assert!(links.body_entry(wielder, rifle, Action::Idle).is_none());
+    assert!(
+        links
+            .body_entry(wielder, rifle, Plays::Idle(None))
+            .is_none()
+    );
     let (_, bare) = links.body(&content, &models(), PLAYER, "bare");
-    assert!(links.body_entry(wielder, bare, Action::Reload).is_none());
+    assert!(links.body_entry(wielder, bare, Plays::Reload).is_none());
     logs.assert_not_logged(Level::Warn, "[Weapon clips]");
 }

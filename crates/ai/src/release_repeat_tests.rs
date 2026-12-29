@@ -25,7 +25,7 @@ fn combo() -> Strike {
         release_state: JAB_QUICK,
         recover_state: "idle",
         release_passes: Some(PASSES),
-        attack: contact_attack(COOLDOWN_MS),
+        attack: jab_attack(COOLDOWN_MS),
         ..Strike::default()
     }
 }
@@ -200,9 +200,9 @@ fn a_flinch_after_the_first_pass_cancels_the_passes_left() {
 }
 
 // `queueRange` lets a tell wait in line and request its turn from out past
-// the attack's reach; `maxRange` still bounds the hit. Out of reach at the
-// moment the strike whiffs, and the release still leaves, starting its
-// cooldown as a hit would; back in reach by the moment it lands. Without
+// the attack's queue range; the strike's reach still bounds the hit. Out of reach at the
+// moment the swing hits no one, its cooldown running from there, and the
+// release leaves as ever; back in reach by the moment it lands. Without
 // `queueRange` the same tell never queues.
 #[test]
 fn a_tell_queues_at_its_queue_range_but_strikes_only_within_its_reach() {
@@ -210,7 +210,7 @@ fn a_tell_queues_at_its_queue_range_but_strikes_only_within_its_reach() {
     const TICKS: usize = 120;
     let run_tell = |queue_range: Option<f32>, close_in_at: Option<usize>| {
         let mut strike = Strike {
-            attack: contact_attack(COOLDOWN_MS),
+            attack: jab_attack(COOLDOWN_MS),
             ..Strike::default()
         };
         strike.attack.queue_range = queue_range;
@@ -266,10 +266,10 @@ fn a_tell_queues_at_its_queue_range_but_strikes_only_within_its_reach() {
         .get(SLAM)
         .copied()
         .unwrap_or(0.0);
-    let expected = COOLDOWN_MS - (TICKS - 1 - recover) as f32 * DT * 1000.0;
+    let expected = COOLDOWN_MS - (TICKS - 1 - (release + MOMENT)) as f32 * DT * 1000.0;
     assert!(
         (left - expected).abs() <= 0.5,
-        "the whiff started the cooldown as it left the release: {left} ms left, {expected} expected"
+        "the swing started the cooldown at its moment: {left} ms left, {expected} expected"
     );
 
     let (landed, _) = run_tell(Some(6.0), Some(MOMENT - 5));
@@ -277,7 +277,7 @@ fn a_tell_queues_at_its_queue_range_but_strikes_only_within_its_reach() {
     assert_eq!(
         hit_ticks(&landed),
         vec![release + MOMENT],
-        "back within `maxRange` by its moment, the strike lands"
+        "back within reach by its moment, the strike lands"
     );
 }
 
@@ -302,17 +302,17 @@ fn a_timed_release_out_of_reach_at_its_moment_whiffs_and_still_resolves() {
     assert_eq!(first_in(&log, RECOVER), Some(LEAVES));
 }
 
-// One turn covers a repeating release. A target switch after the first hit
-// ends that turn, and the release requests no other: the passes left whiff
-// against the new target, in reach though it is, and no second turn is
-// granted while the release lasts.
+// One turn covers a repeating release. A target gone after the first hit is not
+// replaced while the release lasts, and no second turn is granted: the passes
+// left still swing, and hit whoever stands in reach.
 #[test]
-fn a_target_switch_after_the_first_hit_whiffs_the_passes_left_under_no_new_turn() {
+fn a_target_gone_after_the_first_hit_leaves_the_passes_left_swinging_under_no_new_turn() {
     let (mut scene, enemy) = combo_scene(0);
     let original = scene.pawn;
     let other = spawn_player(&mut scene.reg, player_spot() + Vec3::new(0.0, 0.0, 0.3));
     let resolves = passes_played_tick(PASSES, RATE);
-    let first = pass_ticks(0.0, RATE, resolves + 1)[0];
+    let passes = pass_ticks(0.0, RATE, resolves + 1);
+    let first = passes[0];
     let mut other_hits = Vec::new();
     let mut grants = BTreeSet::new();
     for tick in 0..=resolves + 1 {
@@ -330,6 +330,11 @@ fn a_target_switch_after_the_first_hit_whiffs_the_passes_left_under_no_new_turn(
             other_hits.push(tick);
         }
         if scene.state(enemy) == RELEASE {
+            assert_ne!(
+                enemy_acquired_target(&scene.reg, enemy),
+                Some(other),
+                "tick {tick}: the release keeps to whom it began on"
+            );
             grants.extend(
                 scene
                     .brain(enemy)
@@ -339,27 +344,29 @@ fn a_target_switch_after_the_first_hit_whiffs_the_passes_left_under_no_new_turn(
             );
         }
     }
-    assert_eq!(
-        enemy_acquired_target(&scene.reg, enemy),
-        Some(other),
-        "fixture: the enemy switched to the second target"
-    );
-    assert!(
-        other_hits.is_empty(),
-        "the passes left whiff: {other_hits:?}"
-    );
+    assert_eq!(other_hits, passes, "beside the target, on every pass");
     assert_eq!(
         grants.len(),
         1,
-        "one grant across the release, none after the switch: {grants:?}"
+        "one grant across the release, none after the loss: {grants:?}"
     );
 }
 
-/// An enemy seated in a three-pass release of `action` on `spec`, ticked
+/// A melee weapon an attack swings.
+const BLADE: &str = "enemy.blade";
+
+/// An enemy seated in a three-pass release of `attack` as `action` on `spec`, ticked
 /// once so its clips bind and are checked.
-fn bind_repeating_release(spec: ClipSpec, action: ActionVerb) {
-    let strike = Strike { action, ..combo() };
+fn bind_repeating_release(spec: ClipSpec, action: ActionVerb, attack: AttackParams) {
+    let strike = Strike {
+        action,
+        attack,
+        ..combo()
+    };
     let mut scene = Scene::new(vec![spec]);
+    let mut blade = projectile_weapon_descriptor(BLADE, 2.0, 8.0, 0.0);
+    blade.weapon = combo().attack.built_in_weapon();
+    scene.descriptors = vec![blade];
     let enemy = scene.spawn(0, &strike.graph(), RELEASE);
     toughen(&mut scene, enemy);
     scene.tick();
@@ -374,32 +381,48 @@ fn a_repeating_release_its_clip_cannot_time_warns_that_it_strikes_once() {
     let untimed =
         "`brute` attack `slam`: its release repeats 3 passes on state `jab_quick`, but clip";
     let capture = LogCapture::start();
-    for action in [timed(SLAM, "hit"), defaulted_hit()] {
-        bind_repeating_release(looping(JAB_QUICK, JAB_PASS, &[]), action);
+    let two = ActionVerb::Attack {
+        name: SLAM.to_string(),
+        at: Some(["hit", "hit_2"].into()),
+        at_default: false,
+    };
+    for (action, events) in [
+        (timed(SLAM, "hit"), "`hit`"),
+        (defaulted_hit(), "`hit`"),
+        (two, "`hit`, `hit_2`"),
+    ] {
+        bind_repeating_release(looping(JAB_QUICK, JAB_PASS, &[]), action, combo().attack);
         capture.assert_logged_once(Level::Warn, untimed);
-        capture.assert_logged_once(Level::Warn, "strikes once, not once per pass");
+        capture.assert_logged_once(
+            Level::Warn,
+            &format!("cannot time {events}, and the release strikes once, not once per pass"),
+        );
         capture.clear();
     }
-    bind_repeating_release(jab_loop(), timed(SLAM, "hit"));
+    bind_repeating_release(jab_loop(), timed(SLAM, "hit"), combo().attack);
     capture.assert_not_logged(Level::Warn, untimed);
 }
 
-// A repeating release whose pass (its clip over its `playbackRate`) is
-// shorter than a tick can reach only one moment a tick: it warns once.
+// A gun fires at most once a tick, so a repeating release of one whose pass (its
+// clip over its `playbackRate`) is shorter than a tick warns once. A swing hits
+// on every pass, and a pass of a tick or more loses none.
 #[test]
-fn a_repeating_release_with_a_pass_shorter_than_a_tick_warns() {
+fn a_repeating_gun_release_with_a_pass_shorter_than_a_tick_warns() {
     let short = "shorter than one 16.7 ms tick";
+    let blink = || looping(JAB_QUICK, 0.01, &[("hit", 0.005)]);
+    let gun = || crate::weapon_attack("enemy.gun");
     let capture = LogCapture::start();
-    bind_repeating_release(
-        looping(JAB_QUICK, 0.01, &[("hit", 0.005)]),
-        timed(SLAM, "hit"),
-    );
+    bind_repeating_release(blink(), timed(SLAM, "hit"), gun());
     capture.assert_logged_once(Level::Warn, short);
     capture.assert_logged_once(
         Level::Warn,
         "`brute` attack `slam`: its release repeats 3 passes",
     );
     capture.clear();
-    bind_repeating_release(jab_loop(), timed(SLAM, "hit"));
+    // Its own strike, or a blade it carries.
+    for swings in [combo().attack, crate::weapon_attack(BLADE)] {
+        bind_repeating_release(blink(), timed(SLAM, "hit"), swings);
+    }
+    bind_repeating_release(jab_loop(), timed(SLAM, "hit"), gun());
     capture.assert_not_logged(Level::Warn, short);
 }

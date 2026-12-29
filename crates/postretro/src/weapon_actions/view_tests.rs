@@ -245,6 +245,7 @@ fn no_mark_sounds_twice_on_one_machine() {
             origin: Default::default(),
         },
         weapon: Some("rifle".to_owned()),
+        shooter: None,
         damage_type: None,
         origin: None,
     };

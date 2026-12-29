@@ -348,6 +348,7 @@ impl Level {
                 pressed: false,
                 active: false,
             },
+            quick_button: Default::default(),
             activation: postretro_foundation::ActivationInput::default(),
             firing_slot: 0,
             select_slot: None,

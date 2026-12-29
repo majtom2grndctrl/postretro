@@ -20,7 +20,7 @@ pub(super) struct UiRouting {
 /// The gameplay input this frame runs on.
 pub(super) struct GameplayInput {
     /// `None` on a frame that runs no tick; neutral under capturing UI.
-    pub(super) snapshot: Option<input::ActionSnapshot>,
+    pub(super) snapshot: Option<input::TickSnapshots>,
     pub(super) look_turn: LookTurn,
 }
 
@@ -58,9 +58,10 @@ pub(super) fn route_ui(app: &mut App, frame_dt: f32) -> UiRouting {
     if gamepad_votes.weapon_lifted
         && let Some(session) = app.session.as_mut()
     {
-        app.client_weapon
-            .suspend(&session.scripting.script_ctx.registry.borrow());
-        session.gameplay_input_latch.activation.suspend();
+        app.client_weapon.suspend(
+            &session.scripting.script_ctx.registry.borrow(),
+            &mut session.gameplay_input_latch.activation,
+        );
     }
 
     // Resolve this frame's input-mode signal into the engine-owned
@@ -218,10 +219,10 @@ pub(super) fn gameplay_input(
     };
     let frame_snapshot = session.input_system.snapshot();
     if ui_captures_gameplay {
-        let registry = session.scripting.script_ctx.registry.borrow();
-        app.client_weapon.suspend(&registry);
-        let token = app.client_weapon.suppressed.map(|(_, token)| token);
-        session.gameplay_input_latch.activation.set_active(token);
+        app.client_weapon.suspend(
+            &session.scripting.script_ctx.registry.borrow(),
+            &mut session.gameplay_input_latch.activation,
+        );
     }
     let gameplay_snapshot = gameplay_snapshot_for_capture_state(
         &mut session.gameplay_input_latch,

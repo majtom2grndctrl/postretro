@@ -66,7 +66,7 @@ pub(crate) fn wield_event(
     if one_pass && clock.previous_time + CLIP_TIME_SLACK >= event {
         return WieldEvent::Unavailable;
     }
-    if reached(clock.previous_time, clock.time, event, facts) {
+    if reached(clock, event, facts) {
         WieldEvent::Reached
     } else {
         WieldEvent::Pending

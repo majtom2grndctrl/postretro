@@ -2,6 +2,7 @@
 // See: context/lib/networking.md
 
 use super::*;
+use crate::weapon_action_records::active_weapon_mode;
 use postretro_entities::components::mesh::clamp_rate_scale;
 
 /// Produce the owned post-tick snapshots for the net tracker. Borrows the registry
@@ -117,10 +118,14 @@ pub fn produce_owned_snapshots_with_host_aim(
         // path. A non-descriptor entity stays `None`.
         let entity_class = descriptor_entity_class(registry, id, &components);
         let active_weapon_archetype = active_weapon_archetype(registry, id, &components);
-        // The action belongs to the weapon the record names.
+        // Both belong to the weapon the record names, but for what the quick-melee
+        // weapon does. Only pawns have either.
         let weapon_action = set
             .weapon_action(id)
-            .filter(|_| active_weapon_archetype.is_some());
+            .filter(|action| active_weapon_archetype.is_some() || action.kind.is_quick());
+        let weapon_mode = active_weapon_archetype
+            .as_ref()
+            .map_or(0, |_| active_weapon_mode(registry, id));
         let npc_equipment = capture_npc_equipment(registry, set, id, entity_class.as_deref());
         snapshots.push(EntitySnapshot {
             network_id,
@@ -135,6 +140,7 @@ pub fn produce_owned_snapshots_with_host_aim(
             rays_pass: registry.rays_pass(id),
             takes_up_space: taken_up_space(registry, id),
             weapon_action,
+            weapon_mode,
         });
     }
     snapshots

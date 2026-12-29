@@ -295,21 +295,23 @@ fn stick_look_is_velocity_and_mouse_look_is_displacement() {
 }
 
 #[test]
-fn engine_defaults_bind_every_gameplay_command_but_pad_wieldable_slots() {
+fn engine_defaults_bind_every_gameplay_command_but_the_ones_left_to_the_game() {
     for command in Command::ALL {
         if command.context() != CommandContext::Gameplay {
             continue;
         }
-        // Index mode commands are each game's choice on both classes.
-        let is_mode_index = command.id().starts_with("select_attack_mode_");
+        // Index mode commands and quick melee are each game's choice on both
+        // classes.
+        let is_games_choice =
+            command.id().starts_with("select_attack_mode_") || command == Command::QuickMelee;
         assert_eq!(
             engine_default_inputs(command, DeviceClass::KeyboardMouse).is_empty(),
-            is_mode_index,
+            is_games_choice,
             "{} keyboard/mouse default",
             command.id()
         );
         let unbound_on_pad = command.id().starts_with("select_wieldable_")
-            || is_mode_index
+            || is_games_choice
             || command == Command::CycleAttackModePrevious;
         assert_eq!(
             engine_default_inputs(command, DeviceClass::Gamepad).is_empty(),

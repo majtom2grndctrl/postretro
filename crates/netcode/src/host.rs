@@ -243,6 +243,10 @@ pub fn host_replicate(
             } else {
                 None
             };
+            raw.quick_melee = owners
+                .iter()
+                .find(|(_, owner)| *owner == client_id)
+                .and_then(|(pawn, _)| crate::quick_melee_record::of_pawn(registry, pawn));
             let bytes = wire::encode(&raw);
             let deferred = replication.deferred_baseline_count(client_id);
             if deferred > 0 {

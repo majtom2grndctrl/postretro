@@ -7,11 +7,11 @@ use crate::{
     ai_host::AiHost,
     attack_cut::AttackCut,
     clip_clock::{self, ClipSource, WieldEvent},
-    graph_eval::animation_for_path,
+    graph_eval::drawn_animation,
     launch,
     weapon_controller::AiWeaponControllers,
 };
-use postretro_entities::components::brain::{BrainComponent, TravelVariant};
+use postretro_entities::components::brain::BrainComponent;
 use postretro_entities::{EntityRegistry, NpcWieldSource};
 use postretro_foundation::ActionVerb;
 
@@ -28,15 +28,6 @@ pub(crate) fn wield_action(brain: &BrainComponent) -> Option<(usize, &str, Optio
         }
     }
     None
-}
-
-/// The animation behind the state the clip clock tracks: the path's own, whose
-/// travel variants share it, or the drawn state itself at a locomotion rest.
-fn paced_state(brain: &BrainComponent) -> Option<&str> {
-    let drawn = brain.clip_clock.state.as_deref()?;
-    let base = animation_for_path(brain, true)
-        .filter(|base| TravelVariant::of_state(base, drawn).is_some());
-    Some(base.unwrap_or(drawn))
 }
 
 pub(crate) fn apply_switches<H: AiHost + ?Sized>(
@@ -120,7 +111,7 @@ pub(crate) fn apply_switches<H: AiHost + ?Sized>(
                 };
                 // Only a clip that times the swap plays at the switch speed.
                 if timing != WieldEvent::Unavailable
-                    && let Some(state) = paced_state(&outcome.brain)
+                    && let Some(state) = drawn_animation(&outcome.brain)
                 {
                     registry.begin_npc_wield_pace(id, depth, state);
                 }

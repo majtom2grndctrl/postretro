@@ -10,11 +10,11 @@ use serde_json::{Value, json};
 use super::lower_behavior;
 
 fn jab() -> Value {
-    json!({ "kind": "attack", "name": "jab", "damage": 8, "maxRange": 2, "cooldownMs": 400 })
+    json!({ "kind": "attack", "name": "jab", "strike": { "kind": "strike", "name": "strike", "arc": 90, "reach": 2, "damage": 8 }, "cooldownMs": 400 })
 }
 
 fn slam() -> Value {
-    json!({ "kind": "attack", "name": "slam", "damage": 14, "maxRange": 3.5, "cooldownMs": 1800 })
+    json!({ "kind": "attack", "name": "slam", "strike": { "kind": "strike", "name": "strike", "arc": 90, "reach": 3.5, "damage": 14 }, "cooldownMs": 1800 })
 }
 
 fn turn_free(attack: &str) -> Value {
@@ -76,8 +76,8 @@ fn handles_resolve_to_names_and_build_the_attacks_map_from_declarations() {
     assert_eq!(
         behavior["attacks"],
         json!({
-            "jab": { "damage": 8, "maxRange": 2, "cooldownMs": 400 },
-            "slam": { "damage": 14, "maxRange": 3.5, "cooldownMs": 1800 }
+            "jab": { "strike": { "name": "strike", "arc": 90, "reach": 2, "damage": 8 }, "cooldownMs": 400 },
+            "slam": { "strike": { "name": "strike", "arc": 90, "reach": 3.5, "damage": 14 }, "cooldownMs": 1800 }
         })
     );
 }
@@ -98,7 +98,7 @@ fn an_attacks_authoring_fields_stay_out_of_the_runtime_map() {
     let behavior = lowered(source);
     assert_eq!(
         behavior["attacks"]["slam"],
-        json!({ "damage": 14, "maxRange": 3.5, "cooldownMs": 1800 })
+        json!({ "strike": { "name": "strike", "arc": 90, "reach": 3.5, "damage": 14 }, "cooldownMs": 1800 })
     );
 }
 
@@ -116,8 +116,7 @@ fn without_a_list_the_attacks_are_those_actions_and_marks_reference() {
 // T3: a list is exhaustive: a listed attack nothing references still exists.
 #[test]
 fn a_list_is_exhaustive_and_keeps_an_unreferenced_entry() {
-    let claw =
-        json!({ "kind": "attack", "name": "claw", "damage": 15, "maxRange": 2, "cooldownMs": 800 });
+    let claw = json!({ "kind": "attack", "name": "claw", "strike": { "kind": "strike", "name": "strike", "arc": 90, "reach": 2, "damage": 15 }, "cooldownMs": 800 });
     let behavior = lowered(behavior(Some(json!([jab(), slam(), claw]))));
     let names: Vec<&String> = behavior["attacks"].as_object().unwrap().keys().collect();
     assert_eq!(names, ["claw", "jab", "slam"]);
@@ -192,9 +191,9 @@ fn anything_but_an_attack_handle_rejects_load_with_a_pathed_error() {
             "bare string",
         ),
         (
-            Box::new(|b| {
-                b["attacks"] = json!({ "jab": { "damage": 8, "maxRange": 2, "cooldownMs": 400 } })
-            }),
+            Box::new(
+                |b| b["attacks"] = json!({ "jab": { "strike": { "name": "strike", "arc": 90, "reach": 2, "damage": 8 }, "cooldownMs": 400 } }),
+            ),
             "`components.behavior.attacks` is a name-keyed map (jab)",
             "defineAttack",
         ),
@@ -293,7 +292,7 @@ fn same_name_handles_load_when_equal_and_reject_when_unequal() {
     lowered(behavior(Some(json!([jab(), slam(), slam()]))));
 
     let mut other = slam();
-    other["damage"] = json!(20);
+    other["strike"]["damage"] = json!(20);
     let error = rejection(behavior(Some(json!([jab(), other]))));
     assert!(
         error

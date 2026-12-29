@@ -28,9 +28,9 @@ impl Client {
 
     fn frame(&mut self, fixture: &mut Fixture, alt_fire: ButtonState, ticks: u32, captures: bool) {
         if captures {
-            fixture.frame.suspend(&fixture.local.borrow());
-            let token = fixture.frame.suppressed.map(|(_, token)| token);
-            self.latch.activation.set_active(token);
+            fixture
+                .frame
+                .suspend(&fixture.local.borrow(), &mut self.latch.activation);
         }
         let buttons = ActionSnapshot::with_button_state(Action::AltFire, alt_fire);
         let sent = fixture.sent.len();
@@ -41,10 +41,10 @@ impl Client {
             assert_eq!(fixture.sent.len(), sent, "a zero-tick frame sends nothing");
             return;
         };
-        for _ in 0..ticks {
+        for tick_index in 0..ticks {
             let tick = self.next_tick;
             self.next_tick += 1;
-            let state = snapshot.button(Action::AltFire);
+            let state = snapshot.for_tick(tick_index).button(Action::AltFire);
             let mut command = if state.is_active() {
                 held(ActivationLane::Secondary, state == ButtonState::Pressed)
             } else {

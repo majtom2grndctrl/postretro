@@ -11,7 +11,7 @@ use postretro_foundation::SplashDescriptor;
 
 use super::projectile_stage::{PredictedProjectileResolution, advance, advance_predicted};
 use super::tests::{remote_command, trigger_movement};
-use super::weapon_stage::run_remote_weapon_commands;
+use super::weapon_stage::{RemoteWeaponScene, run_remote_weapon_commands};
 use crate::collision::CollisionWorld;
 use crate::collision::MovingBody;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider};
@@ -62,12 +62,20 @@ fn rebuilt_launch(static_world: &CollisionWorld, poses: &DoorPoses) -> (Vec3, Ve
     let result = run_remote_weapon_commands(
         &registry,
         &[remote_command(pawn, Some(weapon), 42, 9, true, false)],
-        &[],
-        None,
-        &CombinedCollisionWorld::new(static_world, &movers, poses, MovingBody::Nobody),
-        &HitZoneStore::new(),
-        postretro_entities::LiveFriendlyFire::engine_defaults(),
-        0.0,
+        RemoteWeaponScene {
+            descriptors: &[],
+            default_weapon_placement: None,
+            collision_world: &CombinedCollisionWorld::new(
+                static_world,
+                &movers,
+                poses,
+                MovingBody::Nobody,
+            ),
+            hit_zone_store: &HitZoneStore::new(),
+            friendly_fire: postretro_entities::LiveFriendlyFire::engine_defaults(),
+            anim_time: 0.0,
+            mod_block_during_reload: false,
+        },
         1.0 / 60.0,
     );
     let [authorized] = result.authorized_shots.as_slice() else {
@@ -720,7 +728,10 @@ mod same_tick {
                 Some(self.weapon),
                 0.0,
                 &mut ProgressTracker::new(),
-                |registry, _, inputs, _| {
+                |registry, _, step, _| {
+                    let crate::ai_host::AiStep::Act(inputs) = step else {
+                        unreachable!("no swing is open");
+                    };
                     if reverse_in_ai {
                         let mut mover = registry
                             .get_component::<KinematicMoverComponent>(door)
@@ -874,7 +885,10 @@ mod same_tick {
             0.0,
             (0.0, 0.0),
             &mut ProgressTracker::new(),
-            |_, _, inputs, _| {
+            |_, _, step, _| {
+                let crate::ai_host::AiStep::Act(inputs) = step else {
+                    unreachable!("no swing is open");
+                };
                 intake_before_ai.set(intake_door.get().is_some());
                 ai_door = inputs
                     .mover_nav

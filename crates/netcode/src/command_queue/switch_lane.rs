@@ -11,7 +11,8 @@
 
 use std::collections::VecDeque;
 
-use postretro_foundation::ActivationToken;
+use crate::activation_ledger::WeaponTokens;
+use postretro_foundation::ActivatedWeapon;
 use postretro_net::wire::ClientSwitchDeclaration;
 
 use super::press_edges::PressGate;
@@ -120,7 +121,7 @@ impl ClientCommandState {
     /// pending, and never later than `SWITCH_WAIT_TICKS` host ticks after intake.
     pub(super) fn deliver_switches(
         &mut self,
-        live: Option<ActivationToken>,
+        live: WeaponTokens,
         apply: Option<&mut SwitchApply<'_>>,
     ) {
         if let Some(apply) = apply {
@@ -138,7 +139,7 @@ impl ClientCommandState {
         }
     }
 
-    fn switch_frontier(&self, live: Option<ActivationToken>) -> SwitchFrontier {
+    fn switch_frontier(&self, live: WeaponTokens) -> SwitchFrontier {
         SwitchFrontier {
             cursor: self.resolved_cursor,
             newest: self.newest_observed_tick(),
@@ -150,7 +151,16 @@ impl ClientCommandState {
         }
     }
 
-    fn apply_timed_switches(&mut self, live: Option<ActivationToken>, apply: &mut SwitchApply<'_>) {
+    fn apply_timed_switches(&mut self, live: WeaponTokens, apply: &mut SwitchApply<'_>) {
+        self.run_timed_switches(live, apply);
+        if let Some(tick) = self.switches.timing.cut_tick.take() {
+            for weapon in ActivatedWeapon::ALL {
+                self.cuts.note(weapon, tick);
+            }
+        }
+    }
+
+    fn run_timed_switches(&mut self, live: WeaponTokens, apply: &mut SwitchApply<'_>) {
         let frontier = self.switch_frontier(live);
         // Overflow releases owe replies before anything still retained. The
         // callback settles a parked predecessor before a forced later delivery.
@@ -216,7 +226,7 @@ impl ClientCommandState {
     /// resolved, no older retained start, no older due press, and the live
     /// execution's clock at its tick, so every shot the client fired before
     /// switching is minted first.
-    fn switch_ready(&self, switch: RetainedSwitch, live: Option<ActivationToken>) -> bool {
+    fn switch_ready(&self, switch: RetainedSwitch, live: WeaponTokens) -> bool {
         if self.host_tick.wrapping_sub(switch.retained_at) >= SWITCH_WAIT_TICKS {
             return true;
         }
@@ -570,7 +580,7 @@ mod tests {
                 let weapon = EntityId::from_raw(9);
                 assert!(queues.activations.accept(CLIENT, id, weapon, &program, 0));
                 queues.activation_admitted(CLIENT, token, false);
-                queues.activation_recovery_began(CLIENT, token, weapon, 36, false);
+                queues.activation_recovery_began(CLIENT, token, weapon, 36, None, false);
             }
             if !deliveries.is_empty() {
                 switched_at = Some(host);

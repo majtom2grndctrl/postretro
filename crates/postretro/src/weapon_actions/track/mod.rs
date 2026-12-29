@@ -13,6 +13,15 @@
 //! **What shows.** The running fitted action if the weapon has a clip for it, else
 //! `fire` until its clip ends, else `idle`, else nothing. A fitted action a clock has
 //! stepped back to before the start of does not show until its start comes round.
+//! `idle` is the pose of the weapon's applied mode, so a change of mode is a change of
+//! clip once nothing plays over it.
+//!
+//! What the quick-melee weapon does plays that weapon's clips over the one in hand. On a
+//! body it outlives a change of hand; a view that shows it on the weapon in hand's own
+//! model ends it there.
+//!
+//! A charge with no clip of its own hides nothing: what showed under it goes on, a
+//! swing that is still following through included.
 //!
 //! **Events** depend on the facts and the evaluated times alone, never on how many
 //! evaluations there were or on whether anything was drawn. An action pays what it
@@ -21,9 +30,9 @@
 use std::collections::VecDeque;
 
 use postretro_entities::components::mesh::ActionLayer;
-use postretro_foundation::WeaponClipAction;
 use postretro_model::clip_events::ClipEvent;
 
+use super::plays::{ChargeRef, Plays, StrikeRef};
 use fade::{FadingLayer, Shown};
 use replay::{Pace, Playback, Replay};
 
@@ -44,14 +53,46 @@ pub(crate) enum FittedAction {
     PutAway,
     Draw,
     Reload,
+    /// Its clip holds its last frame for as long as the charge goes on past it.
+    Charge(HeldCharge),
+    Strike(Swing),
 }
 
-impl From<FittedAction> for WeaponClipAction {
+/// A strike's swing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Swing {
+    pub(crate) strike: StrikeRef,
+    /// The quick-melee weapon, where that swings and not the one in hand.
+    pub(crate) quick: Option<WeaponKey>,
+}
+
+/// A charge while its trigger is held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct HeldCharge {
+    pub(crate) charge: ChargeRef,
+    /// As [`Swing::quick`] is.
+    pub(crate) quick: Option<WeaponKey>,
+}
+
+impl FittedAction {
+    /// The quick-melee weapon, where that does this and not the one in hand.
+    fn quick(self) -> Option<WeaponKey> {
+        match self {
+            Self::PutAway | Self::Draw | Self::Reload => None,
+            Self::Charge(held) => held.quick,
+            Self::Strike(swing) => swing.quick,
+        }
+    }
+}
+
+impl From<FittedAction> for Plays {
     fn from(action: FittedAction) -> Self {
         match action {
             FittedAction::PutAway => Self::PutAway,
             FittedAction::Draw => Self::Draw,
             FittedAction::Reload => Self::Reload,
+            FittedAction::Charge(held) => Self::Charge(held.charge),
+            FittedAction::Strike(swing) => Self::Strike(swing.strike),
         }
     }
 }
@@ -87,21 +128,30 @@ pub(crate) struct FittedBegin {
 /// Something the weapon did.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum ActionFact {
-    /// Another weapon is in hand, or none. Ends whatever was playing.
-    Weapon(Option<WeaponKey>),
+    /// Another weapon is in hand, or none, applying the mode at this index of its
+    /// list. Ends whatever was playing, but on a body not what the
+    /// quick-melee weapon does.
+    Weapon(Option<WeaponKey>, Option<u8>),
+    /// The weapon in hand applies another mode.
+    Mode(Option<u8>),
     /// A fitted action begins, in place of any that was running.
     Begin(FittedBegin),
     /// The running fitted action ended. The track tells one that ran out from one
     /// cut short.
     End,
+    /// [`End`](Self::End) for a strike alone: any other action plays on.
+    SwingEnd,
+    /// [`End`](Self::End) for a charge alone.
+    ChargeEnd,
     /// [`End`](Self::End) learned out of its time: the action really ended at this
     /// tick, before or after the one the fact takes hold on.
     EndedAt(f64),
     /// The running fitted action's timer stood still for this many ticks, so all of
     /// it comes that much later. Fewer than none where it ran ahead of the track.
     Paused(f64),
-    /// A shot left the weapon. Shows nothing while a fitted action runs, so a shot
-    /// that ends one is pushed after its [`End`](Self::End).
+    /// A shot left the weapon. It ends a charge. It shows nothing while any other fitted
+    /// action runs, so one that ends that is pushed after its [`End`](Self::End). A
+    /// strike is no shot.
     Shot,
 }
 
@@ -119,7 +169,7 @@ pub(crate) struct ActionEntry<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct FiredEvent<'a> {
     pub(crate) weapon: WeaponKey,
-    pub(crate) action: WeaponClipAction,
+    pub(crate) action: Plays,
     pub(crate) event: &'a str,
 }
 
@@ -128,11 +178,20 @@ pub(crate) struct ActionTrack {
     /// What has not taken hold yet, by time and then as pushed.
     facts: VecDeque<(f64, ActionFact)>,
     weapon: Option<WeaponKey>,
+    /// The mode it applies, by its index.
+    mode: Option<u8>,
     /// Counts weapon changes, so two of one archetype are still two weapons.
     hand: u64,
+    /// The running swing, where `fitted` is one.
+    swing: Option<Swing>,
+    /// Whether `fitted` is the quick-melee weapon's.
+    quick: bool,
+    /// Strikes begun since the last evaluation that no entry shows.
+    bare_strikes: u32,
     /// Runs whether or not the weapon has a clip for it. The other two exist only
     /// while they show.
     fitted: Option<Playback>,
+    /// The shot's clip, or the swing that a charge with no clip began under.
     fire: Option<Playback>,
     idle: Option<Playback>,
     shown: Option<u64>,
@@ -153,7 +212,11 @@ impl ActionTrack {
         Self {
             facts: VecDeque::new(),
             weapon: None,
+            mode: None,
             hand: 0,
+            swing: None,
+            quick: false,
+            bare_strikes: 0,
             fitted: None,
             fire: None,
             idle: None,
@@ -196,7 +259,7 @@ impl ActionTrack {
         &mut self,
         now: f64,
         tick_dt: f32,
-        entry: impl Fn(WeaponKey, WeaponClipAction) -> Option<ActionEntry<'a>>,
+        entry: impl Fn(WeaponKey, Plays) -> Option<ActionEntry<'a>>,
         mut fired: impl FnMut(FiredEvent<'a>),
     ) -> ActionLayer {
         let mut replay = Replay {
@@ -205,6 +268,7 @@ impl ActionTrack {
             fired: &mut fired,
         };
         self.now = now;
+        self.bare_strikes = 0;
         if let Some(evaluated) = self.evaluated {
             self.settle(evaluated.min(now), &mut replay);
         }
@@ -234,24 +298,87 @@ impl ActionTrack {
             })
     }
 
+    /// Whether a strike's swing runs, with a clip or without.
+    pub(crate) fn swings(&self) -> bool {
+        self.swing.is_some() || self.swing_played_on().is_some()
+    }
+
+    /// The swing that a charge with no clip began under.
+    fn swing_played_on(&self) -> Option<&Playback> {
+        self.fire.as_ref().filter(|fire| fire.is_swing())
+    }
+
+    /// Whether a charge is held, with a clip or without.
+    pub(crate) fn charges(&self) -> bool {
+        let charges = |fitted: &Playback| matches!(fitted.action, Plays::Charge(_));
+        self.fitted.as_ref().is_some_and(charges)
+    }
+
+    /// The quick-melee weapon and what it does over the weapon in hand, if that runs.
+    pub(crate) fn quick_action(&self) -> Option<(WeaponKey, Plays)> {
+        let fitted = self.fitted.as_ref().filter(|_| self.quick)?;
+        Some((fitted.weapon, fitted.action))
+    }
+
+    /// How far the running fitted action is at `now`, 0..=1, and its length in seconds.
+    /// Once a charge is dropped, that is the swing it began under.
+    pub(crate) fn fitted_span(&self, now: f64, tick_dt: f32) -> Option<(f32, f32)> {
+        let running = self.fitted.as_ref().or_else(|| self.swing_played_on());
+        running?.span(now, tick_dt)
+    }
+
+    /// How many strikes began since the evaluation before the last with no entry to
+    /// show them.
+    pub(crate) fn bare_strikes(&self) -> u32 {
+        self.bare_strikes
+    }
+
     fn apply(&mut self, at: f64, fact: ActionFact, replay: &mut Replay<'_, '_>) {
         match fact {
-            ActionFact::Weapon(weapon) => {
-                self.end_fitted(at, at, replay);
+            ActionFact::Weapon(weapon, mode) => {
+                if !self.quick || self.layer.policy() == FadePolicy::WithinOneWeapon {
+                    self.end_fitted(at, at, replay);
+                }
                 self.cut_fire(at, replay);
                 self.cut_idle(at, replay);
                 self.weapon = weapon;
+                self.mode = mode;
                 self.hand += 1;
             }
+            ActionFact::Mode(mode) => self.mode = mode,
             ActionFact::Begin(begin) => {
-                self.end_fitted(at, at, replay);
-                self.cut_fire(at, replay);
+                let (quick, plays) = (begin.action.quick(), Plays::from(begin.action));
+                let weapon = quick.or(self.weapon);
+                let has_clip = weapon.is_some_and(|weapon| (replay.entry)(weapon, plays).is_some());
+                if !has_clip && matches!(plays, Plays::Charge(_)) {
+                    if self.swing.take().is_some() {
+                        self.cut_fire(at, replay);
+                        self.fire = self.fitted.take();
+                    }
+                    self.end_fitted(at, at, replay);
+                } else {
+                    self.end_fitted(at, at, replay);
+                    self.cut_fire(at, replay);
+                }
+                let swing = match begin.action {
+                    FittedAction::Strike(swing) => Some(swing),
+                    _ => None,
+                };
+                if swing.is_some()
+                    && begin.arrival == Arrival::PaysPassed
+                    && weapon.is_some()
+                    && !has_clip
+                {
+                    self.bare_strikes += 1;
+                }
                 if begin.total_ms > 0 {
                     let pace = Pace::Fitted {
                         total_ms: begin.total_ms,
                         lead_ms: begin.lead_ms,
                     };
-                    self.fitted = self.start(begin.action.into(), begin.start, pace);
+                    self.fitted = self.start(weapon, plays, begin.start, pace);
+                    self.swing = swing;
+                    self.quick = quick.is_some();
                     if let Some(fitted) = &mut self.fitted {
                         fitted.paid_through = match begin.arrival {
                             Arrival::PaysPassed => None,
@@ -261,7 +388,21 @@ impl ActionTrack {
                     }
                 }
             }
-            ActionFact::End => self.end_fitted(at, at, replay),
+            ActionFact::End => {
+                self.end_fitted(at, at, replay);
+                self.end_swing_played_on(at, replay);
+            }
+            ActionFact::SwingEnd => {
+                if self.swing.is_some() {
+                    self.end_fitted(at, at, replay);
+                }
+                self.end_swing_played_on(at, replay);
+            }
+            ActionFact::ChargeEnd => {
+                if self.charges() {
+                    self.end_fitted(at, at, replay);
+                }
+            }
             ActionFact::EndedAt(ended) => self.end_fitted(at, ended, replay),
             ActionFact::Paused(ticks) => {
                 if let Some(fitted) = &mut self.fitted {
@@ -273,17 +414,26 @@ impl ActionTrack {
                     fitted.paid_through = fitted.paid_through.map(|paid| paid + ticks);
                 }
             }
-            ActionFact::Shot if self.started_fitted().is_some() => {}
+            ActionFact::Shot if self.started_fitted().is_some() && !self.charges() => {}
             ActionFact::Shot => {
+                if self.charges() {
+                    self.end_fitted(at, at, replay);
+                }
                 self.cut_fire(at, replay);
-                self.fire = self.start(WeaponClipAction::Fire, at, Pace::Once);
+                self.fire = self.start(self.weapon, Plays::Fire, at, Pace::Once);
             }
         }
         self.settle(at, replay);
     }
 
-    fn start(&mut self, action: WeaponClipAction, start: f64, pace: Pace) -> Option<Playback> {
-        let weapon = self.weapon?;
+    fn start(
+        &mut self,
+        weapon: Option<WeaponKey>,
+        action: Plays,
+        start: f64,
+        pace: Pace,
+    ) -> Option<Playback> {
+        let weapon = weapon?;
         self.last_id += 1;
         Some(Playback {
             id: self.last_id,
@@ -306,7 +456,10 @@ impl ActionTrack {
     fn settle(&mut self, at: f64, replay: &mut Replay<'_, '_>) {
         self.fire.take_if(|fire| replay.entry(fire).is_none());
         self.idle.take_if(|idle| replay.entry(idle).is_none());
-        if self.started_fitted().is_some() {
+        let hides = |fitted: &Playback| {
+            !matches!(fitted.action, Plays::Charge(_)) || replay.entry(fitted).is_some()
+        };
+        if self.started_fitted().is_some_and(hides) {
             // Only a shot from before a start the clock stepped back over is left.
             self.cut_fire(at, replay);
         }
@@ -317,9 +470,8 @@ impl ActionTrack {
             .map(|playback| playback.id);
         if acting.is_some() {
             self.cut_idle(at, replay);
-        } else if self.idle.is_none() {
-            let idle = self.start(WeaponClipAction::Idle, at, Pace::Looped);
-            self.idle = idle.filter(|idle| replay.entry(idle).is_some());
+        } else {
+            self.rest(at, replay);
         }
         let shown = acting.or(self.idle.as_ref().map(|idle| idle.id));
         if shown != self.shown {
@@ -328,7 +480,26 @@ impl ActionTrack {
         }
     }
 
-    /// End a `fire` whose clip is over by `to`, on the instant it was.
+    /// Idle in the pose of the weapon in hand. A mode that shares the pose it takes over from
+    /// carries it on.
+    fn rest(&mut self, at: f64, replay: &mut Replay<'_, '_>) {
+        let weapon = self.weapon;
+        let pose = Plays::Idle(self.mode);
+        if let Some(idle) = &mut self.idle {
+            let clip = replay.entry(idle).map(|entry| entry.clip_index);
+            let next = weapon.and_then(|weapon| (replay.entry)(weapon, pose));
+            if Some(idle.weapon) == weapon && next.map(|entry| entry.clip_index) == clip {
+                idle.action = pose;
+                return;
+            }
+            self.cut_idle(at, replay);
+        }
+        let idle = self.start(weapon, pose, at, Pace::Looped);
+        self.idle = idle.filter(|idle| replay.entry(idle).is_some());
+    }
+
+    /// End a `fire` that is over by `to`, on the instant it was. No news of its end comes
+    /// for a shot, nor for a swing that another player's charge began under.
     fn let_fire_run_out(&mut self, to: f64, replay: &mut Replay<'_, '_>) {
         let over = |fire: &mut Playback| {
             let ended = replay.end_of(fire);
@@ -348,9 +519,26 @@ impl ActionTrack {
     /// End the running fitted action, which `ended` on that tick and is told of at
     /// `at`, paying to its clip's end if it ran out.
     fn end_fitted(&mut self, at: f64, ended: f64, replay: &mut Replay<'_, '_>) {
-        let Some(mut fitted) = self.fitted.take() else {
-            return;
-        };
+        self.swing = None;
+        self.quick = false;
+        if let Some(fitted) = self.fitted.take() {
+            self.end_playback(fitted, at, ended, replay);
+        }
+    }
+
+    fn end_swing_played_on(&mut self, at: f64, replay: &mut Replay<'_, '_>) {
+        if let Some(swing) = self.fire.take_if(|fire| fire.is_swing()) {
+            self.end_playback(swing, at, at, replay);
+        }
+    }
+
+    fn end_playback(
+        &mut self,
+        mut fitted: Playback,
+        at: f64,
+        ended: f64,
+        replay: &mut Replay<'_, '_>,
+    ) {
         let ran_to = ended.min(at);
         let left_at = if fitted.ran_out_by(ended, replay.tick_dt) {
             replay.finish(&mut fitted)

@@ -27,7 +27,7 @@ use postretro_sim::weapon::activation_prediction::advance_predicted_weapon_tick;
 use postretro_sim::weapon::execution::ActivationCommand;
 use postretro_sim::weapon::{FireButtonState, ReplicatedWeaponProjection, SlotSample};
 
-use super::{FrameShots, GlowStage, ModelGlow};
+use super::{FrameShots, GlowStage, ModelGlow, PresentedGlow};
 use crate::netcode::{NetEndpoint, NetRole, tuning_payload_for_pawn};
 use crate::scripting::builtins::net_descriptor::materialize_net_descriptor_presentation;
 use crate::scripting_systems::light_bridge::LightBridge;
@@ -80,6 +80,8 @@ pub(super) struct Stage {
     pub(super) source: EmissiveFlashSource,
     /// This machine's network role; `None` plays alone.
     pub(super) endpoint: Option<NetEndpoint>,
+    /// The quick-melee weapon while the view draws it.
+    pub(super) quick: Option<EntityId>,
 }
 
 impl Stage {
@@ -97,6 +99,7 @@ impl Stage {
             enabled: true,
             source: EmissiveFlashSource::new(1.0, [1.0; 3]),
             endpoint: None,
+            quick: None,
         }
     }
 
@@ -153,6 +156,7 @@ impl Stage {
             false,
         );
         GlowStage {
+            quick: self.quick,
             endpoint: self.endpoint.as_ref(),
             npc_weapons: self.ai.weapons(),
             suppressed: None,
@@ -293,6 +297,13 @@ impl Stage {
             panic!("a client");
         };
         state_slots.set_weapon_projection_for_test(samples);
+    }
+
+    /// The glow of the weapon in hand in the first-person view, the only one it draws.
+    pub(super) fn in_hand(&self) -> Option<PresentedGlow> {
+        let drawn: Vec<_> = self.glow.first_person.values().copied().collect();
+        assert!(drawn.len() <= 1, "{drawn:?}");
+        drawn.first().copied()
     }
 
     /// Show `weapon` in `pawn`'s third-person hand.
@@ -481,6 +492,7 @@ pub(super) fn charge_tick(weapon: &mut WeaponComponent, tick: u32, input: Activa
     advance_predicted_weapon_tick(
         weapon,
         ActivationCommand {
+            quick: Default::default(),
             tick,
             pawn: 1,
             real_command: true,

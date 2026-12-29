@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use postretro_entities::components::brain::BrainComponent;
 use postretro_foundation::{
-    ActionVerb, AttackParams, BRAIN_ACTIVITY_ROLL_INPUT, BRAIN_DAMAGE_IN_ACTIVITY_INPUT,
+    ActionVerb, BRAIN_ACTIVITY_ROLL_INPUT, BRAIN_DAMAGE_IN_ACTIVITY_INPUT,
     BRAIN_TIME_IN_ACTIVITY_MS_INPUT, BehaviorDrawSalt, BehaviorGraphEnvelope, BehaviorSelectorRow,
     GuardedRow, IrNode, IrValue, behavior_draw_seed,
 };
@@ -165,19 +165,7 @@ fn nested_fixture(outer_escape: bool) -> BehaviorGraphDescriptor {
         patrol: None,
         attacks: BTreeMap::from([(
             "slam".to_string(),
-            AttackParams {
-                sound: None,
-                weapon: None,
-                damage: Some(8.0),
-                max_range: Some(2.0),
-                cooldown_ms: Some(100.0),
-                engagement_radius: None,
-                standoff_distance: None,
-                queue_range: None,
-                damage_type: None,
-                draws: None,
-                mode: None,
-            },
+            crate::body_strike_attack(8.0, 2.0, 100.0),
         )]),
         engagement_radius: None,
         move_speed: 3.5,
@@ -191,7 +179,7 @@ fn nested_fixture(outer_escape: bool) -> BehaviorGraphDescriptor {
 fn parsed_nested_fixture() -> BehaviorGraphDescriptor {
     // The attack is a handle as `defineAttack` builds it; this raw VM has
     // no SDK.
-    const SOURCE: &str = r#"const slam = { kind: "attack", name: "slam", damage: 8, maxRange: 2, cooldownMs: 100 };
+    const SOURCE: &str = r#"const slam = { kind: "attack", name: "slam", strike: { kind: 'strike', name: 'strike', arc: 90, reach: 2, damage: 8 }, cooldownMs: 100 };
         ({ components: { behavior: {
             initial: "engage",
             moveSpeed: 3.5,

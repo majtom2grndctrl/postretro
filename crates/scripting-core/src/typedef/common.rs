@@ -206,6 +206,9 @@ pub fn rust_to_ts(ty_name: &str) -> String {
         "SlopesDescriptor" => "SlopesDescriptor".to_string(),
         "SlopeFalloffPoint" => "SlopeFalloffPoint".to_string(),
         "KnockbackDescriptor" => "KnockbackDescriptor".to_string(),
+        name @ ("KnockbackDirection" | "StrikeSpan" | "StrikeScale" | "WeaponSteps") => {
+            name.to_string()
+        }
         "SplashKnockbackDescriptor" => "SplashKnockbackDescriptor".to_string(),
         "KnockbackResponse" => "KnockbackResponse".to_string(),
         "CapsuleParams" => "CapsuleParams".to_string(),
@@ -459,6 +462,9 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "SlopesDescriptor" => "SlopesDescriptor".to_string(),
         "SlopeFalloffPoint" => "SlopeFalloffPoint".to_string(),
         "KnockbackDescriptor" => "KnockbackDescriptor".to_string(),
+        name @ ("KnockbackDirection" | "StrikeSpan" | "StrikeScale" | "WeaponSteps") => {
+            name.to_string()
+        }
         "SplashKnockbackDescriptor" => "SplashKnockbackDescriptor".to_string(),
         "KnockbackResponse" => "KnockbackResponse".to_string(),
         "CapsuleParams" => "CapsuleParams".to_string(),

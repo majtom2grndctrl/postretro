@@ -7,7 +7,9 @@ use super::data_archetype::{
     compose_wieldable_inventory_from_slots, descriptor_light_component, descriptor_mesh_component,
     find_descriptor, spawn_descriptor_instance,
 };
-use super::wieldable_inventory::{acquire_wieldable_at, release_wieldable};
+use super::wieldable_inventory::{
+    OwnQuickMelee, acquire_wieldable_at, release_wieldable, settle_quick_melee,
+};
 use postretro_combat_model::{
     CarriedState, TuningPayload, WieldableTuningPayload, restore_carried_health,
 };
@@ -304,6 +306,27 @@ pub fn materialize_net_local_wieldable_inventory_from_tuning(
             (None, None) => {}
         };
     }
+    let own = OwnQuickMelee::Named(tuning.quick_melee.as_deref());
+    let choices = tuning
+        .wieldables
+        .each_ref()
+        .map(|row| row.as_ref().map(|row| &row.quick_melee));
+    settle_quick_melee(registry, id, descriptors, own, choices);
+    for row in &tuning.quick_weapons {
+        let quick = registry.get_component::<Inventory>(id).ok();
+        let weapon = quick.and_then(|inventory| {
+            inventory.quick_weapons().find(|&weapon| {
+                registry
+                    .get_component::<DescriptorProvenance>(weapon)
+                    .is_ok_and(|provenance| provenance.canonical_name == row.canonical_name)
+            })
+        });
+        if let Some(weapon) = weapon
+            && apply_net_wieldable_tuning(descriptors, registry, weapon, row)
+        {
+            adopt_host_attack_mode(registry, weapon, row);
+        }
+    }
 
     true
 }
@@ -433,6 +456,8 @@ fn net_wieldable_gameplay_matches(
         // `applied_mode`.
         default_mode: _,
         mode_switch_ms,
+        // The inventory holds what it resolves to.
+        quick_melee: _,
         // Host instance identity and its mode: never gameplay tuning.
         instance: _,
         applied_mode: _,
@@ -640,7 +665,7 @@ fn apply_net_wieldable_tuning(
     if let Some(projectile) = &mut descriptor.projectile {
         projectile.keep_local_glow(own.and_then(|own| own.projectile.as_ref()));
     }
-    // The row carries no damage type. This client's own names the type its
+    // The row carries no damage type but a strike's own. This client's own names the type its
     // predicted contacts present and pass bodies by; the host's deals.
     descriptor.damage_type = own.and_then(|own| own.damage_type.clone());
     // Each mode's damage type, action sounds and projectile glow are this
@@ -1601,6 +1626,7 @@ mod tests {
             tolerance: None,
             canonical_name: Some(classname.to_string()),
             inventory: Some(postretro_entities::InventoryDescriptor {
+                quick_melee: Default::default(),
                 loadout: vec![default_weapon.to_string()],
             }),
             light: None,
@@ -1656,6 +1682,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                quick_melee: Default::default(),
                 clips: None,
                 glow: None,
                 impact: None,
@@ -2071,6 +2098,7 @@ mod tests {
             mode_numbers: Vec::new(),
             default_mode: None,
             mode_switch_ms: 0,
+            quick_melee: Default::default(),
             instance: 0,
             applied_mode: 0,
         });
@@ -2102,6 +2130,8 @@ mod tests {
             min_ms: 200.0,
             full_ms: 1000.0,
             interrupted_by: None,
+            view: None,
+            body: None,
         });
         let token = ActivationToken {
             start_tick: 10,
@@ -2139,6 +2169,7 @@ mod tests {
                 let advance = advance_weapon_activation(
                     &mut weapon,
                     ActivationCommand {
+                        quick: Default::default(),
                         tick,
                         pawn: 7,
                         real_command: true,
@@ -2149,6 +2180,7 @@ mod tests {
                                 release_tick: tick,
                             }),
                             cancel: None,
+                            ..Default::default()
                         },
                         controller_starts: false,
                         primary: FireButtonState {
@@ -2242,6 +2274,7 @@ mod tests {
         let advance = advance_weapon_activation(
             &mut weapon,
             ActivationCommand {
+                quick: Default::default(),
                 tick: 10,
                 pawn: 7,
                 real_command: true,
@@ -2784,6 +2817,7 @@ mod tests {
             mode_numbers: Vec::new(),
             default_mode: None,
             mode_switch_ms: 0,
+            quick_melee: Default::default(),
             instance: 0,
             applied_mode: 0,
         });
@@ -2903,6 +2937,7 @@ mod tests {
             mode_numbers: Vec::new(),
             default_mode: None,
             mode_switch_ms: 0,
+            quick_melee: Default::default(),
             instance: 0,
             applied_mode: 0,
         });

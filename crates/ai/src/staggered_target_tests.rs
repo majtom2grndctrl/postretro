@@ -184,6 +184,7 @@ fn an_enemy_in_flight_turns_to_the_yaw_its_launch_began_with() {
             knockback: Some(KnockbackDescriptor {
                 speed: 14.0,
                 upward_bias: 1.0,
+                direction: None,
             }),
             ..Gun::of(5.0)
         },

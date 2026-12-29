@@ -76,7 +76,8 @@ pub(crate) fn mod_compatibility_digest(
 /// never carries: each peer reads it from its own content, so peers whose glows
 /// differ stay admitted.
 ///
-/// Named skip: weapon `clips` and descriptor `arms`. Clips and first-person arms
+/// Named skip: the `clips` of a weapon and of an attack mode, the `view` and `body` of a
+/// strike and of a charge, and descriptor `arms`. Clips and first-person arms
 /// are local presentation the tuning payload never carries: each peer reads them
 /// from its own content, so peers whose clips or arms differ stay admitted.
 pub(crate) fn mod_compatibility_digest_from_registry(registry: &DataRegistry) -> [u8; 32] {
@@ -513,7 +514,7 @@ pub(crate) mod tests {
         mod_compatibility_digest_from_registry(&registry)
     }
 
-    fn entity_descriptor() -> EntityTypeDescriptor {
+    pub(crate) fn entity_descriptor() -> EntityTypeDescriptor {
         EntityTypeDescriptor {
             life_states: None,
             ghost: false,
@@ -620,7 +621,7 @@ pub(crate) mod tests {
 
     fn entity_descriptor_edits() -> Vec<(&'static str, EntityTypeDescriptor)> {
         use postretro_entities::data_descriptors::{
-            EquipmentEntryDescriptor, EquipmentSetDescriptor,
+            EquipmentEntryDescriptor, EquipmentSetDescriptor, QuickMeleeChoice,
         };
 
         let mut movement = entity_descriptor();
@@ -653,6 +654,7 @@ pub(crate) mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
             impact: None,
@@ -667,17 +669,25 @@ pub(crate) mod tests {
             mode_switch_ms: 0,
         });
 
+        let mut weapon_quick_melee = weapon.clone();
+        weapon_quick_melee.weapon.as_mut().unwrap().quick_melee = QuickMeleeChoice::Off;
+
         let mut weapon_speed = entity_descriptor();
         weapon_speed.movement = Some(movement_descriptor());
         weapon_speed.weapon_speed = Some(postretro_foundation::WeaponSpeedDescriptor {
             switch: Some(postretro_foundation::NumberOrIr::Literal(1.25)),
             reload: None,
+            attack: None,
         });
 
         let mut inventory = entity_descriptor();
         inventory.inventory = Some(postretro_entities::InventoryDescriptor {
+            quick_melee: Default::default(),
             loadout: vec!["fixture-weapon".to_string()],
         });
+
+        let mut quick_melee = inventory.clone();
+        quick_melee.inventory.as_mut().unwrap().quick_melee = QuickMeleeChoice::Off;
 
         let mut health = entity_descriptor();
         health.health = Some(HealthDescriptor {
@@ -722,8 +732,10 @@ pub(crate) mod tests {
         vec![
             ("movement", movement),
             ("weapon", weapon),
+            ("weapon_quick_melee", weapon_quick_melee),
             ("weapon_speed", weapon_speed),
             ("inventory", inventory),
+            ("quick_melee", quick_melee),
             ("health", health),
             ("behavior", behavior),
             ("equipment", equipment),
@@ -1348,17 +1360,10 @@ pub(crate) mod tests {
         let mut drawing = manifest();
         let mut behaved = entity_descriptor();
         let slam = |draws: Option<Vec<TokenDraw>>| postretro_foundation::AttackParams {
-            weapon: None,
-            damage: Some(14.0),
-            max_range: Some(3.0),
-            cooldown_ms: Some(1800.0),
-            engagement_radius: None,
-            standoff_distance: None,
-            queue_range: None,
-            sound: None,
-            damage_type: None,
             draws,
-            mode: None,
+            ..postretro_sim::scripting::builtins::data_archetype_test_fixtures::body_strike_attack(
+                14.0, 3.0, 1800.0,
+            )
         };
         let mut behavior = behavior_descriptor();
         behavior.attacks.insert(

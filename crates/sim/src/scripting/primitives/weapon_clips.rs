@@ -8,11 +8,11 @@ use postretro_scripting_core::primitives_registry::PrimitiveRegistry;
 const ACTIONS: [(&str, &str); 5] = [
     (
         "idle?",
-        "Loops at its own rate while no other entry plays, charging included. It also keeps playing through an action with no entry.",
+        "Loops at its own rate while no other entry plays, and through a charge that names no clip of its own. It also keeps playing through an action with no entry.",
     ),
     (
         "fire?",
-        "Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it.",
+        "Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it. A strike never plays it: a strike shows its own `view` and `body`.",
     ),
     (
         "reload?",

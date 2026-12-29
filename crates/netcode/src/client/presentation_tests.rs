@@ -96,6 +96,7 @@ fn full(nid: u32, baseline: u32, bound: bool, payloads: Vec<ComponentPayload>) -
         rays_pass: false,
         takes_up_space: None,
         weapon_action: None,
+        weapon_mode: 0,
     }
 }
 fn delta(
@@ -121,6 +122,7 @@ fn delta(
         rays_pass: false,
         takes_up_space: None,
         weapon_action: None,
+        weapon_mode: 0,
     }
 }
 fn tombstone(nid: u32) -> EntityRecord {

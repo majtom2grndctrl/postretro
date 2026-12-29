@@ -10,8 +10,8 @@ use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::provenance::DescriptorSpawnPath;
 use postretro_entities::{AmmoReserve, Emitter, EntityId, WeaponEmission};
 use postretro_foundation::{
-    ActivationCharge, ActivationStepDescriptor, ActivationTrigger, PlayerMovementComponent,
-    ReloadStyle, WeaponClipAction, WeaponDescriptor,
+    ActivationCharge, ActivationLane, ActivationStepDescriptor, ActivationTrigger,
+    PlayerMovementComponent, ReloadStyle, ShotId, WeaponClipAction, WeaponDescriptor,
 };
 
 use super::dev_body_test_fixtures::DevBody;
@@ -430,7 +430,7 @@ fn a_weapon_that_arrives_firing_plays_its_own_shot() {
 }
 
 #[test]
-fn charge_wait_dry_and_silent_shots_play_no_fire() {
+fn charge_wait_dry_silent_and_quick_melee_shots_play_no_fire() {
     let actions = [Action::Fire, Action::Idle];
     // A charge shows idle for as long as it is held, and its shot fires on release.
     let mut rig = MachineRig::new(vec![weapon("charger", &actions, |weapon| {
@@ -439,6 +439,8 @@ fn charge_wait_dry_and_silent_shots_play_no_fire() {
             min_ms: 100.0,
             full_ms: 200.0,
             interrupted_by: None,
+            view: None,
+            body: None,
         });
     })]);
     for tick in 0..30 {
@@ -488,7 +490,8 @@ fn charge_wait_dry_and_silent_shots_play_no_fire() {
     let mut shown = frames.iter().filter_map(Shown::action);
     assert!(shown.all(|(action, _)| action == Action::Idle));
 
-    // A shot presented as anything but a shot, and one that is another pawn's.
+    // A shot presented as anything but a shot, one that is another pawn's, and
+    // a quick melee punch over the rifle.
     let emission = |address, id| WeaponEmission {
         sounds: None,
         action: None,
@@ -499,6 +502,7 @@ fn charge_wait_dry_and_silent_shots_play_no_fire() {
             origin: Default::default(),
         },
         weapon: Some("rifle".to_owned()),
+        shooter: None,
         damage_type: None,
         origin: None,
     };
@@ -510,6 +514,16 @@ fn charge_wait_dry_and_silent_shots_play_no_fire() {
         .map(|at| emission(at, pawn))
         .collect();
     events.push(emission("activate", EntityId::from_raw(900)));
+    let punch = ShotId {
+        pawn: 1,
+        start_tick: 7,
+        lane: ActivationLane::Quick,
+        ordinal: 0,
+    };
+    events.push(WeaponEmission {
+        shot_id: Some(punch),
+        ..emission("activate", pawn)
+    });
     let outcome = |weapon_events| TickOutcome {
         weapon_events,
         ..TickOutcome::default()

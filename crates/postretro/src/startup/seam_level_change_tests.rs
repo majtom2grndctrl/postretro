@@ -222,6 +222,10 @@ fn client_command(
 ) -> postretro_net::wire::InputCommand {
     use postretro_net::wire;
     wire::InputCommand {
+        quick_button: postretro_net::wire::WireFireButtonState {
+            pressed: false,
+            active: false,
+        },
         teleport_yaw_stamp: stamp,
         client_tick,
         movement: wire::WireMovementInput {

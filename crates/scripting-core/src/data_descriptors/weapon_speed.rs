@@ -15,7 +15,9 @@ pub(crate) enum RawSpeedEntry {
     Other,
 }
 
-/// Assemble the block, reading `switch` then `reload` through `read` one at a
+const ENTRIES: [&str; 3] = ["switch", "reload", "attack"];
+
+/// Assemble the block, reading its entries in order through `read` one at a
 /// time, so a refusal names the entry it is about. `keys` are the block's own
 /// keys; one outside the vocabulary refuses the block.
 pub(crate) fn weapon_speed_from_entries(
@@ -24,12 +26,9 @@ pub(crate) fn weapon_speed_from_entries(
 ) -> Result<WeaponSpeedDescriptor, DescriptorError> {
     // Sorted, so either VM reports the same first unknown key.
     keys.sort();
-    if let Some(key) = keys
-        .iter()
-        .find(|key| !["switch", "reload"].contains(&key.as_str()))
-    {
+    if let Some(key) = keys.iter().find(|key| !ENTRIES.contains(&key.as_str())) {
         return Err(invalid(format!(
-            "`components.weaponSpeed.{key}` is not a weapon speed entry; expected `switch` or `reload`"
+            "`components.weaponSpeed.{key}` is not a weapon speed entry; expected `switch`, `reload` or `attack`"
         )));
     }
     let mut entry = |key: &str| {
@@ -45,9 +44,12 @@ pub(crate) fn weapon_speed_from_entries(
             ))),
         }
     };
-    let switch = entry("switch")?;
-    let reload = entry("reload")?;
-    WeaponSpeedDescriptor { switch, reload }.validate()
+    WeaponSpeedDescriptor {
+        switch: entry("switch")?,
+        reload: entry("reload")?,
+        attack: entry("attack")?,
+    }
+    .validate()
 }
 
 pub(crate) fn weapon_speed_not_an_object() -> DescriptorError {

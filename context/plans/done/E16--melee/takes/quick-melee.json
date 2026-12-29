@@ -1,0 +1,48 @@
+{
+  "map": "content/dev/maps/melee-dummies.prl",
+  "ticks": 150,
+  "commands": [
+    {
+      "tick": 0,
+      "select_slot": 1,
+      "aim": {
+        "yaw_deg": 0.0,
+        "pitch_deg": -6.0
+      }
+    },
+    {
+      "tick": 60,
+      "quick_melee": true
+    },
+    {
+      "tick": 62
+    },
+    {
+      "tick": 75,
+      "quick_melee": true
+    },
+    {
+      "tick": 77
+    }
+  ],
+  "capture": {
+    "video": {
+      "output": "target/captures/melee/quick-melee.mp4",
+      "sheet": "target/captures/melee/quick-melee.png",
+      "resolution": [
+        960,
+        540
+      ],
+      "from": 50,
+      "to": 125,
+      "slow": [
+        {
+          "from": 60,
+          "to": 102,
+          "factor": 4
+        }
+      ],
+      "viewmodel": true
+    }
+  }
+}

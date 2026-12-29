@@ -1,0 +1,62 @@
+{
+  "map": "content/dev/maps/melee-dummies.prl",
+  "ticks": 210,
+  "commands": [
+    {
+      "tick": 0,
+      "select_slot": 8,
+      "aim": {
+        "yaw_deg": 0.0,
+        "pitch_deg": -6.0
+      }
+    },
+    {
+      "tick": 80,
+      "alt_fire": true
+    },
+    {
+      "tick": 82
+    },
+    {
+      "tick": 104,
+      "fire": true
+    },
+    {
+      "tick": 106
+    },
+    {
+      "tick": 117,
+      "fire": true
+    },
+    {
+      "tick": 119
+    },
+    {
+      "tick": 130,
+      "fire": true
+    },
+    {
+      "tick": 132
+    }
+  ],
+  "capture": {
+    "video": {
+      "output": "target/captures/melee/blade-stance.mp4",
+      "sheet": "target/captures/melee/blade-stance.png",
+      "resolution": [
+        960,
+        540
+      ],
+      "from": 70,
+      "to": 180,
+      "slow": [
+        {
+          "from": 80,
+          "to": 158,
+          "factor": 3
+        }
+      ],
+      "viewmodel": true
+    }
+  }
+}

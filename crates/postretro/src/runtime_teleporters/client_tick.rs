@@ -58,16 +58,18 @@ impl crate::App {
                 .as_mut()
                 .and_then(|session| session.net_endpoint.as_mut()),
         );
-        self.client_weapon
-            .close_tick_aim(crate::client_weapon::TickAim {
-                pose: crate::PresentedAimPose {
-                    position: self.camera.position,
-                    yaw: self.camera.yaw,
-                    pitch: self.camera.pitch,
-                },
-                teleport: identity,
-            });
         if let Some(session) = self.session.as_ref() {
+            self.client_weapon.close_tick_aim(
+                &session.scripting.script_ctx.registry.borrow(),
+                crate::client_weapon::TickAim {
+                    pose: crate::PresentedAimPose {
+                        position: self.camera.position,
+                        yaw: self.camera.yaw,
+                        pitch: self.camera.pitch,
+                    },
+                    teleport: identity,
+                },
+            );
             self.life_state_eye
                 .record_tick(&session.scripting.script_ctx.registry.borrow());
         }

@@ -15,6 +15,7 @@ pub(crate) mod manifest;
 mod mesh_types;
 mod movement_types;
 pub mod store;
+mod strikes;
 mod viewmodel_motion;
 mod weapon_clips;
 pub(crate) mod world;
@@ -256,6 +257,15 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .register_type("InventoryDescriptor")
         .doc("Ordered weapon descriptor references composed beside a player pawn at spawn. The SDK lowers them to canonical wieldable archetype names before the manifest crosses FFI. The ten-slot engine capacity truncates longer authored lists.")
         .field("loadout?", "Vec<WeaponEntityDescriptor>", "Ordered references returned by `defineEntity` for descriptors declaring a weapon block. Omission is an empty loadout.")
+        .field("quickMelee?", "QuickMeleeChoice", "This player's own quick melee, which the `quick_melee` command swings unless the weapon in hand names another: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Defaults to the SDK's `fists`. It takes no slot, so no switch, drop or pickup reaches it, and it always runs its default mode. The command has no engine default input: bind `quick_melee` in the mod's `input` block.")
+        .finish();
+    registry
+        .register_type("QuickMeleeChoice")
+        .doc("A melee weapon's `defineEntity` value, or `false` for no quick melee.")
+        .alias(
+            "WeaponEntityDescriptor | false",
+            "WeaponEntityDescriptor | false",
+        )
         .finish();
     registry
         .register_enum("ActivationTrigger")
@@ -277,6 +287,10 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
             "projectile",
             "Launch a straight-line projectile that resolves contact on a later simulation pass. Without `splash`, contact applies one direct hit; with `splash`, contact anchors radial damage and applies no separate direct hit.",
         )
+        .variant(
+            "melee",
+            "Swing strikes from `defineStrike`. Every action the weapon and its modes hold lists strikes in place of shots, and the weapon takes no spread, bloom, `projectile`, `splash` or `muzzleOffset`, and no `pelletCount` above 1.",
+        )
         .finish();
     registry
         .register_type("ProjectileDescriptor")
@@ -291,7 +305,8 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .register_type("KnockbackDescriptor")
         .doc("Direct-hit velocity change independent of damage. Omit the block for no direct knockback.")
         .field("speed", "f32", "Added speed in metres/sec. Must be finite in 0..=1000; 0 disables push.")
-        .field("upwardBias?", "f32", "Blend hit travel direction toward world up before normalization. Defaults to 0; finite in 0..=1. A zero or cancelled direction falls back to up.")
+        .field("upwardBias?", "f32", "Blend hit travel direction toward world up before normalization. Defaults to 0; finite in 0..=1. A zero or cancelled direction falls back to up. Never beside `direction`.")
+        .field("direction?", "KnockbackDirection", "Which way to push, relative to where the attacker faces. Defaults to the shot's travel direction, or straight away from the wielder for a strike. Never beside `upwardBias`.")
         .finish();
     registry
         .register_type("SplashKnockbackDescriptor")
@@ -441,6 +456,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .finish();
     viewmodel_motion::register_types(registry);
     weapon_clips::register_types(registry);
+    strikes::register_types(registry);
     glow::register_types(registry);
     registry
         .register_type("ActivationCharge")
@@ -448,11 +464,14 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("minMs", "f32", "Minimum held duration in milliseconds. Finite and >= 0; must be <= fullMs.")
         .field("fullMs", "f32", "Held duration giving normalized charge 1. Finite milliseconds in (0, 60000]; charge grows linearly from zero elapsed time.")
         .field("interruptedBy?", "ChargeInterrupts", "Optional map of what may cut the charge short before its shot fires. Omitted sources interrupt it.")
+        .field("view?", "ViewClipEntry", "First-person wind-up: a clip of the weapon's `viewmodel`, stretched to `fullMs`. It holds its last frame until the charge is released or ends; then the strike's or shot's own clip fades in. Omitted, a charging weapon shows its `idle`. A weapon's own action requires `viewmodel` for it; a mode's does not.")
+        .field("body?", "BodyClipEntry", "The same wind-up on a player's body, for other players: a state of the wielder's `mesh.animations`.")
         .finish();
     registry
         .register_type("ChargeInterrupts")
-        .doc("What may cancel a charge that is still charging, keyed by interrupt source. Every key is optional and defaults to true; unknown keys reject content. Only `vault` exists today; more sources (taking damage, NPC interactions) will join this map. Once the charged shot fires, normal rules apply.")
+        .doc("What may cancel a charge that is still charging, keyed by interrupt source. Every key is optional and defaults to true; unknown keys reject content. More sources (taking damage, NPC interactions) will join this map. Once the charged shot fires, normal rules apply.")
         .field("vault?", "bool", "Whether a climb with `movement.vault.allowFire` off cancels the charge. Defaults to true. False keeps it charging through the climb; a release made during the climb fires on the first tick after it, unless the trigger is pressed again first. Death, switching and dropping still cancel it.")
+        .field("quickMelee?", "bool", "Whether the wielder's quick melee cancels the charge and swings. Defaults to true. False keeps the charge and spends the quick-melee press.")
         .finish();
     registry
         .register_type("ActivationSounds")
@@ -496,21 +515,21 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .finish();
     registry
         .register_type("WeaponActivationDescriptor")
-        .doc("Bounded primary or secondary action data. At most 64 steps and 16 shots; first/last steps are shots and every pair of shots has a positive wait. One execution owns the weapon; actions share resources and recovery. No callback or runtime repetition is retained.")
+        .doc("Bounded primary or secondary action data. A shot action has at most 64 steps and 16 shots; its first/last steps are shots and every pair of shots has a positive wait. A melee action has 1 to 16 strikes; each press runs one. One execution owns the weapon; actions share resources and recovery. No callback or runtime repetition is retained.")
         .field("trigger", "ActivationTrigger", "Press starts once per fresh edge; hold restarts after execution and recovery while held. Charge requires press.")
-        .field("recoveryMs", "f32", "Shared start-gate recovery after each accepted shot, in finite milliseconds [0, 60000]. Zero is allowed; remaining recovery survives completion/cancellation.")
-        .field("steps", "Vec<ActivationStepDescriptor>", "Closed shot/wait program: at most 64 steps, 16 shots, first and last shots, positive waits between shots, and at most 60 seconds of quantized waits.")
-        .field("charge?", "ActivationCharge", "Optional charge timing for press only. minMs may be 0 and must be <= fullMs; fullMs is positive and <= 60000.")
+        .field("recoveryMs", "f32", "Shared start-gate recovery after each accepted shot or strike, in finite milliseconds [0, 60000]. Zero is allowed; remaining recovery survives completion/cancellation.")
+        .field("steps", "WeaponSteps", "Strike handles from `defineStrike`, 1 to 16, on a melee weapon; more than one is a combo. On any other weapon, a closed shot/wait program: at most 64 steps, 16 shots, first and last shots, positive waits between shots, and at most 60 seconds of quantized waits.")
+        .field("charge?", "ActivationCharge", "Optional charge timing and wind-up clips, for press only. minMs may be 0 and must be <= fullMs; fullMs is positive and <= 60000.")
         .field("sounds?", "ActivationSounds", "Optional per-action fire/impact overrides of weapon defaults.")
         .field("emits?", "ActivationEmits", "Optional named reactions added alongside built-in activate/impact events.")
         .finish();
     registry
         .register_type("WeaponDescriptor")
         .doc("Authored weapon component preset. Descriptor-owned tuning data; maps do not override these params. Spawn-time player equip materializes a separate wieldable instance entity from this descriptor.")
-        .field("knockback?", "KnockbackDescriptor", "Optional direct-hit push. Applies per hitscan pellet or projectile entity contact, independently of damage. Composes with splash.knockback when both are authored.")
-        .field("damage", "f32", "Base weapon damage. Hitscan shells apply it per pellet; direct projectiles apply it on contact; splash applies it at the blast center before distance falloff. Must be finite and ≥ 0.")
+        .field("knockback?", "KnockbackDescriptor", "Optional direct-hit push. Applies per hitscan pellet, projectile entity contact or entity a strike hits, independently of damage. Composes with splash.knockback when both are authored.")
+        .field("damage", "f32", "Base weapon damage. Hitscan shells apply it per pellet; direct projectiles apply it on contact; splash applies it at the blast center before distance falloff; a strike applies it to each entity it hits unless it sets its own. Must be finite and ≥ 0.")
         .field("damageType?", "DamageType", "Optional damage type this weapon deals, a handle `defineMod({ damageTypes })` registers. Omit to deal the mod's `defaultDamageType`. Applies to every direct hit and splash.")
-        .field("pelletCount?", "u32", "Pellets resolved per hitscan shell. Range: 1..=32; defaults to 1. Projectile weapons require exactly 1.")
+        .field("pelletCount?", "u32", "Pellets resolved per hitscan shell. Range: 1..=32; defaults to 1. Projectile and melee weapons require exactly 1.")
         .field("spreadDegrees?", "f32", "Uniform-cone half-angle in degrees for each shell's pellets. Range: 0..=45; defaults to 0 (exact aim axis).")
         .field("bloomPerShotDegrees?", "f32", "Hitscan-only sustained-fire bloom added after each resolved hitscan shell, in degrees. Range: 0..=45; defaults to 0.")
         .field("bloomMaxDegrees?", "f32", "Maximum hitscan-only sustained-fire bloom above base spread, in degrees. Range: 0..=45; defaults to 0.")
@@ -518,12 +537,12 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("bloomDecayDelayMs?", "f32", "Idle delay before hitscan-only sustained-fire bloom begins to decay, in milliseconds. Must be finite and >= 0; defaults to 0.")
         .field("movementSpreadDegrees?", "f32", "Maximum movement-derived hitscan spread at authored run speed, in degrees. Range: 0..=45; defaults to 0.")
         .field("spreadVerticalBias?", "f32", "Upward tilt applied to the hitscan spread cone axis. Range: 0..=1; defaults to 0 (no tilt).")
-        .field("range", "f32", "Maximum hitscan distance in metres, or the second travel cap for a projectile. Must be finite and > 0.")
-        .field("primary", "WeaponActivationDescriptor", "Required primary action. Press/hold trigger, recovery, and bounded shot/wait steps; use activation.shot() and activation.wait().")
+        .field("range", "f32", "Maximum hitscan distance in metres, the second travel cap for a projectile, or the reach of a strike that sets none. Must be finite and > 0.")
+        .field("primary", "WeaponActivationDescriptor", "Required primary action. Press/hold trigger, recovery, and bounded shot/wait steps from activation.shot() and activation.wait(), or strikes from `defineStrike` on a melee weapon.")
         .field("secondary?", "WeaponSecondary", "Optional alternate-fire action using the same weapon tuning, resource storage, and recovery, or an alt-fire route from `attackMode.cycle()` or `attackMode.select(mode)` that changes the weapon's mode instead. Secondary wins simultaneous fresh starts; both wait until the current execution finishes. A route acts only on a weapon listing two or more modes; a `select` route names a listed mode.")
-        .field("resolution", "ResolutionMode", "Shot resolution mode. `projectile` requires the descriptor-owned `projectile` block.")
-        .field("projectile?", "ProjectileDescriptor", "Required exactly when `resolution` is `projectile`; omit for hitscan. Projectile tuning is descriptor-owned and never an FGD KVP.")
-        .field("splash?", "SplashDescriptor", "Optional radial damage applied at projectile impact. It is a peer of `projectile`, not projectile travel tuning, and must be omitted for hitscan weapons; `radius` must be finite and greater than 0.")
+        .field("resolution", "ResolutionMode", "How the weapon's actions hit. `projectile` requires the descriptor-owned `projectile` block; `melee` takes strikes.")
+        .field("projectile?", "ProjectileDescriptor", "Required exactly when `resolution` is `projectile`; omit for hitscan and melee. Projectile tuning is descriptor-owned and never an FGD KVP.")
+        .field("splash?", "SplashDescriptor", "Optional radial damage applied at projectile impact. It is a peer of `projectile`, not projectile travel tuning, and must be omitted for hitscan and melee weapons; `radius` must be finite and greater than 0.")
         .field("creditSource?", "String", "Optional combat attribution source id for this weapon. Must be non-empty ASCII, at most 64 bytes, and use only [A-Za-z0-9_.:-]. Omit to use the resolved canonical weapon name at spawn.")
         .field("viewmodel?", "String", "Optional content-relative model rendered as this weapon's first-person viewmodel. Must be non-empty, use forward slashes, and contain neither an absolute path nor parent traversal.")
         .field("sounds?", "WeaponSounds", "Optional sound keys for this weapon's events, played whoever wields it. Each key names a sound under the mod's `sounds/` directory without its extension (`sfx/pistol_fire`). Presentation only; resolved fire/impact keys accompany observer cues, while weapon tuning excludes sound keys.")
@@ -539,6 +558,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("modes?", "Vec<AttackMode>", "Optional attack modes this weapon offers, handles from `defineAttackMode`, in index order: `select_attack_mode_1` reaches the first. At most 10, each listed once. A mode overrides the weapon's lanes, reach, damage type and projectile; every other field stays weapon-wide. Empty or omitted, the weapon has no modes.")
         .field("defaultMode?", "AttackMode", "Optional mode a fresh instance starts in, a handle `modes` lists. Defaults to the first listed mode.")
         .field("modeSwitchMs?", "u32", "Optional hold on new starts after a selection changes this weapon's mode, in whole milliseconds, beside recovery. Range: 0..=60000; defaults to 0.")
+        .field("quickMelee?", "QuickMeleeChoice", "What the `quick_melee` command swings while a player holds this weapon, in place of the player's own `inventory.quickMelee`: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Omitted, the player's own swings. Any weapon may name one, and weapons that name the same one share its recovery, heat and cell. Not read on a weapon while it swings as quick melee, nor by an NPC.")
         .field("impact?", "WeaponImpact", "What this weapon's shots do to the effect their target throws: `add` throws one beside it, `replace` one instead of it. Applies to contacts the weapon makes. Optional; omitted, each target throws its own. Presentation only: each peer reads it from its own content.")
         .finish();
     registry
@@ -649,10 +669,10 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
     action_types::register_actionverb(registry);
     registry
         .register_type("AttackParams")
-        .doc("An enemy attack's engine fields, declared with `defineAttack`. A contact attack supplies all three inline combat stats and may name a `damageType` handle. A weapon attack takes the weapon's `defineEntity` value as `weapon`, never its name, and must omit those stats; its effective combat stats resolve later from that descriptor. Its optional `mode`, an attack-mode handle the weapon lists, is the mode it fires; omitted, the weapon's default mode. Positioning fields are valid on either shape. A contact attack's optional `queueRange` (finite, at least `maxRange`, default `maxRange`) is how far out a row into it waits in line and requests its turn; `maxRange` stays how far it hits, and its combat slot (`engagementRadius`, `standoffDistance`) still defaults from `maxRange`. Optional `sound` is a sound key played at the enemy when the attack fires; a weapon attack also plays the weapon's own sounds. Optional `draws` lists the attack tokens the attack draws, each a token handle (cost 1) or the token's `with({ cost })` (`melee.with(...)` in TypeScript, `melee:with(...)` in Luau); omitted, it draws `defaultToken`, and `[]` opts out of the attack budget. At most 8 tokens, each drawn once.")
+        .doc("An enemy attack's engine fields, declared with `defineAttack`, in one of two forms. A strike attack hits with the enemy's body: `strike` takes a handle from `defineStrike`, which must set `reach` and `damage`, and `cooldownMs` is required, whole milliseconds, 0 or more. Everyone the swing reaches is hit, and a target too far above or below is out of reach. The swing reads no `view`, `body`, `swingMs` or `chain`, since `release` animates it and the behavior's rows chain its attacks. A weapon attack takes the weapon's `defineEntity` value as `weapon`, never its name, and an optional `mode`, an attack-mode handle the weapon lists; omitted, it uses the weapon's default mode. With a projectile weapon it shoots; with a melee weapon it swings the first strike of the weapon's primary action. Optional `queueRange` is how far out a row into the attack waits in line and requests its turn: at least the reach, measured in height too for a strike or a melee weapon; omitted, it is the reach. A weapon that shoots takes none. `engagementRadius` and `standoffDistance` default from the reach. Optional `sound` is a sound key played at the enemy when the attack fires; a weapon attack also plays the weapon's own sounds. Optional `draws` lists the attack tokens the attack draws, each a token handle (cost 1) or the token's `with({ cost })` (`melee.with(...)` in TypeScript, `melee:with(...)` in Luau); omitted, it draws `defaultToken`, and `[]` opts out of the attack budget. At most 8 tokens, each drawn once.")
         .alias(
-            "{ weapon?: never; mode?: never; damage: number; damageType?: DamageType; maxRange: number; queueRange?: number; cooldownMs: number; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] } | { weapon: WeaponEntityDescriptor; mode?: AttackMode; damage?: never; damageType?: never; maxRange?: never; queueRange?: never; cooldownMs?: never; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] }",
-            "{ weapon: never?, mode: never?, damage: number, damageType: DamageType?, maxRange: number, queueRange: number?, cooldownMs: number, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? } | { weapon: WeaponEntityDescriptor, mode: AttackMode?, damage: never?, damageType: never?, maxRange: never?, queueRange: never?, cooldownMs: never?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? }",
+            "{ strike: Strike; cooldownMs: number; weapon?: never; mode?: never; queueRange?: number; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] } | { strike?: never; weapon: WeaponEntityDescriptor; mode?: AttackMode; queueRange?: number; cooldownMs?: never; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] }",
+            "{ strike: Strike, cooldownMs: number, weapon: never?, mode: never?, queueRange: number?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? } | { strike: never?, weapon: WeaponEntityDescriptor, mode: AttackMode?, queueRange: number?, cooldownMs: never?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? }",
         )
         .finish();
     registry

@@ -11,6 +11,8 @@ mod eye;
 mod gpu_errors;
 mod install;
 mod list;
+#[cfg(test)]
+mod melee_moment_tests;
 mod outputs;
 mod render_options;
 mod residency;

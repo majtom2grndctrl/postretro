@@ -428,6 +428,7 @@ impl Host {
             .iter()
             .filter(|(_, pawn)| self.ctx.registry.borrow().exists(*pawn))
             .map(|&(owner_client_id, pawn)| RemotePawnCommand {
+                quick: None,
                 reload_press_tick: None,
                 equip: Default::default(),
                 real_command: true,

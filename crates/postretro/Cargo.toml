@@ -362,3 +362,13 @@ required-features = ["observability"]
 name = "headless_mod_rules"
 path = "tests/headless_mod_rules.rs"
 required-features = ["observability"]
+
+[[test]]
+name = "headless_strikes"
+path = "tests/headless_strikes.rs"
+required-features = ["observability"]
+
+[[test]]
+name = "headless_strike_clips"
+path = "tests/headless_strike_clips.rs"
+required-features = ["observability"]

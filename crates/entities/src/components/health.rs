@@ -49,8 +49,8 @@ pub struct DamageContext {
     /// is evaluator-only data, never an IR input or command-target token.
     pub producer: DamageProducer,
     /// World-space contact point (engine coordinates, no offset applied) when
-    /// the producer has one. Splash, script, crush and AI contact attacks leave
-    /// it `None`. Evaluator-only data, like `producer`.
+    /// the producer has one. Splash, script and crush damage leave it
+    /// `None`. Evaluator-only data, like `producer`.
     pub point: Option<Vec3>,
     /// Which way the hit met `point`. Evaluator-only data, like `producer`.
     pub facing: HitFacing,
@@ -310,7 +310,7 @@ pub fn apply_damage_with_context(
         return true;
     }
     // Damage perception belongs at the one health chokepoint so hitscan,
-    // contact attacks, and script reactions share identical recency behavior.
+    // swings, and script reactions share identical recency behavior.
     // A Health-only entity has no brain to update, which is intentionally a
     // no-op rather than a modelling error. Post-mortem hits must not revise
     // the perception state frozen by the lethal hit, and a dispatch-only hit

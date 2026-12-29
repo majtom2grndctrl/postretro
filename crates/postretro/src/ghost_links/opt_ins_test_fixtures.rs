@@ -72,6 +72,7 @@ pub(crate) fn projectile_weapon(name: &str, ghost: bool) -> EntityTypeDescriptor
         viewmodel: None,
         placement: None,
         viewmodel_motion: None,
+        quick_melee: Default::default(),
         clips: None,
         glow: None,
         impact: None,

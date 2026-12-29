@@ -26,6 +26,7 @@ pub enum Command {
     Drop,
     Shoot,
     AltFire,
+    QuickMelee,
     Reload,
     SelectWieldable1,
     SelectWieldable2,
@@ -90,7 +91,7 @@ pub enum CommandKind {
 }
 
 impl Command {
-    pub const ALL: [Command; 58] = [
+    pub const ALL: [Command; 59] = [
         Command::MoveForward,
         Command::MoveBack,
         Command::MoveLeft,
@@ -108,6 +109,7 @@ impl Command {
         Command::Drop,
         Command::Shoot,
         Command::AltFire,
+        Command::QuickMelee,
         Command::Reload,
         Command::SelectWieldable1,
         Command::SelectWieldable2,
@@ -173,6 +175,7 @@ impl Command {
             Command::Drop => "drop",
             Command::Shoot => "shoot",
             Command::AltFire => "alt_fire",
+            Command::QuickMelee => "quick_melee",
             Command::Reload => "reload",
             Command::SelectWieldable1 => "select_wieldable_1",
             Command::SelectWieldable2 => "select_wieldable_2",
@@ -241,6 +244,7 @@ impl Command {
             | Command::Drop
             | Command::Shoot
             | Command::AltFire
+            | Command::QuickMelee
             | Command::Reload
             | Command::SelectWieldable1
             | Command::SelectWieldable2
@@ -306,6 +310,7 @@ impl Command {
             | Command::Drop
             | Command::Shoot
             | Command::AltFire
+            | Command::QuickMelee
             | Command::Reload
             | Command::SelectWieldable1
             | Command::SelectWieldable2
@@ -349,13 +354,14 @@ impl Command {
     }
 
     /// Whether a binding of this command may use `activator`. Charge requires
-    /// `press` on shoot and alt-fire; analog and wheel-notch commands have no
-    /// duration to time. Sprint, crouch, assist, and movement take `press` or
-    /// `hold`: each reads a level, and a `tap` or `release` only pulses one.
+    /// `press` on shoot and alt-fire, and quick melee takes it alone too; analog
+    /// and wheel-notch commands have no duration to time. Sprint, crouch, assist,
+    /// and movement take `press` or `hold`: each reads a level, and a `tap` or
+    /// `release` only pulses one.
     pub const fn accepts(self, activator: ActivatorKind) -> bool {
         match (self.kind(), self) {
             (CommandKind::Analog | CommandKind::WheelNotch, _)
-            | (_, Command::Shoot | Command::AltFire) => {
+            | (_, Command::Shoot | Command::AltFire | Command::QuickMelee) => {
                 matches!(activator, ActivatorKind::Press)
             }
             (
@@ -398,6 +404,7 @@ impl Command {
             | Command::Drop
             | Command::Shoot
             | Command::AltFire
+            | Command::QuickMelee
             | Command::Reload
             | Command::SelectWieldable1
             | Command::SelectWieldable2
@@ -466,6 +473,7 @@ impl Command {
             Command::Drop => (Action::Drop, 1.0),
             Command::Shoot => (Action::Shoot, 1.0),
             Command::AltFire => (Action::AltFire, 1.0),
+            Command::QuickMelee => (Action::QuickMelee, 1.0),
             Command::Reload => (Action::Reload, 1.0),
             Command::SelectWieldable1 => (Action::SelectWieldable1, 1.0),
             Command::SelectWieldable2 => (Action::SelectWieldable2, 1.0),
@@ -556,7 +564,7 @@ mod tests {
                 .filter(|kind| command.accepts(*kind))
                 .collect();
             let expected: &[ActivatorKind] = match command {
-                Command::Shoot | Command::AltFire => &[Press],
+                Command::Shoot | Command::AltFire | Command::QuickMelee => &[Press],
                 Command::Sprint
                 | Command::Crouch
                 | Command::Assist

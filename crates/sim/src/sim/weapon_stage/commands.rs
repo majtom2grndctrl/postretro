@@ -1,6 +1,8 @@
 mod drop_selection;
 mod local;
+mod quick;
 mod remote;
+mod shot;
 pub(in crate::sim) use drop_selection::{
     apply_local_selection_before_drop, apply_remote_selection_before_drop,
 };
@@ -9,7 +11,7 @@ pub(in crate::sim) use local::run_local_weapon_command;
 pub(in crate::sim) use local::{run_client_weapon_equip, run_local_weapon_command_with_content};
 #[cfg(test)]
 pub(crate) use remote::SPLASH_ON_PATH_SLACK;
-pub(in crate::sim) use remote::run_remote_weapon_commands;
+pub(in crate::sim) use remote::{RemoteWeaponScene, run_remote_weapon_commands};
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -18,15 +20,14 @@ use glam::{Quat, Vec3};
 
 use crate::collision::CollisionWorld;
 use crate::collision::moving::CombinedCollisionWorld;
-use crate::emission::{
-    WeaponEmission, descriptor_name, entity_emitter, freeze_contacts, reload_emission,
-};
+use crate::emission::{WeaponEmission, descriptor_name, entity_emitter, reload_emission};
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::sprite_collection::derive_collection_id;
 use crate::weapon::{self, FireButtonState, WeaponFireAuthorization, WeaponFireCommand};
 use postretro_collision::EnvironmentView;
 use postretro_combat_model::{
-    AuthorizedShot, MAX_OPEN_SHOT_AGE_TICKS, OpenAuthorizedShot, projectile_timeout_budget_ticks,
+    AuthorizedShot, MAX_OPEN_SHOT_AGE_TICKS, MeleeShot, OpenAuthorizedShot,
+    projectile_timeout_budget_ticks,
 };
 use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
 use postretro_entities::components::inventory::Inventory;
@@ -49,7 +50,6 @@ use super::super::{
     PostMovementCommand, ReloadDelivery, RemotePawnCommand, RemoteProjectileFireRejection,
     RemoteProjectilePresentationLaunch,
 };
-use super::impact::apply_authorized_weapon_impact_damage;
 use super::machine::{tick_weapon_machine, tick_weapon_machine_activation};
 use super::state::finish_lowering;
 
@@ -268,17 +268,11 @@ pub(crate) fn normalize_inventory_liveness(
 ) -> Option<(Inventory, bool)> {
     let mut inventory = registry.get_component::<Inventory>(pawn).ok()?.clone();
     let original_active = inventory.active_wieldable();
-    let mut changed = false;
-    for wieldable in &mut inventory.wieldables {
-        if wieldable.is_some_and(|id| {
-            !registry.exists(id)
-                || registry.has_component_kind(id, postretro_entities::ComponentKind::Weapon)
-                    != Ok(true)
-        }) {
-            *wieldable = None;
-            changed = true;
-        }
-    }
+    let mut changed = inventory.forget_dead(|id| {
+        registry.exists(id)
+            && registry.has_component_kind(id, postretro_entities::ComponentKind::Weapon)
+                == Ok(true)
+    });
 
     let active_is_live = inventory
         .wieldables
@@ -318,7 +312,11 @@ pub(crate) fn normalize_inventory_liveness(
     }
 
     if changed {
-        let _ = registry.set_component(pawn, inventory.clone());
+        let _ = crate::scripting::builtins::wieldable_inventory::replace_inventory(
+            registry,
+            pawn,
+            inventory.clone(),
+        );
     }
     let active_changed = inventory.active_wieldable() != original_active;
     Some((inventory, active_changed))

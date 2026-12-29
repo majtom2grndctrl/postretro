@@ -102,8 +102,77 @@ someone holding the previous version's bundle takes.
     with its sign turned round. See "Particle effects" in
     `docs/scripting-reference.md`.
 
+14. **Move `damage`, `maxRange` and `damageType` off every enemy attack.** They
+    fail load there now, and the message names the attack. Declare a strike and
+    name it on the attack:
+
+    ```ts
+    // before
+    const slam = defineAttack({ damage: 14, maxRange: 3.5, damageType: shock, cooldownMs: 1800 });
+    // after
+    const smash = defineStrike({ arc: 140, reach: 3.5, damage: 14, damageType: shock });
+    const slam = defineAttack({ strike: smash, cooldownMs: 1800 });
+    ```
+
+    `arc` is new and required: how wide the swing is, in degrees. The attack keeps
+    its pace and its reach on level ground, with four differences. It hits
+    everyone in reach and in the arc, not only the target. It counts height, so an
+    enemy no longer swings at someone on a ledge above it. With a clip's `hit`
+    event it swings at that moment even when the target has stepped away. And it
+    hits what a shot can: give a player whose `health` has no `hitbox` one. See
+    "Attacks" in `docs/scripting-reference.md`.
+15. **Check the `standoffDistance` of enemies that chase.** An enemy whose
+    standoff equals its reach can settle just outside it and never swing. Set
+    `standoffDistance` to 0.8 of the strike's `reach` or less. See "Reach,
+    `queueRange`, `standoffDistance` and `engagementRadius`" in
+    `docs/scripting-reference.md`.
+16. **Check behavior that counts on a target switch during an attack.** An enemy
+    now keeps its target from the start of a tell until the attack and its
+    recovery end. Before, a nearer player or one who hurt it could take over the
+    tell or cut a burst short. Your own rows still end an attack where they did.
+    See "An enemy keeps its target through an attack" in
+    `docs/scripting-reference.md`.
+17. **Rename any entity of yours called `fists`, and choose your quick melee.**
+    `fists` is now the SDK's own weapon, and every player with an `inventory` can
+    swing it once `quick_melee` is bound. The engine binds nothing by itself. For a
+    game without it, set `inventory.quickMelee: false` and name none on a weapon. The
+    controls panel lists the command until you do. See "Quick melee" in
+    `docs/scripting-reference.md`.
+18. **Fix misspelled `inventory` fields.** A key the block does not know now fails
+    load, where it was ignored.
+
 ### Added
 
+- Melee weapons. `resolution: "melee"` makes a weapon that swings: its actions
+  list strikes from `defineStrike`, each with its own arc, reach, damage and
+  timing. Several strikes make a combo, attack modes make stances with a pose of
+  their own, and a clip's `hit` span times the swing. `weaponSpeed.attack` speeds
+  it up. Enemies swing strikes too, with their bodies or with a weapon they carry.
+  See "Strikes and melee weapons" in `docs/scripting-reference.md`.
+- Several hits in one enemy swing. An attack's `at` takes a list of clip events,
+  `at: ["hit_right", "hit_front", "hit_left"]`, and the attack hits at each, on
+  one turn and one cooldown. See "Several hits in one clip" in
+  `docs/scripting-reference.md`.
+- Quick melee. `inventory.quickMelee` names a melee weapon the player swings
+  without putting the one in hand away, and a weapon's own `quickMelee` replaces it
+  while that weapon is in hand. It can swing beside the weapon in hand, which dips by
+  `viewmodelMotion.quickMelee`, or move that weapon by a clip or a pose, as a rifle
+  butt does. Bind the new `quick_melee` command in your `input` block to use it. A
+  runspec's command entry takes `quick_melee` too. See "Quick melee" in
+  `docs/scripting-reference.md`.
+- Wind-up clips. An action's `charge` takes a `view` and a `body` clip, shown while
+  the button is held, on guns and melee weapons alike. See "A wind-up for a charge"
+  in `docs/scripting-reference.md`.
+- `alt_fire` in a runspec's command entry holds the secondary trigger, so a
+  headless run can use a weapon's secondary action or change its mode. See
+  "Commands" in `docs/agent-runs.md`.
+- A run's document lists every strike's timing under `strikes`, and says whether a
+  clip or your numbers set it. See "Strikes" in `docs/agent-runs.md`.
+- `knockback.direction` pushes the way you say, relative to the attacker: up, to
+  one side, or back toward them. See "Hit and blast knockback" in
+  `docs/scripting-reference.md`.
+- An attack mode takes `clips`, the pose its weapon rests in while the mode is on.
+  See "Stances for a melee weapon" in `docs/scripting-reference.md`.
 - Particle effects. `defineParticles` names an effect made of layers, and map
   emitters, entities, projectile trails and statuses throw it. A turned
   `billboard_emitter` turns its particles with it. A hit throws the effect of the
@@ -267,6 +336,10 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
+- An enemy's swing is committed. Setting `aggro: false` on an enemy partway
+  through a swing lets it finish, and it stands down then. An enemy still in its
+  tell, or firing a gun, stands down at once as before. See "A swing is
+  committed" in `docs/scripting-reference.md`.
 - Players and enemies climb ramps and stairs at their own speed. Before, no climb
   rose faster than about 1.2 m/s, so a run up a 30° ramp fell to a crawl, and
   ordinary stairs could stop one. Landing on a ramp now keeps your speed. Treads
@@ -308,7 +381,7 @@ someone holding the previous version's bundle takes.
   activity on a marker status instead. See "Flinches" in
   `docs/scripting-reference.md`.
 - An enemy whose own switch to an activity's animation failed holds its fire
-  until one succeeds, so one whose model did not load fires nothing. Its contact
+  until one succeeds, so one whose model did not load fires nothing. Its
   strikes still land.
 - Large UI text, 32 screen pixels high and up, puts its letters on whole pixels,
   so a screen of new text costs less to draw the first time. Text widths can
@@ -344,6 +417,9 @@ someone holding the previous version's bundle takes.
 
 ### Fixed
 
+- An enemy whose release repeats with a burst weapon fires its burst on every
+  pass. Before, it stopped once it had fired as many shots as the release has
+  passes.
 - A script reload that edits a player's `movement` reaches players at any height.
   Before, one whose new capsule reached below world height 0 kept the old values,
   and one on a higher floor sank into it if the capsule grew. The feet now stay
@@ -450,9 +526,9 @@ model may need baking again (step 11).
   body. The photosensitivity limiter covers all of it. See "Model
   glow" in `docs/scripting-reference.md`. A capture scene's `model_glow` key
   stands in for a script's glow on placed props; see `docs/agent-runs.md`.
-- The first-person weapon moves. It lowers and raises on a switch, and lowers
-  while a climb blocks fire, with nothing to author. `viewmodelMotion` on a
-  weapon and `defaultViewmodelMotion` in `defineMod`, built with
+- The first-person weapon moves. It lowers and raises on a switch, lowers while a
+  climb blocks fire and dips beside a quick melee, with nothing to author.
+  `viewmodelMotion` on a weapon and `defaultViewmodelMotion` in `defineMod`, built with
   `defineViewmodelMotion`, tune that and add look lag, fire and landing kicks,
   a reload dip and an idle drift. See "First-person weapon motion" in
   `docs/scripting-reference.md`. Look lag, the kicks and the idle drift follow

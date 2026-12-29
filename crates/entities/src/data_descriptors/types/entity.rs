@@ -3,8 +3,6 @@
 
 use std::collections::HashMap;
 
-use serde::{Deserialize, Serialize};
-
 use crate::components::billboard_emitter::BillboardEmitterComponent;
 use crate::components::brain::TravelVariant;
 use crate::components::mesh::{AnimationState, InterruptPolicy, RATE_MAX};
@@ -15,6 +13,7 @@ use crate::data_descriptors::{
 };
 use crate::provenance::DescriptorComponentKind;
 
+use super::inventory::InventoryDescriptor;
 use super::mounts::{MountDescriptor, validate_mounts};
 pub use postretro_foundation::data_descriptors::LightDescriptor;
 
@@ -602,16 +601,6 @@ fn repeating_releases_loop(
         }
     }
     Ok(())
-}
-
-/// Author-side player inventory composition. SDK builders validate typed
-/// descriptor references, then lower them to canonical archetype names for
-/// this runtime descriptor.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InventoryDescriptor {
-    #[serde(default)]
-    pub loadout: Vec<String>,
 }
 
 #[cfg(test)]

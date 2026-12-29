@@ -12,6 +12,7 @@ use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::viewmodel::motion::FrameClock;
 
 use arms::HoldClock;
+use client::view_weapon;
 use clip_links::{ClipLinks, WielderKey};
 use local::LocalWeapon;
 use peers::PeerBodies;
@@ -25,9 +26,12 @@ mod clip_marks;
 mod host_reload;
 mod local;
 mod peers;
+mod plays;
+mod quick_view;
 mod track;
 mod view;
 mod view_links;
+mod weapon_links;
 
 pub(crate) use client::PredictedTick;
 pub(crate) use clip_marks::run_clip_marks;
@@ -85,21 +89,20 @@ impl WeaponActions {
     ) {
         let links = &mut self.links;
         let local_wielder = &mut self.local_wielder;
-        let key_of = |weapon| {
+        let known = |weapon| {
             let wielder = pawn.and_then(|pawn| archetype(registry, pawn));
             let wielder = wielder.unwrap_or(DEFAULT_WIELDER_CLASS);
-            let weapon = archetype(registry, weapon)?;
-            links.view(content, models, weapon);
-            let (wielder, weapon) = links.body(content, models, wielder, weapon);
+            let known = view_weapon(links, registry, content, models, weapon)?;
+            let (wielder, _) = links.body(content, models, wielder, archetype(registry, weapon)?);
             *local_wielder = Some(wielder);
-            Some(weapon)
+            Some(known)
         };
         self.local.observe_tick(
             registry,
             pawn,
             tick_dt,
             outcome,
-            key_of,
+            known,
             self.view.local_tracks(Some(&mut self.local_body)),
         );
     }
@@ -186,6 +189,8 @@ fn archetype(registry: &EntityRegistry, entity: EntityId) -> Option<&str> {
 #[cfg(test)]
 mod app_tests;
 #[cfg(test)]
+mod charge_clip_tests;
+#[cfg(test)]
 mod clip_marks_test_fixtures;
 #[cfg(test)]
 mod clip_marks_tests;
@@ -202,9 +207,19 @@ pub(crate) mod machine_test_fixtures;
 #[cfg(test)]
 mod machine_tests;
 #[cfg(test)]
+pub(crate) mod melee_test_fixtures;
+#[cfg(test)]
+mod peer_strike_tests;
+#[cfg(test)]
 mod peers_tests;
 #[cfg(test)]
+mod quick_swing_tests;
+#[cfg(test)]
+mod real_viewmodel_tests;
+#[cfg(test)]
 mod sampling_cost_measurement;
+#[cfg(test)]
+mod strike_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

@@ -35,9 +35,13 @@ mod activation_admission;
 mod activation_cadence;
 #[cfg(test)]
 mod assist_level_tests;
+mod client_cuts;
 mod departed_weapons;
+pub(crate) mod kept_facings;
 mod playout_target;
 mod press_edges;
+#[cfg(test)]
+mod quick_lane_tests;
 #[cfg(test)]
 mod selection_press_tests;
 mod switch_lane;
@@ -222,6 +226,8 @@ pub struct CommandQueueTestState {
 struct ClientCommandState {
     activation_edges: crate::activation_edges::ActivationEdges,
     cadence: activation_cadence::ActivationCadence,
+    cuts: client_cuts::ClientCuts,
+    kept_facings: kept_facings::KeptFacings,
     /// Use and drop rising edges, retained like reload presses.
     press_edges: press_edges::PressEdges,
     /// Weapon-switch declarations, released in client-tick order with starts
@@ -246,6 +252,9 @@ struct ClientCommandState {
     /// until the first command resolves. A later real command at or below this is
     /// stale and dropped at intake.
     resolved_cursor: Option<u32>,
+    /// The client tick the pawn last simulated: one past the cursor while a gap
+    /// freezes it.
+    simulated_tick: Option<u32>,
     /// The last command actually resolved (real or held). Held for up to
     /// [`INPUT_HOLD_TICKS`] consecutive missing ticks before neutral takes over.
     /// `None` before the first command and after a hold lapses to neutral.
@@ -341,6 +350,13 @@ impl ClientCommandState {
         self.observe_reload_level(&cmd);
         self.press_edges.observe(&cmd);
         self.observe_activation(&cmd);
+        self.kept_facings.observe(
+            cmd.client_tick,
+            kept_facings::KeptFacing {
+                yaw: cmd.movement.facing_yaw,
+                teleport_yaw_stamp: cmd.teleport_yaw_stamp,
+            },
+        );
 
         // Stale: a command at or below the resolved cursor describes a tick the host
         // already settled authoritatively. Drop it. Wrap-aware `<=` (serial-number
@@ -627,6 +643,7 @@ impl HostCommandQueues {
         // Every path above has consumed (or held) by now, so `pending` is the
         // tick's after-consume depth.
         if let Some(state) = self.clients.get_mut(&client_id) {
+            state.simulated_tick = Some(resolved.client_tick);
             state.playout.end_tick(
                 state.pending.len(),
                 cursor_before,
@@ -642,13 +659,11 @@ impl HostCommandQueues {
         client_id: u64,
         apply: Option<&mut crate::host_switch_timing::SwitchApply<'_>>,
     ) -> Option<ResolvedCommand> {
-        let live_activation = self
-            .activations
-            .live_binding(client_id)
-            .map(|(id, _)| id.token);
+        let live_activation = self.activations.live(client_id);
         let state = self.clients.get_mut(&client_id)?;
         state.host_tick = state.host_tick.wrapping_add(1);
         state.delivered_reload_tick = None;
+        state.press_edges.delivered_drop = None;
 
         // Diagnostics-only: whether this resolution performed a catch-up trim and how
         // many trimmed commands carried a pressed jump. Pure observability.
@@ -1016,6 +1031,16 @@ impl HostCommandQueues {
         self.clients.get(&client_id).and_then(|s| s.resolved_cursor)
     }
 
+    pub(crate) fn simulated_tick(&self, client_id: u64) -> Option<u32> {
+        self.clients.get(&client_id).and_then(|s| s.simulated_tick)
+    }
+
+    /// The client tick of the drop press the last resolution delivered. It may
+    /// have waited behind the cursor.
+    pub(crate) fn delivered_drop(&self, client_id: u64) -> Option<u32> {
+        self.clients.get(&client_id)?.press_edges.delivered_drop
+    }
+
     /// The input-playout record for the next snapshot to `client_id`: its mean
     /// after-consume depth over the host ticks since the previous record, and its
     /// target. Taking it restarts the mean, so call it once per snapshot sent.
@@ -1199,10 +1224,8 @@ fn neutral_sim_command(facing_yaw: f32) -> SimCommand {
         attack_mode_selector: Default::default(),
         attack_mode_press: None,
         input_tick: 0,
-        secondary_button: crate::weapon::FireButtonState {
-            pressed: false,
-            active: false,
-        },
+        secondary_button: FireButtonState::default(),
+        quick_button: FireButtonState::default(),
         activation: postretro_foundation::ActivationInput::default(),
         movement: MovementInput {
             wish_dir: Vec2::ZERO,
@@ -1246,6 +1269,7 @@ fn held_gap_sim_command(prev: &InputCommand) -> SimCommand {
         pressed: false,
         active: false,
     };
+    sim.quick_button = crate::weapon::FireButtonState::default();
     sim.movement.use_pressed = false;
     sim.use_pressed = false;
     sim.movement.drop_pressed = false;
@@ -1278,6 +1302,10 @@ mod tests {
     /// the intent so a held/neutral resolution is distinguishable from a real one.
     fn command(client_tick: u32, wish_forward: f32) -> InputCommand {
         InputCommand {
+            quick_button: postretro_net::wire::WireFireButtonState {
+                pressed: false,
+                active: false,
+            },
             teleport_yaw_stamp: 0.0,
             secondary_button: postretro_net::wire::WireFireButtonState {
                 pressed: false,
@@ -1524,11 +1552,13 @@ mod tests {
             pressed: true,
             active: true,
         };
+        cmd.quick_button = cmd.fire_button;
         assert!(queues.ingest(CLIENT, &cmd));
 
         let real = queues.resolve_tick(CLIENT).expect("real command resolves");
         assert_eq!(real.source, ResolutionSource::Real);
         assert!(real.command.fire_button.active);
+        assert!(real.command.quick_button.pressed);
 
         // Tick 3 is missing: a hold (no advance) carries movement but not FIRE.
         let held = queues.resolve_tick(CLIENT).expect("held command resolves");
@@ -1538,6 +1568,7 @@ mod tests {
             !held.command.fire_button.pressed && !held.command.fire_button.active,
             "gap-filled movement hold must not synthesize remote FIRE"
         );
+        assert_eq!(held.command.quick_button, Default::default());
     }
 
     #[test]

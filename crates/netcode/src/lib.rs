@@ -97,6 +97,7 @@ pub use loadout_wire::{
 #[cfg(feature = "dev-tools")]
 mod lag_seed;
 mod lifecycle;
+mod melee_hits;
 mod movement_state;
 mod mover_glide;
 pub use mover_glide::{
@@ -131,6 +132,7 @@ mod prediction;
 mod presentation;
 pub mod presentation_commands;
 mod projectile_presentation;
+mod quick_melee_record;
 mod reconcile;
 mod remote_materialize;
 mod removed_bodies;
@@ -435,7 +437,9 @@ use postretro_combat_model::{
 };
 #[cfg(test)]
 use postretro_entities::components::health::HealthComponent;
-use postretro_entities::components::inventory::{Inventory, WIELDABLE_SLOT_CAPACITY};
+use postretro_entities::components::inventory::{
+    HandQuickMelee, Inventory, WIELDABLE_SLOT_CAPACITY,
+};
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::reactions::emitter::ContactHit;
@@ -443,7 +447,9 @@ use postretro_entities::{
     ComponentKind, ComponentValue, EntityId, EntityRegistry, EntityTypeDescriptor, FactionRegistry,
     FactionSentimentState, FriendlyFireState, LiveFriendlyFire, SlotTable, Transform,
 };
-use postretro_foundation::{NavAgentParams, PlayerMovementComponent, WeaponPlacementDescriptor};
+use postretro_foundation::{
+    NavAgentParams, PlayerMovementComponent, QuickMeleeChoice, WeaponPlacementDescriptor,
+};
 use postretro_net::replication::ServerReplication;
 use postretro_net::timesync::{
     self, ClockEstimator, MonotonicClock, TimeSyncRequest, TimeSyncSender,
@@ -698,13 +704,17 @@ fn discard_world_less_snapshots(client: &mut NetClient) {
     drop(client.drain_presentation());
 }
 
-/// Each wieldable slot's host instance in `payload`, as the client's
-/// adoption reads it.
-fn slot_host_instances(payload: &TuningPayload) -> [Option<u32>; WIELDABLE_SLOT_CAPACITY] {
-    payload
-        .wieldables
-        .each_ref()
-        .map(|row| row.as_ref().map(|row| row.instance))
+/// The host instance in each wieldable slot of a payload, then those of its quick-melee
+/// weapons, as the client's adoption reads them.
+type HostInstances = ([Option<u32>; WIELDABLE_SLOT_CAPACITY], Vec<u32>);
+
+fn host_instances(payload: &TuningPayload) -> HostInstances {
+    let slots = payload.wieldables.each_ref();
+    let quick = payload.quick_weapons.iter().map(|row| row.instance);
+    (
+        slots.map(|row| row.as_ref().map(|row| row.instance)),
+        quick.collect(),
+    )
 }
 
 fn replace_client_tuning(
@@ -1092,20 +1102,30 @@ fn player_movement_is_finite(m: &WirePlayerMovementState) -> bool {
 /// (invalid kinds/version -> `Err`). The full record set — `FullBaseline`, `Delta`,
 /// and `Despawn` — is preserved for the client apply state machine; nothing is
 /// flattened or dropped here. Production decodes through
-/// [`decode_snapshot_with_playout`]; tests read the snapshot alone.
+/// [`decode_snapshot_for_recipient`]; tests read the snapshot alone.
 #[cfg(test)]
 pub(crate) fn decode_snapshot(bytes: &[u8]) -> Result<SnapshotMessage, SnapshotDecodeError> {
-    decode_snapshot_with_playout(bytes).map(|(snapshot, _)| snapshot)
+    decode_snapshot_for_recipient(bytes).map(|(snapshot, _)| snapshot)
 }
 
-/// The typed snapshot plus the input-playout record the host sent this
-/// client, which validation has already range-checked.
-pub(crate) fn decode_snapshot_with_playout(
+/// What a snapshot's envelope holds for this client alone, already validated.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RecipientRecords {
+    pub(crate) input_playout: Option<wire::WireInputPlayout>,
+    pub(crate) quick_melee: Option<wire::WireQuickMelee>,
+}
+
+/// The typed snapshot plus the records the host sent this client alone.
+pub(crate) fn decode_snapshot_for_recipient(
     bytes: &[u8],
-) -> Result<(SnapshotMessage, Option<wire::WireInputPlayout>), SnapshotDecodeError> {
+) -> Result<(SnapshotMessage, RecipientRecords), SnapshotDecodeError> {
     let raw: RawSnapshotMessage = wire::decode(bytes).map_err(SnapshotDecodeError::Decode)?;
     let snapshot = raw.validate().map_err(SnapshotDecodeError::Validate)?;
-    Ok((snapshot, raw.input_playout))
+    let recipient = RecipientRecords {
+        input_playout: raw.input_playout,
+        quick_melee: raw.quick_melee,
+    };
+    Ok((snapshot, recipient))
 }
 
 /// Drive the client's receive + apply + ack path for one frame (game-logic-owned).
@@ -1159,7 +1179,7 @@ pub fn client_receive_and_apply(
     client_clock::begin_client_receive(prediction, client.participation_epoch());
     prediction.advance_lead_clock(frame_dt);
     for bytes in client.drain_snapshots() {
-        let (snapshot, input_playout) = match decode_snapshot_with_playout(&bytes) {
+        let (snapshot, recipient) = match decode_snapshot_for_recipient(&bytes) {
             Ok(decoded) => decoded,
             Err(err) => {
                 log::warn!("[Net] dropping undecodable snapshot: {err}");
@@ -1196,7 +1216,8 @@ pub fn client_receive_and_apply(
         // Lead control reads only the newest snapshot's record; the controller
         // itself ignores any sequence it has already passed.
         if outcome.accepted_newest_snapshot {
-            prediction.on_input_playout(snapshot.sequence, input_playout);
+            prediction.on_input_playout(snapshot.sequence, recipient.input_playout);
+            state_slots.hold_quick_melee(recipient.quick_melee);
         }
         #[cfg(test)]
         frame_outcome
@@ -1211,7 +1232,7 @@ pub fn client_receive_and_apply(
                 mover_corrections: outcome.mover_corrections.clone(),
                 predicted_tick: Some(target_tick),
                 entry_set: rebase == client_clock::Rebase::EntrySet,
-                input_playout,
+                input_playout: recipient.input_playout,
             });
         for correction in &outcome.mover_corrections {
             if let Some(existing) = frame_outcome
@@ -1853,9 +1874,12 @@ pub fn shot_id(
     ShotId::from_parts(pawn.0, start_tick, lane, ordinal)
 }
 
+/// `client_tick` is the tick a strike touched these bodies on; a gun's shot
+/// sends 0, and its host reads none.
 pub fn client_send_hit_declaration(
     endpoint: Option<&mut NetEndpoint>,
     shot_id: postretro_foundation::ShotId,
+    client_tick: u32,
     hits: &[weapon::LocalHitRecord],
     world_contacts: &[weapon::WorldContact],
 ) -> Option<usize> {
@@ -1876,6 +1900,7 @@ pub fn client_send_hit_declaration(
         wire::HitDeclaration {
             shot_id: crate::wire_convert::shot_id_to_wire(shot_id),
             records,
+            client_tick,
         },
     )));
     Some(record_count)
@@ -1918,6 +1943,7 @@ pub fn client_send_projectile_resolution_declaration(
         wire::HitDeclaration {
             shot_id: crate::wire_convert::shot_id_to_wire(shot_id),
             records,
+            client_tick: 0,
         },
     )));
     Some(record_count)
@@ -2127,8 +2153,8 @@ pub fn client_sample_interpolation_at(
 /// the next pawn install. `environment` is the host's current level state
 /// ([`host_environment_tuning`]), shared by every pawn's payload. The payload's
 /// `spawn_active_slot` is the inventory's composition-time selection, and its
-/// `weapon_switch_speed` the speed last evaluated for the pawn: never the reload
-/// speed, because a client predicts no reload. The net crate carries the
+/// weapon speeds the ones last evaluated for the pawn: never the reload speed,
+/// because a client predicts no reload. The net crate carries the
 /// resulting JSON bytes without learning this vocabulary.
 pub fn tuning_payload_for_pawn(
     registry: &EntityRegistry,
@@ -2148,78 +2174,112 @@ pub fn tuning_payload_for_pawn(
         .iter()
         .find(|descriptor| descriptor.canonical_name.as_deref() == Some(class));
     let movement = descriptor.and_then(|descriptor| descriptor.movement.clone());
-    let wieldables: [Option<WieldableTuningPayload>; WIELDABLE_SLOT_CAPACITY] = registry
-        .get_component::<Inventory>(pawn)
-        .ok()
-        .map(|inventory| {
-            std::array::from_fn(|slot| {
-                let weapon_id = inventory.wieldables[slot]?;
-                let canonical_name = registry
-                    .get_component::<DescriptorProvenance>(weapon_id)
-                    .ok()?
-                    .canonical_name
-                    .clone();
-                let weapon = registry.get_component::<WeaponComponent>(weapon_id).ok()?;
-                let authored = descriptors
-                    .iter()
-                    .find(|descriptor| {
-                        descriptor.canonical_name.as_deref() == Some(canonical_name.as_str())
-                    })
-                    .and_then(|descriptor| descriptor.weapon.as_ref());
-                let authored_placement = authored.and_then(|weapon| weapon.placement.as_ref());
-                let (modes, mode_numbers) = WieldableTuningPayload::modes_from_weapon(weapon);
-                Some(WieldableTuningPayload {
-                    canonical_name,
-                    placement: postretro_foundation::resolve_weapon_placement(
-                        default_weapon_placement,
-                        None,
-                        authored_placement,
-                        None,
-                    ),
-                    muzzle_offset: weapon.muzzle_offset.map(|offset| offset.to_array()),
-                    range: weapon.range,
-                    primary: (*weapon.primary).clone(),
-                    secondary: weapon.secondary.as_deref().cloned(),
-                    damage: weapon.damage,
-                    knockback: weapon.knockback,
-                    projectile: weapon.projectile.clone(),
-                    splash: weapon.splash.clone(),
-                    resource: WieldableTuningPayload::resource_from_weapon(weapon),
-                    pellet_count: weapon.pellet_count,
-                    spread_degrees: weapon.spread_degrees,
-                    bloom_per_shot_degrees: weapon.bloom_per_shot_degrees,
-                    bloom_max_degrees: weapon.bloom_max_degrees,
-                    bloom_decay_degrees_per_second: weapon.bloom_decay_degrees_per_second,
-                    bloom_decay_delay_ms: weapon.bloom_decay_delay_ms,
-                    movement_spread_degrees: weapon.movement_spread_degrees,
-                    spread_vertical_bias: weapon.spread_vertical_bias,
-                    resolution: weapon.resolution,
-                    lower_ms: weapon.lower_ms,
-                    raise_ms: weapon.raise_ms,
-                    block_during_reload: weapon.block_during_reload,
-                    secondary_route: weapon.secondary_route.clone(),
-                    modes,
-                    mode_numbers,
-                    // The authored default, while the instance still lists it.
-                    default_mode: authored
-                        .and_then(|authored| authored.default_mode.clone())
-                        .filter(|name| weapon.attack_modes.iter().any(|mode| &*mode.name == name)),
-                    mode_switch_ms: weapon.mode_switch_ms,
-                    instance: weapon_id.to_raw(),
-                    applied_mode:
-                        postretro_scripting_core::player_slots::applied_attack_mode_number(weapon),
-                })
+    let row_of = |weapon_id: EntityId| {
+        let canonical_name = registry
+            .get_component::<DescriptorProvenance>(weapon_id)
+            .ok()?
+            .canonical_name
+            .clone();
+        let weapon = registry.get_component::<WeaponComponent>(weapon_id).ok()?;
+        let authored = descriptors
+            .iter()
+            .find(|descriptor| {
+                descriptor.canonical_name.as_deref() == Some(canonical_name.as_str())
             })
-        })
-        .unwrap_or_else(|| std::array::from_fn(|_| None));
+            .and_then(|descriptor| descriptor.weapon.as_ref());
+        let authored_placement = authored.and_then(|weapon| weapon.placement.as_ref());
+        let (modes, mode_numbers) = WieldableTuningPayload::modes_from_weapon(weapon);
+        let mut row = WieldableTuningPayload {
+            canonical_name,
+            placement: postretro_foundation::resolve_weapon_placement(
+                default_weapon_placement,
+                None,
+                authored_placement,
+                None,
+            ),
+            muzzle_offset: weapon.muzzle_offset.map(|offset| offset.to_array()),
+            range: weapon.range,
+            primary: (*weapon.primary).clone(),
+            secondary: weapon.secondary.as_deref().cloned(),
+            damage: weapon.damage,
+            knockback: weapon.knockback,
+            projectile: weapon.projectile.clone(),
+            splash: weapon.splash.clone(),
+            resource: WieldableTuningPayload::resource_from_weapon(weapon),
+            pellet_count: weapon.pellet_count,
+            spread_degrees: weapon.spread_degrees,
+            bloom_per_shot_degrees: weapon.bloom_per_shot_degrees,
+            bloom_max_degrees: weapon.bloom_max_degrees,
+            bloom_decay_degrees_per_second: weapon.bloom_decay_degrees_per_second,
+            bloom_decay_delay_ms: weapon.bloom_decay_delay_ms,
+            movement_spread_degrees: weapon.movement_spread_degrees,
+            spread_vertical_bias: weapon.spread_vertical_bias,
+            resolution: weapon.resolution,
+            lower_ms: weapon.lower_ms,
+            raise_ms: weapon.raise_ms,
+            block_during_reload: weapon.block_during_reload,
+            secondary_route: weapon.secondary_route.clone(),
+            modes,
+            mode_numbers,
+            // The authored default, while the instance still lists it.
+            default_mode: authored
+                .and_then(|authored| authored.default_mode.clone())
+                .filter(|name| weapon.attack_modes.iter().any(|mode| &*mode.name == name)),
+            mode_switch_ms: weapon.mode_switch_ms,
+            quick_melee: QuickMeleeChoice::Omitted,
+            instance: weapon_id.to_raw(),
+            applied_mode: postretro_scripting_core::player_slots::applied_attack_mode_number(
+                weapon,
+            ),
+        };
+        weapon.activation_programs.write_timings(
+            &mut row.primary,
+            row.secondary.as_mut(),
+            &mut row.modes,
+        );
+        Some(row)
+    };
+    let inventory = registry.get_component::<Inventory>(pawn).ok();
+    let quick_weapons: Vec<_> = inventory
+        .into_iter()
+        .flat_map(Inventory::quick_weapons)
+        .filter_map(row_of)
+        .collect();
+    // Only a weapon with a row: a client refuses a payload that names another.
+    let quick_name = |weapon: EntityId| {
+        let instance = weapon.to_raw();
+        let row = quick_weapons.iter().find(|row| row.instance == instance);
+        row.map(|row| row.canonical_name.clone())
+    };
+    let own_quick_melee = inventory
+        .and_then(|inventory| inventory.own_quick_melee)
+        .and_then(quick_name);
+    let wieldables = std::array::from_fn(|slot| {
+        let inventory = inventory?;
+        let mut row = row_of(inventory.wieldables[slot]?)?;
+        // As the live inventory holds it, not as authored: a client swings what its host
+        // swings.
+        row.quick_melee = match inventory.hand_quick_melee[slot] {
+            HandQuickMelee::Unresolved | HandQuickMelee::Pawns => QuickMeleeChoice::Omitted,
+            HandQuickMelee::Off => QuickMeleeChoice::Off,
+            HandQuickMelee::Weapon(weapon) => {
+                quick_name(weapon).map_or(QuickMeleeChoice::Off, QuickMeleeChoice::Weapon)
+            }
+        };
+        Some(row)
+    });
     // The composition-time selection, not the live active slot: a switch must
     // never read as changed tuning under the whole-struct dedupe.
     let spawn_active_slot = registry
         .get_component::<Inventory>(pawn)
         .map_or(0, |inventory| inventory.spawn_active_slot);
     let mut payload = TuningPayload::new(movement, wieldables, environment.clone())
+        .with_quick_melee(own_quick_melee, quick_weapons)
         .with_spawn_active_slot(spawn_active_slot)
         .with_weapon_switch_speed(postretro_entities::components::weapon_speed::switch_speed(
+            registry, pawn,
+        ))
+        .with_weapon_attack_speed(postretro_entities::components::weapon_speed::attack_speed(
             registry, pawn,
         ));
     payload.life_state_names =
@@ -2358,6 +2418,8 @@ struct HitDeclarationResult {
     /// A splash declaration bound to its shot's march: the verdict and the
     /// blast wait for the march's release (`splash_march`).
     deferred: bool,
+    /// A later tick's contacts of a swing whose verdict already went.
+    repeat: bool,
     /// Player pawns the health chokepoint took this shot's contacts or blast
     /// as damage on, in dispatch order; its observer impact cue names them.
     damaged_pawns: Vec<EntityId>,
@@ -2429,6 +2491,7 @@ pub fn host_flush_pending_hit_declarations(
     ) -> Option<ProjectileContactPresentation>,
     mut on_remote_impact: impl FnMut(emission::WeaponEmission),
 ) -> bool {
+    host_close_cut_swings(registry, command_queues, open_shots);
     let ready = host_take_ready_hit_declarations(
         command_queues,
         open_shots,
@@ -2480,7 +2543,7 @@ fn finish_hit_declaration(
     on_remote_impact: &mut impl FnMut(emission::WeaponEmission),
 ) -> bool {
     let hit_accepted = result.hit_accepted;
-    if let Some(client_id) = client_id {
+    if let Some(client_id) = client_id.filter(|_| !result.repeat) {
         send_shot_verdict(
             server,
             client_id,
@@ -2548,11 +2611,22 @@ fn finish_hit_declaration(
             address: "impact",
             emitter,
             weapon: result.weapon,
+            shooter: None,
             damage_type: result.damage_type,
             origin: result.origin,
         });
     }
     hit_accepted
+}
+
+/// Close the window of every open swing something cut. Call after each tick has
+/// simulated and before its declarations are judged.
+pub fn host_close_cut_swings(
+    registry: &EntityRegistry,
+    command_queues: &HostCommandQueues,
+    open_shots: &mut OpenAuthorizedShots,
+) {
+    open_shots.close_cut_swings(registry, command_queues);
 }
 
 pub fn host_take_ready_hit_declarations(
@@ -2561,7 +2635,7 @@ pub fn host_take_ready_hit_declarations(
     pending_hit_declarations: &mut PendingHitDeclarations,
     current_tick: u32,
 ) -> Vec<PendingHitDeclaration> {
-    open_shots.prune_stale(current_tick);
+    open_shots.prune_stale(command_queues, current_tick);
     pending_hit_declarations.drain_ready(command_queues, open_shots, current_tick)
 }
 
@@ -2605,19 +2679,23 @@ pub fn host_ingest_ready_hit_declarations(
             );
             continue;
         }
-        let result = ingest_hit_declaration(
-            HostHitIngestContext {
-                registry: &mut *registry,
-                friendly_fire,
-                collision_world: world.static_world,
-                allocator,
-                owners,
-                open_shots: &mut *open_shots,
-            },
-            pending.client_id,
-            &pending.declaration,
-            &mut on_impact,
-        );
+        let mut context = HostHitIngestContext {
+            registry: &mut *registry,
+            friendly_fire,
+            collision_world: world.static_world,
+            allocator,
+            owners,
+            open_shots: &mut *open_shots,
+        };
+        let result = match melee_hits::ingest(&mut context, &pending, &mut on_impact) {
+            Some(result) => result,
+            None => ingest_hit_declaration(
+                context,
+                pending.client_id,
+                &pending.declaration,
+                &mut on_impact,
+            ),
+        };
         if result.deferred {
             continue;
         }
@@ -2689,6 +2767,7 @@ fn ingest_hit_declaration(
             damage_type,
             origin: None,
             deferred: false,
+            repeat: false,
             damaged_pawns: Vec::new(),
         };
     }
@@ -2711,6 +2790,7 @@ fn ingest_hit_declaration(
             damage_type,
             origin: None,
             deferred: bound,
+            repeat: false,
             damaged_pawns: Vec::new(),
         };
     }
@@ -2852,6 +2932,7 @@ fn ingest_hit_declaration(
         contacts,
         weapon,
         deferred: false,
+        repeat: false,
         damaged_pawns,
     }
 }
@@ -2997,11 +3078,7 @@ fn apply_valid_hit_record(
                 let direction = shot
                     .projectile_direction
                     .unwrap_or(point - shot.fire_origin);
-                postretro_foundation::knockback_impulse(
-                    knockback.speed,
-                    knockback.upward_bias,
-                    direction,
-                )
+                knockback.impulse(shot.facing_yaw, direction)
             }),
             damage_type: shot.damage_type,
         }),
@@ -3292,8 +3369,10 @@ pub fn remote_entity_positions(endpoint: &NetEndpoint, registry: &EntityRegistry
 #[cfg(test)]
 mod tests {
     mod allegiance_shot_tests;
+    mod authored_push_tests;
     mod blocking_volume_tests;
     mod life_state_projectile_tests;
+    mod melee_hit_tests;
     mod mover_enclosure_march_tests;
     mod mover_shot_tests;
     mod removed_body_shot_tests;
@@ -3463,6 +3542,7 @@ mod tests {
             mode_numbers: Vec::new(),
             default_mode: None,
             mode_switch_ms: 0,
+            quick_melee: Default::default(),
             instance: 0,
             applied_mode: 0,
         });
@@ -3608,7 +3688,8 @@ mod tests {
 
         let mut changed_player = host_player_descriptor();
         changed_player.inventory = Some(
-            postretro_entities::data_descriptors::types::entity::InventoryDescriptor {
+            postretro_entities::data_descriptors::types::inventory::InventoryDescriptor {
+                quick_melee: Default::default(),
                 loadout: vec!["new_slot_a".to_string(), "new_slot_b".to_string()],
             },
         );
@@ -3813,6 +3894,7 @@ mod tests {
                 viewmodel: None,
                 placement: Some(authored.clone()),
                 viewmodel_motion: None,
+                quick_melee: Default::default(),
                 clips: None,
                 glow: None,
                 impact: None,
@@ -3911,6 +3993,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
             impact: None,
@@ -4361,6 +4444,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
             impact: None,
@@ -4705,7 +4789,9 @@ mod tests {
             splash_on_path_tolerance: None,
             is_projectile: false,
             fire_origin: Vec3::ZERO,
+            facing_yaw: 0.0,
             timeout_budget_ticks: MAX_OPEN_SHOT_AGE_TICKS,
+            melee: None,
             damage_type: None,
         }
     }
@@ -4723,6 +4809,7 @@ mod tests {
         shot.knockback = Some(KnockbackDescriptor {
             speed: 12.0,
             upward_bias: 0.0,
+            direction: None,
         });
         fixture.open_shots.record(shot, 7);
         // A delayed declaration arrives after the shooter strafed. Live-eye LOS
@@ -5502,6 +5589,7 @@ mod tests {
             wire::HitDeclaration {
                 shot_id: crate::wire_convert::shot_id_to_wire(self.shot_id),
                 records,
+                client_tick: 0,
             }
         }
 
@@ -5570,7 +5658,9 @@ mod tests {
                     splash_on_path_tolerance: None,
                     is_projectile: false,
                     fire_origin: Vec3::ZERO,
+                    facing_yaw: 0.0,
                     timeout_budget_ticks: MAX_OPEN_SHOT_AGE_TICKS,
+                    melee: None,
                     damage_type: None,
                 },
                 7,
@@ -5754,6 +5844,7 @@ mod tests {
                 ordinal: 0,
             },
             records: Vec::new(),
+            client_tick: 0,
         };
         for tick in 0..64 {
             assert!(pending.push_at(7, make(tick), 100));
@@ -5965,6 +6056,10 @@ mod tests {
         let mut queues = HostCommandQueues::new();
         let token = fixture.shot_id.activation().token;
         let start = wire::InputCommand {
+            quick_button: postretro_net::wire::WireFireButtonState {
+                pressed: false,
+                active: false,
+            },
             teleport_yaw_stamp: 0.0,
             client_tick: token.start_tick,
             movement: wire::WireMovementInput {
@@ -6009,6 +6104,7 @@ mod tests {
         assert_eq!(resolved.source, ResolutionSource::Real);
         assert_eq!(resolved.command.activation.initiation, Some(token));
         let activation_command = |tick, input| ActivationCommand {
+            quick: Default::default(),
             tick,
             pawn: fixture.shot_id.pawn,
             real_command: true,
@@ -6066,6 +6162,7 @@ mod tests {
                         ordinal: 0,
                     },
                     records: Vec::new(),
+                    client_tick: 0,
                 },
                 100
             ));
@@ -6203,6 +6300,10 @@ mod tests {
         let token = fixture.shot_id.activation().token;
         let command = |client_tick, initiation: Option<postretro_foundation::ActivationToken>| {
             wire::InputCommand {
+                quick_button: postretro_net::wire::WireFireButtonState {
+                    pressed: false,
+                    active: false,
+                },
                 teleport_yaw_stamp: 0.0,
                 client_tick,
                 movement: wire::WireMovementInput {
@@ -6352,6 +6453,7 @@ mod tests {
         .unwrap();
         let mut component = WeaponComponent::from_descriptor(&descriptor.validate().unwrap());
         let activation_command = |input| ActivationCommand {
+            quick: Default::default(),
             tick: 1099,
             pawn: fixture.shot_id.pawn,
             real_command: true,
@@ -6434,7 +6536,10 @@ mod tests {
             ordinal: 15,
         };
         for shot_id in [
-            wire::WireShotId { lane: 2, ..valid },
+            wire::WireShotId {
+                lane: wire::MAX_ACTIVATION_LANE + 1,
+                ..valid
+            },
             wire::WireShotId {
                 ordinal: 16,
                 ..valid
@@ -6494,7 +6599,7 @@ mod tests {
             8,
         );
 
-        shots.prune_stale(200);
+        shots.prune_stale(&HostCommandQueues::new(), 200);
         assert!(shots.get(stale).is_none());
         assert!(shots.get(newest_retained).is_some());
         assert!(shots.get(other_client).is_some());
@@ -6564,20 +6669,20 @@ mod tests {
         shots.record(kept, 7);
         shots.record(expired, 7);
 
-        shots.prune_stale(10 + timeout);
+        shots.prune_stale(&HostCommandQueues::new(), 10 + timeout);
         assert!(
             shots.get(kept_id).is_some(),
             "the budget is inclusive at its final tick"
         );
         assert!(shots.get(expired_id).is_some());
 
-        shots.prune_stale(11 + timeout);
+        shots.prune_stale(&HostCommandQueues::new(), 11 + timeout);
         assert!(shots.get(kept_id).is_none());
         assert!(
             shots.get(expired_id).is_some(),
             "the later shot retains its own budget"
         );
-        shots.prune_stale(12 + timeout);
+        shots.prune_stale(&HostCommandQueues::new(), 12 + timeout);
         assert_eq!(
             shots.len(),
             0,
@@ -6599,6 +6704,7 @@ mod tests {
                         0,
                     )),
                     records: Vec::new(),
+                    client_tick: 0,
                 },
             );
         }
@@ -6612,6 +6718,7 @@ mod tests {
                     0,
                 )),
                 records: Vec::new(),
+                client_tick: 0,
             },
         );
 
@@ -6651,6 +6758,7 @@ mod tests {
                     0,
                 )),
                 records: Vec::new(),
+                client_tick: 0,
             },
         );
         pending.remove_pawn_shots(&allocator, pawn);
@@ -7930,6 +8038,7 @@ mod tests {
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
             components: vec![ComponentPayload::Transform(sample_wire_transform())],
         });
         let classless = snapshot_with_record(EntityRecord::FullBaseline {
@@ -7946,6 +8055,7 @@ mod tests {
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
             components: vec![ComponentPayload::Transform(sample_wire_transform())],
         });
 
@@ -8146,6 +8256,7 @@ mod tests {
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
             components: vec![ComponentPayload::Transform(WireTransform {
                 position: [x, 0.0, 0.0],
                 rotation: [0.0, 0.0, 0.0, 1.0],
@@ -8241,6 +8352,7 @@ mod tests {
                     rays_pass: false,
                     takes_up_space: None,
                     weapon_action: None,
+                    weapon_mode: 0,
                     components: vec![ComponentPayload::Transform(WireTransform {
                         position: [4.0, 0.0, 0.0],
                         rotation: [0.0, 0.0, 0.0, 1.0],
@@ -8367,6 +8479,7 @@ mod tests {
             rays_pass: false,
             takes_up_space: None,
             weapon_action: None,
+            weapon_mode: 0,
             components: vec![
                 ComponentPayload::Transform(WireTransform {
                     position: [transform_x, 0.0, 0.0],
@@ -8969,6 +9082,7 @@ mod tests {
                             rays_pass: false,
                             takes_up_space: None,
                             weapon_action: None,
+                            weapon_mode: 0,
                             components: vec![
                                 ComponentPayload::Transform(WireTransform {
                                     position: [3.0, 0.0, 0.0],
@@ -9014,6 +9128,7 @@ mod tests {
                             rays_pass: false,
                             takes_up_space: None,
                             weapon_action: None,
+                            weapon_mode: 0,
                             components: vec![ComponentPayload::Transform(WireTransform {
                                 position: [9.0, 0.0, 0.0],
                                 rotation: [0.0, 0.0, 0.0, 1.0],

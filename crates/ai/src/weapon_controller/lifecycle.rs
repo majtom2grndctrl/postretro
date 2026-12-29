@@ -77,6 +77,7 @@ impl AiWeaponControllers {
             let actor_weapons = self.actors.entry(actor).or_default();
             if actor_weapons.life_revision != life_revision {
                 actor_weapons.weapons.clear();
+                actor_weapons.strikes.clear();
                 actor_weapons.active = None;
                 actor_weapons.graph = None;
             }
@@ -123,21 +124,12 @@ impl AiWeaponControllers {
                     None => {
                         actor_weapons.weapons.insert(
                             canonical.clone(),
-                            AiWeapon {
-                                descriptor: Arc::clone(descriptor),
-                                component: WeaponComponent::from_descriptor_with_canonical(
-                                    descriptor,
-                                    Some(canonical),
-                                ),
-                                attack_name: None,
-                                clip_moment: false,
-                                first_shot_due: false,
-                                incarnation,
-                            },
+                            AiWeapon::new(Arc::clone(descriptor), canonical, incarnation),
                         );
                     }
                 }
             }
+            actor_weapons.sync_strikes(program);
             actor_weapons.hand = equipment
                 .and_then(|equipment| equipment.items().wielded_weapon.clone())
                 .or_else(|| {
@@ -179,6 +171,7 @@ impl AiWeaponControllers {
         mut quiescent: impl FnMut(&EntityRegistry, EntityId) -> bool,
     ) {
         self.tick = self.tick.wrapping_add(1);
+        self.tick_ms = dt_ms.max(0.0);
         for index in 0..self.live_order.len() {
             let id = self.live_order[index];
             if !self.actors.contains_key(&id) {
@@ -195,28 +188,30 @@ impl AiWeaponControllers {
             }
             if registry.is_inventory_owned(id) || quiescent(registry, id) {
                 registry.clear_npc_wield_source(id);
+                actor.cut_swings();
             }
             self.advance_switch(registry, id, dt_ms, false);
         }
     }
 
-    pub(crate) fn remove_actor(&mut self, actor: EntityId) {
-        self.actors.remove(&actor);
-    }
-
-    /// Cancel one actor's execution in flight, keeping its installed weapons,
-    /// paid resources and owed recovery. Attack-turn arbitration ends a burst
-    /// here when its turn ends, its enemy holds none for it, or its attack no
-    /// longer resolves in the current graph, so no shot of it lands without a
-    /// turn.
+    /// Cancel one actor's burst and swings in flight, keeping its installed
+    /// weapons, paid resources and owed recovery.
     pub(crate) fn cancel_actor(&mut self, actor: EntityId) {
-        let Some(actor_weapons) = self.actors.get_mut(&actor) else {
-            return;
-        };
-        actor_weapons.cancel_all();
+        if let Some(actor_weapons) = self.actors.get_mut(&actor) {
+            actor_weapons.cancel_all();
+        }
     }
 
-    /// The attack whose execution this actor has in flight, if any.
+    /// Cancel one actor's burst alone. Attack-turn arbitration ends it here when
+    /// its turn ends, its enemy holds none for it, or its attack no longer
+    /// resolves in the current graph, so no shot of it lands without a turn.
+    pub(crate) fn cancel_burst(&mut self, actor: EntityId) {
+        if let Some(actor_weapons) = self.actors.get_mut(&actor) {
+            actor_weapons.cancel_burst();
+        }
+    }
+
+    /// The attack whose burst this actor has in flight, if any.
     pub(crate) fn executing_attack(&self, actor: EntityId) -> Option<&str> {
         let actor_weapons = self.actors.get(&actor)?;
         let weapon = actor_weapons.weapons.get(actor_weapons.active.as_ref()?)?;
@@ -227,7 +222,7 @@ impl AiWeaponControllers {
             .and(weapon.attack_name.as_deref())
     }
 
-    /// The weapon whose execution this actor has in flight, if any.
+    /// The weapon whose burst this actor has in flight, if any.
     pub(crate) fn active_weapon(&self, actor: EntityId) -> Option<&str> {
         self.actors.get(&actor)?.active.as_deref()
     }

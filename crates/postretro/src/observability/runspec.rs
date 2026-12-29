@@ -15,6 +15,8 @@ use thiserror::Error;
 use postretro_entities::ComponentKind;
 #[cfg(feature = "observability")]
 use postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY;
+#[cfg(feature = "observability")]
+use postretro_foundation::ActivationLane;
 
 #[cfg(all(feature = "observability", feature = "capture"))]
 use super::capture_run::{CaptureRequest, CaptureSection, VideoTickError};
@@ -100,6 +102,11 @@ fn select_slot<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u32>
     named("commands[].select_slot", deserializer)
 }
 
+#[cfg(feature = "observability")]
+fn quick_melee<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    named("commands[].quick_melee", deserializer)
+}
+
 /// One scripted command in the sparse per-tick timeline.
 ///
 /// Movement fields carry the same snake_case names as the engine's
@@ -123,6 +130,9 @@ pub(crate) struct CommandEntry {
     /// Fire button held this entry. Absent → not firing.
     #[serde(default)]
     pub fire: bool,
+    /// Alt-fire button held this entry, as `fire` is. Absent → not held.
+    #[serde(default)]
+    pub alt_fire: bool,
     /// Reload requested this entry. Absent → no reload.
     #[serde(default)]
     pub reload: bool,
@@ -130,10 +140,22 @@ pub(crate) struct CommandEntry {
     /// it applies on the entry's own tick alone, however long the entry holds.
     #[serde(default, deserialize_with = "select_slot")]
     pub select_slot: Option<u32>,
+    /// Quick-melee trigger held this entry, as `fire` is. Absent → not held.
+    #[serde(default, deserialize_with = "quick_melee")]
+    pub quick_melee: bool,
 }
 
 #[cfg(feature = "observability")]
 impl CommandEntry {
+    /// The trigger levels this entry holds, by lane.
+    pub fn held_triggers(&self) -> [bool; ActivationLane::COUNT] {
+        ActivationLane::ALL.map(|lane| match lane {
+            ActivationLane::Primary => self.fire,
+            ActivationLane::Secondary => self.alt_fire,
+            ActivationLane::Quick => self.quick_melee,
+        })
+    }
+
     /// Build the engine `MovementInput` for this command, supplying the
     /// `(pitch, yaw)` the player looks along.
     /// Centralizes the runspec-vocabulary → engine-input mapping so the driver
@@ -212,6 +234,8 @@ pub(crate) struct DumpSpec {
     pub slots: bool,
     /// Whether the output includes the baked cell-visibility relation.
     pub cell_visibility: bool,
+    /// Whether the output includes every weapon strike's resolved timing.
+    pub strikes: bool,
     /// Live-only: the latest closed CPU stage timing window. Wall-clock timing
     /// has no batch meaning and would break batch byte-identity, so a batch
     /// runspec that requests it is rejected.
@@ -233,6 +257,7 @@ impl Default for DumpSpec {
             events: true,
             slots: true,
             cell_visibility: false,
+            strikes: true,
             cpu_timing: false,
             memory: false,
         }

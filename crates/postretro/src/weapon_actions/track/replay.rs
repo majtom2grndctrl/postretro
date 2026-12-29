@@ -3,10 +3,9 @@
 // See: context/lib/entity_model.md §Components (Weapon clips)
 
 use postretro_entities::components::mesh::ActionClip;
-use postretro_foundation::WeaponClipAction;
 use postretro_model::{ClipEventCursor, ClipTime, elapsed_over_ticks_ms, ran_out};
 
-use super::{ActionEntry, FiredEvent, WeaponKey};
+use super::{ActionEntry, FiredEvent, Plays, WeaponKey};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Pace {
@@ -19,7 +18,7 @@ pub(super) enum Pace {
 pub(super) struct Playback {
     pub(super) id: u64,
     pub(super) weapon: WeaponKey,
-    pub(super) action: WeaponClipAction,
+    pub(super) action: Plays,
     pub(super) start: f64,
     pub(super) pace: Pace,
     /// Events up to here have fired or never will; `None` owes them from the clip's
@@ -52,6 +51,20 @@ impl Playback {
         }
     }
 
+    pub(super) fn is_swing(&self) -> bool {
+        matches!(self.action, Plays::Strike(_))
+    }
+
+    /// The share of a fitted action's time gone by `at`, and that time in seconds.
+    pub(super) fn span(&self, at: f64, tick_dt: f32) -> Option<(f32, f32)> {
+        let Pace::Fitted { total_ms, lead_ms } = self.pace else {
+            return None;
+        };
+        let elapsed_ms = elapsed_over_ticks_ms(at - self.start, tick_dt) + lead_ms;
+        let progress = (elapsed_ms / f64::from(total_ms)).clamp(0.0, 1.0);
+        Some((progress as f32, total_ms as f32 / 1000.0))
+    }
+
     pub(super) fn ran_out_by(&self, at: f64, tick_dt: f32) -> bool {
         let Pace::Fitted { total_ms, .. } = self.pace else {
             return false;
@@ -64,7 +77,7 @@ impl Playback {
 /// One evaluation's view of the weapon's entries, and where its events go.
 pub(super) struct Replay<'r, 'a> {
     pub(super) tick_dt: f32,
-    pub(super) entry: &'r dyn Fn(WeaponKey, WeaponClipAction) -> Option<ActionEntry<'a>>,
+    pub(super) entry: &'r dyn Fn(WeaponKey, Plays) -> Option<ActionEntry<'a>>,
     pub(super) fired: &'r mut dyn FnMut(FiredEvent<'a>),
 }
 
@@ -102,12 +115,16 @@ impl<'a> Replay<'_, 'a> {
         Some(pose(&entry, time))
     }
 
-    /// The tick a clip at its own rate is over on.
+    /// The tick `playback` is over on by itself. `None` for a loop.
     pub(super) fn end_of(&self, playback: &Playback) -> Option<f64> {
         let entry = self.entry(playback)?;
+        let length_ms = match playback.pace {
+            Pace::Fitted { total_ms, .. } => f64::from(total_ms),
+            Pace::Once => f64::from(entry.length) * 1000.0,
+            Pace::Looped => return None,
+        };
         let tick_ms = elapsed_over_ticks_ms(1.0, self.tick_dt);
-        (playback.pace == Pace::Once && tick_ms > 0.0)
-            .then(|| playback.start + f64::from(entry.length) * 1000.0 / tick_ms)
+        (tick_ms > 0.0).then_some(playback.start + length_ms / tick_ms)
     }
 
     /// The fade `playback` brings, no longer than it runs itself.

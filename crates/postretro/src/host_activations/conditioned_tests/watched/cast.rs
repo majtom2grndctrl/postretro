@@ -15,7 +15,7 @@ use crate::weapon_actions::machine_test_fixtures::{
     BODY, VIEW, body_clips, body_model, player_descriptor, view_entry, view_model,
 };
 
-const HAND: &str = "hand_r";
+pub(super) const HAND: &str = "hand_r";
 /// Long enough that no shot's clip ends inside a test that asks after it.
 const FIRE_S: f32 = 0.5;
 pub(super) const VIEW_FADE_MS: f32 = 100.0;

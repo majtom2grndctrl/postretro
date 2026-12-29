@@ -921,7 +921,7 @@ mod ordering;
 #[path = "switch_timing_refused.rs"]
 mod refused;
 #[path = "switch_timing_shipped.rs"]
-mod shipped;
+pub(super) mod shipped;
 #[path = "switch_timing_speed.rs"]
 mod speed;
 #[path = "switch_timing_speed_agreement.rs"]
@@ -931,7 +931,7 @@ mod speed_bandwidth;
 #[path = "switch_timing_speed_delivery.rs"]
 mod speed_delivery;
 #[path = "switch_timing_speed_fixture.rs"]
-mod speed_fixture;
+pub(super) mod speed_fixture;
 #[path = "switch_timing_speed_latched.rs"]
 mod speed_latched;
 #[path = "switch_timing_speed_lifecycle.rs"]

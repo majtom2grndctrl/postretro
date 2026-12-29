@@ -202,6 +202,7 @@ fn pistol() -> (WeaponComponent, WeaponPlacementDescriptor) {
         viewmodel: None,
         placement: Some(placement.clone()),
         viewmodel_motion: None,
+        quick_melee: Default::default(),
         clips: None,
         glow: None,
         impact: None,

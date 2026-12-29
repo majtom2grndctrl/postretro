@@ -1447,6 +1447,7 @@ fn wieldable_descriptor() -> postretro_foundation::WeaponDescriptor {
         viewmodel: None,
         placement: None,
         viewmodel_motion: None,
+        quick_melee: Default::default(),
         clips: None,
         glow: None,
         impact: None,
@@ -1579,7 +1580,9 @@ fn conditioned_client_dummy_hit_commits_host_damage_owner_credit_and_despawn() {
             splash_on_path_tolerance: None,
             is_projectile: false,
             fire_origin: Vec3::ZERO,
+            facing_yaw: 0.0,
             timeout_budget_ticks: 180,
+            melee: None,
             damage_type: None,
         },
         CLIENT_A,
@@ -1622,6 +1625,7 @@ fn conditioned_client_dummy_hit_commits_host_damage_owner_credit_and_despawn() {
             ordinal: 0,
         },
         records,
+        client_tick: 0,
     }));
     h.peers[0].client.send_input(message.clone());
     h.peers[0].client.send_input(message);

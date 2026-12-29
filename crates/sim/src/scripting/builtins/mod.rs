@@ -25,6 +25,7 @@ pub(crate) mod prop_mesh;
 #[cfg(test)]
 mod real_dummy_hit_tests;
 pub(crate) mod wieldable_inventory;
+pub use wieldable_inventory::refresh_quick_melee;
 
 // Shared descriptor/placement builders used by both `data_archetype`'s own
 // `mod tests` and the netcode-side agreement test. See testing_guide.md §4.

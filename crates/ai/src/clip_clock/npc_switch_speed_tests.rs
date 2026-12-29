@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::scripting_systems::hit_zones::instance_phase;
-use crate::sim::{JUMP_LOOP_STATE, update_wield_rate_scales};
+use crate::sim::{JUMP_LOOP_STATE, update_npc_rate_scales};
 use postretro_entities::ScriptCtx;
 use postretro_entities::components::mesh::resolve_pending_animation_stamps;
 use postretro_entities::components::weapon_speed::WeaponSpeedComponent;
@@ -44,6 +44,7 @@ impl Run {
                 owner: None,
             })),
             reload: None,
+            attack: None,
         };
         let component = WeaponSpeedComponent::from_descriptor(&weapon_speed, Some(CLASS));
         let ctx = ScriptCtx::new();
@@ -78,7 +79,7 @@ impl Run {
         self.now += f64::from(DT);
         evaluate_weapon_speeds(&mut self.scene.reg);
         self.scene.tick();
-        update_wield_rate_scales(&mut self.scene.reg, self.now);
+        update_npc_rate_scales(&mut self.scene.reg, self.now);
         resolve_pending_animation_stamps(&mut self.scene.reg, self.now);
     }
 

@@ -39,6 +39,19 @@ export function lowerLoadoutReferences(descriptor: import("postretro").EntityTyp
 }
 
 /**
+ * Validates the `quickMelee` of `components.inventory` and of
+ * `components.weapon`: a weapon `defineEntity` value or `false`. The handle
+ * stays for native lowering, so a block spread into another entity's keeps it.
+ */
+export function validateQuickMeleeReferences(descriptor: import("postretro").EntityTypeDescriptor): void {
+  for (const block of ["inventory", "weapon"] as const) {
+    const choice: unknown = descriptor.components?.[block]?.quickMelee;
+    if (choice === undefined || choice === null || choice === false) continue;
+    weaponName(choice, `components.${block}.quickMelee`);
+  }
+}
+
+/**
  * Lowers each `components.mesh.mounts` entry's `item` reference to its
  * canonical name, with the same by-value checks as the loadout. It lowers a
  * copy: the authored list, its entries, and a shared or spread `mesh` or
@@ -148,7 +161,7 @@ export function lowerWeaponSpeedReferences(descriptor: import("postretro").Entit
   const speed: unknown = descriptor.components?.weaponSpeed;
   if (speed === null || typeof speed !== "object") return;
   const fields = speed as Record<string, unknown>;
-  for (const field of ["switch", "reload"]) {
+  for (const field of ["switch", "reload", "attack"]) {
     if (fields[field] !== undefined) fields[field] = loweredValue(fields[field]);
   }
 }

@@ -222,6 +222,7 @@ fn render_only_frames_advance_no_selection() {
                 Default::default()
             };
             let mut command = ActivationCommand {
+                quick: Default::default(),
                 tick: next_tick,
                 pawn: 1,
                 real_command: true,

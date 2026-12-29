@@ -20,8 +20,10 @@ fn entry(tick: u32, fire: bool) -> CommandEntry {
         movement: super::super::runspec::MovementCommand::default(),
         aim: None,
         fire,
+        alt_fire: false,
         reload: false,
         select_slot: None,
+        quick_melee: false,
     }
 }
 

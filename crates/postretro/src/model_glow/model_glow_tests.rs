@@ -31,7 +31,7 @@ fn a_model_that_declares_no_glow_has_none() {
     }
     assert_eq!(stage.glow.mount(npc, 0), None);
     assert_eq!(stage.glow.mount(npc, 1), None);
-    assert_eq!(stage.glow.first_person(), None);
+    assert_eq!(stage.in_hand(), None);
     assert!(stage.glow.followed().is_empty());
 }
 
@@ -174,7 +174,7 @@ fn an_overheated_glow_starts_when_the_latch_sets_each_time() {
     let mut stage = Stage::unlimited(vec![heat_weapon("blaster", Some(ramp(2.0, Some(1))))]);
     let pawn = stage.spawn_pawn();
     let weapon = stage.give(pawn, 0, "blaster");
-    let held = |stage: &Stage| stage.glow.first_person().unwrap().strength();
+    let held = |stage: &Stage| stage.in_hand().unwrap().strength();
     stage.frames(40);
     for _ in 0..2 {
         stage.set_heat(weapon, 50.0, false);
@@ -190,7 +190,7 @@ fn an_overheated_glow_starts_when_the_latch_sets_each_time() {
     // Put away while latched, it resumes where the latch has it.
     stage.edit::<Inventory>(pawn, |inventory| inventory.active_slot = 1);
     stage.frames(30);
-    assert_eq!(stage.glow.first_person(), None);
+    assert_eq!(stage.in_hand(), None);
     stage.edit::<Inventory>(pawn, |inventory| inventory.active_slot = 0);
     stage.frame();
     near(held(&stage), 0.75 + DT as f32 / 2.0);
@@ -330,7 +330,7 @@ fn switching_weapons_that_share_a_mount_changes_the_glow_on_that_frame() {
         ));
         stage.frame();
         assert_eq!(stage.mount(pawn, 0), strength, "third person");
-        assert_eq!(stage.glow.first_person().unwrap().strength(), strength);
+        assert_eq!(stage.in_hand().unwrap().strength(), strength);
     }
 }
 
@@ -478,7 +478,7 @@ fn each_draw_carries_the_glow_resolved_for_it() {
             transform: glam::Mat4::IDENTITY,
             seed: pawn.to_raw(),
             action: Default::default(),
-            glow: stage.glow.first_person(),
+            glow: stage.in_hand(),
             arms: None,
         },
         &HitZoneStore::new(),
@@ -555,7 +555,7 @@ fn the_frame_resolves_glows_before_the_lights_and_draws_that_read_them() {
         "state.mesh_render.collect_with_mirror(",
         "&state.model_glow,",
         "state.mesh_render.collect_viewmodel(",
-        "state.model_glow.first_person()",
+        "state.model_glow.first_person(viewmodel.seed)",
         "renderer.render_frame_indirect(",
         "state.model_glow.finish_presentation(presented);",
     ]
@@ -579,15 +579,15 @@ fn a_reloaded_weapon_glow_shows_on_the_next_frame() {
     let pawn = stage.spawn_pawn();
     stage.give(pawn, 0, "beacon");
     stage.frame();
-    assert_eq!(stage.glow.first_person().unwrap().strength(), 0.25);
+    assert_eq!(stage.in_hand().unwrap().strength(), 0.25);
     stage.content.replace_entity_types(vec![plain(0.75)]);
     stage.frame();
-    assert_eq!(stage.glow.first_person().unwrap().strength(), 0.75);
+    assert_eq!(stage.in_hand().unwrap().strength(), 0.75);
     stage
         .content
         .replace_entity_types(vec![weapon("beacon", None)]);
     stage.frame();
-    assert_eq!(stage.glow.first_person(), None);
+    assert_eq!(stage.in_hand(), None);
 }
 
 #[test]

@@ -7,7 +7,7 @@ use super::FrameClock;
 use crate::view_feel::pose::VaultViewInput;
 use crate::view_feel::presented_weight::{EaseShares, MIN_RELEASE_S, PresentedWeight};
 
-/// Shortest ramp down or up, seconds, unless half the climb is shorter.
+/// Shortest ramp down or up, seconds, unless half the time there is is shorter.
 const MIN_RAMP_S: f32 = 0.1;
 
 /// The shares of the climb this weapon ramps over. A share its `vault` group
@@ -34,11 +34,11 @@ pub(crate) fn vault_shares(
     })
 }
 
-/// Both ramps held to at least [`MIN_RAMP_S`] and at most half the climb. The
-/// camera pose lets a share of 0 snap; the weapon may not, because fire returns
-/// at the path's end and it has to be up by then.
-fn floored(shares: EaseShares, path_s: f32) -> EaseShares {
-    let floor = MIN_RAMP_S / path_s;
+/// Both ramps held to at least [`MIN_RAMP_S`] and at most half of what lowers the
+/// weapon, `length_s` long. The camera pose lets a share of 0 snap; the weapon may
+/// not, because fire returns at the end and it has to be up by then.
+pub(super) fn floored(shares: EaseShares, length_s: f32) -> EaseShares {
+    let floor = MIN_RAMP_S / length_s;
     EaseShares {
         ease_in: shares.ease_in.max(floor).min(0.5),
         ease_out: shares.ease_out.max(floor).min(0.5),

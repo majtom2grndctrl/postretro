@@ -17,8 +17,12 @@ use crate::predict_reconcile_harness_test_fixtures::component;
 use crate::prediction::{ClientPrediction, CorrectionClass};
 use crate::reconcile::reconcile_local_pawn;
 
-fn command(tick: u32, yaw: f32, stamp: f32) -> InputCommand {
+pub(crate) fn command(tick: u32, yaw: f32, stamp: f32) -> InputCommand {
     InputCommand {
+        quick_button: postretro_net::wire::WireFireButtonState {
+            pressed: false,
+            active: false,
+        },
         client_tick: tick,
         teleport_yaw_stamp: stamp,
         movement: WireMovementInput {

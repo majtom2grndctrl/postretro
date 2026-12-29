@@ -1,0 +1,55 @@
+{
+  "map": "content/dev/maps/melee-dummies.prl",
+  "ticks": 170,
+  "commands": [
+    {
+      "tick": 0,
+      "select_slot": 8,
+      "aim": {
+        "yaw_deg": 0.0,
+        "pitch_deg": -6.0
+      }
+    },
+    {
+      "tick": 80,
+      "fire": true
+    },
+    {
+      "tick": 82
+    },
+    {
+      "tick": 100,
+      "fire": true
+    },
+    {
+      "tick": 102
+    },
+    {
+      "tick": 120,
+      "fire": true
+    },
+    {
+      "tick": 122
+    }
+  ],
+  "capture": {
+    "video": {
+      "output": "target/captures/melee/blade-combo.mp4",
+      "sheet": "target/captures/melee/blade-combo.png",
+      "resolution": [
+        960,
+        540
+      ],
+      "from": 70,
+      "to": 170,
+      "slow": [
+        {
+          "from": 80,
+          "to": 148,
+          "factor": 3
+        }
+      ],
+      "viewmodel": true
+    }
+  }
+}

@@ -83,6 +83,7 @@ fn press(lane: ActivationLane) -> Input {
     match lane {
         ActivationLane::Primary => input.primary = (true, true),
         ActivationLane::Secondary => input.secondary = (true, true),
+        ActivationLane::Quick => unreachable!("no quick melee here"),
     }
     input
 }
@@ -92,6 +93,7 @@ fn hold(lane: ActivationLane) -> Input {
     match lane {
         ActivationLane::Primary => input.primary = (false, true),
         ActivationLane::Secondary => input.secondary = (false, true),
+        ActivationLane::Quick => unreachable!("no quick melee here"),
     }
     input
 }
@@ -238,6 +240,7 @@ impl Rig {
             &mut |_| {},
             Some(input.selector),
             Some(ActivationCommand {
+                quick: Default::default(),
                 tick,
                 pawn: 0,
                 real_command: true,

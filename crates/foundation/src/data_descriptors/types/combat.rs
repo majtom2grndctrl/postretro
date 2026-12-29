@@ -2,8 +2,11 @@
 // See: context/lib/scripting.md
 
 mod attack_mode;
+mod fists;
 mod glow;
 mod health;
+mod melee_attack;
+mod melee_validation;
 mod projectile_attack;
 mod projectile_validation;
 mod weapon_speed;
@@ -12,9 +15,11 @@ mod weapon_validation;
 pub use attack_mode::{
     AttackModeDescriptor, AttackModeRoute, MAX_ATTACK_MODES, MAX_MODE_SWITCH_MS,
 };
+pub use fists::{FISTS_NAME, fists_weapon};
 pub use health::{AuthoredHandle, DefenseLayerEntry, HealthDescriptor, HitboxDescriptor};
+pub use melee_attack::ResolvedMeleeMode;
 pub use projectile_attack::ResolvedProjectileMode;
-pub use weapon_speed::{WEAPON_SPEED_RANGE, WeaponSpeedDescriptor};
+pub use weapon_speed::{WEAPON_SPEED_RANGE, WeaponSpeedDescriptor, composed_duration_ms};
 
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
@@ -35,6 +40,8 @@ pub const MAX_EQUIP_MS: u32 = 60_000;
 pub enum ResolutionMode {
     Hitscan,
     Projectile,
+    /// Its actions hold strikes, which sweep the bodies around the wielder.
+    Melee,
 }
 
 /// Descriptor-owned tuning for a straight-line direct-impact projectile.
@@ -487,6 +494,10 @@ pub struct WeaponDescriptor {
     /// Hold on new starts after an applied selection, beside recovery.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub mode_switch_ms: u32,
+    /// What its wielder's quick melee swings while this is in hand. Omitted, the
+    /// player's own does. An NPC has none.
+    #[serde(default, skip_serializing_if = "crate::QuickMeleeChoice::is_omitted")]
+    pub quick_melee: crate::QuickMeleeChoice,
 }
 
 fn is_zero_u32(value: &u32) -> bool {
@@ -696,6 +707,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            quick_melee: Default::default(),
             clips: None,
             glow: None,
             impact: None,

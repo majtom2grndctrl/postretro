@@ -3,7 +3,7 @@
 // See: context/lib/networking.md · context/lib/rendering_pipeline.md §7.8, §9
 
 use postretro_ai::AiWeaponControllers;
-use postretro_entities::components::inventory::Inventory;
+use postretro_entities::components::inventory::{Inventory, QUICK_MELEE_SLOT};
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::{EntityId, EntityRegistry};
 use postretro_foundation::ActivationToken;
@@ -126,11 +126,11 @@ impl<'a> WeaponStates<'a> {
         }
     }
 
-    /// The weapon of that name in `holder`'s inventory, the one in hand first.
+    /// The weapon of that name in `holder`'s inventory, the one in hand first and the
+    /// quick-melee ones last.
     fn carried(&self, holder: EntityId, weapon: &str) -> Option<Carried<'a>> {
         let inventory = self.registry.get_component::<Inventory>(holder).ok()?;
-        let at = |slot: usize| {
-            let id = inventory.wieldables.get(slot).copied().flatten()?;
+        let named = |(slot, id): (usize, EntityId)| {
             let component = self.registry.get_component::<WeaponComponent>(id).ok()?;
             (&*component.descriptor_identity == weapon).then_some(Carried {
                 inventory,
@@ -139,13 +139,16 @@ impl<'a> WeaponStates<'a> {
                 component,
             })
         };
-        at(inventory.active_slot).or_else(|| (0..inventory.wieldables.len()).find_map(at))
+        let hand = inventory
+            .active_wieldable()
+            .map(|id| (inventory.active_slot, id));
+        hand.into_iter().chain(inventory.carried()).find_map(named)
     }
 
-    /// The HUD's held fraction, clearing when it does. Only the weapon in hand
-    /// can hold a charge.
+    /// The HUD's held fraction, clearing when it does. Only the weapon in hand's
+    /// and a quick-melee one's count.
     fn pawn_charge(&self, pawn: EntityId, carried: &Carried<'_>) -> Option<f32> {
-        if carried.inventory.active_slot != carried.slot {
+        if ![carried.inventory.active_slot, QUICK_MELEE_SLOT].contains(&carried.slot) {
             return None;
         }
         held_charge::pawn_held_charge(self.registry, pawn, carried.inventory, carried.component)

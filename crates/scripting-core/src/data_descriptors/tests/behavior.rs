@@ -11,12 +11,12 @@ const LUA_GUARD: &str = r#"{ op = "input", name = "@brain.hasTarget" }"#;
 
 // Attack handles as `defineAttack` builds them; these raw VMs carry no SDK.
 // `kick` is declared but never listed, for the unlisted-reference rejection.
-const JS_ATTACK_HANDLES: &str = r#"const jab = { kind: "attack", name: "jab", damage: 4, maxRange: 2, cooldownMs: 500 };
-const slam = { kind: "attack", name: "slam", damage: 9, maxRange: 3, cooldownMs: 1500 };
-const kick = { kind: "attack", name: "kick", damage: 1, maxRange: 1, cooldownMs: 1 };"#;
-const LUA_ATTACK_HANDLES: &str = r#"local jab = { kind = "attack", name = "jab", damage = 4, maxRange = 2, cooldownMs = 500 }
-local slam = { kind = "attack", name = "slam", damage = 9, maxRange = 3, cooldownMs = 1500 }
-local kick = { kind = "attack", name = "kick", damage = 1, maxRange = 1, cooldownMs = 1 }"#;
+const JS_ATTACK_HANDLES: &str = r#"const jab = { kind: "attack", name: "jab", strike: { kind: 'strike', name: 'strike', arc: 90, reach: 2, damage: 4 }, cooldownMs: 500 };
+const slam = { kind: "attack", name: "slam", strike: { kind: 'strike', name: 'strike', arc: 90, reach: 3, damage: 9 }, cooldownMs: 1500 };
+const kick = { kind: "attack", name: "kick", strike: { kind: 'strike', name: 'strike', arc: 90, reach: 1, damage: 1 }, cooldownMs: 1 };"#;
+const LUA_ATTACK_HANDLES: &str = r#"local jab = { kind = "attack", name = "jab", strike = { kind = 'strike', name = 'strike', arc = 90, reach = 2, damage = 4 }, cooldownMs = 500 }
+local slam = { kind = "attack", name = "slam", strike = { kind = 'strike', name = 'strike', arc = 90, reach = 3, damage = 9 }, cooldownMs = 1500 }
+local kick = { kind = "attack", name = "kick", strike = { kind = 'strike', name = 'strike', arc = 90, reach = 1, damage = 1 }, cooldownMs = 1 }"#;
 
 fn js_behavior(root_extra: &str) -> String {
     format!(

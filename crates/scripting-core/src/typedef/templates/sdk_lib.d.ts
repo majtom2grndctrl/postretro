@@ -1171,6 +1171,8 @@
   export type AttackTokenRef = { readonly token: AttackToken } & AttackTokenFields;
   /** The SDK's attack token at the default budget: what an attack without `draws` draws. Every mod has it and never lists it in `attackTokens`; a profile may override it. */
   export const defaultToken: AttackToken;
+  /** The engine's own fists: 15 damage at 2 m, one short punch. Every mod has it and never lists it in `entities`. What `inventory.quickMelee` swings when omitted. */
+  export const fists: WeaponEntityDescriptor;
   /** Declare an attack token by its default budget. Omit `name` only in a TypeScript direct top-level binding declaration; scripts-build names it by its binding. Register it with `defineMod({ attackTokens: [token] })`, then draw it from attacks' `draws`. */
   export function defineAttackToken(budget?: AttackTokenBudget): AttackToken;
   export function defineAttackToken(name: string, budget?: AttackTokenBudget): AttackToken;
@@ -1185,11 +1187,11 @@
   };
   /** A stance handle from `defineStance`. It crosses as `{ kind, name, ...options }`, nested in each attack that names it. */
   export type Stance = { readonly kind: "stance"; readonly name: string } & StanceOptions;
-  /** An attack's strike: its own animation state, an optional `ms` that only holds it longer, the clip event `at` it fires at (`false` fires on entry), an optional `motion` and `speed` multiplier replacing the planted hold (`"leap"` fixes a landing spot the attack's standoff short of the target on entry (or on the first tick with a target) and arrives there by the clip moment, `speed` capping its pace; the spot is ground the enemy's own `slopes` climb, and with no route to it the enemy stands; it never re-aims, so a target that moves off the spot is missed, and it needs a moment, so not `at: false` or a `repeat` above 1), and `repeat`: how many passes of its clip it plays back to back, striking at `at` on each, a whole number from 1 to 8 (default 1). A repeating release plays a looping state, stands still, never fires on entry, and needs a `recover` with its own animation; one turn and one cooldown cover every pass. */
+  /** An attack's release: its own animation state, an optional `ms` that only holds it longer, the clip event `at` it fires at, or a list of them, `hit` when omitted (`false` fires on entry; an event with an `end` is a melee swing's window; each event of a list, in the order the clip plays them, starts the strike anew, so one body can be hit once at each, under one turn), an optional `motion` and `speed` multiplier replacing the planted hold (`"leap"` fixes a landing spot the attack's standoff short of the target on entry (or on the first tick with a target) and arrives there by the clip moment, `speed` capping its pace; the spot is ground the enemy's own `slopes` climb, and with no route to it the enemy stands; it never re-aims, so a target that moves off the spot is missed, and it needs a moment, so not `at: false`, a list of more than one event or a `repeat` above 1), and `repeat`: how many passes of its clip it plays back to back, striking at `at` on each, a whole number from 1 to 8 (default 1). A repeating release plays a looping state, stands still, never fires on entry, and needs a `recover` with its own animation; one turn and one cooldown cover every pass. */
   export type AttackRelease = {
     readonly animation: string;
     readonly ms?: number;
-    readonly at?: string | false;
+    readonly at?: string | readonly string[] | false;
     readonly motion?: "hold" | "chaseTarget" | "strafe" | "reposition" | "leap";
     readonly speed?: number;
     readonly repeat?: number;
@@ -1228,6 +1230,15 @@
     readonly projectile?: ProjectileDescriptor;
     /** Splash for the mode's projectile shots, a value shaped as a weapon's `splash`. Needs projectile shots: the mode's `projectile`, or a projectile weapon. */
     readonly splash?: SplashDescriptor;
+    /** The pose the weapon rests in while the mode is applied: `idle` alone, in the shapes a weapon's `clips` takes. An omitted one plays the weapon's own idle. On a weapon with no `viewmodel`, `view` does nothing. */
+    readonly clips?: AttackModeClips;
+  };
+  /** An attack mode's own idle pose, by view. Any other action rejects load. */
+  export type AttackModeClips = {
+    /** A clip of the weapon's own `viewmodel`, for the local first-person view. */
+    readonly view?: { readonly idle?: ViewClipEntry };
+    /** A state of the wielder's `mesh.animations`, for its third-person body. */
+    readonly body?: { readonly idle?: BodyClipEntry };
   };
   /** An attack-mode handle from `defineAttackMode`. Its name is its identity game-wide: two declarations of one name are one mode when equal and fail load when they differ. It crosses as `{ kind, name, ...declaration }`. Pass it in a weapon's `modes`, as its `defaultMode`, to `attackMode.select` and as an attack's `mode`. */
   export type AttackMode = { readonly kind: "attackMode"; readonly name: string } & AttackModeDeclaration;
@@ -1249,6 +1260,12 @@
   /** Declare an attack mode. Omit `name` only in a TypeScript direct top-level binding declaration whose argument is an object literal; scripts-build names it by its binding. A weapon that lists the handle in `modes` offers the mode; no separate registration. Every mode name is nonempty ASCII of at most 64 bytes in `[A-Za-z0-9_.:-]`; a binding name becomes the mode name, so `$burst` fails load at `.name`. */
   export function defineAttackMode(declaration: AttackModeDeclaration): AttackMode;
   export function defineAttackMode(name: string, declaration: AttackModeDeclaration): AttackMode;
+
+  /** A strike handle from `defineStrike`. It crosses as `{ kind, name, ...options }`. List it in the `steps` of a melee weapon's action; one handle may stand in many places, and two strikes may share a name. */
+  export type Strike = { readonly kind: "strike"; readonly name: string } & Readonly<StrikeOptions>;
+  /** Declare a strike, one swing of a melee weapon or of an enemy's `strike` attack. Omit `name` only in a TypeScript direct top-level binding declaration whose argument is an object literal; scripts-build names it by its binding. The name labels the strike in messages. */
+  export function defineStrike(options: StrikeOptions): Strike;
+  export function defineStrike(name: string, options: StrikeOptions): Strike;
 
   /** Lift a number or boolean state ref into the fluent impact-expression algebra. */
   export function read(ref: StateRef<number>): NumberRef;
@@ -1808,7 +1825,7 @@
     readonly damageInActivity: RuntimeGuardNode;
     /** Highest awareness of any candidate, 0 to 1; 1 once it has a target. A guard on a decide reads the value that decide's acquisition check produced (number). */
     readonly awareness: RuntimeGuardNode;
-    /** Attacks held since the currently-evaluated activity was entered, a gun's by a blocked near path, and a gun's or a contact strike's at any distance by a surface on the sightline that passes sight and stops shots, such as glass: a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a landed contact strike ends that attack's hold. Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only (number). */
+    /** Attacks held since the currently-evaluated activity was entered, a gun's by a blocked near path, and a gun's or a swing's at any distance by a surface on the sightline that passes sight and stops shots, such as glass: a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a swing that starts ends that attack's hold. Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only (number). */
     readonly attacksHeldInActivity: RuntimeGuardNode;
   }
 

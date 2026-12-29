@@ -45,7 +45,7 @@ fn advance(
     clip_clock::begin_tick(brain, &source, DT);
     let entry = entry.then_some(0);
     assert_eq!(
-        clip_clock::settle(brain, &source, entry, TravelVariant::Base),
+        clip_clock::settle(brain, &source, entry, TravelVariant::Base, 1),
         clip_clock::Moment::Untimed
     );
     clip_clock::wield_event(brain, &source, 0, event)
@@ -282,7 +282,15 @@ fn npc_equipment_wield_clip_warns_explicit_missing_events_once_default_swap_stay
     let first = scene.spawn(0, &explicit, "draw");
     let second = scene.spawn(1, &explicit, "draw");
     let mut warned = HashSet::new();
-    clip_clock::warn_unclipped_moments(&default, &scene.reg, &scene.clips, first, DT, &mut warned);
+    clip_clock::warn_unclipped_moments(
+        &default,
+        &|_| false,
+        &scene.reg,
+        &scene.clips,
+        first,
+        DT,
+        &mut warned,
+    );
     assert!(
         capture
             .records()
@@ -292,6 +300,7 @@ fn npc_equipment_wield_clip_warns_explicit_missing_events_once_default_swap_stay
     for enemy in [first, second, first] {
         clip_clock::warn_unclipped_moments(
             &explicit,
+            &|_| false,
             &scene.reg,
             &scene.clips,
             enemy,

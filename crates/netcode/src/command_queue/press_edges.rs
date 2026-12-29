@@ -11,13 +11,14 @@
 
 use std::collections::VecDeque;
 
+use postretro_foundation::ActivatedWeapon;
 use postretro_net::wire::InputCommand;
 
 use super::ClientCommandState;
 use crate::activation_edges::MAX_RETAINED_ACTIVATION_EDGES;
+use crate::activation_ledger::WeaponTokens;
 use crate::prediction::client_tick_le;
 use crate::sim::SimCommand;
-use postretro_foundation::ActivationToken;
 
 /// Per-lane bound, the same as the retained activation start and edge lanes.
 const MAX_RETAINED_PRESSES: usize = MAX_RETAINED_ACTIVATION_EDGES;
@@ -88,7 +89,7 @@ impl PressGate {
 }
 
 /// Serially oldest of `ticks`, wrap-aware.
-fn serial_oldest(ticks: impl IntoIterator<Item = u32>) -> Option<u32> {
+pub(super) fn serial_oldest(ticks: impl IntoIterator<Item = u32>) -> Option<u32> {
     ticks.into_iter().reduce(|oldest, tick| {
         if client_tick_le(tick, oldest) {
             tick
@@ -102,6 +103,8 @@ fn serial_oldest(ticks: impl IntoIterator<Item = u32>) -> Option<u32> {
 pub(super) struct PressEdges {
     use_presses: VecDeque<Press>,
     drop_presses: VecDeque<Press>,
+    /// The client tick of the drop press the last resolution delivered.
+    pub(super) delivered_drop: Option<u32>,
     /// Bounded like the other lanes: a press past the bound is dropped, newest
     /// first, and the owner converges on the host's mode at the acknowledgement.
     selection_presses: VecDeque<SelectionPress>,
@@ -184,6 +187,7 @@ impl PressEdges {
         let dropped = take_at(&mut self.drop_presses, tick);
         command.use_pressed = use_pressed;
         command.movement.use_pressed = use_pressed;
+        self.delivered_drop = dropped.map(|press| press.tick);
         command.drop_pressed = dropped.is_some();
         command.movement.drop_pressed = dropped.is_some();
         dropped.map(|press| press.slot)
@@ -263,6 +267,10 @@ impl ClientCommandState {
     /// that follows a high level the weapon already saw, emits a low tick and
     /// stays queued: the low tick clears `WeaponComponent::reload_press_consumed`,
     /// and a press held back must not be stood in for by the raw level.
+    ///
+    /// A press the client made under its own quick swing was spent there. The host
+    /// may have run that swing out already, so it emits the level, which spends the
+    /// weapon's latch, and names no press, which reloads nothing.
     fn deliver_reload_press(
         &mut self,
         resolved_tick: u32,
@@ -281,7 +289,12 @@ impl ClientCommandState {
             } else {
                 command.reload = true;
                 self.pending_reload_presses.pop_front();
-                self.delivered_reload_tick = Some(press.tick);
+                let spent = self.cadence.ran_out_over(
+                    ActivatedWeapon::Quick,
+                    press.tick,
+                    |weapon, tick| self.first_cut_after(weapon, tick),
+                );
+                self.delivered_reload_tick = (!spent).then_some(press.tick);
                 delivered = Some(press.slot);
             }
         }
@@ -292,11 +305,7 @@ impl ClientCommandState {
     /// A non-advancing hold replays its held command's reload level. While the
     /// oldest due reload press is held back, by an older press, an older start,
     /// or the live execution, the replayed level must not deliver it early.
-    pub(super) fn hold_gated_reload(
-        &self,
-        live: Option<ActivationToken>,
-        command: &mut SimCommand,
-    ) {
+    pub(super) fn hold_gated_reload(&self, live: WeaponTokens, command: &mut SimCommand) {
         let Some(cursor) = self.resolved_cursor else {
             return;
         };
@@ -546,6 +555,26 @@ mod tests {
             presses.1 += usize::from(resolved.command.drop_pressed);
         }
         assert_eq!(presses, (1, 0));
+    }
+
+    // Commands arrive in order, so only the newest one's cancel is a cut.
+    #[test]
+    fn a_cancel_in_a_command_older_than_the_newest_cuts_nothing() {
+        for (cancels, cut) in [(3, None), (5, Some(5))] {
+            let mut queues = HostCommandQueues::new();
+            let mut started = command(2);
+            start(&mut started);
+            queues.ingest(CLIENT, &started);
+            for tick in 3..5 {
+                queues.ingest(CLIENT, &command(tick));
+            }
+            let mut cancel = command(cancels);
+            cancel.activation.cancel = started.activation.initiation;
+            queues.ingest(CLIENT, &cancel);
+            let noted =
+                queues.first_cut_after(CLIENT, postretro_foundation::ActivatedWeapon::InHand, 2);
+            assert_eq!(noted, cut, "cancel on {cancels}");
+        }
     }
 
     #[test]

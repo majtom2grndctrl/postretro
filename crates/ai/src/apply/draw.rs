@@ -19,12 +19,6 @@ pub(crate) fn should_switch_animation(state_changed: bool, moving: bool, latch: 
     state_changed || moving != latch
 }
 
-/// Whether this tick's entry draws an animation, and so draws over any
-/// reaction played on the enemy since compute.
-pub(super) fn entry_draws(outcome: &EnemyOutcome, moving: bool) -> bool {
-    outcome.state_changed && animation_for_path(&outcome.brain, moving).is_some()
-}
-
 /// The brain's own draw this apply, planned before the launch.
 pub(super) struct OwnDrawPlan {
     /// The knockback's airborne clip is what the enemy shows.
@@ -247,7 +241,7 @@ fn draw_default(registry: &mut EntityRegistry, id: EntityId) -> Option<u32> {
 
 impl Drawn {
     /// Fold the animation latches into `brain`, the component as it stands
-    /// after this outcome's callbacks.
+    /// after this outcome's fire commits.
     pub(super) fn fold_into(
         self,
         brain: &mut BrainComponent,
@@ -276,8 +270,7 @@ impl Drawn {
                 switches,
                 restarts_clock,
             } => {
-                // The brain accounts for every switch up to its own: a reaction
-                // an earlier outcome played on an entry's tick is drawn over.
+                // The brain accounts for every switch up to its own.
                 clock.mesh_switches = switches;
                 clock.own_switch_failed = false;
                 if restarts_clock {

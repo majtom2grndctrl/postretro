@@ -90,7 +90,11 @@ pub const PROTOCOL_ID: u32 = 0x_5052_4C48; // "PRLH"
 /// The observer weapon cue's weapon, damage type and shot origin, the particle
 /// throw command and the emitter state's rate scale advance it to 54
 /// (`SNAPSHOT_VERSION` 35).
-pub const WIRE_VERSION: u32 = 54;
+/// A start's declared strike, a hit declaration's client tick, the quick-melee
+/// button on Input, the envelope's quick-melee record, and on entity records the
+/// applied weapon mode and the `Strike` and `Charge` weapon actions advance it to 55
+/// (`SNAPSHOT_VERSION` 36).
+pub const WIRE_VERSION: u32 = 55;
 
 #[must_use]
 pub const fn transport_protocol_id() -> u64 {
@@ -1812,6 +1816,7 @@ mod switch_tick_epoch_tests {
         let declaration = HitDeclaration {
             shot_id,
             records: Vec::new(),
+            client_tick: 0,
         };
         let client_cases = [
             (
@@ -1928,7 +1933,7 @@ mod server_vocabulary_tests {
         );
 
         assert_eq!(PROTOCOL_ID, 0x_5052_4C48, "PROTOCOL_ID is \"PRLH\"");
-        assert_eq!(WIRE_VERSION, 54);
-        assert_eq!(crate::wire::SNAPSHOT_VERSION, 35);
+        assert_eq!(WIRE_VERSION, 55);
+        assert_eq!(crate::wire::SNAPSHOT_VERSION, 36);
     }
 }

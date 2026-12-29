@@ -632,6 +632,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                quick_melee: Default::default(),
                 clips: None,
                 glow: None,
                 impact: None,
@@ -1117,6 +1118,7 @@ mod tests {
                     due_tick: 20,
                     charge: 0.5,
                     mode: None,
+                    strike: None,
                 };
                 weapon.state = if charging {
                     WieldableState::Charging(cursor)
@@ -2202,7 +2204,7 @@ mod tests {
                 "moveSpeed": 1,
                 "activities": {"idle": {"motion": "hold"}},
                 "transitions": {},
-                "attacks": {"shot": {"weapon": "rifle", "maxRange": 50, "cooldownMs": 100}}
+                "attacks": {"shot": {"weapon": "rifle"}}
             }))
             .unwrap(),
         );

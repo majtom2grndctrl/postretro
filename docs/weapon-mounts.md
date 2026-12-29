@@ -340,11 +340,10 @@ shots. The target's line of sight (`brain.targetVisible`) is the eye's verdict a
 **Glass holds an attack at any distance.** When the NPC sees its target through
 a surface that passes sight and stops shots, as glass does by default (see
 [Fences, Grates and Glass](level_design.md#fences-grates-and-glass)), it holds
-the attack, a contact strike included, however far off the glass is. These holds
+the attack, a swing included, however far off the glass is. These holds
 count in `brain.attacksHeldInActivity` as cover at the gun does. A burst already
 under way fires on into glass past the near path. An attack's hold ends when a
-shot of it launches or a contact strike of it lands, so its next hold counts
-again.
+shot of it launches or a swing of it starts, so its next hold counts again.
 
 ## When data is missing
 

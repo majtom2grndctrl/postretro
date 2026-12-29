@@ -1,0 +1,33 @@
+{
+  "map": "content/dev/maps/melee-brute.prl",
+  "ticks": 500,
+  "commands": [],
+  "capture": {
+    "video": {
+      "output": "target/captures/melee/brute-jab.mp4",
+      "sheet": "target/captures/melee/brute-jab.png",
+      "resolution": [
+        960,
+        540
+      ],
+      "from": 440,
+      "to": 500,
+      "slow": [
+        {
+          "from": 450,
+          "to": 485,
+          "factor": 3
+        }
+      ],
+      "camera": {
+        "position": [
+          -2.7,
+          1.3,
+          -4.6
+        ],
+        "yaw_deg": 90.0,
+        "pitch_deg": -6.0
+      }
+    }
+  }
+}

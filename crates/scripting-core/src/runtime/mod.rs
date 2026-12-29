@@ -5,6 +5,7 @@ mod attack_availability;
 mod compile;
 mod core;
 mod data_script;
+mod engine_weapons;
 mod entity_checks;
 mod equipment_checks;
 mod input_block;
@@ -16,10 +17,12 @@ mod saves_manifest;
 mod staged_commit;
 #[cfg(debug_assertions)]
 mod staged_preflight;
+mod strike_attacks;
 mod types;
 #[cfg(debug_assertions)]
 mod visual_deferral;
 
+pub(crate) use engine_weapons::register_engine_weapons;
 pub(crate) use entity_checks::check_entity_defense_references;
 pub use input_block::{ModInputBinding, ModInputBlock, ModInputCommand, ModInputGlyphs};
 pub use loading_screen::ModLoading;
@@ -39,8 +42,29 @@ pub(crate) use types::{
 #[path = "assist_validation_tests.rs"]
 mod assist_validation_tests;
 #[cfg(all(test, debug_assertions))]
+#[path = "charge_clips_load_tests.rs"]
+mod charge_clips_load_tests;
+#[cfg(all(test, debug_assertions))]
+#[path = "melee_docs_tests.rs"]
+mod melee_docs_tests;
+#[cfg(all(test, debug_assertions))]
+#[path = "melee_load_tests.rs"]
+mod melee_load_tests;
+#[cfg(all(test, debug_assertions))]
+#[path = "melee_surface_tests.rs"]
+mod melee_surface_tests;
+#[cfg(all(test, debug_assertions))]
 #[path = "mod_root_test_fixtures.rs"]
 mod mod_root_test_fixtures;
+#[cfg(all(test, debug_assertions))]
+#[path = "quick_melee_load_tests.rs"]
+mod quick_melee_load_tests;
+#[cfg(all(test, debug_assertions))]
+#[path = "strike_attack_load_tests.rs"]
+mod strike_attack_load_tests;
+#[cfg(all(test, debug_assertions))]
+#[path = "strike_field_load_tests.rs"]
+mod strike_field_load_tests;
 #[cfg(all(test, debug_assertions))]
 #[path = "weapon_speed_load_tests.rs"]
 mod weapon_speed_load_tests;

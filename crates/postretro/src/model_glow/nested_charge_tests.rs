@@ -117,7 +117,7 @@ impl Scene {
     }
 
     fn record(&mut self) {
-        let first_person = self.stage.glow.first_person().unwrap().strength();
+        let first_person = self.stage.in_hand().unwrap().strength();
         self.shown
             .push([first_person, self.stage.mount(self.pawn, 0)]);
     }

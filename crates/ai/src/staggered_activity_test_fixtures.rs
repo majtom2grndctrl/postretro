@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use crate::collision::test_surfaces::{SurfacedLevel, TextureSurface, glass};
 use postretro_entities::NamedReaction;
 use postretro_entities::components::inventory::Inventory;
 use postretro_foundation::{ActivationTrigger, KnockbackDescriptor};
@@ -224,6 +225,19 @@ impl Fight {
         self.world = floor(covered);
     }
 
+    /// Stand a pane that passes sight and stops blows where [`Self::cover`]
+    /// stands its wall.
+    pub(super) fn glaze(&mut self) {
+        self.world = SurfacedLevel::default()
+            .with_box(
+                Vec3::new(-10.0, -1.0, -30.0),
+                Vec3::new(70.0, 0.0, 30.0),
+                TextureSurface::Opaque,
+            )
+            .with_pane(Vec3::X, COVER_AT, 0.02, glass())
+            .build();
+    }
+
     /// Fire `gun` at `enemy` on the next tick.
     pub(super) fn shoot(&mut self, enemy: EntityId, gun: Gun) {
         let mut weapon = weapon_component(ActivationTrigger::Press, 10.0);
@@ -348,6 +362,7 @@ impl Fight {
             movers,
             &[],
             &SimCommand {
+                quick_button: Default::default(),
                 attack_mode_selector: Default::default(),
                 attack_mode_press: None,
                 assist_held: false,
@@ -561,6 +576,9 @@ fn walkable() -> NavMeshSection {
     }
 }
 
+/// Between the pawn's cell and [`ENEMY_CELL`].
+const COVER_AT: f32 = 11.0;
+
 /// A floor under every arena and a wall between each two, and with `covered`
 /// one across arena 0 between the pawn's cell and the enemy's.
 fn floor(covered: bool) -> CollisionWorld {
@@ -571,7 +589,7 @@ fn floor(covered: bool) -> CollisionWorld {
         Vec3::new(-10.0, 0.0, 30.0),
     ];
     let mut triangles = vec![[0u32, 1, 2], [0, 2, 3]];
-    for x in [20.0, 40.0].into_iter().chain(covered.then_some(11.0)) {
+    for x in [20.0, 40.0].into_iter().chain(covered.then_some(COVER_AT)) {
         let first = points.len() as u32;
         points.extend([
             Vec3::new(x, 0.0, -30.0),

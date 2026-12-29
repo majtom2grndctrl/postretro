@@ -466,7 +466,7 @@ fn an_activity_with_no_animation_waits_out_the_flinch() {
 }
 
 // ---------------------------------------------------------------------------
-// Contact strikes
+// Strikes
 // ---------------------------------------------------------------------------
 
 /// A clip rig whose one-second `swing` lands at 0.5 s.
@@ -479,7 +479,7 @@ fn jabbing(action: ActionVerb) -> BehaviorGraphDescriptor {
         "jab",
         vec![("jab", act("swing", Some(action)))],
         vec![],
-        vec![(JAB, contact_attack(10.0))],
+        vec![(JAB, jab_attack(10.0))],
     )
 }
 
@@ -493,7 +493,7 @@ fn cooldown(scene: &Scene, enemy: EntityId) -> Option<f32> {
 }
 
 #[test]
-fn a_contact_strike_does_not_land_during_or_after_a_flinch() {
+fn a_strike_does_not_land_during_or_after_a_flinch() {
     // Due under the reaction with no moment of its own: it waits for the tick
     // after the redraw.
     let mut scene = strike_scene();
@@ -529,36 +529,6 @@ fn a_contact_strike_does_not_land_during_or_after_a_flinch() {
     }
 }
 
-/// Tick `ticks` times with an earlier enemy striking on `at` and playing a
-/// reaction on `enemy` through that hit. Returns the ticks on which more than
-/// that strike landed.
-fn struck_ticks(
-    scene: &mut Scene,
-    striker: EntityId,
-    enemy: EntityId,
-    at: usize,
-    ticks: usize,
-) -> Vec<usize> {
-    (0..ticks)
-        .filter(|&tick| {
-            if tick == at {
-                scene.enter(striker, "strike");
-            }
-            let hp = player_hp(&scene.reg, scene.pawn);
-            let mut reacted = false;
-            scene.tick_with_impact(|reg| {
-                if tick == at && !reacted {
-                    reacted = true;
-                    let _ = switch_animation_state(reg, enemy, REACTION);
-                }
-            });
-            assert_eq!(reacted, tick == at, "fixture: tick {tick}");
-            let first = if tick == at { JAB_DAMAGE } else { 0.0 };
-            hp - player_hp(&scene.reg, scene.pawn) > first
-        })
-        .collect()
-}
-
 /// An enemy that strikes once each time it is entered into `strike`.
 fn striker_graph() -> BehaviorGraphDescriptor {
     clip_graph(
@@ -568,81 +538,60 @@ fn striker_graph() -> BehaviorGraphDescriptor {
             ("strike", act("idle", Some(untimed("slam")))),
         ],
         vec![],
-        vec![("slam", contact_attack(10_000.0))],
+        vec![("slam", jab_attack(10_000.0))],
     )
 }
 
+// Two enemies' swings land on one tick, the first throwing the second's owner
+// into a reaction: the second has started, and strikes no one.
 #[test]
-fn an_earlier_enemys_strike_flinches_this_one_in_time() {
-    let ends = |at: usize| at + REACTION_TICKS;
-    // Its own strike was decided for that tick.
-    for (label, action, at, lands) in [
-        ("untimed", untimed(JAB), 12, vec![ends(12) + 1]),
-        ("on its moment", timed(JAB, "hit"), 30, vec![]),
+fn an_earlier_enemys_strike_stops_this_ones_on_its_way() {
+    for (label, action, at) in [
+        ("untimed", untimed(JAB), 12),
+        ("on its moment", timed(JAB, "hit"), 30),
     ] {
-        let run = |strikes: usize| {
+        // The ticks the second enemy's swing takes health on.
+        let run = |reacts: bool| {
             let mut scene = strike_scene();
             let striker = scene.spawn(0, &striker_graph(), "wait");
             let enemy = scene.spawn(1, &jabbing(action.clone()), "jab");
-            let mut brain = scene.brain(enemy);
             if label == "untimed" {
+                let mut brain = scene.brain(enemy);
                 // Ready on tick 12.
                 brain
                     .attack_cooldown_remaining_ms
                     .insert(JAB.to_string(), 210.0);
+                scene.reg.set_component(enemy, brain).unwrap();
             }
-            scene.reg.set_component(enemy, brain).unwrap();
-            let landed = struck_ticks(&mut scene, striker, enemy, strikes, at + 1);
-            (scene, striker, enemy, landed)
+            let mut landed = Vec::new();
+            for tick in 0..120 {
+                if tick == at {
+                    scene.enter(striker, "strike");
+                }
+                let hp = player_hp(&scene.reg, scene.pawn);
+                let mut first_hit = tick == at;
+                scene.tick_with_impact(|reg| {
+                    if std::mem::take(&mut first_hit) && reacts {
+                        let _ = switch_animation_state(reg, enemy, REACTION);
+                    }
+                });
+                let strikers = if tick == at { JAB_DAMAGE } else { 0.0 };
+                if hp - player_hp(&scene.reg, scene.pawn) > strikers {
+                    landed.push(tick);
+                }
+                if tick == at {
+                    assert!(cooldown(&scene, enemy).is_some(), "{label}: it started");
+                    assert_eq!(fired(&scene, enemy, 0), 1, "{label}");
+                }
+                if reacts && tick == at + 1 {
+                    assert!(flinching(&scene, enemy), "{label}: it flinches from there");
+                    assert_eq!(mesh_state(&scene, enemy), REACTION);
+                }
+            }
+            landed
         };
-        let (.., landed) = run(usize::MAX);
-        assert_eq!(landed, vec![at], "fixture: {label} lands unreacted");
-
-        let (mut scene, _, enemy, landed) = run(at);
-        assert!(landed.is_empty(), "{label}: {landed:?}");
-        assert_eq!(cooldown(&scene, enemy), None, "{label}: no cooldown");
-        assert_eq!(fired(&scene, enemy, 0), 0, "{label}: nothing committed");
-        assert!(flinching(&scene, enemy), "{label}: it flinches from there");
-        assert_eq!(mesh_state(&scene, enemy), REACTION);
-        let late: Vec<_> = scene.hits(90).iter().map(|tick| tick + at + 1).collect();
-        // Timed from the apply that saw it, so its first advance is a tick on.
-        assert_eq!(late, lands, "{label}");
-    }
-}
-
-// The entry's own draw covers a reaction played after it was decided: the
-// entered strike lands, a release's at its moment.
-#[test]
-fn an_entry_tick_draws_over_an_earlier_enemys_reaction() {
-    const ENTRY: usize = 12;
-    for (action, lands) in [(untimed(JAB), ENTRY), (timed(JAB, "hit"), ENTRY + 30)] {
-        let mut hold = act("idle", None);
-        hold.attack_turn = Some(JAB.to_string());
-        let mut release = act("swing", Some(action));
-        release.attack_turn = Some(JAB.to_string());
-        release.flinch_to = Some("rest".to_string());
-        let graph = clip_graph(
-            "rest",
-            vec![
-                ("rest", act("idle", None)),
-                ("hold", hold),
-                ("release", release),
-            ],
-            vec![(
-                "hold",
-                vec![GuardedRow {
-                    release_after: Some([195.0, 195.0]),
-                    ..edge("release", at_least("@brain.timeInActivityMs", 0.0))
-                }],
-            )],
-            vec![(JAB, contact_attack(10.0))],
-        );
-        let mut scene = strike_scene();
-        let striker = scene.spawn(0, &striker_graph(), "wait");
-        let enemy = scene.spawn(1, &graph, "hold");
-        let landed = struck_ticks(&mut scene, striker, enemy, ENTRY, 60);
-        assert_eq!(landed, vec![lands]);
-        assert!(!flinching(&scene, enemy));
+        assert_eq!(run(false), [at], "fixture: {label} lands unreacted");
+        assert!(run(true).is_empty(), "{label}: never, then or later");
     }
 }
 
@@ -665,7 +614,7 @@ fn taken(
     rows: Vec<(&str, Vec<GuardedRow>)>,
 ) -> (usize, String) {
     let mut scene = strike_scene();
-    let graph = clip_graph("stand", activities, rows, vec![(JAB, contact_attack(10.0))]);
+    let graph = clip_graph("stand", activities, rows, vec![(JAB, jab_attack(10.0))]);
     let enemy = scene.spawn(0, &graph, start);
     let from = {
         // The initial descent of a composite start.

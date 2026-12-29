@@ -133,9 +133,8 @@ pub(super) fn arms_instance(
 /// long as [`FadePoseStore`](postretro_model::fade_store::FadePoseStore) holds the pose.
 #[derive(Clone, Debug, Default)]
 pub(super) struct GripWeights {
-    interrupted: Option<Interrupted>,
-    /// Whether anything drew since the last [`end_collection`](Self::end_collection).
-    drew: bool,
+    /// One at most for each weapon drawn.
+    interrupted: Vec<Interrupted>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -143,15 +142,17 @@ struct Interrupted {
     seed: u32,
     tag: u64,
     weights: [f32; 2],
+    /// Whether its weapon drew since the last
+    /// [`end_collection`](GripWeights::end_collection).
+    drew: bool,
 }
 
 impl GripWeights {
     /// Forget what nothing read since the last call. Called with the pose store's own
     /// `end_collection`, so a hand's weight and the pose under it go together.
     pub(super) fn end_collection(&mut self) {
-        if !std::mem::take(&mut self.drew) {
-            self.interrupted = None;
-        }
+        self.interrupted
+            .retain_mut(|held| std::mem::take(&mut held.drew));
     }
 
     /// The weights under `layer`, as the weapon of `seed` draws it from `clips`.
@@ -161,31 +162,40 @@ impl GripWeights {
         clips: &[AnimationClip],
         layer: ActionLayer,
     ) -> [f32; 2] {
-        self.drew = true;
+        for held in self.interrupted.iter_mut().filter(|held| held.seed == seed) {
+            held.drew = true;
+        }
         if let Some(interrupt) = layer.interrupt()
             && self.held(seed, interrupt.tag).is_none()
         {
             let weights = self.blended(seed, clips, interrupt.previous);
-            self.interrupted = Some(Interrupted {
+            self.forget(seed);
+            self.interrupted.push(Interrupted {
                 seed,
                 tag: interrupt.tag,
                 weights,
+                drew: true,
             });
         }
         let Some(blend) = layer.blend() else {
-            self.interrupted = None;
+            self.forget(seed);
             return [1.0; 2];
         };
         let weights = self.blended(seed, clips, blend);
         if !matches!(blend.from(), ActionFrom::Snapshot { .. }) {
-            self.interrupted = None;
+            self.forget(seed);
         }
         weights
     }
 
+    fn forget(&mut self, seed: u32) {
+        self.interrupted.retain(|held| held.seed != seed);
+    }
+
     fn held(&self, seed: u32, tag: u64) -> Option<[f32; 2]> {
-        let held = self.interrupted?;
-        (held.seed == seed && held.tag == tag).then_some(held.weights)
+        let mut held = self.interrupted.iter();
+        held.find(|held| held.seed == seed && held.tag == tag)
+            .map(|held| held.weights)
     }
 
     fn blended(&self, seed: u32, clips: &[AnimationClip], blend: ActionBlend) -> [f32; 2] {

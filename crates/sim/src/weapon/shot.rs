@@ -53,7 +53,11 @@ pub fn freeze_weapon_shot(
             }
         }
     }
-    let mut knockback = stats.knockback;
+    let strike = activation.compiled_strike();
+    let damage_type = strike
+        .and_then(|strike| strike.damage_type.clone())
+        .or_else(|| stats.damage_type.map(Arc::from));
+    let mut knockback = strike.and_then(|s| s.knockback).or(stats.knockback);
     if let Some(knockback) = knockback.as_mut() {
         knockback.speed = values.knockback_speed.unwrap_or(knockback.speed);
     }
@@ -92,7 +96,7 @@ pub fn freeze_weapon_shot(
         projectile,
         muzzle_offset: stats.muzzle_offset,
         credit_source: stats.credit_source.to_string(),
-        damage_type: stats.damage_type.map(Arc::from),
+        damage_type,
         projectile_model_scale: model_scale,
     }
 }

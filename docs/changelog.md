@@ -8,13 +8,13 @@ someone holding the previous version's bundle takes.
 ### Upgrading
 
 1. **Rebuild every level,** even one you rebuilt for an earlier preview of this
-   release. The engine refuses a level built by 0.4.0 or before, and a level with
-   movers built by an earlier preview, naming the section that is missing or out
-   of date and asking for a rebuild. It may load another preview's level without
-   complaint, so rebuild that one too. `bin/postretro dist` rebuilds every level
-   it ships. A rebuilt level records how steep its ground is, so enemies route by
-   slope, and `nav_max_slope` defaults to 70 where it was 45. See "Slopes in
-   enemy routes" in `docs/level_design.md`.
+   release. The engine refuses a level built by 0.4.0 or before, and a level
+   with movers or a `level_seam` built by an earlier preview, naming the section
+   that is missing or out of date and asking for a rebuild. It may load another
+   preview's level without complaint, so rebuild that one too. `bin/postretro
+   dist` rebuilds every level it ships. A rebuilt level records how steep its
+   ground is, so enemies route by slope, and `nav_max_slope` defaults to 70
+   where it was 45. See "Slopes in enemy routes" in `docs/level_design.md`.
 2. **Check which textures now have holes.** The alpha of a world texture's
    diffuse was ignored before. Now one texel with alpha 127 or less makes every
    world or mover brush wearing that texture see-through: it closes no room,
@@ -321,15 +321,29 @@ someone holding the previous version's bundle takes.
   you can see straight through, the room behind it keeps drawing. The warning
   names the mover and says where each gap is. See "Cells and Portals" in
   `docs/level_design.md`.
-- The build works out what each seamless `level_seam` will cost. Crossing one
-  without a loading screen is not in the game yet, so nothing changes in play.
-  The Build Summary prints a line for each with its window and this map's share
-  of memory, reading "at least" when scripts may load more. It warns when a
-  share is over half of what two maps can have between them, and when a seam
-  has no window because none of its space can hold a player. Two more lines give
-  the lighting the map composes before a player can enter it at that seam, and
-  the time a player takes to cross the seam's prefetch region.
-- `level_seam_prefetch` will mark where the next map starts loading. Draw the
+- **Cross into the next map with no loading screen.** Set a `level_seam`'s
+  `mode` to `seamless` in both maps. The next map loads beside the running one as
+  a player comes near, and takes over while nobody in the seam can see past it:
+  in an airlock with both doors shut, or in the middle of a hallway with two
+  bends. Until then the players wait in the seam, free to move. If the next map
+  cannot be ready within ten seconds of waiting they cross behind a loading
+  screen, and a co-op client always does for now. A `seamless` seam crossed as a
+  classic one before, so check each of yours in play. See "Seamless seams" in
+  `docs/level-seams.md`.
+- **A seamless seam tells your script about its wait.** Bind `waiting`, `ready`
+  and `cancelled` with `s.on(...)`, or name a reaction in the brush keys
+  `on_waiting`, `on_ready` and `on_cancelled`. Run
+  `bin/postretro trenchbroom install` again to get the keys. A lamp can pulse
+  while the door waits and settle before the maps change. See "The `waiting`,
+  `ready` and `cancelled` events" in `docs/level-seams.md`.
+- The build works out what each seamless `level_seam` costs. The Build Summary
+  prints a line for each with its window and this map's share of memory, reading
+  "at least" when scripts may load more. It warns when a share is over half of
+  what two maps can have between them, and when a seam has no window because
+  none of its space can hold a player. Two more lines give the lighting the map
+  composes before a player can enter it at that seam, and the time a player
+  takes to cross the seam's prefetch region.
+- `level_seam_prefetch` marks where the next map starts loading. Draw the
   brush over the space a player crosses on the way to a seamless seam, and set
   its `seam` key to the seam's `name`. Run `bin/postretro trenchbroom install`
   again to get it. The build fails when `seam` names no seam in the map, or when

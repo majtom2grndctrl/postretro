@@ -360,7 +360,7 @@ fn a_window_pays_for_the_lightmap_layers_its_own_record_holds() {
                 brushes: Vec::new(),
                 landmark_origin: [0.0; 3],
                 landmark_yaw: 0.0,
-                on_arrive: String::new(),
+                reactions: Default::default(),
             })
             .to_vec(),
     };

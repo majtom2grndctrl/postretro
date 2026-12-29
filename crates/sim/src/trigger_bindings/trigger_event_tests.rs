@@ -211,6 +211,7 @@ impl World {
                         occupancy,
                         fired_teleporter: None,
                         fired_seam: None,
+                        seam_players: Vec::new(),
                         event_player: None,
                     },
                 );

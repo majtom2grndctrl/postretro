@@ -26,6 +26,9 @@ pub(super) struct CommitStage {
     pub(super) body: StageBody,
 }
 
+/// The stage that fires `levelLoad`.
+pub(super) const LEVEL_LOAD: &str = "level_load";
+
 /// Where a stage runs in a commit that swaps levels while the players watch. A
 /// commit behind a loading screen runs the list once, whole, whatever this says.
 ///
@@ -373,7 +376,7 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
     world("free_slots", None, Arming, |handles, _| {
         level_load::free_slots(handles);
     }),
-    world("level_load", None, Arming, |handles, _| {
+    world(LEVEL_LOAD, None, Arming, |handles, _| {
         level_load::fire_level_load(handles);
     }),
     world("progress_already_met", None, Arming, |handles, state| {

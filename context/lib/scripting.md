@@ -836,7 +836,7 @@ Per-entity state fields are the composition seam between adopters: an impact pol
 | **crossing** | `onStateCrossing(ref, cond, [r])` | `CrossingParams` | `rising: Bool` |
 | **trigger event** | `t.on("enter" \| "exit", [r])` on a trigger member; `defineTriggerEvent({ tag, … })` in the mod manifest; both return through a `triggerEvents` manifest key | `TriggerEventParams` | `activators`, `trigger` opaque command-target tokens; `occupancy: Number` |
 | **teleport event** | `t.on("teleport", [r])` on a teleporter member, returned through a `teleportEvents` manifest key; brush `on_teleport` | `TeleportEventParams` | `activators`, `teleporter` opaque command-target tokens; no `occupancy` |
-| **seam event** | `s.on("arrive", [r])` on a seam member, returned through a `seamEvents` manifest key; brush `on_arrive` | `SeamEventParams` | `activators`, `seam` opaque command-target tokens; no `occupancy` |
+| **seam event** | `s.on("arrive" \| "waiting" \| "ready" \| "cancelled", [r])` on a seam member, returned through a `seamEvents` manifest key; brush `on_arrive`, `on_waiting`, `on_ready`, `on_cancelled` | `SeamEventParams` | `activators`, `seam` opaque command-target tokens; no `occupancy` |
 | **named gameplay event** | weapon, reload, impact, enemy, movement and mover event addresses | `EmitterParams` | `emitter` opaque sound-anchor token |
 | **weapon clip event** | `emits` on an event of a weapon's `clips.view` entry | `EmitterParams` | `emitter`, at the pawn |
 | **player event** | `players().on(becomes \| ceases(cond), [r], options?)`; discrete `assistReceived()` / `assistGiven()`; returned through a `playerEvents` manifest key | `PlayerEventParams` | `player` opaque command-target and owner token |
@@ -871,7 +871,7 @@ Per-entity state fields are the composition seam between adopters: an impact pol
 | emissive member | `getMapEntities("emissive")` | `pulse`, `fade`, `flicker`; values are brightness in [0, 1] |
 | trigger member | `getMapEntities("trigger")` | `arm`, `disarm`, `on` |
 | teleporter member | `getMapEntities("teleporter")` | `arm`, `disarm`, `on("teleport", …)` |
-| seam member | `getMapEntities("seam")` | `arm`, `disarm`, `on("arrive", …)` |
+| seam member | `getMapEntities("seam")` | `arm`, `disarm`, `on(event, …)` |
 | ghost link member | `getMapEntities("ghostLink")` | `arm`, `disarm`, `setMembers`, `setColorFilter` |
 | spawner member | `getMapEntities("spawner")` | `fire`; snapshot adds `spawnedTags` |
 | trap member | `getMapEntities("trap")` | `fire`, `start({ intervalMs?, phaseMs? })`, `stop` |

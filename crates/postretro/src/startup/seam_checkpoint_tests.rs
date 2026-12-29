@@ -417,7 +417,7 @@ fn seam_spawn_set_serves_until_a_later_checkpoint_or_level_start() {
 // active in the level left behind.
 #[test]
 fn a_swap_starts_and_respawns_players_at_the_seams_own_set() {
-    use super::lifecycle_swap_test_fixtures::{hold_beyond, pace, redraw};
+    use super::lifecycle_swap_test_fixtures::{hold_beyond, pace};
     let dir = tempfile::tempdir().unwrap();
     let mut app = run_in_source(dir.path());
     checkpoint(&mut app, "c1");
@@ -442,7 +442,7 @@ fn a_swap_starts_and_respawns_players_at_the_seams_own_set() {
     while app.swap_under_way().is_some() {
         assert_eq!(active_keys(&app), [Some(DOOR.into()), Some(DOOR.into())]);
         assert_eq!(respawns(&app), [points[2].origin, points[3].origin]);
-        redraw(&mut app);
+        app.change_levels();
     }
     assert_eq!(respawns(&app), [points[2].origin, points[3].origin]);
     assert!(

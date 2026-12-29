@@ -56,7 +56,7 @@ fn cross_door(mode: SeamMode, windows: Option<SeamWindowsSection>) -> App {
     let inside = SOURCE_LANDMARK + Vec3::new(1.0, 1.2, 1.0);
     place(&app, host, inside, 0.0, Vec3::ZERO);
     trigger_tick(&mut app);
-    app.evaluate_seams(std::time::Instant::now());
+    let _ = app.evaluate_seams(std::time::Instant::now());
     app.pick_seam_level_request();
     app
 }

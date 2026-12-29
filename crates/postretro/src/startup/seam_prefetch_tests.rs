@@ -12,7 +12,7 @@ use postretro_test_log_capture::LogCapture;
 
 use super::lifecycle_beside::BesideLoadStep;
 use super::lifecycle_load_tests::TestExit;
-use super::lifecycle_swap_test_fixtures::{pace, redraw, step_to_the_end};
+use super::lifecycle_swap_test_fixtures::{pace, step_to_the_end};
 use super::lifecycle_test_fixtures::{
     connect_test_app_as_client, lifecycle_events, payload_generation, telemetry_hub,
 };
@@ -470,7 +470,7 @@ fn the_way_back_starts_loading_while_the_stepper_still_runs() {
     app.step_seams(0);
     assert_eq!(app.seam_transition.target(), Some(0), "its own seam");
 
-    redraw(&mut app);
+    app.change_levels();
     app.dispatch_prefetch_target();
     let back = beside(&app).expect("the level left loads again");
     assert_eq!((&*back.1, &*back.2), (SOURCE, DOOR));

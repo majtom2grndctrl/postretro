@@ -1,10 +1,13 @@
 # Level Seams
 
-A level seam joins two maps. A player who walks into it crosses behind a
-loading screen into the next map, at the same place relative to the seam,
-facing and moving the same way, carrying their gear. Build the same doorway or
-hallway in both maps, put a seam over it in each with one shared name, and the
-two maps play as one walk.
+A level seam joins two maps. A player who walks into it crosses into the next
+map, at the same place relative to the seam, facing and moving the same way,
+carrying their gear. Build the same doorway or hallway in both maps, put a seam
+over it in each with one shared name, and the two maps play as one walk.
+
+A `classic` seam crosses behind a loading screen. A `seamless` one shows none:
+the next map loads as the player comes near, and takes over while nobody can see
+the difference (see [Seamless seams](#seamless-seams)).
 
 Players outside the seam when it fires arrive at the next map's player starts.
 A crossing is also a checkpoint: Continue on that run starts the player where
@@ -51,10 +54,13 @@ beyond it.
 | `name` | string | **required** | The seam's name, shared by both maps. Unique among the seams of one map. |
 | `target` | string | **required** | The catalog id of the map this seam leads to. |
 | `activation` | `touch` or `use` | `touch` | `touch` crosses when a player walks in; `use` when a player inside presses use. |
-| `mode` | `classic` or `seamless` | `classic` | `classic` crosses behind a loading screen. `seamless` is reserved for crossing with no loading screen; until it ships, a `seamless` seam crosses exactly as a classic one. |
+| `mode` | `classic` or `seamless` | `classic` | `classic` crosses behind a loading screen. `seamless` crosses with none. |
 | `landmark` | string | — | The `name` of a `teleport_destination` the crossing is measured from: the closest one with that name, looking outward from the seam's own map group (see [Copying a Group](level_design.md#copying-a-group)). Blank uses the seam's bounds centre at yaw 0. |
 | `enabled_on_spawn` | `0` or `1` | `1` | Whether the seam is on when the level starts. `0` leaves it off until a script arms it. |
 | `on_arrive` | string | blank | The name of a reaction to run for each player who arrives through this seam. |
+| `on_waiting` | string | blank | `seamless` only. The name of a reaction to run when a player has to wait in this seam for the next map. |
+| `on_ready` | string | blank | `seamless` only. The name of a reaction to run when that wait is over and the players are about to cross. |
+| `on_cancelled` | string | blank | `seamless` only. The name of a reaction to run when that wait is given up and this map plays on. |
 | `_tags` | string | blank | Space-delimited tags that scripts find the seam by, and that `occupancy.tag(tag)` counts it under. |
 
 The build fails, naming the entity, on a missing `name` or `target`, two seams
@@ -73,14 +79,66 @@ time:
 
 ---
 
-## Seamless seams (reserved)
+## Seamless seams
 
-A seamless crossing will hold two maps in memory at once: the one being left and
-the one being entered. To make room, each map will keep only the lighting near
-the seam, its **window**. Crossing this way is not in the game yet. Until it
-ships, `mode` `seamless` changes nothing in play, but the compiler already works
-out each seamless seam's window and prints what it costs, so you can build for
-it now. A classic seam has no window and prints nothing.
+Set a seam's `mode` to `seamless` in both maps, and players cross it with no
+loading screen. When a player comes near, the next map starts to load beside the
+one they are playing. When they are in the seam, the next map is ready, and no
+player there can see past the seam, the next map takes the place of this one
+between two frames.
+
+A client in a co-op game still sees a loading screen. The host does not.
+
+### What to build
+
+The maps change around the player, so the player must be somewhere that looks
+the same in both. Two shapes do it:
+
+- **An airlock.** A small room with a door at each end, built the same in both
+  maps. The seam is the room. The player walks in, the door shuts behind them,
+  the maps change, and the door ahead opens.
+- **A hallway with two bends,** and no doors. The seam is the whole hallway.
+  From its middle a player sees neither end, and the maps change there without
+  the player stopping.
+
+For an airlock:
+
+1. Make each door a `kinematic_mover` that fills its doorway when shut, with two
+   waypoints: shut first, then open.
+2. Set `start_on_spawn` to `0` on both doors in both maps. Players arrive as the
+   map begins, and a door that sets off by itself is not shut for them.
+3. Shut the door behind the player: give it `auto_close_ms`, or have a trigger
+   `reverse` it.
+4. Open the door ahead in the next map, from its seam's
+   [`arrive`](#the-arrive-event) event. Do not start it from `levelLoad`: parts
+   of the map may still be loading in then, and the log warns.
+5. Open neither door while the player waits in the room. An open door lets them
+   see out, and the wait goes on until it shuts.
+
+Things a player can move or break do not cross. An item dropped in the airlock
+is gone after the change, and everything the next map places stands where it
+starts. Put anything that changes before the seam, not in it.
+
+### What holds the door
+
+A player in the seam waits, free to move, for as long as one of these is so:
+
+- The next map is not ready: it is loading, or its lighting is.
+- A player in the seam can see past it, in this map or in the next one.
+- A living enemy or other NPC is in the seam.
+- Something in the next map stands where the host would arrive.
+
+A player who leaves the seam gives the wait up, and this map plays on. The next
+map stays loaded while they are near.
+
+If the next map cannot be loaded, or is not ready after ten seconds of waiting,
+the players cross behind a loading screen, as at a classic seam. So does a
+crossing whose arrival stays blocked that long. A wait for a player who sees
+past the seam, or for an NPC, has no limit.
+
+Two maps are in memory at once while the next one loads. To make room, each keeps
+only the lighting near the seam, its **window**. The build works out the window
+and prints what it costs. A classic seam has no window and prints nothing.
 
 Draw a seamless seam's brushes flush with the walls and doors around them. The
 crossing waits until no player in the seam can see past it. A side drawn more
@@ -102,9 +160,9 @@ where it sits. It is never solid and draws nothing.
 
 The brush is optional. Without one, the region is everywhere within 61.5 metres
 of the seam, measured along the openings between rooms, not through walls. That
-distance may change before seamless crossing ships. With one, the region is the
-space your brushes reach into. The seam's own space always counts. Ending either
-brush flush with a doorway does not by itself take in the room past it.
+distance may change in a later release. With one, the region is the space your
+brushes reach into. The seam's own space always counts. Ending either brush flush
+with a doorway does not by itself take in the room past it.
 
 A larger region gives the next map more time to load. It also keeps more
 lighting in memory, because the window covers the region and the rooms that open
@@ -170,7 +228,7 @@ region's, is somewhere a player can stand has no window. The build warns,
 naming the seam, and prints no line for it. Move the seam, or its region, over
 floor.
 
-A seamless crossing will happen only when no player in the seam can see out of
+A seamless crossing happens only when no player in the seam can see out of
 it, so nobody watches the map change. The build warns when that can never be:
 
 | The warning says | What to do |
@@ -205,18 +263,50 @@ names the largest part. What to cut depends on which it is:
 
 If none of that is enough, split the map in two.
 
+### Reading the log
+
+The log tells what each seamless seam did. Lines about loading and waiting start
+with `[Loader]`, and the change itself with `[Swap]`:
+
+```text
+[Loader] load 2 ahead of seam `airlock`, `lab` to `reactor`, started at 0.0ms
+[Loader] seam `airlock`, `lab` to `reactor`, waits: `reactor` is not ready
+[Loader] load 2 ahead of seam `airlock`, `lab` to `reactor`, ready at 3120.4ms
+[Loader] seam `airlock` still waits: the local player sees past the seam in `lab`
+[Loader] seam `airlock` waited 1450.2ms: ready
+[Swap] `lab` to `reactor` through seam `airlock`, load 2: swap_frame=6.1ms, …
+```
+
+- **`waits` and `still waits`** say what holds the door. If it is
+  `is not ready`, the player came faster than the map loaded: start the load
+  sooner with a larger prefetch region, or give the player more to do on the way.
+  If someone `sees past the seam in` a map, that map has the opening: find which
+  door is not shut there.
+- **`waited …`** says how long, and how the wait ended: `ready`, `seam empty`,
+  `disarmed`, `another seam`, `level request`, `loading screen`, `suspend` or
+  `session end`.
+- **`crosses behind a loading screen`** is a warning, and says why the seam could
+  not cross without one.
+- **`[Swap]`** times the change. `swap_frame` is the work on the frame that
+  changed the maps, and `slowest_frame` the most on any frame after it that
+  placed the rest of the next map. A frame has 16.7 ms at 60 frames a second.
+  `late_spawns` counts things that a player could have seen appear. A door that
+  stays shut a moment longer brings it to 0.
+- **`starts a door of seam`** is a warning: the next map's `levelLoad` opened a
+  door the crossing counted shut. Open it from `arrive`, or from a trigger.
+
 ---
 
 ## What crosses, and how
 
-When a seam fires, the level change waits for the end of the frame. Then every
-player inside the seam, by the seam's own shape, is read before the map
-unloads: where they stand relative to the landmark, which way they look, and
-every part of their motion, dash and slide included. In the next map each of
-them arrives at the same place relative to that map's seam, turned by the
-landmark difference, looking the same way relative to it and moving the same
-way. A dash or slide continues; a vault in progress ends. Looking up or down
-carries over unchanged.
+When a classic seam fires, or a seamless one is ready, the level change waits
+for the end of the frame. Then every player inside the seam, by the seam's own
+shape, is read before the map unloads: where they stand relative to the
+landmark, which way they look, and every part of their motion, dash and slide
+included. In the next map each of them arrives at the same place relative to
+that map's seam, turned by the landmark difference, looking the same way
+relative to it and moving the same way. A dash or slide continues; a vault in
+progress ends. Looking up or down carries over unchanged.
 
 - **Who arrives at the seam.** Only players inside the seam when the map
   unloads. One who triggered it and stepped back out before the load began
@@ -227,7 +317,8 @@ carries over unchanged.
 - **Blocked arrivals.** If a player's arrival would put them inside a wall, a
   [`blocking_volume`](level_design.md#invisible-walls-blocking-volumes) that
   stops players, a moving platform or another player, they arrive at a player
-  start instead, with one warning.
+  start instead, with one warning. A seamless seam waits first, if it is the
+  host's arrival that is blocked.
 - **Only the first spawn.** The arrival is used once, by the player's first
   spawn in the next map. A respawn uses the player starts, and so does the map
   after that one unless it too is reached by a seam.
@@ -247,7 +338,10 @@ and back in. Arming a seam does not change that.
   exit.
 - A script `loadLevel`, `restartLevel` or `returnToFrontend` in the same frame
   wins over any seam.
-- If several seams fire in one frame, the first in map order wins.
+- If several seams fire in one frame, the first in map order wins. A classic
+  seam wins over a seamless one.
+- A seamless seam that fires crosses at once if nothing holds it, and otherwise
+  waits (see [What holds the door](#what-holds-the-door)).
 - A seam in a map shown behind the frontend menu never fires.
 
 ---
@@ -282,7 +376,8 @@ party crosses together.
 ## Scripting
 
 `getMapEntities("seam", { tag })` returns each seam carrying the tag. A seam
-member arms and disarms the seam and binds its `arrive` event:
+member arms and disarms the seam and binds its events: `arrive`, and for a
+seamless seam `waiting`, `ready` and `cancelled`:
 
 ```typescript
 import { defineReaction, getMapEntities } from "postretro";
@@ -308,12 +403,85 @@ Luau mirrors it: `s:arm()`, `s:disarm()`, `s:on("arrive", { reaction })` under
 The destination seam fires `arrive` once for each player who arrives through it
 (Continue at a saved seam place included), on the host, in the first game tick
 after that player appears. It fires whether the seam is on or off, and never for
-a player of the same crossing who arrived at a player start. Its reaction
-receives `on.activators` (the arriving player) and `on.seam` (the seam, which
-can `arm` and `disarm`). A brush `on_arrive` and a script binding both run.
+a player of the same crossing who arrived at a player start. After a seamless
+crossing it comes after the map's `levelLoad`, once the whole map is in place.
+Its reaction receives `on.activators` (the arriving player) and `on.seam` (the
+seam, which can `arm` and `disarm`). A brush `on_arrive` and a script binding
+both run.
 
 Arming and disarming take effect at the start of the next game tick, as they do
 for teleporters.
+
+### The `waiting`, `ready` and `cancelled` events
+
+A seamless seam tells the map being left what becomes of a wait:
+
+| Event | When it fires | Use it to |
+|-------|---------------|-----------|
+| `waiting` | Once, when a player in the seam has to wait. | Show that the door is working: lamps that pulse, a hum, a sign. |
+| `ready` | Once, when the wait is over. The maps change on the next frame. | Put back what `waiting` changed, so both maps look the same. |
+| `cancelled` | Once, when the wait is given up and this map plays on: the seam emptied, a script disarmed it, or another seam took over. | Put back what `waiting` changed. |
+
+A crossing that never has to wait fires none of them. A wait that ends in a
+loading screen, a level change or a return to the frontend fires no `cancelled`,
+since this map is gone.
+
+Here an airlock's lamps pulse while the door waits:
+
+```typescript
+import { defineReaction, getMapEntities } from "postretro";
+
+export function setupLevel() {
+  const airlock = getMapEntities("seam", { tag: "airlock" });
+  const lamps = getMapEntities("light", { tag: "airlock_lamp" });
+  const powering = defineReaction("airlock.powering", {
+    sequence: lamps.flatMap((l) => l.pulse({ min: 0.2, max: 1.0, periodMs: 600 })),
+  });
+  // A fade that plays once leaves its last value in place, so this returns each
+  // lamp to its authored brightness at once.
+  const idle = defineReaction("airlock.idle", {
+    sequence: lamps.flatMap((l) => l.fade({ from: 1.0, to: 1.0, periodMs: 1 })),
+  });
+  return {
+    reactions: [powering, idle],
+    seamEvents: airlock.flatMap((s) => [
+      s.on("waiting", [powering]),
+      s.on("ready", [idle]),
+      s.on("cancelled", [idle]),
+    ]),
+  };
+}
+```
+
+```luau
+function setupLevel()
+  local pulses, steady = {}, {}
+  for i, lamp in ipairs(getMapEntities("light", { tag = "airlock_lamp" })) do
+    pulses[i] = lamp:pulse({ min = 0.2, max = 1.0, periodMs = 600 })
+    steady[i] = lamp:fade({ from = 1.0, to = 1.0, periodMs = 1 })
+  end
+  local powering = defineReaction("airlock.powering", { sequence = pulses })
+  local idle = defineReaction("airlock.idle", { sequence = steady })
+  local seamEvents = {}
+  for _, s in ipairs(getMapEntities("seam", { tag = "airlock" })) do
+    table.insert(seamEvents, s:on("waiting", { powering }))
+    table.insert(seamEvents, s:on("ready", { idle }))
+    table.insert(seamEvents, s:on("cancelled", { idle }))
+  end
+  return { reactions = { powering, idle }, seamEvents = seamEvents }
+end
+```
+
+`ready` has one frame to be seen in. Use it for things that happen at once, not
+for a slow fade or a `wait`: those are cut off when the maps change.
+
+Each reaction receives `on.seam`, and `on.activators`: every player inside the
+seam at that moment. When a wait is given up because the seam emptied, that is
+nobody. A sound still plays then, but a screen effect such as a flash has no
+player to show it to.
+
+Brush `on_waiting`, `on_ready` and `on_cancelled` name reactions the same way as
+`on_arrive`, and run beside any script binding.
 
 The engine source repository's dev mod (not in the SDK bundle) has a working pair,
 `seam-pair-a` and `seam-pair-b`: each

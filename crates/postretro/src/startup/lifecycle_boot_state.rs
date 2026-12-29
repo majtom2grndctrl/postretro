@@ -100,24 +100,12 @@ impl App {
         // queued cancels the load, one whose settle the previous frame decided
         // included: this frame would have committed it.
         if boot_state_drains_level_requests(&self.boot_state) {
-            let swap_under_way = self.swap_under_way();
-            self.drain_level_requests();
-            // A request that ended a camera route stops the frame here.
+            self.change_levels();
+            // A route that ended stops the frame here.
             #[cfg(feature = "dev-tools")]
             if self.playback_take_exit(event_loop) {
                 return false;
             }
-            self.commit_queued_swap();
-            // Leaving its level ends a route too.
-            #[cfg(feature = "dev-tools")]
-            if self.playback_take_exit(event_loop) {
-                return false;
-            }
-            // A waiting host or join press runs once the unload it waited for
-            // has drained and any ended host's close is done. Splash and the
-            // first-launch hold drain nothing, so nothing resumes there.
-            self.resume_pending_entry();
-            self.step_level_swap(swap_under_way);
         }
 
         // A commit frame still drops here: input pressed while the level was
@@ -146,6 +134,29 @@ impl App {
                 true
             }
         }
+    }
+
+    /// The redraw boundary's level work, in its one order: the requests queued,
+    /// then the swap the last frame queued, which any of them beats, then a
+    /// frame of a swap already under way. A camera route that leaving its level
+    /// ended stops it there.
+    pub(crate) fn change_levels(&mut self) {
+        let swap_under_way = self.swap_under_way();
+        self.drain_level_requests();
+        #[cfg(feature = "dev-tools")]
+        if self.playback_ended() {
+            return;
+        }
+        self.commit_queued_swap();
+        #[cfg(feature = "dev-tools")]
+        if self.playback_ended() {
+            return;
+        }
+        // A waiting host or join press runs once the unload it waited for
+        // has drained and any ended host's close is done. Splash and the
+        // first-launch hold drain nothing, so nothing resumes there.
+        self.resume_pending_entry();
+        self.step_level_swap(swap_under_way);
     }
 
     /// A CLI boot load whose bundle is not ready: it refuses runtime requests

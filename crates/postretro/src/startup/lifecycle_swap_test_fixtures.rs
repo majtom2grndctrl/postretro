@@ -111,21 +111,12 @@ pub(super) fn pace(app: &mut App, cost: impl Fn(&str) -> Duration + 'static) -> 
     ran
 }
 
-/// One redraw's boot dispatch: the request drain, a queued swap, then the
-/// stepper.
-pub(super) fn redraw(app: &mut App) {
-    let swap = app.swap_under_way();
-    app.drain_level_requests();
-    app.commit_queued_swap();
-    app.step_level_swap(swap);
-}
-
 /// Every redraw a swap still takes; what the clock timed on each.
 pub(super) fn step_to_the_end(app: &mut App, ran: &Ran) -> Vec<Vec<&'static str>> {
     ran.borrow_mut().clear();
     let mut frames = Vec::new();
     while app.swap_under_way().is_some() {
-        redraw(app);
+        app.change_levels();
         frames.push(std::mem::take(&mut *ran.borrow_mut()));
         assert!(frames.len() < 1000, "the stepper gets nowhere");
     }

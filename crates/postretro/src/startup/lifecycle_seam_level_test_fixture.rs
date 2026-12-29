@@ -439,7 +439,7 @@ fn seam(source_entity: u32, name: &str, cell: u32) -> SeamRecord {
         }],
         landmark_origin: [middle, 1.0, 0.5],
         landmark_yaw: 0.0,
-        on_arrive: String::new(),
+        reactions: Default::default(),
     }
 }
 

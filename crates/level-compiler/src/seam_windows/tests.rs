@@ -100,7 +100,7 @@ fn seam(name: &str, mode: SeamMode, cells: &[u32]) -> SeamRecord {
         brushes: cells.iter().map(|&cell| inside(cell)).collect(),
         landmark_origin: [0.0; 3],
         landmark_yaw: 0.0,
-        on_arrive: String::new(),
+        reactions: Default::default(),
     }
 }
 

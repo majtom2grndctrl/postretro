@@ -1164,8 +1164,8 @@ pub(crate) struct App {
     /// The installed level's seams: inside test, latches, activations and
     /// queued `arrive` events. Host-side; level-scoped.
     seam_stage: postretro_sim::seam_stage::SeamStage,
-    /// The installed level's `arrive` bindings: brush `on_arrive` and script
-    /// `seamEvents`, host-only.
+    /// The installed level's seam event bindings: brush reaction keys and
+    /// script `seamEvents`, host-only.
     seam_bindings: postretro_sim::seam_system::SeamBindingTable,
     /// Arrivals a seam load's unload harvested, for the next level's first
     /// spawns. Cleared by the next unload, suspend, and a failed, cancelled

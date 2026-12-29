@@ -143,6 +143,8 @@ mod lifecycle_strike_timing_tests;
 mod lifecycle_surface_report_tests;
 #[path = "lifecycle_swap.rs"]
 mod lifecycle_swap;
+#[path = "lifecycle_swap_doors.rs"]
+mod lifecycle_swap_doors;
 #[cfg(test)]
 #[path = "lifecycle_swap_edge_tests.rs"]
 mod lifecycle_swap_edge_tests;
@@ -193,6 +195,12 @@ mod seam_doorway_test_fixtures;
 mod seam_hold_tests;
 #[cfg(test)]
 #[path = "seam_install_tests.rs"]
+#[path = "seam_event_tests.rs"]
+mod seam_event_tests;
+#[cfg(test)]
+#[path = "seam_hallway_tests.rs"]
+mod seam_hallway_tests;
+#[cfg(test)]
 mod seam_install_tests;
 #[cfg(test)]
 #[path = "seam_level_change_tests.rs"]

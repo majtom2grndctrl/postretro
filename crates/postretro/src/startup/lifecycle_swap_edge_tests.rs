@@ -99,7 +99,7 @@ fn a_swap_never_leaves_running() {
         assert_eq!(app.boot_state, BootState::Running);
         assert!(app.has_installed_level());
         assert!(app.loading_screen_progress().is_none());
-        redraw(&mut app);
+        app.change_levels();
     }
     assert_eq!(app.boot_state, BootState::Running);
     assert!(!app.pending_level_log, "line C is a loading screen's");
@@ -129,7 +129,7 @@ fn a_host_names_and_reveals_the_level_on_the_steppers_last_frame() {
     while app.swap_under_way().is_some() {
         assert_eq!(host_revealed(&app), None);
         assert!(app.published_level_identity.is_none());
-        redraw(&mut app);
+        app.change_levels();
     }
     assert_eq!(host_revealed(&app).as_deref(), Some(DESTINATION));
     assert!(app.published_level_identity.is_some());
@@ -156,7 +156,7 @@ fn a_swap_keeps_the_presentation_clocks() {
     assert!(app.swap_through_seam(DOOR));
     assert_eq!(read(&app), (12.5, 11.25, 12.5));
     while app.swap_under_way().is_some() {
-        redraw(&mut app);
+        app.change_levels();
     }
     assert_eq!(read(&app), (12.5, 11.25, 12.5));
 
@@ -186,7 +186,7 @@ fn a_swaps_commit_reads_the_script_time_of_its_own_frame() {
 
     app.presentation.script_time = swap_frame;
     let stepped = swap_frame + begin(&mut app, 30);
-    redraw(&mut app);
+    app.change_levels();
     assert_eq!(read(&app), stepped);
 }
 
@@ -200,7 +200,7 @@ fn the_level_tick_counts_from_the_steppers_last_frame() {
     scheduler(&app).set_role(crate::scripting_systems::reaction_scheduler::SchedulerRole::Host);
     assert!(app.swap_through_seam(DOOR));
     while app.swap_under_way().is_some() {
-        redraw(&mut app);
+        app.change_levels();
         if app.swap_under_way().is_some() {
             scheduler(&app).evaluate(&[]);
             assert!(scheduler(&app).level_tick() > 0);

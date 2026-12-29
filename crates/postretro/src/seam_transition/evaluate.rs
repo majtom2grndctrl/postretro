@@ -5,10 +5,11 @@
 
 use std::time::Instant;
 
-use postretro_entities::EntityRegistry;
+use postretro_entities::{EntityId, EntityRegistry, SeamEvent};
 use postretro_foundation::CapsuleParams;
 use postretro_level_format::seams::SeamMode;
 use postretro_sim::seam_stage::pawn_capsule;
+use postretro_sim::seam_system::SeamDoorEvent;
 
 use super::arrivals::MappedArrival;
 use super::queued_swap::QueuedSwap;
@@ -26,10 +27,14 @@ impl App {
     /// Answer the seamless seams activated since the last frame, and the one
     /// that waits. Once a Running frame, ticks or none, after them and before
     /// the frame's script drain. A client evaluates none: its host places it.
-    pub(crate) fn evaluate_seams(&mut self, now: Instant) {
+    ///
+    /// What the seams tell reactions, in order, for that drain.
+    #[must_use]
+    pub(crate) fn evaluate_seams(&mut self, now: Instant) -> Vec<SeamDoorEvent> {
         let activated = self.seam_stage.take_activations(SeamMode::Seamless);
+        let mut told = Vec::new();
         if self.session_role() == SessionRole::Client || self.seam_stage.is_inert() {
-            return;
+            return told;
         }
         let mut evaluating: Vec<u16> = activated
             .into_iter()
@@ -38,7 +43,7 @@ impl App {
         let waiting = self.seam_transition.waiting_seam();
         evaluating.extend(waiting);
         if evaluating.is_empty() {
-            return;
+            return told;
         }
         evaluating.sort_unstable();
         evaluating.dedup();
@@ -46,40 +51,46 @@ impl App {
             !self.viewers_inside(seam).is_empty()
         });
         if let Some(taker) = taker {
-            if waiting.is_some_and(|waiting| waiting != taker) {
+            if let Some(left) = waiting.filter(|&waiting| waiting != taker) {
                 self.seam_transition.end_wait(WaitEnd::AnotherSeam, now);
+                let inside = self.viewers_inside(left);
+                told.push(self.door_event(left, SeamEvent::Cancelled, &inside));
             }
             evaluating = vec![taker];
         }
         for seam in evaluating {
-            self.evaluate_seam(seam, now);
+            told.extend(self.evaluate_seam(seam, now));
         }
+        told
     }
 
-    fn evaluate_seam(&mut self, seam: u16, now: Instant) {
+    fn evaluate_seam(&mut self, seam: u16, now: Instant) -> Option<SeamDoorEvent> {
         let reading = self.read_seam(seam);
         let transition = &mut self.seam_transition;
         let wait = transition.wait.as_mut().filter(|wait| wait.seam == seam);
         let wait_open = wait.is_some();
         let clock_expired = wait.is_some_and(|wait| wait.read(reading.prefetch, now));
-        match d7(&reading, wait_open, clock_expired) {
-            Outcome::Nothing => {}
+        let event = match d7(&reading, wait_open, clock_expired) {
+            Outcome::Nothing => None,
             Outcome::Cancelled => {
                 let why = match reading.inside.is_empty() {
                     true => WaitEnd::Emptied,
                     false => WaitEnd::Disarmed,
                 };
                 transition.end_wait(why, now);
+                Some(SeamEvent::Cancelled)
             }
             Outcome::Waiting => {
                 let names = self.crossing_names(seam);
-                let SeamReading {
-                    prefetch, holders, ..
-                } = reading;
-                let wait = SeamWait::open(seam, prefetch, holders, names, now);
+                let holders = reading.holders.clone();
+                let wait = SeamWait::open(seam, reading.prefetch, holders, names, now);
                 self.seam_transition.open_wait(wait);
+                Some(SeamEvent::Waiting)
             }
-            Outcome::Hold => transition.hold_wait(reading.holders, now),
+            Outcome::Hold => {
+                transition.hold_wait(reading.holders, now);
+                None
+            }
             Outcome::Swap { ready_event } => {
                 if ready_event {
                     transition.end_wait(WaitEnd::Ready, now);
@@ -88,11 +99,31 @@ impl App {
                     .prefetch
                     .as_ref()
                     .map(|&Prefetch { generation, .. }| QueuedSwap { seam, generation });
+                ready_event.then_some(SeamEvent::Ready)
             }
             Outcome::Fallback => {
                 transition.end_wait(WaitEnd::Fallback, now);
                 self.cross_behind_a_loading_screen(seam, &reading);
+                None
             }
+        };
+        event.map(|event| self.door_event(seam, event, &reading.inside))
+    }
+
+    /// `event` of `seam`, with the players of `inside` in it.
+    fn door_event(&self, index: u16, event: SeamEvent, inside: &[Viewer]) -> SeamDoorEvent {
+        let pawns = self.session.iter().flat_map(|session| {
+            let registry = session.scripting.script_ctx.registry.borrow();
+            let pawn_of = |&viewer: &Viewer| match viewer {
+                Viewer::Local => registry.local_player_pawn(),
+                Viewer::Remote(seat) => registry.pawn_for_seat(seat),
+            };
+            inside.iter().filter_map(pawn_of).collect::<Vec<EntityId>>()
+        });
+        SeamDoorEvent {
+            index,
+            event,
+            activators: pawns.collect(),
         }
     }
 

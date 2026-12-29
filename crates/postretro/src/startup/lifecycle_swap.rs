@@ -13,7 +13,7 @@ use postretro_sim::player_events::PlayerEventTable;
 use postretro_visibility::VisibleCells;
 
 use super::lifecycle_commit_run::StageRun;
-use super::lifecycle_commit_stages::SwapPart;
+use super::lifecycle_commit_stages::{LEVEL_LOAD, SwapPart};
 use super::lifecycle_commit_watch::CommitWatch;
 use super::lifecycle_swap_report::SwapReport;
 use super::*;
@@ -59,10 +59,20 @@ impl LevelSwap {
             match self.run.upcoming_part() {
                 None => return true,
                 Some(_) if self.run.watch().spent() >= STEPPER_CPU_CAP => return false,
-                Some(SwapPart::Arming) => while self.run.run_unit(app).is_some() {},
+                Some(SwapPart::Arming) => self.arm(app),
                 Some(SwapPart::Frame | SwapPart::Stepper) => {
                     self.run.run_unit(app);
                 }
+            }
+        }
+    }
+
+    fn arm(&mut self, app: &mut App) {
+        let seam = &self.report.seam;
+        let shut = app.doors_held_shut_at(seam);
+        while let Some((stage, _)) = self.run.run_unit(app) {
+            if stage == LEVEL_LOAD {
+                app.warn_of_doors_started(seam, &shut);
             }
         }
     }

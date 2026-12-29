@@ -290,7 +290,7 @@ fn run_game(
         &times,
         cpu_stages,
     );
-    app.evaluate_seams(times.now);
+    outcome.seam_door_events = app.evaluate_seams(times.now);
 
     drop(stage_scope);
     let stage_scope = cpu_stages.scope(cpu_timing::FrameStage::Presentation);

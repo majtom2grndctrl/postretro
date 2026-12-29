@@ -76,7 +76,7 @@ pub(super) fn seam(name: &str, target: &str, landmark: Vec3, yaw: f32) -> SeamRe
         )],
         landmark_origin: landmark.to_array(),
         landmark_yaw: yaw,
-        on_arrive: String::new(),
+        reactions: Default::default(),
     }
 }
 
@@ -191,6 +191,16 @@ pub(crate) fn load_entry(catalog_id: &str) -> InFlightLevelLoad {
 /// enter Running with it. A load in flight stands in for its own stages: its
 /// entry names the level.
 pub(super) fn install(app: &mut App, catalog_id: &str, world: postretro_level_loader::LevelWorld) {
+    begin_install(app, catalog_id, world).run_all(app);
+    assert_eq!(app.boot_state, BootState::Running);
+}
+
+/// [`install`], none of its stages run.
+pub(super) fn begin_install(
+    app: &mut App,
+    catalog_id: &str,
+    world: postretro_level_loader::LevelWorld,
+) -> StageRun {
     let load = app
         .level_load
         .clone()
@@ -200,10 +210,7 @@ pub(super) fn install(app: &mut App, catalog_id: &str, world: postretro_level_lo
         drop_in_flight_load(app);
     }
     app.level_load = Some(load);
-    StageRun::without_renderer(app, world)
-        .settled_by(SettleHold::new(Instant::now()))
-        .run_all(app);
-    assert_eq!(app.boot_state, BootState::Running);
+    StageRun::without_renderer(app, world).settled_by(SettleHold::new(Instant::now()))
 }
 
 /// Drain the queued level request, then install the load it began from

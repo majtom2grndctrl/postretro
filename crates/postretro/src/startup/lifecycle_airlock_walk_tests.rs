@@ -1,6 +1,7 @@
-//! The airlock pair walked as a player walks it: the forward key held down from
-//! one room, through the chamber, into the next map's room, and back. Real maps,
-//! doors, triggers, sight and streaming; a frame for every tick, drawn offscreen.
+//! The airlock pair walked as a player walks it: from one room, through the
+//! chamber, into the next map's room; a stop there until the door has shut; then
+//! back in through it, and home. Real maps, doors, triggers, sight and streaming;
+//! a frame for every tick, drawn offscreen.
 //!
 //! On demand, with both maps baked (`content/dev/maps/airlock-seam.README.md`):
 //!
@@ -12,6 +13,7 @@
 
 use std::f32::consts::PI;
 
+use postretro_entities::{ComponentKind, ComponentValue};
 use postretro_test_log_capture::LogCapture;
 use winit::keyboard::KeyCode;
 
@@ -22,9 +24,11 @@ use crate::trigger_system::TriggerSystem;
 const MAPS: [&str; 2] = ["airlock-seam-a", "airlock-seam-b"];
 /// A minute of ticks: a crossing takes a few seconds of them.
 const MOST_FRAMES: usize = 3600;
-/// Just past the block, in metres from its middle. A door that shut by itself
-/// takes no second `start`, so the way back begins while it stands open.
-const IN_THE_ROOM: f32 = 7.5;
+/// Out in the room, in metres from the block's middle: past the reach of the
+/// door's trigger, which would keep it open.
+const IN_THE_ROOM: f32 = 10.5;
+/// A door shuts by itself within this many ticks.
+const DOOR_SHUTS_WITHIN: usize = 600;
 /// More than a player walks in a tick, in metres.
 const ONE_STEP: f32 = 0.3;
 
@@ -59,6 +63,17 @@ fn body(app: &App) -> Vec3 {
 fn hold_forward(app: &mut App, down: bool) {
     let input = &mut app.session.as_mut().unwrap().input_system;
     input.handle_keyboard_event(KeyCode::KeyW, down);
+}
+
+/// Every door of the running level is shut, and at rest until told to open.
+fn doors_shut(app: &App) -> bool {
+    let ctx = script_ctx(app);
+    let registry = ctx.registry.borrow();
+    let mut movers = registry.iter_with_kind(ComponentKind::KinematicMover);
+    movers.all(|(_, value)| match value {
+        ComponentValue::KinematicMover(door) => !door.started && door.segment_index == 0,
+        _ => true,
+    })
 }
 
 /// The session plays alone, as a real one does: its player has a seat, and doors
@@ -115,11 +130,12 @@ fn a_player_walks_through_the_airlock_and_back() {
     }
 
     let mut printed = 0;
-    hold_forward(&mut rig.app, true);
     // A's room is on +z, B's on -z: ahead at yaw 0, and behind.
     for (from, to, yaw, ahead) in [(0, 1, 0.0, -1.0), (1, 0, PI, 1.0)] {
         assert_eq!(rig.app.running_level_identity(), MAPS[from]);
         rig.app.camera.yaw = yaw;
+        assert!(doors_shut(&rig.app), "the way in is shut");
+        hold_forward(&mut rig.app, true);
         let mut crossed = None;
         for frame in 0..MOST_FRAMES {
             let left_at = body(&rig.app);
@@ -143,10 +159,17 @@ fn a_player_walks_through_the_airlock_and_back() {
         assert!(crossed.is_some(), "still at {}", body(&rig.app));
         let at = body(&rig.app).z * ahead;
         assert!(at > IN_THE_ROOM, "it stopped at {at}");
-    }
-    hold_forward(&mut rig.app, false);
-    for _ in 0..120 {
-        play_frame(&mut rig, false);
+        assert!(!doors_shut(&rig.app), "it opened");
+        hold_forward(&mut rig.app, false);
+        let shut = (0..DOOR_SHUTS_WITHIN).find(|_| {
+            play_frame(&mut rig, false);
+            doors_shut(&rig.app)
+        });
+        println!("{test}: the door shut after {shut:?} frames");
+        assert!(shut.is_some(), "the door never shut");
+        for _ in 0..60 {
+            play_frame(&mut rig, false);
+        }
     }
     let warned: Vec<_> = told(&log)
         .into_iter()

@@ -402,7 +402,7 @@ fn a_seam_blind_on_an_early_tick_of_a_frame_and_not_on_its_last_does_not_swap() 
     drop(doors);
     seam.tell_east(MoverCommand::Start);
     seam.tick();
-    seam.app.evaluate_seams(Instant::now());
+    let _ = seam.app.evaluate_seams(Instant::now());
     assert!(!seam.app.seam_transition.swap_queued());
     assert_eq!(seam.holders(), [eye(Viewer::Local, Side::Running)]);
 }

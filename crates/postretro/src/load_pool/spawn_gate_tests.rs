@@ -79,6 +79,7 @@ const LOAD_STAGE_MODULES: &[&str] = &[
     "startup/lifecycle_spawners.rs",
     "startup/lifecycle_sprite_collections.rs",
     "startup/lifecycle_swap.rs",
+    "startup/lifecycle_swap_doors.rs",
     "startup/lifecycle_swap_edge_tests.rs",
     "startup/lifecycle_swap_report.rs",
     "startup/lifecycle_swap_test_fixtures.rs",

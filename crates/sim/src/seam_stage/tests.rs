@@ -98,7 +98,7 @@ fn record(name: &str, activation: SeamActivation, brushes: Vec<EnvironmentBrush>
         brushes,
         landmark_origin: [0.0; 3],
         landmark_yaw: 0.0,
-        on_arrive: String::new(),
+        reactions: Default::default(),
     }
 }
 
@@ -136,7 +136,7 @@ fn rig(activation: SeamActivation, armed: bool) -> Rig {
                 source_entity: 1,
                 name: "door".into(),
                 armed,
-                on_arrive: String::new(),
+                reactions: Default::default(),
             },
         )
         .unwrap();

@@ -14,7 +14,6 @@ use postretro_physics::movement::seam_arrival::LandmarkRelative;
 use std::time::Instant;
 
 use super::lifecycle_load_tests::TestExit;
-use super::lifecycle_swap_test_fixtures::redraw;
 use super::lifecycle_test_fixtures::script_ctx;
 use super::seam_prefetch_test_fixtures::*;
 use super::seam_test_fixtures::*;
@@ -36,15 +35,11 @@ pub(super) const EAST: u32 = 2;
 
 pub(super) const SHUT: [bool; 2] = [true; 2];
 
-/// `world` as the three rooms, `eye` in the middle of them, a door in each
-/// doorway: shut until told to open, upward at 100 m/s.
-pub(super) fn three_rooms(mut world: LevelWorld, eye: Vec3) -> LevelWorld {
-    const HALF: Vec3 = Vec3::new(6.0, 20.0, 20.0);
-    const FAR: f32 = 200.0;
-    let (min, max) = (eye - HALF, eye + HALF);
-    let room = |from: f32, to: f32| CellData {
-        bounds_min: Vec3::new(from, min.y, min.z),
-        bounds_max: Vec3::new(to, max.y, max.z),
+/// An open cell from `min` to `max`, its portals not told yet.
+pub(super) fn open_room(min: Vec3, max: Vec3) -> CellData {
+    CellData {
+        bounds_min: min,
+        bounds_max: max,
         face_start: 0,
         face_count: 1,
         portal_ref_start: 0,
@@ -52,7 +47,31 @@ pub(super) fn three_rooms(mut world: LevelWorld, eye: Vec3) -> LevelWorld {
         is_solid: false,
         is_exterior: false,
         is_drawable: true,
-    };
+    }
+}
+
+/// A doorway across x at `min`, up to `max`, from `front_cell` to `back_cell`.
+pub(super) fn doorway(min: Vec3, max: Vec3, front_cell: u32, back_cell: u32) -> PortalData {
+    PortalData {
+        polygon: vec![
+            Vec3::new(min.x, min.y, min.z),
+            Vec3::new(min.x, max.y, min.z),
+            Vec3::new(min.x, max.y, max.z),
+            Vec3::new(min.x, min.y, max.z),
+        ],
+        front_cell: front_cell as usize,
+        back_cell: back_cell as usize,
+    }
+}
+
+/// `world` as the three rooms, `eye` in the middle of them, a door in each
+/// doorway: shut until told to open, upward at 100 m/s.
+pub(super) fn three_rooms(mut world: LevelWorld, eye: Vec3) -> LevelWorld {
+    const HALF: Vec3 = Vec3::new(6.0, 20.0, 20.0);
+    const FAR: f32 = 200.0;
+    let (min, max) = (eye - HALF, eye + HALF);
+    let room =
+        |from: f32, to: f32| open_room(Vec3::new(from, min.y, min.z), Vec3::new(to, max.y, max.z));
     world.cells = vec![
         room(min.x - FAR, min.x),
         room(min.x, max.x),
@@ -63,15 +82,9 @@ pub(super) fn three_rooms(mut world: LevelWorld, eye: Vec3) -> LevelWorld {
     for (cell, (start, count)) in world.cells.iter_mut().zip([(0, 1), (1, 2), (3, 1)]) {
         (cell.portal_ref_start, cell.portal_ref_count) = (start, count);
     }
-    let doorway = |x: f32, front_cell: u32, back_cell: u32| PortalData {
-        polygon: vec![
-            Vec3::new(x, min.y, min.z),
-            Vec3::new(x, max.y, min.z),
-            Vec3::new(x, max.y, max.z),
-            Vec3::new(x, min.y, max.z),
-        ],
-        front_cell: front_cell as usize,
-        back_cell: back_cell as usize,
+    let doorway = |x: f32, front, back| {
+        let at = |corner: Vec3| Vec3::new(x, corner.y, corner.z);
+        doorway(at(min), at(max), front, back)
     };
     world.portals = vec![doorway(min.x, WEST, MIDDLE), doorway(max.x, MIDDLE, EAST)];
     world.has_portals = true;
@@ -126,11 +139,19 @@ impl Doorway {
 
     /// The level past the door is on its way.
     pub(super) fn loading(edit: impl FnOnce(&mut LevelWorld)) -> Self {
+        Self::loading_from(edit, |app, running| install(app, SOURCE, running))
+    }
+
+    /// [`Self::loading`], its running level installed by `install`.
+    pub(super) fn loading_from(
+        edit: impl FnOnce(&mut LevelWorld),
+        install: impl FnOnce(&mut App, LevelWorld),
+    ) -> Self {
         let mut running = three_rooms(two_seam_world(THIRD), player_eye(INSIDE));
         running.seam_windows = windows(&[&[MIDDLE], &[EAST]]);
         edit(&mut running);
         let mut app = seam_app();
-        install(&mut app, SOURCE, running);
+        install(&mut app, running);
         frame(&mut app, MIDDLE);
         frame(&mut app, MIDDLE);
         Self { app, cell: MIDDLE }
@@ -174,7 +195,7 @@ impl Doorway {
     /// A redraw boundary: its requests, a queued swap, the load it picked, and
     /// the poll of that load.
     pub(super) fn boundary(&mut self) {
-        redraw(&mut self.app);
+        self.app.change_levels();
         self.app.dispatch_prefetch_target();
         self.app.poll_beside_level_load(&TestExit::default());
     }
@@ -182,7 +203,7 @@ impl Doorway {
     /// Whoever entered a seam sets it off, and the frame asks about its seams.
     pub(super) fn evaluate(&mut self, now: Instant) {
         trigger_tick(&mut self.app);
-        self.app.evaluate_seams(now);
+        let _ = self.app.evaluate_seams(now);
     }
 
     /// The rest a frame does of its seams.

@@ -7,7 +7,7 @@ use postretro_entities::SystemReactionCommand;
 use postretro_level_loader::{LevelWorld, MapLight};
 
 use super::super::super::lifecycle_commit_run_fixtures::data_script;
-use super::super::super::lifecycle_swap_test_fixtures::{pace, redraw};
+use super::super::super::lifecycle_swap_test_fixtures::pace;
 use super::sh::{assert_nothing_left_to_compose, settle_beside, sh_state};
 use super::*;
 use crate::level_load::SeamLoad;
@@ -221,7 +221,7 @@ fn a_swap_composes_its_settled_light_then_what_its_level_load_changed() {
     assert!(composed_rows(&app) == *baked, "the settled light");
 
     while app.swap_under_way().is_some() {
-        redraw(&mut app);
+        app.change_levels();
     }
     run_light_bridge(&mut app);
     running_frame(&mut app, &exit).expect("Running");

@@ -453,10 +453,15 @@ impl App {
         self.playback.exit_pending = true;
     }
 
+    /// A run has ended, and the frame that next can exits for it.
+    pub(crate) fn playback_ended(&self) -> bool {
+        self.playback.exit_pending
+    }
+
     /// Exits the event loop once a run has ended. Returns whether it did,
     /// so a frame stops before any more work.
     pub(crate) fn playback_take_exit(&mut self, event_loop: &ActiveEventLoop) -> bool {
-        if !self.playback.exit_pending {
+        if !self.playback_ended() {
             return false;
         }
         self.release_cursor_for_exit();

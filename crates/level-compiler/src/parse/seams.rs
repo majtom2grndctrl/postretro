@@ -9,8 +9,8 @@ use crate::name_scope::{GroupId, GroupTree};
 use anyhow::{Result, bail};
 use postretro_level_format::environment_volumes::EnvironmentBrush;
 use postretro_level_format::seams::{
-    MAX_SEAMS, SEAM_CLASSNAME, SEAM_SOURCE_ENTITY_KEY, SeamActivation, SeamMode, SeamRecord,
-    SeamsSection,
+    MAX_SEAMS, SEAM_CLASSNAME, SEAM_SOURCE_ENTITY_KEY, SeamActivation, SeamMode, SeamReactionNames,
+    SeamRecord, SeamsSection,
 };
 use shambler::{GeoMap, brush::BrushId};
 use std::collections::HashMap;
@@ -75,8 +75,6 @@ impl SeamParser {
             "use" => SeamActivation::Use,
             other => bail!("{entity} unknown activation `{other}`"),
         };
-        // `seamless` compiles as written and crosses as classic until the
-        // seamless unit lands; neither warns.
         let mode = match optional(props, "mode").unwrap_or("classic") {
             "classic" => SeamMode::Classic,
             "seamless" => SeamMode::Seamless,
@@ -99,6 +97,7 @@ impl SeamParser {
             bail!("{entity} bounds centre exceeds engine precision");
         }
         companions.push(companion);
+        let reaction = |key| optional(props, key).unwrap_or_default().to_owned();
         self.pending.push(Pending {
             record: SeamRecord {
                 source_entity,
@@ -110,7 +109,12 @@ impl SeamParser {
                 brushes,
                 landmark_origin: centre,
                 landmark_yaw: 0.0,
-                on_arrive: optional(props, "on_arrive").unwrap_or_default().to_owned(),
+                reactions: SeamReactionNames {
+                    on_arrive: reaction("on_arrive"),
+                    on_waiting: reaction("on_waiting"),
+                    on_ready: reaction("on_ready"),
+                    on_cancelled: reaction("on_cancelled"),
+                },
             },
             group,
             landmark,

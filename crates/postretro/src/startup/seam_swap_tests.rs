@@ -11,6 +11,7 @@ use postretro_entities::data_descriptors::HealthDescriptor;
 use postretro_level_format::seams::SeamMode;
 use postretro_test_log_capture::LogCapture;
 
+use super::lifecycle_swap_test_fixtures::{ended_swap, pace};
 use super::lifecycle_test_fixtures::{script_ctx, telemetry_hub};
 use super::seam_doorway_test_fixtures::*;
 use super::seam_hold_tests::waits_told;
@@ -278,6 +279,26 @@ fn a_wait_dropped_as_another_seam_is_entered_ends_once_and_that_one_waits() {
     seam.finish_frame();
     seam.boundary();
     assert_eq!(seam.app.seam_transition.prefetch().unwrap().0, HATCH_SEAM);
+}
+
+// The boundary's three steps in their order: the first request leaves the
+// level before a swap of it begins, and a swap that begins has done its work for
+// that frame, however little it was.
+#[test]
+fn a_boundary_drains_then_swaps_and_steps_on_the_next() {
+    let mut seam = queued();
+    seam.app.enqueue_level_request(third());
+    seam.boundary();
+    assert_eq!(seam.app.level_loads.test.ended_swap, None, "none began");
+
+    let mut seam = queued();
+    pace(&mut seam.app, |_| Duration::ZERO);
+    seam.boundary();
+    assert_eq!(seam.runs(), DESTINATION);
+    assert!(seam.app.swap_under_way().is_some());
+    seam.boundary();
+    assert_eq!(seam.app.swap_under_way(), None);
+    assert_eq!(ended_swap(&seam.app).stepper_frames, 1);
 }
 
 #[test]

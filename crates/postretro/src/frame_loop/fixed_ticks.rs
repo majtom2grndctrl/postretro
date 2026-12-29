@@ -40,6 +40,8 @@ pub(super) struct TickOutcome {
     pub(super) trigger_residuals: Vec<(TriggerResidualHandle, EntityId, PlayerId, Vec<PlayerId>)>,
     pub(super) teleport_residuals: Vec<postretro_sim::teleporter_system::TeleportResidual>,
     pub(super) seam_residuals: Vec<postretro_sim::seam_system::SeamArriveResidual>,
+    /// What the seams' doors told, asked once after the frame's last tick.
+    pub(super) seam_door_events: Vec<postretro_sim::seam_system::SeamDoorEvent>,
     pub(super) player_event_residuals: Vec<postretro_sim::player_events::PlayerEventResidual>,
     pub(super) repointed_pawns: Vec<EntityId>,
     /// Death-event names accumulate here and join the sequence-aware

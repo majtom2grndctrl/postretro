@@ -538,7 +538,7 @@
     mode(choices) : "Mode" : "classic" =
     [
         "classic" : "Classic (loading screen)"
-        "seamless" : "Seamless (crosses as classic for now)"
+        "seamless" : "Seamless (no loading screen)"
     ]
     landmark(string) : "Landmark name" : "" : "Optional. The closest teleport_destination with this name, never in another copy of its group. Blank uses the seam's bounds centre at yaw 0."
     enabled_on_spawn(choices) : "Armed on spawn" : 1 =
@@ -547,6 +547,9 @@
         1 : "On"
     ]
     on_arrive(string) : "Reaction on arrival" : "" : "Reaction the destination seam fires once per arriving player."
+    on_waiting(string) : "Reaction on waiting" : "" : "Seamless only. Reaction fired once when a player must wait in the seam for the next map."
+    on_ready(string) : "Reaction on ready" : "" : "Seamless only. Reaction fired once when that wait is over, a frame before the crossing."
+    on_cancelled(string) : "Reaction on cancelled" : "" : "Seamless only. Reaction fired once when that wait is given up and this map plays on."
     _tags(string) : "Space-delimited tags" : ""
 ]
 

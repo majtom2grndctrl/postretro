@@ -31,7 +31,12 @@ fn record() -> SeamRecord {
         brushes: vec![brush(), brush()],
         landmark_origin: [1.0, 2.0, 3.0],
         landmark_yaw: -1.0,
-        on_arrive: "seam.arrived".to_owned(),
+        reactions: SeamReactionNames {
+            on_arrive: "seam.arrived".to_owned(),
+            on_waiting: "seam.waits".to_owned(),
+            on_ready: "seam.opens".to_owned(),
+            on_cancelled: "seam.left".to_owned(),
+        },
     }
 }
 
@@ -62,7 +67,7 @@ fn seam_section_round_trip_and_layout() {
     let section = section();
     let bytes = section.to_bytes();
     assert_eq!(bytes.len(), section.byte_len());
-    assert_eq!(&bytes[..6], &[1, 0, 1, 0, 0, 0]);
+    assert_eq!(&bytes[..6], &[2, 0, 1, 0, 0, 0]);
     assert_eq!(&bytes[6..10], &[7, 0, 0, 0]);
     assert_eq!(&bytes[NAME_LEN..NAME_LEN + 4], &[9, 0, 0, 0]);
     assert_eq!(&bytes[ACTIVATION..BRUSH_COUNT + 4], &[1, 1, 0, 2, 0, 0, 0]);
@@ -71,6 +76,12 @@ fn seam_section_round_trip_and_layout() {
         &1.0f32.to_le_bytes(),
         "landmark follows the brushes"
     );
+    let mut reactions = Vec::new();
+    for name in ["seam.arrived", "seam.waits", "seam.opens", "seam.left"] {
+        reactions.extend((name.len() as u32).to_le_bytes());
+        reactions.extend(name.as_bytes());
+    }
+    assert_eq!(&bytes[LANDMARK + 16..], reactions);
     assert_eq!(SeamsSection::from_bytes(&bytes).unwrap(), section);
     assert_eq!(
         crate::SectionId::from_u32(61),
@@ -89,7 +100,7 @@ fn seam_section_round_trips_empty_optionals_and_both_enum_values() {
     first.activation = SeamActivation::Touch;
     first.mode = SeamMode::Classic;
     first.enabled_on_spawn = true;
-    first.on_arrive = String::new();
+    first.reactions = SeamReactionNames::default();
     first.landmark_yaw = 0.0;
     let mut second = record();
     second.name = "other".to_owned();
@@ -100,7 +111,6 @@ fn seam_section_round_trips_empty_optionals_and_both_enum_values() {
     assert_eq!(bytes.len(), section.byte_len());
     let decoded = SeamsSection::from_bytes(&bytes).unwrap();
     assert_eq!(decoded, section);
-    assert_eq!(decoded.seams[0].on_arrive, "");
     assert_eq!(
         (decoded.seams[0].activation, decoded.seams[0].mode),
         (SeamActivation::Touch, SeamMode::Classic)
@@ -127,9 +137,12 @@ fn seam_section_rejects_every_truncation_and_trailing_bytes() {
 #[test]
 fn seam_section_rejects_bad_header_enums_flag_and_brushes() {
     let base = section().to_bytes();
-    let mut bad = base.clone();
-    bad[0] = 2;
-    rejects(&bad, "version");
+    for version in [1, 3] {
+        let mut bad = base.clone();
+        bad[0] = version;
+        rejects(&bad, &format!("unsupported version {version}"));
+        rejects(&bad, "recompile the map");
+    }
     let mut bad = base.clone();
     bad[ACTIVATION] = 2;
     rejects(&bad, "unknown activation 2");
@@ -149,7 +162,7 @@ fn seam_section_rejects_bad_header_enums_flag_and_brushes() {
     bad[NAME_LEN + 4] = 0xff;
     rejects(&bad, "UTF-8");
     let mut bad = vec![0u8; 6 + (MAX_SEAMS + 1) * MIN_RECORD_SIZE];
-    bad[..2].copy_from_slice(&1u16.to_le_bytes());
+    bad[..2].copy_from_slice(&SEAMS_VERSION.to_le_bytes());
     bad[2..6].copy_from_slice(&65536u32.to_le_bytes());
     rejects(&bad, "exceed");
 }

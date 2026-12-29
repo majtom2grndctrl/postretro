@@ -127,6 +127,7 @@ postretro_sim::hold_steps! {
             "postretro_sim::seam_system::drain_seam_residuals",
             "dispatch_deferred_named_events_with_sequences",
             "crate::weapon_actions::run_clip_marks",
+            "postretro_sim::seam_system::drain_seam_door_events",
             "session.scripting.scheduler.drain_landings_resolving_seats",
         ],
         /// They reach the players, the screen and the session.

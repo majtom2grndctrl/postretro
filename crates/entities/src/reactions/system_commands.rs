@@ -313,9 +313,10 @@ pub enum FireSubject {
         player: Option<Seat>,
         teleporter: EntityId,
     },
-    /// A level seam's `arrive` event for one arriving pawn.
+    /// A level seam's event: one arriving player's, or everyone's in the seam
+    /// while they wait at its door. `None` for an unseated pawn.
     Seam {
-        player: Option<Seat>,
+        players: Vec<Option<Seat>>,
         seam: EntityId,
     },
     /// A `wait` landing whose subject left during the wait: what the same step
@@ -607,13 +608,12 @@ fn resolve_recipients(
         (EveryMachine(_), Some(Activators | Audience::Trigger | Player)) => Recipients::Skip,
         (HostOnly(_), Some(Everyone)) => Recipients::Everyone,
         (
-            HostOnly(
-                FireSubject::Trigger { player, .. }
-                | FireSubject::Teleport { player, .. }
-                | FireSubject::Seam { player, .. },
-            ),
+            HostOnly(FireSubject::Trigger { player, .. } | FireSubject::Teleport { player, .. }),
             Some(Activators),
         ) => Recipients::Seats(player.iter().copied().collect()),
+        (HostOnly(FireSubject::Seam { players, .. }), Some(Activators)) => {
+            Recipients::Seats(players.iter().copied().flatten().collect())
+        }
         (HostOnly(FireSubject::Trigger { occupants, .. }), Some(Audience::Trigger)) => {
             Recipients::Seats(occupants.clone())
         }
@@ -626,10 +626,14 @@ fn resolve_recipients(
             ),
             Option::None,
         ) if in_the_world => Recipients::Everyone,
-        (
-            HostOnly(FireSubject::Teleport { player, .. } | FireSubject::Seam { player, .. }),
-            Option::None,
-        ) => player.map_or(Recipients::Local, |seat| Recipients::Seats(vec![seat])),
+        (HostOnly(FireSubject::Teleport { player, .. }), Option::None) => {
+            player.map_or(Recipients::Local, |seat| Recipients::Seats(vec![seat]))
+        }
+        // No machine but this one has a player with no seat.
+        (HostOnly(FireSubject::Seam { players, .. }), Option::None) => {
+            let seats: Option<Vec<Seat>> = players.iter().copied().collect();
+            seats.map_or(Recipients::Local, Recipients::Seats)
+        }
         (HostOnly(FireSubject::Trigger { player, .. }), Option::None) => {
             Recipients::Seats(player.iter().copied().collect())
         }
@@ -1018,9 +1022,15 @@ mod audience_tests {
             })
         };
         let event = |player| FireOrigin::HostOnly(FireSubject::PlayerEvent { player });
-        let seam = |player| {
+        let seam = |player: Option<Seat>| {
             FireOrigin::HostOnly(FireSubject::Seam {
-                player,
+                players: vec![player],
+                seam: EntityId::from_raw(9),
+            })
+        };
+        let door = |seats: &[u16]| {
+            FireOrigin::HostOnly(FireSubject::Seam {
+                players: seats.iter().map(|&seat| Some(Seat(seat))).collect(),
                 seam: EntityId::from_raw(9),
             })
         };
@@ -1078,6 +1088,23 @@ mod audience_tests {
                 Recipients::Seats(vec![Seat(1)]),
             ),
             (seam(None), Some(Trigger), false, Recipients::Skip),
+            // A door's event goes to everyone in the seam, and to nobody's
+            // screen once it is empty.
+            (door(&[1, 2]), None, true, Recipients::Everyone),
+            (
+                door(&[1, 2]),
+                None,
+                false,
+                Recipients::Seats(vec![Seat(1), Seat(2)]),
+            ),
+            (
+                door(&[1, 2]),
+                Some(Activators),
+                true,
+                Recipients::Seats(vec![Seat(1), Seat(2)]),
+            ),
+            (door(&[]), None, false, Recipients::Seats(vec![])),
+            (door(&[]), None, true, Recipients::Everyone),
             (
                 event(Some(Seat(3))),
                 None,

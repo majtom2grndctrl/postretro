@@ -6330,7 +6330,7 @@ Per-level data scripts export a `setupLevel(ctx)` function to register reactions
 | `crossings` | State-crossing watchers (`onStateCrossing`). |
 | `triggerEvents` | Trigger-volume edges bound with a trigger member's `on` (see [Trigger events](#trigger-events)). |
 | `teleportEvents` | Teleports bound with a teleporter member's `on("teleport", …)` (see [teleporters.md](teleporters.md#the-teleport-event)). |
-| `seamEvents` | Arrivals bound with a seam member's `on("arrive", …)` (see [level-seams.md](level-seams.md#the-arrive-event)). |
+| `seamEvents` | Reactions bound with a seam member's `on("arrive" \| "waiting" \| "ready" \| "cancelled", …)` (see [level-seams.md](level-seams.md#scripting)). |
 | `triggerPools` | Trigger pools (`defineTriggerPool`). |
 | `playerEvents` | Per-player state edges bound with `players().on` (see [Per-player events](#per-player-events)). A `ModManifest` may return this key too. |
 
@@ -6531,7 +6531,7 @@ A script reaches an entity in one of three ways, chosen by whether the set can c
 
 - **Map members** — entities placed in the map: movers, triggers, teleporters, level seams, ghost links, lights, fog volumes, emissive volumes, emitters, spawners, projectile traps, attack pools. The set is fixed when the level loads, so `getMapEntities` hands you an array to inspect, sort and address one by one. To take only those inside one map group, such as one copy of a trap, ask [getMapGroups](#getmapgroups) for that map group first.
 - **Groups** — NPCs and players, which come and go. `npcs()` and `players()` are opaque handles the engine resolves each time a command takes effect, so an NPC a spawner releases mid-level is included.
-- **Subject tokens** — the entity an event is about: `on.activators` and `on.trigger` inside a trigger-event reaction, `on.activators` and `on.teleporter` inside a teleport-event reaction, `on.activators` and `on.seam` inside a seam `arrive` reaction.
+- **Subject tokens** — the entity an event is about: `on.activators` and `on.trigger` inside a trigger-event reaction, `on.activators` and `on.teleporter` inside a teleport-event reaction, `on.activators` and `on.seam` inside a seam-event reaction.
 
 Every command is a method on its target. In TypeScript call it as `target.verb(…)`; in Luau, `target:verb(…)`. Each target carries only the verbs its kind supports — calling a verb a target lacks is a type error in TypeScript and an error in Luau.
 
@@ -6555,7 +6555,7 @@ Every command is a method on its target. In TypeScript call it as `target.verb(�
 | `on.player` | player-event reaction param | `damage`, `grantHealth`, `grantLayer`, `grantAmmo`, `addSlot`, `setLifeState`, `respawn`, `applyStatus`, `clearStatus` |
 | `on.trigger` | trigger-event reaction param | `arm`, `disarm` |
 | `on.teleporter` | teleport-event reaction param | `arm`, `disarm` |
-| `on.seam` | seam `arrive` reaction param | `arm`, `disarm` |
+| `on.seam` | seam-event reaction param | `arm`, `disarm` |
 
 Light and fog members' `pulse`, `fade` and `flicker` take absolute values: a light's brightness multiplier, a fog's density. An emissive member's take **brightness in `[0, 1]`**, a position between the volume's authored `emissive_min` and `emissive_max`; values outside clamp. The map owns that range, so no script pushes a glowing face past what the mapper set.
 
@@ -6581,7 +6581,7 @@ Postretro.getMapEntities("light", { tag = "hallway_wave" })
 | `"mover"` | `MoverEntityHandle` | `id`, `position`, `tags` |
 | `"trigger"` | `TriggerVolumeHandle` | `id`, `position`, `tags` |
 | `"teleporter"` | `TeleporterHandle` (`arm`, `disarm`, `on("teleport", …)`; see [teleporters.md](teleporters.md#scripting)) | `id`, `position`, `tags` |
-| `"seam"` | `SeamHandle` (`arm`, `disarm`, `on("arrive", …)`; see [level-seams.md](level-seams.md#scripting)) | `id`, `position`, `tags` |
+| `"seam"` | `SeamHandle` (`arm`, `disarm`, `on(event, …)`; see [level-seams.md](level-seams.md#scripting)) | `id`, `position`, `tags` |
 | `"ghostLink"` | `GhostLinkHandle` (`arm`, `disarm`, `setMembers`, `setColorFilter`; see [ghost-links.md](ghost-links.md#scripting)) | `id`, `position`, `tags` |
 | `"light"` | `LightEntityHandle` | `id`, `position`, `isDynamic`, `tags`, `component` |
 | `"fog"` | `FogVolumeHandle` | `id`, `position`, `tags`, `component` |
@@ -6697,7 +6697,7 @@ players();                    // every player
 
 ### Subject tokens
 
-A trigger-event reaction receives `on.activators` (the players that caused the edge) and `on.trigger` (the volume that fired). A teleport-event reaction receives `on.activators` (the one player who teleported) and `on.teleporter` (the teleporter that fired; `arm`, `disarm`), as described in [teleporters.md](teleporters.md#the-teleport-event). A seam `arrive` reaction receives `on.activators` (the arriving player) and `on.seam` (the seam arrived through; `arm`, `disarm`), as described in [level-seams.md](level-seams.md#the-arrive-event):
+A trigger-event reaction receives `on.activators` (the players that caused the edge) and `on.trigger` (the volume that fired). A teleport-event reaction receives `on.activators` (the one player who teleported) and `on.teleporter` (the teleporter that fired; `arm`, `disarm`), as described in [teleporters.md](teleporters.md#the-teleport-event). A seam-event reaction receives `on.activators` (for `arrive` the arriving player, for `waiting`, `ready` and `cancelled` every player inside the seam) and `on.seam` (the seam that fired; `arm`, `disarm`), as described in [level-seams.md](level-seams.md#scripting):
 
 ```typescript
 const heal = defineReaction((on: TriggerEventParams) => on.activators.grantHealth(25));
@@ -9149,10 +9149,10 @@ How controls behave:
   or is still loading when `levelLoad` starts it, sees none of it. A streak
   shows one of its maps for each play.
 
-**Seams.** A `seamless` [seam](level-seams.md) crosses behind a loading screen
-for now, so the next level starts its controls fresh. Roof a `seamless` seam
-with something solid anyway: a sky seen through one jumps at the crossing. A
-script step still waiting when the level changes never runs.
+**Seams.** The next level starts its controls fresh, across a `seamless`
+[seam](level-seams.md) too. Roof a `seamless` seam with something solid: a sky
+seen through one jumps at the crossing. A script step still waiting when the
+level changes never runs.
 
 ### The flash limiter
 

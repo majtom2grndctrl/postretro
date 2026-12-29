@@ -165,12 +165,15 @@ pub(crate) enum BoundTarget {
 pub struct TriggerFireContext {
     pub fired_trigger: Option<EntityId>,
     pub fired_teleporter: Option<EntityId>,
-    /// The seam whose `arrive` event fired; `None` on every other fire.
+    /// The seam whose event fired; `None` on every other fire.
     pub fired_seam: Option<EntityId>,
     /// One authoritative player produces each fire. Keeping that identity as
     /// an option lets command dispatch borrow it instead of cloning a vector
     /// for every command in the fixed-tick path.
     pub activator: Option<EntityId>,
+    /// Everyone inside a seam whose door tells of its wait: `on.activators`
+    /// there. Empty on every other fire.
+    pub seam_players: Vec<EntityId>,
     pub occupancy: usize,
     /// The event player's pawn on a player-event fire; `None` on every
     /// trigger fire, so `on.player` never resolves under a trigger.
@@ -698,7 +701,10 @@ impl BoundTarget {
                     ResolvedTargets::Borrowed(&[])
                 }
             }
-            Self::Activators => ResolvedTargets::Borrowed(fire_context.activator.as_slice()),
+            Self::Activators => ResolvedTargets::Borrowed(match &fire_context.activator {
+                Some(player) => std::slice::from_ref(player),
+                None => &fire_context.seam_players,
+            }),
             Self::FiredTrigger => ResolvedTargets::Borrowed(fire_context.fired_trigger.as_slice()),
             Self::FiredTeleporter => {
                 ResolvedTargets::Borrowed(fire_context.fired_teleporter.as_slice())

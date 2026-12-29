@@ -24,7 +24,6 @@ use super::lifecycle_commit_crowd_fixtures::{
 use super::lifecycle_commit_run_fixtures::*;
 use super::lifecycle_commit_tests::trigger_record;
 use super::lifecycle_hold_test_fixtures::*;
-use super::lifecycle_swap_test_fixtures::redraw;
 use super::lifecycle_test_fixtures::script_ctx;
 use super::seam_test_fixtures::*;
 use super::*;
@@ -49,7 +48,7 @@ fn announcing_level() -> LevelWorld {
         level_note("stepped"),
     ]));
     crowd_past_the_door(&script, |world| {
-        world.seams.seams[0].on_arrive = "arrived".to_string();
+        world.seams.seams[0].reactions.on_arrive = "arrived".to_string();
         world.kinematic_geometry.movers[0].start_on_spawn = true;
         let mut mat = trigger_record("mat", 0);
         mat.aabb_min = [58.0, 0.0, -4.0];
@@ -614,7 +613,7 @@ fn a_command_to_the_levels_npcs_waits_and_reaches_all_of_them() {
 
     let mut left = twice();
     left.app.enqueue_level_request(LevelRequest::Unload);
-    redraw(&mut left.app);
+    left.app.change_levels();
     assert!(left.app.level.is_none());
     assert_eq!(waiting(&left), 0);
 }
@@ -655,7 +654,7 @@ fn what_follows_a_command_that_waits_runs_after_it() {
 
     let mut left = told();
     left.app.enqueue_level_request(LevelRequest::Unload);
-    redraw(&mut left.app);
+    left.app.change_levels();
     assert_eq!(waiting(&left), 0, "they end with the level");
 }
 

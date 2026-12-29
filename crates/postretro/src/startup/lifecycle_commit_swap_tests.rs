@@ -422,7 +422,7 @@ fn marked(app: &App, mark: &str) -> EntityId {
 
 /// Run to where the level's own lights spawn and spawn them: `light_bridge`,
 /// the stage that does, needs a renderer.
-fn run_past_map_lights(run: &mut StageRun, app: &mut App) {
+pub(super) fn run_past_map_lights(run: &mut StageRun, app: &mut App) {
     run.run_to(app, "collision");
     let world = app.level.as_ref().expect("the level is installed");
     let session = app.session.as_ref().expect("a session");

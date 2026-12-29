@@ -53,7 +53,7 @@ fn part_way(frames: usize) -> (App, Ran) {
     let ran = pace(&mut app, |_| STEPPER_CPU_CAP);
     assert!(app.swap_through_seam(DOOR));
     for _ in 0..frames {
-        redraw(&mut app);
+        app.change_levels();
     }
     assert!(app.swap_under_way().is_some());
     (app, ran)
@@ -125,7 +125,7 @@ fn a_swap_checks_no_bundle() {
     let mut app = door_app();
     assert!(app.swap_through_seam(DOOR));
     while app.swap_under_way().is_some() {
-        redraw(&mut app);
+        app.change_levels();
     }
     assert_eq!(app.level_loads.test.commit_checks, 0);
     assert!(app.has_installed_level());
@@ -201,12 +201,12 @@ fn level_load_fires_once_on_the_steppers_last_frame() {
     while app.swap_under_way().is_some() {
         assert_eq!(fired, 0, "a later frame ran more of the commit");
         assert_eq!(raiders(&app), 0);
-        redraw(&mut app);
+        app.change_levels();
         fired += intros(&app);
     }
     assert_eq!(fired, 1);
     assert_eq!(raiders(&app), 2, "the wave");
-    redraw(&mut app);
+    app.change_levels();
     assert_eq!(intros(&app), 0);
 }
 
@@ -216,16 +216,16 @@ type Interrupt = fn(&mut App);
 const ROUTES: [(&str, Interrupt); 4] = [
     ("unload", |app| {
         app.enqueue_level_request(LevelRequest::Unload);
-        redraw(app);
+        app.change_levels();
     }),
     ("unload", |app| {
         let third = LevelSource::Catalog(THIRD.into());
         app.enqueue_level_request(LevelRequest::Load(third));
-        redraw(app);
+        app.change_levels();
     }),
     ("unload", |app| {
         request_seam(app, THIRD, DOOR);
-        redraw(app);
+        app.change_levels();
     }),
     ("suspend", App::suspend_platform),
 ];
@@ -320,7 +320,7 @@ fn another_load_beside_the_stepper_changes_nothing_of_it() {
     let next = hold_beyond(&mut app, level_world("next", 1), &[0]);
     assert_ne!(next, swapped);
     while app.swap_under_way().is_some() {
-        redraw(&mut app);
+        app.change_levels();
     }
     assert_eq!(app.level_timings.entries.len(), 1);
     assert_eq!(app.level_loads.active().unwrap().generation, next);
@@ -477,7 +477,7 @@ fn what_a_frame_showed_missing_is_counted() {
         frame(&mut app, x, &[ARRIVAL]);
     }
     while app.swap_under_way().is_some() {
-        redraw(&mut app);
+        app.change_levels();
     }
     frame(&mut app, 0.0, &[0, ARRIVAL]);
     let swap = ended_swap(&app);
@@ -497,7 +497,7 @@ fn a_placement_whose_cell_is_drawn_before_it_is_bound_is_late() {
     };
     // Two of the pack stood where the players arrive.
     while sweeps() < ARCHETYPES - 2 {
-        redraw(&mut app);
+        app.change_levels();
     }
     assert!(!ran.borrow().contains(&"model_bindings"));
     // The first cell's grunt and lamp.
@@ -548,7 +548,7 @@ fn a_swap_nothing_missing_was_seen_of_counts_none() {
     let (mut app, _) = part_way(0);
     while app.swap_under_way().is_some() {
         app.count_what_a_swap_drew_missing(&VisibleCells::Culled(vec![ARRIVAL]));
-        redraw(&mut app);
+        app.change_levels();
     }
     let swap = ended_swap(&app);
     assert_eq!((swap.late_spawns, swap.incomplete_entries), (0, 0));
@@ -621,7 +621,7 @@ fn a_script_reload_waits_for_the_swap_to_end() {
     }
     assert!(!mod_is_committed(&app));
     while app.swap_under_way().is_some() {
-        redraw(&mut app);
+        app.change_levels();
     }
     assert_eq!(intros(&app), 1);
     // A reload may not drop the descriptor of a living enemy, and this one has
@@ -643,35 +643,20 @@ fn a_script_reload_waits_for_the_swap_to_end() {
     assert_eq!(intros(&app), 0, "a reload fires no `levelLoad`");
 }
 
-// `redraw` needs an event loop, so the stepper's place in it is read off it: the
-// frame's requests drain first, and all of it comes ahead of the ticks.
+// `redraw` needs an event loop, so where it changes levels is read off it: ahead
+// of the ticks.
 #[test]
-fn the_stepper_runs_between_the_request_drain_and_the_ticks() {
-    let dispatch = include_str!("lifecycle_boot_state.rs");
+fn a_redraw_changes_levels_before_it_ticks() {
     let redraw = crate::frame_loop::source::redraw_in_execution_order();
-    let ordered = |source: &str, needles: &[&str]| {
-        let at = needles.iter().map(|needle| {
-            let found = source.find(needle);
-            found.unwrap_or_else(|| panic!("no `{needle}`"))
-        });
-        assert!(at.is_sorted(), "{needles:?}");
-    };
-    ordered(
-        dispatch,
-        &[
-            "let swap_under_way = self.swap_under_way();",
-            "self.drain_level_requests();",
-            "self.commit_queued_swap();",
-            "self.step_level_swap(swap_under_way);",
-        ],
-    );
-    ordered(
-        &redraw,
-        &[
-            "prologue::run_boot_dispatch(",
-            "scheduler.begin_frame()",
-            "fixed_ticks::run(",
-            "app.count_what_a_swap_drew_missing(",
-        ],
-    );
+    let at = [
+        "prologue::run_boot_dispatch(",
+        "scheduler.begin_frame()",
+        "fixed_ticks::run(",
+        "app.count_what_a_swap_drew_missing(",
+    ]
+    .map(|needle| {
+        let found = redraw.find(needle);
+        found.unwrap_or_else(|| panic!("no `{needle}`"))
+    });
+    assert!(at.is_sorted());
 }

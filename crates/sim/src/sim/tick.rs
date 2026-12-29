@@ -896,6 +896,7 @@ pub(super) fn trigger_fire_context(
         fired_teleporter: None,
         fired_seam: None,
         activator,
+        seam_players: Vec::new(),
         occupancy,
         event_player: None,
     }

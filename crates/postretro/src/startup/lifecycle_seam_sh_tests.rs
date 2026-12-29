@@ -276,6 +276,8 @@ fn of_a_mirrors_clusters_those_the_windows_size_has_room_for_are_resident() {
         return;
     };
     let sizes = SeamSizes::left(walk.world(), OTHER_SEAM);
+    // The reach ahead of the eye comes in first and holds its room.
+    walk.until("the cell ahead", |walk| walk.cluster_is_sampled(3));
     walk.pair.mirrored = super::super::mirror::mirror_rooms(ROOMS);
     let capture = LogCapture::start();
     assert!(walk.pair.begin_through(OTHER_SEAM, &entered));

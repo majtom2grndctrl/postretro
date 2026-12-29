@@ -865,6 +865,8 @@ fn touched_rows_cover_membership_changes_on(map: SyntheticMap) {
             effective_animated_weights: &[],
             mover_changes: &[],
             mover_rows: &crate::render::mover_channel::NO_MOVER_ROWS,
+            deferred: None,
+            pending_only: false,
             controls: compose_plan::ComposeControlSnapshot {
                 light_term_mask: LightTermMask::ALL,
                 promotion_override: DirectShDebugOverride::default(),

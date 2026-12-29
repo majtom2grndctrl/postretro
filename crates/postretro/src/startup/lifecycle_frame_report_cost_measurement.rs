@@ -52,7 +52,7 @@ pub(super) enum Phase {
     /// Frames that commit nothing, their CPU held as long as the commit's.
     LateDraw,
     /// The frame after a commit frame, made to recompose every resident SH row:
-    /// the first compose's work with none of a first draw's.
+    /// what a whole level's compose costs with none of a first draw's work.
     EarlyRecompose,
     /// Frames between recomposing ones, then the ones that recompose every
     /// resident row.

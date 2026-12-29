@@ -117,6 +117,10 @@ pub(in crate::render) struct FullRenderer {
     /// forward pass uses that frame. The scripted-light animated curves the mesh
     /// dynamic loop evaluates depend on this phase coherence.
     pub(in crate::render) mesh_dynamic_time: f32,
+    /// Group 0 of a held level's SH compose, which runs on its own clock
+    /// value (`renderer_held_compose.rs`).
+    pub(in crate::render) held_compose_uniform_buffer: GpuBuffer,
+    pub(in crate::render) held_compose_uniform_bind_group: wgpu::BindGroup,
     /// Captured alongside the group-0 uniform at the start of the render
     /// frame. Consumers must use this, never the UI-mutated live mask, so a
     /// toggle takes effect atomically on the following frame.

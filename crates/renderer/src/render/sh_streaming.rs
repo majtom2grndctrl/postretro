@@ -26,11 +26,13 @@ mod allocator;
 mod chunk_check;
 #[cfg(test)]
 mod cluster_demand_tests;
+mod compose_pace;
 mod compose_plan;
 #[cfg(test)]
 mod compose_plan_oracle;
 #[cfg(test)]
 pub(in crate::render) mod compose_plan_test_support;
+mod compose_prepare;
 mod compose_staleness;
 #[cfg(test)]
 mod composed_tiles;
@@ -53,7 +55,6 @@ mod eviction_runs;
 mod eviction_split;
 #[cfg(test)]
 mod eviction_tests;
-mod first_compose;
 mod frame;
 mod free_ranges;
 mod gpu;
@@ -125,7 +126,9 @@ mod word_changes_tests;
 
 use allocator::SparsePool;
 pub(in crate::render) use allocator::{FirstFitRanges, PoolRange};
+pub use compose_pace::{HELD_ROW_PASSES_BESIDE, HELD_ROW_PASSES_LOADING};
 use compose_plan::{ComposeFramePlan, RowMembership, StreamedComposePlanner};
+pub(in crate::render) use compose_prepare::ComposeInputs;
 use diagnostics::{InstallCpuCounters, PoolGrowthCounters};
 pub use diagnostics::{
     ShComposePassDiagnostics, ShMissBuckets, ShResidencySnapshot, ShStreamingLiveDiagnostics,
@@ -378,8 +381,8 @@ pub(super) struct ShResidencyState {
     open_undos: std::collections::VecDeque<install_journal::InstallJournal>,
     /// The promotion a limit stopped part-way (`rows.rs`).
     promotion_cursor: Option<rows::PromotionCursor>,
-    /// Rows sampled ahead of their first compose (`first_compose.rs`).
-    first_compose: first_compose::FirstCompose,
+    /// How many waiting rows a frame composes (`compose_pace.rs`).
+    compose_pace: compose_pace::ComposePace,
     /// `place`'s undo list, kept so a placement check allocates nothing.
     place_undo: Vec<pool_demand::PlaceUndo>,
     /// Nodes and rows every placement check has placed (tests).

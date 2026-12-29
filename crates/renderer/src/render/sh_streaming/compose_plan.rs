@@ -4,7 +4,7 @@
 use postretro_render_cpu::frame_uniforms::LightTermMask;
 
 use super::compose_staleness::{PassStaleness, PassTriggers};
-use super::{AnimatedDirectShDebugOverride, DirectShDebugOverride};
+use super::{AnimatedDirectShDebugOverride, DirectShDebugOverride, RowBitSet};
 use crate::render::mover_channel::MoverChannelRows;
 
 /// The three streamed passes in their required encode order.
@@ -66,6 +66,20 @@ pub(super) struct ComposePlannerFrame<'a> {
     /// mover state fires this trigger; a light or weight change never does.
     pub(super) mover_changes: &'a [u32],
     pub(super) mover_rows: &'a MoverChannelRows,
+    /// Rows no pass composes this frame, pending or stale; `None` in play.
+    pub(super) deferred: Option<&'a RowBitSet>,
+    /// Plan pending rows alone, and leave a full repair owed: no frame
+    /// samples the set yet, so a stale row waits for the frame that does.
+    pub(super) pending_only: bool,
+}
+
+/// What one frame lets every pass plan.
+#[derive(Clone, Copy)]
+pub(super) struct PlanScope<'a> {
+    pub(super) gated: &'a [u32],
+    pub(super) force_full_resident: bool,
+    pub(super) deferred: Option<&'a RowBitSet>,
+    pub(super) pending_only: bool,
 }
 
 /// Work for one pass. State changes only when this plan is committed after a
@@ -329,18 +343,16 @@ impl StreamedComposePlanner {
             return;
         }
 
-        self.indirect.plan_into(
-            ComposePass::Indirect,
-            frame.gated_rows,
-            frame.force_full_resident,
-            &mut plan.indirect,
-        );
-        self.static_direct.plan_into(
-            ComposePass::StaticDirect,
-            frame.gated_rows,
-            frame.force_full_resident,
-            &mut plan.static_direct,
-        );
+        let scope = PlanScope {
+            gated: frame.gated_rows,
+            force_full_resident: frame.force_full_resident,
+            deferred: frame.deferred,
+            pending_only: frame.pending_only,
+        };
+        self.indirect
+            .plan_into(ComposePass::Indirect, scope, &mut plan.indirect);
+        self.static_direct
+            .plan_into(ComposePass::StaticDirect, scope, &mut plan.static_direct);
         // Planning Pass A creates durable Pass-B retry work before encoding.
         // Membership is already observed, so a row Pass B does not hold (a
         // level without id-45) would only be dropped as non-resident later.
@@ -351,14 +363,27 @@ impl StreamedComposePlanner {
         }
         self.animated_direct.plan_into(
             ComposePass::AnimatedDirect,
-            frame.gated_rows,
-            frame.force_full_resident,
+            scope,
             &mut plan.animated_direct,
         );
     }
 
     pub(super) fn commit_pass(&mut self, plan: &ComposePassPlan) {
         self.pass_mut(plan.pass).commit(plan);
+    }
+
+    /// `row` holds planned work some pass has yet to commit.
+    pub(super) fn is_pending(&self, row: u32) -> bool {
+        [&self.indirect, &self.static_direct, &self.animated_direct]
+            .iter()
+            .any(|pass| pass.is_pending(row))
+    }
+
+    /// Every pass's planned rows that have yet to commit, a row once a pass.
+    pub(super) fn pending_rows(&self) -> impl Iterator<Item = u32> + '_ {
+        [&self.indirect, &self.static_direct, &self.animated_direct]
+            .into_iter()
+            .flat_map(PassStaleness::pending_rows)
     }
 
     /// Resident rows still lagging for `pass`. O(1).
@@ -528,6 +553,8 @@ mod tests {
                 mover_changes: &[],
                 mover_rows: &crate::render::mover_channel::NO_MOVER_ROWS,
                 controls: controls(),
+                deferred: None,
+                pending_only: false,
             }
         }
     }

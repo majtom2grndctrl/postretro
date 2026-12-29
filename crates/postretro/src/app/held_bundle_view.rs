@@ -9,7 +9,9 @@ use postretro_visibility::{PortalWalkScratch, VisibleCells};
 use super::world_less_frame::HeldLevelView;
 use crate::App;
 use crate::level_load::BundleLevel;
+use crate::render::MoverTravel;
 use crate::render_preparation::{PlanarRenderPreparation, VisibleRenderPreparation};
+use crate::runtime_movers::spawn_travel;
 use crate::scene_presentation::{prepare_mirror, seal_blocked_portals};
 use crate::startup::environment_install::{FluidTableSource, resolve_environment_volumes};
 
@@ -20,6 +22,8 @@ use crate::startup::environment_install::{FluidTableSource, resolve_environment_
 pub(crate) struct BundleView {
     /// The portals the level's movers seal at their spawn state, once walked.
     blocked_portals: Option<Vec<bool>>,
+    /// Those movers' travel there, which lights the held level.
+    mover_travel: Vec<MoverTravel>,
     scratch: PortalWalkScratch,
     /// The level's water under the active fluid table, once walked.
     water: Option<BundleWater>,
@@ -49,6 +53,11 @@ impl BundleView {
         &self.planar
     }
 
+    /// Each of the level's movers' travel at its spawn state, once walked.
+    pub(crate) fn mover_travel(&self) -> &[MoverTravel] {
+        &self.mover_travel
+    }
+
     /// Give a finished walk's cell list back for the next one.
     pub(crate) fn recycle(&mut self, visible: VisibleRenderPreparation) {
         if let VisibleCells::Culled(cells) = visible.visible_cells {
@@ -71,6 +80,8 @@ impl App {
     ) -> VisibleRenderPreparation {
         self.refresh_bundle_water(bundle, held);
         let blocked_portals = held.blocked_portals.get_or_insert_with(|| {
+            held.mover_travel =
+                spawn_travel(bundle.collision.spawn_state.components(), bundle.world);
             let mut blocked = Vec::new();
             seal_blocked_portals(
                 &mut blocked,

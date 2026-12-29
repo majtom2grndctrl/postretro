@@ -206,11 +206,6 @@ impl OffscreenFrame {
             app.presentation.script_time,
             CLEAR,
         );
-        let session = app.session.as_mut().expect("the frame has a session");
-        session
-            .streaming
-            .withdraw_sampled_sh(&drawn.sh_withdrawn)
-            .expect("the controller takes back what the frame withdrew");
         let drawn = drawn.frame.expect("the frame records");
         let recorded = drawn.submitted - started;
         let nanos = u64::try_from(recorded.as_nanos()).unwrap_or(u64::MAX);

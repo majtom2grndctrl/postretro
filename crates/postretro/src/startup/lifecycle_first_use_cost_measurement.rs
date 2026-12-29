@@ -23,11 +23,10 @@
 //!   - `no-fog` gives the fog no volume. Its lights and its cells stay.
 //! - `drawn-before` draws the held level once while it is held, then goes back.
 //!   Its textures, buffers and targets have been touched, and wgpu has cleared
-//!   what it clears late. Its rows compose in that draw, so the commit frame is
-//!   made to compose every resident row again: compare the rows. The publish
-//!   still builds glossy targets and starts every shadow cache cold, the early
-//!   draw has no mesh, mover or fog, and a driver may drop from memory what
-//!   sat undrawn since. [`Rig::draw_held_once`] says what stays changed.
+//!   what it clears late. The publish still builds glossy targets and starts
+//!   every shadow cache cold, the early draw has no mesh, mover or fog, and a
+//!   driver may drop from memory what sat undrawn since.
+//!   [`Rig::draw_held_once`] says what stays changed.
 //! - `copies-before` finishes the queued writes apart, so the draw's GPU time
 //!   holds none of them. The commit frame submits and waits twice:
 //!   - after the commit: its installs' and its publish's writes. Without the
@@ -65,9 +64,9 @@
 //! draws as on the commit frame. With `no-sprites` neither has a copy to send,
 //! so it only wakes the GPU.
 //!
-//! The first compose cannot be left out: a row that has never composed must
-//! compose on the frame that first may sample it. `first_compose_cost` prices
-//! it. [`Phase::LateDraw`] prices the GPU slowing down while a long commit keeps
+//! The held level's rows compose on the held frames, so the commit frame's are
+//! those a light or a mover changed. `first_compose_cost` prices a row.
+//! [`Phase::LateDraw`] prices the GPU slowing down while a long commit keeps
 //! it idle: it draws an ordinary frame as late as the commit frame did.
 //! See: context/lib/rendering_pipeline.md §4, §7
 
@@ -233,8 +232,7 @@ impl Rig {
     ///
     /// Still changed for the running level: its shadow slots, shadow caches and
     /// glossy targets start again, so frames must follow before it is measured.
-    /// Still changed for the held one: its rows are composed, its light records
-    /// are uploaded, its own samplers have joined the renderer's, and the
+    /// Still changed for the held one: its light records are uploaded, its own samplers have joined the renderer's, and the
     /// allocator has served its glossy targets once.
     pub(super) fn draw_held_once(&mut self) {
         let running = active_set(&self.app).expect("a Running level");
@@ -263,7 +261,6 @@ impl Rig {
             scene_time,
             CLEAR,
         );
-        assert!(drawn.sh_withdrawn.is_empty(), "its compose records");
         let drawn = drawn.frame.expect("the held level draws");
         println!(
             "  the held level drawn before its commit: GPU {:.2} ms, SH rows {:?}",
@@ -271,8 +268,8 @@ impl Rig {
             composed_rows(renderer, held),
         );
         println!(
-            "    kept from that draw: its composed rows, light records and samplers, and memory \
-             its glossy targets used"
+            "    kept from that draw: its light records and samplers, and memory its glossy \
+             targets used"
         );
         renderer.drop_view_history();
         let kept = renderer.publish_level_set(running, PreviousLevelSet::KeepResident);

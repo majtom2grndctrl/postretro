@@ -297,6 +297,15 @@ pub struct FrameUniforms {
     pub specular_style: SpecularStyle,
 }
 
+/// Group 0 for an SH compose no frame draws from: the animation clock and
+/// the light terms, all that the streamed compose shaders read of it.
+pub fn compose_uniform_data(time: f32, light_term_mask: LightTermMask) -> [u8; UNIFORM_SIZE] {
+    let mut bytes = [0u8; UNIFORM_SIZE];
+    bytes[84..88].copy_from_slice(&time.to_ne_bytes());
+    bytes[88..92].copy_from_slice(&light_term_mask.bits().to_ne_bytes());
+    bytes
+}
+
 pub fn build_uniform_data(u: &FrameUniforms) -> [u8; UNIFORM_SIZE] {
     let mut bytes = [0u8; UNIFORM_SIZE];
     let cols = u.view_proj.to_cols_array();
@@ -723,7 +732,7 @@ mod tests {
             camera_position: Vec3::ZERO,
             ambient_floor: 0.0,
             light_count: 0,
-            time: 0.0,
+            time: 1.5,
             light_term_mask,
             indirect_scale: 1.0,
             sdf_shadow_flags: 0,
@@ -744,6 +753,12 @@ mod tests {
             u32::from_ne_bytes(data[88..92].try_into().unwrap()),
             light_term_mask.bits(),
             "LightTermMask must remain at the fixed group-0 88..92 ABI slot",
+        );
+        let compose = compose_uniform_data(1.5, light_term_mask);
+        assert_eq!(
+            compose[84..92],
+            data[84..92],
+            "an SH compose reads its clock and terms where a frame's are",
         );
         assert_eq!(u32::from_ne_bytes(data[112..116].try_into().unwrap()), 1);
         assert_eq!(

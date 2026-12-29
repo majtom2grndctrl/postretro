@@ -318,6 +318,9 @@ pub(in crate::render) struct LevelResourceSet {
     pub(in crate::render) lightmap_residency_report: LightmapResidencyReport,
     /// Streaming-only residency ownership, its GPU pools included.
     pub(in crate::render) sh_streaming: Option<sh_streaming::ShResidencyState>,
+    /// What its SH composes from while it is held; `None` once published, and
+    /// on a set nothing asked to compose.
+    pub(in crate::render) held_light: Option<super::renderer_held_compose::HeldLight>,
     pub(in crate::render) sdf_atlas_resources: SdfAtlasResources,
     pub(in crate::render) lightmap_mode: postretro_level_loader::LightmapMode,
     #[cfg(feature = "dev-tools")]

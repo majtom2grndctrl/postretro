@@ -175,7 +175,7 @@ impl ShResidencyState {
             open_placement: None,
             open_undos: Default::default(),
             promotion_cursor: None,
-            first_compose: Default::default(),
+            compose_pace: compose_pace::ComposePace::with_row_capacity(row_capacity),
             place_undo: Vec::new(),
             #[cfg(test)]
             place_items: 0,

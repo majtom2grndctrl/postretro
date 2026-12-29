@@ -329,11 +329,6 @@ impl ShStreamingSession {
         })
     }
 
-    /// The frame just recorded took these clusters back from sampling.
-    pub(crate) fn withdraw_sampleable(&mut self, withdrawn: &[u32]) -> Result<()> {
-        Ok(self.controller.withdraw_sampleable(withdrawn)?)
-    }
-
     /// Warn only after the controller has validated and applied the complete
     /// outcome. Invalid renderer handoffs must not spend the level's warning.
     pub(crate) fn apply_controller_outcome(&mut self, outcome: ShDrainOutcome) -> Result<()> {

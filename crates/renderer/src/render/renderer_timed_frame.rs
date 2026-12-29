@@ -75,6 +75,7 @@ impl Renderer {
         self.commit_native_capture_extents();
         // No collector captured a fade for this frame.
         let no_fades = FadePoseStore::default();
+        let scene = FrameScene::World(&no_fades);
         let mut compose_submitted = false;
         let frame = (|| -> Result<TimedFrame> {
             self.write_mover_depth_tiles()?;
@@ -99,9 +100,10 @@ impl Renderer {
                 &[],
                 now_seconds,
                 clear_color,
-                FrameScene::World(&no_fades),
+                scene,
                 FirstPersonPass::Omit,
             )?;
+            self.record_held_sh_compose(&mut encoder, self.held_frame(scene));
             let submission = self.queue.submit(std::iter::once(encoder.finish()));
             let submitted = Instant::now();
             self.device
@@ -120,7 +122,6 @@ impl Renderer {
         }
         FrameResult {
             compose_submitted,
-            sh_withdrawn: std::mem::take(&mut self.sh_withdrawn),
             frame,
             acquire_nanos: None,
         }

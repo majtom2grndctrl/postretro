@@ -38,16 +38,11 @@ impl Rig {
         renderer.set_force_full_resident_sh_compose(force);
     }
 
-    /// One frame that recomposes every resident SH row. `verb` as in
-    /// [`Rig::frame`].
-    pub(super) fn recompose_with(&mut self, phase: Phase, verb: impl FnOnce(&mut App)) {
-        self.force_compose(true);
-        self.frame(phase, verb);
-        self.force_compose(false);
-    }
-
+    /// One frame that recomposes every resident SH row.
     fn recompose(&mut self, phase: Phase) {
-        self.recompose_with(phase, |_| {});
+        self.force_compose(true);
+        self.frame(phase, |_| {});
+        self.force_compose(false);
     }
 
     /// The frame after one that drew nothing: under `base` with no row staled,

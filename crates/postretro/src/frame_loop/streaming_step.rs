@@ -62,6 +62,7 @@ pub(super) fn run_streaming_step(inputs: StreamingStepInputs<'_, '_>) -> Result<
             view: StreamingView::of(scene.planar, scene.visible)
                 .with_optional_mirror(mirror_is_optional),
             settling: false,
+            movers: &[],
         }),
         None => None,
     };

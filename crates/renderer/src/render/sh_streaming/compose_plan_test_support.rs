@@ -115,6 +115,8 @@ impl PlannerHarness {
                 },
                 mover_changes,
                 mover_rows,
+                deferred: None,
+                pending_only: false,
             },
             &mut plan,
         );

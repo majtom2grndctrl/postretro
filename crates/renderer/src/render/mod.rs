@@ -287,6 +287,7 @@ mod renderer_full_init;
 mod renderer_geometry;
 mod renderer_glossy_floor_frame;
 mod renderer_glossy_frame;
+mod renderer_held_compose;
 mod renderer_init;
 mod renderer_init_pipelines;
 mod renderer_init_resources;
@@ -474,9 +475,10 @@ pub use sh_residency::{
 };
 pub use sh_sample_regions::{ShSampleRegion, ShSampleRegionSets};
 pub use sh_streaming::{
-    ShBudgetInForce, ShComposePassDiagnostics, ShDrainCounters, ShDrainPhase, ShLimitedStep,
-    ShMissBuckets, ShPoolResize, ShPoolResizeEnd, ShPoolStep, ShPoolStepKind, ShPoolStepStage,
-    ShResidencyDrainError, ShResidencySnapshot, ShSetDrainError, ShStreamingLiveDiagnostics,
+    HELD_ROW_PASSES_BESIDE, HELD_ROW_PASSES_LOADING, ShBudgetInForce, ShComposePassDiagnostics,
+    ShDrainCounters, ShDrainPhase, ShLimitedStep, ShMissBuckets, ShPoolResize, ShPoolResizeEnd,
+    ShPoolStep, ShPoolStepKind, ShPoolStepStage, ShResidencyDrainError, ShResidencySnapshot,
+    ShSetDrainError, ShStreamingLiveDiagnostics,
 };
 use sh_volume::{ShVolumeResources, ShVolumeSections};
 use smoke::SmokePass;

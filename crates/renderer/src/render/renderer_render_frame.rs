@@ -15,11 +15,6 @@ pub struct FrameResult<T> {
     /// command buffer was submitted. Promotion does not read it: the drain
     /// that lands a promotion names the cluster sampleable in its outcome.
     pub compose_submitted: bool,
-    /// Clusters of the published set that a drain named sampleable ahead of
-    /// their first compose, and this frame's compose failed: this frame
-    /// already samples none of them. The controller takes each back until a
-    /// later drain names it again.
-    pub sh_withdrawn: Vec<u32>,
     pub frame: std::result::Result<T, anyhow::Error>,
     /// Time spent in the surface texture request, when CPU timing is on and a
     /// request was made. The binary moves it out of render work into wait.
@@ -111,6 +106,16 @@ impl Renderer {
                     fog_reachable.is_empty(),
                     false,
                 )?;
+                // A held level composes on, whether or not a frame shows.
+                if self.composes_held_level() {
+                    let mut encoder =
+                        self.device
+                            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                                label: Some("Held Compose Encoder"),
+                            });
+                    self.record_held_sh_compose(&mut encoder, self.held_frame(scene));
+                    self.queue.submit(std::iter::once(encoder.finish()));
+                }
                 self.queue.flush_skipped_frame();
                 // This frame may submit nothing, and only a submit or a poll
                 // reports finished work: dropped memory leaves the ledger by
@@ -146,6 +151,7 @@ impl Renderer {
                 scene,
                 FirstPersonPass::Record,
             )?;
+            self.record_held_sh_compose(&mut encoder, self.held_frame(scene));
             self.queue
                 .close_frame_mark(&mut encoder, uploads::MarkSite::Frame, marked);
             {
@@ -162,7 +168,6 @@ impl Renderer {
         }
         FrameResult {
             compose_submitted,
-            sh_withdrawn: std::mem::take(&mut self.sh_withdrawn),
             frame,
             acquire_nanos: self.last_acquire_nanos.take(),
         }
@@ -340,10 +345,6 @@ impl Renderer {
             let direct_scope = cpu.scope(RenderStage::DirectShCompose);
             compose_succeeded &= self.record_direct_sh_pre_scene_compute(encoder);
             drop(direct_scope);
-            // The passes above committed their bookkeeping as they encoded, so
-            // nothing past here may leave the encoder unsubmitted but an error,
-            // which ends the app.
-            self.finish_streamed_sh_compose(compose_succeeded)?;
         }
 
         // --- Skinned-mesh pose/upload HOIST ----------------------------------

@@ -77,6 +77,12 @@ pub struct ShResidencySnapshot {
     pub animated_direct_compose: ShComposePassDiagnostics,
     /// Current-frame CPU time spent planning all streamed compose passes.
     pub compose_planning_cpu_micros: u64,
+    /// Row-passes the last planned frame took for rows that never composed,
+    /// on a set held or entering play. A playing set takes every waiting row
+    /// at once and counts none here.
+    pub first_time_row_passes: u64,
+    /// Rows that frame left waiting for a later one.
+    pub rows_left_waiting: u64,
 }
 
 /// Cumulative CPU time the renderer spent installing ready clusters, measured

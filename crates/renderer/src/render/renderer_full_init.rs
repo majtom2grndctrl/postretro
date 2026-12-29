@@ -47,6 +47,8 @@ pub(crate) fn build_full_renderer(
         uniform_buffer,
         uniform_bind_group_layout,
         uniform_bind_group,
+        held_compose_uniform_buffer,
+        held_compose_uniform_bind_group,
         texture_bind_group_layout,
         lighting_bind_group_layout,
     } = build_uniform_bind_groups(device, &uniform_data);
@@ -405,6 +407,8 @@ pub(crate) fn build_full_renderer(
         lightmap_generation_floor: 0,
         uniform_buffer,
         uniform_bind_group,
+        held_compose_uniform_buffer,
+        held_compose_uniform_bind_group,
         mesh_dynamic_time: 0.0,
         frame_light_term_mask: LightTermMask::ALL,
         frame_indirect_scale: DEFAULT_INDIRECT_SCALE,

@@ -30,7 +30,7 @@ const PASSES: [ComposePass; 3] = [
 ];
 
 #[derive(Clone)]
-enum Gate {
+pub(super) enum Gate {
     /// Fog reach draws everything: every resident row is gated.
     All,
     /// Only these rows, through one small mover region per brick.
@@ -38,7 +38,7 @@ enum Gate {
 }
 
 #[derive(Clone)]
-struct Frame {
+pub(super) struct Frame {
     gate: Gate,
     records: bool,
     force_full: bool,
@@ -51,7 +51,7 @@ struct Frame {
 }
 
 impl Frame {
-    fn idle() -> Self {
+    pub(super) fn idle() -> Self {
         Self {
             gate: Gate::All,
             records: true,
@@ -65,7 +65,7 @@ impl Frame {
     }
 
     /// Both animated triggers fire; promotion weights hold.
-    fn per_source() -> Self {
+    pub(super) fn per_source() -> Self {
         Self {
             indirect_active: true,
             animated_active: true,
@@ -73,37 +73,51 @@ impl Frame {
         }
     }
 
-    fn gate(mut self, rows: &[u32]) -> Self {
+    /// The indirect pass's animated trigger alone.
+    pub(super) fn animated_bounce() -> Self {
+        Self {
+            indirect_active: true,
+            ..Self::idle()
+        }
+    }
+
+    /// Another choice of light terms than every other frame here.
+    pub(super) fn without_static_bounce(mut self) -> Self {
+        self.mask.set_enabled(LightTermMask::INDIRECT_STATIC, false);
+        self
+    }
+
+    pub(super) fn gate(mut self, rows: &[u32]) -> Self {
         self.gate = Gate::Rows(rows.to_vec());
         self
     }
 
-    fn skipped(mut self) -> Self {
+    pub(super) fn skipped(mut self) -> Self {
         self.records = false;
         self
     }
 }
 
 /// Rows each pass planned, in [`PASSES`] order.
-type Planned = [Vec<u32>; 3];
+pub(super) type Planned = [Vec<u32>; 3];
 
-struct Harness {
-    map: SyntheticMap,
-    state: ShResidencyState,
+pub(super) struct Harness {
+    pub(super) map: SyntheticMap,
+    pub(super) state: ShResidencyState,
 }
 
 impl Harness {
-    fn new(map: SyntheticMap) -> Self {
+    pub(super) fn new(map: SyntheticMap) -> Self {
         let state = map.state();
         Self { map, state }
     }
 
-    fn install(&mut self, cluster_id: u32) {
+    pub(super) fn install(&mut self, cluster_id: u32) {
         let prepared = self.map.prepared(&self.state, cluster_id);
         self.state.install(None, &prepared).unwrap();
     }
 
-    fn evict(&mut self, cluster_id: u32) {
+    pub(super) fn evict(&mut self, cluster_id: u32) {
         self.state
             .evict(
                 &mut super::requests::WordRequest::default(),
@@ -115,7 +129,7 @@ impl Harness {
 
     /// Plan one frame and, when it records, commit every non-empty pass as
     /// a successful encode would.
-    fn frame(&mut self, frame: Frame) -> Planned {
+    pub(super) fn frame(&mut self, frame: Frame) -> Planned {
         let planned = self.plan(frame.clone());
         if frame.records {
             self.commit();
@@ -158,6 +172,10 @@ impl Harness {
                 &frame.mover_changes,
             )
             .unwrap();
+        self.planned()
+    }
+
+    fn planned(&self) -> Planned {
         let plan = self.state.compose_frame_plan.as_ref().unwrap();
         [
             plan.indirect.rows().to_vec(),
@@ -166,8 +184,40 @@ impl Harness {
         ]
     }
 
+    /// One held frame of at most `row_passes`, committed: what it planned.
+    pub(super) fn held_frame(&mut self, row_passes: usize, frame: Frame) -> Planned {
+        self.state
+            .prepare_held_compose(
+                row_passes,
+                &ComposeInputs {
+                    indirect_active: frame.indirect_active,
+                    animated_direct_active: frame.animated_active,
+                    light_term_mask: frame.mask,
+                    promotion_override: DirectShDebugOverride::default(),
+                    animated_override: AnimatedDirectShDebugOverride::default(),
+                    promoted_static_weights: &[frame.static_weight],
+                    promoted_animated_states: &[],
+                    mover_changes: &frame.mover_changes,
+                },
+            )
+            .unwrap();
+        let planned = self.planned();
+        self.commit();
+        planned
+    }
+
+    /// One drain's promotion: every cluster its compose lets through.
+    pub(super) fn promote(&mut self) {
+        let mut request = super::requests::WordRequest::default();
+        let references = ProbeDepthTileReferences::default();
+        let state = &mut self.state;
+        state.promote_completed(&mut request, &references).unwrap();
+        state.stage_word_changes(&mut request, &references).unwrap();
+        state.send_words_without_gpu(&references, request).unwrap();
+    }
+
     /// The CPU half of each pass's dispatch, which runs after its encode.
-    fn commit(&mut self) {
+    pub(super) fn commit(&mut self) {
         let plan = self.state.compose_frame_plan.take().unwrap();
         if !plan.indirect.rows().is_empty() {
             self.state
@@ -184,6 +234,9 @@ impl Harness {
                 &plan.static_direct,
                 1,
             );
+        }
+        if !plan.static_direct.rows().is_empty() || !plan.animated_direct.rows().is_empty() {
+            self.state.direct_compose_epoch += 1;
         }
         self.state.compose_frame_plan = Some(plan);
     }

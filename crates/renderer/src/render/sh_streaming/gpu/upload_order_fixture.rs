@@ -14,6 +14,7 @@ use crate::render::sh_streaming::install_tests::SyntheticMap;
 use crate::render::sh_streaming::{ShDrainBatch, ShResidencyState};
 use crate::render::sh_volume::ShVolumeSections;
 use crate::render::uploads::UploadQueue;
+use postretro_level_format::sh_volume::AnimationDescriptor;
 use postretro_render_cpu::frame_uniforms::LightTermMask;
 use wgpu::util::DeviceExt;
 
@@ -29,6 +30,27 @@ impl PayloadFill {
     /// A filled texel is a valid one; the plain fixture stays all zero.
     fn atlas_alpha(self) -> u16 {
         if self.atlas == 0 { 0 } else { 0x3C00 }
+    }
+}
+
+/// A device and the pipelines its fixtures compose with, compiled once.
+pub(super) struct FixtureGpu {
+    pub(super) device: GpuDevice,
+    uniforms: wgpu::BindGroupLayout,
+    pipelines: crate::render::sh_streaming::StreamingShPipelines,
+}
+
+impl FixtureGpu {
+    pub(super) fn new(device: &GpuDevice) -> Self {
+        let uniforms = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("SH upload-order uniform layout"),
+            entries: &crate::render::pipeline_layout::uniform_bind_group_layout_entries(),
+        });
+        Self {
+            device: device.clone(),
+            pipelines: crate::render::sh_streaming::StreamingShPipelines::new(device, &uniforms),
+            uniforms,
+        }
     }
 }
 
@@ -120,8 +142,26 @@ impl UploadOrderSh {
         tiles: Option<&postretro_level_format::probe_depth_tiles::ProbeDepthTilesSection>,
         channel: Option<&postretro_level_format::mover_probe_channel::MoverProbeChannelSection>,
     ) -> Self {
+        let gpu = FixtureGpu::new(device);
+        Self::on(&gpu, queue, dense_slots, map, tiles, channel, &[])
+    }
+
+    /// A fixture of `gpu`'s. The animated baked light every id-27 and id-45
+    /// row of `map` names plays the first of `animations`.
+    pub(super) fn on(
+        gpu: &FixtureGpu,
+        queue: &wgpu::Queue,
+        dense_slots: u32,
+        map: SyntheticMap,
+        tiles: Option<&postretro_level_format::probe_depth_tiles::ProbeDepthTilesSection>,
+        channel: Option<&postretro_level_format::mover_probe_channel::MoverProbeChannelSection>,
+        animations: &[AnimationDescriptor],
+    ) -> Self {
+        let device = &gpu.device;
         let state = map.state();
         let mut ledger = crate::render::sh_residency::ShAllocationLedger::new();
+        // Baked light `n` plays descriptor `n`.
+        let descriptors: Vec<u32> = (0..animations.len() as u32).collect();
         let mover_channel = match channel {
             Some(section) => crate::render::mover_channel::MoverChannelResources::new(
                 device,
@@ -130,8 +170,8 @@ impl UploadOrderSh {
                     entity_shadow_lights: &[],
                     static_terms: None,
                     animated_terms: None,
-                    animation_descriptor_indices: &[],
-                    indirect_descriptor_indices: &[],
+                    animation_descriptor_indices: &descriptors,
+                    indirect_descriptor_indices: &descriptors,
                 },
                 true,
                 |_, _| None,
@@ -150,7 +190,7 @@ impl UploadOrderSh {
                 // As a streamed install passes them: the base an untiled
                 // probe's mover depth blends through.
                 stream_base_probes: Some(state.base_metadata.probes.as_slice()),
-                stream_animation_descriptors: Some(&[]),
+                stream_animation_descriptors: Some(animations),
                 indirect_delta_present: true,
                 direct: None,
                 direct_delta: None,
@@ -164,10 +204,6 @@ impl UploadOrderSh {
             &mut ledger,
         )
         .expect("the fixture's SH volume installs");
-        let uniforms = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("SH upload-order uniform layout"),
-            entries: &crate::render::pipeline_layout::uniform_bind_group_layout_entries(),
-        });
         let weights = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("SH upload-order promotion weights"),
             contents: &[0; 4],
@@ -177,8 +213,8 @@ impl UploadOrderSh {
             map,
             state,
             sh,
-            pipelines: crate::render::sh_streaming::StreamingShPipelines::new(device, &uniforms),
-            uniforms,
+            pipelines: gpu.pipelines.clone(),
+            uniforms: gpu.uniforms.clone(),
             weights,
             payload_fill: PayloadFill::default(),
             mover_rows: Vec::new(),
@@ -442,151 +478,6 @@ impl UploadOrderSh {
             .reconcile(self.state.grid_dimensions, &self.state.sampled_words);
     }
 
-    pub(crate) fn compose(&mut self, device: &GpuDevice, queue: &UploadQueue) {
-        self.compose_frame(device, queue, true);
-    }
-
-    /// One frame's compose, `expect_rows` asserting it composed something
-    /// (a stream history's frame may find every dirty row's data still out).
-    pub(in crate::render::sh_streaming) fn compose_frame(
-        &mut self,
-        device: &GpuDevice,
-        queue: &UploadQueue,
-        expect_rows: bool,
-    ) {
-        let mut encoder = device.create_command_encoder(&Default::default());
-        let before = queue.counts();
-        self.record_compose(device, queue, &mut encoder, self.compose_mask(), true, true)
-            .into_iter()
-            .collect::<Result<Vec<()>, _>>()
-            .expect("real streamed compose dispatch");
-        if self.state.direct_compose_required {
-            assert!(!expect_rows || self.state.snapshot().static_direct_compose.rows_composed > 0);
-            assert!(
-                !expect_rows || self.state.snapshot().animated_direct_compose.rows_composed > 0
-            );
-        }
-        assert!(!expect_rows || self.state.snapshot().indirect_compose.rows_composed > 0);
-        assert!(
-            !expect_rows || queue.counts().writes > before.writes,
-            "streamed compose grid stages its actual writer"
-        );
-        assert_eq!(queue.counts().direct_writes, before.direct_writes);
-        queue.submit([encoder.finish()]);
-        queue.assert_empty("streamed compose frame exit");
-        if expect_rows {
-            assert_eq!(queue.counts().batches, before.batches + 1);
-        }
-    }
-
-    /// The mask [`Self::compose_frame`] composes under.
-    fn compose_mask(&self) -> LightTermMask {
-        let mut mask = LightTermMask::ALL;
-        if self.state.direct_compose_required {
-            mask.set_enabled(LightTermMask::SPECULAR, false);
-        }
-        mask
-    }
-
-    /// Plan one frame's compose under `mask` and record both dispatches, the
-    /// indirect one first, as a frame does: what each came to. `gated` samples
-    /// every row, and otherwise the frame's gates pass none. `whole` composes
-    /// every resident row, changed or not.
-    fn record_compose(
-        &mut self,
-        device: &GpuDevice,
-        queue: &UploadQueue,
-        encoder: &mut wgpu::CommandEncoder,
-        mask: LightTermMask,
-        gated: bool,
-        whole: bool,
-    ) -> [Result<(), ShResidencyDrainError>; 2] {
-        use crate::render::animated_direct_sh_compose::AnimatedDirectShDebugOverride;
-        use crate::render::direct_sh_compose::DirectShDebugOverride;
-        use crate::render::{ShSampleRegion, ShSampleRegionSets};
-        use postretro_visibility::VisibleCells;
-        let mut promotion = DirectShDebugOverride::default();
-        let mut animated = AnimatedDirectShDebugOverride::default();
-        if self.state.direct_compose_required {
-            promotion = DirectShDebugOverride {
-                enabled: true,
-                selection_index: 0,
-                weight: 0.25,
-            };
-            animated = AnimatedDirectShDebugOverride {
-                enabled: true,
-                light_index: 0,
-            };
-        }
-        let regions = [ShSampleRegion::new(
-            glam::Vec3::ZERO,
-            glam::Vec3::splat(8.0),
-        )];
-        let region_sets = if gated {
-            ShSampleRegionSets {
-                visible_cells: &VisibleCells::DrawAll,
-                fog_cells: &[],
-                movers: &regions,
-            }
-        } else {
-            ShSampleRegionSets {
-                visible_cells: &VisibleCells::Culled(Vec::new()),
-                fog_cells: &[],
-                movers: &[],
-            }
-        };
-        self.state
-            .prepare_compose_frame(
-                region_sets,
-                None,
-                false,
-                false,
-                true,
-                whole,
-                false,
-                animated.active(),
-                mask,
-                promotion,
-                animated,
-                &[],
-                &[],
-                &[],
-            )
-            .expect("real streamed compose plan");
-        // Bytes 88..92 are `FrameUniforms::light_term_mask` (`build_uniform_data`).
-        let mut uniform_bytes = [0u8; postretro_render_cpu::frame_uniforms::UNIFORM_SIZE];
-        uniform_bytes[88..92].copy_from_slice(&mask.bits().to_ne_bytes());
-        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("streamed compose inventory uniforms"),
-            contents: &uniform_bytes,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let binding = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("streamed compose inventory binding"),
-            layout: &self.uniforms,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform.as_entire_binding(),
-            }],
-        });
-        let indirect = self
-            .state
-            .dispatch_indirect_compose(queue, encoder, &binding, false, mask, None);
-        let direct = self.state.dispatch_direct_compose(
-            queue,
-            encoder,
-            &binding,
-            true,
-            mask,
-            promotion,
-            animated,
-            &[],
-            None,
-            None,
-        );
-        [indirect, direct]
-    }
-
     pub(crate) fn growth_events(&self) -> u64 {
         self.state.gpu.as_ref().unwrap().growth.events
     }
@@ -604,6 +495,9 @@ mod depth_tile_texel_tests;
 mod direct_split_tests;
 #[path = "eviction_equivalence_tests.rs"]
 mod eviction_equivalence_tests;
+#[path = "fixture_compose.rs"]
+mod fixture_compose;
+use fixture_compose::{FrameLight, FrameRows};
 #[path = "first_compose_tests.rs"]
 mod first_compose_tests;
 #[path = "first_generation_tests.rs"]

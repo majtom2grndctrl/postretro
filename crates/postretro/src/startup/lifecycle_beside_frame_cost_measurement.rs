@@ -549,12 +549,9 @@ impl Rig {
             self.frames(Phase::CatchUp, STILL_FRAMES);
         }
         let mut times = Vec::new();
-        let commit = |app: &mut App| times = commit_by_stage(app, !no_sprites);
-        if drawn_before {
-            self.recompose_with(Phase::Commit, commit);
-        } else {
-            self.frame(Phase::Commit, commit);
-        }
+        self.frame(Phase::Commit, |app| {
+            times = commit_by_stage(app, !no_sprites);
+        });
         print_commit_stages(&times);
         println!("{}", self.app.level_timings.summary());
         self.frames_to_first_tick();

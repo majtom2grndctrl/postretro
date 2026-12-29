@@ -525,7 +525,11 @@ pub(in crate::render) fn build_level_set_core(
         sh_volume_resources: sh.sh_volume_resources,
         sh_residency_report: compose.sh_residency_report,
         lightmap_residency_report: lightmap.lightmap_residency_report,
-        sh_streaming: sh.sh_streaming,
+        sh_streaming: sh.sh_streaming.map(|mut streaming| {
+            streaming.hold_compose();
+            streaming
+        }),
+        held_light: None,
         sdf_atlas_resources: compose.sdf_atlas_resources,
         lightmap_mode: compose.lightmap_mode,
         #[cfg(feature = "dev-tools")]

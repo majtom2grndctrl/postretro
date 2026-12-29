@@ -7,7 +7,7 @@
 //! change), or when staleness was carried forward across a membership change.
 //! Planning therefore touches only gated, pending, and membership-changed rows.
 
-use super::compose_plan::{ComposePass, ComposePassPlan, PassMembership};
+use super::compose_plan::{ComposePass, ComposePassPlan, PassMembership, PlanScope};
 
 const RESIDENT: u8 = 1 << 0;
 const MEMBER_0: u8 = 1 << 1;
@@ -261,6 +261,18 @@ impl PassStaleness {
         self.member_epochs = [0; 2];
     }
 
+    /// Planned work for a resident row, not yet committed.
+    pub(super) fn is_pending(&self, row: u32) -> bool {
+        self.flags
+            .get(row as usize)
+            .is_some_and(|flags| flags & (PENDING | RESIDENT) == PENDING | RESIDENT)
+    }
+
+    pub(super) fn pending_rows(&self) -> impl Iterator<Item = u32> + '_ {
+        let rows = self.pending_rows.iter().copied();
+        rows.filter(|&row| self.is_pending(row))
+    }
+
     pub(super) fn is_stale(&self, row: u32) -> bool {
         let index = row as usize;
         let Some(&flags) = self.flags.get(index) else {
@@ -281,30 +293,42 @@ impl PassStaleness {
     pub(super) fn plan_into(
         &mut self,
         pass: ComposePass,
-        gated: &[u32],
-        force_full_resident: bool,
+        scope: PlanScope<'_>,
         plan: &mut ComposePassPlan,
     ) {
-        plan.reset(pass, self.generation, self.full_repair_pending);
+        let PlanScope {
+            gated,
+            force_full_resident,
+            deferred,
+            pending_only,
+        } = scope;
+        let taken = |row: u32| deferred.is_none_or(|rows| !rows.contains(&row));
+        let full_repair = self.full_repair_pending && !pending_only;
+        plan.reset(pass, self.generation, full_repair);
         #[cfg(test)]
         {
             self.visited += self.pending_rows.len();
         }
         plan.rows.extend(
-            self.pending_rows.iter().copied().filter(|&row| {
-                self.flags[row as usize] & (PENDING | RESIDENT) == PENDING | RESIDENT
-            }),
+            self.pending_rows
+                .iter()
+                .copied()
+                .filter(|&row| self.is_pending(row) && taken(row)),
         );
-        if force_full_resident || self.full_repair_pending {
+        if pending_only {
+            // Every other row waits for a frame that samples it.
+        } else if force_full_resident || full_repair {
             // Intentionally full: exactness bypass and control-change repair.
             #[cfg(test)]
             {
                 self.visited += self.flags.len();
             }
             let planned = plan.rows.len();
-            plan.rows
-                .extend((0..self.flags.len() as u32).filter(|&row| self.is_stale(row)));
-            // No stale row means the repair is already complete. The renderer
+            plan.rows.extend(
+                (0..self.flags.len() as u32).filter(|&row| self.is_stale(row) && taken(row)),
+            );
+            // No stale row means the repair is already complete, for a
+            // deferred row is pending and composes as such. The renderer
             // never commits an empty plan, so waiting for commit would rescan
             // the whole row space every frame. Rows that become resident later
             // start current against the control change.
@@ -316,8 +340,12 @@ impl PassStaleness {
             {
                 self.visited += gated.len();
             }
-            plan.rows
-                .extend(gated.iter().copied().filter(|&row| self.is_stale(row)));
+            plan.rows.extend(
+                gated
+                    .iter()
+                    .copied()
+                    .filter(|&row| self.is_stale(row) && taken(row)),
+            );
         }
         plan.rows.sort_unstable();
         plan.rows.dedup();

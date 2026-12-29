@@ -147,9 +147,17 @@ impl Renderer {
             full.fluid_surface.set_planar_app_candidate(candidate);
         }
         level.lane_rank.set_running(true);
+        // Its rows go on as the held frames left them.
+        level.held_light = None;
+        if let Some(streaming) = level.sh_streaming.as_mut() {
+            streaming.enter_play();
+        }
         let kept = match (full.level.replace(level), previous) {
             (Some(mut replaced), PreviousLevelSet::KeepResident) => {
                 replaced.lane_rank.set_running(false);
+                if let Some(streaming) = replaced.sh_streaming.as_mut() {
+                    streaming.hold_compose();
+                }
                 replaced.fluid_targets = replaced_fluid;
                 replaced.mirror_targets = replaced_mirror;
                 // Only the published set holds glossy targets; this one

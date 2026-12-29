@@ -150,10 +150,7 @@ pub(super) fn render_and_present(
             acquire,
         );
     }
-    let withdrawn = session
-        .streaming
-        .withdraw_sampled_sh(&rendered.sh_withdrawn);
-    let present_handle = rendered.frame.and_then(|frame| withdrawn.map(|()| frame))?;
+    let present_handle = rendered.frame?;
     let presented = present_handle.is_some();
     #[cfg(feature = "dev-tools")]
     app.playback.note_presented(presented);

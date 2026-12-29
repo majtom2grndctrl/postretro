@@ -364,6 +364,8 @@ mod tests {
             effective_animated_weights: &animated_weights,
             mover_changes: &[],
             mover_rows: &crate::render::mover_channel::NO_MOVER_ROWS,
+            deferred: None,
+            pending_only: false,
             controls,
         };
         planner.plan_frame(initial);
@@ -380,6 +382,8 @@ mod tests {
             effective_animated_weights: &animated_weights,
             mover_changes: &[],
             mover_rows: &crate::render::mover_channel::NO_MOVER_ROWS,
+            deferred: None,
+            pending_only: false,
             controls,
         });
         assert_eq!(plan.static_direct.rows(), &[2]);

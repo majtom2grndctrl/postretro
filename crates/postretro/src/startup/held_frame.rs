@@ -43,6 +43,7 @@ impl CheckedLevelBundle {
             level: &self.world,
             view: StreamingView::of(view.planar(), visible),
             settling: true,
+            movers: view.mover_travel(),
         })
     }
 }

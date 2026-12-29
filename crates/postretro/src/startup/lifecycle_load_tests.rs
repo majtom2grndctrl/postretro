@@ -725,6 +725,7 @@ fn an_sh_drain_on_a_gone_set_gives_its_clusters_back() {
                         mirror_is_optional: false,
                     },
                     settling: true,
+                    movers: &[],
                 }],
             )
             .expect("the streaming step runs");
@@ -815,6 +816,7 @@ fn skipped_level_frame(app: &mut App) {
                     mirror_is_optional: false,
                 },
                 settling: false,
+                movers: &[],
             }],
         )
         .expect("the in-play streaming step runs");

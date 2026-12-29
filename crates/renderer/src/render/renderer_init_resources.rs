@@ -419,6 +419,9 @@ pub(crate) struct UniformBindGroups {
     pub uniform_buffer: GpuBuffer,
     pub uniform_bind_group_layout: wgpu::BindGroupLayout,
     pub uniform_bind_group: wgpu::BindGroup,
+    /// Group 0 for a held level's SH compose (`renderer_held_compose.rs`).
+    pub held_compose_uniform_buffer: GpuBuffer,
+    pub held_compose_uniform_bind_group: wgpu::BindGroup,
     pub texture_bind_group_layout: wgpu::BindGroupLayout,
     pub lighting_bind_group_layout: wgpu::BindGroupLayout,
 }
@@ -447,6 +450,19 @@ pub(crate) fn build_uniform_bind_groups(
             resource: uniform_buffer.as_entire_binding(),
         }],
     });
+    let held_compose_uniform_buffer = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("Held Compose Uniform Buffer"),
+        contents: uniform_data,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+    });
+    let held_compose_uniform_bind_group = device.new_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("Held Compose Uniform Bind Group"),
+        layout: &uniform_bind_group_layout,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: held_compose_uniform_buffer.as_entire_binding(),
+        }],
+    });
 
     // Group 1: 0=diffuse(sRGB), 1=emissive(sRGB), 2=specular(R8), 3=material uniform,
     //          4=normal(Rgba8Unorm, NOT sRGB; n = sample.rgb*2-1),
@@ -468,6 +484,8 @@ pub(crate) fn build_uniform_bind_groups(
         uniform_buffer,
         uniform_bind_group_layout,
         uniform_bind_group,
+        held_compose_uniform_buffer,
+        held_compose_uniform_bind_group,
         texture_bind_group_layout,
         lighting_bind_group_layout,
     }

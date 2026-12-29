@@ -33,6 +33,7 @@ mod travel_closet_tests;
 mod travel_tests;
 pub(crate) use spawn_state::SpawnStateMovers;
 use spawn_state::spawn_transform;
+pub(crate) use travel::spawn_travel;
 
 /// Find a mover's entity by its level-stable mover id.
 pub(crate) fn mover_entity(registry: &EntityRegistry, mover_id: u32) -> Option<EntityId> {

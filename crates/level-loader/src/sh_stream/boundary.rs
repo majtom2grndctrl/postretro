@@ -104,11 +104,6 @@ pub struct ShDrainBatch {
     /// renderer knows what each one frees, so it walks as far as its real
     /// shortfall takes it.
     pub victims: Vec<u32>,
-    /// Settle-set targets placed or installed and not yet sampleable, sorted.
-    /// No frame composes an unpublished set, so there the renderer promotes
-    /// these once installed, and the first frame that draws the set composes
-    /// their rows first. It reads none of them for the published set.
-    pub settle: Vec<u32>,
     /// What the drain may spend and land.
     pub bounds: DrainBounds<ShLeft>,
     /// A mandatory cluster has waited on the write stream past the
@@ -172,7 +167,6 @@ impl ShDrainBatch {
         // be unique and in range, but not numerically sorted.
         validate_unique_cluster_ids(&self.evictions, cluster_count, "evictions")?;
         validate_sorted_cluster_ids(&self.mandatory, cluster_count, "mandatory")?;
-        validate_sorted_cluster_ids(&self.settle, cluster_count, "settle")?;
         validate_unique_cluster_ids(&self.victims, cluster_count, "victims")?;
         if !self.victims.is_empty() && self.mandatory.is_empty() {
             return Err(stream_error("victims name no mandatory work to admit"));
@@ -221,8 +215,7 @@ pub struct ShDrainOutcome {
     /// Installed clusters whose promotion landed this drain: sampleable from
     /// it, and from no earlier drain. The renderer names each once per
     /// promotion, no earlier than one drain after the compose that covered
-    /// its install, or, on an unpublished set, after `ShDrainBatch::settle`
-    /// asked for it.
+    /// its install.
     pub sampleable: Vec<u32>,
     pub dropped: Vec<u32>,
     /// Device-limit refusals release their payload and fail only this cluster.
@@ -279,6 +272,10 @@ pub struct ShDrainOutcome {
     /// returns in `waiting` meanwhile. A level's first generation, its pool
     /// created clean at load, never clears.
     pub clearing: bool,
+    /// On a set no frame draws yet: rows that sampleable clusters name
+    /// changed, and the held frame's compose has yet to cover them all. A
+    /// frame that drew the set now would compose them first.
+    pub compose_behind: bool,
     /// Every family's capacity is the whole map and nothing has ever left any
     /// pool, so first-fit has left no hole and nothing need leave now. A fact
     /// of this drain, not a latch: a level reaching the cap any other way

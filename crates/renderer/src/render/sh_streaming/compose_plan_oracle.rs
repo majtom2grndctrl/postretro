@@ -491,6 +491,8 @@ mod tests {
                     effective_animated_weights: &self.animated_weights,
                     mover_changes: &[],
                     mover_rows: &crate::render::mover_channel::NO_MOVER_ROWS,
+                    deferred: None,
+                    pending_only: false,
                     controls: self.controls,
                 },
                 &mut self.plan,
@@ -965,6 +967,8 @@ mod tests {
             effective_animated_weights: animated_weights,
             mover_changes: &[],
             mover_rows: &crate::render::mover_channel::NO_MOVER_ROWS,
+            deferred: None,
+            pending_only: false,
             controls: controls(),
         }
     }

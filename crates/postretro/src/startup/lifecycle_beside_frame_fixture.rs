@@ -3,6 +3,7 @@
 //! See: context/lib/testing_guide.md
 
 use super::*;
+use crate::runtime_movers::spawn_travel;
 
 /// What one Running frame did.
 pub(in crate::startup::lifecycle) struct RunningFrame {
@@ -99,7 +100,7 @@ pub(super) fn running_frame_mirrored(
         cpu: &cpu,
     };
     let mirror_is_optional = app.seam_pools.at_window_size();
-    let level_frame = |set, level, cells, drawn, settling| LevelFrame {
+    let level_frame = |set, level, cells, drawn, settling, movers| LevelFrame {
         set,
         level,
         view: StreamingView {
@@ -114,12 +115,22 @@ pub(super) fn running_frame_mirrored(
             mirror_is_optional: mirror_is_optional && !settling,
         },
         settling,
+        movers,
     };
-    let mut levels = vec![level_frame(set, world, cells, drawn, false)];
+    let spawned;
+    let mut levels = vec![level_frame(set, world, cells, drawn, false, &[][..])];
     if let Some(cells) = beside {
         let bundle = app.level_loads.held_bundle().expect("a held bundle");
         let set = bundle.set.expect("the held bundle's set is resident");
-        levels.push(level_frame(set, &bundle.world, cells, cells, true));
+        spawned = spawn_travel(bundle.collision.spawn_state.components(), &bundle.world);
+        levels.push(level_frame(
+            set,
+            &bundle.world,
+            cells,
+            cells,
+            true,
+            &spawned[..],
+        ));
     }
     let streaming = session
         .streaming
@@ -168,10 +179,6 @@ pub(super) fn running_frame_mirrored(
         crate::render::FrameScene::World(&Default::default()),
         crate::render::FirstPersonPass::Omit,
     );
-    session
-        .streaming
-        .withdraw_sampled_sh(&result.sh_withdrawn)
-        .expect("the controller takes back what the frame withdrew");
     let composed = result.compose_submitted;
     let pixels = result.frame.expect("the frame records");
     let hash = pixels.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {

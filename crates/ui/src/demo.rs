@@ -461,10 +461,10 @@ mod tests {
             ("accessibility.reduceMotionFollowsSystem", true),
         ]);
         assert!(
-            following.iter().any(|t| t == "SYSTEM (ON)"),
+            following.iter().any(|t| t == "System (on)"),
             "{following:?}"
         );
-        assert!(!following.iter().any(|t| t == "SYSTEM (OFF)"));
+        assert!(!following.iter().any(|t| t == "System (off)"));
 
         let player_set = visible_panel_texts(&[
             ("accessibility.reduceMotion", true),
@@ -474,6 +474,6 @@ mod tests {
             !player_set.iter().any(|t| t.starts_with("SYSTEM")),
             "{player_set:?}"
         );
-        assert!(player_set.iter().any(|t| t == "ON"));
+        assert!(player_set.iter().any(|t| t == "On"));
     }
 }

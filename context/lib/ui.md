@@ -151,6 +151,10 @@ The production frontend menu is a capturing modal named by `ModManifest.frontend
 
 The production pause menu is a capturing modal registered as `pauseMenu`. The mod-authored SDK tree is the normal production entry; the engine keeps a minimal fallback under the same name so Escape / Start still open and close a menu when no mod tree is registered. `nav.menu` opens `pauseMenu` only when the modal stack is empty, closes it when it is active, and is ignored while another modal is active. `nav.cancel` closes an active `pauseMenu` and pops a submenu pushed above it, so a submenu opened from the pause menu returns to it, as a frontend submenu returns to the title root; a modal with neither beneath owns its own cancel policy. The pause menu is not a true simulation pause: while it is active, UI capture suppresses player controls and releases the cursor, but game simulation, animation clocks, particles, audio, and UI time continue unless a separate true-pause system is added.
 
+The dev frontend and HUD use sentence case for titles, actions, settings and
+routine status labels. The title wordmark, keycaps, acronyms and urgent combat
+cues such as `BLEED OUT` use caps.
+
 ### 4.1 Engine panels
 
 **Screen ownership.** Every engine panel and dialog owns the screen: the accessibility panel, the display-mode confirm, the controls panel, its capture prompt and its dialog. Pushed by name or as a built descriptor, each hides the pushed layers beneath it as a `hideBelow` registration does, so a mod menu's way back never shows under the panel's own. The reserved names are the set (`ENGINE_PANEL_NAMES`), so a mod cannot opt one out, and closing the panel shows what it covered.

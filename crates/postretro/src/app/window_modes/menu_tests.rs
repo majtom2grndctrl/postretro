@@ -216,7 +216,7 @@ fn assert_apply(app: &mut App, suffix: &str, enabled: bool) {
         drawn
             .texts
             .iter()
-            .find(|text| text.content == "APPLY RESOLUTION")
+            .find(|text| text.content == "Apply resolution")
             .unwrap()
             .color[3],
         if enabled { 255 } else { 204 }
@@ -397,13 +397,13 @@ fn shipped_menu_activations_drive_policy_bridge_bindings_and_saved_choice() {
     update_options(&mut app, &mut backend, 0.3, now);
     let drawn = draw_data(&mut app);
     for content in [
-        "DISPLAY MODE",
+        "Display mode",
         "<",
         "1280x",
         "720",
         " @ 60 Hz",
         ">",
-        "APPLY RESOLUTION",
+        "Apply resolution",
     ] {
         let text = drawn
             .texts

@@ -18,7 +18,7 @@
     "children": [
       {
         "kind": "text",
-        "content": "KEEP THIS DISPLAY MODE?",
+        "content": "Keep this display mode?",
         "fontSize": 24,
         "color": "ok",
         "font": "mono"
@@ -42,13 +42,13 @@
           {
             "kind": "button",
             "id": "displayModeRevert",
-            "label": "REVERT",
+            "label": "Revert",
             "onPress": "ui.displayMode.revert"
           },
           {
             "kind": "button",
             "id": "displayModeKeep",
-            "label": "KEEP",
+            "label": "Keep",
             "onPress": "ui.displayMode.keep"
           }
         ]

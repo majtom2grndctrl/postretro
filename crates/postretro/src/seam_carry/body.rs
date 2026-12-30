@@ -1,5 +1,5 @@
 //! The local player's body past a swap: its movement's timers and counts go on, and
-//! one that was dead or down keeps none of them.
+//! what it is drawn doing. One that was dead or down keeps none of them.
 
 use postretro_collision::EnvironmentView;
 use postretro_entities::components::defense_layers::DefenseLayersComponent;
@@ -10,8 +10,10 @@ use postretro_entities::{EntityId, EntityRegistry, Transform};
 use postretro_foundation::{PlayerMovementComponent, SeamlessMapping, UNDECLARED_LIFE_STATE};
 use postretro_physics::movement::swap_carry::{carry_through_swap, immersion_at};
 
-use super::SwapCarry;
+use super::animation::CarriedAnimation;
+use super::{SwapCarry, give};
 use crate::App;
+use crate::scripting_systems::mesh_anim::MeshClipTables;
 
 /// A pawn's body as it was in the level left.
 #[derive(Debug, Clone)]
@@ -19,6 +21,8 @@ pub(super) struct CarriedBody {
     movement: PlayerMovementComponent,
     /// When its defense layers were last hit, which their recharge waits from.
     last_hit_tick: Option<u64>,
+    /// `None` for a class with no animated model.
+    animation: Option<CarriedAnimation>,
     /// How the level entered lies from the one left.
     mapping: Option<SeamlessMapping>,
 }
@@ -33,6 +37,7 @@ impl CarriedBody {
                 .ok()?
                 .clone(),
             last_hit_tick: layers.and_then(|layers| layers.last_hit_tick),
+            animation: CarriedAnimation::of(registry, pawn),
             mapping,
         })
     }
@@ -44,13 +49,17 @@ impl CarriedBody {
         at_seam: bool,
         registry: &mut EntityRegistry,
         environment: EnvironmentView<'_>,
+        tables: &MeshClipTables,
     ) {
+        if let Some(animation) = &self.animation {
+            animation.hand_to(heir, registry, tables);
+        }
         if let Ok(mut layers) = registry
             .get_component::<DefenseLayersComponent>(heir)
             .cloned()
         {
             layers.last_hit_tick = self.last_hit_tick;
-            let _ = registry.set_component(heir, layers);
+            give(registry, heir, layers);
         }
         let Ok(mut movement) = registry
             .get_component::<PlayerMovementComponent>(heir)
@@ -64,9 +73,9 @@ impl CarriedBody {
             && let Ok(transform) = registry.get_component::<Transform>(heir)
         {
             let immersion = immersion_at(&movement, environment, transform.position);
-            let _ = registry.set_component(heir, immersion);
+            give(registry, heir, immersion);
         }
-        let _ = registry.set_component(heir, movement);
+        give(registry, heir, movement);
     }
 }
 
@@ -137,7 +146,8 @@ impl App {
         );
         let mut registry = ctx.registry.borrow_mut();
         if let Some(heir) = registry.local_player_pawn() {
-            body.hand_to(heir, at_seam, &mut registry, environment);
+            let tables = &session.mesh_clip_tables;
+            body.hand_to(heir, at_seam, &mut registry, environment, tables);
         }
     }
 }

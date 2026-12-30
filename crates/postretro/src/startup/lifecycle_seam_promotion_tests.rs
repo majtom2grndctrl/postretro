@@ -10,12 +10,14 @@ use postretro_level_loader::{HandOut, LevelWorld, LightType, MapLight};
 use postretro_render_data::cone_frustum::Aabb;
 use postretro_render_data::influence::LightInfluence;
 
+use super::super::super::super::super::seam_test_fixtures::trigger_tick;
 use super::level::middle_of;
 use super::prefetch::settled;
 use super::walk::lit;
 use super::*;
 use crate::frame_loop::offscreen_frame::{DrawInstead, OffscreenFrame};
 use crate::level_load::model_tests::record;
+use crate::seam_transition::Holder;
 use crate::spawn_pose::tests::movement_descriptor;
 use crate::startup::lifecycle::lifecycle_commit_tests::MODEL;
 
@@ -50,6 +52,12 @@ fn placements() -> Vec<MapEntityRecord> {
         standing("prop_mesh", Vec3::new(middle_of(6), 0.5, 2.0)),
         standing("player_spawn", START),
     ]
+}
+
+/// The level left: its props alone.
+fn with_props(world: &mut LevelWorld) {
+    lit(world);
+    world.map_entities = placements();
 }
 
 /// The level entered: a door stands in its seam's cell.
@@ -158,10 +166,7 @@ fn near(left: &Aabb, right: &Aabb) -> bool {
 #[test]
 fn a_held_level_is_lit_for_the_lights_its_first_frame_promotes() {
     let test = "a_held_level_is_lit_for_the_lights_its_first_frame_promotes";
-    let left = placed(left_case_at(REGION), |world| {
-        lit(world);
-        world.map_entities = placements();
-    });
+    let left = placed(left_case_at(REGION), with_props);
     let entered = placed(entered_case(SEAM), with_a_door);
     let in_the_seam = Vec3::new(middle_of(REGION), 1.0, 0.5) + OFF_MIDDLE;
     let clear_of_it = Vec3::new(middle_of(OUTSIDE), 1.0, 0.5);
@@ -242,4 +247,49 @@ fn a_held_level_is_lit_for_the_lights_its_first_frame_promotes() {
         assert_eq!(renderer.promoted_static_lights(held), first);
         frame.close(app);
     }
+}
+
+// No frame comes between the tick that takes a player into the seam and the
+// answer for them, which must count the rows their lights change.
+#[test]
+fn a_seam_stepped_into_answers_for_its_players_lights_and_a_loading_screen_forgets_them() {
+    let test =
+        "a_seam_stepped_into_answers_for_its_players_lights_and_a_loading_screen_forgets_them";
+    let left = placed(left_case_at(REGION), with_props);
+    let entered = placed(entered_case(SEAM), with_a_door);
+    let Some(mut walk) = Walk::start(test, &left, OUTSIDE) else {
+        return;
+    };
+    a_player_with_a_body(&mut walk.pair.app);
+    let clear_of_it = Vec3::new(middle_of(OUTSIDE), 1.0, 0.5);
+    stand(&mut walk.pair.app, Seat(0), clear_of_it);
+    walk.pair.play_toward(&entered);
+    walk.look_from(REGION);
+    walk.until("the next level settled", settled);
+    let held = walk.beside().expect("a held level");
+    let promoted = |app: &App| {
+        let renderer = app.renderer.as_ref().unwrap();
+        renderer.promoted_static_lights(held)
+    };
+    assert_eq!(promoted(&walk.pair.app), [], "they only walk up to it");
+
+    walk.stand_host(Vec3::new(middle_of(REGION), 1.0, 0.5) + OFF_MIDDLE);
+    let app = &mut walk.pair.app;
+    trigger_tick(app);
+    let _ = app.evaluate_seams(Instant::now());
+    assert!(promoted(app).len() > 4, "{:?}", promoted(app));
+    let composed = app
+        .renderer
+        .as_ref()
+        .unwrap()
+        .held_promotions_composed(held);
+    let holders = app.seam_transition.wait_holders();
+    assert_eq!(holders.contains(&Holder::NotReady), !composed);
+
+    app.seam_transition.clear_crossing();
+    let generation = app.level_loads.active_generation();
+    app.request_seam_change(0, generation);
+    app.drain_level_requests();
+    assert_eq!(app.boot_state, BootState::Loading);
+    assert_eq!(promoted(app), []);
 }

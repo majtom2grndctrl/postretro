@@ -1,12 +1,12 @@
 //! Two warnings on a seamless seam that could never swap: one no place in which
-//! is hidden from the rest of the map with its doors closed, and one a door of
-//! which cannot start the level closed. The engine reads the same walk
-//! (`postretro_visibility::blind`) from each player's eye at play time.
+//! is hidden from the rest of the map with its doors closed, and one that is
+//! hidden only by a door that cannot start the level closed. The engine reads
+//! the same walk (`postretro_visibility::blind`) from each player's eye at play
+//! time.
 //! See: context/lib/build_pipeline.md §PRL section IDs (Seam compile checks)
 
 use glam::{DVec3, Vec3};
 use postretro_level_format::cells::CellsSection;
-use postretro_level_format::environment_volumes::EnvironmentBrush;
 use postretro_level_format::kinematic_geometry::{
     KinematicGeometrySection, KinematicMoverRecord, holds_shut_from_start,
 };
@@ -20,13 +20,10 @@ use crate::map_format::MapFormat;
 use crate::partition::BspTree;
 use crate::seam_windows::SeamWindowCells;
 
-/// Metres between tried eyes across a brush, until [`MAX_EYES_ACROSS`] of them
-/// would not span it.
-const EYE_SPACING_METERS: f32 = 1.0;
-const MIN_EYES_ACROSS: usize = 3;
-const MAX_EYES_ACROSS: usize = 16;
-/// Eyes tried from a brush's floor to its top.
-const EYES_UP: usize = 3;
+mod eyes;
+
+use eyes::player_eyes;
+
 /// Openings one warning lists.
 const MAX_OPENINGS_LISTED: usize = 4;
 
@@ -43,26 +40,31 @@ pub(crate) struct SeamSightInputs<'a> {
 /// Why the engine would never swap at a seam, or never into this map.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum SeamSightFault {
-    /// No eye tried inside the seam is blind with every sealing mover closed.
+    /// No eye tried at the seam is blind with every sealing mover closed.
     NeverBlind {
         eyes: usize,
-        /// The eye that sees out through the fewest openings, engine metres.
+        /// The eye in the seam's cells that sees out through the fewest
+        /// openings, engine metres.
         best_eye: Vec3,
         /// The openings it sees out through, as portal ids; empty when its walk
         /// gave no answer.
         openings: Vec<u32>,
     },
-    /// A mover that closes an opening of the seam moves from the level's start.
-    MovesAtStart { mover: usize },
-    /// A mover that closes an opening of the seam has one waypoint, so it only
-    /// turns in place and the engine never counts it closed.
-    OneWaypoint { mover: usize },
+    /// Every eye tried is outside the seam's cells, as over a low brush.
+    EyesOutside { eyes: usize, eye: Vec3 },
+    /// A mover that must be shut for the seam to be blind moves from the level's
+    /// start. `inner` when it stands between two of the seam's cells, and not at
+    /// an opening out of them.
+    MovesAtStart { mover: usize, inner: bool },
+    /// Such a mover has one waypoint, so it only turns in place and the engine
+    /// never counts it closed.
+    OneWaypoint { mover: usize, inner: bool },
 }
 
 /// Every fault of every seamless seam, with its record's index in id 61.
 ///
 /// The two rules do not overlap: the first takes every sealing mover for
-/// closed, and the second names each that cannot be.
+/// closed, and the second names each that cannot be and must.
 pub(crate) fn check(inputs: &SeamSightInputs<'_>) -> anyhow::Result<Vec<(u32, SeamSightFault)>> {
     if inputs.windows.is_empty() {
         return Ok(Vec::new());
@@ -83,27 +85,56 @@ fn check_world(inputs: &SeamSightInputs<'_>, world: &LevelWorld) -> Vec<(u32, Se
     let mut faults = Vec::new();
     for window in inputs.windows {
         let brushes = &inputs.seams.seams[window.seam_index as usize].brushes;
+        let view = SeamView {
+            seam: &window.seam,
+            eyes: player_eyes(brushes, &window.seam, world),
+            portals: inputs.portals,
+            world,
+        };
         let mut add = |fault| faults.push((window.seam_index, fault));
-        if let Some(fault) = never_blind(brushes, &window.seam, inputs.portals, world, &closed) {
-            add(fault);
+        let hidden = view.can_be_blind(&closed);
+        if !hidden {
+            add(view.never_blind(&closed));
         }
+        // What is shut from the start, once each mover named below is too.
+        let mut shut = closed_at_start.clone();
         for (index, mover) in movers.iter().enumerate() {
             // An opening another mover holds shut needs nothing of this one.
             let alone_closes_an_opening = mover.sealed_portal_ids.iter().any(|&portal| {
                 !closed_at_start[portal as usize]
                     && leads_out(&inputs.portals.portals[portal as usize], &window.seam)
             });
-            if !alone_closes_an_opening {
-                continue;
+            if alone_closes_an_opening && let Some(fault) = cannot_start_closed(index, mover, false)
+            {
+                add(fault);
+                for &portal in &mover.sealed_portal_ids {
+                    shut[portal as usize] = true;
+                }
             }
-            if mover.nodes.len() < 2 {
-                add(SeamSightFault::OneWaypoint { mover: index });
-            } else if mover.start_on_spawn {
-                add(SeamSightFault::MovesAtStart { mover: index });
-            }
+        }
+        if hidden && !view.can_be_blind(&shut) {
+            view.movers_that_hide(movers, &shut)
+                .into_iter()
+                .filter_map(|index| cannot_start_closed(index, &movers[index], true))
+                .for_each(add);
         }
     }
     faults
+}
+
+/// The fault of a mover that a level cannot start with shut, or `None`.
+fn cannot_start_closed(
+    mover: usize,
+    record: &KinematicMoverRecord,
+    inner: bool,
+) -> Option<SeamSightFault> {
+    if holds_shut_from_start(record.nodes.len(), record.start_on_spawn) {
+        None
+    } else if record.nodes.len() < 2 {
+        Some(SeamSightFault::OneWaypoint { mover, inner })
+    } else {
+        Some(SeamSightFault::MovesAtStart { mover, inner })
+    }
 }
 
 /// Per portal, whether any of `movers` seals it shut.
@@ -118,85 +149,88 @@ fn sealed_by<'a>(
     sealed
 }
 
-/// The fault of a seam none of whose eyes is blind under door state `closed`,
-/// or `None` as soon as one is. A seam no eye fits in has none: its cells are
-/// too thin to stand in, and nothing was learned.
-fn never_blind(
-    brushes: &[EnvironmentBrush],
-    seam: &[u32],
-    portals: &PortalsSection,
-    world: &LevelWorld,
-    closed: &[bool],
-) -> Option<SeamSightFault> {
-    let mut scratch = PortalWalkScratch::new();
-    let eyes = eyes_inside(brushes, seam, world);
-    if eyes
-        .iter()
-        .any(|&eye| blind(eye, seam, world, closed, &mut scratch) == Blind::Blind)
-    {
-        return None;
-    }
-    // An eye whose walk gave no answer names no opening, so it is the best only
-    // where no other is.
-    let (best_eye, openings) = eyes
-        .iter()
-        .map(|&eye| {
-            let reached = cells_in_all_directions(eye, world, closed, &mut scratch);
-            let openings = reached.map_or_else(
-                |_| Vec::new(),
-                |reached| openings_out(portals, seam, &reached, closed),
-            );
-            (eye, openings)
-        })
-        .min_by_key(|(_, openings)| match openings.len() {
-            0 => usize::MAX,
-            count => count,
-        })?;
-    Some(SeamSightFault::NeverBlind {
-        eyes: eyes.len(),
-        best_eye,
-        openings,
-    })
+/// One seam's cells, and the eyes tried at it.
+struct SeamView<'a> {
+    seam: &'a [u32],
+    eyes: Vec<Vec3>,
+    portals: &'a PortalsSection,
+    world: &'a LevelWorld,
 }
 
-/// Eyes on a grid through each brush, each inside the brush and in a cell of
-/// the seam.
-fn eyes_inside(brushes: &[EnvironmentBrush], seam: &[u32], world: &LevelWorld) -> Vec<Vec3> {
-    let mut eyes = Vec::new();
-    for brush in brushes {
-        let brush_min = Vec3::from(brush.aabb_min);
-        let brush_max = Vec3::from(brush.aabb_max);
-        for &cell in seam {
-            let bounds = &world.cells[cell as usize];
-            let min = bounds.bounds_min.max(brush_min);
-            let size = bounds.bounds_max.min(brush_max) - min;
-            if size.min_element() <= 0.0 {
-                continue;
-            }
-            let across = |length: f32| {
-                ((length / EYE_SPACING_METERS).ceil() as usize)
-                    .clamp(MIN_EYES_ACROSS, MAX_EYES_ACROSS)
-            };
-            let steps = [across(size.x), EYES_UP, across(size.z)];
-            for i in 0..steps[0] * steps[1] * steps[2] {
-                let at = [
-                    i % steps[0],
-                    i / steps[0] % steps[1],
-                    i / (steps[0] * steps[1]),
-                ];
-                let share = |axis: usize| (at[axis] as f32 + 0.5) / steps[axis] as f32;
-                let eye = min + size * Vec3::new(share(0), share(1), share(2));
-                let inside = brush
-                    .planes
-                    .iter()
-                    .all(|plane| Vec3::from(plane.normal).dot(eye) <= plane.distance);
-                if inside && world.locate_cell(eye) == cell as usize {
-                    eyes.push(eye);
-                }
-            }
+impl SeamView<'_> {
+    /// Whether an eye is blind under door state `closed`. A seam no eye fits in
+    /// counts as one that can be: its cells are too thin to stand in, and nothing
+    /// was learned.
+    fn can_be_blind(&self, closed: &[bool]) -> bool {
+        let mut scratch = PortalWalkScratch::new();
+        self.eyes.is_empty()
+            || self
+                .eyes
+                .iter()
+                .any(|&eye| blind(eye, self.seam, self.world, closed, &mut scratch) == Blind::Blind)
+    }
+
+    /// What to say of a seam that cannot be blind under `closed`.
+    fn never_blind(&self, closed: &[bool]) -> SeamSightFault {
+        let mut scratch = PortalWalkScratch::new();
+        let in_seam = |eye: Vec3| holds(self.seam, self.world.locate_cell(eye) as u32);
+        // An eye whose walk gave no answer names no opening, so it is the best
+        // only where no other is.
+        let best = self
+            .eyes
+            .iter()
+            .filter(|&&eye| in_seam(eye))
+            .map(|&eye| {
+                let reached = cells_in_all_directions(eye, self.world, closed, &mut scratch);
+                let openings = reached.map_or_else(
+                    |_| Vec::new(),
+                    |reached| openings_out(self.portals, self.seam, &reached, closed),
+                );
+                (eye, openings)
+            })
+            .min_by_key(|(_, openings)| match openings.len() {
+                0 => usize::MAX,
+                count => count,
+            });
+        let eyes = self.eyes.len();
+        match best {
+            Some((best_eye, openings)) => SeamSightFault::NeverBlind {
+                eyes,
+                best_eye,
+                openings,
+            },
+            None => SeamSightFault::EyesOutside {
+                eyes,
+                eye: self.eyes[0],
+            },
         }
     }
-    eyes
+
+    /// The movers between two of the seam's cells, not shut under `shut`, that
+    /// hide the rest of the map from it: each without which no eye is blind with
+    /// every other mover closed, or all of them where any one would do.
+    fn movers_that_hide(&self, movers: &[KinematicMoverRecord], shut: &[bool]) -> Vec<usize> {
+        let stands_open_inside = |mover: &KinematicMoverRecord| {
+            mover.sealed_portal_ids.iter().any(|&portal| {
+                let record = &self.portals.portals[portal as usize];
+                !shut[portal as usize]
+                    && holds(self.seam, record.front_leaf)
+                    && holds(self.seam, record.back_leaf)
+            })
+        };
+        let open: Vec<usize> = (0..movers.len())
+            .filter(|&index| stands_open_inside(&movers[index]))
+            .collect();
+        let needed: Vec<usize> = open
+            .iter()
+            .copied()
+            .filter(|&index| {
+                let others = movers[..index].iter().chain(&movers[index + 1..]);
+                !self.can_be_blind(&sealed_by(others, self.portals))
+            })
+            .collect();
+        if needed.is_empty() { open } else { needed }
+    }
 }
 
 /// The portals between a cell of `seam` and one outside it, both in `reached`,
@@ -207,7 +241,6 @@ fn openings_out(
     reached: &[u32],
     closed: &[bool],
 ) -> Vec<u32> {
-    let holds = |cell: u32| reached.binary_search(&cell).is_ok();
     portals
         .portals
         .iter()
@@ -215,16 +248,20 @@ fn openings_out(
         .filter(|&(index, portal)| {
             !closed[index]
                 && leads_out(portal, seam)
-                && holds(portal.front_leaf)
-                && holds(portal.back_leaf)
+                && holds(reached, portal.front_leaf)
+                && holds(reached, portal.back_leaf)
         })
         .map(|(index, _)| index as u32)
         .collect()
 }
 
 fn leads_out(portal: &PortalRecord, seam: &[u32]) -> bool {
-    let inside = |cell: u32| seam.binary_search(&cell).is_ok();
-    inside(portal.front_leaf) != inside(portal.back_leaf)
+    holds(seam, portal.front_leaf) != holds(seam, portal.back_leaf)
+}
+
+/// Whether `cells`, ascending, hold `cell`.
+fn holds(cells: &[u32], cell: u32) -> bool {
+    cells.binary_search(&cell).is_ok()
 }
 
 /// Warn once per fault, naming the seam, the mover or the openings, and what to
@@ -250,7 +287,20 @@ fn warning(
         let movers = inputs.movers.map_or(&[][..], |section| &section.movers);
         movers[index].name.as_str()
     };
+    let part = |inner: bool| {
+        if inner {
+            "hides the rest of the map from a player in it"
+        } else {
+            "closes an opening of it"
+        }
+    };
     match fault {
+        // The engine draws such a map whole.
+        SeamSightFault::NeverBlind { .. } if inputs.portals.portals.is_empty() => format!(
+            "[Compiler] Seam `{seam}` can never cross with no loading screen: no space in this \
+             map opens into another, so the game takes a player in the seam to see all of it. \
+             Make the seam a room of its own, with a door that fills each doorway when shut."
+        ),
         SeamSightFault::NeverBlind {
             eyes,
             best_eye,
@@ -284,19 +334,31 @@ fn warning(
                  seam's brushes at doors that do. In map units."
             )
         }
-        SeamSightFault::MovesAtStart { mover: index } => format!(
-            "[Compiler] Seam `{seam}`: kinematic_mover '{}' closes an opening of it but is \
-             already moving when this map begins, so a player who would see that opening cannot \
-             cross into this map here. Set its `start_on_spawn` to 0, and start it from a \
-             trigger.",
-            mover(*index)
+        SeamSightFault::EyesOutside { eyes, eye } => format!(
+            "[Compiler] Seam `{seam}` can never cross with no loading screen: a player who \
+             touches its brushes looks out from outside its space, as at ({}) ({eyes} places \
+             tried). Draw the brushes from the floor to the ceiling. In map units.",
+            map_position(eye.as_dvec3(), format)
         ),
-        SeamSightFault::OneWaypoint { mover: index } => format!(
-            "[Compiler] Seam `{seam}`: kinematic_mover '{}' closes an opening of it but has only \
-             one waypoint, so it never counts as closed, and a player who would see that opening \
-             cannot cross here either way. Give it a second waypoint, or close that opening with \
-             another mover.",
-            mover(*index)
+        SeamSightFault::MovesAtStart {
+            mover: index,
+            inner,
+        } => format!(
+            "[Compiler] Seam `{seam}`: kinematic_mover '{}' {} but is already moving when this \
+             map begins, so a player who would see past the mover cannot cross into this map \
+             here. Set its `start_on_spawn` to 0, and start it from a trigger.",
+            mover(*index),
+            part(*inner)
+        ),
+        SeamSightFault::OneWaypoint {
+            mover: index,
+            inner,
+        } => format!(
+            "[Compiler] Seam `{seam}`: kinematic_mover '{}' {} but has only one waypoint, so it \
+             never counts as closed, and a player who would see past the mover cannot cross here \
+             either way. Give it a second waypoint, or put another mover in its place.",
+            mover(*index),
+            part(*inner)
         ),
     }
 }

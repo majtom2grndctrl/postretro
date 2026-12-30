@@ -218,6 +218,18 @@ fn a_held_frame_composes_waiting_rows_then_those_a_weight_left_stale() {
     );
 }
 
+// Regression: each new weight put the rows just composed at the front again,
+// so the last ones never composed while a light faded.
+#[test]
+fn a_weight_that_moves_every_frame_reaches_every_row_in_turn() {
+    let mut level = composed_unpromoted(5);
+    for turn in 0..10 {
+        let weight = 0.05 * (turn + 1) as f32;
+        let planned = level.held_frame(2, Frame::weighed(weight));
+        assert_eq!(planned, reweighed([turn % 5]));
+    }
+}
+
 /// The light goes off again: its rows change back, once.
 #[test]
 fn a_held_level_is_ready_for_a_swap_once_its_stale_rows_fit_one_frame() {
@@ -304,6 +316,57 @@ fn a_level_published_unsettled_composes_what_is_left_under_the_cap() {
     }
     assert_eq!(frames, 3, "the leftovers take more than one frame");
     assert_eq!(level.frame(Frame::idle()), Planned::default());
+}
+
+// Regression: clusters landing in play waited behind the leftovers, and while
+// one landed each frame the level never got past them.
+#[test]
+fn a_cluster_placed_after_the_publish_composes_in_the_frame_it_lands() {
+    let cap = HELD_ROW_PASSES_BESIDE / PASSES;
+    let left = 2 * cap as u32;
+    let leftovers: Vec<u32> = (0..left).collect();
+    let mut level = held(row_clusters(left + 3), &leftovers);
+    level.state.enter_play();
+    assert_eq!(level.frame(Frame::idle()), Planned::default());
+    for (landed, beside) in (left..).zip([cap, cap, 0]) {
+        level.install(landed);
+        let [indirect, ..] = level.frame(Frame::idle());
+        assert!(indirect.contains(&landed), "{landed}");
+        assert_eq!(indirect.len(), beside + 1, "the leftovers keep to the cap");
+        level.promote();
+        assert!(sampleable(&level).contains(&landed), "{landed}");
+    }
+    assert_eq!(level.state.compose_pace.phase, ComposePhase::Playing);
+}
+
+#[test]
+fn the_leftovers_a_frame_reads_compose_first() {
+    let cap = HELD_ROW_PASSES_BESIDE as u32 / PASSES as u32;
+    let mut level = published_with_rows_left(2 * cap, 0);
+    level.frame(Frame::idle());
+    let read = 2 * cap - 1;
+    let [mut indirect, ..] = level.frame(Frame::idle().gate(&[read]));
+    indirect.sort_unstable();
+    let expected: Vec<u32> = (0..cap - 1).chain([read]).collect();
+    assert_eq!(indirect, expected);
+}
+
+#[test]
+fn a_level_plays_only_once_the_compose_of_its_last_leftover_held() {
+    let mut level = published_with_rows_left(2, 1);
+    level.frame(Frame::idle());
+    for _ in 0..2 {
+        assert_eq!(level.plan(Frame::idle()), in_every_pass(&[1]));
+        level.state.compose_pace.refuse();
+        level.promote();
+        assert_eq!(sampleable(&level), [0]);
+        assert_ne!(level.state.compose_pace.phase, ComposePhase::Playing);
+    }
+    assert_eq!(level.frame(Frame::idle()), in_every_pass(&[1]));
+    level.promote();
+    assert_eq!(sampleable(&level), [0, 1]);
+    assert_eq!(level.frame(Frame::idle()), Planned::default());
+    assert_eq!(level.state.compose_pace.phase, ComposePhase::Playing);
 }
 
 /// P25: only a frame that draws counts as the commit's.

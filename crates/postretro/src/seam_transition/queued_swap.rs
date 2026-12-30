@@ -1,5 +1,6 @@
 //! A swap an evaluation passed, from that evaluation to the next redraw
-//! boundary: it commits the load it names, or its seam takes its players again.
+//! boundary: it commits the load it names, or it is dropped. A touch seam then
+//! goes off again for whoever stands in it; a use seam waits for another press.
 //! See: context/lib/entity_model.md §7e (Seamless crossing)
 
 use super::PrefetchEnd;
@@ -15,6 +16,18 @@ pub(crate) struct QueuedSwap {
 }
 
 impl App {
+    /// Players left the level since the evaluation that queued a swap: with none
+    /// of the others inside its seam, nobody is there to cross.
+    pub(crate) fn drop_a_swap_left_empty(&mut self) {
+        let Some(QueuedSwap { seam, generation }) = self.seam_transition.queued else {
+            return;
+        };
+        if self.viewers_inside(seam).is_empty() {
+            log::info!("[Loader] load {generation} is not swapped to: its seam is empty");
+            self.seam_transition.queued = None;
+        }
+    }
+
     /// Commit the swap the last frame's evaluation queued. At the redraw
     /// boundary, once its requests drained: any of them that changes the level
     /// dropped it. A seam disarmed since still swaps.
@@ -22,11 +35,13 @@ impl App {
         let Some(QueuedSwap { seam, generation }) = self.seam_transition.queued.take() else {
             return;
         };
-        let load = self.level_loads.active().filter(|load| load.is_beside());
-        let stands = load.is_some_and(|load| load.generation == generation)
-            && self.level_loads.held_bundle().is_some();
+        let loads = &self.level_loads;
+        let stands = loads.runs_beside(generation) && loads.held_bundle().is_some();
         let Some(record) = self.seam_stage.record(seam).filter(|_| stands) else {
-            log::info!("[Loader] load {generation} is gone before its swap; its seam asks again");
+            log::info!(
+                "[Loader] load {generation} is gone before its swap; nobody crosses until its \
+                 seam is set off again"
+            );
             self.seam_stage.note_newly_armed(&[seam]);
             return;
         };

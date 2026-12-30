@@ -220,6 +220,10 @@ fn a_region_with_no_way_in_or_no_way_out_says_so() {
     let covers = line(RegionCrossing::FarEnd(30.0));
     assert!(covers.contains("every way to the seam"), "{covers}");
     assert!(covers.contains("2.0 s from the far end"), "{covers}");
+    let past = line(RegionCrossing::PastRegion(30.0));
+    assert!(!past.contains("every way to the seam"), "{past}");
+    assert!(past.contains("straight into the seam"), "{past}");
+    assert!(past.contains("2.0 s from the region's far end"), "{past}");
     let apart = line(RegionCrossing::Apart);
     assert!(apart.contains("no way leads"), "{apart}");
 }

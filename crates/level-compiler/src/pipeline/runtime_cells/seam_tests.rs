@@ -113,11 +113,14 @@ fn a_door_cuts_before_a_seam_does() {
 
 #[test]
 fn the_collapse_keeps_a_seams_cut_though_both_sides_see_each_other() {
-    let verdicts = |end: f64| {
-        let cells = with_seam(hall(), "seamless", ([0.0; 3], [end, 640.0, 128.0]));
+    // The hall split at `cut`, judged under a seam that fills it to `end`.
+    let verdicts = |cut: f64, end: f64| {
+        let hall_to = |x: f64| with_seam(hall(), "seamless", ([0.0; 3], [x, 640.0, 128.0]));
+        let cells = hall_to(cut);
+        let seams = hall_to(end).partition.seams;
         let on_side = |node: usize| {
             let node = &cells.full_tree().nodes[node];
-            let off = engine([end, 0.0, 0.0]).dot(node.plane_normal) - node.plane_distance;
+            let off = engine([cut, 0.0, 0.0]).dot(node.plane_normal) - node.plane_distance;
             node.plane_normal.dot(engine([1.0, 0.0, 0.0])).abs() > 1e-3 && off.abs() < 1e-3
         };
         let (_, record) = collapse_recorded(
@@ -125,7 +128,7 @@ fn the_collapse_keeps_a_seams_cut_though_both_sides_see_each_other() {
             cells.partition.tier.clone(),
             &cells.full_exterior,
             &[],
-            &cells.partition.seams,
+            &seams,
             &[],
             cells.partition.pitch_m,
         );
@@ -137,6 +140,14 @@ fn the_collapse_keeps_a_seams_cut_though_both_sides_see_each_other() {
             .collect();
         verdicts
     };
-    assert_eq!(verdicts(300.0), [Verdict::Seam]);
-    assert_eq!(verdicts(610.0), []);
+    assert_eq!(verdicts(300.0, 300.0), [Verdict::Seam]);
+    assert_eq!(verdicts(610.0, 610.0), []);
+    // A split 0.3 m past the brush, as a wall's plane makes: the brush has only
+    // slack there and no cut of its own, so this split ends the seam.
+    assert_eq!(verdicts(312.0, 300.0), [Verdict::Seam]);
+    let inside = verdicts(300.0, 610.0);
+    assert!(
+        matches!(inside[..], [Verdict::Seen(_)]),
+        "a split inside the brush ends nothing: {inside:?}"
+    );
 }

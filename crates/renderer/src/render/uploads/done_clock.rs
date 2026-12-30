@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use crate::render::GpuDevice;
 use crate::render::gpu_callbacks::CallbackRuns;
+use crate::render::gpu_wait::{Patience, RETURN_LIMIT};
 use crate::render::upload_thread::panic_message;
 
 /// Submissions and frames' ends out at once, and answers not yet taken. A frame
@@ -275,11 +276,13 @@ fn watch(
     let mut busy = BusyTime::default();
     for made in work {
         match made {
-            Made::Submission { frame, made } => match wait_until_done(device, &made, is_over) {
-                Ok(Some(end)) => busy.add(frame, made.at, end),
-                Ok(None) => return None,
-                Err(why) => return Some(why),
-            },
+            Made::Submission { frame, made } => {
+                match wait_until_done(device, &made, is_over, RETURN_LIMIT) {
+                    Ok(Some(end)) => busy.add(frame, made.at, end),
+                    Ok(None) => return None,
+                    Err(why) => return Some(why),
+                }
+            }
             Made::End { frame } => {
                 if let Err(TrySendError::Disconnected(_)) = answers.try_send(busy.sample(frame)) {
                     return None;
@@ -291,13 +294,17 @@ fn watch(
 }
 
 /// When `made` was done, or `None` if the clock is over first. An error once
-/// nothing will say: no later frame has an answer either.
+/// nothing will say, or nothing has within `limit`: no later frame has an
+/// answer either.
 fn wait_until_done(
     device: &GpuDevice,
     made: &Submission,
     is_over: &AtomicBool,
+    limit: Duration,
 ) -> Result<Option<End>, String> {
     let mut polls = Vec::new();
+    let mut patience = Patience(limit);
+    let mut last = Instant::now();
     while !is_over.load(Ordering::Relaxed) {
         if let Some(word) = made.ran.get() {
             let dropped = || "wgpu dropped a submission's callback".to_string();
@@ -310,6 +317,9 @@ fn wait_until_done(
         let ended = Instant::now();
         if made.ran.get().is_none() {
             polls.push(EmptyPoll { began, ended });
+            if !patience.outlasts(ended - std::mem::replace(&mut last, ended)) {
+                return Err(format!("no word of a submission came within {limit:?}"));
+            }
             std::thread::sleep(ASK_EVERY);
         }
     }

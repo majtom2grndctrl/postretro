@@ -3,11 +3,13 @@
 //! See: context/lib/scripting.md §5 (Durable State Store) · context/lib/entity_model.md §7e
 
 use std::path::Path;
+use std::time::Duration;
 
 use postretro_entities::components::health::HealthComponent;
 use postretro_sim::scripting::save_files::{SaveDir, read_document};
+use postretro_test_log_capture::LogCapture;
 
-use super::lifecycle_swap_test_fixtures::hold_beyond;
+use super::lifecycle_swap_test_fixtures::{ended_swap, hold_beyond, pace, step_to_the_end};
 use super::lifecycle_test_fixtures::script_ctx;
 use super::seam_checkpoint_tests::*;
 use super::seam_test_fixtures::*;
@@ -31,14 +33,19 @@ fn hurt(app: &App, health: f32) {
     registry.set_component(pawn, component).unwrap();
 }
 
-/// A run whose host just swapped through the door with 40 health, and took harm on
-/// that frame.
-fn swapped(dir: &Path) -> App {
+/// A run whose host stands in the door with 40 health, the level past it held.
+fn about_to_swap(dir: &Path) -> App {
     let mut app = run_in_source(dir);
     place(&app, local_pawn(&app), INSIDE, 0.0, Vec3::ZERO);
     (app.camera.yaw, app.camera.pitch) = (0.4, -0.2);
     hurt(&app, 40.0);
     hold_beyond(&mut app, destination_world(&spawn_points(2)), &[0]);
+    app
+}
+
+/// [`about_to_swap`], just swapped, the host hurt on that frame.
+fn swapped(dir: &Path) -> App {
+    let mut app = about_to_swap(dir);
     assert!(app.swap_through_seam(DOOR));
     hurt(&app, 10.0);
     app
@@ -65,6 +72,34 @@ fn a_swap_saves_what_its_player_left_with_on_the_frame_after() {
     assert_eq!(saved_health(dir.path()), Some(25.0));
     app.change_levels();
     assert_eq!(saved_health(dir.path()), Some(25.0));
+}
+
+// Files take what time they take, and the frame that waits for them is a player's.
+#[test]
+fn the_frame_that_writes_a_swaps_save_counts_the_time_it_took() {
+    const SLOW: Duration = Duration::from_millis(20);
+    let log = LogCapture::start();
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = about_to_swap(dir.path());
+    let ran = pace(&mut app, |stage| match stage {
+        "owed_save" => SLOW,
+        _ => Duration::ZERO,
+    });
+    assert!(app.swap_through_seam(DOOR));
+    log.assert_not_logged(log::Level::Warn, "a frame spent");
+    let frames = step_to_the_end(&mut app, &ran);
+    assert_eq!(frames[0][0], "owed_save");
+    assert!(
+        frames[0].len() > 1,
+        "the stages keep their share: {frames:?}"
+    );
+    let ended = ended_swap(&app);
+    assert_eq!((ended.owed_save, ended.slowest_frame), (SLOW, SLOW));
+    log.assert_logged_once(
+        log::Level::Warn,
+        "its slowest stage was `owed_save`, 20.0ms",
+    );
+    log.assert_logged_once(log::Level::Info, "owed_save=20.0ms, late_spawns=0");
 }
 
 // P40: whatever saves next, the swap's save goes under it.

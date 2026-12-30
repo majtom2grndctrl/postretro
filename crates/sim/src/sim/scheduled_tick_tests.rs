@@ -304,3 +304,48 @@ fn feet_are_probed_from_the_tick_a_player_may_see_them() {
     host.tick(None, None);
     assert_ne!(feet(&host, unseen), 0);
 }
+
+// Until a swapped level is whole nobody ranks its crowd by who may see it, and
+// every tick would pose the skeleton of each body that stands still in it.
+#[test]
+fn a_held_bodys_feet_are_probed_once() {
+    let mut host = Host::new();
+    let npc = host.npc(5, 1);
+    let (legged, walker, store) =
+        super::determinism_tests::leg_probe_fixture(glam::Vec3::ZERO, 0.0);
+    host.hit_zones = store;
+    let mesh = legged.get_component::<MeshComponent>(walker).unwrap();
+    host.registry
+        .borrow_mut()
+        .set_component(npc, mesh.clone())
+        .unwrap();
+    // A mark no probe leaves.
+    const MARK: f32 = 77.0;
+    let mark = |host: &Host| {
+        let mut registry = host.registry.borrow_mut();
+        let mut mesh = registry
+            .get_component::<MeshComponent>(npc)
+            .unwrap()
+            .clone();
+        mesh.pose_inputs.as_mut().unwrap().feet[0].contact_height = MARK;
+        registry.set_component(npc, mesh).unwrap();
+    };
+    let foot = |host: &Host| {
+        let registry = host.registry.borrow();
+        let mesh = registry.get_component::<MeshComponent>(npc).unwrap();
+        let inputs = mesh.pose_inputs.unwrap();
+        (inputs.foot_count, inputs.feet[0].contact_height)
+    };
+
+    host.registry.borrow_mut().hold_level();
+    host.tick(None, None);
+    assert_ne!(foot(&host).0, 0, "its first frame draws its feet down");
+    assert_ne!(foot(&host).1, MARK);
+    mark(&host);
+    host.tick(None, None);
+    assert_eq!(foot(&host).1, MARK, "it stands still");
+
+    host.registry.borrow_mut().release_level_hold();
+    host.tick(None, None);
+    assert_ne!(foot(&host).1, MARK, "it may move again");
+}

@@ -78,7 +78,7 @@ pub(crate) enum Outcome {
 
 /// The door's table: the first row that matches. `clock_expired` says a wait has
 /// read the load unready for as long as one may.
-pub(crate) fn d7(reading: &SeamReading, wait_open: bool, clock_expired: bool) -> Outcome {
+pub(crate) fn door_outcome(reading: &SeamReading, wait_open: bool, clock_expired: bool) -> Outcome {
     use PrefetchReading::{Failed, Loading, Ready};
     if reading.inside.is_empty() || !reading.armed {
         return match wait_open {

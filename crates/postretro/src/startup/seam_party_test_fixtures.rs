@@ -425,11 +425,9 @@ impl Party {
     /// The wait under way has lasted as long as one may.
     #[track_caller]
     pub(super) fn outlast_the_wait(&mut self) {
-        let (_, since) = self.relay.app.seam_transition.wait().expect("a wait");
-        let _ = self
-            .relay
-            .app
-            .evaluate_seams(since.expect("its clock runs") + SETTLE_TIMEOUT);
+        let app = &mut self.relay.app;
+        app.seam_transition.wait_has_lasted(SETTLE_TIMEOUT);
+        let _ = app.evaluate_seams(Instant::now());
         self.frame();
         assert_eq!(self.relay.app.boot_state, BootState::Loading);
     }

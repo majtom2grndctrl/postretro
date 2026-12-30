@@ -10,6 +10,7 @@ use postretro_memory::Ledger;
 use super::gpu_callbacks::CallbackRuns;
 use super::gpu_calls::CallLog;
 use super::level_work::LevelWork;
+use super::upload_thread::panic_message;
 use super::uploads::surplus_staging::SurplusStaging;
 
 /// A `wgpu::Device` and the memory ledger every creation on it records into.
@@ -36,6 +37,12 @@ pub(crate) struct GpuDevice {
     withheld: Arc<Mutex<BTreeSet<&'static str>>>,
     calls: CallLog,
     callbacks: CallbackRuns,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// This thread's next poll panics, as a lost device's does.
+    static POLL_PANICS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 impl GpuDevice {
@@ -78,9 +85,31 @@ impl GpuDevice {
     ) -> Result<wgpu::PollStatus, wgpu::PollError> {
         // Named out here: a closure's caller is not the poll's.
         let site = std::panic::Location::caller();
-        let poll = || self.device.poll(poll_type);
+        let poll = || {
+            #[cfg(test)]
+            assert!(!POLL_PANICS.take(), "injected poll panic");
+            self.device.poll(poll_type)
+        };
         self.callbacks
             .during(|| self.calls.time_at("poll", site, poll))
+    }
+
+    /// Take in what the GPU has finished, without waiting. A lost device is
+    /// the error, where [`Self::poll`] panics: for the frame thread, which
+    /// nothing catches.
+    pub(crate) fn poll_finished(&self) -> Result<(), String> {
+        let poll = || self.poll(wgpu::PollType::Poll);
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(poll)) {
+            Ok(Ok(_)) => Ok(()),
+            Ok(Err(error)) => Err(error.to_string()),
+            Err(payload) => Err(panic_message(payload.as_ref())),
+        }
+    }
+
+    /// The calling thread's next poll, of any device, panics.
+    #[cfg(test)]
+    pub(crate) fn panic_next_poll() {
+        POLL_PANICS.set(true);
     }
 
     pub(crate) fn level_work(&self) -> &Arc<LevelWork> {

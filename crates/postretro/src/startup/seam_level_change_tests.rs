@@ -132,6 +132,52 @@ fn seam_crossing_arrives_host_at_mapped_pose_view_and_motion() {
     );
 }
 
+// The deck is drawn part-way through the turn its last tick took, and the view
+// with it: a frame with no tick of its own crosses there, and one that owes some
+// crosses where they begin.
+#[test]
+fn a_host_turned_by_the_deck_they_ride_crosses_with_the_view_last_drawn() {
+    use postretro_physics::kinematic_mover::MoverTickState;
+
+    const TURN: f32 = 0.4;
+    for (owed, turned) in [(0.5, 0.5), (1.5, 1.0)] {
+        let mut app = in_source(vec![source_door()]);
+        let host = local_pawn(&app);
+        place(&app, host, INSIDE, 0.3, Vec3::ZERO);
+        app.camera.yaw = 0.3;
+        let turn = glam::Quat::from_rotation_y(TURN);
+        app.mover_yaw_carry_ground = postretro_foundation::GroundRef::Mover(7);
+        app.kinematic_mover_tick_states.publish(
+            7,
+            MoverTickState {
+                entity: postretro_entities::EntityId::from_raw(u32::MAX),
+                transform: Default::default(),
+                linear_velocity: Vec3::ZERO,
+                tick_delta: Vec3::ZERO,
+                angular_velocity: Vec3::Y,
+                tick_rotation_delta: turn,
+                carry_yaw: true,
+                tick_dt: 1.0 / 60.0,
+            },
+        );
+        let now = std::time::Instant::now();
+        // Some tick has run.
+        let eye = crate::frame_timing::InterpolableState::new(app.camera.position);
+        app.frame_timing.hold_state(eye);
+        app.frame_timing.rearm(now);
+        let owes = app.frame_timing.tick_duration.mul_f32(owed);
+        app.frame_timing.begin_frame(now + owes);
+        app.unload_level_crossing(Some(DOOR));
+        let arrival = &app.seam_crossing().unwrap().arrivals[&Seat(0)];
+        let expected = 0.3 + TURN * turned;
+        assert!(
+            (arrival.view_yaw - expected).abs() < 1e-3,
+            "{owed} ticks: {} for {expected}",
+            arrival.view_yaw
+        );
+    }
+}
+
 // Arr 2 (client), Arr 9 / P8 and Coop 4: a client's view is what its
 // host-side pawn faces, its latest resolved facing turned into the pawn's
 // teleport frame though its commands still carry the pre-teleport stamp; a

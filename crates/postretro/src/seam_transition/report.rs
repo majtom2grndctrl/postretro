@@ -257,14 +257,16 @@ impl SeamTransition {
             WaitNews::HeldByOthers => ("holders", None),
             WaitNews::Ended(why) => ("ended", Some(why.told_as())),
         };
-        let held_by = names.describe(holders);
         match news {
-            WaitNews::Opened => {
-                log::info!("[Loader] seam `{seam}`, `{from}` to `{to}`, waits: {held_by}");
-            }
-            WaitNews::HeldByOthers => {
-                log::info!("[Loader] seam `{seam}` still waits: {held_by}");
-            }
+            WaitNews::Opened => log::info!(
+                "[Loader] seam `{seam}`, `{from}` to `{to}`, waits: {}",
+                names.describe(holders),
+            ),
+            // An eye at the edge of a doorway may change it on every frame.
+            WaitNews::HeldByOthers => log::debug!(
+                "[Loader] seam `{seam}` still waits: {}",
+                names.describe(holders),
+            ),
             WaitNews::Ended(why) => log::info!(
                 "[Loader] seam `{seam}` waited {:.1}ms: {}",
                 ms(since),

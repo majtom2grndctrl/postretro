@@ -34,6 +34,7 @@ Upload storage is reused after warmup. Staging buffers return through wgpu map c
 - *New staging.* One function creates every mapped staging buffer. Off the frame thread it maps the buffer a small piece at a time, polling after each, then whole. wgpu fills only what a map asks for and no earlier map covered, so no hold fills more than a piece, whatever the buffer's size; the size, and what the fit guard counts, stay the same. The frame's own pool fills in the creating call, since the frame thread presents only after it. A source gate holds both rules.
 - *Encoders.* The upload and stream threads record through one recorder, which finishes an encoder once it holds a bounded number of copies. A submit or slice is then several command buffers, submitted together and in order: its own bounds do not change. A source gate names every file that makes an encoder.
 - *No wait with a time limit.* wgpu's timed wait panics where another thread's poll empties the queue between its two looks, and loses every callback it had gathered, a staging map's among them. A bounded wait polls and sleeps instead; a wait without a limit is safe. A source gate refuses the first outside tests.
+- *Small memory blocks.* The device asks wgpu for video memory in blocks of 8 to 64 MiB. Windows readies a whole block when a submit first touches it, and later frames wait. With wgpu's default, 128 to 256 MiB, a GTX 1660 Super skipped a refresh at a session's first load beside a running level; with small blocks it skipped none, and steady frames cost the same.
 - *Room for a slower machine.* Both bounds are counts, and time is the machine's. They rest on a Radeon Pro 5300M MacBook Pro: a piece fills in 0.22 ms and 0.4 at worst, where a whole 4 MiB block took 6 to 7; a full encoder finishes in about 0.1 ms. The target is under 1 ms on any thread.
 
 ---
@@ -288,31 +289,42 @@ level held for a seam also waits until the rows its promoted lights left stale f
   which owes it no first record. So the frame keeps count, and the drain looks only at the rows
   the last frame took: a check that grew with the cluster would starve promotion for ever.
 - *Changing light.* A held frame composes a row once for what it stores. A curve, mover or
-  light-term change stales the row as in play, and the first frame that draws the set
-  recomposes it, in the passes that input feeds. Only a promotion weight recomposes a row
-  ahead: under the same cap, after every row that waits for its first compose. No weight
-  reaches bounce.
+  light-term change stales the row as in play, and the first drawn frame that samples the
+  row recomposes it, in the passes that input feeds. Only a promotion weight recomposes a
+  row ahead: under the same cap, after every row that waits for its first compose. Rows a
+  weight made stale compose in turn. One that composed and is made stale again goes to the
+  back, so weights that move every frame still let every row have its turn. No weight reaches
+  bounce.
 - *Promoted lights.* Which baked lights the first drawn frame promotes decides the direct light
   of the rows they reach. Each Running frame chooses them ahead for a level held for a seam, by
   play's own pick (`Renderer::predict_held_promotions`), so the same facts give the same lights.
   The engine names the facts: the local eye where it would arrive, the settled cells as the
   reach, and as receivers the level's movers and swap-frame placements where they spawn and the
-  players' bodies where they arrive. No dynamic light takes part. While the local player only
-  walks up to the seam, nothing is chosen: they have no arrival to choose for.
+  players' bodies where they arrive. No dynamic light takes part. While players only walk up to
+  the seam, nothing is chosen: the local player has no arrival to choose for. A frame that
+  finds the seam entered, with no wait open at it, chooses before the seam asks whether the
+  held level is composed. So the answer counts the rows those lights make stale.
   - *No seat.* A light so chosen has full weight and no shadow slot: the pools stay the running
     level's. The first drawn frame seats it. A light the pools refuse there drops its weight,
     and its own rows alone recompose.
   - *Whole steps.* Weight is 0 or 1 ahead of the swap, never a fade. A light the pick keeps but
     whose gate fails holds its weight for the sticky time, so a light on the edge of a gate
     costs its rows at most twice in that time.
+  - *No write of its own.* Choosing and forgetting change the CPU's weights alone. The held
+    compose sends them each frame before it reads them, so a frame that chose may still release
+    or convert the level.
 - *Publish.* The planner, the composed atlases and the promotion weights go over whole; no
-  shadow seat of the replaced level does. The first drawn frame composes no row for the first
-  time. After a timed-out settle, the clusters still uncomposed are
-  awaiting-compose misses, and each later frame composes at most `HELD_ROW_PASSES_BESIDE` of
-  their row-passes until none is left. A row some probe already samples never waits for a cap
-  on a drawn set: a changed one recomposes that frame.
+  shadow seat of the replaced level does. The commit frame, the first drawn one, composes no
+  row for the first time. After a timed-out settle, the clusters still uncomposed are
+  awaiting-compose misses. Each later frame composes at most `HELD_ROW_PASSES_BESIDE` of
+  their row-passes, starting with the clusters the frame itself reads. The cap covers only
+  clusters placed before the publish: one placed after it composes in the frame it lands, or
+  in the next if it lands in the commit frame. The level is in play, with no cap, once a
+  frame has taken every waiting row and its compose succeeded. A row some probe already
+  samples never waits for a cap on a drawn set: a changed one recomposes that frame.
 - *Failure.* A compose that errors leaves its rows uncomposed and unsampled, the settle
-  unsettled, and the next frame tries again.
+  unsettled, and the next frame tries again. A held level's run of failures is logged once;
+  after a compose succeeds, the next failure is logged again.
 
 **Lightmap cell-block residency.** The static lightmap and shadowmask (ids 22/42) are
 stored as per-cell blocks: each cell's charts pack into one or more contiguous BC-aligned

@@ -1,6 +1,8 @@
 //! How many waiting rows a frame composes. Play composes every one. A set no
-//! frame draws yet, and one just published with rows left, takes the rows that
-//! never composed a capped number a frame, whole clusters in landing order.
+//! frame draws yet takes the rows that never composed a capped number a frame,
+//! whole clusters in landing order. One just published with rows left takes
+//! those the same way, the clusters the frame reads first, and at once whatever
+//! was placed since.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency)
 
 #[cfg(any(test, feature = "test-seams"))]
@@ -28,9 +30,11 @@ enum ComposePhase {
     /// No frame draws the set: waiting rows compose under the held cap.
     Held,
     /// Published with rows left over. A row some probe samples composes at
-    /// once; one that never composed waits past the commit frame (`drawn`),
-    /// then composes under the cap until none is left.
-    Entering { drawn: bool },
+    /// once; one that never composed waits past the commit frame (`drawn`).
+    /// Then the rows of a cluster placed after `placed`, the last placement
+    /// before the publish, compose at once as in play, and the rest under the
+    /// cap until none is left.
+    Entering { drawn: bool, placed: u64 },
 }
 
 /// A set's compose phase and the last planned frame's share of its rows.
@@ -42,6 +46,8 @@ pub(super) struct ComposePace {
     unframed: bool,
     /// The last recorded compose failed, and may again every frame.
     refused: bool,
+    /// The last frame that recorded a compose took every waiting row.
+    none_left: bool,
     /// Rows waiting when the last frame planned, for `deferred` to clear.
     waiting: Vec<u32>,
     /// Those the frame left waiting.
@@ -104,8 +110,8 @@ impl ComposePace {
         self.deferred().is_none_or(|rows| !rows.contains(&row))
     }
 
-    /// First-time row-passes the last planned frame took. Zero in play, which
-    /// does not tell them apart.
+    /// First-time row-passes the last planned frame took under its cap. Zero in
+    /// play, which has none.
     pub(super) fn first_time_row_passes(&self) -> usize {
         self.first_time_row_passes
     }
@@ -122,7 +128,14 @@ impl ComposePace {
         self.residency_row_passes
     }
 
+    /// A level published with rows left over plays once a frame has taken the
+    /// last of them and its compose held: in play, a cluster turns sampleable
+    /// by its compose epoch alone.
     pub(super) fn begin_planning(&mut self) {
+        let entered = matches!(self.phase, ComposePhase::Entering { drawn: true, .. });
+        if entered && self.none_left && !self.refused {
+            self.phase = ComposePhase::Playing;
+        }
         self.refused = false;
         self.residency_row_passes = 0;
     }
@@ -155,7 +168,10 @@ impl ShResidencyState {
     pub(in crate::render) fn enter_play(&mut self) {
         self.compose_pace.unframed = false;
         self.compose_pace.phase = if self.generation_has_reset {
-            ComposePhase::Entering { drawn: false }
+            ComposePhase::Entering {
+                drawn: false,
+                placed: self.install_serial,
+            }
         } else {
             ComposePhase::Playing
         };
@@ -175,14 +191,15 @@ impl ShResidencyState {
 
     /// Choose the waiting rows this frame composes, leaving the rest in the
     /// pace's `deferred`. `held_cap` bounds a held set's; `records` false takes
-    /// none.
+    /// none. `gated` is every row the frame may sample, none for a held set.
     pub(super) fn pace_waiting_rows(
         &mut self,
         records: bool,
         held_cap: usize,
+        gated: &[u32],
     ) -> Result<(), ShResidencyDrainError> {
         let mut pace = std::mem::take(&mut self.compose_pace);
-        let paced = self.pace_rows(&mut pace, records, held_cap);
+        let paced = self.pace_rows(&mut pace, records, held_cap, gated);
         self.compose_pace = pace;
         paced
     }
@@ -192,8 +209,10 @@ impl ShResidencyState {
         pace: &mut ComposePace,
         records: bool,
         held_cap: usize,
+        gated: &[u32],
     ) -> Result<(), ShResidencyDrainError> {
         pace.first_time_row_passes = 0;
+        pace.none_left = false;
         pace.sampled_left = false;
         pace.spare_room = None;
         for row in pace.waiting.drain(..) {
@@ -216,7 +235,7 @@ impl ShResidencyState {
         }
         let mut room = RowPassRoom::new(match pace.phase {
             ComposePhase::Held => held_cap,
-            ComposePhase::Entering { drawn: true } => HELD_ROW_PASSES_BESIDE,
+            ComposePhase::Entering { drawn: true, .. } => HELD_ROW_PASSES_BESIDE,
             _ => 0,
         });
         // A sampled row goes first. A frame that draws the set takes every
@@ -233,16 +252,18 @@ impl ShResidencyState {
             }
             self.take_group(pace, row)?;
         }
-        if let ComposePhase::Entering { drawn } = pace.phase {
-            let none_left = pace.rows_left() == 0;
-            pace.phase = if drawn && none_left {
-                ComposePhase::Playing
-            } else {
-                ComposePhase::Entering { drawn: true }
+        if let ComposePhase::Entering { drawn, placed } = pace.phase {
+            if drawn {
+                self.take_rows_placed_after(pace, placed)?;
+            }
+            pace.phase = ComposePhase::Entering {
+                drawn: true,
+                placed,
             };
         }
-        self.take_first_time_rows(pace, &mut room)?;
-        if pace.is_held() && pace.rows_left() == 0 {
+        self.take_first_time_rows(pace, &mut room, gated)?;
+        pace.none_left = pace.rows_left() == 0;
+        if pace.is_held() && pace.none_left {
             pace.spare_room = Some(room);
         }
         Ok(())
@@ -256,6 +277,7 @@ impl ShResidencyState {
         animated_states: &[PromotedBakedLightState],
     ) {
         self.fill_compose_animated_weights(animated_states);
+        self.compose_planner.settle_reweighed_rows();
         self.compose_planner.observe_weights(
             &self.direct_light_rows,
             static_weights,
@@ -347,22 +369,51 @@ impl ShResidencyState {
         Ok(())
     }
 
-    /// Cluster by cluster in landing order, so a frame's share finishes
-    /// clusters, then any row no landed cluster names.
+    /// Every waiting row of the clusters placed after `placed`, whatever the cap.
+    fn take_rows_placed_after(
+        &self,
+        pace: &mut ComposePace,
+        placed: u64,
+    ) -> Result<(), ShResidencyDrainError> {
+        let first = pace.arrivals.partition_point(|of| of.serial <= placed);
+        for at in first..pace.arrivals.len() {
+            for next in pace.arrivals[at].composed..pace.arrivals[at].rows.len() {
+                let row = pace.arrivals[at].rows[next];
+                if pace.deferred.contains(&row) {
+                    self.take_group(pace, row)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Cluster by cluster, so a frame's share finishes clusters: those with a
+    /// row in `gated`, then the rest, each in landing order. Then any row no
+    /// landed cluster names.
     fn take_first_time_rows(
         &self,
         pace: &mut ComposePace,
         room: &mut RowPassRoom,
+        gated: &[u32],
     ) -> Result<(), ShResidencyDrainError> {
         if room.is_spent() || pace.waiting.is_empty() {
             return Ok(());
         }
+        if !gated.is_empty() {
+            for &row in gated {
+                pace.listed.insert(row);
+            }
+            let taken = self.take_listed_arrivals(pace, room);
+            for row in gated {
+                pace.listed.remove(row);
+            }
+            if !taken? {
+                return Ok(());
+            }
+        }
         for at in 0..pace.arrivals.len() {
-            for next in pace.arrivals[at].composed..pace.arrivals[at].rows.len() {
-                let row = pace.arrivals[at].rows[next];
-                if !self.take_first_time(pace, room, row)? {
-                    return Ok(());
-                }
+            if !self.take_arrival(pace, room, at)? {
+                return Ok(());
             }
         }
         for at in 0..pace.waiting.len() {
@@ -372,6 +423,38 @@ impl ShResidencyState {
             }
         }
         Ok(())
+    }
+
+    /// The clusters with a row in the pace's `listed`. Returns false once the
+    /// frame's room is spent.
+    fn take_listed_arrivals(
+        &self,
+        pace: &mut ComposePace,
+        room: &mut RowPassRoom,
+    ) -> Result<bool, ShResidencyDrainError> {
+        for at in 0..pace.arrivals.len() {
+            let mut rows = pace.arrivals[at].rows.iter();
+            if rows.any(|row| pace.listed.contains(row)) && !self.take_arrival(pace, room, at)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Returns false once the frame's room is spent.
+    fn take_arrival(
+        &self,
+        pace: &mut ComposePace,
+        room: &mut RowPassRoom,
+        at: usize,
+    ) -> Result<bool, ShResidencyDrainError> {
+        for next in pace.arrivals[at].composed..pace.arrivals[at].rows.len() {
+            let row = pace.arrivals[at].rows[next];
+            if !self.take_first_time(pace, room, row)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Returns false once the frame's room is spent.

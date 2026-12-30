@@ -1028,7 +1028,11 @@ fn main_routes_occlusion_vsync_and_the_stall_wait_to_playback() {
     let mark = at(MAIN, "crate::playback::ChangeKind::Vsync", toggle);
     assert!(mark - toggle < 600, "the chord marks rows where it toggles");
     let wait = at(MAIN, "fn about_to_wait(", 0);
+    // An exit asked for anywhere, with or without the dev tools, waits for no
+    // message.
+    let exit = at(MAIN, "event_loop.exiting()", wait);
     let hook = at(MAIN, "self.playback_about_to_wait(event_loop)", wait);
+    let poll = at(MAIN, "ControlFlow::Poll", wait);
     let redraw = at(MAIN, "ws.window.request_redraw()", wait);
-    assert!(hook < redraw);
+    assert!(exit < hook && hook < poll && poll < redraw);
 }

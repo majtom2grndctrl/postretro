@@ -22,6 +22,7 @@ use crate::options::ShadowQuality;
 use crate::seam_transition::PrefetchEnd;
 use crate::startup::LevelRequest;
 use crate::startup::level_loads::SetBuild;
+use crate::startup::settle_decision::SETTLE_TIMEOUT;
 
 const FRAME: Duration = Duration::from_millis(16);
 /// Inside the hatch, and only there.
@@ -229,10 +230,12 @@ fn a_dead_player_waits_on_in_the_seam_and_a_respawn_outside_it_ends_the_wait() {
         (health.current, health.death_handled) = (0.0, true);
         registry.set_component(host, health).unwrap();
     }
-    let clock = seam.app.seam_transition.wait();
+    let mut clock = seam.app.seam_transition.wait();
     for step in 1..4 {
         seam.evaluate(now + FRAME * step);
-        assert_eq!(seam.app.seam_transition.wait(), clock, "it holds");
+        let holds = seam.app.seam_transition.wait();
+        assert!(holds > clock, "{holds:?} after {clock:?}");
+        clock = holds;
     }
     seam.stand_host(OUTSIDE);
     seam.evaluate(now + FRAME * 5);
@@ -303,12 +306,90 @@ fn a_boundary_drains_then_swaps_and_steps_on_the_next() {
     assert_eq!(ended_swap(&seam.app).stepper_frames, 2);
 }
 
+fn asked_for(seam: &Doorway) -> Vec<LevelRequest> {
+    seam.app.level_requests.iter().cloned().collect()
+}
+
+/// The door's own request, for the load ahead of it if there is one.
+fn past_the_door(seam: &Doorway) -> LevelRequest {
+    let held = seam.app.seam_transition.prefetch();
+    LevelRequest::Seam {
+        catalog_id: DESTINATION.into(),
+        seam: DOOR.into(),
+        held: held.map(|(_, generation)| generation),
+    }
+}
+
+/// A level the mod does not list.
+fn unknown() -> LevelRequest {
+    LevelRequest::Load(LevelSource::Catalog("no-such-level".into()))
+}
+
 #[test]
-fn a_loading_screen_never_takes_the_place_of_a_level_already_asked_for() {
+fn a_seam_that_gives_up_after_a_level_was_asked_for_waits_on_and_asks_once_that_leads_nowhere() {
+    let (hub, _scope) = telemetry_hub();
     let mut seam = waiting();
-    let from = Instant::now();
+    seam.app.seam_transition.wait_has_lasted(SETTLE_TIMEOUT);
+    seam.app.enqueue_level_request(unknown());
+    seam.evaluate(Instant::now());
+    assert_eq!(asked_for(&seam), [unknown()], "the first one stands");
+    assert!(seam.app.seam_transition.wait_open());
+    assert_eq!(ends(&hub), [""; 0], "it told no end it did not come to");
+
+    seam.boundary();
+    assert_eq!(seam.runs(), SOURCE);
+    seam.evaluate(Instant::now());
+    assert_eq!(asked_for(&seam), [past_the_door(&seam)]);
+    assert_eq!(ends(&hub), ["loading_screen"]);
+}
+
+// Nobody waited: its load had failed before they came.
+#[test]
+fn a_failed_seam_entered_after_a_level_was_asked_for_goes_off_once_that_leads_nowhere() {
+    let mut seam = Doorway::loading(|_| ());
+    assert!(seam.app.end_prefetch(PrefetchEnd::Failed("unreadable")));
+    seam.app.enqueue_level_request(unknown());
+    seam.stand_host(INSIDE);
+    seam.evaluate(Instant::now());
+    assert_eq!(asked_for(&seam), [unknown()]);
+    seam.boundary();
+    seam.evaluate(Instant::now());
+    assert_eq!(asked_for(&seam), [past_the_door(&seam)]);
+}
+
+// The queue keeps the last load asked for, and here it is no level at all: the
+// player who crossed stands in the door with nothing on its way.
+#[test]
+fn a_loading_screen_replaced_by_a_level_that_does_not_exist_is_asked_for_again() {
+    let mut seam = waiting();
+    let evaluate_past_the_clock = |seam: &mut Doorway| {
+        seam.app.seam_transition.wait_has_lasted(SETTLE_TIMEOUT);
+        seam.evaluate(Instant::now());
+        assert_eq!(asked_for(seam), [past_the_door(seam)]);
+        assert!(!seam.app.seam_transition.wait_open());
+    };
+    evaluate_past_the_clock(&mut seam);
+    seam.app.enqueue_level_request(unknown());
+    assert_eq!(asked_for(&seam), [unknown()]);
+    seam.boundary();
+    assert_eq!(seam.runs(), SOURCE);
+    seam.evaluate(Instant::now());
+    assert!(seam.app.seam_transition.wait_open(), "they go for it again");
+
+    // Its own level is unknown by the time the request drains.
+    evaluate_past_the_clock(&mut seam);
+    seam.app.end_prefetch(PrefetchEnd::NeedGrowth);
+    let ctx = script_ctx(&seam.app);
+    let maps = ctx.data_registry.borrow().maps.clone();
+    ctx.data_registry.borrow_mut().replace_maps(Vec::new());
+    seam.boundary();
+    ctx.data_registry.borrow_mut().replace_maps(maps);
+    seam.evaluate(Instant::now());
+    assert!(seam.app.seam_transition.wait_open(), "and again");
+
+    // One that exists leaves the level, and nothing of the crossing stays.
+    evaluate_past_the_clock(&mut seam);
     seam.app.enqueue_level_request(third());
-    seam.evaluate(from + crate::startup::settle_decision::SETTLE_TIMEOUT * 2);
-    let asked: Vec<_> = seam.app.level_requests.iter().cloned().collect();
-    assert_eq!(asked, [third()]);
+    seam.boundary();
+    assert_eq!(seam.app.boot_state, BootState::Loading);
 }

@@ -605,6 +605,9 @@ fn a_reset_drops_every_request_out() {
     assert_eq!(landing.land_all(Some(&queue)).unwrap(), [2]);
     let tickets: Vec<u64> = landing.log.iter().map(|slice| slice.ticket).collect();
     assert_eq!(tickets, [2], "nothing from before the reset lands");
+    wait_idle(&thread);
+    let live = landing.staging_counts().unwrap().2;
+    assert_eq!(live, 1, "a dropped slice's staging counts no more");
     let bytes = read(&queue, &ctx, &buffer);
     assert!(bytes[..512].iter().all(|&b| b == 0));
     assert!(bytes[512..768].iter().all(|&b| b == 2));

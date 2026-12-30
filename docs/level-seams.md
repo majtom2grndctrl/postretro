@@ -67,7 +67,9 @@ The build fails, naming the entity, on a missing `name` or `target`, two seams
 with one `name` in a map, grouped or not, or a `landmark` that names no
 `teleport_destination`, names two equally close ones, or is found only in
 another copy of the seam's map group. A map with a seam but no `player_spawn`
-builds with a warning: players outside a seam need a start to arrive at.
+builds with a warning: players outside a seam need a start to arrive at. So does
+a map whose `classic` seam names a reaction for a `seamless`-only event, which
+never runs.
 
 The compiler sees one map at a time, so it cannot check the other side. At run
 time:
@@ -90,6 +92,10 @@ between two frames.
 In a co-op game the host sees no loading screen, and each guest sees one. Every
 player counts alike: a guest near the seam starts the next map loading, a guest
 in it can take the party through, and one who sees past it holds the door.
+
+With only one side `seamless`, players always cross behind a loading screen. When
+it is the side they leave, the log warns that the next map has no window at the
+seam.
 
 ### What to build
 
@@ -144,9 +150,15 @@ started over. These go on as if the map had not changed:
 - your mod's HUD and menus, their animations, and the presentation cells they
   use; an open menu keeps its cursor and goes on holding input
 - your mod's own reactions, crossings and player events: a condition that was
-  already met does not fire again
+  already met does not fire again. A crossing that reads a
+  `session.playerCounts` value starts over instead, without firing: guests are
+  still loading.
 - sounds from the player, and sounds inside the seam; others fade out
 - sky controls that both maps' skies use, with a change under way
+
+The next map's own crossings start watching once all of that map is in, a moment
+after the players arrive. One whose condition was met in that moment fires then;
+one that was met before it does not.
 
 These end with the map, as at any level change:
 
@@ -154,6 +166,7 @@ These end with the map, as at any level change:
   hold on input with them. Register a HUD that should stay up from your mod's
   script. The log warns when the next map's trees differ from this one's.
 - every `wait` that has not finished, your mod's included, with a warning
+- a change to a player's health that an impact policy put off with `afterMs`
 - a vault onto a moving platform, which stays behind
 - particles, dropped items, and everything else the map placed
 
@@ -186,8 +199,9 @@ If the next map cannot be loaded, or is not ready after ten seconds of waiting,
 the players cross behind a loading screen, as at a classic seam. So does a
 crossing whose arrival stays blocked that long. A map that was on its way is not
 loaded again: the bar starts part-way, and the players wait only for what is
-left. The log says once why the seam gave up. A wait for a player who sees
-past the seam, or for an NPC, has no limit.
+left. The log says once why the seam gave up. Time with the game's window hidden
+hardly counts toward the ten seconds. A wait for a player who sees past the seam,
+or for an NPC, has no limit.
 
 Two maps are in memory at once while the next one loads. To make room, each keeps
 only the lighting near the seam, its **window**. The build works out the window
@@ -196,8 +210,11 @@ and prints what it costs. A classic seam has no window and prints nothing.
 Draw a seamless seam's brushes flush with the walls and doors around them. The
 crossing waits until no player in the seam can see past it. A side drawn more
 than 1 metre short of a wall or door leaves the space between outside the seam
-and in plain view, so the crossing happens in fewer places, or never. Only a
-brush's sides end the seam: open space over or under the brush stays part of it.
+and in plain view, so the crossing happens in fewer places, or never.
+
+Draw the brushes from the floor to the ceiling too. A player who touches a low
+brush is in the seam, but looks out from above it, and the space up there can
+belong to the room outside. The seam then never crosses.
 
 ### `level_seam_prefetch`
 
@@ -260,9 +277,12 @@ for all of these.
   its lighting in add to it, often by more than composing takes.
 - **Leaving it here** is the time a fast player has from the edge of the
   prefetch region to the seam, by the shortest way in. A way that opens straight
-  into the seam is not counted, since it crosses no region. If the region takes
-  in every way to the seam, the time is from its far end instead, and the line
-  says so.
+  into the seam is not counted, since it crosses no region. If no other way leads
+  in, the time is from the region's far end instead. The line then says which it
+  is: the region takes in every way to the seam, or `a way opens straight into the
+  seam`, where the next map gets no time to load. Draw the region over that way
+  too. `no way leads from the prefetch region to the seam` means that no
+  opening joins the two: draw the region over a way in.
 
 The two are about different maps. The next map loads during the leaving time,
 and its composing time is in its own build. A composing time leaves out much of
@@ -287,8 +307,10 @@ it, so nobody watches the map change. The build warns when that can never be:
 | The warning says | What to do |
 |------------------|------------|
 | the seam can never cross with no loading screen | Every place in the seam sees out of it, even with its doors closed. The warning gives the place that sees out through the fewest openings, and where those are, in map units. Put a door at each that fills it when shut, or end the seam's brushes at doors that do. A hallway with two bends needs no door: its middle sees neither end. |
-| a mover is already moving when the map begins | The mover closes one of the seam's openings, and it has `start_on_spawn` on, the default. Players arrive as the map begins, so it cannot be shut for them. Set `start_on_spawn` to 0 and start the mover from a trigger. |
-| a mover has only one waypoint | The mover closes one of the seam's openings, but it only turns in place, so the game never counts it as closed. Give it a second waypoint to open to, or close the opening with another mover. |
+| a player who touches the seam's brushes looks out from outside its space | The brushes are too low, so a standing player's eye is above the seam. Draw them from the floor to the ceiling. |
+| no space in this map opens into another | The map is one open space, so the game takes a player in the seam to see all of it. Make the seam a room of its own, with a door that fills each doorway when shut. |
+| a mover is already moving when the map begins | The mover closes one of the seam's openings, or is a door inside the seam that hides the rest of the map, and it has `start_on_spawn` on, the default. Players arrive as the map begins, so it cannot be shut for them. Set `start_on_spawn` to 0 and start the mover from a trigger. |
+| a mover has only one waypoint | The mover closes one of the seam's openings, or is a door inside the seam that hides the rest of the map, but it only turns in place, so the game never counts it as closed. Give it a second waypoint to open to, or put another mover in its place. |
 
 When a share is above the limit, the warning says which part is larger. If most
 of it is the window, tighten the seam:
@@ -362,8 +384,16 @@ change the room a little, so play the crossing and watch the walls.
 
 ### Reading the log
 
-The log tells what each seamless seam did. Lines about loading and waiting start
-with `[Loader]`, and the change itself with `[Swap]`:
+The log tells what each seamless seam did. It goes to the terminal you launch
+from, and shows only errors unless you set `RUST_LOG`: `info` for every line
+here but `still waits`, `warn` for the warnings alone.
+
+```bash
+RUST_LOG=info bin/postretro run content/base/maps/arena.prl
+```
+
+Lines about loading and waiting start with `[Loader]`, and the change itself with
+`[Swap]`:
 
 ```text
 [Loader] load 2 ahead of seam `airlock`, `lab` to `reactor`, started at 0.0ms
@@ -374,7 +404,14 @@ with `[Loader]`, and the change itself with `[Swap]`:
 [Swap] `lab` to `reactor` through seam `airlock`, load 2: swap_frame=6.1ms, …
 ```
 
-- **`waits` and `still waits`** say what holds the door. If it is
+- **`load … ahead of seam`** says how far the next map is: `started`, then
+  `ready`, with the time since it started. A load that ends any other way says
+  why: `released`, `restarted`, `failed`, or `converted` when it goes on behind a
+  loading screen. `docs/agent-runs.md` lists the reasons under "What the last one
+  did".
+- **`waits` and `still waits`** say what holds the door, as the wait begins and
+  each time that changes. `still waits` can come on every frame, so it shows only
+  with `RUST_LOG=info,postretro_engine::seam_transition=debug`. If the holder
   `is not ready`, the player came faster than the map loaded: start the load
   sooner with a larger prefetch region, or give the player more to do on the way.
   If someone `sees past the seam in` a map, that map has the opening: find which
@@ -386,9 +423,13 @@ with `[Loader]`, and the change itself with `[Swap]`:
   not cross without one.
 - **`[Swap]`** times the change. `swap_frame` is the work on the frame that
   changed the maps, and `slowest_frame` the most on any frame after it that
-  placed the rest of the next map. A frame has 16.7 ms at 60 frames a second.
-  `late_spawns` counts things that a player could have seen appear. A door that
-  stays shut a moment longer brings it to 0.
+  placed the rest of the next map. `owed_save` is the part of the first of those
+  frames that wrote the crossing's save, and 0 when it made none. A frame has
+  16.7 ms at 60 frames a second. `late_spawns` counts things that a player could
+  have seen appear. A door that stays shut a moment longer brings it to 0.
+- **`a frame spent … on the swap`** is a warning: putting the next map in place
+  took more than 16.7 ms of one frame. It names the stage that took longest, such
+  as `data_script`, the next map's own script, or `owed_save`, writing the save.
 - **`starts a door of seam`** is a warning: the next map's `levelLoad` opened a
   door the crossing counted shut. Open it from `arrive`, or from a trigger.
 
@@ -413,8 +454,10 @@ Four things are the same for all three:
    leave a small closed room. A player who goes straight across never sees it.
 3. Set `mode` to `seamless` on both seams.
 4. Build both maps and read the Build Summary. The time under "leaving it here"
-   must be longer than the next map takes to load, which the log prints when you
-   play the crossing. No line should warn that the seam can never cross.
+   must be longer than the next map takes to load. Play the crossing with
+   `RUST_LOG=info`, and the log prints that time on its `ready` line (see
+   [Reading the log](#reading-the-log)). No line of the summary should warn that
+   the seam can never cross.
 
 ### An airlock behind a fight
 
@@ -549,7 +592,11 @@ Both maps have the dock: a closed room with a door at each end, tagged
 2. **In the second map** the platform goes nowhere. It still needs a second
    waypoint, so put one a little way off, in open space.
 3. **The west door** waits for the script: `auto_close_ms` `0`. Name its first
-   waypoint `dock_door_west_low`. The east door can shut itself.
+   waypoint `dock_door_west_low`. The east door shuts itself, with an
+   `auto_close_ms` of about `1500`. In the second map, draw a `trigger_volume`
+   across it that opens it from either side: `target_tag` `dock_door_east`,
+   `command` `start` and `fire_mode` `multiple`. Without it, a player still in the
+   dock when the door shuts is stuck there.
 4. **The large space.** Make it tall or winding, with walls and pipes between, and
    not one bare hall. The engine draws and loads less when less is in view.
 5. **The call.** The platform starts at the dock, so the player who starts the
@@ -824,6 +871,93 @@ player to show it to.
 Brush `on_waiting`, `on_ready` and `on_cancelled` name reactions the same way as
 `on_arrive`, and run beside any script binding.
 
-The engine source repository's dev mod (not in the SDK bundle) has a working pair,
-`seam-pair-a` and `seam-pair-b`: each
-seam disarms behind an arriving player, and a button in each room arms it again.
+### Share a value between the two maps
+
+Declare a store in your mod, and both maps can read and change its value. Here
+each arrival moves one number on, and the number picks the colour of the lamps
+tagged `dock_lamp`. Come back to the first map, and its lamps show what the second
+one counted.
+
+1. List the store in your mod's `stores`. A `shared` value reaches every player,
+   and needs an identity: run `bin/postretro mint-identity <mod>`.
+2. Give both maps the script below, and set `on_arrive` to `trips.arrive` on both
+   seams.
+3. Tag a few lamps `dock_lamp` in each map, outside the seam, so the seam still
+   looks the same as the maps change. Leave `_bake_only` off them: a script cannot
+   find a bake-only light. Then build both maps.
+
+A store value simply stays as the maps change, and a level's own crossing on it
+starts with its level: what is already true by then fires nothing, so let each
+arrival change the value.
+
+```typescript
+import { defineReaction, defineStore, getMapEntities, read, updateState } from "postretro";
+import { onStateCrossing } from "postretro/ui";
+
+// A real mod keeps this in a file of its own, which its start script imports too.
+const trips = defineStore("trips", {
+  step: { type: "number", default: 0, network: "shared" },
+});
+
+const COLORS = [
+  { x: 1.0, y: 0.1, z: 0.1 },
+  { x: 0.1, y: 1.0, z: 0.1 },
+  { x: 0.1, y: 0.2, z: 1.0 },
+];
+
+export function setupLevel() {
+  const lamps = getMapEntities("light", { tag: "dock_lamp" });
+  const step = read(trips.step);
+  // One colour on, and round again after the last.
+  const arrive = defineReaction("trips.arrive", [
+    updateState(trips.step, step.ge(COLORS.length).select(1, step.plus(1))),
+  ]);
+  const shows = COLORS.map((color, i) =>
+    defineReaction(`trips.color${i + 1}`, {
+      sequence: lamps.flatMap((l) => l.colorShift({ values: [color], periodMs: 1000 })),
+    }));
+  return {
+    reactions: [arrive, ...shows],
+    crossings: shows.map((show, i) => onStateCrossing(step.eq(i + 1), [show])),
+  };
+}
+```
+
+```luau
+local UI = require("postretro/ui")
+
+-- The same as in the mod's start script, which registers it.
+local trips = defineStore("trips", {
+  step = { type = "number", default = 0, network = "shared" },
+})
+
+local COLORS = {
+  { x = 1.0, y = 0.1, z = 0.1 },
+  { x = 0.1, y = 1.0, z = 0.1 },
+  { x = 0.1, y = 0.2, z = 1.0 },
+}
+
+function setupLevel()
+  local lamps = getMapEntities("light", { tag = "dock_lamp" })
+  local step = read(trips.step)
+  -- One colour on, and round again after the last.
+  local arrive = defineReaction("trips.arrive", {
+    updateState(trips.step, step:ge(#COLORS):select(1, step:plus(1))),
+  })
+  local reactions, crossings = { arrive }, {}
+  for i, color in ipairs(COLORS) do
+    local steps = {}
+    for _, lamp in ipairs(lamps) do
+      table.insert(steps, lamp:colorShift({ values = { color }, periodMs = 1000 }))
+    end
+    local show = defineReaction("trips.color" .. i, { sequence = steps })
+    table.insert(reactions, show)
+    table.insert(crossings, UI.onStateCrossing(step:eq(i), { show }))
+  end
+  return { reactions = reactions, crossings = crossings }
+end
+```
+
+Every player's arrival counts, so a party moves the number on by its size. Use
+more colours than players who may arrive together: with as many or fewer, the
+number can come back to where it stood, and the lamps stay as the map lit them.

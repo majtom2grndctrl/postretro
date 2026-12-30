@@ -361,6 +361,33 @@ fn mod_global_trigger_event_binds_every_tagged_volume_in_a_matching_level() {
     );
 }
 
+// It may be one the level declares.
+#[test]
+fn a_name_nothing_answers_is_told_only_once_the_levels_set_is_there() {
+    let mut world = World::new();
+    world.volume("plate", &["plate"], 0.0, TriggerFireMode::Multiple, "");
+    let of_the_mod = r#"({ triggerEvents: [
+        { tag: "plate", event: "enter", fire: ["open", "wave"] }
+    ] })"#;
+    let its_reactions = r#"({ reactions: [
+        { name: "open", primitive: "moverStart", tag: "door", onComplete: "opened" },
+        { name: "wave", progress: { tag: "pack", at: 1.0, fire: "cleared" } }
+    ] })"#;
+    let told = |logs: &[CapturedRecord]| {
+        [
+            "missing onComplete event `opened`",
+            "missing Progress event `cleared`",
+        ]
+        .map(|mistake| warned_containing(logs, &[mistake]).len())
+    };
+    assert_eq!(told(&world.install(of_the_mod, its_reactions, &[])), [1, 1]);
+
+    world.data.awaits_level_set = true;
+    let log = LogCapture::start();
+    world.rebind();
+    assert_eq!(told(&log.records()), [0, 0]);
+}
+
 // A `defineTriggerEvent` binds nothing in a level whose
 // catalog tags its `levels` selector excludes.
 #[test]

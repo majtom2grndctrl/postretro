@@ -335,6 +335,14 @@ fn a_pooled_buffer_that_cannot_be_made_comes_back_unmapped_with_the_reason_raise
     let error = error.to_string();
     assert!(error.contains("Renderer Upload Staging"), "{error}");
     assert!(buffer.slice(..).get_mapped_range().is_err());
+
+    // Regression: a pool warmed with one kept it for a batch to fail on.
+    let raised = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut pool = StagingPool::new(&ctx.device);
+    pool.warm(&ctx.device, MIB, 2);
+    assert!(pollster::block_on(raised.pop()).is_some());
+    let (_, created, live) = pool.counts();
+    assert_eq!((created, live), (1, 0), "the first failure ends it");
 }
 
 // Out of memory reads in a scope of its own, which a refused map's validation

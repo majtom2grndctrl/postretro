@@ -121,8 +121,7 @@ pub(crate) fn plan_seam_windows(
             Some(at) => authored_cells[at].clone(),
             None => cells_within(&hubs, &seam, GENERATED_PREFETCH_METERS),
         };
-        // An authored region may leave these out, and a cell with no portal
-        // reaches nothing, itself included.
+        // An authored region may leave these out.
         region.extend_from_slice(&seam);
         let region = keep_camera(region);
         let window = dilate_one_hop(std::slice::from_ref(&region), &neighbours).concat();
@@ -146,16 +145,13 @@ pub(crate) fn plan_seam_windows(
 }
 
 /// Every cell whose hub lies within `max_meters` of a hub of `sources`, along
-/// portals. Unordered, with repeats.
+/// portals, ascending. A source with no portal reaches itself alone.
 fn cells_within(hubs: &HubGraph, sources: &[u32], max_meters: f64) -> Vec<u32> {
-    let mut settled = hubs.scratch();
-    let mut cells = Vec::new();
-    for &source in sources {
-        if hubs.settle_from(source, max_meters, &mut settled) {
-            cells.extend(hubs.settled_cells(&settled).map(|(cell, _)| cell));
-        }
-    }
-    cells
+    (0u32..)
+        .zip(hubs.meters_from(sources))
+        .filter(|&(_, meters)| meters <= max_meters)
+        .map(|(cell, _)| cell)
+        .collect()
 }
 
 #[cfg(test)]

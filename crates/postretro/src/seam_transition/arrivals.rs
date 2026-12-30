@@ -57,6 +57,21 @@ impl MappedArrival {
     }
 }
 
+/// Every player in the held level, as [`App::map_arrivals`] last found them.
+#[derive(Debug, Default)]
+pub(crate) struct Arrivals {
+    mapped: Vec<MappedArrival>,
+    pawns: Vec<(Viewer, Seat, EntityId)>,
+    /// The starts given out.
+    taken: Vec<u32>,
+}
+
+impl Arrivals {
+    pub(super) fn mapped(&self) -> &[MappedArrival] {
+        &self.mapped
+    }
+}
+
 impl App {
     /// The held level's side of its seam: `None` until its load holds a bundle,
     /// and for one loaded through none.
@@ -74,12 +89,31 @@ impl App {
         })
     }
 
-    /// Every player with a pawn, mapped into the held level: the local one
-    /// first, then by seat. One inside the running level's `seam` keeps its pose
-    /// against the landmark; one outside takes a start as the swap will hand
-    /// them out, but that a start under a player arriving counts as free. `None`
-    /// until the load holds its bundle.
+    #[cfg(test)]
     pub(crate) fn mapped_arrivals(&self, seam: u16) -> Option<Vec<MappedArrival>> {
+        let mut arrivals = Arrivals::default();
+        self.map_arrivals(seam, &mut arrivals)
+            .then_some(arrivals.mapped)
+    }
+
+    /// Bring `into` to every player with a pawn, mapped into the held level: the
+    /// local one first, then by seat. One inside the running level's `seam` keeps
+    /// its pose against the landmark; one outside takes a start as the swap will
+    /// hand them out, but that a start under a player arriving counts as free.
+    /// False until the load holds its bundle.
+    pub(super) fn map_arrivals(&self, seam: u16, into: &mut Arrivals) -> bool {
+        self.map_arrivals_if_held(seam, into).is_some()
+    }
+
+    fn map_arrivals_if_held(&self, seam: u16, into: &mut Arrivals) -> Option<()> {
+        let Arrivals {
+            mapped,
+            pawns,
+            taken,
+        } = into;
+        mapped.clear();
+        pawns.clear();
+        taken.clear();
         let bundle = self.held_level()?;
         let held = self.held_seam()?;
         let name = &held.stage.record(held.index)?.name;
@@ -89,10 +123,7 @@ impl App {
         let local_seat = local
             .and_then(|pawn| registry.seat_for_pawn(pawn))
             .unwrap_or(Seat(0));
-        let mut pawns: Vec<(Viewer, Seat, EntityId)> = local
-            .map(|pawn| (Viewer::Local, local_seat, pawn))
-            .into_iter()
-            .collect();
+        pawns.extend(local.map(|pawn| (Viewer::Local, local_seat, pawn)));
         let seats = session.seat_table.as_ref().map(|table| table.seats());
         pawns.extend(seats.into_iter().flatten().filter_map(|seat| {
             let pawn = registry.pawn_for_seat(seat)?;
@@ -101,9 +132,7 @@ impl App {
 
         let mut facing = session.client_facing();
         let local_view = (self.camera.yaw, self.camera.pitch);
-        let mut taken = Vec::new();
-        let mut arrivals = Vec::with_capacity(pawns.len());
-        for (viewer, seat, pawn) in pawns {
+        for &(viewer, seat, pawn) in &*pawns {
             let Ok(movement) = registry.get_component::<PlayerMovementComponent>(pawn) else {
                 continue;
             };
@@ -116,7 +145,7 @@ impl App {
                 &mut facing,
             )
             .and_then(|motion| SeamSpawnArrival::resolve(held.stage, name, motion));
-            arrivals.push(match inside {
+            mapped.push(match inside {
                 Some(arrival) => {
                     let body = arrival.body_point();
                     MappedArrival {
@@ -132,13 +161,13 @@ impl App {
                 None => {
                     let start = match viewer {
                         Viewer::Local => self.bundle_first_start(bundle),
-                        Viewer::Remote(_) => self.bundle_joiner_start(bundle, &taken),
+                        Viewer::Remote(_) => self.bundle_joiner_start(bundle, taken),
                     };
                     taken.extend(start.index);
                     MappedArrival::at_start(viewer, &start)
                 }
             });
         }
-        Some(arrivals)
+        Some(())
     }
 }

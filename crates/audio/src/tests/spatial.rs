@@ -611,12 +611,13 @@ fn a_listeners_jump_takes_what_comes_along_and_fades_the_rest_beside_it() {
 #[test]
 fn a_carried_voice_plays_on_through_the_jump_at_the_same_level() {
     let level = |jumps: bool| {
-        let mut audio = capturing_audio();
+        // Fast enough to hear a step's ordinary 10 ms glide.
+        let mut audio = capturing_audio_at(48_000);
         let here = forward_listener();
         audio.update(here, 1.0 / 60.0, |_| None);
         audio.play(at([0.0, 0.0, -2.0])).expect("admitted");
         audio.update(here, 1.0 / 60.0, |_| None);
-        audio.manager.backend_mut().capture_rms(400);
+        audio.manager.backend_mut().capture_rms(2400);
         let mut there = here;
         if jumps {
             audio.carry_positional(&crate::spatial::WorldCarry {
@@ -626,7 +627,7 @@ fn a_carried_voice_plays_on_through_the_jump_at_the_same_level() {
             there.position[0] += 100.0;
         }
         audio.update(there, 1.0 / 60.0, |_| None);
-        audio.manager.backend_mut().capture_samples(400)
+        audio.manager.backend_mut().capture_samples(1200)
     };
     let (still, jumped) = (level(false), level(true));
     assert!(still.iter().any(|sample| sample.abs() > 0.001));

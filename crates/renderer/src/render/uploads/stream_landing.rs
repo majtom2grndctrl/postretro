@@ -9,7 +9,7 @@
 
 use std::collections::VecDeque;
 
-use super::{MarkSite, SliceBound, UploadQueue};
+use super::{LentStaging, MarkSite, SliceBound, UploadQueue};
 use crate::render::stream_thread::{BuiltSlice, LaneMessage, StreamJob, StreamLane};
 
 /// When a drain lands what the stream thread built.
@@ -665,7 +665,7 @@ impl<N> StreamLanding<N> {
             }
             self.landed_slices.bytes += slice.bytes;
             self.landed_slices.copies += u64::from(slice.copies);
-            staging.extend(slice.staging.take());
+            staging.extend(slice.staging.take().and_then(LentStaging::submitted));
             if let Some(scratch) = slice.scratch.take() {
                 self.returned_scratch.push(scratch);
             }

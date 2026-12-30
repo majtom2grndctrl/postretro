@@ -11,7 +11,7 @@ use super::commands::{Command, CommandSender, Leftovers, RunAhead, ThreadGone};
 use super::pending::{LaneRank, PendingCommands, RaisedBelow};
 use super::{BuildClock, BuiltBatch, StreamJob};
 use crate::render::copy_encoders::CopyEncoders;
-use crate::render::uploads::{SliceBound, StagingCounts, StagingPool};
+use crate::render::uploads::{LentStaging, SliceBound, StagingCounts, StagingPool};
 use crate::render::{GpuBuffer, GpuDevice};
 
 #[cfg(test)]
@@ -33,7 +33,7 @@ pub(crate) struct BuiltSlice {
     /// In order, for one submit. Empty only for an empty batch's one marker
     /// slice.
     pub(crate) commands: Vec<wgpu::CommandBuffer>,
-    pub(crate) staging: Option<GpuBuffer>,
+    pub(crate) staging: Option<LentStaging>,
     pub(crate) bytes: u64,
     pub(crate) copies: u32,
     /// On the last slice: the whole batch's build time on the stream thread.
@@ -546,7 +546,7 @@ fn build_slices(
             index: index as u32,
             last: index + 1 == count,
             commands,
-            staging,
+            staging: staging.map(|staging| pool.lend(staging)),
             bytes,
             copies,
             build_nanos: 0,

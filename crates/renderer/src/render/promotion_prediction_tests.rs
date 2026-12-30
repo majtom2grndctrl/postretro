@@ -7,6 +7,7 @@ use postretro_sim::alloc_probe::AllocSnapshot;
 
 use super::*;
 use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
+use crate::render::renderer_held_compose::HeldFrame;
 use crate::render::{LevelGeometry, MoverOccluderAabb, PreviousLevelSet, level_world_to_geometry};
 
 /// Every light's reach.
@@ -245,8 +246,53 @@ fn a_prediction_leaves_the_running_levels_promotions_and_pools_alone() {
     // It ignores the level that runs.
     Seen::at(0.0).predict(&mut renderer, running, 2.0);
     assert_eq!(format!("{:?}", states(&renderer, running)), before.0);
-    renderer.queue.flush_skipped_frame();
+
+    // Forgotten, the held level's lights go dark in what it composes from too.
+    let lit = |renderer: &Renderer| {
+        let weights = &renderer.level_set(held).unwrap().promoted_static_weights;
+        weights.iter().any(|&weight| weight > 0.0)
+    };
+    assert!(lit(&renderer));
+    renderer.forget_predicted_promotions(held);
+    assert_eq!(promoted(&renderer, held), [0usize; 0]);
+    assert!(!lit(&renderer));
+    assert_eq!(format!("{:?}", states(&renderer, running)), before.0);
     renderer.release_level_resources();
+}
+
+/// A frame may let go of the held level after it predicted for it, and nothing
+/// may wait to be written to a level that is released.
+#[test]
+fn predicted_weights_go_to_the_gpu_with_a_compose_that_reads_them() {
+    let test = "predicted_weights_go_to_the_gpu_with_a_compose_that_reads_them";
+    let Some(mut renderer) = offscreen_renderer_or_skip(test, 16, 16) else {
+        return;
+    };
+    let held = build(&mut renderer, &baked(6, 4));
+    renderer.set_held_level_light(held, 0.0, &[]).unwrap();
+    let compose = |renderer: &mut Renderer| {
+        let mut encoder = renderer.device.create_command_encoder(&Default::default());
+        renderer.record_held_sh_compose(&mut encoder, HeldFrame::WorldLess);
+        renderer.queue.submit([encoder.finish()]);
+        let level = renderer.level_set(held).unwrap();
+        let sent: Vec<f32> = level
+            .promoted_static_weight_scratch
+            .chunks_exact(4)
+            .map(|bytes| f32::from_ne_bytes(bytes.try_into().unwrap()))
+            .collect();
+        assert_eq!(sent, level.promoted_static_weights);
+        sent.iter().any(|&weight| weight > 0.0)
+    };
+
+    Seen::at(4.0).predict(&mut renderer, held, 1.0);
+    renderer.queue.assert_empty("a prediction");
+    assert!(compose(&mut renderer));
+    renderer.forget_predicted_promotions(held);
+    renderer.queue.assert_empty("a prediction taken back");
+    assert!(!compose(&mut renderer));
+
+    Seen::at(4.0).predict(&mut renderer, held, 2.0);
+    assert!(renderer.release_level_set(held));
 }
 
 /// Lights' slots go by index, and the next level's lights are others.

@@ -63,9 +63,9 @@ impl PromotionScene {
 impl App {
     /// Tell the renderer what the held level's first frame would light, were it
     /// swapped in now with its players at `arrivals`. Once a frame, after
-    /// [`Self::drive_held_level`]. A local player walking up to the seam stands
-    /// at no start yet ([`Self::settle_key`]): nothing is predicted for one they
-    /// are about to give up.
+    /// [`Self::drive_held_level`], and as its seam is entered. A local player
+    /// walking up to the seam stands at no start yet ([`Self::settle_key`]):
+    /// nothing is predicted for one they are about to give up.
     pub(crate) fn predict_held_promotions(&mut self, arrivals: &[MappedArrival]) {
         let local = |arrival: &&MappedArrival| arrival.viewer == Viewer::Local;
         let Some(eye) = arrivals.iter().find(local) else {
@@ -82,7 +82,7 @@ impl App {
         let (Some(target), Some(set)) = (held.settle_target.as_mut(), held.bundle.set) else {
             return;
         };
-        if !eye.inside_seam && target.key.starts.is_empty() {
+        if !eye.inside_seam && target.key.start.is_none() {
             return;
         }
 
@@ -96,10 +96,7 @@ impl App {
         let registry = session.scripting.script_ctx.registry.borrow();
         let bodies = registry.presentation();
         receivers.extend(arrivals.iter().filter_map(|arrival| {
-            let pawn = match arrival.viewer {
-                Viewer::Local => registry.local_player_pawn(),
-                Viewer::Remote(seat) => registry.pawn_for_seat(seat),
-            }?;
+            let pawn = arrival.viewer.pawn(&registry)?;
             let mesh = bodies.get_component::<MeshComponent>(pawn).ok()?;
             let model = ModelHandle::from(mesh.model.as_str());
             let stands = Mat4::from_rotation_translation(

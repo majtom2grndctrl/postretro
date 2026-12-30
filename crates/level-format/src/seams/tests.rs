@@ -141,7 +141,7 @@ fn seam_section_rejects_bad_header_enums_flag_and_brushes() {
         let mut bad = base.clone();
         bad[0] = version;
         rejects(&bad, &format!("unsupported version {version}"));
-        rejects(&bad, "recompile the map");
+        rejects(&bad, "rebuild the map");
     }
     let mut bad = base.clone();
     bad[ACTIVATION] = 2;

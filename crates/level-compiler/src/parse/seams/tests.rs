@@ -294,6 +294,29 @@ fn seamless_seam_compiles_as_written_without_warning() {
     capture.assert_not_logged(Level::Warn, "seamless");
 }
 
+#[test]
+fn a_classic_seam_with_a_seamless_seams_reactions_warns_once_naming_them() {
+    let capture = LogCapture::start();
+    let parse_with = |mode: &str, keys: &[&str]| {
+        let mut extra = format!("\"name\" \"door\"\n\"target\" \"next\"\n\"mode\" \"{mode}\"");
+        for key in keys {
+            extra.push_str(&format!("\n\"{key}\" \"lamps.up\""));
+        }
+        parse(&fixture(&extra)).unwrap();
+    };
+    parse_with("classic", &["on_arrive", "on_waiting", "on_cancelled"]);
+    capture.assert_logged_once(
+        Level::Warn,
+        "[Compiler] entity 1 'level_seam' never runs its `on_waiting`, `on_cancelled`: seam \
+         `door` is classic",
+    );
+
+    capture.clear();
+    parse_with("classic", &["on_arrive"]);
+    parse_with("seamless", &["on_waiting", "on_ready", "on_cancelled"]);
+    capture.assert_not_logged(Level::Warn, "never runs its");
+}
+
 /// One `level_seam` property as `postretro.fgd` declares it.
 struct FgdProperty {
     key: String,

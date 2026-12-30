@@ -386,6 +386,15 @@ impl StreamedComposePlanner {
         });
     }
 
+    /// Take the rows that composed off the lists [`Self::take_reweighed_rows`]
+    /// walks, before the next weights are seen: one they stale again then goes
+    /// behind those that have waited longer. Weights that move every frame
+    /// would else keep a held set at its first rows.
+    pub(super) fn settle_reweighed_rows(&mut self) {
+        self.static_direct.retain_reweighed();
+        self.animated_direct.retain_reweighed();
+    }
+
     /// Plan the rows stale by a light's weight while `room` lasts, for a set no
     /// frame samples. A row in `deferred` waits for its first compose, which
     /// takes the weight with it.
@@ -394,8 +403,6 @@ impl StreamedComposePlanner {
         deferred: Option<&RowBitSet>,
         room: &mut RowPassRoom,
     ) {
-        self.static_direct.retain_reweighed();
-        self.animated_direct.retain_reweighed();
         let waits = |row: u32| deferred.is_some_and(|rows| rows.contains(&row));
         for at in 0..self.static_direct.reweighed_len() {
             let row = self.static_direct.reweighed_at(at);

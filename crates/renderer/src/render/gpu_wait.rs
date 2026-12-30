@@ -15,11 +15,11 @@ pub(super) const RETURN_LIMIT: Duration = Duration::from_secs(10);
 const RETURN_STEP_LIMIT: Duration = Duration::from_millis(100);
 
 /// What is left of one wait.
-struct Patience(Duration);
+pub(super) struct Patience(pub(super) Duration);
 
 impl Patience {
     /// Count `step` of waiting, and say whether the wait may go on.
-    fn outlasts(&mut self, step: Duration) -> bool {
+    pub(super) fn outlasts(&mut self, step: Duration) -> bool {
         self.0 = self.0.saturating_sub(step.min(RETURN_STEP_LIMIT));
         !self.0.is_zero()
     }

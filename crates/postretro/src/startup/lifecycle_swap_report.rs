@@ -40,6 +40,8 @@ pub(crate) struct SwapReport {
     pub(crate) slowest_frame: Duration,
     /// The longest any of them spent on one stage.
     pub(crate) slowest_stage: Option<StageTime>,
+    /// What writing the save read on the swap frame took of the frame after it.
+    pub(crate) owed_save: Duration,
     /// Placements whose cell a frame drew before it could draw them.
     pub(crate) late_spawns: usize,
     /// Times a player entered a cell still without something placed there.
@@ -116,11 +118,12 @@ impl SwapReport {
         log::info!(
             "[Swap] `{from}` to `{to}` through seam `{seam}`, load {generation}: \
              swap_frame={:.1}ms, stepper_frames={stepper_frames}, slowest_frame={:.1}ms, \
-             slowest_stage={}, late_spawns={late_spawns}, \
+             slowest_stage={}, owed_save={:.1}ms, late_spawns={late_spawns}, \
              incomplete_entries={incomplete_entries}; stages: {}",
             ms(self.swap_frame),
             ms(self.slowest_frame),
             self.slowest_stage.map_or("none".to_string(), named),
+            ms(self.owed_save),
             stage_summary(stages),
         );
     }

@@ -19,6 +19,9 @@ use std::collections::HashMap;
 /// it and writes no entity for it.
 pub(super) const SEAM_PREFETCH_CLASSNAME: &str = "level_seam_prefetch";
 
+/// The reactions a classic seam never runs: it has no wait to tell of.
+const SEAMLESS_ONLY_KEYS: [&str; 3] = ["on_waiting", "on_ready", "on_cancelled"];
+
 /// A seam read from its entity, its landmark not yet resolved.
 struct Pending {
     record: SeamRecord,
@@ -80,6 +83,20 @@ impl SeamParser {
             "seamless" => SeamMode::Seamless,
             other => bail!("{entity} unknown mode `{other}`"),
         };
+        if mode == SeamMode::Classic {
+            let unused: Vec<String> = SEAMLESS_ONLY_KEYS
+                .into_iter()
+                .filter(|key| optional(props, key).is_some())
+                .map(|key| format!("`{key}`"))
+                .collect();
+            if !unused.is_empty() {
+                log::warn!(
+                    "[Compiler] {entity} never runs its {}: seam `{name}` is classic, and only a \
+                     seamless seam has these events",
+                    unused.join(", "),
+                );
+            }
+        }
         let enabled_on_spawn = enabled_on_spawn(props, &entity)?;
         let landmark = optional(props, "landmark").map(str::to_owned);
         let brushes = region_brushes(geo, ids, scale, SEAM_CLASSNAME, &entity)?;

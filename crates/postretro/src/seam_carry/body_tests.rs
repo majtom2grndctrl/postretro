@@ -29,7 +29,8 @@ fn a_shield_waits_from_the_hit_it_took_in_the_level_left() {
         let body = CarriedBody::of(&registry, None).unwrap();
         let heir = pawn(&mut registry, None);
         let environment = EnvironmentView::new(-9.81, &volumes, &[]);
-        body.hand_to(heir, at_seam, &mut registry, environment);
+        let tables = MeshClipTables::new();
+        body.hand_to(heir, at_seam, &mut registry, environment, &tables);
         let layers = registry.get_component::<DefenseLayersComponent>(heir);
         assert_eq!(layers.unwrap().last_hit_tick, Some(41));
     }

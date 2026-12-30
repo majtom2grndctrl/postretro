@@ -25,11 +25,11 @@ fn guest_of(walk: &mut Walk) -> EntityId {
     let mut relay = Relay::host_on(app);
     let app = &mut relay.app;
     app.host_spawn_points = vec![player_spawn(in_cell(OUTSIDE), 0.0, 0.0)];
-    app.name_installing_level(None);
-    app.publish_net_reveal();
     let level = app.level.as_ref().unwrap();
-    relay.level_digest =
-        crate::runtime_movers::level_content_digest(&level.kinematic_geometry, level);
+    let digest = crate::runtime_movers::level_content_digest(&level.kinematic_geometry, level);
+    app.name_installing_level(digest);
+    app.publish_net_reveal();
+    relay.level_digest = digest;
     relay.admit(&[GUEST]);
     relay.reveal(GUEST);
     let pawn = relay.await_pawn(GUEST);

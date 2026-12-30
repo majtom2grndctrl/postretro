@@ -60,7 +60,7 @@ pub struct SeamArriveResidual {
     pub seam: EntityId,
     pub pawn: EntityId,
     pub player: PlayerId,
-    /// `None` for an unseated pawn (single player's local pawn).
+    /// `None` for a pawn nobody holds a seat for. A single player holds one.
     pub seat: Option<Seat>,
 }
 

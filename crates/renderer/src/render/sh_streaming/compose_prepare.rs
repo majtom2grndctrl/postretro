@@ -159,7 +159,7 @@ impl ShResidencyState {
         inputs: &ComposeInputs<'_>,
     ) -> Result<(), ShResidencyDrainError> {
         self.prune_nonresident_dirty_rows();
-        self.pace_waiting_rows(rows.records_compose, rows.held_cap)?;
+        self.pace_waiting_rows(rows.records_compose, rows.held_cap, rows.gated)?;
         self.mark_taken_rows()?;
         if self.compose_pace.is_held() {
             self.observe_light_weights(

@@ -570,6 +570,7 @@
 "_bake_only" "0"
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
+"_tags" "dock_lamp"
 }
 // entity 15
 {
@@ -583,6 +584,7 @@
 "_bake_only" "0"
 "_shadow_type" "static_light_map"
 "_light_size" "0.75"
+"_tags" "dock_lamp"
 }
 // entity 16
 {

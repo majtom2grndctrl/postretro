@@ -2368,7 +2368,7 @@ fn install_dev_frontend(app: &mut App) -> Vec<(String, serde_json::Value)> {
 }
 
 /// Fire the menu reaction `name`, as its button's press does, then drain.
-fn press(app: &mut App, name: &str) {
+pub(super) fn press(app: &mut App, name: &str) {
     {
         let session = app.session.as_ref().unwrap();
         let ctx = &session.scripting.script_ctx;

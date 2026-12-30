@@ -164,6 +164,42 @@ fn a_zero_source_that_failed_goes_with_its_job() {
     wait_for(thread.submit(zero)).expect("the retry makes its own source");
 }
 
+// Regression: a lost device's poll panicked in a job's last flush and ended
+// the thread, so whoever waited for a queued job waited for ever.
+#[test]
+fn a_poll_that_panics_in_a_jobs_last_flush_fails_that_job_alone() {
+    let test = "a_poll_that_panics_in_a_jobs_last_flush_fails_that_job_alone";
+    let Some(ctx) = gpu_or_skip(test) else {
+        return;
+    };
+    let thread = UploadThread::spawn(ctx.device.clone(), ctx.queue.clone()).unwrap();
+    let zero = |context: &UploadContext| {
+        let texture = context
+            .device
+            .new_texture(&descriptor(RGBA8, extent(4, 4, 1)));
+        context.writes.zero_new_layers(&texture, 0..1);
+        Ok(())
+    };
+    let failed = wait_for(thread.submit(move |context: &UploadContext| {
+        // No room for its zeroing, so its last flush waits, and polls.
+        let limit = std::time::Duration::from_millis(20);
+        context.writes.batch.borrow_mut().zeroing.strand(limit);
+        GpuDevice::panic_next_poll();
+        zero(context)
+    }));
+    match failed {
+        Err(UploadError::Panicked(message)) => {
+            assert!(message.contains("injected poll panic"), "{message}")
+        }
+        other => panic!("the flush's panic is the job's failure, got {other:?}"),
+    }
+    let next = thread.submit(move |context: &UploadContext| {
+        assert_eq!(unsubmitted_bytes_on_this_thread(), 0);
+        zero(context)
+    });
+    wait_for(next).expect("the thread serves on, with none of the failed batch");
+}
+
 // Regression: zeroing counted as no unsubmitted work, so a job delivered
 // ahead of its clears passed the P13 checks.
 #[test]

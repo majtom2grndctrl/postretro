@@ -155,7 +155,7 @@ pub(crate) enum BoundTarget {
     Activators,
     FiredTrigger,
     FiredTeleporter,
-    /// `on.seam`: the level seam a pawn arrived by.
+    /// `on.seam`: the level seam whose event fired.
     FiredSeam,
     /// `on.player`: the pawn of the player a player event fires for.
     EventPlayer,

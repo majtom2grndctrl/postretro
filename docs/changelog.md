@@ -48,6 +48,11 @@ someone holding the previous version's bundle takes.
   door, and how much of the map just entered is still to be put in place.
   `tools/telemetry_reduce.py` sums up each crossing of a recorded run. See
   "Watch a seamless crossing" in `docs/agent-runs.md`.
+- **Play a level from a script, in its window.** `--play-input <file.json>` moves,
+  aims, shoots and presses use for the player, across seams and level changes,
+  then quits. `--play-input-report <file>` writes a line for every frame: what the
+  frame did, and its CPU and GPU time. See "Scripted play" in
+  `docs/agent-runs.md`.
 - **A slow frame says where its time went.** With `POSTRETRO_CPU_TIMING=1`, a
   frame that spends over 16.7 ms of CPU carries its time by stage in the file
   `--play-input-report` writes, under `cpu_stages`. The frame that changes maps
@@ -56,11 +61,14 @@ someone holding the previous version's bundle takes.
 - The Build Summary prints two more lines for each seamless seam: the lighting the
   map composes before a player can enter it there, and the time a player takes to
   cross the seam's prefetch region.
-- The build warns about a seamless seam that could never cross, because no place
-  in it is hidden from the rest of the map or because a door of it starts open.
-  It also warns about a light outside the seam that shines into it, since the
-  room would change brightness as the maps change. See "When the build warns" in
-  `docs/level-seams.md`.
+- The build warns about a seamless seam that could never cross: no place in it is
+  hidden from the rest of the map, the map is one open space, its brushes end
+  below a standing player's eye, or a door that has to hide it cannot start
+  closed, one inside the seam included. It also warns about a light outside the
+  seam that shines into it, since the room would change brightness as the maps
+  change, and about a `classic` seam that sets `on_waiting`, `on_ready` or
+  `on_cancelled`, which only a `seamless` seam runs. See "When the build warns"
+  in `docs/level-seams.md`.
 
 ### Changed
 
@@ -76,6 +84,11 @@ someone holding the previous version's bundle takes.
 - **A co-op guest who sets off a level seam arrives through it.** Before, the
   host read guests a few ticks late, so one who had only just stepped into the
   seam arrived at a player start instead.
+- **A camera route on Windows quits when it ends.** The engine could stay open
+  after the last pose of `--camera-route`, until something moved the window.
+- **An enemy with no `enabled_on_spawn` key logs no warning.** Leaving the key out
+  was always allowed, and a crowd logged one line each. Unknown hit-zone tags are
+  now one line for each kind of enemy.
 
 ## 0.5.0 — 2026-12-29
 

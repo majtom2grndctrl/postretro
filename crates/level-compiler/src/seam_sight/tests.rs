@@ -246,6 +246,99 @@ fn a_mover_that_closes_no_opening_of_the_seam_is_not_named() {
     assert_eq!(warnings(&map.parse()), Vec::<String>::new());
 }
 
+/// A straight corridor open at its east end, with a doorway across it at each of
+/// `at`, and a seam from its west end to x 752. Any place in the seam sees out
+/// through whichever doorways stand open.
+fn corridor(at: &[f64]) -> (MapText, Vec<Box3>) {
+    let mut map = MapText::new();
+    map.hall([1024.0, 96.0, 128.0]);
+    let doors = at
+        .iter()
+        .map(|&x| {
+            map.solid([x, 0.0, 0.0], [x + 16.0, 8.0, 128.0])
+                .solid([x, 88.0, 0.0], [x + 16.0, 96.0, 128.0])
+                .solid([x, 8.0, 112.0], [x + 16.0, 88.0, 128.0]);
+            ([x, 8.0, 0.0], [x + 16.0, 88.0, 112.0])
+        })
+        .collect();
+    seam(&mut map, "seamless", &[([0.0; 3], [752.0, 96.0, 128.0])]);
+    (map, doors)
+}
+
+#[test]
+fn a_door_inside_a_seam_that_alone_hides_the_rest_of_the_map_is_named() {
+    let (mut still, doors) = corridor(&[256.0]);
+    let mut moving = still.clone();
+    still.mover("inner", &[doors[0]], 100.0);
+    assert_eq!(warnings(&still.parse()), Vec::<String>::new());
+
+    moving_door(&mut moving, "inner", doors[0]);
+    let moving_warnings = warnings(&moving.parse());
+    let [warning] = moving_warnings.as_slice() else {
+        panic!("one warning: {moving_warnings:?}");
+    };
+    assert!(
+        warning.contains("kinematic_mover 'inner' hides the rest of the map"),
+        "{warning}"
+    );
+
+    // Either of two would do, so both are named.
+    let (mut two, doors) = corridor(&[256.0, 512.0]);
+    moving_door(&mut two, "first", doors[0]);
+    turning_door(&mut two, "second", doors[1]);
+    let warnings = warnings(&two.parse());
+    let [first, second] = warnings.as_slice() else {
+        panic!("two warnings: {warnings:?}");
+    };
+    assert!(first.contains("'first' hides the rest"), "{first}");
+    assert!(second.contains("'second' hides the rest"), "{second}");
+}
+
+#[test]
+fn a_seam_under_a_players_eye_says_to_draw_it_to_the_ceiling() {
+    // A pit 48 units deep, its closed hatch flush with the floor around it, and a
+    // seam that fills the pit under the hatch. An eye 1.5 m over the pit's floor
+    // is above the hatch.
+    const PIT: Box3 = ([256.0, 256.0, 0.0], [384.0, 384.0, 40.0]);
+    let mut map = MapText::new();
+    map.hall([640.0, 640.0, 176.0])
+        .solid([0.0, 0.0, 0.0], [256.0, 640.0, 48.0])
+        .solid([384.0, 0.0, 0.0], [640.0, 640.0, 48.0])
+        .solid([256.0, 0.0, 0.0], [384.0, 256.0, 48.0])
+        .solid([256.0, 384.0, 0.0], [384.0, 640.0, 48.0])
+        .mover(
+            "hatch",
+            &[([256.0, 256.0, 40.0], [384.0, 384.0, 48.0])],
+            100.0,
+        );
+    seam(&mut map, "seamless", &[PIT]);
+    let warnings = warnings(&map.parse());
+    let [warning] = warnings.as_slice() else {
+        panic!("one warning: {warnings:?}");
+    };
+    assert!(warning.contains("Seam `lock` can never cross"), "{warning}");
+    assert!(
+        warning.contains("Draw the brushes from the floor to the ceiling"),
+        "{warning}"
+    );
+}
+
+#[test]
+fn a_map_that_is_one_space_says_so() {
+    let mut map = MapText::new();
+    map.hall([640.0, 640.0, 128.0]);
+    seam(&mut map, "seamless", &[([0.0; 3], [640.0, 640.0, 128.0])]);
+    let warnings = warnings(&map.parse());
+    let [warning] = warnings.as_slice() else {
+        panic!("one warning: {warnings:?}");
+    };
+    assert!(
+        warning.contains("no space in this map opens into another"),
+        "{warning}"
+    );
+    assert!(!warning.contains("Too much is in view"), "{warning}");
+}
+
 #[test]
 fn a_seam_with_both_faults_logs_both() {
     let mut map = airlock();
@@ -277,7 +370,7 @@ fn a_seam_drawn_past_its_doors_is_not_blind_with_them_open() {
             LevelWorld::visibility_only_from_sections(inputs.cells, inputs.portals, &locator)
                 .unwrap();
         let seam = &inputs.windows[0].seam;
-        let eyes = eyes_inside(&inputs.seams.seams[0].brushes, seam, &world);
+        let eyes = player_eyes(&inputs.seams.seams[0].brushes, seam, &world);
         let doors = sealed_by(inputs.movers.unwrap().movers.iter(), inputs.portals);
         let mut scratch = PortalWalkScratch::new();
         let mut blind_eyes = |closed: &[bool]| {

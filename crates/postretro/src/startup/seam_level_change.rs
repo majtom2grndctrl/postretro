@@ -128,6 +128,9 @@ impl App {
         // Between frames a host's guests stand where they were last drawn, a
         // few ticks late: short of a seam one has just stepped into.
         self.host_restore_client_pawn_authoritative_poses();
+        // On a deck that turns its riders the view is drawn part-way through a
+        // tick's turn, which the camera takes whole at the next tick.
+        let view = self.presented_aim_pose(self.frame_timing.alpha_before_ticks());
         let Some(session) = self.session.as_ref() else {
             return;
         };
@@ -142,7 +145,7 @@ impl App {
             &self.seam_stage,
             &registry,
             &seats,
-            (self.camera.yaw, self.camera.pitch),
+            (view.yaw, view.pitch),
             session.client_facing(),
         );
         log::info!(
@@ -172,11 +175,9 @@ impl App {
     /// pose: install the seam stage, move seat 0's pawn to its arrival (a
     /// crossing's, or Continue's saved pose at rest), latch every pawn the
     /// install spawned, and hand remote seats' arrivals to the resolver.
-    /// Returns the camera's first spawn, the arrival's when seat 0 arrived.
-    pub(super) fn install_level_seams(
-        &mut self,
-        first_spawn: Option<(Vec3, Vec3)>,
-    ) -> Option<(Vec3, Vec3)> {
+    /// Returns the camera's first spawn when seat 0 arrived, else `None`: it
+    /// stands at its player start.
+    pub(super) fn install_level_seams(&mut self) -> Option<(Vec3, Vec3)> {
         let crossing = self.seam_crossing.take();
         let backdrop = self.backdrop_installed;
         let client = self.is_connected_client();
@@ -185,16 +186,15 @@ impl App {
             _ => None,
         };
         let (Some(world), Some(session)) = (self.level.as_ref(), self.session.as_mut()) else {
-            return first_spawn;
+            return None;
         };
         let continue_pose = session.saves.take_continue_seam_pose(catalog_id.as_deref());
         let mut registry = session.scripting.script_ctx.registry.borrow_mut();
         self.seam_stage = crate::runtime_seams::install_seam_stage(&registry, world, backdrop);
         self.spawn_poses.set_seam_offers(Default::default());
         if client || backdrop {
-            return first_spawn;
+            return None;
         }
-        let mut first_spawn = first_spawn;
         let combined = crate::collision::moving::CombinedCollisionWorld::new(
             &self.collision_world,
             &self.kinematic_mover_colliders,
@@ -216,7 +216,7 @@ impl App {
         if let Some(crossing) = crossing.as_mut() {
             crossing.arrivals.remove(&local_seat);
         }
-        let mut released_start = false;
+        let mut arrived_at = None;
         if let (Some(pawn), Some((seam, motion))) = (local, arrival) {
             match crate::seam_crossing::arrive_pawn(
                 &mut registry,
@@ -227,7 +227,7 @@ impl App {
                 &motion,
             ) {
                 Ok((index, pose)) => {
-                    first_spawn = Some((pose.body, Vec3::new(pose.view_pitch, pose.view_yaw, 0.0)));
+                    arrived_at = Some((pose.body, Vec3::new(pose.view_pitch, pose.view_yaw, 0.0)));
                     self.seam_stage.queue_arrival(index, pawn);
                     // An arrival holds no player start: the one this pawn
                     // spawned on is free for joiners.
@@ -235,7 +235,6 @@ impl App {
                         seats.release_placement(local_seat);
                         seats.release_level_spawn_placement(pawn);
                     }
-                    released_start = true;
                 }
                 Err(fallback) => crate::seam_crossing::warn_fallback(&seam, fallback, "the host"),
             }
@@ -262,10 +261,10 @@ impl App {
             })
         });
         self.spawn_poses.set_seam_offers(offers);
-        if released_start {
+        if arrived_at.is_some() {
             // Respawn's reservations no longer name seat 0's start.
             self.refresh_respawn_placements();
         }
-        first_spawn
+        arrived_at
     }
 }

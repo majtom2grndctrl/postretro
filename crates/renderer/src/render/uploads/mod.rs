@@ -36,7 +36,7 @@ pub(crate) use done_clock::{DoneClock, DoneSample};
 #[cfg(feature = "dev-tools")]
 pub use playback_timing::{PlaybackGpuSample, PlaybackGpuSpan};
 pub(crate) use staged_uploads::{SliceBound, StagedUploads};
-pub(crate) use staging_pool::{StagingCounts, StagingPool};
+pub(crate) use staging_pool::{LentStaging, StagingCounts, StagingPool};
 
 /// Which marked encoder a frame mark brackets: playback times each apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

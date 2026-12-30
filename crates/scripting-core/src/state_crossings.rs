@@ -3,6 +3,8 @@
 
 mod recompose;
 
+pub use recompose::SlotValues;
+
 use super::ctx::ScriptCtx;
 use super::data_descriptors::{CrossingCondition, CrossingDescriptor};
 use super::data_registry::DataRegistry;
@@ -37,7 +39,7 @@ enum Watcher {
     Predicate {
         source_id: usize,
         /// What the program was bound from: the content key its edge memory is
-        /// kept by.
+        /// kept by, and the slots it reads.
         root: IrNode,
         program: BoundProgram<StoreScope>,
         scope: Box<StoreScope>,

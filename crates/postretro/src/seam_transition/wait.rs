@@ -2,10 +2,11 @@
 //! level beyond has not been ready.
 //! See: context/lib/entity_model.md §7e (Seamless crossing)
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::report::CrossingNames;
 use super::table::{Holders, PrefetchReading};
+use crate::frame_timing::MAX_ACCUMULATOR;
 use crate::startup::settle_decision::SETTLE_TIMEOUT;
 
 /// An activated seam waits to swap. It outlives any load: whatever ends one, the
@@ -14,12 +15,20 @@ use crate::startup::settle_decision::SETTLE_TIMEOUT;
 pub(crate) struct SeamWait {
     pub(super) seam: u16,
     pub(super) opened: Instant,
-    /// Since when every evaluation read the load unready; `None` while one read
-    /// it ready last. Only an evaluation moves it.
-    pub(super) loading_since: Option<Instant>,
+    /// How long the load has been unready, by the evaluations that read it so,
+    /// one after another; `None` while one read it ready last.
+    pub(super) unready: Option<Unready>,
     /// What held it at the last evaluation.
     pub(super) holders: Holders,
     pub(super) names: CrossingNames,
+}
+
+/// A stretch in which every evaluation read the load unready.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Unready {
+    pub(super) lasted: Duration,
+    /// The last evaluation of it.
+    pub(super) read: Instant,
 }
 
 /// Why a wait ended.
@@ -51,7 +60,7 @@ impl SeamWait {
         let mut wait = Self {
             seam,
             opened: now,
-            loading_since: None,
+            unready: None,
             holders,
             names,
         };
@@ -60,14 +69,19 @@ impl SeamWait {
     }
 
     /// An evaluation read the load as `prefetch`. Whether it has now been unready
-    /// for as long as a wait may last.
+    /// for as long as a wait may last. No two evaluations are further apart than
+    /// one frame plays: a hidden window draws none, and its load gets none of the
+    /// time that goes by.
     pub(super) fn read(&mut self, prefetch: PrefetchReading, now: Instant) -> bool {
         if prefetch != PrefetchReading::Loading {
-            self.loading_since = None;
+            self.unready = None;
             return false;
         }
-        let since = *self.loading_since.get_or_insert(now);
-        now.duration_since(since) >= SETTLE_TIMEOUT
+        let lasted = self.unready.map_or(Duration::ZERO, |unready| {
+            unready.lasted + now.duration_since(unready.read).min(MAX_ACCUMULATOR)
+        });
+        self.unready = Some(Unready { lasted, read: now });
+        lasted >= SETTLE_TIMEOUT
     }
 }
 

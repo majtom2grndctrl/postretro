@@ -88,6 +88,8 @@ pub(crate) struct SpawnPlacements<'a> {
     /// The world a seam arrival's capsule must fit; `None` skips the test,
     /// which promotion then makes.
     arrival_world: Option<postretro_physics::collision::moving::CombinedCollisionWorld<'a>>,
+    /// Live pawns stop no seam arrival, which only promotion then tests them for.
+    pawns_move_on: bool,
 }
 
 impl<'a> SpawnPlacements<'a> {
@@ -115,6 +117,7 @@ impl<'a> SpawnPlacements<'a> {
             agent_params,
             sites: joinable_sites(spawn_points, descriptors),
             arrival_world: None,
+            pawns_move_on: false,
         }
     }
 
@@ -124,6 +127,12 @@ impl<'a> SpawnPlacements<'a> {
         world: postretro_physics::collision::moving::CombinedCollisionWorld<'a>,
     ) -> Self {
         self.arrival_world = Some(world);
+        self
+    }
+
+    /// Test seam arrivals against the world alone.
+    pub(crate) fn whose_pawns_move_on(mut self) -> Self {
+        self.pawns_move_on = true;
         self
     }
 
@@ -154,8 +163,8 @@ impl<'a> SpawnPlacements<'a> {
     }
 
     /// Whether a seam arrival's capsule, in place of `spawned`, fits the
-    /// placements' world and every live pawn. With no world supplied, or no
-    /// capsule, it fits.
+    /// placements' world and every live pawn that stays. With no world supplied,
+    /// or no capsule, it fits.
     fn arrival_fits(
         &self,
         arrival: &SeamSpawnArrival,
@@ -165,6 +174,9 @@ impl<'a> SpawnPlacements<'a> {
         let (Some(world), Some(spawned)) = (self.arrival_world.as_ref(), spawned) else {
             return true;
         };
+        if self.pawns_move_on {
+            return arrival.fits_level(world, spawned);
+        }
         arrival.fits(world, registry, None, spawned)
     }
 }

@@ -9,6 +9,7 @@ use postretro_level_format::seams::{SeamMode, SeamsSection};
 use super::brush_bsp::REGION_CLASSIFICATION_EPSILON;
 use super::occluder_classify::OpenSpace;
 use super::region_polytope::RegionPolytope;
+use super::types::Aabb;
 
 /// How far open space may run past a seam brush's side before the side cuts
 /// it. A brush drawn a little short of a wall or door must not get a thin cell
@@ -25,6 +26,7 @@ const SIDE_MAX_RISE: f64 = 0.02;
 #[derive(Debug, Clone)]
 pub struct SeamBrush {
     planes: Vec<(DVec3, f64)>,
+    bounds: Aabb,
 }
 
 impl SeamBrush {
@@ -50,7 +52,15 @@ impl SeamBrush {
                 .iter()
                 .map(|p| plane(p.normal, p.distance))
                 .collect(),
+            bounds: Aabb {
+                min: DVec3::from(brush.aabb_min.map(f64::from)),
+                max: DVec3::from(brush.aabb_max.map(f64::from)),
+            },
         }
+    }
+
+    fn overlaps(&self, bounds: &Aabb) -> bool {
+        self.bounds.min.cmplt(bounds.max).all() && bounds.min.cmplt(self.bounds.max).all()
     }
 
     fn sides(&self) -> impl Iterator<Item = (DVec3, f64)> + '_ {
@@ -81,8 +91,10 @@ impl<'a> SeamCuts<'a> {
     pub(crate) fn sides_cutting(&self, region: &RegionPolytope) -> Vec<(DVec3, f64)> {
         // Shrunk, so what only touches the region is not in it.
         let region = region.inset(REGION_CLASSIFICATION_EPSILON);
+        let bounds = region.vertex_aabb();
         self.brushes
             .iter()
+            .filter(|brush| brush.overlaps(&bounds))
             .filter(|brush| {
                 self.space
                     .any_open_in(behind(region.clone(), brush.planes.iter().copied()))

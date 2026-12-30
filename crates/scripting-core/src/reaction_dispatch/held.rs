@@ -108,3 +108,7 @@ pub fn run_held_commands(
         script_ctx.system_commands.replace_fire_context(previous);
     }
 }
+
+#[cfg(test)]
+#[path = "held_tests.rs"]
+mod tests;

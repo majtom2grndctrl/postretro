@@ -142,7 +142,7 @@ impl SeamsSection {
         let version = r.u16("version")?;
         if version != SEAMS_VERSION {
             return r.invalid(format!(
-                "unsupported version {version} (expected {SEAMS_VERSION}); recompile the map"
+                "unsupported version {version} (expected {SEAMS_VERSION}); rebuild the map"
             ));
         }
         let n = r.bounded_count("record count", MIN_RECORD_SIZE)?;

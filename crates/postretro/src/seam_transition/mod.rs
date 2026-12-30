@@ -34,8 +34,10 @@ pub(crate) use table::{Holder, Side};
 
 use std::time::{Duration, Instant};
 
+use arrivals::Arrivals;
 use queued_swap::QueuedSwap;
 use report::CrossingNames;
+use sight::LiveDoors;
 use wait::SeamWait;
 
 use crate::App;
@@ -56,6 +58,18 @@ pub(crate) struct SeamTransition {
     wait: Option<SeamWait>,
     /// Set by an evaluation, taken at the next redraw boundary.
     queued: Option<QueuedSwap>,
+    /// Seams whose request for a loading screen a later load request replaced
+    /// in the queue, until that queue drains.
+    gave_way: Vec<u16>,
+    scratch: SeamScratch,
+}
+
+/// What each frame that asks about the held level refills. Nothing in it is read
+/// before it is.
+#[derive(Debug, Default)]
+struct SeamScratch {
+    arrivals: Arrivals,
+    doors: LiveDoors,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,6 +123,16 @@ impl SeamTransition {
         self.queued.is_some()
     }
 
+    /// `seam`'s queued request gives way to another load's.
+    pub(crate) fn request_gave_way(&mut self, seam: u16) {
+        self.gave_way.push(seam);
+    }
+
+    /// The seams of [`Self::request_gave_way`] since the last drain.
+    pub(crate) fn take_requests_that_gave_way(&mut self) -> Vec<u16> {
+        std::mem::take(&mut self.gave_way)
+    }
+
     fn has_failed(&self, seam: u16) -> bool {
         self.failed.iter().any(|failed| failed.seam == seam)
     }
@@ -131,11 +155,22 @@ impl App {
         let Some(&Prefetch { seam, .. }) = self.seam_transition.prefetch.as_ref() else {
             return;
         };
-        if let Some(arrivals) = self.mapped_arrivals(seam) {
-            let key = self.settle_key(seam, &arrivals);
-            self.drive_held_level(&key);
-            self.predict_held_promotions(&arrivals);
+        if self.held_seam().is_none() {
+            return;
         }
+        // While players only walk up to the seam, where each would land changes
+        // nothing: it is worked out once someone crosses.
+        if !self.seam_transition.wait_open() && self.viewers_inside(seam).is_empty() {
+            self.drive_held_level(&self.settle_key_from(seam, None));
+            return;
+        }
+        let mut arrivals = std::mem::take(&mut self.seam_transition.scratch.arrivals);
+        if self.map_arrivals(seam, &mut arrivals) {
+            let key = self.settle_key(seam, arrivals.mapped());
+            self.drive_held_level(&key);
+            self.predict_held_promotions(arrivals.mapped());
+        }
+        self.seam_transition.scratch.arrivals = arrivals;
     }
 }
 
@@ -165,10 +200,17 @@ impl SeamTransition {
         self.need_released
     }
 
-    /// The seam that waits, and since when it reads its load unready.
-    pub(crate) fn wait(&self) -> Option<(u16, Option<Instant>)> {
+    /// The seam that waits, and for how long it has read its load unready.
+    pub(crate) fn wait(&self) -> Option<(u16, Option<Duration>)> {
         let wait = self.wait.as_ref()?;
-        Some((wait.seam, wait.loading_since))
+        Some((wait.seam, wait.unready.map(|unready| unready.lasted)))
+    }
+
+    /// The open wait has read its load unready for `lasted`.
+    pub(crate) fn wait_has_lasted(&mut self, lasted: Duration) {
+        let wait = self.wait.as_mut().expect("a wait");
+        let unready = wait.unready.as_mut().expect("its clock runs");
+        unready.lasted = lasted;
     }
 
     pub(crate) fn wait_holders(&self) -> Vec<Holder> {

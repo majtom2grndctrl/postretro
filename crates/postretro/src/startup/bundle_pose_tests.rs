@@ -399,11 +399,12 @@ fn a_door_opened_since_makes_the_installed_pose_differ_from_the_settled_one() {
         }
     }
     arriving(&mut app, motion());
-    let first_spawn = app.install_level_seams(None);
+    let first_spawn = app.install_level_seams();
     app.install_level_camera_pose(first_spawn);
     let moved = installed_pose(&app);
     assert_eye(moved, player_eye(at));
     assert!(moved.differs_from(settled));
+    assert_eq!(app.install_level_seams(), None, "the arrival is spent");
 }
 
 // --- Peek, never spend ---------------------------------------------------------

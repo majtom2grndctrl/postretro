@@ -213,6 +213,7 @@ impl App {
         if self.level_is_installed_state() {
             self.refresh_respawn_placements();
         }
+        self.drop_a_swap_left_empty();
         log::info!("[Net] the session ended; continuing as single-player");
     }
 

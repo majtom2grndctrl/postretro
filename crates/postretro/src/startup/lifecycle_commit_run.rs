@@ -25,6 +25,7 @@ use crate::startup::render_profile::renderer_surface_depth_tier;
 use crate::startup::settle_hold::SettleHold;
 use postretro_level_loader::LevelWorld;
 use postretro_renderer::gpu_creation_counts;
+use postretro_scripting_core::state_crossings::SlotValues;
 
 /// What the stages take from the load and hand one another. All of it owned.
 pub(super) struct CommitState {
@@ -32,6 +33,8 @@ pub(super) struct CommitState {
     world: Option<LevelWorld>,
     pub(super) view: Option<BundleView>,
     pub(super) collision: Option<LevelCollision>,
+    /// The collision's, which goes to the level before it is named.
+    pub(super) content_digest: [u8; 32],
     /// The set to publish.
     pub(super) set: Option<LevelSetId>,
     pub(super) prm_cache_root: PathBuf,
@@ -125,6 +128,7 @@ impl StageRun {
             CommitState {
                 world: Some(world),
                 view: Some(view),
+                content_digest: collision.content_digest,
                 collision: Some(collision),
                 set,
                 prm_cache_root,
@@ -184,6 +188,11 @@ impl StageRun {
         while self.upcoming_part() == Some(SwapPart::Frame) {
             self.run_unit(app);
         }
+    }
+
+    /// The slots as the swap frame leaves them, for the level's own crossings.
+    pub(super) fn keep_slots_left(&mut self, slots: Option<SlotValues>) {
+        self.state.installed.slots_left = slots;
     }
 
     /// The part the next unit belongs to: once it is [`SwapPart::Arming`], all
@@ -375,6 +384,7 @@ impl StageRun {
             CommitState {
                 world: Some(world),
                 view: None,
+                content_digest: collision.content_digest,
                 collision: Some(collision),
                 set: None,
                 prm_cache_root,

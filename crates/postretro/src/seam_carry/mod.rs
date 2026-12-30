@@ -5,13 +5,14 @@
 //! for it.
 //! See: context/lib/entity_model.md §7e (What a swap keeps)
 
+mod animation;
 mod body;
 mod roster;
 mod view;
 mod voices;
 
 #[cfg(test)]
-pub(crate) use voices::points_inside;
+pub(crate) use voices::voices_past;
 
 use std::collections::{BTreeSet, HashMap};
 use std::hash::Hash;
@@ -20,7 +21,7 @@ use glam::Vec3;
 use postretro_entities::components::inventory::{Inventory, START_SLOT_CAPACITY};
 use postretro_entities::components::statuses::CarriedStatuses;
 use postretro_entities::components::weapon::WeaponComponent;
-use postretro_entities::{EntityId, EntityRegistry, EntityStateComponent};
+use postretro_entities::{Component, EntityId, EntityRegistry, EntityStateComponent};
 
 use body::CarriedBody;
 
@@ -168,7 +169,7 @@ impl SwapCarry {
         let mut lowering_on = false;
         if let (Some(left), Some(mut arrived)) = (&self.inventory, inventory) {
             lowering_on = arrived.go_on_switching(left, |weapon| heirs.of(weapon));
-            let _ = registry.set_component(heir, arrived);
+            give(registry, heir, arrived);
         }
         for carried in &self.weapons {
             let Some(entity) = heirs.of(carried.entity) else {
@@ -176,13 +177,20 @@ impl SwapCarry {
             };
             if let Ok(fresh) = registry.get_component::<WeaponComponent>(entity) {
                 let weapon = carried.weapon.carried_by(heir, fresh, lowering_on);
-                let _ = registry.set_component(entity, weapon);
+                give(registry, entity, weapon);
             }
         }
         if let Some(statuses) = &self.statuses {
             registry.inherit_statuses(heir, statuses);
         }
         heirs
+    }
+}
+
+/// Give `heir` what the entity it stands in for carried.
+fn give<T: Component>(registry: &mut EntityRegistry, heir: EntityId, carried: T) {
+    if let Err(error) = registry.set_component(heir, carried) {
+        log::warn!("[Loader] a player loses something they carried through a seam: {error}");
     }
 }
 

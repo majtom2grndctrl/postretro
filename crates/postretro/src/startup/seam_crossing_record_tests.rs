@@ -86,7 +86,7 @@ pub(super) fn cross_there_and_back() -> Doorway {
     seam.boundary();
     seam.stand_host(door);
     seam.evaluate(came);
-    seam.evaluate(came + SETTLE_TIMEOUT);
+    seam.evaluate_over(came, came + SETTLE_TIMEOUT);
     seam.app.seam_transition.dispatched_ago(12 * SECOND);
     seam.boundary();
     assert_eq!(seam.app.boot_state, BootState::Loading);

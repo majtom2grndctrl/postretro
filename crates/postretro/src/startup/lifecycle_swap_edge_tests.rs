@@ -76,12 +76,17 @@ fn a_swap_lets_go_of_no_input() {
 // behind the picture by it and a host's ticks slipped against its clients'.
 #[test]
 fn a_swap_leaves_the_tick_clock_alone() {
-    let mut app = door_app();
+    let mut app = crowd_app();
     let tick = app.frame_timing.tick_duration;
     let begun = app.frame_timing.last_frame;
     app.frame_timing.accumulator = tick / 4;
     pace(&mut app, |_| Duration::from_millis(30));
     assert!(app.swap_through_seam(DOOR));
+    assert!(app.swap_under_way().is_some());
+    while app.swap_under_way().is_some() {
+        assert_eq!(app.frame_timing.last_frame, begun);
+        app.change_levels();
+    }
     assert_eq!(app.frame_timing.last_frame, begun, "no time is left out");
     assert_eq!(app.frame_timing.accumulator, tick / 4, "nor the tick begun");
     let next = begun + tick * 2;
@@ -141,6 +146,8 @@ fn a_host_names_and_reveals_the_level_on_the_steppers_last_frame() {
 #[test]
 fn a_swap_keeps_the_presentation_clocks() {
     let mut app = door_app();
+    let streaming = |app: &App| app.session.as_ref().unwrap().streaming.clock_seconds();
+    app.session.as_mut().unwrap().streaming.set_clock(300.0);
     let set = |app: &mut App| {
         app.presentation.script_time = 12.5;
         app.presentation.anim_time = 11.25;
@@ -166,6 +173,11 @@ fn a_swap_keeps_the_presentation_clocks() {
     let world = seam_world(vec![source_door()], &spawn_points(2));
     install(&mut app, SOURCE, world);
     assert_eq!(read(&app), (0.0, 0.0, 0.0));
+    assert_eq!(
+        streaming(&app),
+        300.0,
+        "streaming's starts over for neither"
+    );
 }
 
 // What a swap's commit starts begins on the clock its frame ticks and draws by,

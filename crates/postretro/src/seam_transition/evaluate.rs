@@ -15,10 +15,10 @@ use super::arrivals::MappedArrival;
 use super::queued_swap::QueuedSwap;
 use super::report::CrossingNames;
 use super::table::{
-    Holder, Holders, Outcome, PrefetchReading, SeamReading, Side, d7, takes_the_table,
+    Holder, Holders, Outcome, PrefetchReading, SeamReading, Side, door_outcome, takes_the_table,
 };
 use super::wait::{SeamWait, WaitEnd};
-use super::{Prefetch, Viewer};
+use super::{Prefetch, SeamScratch, Viewer};
 use crate::App;
 use crate::seam_crossing::body_fits_level;
 use crate::session::role_state::SessionRole;
@@ -70,7 +70,7 @@ impl App {
         let wait = transition.wait.as_mut().filter(|wait| wait.seam == seam);
         let wait_open = wait.is_some();
         let clock_expired = wait.is_some_and(|wait| wait.read(reading.prefetch, now));
-        let event = match d7(&reading, wait_open, clock_expired) {
+        let event = match door_outcome(&reading, wait_open, clock_expired) {
             Outcome::Nothing => None,
             Outcome::Cancelled => {
                 let why = match reading.inside.is_empty() {
@@ -102,8 +102,14 @@ impl App {
                 ready_event.then_some(SeamEvent::Ready)
             }
             Outcome::Fallback => {
-                transition.end_wait(WaitEnd::Fallback, now);
-                self.cross_behind_a_loading_screen(seam, &reading);
+                if !self.another_level_is_asked_for() {
+                    self.seam_transition.end_wait(WaitEnd::Fallback, now);
+                    self.cross_behind_a_loading_screen(seam, &reading);
+                } else if !wait_open {
+                    // Should that lead nowhere, whoever stands in a touch seam
+                    // sets it off again. A wait that is open asks by itself.
+                    self.seam_stage.note_newly_armed(&[seam]);
+                }
                 None
             }
         };
@@ -114,11 +120,8 @@ impl App {
     fn door_event(&self, index: u16, event: SeamEvent, inside: &[Viewer]) -> SeamDoorEvent {
         let pawns = self.session.iter().flat_map(|session| {
             let registry = session.scripting.script_ctx.registry.borrow();
-            let pawn_of = |&viewer: &Viewer| match viewer {
-                Viewer::Local => registry.local_player_pawn(),
-                Viewer::Remote(seat) => registry.pawn_for_seat(seat),
-            };
-            inside.iter().filter_map(pawn_of).collect::<Vec<EntityId>>()
+            let pawns = inside.iter().filter_map(|viewer| viewer.pawn(&registry));
+            pawns.collect::<Vec<EntityId>>()
         });
         SeamDoorEvent {
             index,
@@ -127,7 +130,7 @@ impl App {
         }
     }
 
-    fn read_seam(&self, seam: u16) -> SeamReading {
+    fn read_seam(&mut self, seam: u16) -> SeamReading {
         let mut reading = SeamReading {
             inside: self.viewers_inside(seam),
             armed: self.registry_says(|registry| self.seam_stage.armed(registry, seam)),
@@ -145,7 +148,9 @@ impl App {
             reading.prefetch = PrefetchReading::Failed;
             return reading;
         }
-        self.add_what_the_held_level_holds_on(seam, &mut reading.holders);
+        let mut scratch = std::mem::take(&mut self.seam_transition.scratch);
+        self.add_what_the_held_level_holds_on(seam, &mut scratch, &mut reading.holders);
+        self.seam_transition.scratch = scratch;
         let unready = [Holder::NotReady, Holder::BlockedArrival];
         if !unready
             .iter()
@@ -158,26 +163,40 @@ impl App {
 
     /// What keeps the players in `seam` from the level loaded for it, as they
     /// stand and as that level spawns.
-    fn add_what_the_held_level_holds_on(&self, seam: u16, holders: &mut Holders) {
+    fn add_what_the_held_level_holds_on(
+        &mut self,
+        seam: u16,
+        scratch: &mut SeamScratch,
+        holders: &mut Holders,
+    ) {
+        let SeamScratch { arrivals, doors } = scratch;
         let loaded = self.seam_transition.loaded_for() == Some(seam);
-        let arrivals = loaded.then(|| self.mapped_arrivals(seam)).flatten();
-        let Some(arrivals) = arrivals else {
+        if !loaded || !self.map_arrivals(seam, arrivals) {
             holders.insert(Holder::NotReady);
             return;
-        };
+        }
+        let arrivals = arrivals.mapped();
         // Of these arrivals: another set's answer says nothing of them.
-        if !self.held_settled(&self.settle_key(seam, &arrivals)) {
+        let key = self.settle_key(seam, arrivals);
+        let driven = self.held_level_is_driven_to(&key);
+        // Lights were predicted for no one who only walked up to the seam, and
+        // the answer counts the rows those change. While it waits, they are
+        // predicted on every frame.
+        if driven && self.seam_transition.waiting_seam() != Some(seam) {
+            self.predict_held_promotions(arrivals);
+        }
+        if !driven || !self.held_level_has_settled() {
             holders.insert(Holder::NotReady);
         }
-        let mut doors = self.live_doors();
+        let told = self.read_live_doors(doors);
         for arrival in arrivals.iter().filter(|arrival| arrival.inside_seam) {
             let viewer = arrival.viewer;
             if viewer == Viewer::Local && !self.arrival_fits(arrival) {
                 holders.insert(Holder::BlockedArrival);
             }
-            let sight = doors
-                .as_mut()
-                .and_then(|doors| self.seam_sight(seam, arrival, doors));
+            let sight = told
+                .then(|| self.seam_sight(seam, arrival, doors))
+                .flatten();
             // What cannot be told is not blind, on either side.
             let eyes = [Side::Running, Side::Held]
                 .into_iter()
@@ -203,7 +222,7 @@ impl App {
     }
 
     /// Every player whose capsule is in `seam`, dead or alive, in viewer order.
-    fn viewers_inside(&self, seam: u16) -> Vec<Viewer> {
+    pub(super) fn viewers_inside(&self, seam: u16) -> Vec<Viewer> {
         let Some(session) = self.session.as_ref() else {
             return Vec::new();
         };

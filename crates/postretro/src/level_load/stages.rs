@@ -337,6 +337,7 @@ impl LevelLoadStages {
     }
 
     /// Release the set build's geometry if it is parked. Never waits.
+    #[cfg(test)]
     pub(crate) fn release_set_build(&self) {
         if let Some(builder) = self
             .upload

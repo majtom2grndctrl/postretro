@@ -58,6 +58,11 @@ impl PricedSeam {
                 "leaving it here: the prefetch region takes in every way to the seam; {player} \
                  reaches it in {seconds:.1} s from the far end"
             ),
+            RegionCrossing::PastRegion(_) => format!(
+                "leaving it here: a way opens straight into the seam, past its prefetch region, \
+                 and gives the next map no time to load; {player} reaches the seam in \
+                 {seconds:.1} s from the region's far end"
+            ),
             RegionCrossing::Apart => {
                 "leaving it here: no way leads from the prefetch region to the seam".to_owned()
             }

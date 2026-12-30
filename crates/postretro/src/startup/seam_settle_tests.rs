@@ -6,7 +6,7 @@ use postretro_foundation::Seat;
 use postretro_level_format::cell_residency_set::{
     CellResidencySetSection, DEFAULT_LEAD, ResidencyEntry,
 };
-use postretro_level_loader::{CellLocatorChild, LevelWorld};
+use postretro_level_loader::{CellData, CellLocatorChild, LevelWorld};
 use postretro_physics::movement::seam_arrival::LandmarkRelative;
 use postretro_visibility::VisibleCells;
 
@@ -78,15 +78,14 @@ fn a_level_not_held_yet_maps_nobody() {
 
 #[test]
 fn a_settle_names_a_start_only_for_the_local_player_and_only_once_someone_crosses() {
-    let start = vec![(Viewer::Local, 0)];
     let cases = [
-        ("both walk up", OUTSIDE, OUTSIDE, false, vec![]),
-        ("both arrive", INSIDE, INSIDE, false, vec![]),
-        ("the guest stays out", INSIDE, OUTSIDE, false, vec![]),
-        ("the host stays out", OUTSIDE, INSIDE, false, start.clone()),
-        ("a wait is open", OUTSIDE, OUTSIDE, true, start),
+        ("both walk up", OUTSIDE, OUTSIDE, false, None),
+        ("both arrive", INSIDE, INSIDE, false, None),
+        ("the guest stays out", INSIDE, OUTSIDE, false, None),
+        ("the host stays out", OUTSIDE, INSIDE, false, Some(0)),
+        ("a wait is open", OUTSIDE, OUTSIDE, true, Some(0)),
     ];
-    for (label, host, guest, wait_open, starts) in cases {
+    for (label, host, guest, wait_open, start) in cases {
         let (mut app, _) = held_with(host, guest);
         if wait_open {
             app.seam_transition.stand_wait_at(DOOR_SEAM);
@@ -96,9 +95,12 @@ fn a_settle_names_a_start_only_for_the_local_player_and_only_once_someone_crosse
         let named = SettleKey {
             generation,
             seam: DOOR_SEAM,
-            starts,
+            start,
         };
         assert_eq!(app.settle_key(DOOR_SEAM, &arrivals), named, "{label}");
+        // As the frame's own step finds it, whatever it leaves out.
+        app.settle_held_prefetch();
+        assert!(app.held_settled(&named), "{label}");
     }
 }
 
@@ -201,19 +203,19 @@ fn a_seam_in_no_cell_settles_on_one_cell_of_its_region() {
 #[test]
 fn a_settle_answers_only_for_the_key_last_driven() {
     let mut app = loading_past_the_door();
-    let key = |app: &App, starts| SettleKey {
+    let key = |app: &App, start| SettleKey {
         generation: app.seam_transition.prefetch().unwrap().1,
         seam: DOOR_SEAM,
-        starts,
+        start,
     };
-    let seam = key(&app, vec![]);
+    let seam = key(&app, None);
     assert!(!app.held_settled(&seam), "nothing is held");
     deliver(&mut app, beyond_the_door(), Some(&[0]));
     assert!(!app.held_settled(&seam), "nothing drove it");
-    let start = key(&app, vec![(Viewer::Local, 0)]);
+    let start = key(&app, Some(0));
     let stale = SettleKey {
         generation: seam.generation - 1,
-        ..seam.clone()
+        ..seam
     };
     // With no set to stream into, all a driven key asks for is there.
     for driven in [&seam, &start, &seam] {
@@ -222,6 +224,24 @@ fn a_settle_answers_only_for_the_key_last_driven() {
         for asked in [&seam, &start, &stale] {
             assert_eq!(app.held_settled(asked), asked == driven, "{asked:?}");
         }
+    }
+}
+
+#[test]
+fn an_eye_in_a_solid_or_an_exterior_cell_counts_as_where_it_was() {
+    let mut app = two_seam_app();
+    let closed: [fn(&mut CellData); 2] =
+        [|cell| cell.is_solid = true, |cell| cell.is_exterior = true];
+    for close in closed {
+        app.step_seams(DOOR_REGION);
+        let level = app.level.as_mut().unwrap();
+        let open = level.cells[0].clone();
+        close(&mut level.cells[0]);
+        app.step_seams(0);
+        assert_eq!(app.eye_cells.of(Viewer::Local), Some(DOOR_REGION));
+        app.level.as_mut().unwrap().cells[0] = open;
+        app.step_seams(0);
+        assert_eq!(app.eye_cells.of(Viewer::Local), Some(0));
     }
 }
 

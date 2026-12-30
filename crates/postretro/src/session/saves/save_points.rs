@@ -87,6 +87,11 @@ fn collect_on_level_start(
 }
 
 impl SaveSlots {
+    /// Whether a level start's save waits to be written.
+    pub(crate) fn owes_save(&self) -> bool {
+        self.owed.is_some()
+    }
+
     /// Before any other write, and before the selection it is for changes: a
     /// later save must not be written over by an earlier one.
     pub(super) fn write_owed(&mut self) {

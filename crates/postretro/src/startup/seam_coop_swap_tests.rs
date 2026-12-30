@@ -386,12 +386,32 @@ fn a_dead_guest_waits_on_in_the_seam_and_a_respawn_outside_it_ends_the_wait() {
     let pawn = party.relay.pawn(NEAR).unwrap();
     party.wound(pawn, 0.0);
     party.frames(10);
-    assert_eq!(party.relay.app.seam_transition.wait(), wait, "it goes on");
+    let goes_on = party.relay.app.seam_transition.wait();
+    assert!(goes_on > wait, "{goes_on:?} after {wait:?}");
     party.stand(NEAR, OUTSIDE + Vec3::Z * 3.0);
     party.wound(pawn, FULL);
     party.frames(2);
     assert!(!party.relay.app.seam_transition.wait_open());
     assert_eq!(party.guest(NEAR).loads, [SOURCE]);
+}
+
+// The verb runs after the frame's evaluation passed for the guest alone.
+#[test]
+fn a_session_ended_on_the_frame_of_a_guests_swap_crosses_only_a_host_who_is_inside() {
+    for (host_at, runs) in [(OUTSIDE, SOURCE), (INSIDE - Vec3::X * 3.0, DESTINATION)] {
+        let mut party = Party::of(&[NEAR]);
+        party.stand_host(host_at);
+        party.stand(NEAR, INSIDE);
+        party.until("a swap is queued", |party| {
+            party.relay.app.seam_transition.swap_queued()
+        });
+        let app = party.app();
+        app.end_session();
+        app.change_levels();
+        assert_eq!(app.running_level_identity(), identity(runs));
+        assert_eq!(app.boot_state, BootState::Running);
+        assert!(!app.seam_transition.swap_queued());
+    }
 }
 
 const BLOCKED: &str = "seam `door` arrival blocked";
@@ -434,4 +454,41 @@ fn a_wall_where_a_guest_arrives_holds_nobody_and_they_take_a_start() {
     assert!(party.position(pawn).distance(arrives_from(INSIDE)) > 10.0);
     log.assert_logged_once(log::Level::Warn, BLOCKED);
     log.assert_not_logged(log::Level::Warn, GIVES_UP);
+}
+
+// Guests load while the host plays on: a host who has walked onto the spot one
+// will arrive at is gone from it by then.
+#[test]
+fn a_host_who_crosses_a_guests_spot_while_they_load_takes_it_from_nobody() {
+    let log = LogCapture::start();
+    let mut party = Party::of(&[NEAR]);
+    party.swap(&[NEAR]);
+    let from = beside_the_host(0);
+    party.stand_host(arrives_from(from));
+    party.until("the guest is told where they arrive", |party| {
+        party.relay.app.swap_under_way().is_none()
+    });
+    assert!(party.relay.pawn(NEAR).is_none(), "they still load");
+    party.stand_host(arrives_from(INSIDE));
+    party.until_all_play();
+    party.assert_together("the host walked on");
+    party.assert_arrived(NEAR, from, "the host walked on");
+    log.assert_not_logged(log::Level::Warn, BLOCKED);
+}
+
+// The frame that names the level hashes none of it: it says what the load's
+// worker made of its collision.
+#[test]
+fn a_swapped_level_is_named_by_the_digest_its_load_brought() {
+    let mut party = Party::of(&[NEAR]);
+    party.stand_in_the_door(&[NEAR]);
+    party.until_held();
+    let held = party.app().level_loads.held_bundle_mut().unwrap();
+    held.collision.content_digest = [7; 32];
+    party.until("the guest loads what the host plays", |party| {
+        party.relay.app.swap_under_way().is_none()
+            && party.guest(NEAR).runs() == Some(identity(DESTINATION))
+    });
+    party.frames(24);
+    assert!(party.relay.pawn(NEAR).is_none(), "their level is another");
 }

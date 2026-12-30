@@ -75,3 +75,13 @@ fn every_row_a_swap_keeps_says_what_a_loading_screen_clears() {
         assert!(!clear.starts_with("left_alone"), "{}", row.item);
     }
 }
+
+// No test here has a sound device, so the carry itself is `postretro-audio`'s to
+// prove, and this that a swap asks for it.
+#[test]
+fn a_swap_takes_sounds_through_where_a_loading_screen_fades_them() {
+    let row = UNLOAD.iter().find(|row| row.item == "voices in the world");
+    assert!(matches!(row.unwrap().on_swap, OnSwap::Keep(_)));
+    let step = include_str!("../seam_carry/voices.rs");
+    assert!(step.contains("audio.carry_positional(moved, comes_along)"));
+}

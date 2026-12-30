@@ -420,6 +420,20 @@ fn seam_zero_health_undeclared_pawn_cannot_activate_and_a_declared_one_follows_i
         move_to(&mut rig.registry, downed, IN_HALL);
         assert_eq!(tick(rig, &[downed], &[]).0, touch);
     }
+
+    for use_enabled in [false, true] {
+        let mut declared = rig(SeamActivation::Use, true);
+        let rig = &mut declared;
+        let downed = spawn_player(&mut rig.registry, IN_HALL);
+        let mut movement = movement();
+        let profile = LifeStateProfile {
+            use_enabled,
+            ..LifeStateProfile::default()
+        };
+        enter_life_state(&mut movement, 0, &profile, 0);
+        rig.registry.set_component(downed, movement).unwrap();
+        assert_eq!(tick(rig, &[downed], &[downed]).0, use_enabled);
+    }
 }
 
 #[test]
@@ -493,6 +507,11 @@ fn seam_activations_record_each_seam_once_in_activation_order() {
     run(&registry);
     move_to(&mut registry, a, Vec3::splat(1.0));
     run(&registry);
+    // Someone comes into the second again before anything takes them.
+    for position in [OUTSIDE, Vec3::new(11.0, 1.0, 1.0)] {
+        move_to(&mut registry, b, position);
+        run(&registry);
+    }
     assert_eq!(stage.take_activations(SeamMode::Classic), vec![1, 0]);
     assert!(stage.take_activations(SeamMode::Classic).is_empty());
 }

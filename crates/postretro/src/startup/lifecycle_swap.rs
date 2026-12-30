@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use postretro_entities::{ComponentKind, EntityId, EntityRegistry, Transform};
 use postretro_level_loader::LevelWorld;
+use postretro_scripting_core::state_crossings::SlotValues;
 use postretro_visibility::VisibleCells;
 
 use super::lifecycle_commit_run::StageRun;
@@ -39,6 +40,8 @@ pub(crate) struct LevelSwap {
     report: SwapReport,
     /// The cell each player stood in on the last frame that drew, or arrived in.
     stood_in: Vec<(EntityId, u32)>,
+    /// The frame wrote the swap's save before the stepper's turn.
+    wrote_save: bool,
 }
 
 impl LevelSwap {
@@ -46,14 +49,22 @@ impl LevelSwap {
     ///
     /// The part that arms the level runs whole, on a frame that did no other
     /// commit work: that frame also runs the level's first full tick, which
-    /// wakes everyone the level placed.
+    /// wakes everyone the level placed. A save the frame wrote first is counted
+    /// in its time and takes none of the stages' share.
     fn step(&mut self, app: &mut App) -> bool {
-        self.run.watch().begin_frame();
+        let watch = self.run.watch();
+        let before = if std::mem::take(&mut self.wrote_save) {
+            watch.begin_work();
+            watch.spent()
+        } else {
+            watch.begin_frame();
+            Duration::ZERO
+        };
         let mut worked = false;
         loop {
             match self.run.upcoming_part() {
                 None => return true,
-                Some(_) if self.run.watch().spent() >= STEPPER_CPU_CAP => return false,
+                Some(_) if self.run.watch().spent() - before >= STEPPER_CPU_CAP => return false,
                 Some(SwapPart::Arming) if worked => return false,
                 Some(SwapPart::Arming) => self.arm(app),
                 Some(SwapPart::Frame | SwapPart::Stepper) => {
@@ -135,6 +146,8 @@ impl App {
         // The level every later event names.
         postretro_telemetry::set_level(level);
         run.watch().begin_work();
+        // Too small a share of the frame for a name of its own.
+        run.keep_slots_left(self.settle_slots_of_a_swap());
         // The GPU starts on what the commit wrote while this frame ticks, and
         // the frame's own submit carries that much less.
         if let Some(renderer) = self.renderer.as_ref() {
@@ -148,6 +161,7 @@ impl App {
             run,
             report,
             stood_in: self.cells_arrived_in(),
+            wrote_save: false,
         };
         swap.report.count_swap_frame(swap.run.watch());
         self.level_swap = Some(Box::new(swap));
@@ -166,8 +180,7 @@ impl App {
         if self.session_role() == SessionRole::Client {
             return Err("a client goes where its host does");
         }
-        let active = self.level_loads.active().filter(|load| load.is_beside());
-        let Some(active) = active else {
+        let Some(active) = self.level_loads.beside() else {
             return Err("no level is loaded beside the running one");
         };
         if !matches!(&active.set_build, SetBuild::ThroughSeam(name) if **name == *seam) {
@@ -178,6 +191,23 @@ impl App {
         };
         let cells = held.arrival_cells().cloned();
         cells.ok_or("the level beside has no window at it")
+    }
+
+    /// The swap frame committed what it does. The slots read of the player who
+    /// arrived, not as they last did of the one who left; a crossing on the
+    /// player counts starts over from the players who are here; and what every
+    /// slot holds is what the level's own crossings compare with once they arm.
+    pub(super) fn settle_slots_of_a_swap(&mut self) -> Option<SlotValues> {
+        let session = self.session.as_mut()?;
+        let scripting = &mut session.scripting;
+        scripting
+            .player_hud_state
+            .tick_for_role_and_report_sampled_weapon(false, None);
+        let script_ctx = &scripting.script_ctx;
+        session
+            .crossing_detector
+            .start_player_counts_over(script_ctx);
+        Some(SlotValues::of(&script_ctx.slot_table.borrow()))
     }
 
     /// Until the `level_let_go` stage nothing of the level acts but its players.
@@ -289,6 +319,7 @@ impl App {
             stepper_frames: 0,
             slowest_frame: Duration::ZERO,
             slowest_stage: None,
+            owed_save: Duration::ZERO,
             late_spawns: 0,
             incomplete_entries: 0,
             stopped_by: None,
@@ -308,6 +339,26 @@ impl App {
     /// fired, and some placements have not spawned.
     pub(crate) fn swap_under_way(&self) -> Option<u64> {
         self.level_swap.as_ref().map(|swap| swap.report.generation)
+    }
+
+    /// Write the level start's save an earlier frame read, if one waits. A swap
+    /// still under way counts it in this frame, ahead of its stages.
+    pub(super) fn write_owed_save(&mut self) {
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        if !session.saves.owes_save() {
+            return;
+        }
+        let mut swap = self.level_swap.as_deref_mut();
+        if let Some(swap) = swap.as_mut() {
+            swap.run.watch().begin_frame();
+        }
+        crate::session::saves::write_owed_save(session);
+        if let Some(swap) = swap {
+            swap.report.owed_save = swap.run.watch().end_work("owed_save");
+            swap.wrote_save = true;
+        }
     }
 
     /// One frame of the swap under way: at the redraw boundary, once the frame's
@@ -382,6 +433,7 @@ impl App {
             run,
             report,
             stood_in,
+            ..
         } = swap;
         let placements = run.placements();
         report.late_spawns += placements.count_late(presentation.planar_render.drawn_cells(main));

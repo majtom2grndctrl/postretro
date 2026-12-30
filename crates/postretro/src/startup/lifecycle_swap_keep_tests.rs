@@ -212,7 +212,37 @@ fn a_weapons_clips_and_glow_go_on_past_a_swap_alone() {
     }
 }
 
-// The burn ticks on the beat it began on, and ends when it would have.
+// Kicked by a shot, the weapon in view settles from where it was.
+#[test]
+fn a_weapon_in_view_settles_on_past_a_swap_alone() {
+    let kicked = || {
+        let mut hold = Hold::in_source(ModSet::default(), |app| {
+            arm(app);
+            let kick = json!({ "fireKick": {
+                "positionFromCenter": { "up": 0.1 }, "tension": 4.0
+            } });
+            let ctx = script_ctx(app);
+            let mut data = ctx.data_registry.borrow_mut();
+            data.set_default_viewmodel_motion(serde_json::from_value(kick).unwrap());
+        });
+        let fire = PhysicalInput::MouseButton(MouseButton::Left);
+        press(&mut hold, fire, true);
+        hold.play(1);
+        press(&mut hold, fire, false);
+        hold
+    };
+    let shown = |hold: &Hold| hold.app.presentation.viewmodel_motion.offset();
+    let mut stayed = kicked();
+    let before = shown(&stayed);
+    stayed.play(0);
+    assert_ne!(shown(&stayed), before, "it is under way");
+    assert_eq!(shown(&cross(kicked(), By::Swap)), shown(&stayed));
+    let at_rest = shown(&Hold::in_source(ModSet::default(), arm));
+    assert_eq!(shown(&cross(kicked(), By::LoadingScreen)), at_rest);
+}
+
+// The burn ticks on the beat it began on, and ends when it would have. Its tick
+// sound keeps that beat too.
 #[test]
 fn a_burn_goes_on_past_a_swap_alone_and_health_crosses_both_ways() {
     let burning = || {
@@ -220,7 +250,7 @@ fn a_burn_goes_on_past_a_swap_alone_and_health_crosses_both_ways() {
         let ctx = script_ctx(&hold.app);
         let mut registry = ctx.registry.borrow_mut();
         let burn = json!([{ "kind": "status", "name": "burning", "damage": 4, "tickMs": 200,
-            "durationMs": 1000 }]);
+            "durationMs": 1000, "presentation": { "tickSound": "burn" } }]);
         registry.set_defense_vocabulary(std::sync::Arc::new(DefenseVocabulary {
             statuses: parse_statuses(Some(&burn), |_| None).unwrap(),
             ..Default::default()
@@ -242,6 +272,10 @@ fn a_burn_goes_on_past_a_swap_alone_and_health_crosses_both_ways() {
             })
             .collect()
     };
+    let heard_as = |hold: &Hold| {
+        let presented = &hold.app.presentation.status_presentation;
+        presented.track_of(local_pawn(&hold.app))
+    };
     let begin = || {
         let mut hold = burning();
         for _ in 0..20 {
@@ -255,7 +289,11 @@ fn a_burn_goes_on_past_a_swap_alone_and_health_crosses_both_ways() {
         let hold = begin();
         let left = health(&hold.app);
         assert!(left < 60.0 && left > 40.0);
+        let heard = heard_as(&hold);
+        assert!(heard.is_some());
         let mut hold = cross(hold, by);
+        let expected = heard.filter(|_| by == By::Swap);
+        assert_eq!(heard_as(&hold), expected, "{by:?}");
         assert_eq!(health(&hold.app), left, "{by:?}");
         let expected = match by {
             By::Swap => stayed.clone(),
@@ -476,17 +514,17 @@ fn a_mods_trees_stay_up_and_a_levels_go_either_way() {
 // What sounds inside the door plays on past it, where the door puts that spot.
 #[test]
 fn a_sound_inside_the_door_goes_on_where_the_door_puts_it() {
+    use crate::seam_carry::voices_past;
     let app = door_app();
     let mapping = app.mapping_through(DOOR).expect("a door on both sides");
-    let landed = mapping.point(SOURCE_LANDMARK);
-    assert!(landed.distance(DESTINATION_LANDMARK) < 1e-4);
-    let beside = mapping.point(SOURCE_LANDMARK + Vec3::X);
+    let (moved, comes_along) = voices_past(&app.seam_stage, DOOR, mapping);
+    let past = |point: Vec3| Vec3::from(moved(point.into()));
+    assert!(past(SOURCE_LANDMARK).distance(DESTINATION_LANDMARK) < 1e-4);
     let turned = glam::Quat::from_rotation_y(DESTINATION_YAW) * Vec3::X;
-    assert!(beside.distance(DESTINATION_LANDMARK + turned) < 1e-4);
+    assert!(past(SOURCE_LANDMARK + Vec3::X).distance(DESTINATION_LANDMARK + turned) < 1e-4);
 
-    let inside = crate::seam_carry::points_inside(&app.seam_stage, DOOR);
-    assert!(inside(INSIDE));
-    assert!(!inside(OUTSIDE));
-    let nowhere = crate::seam_carry::points_inside(&app.seam_stage, "hatch");
-    assert!(!nowhere(INSIDE));
+    assert!(comes_along(INSIDE.into()));
+    assert!(!comes_along(OUTSIDE.into()));
+    let (_, along_a_seam_that_is_not_there) = voices_past(&app.seam_stage, "hatch", mapping);
+    assert!(!along_a_seam_that_is_not_there(INSIDE.into()));
 }

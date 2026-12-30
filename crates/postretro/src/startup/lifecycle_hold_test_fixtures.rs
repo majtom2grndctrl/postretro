@@ -46,14 +46,14 @@ const LANDMARK: Vec3 = Vec3::new(62.5, 0.0, 0.0);
 
 /// What the reactions that ran said, in order.
 #[derive(Clone, Default)]
-struct Heard(Rc<RefCell<Vec<String>>>);
+pub(super) struct Heard(Rc<RefCell<Vec<String>>>);
 
 impl Heard {
     fn note(&self, what: String) {
         self.0.borrow_mut().push(what);
     }
 
-    fn take(&self) -> Vec<String> {
+    pub(super) fn take(&self) -> Vec<String> {
         std::mem::take(&mut self.0.borrow_mut())
     }
 }
@@ -402,7 +402,7 @@ fn class_of(registry: &postretro_entities::EntityRegistry, id: EntityId) -> &str
 }
 
 /// `note` says its `what`; `tell` says it with how many it reached.
-fn register_what_reactions_say(app: &mut App, heard: &Heard) {
+pub(super) fn register_what_reactions_say(app: &mut App, heard: &Heard) {
     let what = |args: &serde_json::Value| args["what"].as_str().unwrap().to_string();
     let scripting = &mut app.session.as_mut().unwrap().scripting;
     let noted = heard.clone();
@@ -426,7 +426,7 @@ fn register_what_reactions_say(app: &mut App, heard: &Heard) {
 }
 
 /// The mod: `mod_set`, a slot of its own, and health for a player and a grunt.
-fn declare(app: &mut App, mod_set: ModSet) {
+pub(super) fn declare(app: &mut App, mod_set: ModSet) {
     let ctx = script_ctx(app);
     let mut data = ctx.data_registry.borrow_mut();
     data.replace_global_reactions(

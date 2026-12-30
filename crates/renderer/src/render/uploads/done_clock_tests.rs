@@ -422,3 +422,16 @@ fn a_clock_whose_callback_never_comes_ends_when_it_is_told_to() {
     }
     assert!(thread.is_finished(), "it waits on");
 }
+
+// Regression: a clock still running waited for ever, and said nothing.
+#[test]
+fn a_wait_for_a_callback_that_never_comes_ends_with_why() {
+    let Some(ctx) = gpu_or_skip("a_wait_for_a_callback_that_never_comes_ends_with_why") else {
+        return;
+    };
+    let made = submission(Instant::now());
+    let _never_runs = Telling(Arc::clone(&made.ran));
+    let limit = Duration::from_millis(20);
+    let ended = wait_until_done(&ctx.device, &made, &AtomicBool::new(false), limit);
+    assert!(ended.unwrap_err().contains("no word of a submission"));
+}

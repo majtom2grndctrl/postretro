@@ -341,8 +341,19 @@ fn run_job<T>(
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(context)))
         .unwrap_or_else(|payload| Err(UploadError::Panicked(panic_message(payload.as_ref()))));
     // Submit every write the job staged before the result can be handed back,
-    // so the hand-back never precedes the flush (pin P13).
-    context.writes.flush();
+    // so the hand-back never precedes the flush (pin P13). It may poll, which
+    // panics on a lost device: that too is the job's failure, for a dead
+    // thread would leave every later job's owner waiting for its result.
+    let flushed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        context.writes.flush();
+    }));
+    let result = match flushed {
+        Ok(()) => result,
+        Err(payload) => {
+            context.writes.abandon();
+            result.and(Err(UploadError::Panicked(panic_message(payload.as_ref()))))
+        }
+    };
     drop(recording);
     // Scopes pop in reverse push order.
     let out_of_memory = pollster::block_on(out_of_memory.pop());

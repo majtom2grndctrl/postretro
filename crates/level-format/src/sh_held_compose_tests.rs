@@ -121,6 +121,19 @@ fn a_frame_takes_whole_rows_up_to_the_cap() {
 }
 
 #[test]
+fn a_frame_with_any_room_takes_one_group_whatever_it_costs() {
+    let mut room = RowPassRoom::new(4);
+    assert!(room.take(9));
+    assert!(room.is_spent());
+    assert!(!room.take(1));
+
+    let mut begun = RowPassRoom::new(4);
+    assert!(begun.take(1));
+    assert!(!begun.take(9), "it is not the first");
+    assert!(!RowPassRoom::new(0).take(1));
+}
+
+#[test]
 fn a_row_costs_the_passes_its_level_runs_and_it_is_resident_in() {
     // Cluster 1 holds only sparse rows: row 1 bounced, row 2 direct.
     let directory = directory(

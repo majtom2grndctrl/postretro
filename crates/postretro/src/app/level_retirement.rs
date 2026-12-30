@@ -77,20 +77,27 @@ impl LevelRetirement {
         let Step::Drawn(level) = std::mem::replace(&mut self.0, Step::Gone) else {
             return;
         };
-        if let Ok(pool) = pool.get_or_build() {
-            let group = pool.group();
-            let freed = group.spawn(Priority::Ui, move |_| {
-                #[cfg(feature = "dev-tools")]
-                let set = level.set.as_ref();
-                #[cfg(feature = "dev-tools")]
-                let _told = set.and_then(RetiredLevelSet::mark_freeing);
-                drop(level);
-            });
-            self.0 = Step::Freeing {
-                _group: group,
-                freed,
-            };
-        }
+        let pool = match pool.get_or_build() {
+            Ok(pool) => pool,
+            Err(error) => {
+                log::warn!(
+                    "[Loader] freeing the level left behind on the frame thread: the engine load pool could not start: {error}"
+                );
+                return;
+            }
+        };
+        let group = pool.group();
+        let freed = group.spawn(Priority::Ui, move |_| {
+            #[cfg(feature = "dev-tools")]
+            let set = level.set.as_ref();
+            #[cfg(feature = "dev-tools")]
+            let _told = set.and_then(RetiredLevelSet::mark_freeing);
+            drop(level);
+        });
+        self.0 = Step::Freeing {
+            _group: group,
+            freed,
+        };
     }
 
     pub(super) fn try_finish(&mut self) -> bool {

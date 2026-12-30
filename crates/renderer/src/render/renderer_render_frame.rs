@@ -119,8 +119,11 @@ impl Renderer {
                 self.queue.flush_skipped_frame();
                 // This frame may submit nothing, and only a submit or a poll
                 // reports finished work: dropped memory leaves the ledger by
-                // it, and a failed growth's retry waits for that.
-                let _ = self.device.poll(wgpu::PollType::Poll);
+                // it, and a failed growth's retry waits for that. A lost
+                // device ends the run by this error.
+                self.device.poll_finished().map_err(|error| {
+                    anyhow::anyhow!("the GPU stopped answering on a skipped frame: {error}")
+                })?;
                 return Ok(None);
             };
             let view = handle.surface_view();

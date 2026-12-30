@@ -330,6 +330,11 @@ pub(crate) fn request_renderer_device(
         label: Some("Postretro Device"),
         required_features,
         required_limits,
+        // Blocks of 8 to 64 MiB. Windows readies a whole block when a submit
+        // first touches it, and that holds every later frame up: with the
+        // default's 128 to 256 MiB, a level loading beside the running one
+        // cost a skipped refresh.
+        memory_hints: wgpu::MemoryHints::MemoryUsage,
         ..Default::default()
     }))
     .context("failed to create GPU device")?;

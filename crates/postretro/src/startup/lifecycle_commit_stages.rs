@@ -193,7 +193,7 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
     // placement is registered.
     app("level_name", None, Level, Arming, |app, state| {
         if !state.named_when_ready {
-            app.name_installing_level(state.world());
+            app.name_installing_level(state.content_digest);
         }
     }),
     app("planar_mirror", None, Level, Frame, |app, state| {
@@ -486,17 +486,17 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         },
     ),
     app("seams", None, World, Frame, |app, state| {
-        let start = state.installed.first_spawn;
-        state.installed.first_spawn = app.install_level_seams(start);
-        // One who takes a start goes on from no seam.
-        let at_seam = state.installed.first_spawn != start;
-        if !at_seam {
+        let arrived_at = app.install_level_seams();
+        if arrived_at.is_some() {
+            state.installed.first_spawn = arrived_at;
+        } else {
+            // One who takes a start goes on from no seam.
             state.installed.carried.eye_travel = Vec3::ZERO;
         }
-        app.hand_over_body(&state.installed.carried, at_seam);
+        app.hand_over_body(&state.installed.carried, arrived_at.is_some());
     }),
-    app("spawn_pose_hints", None, World, Arming, |app, _| {
-        app.send_install_spawn_pose_hints();
+    app("spawn_pose_hints", None, World, Arming, |app, state| {
+        app.send_install_spawn_pose_hints(state.installed.entry);
     }),
     app(
         "camera_pose",

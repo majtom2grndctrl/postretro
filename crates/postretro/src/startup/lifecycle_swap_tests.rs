@@ -355,8 +355,8 @@ fn a_swap_logs_one_line_and_emits_one_event_as_its_commit_ends() {
         &format!(
             "[Swap] `{SOURCE}` to `{DESTINATION}` through seam `{DOOR}`, load {generation}: \
              swap_frame=2.0ms, stepper_frames=3, slowest_frame=6.0ms, \
-             slowest_stage=data_script=6.0ms, late_spawns=0, incomplete_entries=0; \
-             stages: data_script=6.0ms, level_load=5.0ms"
+             slowest_stage=data_script=6.0ms, owed_save=0.0ms, late_spawns=0, \
+             incomplete_entries=0; stages: data_script=6.0ms, level_load=5.0ms"
         ),
     );
     log.assert_not_logged(log::Level::Info, "[Settling] entry outcome=");
@@ -418,6 +418,16 @@ fn a_stage_past_a_frames_length_warns_once_naming_itself() {
             &format!("its slowest stage was `{slow}`, 40.0ms"),
         );
     }
+
+    let log = LogCapture::start();
+    let mut app = crowd_app();
+    let ran = pace(&mut app, |stage| match stage {
+        "data_script" => 16 * MS,
+        _ => NO_TIME,
+    });
+    assert!(app.swap_through_seam(DOOR));
+    step_to_the_end(&mut app, &ran);
+    log.assert_not_logged(log::Level::Warn, WARNING);
 }
 
 // A frame over the limit warns though no stage of it is, the swap frame too.
@@ -486,6 +496,38 @@ fn what_a_frame_showed_missing_is_counted() {
     let swap = ended_swap(&app);
     assert_eq!(swap.late_spawns, 2);
     assert_eq!(swap.incomplete_entries, 2);
+}
+
+#[test]
+fn a_placement_seen_in_a_mirror_before_it_spawned_is_late() {
+    use crate::render_preparation::planar_test_fixtures as planar;
+    let world = planar::world(planar::WATER_ROOM);
+    let main = planar::main_view(&world);
+    let mut mirror = planar::installed(&world);
+    planar::prepare(&mut mirror, &world, &main, planar::PLANAR);
+    let elsewhere = VisibleCells::Culled(vec![ARRIVAL]);
+    // The water's room and the two above it, by the frame it was prepared on.
+    // The first of those two is a solid cell of the crowd's level.
+    let shown = mirror.drawn_cells(&elsewhere);
+    assert!(
+        matches!(shown, VisibleCells::Culled(cells) if *cells == [0, 5, 6]),
+        "{shown:?}"
+    );
+
+    let late = |mirrored, main: &VisibleCells| {
+        let (mut app, _) = part_way(0);
+        if let Some(mirror) = mirrored {
+            app.presentation.planar_render = mirror;
+        }
+        app.count_what_a_swap_drew_missing(main);
+        app.abandon_level_swap("exit");
+        ended_swap(&app).late_spawns
+    };
+    assert_eq!(late(None, &elsewhere), 0);
+    let alone = [0, 5, 6].map(|cell| late(None, &VisibleCells::Culled(vec![cell])));
+    // A grunt and a lamp, and a pool and an emitter.
+    assert_eq!(alone, [2, 0, 2]);
+    assert_eq!(late(Some(mirror), &elsewhere), 4);
 }
 
 // Regression: one that had spawned counted as there, though its mesh was not

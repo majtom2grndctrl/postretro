@@ -106,7 +106,11 @@ pub(super) fn compose_mod_set(handles: &mut WorldInstallHandles<'_>, state: &Wor
     if state.entry == LevelEntry::SeamSwap {
         let data_registry = &handles.script_ctx.data_registry;
         data_registry.borrow_mut().awaits_level_set = true;
-        compose_set(handles, LevelManifest::default(), SubscriberRebuild::Swap);
+        compose_set(
+            handles,
+            LevelManifest::default(),
+            SubscriberRebuild::Swap(None),
+        );
     }
 }
 
@@ -116,19 +120,20 @@ pub(super) fn compose_level_set(
     handles: &mut WorldInstallHandles<'_>,
     state: &mut WorldInstallState,
 ) {
+    let manifest = std::mem::take(&mut state.manifest);
     let rebuild = match state.entry {
         LevelEntry::LoadingScreen => SubscriberRebuild::LevelInstall,
-        LevelEntry::SeamSwap => SubscriberRebuild::Swap,
+        LevelEntry::SeamSwap => SubscriberRebuild::Swap(state.slots_left.as_ref()),
     };
     let data_registry = &handles.script_ctx.data_registry;
     data_registry.borrow_mut().awaits_level_set = false;
-    compose_set(handles, std::mem::take(&mut state.manifest), rebuild);
+    compose_set(handles, manifest, rebuild);
 }
 
 fn compose_set(
     handles: &mut WorldInstallHandles<'_>,
     mut manifest: LevelManifest,
-    rebuild: SubscriberRebuild,
+    rebuild: SubscriberRebuild<'_>,
 ) {
     let script_ctx = handles.script_ctx;
     handles.impact_policy_runtime.replace_level_events(

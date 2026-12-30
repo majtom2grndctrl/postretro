@@ -59,6 +59,13 @@ pub(super) fn new_mapped_staging(
     buffer
 }
 
+/// Whether all of `buffer` is mapped, and so to be written.
+pub(super) fn is_mapped(device: &GpuDevice, buffer: &GpuBuffer) -> bool {
+    device.calls().time("get_mapped_range", || {
+        buffer.get_mapped_range_mut(..).is_ok()
+    })
+}
+
 /// Map all of `buffer`, its zeros a piece at a time.
 fn first_map(device: &GpuDevice, label: &str, buffer: &GpuBuffer) {
     // A buffer that failed to be made refuses each map with an error of its

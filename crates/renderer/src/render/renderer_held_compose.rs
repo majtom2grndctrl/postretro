@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §4 (Cluster SH residency)
 
 use super::cpu_stages::RenderStage;
+use super::renderer_light_slots::upload_promoted_static_weights;
 use super::sh_streaming::{ComposeInputs, ShResidencyState};
 use super::*;
 
@@ -12,6 +13,17 @@ use super::*;
 pub(in crate::render) struct HeldLight {
     time: f32,
     movers: mover_travel::MoverTravelTable,
+    /// The last compose failed, and said so.
+    failing: bool,
+}
+
+impl HeldLight {
+    /// A compose ended in `composed`: its error if it is the first since one
+    /// that did not fail. Every frame tries again, and each may fail.
+    fn first_failure<E>(&mut self, composed: std::result::Result<(), E>) -> Option<E> {
+        let was_failing = std::mem::replace(&mut self.failing, composed.is_err());
+        composed.err().filter(|_| !was_failing)
+    }
 }
 
 /// What a frame that carries a held level's compose shows besides.
@@ -58,6 +70,7 @@ impl Renderer {
         let light = level.held_light.get_or_insert_with(|| HeldLight {
             time,
             movers: Default::default(),
+            failing: false,
         });
         light.time = time;
         light.movers.replace(movers);
@@ -83,8 +96,9 @@ impl Renderer {
     }
 
     /// Record each held level's share of the frame, after everything the
-    /// running level recorded. A compose that fails is logged: its rows stay
-    /// uncomposed and unsampled, and the next frame tries them again.
+    /// running level recorded. A compose that fails leaves its rows uncomposed
+    /// and unsampled, and the next frame tries them again: a run of failures is
+    /// logged once.
     pub(super) fn record_held_sh_compose(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -114,9 +128,21 @@ impl Renderer {
             .and_then(|level| level.sh_streaming.as_ref())
             .map_or(0, ShResidencyState::residency_row_passes);
         let row_passes = frame.row_passes(running);
+        debug_assert!(
+            full.resident_levels
+                .iter()
+                .filter(|level| level.held_light.is_some())
+                .count()
+                <= 1,
+            "one level is held at a time: two would each take the whole cap, and share a uniform"
+        );
         for level in &mut full.resident_levels {
+            if level.held_light.is_some() {
+                // As they were last predicted.
+                upload_promoted_static_weights(queue, level);
+            }
             let (Some(light), Some(streaming)) =
-                (level.held_light.as_ref(), level.sh_streaming.as_mut())
+                (level.held_light.as_mut(), level.sh_streaming.as_mut())
             else {
                 continue;
             };
@@ -169,7 +195,7 @@ impl Renderer {
                 );
                 indirect.and(direct)
             });
-            if let Err(error) = composed {
+            if let Some(error) = light.first_failure(composed) {
                 log::error!("[Renderer] a held level's SH compose failed: {error}");
             }
         }
@@ -188,5 +214,18 @@ mod tests {
         assert_eq!(beside(HELD_ROW_PASSES_BESIDE * 2), 1, "never stalled");
         let loading = HeldFrame::WorldLess.row_passes(HELD_ROW_PASSES_BESIDE);
         assert_eq!(loading, HELD_ROW_PASSES_LOADING);
+    }
+
+    // Regression: a compose that kept failing logged an error every frame.
+    #[test]
+    fn a_run_of_failed_composes_is_told_once() {
+        let mut light = HeldLight {
+            time: 0.0,
+            movers: Default::default(),
+            failing: false,
+        };
+        let told = [Err(1), Err(2), Ok(()), Err(3), Err(4)]
+            .map(|composed: std::result::Result<(), u32>| light.first_failure(composed));
+        assert_eq!(told, [Some(1), None, None, Some(3), None]);
     }
 }

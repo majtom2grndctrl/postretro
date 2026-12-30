@@ -49,8 +49,9 @@ fn the_doors_table_answers_its_first_row_that_matches() {
             for expired in BOTH {
                 let mut seam = reading(inside, armed, prefetch);
                 seam.holders.insert(Holder::Npc);
-                assert_eq!(d7(&seam, false, expired), Outcome::Nothing, "{seam:?}");
-                assert_eq!(d7(&seam, true, expired), Outcome::Cancelled, "{seam:?}");
+                let answers = BOTH.map(|open| door_outcome(&seam, open, expired));
+                let expected = [Outcome::Nothing, Outcome::Cancelled];
+                assert_eq!(answers, expected, "{seam:?}");
             }
         }
     }
@@ -64,17 +65,17 @@ fn the_doors_table_answers_its_first_row_that_matches() {
         for open in BOTH {
             // Failed, or loading past the clock: whatever anyone sees.
             for expired in BOTH {
-                let failed = d7(&held_by(Failed, held), open, expired);
+                let failed = door_outcome(&held_by(Failed, held), open, expired);
                 assert_eq!(failed, Outcome::Fallback, "{held:?}");
             }
-            let late = d7(&held_by(Loading, held), open, true);
+            let late = door_outcome(&held_by(Loading, held), open, true);
             assert_eq!(late, Outcome::Fallback, "{held:?}");
             // Loading in time: whatever anyone sees.
             let waits = match open {
                 true => Outcome::Hold,
                 false => Outcome::Waiting,
             };
-            let loading = d7(&held_by(Loading, held), open, false);
+            let loading = door_outcome(&held_by(Loading, held), open, false);
             assert_eq!(loading, waits, "{held:?}");
         }
     }
@@ -82,12 +83,12 @@ fn the_doors_table_answers_its_first_row_that_matches() {
     for expired in BOTH {
         for open in BOTH {
             let swap = Outcome::Swap { ready_event: open };
-            assert_eq!(d7(&held_by(Ready, &[]), open, expired), swap);
+            assert_eq!(door_outcome(&held_by(Ready, &[]), open, expired), swap);
         }
         for holder in seen_or_entered() {
             let seam = held_by(Ready, &[holder]);
-            assert_eq!(d7(&seam, false, expired), Outcome::Waiting, "{holder:?}");
-            assert_eq!(d7(&seam, true, expired), Outcome::Hold, "{holder:?}");
+            let answers = BOTH.map(|open| door_outcome(&seam, open, expired));
+            assert_eq!(answers, [Outcome::Waiting, Outcome::Hold], "{holder:?}");
         }
     }
 }
@@ -97,7 +98,7 @@ fn the_doors_table_answers_its_first_row_that_matches() {
 fn a_joined_player_takes_the_table_as_the_host_does() {
     let alone = reading(&[GUEST], true, Ready);
     assert_eq!(
-        d7(&alone, false, false),
+        door_outcome(&alone, false, false),
         Outcome::Swap { ready_event: false }
     );
     let both = reading(&[HOST, GUEST], true, Ready);
@@ -105,7 +106,7 @@ fn a_joined_player_takes_the_table_as_the_host_does() {
         let mut seam = both.clone();
         let side = Side::Running;
         seam.holders.insert(Holder::Eye { viewer, side });
-        d7(&seam, true, false)
+        door_outcome(&seam, true, false)
     };
     assert_eq!([seen(HOST), seen(GUEST)], [Outcome::Hold; 2]);
 }

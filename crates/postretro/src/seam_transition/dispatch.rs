@@ -131,7 +131,7 @@ impl App {
         };
         let dispatched = Instant::now();
         let begun = self.begin_level_load_beside(load, SetBuild::ThroughSeam(Arc::clone(&name)));
-        let generation = self.level_loads.active().map(|active| active.generation);
+        let generation = self.level_loads.active_generation();
         let Some(generation) = generation.filter(|_| begun) else {
             self.refuse_target(seam);
             return;
@@ -171,8 +171,7 @@ impl App {
     /// the level or its players away.
     pub(crate) fn end_prefetch(&mut self, why: PrefetchEnd<'_>) -> bool {
         self.end_crossing(why);
-        let beside = self.level_loads.active().filter(|load| load.is_beside());
-        let Some(generation) = beside.map(|load| load.generation) else {
+        let Some(generation) = self.level_loads.beside().map(|load| load.generation) else {
             return false;
         };
         self.seam_transition.end_load(generation, why);

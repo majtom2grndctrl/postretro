@@ -457,7 +457,7 @@ fn a_wait_tells_each_change_of_what_holds_it_once_and_names_all_that_does() {
          the seam in `seam-source`; an NPC is in the seam",
     );
     log.assert_logged_once(
-        Level::Info,
+        Level::Debug,
         "seam `door` still waits: an NPC is in the seam",
     );
     log.assert_logged_once(Level::Info, "ms: ready");
@@ -472,15 +472,15 @@ fn a_wait_outlives_its_load_and_no_end_of_one_moves_its_clock() {
         seam.stand_host(INSIDE);
         let from = Instant::now();
         seam.evaluate(from);
-        let waits = Some((DOOR_SEAM, Some(from)));
-        assert_eq!(seam.app.seam_transition.wait(), waits);
+        let waits = |step: u32| Some((DOOR_SEAM, Some(FRAME * step)));
+        assert_eq!(seam.app.seam_transition.wait(), waits(0));
         for step in 1..4 {
             assert!(seam.app.end_prefetch(why), "{why:?}");
-            assert_eq!(seam.app.seam_transition.wait(), waits, "{why:?}");
-            let now = from + Duration::from_secs(step);
-            seam.evaluate(now);
+            let wait = seam.app.seam_transition.wait();
+            assert_eq!(wait, waits(step - 1), "{why:?}");
+            seam.evaluate(from + FRAME * step);
             seam.finish_frame();
-            assert_eq!(seam.app.seam_transition.wait(), waits, "{why:?}");
+            assert_eq!(seam.app.seam_transition.wait(), waits(step), "{why:?}");
             seam.boundary();
             assert!(seam.app.seam_transition.prefetch().is_some(), "{why:?}");
         }
@@ -509,7 +509,7 @@ fn a_hold_on_a_ready_level_runs_no_clock_and_a_restart_in_it_starts_one_afresh()
     seam.finish_frame();
     seam.frame(at(61));
     let clock = seam.app.seam_transition.wait().unwrap().1;
-    assert_eq!(clock, Some(at(61)), "not from when the wait opened");
+    assert_eq!(clock, Some(Duration::ZERO), "not from the wait's opening");
     seam.boundary();
     seam.deliver(|_| ());
     seam.finish_frame();
@@ -539,7 +539,7 @@ fn a_level_not_ready_in_ten_seconds_is_crossed_to_behind_a_loading_screen() {
         let from = Instant::now();
         seam.stand_host(INSIDE);
         seam.evaluate(from);
-        seam.evaluate(from + SETTLE_TIMEOUT - FRAME);
+        seam.evaluate_over(from, from + SETTLE_TIMEOUT - FRAME);
         assert!(seam.app.seam_transition.wait_open() && !seam.falls_back());
         log.assert_not_logged(Level::Warn, WARNING);
         seam.evaluate(from + SETTLE_TIMEOUT);
@@ -655,10 +655,10 @@ fn a_wait_loads_its_level_with_nobodys_eye_in_the_region() {
     let mut seam = Doorway { app, cell: CLEAR };
     let from = Instant::now();
     let mut loads = Vec::new();
-    for second in 0..4 {
-        seam.frame(from + Duration::from_secs(second));
-        let waits = Some((DOOR_SEAM, Some(from)));
-        assert_eq!(seam.app.seam_transition.wait(), waits, "{second}");
+    for step in 0..4 {
+        seam.frame(from + FRAME * step);
+        let waits = Some((DOOR_SEAM, Some(FRAME * step)));
+        assert_eq!(seam.app.seam_transition.wait(), waits);
         seam.boundary();
         let (at, load) = seam.app.seam_transition.prefetch().expect("a load");
         assert_eq!(at, DOOR_SEAM);
@@ -666,6 +666,13 @@ fn a_wait_loads_its_level_with_nobodys_eye_in_the_region() {
         seam.app.end_prefetch(PrefetchEnd::NeedGrowth);
     }
     assert!(loads.is_sorted_by(|a, b| a < b), "a load each: {loads:?}");
+
+    // Nor does an eye at the other seam take it from a wait that has it.
+    seam.boundary();
+    seam.app.step_seams(HATCH_REGION);
+    seam.boundary();
+    let (at, _) = seam.app.seam_transition.prefetch().expect("a load");
+    assert_eq!(at, DOOR_SEAM);
 }
 
 #[test]
@@ -681,4 +688,22 @@ fn a_client_and_a_level_nobody_plays_evaluate_no_seam() {
         assert!(!seam.app.seam_transition.swap_queued());
         assert!(!seam.app.seam_transition.wait_open());
     }
+}
+
+#[test]
+fn a_seamless_seam_to_no_level_of_the_mods_warns_once_and_does_nothing() {
+    let mut seam = ready();
+    let ctx = script_ctx(&seam.app);
+    ctx.data_registry.borrow_mut().replace_maps(Vec::new());
+    let log = LogCapture::start();
+    for _ in 0..2 {
+        seam.stand_host(INSIDE);
+        seam.evaluate(Instant::now());
+        assert!(!seam.app.seam_transition.swap_queued());
+        assert!(!seam.app.seam_transition.wait_open());
+        assert!(seam.app.level_requests.is_empty());
+        seam.stand_host(OUTSIDE);
+        seam.evaluate(Instant::now());
+    }
+    log.assert_logged_once(Level::Warn, "targets unknown map id");
 }

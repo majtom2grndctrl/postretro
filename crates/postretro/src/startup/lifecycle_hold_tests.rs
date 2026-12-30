@@ -27,7 +27,7 @@ use super::lifecycle_hold_test_fixtures::*;
 use super::lifecycle_test_fixtures::script_ctx;
 use super::seam_test_fixtures::*;
 use super::*;
-use crate::input::PhysicalInput;
+use crate::input::{Action, PhysicalInput};
 use crate::scripting::builtins::entity_spawner;
 use crate::startup::LevelRequest;
 
@@ -313,6 +313,13 @@ fn a_player_moves_by_the_key_it_holds_through_every_frame_of_a_swap() {
         assert!(transform(&hold.app, host).position.distance(position) > 1e-3);
         assert!(movement(&hold.app, host).velocity.z > speed);
     }
+    let position = transform(&hold.app, host).position;
+    hold.finish(1);
+    hold.play(1);
+    assert!(transform(&hold.app, host).position.distance(position) > 1e-3);
+    let input = &mut hold.app.session.as_mut().unwrap().input_system;
+    let forward = input.snapshot().axis_value(Action::MoveForward);
+    assert!(forward.abs() > 0.5, "still held");
 }
 
 /// The one projectile in flight, and where it is.
@@ -390,6 +397,33 @@ fn a_condition_met_before_the_swap_fires_nothing_until_it_is_met_anew() {
     // arms on the value as it is.
     hold.load(world());
     assert_eq!(hold.play(1), ["levelLoad", "event"]);
+}
+
+// The mod's reaction would answer the event, were it still bound.
+#[test]
+fn an_event_of_the_level_left_fires_nothing_while_the_next_is_held() {
+    let script = data_script(serde_json::json!([level_note("levelLoad")]));
+    let mod_set = ModSet {
+        reactions: vec![note("event")],
+        ..Default::default()
+    };
+    let mut hold = Hold::before(crowd_past_the_door(&script, |_| {}), mod_set);
+    {
+        let ctx = script_ctx(&hold.app);
+        let mut data = ctx.data_registry.borrow_mut();
+        data.set_level_player_events(vec![when_the_alarm_goes(&["event"])]);
+        data.recompose(&[]);
+    }
+    hold.app.rebuild_player_events(true);
+    hold.alarm(true);
+    assert_eq!(hold.play(1), ["event"]);
+    hold.alarm(false);
+    assert!(hold.play(1).is_empty());
+
+    assert!(hold.swap(1).is_empty());
+    hold.alarm(true);
+    assert!(hold.play(1).is_empty());
+    assert_eq!(hold.finish(1), ["levelLoad"]);
 }
 
 fn step(id: SequenceTarget, primitive: &str, args: serde_json::Value) -> SequenceStep {

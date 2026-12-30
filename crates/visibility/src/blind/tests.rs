@@ -121,6 +121,15 @@ fn a_world_with_no_portals_is_not_blind() {
     assert_eq!(look(Vec3::splat(2.0), &[0], &world, &[]), Blind::NoReach);
 }
 
+// The locator puts the eye in a cell whose box ends short of it, so a face that looks
+// on past the box starts from nothing.
+#[test]
+fn a_face_that_reaches_no_cell_is_not_blind() {
+    let mut world = three_rooms();
+    world.cells[1].bounds_max.x = 5.0;
+    assert_eq!(look(MIDDLE, &[1], &world, &[true, true]), Blind::NoReach);
+}
+
 #[test]
 fn a_capped_walk_is_not_blind_even_with_every_cell_in_the_set() {
     let grid = stacked_slab_shaft(40, 60);

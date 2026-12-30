@@ -2,6 +2,7 @@
 //! what sizes the running level's pools around a seam.
 //! See: context/lib/rendering_pipeline.md §4 (Seam windows)
 
+use postretro_entities::{EntityId, EntityRegistry};
 use postretro_foundation::Seat;
 use postretro_level_loader::LevelWorld;
 
@@ -14,6 +15,15 @@ use crate::local_eye::pawn_eye_position;
 pub(crate) enum Viewer {
     Local,
     Remote(Seat),
+}
+
+impl Viewer {
+    pub(crate) fn pawn(self, registry: &EntityRegistry) -> Option<EntityId> {
+        match self {
+            Self::Local => registry.local_player_pawn(),
+            Self::Remote(seat) => registry.pawn_for_seat(seat),
+        }
+    }
 }
 
 /// Each player's eye, and the last cell it was in that was neither solid nor

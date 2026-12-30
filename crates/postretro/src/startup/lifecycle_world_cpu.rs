@@ -16,6 +16,7 @@ use super::lifecycle_world_placements::LevelPlacements;
 use super::*;
 use crate::level_load::ArrivalCells;
 use crate::startup::commit_edge::LevelEntry;
+use postretro_scripting_core::state_crossings::SlotValues;
 use std::collections::HashSet;
 
 /// Region companions carry tags and keys for other stages; they are never
@@ -96,6 +97,9 @@ pub(crate) struct WorldInstallState {
     pub(super) spawners: SpawnerResolution,
     /// What the level's data script declared, until the level's set composes.
     pub(super) manifest: postretro_scripting_core::data_descriptors::LevelManifest,
+    /// What every slot held as the swap frame's commit work ended, which the
+    /// level's own crossings compare with when they arm.
+    pub(super) slots_left: Option<SlotValues>,
     /// Trigger reactions partitioned from the final composed active set.
     pub(crate) trigger_bindings: TriggerBindingTable,
     pub(crate) teleporter_bindings: postretro_sim::teleporter_system::TeleporterBindingTable,

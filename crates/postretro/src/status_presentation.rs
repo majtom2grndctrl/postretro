@@ -69,6 +69,13 @@ impl StatusPresentation {
         self.tracks.iter().any(|held| held.id == track)
     }
 
+    /// The first affliction followed on `entity`.
+    #[cfg(test)]
+    pub(crate) fn track_of(&self, entity: EntityId) -> Option<u64> {
+        let track = self.tracks.iter().find(|held| held.entity == entity)?;
+        Some(track.id)
+    }
+
     /// The name of the effect a status shows, by status index.
     pub(crate) fn particles(&self, status: u16) -> Option<&str> {
         let status = self.vocabulary.statuses.get(usize::from(status))?;

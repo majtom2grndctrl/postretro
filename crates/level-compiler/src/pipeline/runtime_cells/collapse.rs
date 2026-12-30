@@ -19,7 +19,7 @@ mod guards;
 mod seeds;
 
 pub(crate) use guards::DoorPlanes;
-use guards::{doors_reached, hinted_splits, seam_cuts_on, split_planes};
+use guards::{doors_reached, hinted_splits, seam_ends_in, split_planes};
 use seeds::{Draws, Seed, lowest_ranked, open_seed, plane_bytes, seed};
 pub(crate) use seeds::{Sample, merged_samples};
 
@@ -91,7 +91,7 @@ pub(crate) enum Verdict {
     Wide,
     /// Undone: a side has no open space, so it folds into its sibling.
     Fold,
-    /// Kept: a level seam's brush makes the split.
+    /// Kept: undone, a level seam's cell would run on past its brush.
     Seam,
     /// Undone: this many of `COLLAPSE_PAIRS` sampled pairs saw each other.
     Seen(u32),
@@ -144,8 +144,8 @@ impl CollapseRecord {
 /// runtime portal on it before the pass (by the match that resolves the
 /// hint), or when the two sides' open space together spans more than
 /// `pitch_m` on a horizontal axis. Otherwise a side with no open space folds
-/// into its sibling. Two open sides stay when a brush of `seams` cuts the
-/// split's region on its plane, so a seam's cells end where its brushes do
+/// into its sibling. Two open sides stay when a brush of `seams` would cut the
+/// region they make together, so a seam's cells end where its brushes do
 /// though both sides see each other, and are otherwise undone when at least
 /// `COLLAPSE_MIN_SEEN_SHARE` of sampled point pairs between them see each
 /// other through the full tree. A merged leaf is the split's own convex
@@ -225,7 +225,7 @@ fn log_collapse(record: &CollapseRecord, leaves_before: usize, leaves_after: usi
     log::info!(
         "[Compiler] Collapse: {} occluder-tier splits undone ({} folding in a side with no open \
          space); of the judged splits, kept {} on door planes, {} under split hints, {} wider than the pitch, {} at a level \
-         seam's sides, {} seen in under \
+         seam's ends, {} seen in under \
          {COLLAPSE_MIN_SEEN_SHARE} of {COLLAPSE_PAIRS} sampled pairs; occluder-tier leaves {} -> \
          {}; {COLLAPSE_SAMPLES_PER_LEAF} samples an open leaf from {COLLAPSE_SAMPLE_TRIES} \
          tries, inset {COLLAPSE_SAMPLE_INSET} ({} open leaves sampled at their centroids), \
@@ -441,7 +441,7 @@ impl<'a> Pass<'a> {
         if self
             .seams
             .as_ref()
-            .is_some_and(|seams| seam_cuts_on(seams, plane, &front.leaf, &back.leaf))
+            .is_some_and(|seams| seam_ends_in(seams, &front.leaf, &back.leaf))
         {
             return Verdict::Seam;
         }

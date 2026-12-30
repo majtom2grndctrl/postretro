@@ -67,6 +67,13 @@ same wire, so either runs either map. Each map's seam names its own reaction for
 an arriving player in `on_arrive`, and the platform names one for reaching the
 dock in `close_event`.
 
+The two maps share one number, `dockSeam.lampStep`, declared in
+`scripts/dock-store.ts` and kept by the mod's store. Both `on_arrive` reactions
+move it on by one, from 1 to 5 and round again, and whichever map runs lights its
+two `dock_lamp` lamps by it: red, amber, green, blue, violet. Those lamps stand
+outside the dock, so the dock itself never changes colour. Once a player has
+crossed, the number shows at the top right as `DOCK LAMPS 1/5`.
+
 ## Start poses
 
 The command prints a `--start-pose` for each.
@@ -85,3 +92,7 @@ The command prints a `--start-pose` for each.
 - At the top the door shuts behind you before the one ahead opens, and between the
   two nothing changes: not the lamp, not the platform's look, not your footing.
 - Go back: the platform is under you in A, and takes you down with no button.
+- The lamps beyond the door ahead: as the maps light them until the first crossing,
+  then red in B, amber when you are back in A, green in B again. Amber in A is the
+  proof that A read what B wrote: a count of its own would say red. The number at
+  the top right goes 1, 2, 3 with them.

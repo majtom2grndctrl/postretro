@@ -35,9 +35,10 @@ impl SeamSight {
 
 /// The running level's doors as they stand now, read once for every player.
 ///
-/// Take it after a frame's last fixed tick and drop it with that frame: only a
-/// tick moves a door, so it is what the frame goes on to draw. The mask the
+/// Read it after a frame's last fixed tick, and only on that frame: only a tick
+/// moves a door, so it is what the frame goes on to draw. The mask the
 /// presentation keeps is the frame before's until this frame's visibility.
+#[derive(Debug, Default)]
 pub(crate) struct LiveDoors {
     blocked: Vec<bool>,
     scratch: PortalWalkScratch,
@@ -68,17 +69,20 @@ impl<'a> WalkSide<'a> {
 }
 
 impl App {
-    /// `None` without a level running.
-    pub(crate) fn live_doors(&self) -> Option<LiveDoors> {
-        let level = self.level.as_ref()?;
-        let session = self.session.as_ref()?;
+    /// Bring `doors` to now. False without a level running.
+    pub(super) fn read_live_doors(&self, doors: &mut LiveDoors) -> bool {
+        let (Some(level), Some(session)) = (self.level.as_ref(), self.session.as_ref()) else {
+            return false;
+        };
         let registry = session.scripting.script_ctx.registry.borrow();
-        let mut blocked = Vec::new();
-        rebuild_blocked_portals(&mut blocked, Some(level), &registry);
-        Some(LiveDoors {
-            blocked,
-            scratch: PortalWalkScratch::new(),
-        })
+        rebuild_blocked_portals(&mut doors.blocked, Some(level), &registry);
+        true
+    }
+
+    #[cfg(test)]
+    pub(crate) fn live_doors(&self) -> Option<LiveDoors> {
+        let mut doors = LiveDoors::default();
+        self.read_live_doors(&mut doors).then_some(doors)
     }
 
     /// What the player `arrival` maps sees past the running level's `seam` and
@@ -108,10 +112,6 @@ impl App {
     fn pawn_eye(&self, viewer: Viewer) -> Option<Vec3> {
         let session = self.session.as_ref()?;
         let registry = session.scripting.script_ctx.registry.borrow();
-        let pawn = match viewer {
-            Viewer::Local => registry.local_player_pawn(),
-            Viewer::Remote(seat) => registry.pawn_for_seat(seat),
-        }?;
-        pawn_eye_position(&registry, pawn, Vec3::ZERO)
+        pawn_eye_position(&registry, viewer.pawn(&registry)?, Vec3::ZERO)
     }
 }

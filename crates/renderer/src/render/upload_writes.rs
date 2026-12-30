@@ -26,6 +26,7 @@ use zeroing::Zeroing;
 
 use super::GpuDevice;
 use super::copy_encoders::CopyEncoders;
+use super::gpu_calls::CallLog;
 use super::queue_writes::QueueWrites;
 
 /// The most staged bytes one upload-thread submit carries. Every byte a job
@@ -132,13 +133,7 @@ impl ChunkedWrites {
             queue,
             chunk_bytes: UPLOAD_SUBMIT_CHUNK_BYTES,
             pending: Rc::new(Cell::new(0)),
-            batch: Rc::new(RefCell::new(Batch {
-                encoders: CopyEncoders::new("Upload Thread Copies"),
-                copies: 0,
-                blocks: StagingBlocks::new(calls),
-                zeroing: Zeroing::new(),
-                failure: None,
-            })),
+            batch: Rc::new(RefCell::new(Batch::new(calls))),
             #[cfg(feature = "test-seams")]
             ledger,
             #[cfg(test)]
@@ -231,6 +226,18 @@ impl ChunkedWrites {
     /// at its end.
     pub(super) fn take_failure(&self) -> Option<String> {
         self.batch.borrow_mut().failure.take()
+    }
+
+    /// Drop everything staged and not submitted, and all that staged it. A
+    /// flush that panicked leaves the batch part taken: a lost device's poll
+    /// did, so nothing of it can land.
+    pub(super) fn abandon(&self) {
+        *self.batch.borrow_mut() = Batch::new(self.device.calls().clone());
+        self.pending.set(0);
+        #[cfg(feature = "test-seams")]
+        self.ledger.abandoned();
+        #[cfg(test)]
+        UNSUBMITTED.with(|unsubmitted| unsubmitted.set(0));
     }
 
     /// Whether any staging block or the zero source exists, to release once
@@ -415,6 +422,16 @@ impl ChunkedWrites {
 }
 
 impl Batch {
+    fn new(calls: CallLog) -> Self {
+        Self {
+            encoders: CopyEncoders::new("Upload Thread Copies"),
+            copies: 0,
+            blocks: StagingBlocks::new(calls),
+            zeroing: Zeroing::new(),
+            failure: None,
+        }
+    }
+
     fn fail(&mut self, error: String) {
         self.failure.get_or_insert(error);
     }

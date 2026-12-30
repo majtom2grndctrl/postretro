@@ -89,6 +89,7 @@ CONSOLE_TEX = _CY + "metal_status_panel"
 
 ROOM_REACH = 96                # B's door trigger, from the door's faces
 CHAMBER_REACH = 40
+LAMP_TAG = "dock_lamp"         # the lamps the script colours
 
 LIGHTMAP_DENSITY = "0.04"
 
@@ -204,11 +205,14 @@ def build_side(style, target, box_brush, light_entity):
     def at(point):
         return turned_point(point, turned)
 
-    # None of these reaches the seam.
+    # None of these reaches the seam. The first two are the ones a script can find:
+    # the maps' script colours them by the count the pair shares.
     for n, (space, point, falloff, intensity, accented) in enumerate(style.lamps):
         add_light(side, light_entity, space, at(point),
                   style.accent if accented else style.light, falloff, intensity,
                   bake_only=n > 1)
+        if n <= 1:
+            side.entities[-1].insert(-1, f'"_tags" "{LAMP_TAG}"')
     add_light(side, light_entity, "stub", at((BLOCK[3] + 192, -96, 144)), style.light, 176, 120,
               bake_only=True)
 

@@ -4,7 +4,7 @@ Plays scripted walks through three pairs of maps, ten times over, and records ev
 
 `airlock.json` fits the airlock maps as they were at `3fe374920`. Later ones have a fight and a button before the airlock, which a walk file cannot play, so run the airlock at that commit.
 
-Two rules (`context/lib/development_guide.md` §6.3): write what you expect before you run, and nothing else runs on the machine meanwhile, builds and other games included. The display must be awake and unlocked, and the engine's window in front. After a build or a bake, let the disk go quiet first: the log is written to it by the frame thread.
+Two rules (`context/lib/development_guide.md` §6.3): write what you expect before you run, and nothing else runs on the machine meanwhile, builds and other games included. The display must be awake and unlocked, and the engine's window in front. On Windows a program started in the background gets no window in front, so click the game's window as each run starts. After a build or a bake, let the disk go quiet first: the log is written to it by the frame thread.
 
 ## Build
 

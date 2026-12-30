@@ -626,7 +626,8 @@ pub(super) const FOOT_PENETRATION_ALLOWANCE: f32 = 0.15;
 /// headless runs of a tick sequence produce identical probes. Feet on a mover
 /// follow `riders` ([`super::RiderFeet`]): the fixed tick skips them and a
 /// per-frame pass probes them from presented poses, which are not fixed-tick
-/// state. A body `plants_feet` refuses is left as it is.
+/// state. A body `plants_feet` refuses is left as it is, and so is a held one once
+/// its feet are down: it stands where it is.
 #[allow(clippy::too_many_arguments)] // mirrors the pose pass's inputs.
 pub(super) fn update_foot_ground_probes(
     registry: &mut EntityRegistry,
@@ -647,7 +648,13 @@ pub(super) fn update_foot_ground_probes(
                 let ComponentValue::Mesh(mesh) = value else {
                     return None;
                 };
-                (is_foot_probe_candidate(mesh, hit_zone_store) && plants_feet(id)).then_some(id)
+                let down = mesh
+                    .pose_inputs
+                    .is_some_and(|inputs| inputs.foot_count != 0);
+                (is_foot_probe_candidate(mesh, hit_zone_store)
+                    && !(down && registry.is_held(id))
+                    && plants_feet(id))
+                .then_some(id)
             }),
     );
 

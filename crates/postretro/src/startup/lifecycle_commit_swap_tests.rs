@@ -465,6 +465,11 @@ fn the_data_script_is_told_what_a_loading_screen_tells_it() {
     assert_eq!(answer("emitter"), 4, "the glows, and no archetype's");
     assert_eq!(answer("light"), 1, "the map's; the raider's comes later");
     assert_eq!(answer("den"), 1);
+    {
+        let ctx = script_ctx(&app);
+        let raider = marked(&app, "near raider");
+        assert_eq!(ctx.registry.borrow().map_groups().group_of(raider), None);
+    }
 
     for carries in [false, true] {
         let mut app = crowded_app();
@@ -494,6 +499,9 @@ fn the_data_script_is_told_what_a_loading_screen_tells_it() {
         assert_eq!(light_intensity(&app, lamp), 77.0, "what was drawn draws on");
         let ctx = script_ctx(&app);
         let registry = ctx.registry.borrow();
+        let group = |mark| registry.map_groups().group_of(marked(&app, mark));
+        assert_eq!(group("near glow"), Some(0));
+        assert_eq!(group("near raider"), None, "as past a loading screen");
         for id in shot.into_iter().chain(flash) {
             assert!(
                 registry

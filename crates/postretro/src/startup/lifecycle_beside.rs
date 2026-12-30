@@ -3,9 +3,11 @@
 //! loading-screen order's machinery (its generation in `LevelLoads`, its
 //! dispatch rules, its stages, their retirement and its bundle-ready step), but
 //! nothing unloads, no loading screen starts, and nothing it credits reaches
-//! `loading.progress`. Every Running frame polls it without blocking; its
-//! checked bundle is held, streaming the cells a swap would draw from, until its
-//! caller commits it. Nothing here waits on a stage thread or the GPU.
+//! `loading.progress`. Every Running frame polls it without blocking. Its
+//! checked bundle is held, streaming the cells a swap would draw from, until a
+//! swap commits it (`lifecycle_swap`), a loading screen takes it over
+//! (`lifecycle_convert`) or it is cancelled. Nothing here waits on a stage thread
+//! or the GPU.
 //! See: context/lib/boot_sequence.md §4 · context/plans/done/level-load-pipeline/index.md (One pipeline, two commit orders, Cancellation, The commit cannot fail on level data, Progress covers the whole load) · research.md §9 (P16, P26–P28, P30, P31)
 
 use std::sync::Arc;
@@ -15,6 +17,7 @@ use postretro_render_cpu::seam_window::SeamWindow;
 
 use super::lifecycle_bundle_ready::BundlePoll;
 use super::*;
+#[cfg(test)]
 use crate::level_load::LevelCommitReport;
 use crate::seam_pools::Release;
 use crate::seam_transition::PrefetchEnd;
@@ -120,8 +123,8 @@ impl App {
     /// Let a parked load beside the running level build its geometry, then
     /// finish. Does nothing with no such load, a cancelled one included, or
     /// for one that is not parked. Never waits.
-    // A test-only seam: no production verb parks one yet.
-    #[cfg_attr(not(test), allow(dead_code))]
+    // No production verb parks one yet.
+    #[cfg(test)]
     pub(crate) fn release_beside_level_build(&mut self) {
         if let Some(active) = self.level_loads.active_mut()
             && active.is_beside()
@@ -160,8 +163,8 @@ impl App {
                 BesideLoadStep::Ended
             }
             BundlePoll::Held => {
-                if let Some(ready) = self.level_loads.active() {
-                    self.seam_transition.load_ready(ready.generation);
+                if let Some(ready) = self.level_loads.active_generation() {
+                    self.seam_transition.load_ready(ready);
                 }
                 self.make_room_for_held_entities();
                 BesideLoadStep::Held
@@ -210,7 +213,7 @@ impl App {
     /// load streamed becomes the running level's. `None`, changing nothing,
     /// when no beside load holds a ready bundle.
     // Tests alone commit one whole: play swaps to it.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub(crate) fn commit_ready_beside_bundle(&mut self) -> Option<LevelCommitReport> {
         if !self.level_loads.beside_active() {
             return None;

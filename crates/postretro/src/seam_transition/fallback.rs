@@ -10,14 +10,13 @@ use crate::startup::LevelRequest;
 use crate::startup::settle_decision::SETTLE_TIMEOUT;
 
 impl App {
+    /// The queue keeps one load, and one asked for already this frame wins.
+    pub(super) fn another_level_is_asked_for(&self) -> bool {
+        self.script_level_request_this_frame || !self.level_requests.is_empty()
+    }
+
     /// Ask for the level past `seam` behind a loading screen, and say why.
     pub(super) fn cross_behind_a_loading_screen(&mut self, seam: u16, reading: &SeamReading) {
-        // The queue keeps one load, and one asked for already this frame wins.
-        // Should it lead nowhere, whoever stands here goes for the seam again.
-        if self.script_level_request_this_frame || !self.level_requests.is_empty() {
-            self.seam_stage.note_newly_armed(&[seam]);
-            return;
-        }
         let prefetch = self.seam_transition.prefetch.as_ref();
         let held = prefetch.filter(|held| held.seam == seam);
         let held = held.map(|held| held.generation);

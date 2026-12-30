@@ -117,6 +117,7 @@ impl ActiveLevelLoad {
 
     /// Release a parked set build: one still queued then dispatches
     /// unparked. Changes nothing for a build that is not parked.
+    #[cfg(test)]
     pub(crate) fn release_set_build(&mut self) {
         self.set_build = SetBuild::AtOnce;
         if let ActivePhase::Staged(stages) = &self.phase {
@@ -132,7 +133,7 @@ pub(crate) enum SetBuild {
     AtOnce,
     /// Once released (`App::release_beside_level_build`): until then the
     /// load reads, preps and uploads the rest, and never gets ready.
-    // A test-only seam: no production verb parks one yet.
+    // Tests alone park one yet.
     #[cfg_attr(not(test), allow(dead_code))]
     Parked,
     /// Once the renderer's fit guard finds room for them beside the running
@@ -299,15 +300,25 @@ impl LevelLoads {
         )
     }
 
+    /// The active load, if it runs beside a running level.
+    pub(crate) fn beside(&self) -> Option<&ActiveLevelLoad> {
+        self.active.as_ref().filter(|active| active.is_beside())
+    }
+
     /// The active load runs beside a running level.
     pub(crate) fn beside_active(&self) -> bool {
-        self.active.as_ref().is_some_and(ActiveLevelLoad::is_beside)
+        self.beside().is_some()
     }
 
     /// The active load is that of `generation`, beside a running level.
     pub(crate) fn runs_beside(&self, generation: u64) -> bool {
-        let active = self.active.as_ref().filter(|active| active.is_beside());
-        active.is_some_and(|active| active.generation == generation)
+        self.beside()
+            .is_some_and(|active| active.generation == generation)
+    }
+
+    /// The active load's generation.
+    pub(crate) fn active_generation(&self) -> Option<u64> {
+        self.active.as_ref().map(|active| active.generation)
     }
 
     /// The checked bundle and all it settles under, once ready.

@@ -702,10 +702,11 @@ fn warn_unknown_zone_multipliers(
         let unknown =
             scripting_systems::hit_zones::unknown_zone_multiplier_tags(declared, joint_zones);
         let archetype = desc.canonical_name.as_deref().unwrap_or("<unnamed>");
-        for tag in &unknown {
+        // One line for them all: a seamless seam checks them on a frame of play.
+        if !unknown.is_empty() {
             log::warn!(
-                "[HitZones] archetype '{archetype}' declares health.zoneMultipliers tag '{tag}' \
-                 absent from model '{}' — that multiplier never applies",
+                "[HitZones] archetype '{archetype}' declares health.zoneMultipliers tags \
+                 {unknown:?} absent from model '{}' — those multipliers never apply",
                 mesh.model,
             );
         }
@@ -1242,9 +1243,9 @@ pub(crate) struct App {
     /// it settles. `None` with neither, or without a net endpoint.
     published_level_identity: Option<String>,
 
-    /// The set of a commit whose stages have not all run. Until they have, the
-    /// set may be unpublished and its streaming load beside, which the level's
-    /// own release does not reach.
+    /// The set of a commit whose stages have not all run. The level's own release
+    /// reaches neither one still unpublished nor, past its publish, the streaming
+    /// load that a later stage makes the level's.
     committing_set: Option<render::LevelSetId>,
 
     /// The committed entry's settle record, set at the commit edge and logged
@@ -2291,15 +2292,20 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let exiting = event_loop.exiting();
         // An input timeline and a camera route exit here once they end, and a
         // stalled route fails:
         // a hidden window gets no redraw to check it from.
         #[cfg(feature = "dev-tools")]
-        if self.playback_about_to_wait(event_loop) || self.play_input_take_exit(event_loop) {
+        let exiting = exiting
+            || self.playback_about_to_wait(event_loop)
+            || self.play_input_take_exit(event_loop);
+        if exiting {
+            // On Windows winit waits after this before it looks at the exit, and
+            // an idle desktop may send no message to end that wait.
+            event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
             return;
         }
-        #[cfg(not(feature = "dev-tools"))]
-        let _ = event_loop;
         if let Some(ws) = self.window_state.as_ref() {
             ws.window.request_redraw();
         }

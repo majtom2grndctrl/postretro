@@ -20,6 +20,7 @@ use super::seam_test_fixtures::*;
 use super::*;
 use crate::frame_loop::offscreen_frame::OffscreenFrame;
 use crate::frame_loop::tapped_triggers_tests::run_frame;
+use crate::frame_timing::MAX_ACCUMULATOR;
 use crate::runtime_movers::spawn_state_tests::door;
 use crate::seam_transition::{SeamSight, Viewer};
 
@@ -208,6 +209,16 @@ impl Doorway {
     pub(super) fn evaluate(&mut self, now: Instant) {
         trigger_tick(&mut self.app);
         let _ = self.app.evaluate_seams(now);
+    }
+
+    /// [`Self::evaluate`] after `from`, up to `until`: often enough that the
+    /// clock of a wait counts all of it.
+    pub(super) fn evaluate_over(&mut self, from: Instant, until: Instant) {
+        let mut now = from;
+        while now < until {
+            now = until.min(now + MAX_ACCUMULATOR);
+            self.evaluate(now);
+        }
     }
 
     /// The rest a frame does of its seams.

@@ -347,7 +347,7 @@ impl Rig {
         SettleKey {
             generation: active_generation(&self.app).expect("a load is active"),
             seam,
-            starts: Vec::new(),
+            start: None,
         }
     }
 

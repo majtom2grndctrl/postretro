@@ -168,7 +168,10 @@ fn a_load_still_without_pools_gets_them_behind_the_loading_screen_and_reads_noth
     let set = walk.beside().unwrap();
     // The body alone in the seam has held the load since.
     walk.look_from(OUTSIDE);
-    walk.pair.app.level_loads.test.evaluated_at = Some(from + SETTLE_TIMEOUT);
+    walk.pair
+        .app
+        .seam_transition
+        .wait_has_lasted(SETTLE_TIMEOUT);
     trigger_tick(&mut walk.pair.app);
     walk.frame();
     assert!(!walk.pair.app.seam_transition.wait_open());

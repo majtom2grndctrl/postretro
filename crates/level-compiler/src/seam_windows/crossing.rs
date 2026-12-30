@@ -12,8 +12,12 @@ use super::SUSTAINED_SPEED_METERS_PER_SECOND;
 pub(crate) enum RegionCrossing {
     /// At the region's nearest way in from outside.
     WayIn(f64),
-    /// At the region's far end: nothing but the seam leads out of it.
+    /// At the region's far end: nothing but the seam leads out of it, and the
+    /// seam opens only into it.
     FarEnd(f64),
+    /// At the region's far end: nothing but the seam leads out of it, but a way
+    /// from outside opens straight into the seam.
+    PastRegion(f64),
     /// No way leads from the region to the seam.
     Apart,
 }
@@ -29,12 +33,13 @@ impl RegionCrossing {
         // player can stand in.
         let outside = |cell: u32| holds(window, cell) && !holds(region, cell);
         let past = hubs.meters_past(seam);
+        let joins = |[front, back]: [u32; 2], inner: &dyn Fn(u32) -> bool| {
+            (inner(front) && outside(back)) || (inner(back) && outside(front))
+        };
         let way_in = past
             .portals
             .iter()
-            .filter(|&&([front, back], _)| {
-                (approach(front) && outside(back)) || (approach(back) && outside(front))
-            })
+            .filter(|&&(sides, _)| joins(sides, &approach))
             .map(|&(_, meters)| meters)
             .filter(|meters| meters.is_finite())
             .min_by(f64::total_cmp);
@@ -44,19 +49,27 @@ impl RegionCrossing {
         if region == seam {
             return Self::WayIn(0.0);
         }
-        region
+        let far_end = region
             .iter()
             .filter(|&&cell| approach(cell))
             .map(|&cell| past.cells[cell as usize])
             .filter(|meters| meters.is_finite())
-            .max_by(f64::total_cmp)
-            .map_or(Self::Apart, Self::FarEnd)
+            .max_by(f64::total_cmp);
+        let straight_in = past
+            .portals
+            .iter()
+            .any(|&(sides, _)| joins(sides, &|cell| holds(seam, cell)));
+        match far_end {
+            None => Self::Apart,
+            Some(meters) if straight_in => Self::PastRegion(meters),
+            Some(meters) => Self::FarEnd(meters),
+        }
     }
 
     /// `None` when the two are apart.
     pub(crate) fn seconds(self) -> Option<f64> {
         match self {
-            Self::WayIn(meters) | Self::FarEnd(meters) => {
+            Self::WayIn(meters) | Self::FarEnd(meters) | Self::PastRegion(meters) => {
                 Some(meters / SUSTAINED_SPEED_METERS_PER_SECOND)
             }
             Self::Apart => None,

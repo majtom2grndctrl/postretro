@@ -13,23 +13,28 @@ use super::seam_doorway_test_fixtures::{INSIDE, WEST_DOOR, arrives_from, tell_do
 use super::seam_party_test_fixtures::*;
 use super::seam_test_fixtures::*;
 use super::session_entry_tests::single_player_at_menu;
+use super::spawn_pose_stand_in_fixtures::ClientView;
 use super::*;
 use crate::frame_loop::offscreen_frame::OffscreenFrame;
 use crate::netcode::NetEndpoint;
 
 /// The host, and the guest whose keys the test holds.
-struct Walk {
-    party: Party,
-    walker: Guest,
+pub(super) struct Walk {
+    pub(super) party: Party,
+    pub(super) walker: Guest,
 }
 
 impl Walk {
     /// Both in [`SOURCE`], the guest's pawn moved by its own engine.
     fn joined() -> Self {
-        let party = Party::of(&[]);
         let view = single_player_at_menu(Vec::new());
         list_seam_levels(&view.app);
         give_health(&view.app);
+        Self::between(Party::of(&[]), view)
+    }
+
+    /// The engine at its menu in `view` joins `party`'s host, and plays.
+    pub(super) fn between(party: Party, view: ClientView) -> Self {
         let mut walk = Self {
             walker: Guest::running(0, view),
             party,
@@ -40,7 +45,7 @@ impl Walk {
         walk
     }
 
-    fn frame(&mut self) {
+    pub(super) fn frame(&mut self) {
         self.party.frame();
         let app = &mut self.walker.view.app;
         if app.level_is_installed_state() {
@@ -55,7 +60,7 @@ impl Walk {
     }
 
     #[track_caller]
-    fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+    pub(super) fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
         for _ in 0..2000 {
             if done(self) {
                 return;
@@ -74,7 +79,7 @@ impl Walk {
     }
 
     /// The pawn the guest's own engine moves.
-    fn own_pawn(&self) -> Option<EntityId> {
+    pub(super) fn own_pawn(&self) -> Option<EntityId> {
         let ctx = script_ctx(&self.walker.view.app);
         let registry = ctx.registry.borrow();
         registry.local_player_movement_pawn()

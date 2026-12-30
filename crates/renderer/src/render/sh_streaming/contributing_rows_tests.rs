@@ -156,7 +156,7 @@ impl Harness {
         planned
     }
 
-    fn plan(&mut self, frame: Frame) -> Planned {
+    pub(super) fn plan(&mut self, frame: Frame) -> Planned {
         let regions: Vec<ShSampleRegion> = match &frame.gate {
             Gate::All => Vec::new(),
             Gate::Rows(rows) => rows

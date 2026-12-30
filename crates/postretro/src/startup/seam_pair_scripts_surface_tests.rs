@@ -14,17 +14,20 @@ use postretro_entities::components::light::{FalloffKind, LightComponent, LightKi
 use postretro_entities::components::seam::SeamComponent;
 use postretro_entities::{
     KinematicMoverComponent, KinematicMoverConfig, KinematicMoverMode, ReactionDescriptor,
-    ScriptCtx, ScriptError, Transform,
+    ReplicationScope, ScriptCtx, ScriptError, SequenceTarget, SlotOwnership, SlotRecord,
+    SlotSchema, SlotType, SlotValue, Transform,
 };
 use postretro_level_format::data_script::DataScriptSection;
 use postretro_scripting_core::data_descriptors::LevelManifest;
 use postretro_scripting_core::primitive_adapters::StoreSchemaJson;
 use postretro_scripting_core::primitives_registry::{ContextScope, PrimitiveRegistry};
 use postretro_scripting_core::runtime::{ScriptRuntime, ScriptRuntimeConfig};
+use postretro_scripting_core::state_crossings::CrossingDetector;
 use postretro_test_log_capture::LogCapture;
 use serde_json::Value;
 
 use crate::scripting::primitives::register_all;
+use crate::scripting_systems::system_reactions::SystemReactionIrBindings;
 
 /// Hands the raw value `setupLevel` returns to `__seamPairCapture`.
 const JS_CAPTURE: &str = "\n;(function () { const original = globalThis.setupLevel; \
@@ -245,6 +248,7 @@ fn the_scripts_the_docs_give_for_these_seams_say_the_same_in_both_languages() {
     for (reaction, map) in [
         ("fight.won", "airlock-seam-a"),
         ("dock.call", "dock-seam-a"),
+        ("trips.arrive", "dock-seam-a"),
     ] {
         let [typescript, luau] =
             [("typescript", "ts"), ("luau", "luau")].map(|(block, language)| {
@@ -255,4 +259,110 @@ fn the_scripts_the_docs_give_for_these_seams_say_the_same_in_both_languages() {
         let (reactions, _) = agreed([&typescript, &luau], &authored(map), reaction);
         assert!(reactions.iter().any(|name| name == reaction));
     }
+}
+
+/// A number the mod's store keeps, as its manifest registers it.
+fn stored_number() -> SlotRecord {
+    SlotRecord::new(SlotSchema {
+        slot_type: SlotType::Number,
+        default: Some(SlotValue::Number(0.0)),
+        range: None,
+        persist: false,
+        readonly: false,
+        ownership: SlotOwnership::Mod,
+        network: ReplicationScope::SharedGlobal,
+        per_owner: false,
+        accumulate: None,
+    })
+}
+
+/// What `slot` holds and which reactions its crossings fire, after each of
+/// `arrivals`: a map entered fresh with the slot as the last one left it, and
+/// the arriving player's reaction run once.
+fn arrivals_counted(script: &Path, slot: &str, arrivals: &[(&str, &str)]) -> Vec<(f32, String)> {
+    let mut held = SlotValue::Number(0.0);
+    let mut told = Vec::new();
+    for (map, on_arrive) in arrivals {
+        let ctx = placed(&authored(map));
+        let mut record = stored_number();
+        record.value = Some(held.clone());
+        ctx.slot_table
+            .borrow_mut()
+            .insert(slot.to_owned(), record)
+            .unwrap();
+        let (manifest, _) = run(&ctx, script);
+        ctx.data_registry
+            .borrow_mut()
+            .populate_level_with_trigger_events(
+                manifest.reactions.clone(),
+                manifest.crossings,
+                Vec::new(),
+                Vec::new(),
+                &[],
+            );
+        let mut writes = SystemReactionIrBindings::default();
+        writes.rebuild(&ctx.data_registry.borrow(), &ctx);
+        let mut crossings = CrossingDetector::new();
+        crossings.initialize(&ctx.data_registry.borrow(), &ctx.slot_table.borrow(), &ctx);
+
+        let mut reactions = manifest.reactions.iter();
+        let arrive = reactions.find(|each| each.name == *on_arrive);
+        let ReactionDescriptor::Sequence(steps) = &arrive.expect(on_arrive).descriptor else {
+            panic!("{on_arrive}: not steps");
+        };
+        for step in steps
+            .iter()
+            .filter(|step| step.id == SequenceTarget::System)
+        {
+            if step.primitive == "setState" {
+                let named = step.args["slot"].as_str().unwrap();
+                writes.apply_set_state(&ctx, named, &step.args["value"], "seam", &[]);
+            }
+        }
+        let slots = ctx.slot_table.borrow();
+        held = slots.get(slot).unwrap().value.clone().unwrap();
+        let SlotValue::Number(count) = held else {
+            panic!("{held:?}");
+        };
+        let fired = crossings.detect(&slots);
+        let fired: Vec<_> = fired.into_iter().map(|fire| fire.reaction).collect();
+        told.push((count, fired.join(" ")));
+    }
+    told
+}
+
+/// Each map counts on from what the other wrote, and lights its own lamps for it.
+#[test]
+fn a_stored_number_goes_on_from_one_seam_map_to_the_other() {
+    let log = LogCapture::start();
+    let there_and_back = [
+        ("dock-seam-b", "dock.openAhead"),
+        ("dock-seam-a", "dock.rideDown"),
+    ];
+    for language in ["ts", "luau"] {
+        let script = dev(&format!("scripts/dock-seam.{language}"));
+        let told = arrivals_counted(&script, "dockSeam.lampStep", &there_and_back.repeat(3));
+        let expected = [1, 2, 3, 4, 5, 1].map(|step| (step as f32, format!("dock.lamps{step}")));
+        assert_eq!(told, expected, "{language}");
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    for (block, language) in [("typescript", "ts"), ("luau", "luau")] {
+        let script = dir.path().join(format!("trips.{language}"));
+        std::fs::write(&script, documented(block, "trips.arrive")).unwrap();
+        let arrivals = [
+            ("dock-seam-b", "trips.arrive"),
+            ("dock-seam-a", "trips.arrive"),
+        ];
+        let told = arrivals_counted(&script, "trips.step", &arrivals.repeat(2));
+        let expected = [1, 2, 3, 1].map(|step| (step as f32, format!("trips.color{step}")));
+        assert_eq!(told, expected, "docs, {language}");
+    }
+    let warned: Vec<_> = log
+        .records()
+        .into_iter()
+        .filter(|line| line.level <= log::Level::Warn)
+        .map(|line| line.message)
+        .collect();
+    assert_eq!(warned, [""; 0]);
 }

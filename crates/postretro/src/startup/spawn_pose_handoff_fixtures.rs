@@ -7,6 +7,7 @@ use super::lifecycle_test_fixtures::{level_world, script_ctx, test_app};
 use super::lifecycle_world_handles::bind_installed_first_player;
 use super::*;
 use crate::netcode::{NetEndpoint, NetRole, SeatTable};
+use crate::startup::commit_edge::LevelEntry;
 use glam::{EulerRot, Quat};
 use postretro_entities::{EntityId, EntityTypeDescriptor, Transform};
 use postretro_foundation::{PlayerMovementComponent, Seat};
@@ -511,7 +512,7 @@ impl Relay {
             host_named: false,
         });
         self.app.install_level_identity(&world);
-        self.app.name_installing_level(Some(&world));
+        self.app.name_installing_level(self.level_digest);
         self.app.level_load = None;
         let ctx = script_ctx(&self.app);
         let geometry = &world.kinematic_geometry;
@@ -541,7 +542,8 @@ impl Relay {
             first.map(|first| first.placement),
         );
         self.app.host_spawn_points = points;
-        self.app.send_install_spawn_pose_hints();
+        self.app
+            .send_install_spawn_pose_hints(LevelEntry::LoadingScreen);
         self.step();
         first.map(|first| (first.pawn, first.placement))
     }
@@ -571,7 +573,7 @@ impl Relay {
             host_named: false,
         });
         self.app.install_level_identity(&world);
-        self.app.name_installing_level(Some(&world));
+        self.app.name_installing_level(self.level_digest);
         self.app.level_load = None;
         let points = {
             let saves = &self.app.session.as_ref().unwrap().saves;
@@ -613,8 +615,9 @@ impl Relay {
         self.app.collision_world = collision.static_world;
         self.app.kinematic_mover_colliders = collision.movers;
         self.app.level = Some(world);
-        let _ = self.app.install_level_seams(None);
-        self.app.send_install_spawn_pose_hints();
+        let _ = self.app.install_level_seams();
+        self.app
+            .send_install_spawn_pose_hints(LevelEntry::LoadingScreen);
         self.step();
         first.map(|first| (first.pawn, first.placement))
     }

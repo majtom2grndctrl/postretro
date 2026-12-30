@@ -145,6 +145,9 @@ mod lifecycle_strike_timing_tests;
 mod lifecycle_surface_report_tests;
 #[path = "lifecycle_swap.rs"]
 mod lifecycle_swap;
+#[cfg(test)]
+#[path = "lifecycle_swap_crossing_tests.rs"]
+mod lifecycle_swap_crossing_tests;
 #[path = "lifecycle_swap_doors.rs"]
 mod lifecycle_swap_doors;
 #[cfg(test)]
@@ -259,6 +262,9 @@ mod seam_settle_tests;
 #[cfg(test)]
 #[path = "seam_sight_tests.rs"]
 mod seam_sight_tests;
+#[cfg(test)]
+#[path = "seam_store_tests.rs"]
+mod seam_store_tests;
 #[cfg(test)]
 #[path = "seam_swap_tests.rs"]
 mod seam_swap_tests;

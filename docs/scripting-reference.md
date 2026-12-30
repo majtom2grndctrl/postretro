@@ -6996,6 +6996,8 @@ Postretro.setGravity(-10.16)
 
 `setGravity` rejects `NaN` and non-finite values silently (a warning is logged) so a misbehaving script cannot break particle physics. The value persists until the next level load or another `setGravity` call.
 
+**Across a `seamless` seam**, a map's `setupLevel` runs some frames after its players arrive, so a `setGravity` in it changes the gravity under them. Set the map's own gravity with `initialGravity`, which holds from the first frame.
+
 **TrenchBroom KVP:** optionally set `initialGravity` (float, m/s²) on the `worldspawn` entity. When absent, prl-build uses the default `-20.32`. Supplied malformed or non-finite values are compile errors. Example, Earth gravity: `"initialGravity" "-9.81"`.
 
 **Particles:** gravity acts on each particle times its layer's `gravityScale`. At `1` it falls as a body does, at `0` it floats, and a negative value rises, faster under stronger gravity.
@@ -9136,8 +9138,9 @@ end
 How controls behave:
 
 - A level holds the controls its skies use. Moving any other does nothing.
-- A level load restores start values. A `set` with no `periodMs` from
-  `levelLoad` lands before the host's first frame, so a level can open dark.
+- A level load restores start values, but for a `seamless` seam (below). A `set`
+  with no `periodMs` from `levelLoad` lands before the host's first frame, so a
+  level can open dark.
 - One control used by two skies moves both. One name with two `start` values
   warns, and the first stands.
 - Calls in one tick build on each other: each starts from where the last left
@@ -9149,10 +9152,12 @@ How controls behave:
   or is still loading when `levelLoad` starts it, sees none of it. A streak
   shows one of its maps for each play.
 
-**Seams.** The next level starts its controls fresh, across a `seamless`
-[seam](level-seams.md) too. Roof a `seamless` seam with something solid: a sky
-seen through one jumps at the crossing. A script step still waiting when the
-level changes never runs.
+**Seams.** Across a `seamless` [seam](level-seams.md), a control that both maps'
+skies use keeps its value, with a change under way, even if the players cross
+behind a loading screen after all. Any other control starts fresh, and so does
+every control across a `classic` seam. Roof a `seamless` seam with something
+solid: where the two maps' skies differ, one seen through it changes at the
+crossing. A script step still waiting when the level changes never runs.
 
 ### The flash limiter
 

@@ -1,11 +1,12 @@
 # Agent runs: headless runs, frame capture and the live channel
 
-The SDK's authoring engine, `bin/postretro-engine`, has three modes built for scripts and coding agents rather than for a person at the keyboard:
+The SDK's authoring engine, `bin/postretro-engine`, has four modes built for scripts and coding agents rather than for a person at the keyboard:
 
 | Mode | Flag | What it does |
 |---|---|---|
 | Headless run | `--headless <runspec.json>` | Loads a level with no window, plays a fixed number of game ticks with the input you script, prints the world's state as JSON, and exits. It needs no GPU, unless the runspec also asks for pictures or a video of the run; a [software driver](#machines-without-a-gpu) serves for those too. |
 | Frame capture | `--capture <scene.json>` | Renders one frame of a level as authored, offscreen from a camera you place, writes it to a PNG, and exits. It can also time repeated frames and write a measurement report. |
+| Scripted play | `--play-input <file.json>` | Plays the game in its window with the input you script, across seams and level changes, and exits. It can also write what every frame cost. |
 | Live channel | `--observe-live <PORT>` | Opens a local TCP port on an ordinary windowed run, so a script can read the world's state and the engine's event stream while you play. |
 
 Use them to check your own maps: does the player spawn on the floor, does the enemy reach the player, does the new light reach the corridor, did the last rebuild change what the room looks like.
@@ -18,11 +19,12 @@ On Windows, the engine is `bin\postretro-engine.exe`. `bin/postretro-engine --he
 
 ## Launching from a bundle
 
-Launch all three through `bin/postretro run`, from your project's root: the folder holding `postretro.toml`. `run` starts the authoring engine with your project's folders and passes these flags straight through. The bundle's root is itself a starter project; for a game in its own repository, call the bundle's tool by its path, as in `../postretro-sdk/bin/postretro run …` ([docs/external-projects.md](external-projects.md)).
+Launch all four through `bin/postretro run`, from your project's root: the folder holding `postretro.toml`. `run` starts the authoring engine with your project's folders and passes these flags straight through. The bundle's root is itself a starter project; for a game in its own repository, call the bundle's tool by its path, as in `../postretro-sdk/bin/postretro run …` ([docs/external-projects.md](external-projects.md)).
 
 ```bash
 bin/postretro run --headless runs/spawn.json
 bin/postretro run --capture scenes/hall.json
+bin/postretro run content/base/maps/arena.prl --play-input runs/walk.json
 bin/postretro run --observe-live 7777 content/base/maps/arena.prl
 ```
 
@@ -56,7 +58,7 @@ What a headless run does not do:
 
 - It plays no sound, and it draws nothing unless the runspec has a `capture` section.
 - Trigger volumes never fire. Their entities are in the dump, but nothing evaluates them.
-- It has no "use" input, so the player cannot press buttons or open doors that need use.
+- It has no "use" input, so the player cannot press buttons or open doors that need use. [Scripted play](#scripted-play) has one.
 - Reactions named for a gameplay event, such as a jump or a weapon firing, never run, though `events` still lists movement, weapon, NPC and death events. It lists no mover events. `levelLoad` reactions, `npcEvents` and impact policies do run.
 - Player events, the reactions a mod attaches with `players().on(...)`, never run.
 - A reaction with a `wait` stops there: the steps after it never run.
@@ -729,6 +731,96 @@ This shows the hall with its door fully open. Change the light, rebuild the leve
 
 ---
 
+## Scripted play
+
+```bash
+bin/postretro run content/base/maps/arena.prl --play-input walk.json
+```
+
+`--play-input` opens the window and plays the game as usual, but the player's input comes from a file. Everything a headless run leaves out runs here: triggers, `use`, level seams, menus, sound. Use it to walk a player through a door or a seam the same way each time.
+
+```json
+{
+  "ticks": 600,
+  "commands": [
+    { "tick": 0, "aim": { "yaw_deg": 90, "pitch_deg": 0 }, "movement": { "wish_dir": [0, 1] } },
+    { "tick": 240, "use": true },
+    { "tick": 241, "movement": { "wish_dir": [0, 1], "running": true } }
+  ]
+}
+```
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `ticks` | integer | required | Game ticks one pass plays, at 60 a second, from 1 to 72000. |
+| `commands` | list | required | The input timeline, as in a runspec: see [Commands](#commands). An entry may also hold `use`. |
+| `repeat` | integer | `1` | How many passes to play. |
+| `hold` | bool | `false` | Leave the window open after the last pass and give the input back to the person at the keyboard. |
+
+`use` is a press of the use key on the entry's own `tick`, however long the entry holds.
+
+The timeline starts with the first tick of the first level you play, not of a level shown behind the menu. Ticks count on across seams and level changes. Until the last pass ends, your own keys and mouse do nothing. The engine then exits, unless `hold` is set.
+
+With `RUST_LOG=info`, lines that start with `[Play]` say when the timeline starts and ends and, once a second, where the player is: the level, their feet in engine metres, and their yaw.
+
+Exit status:
+
+- **0** — every pass played.
+- **1** — the run failed. The file can't be read or holds a bad key or value: then no window opens, and stderr has a line starting `[Play]` that names the problem. Or the window closed before the last pass ended, or the [report](#a-line-for-every-frame) is not whole.
+
+`--play-input` cannot run together with `--camera-route`. Keep the window in front and the display awake for the whole run: see [Keep the display awake](camera-routes.md#keep-the-display-awake).
+
+### A line for every frame
+
+```bash
+bin/postretro run content/base/maps/arena.prl --play-input walk.json --play-input-report frames.jsonl
+```
+
+`--play-input-report` writes one JSON object a line for every frame of the timeline. It needs `--play-input`, and a file that does not exist yet. All times are in milliseconds, and a time that was not measured is `null`.
+
+| Key | Meaning |
+|---|---|
+| `frame`, `at_ms` | The frame's number, from 0, and when it began, counted from the first. |
+| `level` | The running level. |
+| `kind` | What the frame was, below. |
+| `load` | How far the map loading beside this one is: `queued`, `loading`, `settling`, `held`, or `null` with none. |
+| `ticks` | Game ticks the frame ran. |
+| `presented`, `interval_ms` | Whether the frame was shown, and the time since the last one that was. |
+| `work_ms` | CPU time, without the wait for the display. |
+| `wait_ms` | The wait for the display: `acquire_ms` and `present_ms` together. `acquire_at_ms` and `present_at_ms` say when each began. |
+| `gpu_ms`, `gpu` | GPU time, and what measured it: `timestamps` or `submit_to_done`. Set `POSTRETRO_GPU_TIMING=1`. With no time, `gpu` says why: `off` without the variable, `not_drawn`, `never_came` or `clock_stopped`. |
+| `gpu_late_ms`, `gpu_least_ms`, `gpu_most_ms` | Only where the clock may have read late: by how much at most, and the least and the most the GPU time can be. |
+| `rows_composed`, `held_rows_composed` | Rows of probe lighting composed for this map, and for the one held beside it. |
+| `lights_promoted` | Baked lights the frame lit live, for something moving near them. |
+| `cpu`, `cpu_stages` | Only on a frame with more than 16.7 ms of `work_ms`, below. |
+
+| `kind` | The frame |
+|---|---|
+| `ordinary` | Play, with nothing loading beside it. |
+| `queued`, `loading`, `settling`, `held` | Play, while the next map waits to load, loads, brings in what its first view needs, or is ready and waits for the players. |
+| `swap` | Changed the maps. |
+| `stepper`, `last_stepper` | Put more of the new map in place, and the last of it. |
+| `first_after` | The first with the new map whole. |
+| `loading_screen` | A level change behind a loading screen. Its work and waits are not timed. |
+
+**Where a slow frame's time went.** Set `POSTRETRO_CPU_TIMING=1`, and a frame with more than 16.7 ms of `work_ms` lists its stages:
+
+```json
+"cpu": "stages",
+"cpu_stages": [
+  {"stage": "fixed_step", "parent": null, "ms": 14.2},
+  {"stage": "sim_tick", "parent": "fixed_step", "ms": 13.8}
+]
+```
+
+A stage's time includes the stages that name it as `parent`, so add up only those whose `parent` is `null`. With no list, `cpu` says why: `timer_off` without the variable, or `cut_short` for a frame that ended early. This is not the `cpu_stages` of a capture's [measurement](#measurement), which holds averages over many frames.
+
+Two other kinds of line have no `frame`. `call` is a GPU call of 1 ms or more made off the frame's own thread, with `what`, `thread`, `site`, `start_ms` and `end_ms`. `gpu_clock_stopped`, always last, means that the GPU clock failed: `why`, and `last_timed`, the last frame it measured.
+
+The authoring engine is a debug build, so its frames take far longer than a shipped game's. Compare runs of the same engine on the same machine.
+
+---
+
 ## Live channel
 
 ```bash
@@ -914,7 +1006,7 @@ A `ready` map may still hold the door as `not_ready` for a moment, while the tex
 |---|---|
 | `swap_frame_ms` | The work on the frame that changed the maps. |
 | `stepper_frames` | How many frames after it have put parts of the map in place so far. |
-| `slowest_frame_ms`, `slowest_stage` | The most work on one of those frames, and the stage that took longest. `slowest_stage` is `null` before the first. |
+| `slowest_frame_ms`, `slowest_stage` | The most work on one of those frames, and the stage that took longest. The stage `owed_save` is writing the save the crossing made. `slowest_stage` is `null` before the first. |
 | `late_spawns` | Things placed where a player could have seen them appear. |
 | `incomplete_entries` | Players who came in before their surroundings were whole. |
 | `next_stage`, `stages_left` | The stage the next frame starts with, and how many are left with that one. |
@@ -931,10 +1023,35 @@ Every payload has `seam`, `from`, `to` and `generation`. `generation` is `null` 
 
 | Kind | When | Its other keys |
 |---|---|---|
-| `transition_prefetch` | The load ahead of a seam changed `state`: `started`, `ready`, `released`, `restarted`, `failed`, or `converted` to a load behind a loading screen. | `reason` for the last four, `since_dispatch_ms` |
-| `transition_wait` | A wait `opened`, its `holders` changed, or it `ended`. | `state`, `reason` for how it ended, `holders`, `since_open_ms` |
-| `transition_fallback` | A seam gave up and crosses behind a loading screen. | `reason`: `no_window`, `load_failed` or `timeout`; `holders` |
-| `transition_swap` | A swap is whole, or was stopped. | `since_dispatch_ms` when the maps changed, the figures of `swap` above, `swap_frame` with each stage of that frame, and `stopped_by`, `null` for a whole swap |
+| `transition_prefetch` | The load ahead of a seam changed `state`: `started`, `ready`, `released`, `restarted`, `failed`, or `converted` to a load behind a loading screen. | `reason` for the last four, below; `since_dispatch_ms` |
+| `transition_wait` | A wait `opened`, its `holders` changed, or it `ended`. | `state`; `reason` for how it ended, below; `holders`; `since_open_ms` |
+| `transition_fallback` | A seam gave up and crosses behind a loading screen. | `reason`, below; `holders` |
+| `transition_swap` | A swap is whole, or was stopped. | `since_dispatch_ms` when the maps changed, the figures of `swap` above, `swap_frame` with each stage of that frame, and `stopped_by`: `null` for a whole swap, else `unload`, `suspend` or `exit` |
+
+What each `reason` means:
+
+| Event and `state` | `reason` | Meaning |
+|---|---|---|
+| `transition_prefetch` `released` | `window_empty` | No player is near the seam any more. |
+| | `superseded` | The map past another seam loads instead. |
+| | `need_growth` | The running map needed the graphics memory. |
+| | `level_request` | A script, a menu or another seam changed or ended the level. |
+| | `suspend` | The system suspended the game. |
+| | `session_end` | This machine left a co-op session. |
+| | `level_gone` | The running map ended some other way. |
+| `transition_prefetch` `restarted` | `shadow_tier` | The player changed the shadow quality, so the load starts over. |
+| `transition_prefetch` `failed` | `no_entry_window` | The next map has no window at the seam: it has no such seam, its side is not `seamless`, or nobody can stand in it. |
+| | any other text | What went wrong with the load. |
+| `transition_prefetch` `converted` | `loading_screen` | The load goes on behind a loading screen. |
+| `transition_wait` `ended` | `ready` | The maps change. |
+| | `loading_screen` | The players cross behind a loading screen. |
+| | `seam_empty` | Everyone left the seam. |
+| | `disarmed` | A script turned the seam off. |
+| | `another_seam` | Another seam took over. |
+| | `level_request`, `suspend`, `session_end` | As above. |
+| `transition_fallback` | `no_window` | This map has no window at the seam. |
+| | `load_failed` | The next map could not be loaded beside this one. |
+| | `timeout` | The next map was not ready, or the arrival stayed blocked, for ten seconds. A gap between two frames counts as 250 ms at most, so time with the window hidden hardly counts. |
 
 One event of the reply, written as the next map got ready and a player still saw out of the seam. In a game you play, `level` names the running map; this example is from a test that had none to name:
 

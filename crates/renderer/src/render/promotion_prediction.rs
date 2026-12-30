@@ -4,13 +4,13 @@
 use glam::Vec3;
 use postretro_render_data::cone_frustum::Aabb;
 
+use super::Renderer;
 use super::level_resource_set::{LevelResourceSet, LevelSetId, LevelSetMiss};
 use super::promotion_lifecycle::{advance_unseated_state, promotion_frame_dt};
 use super::promotion_pick::{PromotionFacts, PromotionPick, ShadowCandidates, pick_promotions};
 use super::renderer_types::{
     MAX_ANIMATED_BAKED_LIGHTS, MAX_PROMOTED_CUBE, MAX_PROMOTED_SPOT, PromotedBakedLightState,
 };
-use super::{Renderer, renderer_light_slots::upload_promoted_static_weights};
 use crate::lighting::cube_shadow::CUBE_COUNT;
 use crate::lighting::spot_shadow::SHADOW_NEAR_CLIP;
 
@@ -39,6 +39,9 @@ impl Renderer {
     /// lights are left out, so that frame may still refuse one it needs the
     /// slot for. The published set ignores this.
     ///
+    /// It writes nothing to the GPU, so `set` may be released in the same frame:
+    /// the next compose of its rows sends the weights it reads.
+    ///
     /// Runs beside a level in play: it allocates nothing once warm.
     pub fn predict_held_promotions(
         &mut self,
@@ -55,17 +58,23 @@ impl Renderer {
         let mut pick = std::mem::take(&mut self.full_mut().promotion_pick);
         let predicted = self.level_set_mut(set).map(|level| {
             level.predict_promotions(facts, cube_capacity, &mut pick);
+            level.follow_predicted_weights();
         });
         self.full_mut().promotion_pick = pick;
-        predicted?;
-        let Self { queue, full, .. } = self;
-        let levels = full.iter_mut().flat_map(|full| &mut full.resident_levels);
-        if let Some(level) = levels.into_iter().find(|level| level.id == set)
-            && level.follow_predicted_weights()
-        {
-            upload_promoted_static_weights(queue, level);
-        }
-        Ok(())
+        predicted
+    }
+
+    /// `set` as if nothing had been predicted for it: its held frames compose
+    /// again, unlit by them, the rows its predicted lights reached. For a level
+    /// whose players will not arrive where the prediction put them. A set
+    /// published since picks afresh in its next frame.
+    pub fn forget_predicted_promotions(&mut self, set: LevelSetId) {
+        let Ok(level) = self.level_set_mut(set) else {
+            return;
+        };
+        level.promoted_static_states.fill(Default::default());
+        level.promoted_animated_states.fill(Default::default());
+        level.follow_predicted_weights();
     }
 
     /// Whether the first frame to draw the unpublished `set` would be an
@@ -100,15 +109,6 @@ impl Renderer {
         let level = self.level_set_mut(set).expect("a resident set");
         let streaming = level.sh_streaming.as_mut().expect("the set streams SH");
         streaming.set_too_stale_for_a_swap(too_stale);
-    }
-
-    /// `set` as if nothing had been predicted for it.
-    #[cfg(feature = "test-seams")]
-    pub fn forget_predicted_promotions(&mut self, set: LevelSetId) {
-        if let Ok(level) = self.level_set_mut(set) {
-            level.promoted_static_states.fill(Default::default());
-            level.promoted_animated_states.fill(Default::default());
-        }
     }
 }
 
@@ -160,13 +160,10 @@ impl LevelResourceSet {
         );
     }
 
-    /// Bring what composes up to the predicted states. Whether a selected
-    /// static light's weight moved.
-    fn follow_predicted_weights(&mut self) -> bool {
-        let mut moved = false;
+    /// Bring what composes up to the predicted states.
+    fn follow_predicted_weights(&mut self) {
         let states = self.promoted_static_states.iter();
         for (weight, state) in self.promoted_static_weights.iter_mut().zip(states) {
-            moved |= *weight != state.weight;
             *weight = state.weight;
         }
         if let Some(streaming) = self.sh_streaming.as_mut() {
@@ -175,7 +172,6 @@ impl LevelResourceSet {
                 &self.promoted_animated_states,
             );
         }
-        moved
     }
 }
 

@@ -22,14 +22,14 @@ use crate::startup::level_loads::HeldBundle;
 use crate::streaming::cell_demand::CellDemand;
 
 /// What a settle answer is about: the load, the seam it is for, and the start
-/// each local player outside that seam would take. An answer for one key says
-/// nothing of another.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// the local player would take from outside that seam. An answer for one key
+/// says nothing of another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SettleKey {
     pub(crate) generation: u64,
     /// The running level's seam.
     pub(crate) seam: u16,
-    pub(crate) starts: Vec<(Viewer, u32)>,
+    pub(crate) start: Option<u32>,
 }
 
 /// The cells the held level streams for, each as if drawn, so that each one is
@@ -89,15 +89,18 @@ impl App {
     pub(crate) fn settle_key(&self, seam: u16, arrivals: &[MappedArrival]) -> SettleKey {
         let crosses =
             self.seam_transition.wait_open() || arrivals.iter().any(|arrival| arrival.inside_seam);
-        let starts = arrivals
-            .iter()
-            .filter(|arrival| crosses && arrival.viewer == Viewer::Local)
-            .filter_map(|arrival| Some((arrival.viewer, arrival.start?)))
-            .collect();
+        let mut arrivals = arrivals.iter().filter(|_| crosses);
+        let local = arrivals.find(|arrival| arrival.viewer == Viewer::Local);
+        self.settle_key_from(seam, local.and_then(|arrival| arrival.start))
+    }
+
+    /// [`Self::settle_key`] with the local player at `start`; `None` with
+    /// nobody crossing.
+    pub(super) fn settle_key_from(&self, seam: u16, start: Option<u32>) -> SettleKey {
         SettleKey {
-            generation: self.level_loads.active().map_or(0, |load| load.generation),
+            generation: self.level_loads.active_generation().unwrap_or_default(),
             seam,
-            starts,
+            start,
         }
     }
 
@@ -105,7 +108,7 @@ impl App {
     /// step then runs it after the running level's drains, on what they leave
     /// of the frame's one budget. The cells are worked out once a key.
     pub(crate) fn drive_held_level(&mut self, key: &SettleKey) {
-        let generation = self.level_loads.active().map(|load| load.generation);
+        let generation = self.level_loads.active_generation();
         let Some(held) = self.level_loads.held() else {
             return;
         };
@@ -119,16 +122,20 @@ impl App {
         }
     }
 
-    /// Whether the held level holds all `key` asks for, lit, and lit for the
-    /// lights its first frame would promote. False for a key the last frame did
-    /// not drive.
-    pub(crate) fn held_settled(&self, key: &SettleKey) -> bool {
+    /// The last frame drove the held level to `key`'s cells.
+    pub(super) fn held_level_is_driven_to(&self, key: &SettleKey) -> bool {
         let held = self.level_loads.held();
         let driven = held.and_then(|held| held.settle_target.as_ref());
-        driven.is_some_and(|target| target.key == *key) && self.held_level_has_settled()
+        driven.is_some_and(|target| target.key == *key)
     }
 
-    /// The same for whatever the last frame drove it to; false before one did.
+    #[cfg(test)]
+    pub(crate) fn held_settled(&self, key: &SettleKey) -> bool {
+        self.held_level_is_driven_to(key) && self.held_level_has_settled()
+    }
+
+    /// Whether the held level holds all the last frame drove it to, lit, and lit
+    /// for the lights its first frame would promote. False before one did.
     pub(crate) fn held_level_has_settled(&self) -> bool {
         self.level_loads.held().is_some_and(|held| {
             let lit = |renderer: &Renderer| {
@@ -160,14 +167,14 @@ impl App {
             (*seam.first()?, cells)
         };
         self.stand_held_movers();
-        let seen_first = match key.starts.is_empty() {
-            true => Vec::new(),
-            false => self.add_views_from_the_start(&mut cells),
+        let seen_first = match key.start {
+            None => Vec::new(),
+            Some(_) => self.add_views_from_the_start(&mut cells),
         };
         let cells: Vec<u32> = cells.into_iter().collect();
         let bundle = self.level_loads.held_bundle()?;
         Some(SettleTarget {
-            key: key.clone(),
+            key: *key,
             camera_cell,
             promotions: PromotionScene::over(bundle, &cells, &seen_first),
             cells: VisibleCells::Culled(cells),

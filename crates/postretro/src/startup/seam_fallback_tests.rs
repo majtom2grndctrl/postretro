@@ -54,7 +54,7 @@ fn give_up(seam: &mut Doorway, from: Instant) {
     seam.stand_host(INSIDE);
     seam.evaluate(from);
     assert!(seam.app.seam_transition.wait_open());
-    seam.evaluate(from + SETTLE_TIMEOUT);
+    seam.evaluate_over(from, from + SETTLE_TIMEOUT);
 }
 
 /// Each `transition_fallback` told: its load, its reason and how many held it.
@@ -218,7 +218,7 @@ fn a_seam_that_gives_up_asks_for_no_other_seams_load() {
     let (waits, _) = seam.app.seam_transition.wait().expect("a wait");
     let (loads, _) = seam.app.seam_transition.prefetch().expect("a load");
     assert_eq!((waits, loads), (HATCH_SEAM, DOOR_SEAM));
-    seam.evaluate(from + SETTLE_TIMEOUT);
+    seam.evaluate_over(from, from + SETTLE_TIMEOUT);
     let requests: Vec<_> = seam.app.level_requests.iter().cloned().collect();
     assert_eq!(requests, [through(HATCH, THIRD, None)]);
 }

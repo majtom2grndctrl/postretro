@@ -3,7 +3,9 @@
 
 use super::UploadCounts;
 use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
-use crate::render::{ClearColor, FirstPersonPass, FrameScene, Renderer, ShSampleRegionSets};
+use crate::render::{
+    ClearColor, FirstPersonPass, FrameScene, GpuDevice, Renderer, ShSampleRegionSets,
+};
 use glam::{Mat4, Vec3};
 use postretro_level_loader::ShDrainBatch;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
@@ -548,6 +550,16 @@ fn skip_frame(
     font: &mut postretro_ui::text::FontSystem,
     scene: FrameScene<'_>,
 ) {
+    let skipped = try_skip_frame(renderer, font, scene);
+    skipped.expect("the frame runs");
+}
+
+/// [`skip_frame`], or the error the frame ended in.
+fn try_skip_frame(
+    renderer: &mut Renderer,
+    font: &mut postretro_ui::text::FontSystem,
+    scene: FrameScene<'_>,
+) -> anyhow::Result<()> {
     renderer.inject_acquire_failure_for_test();
     let result = renderer.render_frame_indirect(
         font,
@@ -563,7 +575,8 @@ fn skip_frame(
         CLEAR,
         scene,
     );
-    assert!(result.frame.unwrap().is_none());
+    assert!(result.frame?.is_none());
+    Ok(())
 }
 
 // Regression: a hidden loading screen submits nothing, so no dropped memory
@@ -596,6 +609,13 @@ fn dropped_memory_leaves_over_skipped_frames_that_submit_nothing() {
     }
     assert_eq!(renderer.queue.counts().submits, submits);
     assert!(!ledger.is_pending_through(epoch));
+
+    // Regression: a lost device's poll panicked out of the frame, so the app
+    // ended with nothing saved.
+    GpuDevice::panic_next_poll();
+    let lost = try_skip_frame(&mut renderer, &mut font, FrameScene::Empty);
+    let error = lost.expect_err("the frame ends in an error").to_string();
+    assert!(error.contains("injected poll panic"), "{error}");
 }
 
 #[test]

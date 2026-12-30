@@ -59,4 +59,8 @@ fn a_raise_keeps_the_slot_it_came_from() {
     arrived.active_slot = 2;
     assert!(!arrived.go_on_switching(&left, heir_of));
     assert_eq!(arrived.switch_origin, Some(0));
+
+    arrived.wieldables[0] = Some(EntityId::from_raw(99));
+    assert!(!arrived.go_on_switching(&left, heir_of));
+    assert_eq!(arrived.switch_origin, None, "another weapon is there");
 }

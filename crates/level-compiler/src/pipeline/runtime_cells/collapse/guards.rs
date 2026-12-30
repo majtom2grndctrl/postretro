@@ -77,14 +77,11 @@ pub(super) fn split_planes<'a>(front: &'a TierLeaf, back: &TierLeaf) -> &'a [(DV
     planes
 }
 
-/// True when a level seam's brush cuts, on `plane`, the region a split makes
-/// `front` and `back` of.
-pub(super) fn seam_cuts_on(
-    seams: &SeamCuts<'_>,
-    plane: (DVec3, f64),
-    front: &TierLeaf,
-    back: &TierLeaf,
-) -> bool {
+/// True when a level seam's brush would cut the region a split makes `front` and
+/// `back` of, whichever plane the split lies on. A split a little past the
+/// brush's end leaves the brush nothing to cut there, so it is what ends the
+/// seam's cell.
+pub(super) fn seam_ends_in(seams: &SeamCuts<'_>, front: &TierLeaf, back: &TierLeaf) -> bool {
     let mut bounds = front.bounds.clone();
     bounds.expand_aabb(&back.bounds);
     let region = split_planes(front, back)
@@ -92,10 +89,7 @@ pub(super) fn seam_cuts_on(
         .fold(RegionPolytope::from_aabb(&bounds), |region, plane| {
             region.clip(plane.0, plane.1).0
         });
-    seams
-        .sides_cutting(&region)
-        .into_iter()
-        .any(|side| same_plane(side, plane))
+    !seams.sides_cutting(&region).is_empty()
 }
 
 /// The tier nodes whose own runtime portal, among the portals of `tier`

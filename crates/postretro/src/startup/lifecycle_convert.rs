@@ -21,8 +21,7 @@ impl App {
     /// waits for are made once the ones the level leaves are gone
     /// ([`Self::step_loading_pools`]).
     pub(super) fn convert_held_prefetch(&mut self, seam: &str) {
-        let beside = self.level_loads.active().filter(|load| load.is_beside());
-        let Some(generation) = beside.map(|load| load.generation) else {
+        let Some(generation) = self.level_loads.beside().map(|load| load.generation) else {
             return;
         };
         // Told while the running level is still the one events name.
@@ -70,6 +69,11 @@ impl App {
         else {
             unreachable!("matched above");
         };
+        // Its lights were chosen for players who arrive through the seam now.
+        // The loading screen's first frame chooses its own.
+        if let (Some(renderer), Some(set)) = (self.renderer.as_mut(), held.bundle.set) {
+            renderer.forget_predicted_promotions(set);
+        }
         let held = self.settle_checked_bundle(held.bundle, Instant::now());
         if let Some(active) = self.level_loads.active_mut() {
             active.phase = ActivePhase::Ready(Box::new(held));

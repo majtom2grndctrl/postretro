@@ -316,6 +316,16 @@ impl FrameTiming {
         self.current_alpha()
     }
 
+    /// Where between the last two ticks this frame stands before it runs any of
+    /// its own: at the later one if it owes some.
+    pub fn alpha_before_ticks(&self) -> f32 {
+        if self.frame_ticks > 0 {
+            1.0
+        } else {
+            self.current_alpha()
+        }
+    }
+
     /// Mark fixed tick `index` (from 0) of this frame's ticks as running. The
     /// frame loop calls it at the top of each tick and [`Self::leave_ticks`]
     /// once its ticks are done.

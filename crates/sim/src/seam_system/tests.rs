@@ -12,6 +12,7 @@ use postretro_entities::{
     NamedReaction, PrimitiveDescriptor, Recipients, SeamEventDescriptor, SeamReactions,
     SequenceStep, SystemReactionCommand, TeleportEventDescriptor, TeleporterComponent, Transform,
 };
+use postretro_test_log_capture::LogCapture;
 
 fn seam(ctx: &ScriptCtx, armed: bool, on_arrive: &str) -> EntityId {
     let reactions = SeamReactions {
@@ -113,6 +114,15 @@ fn flash() -> NamedReaction {
     )
 }
 
+/// [`flash`], with `then` as its `onComplete`.
+fn flash_then(then: &str) -> NamedReaction {
+    let mut flash = flash();
+    if let ReactionDescriptor::Primitive(primitive) = &mut flash.descriptor {
+        primitive.on_complete = Some(then.to_owned());
+    }
+    flash
+}
+
 fn arrive(seam: EntityId, fire: &[&str]) -> SeamEventDescriptor {
     on(seam, SeamEvent::Arrive, fire)
 }
@@ -148,21 +158,24 @@ fn drain_one(ctx: &ScriptCtx, bindings: &SeamBindingTable, residual: SeamArriveR
     });
 }
 
-/// The door told `event`, with `activators` in the seam.
+/// The door told `event`, with `activators` in the seam. The names of the events
+/// that follow it.
 fn drain_door(
     ctx: &ScriptCtx,
     bindings: &SeamBindingTable,
     event: SeamEvent,
     activators: &[EntityId],
-) {
+) -> Vec<String> {
     let told = SeamDoorEvent {
         index: 0,
         event,
         activators: activators.to_vec(),
     };
+    let mut follow_ups = Vec::new();
     with_registries(|registries| {
-        drain_seam_door_events(&[told], bindings, registries, ctx, &mut Vec::new());
+        drain_seam_door_events(&[told], bindings, registries, ctx, &mut follow_ups);
     });
+    follow_ups.into_iter().map(|(event, _)| event).collect()
 }
 
 #[test]
@@ -294,9 +307,11 @@ fn a_doors_event_runs_its_own_reactions_once_for_everyone_in_the_seam() {
         registry.bind_pawn_seat(inside[0], Seat(0));
         registry.bind_pawn_seat(inside[1], Seat(2));
     }
-    ctx.data_registry
-        .borrow_mut()
-        .populate_level(vec![heal_activators(), flash()], vec![], &[]);
+    ctx.data_registry.borrow_mut().populate_level(
+        vec![heal_activators(), flash_then("opened")],
+        vec![],
+        &[],
+    );
     ctx.data_registry.borrow_mut().set_level_seam_events(vec![
         on(gate, SeamEvent::Ready, &["fx"]),
         on(gate, SeamEvent::Cancelled, &["heal", "fx"]),
@@ -308,11 +323,13 @@ fn a_doors_event_runs_its_own_reactions_once_for_everyone_in_the_seam() {
         queued.map(|(to, _)| to).collect()
     };
 
-    drain_door(&ctx, &bindings, SeamEvent::Waiting, &inside);
+    let follows = drain_door(&ctx, &bindings, SeamEvent::Waiting, &inside);
     assert_eq!(healths(), [20.0, 30.0, 30.0]);
     assert_eq!(flashed(), []);
+    assert!(follows.is_empty());
 
-    drain_door(&ctx, &bindings, SeamEvent::Ready, &inside);
+    let follows = drain_door(&ctx, &bindings, SeamEvent::Ready, &inside);
+    assert_eq!(follows, ["opened"]);
     assert_eq!(healths(), [20.0, 30.0, 30.0], "it names no `heal`");
     assert_eq!(flashed(), [Recipients::Seats(vec![Seat(0), Seat(2)])]);
 
@@ -471,7 +488,12 @@ fn arrive_rejects_what_a_teleport_event_rejects() {
         vec![],
         &[],
     );
+    let log = LogCapture::start();
     let bindings = SeamBindingTable::build(&ctx, Default::default(), Default::default());
+    log.assert_logged_once(
+        log::Level::Warn,
+        "reaction `cross` reads an input a seam's `arrive` does not publish",
+    );
     assert!(
         bindings
             .execute(&ctx, 0, arrived, PlayerId::Local(arrived))

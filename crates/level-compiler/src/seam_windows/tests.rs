@@ -350,6 +350,12 @@ fn an_authored_region_is_crossed_from_its_own_edge_and_not_the_generated_ones() 
 fn a_region_with_no_way_in_is_crossed_from_its_far_end_and_one_apart_from_its_seam_is_not() {
     // Every cell lies within the distance of cell 4; cell 10 is the farthest.
     assert_eq!(crossing(door_in(4), None), RegionCrossing::FarEnd(55.0));
+    // Cell 5 opens straight into the seam, so the region does not hold every
+    // way to it. Cell 0 is its far end.
+    assert_eq!(
+        crossing(door_in(4), Some(&[0, 1, 2, 3])),
+        RegionCrossing::PastRegion(35.0)
+    );
     let apart = crossing(buried_seam(), Some(&[2]));
     assert_eq!(apart, RegionCrossing::Apart);
     assert_eq!(apart.seconds(), None);

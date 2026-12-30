@@ -185,6 +185,13 @@ impl App {
         match &request {
             LevelRequest::Load(_) | LevelRequest::HostLevel(_) | LevelRequest::Seam { .. } => {
                 self.cancel_pending_entry("a level load");
+                for queued in &self.level_requests {
+                    if let LevelRequest::Seam { seam, .. } = queued
+                        && let Some(seam) = self.seam_stage.index_by_name(seam)
+                    {
+                        self.seam_transition.request_gave_way(seam);
+                    }
+                }
                 self.level_requests.retain(|queued| {
                     !matches!(
                         queued,
@@ -307,7 +314,10 @@ impl App {
     /// request that names the load beside the running level goes on with that
     /// one. Any other that resolves supersedes it: it is cancelled first, then
     /// the request takes its ordinary path. A host-named request that
-    /// no longer resolves leaves the host level the client was following.
+    /// no longer resolves leaves the host level the client was following. Any
+    /// that does not resolve leaves the level running, and a touch seam whose
+    /// own request gave way to it, or was it, goes off again for whoever still
+    /// stands in it.
     pub(crate) fn drain_level_requests(&mut self) {
         // A script level verb beats only the seams of the frame it ran in;
         // one from a frame that never reached the pick must not drop the
@@ -317,6 +327,7 @@ impl App {
             return;
         }
 
+        let mut gave_way = self.seam_transition.take_requests_that_gave_way();
         while let Some(request) = self.level_requests.pop_front() {
             // A request that resolves ends a playing camera route instead,
             // in its settle, the hold or the route: the record keeps every row
@@ -360,6 +371,9 @@ impl App {
                         if host_named {
                             self.leave_stale_host_level();
                         }
+                        let own = seam.and_then(|seam| self.seam_stage.index_by_name(&seam));
+                        gave_way.extend(own);
+                        self.seam_stage.note_newly_armed(&gave_way);
                         continue;
                     };
                     load.host_named = host_named;
@@ -429,13 +443,6 @@ impl App {
     pub(super) fn owe_save_on_seam_swap(&mut self, destination: Option<&str>, seam: &str) {
         let save = crate::session::saves::owe_save_on_level_start;
         self.start_level_saving(destination, Some(seam), save);
-    }
-
-    /// The level start's save an earlier frame read, written now if it waits.
-    fn write_owed_save(&mut self) {
-        if let Some(session) = self.session.as_mut() {
-            crate::session::saves::write_owed_save(session);
-        }
     }
 
     fn start_level_saving(

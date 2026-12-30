@@ -39,6 +39,7 @@ Read and run at c561de2f, debug build of `postretro-cli`, on maps made for the p
 | 7 A stopped map read | `find`, `check` and `changes` while git is stopped over the map | It reads as sound, and `changes` says "no changes since HEAD". Without the line git's marks made it unreadable | The file holds `ours` whole |
 | 7 Texture renamed away | One branch renames a prefab's texture, the other moves an instance; git stops | `ours` reads as edited. With the old file put back it reads as current | The other side's removal is on disk too |
 | 7 Staged too soon | `git add` during a stop, then `git checkout -m -- <map>` | The stop is back, with `ours` in the file. `git update-index --unresolve <map>` brings it back and leaves the file as edited | The index remembers what a `git add` settled |
+| 7 Versions to files | `git checkout-index --temp --stage=all -- <map>` | Three files with git's own bytes, no redirect. A `>` in Windows PowerShell 5.1 writes UTF-16 (known, not run), which the tool refuses | The shell's encoding |
 | 1 Value dropped | An instance's unprotected `light 777` over a prefab's 300, `update-prefabs --overwrite` | "edited; rebuilt", neither value named | The report gives no dropped value where nothing protects the key |
 | 8 After a merge | `set` one key of a light, then add another key to it as a merge would | The next read says the write is missing or reverted | A record compares an entity by all its keys |
 | 4 `extract` | An instance turned by 90 holds 177.3; `extract --overwrite` | 87 in the prefab file, 177 in the map | `edit::facing::turned` rounds there too |
@@ -124,6 +125,8 @@ postretro map merge maps/keep.map                                               
 - Each driver runs before the other side's textures are on disk and needs setup in each clone. Without it git merges as text and says nothing.
 
 After a stop, `merge` can ask git for every common version. Against each in turn, the histories tried (settled two ways, settled on the old value, a change undone, an added object removed) each come out unlike and so conflict; one with nothing touched since merges. It costs a command for each map both sides changed.
+
+**Which file is `ours`.** Taken from git, an edit made since the stop had to refuse, and a conflict could be settled only in three files taken out of git, or for all objects at once. Taken from disk, an edit is part of `ours`, and what both sides hold alike is no conflict, against every common version. The cost is that a half-edited map merges, so the report lists what differs from git's `ours`.
 
 **A group moved on one side and added to on the other.** A refusal is safer, and stops one `update-prefabs` over a project wherever a branch moved a room. A whole move is known by its motion, which places the added part too.
 

@@ -7,7 +7,7 @@ Brief · resumable · reads: `context/lib/rendering_pipeline.md` §7.2, §7.3, �
 
 | Left | Waits for | Whose |
 |---|---|---|
-| Second stride: sky light in rooms | Nothing. Not started | A builder of this brief |
+| Second stride: sky light in rooms | The owner's two answers below. Not started | A builder of this brief |
 | Third stride: the sky in baked reflections | The second stride, and its Open question | A builder of this brief |
 | With the seam, first row: the build warning | Nothing. E25's checkpoint 2 is on `main` (PR #808): `seam_own_cells` is the list to read | A builder of this brief |
 | With the seam, the other five rows | E25's checkpoint 4. The carry is built (`postretro/src/sky/carry.rs`); nothing on `main` calls it | E25's builder |
@@ -18,6 +18,10 @@ Two first-stride rows stay open, each for a known gap:
 - *The type tests.* Luau's checker accepts an unknown prop; only the build warns.
 
 **The later strides' plan** was reviewed and signed off with the rest on 2026-12-23, as one stride. On 2026-12-30 it took in what the first stride's builders found and a detail review against source, and the owner split it in two: light in rooms does not wait for the reflections' open question. Rules S15–S22 in `ip-check-reflections.md` bind the third. `living-sky-contract.md` lists the code each one touches.
+
+Two questions from the second round of that review wait for the owner:
+- *Animated lights with no static light.* A level with no static light bakes no lightmap, so an animated or scripted light there lights walls by bounce alone. White hides that today; with a sky and no white, the wall beside a flickering lamp stays dark. Should such a level bake an empty lightmap, so its lamps light walls as they do anywhere else, or keep the limit and warn?
+- *Doors of two leaves.* Each mover is tried alone, so two leaves that shut a place off together never give the `light_bounces` 0 warning, and a mover that spins is not tried at all. Accept that and say so, or judge touching movers together?
 
 The sky's cost has its own brief, `living-sky--performance`.
 
@@ -94,7 +98,7 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 - **Second stride: a level that shows a sky is never drawn white** (owner, 2026-12-30). A level with no static light draws its world faces flat white today. One that shows a sky draws them by the light they have. A level with neither keeps the white.
 - **Second stride: that light is fixed** (owner). It is baked with every control at its start value, a streak dark, and no control changes it: a blackout darkens the sky and leaves its glow in the room. `context/research/gi-rtx-lite/ip-check.md` §Design rules forbids scaling baked bounce by a live value.
 - **Second stride: sky light is baked once, with the level's fixed light.** An animated light's own bake holds none, because play scales that bake: a flickering lamp would flicker the sky's light with it.
-- **Second stride: the light around a mover holds the sky at every pose,** within the limits lamps' bounced light has (owner, 2026-12-30). The build bakes the light near a door or lift again for each of its poses, and a pose that left the sky out would switch its light off around a moving door. Between its ends, only light near the mover is baked again. A mover with `light_bounces` 0 bakes none, so a shut one lets sky light past; the build warns when it shuts a place off from a sky.
+- **Second stride: the light around a mover holds the sky at every pose,** within the limits lamps' bounced light has (owner, 2026-12-30). The build bakes the light near a door or lift again for each of its poses, and a pose that left the sky out would switch its light off around a moving door. Between its ends, only light near the mover is baked again; the rest fades evenly from one end to the other. A mover with `light_bounces` 0 bakes none, so a shut one lets sky light past; the build warns when it shuts a place off from a sky.
 - **Third stride: baked reflections show the sky.** A reflection-capture ray that meets a sky face takes the sky's colour in that direction. A reflection whose stored distance is a miss reads the capture by direction, with no box correction. Where that direction meets a wall, the corrected read stands: it is sky too, only a little out of place.
 - **Third stride: no light scales a reflected sky,** on a blurred face either (owner, 2026-12-30). Water and glossy faces scale a whole capture as the lights in it change. The part read as sky is left out of that. So a light's stored share is its part of what the capture took from surfaces: with sky seen directly counted in, a lamp's reflection would dim too little. Sky light on a wall is part of the wall's colour and still counts.
 - **Third stride: the build warns when one reflection capture sees two skies** (owner, 2026-12-30). Near their edge it may show the wrong one, and an agent would not see it.
@@ -398,7 +402,7 @@ end)
 - [ ] A sky face that touches a `seamless` seam's cells warns at the build; one elsewhere does not.
 - [ ] A half-finished blackout goes on through a `seamless` seam, and through one that fell back to a loading screen. A `set` still waiting behind a `wait` never lands.
 - [ ] A co-op client that reloads for the host's crossing ends on the host's value (pin K9).
-- [ ] The swap frame draws the next level's sky whole, at the carried values. No sky image is decoded or uploaded on it or on the commit frames after it.
+- [ ] The swap frame draws the next level's sky whole, at the carried values. No sky image is decoded or uploaded on it or on the commit frames after it. That level's baked light and reflections stay at its controls' start values (pin K12).
 - [ ] Across a swap, a control under the flash limiter presents no jump, and flashes from before the swap still count toward the three.
 - [ ] A mod-wide reaction that sets a control between the swap and the next level's `levelLoad` lands, and `levelLoad` still wins (pin K10).
 
@@ -412,25 +416,26 @@ end)
 - [ ] One control, starting at 1, drives a streak on one layer and windows on another. The bake holds the windows lit and no streak (pin K11).
 - [ ] A level whose `levelLoad` sets a control to 0 opens with that part of its sky dark. Its baked light stays at the control's start value (pin K12).
 - [ ] A blink bakes as it stands when the level opens. Changing its `share` rebakes light; changing only its `seconds` does not (pin K15).
-- [ ] Changing a sky's colours rebakes light; changing only its speed does not. One exception: starting or stopping the drift of a horizon layer that is not a full ring, by its speed or the wind, rebakes light, since a drifting one thins at its ends.
+- [ ] Changing a sky's colours rebakes light; changing only its speed does not. One exception: a horizon layer of 180° or less that starts or stops drifting, by its speed, a control that can move it, or the wind, rebakes light, since a drifting one thins at its ends.
 - [ ] A build over a warm cache equals a cold one, byte for byte, in probes, a mover's poses and reflection captures. It holds after each of these alone: a sky's colour, one of its images, a control's start value, a door's brushes, and a small bright patch of sky that some probes see and no wall they see does (pin K13).
 - [ ] Two rooms, one open to a red sky and one to a green, each take light from their own sky. Swapping the two names in `materials.toml` swaps them on a warm build (pin K14).
-- [ ] A sky that no longer builds takes its light with it, on a warm build as on a cold one. A dropped layer takes only its own (pin K17).
+- [ ] A sky that no longer builds takes its light with it, on a warm build as on a cold one. A dropped layer takes only its own (pin K17). With no static light either, the level then draws white, and the build warns of both.
 - [ ] In a development build, a save that changes what the bake read, an image included, warns that baked light is stale. Saving the first sky back ends the warning, and a save that leaves the baked light right gives none (pin K16).
 - [ ] In a room open to a sky, an animated light's own bake is the same with a red sky as with a black one. With that light off, the room keeps the sky's light.
-- [ ] At high bake fidelity, a door between a room and a red sky matches a bake with the door fixed there, to within what storing that bake's light loses: at either end in the whole room, and at each pose between in the light near the door. It holds in a level with no lamp.
+- [ ] At high bake fidelity, a door between a room and a red sky matches a bake with the door fixed there, to within the bars the mover bake's own tests keep, probes inside the door left out. At either end it matches in the whole room. At each pose between, it matches near the door with `_bounce_fill` 0; with more, it may also differ by the later bounces it takes from farther off, as a lamp's light does. It holds in a level with no lamp.
 - [ ] A door with `light_bounces` 0 warns, by name, when at one of its ends a probe outside it that sees a sky without the door sees none, on a warm build as on a cold one. A door that leaves every such probe some sky gives no warning, nor does one that bakes bounces.
 - [ ] In a room with no lamps and `_bounce_fill` 0, a wall that faces the sky lights probes that cannot see it.
 - [ ] Raising `_bounce_fill` adds only light that has left a wall at least twice. The sky a probe sees, and the light off the first wall, stay as they were.
 
 **Third stride**
-- [ ] With screen-space reflections off, a baked reflection of a sky face holds the sky's colour in that direction, in water and on a glossy floor, to within a tile texel and block compression. It does not shift as the viewer crosses the room.
+- [ ] With screen-space reflections off, a baked reflection of a sky face holds the sky's colour in that direction: in water to within a tile texel and block compression, and on a glossy floor as that sky blurred by the floor's own lobe. It does not shift as the viewer crosses the room.
 - [ ] A floor or pool that the capture point cannot see gains no baked reflection of the sky.
 - [ ] Moving any control, or setting one in `levelLoad`, changes no baked reflection: with the sky off screen, no pixel of a glossy floor that reflects it changes (pin K12).
-- [ ] The second stride's rows on a warm cache, two skies and a sky that no longer builds hold for the sky a capture sees (pins K13, K14, K17).
+- [ ] For the sky a capture sees, a warm build equals a cold one after a sky's colour, one of its images or a control's start value changes alone, and after a patch changes that the capture sees and no light probe does (pin K13). Changing only a layer's speed captures nothing again, but for the second stride's exception.
+- [ ] Two rooms under two skies each reflect their own, before and after the names are swapped (pin K14). A sky that no longer builds reflects as the lit wall it draws, and a dropped layer goes from the reflection while the rest of that sky stays (pin K17).
 - [ ] One capture holds a sky and an evenly lit wall. An animated light goes from its reference to off, and to twice its reference. In water and on a glossy floor, at every blur and across the edge between the two, the sky's part does not change. The wall's changes by as much as it would with a black sky, to within a lobe's averaging and block compression.
 - [ ] Where a miss's uncorrected direction meets a wall, the reflection shows the sky.
-- [ ] A capture that sees two skies warns, naming both; one that sees a single sky through two openings does not.
+- [ ] A capture that sees two skies in the half its faces read warns, naming both, on a warm build as on a cold one. One that sees a single sky through two openings does not, nor does a glossy wall's that meets the next room's sky behind the wall.
 
 ### Manual
 - [ ] The rooftop level matches `mockup.html` at its defaults: drift, stepped light, cloud banks between towers, window life (owner's eye).
@@ -470,7 +475,7 @@ end)
 - **Charts:** a sky face needs no lightmap chart. Skipping it saves pool space and touches every pass that expects one chart a face.
 
 ## Open questions
-- How a blurred reflection keeps sky and wall apart — **blocks build** of the third stride alone. Every glossy face blurs at least a little, and each blurred texel mixes the two at bake, so skipping the ratio by stored distance is not enough there. One candidate stores the sky's part of a capture apart from the walls'. First measure what it costs in level size and memory, and screen it against S16: it may count as a second source.
+- How a blurred reflection keeps sky and wall apart — **blocks build** of the third stride alone. Every glossy face blurs at least a little, and each blurred texel mixes the two at bake, so skipping the ratio by stored distance is not enough there. Water reads the sharp copy, where only a texel on the edge mixes them; the answer covers that too. One candidate stores the sky's part of a capture apart from the walls'. First measure what it costs in level size and memory, and screen it against S16: it may count as a second source.
 - The skip map's tile size — **delegated**; 8 texels is assumed in Wire format, and the on/off measurement settles it.
 - Whether sky faces drop their lightmap chart in the first stride — **settled**: they keep it, since a dropped sky falls back to a lit wall.
 - The horizon fade's start and width, and how far a streak's light reaches — **delegated**, tuned against the manual rows.

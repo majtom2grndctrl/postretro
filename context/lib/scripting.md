@@ -452,7 +452,7 @@ Both preludes are baked at compile time. SDK library changes require an engine r
 
 When an entry exports `setupLevel`, the bundle evaluates in a function scope and publishes only that export, as `globalThis.setupLevel`. An entry can therefore import another script's `setupLevel` under an alias and call it.
 
-Bake, level load and mod-init (staged included) share one QuickJS native stack limit, so a script that bakes does not then fail to load. Runaway recursion is a script error naming the source. The main thread has 1 MiB on Windows, and the engine's own frames take up to half before a level script runs. The limit must fit in the rest, or the process overflows before QuickJS can throw.
+Bake, level load, mod-init (staged included) and sky modules share one QuickJS native stack limit, so a script that bakes does not then fail to load. Runaway recursion is a script error naming the source. The main thread has 1 MiB on Windows, and the engine's own frames take up to half before a level script runs. The limit must fit in the rest, or the process overflows before QuickJS can throw.
 
 CLI: `scripts-build --in <entry.ts> --out <output.js>`
 

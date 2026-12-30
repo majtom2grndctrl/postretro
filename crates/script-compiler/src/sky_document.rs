@@ -10,6 +10,7 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, anyhow};
 use mlua::{Function as LuaFunction, Lua, Table as LuaTable, Value as LuaValue};
+use postretro_foundation::SCRIPT_STACK_LIMIT_BYTES;
 use postretro_foundation::script_sandbox::{LUAU_JSON_ENCODE, LUAU_STRICT_GLOBALS_INDEX};
 use postretro_sky::SKY_DOCUMENT_VERSION;
 use rquickjs::{CatchResultExt, Context as JsContext, Runtime as JsRuntime};
@@ -60,6 +61,7 @@ fn evaluate_quickjs(entry: &Path, sdk_root: &Path) -> Result<String> {
     let prelude =
         bundle_prelude(sdk_root).context("failed to assemble the TypeScript SDK prelude")?;
     let runtime = JsRuntime::new().context("failed to create the QuickJS sky runtime")?;
+    runtime.set_max_stack_size(SCRIPT_STACK_LIMIT_BYTES);
     let context = JsContext::full(&runtime).context("failed to create the QuickJS sky context")?;
     context.with(|ctx| -> Result<String> {
         install_js_determinism(&ctx)?;

@@ -286,3 +286,30 @@ fn a_level_script_that_imports_a_sky_with_a_broken_layer_keeps_its_reactions() {
         );
     }
 }
+
+// Regression: the QuickJS default stack limit is the whole Windows main-thread
+// stack, so the engine overflowed before the module could throw. The thread here
+// has what the engine leaves of it.
+#[test]
+fn a_module_that_calls_itself_without_end_throws() {
+    let root = Mod::new(&[(
+        "skies.ts",
+        "function f(): any { return f(); } export default [f()];",
+    )]);
+    let path = root.0.clone();
+    let compiler = compiler();
+    let error = std::thread::Builder::new()
+        .stack_size(512 * 1024)
+        .spawn(move || {
+            evaluate_sky_module_with(&path, Some(&compiler))
+                .unwrap_err()
+                .to_string()
+        })
+        .unwrap()
+        .join()
+        .expect("the evaluator returns after recursion");
+    assert!(
+        error.contains("Maximum call stack size exceeded"),
+        "{error}"
+    );
+}

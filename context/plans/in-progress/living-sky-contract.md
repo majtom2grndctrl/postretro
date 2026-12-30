@@ -103,11 +103,14 @@ Hard constraints. Breaking one breaks the build or the design; turn each you tou
   | `sample_radiance_rgb` | One animated light's bounce (id 27) | Black, always |
   | `CaptureScene::radiance_of` | Reflection captures | The sky's colour, at a miss's distance (Track 9) |
 
-  - *Bounce one is a sum over lights today.* A wall needs the sky gathered over its hemisphere there, once. Read in `gather_patch` instead, the sky would be scaled by `_bounce_fill`, added again on every bounce, and skipped where `is_zero` finds no lamp.
+  - *Bounce one is a sum over lights today.* A wall needs the sky gathered over its hemisphere there, once. It is built in two places: summed by the stage on a cold build, and by `HitRadiance::bounce_one` when id 34 comes from the cache and only a mover re-bakes. Read in `gather_patch` instead, the sky would be scaled by `_bounce_fill`, added again on every bounce, and skipped where `is_zero` finds no lamp.
   - *A mover's poses need the same.* `posed_bounce_one` re-shades only a patch whose shadow segments can meet the pose. A door also changes how much sky a wall sees.
-  - *Keys.* Id 34's, id 57's and the captures' each take what the sky's colour depends on.
+  - *Keys.* Id 34's, id 57's (`mover_world_key`) and the captures' each take what the sky's colour depends on. So does the ray-chunk memo's (`ChunkKeyBase::pass_key`): a sky face has no patch, so it folds nothing there today.
+  - *Which sky.* `SkyFaces` records that a face shows a sky, not which one. The bake needs the index.
+  - *Tests that will turn.* `a_warm_build_serves_the_sky_and_an_edit_rebuilds_it_alone` asserts that a colour edit bakes no light, and `sky_sun_compile.rs` that a coloured sky bakes like a wall.
+  - *Preview.* Its rebuild warning speaks only of sunlight, and `PreviewLevel` keeps the baked skies without their images, so it cannot see a repainted one.
 - **Track 9, patent rules S15–S22** (`living-sky/ip-check-reflections.md`) bind it, beside S1–S14. Three things they settle:
-  - *The live-light ratio skips the sky.* Water and glossy faces multiply the whole capture by it today, so a flickering lamp would scale the sky. The sky read is unscaled; at a blended edge the ratio touches the corrected share only.
+  - *The live-light ratio skips the sky.* Water and glossy faces multiply the whole capture by it today, so a flickering lamp would scale the sky. `fluid_reflection_sample` and `glossy_overlay_sample` each do it. The sky read is unscaled; at a blended edge the ratio touches the corrected share only.
   - *A miss picks the read.* The stored distance at the corrected lookup is 0: read the same capture by plain direction. Nothing else chooses, and no other source is read.
   - *Where the plain direction lands on a wall texel,* the corrected read's colour stands. That is sky too, only out of place, and a wall's colour there would be wrong.
 - **Track 9.** `ShareSums::add` leaves out of the captured total a sample that ends on a sky face. The ratio no longer touches that sample, so counting it would make a lamp's share too small. Sky light on a wall stays in: the ratio scales the wall.
@@ -116,7 +119,8 @@ Hard constraints. Breaking one breaks the build or the design; turn each you tou
   - `level-compiler` has `render-cpu` as a dev-dependency only. A normal edge must pass `layering_invariants_hold`.
   - It packs a sky frame on every call. Split that out: a bake calls it per ray.
   - It reads the clock at 0, so blinks bake in their opening state.
-  - The cache key needs `tilt`, `dither`, `emissive`, a blink's `share` and a control's transition, beside the list in `living-sky/research.md` §6.
+  - It darkens a streak by setting the streak's control to 0, which also moves everything else that control drives. `DrawnControls` keeps `streaks` apart from `values`: zero those alone (pin K11).
+  - For the cache key, digest what this function reads, not a hand-kept list of fields. Beside the list in `living-sky/research.md` §6 it reads `tilt`, `dither` and `emissive`.
   - A ray that hits nothing stays black. Only one that ends on a sky face has a sky to read.
 - **Known and left.** A shot that hits a mover within about 1 mm of a sky face leaves no impact.
 
@@ -136,7 +140,7 @@ On a test map, one view filled by a single face, at 1920×1080, on the GTX 1660 
 - **Performance follow-up:** `living-sky--performance`, its own brief. A leaner shader with the same picture is on `main` (PR #806) and takes the rooftop's cloud-bank view from 4.5 to 3.2 ms on the GTX 1660 Super. The ratios above predate it.
 
 ## Tracks
-Sequential, on one branch in one worktree, except Track 0, which compiles nothing and runs beside Track 1. Builds never overlap: the machine is disk-bound. Tracks leave their work uncommitted and list the files they changed; the orchestrator commits. No track stashes, resets or checks out. Files stay LF.
+Tracks 8 and 9 run in order, on one new branch from `main`, in one worktree. Builds never overlap: the machine is disk-bound. Tracks leave their work uncommitted and list the files they changed; the orchestrator commits. No track stashes, resets or checks out. Files stay LF.
 
 | # | Track | Owns | Brief rows | Model |
 |---|---|---|---|---|
@@ -148,8 +152,8 @@ Sequential, on one branch in one worktree, except Track 0, which compiles nothin
 | 5 | Full drawing from the section: helpers, streak light, skip map, mirror | `render-cpu` sky, `renderer` sky, installs | Texels; the skipping rows | opus |
 | 6 | Controls: host apply, wire, client, limiter, carry | `net`, `netcode`, `postretro/src/sky`, limiter | Control | opus |
 | 7 | Live preview, rooftop content, docs | `postretro` preview, `content/dev`, `docs` | preview row; Manual, made ready | sonnet |
-| 8 | Second stride: sky light in probes | `level-compiler` bounce | Second stride, rows 1, 3–5 | opus |
-| 9 | Second stride: reflections by direction | `level-compiler` capture, `renderer` probe read | Second stride, rows 2, 3 | opus |
+| 8 | Second stride: sky light in probes | `level-compiler` bounce and mover poses, `render-cpu` sky colour by direction, the preview's warning | Second stride, every row on light, bakes, keys and the preview | opus |
+| 9 | Second stride: reflections by direction | `level-compiler` capture, `renderer` probe read and its `render-cpu` reference | Second stride, every row that names a reflection, a capture or a pool | opus |
 
 Tracks 0 to 7 are done, reviewed and on `main`. Tracks 8 and 9 have not started. One row holds only for compressed builds: a raw section has no checksum, so a flipped byte in a raw sky image goes unseen.
 

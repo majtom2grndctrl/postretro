@@ -32,7 +32,7 @@ Placement: engine mechanism, in the renderer. No change to script, the Sky secti
 
 **Patent rules.** S1–S14 and S23 in `living-sky/ip-check.md` and S24–S31 in this folder's `ip-check.md` bind the build. Hand them to every builder in full.
 
-**Non-goals.** A sky quality setting: the picture is one, and the render-resolution setting already scales the pass. Cells drawn at half size or spread over frames: crisp cells are the look. Filling only the columns in view (S24, S30). Sky light in bakes and baked reflections, which `living-sky`'s second stride owns; the water mirror is in scope.
+**Non-goals.** A sky quality setting: the picture is one, and the render-resolution setting already scales the pass. Cells drawn at half size or spread over frames: crisp cells are the look. Filling only the columns in view (S24, S30). Sky light in bakes and baked reflections, which `living-sky`'s later strides own; the water mirror is in scope.
 
 ## Acceptance
 
@@ -78,7 +78,7 @@ Placement: engine mechanism, in the renderer. No change to script, the Sky secti
 - **Timing.** `TIMING_PAIR_COUNT` is pinned by a glossy-floor test. A pair holds one pass, so a second fill in a frame overwrites the first. The Mac's figures come from a Metal System Trace, so give the fill a label it can find.
 - **Fixtures.** The sky frame fixture draws every range and holds one sky: the mirror-alone, no-draw and two-sky rows need a culled camera (`visible_span_frame_tests.rs`) and a second sky bucket. `measure_sky.py` has no bank, sliver or facing-away view, and `CaptureSky` cannot turn the wind.
 - **Rival:** specialise the live shader by kind of layer and store nothing. It gains almost nothing past the leaner shader (`research.md`).
-- **Whoever edits `sky.wgsl` second re-reads it:** `living-sky`'s second stride may be building.
+- **Whoever edits `sky.wgsl` second re-reads it:** a later stride of `living-sky` may be building.
 
 ## Open questions
 

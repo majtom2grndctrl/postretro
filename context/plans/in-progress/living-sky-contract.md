@@ -3,14 +3,14 @@
 Read this first, then your track's rows in `living-sky/index.md` ("the brief"). The brief owns behaviour, names, the wire format and acceptance. This file owns what the brief leaves open, who edits what, and each track's gate. Where the two disagree, stop and report.
 
 ## Goal
-A brush face wearing a sky texture shows a living pixel sky: layers from script and PNGs, baked into the level, moved by controls every player sees. The first stride is on `main` (PR #805). The second follows on a branch of its own.
+A brush face wearing a sky texture shows a living pixel sky: layers from script and PNGs, baked into the level, moved by controls every player sees. The first stride is on `main` (PR #805). The second (sky light in rooms) and the third (the sky in baked reflections) follow, each on a branch of its own.
 
 The look: games that looked pixelated in the 90s, with pixels that come alive in ways they could not then. Images are small on purpose. A texel is a visible thing.
 
 ## Decisions since the brief
 | Decision | Consequence |
 |---|---|
-| Both strides are built here (owner). | Nothing in the first may be shaped so the second must undo it: a sky colour by direction has a CPU form from the start (Track 1). |
+| Every stride is built here (owner). | Nothing in one may be shaped so the next must undo it: a sky colour by direction has a CPU form from the start (Track 1). |
 | Cost gate (owner): over 3 times a lit brick wall, work pauses. | Method under Cost gate. A track never picks the fallback itself. |
 | Screen-space and planar reflections show the live sky (owner). | The sky writes every colour target forward writes, or a glossy floor reflects a hole. |
 | Seam rows wait for `E25--seamless-seam` (owner). | The carry is built and tested here as one pure function. Nothing calls it at a swap. |
@@ -101,18 +101,22 @@ Hard constraints. Breaking one breaks the build or the design; turn each you tou
   | `PatchGather::radiance_at` | Fixed bounce light at a probe (id 34); also the unmoved world in a mover's poses | The sky's colour along the ray |
   | `gather_patch` in `surface_radiance` and in `mover_probe_channel` | Light one wall throws on another, without and with a mover posed | Black. Sky light on a wall belongs in bounce one |
   | `sample_radiance_rgb` | One animated light's bounce (id 27) | Black, always |
-  | `CaptureScene::radiance_of` | Reflection captures | The sky's colour, at a miss's distance (Track 9) |
+  | `CaptureScene::radiance_of` | Reflection captures | Black in Track 8. The sky's colour, at a miss's distance, in Track 9 |
 
   - *Bounce one is a sum over lights today.* A wall needs the sky gathered over its hemisphere there, once. It is built in two places: summed by the stage on a cold build, and by `HitRadiance::bounce_one` when id 34 comes from the cache and only a mover re-bakes. Read in `gather_patch` instead, the sky would be scaled by `_bounce_fill`, added again on every bounce, and skipped where `is_zero` finds no lamp.
   - *A mover's poses need the same.* `posed_bounce_one` re-shades only a patch whose shadow segments can meet the pose. A door also changes how much sky a wall sees.
   - *Keys.* Id 34's, id 57's (`mover_world_key`) and the captures' each take what the sky's colour depends on. So does the ray-chunk memo's (`ChunkKeyBase::pass_key`): a sky face has no patch, so it folds nothing there today.
   - *Which sky.* `SkyFaces` records that a face shows a sky, not which one. The bake needs the index.
   - *Tests that will turn.* `a_warm_build_serves_the_sky_and_an_edit_rebuilds_it_alone` asserts that a colour edit bakes no light, and `sky_sun_compile.rs` that a coloured sky bakes like a wall.
+  - *White levels.* With no lightmap block, `upload_placeholder_irradiance` fills the lightmap with white. A level that shows a sky needs black there, and `light_setup_stage.rs` must not warn it of white.
+  - *Doors that bake no bounce.* At `light_bounces` 0, `trace_posed_depth` still traces every valid probe at the door's ends. The warning can read those rays, but a pose served from the cache traces none, so keep its answer with the entry.
+  - *Docs.* `docs/level_design.md` says the sky lights nothing and that bounce light and reflections see it as black. Each track changes its half.
   - *Preview.* Its rebuild warning speaks only of sunlight, and `PreviewLevel` keeps the baked skies without their images, so it cannot see a repainted one.
 - **Track 9, patent rules S15–S22** (`living-sky/ip-check-reflections.md`) bind it, beside S1–S14. Three things they settle:
   - *The live-light ratio skips the sky.* Water and glossy faces multiply the whole capture by it today, so a flickering lamp would scale the sky. `fluid_reflection_sample` and `glossy_overlay_sample` each do it. The sky read is unscaled; at a blended edge the ratio touches the corrected share only.
   - *A miss picks the read.* The stored distance at the corrected lookup is 0: read the same capture by plain direction. Nothing else chooses, and no other source is read.
   - *Where the plain direction lands on a wall texel,* the corrected read's colour stands. That is sky too, only out of place, and a wall's colour there would be wrong.
+- **Track 9, blurred faces.** The brief's Open question comes first. The blurred copies of a capture mix sky and wall in `prefilter.rs`, and a glossy face never reads the unblurred one.
 - **Track 9.** `ShareSums::add` leaves out of the captured total a sample that ends on a sky face. The ratio no longer touches that sample, so counting it would make a lamp's share too small. Sky light on a wall stays in: the ratio scales the wall.
 - **Tracks 8 and 9, read before starting.** `colour_in_direction` (`render-cpu`) gives the sky's colour from its anchor, but is not ready to bake through:
   - It uses std `sin_cos`, `atan2` and `powf`. Bakes need `libm` (`development_guide.md` §3.7), and `render-cpu` has no clippy list to catch it.
@@ -140,7 +144,7 @@ On a test map, one view filled by a single face, at 1920×1080, on the GTX 1660 
 - **Performance follow-up:** `living-sky--performance`, its own brief. A leaner shader with the same picture is on `main` (PR #806) and takes the rooftop's cloud-bank view from 4.5 to 3.2 ms on the GTX 1660 Super. The ratios above predate it.
 
 ## Tracks
-Tracks 8 and 9 run in order, on one new branch from `main`, in one worktree. Builds never overlap: the machine is disk-bound. Tracks leave their work uncommitted and list the files they changed; the orchestrator commits. No track stashes, resets or checks out. Files stay LF.
+Tracks 8 and 9 run in order, each on a new branch from `main`. Builds never overlap: the machine is disk-bound. Tracks leave their work uncommitted and list the files they changed; the orchestrator commits. No track stashes, resets or checks out. Files stay LF.
 
 | # | Track | Owns | Brief rows | Model |
 |---|---|---|---|---|
@@ -152,12 +156,12 @@ Tracks 8 and 9 run in order, on one new branch from `main`, in one worktree. Bui
 | 5 | Full drawing from the section: helpers, streak light, skip map, mirror | `render-cpu` sky, `renderer` sky, installs | Texels; the skipping rows | opus |
 | 6 | Controls: host apply, wire, client, limiter, carry | `net`, `netcode`, `postretro/src/sky`, limiter | Control | opus |
 | 7 | Live preview, rooftop content, docs | `postretro` preview, `content/dev`, `docs` | preview row; Manual, made ready | sonnet |
-| 8 | Second stride: sky light in probes | `level-compiler` bounce and mover poses, `render-cpu` sky colour by direction, the preview's warning | Second stride, every row on light, bakes, keys and the preview | opus |
-| 9 | Second stride: reflections by direction | `level-compiler` capture, `renderer` probe read and its `render-cpu` reference | Second stride, every row that names a reflection, a capture or a pool | opus |
+| 8 | Second stride: sky light in probes | `level-compiler` bounce and mover poses, `render-cpu` sky colour by direction, `renderer` lightmap placeholder, the preview's warning | Second stride | opus |
+| 9 | Third stride: reflections by direction | `level-compiler` capture, `renderer` probe read and its `render-cpu` reference | Third stride | opus |
 
 Tracks 0 to 7 are done, reviewed and on `main`. Tracks 8 and 9 have not started. One row holds only for compressed builds: a raw section has no checksum, so a flipped byte in a raw sky image goes unseen.
 
-Review runs once before each pull request. Track 9's patent screen is done and recorded.
+Review runs once before each pull request. Track 9's patent screen covers the read, not a second stored part.
 
 ## Gate for every track
 Set `CARGO_INCREMENTAL=0`; build in this worktree's own `target/`.

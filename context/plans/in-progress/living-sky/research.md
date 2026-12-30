@@ -85,7 +85,7 @@ Traced from source, and run through the real `scripts-build` with a small protot
 - A `play` ends where nothing shows, so a client that placed a short one on the host's clock would see its tail or nothing. Hence drawing it whole on arrival.
 - Two relightings make two flashes, inside WCAG 2.0's three a second. The limiter counts them; that is not a proof of conformance.
 
-## 6. Second stride
+## 6. The later strides
 - Sky light reaches surfaces as indirect light through the probes. The lightmap holds direct light from authored lights only.
 - Chosen: fixed light, baked at the controls' start values. Rejected: one stored contribution per control, scaled live. `context/research/gi-rtx-lite/ip-check.md` rates a unit response times a live value risky (US12293451B2), and other plans that need it wait on counsel. A binary swap of absolute baked states is rated out-leaning there; it stores a whole second bake, so one control a level is the likely limit.
 - Light probes weigh themselves down past a wall by stored distance. A miss there is four cell diagonals, so a sky face stored as a miss would stop holding light back.

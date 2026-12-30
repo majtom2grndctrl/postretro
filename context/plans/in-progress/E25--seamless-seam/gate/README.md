@@ -16,7 +16,7 @@ Two rules (`context/lib/development_guide.md` §6.3): write what you expect befo
 
 ## Run
 
-Each walk, with `POSTRETRO_GPU_TIMING=1`, `GATE_PHYSICAL=1080` and `RUST_LOG=info` set, the log sent to a file:
+Each walk, with `POSTRETRO_GPU_TIMING=1`, `GATE_PHYSICAL=1080` and `RUST_LOG=error` set, as a player has it, the log sent to a file (the pilot alone takes `info`, for the lines it checks):
 
 ```
 target/release/postretro-engine <map> <start> --play-input <walk> --play-input-report <new file>.jsonl --app-name postretro-gate1080

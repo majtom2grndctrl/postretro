@@ -160,6 +160,9 @@ mod lifecycle_swap_keep_fixtures;
 #[path = "lifecycle_swap_keep_tests.rs"]
 mod lifecycle_swap_keep_tests;
 #[cfg(test)]
+#[path = "lifecycle_swap_numbers_tests.rs"]
+mod lifecycle_swap_numbers_tests;
+#[cfg(test)]
 #[path = "lifecycle_swap_record_tests.rs"]
 #[cfg(feature = "dev-tools")]
 mod lifecycle_swap_record_tests;

@@ -333,6 +333,12 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
     world("strike_timings", None, FrameThenStepper, |handles, _| {
         models::time_strikes(handles);
     }),
+    // The bind evaluates the player's layers and weapon speeds, which may read them.
+    app("carried_numbers", None, World, Frame, |app, state| {
+        if state.installed.entry == LevelEntry::SeamSwap {
+            app.hand_over_numbers();
+        }
+    }),
     world("first_player_bind", None, Frame, |handles, state| {
         archetypes::bind_first_player(handles, state);
     }),

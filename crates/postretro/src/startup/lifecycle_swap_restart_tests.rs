@@ -3,14 +3,14 @@
 //! a loading screen, and for a player who was dead or down.
 //! See: context/lib/entity_model.md §7e (What a swap keeps)
 
+use postretro_entities::SlotValue;
 use postretro_entities::components::statuses::StatusApplier;
 use postretro_entities::components::wieldable_state::WieldableState;
-use postretro_entities::{LifeStatesDescriptor, SlotValue};
 use postretro_foundation::defense::DefenseVocabulary;
 use postretro_foundation::status::parse_statuses;
 use postretro_foundation::{
     BoolOrIr, DashParams, FluidDescriptor, FluidRegistry, GroundRef, ImmersionComponent,
-    LifeStateProfile, MovementState, NumberOrIr, PlayerMovementComponent, SwimParams,
+    MovementState, NumberOrIr, PlayerMovementComponent, SwimParams,
 };
 use postretro_level_format::environment_volumes::EnvironmentVolumeRecord;
 use postretro_ui::descriptor::CaptureMode;
@@ -584,35 +584,14 @@ fn a_swimmer_swims_on_past_a_swap_alone() {
 
 // ---- A player who is dead or down
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Player {
-    Alive,
-    Dead,
-    /// In a life state of the mod's, with health.
-    Down,
-}
-
 /// A host in the thick of it, as `player`.
 fn in_the_thick(player: Player) -> Hold {
     let mut hold = Hold::in_source(ModSet::default(), |app| {
         arm(app);
         swaying(app);
         let ctx = script_ctx(app);
-        let mut data = ctx.data_registry.borrow_mut();
-        able(&mut data.entities);
-        let mut classes = data.entities.clone();
-        for class in classes.iter_mut().filter(|it| it.movement.is_some()) {
-            let states = ["down", "up"].map(|name| (name.to_string(), LifeStateProfile::default()));
-            class.life_states = Some(LifeStatesDescriptor {
-                initial: "up".to_string(),
-                states: states.into(),
-                rejoin: Default::default(),
-                npc_states: Default::default(),
-                state_ids: Default::default(),
-                table_revision: 0,
-            });
-        }
-        data.replace_entity_types(classes);
+        able(&mut ctx.data_registry.borrow_mut().entities);
+        up_or_down(app);
     });
     let ctx = script_ctx(&hold.app);
     let pawn = local_pawn(&hold.app);
@@ -644,20 +623,7 @@ fn in_the_thick(player: Player) -> Hold {
     scripting.flash_decay.start([1.0, 0.0, 0.0, 1.0], 15_000.0);
     scripting.vignette_decay.start(red, 0.7, 100.0, 15_000.0);
     scripting.shake_decay.start(12.0, 15_000.0, None);
-    match player {
-        Player::Alive => {}
-        Player::Dead => set_health(&hold.app, 0.0),
-        Player::Down => {
-            set_health(&hold.app, 40.0);
-            let mut registry = ctx.registry.borrow_mut();
-            postretro_sim::life_state_commands::set_life_state(
-                &ctx,
-                &mut registry,
-                &[pawn],
-                "down",
-            );
-        }
-    }
+    player.falls(&hold.app);
     hold
 }
 

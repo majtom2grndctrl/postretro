@@ -23,6 +23,7 @@ pub(crate) fn cross(registry: &mut EntityRegistry, pawn: EntityId) -> Heirs {
     let mut carry = SwapCarry::default();
     registry.mark_local_player_pawn(pawn).unwrap();
     carry.take_weapons(registry);
+    carry.take_numbers(registry);
     carry.take_statuses(registry);
     let left: Vec<_> = std::iter::once(pawn)
         .chain(carry.weapons.iter().map(|weapon| weapon.entity))
@@ -42,6 +43,7 @@ pub(crate) fn cross(registry: &mut EntityRegistry, pawn: EntityId) -> Heirs {
     // A weapon has one holder.
     registry.set_component(heir, inventory).unwrap();
     registry.mark_local_player_pawn(heir).unwrap();
+    carry.hand_over_numbers(registry);
     let heirs = carry.hand_over(registry);
     assert_eq!(heirs, again, "each stands in for the one it was made from");
     heirs

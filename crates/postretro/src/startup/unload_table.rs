@@ -259,7 +259,12 @@ const UNLOAD: &[Row] = &[
         |app, _| app.put_weapons_by(),
     )
     .at(UnloadOrSuspend),
-    // They go with every other entity.
+    // These go with every other entity.
+    keep_alive(
+        "a mod's numbers on a player and their weapons",
+        with_another_row,
+        |app, _| app.put_numbers_by(),
+    ),
     keep_alive("a player's statuses", with_another_row, |app, _| {
         app.put_statuses_by();
     }),

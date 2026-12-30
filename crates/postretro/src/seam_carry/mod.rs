@@ -1,7 +1,8 @@
 //! What the local player keeps past a swap besides what their seat carries: the
-//! weapons as they were at work, the statuses running on them, their movement's
-//! timers, and the view of it all. Each entity is another in the next level, so
-//! every record of one is handed to the entity that stands in for it.
+//! weapons as they were at work, a mod's numbers on them, the statuses running on
+//! them, their movement's timers, and the view of it all. Each entity is another in
+//! the next level, so every record of one is handed to the entity that stands in
+//! for it.
 //! See: context/lib/entity_model.md §7e (What a swap keeps)
 
 mod body;
@@ -19,7 +20,7 @@ use glam::Vec3;
 use postretro_entities::components::inventory::{Inventory, START_SLOT_CAPACITY};
 use postretro_entities::components::statuses::CarriedStatuses;
 use postretro_entities::components::weapon::WeaponComponent;
-use postretro_entities::{EntityId, EntityRegistry};
+use postretro_entities::{EntityId, EntityRegistry, EntityStateComponent};
 
 use body::CarriedBody;
 
@@ -78,6 +79,8 @@ pub(crate) struct SwapCarry {
     pawn: Option<EntityId>,
     inventory: Option<Inventory>,
     weapons: Vec<CarriedWeapon>,
+    /// A mod's numbers on the pawn and on each of its weapons.
+    numbers: Vec<(EntityId, EntityStateComponent)>,
     statuses: Option<CarriedStatuses>,
     body: Option<CarriedBody>,
     /// How far the eye went over its last tick, as the next level's axes lie.
@@ -107,38 +110,70 @@ impl SwapCarry {
         });
     }
 
+    fn take_numbers(&mut self, registry: &EntityRegistry) {
+        let pawn = registry.local_player_pawn();
+        let weapons = pawn.map(|pawn| weapons_of(registry, pawn).map(|(_, weapon)| weapon));
+        let holders = pawn.into_iter().chain(weapons.into_iter().flatten());
+        self.numbers = holders
+            .filter_map(|holder| {
+                let numbers = registry.get_component::<EntityStateComponent>(holder);
+                Some((holder, numbers.ok()?.clone()))
+            })
+            .collect();
+    }
+
     fn take_statuses(&mut self, registry: &EntityRegistry) {
         let pawn = registry.local_player_pawn();
         self.statuses = pawn.map(|pawn| registry.statuses_of(pawn));
     }
 
-    /// Give the local pawn of the next level what the one before it had, and say
-    /// who stands in for whom. Its weapons are those the seat's record spawned:
-    /// one at the same place under the same name stands in for the one carried.
-    fn hand_over(&mut self, registry: &mut EntityRegistry) -> Heirs {
+    /// Who stands in for whom in the next level. Its pawn's weapons are those the
+    /// seat's record spawned: one at the same place under the same name stands in
+    /// for the one carried.
+    fn heirs(&self, registry: &EntityRegistry) -> Heirs {
         let (Some(left), Some(heir)) = (self.pawn, registry.local_player_pawn()) else {
             return Heirs::default();
         };
-        let fresh: Vec<_> = weapons_of(registry, heir).collect();
-        let stands_in = fresh.iter().filter_map(|&(start_slot, entity)| {
+        let weapons = weapons_of(registry, heir).filter_map(|(start_slot, entity)| {
             let fresh = registry.get_component::<WeaponComponent>(entity).ok()?;
             let carried = self.weapons.iter().find(|carried| {
                 carried.start_slot == start_slot
                     && carried.weapon.descriptor_identity == fresh.descriptor_identity
             });
-            Some((carried?, entity))
+            Some((carried?.entity, entity))
         });
-        let stands_in: Vec<_> = stands_in.collect();
-        let pairs = stands_in.iter().map(|&(left, heir)| (left.entity, heir));
-        let heirs = Heirs(std::iter::once((left, heir)).chain(pairs).collect());
+        Heirs(std::iter::once((left, heir)).chain(weapons).collect())
+    }
 
+    /// Give the next level's local pawn and its weapons the numbers a mod wrote on
+    /// those they stand in for.
+    fn hand_over_numbers(&self, registry: &mut EntityRegistry) {
+        let heirs = self.heirs(registry);
+        for (left, numbers) in &self.numbers {
+            let heir = heirs.of(*left);
+            if let Some(Ok(own)) = heir.map(|heir| registry.entity_state_mut(heir)) {
+                own.inherit(numbers);
+            }
+        }
+    }
+
+    /// Give the local pawn of the next level what the one before it had, and say
+    /// who stands in for whom.
+    fn hand_over(&mut self, registry: &mut EntityRegistry) -> Heirs {
+        let heirs = self.heirs(registry);
+        let Some(heir) = heirs.passed(self.pawn) else {
+            return heirs;
+        };
         let inventory = registry.get_component::<Inventory>(heir).ok().cloned();
         let mut lowering_on = false;
         if let (Some(left), Some(mut arrived)) = (&self.inventory, inventory) {
             lowering_on = arrived.go_on_switching(left, |weapon| heirs.of(weapon));
             let _ = registry.set_component(heir, arrived);
         }
-        for (carried, entity) in stands_in {
+        for carried in &self.weapons {
+            let Some(entity) = heirs.of(carried.entity) else {
+                continue;
+            };
             if let Ok(fresh) = registry.get_component::<WeaponComponent>(entity) {
                 let weapon = carried.weapon.carried_by(heir, fresh, lowering_on);
                 let _ = registry.set_component(entity, weapon);
@@ -176,6 +211,11 @@ impl crate::App {
         self.put_by(SwapCarry::take_weapons);
     }
 
+    /// Before the local pawn goes: a mod's numbers on it and on its weapons.
+    pub(crate) fn put_numbers_by(&mut self) {
+        self.put_by(SwapCarry::take_numbers);
+    }
+
     /// Before the local pawn goes: what afflicts it.
     pub(crate) fn put_statuses_by(&mut self) {
         self.put_by(SwapCarry::take_statuses);
@@ -202,6 +242,17 @@ impl crate::App {
                 .modal_stack
                 .tree_names(postretro_ui::modal_stack::ScopeTier::Level);
             crossing.swap.level_trees = names.map(str::to_owned).collect();
+        }
+    }
+
+    /// The first player of a level that swaps in has spawned, and nothing has read
+    /// its numbers since: they are the ones it left with.
+    pub(crate) fn hand_over_numbers(&mut self) {
+        if let (Some(crossing), Some(session)) =
+            (self.seam_crossing.as_ref(), self.session.as_ref())
+        {
+            let registry = &session.scripting.script_ctx.registry;
+            crossing.swap.hand_over_numbers(&mut registry.borrow_mut());
         }
     }
 

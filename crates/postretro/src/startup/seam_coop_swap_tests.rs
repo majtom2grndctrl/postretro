@@ -8,6 +8,7 @@ use postretro_net::harness::LinkConfig;
 use postretro_net::wire;
 use postretro_test_log_capture::LogCapture;
 
+use super::lifecycle_test_fixtures::script_ctx;
 use super::seam_doorway_test_fixtures::{INSIDE, OUTSIDE, arrives_from};
 use super::seam_party_test_fixtures::*;
 use super::seam_test_fixtures::*;
@@ -256,6 +257,31 @@ fn each_guests_loadout_reaches_it_once_as_a_classic_crossing_sends_it() {
         }
         let host = local_pawn(&party.relay.app);
         assert_eq!(party.health(host), 50.0, "{route:?}");
+    }
+}
+
+// A guest crosses as behind a loading screen, so what a mod wrote on them ends
+// with the level.
+#[test]
+fn a_mods_numbers_cross_with_the_host_and_with_no_guest() {
+    for (route, hosts) in [(Route::Swap, Some(3.0)), (Route::Classic, None)] {
+        let mut party = Party::of(&[NEAR]);
+        let players = |party: &Party| {
+            let guest = party.relay.pawn(NEAR).unwrap();
+            [local_pawn(&party.relay.app), guest]
+        };
+        for player in players(&party) {
+            let ctx = script_ctx(&party.relay.app);
+            let mut registry = ctx.registry.borrow_mut();
+            registry.entity_state_mut(player).unwrap().set("hits", 3.0);
+        }
+        cross(&mut party, &[NEAR], route);
+        let ctx = script_ctx(&party.relay.app);
+        let hits = players(&party).map(|player| {
+            let mut registry = ctx.registry.borrow_mut();
+            registry.entity_state_mut(player).unwrap().get_opt("hits")
+        });
+        assert_eq!(hits, [hosts, None], "{route:?}");
     }
 }
 

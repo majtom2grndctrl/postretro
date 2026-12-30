@@ -6,8 +6,10 @@ use postretro_entities::components::health::HealthComponent;
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::data_descriptors::InventoryDescriptor;
-use postretro_entities::{EntityId, SlotValue};
-use postretro_foundation::{BobParams, QuickMeleeChoice, SwayParams, TiltParams, ViewFeelParams};
+use postretro_entities::{EntityId, LifeStatesDescriptor, SlotValue};
+use postretro_foundation::{
+    BobParams, LifeStateProfile, QuickMeleeChoice, SwayParams, TiltParams, ViewFeelParams,
+};
 use postretro_ui::modal_stack::ScopeTier;
 use serde_json::json;
 
@@ -32,6 +34,56 @@ pub(super) enum By {
 }
 
 pub(super) const EACH: [By; 2] = [By::Swap, By::LoadingScreen];
+
+/// How the host's player comes to the door.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Player {
+    Alive,
+    Dead,
+    /// In a life state of the mod's, with health.
+    Down,
+}
+
+impl Player {
+    /// The player is so from now on. [`up_or_down`] declares the state.
+    pub(super) fn falls(self, app: &App) {
+        match self {
+            Player::Alive => {}
+            Player::Dead => set_health(app, 0.0),
+            Player::Down => {
+                set_health(app, 40.0);
+                let ctx = script_ctx(app);
+                let pawn = local_pawn(app);
+                let mut registry = ctx.registry.borrow_mut();
+                postretro_sim::life_state_commands::set_life_state(
+                    &ctx,
+                    &mut registry,
+                    &[pawn],
+                    "down",
+                );
+            }
+        }
+    }
+}
+
+/// Every class of player starts up, and may be down.
+pub(super) fn up_or_down(app: &App) {
+    let ctx = script_ctx(app);
+    let mut data = ctx.data_registry.borrow_mut();
+    let mut classes = data.entities.clone();
+    for class in classes.iter_mut().filter(|it| it.movement.is_some()) {
+        let states = ["down", "up"].map(|name| (name.to_string(), LifeStateProfile::default()));
+        class.life_states = Some(LifeStatesDescriptor {
+            initial: "up".to_string(),
+            states: states.into(),
+            rejoin: Default::default(),
+            npc_states: Default::default(),
+            state_ids: Default::default(),
+            table_revision: 0,
+        });
+    }
+    data.replace_entity_types(classes);
+}
 
 pub(super) fn beyond() -> postretro_level_loader::LevelWorld {
     crowd_past_the_door(&data_script(json!([])), |_| {})

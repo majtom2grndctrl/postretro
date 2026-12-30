@@ -134,6 +134,9 @@ started over. These go on as if the map had not changed:
 - the wait before a shield recharges
 - the sway, bob and tilt of the view, and any flash, vignette or shake
 - the tint and muffled sound of a view under water, where both maps have water
+- the numbers your impact policies wrote on the player with
+  `impact.target.setState(...)`, and any shield size or weapon speed that reads
+  them
   there; with water on one side only, they fade from where they stood
 - your mod's HUD and menus, their animations, and the presentation cells they
   use; an open menu keeps its cursor and goes on holding input
@@ -154,13 +157,15 @@ These end with the map, as at any level change:
 A player who is dead or down in the seam crosses with the party. They stand up
 alive on the other side, as at any level change: in the life state their class
 starts in, with full health if they had none left. Nothing they were in the
-middle of comes with them: no statuses, no reload or swing, no flash or vignette.
-That goes for any life state but the starting one. There is no spectator mode.
+middle of comes with them: no statuses, no reload or swing, no flash or vignette,
+and none of the numbers your impact policies wrote on them. That goes for any life
+state but the starting one. There is no spectator mode.
 
 When the players cross behind a loading screen, at a classic seam, as a guest,
 or because the wait gave up, only gear, ammo and health come along. Reloads,
-heat and statuses start over, and so do your mod's presentation cells. After a
-wait that gave up, sky controls still carry.
+heat, statuses and the numbers your impact policies wrote on a player start over,
+and so do your mod's presentation cells. After a wait that gave up, sky controls
+still carry.
 
 ### What holds the door
 

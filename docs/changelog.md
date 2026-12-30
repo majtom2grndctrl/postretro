@@ -28,11 +28,12 @@ someone holding the previous version's bundle takes.
   crosses behind one for now. See "Seamless seams" in
   `docs/level-seams.md`.
 - **What a player is doing goes on across a seamless seam.** A reload, a charge or
-  swing, a weapon switch, weapon heat, a dash's cooldown, burning, a view under
-  water, view motion and your mod's own HUD and open menus do not stop or start
-  over. A crossing behind a loading screen still starts them over. A player who
-  is dead crosses too, and stands up alive on the other side. See "What a
-  seamless seam keeps" in `docs/level-seams.md`.
+  swing, a weapon switch, weapon heat, a dash's cooldown, burning, the numbers your
+  impact policies wrote on the player, a view under water, view motion and your
+  mod's own HUD and open menus do not stop or start over. A crossing behind a
+  loading screen still starts them over. A player who is dead crosses too, and
+  stands up alive on the other side. See "What a seamless seam keeps" in
+  `docs/level-seams.md`.
 - **A seamless seam tells your script about its wait.** Bind `waiting`, `ready`
   and `cancelled` with `s.on(...)`, or name a reaction in the brush keys
   `on_waiting`, `on_ready` and `on_cancelled`. A lamp can pulse while the door

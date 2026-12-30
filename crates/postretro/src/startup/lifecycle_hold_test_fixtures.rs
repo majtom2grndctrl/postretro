@@ -238,12 +238,14 @@ impl Hold {
         Self::in_source(mod_set, arm_players).with_beyond(world)
     }
 
-    fn with_beyond(mut self, world: LevelWorld) -> Self {
+    pub(super) fn with_beyond(mut self, world: LevelWorld) -> Self {
         hold_beyond(&mut self.app, world, &[ARRIVAL]);
         self
     }
 
-    fn in_source(mod_set: ModSet, edit_mod: impl FnOnce(&App)) -> Self {
+    /// The level in play, with nothing held past its door. `edit_mod` edits the mod
+    /// before its first level.
+    pub(super) fn in_source(mod_set: ModSet, edit_mod: impl FnOnce(&App)) -> Self {
         let mut app = crowded_app();
         list_seam_levels(&app);
         let heard = Heard::default();

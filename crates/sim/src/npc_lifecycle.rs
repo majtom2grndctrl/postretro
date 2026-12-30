@@ -83,7 +83,10 @@ pub fn warn_unknown_event_states(ctx: &postretro_entities::ScriptCtx) {
     for event in data.npc_events.iter().chain(&data.level_npc_events) {
         let postretro_entities::NpcEventSource::EntersLifeState { state } = &event.source;
         if data.life_state_names.binary_search(state).is_err() {
-            log::warn!("[LifeState] npcEvents entersLifeState names unknown state `{state}`");
+            data.report_fault(
+                log::Level::Warn,
+                format_args!("[LifeState] npcEvents entersLifeState names unknown state `{state}`"),
+            );
         }
     }
 }

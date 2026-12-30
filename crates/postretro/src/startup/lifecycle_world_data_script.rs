@@ -7,6 +7,7 @@ use super::*;
 use crate::startup::commit_edge::LevelEntry;
 use postretro_scripting_core::data_descriptors::LevelManifest;
 use postretro_scripting_core::occupancy_references::FamilyReferences;
+use std::collections::BTreeSet;
 
 /// Run the level's data script over the entities a loading-screen install holds
 /// by now. A swap has spawned more, which the frames between draw.
@@ -21,6 +22,26 @@ pub(super) fn run_level_data_script(
         }),
         None => read_level_script(handles, state.entry),
     };
+    if state.entry == LevelEntry::SeamSwap {
+        warn_of_other_trees(handles, &state.left_trees);
+    }
+}
+
+/// A level's own UI trees go with it, on the frame a player crosses. Two levels
+/// that share them show a gap until the second registers its own; two that do not
+/// change what is on screen, which gives the crossing away.
+fn warn_of_other_trees(handles: &WorldInstallHandles<'_>, left: &BTreeSet<String>) {
+    let names = handles
+        .modal_stack
+        .tree_names(postretro_ui::modal_stack::ScopeTier::Level);
+    let names: BTreeSet<_> = names.map(str::to_owned).collect();
+    if names != *left {
+        log::warn!(
+            "[UI] this level's UI trees are not those of the level before the seam ({left:?} \
+             there, {names:?} here): they change in view as a player crosses; register what \
+             both show in `defineMod`"
+        );
+    }
 }
 
 /// Data script runs once at level open. Errors surface as an empty manifest so

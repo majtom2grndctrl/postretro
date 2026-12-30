@@ -12,6 +12,8 @@ use postretro_entities::{ComponentKind, EntityId, EntityRegistry};
 use postretro_foundation::defense::DefenseVocabulary;
 use postretro_sim::emission::body_centre;
 
+use crate::seam_carry::Heirs;
+
 /// Most tick sounds one track requests in one frame, so a long stall never
 /// floods the mixer with a backlog.
 const MAX_TICK_SOUNDS_PER_FRAME: u32 = 2;
@@ -71,6 +73,16 @@ impl StatusPresentation {
     pub(crate) fn particles(&self, status: u16) -> Option<&str> {
         let status = self.vocabulary.statuses.get(usize::from(status))?;
         status.presentation.particles.as_deref()
+    }
+
+    /// Past a seam: what `heirs` stand in for goes on being afflicted as them,
+    /// so no tick sound starts its count over. Everyone else stayed behind.
+    pub(crate) fn pass_to(&mut self, heirs: &Heirs) {
+        self.tracks.retain_mut(|track| {
+            let heir = heirs.of(track.entity);
+            track.entity = heir.unwrap_or(track.entity);
+            heir.is_some()
+        });
     }
 
     /// Advance one rendered frame of `dt_ms`. Presence is read through

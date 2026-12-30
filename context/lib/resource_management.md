@@ -411,7 +411,7 @@ A texture's class decides whether the brush wearing it is see-through. A static 
 
 ### 4.9 Skies
 
-Built, but for the second stride and the carry across a seam's swap (`entity_model.md` §7e).
+Built, but for the second stride. Controls cross a seamless seam (`entity_model.md` §7e).
 
 A texture's `sky` key in `materials.toml` makes every static brush face wearing it a window onto a named sky. The rule is per face: a brush can wear sky on one side and brick on the rest. A mover wearing one draws the texture's own PNG and warns.
 

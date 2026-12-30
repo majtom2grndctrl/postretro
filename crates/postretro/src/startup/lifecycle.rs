@@ -151,6 +151,12 @@ mod lifecycle_swap_doors;
 #[path = "lifecycle_swap_edge_tests.rs"]
 mod lifecycle_swap_edge_tests;
 #[cfg(test)]
+#[path = "lifecycle_swap_ends_tests.rs"]
+mod lifecycle_swap_ends_tests;
+#[cfg(test)]
+#[path = "lifecycle_swap_keep_tests.rs"]
+mod lifecycle_swap_keep_tests;
+#[cfg(test)]
 #[path = "lifecycle_swap_record_tests.rs"]
 #[cfg(feature = "dev-tools")]
 mod lifecycle_swap_record_tests;
@@ -271,6 +277,9 @@ mod spawn_pose_stand_in_fixtures;
 #[cfg(test)]
 #[path = "spawn_pose_stand_in_tests.rs"]
 mod spawn_pose_stand_in_tests;
+#[cfg(test)]
+#[path = "swap_save_tests.rs"]
+mod swap_save_tests;
 
 #[cfg(test)]
 pub(crate) use lifecycle_commit_watch::StageClock;

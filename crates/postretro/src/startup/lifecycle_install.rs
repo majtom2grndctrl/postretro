@@ -167,19 +167,14 @@ impl App {
         Ok(())
     }
 
-    /// The world half of a level's identity: environment volumes, per-level
-    /// view-feel resets, the retained level tags and the session's level start.
+    /// The world half of a level's identity: environment volumes, the retained
+    /// level tags and the session's level start.
     pub(super) fn install_level_identity(&mut self, world: &postretro_level_loader::LevelWorld) {
         // Before the commit's net reveal and before any tick: a promoted peer,
         // and the first tick, resolve against this level's volumes, never an
         // empty or stale set. Assigned whole, so no earlier level's volume
         // survives; an install without a renderer keeps it installed.
         self.install_environment_volumes(world);
-        self.view_feel_state = crate::view_feel::ViewFeelState::default();
-        self.life_state_eye = Default::default();
-        self.view_feel_followed_pawn = None;
-        self.view_feel_descriptor = None;
-        self.presentation.viewmodel_motion = Default::default();
         self.retain_active_level_tags_for_install();
         // The host's level, never a backdrop: every frontend menu layer goes
         // before anything reads the presented pose, so the stand-in the held
@@ -257,17 +252,6 @@ impl App {
     pub(crate) fn level_agent_params(&self) -> Option<postretro_foundation::NavAgentParams> {
         let navmesh = self.level.as_ref()?.navmesh.as_ref()?;
         Some(crate::nav::section_agent_params(navmesh))
-    }
-
-    /// The per-level resets of session presentation state: a flash, vignette or
-    /// shake decay in flight and a mid-transition input mode never bleed across
-    /// a level load.
-    pub(super) fn reset_level_presentation(&mut self) {
-        let scripting = &mut self.level_session_mut().scripting;
-        scripting.flash_decay.reset();
-        scripting.vignette_decay.reset();
-        scripting.shake_decay.reset();
-        scripting.input_mode_tracker.reset();
     }
 
     /// The session every install stage runs in: installs run only in Loading

@@ -123,6 +123,18 @@ fn single_player_counts_follow_install_tick_death_and_unload() {
     );
     assert_eq!(player_row(&app, 0).2, "down");
 
+    // A level that swaps in begins with what reads now, until its player stands there.
+    let swap_level = |app: &mut App| {
+        let players = &mut app.session.as_mut().unwrap().session_players;
+        players.swap_level();
+        app.install_level_identity(&level_world(LEVEL, 1));
+    };
+    swap_level(&mut app);
+    assert_eq!(counts(&app), [1.0, 0.0, 0.0, 1.0, 0.0]);
+    assert_eq!(player_row(&app, 0).2, "down");
+    app.install_level_identity(&level_world(LEVEL, 1));
+    assert_eq!(counts(&app)[1], 1.0, "one that does not, begins loading");
+
     app.unload_level();
     assert_eq!(counts(&app), [0.0; 5]);
     assert!(no_rows_present(&app));

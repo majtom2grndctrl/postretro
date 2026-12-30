@@ -27,6 +27,10 @@ someone holding the previous version's bundle takes.
   screen, which waits only for what is left to load. A co-op client always
   crosses behind one for now. See "Seamless seams" in
   `docs/level-seams.md`.
+- **What a player is doing goes on across a seamless seam.** A reload, a charge or
+  swing, weapon heat, burning, view motion and your mod's own HUD do not stop or
+  start over. A crossing behind a loading screen still starts them over. See
+  "What a seamless seam keeps" in `docs/level-seams.md`.
 - **A seamless seam tells your script about its wait.** Bind `waiting`, `ready`
   and `cancelled` with `s.on(...)`, or name a reaction in the brush keys
   `on_waiting`, `on_ready` and `on_cancelled`. A lamp can pulse while the door

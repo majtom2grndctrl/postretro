@@ -555,6 +555,85 @@ fn fade_out_positional_stops_every_anchored_voice_and_spares_the_rest() {
     );
 }
 
+// The next world lies 100 m along X. What sounds within 5 m of the listener comes along.
+#[test]
+fn a_listeners_jump_takes_what_comes_along_and_fades_the_rest_beside_it() {
+    let moved = |[x, y, z]: [f32; 3]| [x + 100.0, y, z];
+    let comes_along = |[_, _, z]: [f32; 3]| z.abs() < 5.0;
+    let mut audio = capturing_audio();
+    let here = ListenerState {
+        attached: Some(1),
+        ..forward_listener()
+    };
+    let there = ListenerState {
+        position: moved(here.position),
+        ..here
+    };
+    let follow = |key: u64| (key == 2).then_some([0.0, 0.0, -2.0]);
+    audio.update(here, 1.0 / 60.0, follow);
+    let entity = |key, point| positioned(SoundAnchor::Entity { key, point });
+    let followed = audio.play(entity(2, [0.0, 0.0, -2.0])).expect("live");
+    let far = audio.play(at([0.0, 0.0, -9.0])).expect("live, stays");
+    audio.play(entity(1, [0.0; 3])).expect("own pawn");
+    audio.update(here, 1.0 / 60.0, follow);
+    let contacts = SoundAnchor::Contacts(vec![[0.0, 0.0, -30.0], [1.0, 0.0, -4.0]]);
+    let contact = audio.play(positioned(contacts)).expect("pending");
+    let gone = audio.play(at([0.0, 0.0, -30.0])).expect("pending, stays");
+
+    audio.carry_positional(&crate::spatial::WorldCarry {
+        moved: &moved,
+        comes_along: &comes_along,
+    });
+
+    assert_eq!(
+        audio.active_voices(BusId::Sfx),
+        3,
+        "both that stay gave theirs up"
+    );
+    assert_eq!(
+        audio.spatial.fading().collect::<Vec<_>>(),
+        [[100.0, 0.0, -9.0]]
+    );
+    let mut asked = 0;
+    audio.update(there, 1.0 / 60.0, |_| {
+        asked += 1;
+        Some([0.0; 3])
+    });
+    assert_eq!(asked, 0, "nothing follows an entity of the world left");
+    let probe = |handle| audio.spatial.probe(handle).map(|probe| probe.position);
+    assert_eq!(probe(followed), Some([100.0, 0.0, -2.0]));
+    assert_eq!(probe(contact), Some([101.0, 0.0, -4.0]));
+    assert_eq!([probe(far), probe(gone)], [None, None]);
+    assert_eq!(audio.spatial.fading().count(), 0);
+}
+
+/// A tone 2 m ahead sounds the same over a jump as it does with none.
+#[test]
+fn a_carried_voice_plays_on_through_the_jump_at_the_same_level() {
+    let level = |jumps: bool| {
+        let mut audio = capturing_audio();
+        let here = forward_listener();
+        audio.update(here, 1.0 / 60.0, |_| None);
+        audio.play(at([0.0, 0.0, -2.0])).expect("admitted");
+        audio.update(here, 1.0 / 60.0, |_| None);
+        audio.manager.backend_mut().capture_rms(400);
+        let mut there = here;
+        if jumps {
+            audio.carry_positional(&crate::spatial::WorldCarry {
+                moved: &|[x, y, z]| [x + 100.0, y, z],
+                comes_along: &|_| true,
+            });
+            there.position[0] += 100.0;
+        }
+        audio.update(there, 1.0 / 60.0, |_| None);
+        audio.manager.backend_mut().capture_samples(400)
+    };
+    let (still, jumped) = (level(false), level(true));
+    assert!(still.iter().any(|sample| sample.abs() > 0.001));
+    let apart = still.iter().zip(&jumped).map(|(a, b)| (a - b).abs());
+    assert!(apart.fold(0.0, f32::max) < 1.0e-3);
+}
+
 #[test]
 fn positioned_request_on_a_bus_without_positional_voices_or_looping_is_dropped() {
     let mut audio = mock_audio();

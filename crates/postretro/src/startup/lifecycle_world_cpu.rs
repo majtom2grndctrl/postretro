@@ -82,6 +82,10 @@ pub(crate) struct WorldInstallState {
     pub(super) entry: LevelEntry,
     /// How much of the running stage its part of the commit takes.
     pub(super) share: StageShare,
+    /// On a swap, how far the eye goes on in a tick, as it went in the level left.
+    pub(super) eye_travel: Vec3,
+    /// On a swap, the names of the UI trees the level left registered.
+    pub(super) left_trees: std::collections::BTreeSet<String>,
     /// What the level's data script may see, kept on a swap until it ran.
     pub(super) script_view: Option<ScriptView>,
     /// The mesh entities whose models a swap frame bound.

@@ -192,7 +192,7 @@ fn a_peer_that_first_hears_a_moved_record_draws_the_ramp_and_no_play() {
     let calls = vec![set("power", 0.0, 4000.0), play("strike", 4000.0)];
     let left = LeftSky {
         controls: played(&level, calls, 100.0),
-        script_time: 101.0,
+        clock_back: 101.0,
     };
     let mut host = left.go_on_in(SkyControls::for_level(&level));
     let mut client = SkyControls::for_level(&level);

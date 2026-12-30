@@ -858,11 +858,6 @@ fn every_loading_screen_end_path_goes_through_the_releasing_end() {
             "finish_level_failure",
         ),
         (
-            "lifecycle_net.rs",
-            include_str!("lifecycle_net.rs"),
-            "release_level",
-        ),
-        (
             "lifecycle_boot_state.rs",
             include_str!("lifecycle_boot_state.rs"),
             "reset_boot_state_after_suspend",
@@ -879,6 +874,10 @@ fn every_loading_screen_end_path_goes_through_the_releasing_end() {
             "{file}: `{function}` ends the loading screen"
         );
     }
+    // An unload runs its table, a row of which ends it.
+    let unload = body(include_str!("lifecycle_net.rs"), "release_level");
+    assert!(unload.contains("self.clear_what_ends_with_the_level("));
+    assert!(include_str!("unload_table.rs").contains("app.end_loading_screen();"));
     // A load that replaces one still showing releases it before choosing.
     let begin = body(include_str!("loading_screen.rs"), "begin_loading_screen");
     assert!(begin.contains("self.show_loading_screen("));

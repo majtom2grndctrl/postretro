@@ -119,6 +119,36 @@ Things a player can move or break do not cross. An item dropped in the airlock
 is gone after the change, and everything the next map places stands where it
 starts. Put anything that changes before the seam, not in it.
 
+### What a seamless seam keeps
+
+Crossing with no loading screen, a player should not notice that anything
+started over. These go on as if the map had not changed:
+
+- a reload, a charge, a combo or a swing under way, weapon heat, a recharging
+  cell, and the wait before the next shot
+- burns, poisons and other statuses, with the time they had left
+- the sway, bob and tilt of the view, and any flash, vignette or shake
+- your mod's HUD and menus, their animations, and the presentation cells they use
+- your mod's own reactions, crossings and player events: a condition that was
+  already met does not fire again
+- sounds from the player, and sounds inside the seam; others fade out
+- sky controls that both maps' skies use, with a change under way
+
+These end with the map, as at any level change:
+
+- UI trees registered by the map's own script (`setupLevel`). Register a HUD that
+  should stay up from your mod's script. The log warns when the next map's trees
+  differ from this one's.
+- every `wait` that has not finished, your mod's included, with a warning
+- a weapon switch under way: the weapon in hand at that moment stays, up at
+  once, so a player still putting the old one away has to switch again
+- particles, dropped items, and everything else the map placed
+
+When the players cross behind a loading screen, at a classic seam, as a guest,
+or because the wait gave up, only gear, ammo and health come along. Reloads,
+heat and statuses start over, and so do your mod's presentation cells. After a
+wait that gave up, sky controls still carry.
+
 ### What holds the door
 
 A player in the seam waits, free to move, for as long as one of these is so:
@@ -362,7 +392,8 @@ progress ends. Looking up or down carries over unchanged.
   arrives at a player start.
 - **Gear and health.** As for any level change: the seam changes where a player
   arrives, never what they carry or their health. A downed player inside the
-  seam crosses too.
+  seam crosses too. What they were in the middle of depends on the seam: see
+  [What a seamless seam keeps](#what-a-seamless-seam-keeps).
 - **Blocked arrivals.** If a player's arrival would put them inside a wall, a
   [`blocking_volume`](level_design.md#invisible-walls-blocking-volumes) that
   stops players, a moving platform or another player, they arrive at a player

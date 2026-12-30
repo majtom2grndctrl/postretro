@@ -9,6 +9,9 @@ use postretro_foundation::status::{MAX_STATUS_INSTANCES, StatusDeclaration, Stat
 use super::allegiance::AllegianceStamp;
 use crate::registry::EntityId;
 
+mod carry;
+pub use carry::CarriedStatuses;
+
 /// Who applied an instance: the applying impact's damager, or with none the
 /// applying source id. Separate appliers keep separate instances, and so do
 /// one applier's applications stamped with different factions
@@ -348,19 +351,7 @@ impl StatusTable {
                 (instance, StatusApplyOutcome::Created)
             }
         };
-        let index = match self.set_index(slot, entity) {
-            Some(index) => index,
-            None => {
-                if self.by_slot.len() <= slot {
-                    self.by_slot.resize(slot + 1, ABSENT);
-                }
-                self.sets.push(StatusSet::new(entity, slot));
-                let index = self.sets.len() - 1;
-                self.by_slot[slot] = index as u32;
-                index
-            }
-        };
-        self.sets[index].insert(instance);
+        self.set_for(slot, entity).insert(instance);
         outcome
     }
 

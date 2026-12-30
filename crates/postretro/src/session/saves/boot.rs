@@ -56,6 +56,7 @@ pub(crate) fn load_save_slots(inputs: BootInputs) -> SaveSlots {
         spawn_checkpoint_seam: false,
         continue_seam_pose: None,
         client_loadout: None,
+        owed: None,
         declared: inputs.declared,
         dir: Some(inputs.dir.clone()),
     };

@@ -196,13 +196,13 @@ A level installs in one main-thread commit frame: the redraw after its settle is
 
 **Placement slots.** Before the first placement spawns, each one that will make an entity reserves its slot (`entity_model.md` §3): built-in placements first, then archetypes, each in map order. The two spawning stages visit placements in map order, or on a swap nearest first. That order never shows in entity ids, in `getMapEntities`, or in the order entities register with peers.
 
-**Swap in parts.** A swap leaves the running level through a seam for the settled level held beside it (§4). One verb runs it, on the request drain of a Running frame, and that frame goes on in the new level with its own ticks and draw. In order: harvest arrivals, unload through the seam path (§4), mark the seam's own spawn set (`entity_model.md` §7e), commit the swap frame's part, submit what it wrote (`rendering_pipeline.md` §1, Early submit), apply the edge (§1). The commit checks ran when the bundle was ready. A client never swaps, and one swap waits for the last to be whole.
+**Swap in parts.** A swap leaves the running level through a seam for the settled level held beside it (§4). One verb runs it, on the request drain of a Running frame, and that frame goes on in the new level with its own ticks and draw. In order: harvest arrivals, unload through the seam path (§4), mark the seam's own spawn set (`entity_model.md` §7e), commit the swap frame's part (the carried player's state goes on before anything reads it), submit what it wrote (`rendering_pipeline.md` §1, Early submit), apply the edge (§1). The commit checks ran when the bundle was ready. A client never swaps, and one swap waits for the last to be whole.
 
 Each stage says which part of a swap runs it. Each part takes the list from its top:
 
 | Part | Runs |
 |------|------|
-| Swap frame | What the swap frame's own tick and draw read: the published set, the level's own sections (lights, volumes, movers, links), the player, the mod's own reactions (The hold, below), tick state, camera and sounds. Of the stages that spawn, load or bind placements, only the share in the arrival cells |
+| Swap frame | What the swap frame's own tick and draw read: the published set, the level's own sections (lights, volumes, movers, links), the player, the mod's own reactions (The hold, below), tick state, camera and sounds, and what the player carried over (`entity_model.md` §7e, What a swap keeps). Of the stages that spawn, load or bind placements, only the share in the arrival cells |
 | Stepper | The rest of those shares, then what grows with the level: navigation, map groups, the data script, spawners, traps, progress members, registration with peers |
 | Last frame | The level's name to peers, its reaction set composed over the mod's, the trigger, teleporter and seam bindings, the end of the hold, `levelLoad` and what follows it. A reaction, trigger or peer could notice any of them sooner |
 
@@ -345,6 +345,8 @@ Clear-on-unload contract:
 | The level's streaming state, SH, lightmap and probes, at the unload itself: no later frame clears it | The read issuer and decode pool; the streaming state of a load beside the level |
 | Active per-level reactions/crossings and accumulator bindings, level-local reaction/crossing definitions, UI registrations, and presentation cells | Mod-global reaction/crossing definitions and persisted-state save path |
 | Progress tracker, frame-end death-event carryover, active wieldable, camera pose | Rust-side primitive/classname registries |
+
+**One table.** Every item an unload clears is a row in `crates/postretro/src/startup/unload_table.rs`, beside when it clears and what a seam's swap does with it: keep, drop, or as behind a loading screen. The unload runs the table, so a clear outside it fails a test. The columns above are a summary. What a swap keeps is `entity_model.md` §7e.
 
 **Arrival harvest.** A load carrying a level seam reads each seam occupant's landmark-relative arrival before unload's first teardown step. It must run first: later steps reset the host's command queues, despawn pawns and reset the camera, which the arrival reads. Every unload first drops any unconsumed arrival. A backdrop's unload harvests none. A level request that ends camera-route playback is left undone, so it harvests none either (`rendering_pipeline.md` §12). The level-start save that follows reads seat 0's arrival for the seam checkpoint. An arrival belongs to its load: suspend and a failed, cancelled or superseded load clear it (`entity_model.md` §7e).
 

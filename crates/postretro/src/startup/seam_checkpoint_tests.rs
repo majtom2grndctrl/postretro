@@ -27,12 +27,12 @@ const SAVES: Option<SavesManifest> = Some(SavesManifest {
     run_slots: 2,
 });
 
-const INSIDE: Vec3 = Vec3::new(21.0, 1.2, 1.0);
+pub(super) const INSIDE: Vec3 = Vec3::new(21.0, 1.2, 1.0);
 const OUTSIDE: Vec3 = Vec3::new(-10.0, 1.2, -10.0);
 
 /// The pose the host saves crossing at `INSIDE` with the camera at yaw 0.4,
 /// pitch -0.2, through the source landmark at yaw 0.
-fn saved_pose() -> SeamPoseRecord {
+pub(super) fn saved_pose() -> SeamPoseRecord {
     SeamPoseRecord {
         offset: (INSIDE - SOURCE_LANDMARK).to_array(),
         view_yaw: 0.4,
@@ -72,7 +72,7 @@ fn verb(command: &str, index: usize, name: &str) -> SystemReactionCommand {
     }
 }
 
-fn checkpoint(app: &mut App, name: &str) {
+pub(super) fn checkpoint(app: &mut App, name: &str) {
     app.handle_save_verb(verb("checkpoint", 0, name));
 }
 
@@ -126,12 +126,12 @@ fn keyed_points(keys: &[Option<&str>]) -> Vec<MapEntity> {
     points
 }
 
-fn destination_world(points: &[MapEntity]) -> postretro_level_loader::LevelWorld {
+pub(super) fn destination_world(points: &[MapEntity]) -> postretro_level_loader::LevelWorld {
     seam_world(vec![destination_door()], points)
 }
 
 /// A run of Vex's started at the source and revealed there.
-fn run_in_source(dir: &Path) -> App {
+pub(super) fn run_in_source(dir: &Path) -> App {
     let mut app = frontend(dir);
     app.handle_save_verb(verb("newRun", 0, SOURCE));
     drain_and_install(&mut app, source_world());
@@ -153,11 +153,11 @@ fn run_file(dir: &Path) -> Option<LedgerDocument> {
     read_document(&SaveDir::new(dir, MOD_ID).run_path(0)).unwrap()
 }
 
-fn run_level(dir: &Path) -> LevelRecord {
+pub(super) fn run_level(dir: &Path) -> LevelRecord {
     run_file(dir).unwrap().level.unwrap()
 }
 
-fn seam_level(pose: Option<SeamPoseRecord>) -> LevelRecord {
+pub(super) fn seam_level(pose: Option<SeamPoseRecord>) -> LevelRecord {
     LevelRecord {
         catalog_id: DESTINATION.into(),
         checkpoint: Some(DOOR.into()),

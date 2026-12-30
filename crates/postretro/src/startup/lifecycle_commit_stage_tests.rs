@@ -41,6 +41,7 @@ const PINNED_STAGES: &str = "
     h model_bindings           model_bindings           frame+stepper
     h strike_timings           -                        frame+stepper
     h first_player_bind        -                        frame
+      carried_player           -                        frame
     h progress_membership      -                        stepper
     h progress_subscriptions   progress_membership      arming
       host_registration        host_registration        stepper
@@ -153,6 +154,13 @@ fn stages_run_after_what_they_read() {
             "first_player_bind",
             "respawn_placements",
             "seat 0's placement is taken",
+        ),
+        ("first_player_bind", "carried_player", "a pawn to carry to"),
+        ("carried_player", "seams", "the seams take the crossing"),
+        (
+            "seams",
+            "camera_pose",
+            "the eye travels on for one who arrived by the seam",
         ),
         ("model_bindings", "strike_timings", "clips time the strikes"),
         (

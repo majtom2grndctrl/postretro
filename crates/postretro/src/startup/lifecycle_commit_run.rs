@@ -332,7 +332,7 @@ impl App {
     /// A commit dropped part-way still holds its set unpublished, or its
     /// streaming load beside: release both. Once they are the level's, the
     /// level's own release already took them.
-    pub(super) fn release_committing_set(&mut self) {
+    pub(in crate::startup) fn release_committing_set(&mut self) {
         if let Some(set) = self.committing_set.take() {
             self.release_bundle_set(set);
         }

@@ -103,6 +103,11 @@ impl<K: Copy + Eq + Hash, C: KeyClamp> SettledClamp<K, C> {
         });
     }
 
+    /// [`KeyedClamp::rename`], between two frames.
+    pub(super) fn rename(&mut self, next: impl Fn(K) -> Option<K>) {
+        self.live.rename(next);
+    }
+
     /// `key`'s clamp, if the container holds one.
     #[cfg(test)]
     pub(super) fn clamp(&self, key: &K) -> Option<&C> {

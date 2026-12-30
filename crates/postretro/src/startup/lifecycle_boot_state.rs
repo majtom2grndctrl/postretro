@@ -73,7 +73,8 @@ impl App {
 
     /// A suspend leaves an installed level where it stands, to be replaced on
     /// resume. One part-way through its swap has no frame left to finish it:
-    /// it unloads as at a return to the frontend, which saves as one does.
+    /// it unloads as at a return to the frontend, which saves as one does, after
+    /// what its crossing still owes.
     pub(crate) fn unload_swap_under_way_for_suspend(&mut self) {
         if self.swap_under_way().is_none() {
             return;
@@ -142,6 +143,8 @@ impl App {
     /// ended stops it there.
     pub(crate) fn change_levels(&mut self) {
         let swap_under_way = self.swap_under_way();
+        // The last frame's, if it swapped levels: before a request can save again.
+        self.write_owed_save();
         self.drain_level_requests();
         #[cfg(feature = "dev-tools")]
         if self.playback_ended() {
@@ -412,6 +415,39 @@ impl App {
         load: &crate::startup::InFlightLevelLoad,
         seam: Option<&str>,
     ) {
+        let destination = load.entry.catalog_id.as_deref();
+        self.start_level_saving(
+            destination,
+            seam,
+            crate::session::saves::save_on_level_start,
+        );
+    }
+
+    /// As [`Self::save_on_level_start`], for a swap through `seam`. What is saved
+    /// is read now, before anything of the next level can change it. The files are
+    /// written at the next frame's start ([`Self::change_levels`]).
+    pub(super) fn owe_save_on_seam_swap(&mut self, destination: Option<&str>, seam: &str) {
+        let save = crate::session::saves::owe_save_on_level_start;
+        self.start_level_saving(destination, Some(seam), save);
+    }
+
+    /// The level start's save an earlier frame read, written now if it waits.
+    fn write_owed_save(&mut self) {
+        if let Some(session) = self.session.as_mut() {
+            crate::session::saves::write_owed_save(session);
+        }
+    }
+
+    fn start_level_saving(
+        &mut self,
+        destination: Option<&str>,
+        seam: Option<&str>,
+        save: fn(
+            &mut crate::session::Session,
+            Option<&str>,
+            Option<crate::session::saves::SeamLevelStart>,
+        ),
+    ) {
         if self.frontend_menu_is_present()
             || self.session_role() == crate::session::role_state::SessionRole::Client
         {
@@ -433,11 +469,7 @@ impl App {
                 ),
         });
         if let Some(session) = self.session.as_mut() {
-            crate::session::saves::save_on_level_start(
-                session,
-                load.entry.catalog_id.as_deref(),
-                seam,
-            );
+            save(session, destination, seam);
             // Each guest's loadout, harvested by the unload, returns to it.
             crate::session::store_saves::send_character_loadouts(session);
         }

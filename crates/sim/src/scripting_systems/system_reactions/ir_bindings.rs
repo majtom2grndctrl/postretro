@@ -89,13 +89,25 @@ impl SystemReactionIrBindings {
                 ReactionDescriptor::Primitive(primitive)
                     if primitive.primitive == "setState" && primitive.tag.is_none() =>
                 {
-                    self.bind_one(&reaction.name, &primitive.args, &scope, script_ctx);
+                    self.bind_one(
+                        data_registry,
+                        &reaction.name,
+                        &primitive.args,
+                        &scope,
+                        script_ctx,
+                    );
                 }
                 ReactionDescriptor::Sequence(steps) => {
                     for step in steps.iter().filter(|step| {
                         matches!(step.id, SequenceTarget::System) && step.primitive == "setState"
                     }) {
-                        self.bind_one(&reaction.name, &step.args, &scope, script_ctx);
+                        self.bind_one(
+                            data_registry,
+                            &reaction.name,
+                            &step.args,
+                            &scope,
+                            script_ctx,
+                        );
                     }
                 }
                 _ => {}
@@ -105,31 +117,35 @@ impl SystemReactionIrBindings {
 
     fn bind_one(
         &mut self,
+        data_registry: &DataRegistry,
         name: &str,
         raw_args: &serde_json::Value,
         scope: &DispatchScope,
         script_ctx: &ScriptCtx,
     ) {
-        let args: SetStateArgs = match serde_json::from_value(raw_args.clone()) {
-            Ok(args) => args,
-            Err(error) => {
-                log::warn!(
+        let args: SetStateArgs =
+            match serde_json::from_value(raw_args.clone()) {
+                Ok(args) => args,
+                Err(error) => {
+                    data_registry.report_fault(log::Level::Warn, format_args!(
                     "[Scripting] setState reaction `{}` has invalid args; not binding: {error}",
                     name
-                );
-                return;
-            }
-        };
+                ));
+                    return;
+                }
+            };
         let per_owner = script_ctx
             .slot_table
             .borrow()
             .get(&args.slot)
             .is_some_and(|record| record.schema.per_owner);
         if per_owner {
-            log::warn!(
-                "[Scripting] setState reaction `{}` rejects per-owner slot `{}`; not binding",
-                name,
-                args.slot
+            data_registry.report_fault(
+                log::Level::Warn,
+                format_args!(
+                    "[Scripting] setState reaction `{}` rejects per-owner slot `{}`; not binding",
+                    name, args.slot
+                ),
             );
             if is_ir_node(&args.value) {
                 self.bindings.push(SystemSetStateBinding {
@@ -169,10 +185,10 @@ impl SystemReactionIrBindings {
         let root = match ir_node_from_json(binding.value.clone(), "setState.value") {
             Ok(root) => root,
             Err(error) => {
-                log::warn!(
+                data_registry.report_fault(log::Level::Warn, format_args!(
                     "[Scripting] setState reaction `{}` has invalid runtime value; not binding: {error}",
                     name
-                );
+                ));
                 self.bindings.push(binding);
                 return;
             }
@@ -201,11 +217,11 @@ impl SystemReactionIrBindings {
             Err(error) => {
                 // `StoreScope::script` makes readonly, unknown, and
                 // non-projectable targets bind failures before any fire.
-                log::warn!(
+                data_registry.report_fault(log::Level::Warn, format_args!(
                     "[Scripting] setState reaction `{}` cannot bind runtime value for `{}`: {error}",
                     name,
                     binding.slot
-                );
+                ));
             }
         }
         self.bindings.push(binding);

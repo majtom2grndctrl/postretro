@@ -212,8 +212,8 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
     app("navigation", None, Level, Stepper, |app, state| {
         app.install_level_navigation(state.world());
     }),
-    app("presentation_resets", None, Level, Frame, |app, _| {
-        app.reset_level_presentation();
+    app("presentation_resets", None, Level, Frame, |app, state| {
+        app.clear_what_the_last_level_showed(state.installed.entry);
     }),
     app(
         "set_publish",
@@ -335,6 +335,15 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
     }),
     world("first_player_bind", None, Frame, |handles, state| {
         archetypes::bind_first_player(handles, state);
+    }),
+    // The weapons it holds are timed: what the player had under way goes on in
+    // them.
+    app("carried_player", None, World, Frame, |app, state| {
+        if state.installed.entry == LevelEntry::SeamSwap {
+            let carry = app.hand_over_swap_carry();
+            state.installed.eye_travel = carry.eye_travel;
+            state.installed.left_trees = carry.level_trees;
+        }
     }),
     world_units(
         "progress_membership",
@@ -473,7 +482,12 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         },
     ),
     app("seams", None, World, Frame, |app, state| {
-        state.installed.first_spawn = app.install_level_seams(state.installed.first_spawn);
+        let start = state.installed.first_spawn;
+        state.installed.first_spawn = app.install_level_seams(start);
+        // One who takes a start goes on from no seam.
+        if state.installed.first_spawn == start {
+            state.installed.eye_travel = Vec3::ZERO;
+        }
     }),
     app("spawn_pose_hints", None, World, Arming, |app, _| {
         app.send_install_spawn_pose_hints();
@@ -486,6 +500,7 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         |app, state| {
             app.install_level_camera_pose(state.installed.first_spawn);
             app.check_presented_pose(state.hold.as_ref().and_then(|hold| hold.pose));
+            app.keep_eye_travelling(state.installed.eye_travel);
         },
     ),
     app(

@@ -1288,6 +1288,15 @@ impl DataRegistry {
         self.awaits_level_set = false;
     }
 
+    /// Log what is wrong with a definition of the active set. Over the mod's set
+    /// alone it says nothing: that one composes again with the level's, and is
+    /// checked again then.
+    pub fn report_fault(&self, level: log::Level, fault: std::fmt::Arguments<'_>) {
+        if !self.awaits_level_set {
+            log::log!(level, "{fault}");
+        }
+    }
+
     /// Returns `true` only when every registry collection is empty. After level
     /// unload, engine-global definitions, `entities`, or `maps` may still be
     /// populated, so this returns `false` — production code should use

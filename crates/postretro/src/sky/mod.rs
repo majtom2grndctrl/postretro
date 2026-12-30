@@ -39,10 +39,11 @@ use crate::ghost_links::host_clock_offset;
 use crate::netcode::{NetEndpoint, sky_controls_from_wire};
 
 impl crate::App {
-    /// Before a level unloads: one left through a `seamless` seam for a loading
-    /// screen leaves its controls to its crossing, so the next level's sky goes
-    /// on from them. A classic seam's level leaves none.
-    pub(crate) fn leave_sky_controls_to_crossing(&mut self) {
+    /// Before a level unloads: one left through a `seamless` seam leaves its
+    /// controls to its crossing, so the next level's sky goes on from them. A
+    /// classic seam's level leaves none. `clock_back` is how far the script clock
+    /// falls on the way.
+    pub(crate) fn leave_sky_controls_to_crossing(&mut self, clock_back: f64) {
         let Some(crossing) = self.seam_crossing.as_mut() else {
             return;
         };
@@ -51,7 +52,7 @@ impl crate::App {
         if seam.is_some_and(|seam| seam.mode == SeamMode::Seamless) {
             crossing.sky = Some(LeftSky {
                 controls: std::mem::take(&mut self.presentation.sky_controls),
-                script_time: self.presentation.script_time,
+                clock_back,
             });
         }
     }

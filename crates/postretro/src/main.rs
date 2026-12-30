@@ -134,6 +134,7 @@ mod runtime_movers;
 mod runtime_seams;
 mod runtime_teleporters;
 mod scene_presentation;
+mod seam_carry;
 mod seam_crossing;
 mod seam_pools;
 mod seam_transition;

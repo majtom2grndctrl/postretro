@@ -14,6 +14,7 @@ use postretro_physics::movement::seam_arrival::{
 use postretro_sim::placement_occupancy::PlacementOccupancy;
 use postretro_sim::seam_stage::{SeamStage, pawn_capsule};
 
+use crate::seam_carry::SwapCarry;
 use crate::session::saves::ContinueSeamPose;
 use crate::sky::LeftSky;
 
@@ -27,6 +28,8 @@ pub(crate) struct SeamCrossing {
     pub(crate) arrivals: BTreeMap<Seat, LandmarkRelative>,
     /// The sky controls of the level left, where the next one goes on from them.
     pub(crate) sky: Option<LeftSky>,
+    /// What a swap keeps of its local player, which no other crossing does.
+    pub(crate) swap: SwapCarry,
 }
 
 impl SeamCrossing {
@@ -36,6 +39,7 @@ impl SeamCrossing {
             seam: seam.to_owned(),
             arrivals: BTreeMap::new(),
             sky: None,
+            swap: SwapCarry::default(),
         }
     }
 

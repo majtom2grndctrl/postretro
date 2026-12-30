@@ -14,7 +14,8 @@ mod tests;
 pub(crate) use boot::{BootInputs, load_save_slots};
 pub(crate) use rows::publish_save_rows;
 pub(crate) use save_points::{
-    SeamLevelStart, end_run_at_frontend, save_on_frontend_entry, save_on_level_start,
+    SeamLevelStart, end_run_at_frontend, owe_save_on_level_start, save_on_frontend_entry,
+    save_on_level_start, write_owed_save,
 };
 #[cfg(test)]
 pub(crate) use store::boot_restore_with;
@@ -66,6 +67,8 @@ pub(crate) struct SaveSlots {
     /// On a connected client, the loadout its host last returned: what its
     /// character saves carry. `None` keeps the loadout it joined with.
     client_loadout: Option<postretro_sim::scripting::save_files::LoadoutRecord>,
+    /// A level start's save not written yet. Every write here writes it first.
+    owed: Option<Box<save_points::LevelStartSave>>,
 }
 
 impl SaveSlots {
@@ -247,6 +250,7 @@ impl SaveSlots {
     /// Write the selected character's file. Refused, changing nothing, with
     /// no selected character or no save directory.
     pub(crate) fn save_selected_character(&mut self, record: SeatRecord) -> bool {
+        self.write_owed();
         let Some(index) = self.selected_character_index() else {
             return false;
         };
@@ -265,6 +269,7 @@ impl SaveSlots {
 
     /// Write the selected run's file.
     pub(crate) fn save_selected_run(&mut self, document: LedgerDocument) -> bool {
+        self.write_owed();
         let Some(index) = self.selected_run_index() else {
             return false;
         };
@@ -276,6 +281,7 @@ impl SaveSlots {
 
     /// Write the world file. An unreadable one is never replaced.
     pub(crate) fn save_world(&mut self, document: LedgerDocument) -> bool {
+        self.write_owed();
         let Some(path) = self.dir.as_ref().map(SaveDir::world_path) else {
             return false;
         };
@@ -343,6 +349,7 @@ impl SaveSlots {
         checkpoint: RunCheckpoint,
         live: LedgerDocument,
     ) -> bool {
+        self.write_owed();
         let Some(previous) = self.selected_run().cloned() else {
             return false;
         };
@@ -387,6 +394,7 @@ impl SaveSlots {
 }
 
 /// What a run write does to the run's checkpoint.
+#[derive(Debug)]
 pub(crate) enum RunCheckpoint {
     /// A level start clears the checkpoint, except Continue's own arrival,
     /// which keeps it.
@@ -412,12 +420,14 @@ pub(crate) struct ContinueSeamPose {
 impl SaveSlots {
     /// Select a character slot, or `None` for none, and store the selection.
     pub(crate) fn select_character(&mut self, index: Option<usize>) {
+        self.write_owed();
         self.selection.character = index.map_or(-1, |index| index as i32);
         self.store_selection();
     }
 
     /// Select a run slot, or `None` for none, and store the selection.
     pub(crate) fn select_run(&mut self, index: Option<usize>) {
+        self.write_owed();
         self.selection.run = index.map_or(-1, |index| index as i32);
         if index.is_none() {
             // No run is selected, so none is in play, also for a mod without
@@ -449,6 +459,7 @@ impl SaveSlots {
 
     /// Write a fresh character into an empty slot.
     pub(crate) fn create_character(&mut self, index: usize, name: String) -> bool {
+        self.write_owed();
         let Some(path) = self.dir.as_ref().map(|dir| dir.character_path(index)) else {
             return false;
         };
@@ -474,6 +485,7 @@ impl SaveSlots {
 
     /// Delete a character slot's file, readable or not.
     pub(crate) fn delete_character(&mut self, index: usize) -> bool {
+        self.write_owed();
         let Some(path) = self.dir.as_ref().map(|dir| dir.character_path(index)) else {
             return false;
         };
@@ -482,6 +494,7 @@ impl SaveSlots {
 
     /// Delete a run slot's file, readable or not.
     pub(crate) fn delete_run(&mut self, index: usize) -> bool {
+        self.write_owed();
         let Some(path) = self.dir.as_ref().map(|dir| dir.run_path(index)) else {
             return false;
         };
@@ -497,6 +510,7 @@ impl SaveSlots {
         catalog_id: &str,
         live: LedgerDocument,
     ) -> bool {
+        self.write_owed();
         let Some(path) = self.dir.as_ref().map(|dir| dir.run_path(index)) else {
             return false;
         };

@@ -8,8 +8,6 @@ use std::time::Duration;
 
 use postretro_entities::{ComponentKind, EntityId, EntityRegistry, Transform};
 use postretro_level_loader::LevelWorld;
-use postretro_scripting_core::state_crossings::CrossingDetector;
-use postretro_sim::player_events::PlayerEventTable;
 use postretro_visibility::VisibleCells;
 
 use super::lifecycle_commit_run::StageRun;
@@ -22,7 +20,6 @@ use crate::level_load::ArrivalCells;
 #[cfg(feature = "observe-live")]
 use crate::observability::LevelSwapDump;
 use crate::session::role_state::SessionRole;
-use crate::session::store_saves::send_character_loadouts;
 use crate::startup::commit_edge::LevelEntry;
 use crate::startup::level_loads::{LoadOrder, SetBuild};
 
@@ -42,12 +39,6 @@ pub(crate) struct LevelSwap {
     report: SwapReport,
     /// The cell each player stood in on the last frame that drew, or arrived in.
     stood_in: Vec<(EntityId, u32)>,
-}
-
-/// What reactions observed of the level a swap leaves.
-struct Observed {
-    crossings: CrossingDetector,
-    player_events: PlayerEventTable,
 }
 
 impl LevelSwap {
@@ -101,8 +92,9 @@ impl App {
     /// in the new level whole. Any later, what it holds of the level left behind
     /// (entity ids, visible cells) would be read against the new one.
     ///
-    /// Everything of the level left behind stops here. Its players arrive by the
-    /// seam, or at the new level's starts if they stood outside it.
+    /// What of the level left behind goes on is the unload table's to say. Its
+    /// players arrive by the seam, or at the new level's starts if they stood
+    /// outside it.
     ///
     /// False, changing nothing, unless a level runs whole, this machine places
     /// its players, and the held level's load has a window at `seam`: a warning
@@ -127,9 +119,7 @@ impl App {
 
         let aspect = self.camera.aspect();
         self.report_geometry_install();
-        let observed = self.take_what_reactions_observed();
         self.release_level(Some(seam), LevelEntry::SeamSwap);
-        self.keep_what_reactions_observed(observed);
         self.start_level_at_seam(seam);
         watch.end_work("unload");
         watch.begin_work();
@@ -190,28 +180,6 @@ impl App {
         cells.ok_or("the level beside has no window at it")
     }
 
-    /// What the active crossings and player events last saw. The unload forgets
-    /// it with the level's own; the mod's go on from it, so a condition met
-    /// before the swap fires nothing after it.
-    fn take_what_reactions_observed(&mut self) -> Observed {
-        Observed {
-            crossings: self
-                .session
-                .as_mut()
-                .map(|session| std::mem::take(&mut session.crossing_detector))
-                .unwrap_or_default(),
-            player_events: std::mem::take(&mut self.player_events),
-        }
-    }
-
-    /// For the stages that compose the mod's set to take over.
-    fn keep_what_reactions_observed(&mut self, observed: Observed) {
-        if let Some(session) = self.session.as_mut() {
-            session.crossing_detector = observed.crossings;
-        }
-        self.player_events = observed.player_events;
-    }
-
     /// Until the `level_let_go` stage nothing of the level acts but its players.
     fn hold_swapped_level(&mut self) {
         if let Some(session) = self.session.as_ref() {
@@ -230,13 +198,19 @@ impl App {
 
     /// The level left behind went, and every pawn's state with it. As at any
     /// level start through a seam, the level entered spawns at the seam's own
-    /// starts and each guest gets back what it carries. Made before the commit:
-    /// its spawns, respawns and hints all choose within that set.
+    /// starts, each guest gets back what it carries, and the save is of now. Made
+    /// before the commit: its spawns, respawns and hints all choose within that
+    /// set.
     fn start_level_at_seam(&mut self, seam: &str) {
-        if let Some(session) = self.session.as_mut() {
-            session.saves.set_seam_spawn_checkpoint(seam.to_string());
-            send_character_loadouts(session);
-        }
+        let load = self
+            .level_loads
+            .active()
+            .and_then(|active| match &active.order {
+                LoadOrder::Beside(load) => Some(load),
+                LoadOrder::LoadingScreen => None,
+            });
+        let destination = load.and_then(|load| load.entry.catalog_id.clone());
+        self.owe_save_on_seam_swap(destination.as_deref(), seam);
     }
 
     /// `cells`, and what the first player sees where they arrive, unless that is

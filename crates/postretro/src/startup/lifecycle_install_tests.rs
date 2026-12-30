@@ -1300,6 +1300,7 @@ fn streamed_sh_install_error_rejects_the_load_instead_of_panicking() {
 
 #[test]
 fn level_install_returns_the_first_person_weapon_to_rest() {
+    use crate::startup::commit_edge::LevelEntry;
     use crate::viewmodel::motion::layer::ViewmodelMotion;
     use crate::viewmodel::motion::{FrameClock, FrameInputs};
     use postretro_entities::components::inventory::Inventory;
@@ -1335,7 +1336,10 @@ fn level_install_returns_the_first_person_weapon_to_rest() {
     );
     assert!(app.presentation.viewmodel_motion.lowered_weight() > 0.3);
 
-    app.install_level_identity(&level_world("maps/next.prl", 1));
+    let under_way = app.presentation.viewmodel_motion;
+    app.clear_what_the_last_level_showed(LevelEntry::SeamSwap);
+    assert_eq!(app.presentation.viewmodel_motion, under_way);
+    app.clear_what_the_last_level_showed(LevelEntry::LoadingScreen);
     assert_eq!(
         app.presentation.viewmodel_motion,
         ViewmodelMotion::default()

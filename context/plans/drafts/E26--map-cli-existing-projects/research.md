@@ -95,4 +95,8 @@ adopt gate maps/                                            # one verb for all: 
 
 **Branches.** Ids that differ, as a hash of the map and the run, cure the silent merge alone. Git still conflicts at the file's end; `group#12` becomes `group#48213`; and TrenchBroom's own groups still count from the highest. A verb that repairs a shared id after the merge cannot know whose members are whose.
 
+**The base git makes.** Two branches that merged each other have more than one common version, and git merges those to make a base. One driver for both jobs refuses, and git takes the file it left. `recursive binary` takes an older version and skips the driver. A driver that never refuses, and settles a conflict by the base, came out right after a conflict settled two ways and after an undo. Tried with a stand-in that merges by key.
+
+**A group moved on one side and added to on the other.** A refusal is safer, and stops one `update-prefabs` over a project wherever a branch moved a room. A whole move is known by its motion, which places the added part too.
+
 **What merge works on.** Loose objects throughout is simpler, and wrong for instances: `place` gives each a link of its own, so no linked-copy test catches a brush left behind, and two branches that update to different versions conflict on every group name. Replaying `diff` as operations on the edit path would inherit the lock and link tests, but has the same fault, and an operation has no place for "taken from the other side".

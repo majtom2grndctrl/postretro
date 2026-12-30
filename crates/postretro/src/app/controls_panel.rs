@@ -93,8 +93,8 @@ fn class_from_key(key: &str) -> Option<DeviceClass> {
 
 fn class_label(class: DeviceClass) -> &'static str {
     match class {
-        DeviceClass::KeyboardMouse => "KEYBOARD AND MOUSE",
-        DeviceClass::Gamepad => "GAMEPAD",
+        DeviceClass::KeyboardMouse => "Keyboard and mouse",
+        DeviceClass::Gamepad => "Gamepad",
     }
 }
 
@@ -104,7 +104,13 @@ pub(crate) fn command_label(author: &AuthorLayer, command: Command) -> String {
         .presentation
         .get(&command)
         .and_then(|p| p.label.clone())
-        .unwrap_or_else(|| command.id().replace('_', " ").to_uppercase())
+        .unwrap_or_else(|| {
+            let mut label = command.id().replace('_', " ");
+            if let Some(initial) = label.get_mut(..1) {
+                initial.make_ascii_uppercase();
+            }
+            label
+        })
 }
 
 fn command_category(author: &AuthorLayer, command: Command) -> String {
@@ -113,8 +119,8 @@ fn command_category(author: &AuthorLayer, command: Command) -> String {
         .get(&command)
         .and_then(|p| p.category.clone())
         .unwrap_or_else(|| match command.context() {
-            CommandContext::Gameplay => "GAMEPLAY".to_string(),
-            CommandContext::Ui => "MENUS".to_string(),
+            CommandContext::Gameplay => "Gameplay".to_string(),
+            CommandContext::Ui => "Menus".to_string(),
         })
 }
 
@@ -272,7 +278,7 @@ const DEVICE_CAPTION_ID: &str = "controlsDevice";
 /// carries the flag.
 const DISPLACED_NOTE_ID: &str = "controlsDisplacedNote";
 
-/// Columns of the row grid besides the slots: the command's label and RESET.
+/// Columns of the row grid besides the slots: the command's label and Reset.
 const LABEL_AND_RESET_COLS: usize = 2;
 
 /// The slots each class shows on every row: the most any row binds, and at
@@ -291,14 +297,14 @@ fn slot_counts(rows: &[ControlsRow]) -> [usize; 2] {
 /// other one.
 fn device_caption(class: DeviceClass) -> String {
     let other = match class {
-        DeviceClass::KeyboardMouse => "A GAMEPAD TO SEE ITS",
-        DeviceClass::Gamepad => "THE KEYBOARD OR MOUSE TO SEE THEIR",
+        DeviceClass::KeyboardMouse => "a gamepad to see its",
+        DeviceClass::Gamepad => "the keyboard or mouse to see their",
     };
-    format!("{} \u{b7} USE {other} BINDINGS", class_label(class))
+    format!("{} \u{b7} Use {other} bindings", class_label(class))
 }
 
 /// The grid cells for the rows: a heading row per category, then one row per
-/// command — its label, one button per slot on `class`, and RESET. The other
+/// command — its label, one button per slot on `class`, and Reset. The other
 /// class's slots show once the player uses that device.
 fn row_cells(rows: &[ControlsRow], class: DeviceClass) -> Vec<Value> {
     let slots = slot_counts(rows)[class_index(class)];
@@ -338,7 +344,7 @@ fn row_cells(rows: &[ControlsRow], class: DeviceClass) -> Vec<Value> {
         }
         cells.push(button(
             &reset_id(row.command),
-            "RESET",
+            "Reset",
             &format!(
                 "{}reset.{}",
                 postretro_ui::actions::CONTROLS_ACTION_PREFIX,
@@ -409,10 +415,10 @@ pub(crate) fn build_capture_prompt(
     current: Option<PhysicalInput>,
 ) -> AnchoredTree {
     let mut children = vec![
-        text(&format!("PRESS AN INPUT FOR {label}"), TITLE_SIZE),
+        text(&format!("Press an input for {label}"), TITLE_SIZE),
         text(
             &format!(
-                "{} SLOT {}",
+                "{} slot {}",
                 class_label(target.class),
                 target.slot.saturating_add(1)
             ),
@@ -421,15 +427,15 @@ pub(crate) fn build_capture_prompt(
     ];
     children.push(text(
         &match current {
-            Some(input) => format!("PRESS {} AGAIN TO KEEP IT", input_label(input)),
-            None => "RESET RETURNS THIS COMMAND TO ITS DEFAULTS".to_string(),
+            Some(input) => format!("Press {} again to keep it", input_label(input)),
+            None => "Reset returns this command to its defaults".to_string(),
         },
         DETAIL_SIZE,
     ));
     children.push(text(
         match target.class {
-            DeviceClass::Gamepad => "PRESS ANY KEY TO CANCEL",
-            DeviceClass::KeyboardMouse => "PRESS A GAMEPAD BUTTON TO CANCEL",
+            DeviceClass::Gamepad => "Press any key to cancel",
+            DeviceClass::KeyboardMouse => "Press a gamepad button to cancel",
         },
         DETAIL_SIZE,
     ));
@@ -453,18 +459,18 @@ fn dialog(lines: &[String], buttons: Vec<Value>, initial_focus: &str) -> Anchore
 pub(crate) fn build_conflict_dialog(input: PhysicalInput, holders: &[String]) -> AnchoredTree {
     dialog(
         &[
-            format!("{} ALSO DRIVES {}", input_label(input), holders.join(", ")),
-            "REPLACE TAKES IT FROM THEM".to_string(),
+            format!("{} also drives {}", input_label(input), holders.join(", ")),
+            "Replace takes it from them".to_string(),
         ],
         vec![
             button(
                 "ctl_keep",
-                "KEEP CURRENT",
+                "Keep current",
                 &format!("{}keep", postretro_ui::actions::CONTROLS_ACTION_PREFIX),
             ),
             button(
                 "ctl_replace",
-                "REPLACE",
+                "Replace",
                 &format!("{}replace", postretro_ui::actions::CONTROLS_ACTION_PREFIX),
             ),
         ],
@@ -476,8 +482,11 @@ pub(crate) fn build_conflict_dialog(input: PhysicalInput, holders: &[String]) ->
 pub(crate) fn build_refusal_dialog(unbound: &str, class: DeviceClass) -> AnchoredTree {
     dialog(
         &[
-            format!("{unbound} WOULD HAVE NO {} BINDING", class_label(class)),
-            "CONFIRM, CANCEL AND MENU ALWAYS KEEP ONE".to_string(),
+            format!(
+                "{unbound} would have no {} binding",
+                class_label(class).to_ascii_lowercase()
+            ),
+            "Confirm, Cancel and Menu always keep one".to_string(),
         ],
         vec![button(
             "ctl_ok",

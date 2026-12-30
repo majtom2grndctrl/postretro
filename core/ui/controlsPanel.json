@@ -20,7 +20,7 @@
     "children": [
       {
         "kind": "text",
-        "content": "CONTROLS",
+        "content": "Controls",
         "fontSize": 24,
         "color": "ok",
         "font": "mono"
@@ -28,7 +28,7 @@
       {
         "kind": "text",
         "id": "controlsDevice",
-        "content": "KEYBOARD AND MOUSE",
+        "content": "Keyboard and mouse",
         "fontSize": 14,
         "color": "ok",
         "font": "mono"
@@ -51,7 +51,7 @@
       {
         "kind": "text",
         "id": "controlsDisplacedNote",
-        "content": "! ANOTHER BINDING TOOK AN INPUT FROM THIS COMMAND",
+        "content": "! Another binding took an input from this command",
         "fontSize": 14,
         "color": "ok",
         "font": "mono"
@@ -65,13 +65,13 @@
           {
             "kind": "button",
             "id": "ctl_resetAll",
-            "label": "RESET ALL",
+            "label": "Reset all",
             "onPress": "ui.controls.resetAll"
           },
           {
             "kind": "button",
             "id": "ctl_back",
-            "label": "BACK",
+            "label": "Back",
             "onPress": "ui.closeDialog"
           }
         ]

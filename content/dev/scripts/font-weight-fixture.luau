@@ -13,7 +13,7 @@ local theme = UI.defineTheme({
   },
   font = {
     primary = "Inter",
-    mono = "JetBrains Mono",
+    mono = "Space Grotesk",
     sign = "Chakra",
     uprightSign = "Chakra Upright",
     plainSign = "Chakra Plain",

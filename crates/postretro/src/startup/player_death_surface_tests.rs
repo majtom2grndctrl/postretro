@@ -335,11 +335,11 @@ fn player_death_dev_registration_and_hud_consume_the_authored_policy() {
     // AC11: "Reviving" on the helper's progress, "Being revived" on the target's;
     // each label and bar shows only while its progress is above 0.
     for (tree, slot, label) in [
-        ("hud.reviving", "player.assistProgress", "REVIVING"),
+        ("hud.reviving", "player.assistProgress", "Reviving"),
         (
             "hud.beingRevived",
             "player.assistReceivedProgress",
-            "BEING REVIVED",
+            "Being revived",
         ),
     ] {
         let registered = manifest

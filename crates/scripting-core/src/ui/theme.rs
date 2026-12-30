@@ -59,8 +59,8 @@ impl UiTheme {
     /// (cyan accent, dark panel surface).
     ///
     /// The `primary`/`mono` font entries name plain font-family strings. `"Inter"`
-    /// matches `text::UI_FONT_FAMILY` and `"JetBrains Mono"` matches
-    /// `text::UI_MONO_FONT_FAMILY` — both embedded faces are registered together
+    /// matches `text::UI_FONT_FAMILY` and `"Space Grotesk"` matches
+    /// `text::UI_MONO_FONT_FAMILY` — both default faces are registered together
     /// in `build_font_system`.
     pub fn engine_default() -> Self {
         let colors = HashMap::from([
@@ -79,7 +79,7 @@ impl UiTheme {
 
         let fonts = HashMap::from([
             ("primary".to_string(), "Inter".to_string()),
-            ("mono".to_string(), "JetBrains Mono".to_string()),
+            ("mono".to_string(), "Space Grotesk".to_string()),
         ]);
 
         let font_weights = HashMap::from([
@@ -244,10 +244,10 @@ mod tests {
 
     #[test]
     fn default_font_tokens_name_the_coordinated_families() {
-        // The embedded Inter and JetBrains Mono faces register these exact family names; the contract pins them.
+        // The default tokens resolve to these embedded family names.
         let theme = UiTheme::engine_default();
         assert_eq!(theme.font("primary"), Some("Inter"));
-        assert_eq!(theme.font("mono"), Some("JetBrains Mono"));
+        assert_eq!(theme.font("mono"), Some("Space Grotesk"));
     }
 
     #[test]

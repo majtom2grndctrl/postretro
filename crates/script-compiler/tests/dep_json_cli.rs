@@ -96,7 +96,7 @@ function buildHud() {
         warning: [0.95, 0.62, 0.12, 1.0],
         ok: [0.12, 0.72, 0.40, 1.0],
       },
-      fonts: { mono: "JetBrains Mono" },
+      fonts: { mono: "Space Grotesk" },
       spacing: {},
     },
   };

@@ -58,7 +58,7 @@ function loadingTree(name: string, background?: string) {
         ...(background ? { background: { image: background } } : {}),
       },
       VStack({ gap: 10, padding: PANEL_PADDING, width: PANEL_WIDTH, fill: COLOR_SCRIM }, [
-        Text({ content: "LOADING", fontSize: 14, color: COLOR_NEON, font: font.mono }),
+        Text({ content: "Loading", fontSize: 14, color: COLOR_NEON, font: font.mono }),
         Text({ content: "", fontSize: 28, color: color.hud.text, font: font.mono, bind: loading.levelName }),
       ]),
     ),

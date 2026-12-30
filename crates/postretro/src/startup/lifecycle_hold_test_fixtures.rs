@@ -310,11 +310,14 @@ impl Hold {
         self.heard.take()
     }
 
-    /// The stepper's last frame, with `ticks`: all that is left of the commit.
+    /// What is left of the commit: a frame of no tick for all but the last
+    /// part, then the stepper's last frame, with `ticks`.
     pub(super) fn finish(&mut self, ticks: u32) -> Vec<String> {
         assert!(self.held());
         self.unit_cost.set(Duration::ZERO);
-        let heard = self.play(ticks);
+        let mut heard = self.play(0);
+        assert!(self.held(), "the last part has a frame of its own");
+        heard.extend(self.play(ticks));
         assert!(self.app.swap_under_way().is_none());
         assert!(!self.held());
         heard

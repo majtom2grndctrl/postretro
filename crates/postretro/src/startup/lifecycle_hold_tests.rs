@@ -112,9 +112,9 @@ fn nothing_of_a_level_acts_until_the_tick_after_its_level_load() {
     }
 }
 
-// A level small enough to finish on the frame after the swap frame.
+// A level small enough to need one stepper frame before its last.
 #[test]
-fn a_level_whole_on_the_next_frame_acts_on_that_frames_ticks() {
+fn a_level_acts_on_the_ticks_of_its_last_frame() {
     let mut hold = Hold::before(announcing_level(), ModSet::default());
     assert!(hold.swap(3).is_empty());
     assert_eq!(hold.finish(1), ["levelLoad", "stepped", "arrived"]);

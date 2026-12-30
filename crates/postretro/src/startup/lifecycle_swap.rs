@@ -51,17 +51,21 @@ struct Observed {
 impl LevelSwap {
     /// One frame's commit work. True once every stage ran.
     ///
-    /// The part that arms the level runs whole, on a frame that has time left
-    /// when it comes up.
+    /// The part that arms the level runs whole, on a frame that did no other
+    /// commit work: that frame also runs the level's first full tick, which
+    /// wakes everyone the level placed.
     fn step(&mut self, app: &mut App) -> bool {
         self.run.watch().begin_frame();
+        let mut worked = false;
         loop {
             match self.run.upcoming_part() {
                 None => return true,
                 Some(_) if self.run.watch().spent() >= STEPPER_CPU_CAP => return false,
+                Some(SwapPart::Arming) if worked => return false,
                 Some(SwapPart::Arming) => self.arm(app),
                 Some(SwapPart::Frame | SwapPart::Stepper) => {
                     self.run.run_unit(app);
+                    worked = true;
                 }
             }
         }

@@ -132,9 +132,11 @@ fn a_swap_checks_no_bundle() {
 }
 
 // The swap frame runs its own share, the unload first and the submit last, and
-// none of the stepper's however little it took. The next may run all the rest.
+// none of the stepper's however little it took. The next may run all the rest but
+// the part that arms the level. That frame's tick is the crowd's first, so no
+// other commit work shares it (H26: 21 ms on entering a horde).
 #[test]
-fn the_frame_after_the_swap_may_run_the_whole_rest() {
+fn the_part_that_arms_the_level_has_a_frame_of_its_own() {
     let mut app = crowd_app();
     let ran = pace(&mut app, |_| NO_TIME);
     let before_drain = app.swap_under_way();
@@ -147,10 +149,9 @@ fn the_frame_after_the_swap_may_run_the_whole_rest() {
     assert_eq!(swap_frame, expected);
 
     let frames = step_to_the_end(&mut app, &ran);
-    assert_eq!(frames.len(), 1);
-    let mut expected = stages_of(SwapPart::Stepper);
-    expected.extend(stages_of(SwapPart::Arming));
-    assert_eq!(stages(&frames[0]), expected);
+    assert_eq!(frames.len(), 2);
+    assert_eq!(stages(&frames[0]), stages_of(SwapPart::Stepper));
+    assert_eq!(stages(&frames[1]), stages_of(SwapPart::Arming));
 }
 
 // A frame starts no unit past the cap, so it overruns by one at most.
@@ -162,15 +163,15 @@ fn a_stepper_frame_runs_one_unit_past_its_cap_at_most() {
         assert!(app.swap_through_seam(DOOR));
         let frames = step_to_the_end(&mut app, &ran);
         let (last, stepped) = frames.split_last().unwrap();
-        assert!(stepped.len() > 1, "{cost:?}");
-        let arming = stages_of(SwapPart::Arming);
-        for frame in stepped {
+        let (left_over, full) = stepped.split_last().unwrap();
+        assert!(!full.is_empty(), "{cost:?}");
+        for frame in full {
             assert_eq!(frame.len(), units, "{cost:?}: {frame:?}");
-            assert!(!frame.iter().any(|stage| arming.contains(stage)));
         }
+        assert!((1..=units).contains(&left_over.len()), "{cost:?}");
         // The arming part is one frame's, however long it takes.
         assert!(last.len() as u32 * cost > STEPPER_CPU_CAP);
-        assert!(last.ends_with(&arming), "{cost:?}: {last:?}");
+        assert_eq!(*last, stages_of(SwapPart::Arming), "{cost:?}");
         assert_eq!(ended_swap(&app).stepper_frames, frames.len());
     }
 }
@@ -346,14 +347,14 @@ fn a_swap_logs_one_line_and_emits_one_event_as_its_commit_ends() {
     assert!(app.swap_through_seam(DOOR));
     log.assert_not_logged(log::Level::Info, SWAP_LINE);
     let frames = step_to_the_end(&mut app, &ran);
-    assert_eq!(frames.len(), 2, "the data script ends the first");
+    assert_eq!(frames.len(), 3, "the data script ends the first");
 
     let generation = ended_swap(&app).generation;
     log.assert_logged_once(
         log::Level::Info,
         &format!(
             "[Swap] `{SOURCE}` to `{DESTINATION}` through seam `{DOOR}`, load {generation}: \
-             swap_frame=2.0ms, stepper_frames=2, slowest_frame=6.0ms, \
+             swap_frame=2.0ms, stepper_frames=3, slowest_frame=6.0ms, \
              slowest_stage=data_script=6.0ms, late_spawns=0, incomplete_entries=0; \
              stages: data_script=6.0ms, level_load=5.0ms"
         ),
@@ -377,7 +378,7 @@ fn a_swap_logs_one_line_and_emits_one_event_as_its_commit_ends() {
     assert_eq!(payload["swap_frame_ms"], 2.0);
     assert_eq!(payload["swap_frame"][0]["name"], "unload");
     assert_eq!(payload["swap_frame"][0]["ms"], 2.0);
-    assert_eq!(payload["stepper_frames"], 2);
+    assert_eq!(payload["stepper_frames"], 3);
     assert_eq!(payload["slowest_frame_ms"], 6.0);
     assert_eq!(payload["slowest_stage"]["name"], "data_script");
     assert_eq!(payload["late_spawns"], 0);

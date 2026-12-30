@@ -297,8 +297,10 @@ fn a_boundary_drains_then_swaps_and_steps_on_the_next() {
     assert_eq!(seam.runs(), DESTINATION);
     assert!(seam.app.swap_under_way().is_some());
     seam.boundary();
+    assert!(seam.app.swap_under_way().is_some());
+    seam.boundary();
     assert_eq!(seam.app.swap_under_way(), None);
-    assert_eq!(ended_swap(&seam.app).stepper_frames, 1);
+    assert_eq!(ended_swap(&seam.app).stepper_frames, 2);
 }
 
 #[test]

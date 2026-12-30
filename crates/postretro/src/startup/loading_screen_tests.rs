@@ -881,7 +881,9 @@ fn every_loading_screen_end_path_goes_through_the_releasing_end() {
     }
     // A load that replaces one still showing releases it before choosing.
     let begin = body(include_str!("loading_screen.rs"), "begin_loading_screen");
-    assert!(begin.contains("self.end_active_load();"));
+    assert!(begin.contains("self.show_loading_screen("));
+    let show = body(include_str!("loading_screen.rs"), "show_loading_screen");
+    assert!(show.contains("self.end_active_load();"));
     let end = body(include_str!("loading_screen.rs"), "end_loading_screen");
     assert!(end.contains("self.end_active_load()"));
 }

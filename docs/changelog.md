@@ -24,7 +24,8 @@ someone holding the previous version's bundle takes.
   in an airlock with both doors shut, or in the middle of a hallway with two
   bends. Until then the players wait in the seam, free to move. If the next map
   cannot be ready within ten seconds of waiting they cross behind a loading
-  screen, and a co-op client always does for now. See "Seamless seams" in
+  screen, which waits only for what is left to load. A co-op client always
+  crosses behind one for now. See "Seamless seams" in
   `docs/level-seams.md`.
 - **A seamless seam tells your script about its wait.** Bind `waiting`, `ready`
   and `cancelled` with `s.on(...)`, or name a reaction in the brush keys

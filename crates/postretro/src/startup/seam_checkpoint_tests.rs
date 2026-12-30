@@ -456,6 +456,27 @@ fn a_swap_starts_and_respawns_players_at_the_seams_own_set() {
     capture.assert_not_logged(log::Level::Warn, "names no player_spawn");
 }
 
+#[test]
+fn a_crossing_that_goes_on_with_the_load_ahead_of_it_saves_its_pose() {
+    use crate::startup::level_loads::SetBuild;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = run_in_source(dir.path());
+    let host = local_pawn(&app);
+    place(&app, host, INSIDE, 0.0, Vec3::ZERO);
+    (app.camera.yaw, app.camera.pitch) = (0.4, -0.2);
+    assert!(app.begin_level_load_beside(load_entry(DESTINATION), SetBuild::AtOnce));
+    let held = app.level_loads.active().map(|load| load.generation);
+    app.enqueue_level_request(LevelRequest::Seam {
+        catalog_id: DESTINATION.into(),
+        seam: DOOR.into(),
+        held,
+    });
+    app.drain_level_requests();
+    let load = app.level_loads.active().expect("it goes on");
+    assert_eq!(Some(load.generation), held);
+    assert_eq!(run_level(dir.path()), seam_level(Some(saved_pose())));
+}
+
 // P25: a crossing outside a run, and one whose store cannot save, still makes
 // the seam's set the active set, silently when none is keyed, and writes no
 // run file.

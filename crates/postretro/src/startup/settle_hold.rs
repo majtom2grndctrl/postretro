@@ -41,6 +41,11 @@ impl SettleHold {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn started(&self) -> Instant {
+        self.started
+    }
+
     pub(crate) fn release(&self) -> Option<SettleRelease> {
         self.release
     }

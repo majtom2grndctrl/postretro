@@ -176,11 +176,22 @@ impl App {
         entry: &LevelLoadEntry,
     ) -> Arc<LevelLoadProgress> {
         let progress = Arc::new(LevelLoadProgress::new());
+        self.show_loading_screen(entry, Arc::clone(&progress));
+        progress
+    }
+
+    /// [`Self::begin_loading_screen`] for a load already under way, whose
+    /// counter is `progress`: the bar starts from what it has done.
+    pub(crate) fn show_loading_screen(
+        &mut self,
+        entry: &LevelLoadEntry,
+        progress: Arc<LevelLoadProgress>,
+    ) {
         // A load replacing one still showing releases that load's images.
         self.end_active_load();
         let renderer = self.renderer.as_ref();
         let Some(session) = self.session.as_mut() else {
-            return progress;
+            return;
         };
         let modal_stack = &session.modal_stack;
         let state = &mut session.loading_screen;
@@ -226,7 +237,7 @@ impl App {
         }
         state.active = Some(ActiveLoad {
             tree,
-            progress: progress.clone(),
+            progress,
             shown: 0.0,
             ui_time: 0.0,
             images,
@@ -234,7 +245,6 @@ impl App {
         let ctx = session.scripting.script_ctx.clone();
         write_loading_slot(&ctx, LEVEL_NAME_SLOT, SlotValue::String(entry.name.clone()));
         write_loading_slot(&ctx, PROGRESS_SLOT, SlotValue::Number(0.0));
-        progress
     }
 
     /// End the loading screen — commit, failure, abandon, relevel or suspend:

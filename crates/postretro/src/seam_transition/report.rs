@@ -1,6 +1,6 @@
 //! What a crossing says of itself before its swap: a line and an event as the
-//! load ahead starts, gets ready and ends, and as a wait opens, is held by
-//! something else and ends.
+//! load ahead starts, gets ready and ends, as a wait opens, is held by something
+//! else and ends, and as a seam falls back to a loading screen.
 //! See: context/lib/entity_model.md §7e · context/lib/development_guide.md §6.5
 
 use std::fmt;
@@ -91,6 +91,7 @@ impl<'a> PrefetchEnd<'a> {
             Self::TierRestart => ("restarted", "shadow_tier"),
             Self::NoEntryWindow => ("failed", "no_entry_window"),
             Self::Failed(reason) => ("failed", reason),
+            Self::Converted => ("converted", "loading_screen"),
             Self::Swapped => return None,
         })
     }
@@ -157,6 +158,24 @@ impl CrossingNames {
         described.join("; ")
     }
 
+    /// A crossing behind a loading screen, for `reason`, with the load
+    /// `generation`.
+    pub(super) fn tell_fallback(
+        &self,
+        generation: Option<u64>,
+        reason: &'static str,
+        holders: &Holders,
+    ) {
+        postretro_telemetry::emit_with(Kind::TransitionFallback, || TransitionFallbackEvent {
+            seam: &self.seam,
+            from: &self.from,
+            to: &self.to,
+            generation,
+            reason,
+            holders: holders.iter().map(|&holder| self.report(holder)).collect(),
+        });
+    }
+
     fn report(&self, holder: Holder) -> HolderReport<'_> {
         let bare = |holder| HolderReport {
             holder,
@@ -177,6 +196,20 @@ impl CrossingNames {
             },
         }
     }
+}
+
+/// `transition_fallback`: a seamless seam crosses behind a loading screen. The
+/// envelope names the running level.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct TransitionFallbackEvent<'a> {
+    seam: &'a str,
+    from: &'a str,
+    to: &'a str,
+    /// The load ahead of the seam, which goes on. `None` loads the level afresh.
+    generation: Option<u64>,
+    reason: &'static str,
+    /// Every one there was at the evaluation that gave the wait up.
+    holders: Vec<HolderReport<'a>>,
 }
 
 /// How a wait's event came to be written.

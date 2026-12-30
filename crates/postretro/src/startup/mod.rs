@@ -190,8 +190,8 @@ pub(crate) enum LevelRequest {
     Seam {
         catalog_id: String,
         seam: String,
-        /// The load ahead of the seam the change should go on with. `None` loads
-        /// the level afresh.
+        /// The load ahead of the seam the change goes on with. `None`, or one
+        /// that has ended by the drain, loads the level afresh.
         held: Option<u64>,
     },
     #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]

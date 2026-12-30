@@ -152,7 +152,10 @@ impl App {
             }
         }
         match self.next_loading_step() {
-            LoadingStep::Paint => LoadingFrame::Paint,
+            LoadingStep::Paint => {
+                self.step_loading_pools();
+                LoadingFrame::Paint
+            }
             LoadingStep::Hold if commits => {
                 self.commit_settled_load();
                 LoadingFrame::Committed

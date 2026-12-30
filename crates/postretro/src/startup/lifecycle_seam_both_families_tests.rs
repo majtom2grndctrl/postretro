@@ -11,6 +11,8 @@ use crate::render::LightmapPoolResize;
 use crate::session::level_streaming::settle::ResourceSettle;
 use crate::streaming::request::StreamResource;
 
+#[path = "lifecycle_seam_fallback_tests.rs"]
+mod fallback;
 #[path = "lifecycle_seam_level_test_fixture.rs"]
 mod level;
 #[path = "lifecycle_seam_prefetch_tests.rs"]

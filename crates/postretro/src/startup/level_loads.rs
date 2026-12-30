@@ -35,7 +35,9 @@ use crate::startup::settle_hold::SettleHold;
 /// loading-screen order holds its bundle until it settles and commits it on the
 /// next redraw. A load beside a running level ([`LoadOrder::Beside`]) shares
 /// every step above, but its Running frames poll it, it stays Ready until its
-/// caller commits it, and a failure leaves the running level Running.
+/// caller commits it, and a failure leaves the running level Running. It may go
+/// over to the loading-screen order once, in any phase
+/// ([`LevelLoads::convert_to_loading_screen`]).
 #[derive(Default)]
 pub(crate) struct LevelLoads {
     /// The last generation handed out; each load takes the next.
@@ -245,6 +247,23 @@ impl LevelLoads {
         self.active.as_mut()
     }
 
+    /// The load beside the running level goes on in the loading-screen order,
+    /// its generation and phase as they stand. What its commit installs, for the
+    /// caller, which has unloaded that level; `None` with no such load.
+    ///
+    /// A load dispatched through a seam keeps the pools its window sized, and
+    /// goes on waiting for the fit guard if it has yet to make them.
+    pub(crate) fn convert_to_loading_screen(&mut self) -> Option<Box<InFlightLevelLoad>> {
+        let active = self.active.as_mut()?;
+        match std::mem::replace(&mut active.order, LoadOrder::LoadingScreen) {
+            LoadOrder::Beside(load) => {
+                active.set_build = SetBuild::AtOnce;
+                Some(load)
+            }
+            LoadOrder::LoadingScreen => None,
+        }
+    }
+
     /// End the active load's tenure here; the caller retires its stages.
     pub(crate) fn take_active(&mut self) -> Option<ActiveLevelLoad> {
         self.active.take()
@@ -271,6 +290,12 @@ impl LevelLoads {
     /// The active load runs beside a running level.
     pub(crate) fn beside_active(&self) -> bool {
         self.active.as_ref().is_some_and(ActiveLevelLoad::is_beside)
+    }
+
+    /// The active load is that of `generation`, beside a running level.
+    pub(crate) fn runs_beside(&self, generation: u64) -> bool {
+        let active = self.active.as_ref().filter(|active| active.is_beside());
+        active.is_some_and(|active| active.generation == generation)
     }
 
     /// The checked bundle and all it settles under, once ready.

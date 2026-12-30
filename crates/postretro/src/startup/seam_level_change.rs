@@ -58,7 +58,7 @@ impl App {
             .into_iter()
             .find(|&index| self.seam_leads_somewhere(index));
         if let Some(index) = picked {
-            self.request_seam_change(index);
+            self.request_seam_change(index, None);
         }
     }
 
@@ -79,16 +79,17 @@ impl App {
         known
     }
 
-    /// Ask for the level past seam `index` behind a loading screen. Unlike
+    /// Ask for the level past seam `index` behind a loading screen, going on with
+    /// the load ahead of it of generation `held` if there is one. Unlike
     /// `loadLevel`, a seam clears no pushed tree.
-    pub(crate) fn request_seam_change(&mut self, index: u16) {
+    pub(crate) fn request_seam_change(&mut self, index: u16, held: Option<u64>) {
         let Some(record) = self.seam_stage.record(index) else {
             return;
         };
         self.enqueue_level_request(LevelRequest::Seam {
             catalog_id: record.target.clone(),
             seam: record.name.clone(),
-            held: None,
+            held,
         });
     }
 

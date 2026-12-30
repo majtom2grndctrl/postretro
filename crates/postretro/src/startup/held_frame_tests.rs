@@ -178,7 +178,7 @@ fn every_frame_weighs_pool_changes_before_it_drains_and_moves_an_awaited_one_las
     assert!(order.is_sorted(), "{order:?}");
 
     let held = include_str!("held_frame.rs");
-    let weighs = held.find("self.weigh_pool_changes();").expect("it weighs");
+    let weighs = held.find("self.step_loading_pools();").expect("it weighs");
     let streams = held.find("self.stream_held_bundle(view)");
     assert!(weighs < streams.expect("it streams"));
 

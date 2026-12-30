@@ -110,7 +110,7 @@ struct Hold {
     let_go: fn(&mut Doorway),
 }
 
-fn walled(world: &mut LevelWorld) {
+pub(super) fn walled(world: &mut LevelWorld) {
     let bare = std::mem::replace(world, beyond_the_door());
     *world = wall_at(bare, arrives_from(INSIDE));
 }
@@ -535,6 +535,7 @@ fn a_level_not_ready_in_ten_seconds_is_crossed_to_behind_a_loading_screen() {
     for (why, mut seam) in cases {
         let (hub, _scope) = telemetry_hub();
         let log = LogCapture::start();
+        let held = seam.app.seam_transition.prefetch();
         let from = Instant::now();
         seam.stand_host(INSIDE);
         seam.evaluate(from);
@@ -547,7 +548,7 @@ fn a_level_not_ready_in_ten_seconds_is_crossed_to_behind_a_loading_screen() {
         let crossing = crate::startup::LevelRequest::Seam {
             catalog_id: DESTINATION.into(),
             seam: DOOR.into(),
-            held: None,
+            held: held.map(|(_, generation)| generation),
         };
         assert_eq!(requests, [crossing], "{why}");
         log.assert_logged_once(

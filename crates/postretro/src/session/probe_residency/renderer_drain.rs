@@ -244,6 +244,8 @@ mod tests {
         assert_eq!(fade(LoadRank::Running, false, 2.0, 2.0), 0.0);
         assert_eq!(fade(LoadRank::Running, false, 2.0, 2.125), 0.5);
         assert_eq!(fade(LoadRank::Running, true, 0.0, 0.0), 1.0);
+        // Its load ran beside another level and settles behind a loading screen.
+        assert_eq!(fade(LoadRank::Running, true, 300.0, 0.0), 1.0);
         for settling in [false, true] {
             assert_eq!(fade(LoadRank::Beside, settling, 300.0, 0.0), 1.0);
         }

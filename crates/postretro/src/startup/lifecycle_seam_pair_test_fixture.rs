@@ -229,6 +229,11 @@ impl Pair {
         self.played = true;
     }
 
+    /// From here no frame starts a load.
+    pub(super) fn stop_loading_ahead(&mut self) {
+        self.played = false;
+    }
+
     pub(super) fn begin(&mut self, beside: &CommitCase) -> bool {
         self.begin_through(SEAM, beside)
     }

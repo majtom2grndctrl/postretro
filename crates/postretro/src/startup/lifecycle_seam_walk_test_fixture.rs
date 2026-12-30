@@ -287,7 +287,7 @@ impl Walk {
         self.entered(Weight::Heavier);
     }
 
-    fn entered(&mut self, weight: Weight) {
+    pub(super) fn entered(&mut self, weight: Weight) {
         self.weight = weight;
         self.settled = false;
         self.sizes.clear();

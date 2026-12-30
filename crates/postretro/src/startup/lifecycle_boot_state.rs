@@ -300,9 +300,10 @@ impl App {
     /// drains nothing until its bundle is ready: its refusal happened at
     /// enqueue (pin P8). In the loading-screen order the installed level
     /// unloads before the new load starts, and the load only queues; its
-    /// stages dispatch once nothing older still runs (pin P12). Any request
-    /// that resolves supersedes a load beside the running level: it is cancelled first,
-    /// then the request takes its ordinary path. A host-named request that
+    /// stages dispatch once nothing older still runs (pin P12). A seam's
+    /// request that names the load beside the running level goes on with that
+    /// one. Any other that resolves supersedes it: it is cancelled first, then
+    /// the request takes its ordinary path. A host-named request that
     /// no longer resolves leaves the host level the client was following.
     pub(crate) fn drain_level_requests(&mut self) {
         // A script level verb beats only the seams of the frame it ran in;
@@ -320,6 +321,24 @@ impl App {
             // non-zero.
             #[cfg(feature = "dev-tools")]
             let playback_abort = self.playback_request_abort_reason(&request);
+            // The level past the seam is on its way already: what its load has
+            // done stands, and nothing is read again.
+            if let LevelRequest::Seam {
+                seam,
+                held: Some(generation),
+                ..
+            } = &request
+                && self.level_loads.runs_beside(*generation)
+            {
+                #[cfg(feature = "dev-tools")]
+                if self.playback_abort(playback_abort) {
+                    return;
+                }
+                #[cfg(feature = "dev-tools")]
+                self.recording_level_ends();
+                self.convert_held_prefetch(seam);
+                return;
+            }
             let (source, host_named, seam) = match request {
                 LevelRequest::Load(source) => (Some(source), false, None),
                 LevelRequest::HostLevel(id) => (Some(LevelSource::Catalog(id)), true, None),
@@ -388,7 +407,7 @@ impl App {
     /// A level start on the host or in single player: a load beginning with
     /// the frontend menu cleared, so never a backdrop. Runs after the unload's
     /// harvest and life-state clear, before the next level installs.
-    fn save_on_level_start(
+    pub(super) fn save_on_level_start(
         &mut self,
         load: &crate::startup::InFlightLevelLoad,
         seam: Option<&str>,

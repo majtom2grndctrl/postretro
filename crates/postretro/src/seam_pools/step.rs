@@ -6,7 +6,7 @@ use postretro_level_format::lightmap_pool::PoolKind;
 
 use super::SeamPools;
 use super::asks::{RendererPools, take_need_growth};
-use super::policy::{Facts, HeldLevel, Release};
+use super::policy::{EntryWindow, Facts, HeldLevel, Release};
 use super::turns::Family;
 use crate::App;
 use crate::level_load::SeamLoad;
@@ -21,6 +21,7 @@ impl App {
     /// start. Once a Running frame, once [`EyeCells`] holds its eyes and before
     /// its streaming drains.
     pub(crate) fn step_seam_pools(&mut self) {
+        let falls_back = self.falls_back_with_the_held_load();
         let Some(renderer) = self.renderer.as_mut() else {
             return;
         };
@@ -28,9 +29,9 @@ impl App {
         let streaming = self.session.as_mut().map(|session| &mut session.streaming);
         self.seam_pools
             .follow_held(&self.level_loads, renderer, streaming);
-        let release = self
-            .seam_pools
-            .release(&self.eye_cells, &self.seam_transition, renderer);
+        let release =
+            self.seam_pools
+                .release(&self.eye_cells, &self.seam_transition, falls_back, renderer);
         if let Some(release) = release {
             self.release_for_window(release);
         }
@@ -38,6 +39,19 @@ impl App {
             let holds = self.level_loads.beside_active();
             self.seam_pools
                 .size_running(renderer, &mut session.streaming, &self.eye_cells, holds);
+        }
+        self.weigh_pool_changes();
+    }
+
+    /// The pools of a load behind a loading screen, once a Loading frame and
+    /// before it drains any streaming. One that ran beside a level until then may
+    /// wait for its first pools or for a growth: it gets them once the level that
+    /// left holds nothing, with nothing weighed any more.
+    pub(crate) fn step_loading_pools(&mut self) {
+        if let Some(renderer) = self.renderer.as_mut() {
+            let streaming = self.session.as_mut().map(|session| &mut session.streaming);
+            self.seam_pools
+                .follow_held(&self.level_loads, renderer, streaming);
         }
         self.weigh_pool_changes();
     }
@@ -124,6 +138,12 @@ impl SeamPools {
             ActivePhase::Queued => return,
             ActivePhase::Staged(stages) => stages,
             ActivePhase::Ready(ready) => {
+                // Both may come between two frames.
+                held.set = ready.bundle.set;
+                if let (EntryWindow::Unread, Some(load)) = (held.entry_window(), &ready.bundle.seam)
+                {
+                    held.note_load(load);
+                }
                 if let (false, Some(set), Some(streaming)) =
                     (held.quiet, ready.bundle.set, streaming)
                 {
@@ -163,6 +183,7 @@ impl SeamPools {
         &mut self,
         eyes: &EyeCells,
         transition: &SeamTransition,
+        falls_back: bool,
         renderer: &mut Renderer,
     ) -> Option<Release> {
         let running = self.running.as_mut()?;
@@ -178,7 +199,7 @@ impl SeamPools {
             }),
             superseded: transition.supersedes_next(),
             grown,
-            wait_open: transition.wait_open(),
+            wait_open: transition.wait_open() || falls_back,
             swap_queued: transition.swap_queued(),
         });
         running.want = decision.want;

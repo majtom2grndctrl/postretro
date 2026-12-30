@@ -21,7 +21,7 @@ use super::*;
 use crate::seam_transition::Holder;
 
 /// Each seam's cell is a closed room: no eye in it sees past it.
-fn closed(world: &mut LevelWorld) {
+pub(super) fn closed(world: &mut LevelWorld) {
     lit(world);
     place_spawn_points(world, &spawn_points(1));
     let windows = world.seam_windows.as_ref().expect("it has windows");
@@ -31,7 +31,7 @@ fn closed(world: &mut LevelWorld) {
     }
 }
 
-fn shut_off(case: CommitCase) -> CommitCase {
+pub(super) fn shut_off(case: CommitCase) -> CommitCase {
     CommitCase {
         edit_world: Some(closed),
         ..case
@@ -39,7 +39,7 @@ fn shut_off(case: CommitCase) -> CommitCase {
 }
 
 /// A body that stands in the seam of `cell`.
-fn in_the_seam_of(cell: u32) -> Vec3 {
+pub(super) fn in_the_seam_of(cell: u32) -> Vec3 {
     Vec3::new(middle_of(cell), 1.2, 0.5)
 }
 
@@ -49,7 +49,7 @@ impl Walk {
     }
 
     /// The local player's pawn, their eye still where the walk looks from.
-    fn stand_host(&mut self, position: Vec3) {
+    pub(super) fn stand_host(&mut self, position: Vec3) {
         let app = &self.pair.app;
         place(app, local_pawn(app), position, 0.0, Vec3::ZERO);
     }
@@ -69,7 +69,7 @@ impl Walk {
 }
 
 /// Players spawn as `player`, the host's pawn at `position`.
-fn seat_the_host(app: &mut App, position: Vec3) {
+pub(super) fn seat_the_host(app: &mut App, position: Vec3) {
     let ctx = script_ctx(app);
     ctx.data_registry.borrow_mut().entities = descriptors();
     let session = app.session.as_mut().unwrap();

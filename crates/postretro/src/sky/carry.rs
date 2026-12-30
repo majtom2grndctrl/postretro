@@ -5,6 +5,28 @@ use postretro_foundation::{SkyControlMove, SkyControlPath};
 
 use super::state::SkyControls;
 
+/// The controls of a level that unloaded for a loading screen, on the way to the
+/// next one.
+#[derive(Debug, Clone)]
+pub(crate) struct LeftSky {
+    pub(super) controls: SkyControls,
+    /// The script clock on the last frame they drew.
+    pub(super) script_time: f64,
+}
+
+impl LeftSky {
+    /// `fresh`, the next level's controls, as its first frame draws them: its
+    /// script clock starts at 0, so what was under way goes on from the time it
+    /// had run.
+    ///
+    /// The host carries them before it sends any record of the next level, and a
+    /// client loads that level behind a loading screen of its own, so the first
+    /// record it hears there is a joiner's: no moved play is new to it.
+    pub(super) fn go_on_in(self, fresh: SkyControls) -> SkyControls {
+        carry(self.controls, fresh, self.script_time)
+    }
+}
+
 /// The next level's controls as its first frame draws them. `next` holds them
 /// fresh, with any call its `levelLoad` has made. A control both levels use
 /// goes on by name: its value, a change under way, a streak's map and what the

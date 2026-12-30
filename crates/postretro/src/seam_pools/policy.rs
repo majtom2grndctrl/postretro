@@ -50,7 +50,8 @@ pub(crate) struct Facts<'a> {
     /// Growths that landed since the last frame, in pools that stood below the
     /// whole map's size, their family's shrink over or not.
     pub(crate) grown: NeedReached,
-    /// A crossing waits for the held level.
+    /// A crossing waits for the held level, or goes on with it behind a loading
+    /// screen at the next redraw.
     pub(crate) wait_open: bool,
     /// The swap to the held level is queued.
     pub(crate) swap_queued: bool,

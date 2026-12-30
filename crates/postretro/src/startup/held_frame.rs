@@ -83,7 +83,7 @@ impl App {
         let Some(view) = self.playback_held_view(event_loop, view) else {
             return false;
         };
-        self.weigh_pool_changes();
+        self.step_loading_pools();
         let seen = match self.stream_held_bundle(view) {
             Ok(seen) => seen,
             Err(err) => {

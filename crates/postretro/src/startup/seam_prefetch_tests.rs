@@ -240,6 +240,8 @@ fn whatever_ends_a_load_beside_the_level_leaves_no_prefetch_naming_it() {
     }
     let gone = Some(("released", "level_gone"));
     let asked = Some(("released", "level_request"));
+    let converted = Some(("converted", "loading_screen"));
+    let go_on: End = |app| app.convert_held_prefetch(DOOR);
     /// How it ended, whether it was held by then, and what was told of it.
     type Case<'a> = (&'a str, bool, Option<(&'a str, &'a str)>, End);
     let ends: &[Case<'_>] = &[
@@ -293,6 +295,8 @@ fn whatever_ends_a_load_beside_the_level_leaves_no_prefetch_naming_it() {
         ("swapped to", true, None, |app| {
             assert!(app.swap_through_seam(DOOR));
         }),
+        ("converted", false, converted, go_on),
+        ("held and converted", true, converted, go_on),
     ];
     for &(label, held, tells, end) in ends {
         let mut app = loading_past_the_door();
@@ -303,8 +307,7 @@ fn whatever_ends_a_load_beside_the_level_leaves_no_prefetch_naming_it() {
         let (hub, _scope) = telemetry_hub();
         end(&mut app);
         assert_eq!(app.seam_transition.prefetch(), None, "{label}");
-        let active = app.level_loads.active().map(|active| active.generation);
-        assert_ne!(active, Some(generation), "{label}: the load ended");
+        assert!(!app.level_loads.runs_beside(generation), "{label}");
         let tells = tells.map_or(Vec::new(), |(state, reason)| ended(state, reason));
         assert_eq!(told(&hub), tells, "{label}");
     }
@@ -524,11 +527,14 @@ fn a_load_ends_and_a_pose_is_mapped_only_where_the_transition_hears_of_it() {
     // Both tell the transition; a third place would have to as well.
     let ends = ["startup/lifecycle_commit.rs", "startup/lifecycle_load.rs"];
     assert_eq!(saying(&sources, ".take_active()"), ends);
+    // A conversion alone keeps the load it takes from beside the level.
+    let converts = "startup/lifecycle_convert.rs";
+    assert_eq!(saying(&sources, ".convert_to_loading_screen()"), [converts]);
     let told: Vec<&str> = saying(&sources, ".end_load(")
         .into_iter()
         .filter(|name| *name != "seam_transition/dispatch.rs")
         .collect();
-    assert_eq!(told, ends);
+    assert_eq!(told, [ends[0], converts, ends[1]]);
     // An install's own arrivals, the loading screen's settle, and the one map
     // ahead of a swap.
     let maps = [

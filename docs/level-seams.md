@@ -133,7 +133,9 @@ map stays loaded while they are near.
 
 If the next map cannot be loaded, or is not ready after ten seconds of waiting,
 the players cross behind a loading screen, as at a classic seam. So does a
-crossing whose arrival stays blocked that long. A wait for a player who sees
+crossing whose arrival stays blocked that long. A map that was on its way is not
+loaded again: the bar starts part-way, and the players wait only for what is
+left. The log says once why the seam gave up. A wait for a player who sees
 past the seam, or for an NPC, has no limit.
 
 Two maps are in memory at once while the next one loads. To make room, each keeps

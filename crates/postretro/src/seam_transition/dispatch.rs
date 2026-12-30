@@ -34,6 +34,8 @@ pub(crate) enum PrefetchEnd<'a> {
     /// The running level is leaving, or its load was cancelled for no other
     /// reason here.
     LevelGone,
+    /// It goes on behind a loading screen.
+    Converted,
     /// It is the level being committed.
     Swapped,
 }

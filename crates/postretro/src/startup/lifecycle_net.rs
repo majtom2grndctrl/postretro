@@ -217,6 +217,9 @@ impl App {
         // Before the net reset replaces the command queues and before any
         // pawn despawns: the crossing reads poses, motion and facing.
         self.harvest_seam_crossing(seam, harvest);
+        if next == LevelEntry::LoadingScreen {
+            self.leave_sky_controls_to_crossing();
+        }
         // A level part-way through its swap goes as a whole one does.
         self.abandon_level_swap("unload");
         self.cpu_timer.level_changed();

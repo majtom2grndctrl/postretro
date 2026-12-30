@@ -41,7 +41,8 @@ struct RunningPools {
     quiet: [bool; Family::ALL.len()],
 }
 
-/// The load held beside the running level for one of its seams.
+/// The load held beside the running level for one of its seams, kept once it
+/// goes on behind a loading screen, until its commit.
 #[derive(Debug)]
 struct HeldLoad {
     generation: u64,

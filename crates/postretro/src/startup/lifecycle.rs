@@ -71,6 +71,8 @@ mod lifecycle_commit_unit_tests;
 mod lifecycle_commit_units;
 #[path = "lifecycle_commit_watch.rs"]
 mod lifecycle_commit_watch;
+#[path = "lifecycle_convert.rs"]
+mod lifecycle_convert;
 #[cfg(test)]
 #[path = "lifecycle_environment_install_tests.rs"]
 pub(crate) mod lifecycle_environment_install_tests;
@@ -197,6 +199,9 @@ mod seam_doorway_test_fixtures;
 #[cfg(test)]
 #[path = "seam_event_tests.rs"]
 mod seam_event_tests;
+#[cfg(test)]
+#[path = "seam_fallback_tests.rs"]
+mod seam_fallback_tests;
 #[cfg(test)]
 #[path = "seam_hallway_tests.rs"]
 mod seam_hallway_tests;

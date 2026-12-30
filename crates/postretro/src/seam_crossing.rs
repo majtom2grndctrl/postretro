@@ -15,15 +15,18 @@ use postretro_sim::placement_occupancy::PlacementOccupancy;
 use postretro_sim::seam_stage::{SeamStage, pawn_capsule};
 
 use crate::session::saves::ContinueSeamPose;
+use crate::sky::LeftSky;
 
 /// A seam level change's arrivals: the crossing seam's name and, for each
 /// seat whose pawn was inside it at the harvest, its landmark-relative pose
 /// and motion. It belongs to the load that carried the seam: the next unload,
 /// suspend, and a failed or cancelled load clear it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub(crate) struct SeamCrossing {
     pub(crate) seam: String,
     pub(crate) arrivals: BTreeMap<Seat, LandmarkRelative>,
+    /// The sky controls of the level left, where the next one goes on from them.
+    pub(crate) sky: Option<LeftSky>,
 }
 
 impl SeamCrossing {
@@ -32,6 +35,7 @@ impl SeamCrossing {
         Self {
             seam: seam.to_owned(),
             arrivals: BTreeMap::new(),
+            sky: None,
         }
     }
 

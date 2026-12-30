@@ -380,7 +380,10 @@ SDK types. Luau exposes the same split through literal
 `require("postretro/audio")`, `require("postretro/combat")` and
 `require("postretro/sky")` overloads in `postretro.d.luau`. Each new module
 ID also joins the script compiler's specifier allowlist and build-side Luau
-`require`.
+`require`. Decided, not yet built: the UI preview module (`ui.md` §5.1) is the
+exception. It has its own declaration file, mapped only for preview scripts,
+because an ambient module in the shared file resolves for every script. Game
+script bundling refuses it.
 
 Scripts written against the SDK get IDE completions and type checking.
 

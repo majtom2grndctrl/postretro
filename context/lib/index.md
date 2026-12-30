@@ -80,6 +80,7 @@
 - **UI text cost / shaped-text reuse (run cache) / large text on whole pixels, text width across resolutions** → `ui.md` §1 (Large text), §5 (shared shaped text)
 - **UI fonts / font weight and italics / `fontWeight` tokens / `ModManifest.fonts` / variable fonts / host-font fallback** → `ui.md` §2 (tokens), §5 (faces and sources)
 - **UI text shadows / text outline / text legibility without a panel / `textShadow` tokens** → `ui.md` §2 (tokens and the default), §5 (glyph masks, no pop-in)
+- **UI previews / seeing a UI without playing / `--ui-preview` / synthetic UI state** → `ui.md` §5.1 (decided, not yet built)
 - **UI layer / HUD / widgets / theming / UI state binding / repeated rows (`forEach`)** → `ui.md`
 - **Engine-owned assets / `core/` tree / built-in UI descriptors / splash image / where engine assets live vs. mod content** → `ui.md` §5 · `build_pipeline.md` §Distribution packaging
 - **Resource management / textures / materials** → `resource_management.md`

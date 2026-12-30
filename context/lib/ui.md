@@ -207,6 +207,17 @@ The snapshot sits behind an app-side adapter seam. Platform accessibility types 
 
 - **Engine-shipped UI assets live in `core/`, never under a mod root.** The nine built-in descriptors (`core/ui/hud.json`, `pauseMenu.json`, `frontendMenu.json`, `keyboard.json`, `accessibilityPanel.json`, `displayModeConfirm.json`, `controlsPanel.json`, `loadingScreen.json`, `developerLoadingBar.json`) and the boot splash (`core/textures/splash/`) belong to the engine, not to whatever game is mounted, so `--mod` never redirects them and `core/` is deliberately a single path component — outside the `content/<mod>` two-component shape a mod root must have (`build_pipeline.md` §Baked texture mips). `hud.json` and `loadingScreen.json` are **fallbacks** that mod content shadows by registering the same name at a higher scope tier; the three engine panels' registry names are reserved instead (§1.1, §4.1), and `controlsPanel.json` is a shell whose rows the engine fills; `developerLoadingBar.json` is never registered and draws only in developer builds (`boot_sequence.md` §1); the other three have no mod-side alternative. Decided, not yet built: the caption and cue layer, drawn above the mod HUD (`audio.md` §5), joins them. Engine typefaces are `include_bytes!`-ed into `postretro-ui` at compile time, and only their OFL license notices ship separately from `core/licenses/`.
 
+### 5.1 UI previews (decided, not yet built)
+
+An agent sees a UI it is building through a preview: script that names the trees to show and synthetic state to show them in, drawn to a PNG with a JSON report beside it. No window, level or session.
+
+- **Never in a payload.** Preview scripts live at the project root, outside the mod, because `dist` copies the mod. Game scripts cannot import the preview module: the TypeScript bundler refuses it, since bundling would inline the preview. Only the authoring engine evaluates one (`development_guide.md` §6.4).
+- **Synthetic state enters the UI read snapshot, never the slot table.** Readonly engine slots can therefore be set, and nothing saves, replicates or fires a reaction (§3). A value the game could never hold is an error, not a clamp.
+- **Same picture as play.** Trees, templates and stacking go through the build, order and passes play uses. A second drawing path would drift.
+- **No machine state.** Unset slots, options and accessibility preferences take declared defaults. Saves, settings and OS preferences are neither read nor written.
+- **A picture must not mislead a reader who cannot check it.** The report names why an element is hidden and flags a shown tree the mod never registered. Each run clears its earlier pictures, even when it fails to start.
+- **The report shares the accessibility snapshot's vocabulary** (§4.2) for names, roles, states and bounds. Whichever lands first owns the walk.
+
 ## 6. Non-Goals
 
 - A live scripting VM driving UI logic, or per-frame script callbacks.

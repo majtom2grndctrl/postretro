@@ -14,12 +14,15 @@ use std::rc::Rc;
 use anyhow::{Context, Result, anyhow, bail};
 use swc_atoms::Atom;
 use swc_bundler::{Bundler, Config, Hook, Load, ModuleData, ModuleRecord, Resolve};
-use swc_common::{FileName, GLOBALS, Globals, Mark, SourceMap, Span, errors::Handler, sync::Lrc};
+use swc_common::{
+    DUMMY_SP, FileName, GLOBALS, Globals, Mark, SourceMap, Span, errors::Handler, sync::Lrc,
+    util::take::Take,
+};
 use swc_ecma_ast::{
-    AssignExpr, AssignOp, AssignTarget, BindingIdent, ComputedPropName, Decl, EsVersion,
-    ExportSpecifier, Expr, ExprStmt, Ident, ImportSpecifier, KeyValueProp, MemberExpr, MemberProp,
-    ModuleDecl, ModuleExportName, ModuleItem, Pass, Pat, Program, SimpleAssignTarget, Stmt,
-    TsModuleRef,
+    ArrowExpr, ArrowFunctionBody, AssignExpr, AssignOp, AssignTarget, BindingIdent, CallExpr,
+    Callee, ComputedPropName, Decl, EsVersion, ExportSpecifier, Expr, ExprStmt, FunctionBody,
+    Ident, ImportSpecifier, KeyValueProp, MemberExpr, MemberProp, ModuleDecl, ModuleExportName,
+    ModuleItem, ParenExpr, Pass, Pat, Program, ReturnStmt, SimpleAssignTarget, Stmt, TsModuleRef,
 };
 use swc_ecma_codegen::{Emitter, text_writer::JsWriter};
 use swc_ecma_loader::resolve::Resolution;
@@ -141,25 +144,26 @@ fn bundle_with_dependencies(entry: &Path, prelude: bool) -> Result<BundleWithDep
         // `import`/`export` declarations for external (bare) specifiers
         // untouched. QuickJS rejects all of these in script mode.
         module.visit_mut_with(&mut StripModuleGlue);
-        if prelude {
+        let setup_level = if prelude {
             // Promote each surviving named export to a `globalThis.x = x`
             // assignment before `StripExternalImports` discards the module
             // declarations. Order matters: `ExportToGlobal` reads exports;
             // `StripExternalImports` then deletes the husks.
             module.visit_mut_with(&mut ExportToGlobal);
+            None
         } else {
             // User entries run as plain scripts, but a mod start-script's
             // default export is the manifest handoff slot. Lower it before
             // the final module-declaration strip removes all import/export
             // syntax.
+            let setup_level = take_setup_level_export(&mut module.body);
             module.visit_mut_with(&mut DefaultExportToManifestSlot);
-            // Per-level data scripts export `setupLevel`; preserve that one
-            // named export as the script-mode global the runtime and the
-            // light-membership evaluator both invoke. Other named exports stay
-            // module-local implementation details and are stripped below.
-            module.visit_mut_with(&mut ExportSetupLevelToGlobal);
-        }
+            setup_level
+        };
         module.visit_mut_with(&mut StripExternalImports);
+        if let Some(binding) = setup_level {
+            publish_setup_level(&mut module.body, binding);
+        }
 
         Ok(module)
     })?;
@@ -657,6 +661,13 @@ fn export_name_to_string(name: &ModuleExportName) -> String {
 
 /// Build `globalThis.<exported> = <local>;` as a top-level expression statement.
 fn global_assignment(exported: &str, local: &str) -> ModuleItem {
+    assign_global(
+        exported,
+        Expr::Ident(Ident::new(local.into(), DUMMY_SP, Default::default())),
+    )
+}
+
+fn assign_global(exported: &str, value: Expr) -> ModuleItem {
     let global_this = Expr::Ident(Ident::new(
         "globalThis".into(),
         swc_common::DUMMY_SP,
@@ -680,11 +691,7 @@ fn global_assignment(exported: &str, local: &str) -> ModuleItem {
         span: swc_common::DUMMY_SP,
         op: AssignOp::Assign,
         left: AssignTarget::Simple(SimpleAssignTarget::Member(target)),
-        right: Box::new(Expr::Ident(Ident::new(
-            local.into(),
-            swc_common::DUMMY_SP,
-            Default::default(),
-        ))),
+        right: Box::new(value),
     };
     ModuleItem::Stmt(Stmt::Expr(ExprStmt {
         span: swc_common::DUMMY_SP,
@@ -736,79 +743,69 @@ impl VisitMut for DefaultExportToManifestSlot {
     }
 }
 
-/// Lowers the exported data-script entry point into the global function that
-/// the runtime invokes after evaluating a bundled script. This must happen
-/// before [`StripExternalImports`] removes surviving module declarations.
-struct ExportSetupLevelToGlobal;
-
-impl VisitMut for ExportSetupLevelToGlobal {
-    fn visit_mut_module_items(&mut self, items: &mut Vec<ModuleItem>) {
-        let mut lowered = Vec::with_capacity(items.len());
-        for item in std::mem::take(items) {
-            match item {
-                ModuleItem::ModuleDecl(ModuleDecl::ExportDecl(export_decl)) => {
-                    let names = decl_binding_names(&export_decl.decl);
-                    if names.iter().any(|name| name == "setupLevel") {
-                        lowered.push(ModuleItem::Stmt(Stmt::Decl(export_decl.decl)));
-                        lowered.push(global_assignment("setupLevel", "setupLevel"));
-                    } else {
-                        lowered.push(ModuleItem::ModuleDecl(ModuleDecl::ExportDecl(export_decl)));
-                    }
-                }
-                ModuleItem::ModuleDecl(ModuleDecl::ExportNamed(named)) if named.src.is_none() => {
-                    let mut lowered_setup_level = false;
-                    for specifier in &named.specifiers {
-                        let ExportSpecifier::Named(specifier) = specifier else {
-                            continue;
-                        };
-                        let exported = specifier
-                            .exported
-                            .as_ref()
-                            .map(export_name_to_string)
-                            .unwrap_or_else(|| export_name_to_string(&specifier.orig));
-                        if exported == "setupLevel"
-                            && let ModuleExportName::Ident(local) = &specifier.orig
-                        {
-                            lowered.push(global_assignment("setupLevel", &local.sym));
-                            lowered_setup_level = true;
-                        }
-                    }
-                    if !lowered_setup_level {
-                        lowered.push(ModuleItem::ModuleDecl(ModuleDecl::ExportNamed(named)));
-                    }
-                }
-                other => lowered.push(other),
+/// Find the entry's local `setupLevel` binding before stripping exports.
+fn take_setup_level_export(items: &mut [ModuleItem]) -> Option<Ident> {
+    for item in items {
+        match item {
+            ModuleItem::ModuleDecl(ModuleDecl::ExportDecl(export))
+                if decl_binding_names(&export.decl)
+                    .iter()
+                    .any(|name| name == "setupLevel") =>
+            {
+                *item = Stmt::Decl(export.decl.take()).into();
+                return Some(Ident::new(
+                    "setupLevel".into(),
+                    DUMMY_SP,
+                    Default::default(),
+                ));
             }
+            ModuleItem::ModuleDecl(ModuleDecl::ExportNamed(named)) if named.src.is_none() => {
+                for specifier in &named.specifiers {
+                    let ExportSpecifier::Named(specifier) = specifier else {
+                        continue;
+                    };
+                    let exported = specifier.exported.as_ref().unwrap_or(&specifier.orig);
+                    if export_name_to_string(exported) == "setupLevel"
+                        && let ModuleExportName::Ident(local) = &specifier.orig
+                    {
+                        return Some(local.clone());
+                    }
+                }
+            }
+            _ => {}
         }
-        *items = lowered;
     }
+    None
+}
+
+fn publish_setup_level(items: &mut Vec<ModuleItem>, binding: Ident) {
+    let mut stmts: Vec<_> = items.drain(..).map(ModuleItem::expect_stmt).collect();
+    stmts.push(Stmt::Return(ReturnStmt {
+        span: DUMMY_SP,
+        arg: Some(Box::new(Expr::Ident(binding))),
+    }));
+
+    // A bundled dependency can still have a binding called `setupLevel`.
+    // Keep bundle bindings local so publishing the entry cannot overwrite it.
+    let scope = Expr::Arrow(ArrowExpr {
+        body: Box::new(ArrowFunctionBody::FunctionBody(FunctionBody {
+            span: DUMMY_SP,
+            stmts,
+        })),
+        ..Default::default()
+    });
+    let entry = Expr::Call(CallExpr {
+        callee: Callee::Expr(Box::new(Expr::Paren(ParenExpr {
+            span: DUMMY_SP,
+            expr: Box::new(scope),
+        }))),
+        ..Default::default()
+    });
+    items.push(assign_global("setupLevel", entry));
 }
 
 fn manifest_assignment_stmt(expr: Expr) -> ModuleItem {
-    ModuleItem::Stmt(Stmt::Expr(ExprStmt {
-        span: swc_common::DUMMY_SP,
-        expr: Box::new(Expr::Assign(AssignExpr {
-            span: swc_common::DUMMY_SP,
-            op: AssignOp::Assign,
-            left: AssignTarget::Simple(SimpleAssignTarget::Member(MemberExpr {
-                span: swc_common::DUMMY_SP,
-                obj: Box::new(Expr::Ident(Ident::new(
-                    "globalThis".into(),
-                    swc_common::DUMMY_SP,
-                    Default::default(),
-                ))),
-                prop: MemberProp::Computed(ComputedPropName {
-                    span: swc_common::DUMMY_SP,
-                    expr: Box::new(Expr::Lit(swc_ecma_ast::Lit::Str(swc_ecma_ast::Str {
-                        span: swc_common::DUMMY_SP,
-                        value: "__postretroModManifest".into(),
-                        raw: None,
-                    }))),
-                }),
-            })),
-            right: Box::new(expr),
-        })),
-    }))
+    assign_global("__postretroModManifest", expr)
 }
 
 /// Removes `ImportDecl` and `ExportDecl`/re-export nodes left in the bundled
@@ -1069,7 +1066,7 @@ mod tests {
             import { Text, defineTheme, getDesignTokens } from "postretro/ui";
             const theme = defineTheme({
                 color: { ok: [0.0, 1.0, 0.0, 1.0] },
-                font: { primary: "JetBrains Mono" },
+                font: { primary: "Space Grotesk" },
             });
             const tokens = getDesignTokens(theme);
             const label = Text({
@@ -1144,6 +1141,36 @@ mod tests {
             !js.contains("export "),
             "bundled output still contains an `export` declaration: {js}"
         );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // Regression: a list exporting both names lost its default export.
+    #[test]
+    fn bundle_publishes_setup_level_and_default_from_one_export_list() {
+        let dir = unique_tempdir("export-list");
+        let entry = dir.join("entry.ts");
+        fs::write(
+            &entry,
+            r#"
+            const mod = { name: "ListExport" };
+            function build() { return { reactions: [] }; }
+            export { mod as default, build as setupLevel };
+            "#,
+        )
+        .unwrap();
+
+        let js = bundle_entry(&fs::canonicalize(&entry).unwrap()).expect("bundle should succeed");
+        let runtime = rquickjs::Runtime::new().unwrap();
+        let context = rquickjs::Context::full(&runtime).unwrap();
+        let published: String = context
+            .with(|ctx| {
+                ctx.eval(format!(
+                    "{js}\n`${{globalThis.__postretroModManifest.name}} ${{setupLevel().reactions.length}}`"
+                ))
+            })
+            .unwrap_or_else(|error| panic!("{error}: {js}"));
+        assert_eq!(published, "ListExport 0");
 
         let _ = fs::remove_dir_all(&dir);
     }

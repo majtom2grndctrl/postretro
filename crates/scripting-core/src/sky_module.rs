@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use mlua::{Function as LuaFunction, Value as LuaValue};
+use postretro_foundation::SCRIPT_STACK_LIMIT_BYTES;
 use postretro_foundation::script_sandbox::{
     JS_DETERMINISM_PINS, LUAU_DETERMINISM_PINS, LUAU_JSON_ENCODE,
 };
@@ -103,6 +104,7 @@ fn evaluate_quickjs(
     let (source, dependencies) = bundle(entry, compiler)?;
     let runtime = JsRuntime::new().map_err(|error| invalid(error.to_string()))?;
     runtime.set_memory_limit(QuickJsConfig::default().memory_limit_bytes);
+    runtime.set_max_stack_size(SCRIPT_STACK_LIMIT_BYTES);
     let context = JsContext::full(&runtime).map_err(|error| invalid(error.to_string()))?;
     let skies = context.with(|ctx| -> Result<String, ScriptError> {
         evaluate_prelude(&ctx)?;

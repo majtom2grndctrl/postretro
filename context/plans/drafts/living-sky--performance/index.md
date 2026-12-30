@@ -2,7 +2,7 @@
 
 Brief · compact · reads: `context/lib/rendering_pipeline.md` §7.3b §10 §12 · `context/lib/resource_management.md` §4.9 · `context/lib/development_guide.md` §1.4 · `context/lib/testing_guide.md` §3 §Resource bounds · `context/plans/in-progress/living-sky-contract.md` §Conventions §Invariants · `context/plans/in-progress/living-sky/ip-check.md` · `research.md` · `ip-check.md` · read at a67e16b75
 
-**Depends on:** `E25--seamless-seam` checkpoint 2 on `main` (owner, 2026-12-26). Its session reports it built, on a branch not yet pushed: `level-format` sizes a level's sky images from the Sky section (`SkyAtlases`) and prices them (`LoadTerm::SkyImages`). This brief adds textures to that price. Confirm both on `main` before building. The leaner sky shader (`research.md`), same picture, lands first, on its own.
+**Depends on:** nothing unbuilt. E25's checkpoint 2 is on `main` (PR #808): `level-format` sizes a level's sky images from the Sky section (`SkyAtlases`) and prices them (`LoadTerm::SkyImages`). This brief adds textures to that price. The leaner sky shader (`research.md`), same picture, is on `main` too (PR #806).
 
 ## Problem
 
@@ -19,7 +19,7 @@ Placement: engine mechanism, in the renderer. No change to script, the Sky secti
 - **A layer whose authored speed is a constant 0, and overhead, stores nothing** and draws from its own image, as now. One whose speed a control can raise from 0 counts as drifting.
 - **Every stored layer fills in full, every frame its sky draws** (owner). Redrawing only what changed, stepped drift for far clouds and staggered cells are rejected: together they could save part of a fill guessed at 0.2 ms, and they lean toward claims `ip-check.md` keeps clear of.
 - **Horizon layers are built and timed first, on both machines.** If fill and sky pass together save under a quarter of the leaner shader's time in the cloud-bank view on either, the build stops for the owner. Overhead layers are stored only if that lowers the sum again, in the same view, on both; horizon layers alone are an acceptable end.
-- **No stored picture of the far layers** (owner). `living-sky-contract.md` proposed one. It softens cells, saves little once cells are stored, and a live patent appears to read on it.
+- **No stored picture of the far layers** (owner). The first plan for this work proposed one. It softens cells, saves little once cells are stored, and a live patent appears to read on it.
 
 **Limits**
 - **One limit caps the cells a level stores, all its skies together.** A layer that does not fit draws as it does today. An image may be 8192 texels a side and sixteen layers may share it, so without a cap a legal sky could ask for a gigabyte.
@@ -32,7 +32,7 @@ Placement: engine mechanism, in the renderer. No change to script, the Sky secti
 
 **Patent rules.** S1–S14 and S23 in `living-sky/ip-check.md` and S24–S31 in this folder's `ip-check.md` bind the build. Hand them to every builder in full.
 
-**Non-goals.** A sky quality setting: the picture is one, and the render-resolution setting already scales the pass. Cells drawn at half size or spread over frames: crisp cells are the look. Filling only the columns in view (S24, S30). Sky light in bakes and baked reflections, which `living-sky`'s second stride owns; the water mirror is in scope.
+**Non-goals.** A sky quality setting: the picture is one, and the render-resolution setting already scales the pass. Cells drawn at half size or spread over frames: crisp cells are the look. Filling only the columns in view (S24, S30). Sky light in bakes and baked reflections, which `living-sky`'s later strides own; the water mirror is in scope.
 
 ## Acceptance
 
@@ -78,7 +78,7 @@ Placement: engine mechanism, in the renderer. No change to script, the Sky secti
 - **Timing.** `TIMING_PAIR_COUNT` is pinned by a glossy-floor test. A pair holds one pass, so a second fill in a frame overwrites the first. The Mac's figures come from a Metal System Trace, so give the fill a label it can find.
 - **Fixtures.** The sky frame fixture draws every range and holds one sky: the mirror-alone, no-draw and two-sky rows need a culled camera (`visible_span_frame_tests.rs`) and a second sky bucket. `measure_sky.py` has no bank, sliver or facing-away view, and `CaptureSky` cannot turn the wind.
 - **Rival:** specialise the live shader by kind of layer and store nothing. It gains almost nothing past the leaner shader (`research.md`).
-- **Whoever edits `sky.wgsl` second re-reads it:** `living-sky`'s second stride may be building.
+- **Whoever edits `sky.wgsl` second re-reads it:** a later stride of `living-sky` may be building.
 
 ## Open questions
 

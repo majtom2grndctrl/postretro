@@ -164,7 +164,7 @@ fn unknown_spacing_token_lays_out_as_zero() {
 fn font_token_mono_resolves_to_the_mono_family_on_the_node() {
     // `font: "mono"` resolves to the theme's mono family on the node's
     // `NodeContext::Text` and the produced `UiText` line — so the run shapes
-    // and draws against the registered monospace face.
+    // and draws against the registered Space Grotesk face.
     let theme = UiTheme::engine_default();
     let tree = themed_text(ColorValue::Literal([1.0; 4]), Some("mono"));
     let mut ui = UiTree::from_descriptor(&tree, &theme);

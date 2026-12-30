@@ -136,8 +136,8 @@ fn rows_follow_author_labels_categories_and_order() {
         .iter()
         .find(|row| row.command == Command::MoveForward)
         .unwrap();
-    assert_eq!(forward.label, "MOVE FORWARD");
-    assert_eq!(forward.category, "GAMEPLAY");
+    assert_eq!(forward.label, "Move forward");
+    assert_eq!(forward.category, "Gameplay");
 }
 
 #[test]
@@ -187,11 +187,11 @@ fn a_player_binding_that_took_an_author_default_flags_the_displaced_row() {
         .collect();
     assert_eq!(flagged, [(Command::Reload, [true, false])]);
     let panel = descriptor_text(&build_controls_panel(&shell(), &rows, KBM, None));
-    assert!(panel.contains("\"RELOAD !\""), "{panel}");
-    assert!(panel.contains("ANOTHER BINDING TOOK AN INPUT FROM THIS COMMAND"));
+    assert!(panel.contains("\"Reload !\""), "{panel}");
+    assert!(panel.contains("Another binding took an input from this command"));
     let pad_panel = descriptor_text(&build_controls_panel(&shell(), &rows, PAD, None));
     assert!(
-        pad_panel.contains("\"RELOAD\"") && !pad_panel.contains("\"RELOAD !\""),
+        pad_panel.contains("\"Reload\"") && !pad_panel.contains("\"Reload !\""),
         "the gamepad bindings lost nothing, so their row carries no mark: {pad_panel}"
     );
     assert!(
@@ -248,11 +248,11 @@ fn each_action_is_one_row_with_two_binds_and_a_reset() {
         assert_eq!(cols, 4, "ACTION | BIND 1 | BIND 2 | RESET");
         assert_eq!(
             grid[0][0]["content"],
-            json!("GAMEPLAY"),
+            json!("Gameplay"),
             "a category heading leads, with no column-header row"
         );
         let forward = command_row(&grid, Command::MoveForward);
-        assert_eq!(forward[0]["content"], json!("MOVE FORWARD"));
+        assert_eq!(forward[0]["content"], json!("Move forward"));
         let ids: Vec<&str> = forward[1..]
             .iter()
             .map(|cell| cell["id"].as_str().unwrap())
@@ -904,7 +904,7 @@ fn a_key_closes_a_gamepad_prompt_without_binding() {
             .last()
             .unwrap(),
     );
-    assert!(prompt.contains("PRESS ANY KEY TO CANCEL"), "{prompt}");
+    assert!(prompt.contains("Press any key to cancel"), "{prompt}");
     capture(&mut app, key(KeyCode::KeyJ));
     assert_eq!(
         session(&app).modal_stack.active_name(),
@@ -1022,12 +1022,12 @@ fn the_shipped_shell_frames_the_rows_the_engine_fills() {
     assert!(text.contains("\"scroll\":{\"maxHeight\":420.0}"), "{text}");
     assert!(text.contains("\"cols\":4"), "{text}");
     assert!(
-        text.contains("\"KEYBOARD AND MOUSE \u{b7} USE A GAMEPAD TO SEE ITS BINDINGS\""),
+        text.contains("\"Keyboard and mouse \u{b7} Use a gamepad to see its bindings\""),
         "the caption names the class shown: {text}"
     );
     assert!(
         descriptor_text(&build_controls_panel(&shell(), &rows, PAD, None))
-            .contains("\"GAMEPAD \u{b7} USE THE KEYBOARD OR MOUSE TO SEE THEIR BINDINGS\"")
+            .contains("\"Gamepad \u{b7} Use the keyboard or mouse to see their bindings\"")
     );
     assert!(text.contains("ctl_resetAll") && text.contains("ctl_back"));
     assert!(
@@ -1135,7 +1135,7 @@ fn the_controls_panel_fits_the_reference_canvas() {
         assert_fits_the_canvas(&format!("controls panel {class:?}"), &panel);
         let text = descriptor_text(&panel);
         assert!(text.contains(&format!("\"{input}\"")), "{text}");
-        assert!(text.contains("\"CYCLE WIELDABLE PREVIOUS !\""), "{text}");
+        assert!(text.contains("\"Cycle wieldable previous !\""), "{text}");
         assert!(text.contains("controlsDisplacedNote"), "{text}");
     }
 }
@@ -1314,7 +1314,7 @@ fn switching_device_family_swaps_the_shown_class_and_keeps_focus_on_the_same_slo
     let text = descriptor_text(&panel);
     assert!(text.contains(&jump_pad_2), "{text}");
     assert!(!text.contains(&jump_key_2), "{text}");
-    assert!(text.contains("\"GAMEPAD \u{b7} "), "{text}");
+    assert!(text.contains("\"Gamepad \u{b7} "), "{text}");
     assert_eq!(session(&app).modal_stack.len(), 1, "rebuilt in place");
     assert_eq!(
         tick_panel_focus(&mut app, None).as_deref(),

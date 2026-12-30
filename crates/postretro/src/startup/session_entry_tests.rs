@@ -2541,7 +2541,7 @@ fn the_dev_keyboard_titles_its_field_and_masks_a_password() {
     press(&mut view.app, "frontend.editJoinAddress");
     press(&mut view.app, "kbAppend_2");
     let (texts, stops) = draw_top(&mut view.app);
-    assert!(has(&texts, "HOST ADDRESS"), "{texts:?}");
+    assert!(has(&texts, "Host address"), "{texts:?}");
     assert!(
         has(&texts, "10.0.0.2"),
         "the entry shows as typed: {texts:?}"
@@ -2562,7 +2562,7 @@ fn the_dev_keyboard_titles_its_field_and_masks_a_password() {
         press(&mut view.app, key);
     }
     let (texts, stops) = draw_top(&mut view.app);
-    assert!(has(&texts, "PASSWORD"), "{texts:?}");
+    assert!(has(&texts, "Password"), "{texts:?}");
     assert!(has(&texts, "**"), "the entry shows masked: {texts:?}");
     assert!(
         !texts.iter().any(|text| text.contains("hi")),
@@ -2601,7 +2601,7 @@ fn the_dev_session_menus_show_one_state_at_a_time() {
             "frontend.join.back"
         ]
     );
-    assert!(has(&texts, "CHOOSE A CHARACTER FIRST"), "{texts:?}");
+    assert!(has(&texts, "Choose a character first"), "{texts:?}");
     app.session.as_mut().unwrap().modal_stack.pop();
     press(app, "frontend.openHost");
     let (_, stops) = draw_top(app);
@@ -2627,7 +2627,7 @@ fn the_dev_session_menus_show_one_state_at_a_time() {
     let (texts, stops) = draw_top(app);
     assert_eq!(stops, ["joinCancel", "frontend.join.back"]);
     assert!(
-        texts.iter().any(|text| text.starts_with("CONNECTING TO")),
+        texts.iter().any(|text| text.starts_with("Connecting to")),
         "{texts:?}"
     );
     enum_slot(app, "session.connection", "waiting");
@@ -2642,7 +2642,7 @@ fn the_dev_session_menus_show_one_state_at_a_time() {
     enum_slot(app, "session.waitReason", "");
     enum_slot(app, "session.endCause", "refusedPassword");
     let (texts, _) = draw_top(app);
-    assert!(has(&texts, "PASSWORD REFUSED"), "{texts:?}");
+    assert!(has(&texts, "Password refused"), "{texts:?}");
     app.session.as_mut().unwrap().modal_stack.pop();
 
     press(app, "frontend.openHost");
@@ -2650,14 +2650,14 @@ fn the_dev_session_menus_show_one_state_at_a_time() {
     assert_eq!(stops, ["hostPassword", "hostStart", "frontend.host.back"]);
     assert!(has(&texts, "None: anyone can join"), "{texts:?}");
     assert!(
-        !has(&texts, "PASSWORD REFUSED"),
+        !has(&texts, "Password refused"),
         "a join's notice: {texts:?}"
     );
     app.write_session_slot("session.hosting", SlotValue::Boolean(true));
     write_text(app, "session.hostAddress", "10.0.0.7:27015");
     let (texts, stops) = draw_top(app);
     assert_eq!(stops, ["hostLobby", "hostStop", "frontend.host.back"]);
-    assert!(has(&texts, "HOSTING ON 10.0.0.7:27015"), "{texts:?}");
+    assert!(has(&texts, "Hosting on 10.0.0.7:27015"), "{texts:?}");
     app.session.as_mut().unwrap().modal_stack.pop();
 
     // The title leads with the notice and its answer while there is one.
@@ -2687,8 +2687,8 @@ fn the_dev_session_menus_show_one_state_at_a_time() {
     );
 }
 
-/// The press that closes a dev frontend layer: BACK or CANCEL, or on the
-/// title root, which nothing lies beneath, EXIT.
+/// The press that closes a dev frontend layer: Back or Cancel, or on the
+/// title root, which nothing lies beneath, Exit.
 fn closes_its_layer(on_press: &str) -> bool {
     on_press == postretro_ui::actions::CLOSE_DIALOG_ACTION || on_press == "dev.askExit"
 }
@@ -2716,7 +2716,7 @@ fn assert_one_layer_with_one_way_back(app: &mut App, screen: &str) {
     let back_labels = layer
         .texts
         .iter()
-        .filter(|text| matches!(text.as_str(), "BACK" | "CANCEL"))
+        .filter(|text| matches!(text.as_str(), "Back" | "Cancel"))
         .count();
     assert!(
         back_labels <= 1,
@@ -2733,7 +2733,7 @@ fn assert_one_layer_with_one_way_back(app: &mut App, screen: &str) {
 }
 
 // The engine's own panels opened from the dev frontend's Options own the
-// screen as the mod's layers do: Options, and its BACK, stop drawing under
+// screen as the mod's layers do: Options, and its Back button, stop drawing under
 // them, and show again once the panel closes.
 #[test]
 fn engine_panels_over_the_dev_options_draw_alone() {

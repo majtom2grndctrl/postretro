@@ -238,14 +238,17 @@ fn weights_outside_a_family_draw_at_its_nearest_end() {
     );
     assert_eq!((shaped.files[0].as_str(), shaped.weight), (BOLD, 900));
 
-    for (asked, drawn) in [(1, 100), (900, 800)] {
+    for (asked, drawn) in [(1, 300), (900, 700)] {
         let shaped = shape(
             &mut fonts,
             request(UI_MONO_FONT_FAMILY, asked, FontStyle::Normal),
             "Wave 07",
         );
-        assert_eq!(shaped.weight, drawn);
-        assert!(shaped.files[0].starts_with("JetBrainsMono"), "{asked}");
+        assert_eq!(shaped.weight, drawn, "weight {asked}");
+        assert!(
+            shaped.files[0].starts_with("SpaceGrotesk"),
+            "weight {asked}"
+        );
     }
 }
 
@@ -541,39 +544,29 @@ fn a_character_the_family_lacks_falls_back_alone() {
     }
 }
 
-// Regression guard: these are the widths of the static cuts the variable files
-// replaced, at 32 px.
+// Regression guard for the static Inter cut the variable file replaced.
 #[test]
-fn weight_400_keeps_the_widths_of_the_static_engine_fonts() {
+fn inter_weight_400_keeps_the_widths_of_the_static_cut() {
     let mut fonts = build_embedded_font_system();
-    for (family, content, expected) in STATIC_CUT_WIDTHS {
+    let face = FaceRequest::regular(UI_FONT_FAMILY);
+    for (content, expected) in STATIC_CUT_WIDTHS {
         // Below the threshold for snapped text at every scale here.
         for (size, scale) in [(16.0, 1.0), (16.0, 1.5), (10.0, 3.0)] {
-            let face = FaceRequest::regular(family);
             let (width, _) = measure_run(&mut fonts, content, size, face, scale);
             let expected = expected * size / 32.0;
             assert!(
                 (width - expected).abs() < 0.01,
-                "{family} {content:?} at {size} by {scale}: {width}, was {expected}",
+                "{content:?} at {size} by {scale}: {width}, was {expected}",
             );
         }
     }
 }
 
 /// At 32 px, unsnapped.
-const STATIC_CUT_WIDTHS: [(&str, &str, f32); 4] = [
-    (UI_FONT_FAMILY, "HP 100 / AMMO 9999", 328.875),
-    (
-        UI_FONT_FAMILY,
-        "The quick brown fox jumps over 13 lazy dogs.",
-        690.4844,
-    ),
-    (
-        UI_FONT_FAMILY,
-        "AVATAR ToWer \u{266a} \u{2014} \u{e9}\u{df}",
-        347.39063,
-    ),
-    (UI_MONO_FONT_FAMILY, "iiii WWWW -> != 0O", 345.6),
+const STATIC_CUT_WIDTHS: [(&str, f32); 3] = [
+    ("HP 100 / AMMO 9999", 328.875),
+    ("The quick brown fox jumps over 13 lazy dogs.", 690.4844),
+    ("AVATAR ToWer \u{266a} \u{2014} \u{e9}\u{df}", 347.39063),
 ];
 
 #[test]

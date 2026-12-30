@@ -2,19 +2,36 @@
 
 Brief · resumable · reads: `context/lib/rendering_pipeline.md` §7.2, §7.3, §7.3a, §7.3b, §7.8, §10, §13 · `context/lib/build_pipeline.md` §Compiler pipeline, §Ray traversal, §Build Cache, §PRL section IDs · `context/lib/resource_management.md` §3, §4.5, §4.8, §4.9, §5, §9 · `context/lib/networking.md` §Current contract, §Level identity · `context/lib/scripting.md` §1, §2, §10.4, §12 · `context/lib/player_options.md` §4 · `context/lib/testing_guide.md` §Resource bounds · `context/lib/boot_sequence.md` §2, §3, §4 · `context/lib/entity_model.md` §7e · the plans `see-through-surfaces` and `E25--seamless-seam` · `context/plans/done/reflection-probes/` · `research.md` · `ip-check.md` · `mockup.html` · read at b95ea158
 
-**Depends on** (owner): `see-through-surfaces`, first stride only: the class table, the `materials.toml` keys and the draw sweeps by class. It must be on `main` before this is built; then re-read the source this brief cites.
+## Status
+2026-12-30. The first stride is on `main` (PR #805) and shipped in 0.5.0. A row ticked under Acceptance passed on that pull request's record. The brief stays in `in-progress/` for what is left:
+
+| Left | Waits for | Whose |
+|---|---|---|
+| Second stride: sky light in rooms | Nothing. Not started | A builder of this brief |
+| Third stride: the sky in baked reflections | The second stride, and its Open question | A builder of this brief |
+| With the seam, first row: the build warning | Nothing. E25's checkpoint 2 is on `main` (PR #808): `seam_own_cells` is the list to read | A builder of this brief |
+| With the seam, the other five rows | E25's checkpoint 4. The carry is built (`postretro/src/sky/carry.rs`); nothing on `main` calls it | E25's builder |
+| Manual | The owner's eye, a two-machine session, load time, and Mac timings with fewer layers and with skipping off | Owner |
+
+Two first-stride rows stay open, each for a known gap:
+- *A flipped byte.* A raw-coded image has no checksum, so there it goes unseen. zstd, the default, catches it.
+- *The type tests.* Luau's checker accepts an unknown prop; only the build warns.
+
+**The later strides' plan** was reviewed and signed off with the rest on 2026-12-23, as one stride. On 2026-12-30 it took in what the first stride's builders found and three rounds of detail review against source, and the owner split it in two: light in rooms does not wait for the reflections' open question. Rules S15–S22 in `ip-check-reflections.md` bind the third. `living-sky-contract.md` lists the code each one touches.
+
+The sky's cost has its own brief, `living-sky--performance`.
+
+**Depends on** (owner): `see-through-surfaces`, first stride only: the class table, the `materials.toml` keys and the draw sweeps by class. On `main`.
 
 **Built beside `E25--seamless-seam`.** Neither waits for the other (owner, 2026-12-24). The first stride can merge with rows under Acceptance, With the seam, still open; this brief stays in `in-progress/` until they close. Until the swap is built, a `seamless` seam crosses by loading screen and the next level's sky opens at its start values.
-- **The build warning** needs E25's checkpoint 2: the compiler's list of a seam's own cells. Section 63 will not do, since a seam whose window has no camera cell has no record there.
+- **The build warning** reads the compiler's list of a seam's own cells, from E25's checkpoint 2. Section 63 will not do, since a seam whose window has no camera cell has no record there.
 - **The carry** needs checkpoint 4, the swap. E25's builder plans it with the sky on `main` and closes its rows. If checkpoint 4 lands first, the sky's builder does.
-- **Memory.** Sky textures hold claims on the memory ledger, which E25's fit guard reads. The whole-load bytes checkpoint 2 prices also count a level's sky images, as allocated on the GPU; whichever of the two lands second adds that term.
-
-**Before the second stride reads a reflection by direction:** screen that read (`ip-check.md`, For counsel). The rest of the stride does not wait for it.
+- **Memory.** Sky textures hold claims on the memory ledger, which E25's fit guard reads. The whole-load bytes checkpoint 2 prices also count a level's sky images, as allocated on the GPU (`LoadTerm::SkyImages`).
 
 ## Problem
 Owner-raised capability. A level has no sky. A mapper who wants an open rooftop must seal it with a painted ceiling, which reads as a ceiling and blocks the sun. The owner wants a sky that looks pixelated like a 90s game, with pixels that act in ways a 90s game's could not.
 
-When done, a brush face wearing a sky texture shows a sky: clouds lit texel by texel and drifting at different speeds, a city skyline with windows switching on and off, cloud banks between towers. The sky answers what happens in the level: a thrown switch or a destroyed transformer blacks out the city, a collapsing tower crumbles, raises dust and opens the clouds, and every player sees it. Sunlight comes in through the face. In the second stride the sky's own colour, as the level opens, lights the level and fills its baked reflections. Skies are built from shared parts and tokens, as a UI design system is.
+When done, a brush face wearing a sky texture shows a sky: clouds lit texel by texel and drifting at different speeds, a city skyline with windows switching on and off, cloud banks between towers. The sky answers what happens in the level: a thrown switch or a destroyed transformer blacks out the city, a collapsing tower crumbles, raises dust and opens the clouds, and every player sees it. Sunlight comes in through the face. In the second stride the sky's own colour, as the level opens, lights the level. In the third it fills the level's baked reflections. Skies are built from shared parts and tokens, as a UI design system is.
 
 ## Decisions
 Placement: layer kinds, texel rules and flash limits are engine mechanism. What a sky holds is content: script that returns plain data, and PNGs. The compiler evaluates and bakes it; a shipped game's runtime reads only the level. Control changes are host gameplay state; drawing is per peer.
@@ -22,7 +39,7 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 **Which faces are sky**
 - **The texture decides** (owner). A texture's `materials.toml` table names its sky, so one level can show different skies in different rooms. Follows `see-through-surfaces`, but per face: a brush can wear sky on one side and brick on the rest.
 - **A sky face stays a wall.** Its brush stays in the tree, seals and buries, and the face stops movement, shots and sight, as opaque does. A shot that ends on it draws no impact. `sky` beside `surface`, `shots` or `sight` wins, and warns.
-- **On a see-through brush, see-through wins** (owner). A brush with a sky side and a fence or glass side seals nothing, as `see-through-surfaces` rules. The sky side still draws as sky and still stops movement, shots and sight, but no sunlight enters through it. The build warns, naming both textures, and says to split the brush. Rejected: letting sky win, which would turn a window solid for a texture on another side.
+- **On a see-through brush, see-through wins** (owner). A brush with a sky side and a fence or glass side seals nothing, as `see-through-surfaces` rules. The sky side still draws as sky and still stops movement, shots and sight, but neither sunlight nor sky light enters through it. The build warns, naming both textures, and says to split the brush. Rejected: letting sky win, which would turn a window solid for a texture on another side.
 - **Static world brushes only.** A mover wearing a sky texture draws the texture's own PNG and warns.
 - **A broken sky never stops the build.** A missing or unreadable sky draws the texture's own PNG as an opaque wall. A layer with an unknown kind, a missing image or a bad value is dropped. Each warns, naming the sky, the layer and the field: `materials_toml` sets this policy.
 
@@ -63,7 +80,7 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 
 **Draw**
 - **Sky faces are their own sweep, with their own shader and bindings.** The forward fragment stage has no texture slot to spare. Cost is paid only where a sky face is visible, and a wall in front hides it like any other face. The face writes its own depth, so fog and every depth reader treat it as the wall it is.
-- **Screen-space reflections show the live sky, as if painted on that wall** (owner, both strides): a few degrees off, worst under a low sky, and sliding as the player walks. Where one finds no sky on screen, the baked reflection shows the sky as the level opened.
+- **Screen-space reflections show the live sky, as if painted on that wall** (owner, every stride): a few degrees off, worst under a low sky, and sliding as the player walks. Where one finds no sky on screen, the baked reflection shows black until the third stride, then the sky as the level opened.
 - **The bake maps where each layer's own image is empty and where it is solid** (owner), and drawing skips what cannot show. Empty: neither paint nor glow can show. Solid: nothing on the image can thin it, by soft alpha or by a horizon layer's `visible`. Anything fixed in the sky or set by the view is tested when drawn: a streak or `visible` on an overhead layer, and the horizon fade.
 - **Skipping never changes a pixel**, and only a test can turn it off, as with the lightmap's exact skips (`build_pipeline.md`). Every bake writes the map; there is no production-only bake.
 - **It draws for whichever camera asks.** The planar water mirror draws the sky from the mirror's eye, so its picture is exact.
@@ -71,9 +88,17 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 
 **Light**
 - **Sunlight enters through sky** (owner). A `light_sun` ray that reaches a sky face is lit, whatever stands beyond the face. Every other light treats the face as a wall. This holds for every bake that traces the sun. A sun with `_shadow_type sdf` is traced in play instead: a sky face still blocks it, and the build warns (owner).
-- **A sky face ends every other baked ray, and to a reflection it is infinitely far** (owner). A reflection capture stores the distance of a miss there, which `done/reflection-probes` reserved for a sky. A light probe stores the real distance, which is what keeps light from leaking into a room above or beside the sky (owner). Until the second stride the face is also black, so the placeholder PNG lights nothing.
-- **Second stride: the sky lights the level.** Bounce and reflection-capture rays that meet a sky face take the sky's colour in that direction. A reflection whose stored distance is a miss reads the capture by direction, with no box correction.
+- **A sky face ends every other baked ray, and to a reflection it is infinitely far** (owner). A reflection capture stores the distance of a miss there, which `done/reflection-probes` reserved for a sky. A light probe stores the real distance, which is what keeps light from leaking into a room above or beside the sky (owner). Until a later stride gives the face the sky's colour it is also black, so the placeholder PNG lights nothing.
+- **Second stride: the sky lights the level.** A bounce ray that meets a sky face takes the sky's colour in that direction.
+- **Second stride: sky light bounces as a lamp's does.** Off the first wall it counts in full; `_bounce_fill` scales what follows. A room with no lamps still gets it.
+- **Second stride: a level with animated or scripted baked lights and no static light bakes a lightmap, sky or not** (owner, 2026-12-30). Its static part is black, so those lights light walls as they do in any level. Today such a level bakes none: its walls draw flat white, and under a sky with no white they would stay dark beside a lit lamp.
+- **Second stride: a level that shows a sky is never drawn white** (owner, 2026-12-30). With no baked light but the sky's, its walls hold the sky's light and what dynamic light reaches them. A level with no sky and no baked light keeps the white.
 - **Second stride: that light is fixed** (owner). It is baked with every control at its start value, a streak dark, and no control changes it: a blackout darkens the sky and leaves its glow in the room. `context/research/gi-rtx-lite/ip-check.md` §Design rules forbids scaling baked bounce by a live value.
+- **Second stride: sky light is baked once, with the level's fixed light.** An animated light's own bake holds none, because play scales that bake: a flickering lamp would flicker the sky's light with it.
+- **Second stride: the light around a mover holds the sky at every pose,** within the limits lamps' bounced light has (owner, 2026-12-30). The build bakes the light near a door or lift again for each of its poses, and a pose that left the sky out would switch its light off around a moving door. Between its ends, only light near the mover is baked again; the rest fades evenly from one end to the other. A mover with `light_bounces` 0 bakes none, so a shut one lets sky light past. The build warns where that shows, judging the level's movers together (owner, 2026-12-30): two leaves, or two doors of one room, can shut a place off from a sky that neither hides alone. A mover that spins changes no lighting, as today, and is not judged: the build cannot know where it stops.
+- **Third stride: baked reflections show the sky.** A reflection-capture ray that meets a sky face takes the sky's colour in that direction. A reflection whose stored distance is a miss reads the capture by direction, with no box correction. Where that direction meets a wall, the corrected read stands: it is sky too, only a little out of place.
+- **Third stride: no light scales a reflected sky,** on a blurred face either (owner, 2026-12-30). Water and glossy faces scale a whole capture as the lights in it change. The part read as sky is left out of that. So a light's stored share is its part of what the capture took from surfaces: with sky seen directly counted in, a lamp's reflection would dim too little. Sky light on a wall is part of the wall's colour and still counts.
+- **Third stride: the build warns when one reflection capture sees two skies** (owner, 2026-12-30). Near their edge it may show the wrong one, and an agent would not see it.
 
 **Control**
 - **A control is its own definition, shared by the mod** (owner): a number from 0 to 1 with a start value. 1 is whole and 0 is gone. Two skies that use one control change together.
@@ -111,13 +136,14 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 | `periodMs` | 0 or more; a play of 0 draws no streak | step dropped |
 
 **Shipping**
-- **Strides merge separately** (owner). The first is every Decision not marked second stride, less what waits for the seam (Built beside `E25--seamless-seam`).
+- **Strides merge separately** (owner). The first is every Decision not marked with a later stride, less what waits for the seam (Built beside `E25--seamless-seam`). The second ships without waiting for the third (owner, 2026-12-30).
 - **One rooftop sky ships as dev content** (owner): the Scripting surface's `rooftop`, with three layers from the mockup added. A far cloud bank (5 m/s) goes between the skylines; signs and then a near bank (3 m/s) go in front of the near skyline, behind the dust. Each bank is two layers of 180° facing opposite ways, so the whole horizon has cloud (owner). The blackout order runs out from the power plant.
 - **`ip-check.md`'s design rules bind the build.**
 - `docs/level_design.md`, `docs/map-agent-guide.md`, `docs/scripting-reference.md` and SDK doc comments change with the stride that makes them false. The Build Summary lists each sky: layers, dropped layers, controls, image bytes decoded and stored, share of tiles empty and solid, face count.
 
 **Not doing**
 - Sky light in a room that follows a control: its own later brief, which swaps between two complete bakes (owner). Until then a script moves an ordinary light in the same reaction.
+- Sky light in the lightmap: it reaches surfaces through the light probes, as bounced light does, so it casts no sharp shadow (owner, 2026-12-30).
 - Merging layers in the bake: flattening still art is the author's choice.
 - Swapping skies in play: controls cover what a script needs.
 - Physical debris: a falling tower in the sky vanishes texel by texel behind dust.
@@ -283,113 +309,140 @@ end)
 
 ### Automated
 **Faces and build**
-- [ ] A room sealed on one side only by a sky face builds without a leak; its walls keep their faces.
-- [ ] A sky texture whose own PNG has clear texels still seals, stops shots and sight, and builds as a wall. With its sky missing, the PNG draws with no holes.
-- [ ] A brush with a sky side and a glass side seals nothing and warns once, naming both textures. Its sky side draws the sky and stops a shot and a sightline; its glass side draws as glass; the sun lights nothing through the sky side. Split into two brushes, the warning goes and the sun enters.
-- [ ] A brush with one sky side and five brick sides lights, charts and draws its brick sides as before.
-- [ ] Movement, a hitscan shot, a projectile, splash and an NPC's sightline all stop at a sky face. The shot and the projectile leave no impact on any peer.
-- [ ] A missing sky, a sky script that throws outside a layer function, an unknown layer kind, a missing image and each sky value the Bounds table refuses finish the build of a level whose script imports no sky, warn with the names Decisions asks for, and leave the result Decisions names.
-- [ ] Each value at the edge of its accepted range builds without a warning.
-- [ ] A throw in the mod's start script leaves its skies building.
-- [ ] A layer function that throws drops its own layer with a warning that names it; the other layers draw, and a level script that imports that sky keeps all its reactions, in both languages.
-- [ ] A control, a layer and a sky take their `const`'s name in TypeScript. Renaming the sky's `const` alone warns at the texture that still uses the old name.
-- [ ] A nested list of layers gives the same sky as a flat one.
-- [ ] `defineSky` and `defineSkyControl` with no name are refused. `defineSkyLayer` with none still works, and a warning about its layer says it has no name.
-- [ ] `sky` beside `surface`, `shots` or `sight` makes the texture sky and warns once. A mover wearing a sky texture draws that texture's PNG and warns. Two controls with one name and two start values warn, and the first start stands.
-- [ ] A sky module that reads the clock and draws random numbers gives the same data in the build and in the engine, on every read, in TypeScript and in Luau.
-- [ ] The Build Summary gives each sky's layers, dropped layers, controls, image bytes decoded and stored, share of tiles empty and solid, and face count.
-- [ ] The loader refuses, naming the fault, a surface class above 3, a skip value above 2, and a level whose sky textures and texture map disagree.
-- [ ] One sky module gives identical data in the build and in the engine, in TypeScript and in Luau.
-- [ ] A level whose sky images pass the bound drops the sky that crosses it. The compiler's peak stays within the stored section plus one image's decode and encode buffers; the loader's stays within the stored section plus one decoded image, and nothing remains after upload.
-- [ ] An image shared by two layers and two skies is stored once and counts once.
-- [ ] A zstd build and a raw build of one level draw the same frame.
-- [ ] A level with no sky bakes the same bytes as before, apart from the class table's version.
-- [ ] Editing a token a sky imports, or any of its images, rebuilds that sky. Editing an unused sky, or a comment, rebuilds nothing.
-- [ ] In a development build, saving a token, or an image, changes the running sky with controls kept, and warns when baked light is stale. The sky read is compiled out of a release build, checked by one test run with `--release`.
-- [ ] Every sky image reaches the shader exactly as authored; in order maps painted white and the shade below it may share a value, and transparent stays distinct from both.
+- [x] A room sealed on one side only by a sky face builds without a leak; its walls keep their faces.
+- [x] A sky texture whose own PNG has clear texels still seals, stops shots and sight, and builds as a wall. With its sky missing, the PNG draws with no holes.
+- [x] A brush with a sky side and a glass side seals nothing and warns once, naming both textures. Its sky side draws the sky and stops a shot and a sightline; its glass side draws as glass; the sun lights nothing through the sky side. Split into two brushes, the warning goes and the sun enters.
+- [x] A brush with one sky side and five brick sides lights, charts and draws its brick sides as before.
+- [x] Movement, a hitscan shot, a projectile, splash and an NPC's sightline all stop at a sky face. The shot and the projectile leave no impact on any peer.
+- [x] A missing sky, a sky script that throws outside a layer function, an unknown layer kind, a missing image and each sky value the Bounds table refuses finish the build of a level whose script imports no sky, warn with the names Decisions asks for, and leave the result Decisions names.
+- [x] Each value at the edge of its accepted range builds without a warning.
+- [x] A throw in the mod's start script leaves its skies building.
+- [x] A layer function that throws drops its own layer with a warning that names it; the other layers draw, and a level script that imports that sky keeps all its reactions, in both languages.
+- [x] A control, a layer and a sky take their `const`'s name in TypeScript. Renaming the sky's `const` alone warns at the texture that still uses the old name.
+- [x] A nested list of layers gives the same sky as a flat one.
+- [x] `defineSky` and `defineSkyControl` with no name are refused. `defineSkyLayer` with none still works, and a warning about its layer says it has no name.
+- [x] `sky` beside `surface`, `shots` or `sight` makes the texture sky and warns once. A mover wearing a sky texture draws that texture's PNG and warns. Two controls with one name and two start values warn, and the first start stands.
+- [x] A sky module that reads the clock and draws random numbers gives the same data in the build and in the engine, on every read, in TypeScript and in Luau.
+- [x] The Build Summary gives each sky's layers, dropped layers, controls, image bytes decoded and stored, share of tiles empty and solid, and face count.
+- [x] The loader refuses, naming the fault, a surface class above 3, a skip value above 2, and a level whose sky textures and texture map disagree.
+- [x] One sky module gives identical data in the build and in the engine, in TypeScript and in Luau.
+- [x] A level whose sky images pass the bound drops the sky that crosses it. The compiler's peak stays within the stored section plus one image's decode and encode buffers; the loader's stays within the stored section plus one decoded image, and nothing remains after upload.
+- [x] An image shared by two layers and two skies is stored once and counts once.
+- [x] A zstd build and a raw build of one level draw the same frame.
+- [x] A level with no sky bakes the same bytes as before, apart from the class table's version.
+- [x] Editing a token a sky imports, or any of its images, rebuilds that sky. Editing an unused sky, or a comment, rebuilds nothing.
+- [x] In a development build, saving a token, or an image, changes the running sky with controls kept, and warns when baked light is stale. The sky read is compiled out of a release build, checked by one test run with `--release`.
+- [x] Every sky image reaches the shader exactly as authored; in order maps painted white and the shade below it may share a value, and transparent stays distinct from both.
 - [ ] A cut-short image, a flipped byte, and a declared size the stored bytes cannot reach each drop that layer with a warning, and allocate nothing large.
-- [ ] A frame drawn with skipping equals one drawn without it: at rest, mid-drift, mid-collapse, mid-strike over clear sky, at the horizon fade, at an image's wrap, and in the water mirror.
-- [ ] In the example's near skyline, buildings that cannot fall count as solid and the falling tower does not.
+- [x] A frame drawn with skipping equals one drawn without it: at rest, mid-drift, mid-collapse, mid-strike over clear sky, at the horizon fade, at an image's wrap, and in the water mirror.
+- [x] In the example's near skyline, buildings that cannot fall count as solid and the falling tower does not.
 
 **Sun**
-- [ ] A floor under a sky ceiling is lit by the sun; under a brick ceiling it is dark; and it is lit with a solid room built above the sky face.
-- [ ] A brush between the floor and the sky face casts its shadow.
-- [ ] A point light beyond a sky face lights nothing through it.
-- [ ] Lightmap, probes, movers' probes, billboard scatter, chunk light lists and reflection captures agree on each row above.
-- [ ] The shadow mask and a scripted sun's animated weight maps agree with the lightmap on each row above.
-- [ ] A reflection-capture ray that meets a sky face stores a miss's distance and black. A light probe beside one stores the distance to the face.
-- [ ] A sunlit room under a low sky adds no light to a room built above it or beside it.
-- [ ] A sun with `_shadow_type sdf` stays blocked by a sky face, and the build warns.
+- [x] A floor under a sky ceiling is lit by the sun; under a brick ceiling it is dark; and it is lit with a solid room built above the sky face.
+- [x] A brush between the floor and the sky face casts its shadow.
+- [x] A point light beyond a sky face lights nothing through it.
+- [x] Lightmap, probes, movers' probes, billboard scatter, chunk light lists and reflection captures agree on each row above.
+- [x] The shadow mask and a scripted sun's animated weight maps agree with the lightmap on each row above.
+- [x] A reflection-capture ray that meets a sky face stores a miss's distance and, until the third stride, black. A light probe beside one stores the distance to the face.
+- [x] A sunlit room under a low sky adds no light to a room built above it or beside it.
+- [x] A sun with `_shadow_type sdf` stays blocked by a sky face, and the build warns.
 
 **Texels** (shader against a CPU reference, by readback)
-- [ ] With a control at 1 every texel it drives is on; at 0 every painted texel is off; between, with `cut`, exactly those the painted order leaves, for `glow` and for `visible`. A streak shows nothing at 0 and nothing at 1.
-- [ ] With `stutter`, a texel relights twice just past its place, then stays off, in the same pattern on every run; coming back it runs in reverse. At 0 and at 1 it matches `cut`. Moving a painted patch elsewhere in the image changes nothing about when it switches.
-- [ ] A transparent texel stays on under `drivenBy` and `blink` at every value, and never lights under `streak`. With the example's tower at 0, every other building stands.
-- [ ] A texel that is not visible shows the layer behind it, and its glow is gone with it.
-- [ ] Two helpers on one glow light a texel only where both do.
-- [ ] `emissive` scales a layer's glow and nothing else: 1 draws as absent does, 0 leaves the layer's colour alone, and a streak keeps its own brightness.
-- [ ] An overhead layer's order map stays put while its clouds drift; a horizon layer's moves with its image.
-- [ ] A streak across cloud lights cloud texels beside its path in its own colour, less with distance; it lights no other layer, and nothing at 0 or 1. With no `color` it is white.
-- [ ] A speed that follows a control changes pace without the pattern jumping.
-- [ ] Between a texel painted black and one painted white, no pixel shows a state belonging to an order between them.
-- [ ] Texels painted with the same values in every order map change on the same frame, stutter included.
-- [ ] All pixels of one cloud texel get one light value.
-- [ ] A blink texel is on for its share of each loop, 0.8 when none is given, starting at its painted place in the loop.
-- [ ] A light whose strength follows a control is at `from` with the control at 0 and at `to` with it at 1.
-- [ ] Outside an order map's span, cloud texels go last. The map is centred overhead, and `facing` turns it without moving it.
-- [ ] As a control on `visible` falls, a thin cloud texel fades out before a thick one with the same painted order.
-- [ ] As the camera moves, a horizon layer with a `distance` shifts by what that distance gives, and one without never shifts. Below the image, every pixel takes its column's bottom texel.
-- [ ] Moving a whole level away from the map's origin changes no pixel of its sky. Past half a layer's `distance` from the anchor its shift stops, and an overhead sheet, level or tilted, comes no nearer than half its distance from the anchor. A sky whose faces reach past either warns at the build.
-- [ ] A dynamic light and a static light beside a sky face leave its pixels unchanged. Fog in front of the face covers it as it covers a wall there.
-- [ ] After drift by half a cell, cell edges have not moved. Over any small part of a cell's drift, no cell changes by more than that part of the way to its next colour: the layer never hops as one.
-- [ ] A `dither` thins its first cells of partly clear paint most, leaves clear and solid paint alone, and stays put while the image drifts.
-- [ ] A `tilt` of 0 draws the same frame as none, whatever its `facing`. A tilted sheet meets the horizon on the side it faces, for facings all round the compass, and leaves the sky clear below its angle on the other. Its cells, its order maps and its streak's light stay on the sheet, and no pixel below the horizon shows it.
-- [ ] A tilted layer passes the skipping row and the fixed-grid row above, and shows in the water mirror where the screen shows it.
-- [ ] A drifting horizon layer scrolls with the wind at its centre for facings all round the compass, and stands still where the wind blows straight along its facing. One over 180° warns and stands still.
-- [ ] A drifting horizon layer thins to nothing at both ends, and the thinning stays put while its image drifts. One that never drifts is drawn to its ends.
+- [x] With a control at 1 every texel it drives is on; at 0 every painted texel is off; between, with `cut`, exactly those the painted order leaves, for `glow` and for `visible`. A streak shows nothing at 0 and nothing at 1.
+- [x] With `stutter`, a texel relights twice just past its place, then stays off, in the same pattern on every run; coming back it runs in reverse. At 0 and at 1 it matches `cut`. Moving a painted patch elsewhere in the image changes nothing about when it switches.
+- [x] A transparent texel stays on under `drivenBy` and `blink` at every value, and never lights under `streak`. With the example's tower at 0, every other building stands.
+- [x] A texel that is not visible shows the layer behind it, and its glow is gone with it.
+- [x] Two helpers on one glow light a texel only where both do.
+- [x] `emissive` scales a layer's glow and nothing else: 1 draws as absent does, 0 leaves the layer's colour alone, and a streak keeps its own brightness.
+- [x] An overhead layer's order map stays put while its clouds drift; a horizon layer's moves with its image.
+- [x] A streak across cloud lights cloud texels beside its path in its own colour, less with distance; it lights no other layer, and nothing at 0 or 1. With no `color` it is white.
+- [x] A speed that follows a control changes pace without the pattern jumping.
+- [x] Between a texel painted black and one painted white, no pixel shows a state belonging to an order between them.
+- [x] Texels painted with the same values in every order map change on the same frame, stutter included.
+- [x] All pixels of one cloud texel get one light value.
+- [x] A blink texel is on for its share of each loop, 0.8 when none is given, starting at its painted place in the loop.
+- [x] A light whose strength follows a control is at `from` with the control at 0 and at `to` with it at 1.
+- [x] Outside an order map's span, cloud texels go last. The map is centred overhead, and `facing` turns it without moving it.
+- [x] As a control on `visible` falls, a thin cloud texel fades out before a thick one with the same painted order.
+- [x] As the camera moves, a horizon layer with a `distance` shifts by what that distance gives, and one without never shifts. Below the image, every pixel takes its column's bottom texel.
+- [x] Moving a whole level away from the map's origin changes no pixel of its sky. Past half a layer's `distance` from the anchor its shift stops, and an overhead sheet, level or tilted, comes no nearer than half its distance from the anchor. A sky whose faces reach past either warns at the build.
+- [x] A dynamic light and a static light beside a sky face leave its pixels unchanged. Fog in front of the face covers it as it covers a wall there.
+- [x] After drift by half a cell, cell edges have not moved. Over any small part of a cell's drift, no cell changes by more than that part of the way to its next colour: the layer never hops as one.
+- [x] A `dither` thins its first cells of partly clear paint most, leaves clear and solid paint alone, and stays put while the image drifts.
+- [x] A `tilt` of 0 draws the same frame as none, whatever its `facing`. A tilted sheet meets the horizon on the side it faces, for facings all round the compass, and leaves the sky clear below its angle on the other. Its cells, its order maps and its streak's light stay on the sheet, and no pixel below the horizon shows it.
+- [x] A tilted layer passes the skipping row and the fixed-grid row above, and shows in the water mirror where the screen shows it.
+- [x] A drifting horizon layer scrolls with the wind at its centre for facings all round the compass, and stands still where the wind blows straight along its facing. One over 180° warns and stands still.
+- [x] A drifting horizon layer thins to nothing at both ends, and the thinning stays put while its image drifts. One that never drifts is drawn to its ends.
 
 **Control**
 - [ ] The Scripting surface example builds and runs, in TypeScript and in Luau. A misspelled control, a string for a control, an unknown prop and a missing prop each fail the type tests.
-- [ ] Two skies in one level that use one control change together, and it is stored once.
-- [ ] Moving a control no sky in the level uses changes nothing.
-- [ ] One reaction that sets three controls with waits lands each on the host's timeline on every peer.
-- [ ] Two ramps on one control in one tick: the later wins, from the value the tick began with. A `set` to 1 with no period and then a ramp to 0, in one tick, fades from 1. A zero `periodMs` lands at once.
-- [ ] A `set` above 1 and a negative `periodMs` each warn and drop that step; the rest of the reaction runs.
-- [ ] A `set` to 0 from `levelLoad`: the host's first drawn frame is dark, with the limiter on and off.
-- [ ] A client that joins mid-ramp and one that joins after it both show the host's value. A client's own call changes nothing.
-- [ ] A level restart during a ramp returns to start values on every peer.
-- [ ] A level restarted with one set queued and another behind a wait opens at start values and stays there, on every peer (pin K5).
-- [ ] A play that meets a play, a set that meets a play, a play that meets a set, and two plays in one tick each end where their pin says, on the host and on a client (pins K1–K4).
-- [ ] Over many plays, a streak with two maps uses both, and for each play every peer uses the same one, a client whose clock differs from the host's included. A streak stepped by `set` uses the first.
-- [ ] A client 200 ms from the host draws a 100 ms play whole, once. A client that joins partway through a play, or after it, draws none.
-- [ ] A client whose level lists its controls in another order moves the control the host moved, and ignores one its level lacks.
-- [ ] The carry, given two levels' controls: a half-finished blackout goes on where skies in both use that control, the same sky or not; where the next level's skies do not use it, nothing carries. A play under way, levels that list controls in different orders, and a call made on the crossing frame each end where their pin says (pins K6–K8).
-- [ ] A plain level load carries nothing.
-- [ ] Limiter on: a six-second blackout with `stutter` relights each window twice. A control toggled every tick, with `stutter` and without, flashes no texel more than three times in any second, and streaks played every tick start at most three. Limiter off: both pass unchanged. The replicated value is the script's in both.
-- [ ] Limiter on: a control set from 1 to 0 at once takes at least 250 ms to get there on screen, at 30 and at 240 frames a second. When a streak ends it goes dark at once, and never runs back along its path.
-- [ ] Limiter on or off: a blink authored under 500 ms runs at 500 ms, with a warning that names its layer.
+- [x] Two skies in one level that use one control change together, and it is stored once.
+- [x] Moving a control no sky in the level uses changes nothing.
+- [x] One reaction that sets three controls with waits lands each on the host's timeline on every peer.
+- [x] Two ramps on one control in one tick: the later wins, from the value the tick began with. A `set` to 1 with no period and then a ramp to 0, in one tick, fades from 1. A zero `periodMs` lands at once.
+- [x] A `set` above 1 and a negative `periodMs` each warn and drop that step; the rest of the reaction runs.
+- [x] A `set` to 0 from `levelLoad`: the host's first drawn frame is dark, with the limiter on and off.
+- [x] A client that joins mid-ramp and one that joins after it both show the host's value. A client's own call changes nothing.
+- [x] A level restart during a ramp returns to start values on every peer.
+- [x] A level restarted with one set queued and another behind a wait opens at start values and stays there, on every peer (pin K5).
+- [x] A play that meets a play, a set that meets a play, a play that meets a set, and two plays in one tick each end where their pin says, on the host and on a client (pins K1–K4).
+- [x] Over many plays, a streak with two maps uses both, and for each play every peer uses the same one, a client whose clock differs from the host's included. A streak stepped by `set` uses the first.
+- [x] A client 200 ms from the host draws a 100 ms play whole, once. A client that joins partway through a play, or after it, draws none.
+- [x] A client whose level lists its controls in another order moves the control the host moved, and ignores one its level lacks.
+- [x] The carry, given two levels' controls: a half-finished blackout goes on where skies in both use that control, the same sky or not; where the next level's skies do not use it, nothing carries. A play under way, levels that list controls in different orders, and a call made on the crossing frame each end where their pin says (pins K6–K8).
+- [x] A plain level load carries nothing.
+- [x] Limiter on: a six-second blackout with `stutter` relights each window twice. A control toggled every tick, with `stutter` and without, flashes no texel more than three times in any second, and streaks played every tick start at most three. Limiter off: both pass unchanged. The replicated value is the script's in both.
+- [x] Limiter on: a control set from 1 to 0 at once takes at least 250 ms to get there on screen, at 30 and at 240 frames a second. When a streak ends it goes dark at once, and never runs back along its path.
+- [x] Limiter on or off: a blink authored under 500 ms runs at 500 ms, with a warning that names its layer.
 
 **With the seam** (may close after the first stride merges: the first row needs E25's checkpoint 2, the rest checkpoint 4)
 - [ ] A sky face that touches a `seamless` seam's cells warns at the build; one elsewhere does not.
 - [ ] A half-finished blackout goes on through a `seamless` seam, and through one that fell back to a loading screen. A `set` still waiting behind a `wait` never lands.
 - [ ] A co-op client that reloads for the host's crossing ends on the host's value (pin K9).
-- [ ] The swap frame draws the next level's sky whole, at the carried values. No sky image is decoded or uploaded on it or on the commit frames after it.
+- [ ] The swap frame draws the next level's sky whole, at the carried values. No sky image is decoded or uploaded on it or on the commit frames after it. That level's baked light and reflections stay at its controls' start values (pin K12).
 - [ ] Across a swap, a control under the flash limiter presents no jump, and flashes from before the swap still count toward the three.
 - [ ] A mod-wide reaction that sets a control between the swap and the next level's `levelLoad` lands, and `levelLoad` still wins (pin K10).
 
 **Second stride**
-- [ ] A white room open to a red sky takes red bounce light; with a black sky the bake equals the first stride's.
-- [ ] A baked reflection of a sky face holds the sky's colour in that direction, and does not shift as the viewer crosses the room.
-- [ ] Moving any control changes no baked light and no baked reflection.
+- [ ] A white room open to a red sky takes red bounce light. With a sky black in every colour and no layers, the bake equals the first stride's.
+- [ ] A probe ray that ends on a sky face carries the sky's colour in that direction, unscaled. Under an even sky that fills the upper half of its view, a probe holds the light worked out by hand from that colour, to within what its storage loses.
+- [ ] In a level whose one light is a flickering lamp, the lamp lights the wall beside it and goes out with it, with a sky and without one. The wall matches the same level with a static light added that cannot reach it. A scripted lamp does the same. None of these levels draws white or warns of it.
+- [ ] In a level with a sky and no baked light, a wall is drawn by the sky's light alone: with a black sky it is as dark as the ambient floor. That build does not warn of white. A level with no sky and no baked light still draws white, and warns.
+- [ ] A reflection capture's walls hold the sky light the room's walls hold, and its sky faces stay black until the third stride.
+- [ ] Moving any control changes no baked light: with the sky off screen, no pixel of the room it lights changes.
 - [ ] Changing a control's start value rebakes light, and the room matches the sky as the level opens.
-- [ ] Changing a sky's colours rebakes light; changing only its speed does not.
+- [ ] One control, starting at 1, drives a streak on one layer and windows on another. The bake holds the windows lit and no streak (pin K11).
+- [ ] A level whose `levelLoad` sets a control to 0 opens with that part of its sky dark. Its baked light stays at the control's start value (pin K12).
+- [ ] A blink bakes as it stands when the level opens. Changing its `share` rebakes light; changing only its `seconds` does not (pin K15).
+- [ ] Changing a sky's colours rebakes light; changing only its speed does not. One exception: a horizon layer of 180° or less that starts or stops drifting, by its speed, a control that can move it, or the wind, rebakes light, since a drifting one thins at its ends.
+- [ ] A build over a warm cache equals a cold one, byte for byte, in probes, a mover's poses and reflection captures. It holds after each of these alone: a sky's colour, one of its images, a control's start value, a door's brushes, and a small bright patch of sky that some probes see and no wall they see does (pin K13).
+- [ ] Two rooms, one open to a red sky and one to a green, each take light from their own sky. Swapping the two names in `materials.toml` swaps them on a warm build (pin K14).
+- [ ] A sky that no longer builds takes its light with it, on a warm build as on a cold one. A dropped layer takes only its own (pin K17). With no baked light left, the level then draws white, and the build warns of both.
+- [ ] In a development build, a save that changes what the bake read, an image included, warns that baked light is stale. Saving the first sky back ends the warning, and a save that leaves the baked light right gives none (pin K16).
+- [ ] In a room open to a sky, an animated light's own bake is the same with a red sky as with a black one. With that light off, the room keeps the sky's light.
+- [ ] At high bake fidelity, a door between a room and a red sky matches a bake with the door fixed there, to within the bars the mover bake's own tests keep, probes inside the door left out. At either end it matches in the whole room. At each pose between, it matches near the door with `_bounce_fill` 0; with more, it may also differ by the later bounces it takes from farther off, as a lamp's light does. It holds in a level with no lamp.
+- [ ] With both leaves of a double door shut, each baking its bounces, the room behind keeps no larger a share of its open-door sky light than it keeps of the bounced light of a lamp outside the same door, to within what storing them loses.
+- [ ] The build warns where some choice of ends for the level's movers leaves a probe outside them no sky, though it sees one without them, and part of that sky is hidden only by movers with `light_bounces` 0. The warning names each of those movers. It fires for one door, for the two leaves of a double door and for two doors of one room, on a warm build as on a cold one.
+- [ ] That warning stays silent where the light let past is under the floor the mover bake uses for a change that shows; for a lift that leaves every probe some sky; for doors that all bake bounces; for a mover with `light_bounces` 0 in front of a sky that a door which bakes its bounces shuts off alone; for a mover that spins; and for a glass or cutout door.
+- [ ] In a room with no lamps and `_bounce_fill` 0, a wall that faces the sky lights probes that cannot see it.
+- [ ] Raising `_bounce_fill` adds only light that has left a wall at least twice. The sky a probe sees, and the light off the first wall, stay as they were.
+
+**Third stride**
+- [ ] With screen-space reflections off, a baked reflection of a sky face holds the sky's colour in that direction: in water to within a tile texel and block compression, and on a glossy floor as that sky blurred by the floor's own lobe. It does not shift as the viewer crosses the room.
+- [ ] A floor or pool that the capture point cannot see gains no baked reflection of the sky.
+- [ ] Moving any control, or setting one in `levelLoad`, changes no baked reflection: with the sky off screen, no pixel of a glossy floor that reflects it changes (pin K12).
+- [ ] For the sky a capture sees, a warm build equals a cold one after a sky's colour, one of its images or a control's start value changes alone, and after a patch changes that the capture sees and no light probe does (pin K13). Changing only a layer's speed captures nothing again, but for the second stride's exception.
+- [ ] Two rooms under two skies each reflect their own, before and after the names are swapped (pin K14). A sky that no longer builds reflects as the lit wall it draws, and a dropped layer goes from the reflection while the rest of that sky stays (pin K17).
+- [ ] One capture holds a sky and an evenly lit wall. An animated light goes from its reference to off, and to twice its reference. In water and on a glossy floor, at every blur and across the edge between the two, the sky's part does not change. The wall's changes by as much as it would with a black sky, to within a lobe's averaging and block compression.
+- [ ] Where a miss's uncorrected direction meets a wall, the reflection shows the sky.
+- [ ] A capture that sees two skies in the half its faces read warns, naming both, on a warm build as on a cold one. One that sees a single sky through two openings does not, nor does a glossy wall's that meets the next room's sky behind the wall.
 
 ### Manual
 - [ ] The rooftop level matches `mockup.html` at its defaults: drift, stepped light, cloud banks between towers, window life (owner's eye).
 - [ ] The collapse matches the mockup: the tower crumbles from the top, dust rises and settles, clouds open outward from it, stars show.
 - [ ] The blackout spreads out from the power plant, each window flickers as it dies, with the flash limiter at its default, and the glow under the clouds dies with it.
 - [ ] Lightning runs along the clouds, lights the ones round it as in the mockup, and does not white out the sky.
-- [ ] The planar water mirror shows the on-screen sky in the right place as the camera moves. In other water and on glossy floors, report how far off the sky looks under a low and a high ceiling. Second stride: the baked reflection shows it in the right place.
+- [ ] The planar water mirror shows the on-screen sky in the right place as the camera moves. In other water and on glossy floors, report how far off the sky looks under a low and a high ceiling. Third stride: the baked reflection shows it in the right place, and on a blurred floor a flickering lamp beside a sky shows no seam where the two meet.
 - [ ] No shimmer or crawl at the horizon while walking.
 - [ ] Two machines: a blackout started on one is seen on the other; a late joiner sees it finished.
 - [ ] Measure and report GPU time with the sky filling the screen, at one, four and all example layers, with skipping on and, through the test switch, off, on the GTX 1660 Super and the Mac, at the owner's usual resolutions.
@@ -422,6 +475,7 @@ end)
 - **Charts:** a sky face needs no lightmap chart. Skipping it saves pool space and touches every pass that expects one chart a face.
 
 ## Open questions
+- How a blurred reflection keeps sky and wall apart — **blocks build** of the third stride alone. Every glossy face blurs at least a little, and each blurred texel mixes the two at bake, so skipping the ratio by stored distance is not enough there. Water reads the sharp copy, where only a texel on the edge mixes them; the answer covers that too. One candidate stores the sky's part of a capture apart from the walls'. First measure what it costs in level size and memory, and screen it against S16: it may count as a second source.
 - The skip map's tile size — **delegated**; 8 texels is assumed in Wire format, and the on/off measurement settles it.
 - Whether sky faces drop their lightmap chart in the first stride — **settled**: they keep it, since a dropped sky falls back to a lit wall.
 - The horizon fade's start and width, and how far a streak's light reaches — **delegated**, tuned against the manual rows.

@@ -114,19 +114,19 @@ function characterRow(row: CharacterRow, i: number): WidgetDescriptor {
     ]),
     action("secondary", {
       id: "characterSelect",
-      label: "SELECT",
+      label: "Select",
       onPress: characterReaction("select", i),
       visibleWhen: readable,
     }),
     action("secondary", {
       id: "characterCreate",
-      label: "CREATE",
+      label: "Create",
       onPress: characterReaction("name", i),
       visibleWhen: stateEquals(row.occupied, false),
     }),
     action("secondary", {
       id: "characterDelete",
-      label: "DELETE",
+      label: "Delete",
       onPress: characterReaction("askDelete", i),
       visibleWhen: occupied,
     }),
@@ -147,7 +147,7 @@ export const charactersMenu = defineUiTree({
       role: "group",
     },
     panel({ width: SAVES_MENU_WIDTH }, [
-      title("CHARACTERS"),
+      title("Characters"),
       body("Choose who you play as. Gear and progress stay with the character."),
       rows(forEach(saves.characters, characterRow)),
       footer(backAction(`${CHARACTERS_MENU_NAME}.back`)),
@@ -174,17 +174,17 @@ function runInfo(row: RunRow): WidgetDescriptor {
   ]);
 }
 
-/// CONTINUE for a run this build can read, and NEW GAME for any slot. `prefix`
+/// Continue for a run this build can read, and New game for any slot. `prefix`
 /// keeps the runs screen's ids apart from the lobby's.
 function runStarts(row: RunRow, i: number, prefix: string): WidgetDescriptor[] {
   return [
     action("secondary", {
       id: `${prefix}Continue`,
-      label: "CONTINUE",
+      label: "Continue",
       onPress: runReaction("continue", i),
       visibleWhen: stateEquals(row.readable, true),
     }),
-    action("secondary", { id: `${prefix}New`, label: "NEW GAME", onPress: runReaction("new", i) }),
+    action("secondary", { id: `${prefix}New`, label: "New game", onPress: runReaction("new", i) }),
   ];
 }
 
@@ -194,7 +194,7 @@ function runRow(row: RunRow, i: number): WidgetDescriptor {
     ...runStarts(row, i, "run"),
     action("secondary", {
       id: "runDelete",
-      label: "DELETE",
+      label: "Delete",
       onPress: runReaction("askDelete", i),
       visibleWhen: stateEquals(row.occupied, true),
     }),
@@ -228,11 +228,11 @@ export const runsMenu = defineUiTree({
       role: "group",
     },
     panel({ width: SAVES_MENU_WIDTH }, [
-      title("RUNS"),
+      title("Runs"),
       ...playingAs(),
       callout(
         "notice",
-        [headline("notice", "NO CHARACTER CHOSEN"), hint("Go back and choose one to start or continue a run.")],
+        [headline("notice", "No character chosen"), hint("Go back and choose one to start or continue a run.")],
         noCharacter,
       ),
       hint("Continue from the last level start or checkpoint. New game keeps your character's gear."),
@@ -288,7 +288,7 @@ export const lobbyMenu = defineUiTree({
       role: "group",
     },
     panel({ width: SAVES_MENU_WIDTH }, [
-      title("LOBBY"),
+      title("Lobby"),
       VStack({ gap: 14, align: "stretch", visibleWhen: isHosting }, [
         hostingStatus(),
         caption("Players"),
@@ -296,8 +296,8 @@ export const lobbyMenu = defineUiTree({
         hint("Players who join show here, and follow you into the run you start."),
         caption("Your runs"),
         rows(forEach(saves.runs, lobbyRunRow)),
-        action("secondary", { id: "lobbyLevels", label: "LEVEL SELECT", onPress: openLevelSelect }),
-        action("session", { id: "lobbyCancel", label: "CANCEL GAME", onPress: cancelLobby }),
+        action("secondary", { id: "lobbyLevels", label: "Level select", onPress: openLevelSelect }),
+        action("session", { id: "lobbyCancel", label: "Cancel game", onPress: cancelLobby }),
       ]),
       VStack({ gap: 14, align: "stretch", visibleWhen: notHosting }, [
         endCauseNotice("hostFailed"),
@@ -317,8 +317,8 @@ export const deleteDialogs = [
   ...slotIndices(CHARACTER_SLOTS).map((i) =>
     confirmDialog(
       deleteCharacterDialogName(i),
-      "DELETE THIS CHARACTER?",
-      "DELETE",
+      "Delete this character?",
+      "Delete",
       characterReaction("delete", i),
       `deleteCharacter${i}`,
       [
@@ -328,7 +328,7 @@ export const deleteDialogs = [
     ),
   ),
   ...slotIndices(RUN_SLOTS).map((i) =>
-    confirmDialog(deleteRunDialogName(i), "DELETE THIS RUN?", "DELETE", runReaction("delete", i), `deleteRun${i}`, [
+    confirmDialog(deleteRunDialogName(i), "Delete this run?", "Delete", runReaction("delete", i), `deleteRun${i}`, [
       Text({ content: "", fontSize: 16, color: COLOR_BODY, bind: bindState(saves.runs[i].levelName) }),
       Text({ content: "", fontSize: 13, color: COLOR_MUTED, bind: bindState(saves.runs[i].savedAt) }),
     ]),

@@ -18,8 +18,12 @@ Read and run at c561de2f, debug build of `postretro-cli`, on maps made for the p
 | 7 Renumbered | `diff` of a map of four groups and the same map with their `_tb_id`s reversed | Eight changes: each group renamed, each light in another group | `pair_containers` joins free groups on `_tb_id` first, by the read surface's accepted design. Right for `diff`, since TrenchBroom keeps ids; wrong for a merge of generated maps |
 | 7 Link ids | Two copies of a map, each given a recipe that opens `l = group --name sconce`, with different lights | One `_tb_linked_group_id` on both | `GroupIds::link` hashes the map's text and the line's words |
 | 7 Loose brushes | Each side pushes one wall's top, by 32 and by 64; `diff` of each against the base | Each reads as the wall removed and a taller one added, so by object both would stay | A push changes the bounds a brush pairs by |
+| 7 Loose brushes, moved | Two of three alike columns moved by 64 and 128 | Each reads as removed and added, clear of its old place | `diff` reads brushes as moved only when one step carries every one of a shape |
 | 7 Driver | A driver that prints its arguments, map in `content/base/maps/` | Git runs it at the repository's root on `.merge_file_…` names there. `%P` alone gives the map's path | Git's contract |
 | 7 No driver | `.gitattributes` names a driver the clone has not configured | Plain text merge, exit 0, no message | Git's contract |
+| 7 Both add a file | Two branches add one file of the same name, with a driver | Git runs the driver on an empty base; the index holds no stage 1. The tool reads an empty file as no map, exit 2 | Git's contract |
+| 7 Merged twice | Two branches each merge the other and settle one conflict differently, then merge. The driver refuses by leaving `ours` | Exit 0, one side's value, no conflict. With `merge.<driver>.recursive binary` it conflicts | Git makes the base by running the driver on the older commits, and takes the file a refusal left |
+| 8 After a merge | `set` one key of a light, then add another key to it as a merge would | The next read says the write is missing or reverted | A record compares an entity by all its keys |
 | 8 Warning | Revert the file, read twice | Warns each time | By decision, `done/E26--map-cli-entity-edits` |
 
 Classes declaring no facing key: `light`, `light_dynamic`, `ai_attack_pool`, `kinematic_waypoint`, `map_note`, `fog_lamp`, `fog_tube`. A light with none is already left alone.
@@ -30,7 +34,7 @@ An `unprotect` inside an instance the tool placed reads as edited today, and an 
 
 From the game project, on 0.5.0. Its counts, not checked here.
 
-- **Instances.** 682 in 15 maps, named by its own scripts with a whole number a person raises by hand. All carry `_tb_transformation` and a link id. 442 hold entities, 1,191 in all, none with a `label`; 344 of those carry protected keys, in 77 instances.
+- **Instances.** 682 in 15 maps, up to 242 in one, beside up to 3,300 brushes, named by its own scripts with a whole number a person raises by hand. All carry `_tb_transformation` and a link id. 442 hold entities, 1,191 in all, none with a `label`; 344 of those carry protected keys, in 77 instances.
 - **Matching.** With each instance's motion undone, class and place matched every entity to one in the prefab's source. Class and order matched 1,182, so order is the weaker rule. Its maps are written by scripts, so places are exact; the tool allows half a unit.
 - **Looks.** A worldspawn key picks a texture and light set for a whole map. In six maps, 54 prefabs hold one name and number with different textures. A prefab file holds one look, so the maps of another look stay as they are.
 - **Merges.** Two in its history had both sides change one map, both from a generator. Agents that edit one map on two branches are expected, not yet seen there. New objects mid-file renumbered up to 347 of 356 unmoved groups. Of 1,158 and 650 conflict hunks, 63 and 172 held map content. In one, git left two pairs of groups on shared ids outside every conflict. One spotlight had its cone changed on one side and its `angles` on the other.

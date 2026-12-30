@@ -21,10 +21,9 @@ the late frames where the call had begun before the wait it overlaps did. One th
 began later cannot have started that wait, and may have been held up with it.
 
 The rule (index.md, AC 12's frame budget). Crossing: the swap frame to the
-stepper's last. Approach: the load's first frame to the last before the swap;
-`at work` is the part of it before the level is held, which a long hold would
-hide. Steady play is every frame more than 10 after a crossing, with no load or
-with the next level held ready: a held frame counts in both. A limit is the
+stepper's last. Approach: the load's first frame until the level is held, or to
+the last before the swap where that comes first. Steady play is every frame more than 10 after a crossing, with no load or
+with the next level held ready. A limit is the
 larger of 16.7 ms and the 99th percentile of steady play in the level left. A
 six-frame window counts for the crossing when it touches one, and for an approach
 when it lies in it.
@@ -276,12 +275,11 @@ def judge_budget(reports):
             if approach is None:
                 joined[way] += 1
             elif approach[0] <= approach[1]:
-                take("approach", *approach, inside=True)
-                held = [place for place in range(approach[0], approach[1] + 1)
-                        if frames[place]["load"] == "held"]
-                if not held or held[0] > approach[0]:
-                    take("approach, at work", approach[0],
-                         held[0] - 1 if held else approach[1], inside=True)
+                held = (place for place in range(approach[0], approach[1] + 1)
+                        if frames[place]["load"] == "held")
+                last = next(held, approach[1] + 1) - 1
+                if last >= approach[0]:
+                    take("approach", approach[0], last, inside=True)
     for (way, _), part in parts.items():
         cpu, gpu = limits.get(way[0], (BUDGET, BUDGET))
         intervals = present(part["rows"], "interval_ms")

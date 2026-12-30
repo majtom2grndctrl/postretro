@@ -116,7 +116,7 @@ Terms: A is the running level, B the next one loading or held beside it. A settl
   - Divergence from `boot_sequence.md` §3 ("A level installs in one main-thread commit frame"); promotion rewrites it.
 - **What a swap keeps.**
   - Kept: both level clocks (`script_time` and the animation clock `anim_time`), mod-tier presentation cells, the mod's own reactions (above), and the local view's motion: tilt, bob, sway, eased eye height, and any flash, vignette or shake still running (owner, 2026-12-22). The clocks stay monotonic, so a start stamp anything carried took on A's clock stays valid and looping animations authored identically in both maps keep phase. What install starts on a clock, finite animations and `levelLoad` tweens included, starts at the clock value of the frame that starts it, the stepper's last for `levelLoad` and its tweens, and plays from its beginning, on the host and on a client relevelling after the swap.
-  - Kept too (owner, 2026-12-30): a weapon switch under way, the input mode with a mod menu's cursor, the underwater tint and muffling where both sides are underwater, and dash cooldown with the pawn's other movement timers. A swimmer's ease up after a forced crouch may start over.
+  - Kept too (owner, 2026-12-30): a weapon switch under way, the input mode with a mod menu's cursor, the underwater tint and muffling where both sides are underwater, and dash cooldown with the pawn's other movement timers. A swimmer's ease up after a forced crouch may start over. A mod's own numbers on the pawn and its weapons (`EntityState`) carry too.
   - A dead player in the seam crosses with the party, and stands alive in the next level, as at any level change (owner, 2026-12-30). There is no spectator mode, so none is needed here.
   - Dropped: level-tier trees, pushed level instances and A's world presentation. B's level-tier trees register with its data script, so a HUD a level defines is missing, or shows the mod's version, for the frames between: accepted (owner, 2026-12-22), and the seam's author doc says to define a lasting HUD in the mod.
   - Dropped: the steps a reaction still has parked behind a `wait`, a mod-wide one's included, with today's warning, as at any level change (owner, 2026-12-22).
@@ -164,7 +164,7 @@ export function setupLevel() {
 ## Acceptance
 The hub's AC 10–21 and U3 pinned orderings stand, with these changes:
 - AC 13 covers every entry. Its no-prefetch match narrows to A's mandatory residency and drawn misses at a held pose; A's optional residency may differ, and so may a planar mirror's residency past A's window size while B is held (P38).
-- AC 12's frame budget passes or fails (Manual; restated by the owner, 2026-12-29). It holds on the horde and airlock seam pairs, for the crossing (the swap frame to the stepper's last) and for the approach (B's dispatch to the swap), each judged apart:
+- AC 12's frame budget passes or fails (Manual; restated by the owner, 2026-12-29 and 2026-12-30). It holds on the horde and airlock seam pairs, for the crossing (the swap frame to the stepper's last) and for the approach (B's dispatch until B is held, or the swap if that comes first), each judged apart. Frames with B held count as steady play, since nothing is at work on them:
   - Every frame's CPU work stays under 16.7 ms, or under that route's steady-play p99 where it is higher.
   - No frame reaches the display's queue more than 25 ms after the one before.
   - At most 1 frame in 100 reaches it more than 3 ms past the refresh period.

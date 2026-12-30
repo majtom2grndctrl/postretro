@@ -26,6 +26,12 @@ Read and run at c561de2f, debug build of `postretro-cli`, on maps made for the p
 | 7 Merged twice, undone | Two branches merge each other with no conflict; one then undoes a change and removes an added object; they merge again, with `merge.<driver>.recursive binary` | Exit 0, both undone edits gone, the driver never called. Right without the line, and with a second driver for inner merges that settles a conflict by the base's value; that one also ends the run above in a conflict | `binary` makes the oldest common version the base, so an undo equals it |
 | 7 Class changed | An unlabelled `light` given the class `light_spot`, in place | One removed, one added | `diff`'s pairing by place includes the class |
 | 7 Layers renumbered | A layer put before two others, ids shifted | Each old layer reads as renamed, the last as added | `diff` pairs a layer on its id alone |
+| 7 Settled on the old value | Two branches merge each other and clash; one settles on the base's own value, the other on a new one; they merge again, with the second driver | Exit 0, the new value, no conflict | A base that holds its own value for a conflict looks like no change |
+| 7 New texture | One branch adds a texture file and edits the map, the other edits the map; a driver that lists the textures | The new file is not there while the driver runs, in a merge and in a rebase. After a refusal it is | Git writes the merged files once every driver has run |
+| 7 Texture not there | `move` of a brush with offsets, and of a room that holds a current instance, with the texture file away | Offsets all 0; the instance reads as edited once the file is back | An unknown size counts as 1, and a carry wraps by it |
+| 7 No driver, `*.map -merge` | The line committed, a fresh clone with no setup, both sides edit one map, both add another, one adds a texture | Git stops, exit 1, `ours` in each map, the texture on disk, each version in the index. A map one side changed merges by itself. A rebase stops alike | Git never merges such a file as text |
+| 7 The same, merged twice | Two branches merged each other, then one undoes a change | Git stops, and gives the oldest version as the base; `git merge-base --all` lists two. Where the undo restores the oldest file byte for byte, git takes the other side unasked | Git compares whole files first |
+| 1 Value dropped | An instance's unprotected `light 777` over a prefab's 300, `update-prefabs --overwrite` | "edited; rebuilt", neither value named | The report gives no dropped value where nothing protects the key |
 | 8 After a merge | `set` one key of a light, then add another key to it as a merge would | The next read says the write is missing or reverted | A record compares an entity by all its keys |
 | 4 `extract` | An instance turned by 90 holds 177.3; `extract --overwrite` | 87 in the prefab file, 177 in the map | `edit::facing::turned` rounds there too |
 | 8 Warning | Revert the file, read twice | Warns each time | By decision, `done/E26--map-cli-entity-edits` |
@@ -62,6 +68,8 @@ What the trial had to find out, for the guide:
 - An L-shaped region measures as its outer box. A region is resized by pushing the brush that `show` names. A locked one refuses the paving.
 
 A new face takes the scale most of the map's faces of its texture hold, and `clone` carries the first slab's texture along. With a 128-pixel texture and slabs 52 units apart, a scale edit outside the group, or a row begun one slab lower, changed the texture of every old slab. With `face set members:paving scale=1 offset=0 --all` as the last line neither changed any, in Valve and in Standard. In Valve, `scale=1` alone cured neither.
+
+A paving group that was ungrouped looks to the script like a first run: each slab then stands twice, exit 0, no warning.
 
 An author's edit inside the group goes at the next run, and the report lists it, unmarked. The last recipe run on a copy tells: `diff` of map and copy finds nothing with the layout untouched, or in another spelling, and lists the edit after a slab is retextured or removed or a light added inside. `--dry-run` does not tell, since it lists an untouched slab as removed and added. Not tried on a map TrenchBroom itself has saved.
 

@@ -103,7 +103,19 @@ adopt gate maps/                                            # one verb for all: 
 
 **Branches.** Ids that differ, as a hash of the map and the run, cure the silent merge alone. Git still conflicts at the file's end; `group#12` becomes `group#48213`; and TrenchBroom's own groups still count from the highest. A verb that repairs a shared id after the merge cannot know whose members are whose.
 
-**The base git makes.** Two branches that merged each other have more than one common version, and git merges those to make a base. One driver for both jobs refuses, and git takes the file it left. `recursive binary` takes an older version and skips the driver. A driver that never refuses, and settles a conflict by the base, came out right after a conflict settled two ways and after an undo. Tried with a stand-in that merges by key.
+**How merge meets git.** A driver in three setups, and a stop with `merge` after it, were tried with stand-ins that merge by key (§Reproductions).
+
+```sh
+git config merge.postretro-map.driver 'postretro map merge %O %A %B -o %A --path %P'   # a driver: git calls merge
+postretro map merge maps/keep.map                                                      # chosen: git stops, merge runs after
+```
+
+- A driver alone refuses in the merge git makes of two common versions, and git takes the file it left as the base. One choice goes in silence.
+- With `recursive binary`, git takes an older version as the base and skips the driver. An undo goes in silence.
+- With a second driver for those bases, which settles a conflict by the base's value, a side that settled on that value reads as unchanged. It goes in silence.
+- Each driver runs before the other side's textures are on disk and needs setup in each clone. Without it git merges as text and says nothing.
+
+After a stop, `merge` can ask git for every common version. Against each in turn, the four histories tried (settled two ways, settled on the old value, a change undone, an added object removed) each come out unlike and so conflict; one with nothing touched since merges. It costs a command for each map both sides changed.
 
 **A group moved on one side and added to on the other.** A refusal is safer, and stops one `update-prefabs` over a project wherever a branch moved a room. A whole move is known by its motion, which places the added part too.
 

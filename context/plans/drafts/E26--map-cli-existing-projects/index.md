@@ -11,7 +11,7 @@ A game project tried the 0.5.0 map tool on its own maps, up to 242 prefab instan
 ## Decisions
 
 **Turns and texture axes**
-- **A quarter turn or a mirror the tool makes keeps a facing's fraction.** This holds for `rotate`, `mirror`, `place`, `update-prefabs` and an edit carried into a linked copy on a quarter turn. It diverges from TrenchBroom, which rounds to whole degrees, and from the rule `edit::facing::turned` ports. Matching the editor here loses the author's value. Off the quarter turns the tool still rounds as TrenchBroom does.
+- **A quarter turn or a mirror the tool makes keeps a facing's fraction.** This holds for `rotate`, `mirror`, `place`, `update-prefabs` and an edit carried into a linked copy on a quarter turn. It diverges from TrenchBroom, which rounds to whole degrees (owner, 2026-12-30), and from the rule `edit::facing::turned` ports. It is an exception to `build_pipeline.md` §Map editing, by which the tool writes what TrenchBroom recomputes. Matching the editor here loses the author's value. Off the quarter turns the tool still rounds as TrenchBroom does.
 - **The state test reads a rounded facing by the prefab's own.** TrenchBroom still rounds the facings it turns, and its sync of linked copies rounds the tool's exact ones, so maps hold both. Where a turn would round a facing the prefab holds now to the one the instance holds, the two count as one, in the current and the outdated test alike. An instance reads as edited over its rounding only where the prefab change altered that same facing.
 - **A turn adds a facing key only to an entity whose class declares one.** A `kinematic_waypoint` gets no `angle`. One TrenchBroom added stays, and is no edit and no difference between linked copies.
 - **The tool writes no `-0`** in a facing.
@@ -30,7 +30,7 @@ A game project tried the 0.5.0 map tool on its own maps, up to 242 prefab instan
 - **`accept <map>…` drops the lost-write record of each map or prefab file,** after printing what it held lost. It changes no map. It amends the entity-edits rule that only a write ends the warning. A read never drops a record by itself, since the reader may not be who made the change.
 
 **Merge**
-- **`merge <base> <ours> <theirs> -o <out>` merges two versions of a map by what they hold,** not by line. It pairs objects as `diff` does and takes what one side alone changed. Keys of one entity merge key by key; a brush merges whole.
+- **`merge <base> <ours> <theirs> -o <out>` merges two versions of a map by what they hold,** not by line (owner, 2026-12-30: in this brief). It pairs objects as `diff` does and takes what one side alone changed. Keys of one entity merge key by key; a brush merges whole.
 - **A prefab instance whose content matches the version in its name merges as one unit.** Its place, its version and each protected value merge apart; its body comes whole from the side whose version is taken and is carried to the merged place. Where both sides moved to different versions, `ours` gives the body and the report names `update-prefabs`. Taken as loose objects, an instance one side updates and the other moves would leave a new brush behind.
 - **An instance whose content does not match is taken whole from the one side that changed it.** Where both did, that is a conflict.
 - **A group or brush entity one side moved, turned or mirrored whole, while the other changed what it holds, is a conflict.** The parts the other side added have no place the tool can know.
@@ -51,7 +51,7 @@ A game project tried the 0.5.0 map tool on its own maps, up to 242 prefab instan
 - Refusing bulk edits inside instances by default: the edit warns, and it may be meant.
 
 ### Agent surface
-Normative for verb, term and flag names and argument order. Each line stands alone. `// Proposed design`.
+Normative for verb, term and flag names and argument order (owner, 2026-12-30). Each line stands alone. `// Proposed design`.
 
 ```sh
 postretro map extract maps/keep.map 'group#12' --adopt

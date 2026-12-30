@@ -682,6 +682,8 @@ mod overlap_tests;
 #[cfg(test)]
 mod push_tests;
 #[cfg(test)]
+mod eye_measure_tests;
+#[cfg(test)]
 mod see_through_tests;
 #[cfg(test)]
 mod slope_edge_tests;

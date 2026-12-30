@@ -15,7 +15,7 @@ use crate::collision::CollisionWorld;
 const UNIT: f32 = 0.0254;
 
 /// Floor, `steps` risers and treads from the origin up +X, and a flat top.
-fn flight(rise: f32, tread: f32, steps: u32, yaw_deg: f32) -> CollisionWorld {
+pub(super) fn flight(rise: f32, tread: f32, steps: u32, yaw_deg: f32) -> CollisionWorld {
     let mut geometry = Geometry::default().floor((-60.0, 0.0), 0.0);
     for step in 0..steps {
         let (x, y) = (step as f32 * tread, step as f32 * rise);

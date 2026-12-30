@@ -103,16 +103,16 @@ Only what checkpoints 1 and 2 left open. Rows count within their heading. "App" 
 | Window 4 | B regrows after a real swap and after D8 (P26) | App tests | 12, 13 | achievable |
 | Window 8 | Entering a region starts a prefetch; a wait or queued swap delays release (P16, P42) | App tests with scripted eyes | 9, 12 | the start passes: the same test, and `an_eye_entering_a_region_starts_its_load_at_the_next_boundary_and_only_once`; the wait, 12 |
 | Window 9 | One release and warning across a re-dispatch (P52); P17, P29, P56, P57 | App tests, log capture | 9, 12, 13 | P52 passes: `a_level_released_for_a_need_loads_again_and_the_same_need_releases_it_no_more`; the waits, 12, 13 |
-| Window 10, 12 | A client's activation (P14); a real remote dispatch (P37, P45) | in-process host and client | 15 | achievable |
+| Window 10, 12 | A client's activation (P14); a real remote dispatch (P37, P45) | in-process host and client | 15 | passes: `a_guest_near_the_door_alone_loads_the_next_level`, `a_guests_eye_loads_the_next_level_and_its_pools_wait_for_the_hosts` |
 | Window 11 | Return seam's allocation; tier restart in a blind hold (P18, P22) | App tests, ledger read | 9, 12 | the restart passes: `a_shadow_tier_change_loads_the_held_level_again_once_its_pools_have_left`; the return seam's ledger read and the blind hold, 12 |
 | Window 15 | Blind check and spawn order read the one seam-cell list | one source test for each reader | 5, 10 | achievable |
 | Window 16 | A one-sided `seamless` seam's activation warns once (P97) | App test, log capture | 12 | achievable |
 | Blind 1 | Six faces; capped, empty and solid read not blind | walk tests on a door fixture, eye turned away | 10 | the walk passes (`blind/tests.rs`); the engine's use, 10 |
 | Blind 2 | `start_on_spawn` and single-waypoint movers; the compiler and `levelLoad` warnings | walk, compiler and App tests | 10, 12 | achievable |
 | Blind 3 | A live or `down` NPC holds; a corpse does not; no D8 | App test, one case each | 12 | achievable |
-| Blind 4 | A blocked host arrival holds, then D8 (P19); a remote one does not hold (P35) | App and host-client tests | 12, 13, 15 | achievable |
+| Blind 4 | A blocked host arrival holds, then D8 (P19); a remote one does not hold (P35) | App and host-client tests | 12, 13, 15 | passes: the two `a_wall_where_…` tests |
 | Blind 5 | Wait lines name every holder and each change (P100) | log capture | 12 | achievable |
-| Blind 6 | Remote eyes; a remote player keeps B (P14) | host-client tests | 15 | achievable |
+| Blind 6 | Remote eyes; a remote player keeps B (P14) | host-client tests | 15 | passes: `a_guest_who_sees_past_the_seam_holds_the_swap_until_they_do_not`, `lifecycle_seam_guest_tests` |
 | Blind 7 | The settle answer for this tick's poses (P55) | App test; first frame's misses read | 12 | achievable |
 | Swap 1 | One commit check per bundle; streaming identity kept (P5); a disarm still swaps (P34) | check counter, session identity | 6, 12 | achievable |
 | Swap 2 | A classic seam on the same frame wins (P12) | App test | 12 | achievable |
@@ -124,14 +124,14 @@ Only what checkpoints 1 and 2 left open. Rows count within their heading. "App" 
 | Stepper 6 | Late-spawn and incomplete-entry counts (P60) | App test with a scripted eye | 6 | achievable |
 | Stepper 7 | Nearest first within a stage | spawn log against the order | 5 | achievable |
 | Stepper 8 | Map queries and `npcs` match a loading-screen install (P65, P86, P96) | both orders run, results compared; a `levelLoad` that spawns three tagged NPCs after shots have come and gone | 4, 7 | achievable |
-| Stepper 9 | Respawn, spawn set and a client admitted mid-stepper (P61, P62, P89) | App and host-client tests | 6, 15 | achievable |
+| Stepper 9 | Respawn, spawn set and a client admitted mid-stepper (P61, P62, P89) | App and host-client tests | 6, 15 | the late client passes: `a_guest_admitted_while_the_stepper_runs_is_told_on_its_last_frame_and_loads_once`. Respawn and spawn set: 18 names their tests |
 | Stepper 10 | One warning for a frame over 16.7 ms, none for a loading-screen commit (P63) | test clock, log capture | 6 | achievable |
-| Presentation 1 | Clocks, tweens, cells, roster, the tree warning (P33, P84) | App tests; a relevelling client | 14, 15 | achievable |
+| Presentation 1 | Clocks, tweens, cells, roster, the tree warning (P33, P84) | App tests; a relevelling client | 14, 15 | passes: `lifecycle_swap_keep_tests`, `a_wait_ends_with_the_level_it_began_in` |
 | Presentation 2 | A's trees and world presentation go; B's come with its data script | App test | 14 | achievable |
 | Presentation 3 | No step in the view (P99) | presented view compared across the swap | 14 | achievable |
 | Presentation 4 | Voices re-anchor or fade | audio-state test | 14 | achievable; how it sounds is manual |
 | Reading 2 | A reload, heat and a burning status carry on across a swap, and end at a classic crossing as today | App test on both orders | 14 | achievable |
-| Presentation 5 | The save holds the harvest and writes later (P40); guests get their loadouts | App test, files read; a host-client test counts one loadout message a guest | 14, 15 | achievable |
+| Presentation 5 | The save holds the harvest and writes later (P40); guests get their loadouts | App test, files read; a host-client test counts one loadout message a guest | 14, 15 | passes: `swap_save_tests`, `each_guests_loadout_reaches_it_once_as_a_classic_crossing_sends_it` |
 | Presentation 6 | Lighting-parity warning, on and silent | compiler tests | 11 | passes: `seam_lights/tests.rs`, 13 tests |
 | Presentation 7 | **cancelled** once, and never otherwise (P13, P16, P28, P39, P43) | App tests, one per pin | 12 | passes: `a_wait_given_up_with_the_level_running_on_tells_cancelled_once`, `a_seam_and_its_window_that_empty_at_once_tell_cancelled_and_then_let_the_level_go`, `a_wait_that_ends_any_other_way_never_tells_cancelled` |
 | Presentation 8 | The scripting example on the airlock pair; lamps back at authored brightness | App test in both languages; wire compared | 16 | achievable |
@@ -143,7 +143,7 @@ Only what checkpoints 1 and 2 left open. Rows count within their heading. "App" 
 | Hub AC 15 | An open door waits and a docked one swaps; a bent hallway swaps from its blind cells only; B's door spawning open never swaps | App tests on a door fixture and a bent fixture | 10, 12 | passes: `only_the_middle_of_a_bent_hallway_sees_neither_end`, `a_bent_hallway_swaps_as_its_player_passes_the_bend`; doors by the airlock walk |
 | Hub AC 16, 17 | A tripped walk never swaps; the two compiler warnings | Blind 1's and Blind 2's tests | 10 | the warnings pass (`seam_sight/tests.rs`); the tripped walk at a swap, 12 |
 | Hub AC 19 | A superseded B leaves the ledger before the next uploads; the peak | App test reading the ledger; the peak is reported | 9, 17 | passes: `another_seams_level_loads_once_the_held_one_has_left_and_starts_no_regrow`; the peak, 17 |
-| Hub AC 21 | Each client relevels once and arrives by D4 or D5 | Window 10's and Stepper 9's host-client tests | 15 | achievable |
+| Hub AC 21 | Each client relevels once and arrives by D4 or D5 | Window 10's and Stepper 9's host-client tests | 15 | passes: `each_guest_is_told_of_the_level_once_on_the_steppers_last_frame` |
 | Manual 1 | Playtest the pairs | owner, in-engine | 18 | manual |
 | Manual 2 | AC 12 on the horde pair, its approach included, both graphics cards, pass or fail | the offscreen rig at the gate, then a window on the finished build | 8, 17 | machine-measured |
 | Manual 3 | Figures to report | measured | 17 | report only |
@@ -185,7 +185,7 @@ In order, one commit or more each, this file updated in the same commit. Every b
 | 13 | **D8.** A held B becomes a loading-screen load without reloading: one bundle load, sky carried, budgets lifted, the settle's timeout fresh, relevel and hints at the conversion (P11) | builder | 12 | done: `lifecycle_convert.rs`. A seam that gives up goes on with its load, queued, staged or ready, and one bundle load is counted across it. A staged load's pools are made once the left level's are gone (P56, P76), so its parked geometry waits for that, not for the conversion itself. The sky's controls carry through a seamless seam's fallback; the swap's carry is 14's. `transition_fallback` tells why. Engine suite with `dev-tools` 4,907 passed; three source-reading tests that listed the old names were corrected and pass. 19 deliberate breaks caught. **Open:** the `render-stream` thread panicked once in an early run, in `create_command_encoder` on a device already gone; not seen since |
 | 13b | **Observing a transition.** Tasks 6, 9, 12 and 13 write each event with its log line. This task adds the live `dump` section, the pinned latest events, the reducer's summary and the docs. Tasks 15 and 17 read their figures from it | builder | 13 | done: `dump { transition: true }` answers what is held, what holds the door and how far the stepper is (`seam_transition/dump.rs`); the reducer sums up each crossing (`tools/telemetry_parts/crossings.py`) from a file a real App test writes. `transition_swap` gained `since_dispatch_ms`, since a swap writes no prefetch end. The dump also takes the loads and the stepper, where `contract.md` §1 gives it `&self` alone. Engine suite with four features 5,260 passed, one failed on contract C4 and was fixed; 1,545 rerun passed, the whole suite not since. **Not checked:** a windowed run, a guest's machine |
 | 14 | **What a swap keeps.** Mod cells, tweens, reactions, crossings and player events; view motion; voices; sky; roster; what Reading 2 adds; the save's capture at the harvest and its write after the swap frame. A table in the unload code states keep, drop or classic for every item it clears, and a source test fails on one with no entry | builder | 6, 12 | done: `startup/unload_table.rs` holds 72 rows (17 keep, 4 drop, 51 as classic); the unload, a suspend and the install's resets run it, and a source test fails on a clear outside it. A new stage, `carried_player`, gives the next pawn what the last one had (`seam_carry/`). The save is read at the harvest and written the next frame. Engine suite with four features 5,295 passed. 150 breaks: 22 rows are held by the source tests alone, since the next commit replaces them, no client swaps, or a test cannot see them. **Not checked:** play in a window, voices on a real backend, what the late save costs its frame. **Open, the owner's:** a weapon switch under way, input mode, the underwater ease-in, dash cooldown, a swimmer's ease up |
-| 15 | **Co-op until U4.** One relevel and one hint per client on the last frame, remote eyes and arrivals, clients admitted mid-stepper, each guest's loadout once. Then a playtest on the real PC and Mac with injected latency and identical `.prl` files, before the pairs are polished | builder, then owner | 13b, 14 | |
+| 15 | **Co-op until U4.** One relevel and one hint per client on the last frame, remote eyes and arrivals, clients admitted mid-stepper, each guest's loadout once. Then a playtest on the real PC and Mac with injected latency and identical `.prl` files, before the pairs are polished | builder, then owner | 13b, 14 | built: all of it worked but one thing, and now has tests with real in-process guests, 15 breaks caught. **Fault found and fixed:** the harvest read guests where the host drew them, a few ticks late, so one who had just stepped into a seam arrived at a player start. Classic seams have it too, 0.5.0 included, by reading. Engine 5,312 passed, before 8j was in; the whole suite runs again on the final tree. **Open:** the playtest on both machines, `coop-playtest.md` beside this |
 | 16 | **Airlock, bent hallway and docked platform pairs**, with the scripting example in both languages and `docs/level-seams.md`. No script verb shows or hides an entity, so a candidate for the airlock's button is a cover plate that a mover slides away on the last kill | builder | 12 | |
 | 17 | **Measure on both machines.** Dispatch to Ready on the reference pairs, then the shipped distance and a rebake; Manual 2 again on the finished build; Manual 3's figures; Manual 4. Pictures against `main` | measurement agent | 15, 16 | |
 | 18 | **Row sweep** by a builder of none of the tasks above: each row, pin and U3 ordering has its named test, shown to fail with its production code broken. The owner's playtests run beside it | builder, owner | 17 | |
@@ -443,7 +443,7 @@ Not in this brief: the indirect pass recomposes every lit row each frame while a
 - `onComplete` runs when its command is queued. It moves to when the command runs. A `wait` still counts from issue; document it.
 - `occupancy.<tag>` reads 0 through the hold, so a mod condition ends and fires again.
 - A swap ended early leaves `App::level_load` set.
-- A guest whose pawn spawns in the hold loses carried health (Task 15 opens this).
+- ~~A guest whose pawn spawns in the hold loses carried health.~~ Cannot happen: no guest takes part until the stepper's last frame (Task 15).
 - Part of the placement order is worked out on the swap frame; the Decision puts it on the load's worker.
 
 **Faults a classic entry or ordinary play meets**
@@ -472,7 +472,7 @@ SH needs nothing like `settle_lightmap_plan` for a failed growth job. Capture gr
 **For later tasks**
 - Task 12: whoever sets `swap_queued` clears it on a finished and an abandoned swap. The swap runs from the request drain only.
 - Task 14: `viewmodel/motion` keys on the pawn's and weapon's ids.
-- Task 15: the host sends no level-tick reading while its level is held, or a client admitted then keeps a join tick from the old clock.
+- Task 15: the host sends no level-tick reading while its level is held, or a client admitted then keeps a join tick from the old clock. Holds: with no client taking part, no snapshot leaves the host.
 
 **Answered by the owner, 2026-12-28**
 - **The tick clock at a swap: left alone.** Asked for the answer that serves the engine longest. The brief re-armed the clock and the code left the commit's time out; both drop real time. The next frame then shows less motion than its time, and a host's ticks slip against its clients' at every swap. Dropping it guarded against commits of tens of milliseconds, which the frame limit now rules out. So a swap frame is timed as any other: `leave_out_until` is gone, and the brief's row and the hub's table, AC 12, AC 23 and client commit say so.

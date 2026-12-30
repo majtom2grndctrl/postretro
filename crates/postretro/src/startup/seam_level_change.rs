@@ -125,6 +125,9 @@ impl App {
         let (Some(seam), true) = (seam, harvest) else {
             return;
         };
+        // Between frames a host's guests stand where they were last drawn, a
+        // few ticks late: short of a seam one has just stepped into.
+        self.host_restore_client_pawn_authoritative_poses();
         let Some(session) = self.session.as_ref() else {
             return;
         };

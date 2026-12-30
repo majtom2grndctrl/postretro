@@ -13,6 +13,8 @@ use crate::streaming::request::StreamResource;
 
 #[path = "lifecycle_seam_fallback_tests.rs"]
 mod fallback;
+#[path = "lifecycle_seam_guest_tests.rs"]
+mod guest;
 #[path = "lifecycle_seam_level_test_fixture.rs"]
 mod level;
 #[path = "lifecycle_seam_prefetch_tests.rs"]
@@ -365,30 +367,6 @@ fn an_eye_that_leaves_the_region_first_keeps_the_next_levels_pools_waiting() {
     walk.look_from(HOP_RING);
     walk.frame();
     walk.set_target(target);
-    walk.assert_waits_beside_the_whole_map(sizes);
-    walk.look_from(REGION);
-    walk.assert_enters_at_window_size(sizes);
-    assert_eq!(warnings(&capture), NONE);
-}
-
-#[test]
-fn a_joined_players_dispatch_keeps_the_next_levels_pools_waiting_for_the_local_eye() {
-    let test = "a_joined_players_dispatch_keeps_the_next_levels_pools_waiting_for_the_local_eye";
-    let (left, entered) = (left_case(), entered_case(SEAM));
-    let Some(mut walk) = Walk::start(test, &left, REGION) else {
-        return;
-    };
-    let sizes = SeamSizes::left(walk.world(), SEAM);
-    let target = least_target(&mut walk, &entered);
-    walk.regrow_alone();
-    let capture = LogCapture::start();
-
-    walk.look_from(OUTSIDE);
-    walk.until("what the eye needs", Walk::resident);
-    joined_player_at(&mut walk.pair.app, 0.5);
-    walk.set_target(target);
-    assert!(walk.pair.begin(&entered));
-    walk.until_beside_waits_for_its_pools();
     walk.assert_waits_beside_the_whole_map(sizes);
     walk.look_from(REGION);
     walk.assert_enters_at_window_size(sizes);

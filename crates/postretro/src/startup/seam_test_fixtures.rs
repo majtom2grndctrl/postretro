@@ -267,6 +267,13 @@ pub(super) fn place(app: &App, pawn: EntityId, position: Vec3, yaw: f32, velocit
     registry.set_component(pawn, movement).unwrap();
 }
 
+/// A client's `pawn` on its host stands at `position`, as its last tick left it.
+/// Between frames the host draws that pawn a few ticks late.
+pub(super) fn place_client(app: &mut App, pawn: EntityId, position: Vec3) {
+    place(app, pawn, position, 0.0, Vec3::ZERO);
+    app.host_record_client_pawn_poses();
+}
+
 /// A `player`-class pawn bound to `seat` at `position`, facing `yaw`, with
 /// health, as a client's participation entry leaves one.
 pub(super) fn spawn_seat_pawn(app: &mut App, seat: Seat, position: Vec3, yaw: f32) -> EntityId {

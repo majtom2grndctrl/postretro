@@ -66,6 +66,9 @@ someone holding the previous version's bundle takes.
   its trigger's `start` from then on. A mover sent back to its first waypoint now
   ends unstarted, so `start` opens it each time. See "Block policy" in
   `docs/level_design.md`.
+- **A co-op guest who sets off a level seam arrives through it.** Before, the
+  host read guests a few ticks late, so one who had only just stepped into the
+  seam arrived at a player start instead.
 
 ## 0.5.0 — 2026-12-29
 

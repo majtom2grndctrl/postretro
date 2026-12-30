@@ -87,7 +87,9 @@ one they are playing. When they are in the seam, the next map is ready, and no
 player there can see past the seam, the next map takes the place of this one
 between two frames.
 
-A client in a co-op game still sees a loading screen. The host does not.
+In a co-op game the host sees no loading screen, and each guest sees one. Every
+player counts alike: a guest near the seam starts the next map loading, a guest
+in it can take the party through, and one who sees past it holds the door.
 
 ### What to build
 

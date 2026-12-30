@@ -33,6 +33,10 @@ pub(super) const WEST: u32 = 0;
 pub(super) const MIDDLE: u32 = 1;
 pub(super) const EAST: u32 = 2;
 
+/// The doors in them, as the level names each.
+pub(super) const WEST_DOOR: u32 = 7;
+const EAST_DOOR: u32 = 8;
+
 pub(super) const SHUT: [bool; 2] = [true; 2];
 
 /// An open cell from `min` to `max`, its portals not told yet.
@@ -105,7 +109,7 @@ pub(super) fn three_rooms(mut world: LevelWorld, eye: Vec3) -> LevelWorld {
         .map(|(portal, x)| {
             let at = Vec3::new(x, eye.y, eye.z);
             let mut door = door(at, at + Vec3::Y * 8.0).movers.remove(0);
-            door.mover_id = 7 + portal as u32;
+            door.mover_id = [WEST_DOOR, EAST_DOOR][portal];
             door.sealed_portal_ids = vec![portal as u32];
             door
         })
@@ -243,26 +247,36 @@ impl Doorway {
 
     /// The running level's east door as it stands.
     pub(super) fn east(&self) -> (EntityId, KinematicMoverComponent) {
-        let ctx = script_ctx(&self.app);
-        let registry = ctx.registry.borrow();
-        registry
-            .iter_with_kind(ComponentKind::KinematicMover)
-            .find_map(|(id, value)| match value {
-                ComponentValue::KinematicMover(mover) if mover.mover_id == 8 => {
-                    Some((id, mover.clone()))
-                }
-                _ => None,
-            })
-            .expect("the east door")
+        door_in(&self.app, EAST_DOOR)
     }
 
     /// Tell that door `command`, as a script does.
     pub(super) fn tell_east(&self, command: MoverCommand) {
-        let (id, mut mover) = self.east();
-        apply_mover_command(&mut mover, &command);
-        let ctx = script_ctx(&self.app);
-        ctx.registry.borrow_mut().set_component(id, mover).unwrap();
+        tell_door(&self.app, EAST_DOOR, command);
     }
+}
+
+/// The running level's door `mover_id` as it stands.
+fn door_in(app: &App, mover_id: u32) -> (EntityId, KinematicMoverComponent) {
+    let ctx = script_ctx(app);
+    let registry = ctx.registry.borrow();
+    registry
+        .iter_with_kind(ComponentKind::KinematicMover)
+        .find_map(|(id, value)| match value {
+            ComponentValue::KinematicMover(mover) if mover.mover_id == mover_id => {
+                Some((id, mover.clone()))
+            }
+            _ => None,
+        })
+        .expect("a door of the level's")
+}
+
+/// Tell that door `command`, as a script does.
+pub(super) fn tell_door(app: &App, mover_id: u32, command: MoverCommand) {
+    let (id, mut mover) = door_in(app, mover_id);
+    apply_mover_command(&mut mover, &command);
+    let ctx = script_ctx(app);
+    ctx.registry.borrow_mut().set_component(id, mover).unwrap();
 }
 
 pub(super) fn east_door(world: &mut LevelWorld) -> &mut LoadedKinematicMover {

@@ -23,7 +23,7 @@ const FRAME_SECONDS: f32 = 0.034;
 
 /// A single-player engine at its frontend menu: its mod committed the relay
 /// host's id, as a matching mod's init would.
-fn single_player_at_menu(points: Vec<MapEntity>) -> ClientView {
+pub(super) fn single_player_at_menu(points: Vec<MapEntity>) -> ClientView {
     let mut view = ClientView::single_player(points).with_frontend();
     view.app
         .session

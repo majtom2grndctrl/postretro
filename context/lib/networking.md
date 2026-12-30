@@ -658,7 +658,9 @@ and snapshot serialization must read the authoritative pose, never the delayed o
 buffer holds the authoritative history; the registry `Transform` carries the delayed pose
 only during the render-collect window. Per frame: **record** after each tick's movement,
 **restore** the authoritative pose from the buffer before the tick loop (and thus before
-serialization), and **present** the delayed pose after serialization. The path runs only
+serialization), and **present** the delayed pose after serialization. Whatever reads a
+client's pawn between frames restores first: a seam crossing's harvest does, or a client
+who has just stepped into the seam would be read short of it. The path runs only
 on `NetEndpoint::Host` and only for pawns in `MovementOwners` — the host's own pawn is not
 an owner, so it keeps its live single-tick presentation. Engine glue lives in
 `postretro-netcode::host_presentation`; the buffer is owned by the `Host` endpoint.
@@ -1577,7 +1579,11 @@ Ghost links (`entity_model.md` §7d) replicate the same way, though nothing pred
 
 Sky controls (`resource_management.md` §4.9) replicate as the ghost-bus record does: one level-scoped record on the snapshot envelope, whole every time, holding only controls a script has moved, each with its last call and that call's host start time. It names each control, never by index: skies stay out of the level digest, so two peers may list controls differently, and a client ignores a name its level lacks. A `set` is drawn at the client's estimate of host time. A `play` ends where nothing shows, so a client draws one whole from the moment it hears of it; a client that joins or finishes loading after it started draws none. Which of a streak's maps a play shows is computed from its host start time, so peers agree without sending it.
 
-Level seams (`entity_model.md` §7e) stay host-only, as trigger volumes do: no client evaluates or predicts them, and their armed state and latches never cross the wire. A client sees its seam arrival only as its spawn-pose hint and its pawn's baseline. A seam's level change relevels clients by catalog id alone. Until seamless co-op lands, a host's seamless swap relevels clients classically *(not built yet)*: remote eyes count in the blind check, and the host's fit guard governs a prefetch a remote player holds.
+Level seams (`entity_model.md` §7e) stay host-only, as trigger volumes do: no client evaluates or predicts them, and their armed state and latches never cross the wire. A client sees its seam arrival only as its spawn-pose hint and its pawn's baseline. A seam's level change relevels clients by catalog id alone. A host's seamless swap relevels its clients classically: the host sees no loading screen, and each client crosses behind its own.
+
+- **Told once, when the level is whole.** The swap frame withdraws the level left, its parity and its reveal, so every client stops participating. The commit's last frame (`boot_sequence.md` §3, Swap in parts) names the next one: one Relevel and one spawn-pose hint for each client-bound seat. A client admitted in between waits for that frame too, and loads once. A level given up before that frame is named to no one.
+- **Nothing is sent of a level that is not whole.** With no client participating, no snapshot leaves the host, so no client reads a level tick from before `levelLoad`, and no client's pawn spawns in the hold.
+- **Every player counts.** Any player's activation, dispatch and eye count as the host's do, and a dead one still counts as in the seam. Two things are the host's alone: only its eye sizes the running level's pools, and only its blocked arrival holds the swap.
 
 **Ghosts constrain future relevance.** Members of the other copy reach a viewer only because nothing filters replication by relevance. A relevance, cue-recipient or audible-set filter added later must treat an armed link as coupling the cells under its two volumes, or ghosts silently vanish.
 

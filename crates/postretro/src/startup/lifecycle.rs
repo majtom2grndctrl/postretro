@@ -197,8 +197,14 @@ mod save_verbs_tests;
 #[path = "seam_checkpoint_tests.rs"]
 mod seam_checkpoint_tests;
 #[cfg(test)]
+#[path = "seam_coop_swap_tests.rs"]
+mod seam_coop_swap_tests;
+#[cfg(test)]
 #[path = "seam_coop_tests.rs"]
 mod seam_coop_tests;
+#[cfg(test)]
+#[path = "seam_coop_walk_tests.rs"]
+mod seam_coop_walk_tests;
 #[cfg(test)]
 #[path = "seam_crossing_record_tests.rs"]
 mod seam_crossing_record_tests;
@@ -226,6 +232,9 @@ mod seam_level_change_tests;
 #[cfg(all(test, feature = "observe-live"))]
 #[path = "seam_observe_tests.rs"]
 mod seam_observe_tests;
+#[cfg(test)]
+#[path = "seam_party_test_fixtures.rs"]
+mod seam_party_test_fixtures;
 #[cfg(test)]
 #[path = "seam_prefetch_test_fixtures.rs"]
 mod seam_prefetch_test_fixtures;

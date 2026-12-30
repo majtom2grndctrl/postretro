@@ -10,6 +10,7 @@ use crate::netcode::{NetEndpoint, NetRole, SeatTable};
 use glam::{EulerRot, Quat};
 use postretro_entities::{EntityId, EntityTypeDescriptor, Transform};
 use postretro_foundation::{PlayerMovementComponent, Seat};
+use postretro_net::harness::{LinkConfig, PacketConditioner};
 use postretro_net::transport::{ControlArrival, NetClient, NetServer};
 use postretro_net::wire::{
     ConnectClaim, PlayerClaimId, RevealedLevel, ServerControlMessage, SpawnPoseHint,
@@ -22,7 +23,10 @@ use std::time::Duration;
 
 pub(super) use crate::spawn_pose::tests::{OfferOne, movement_descriptor, player_spawn};
 
-const STEP: Duration = Duration::from_millis(34);
+/// What the link's clocks advance by ahead of a host poll. The poll drains, unsent,
+/// what falls due in the frame time it is given, so Control resends must fall due
+/// in this: it is the longer of the two.
+const STEP: Duration = Duration::from_millis(40);
 pub(super) const MOD_ID: &str = "spawn-pose-handoff";
 pub(super) const LEVEL: &str = "spawn-arena";
 const PLAYER_CAPSULE_HALF_EXTENT: f32 = 0.4 + 0.8;
@@ -84,6 +88,8 @@ pub(super) struct RelayClient {
     log: Vec<ControlArrival>,
     /// How much of `log` [`Relay::forward`] has handed on.
     forwarded: usize,
+    /// What delays and drops this client's packets, to the host and from it.
+    link: Option<[PacketConditioner; 2]>,
 }
 
 pub(super) struct Relay {
@@ -107,6 +113,20 @@ fn claim(client_id: u64) -> ConnectClaim {
         player_id: PlayerClaimId([client_id as u8; 16]),
         display_name: format!("Player {client_id}"),
     }
+}
+
+/// What comes out of a link `packets` went into, `time` later.
+fn across(
+    link: Option<&mut PacketConditioner>,
+    packets: Vec<Vec<u8>>,
+    time: Duration,
+) -> Vec<Vec<u8>> {
+    let Some(link) = link else {
+        return packets;
+    };
+    link.enqueue_all(packets);
+    link.advance(time.as_millis() as u64);
+    link.take_ready()
 }
 
 impl Relay {
@@ -220,6 +240,7 @@ impl Relay {
             client,
             log: Vec::new(),
             forwarded: 0,
+            link: None,
         });
         self.client(client_id)
     }
@@ -250,11 +271,16 @@ impl Relay {
 
     /// A transport disconnect, as a closed socket reports it.
     pub(super) fn disconnect(&mut self, client_id: u64) {
+        self.cut(client_id);
+        self.step();
+    }
+
+    /// [`Self::disconnect`], which the host's next poll reads.
+    pub(super) fn cut(&mut self, client_id: u64) {
         let _ = self
             .server()
             .close_relay_connection(client_id, postretro_net::slots::CloseCause::Disconnect);
         self.clients.retain(|client| client.id != client_id);
-        self.step();
     }
 
     pub(super) fn server(&mut self) -> &mut NetServer {
@@ -321,16 +347,42 @@ impl Relay {
             .client
     }
 
-    /// One relay exchange around one host poll. The host's socket transport
-    /// drains every client's queued packets inside its update, relay clients
-    /// included, so packets are collected before the poll as well as after.
-    /// Renet resends what that drain lost, in order.
+    /// `client_id`'s packets take `link` each way from now on.
+    pub(super) fn condition(&mut self, client_id: u64, link: LinkConfig) {
+        let client = self
+            .clients
+            .iter_mut()
+            .find(|client| client.id == client_id);
+        client.unwrap().link = Some([PacketConditioner::new(link), PacketConditioner::new(link)]);
+    }
+
+    /// One relay exchange around one host poll.
     pub(super) fn step(&mut self) {
+        self.carry_to_host();
+        if self.world_less {
+            let _ = self.app.poll_world_less_transport(0.0);
+        } else {
+            self.app.net_poll_and_apply(0.0);
+        }
+        self.deliver_to_clients();
+    }
+
+    /// The exchange ahead of a host poll. The host's socket transport drains
+    /// every client's queued packets inside its update, relay clients included,
+    /// so packets are collected before the poll as well as after. Renet resends
+    /// what that drain lost, in order.
+    pub(super) fn carry_to_host(&mut self) {
         for index in 0..self.clients.len() {
-            let client_id = self.clients[index].id;
-            let client = &mut self.clients[index].client;
+            let RelayClient {
+                id, client, link, ..
+            } = &mut self.clients[index];
+            let client_id = *id;
             client.update_connections(STEP);
-            let packets = client.packets_to_send();
+            let packets = across(
+                link.as_mut().map(|[up, _]| up),
+                client.packets_to_send(),
+                STEP,
+            );
             if let Some(recorded) = self.recorded.as_mut() {
                 recorded.extend(packets.iter().cloned());
             }
@@ -340,22 +392,19 @@ impl Relay {
         }
         self.server().update_connections(STEP);
         self.deliver_to_clients();
-        if self.world_less {
-            let _ = self.app.poll_world_less_transport(0.0);
-        } else {
-            self.app.net_poll_and_apply(0.0);
-        }
-        self.deliver_to_clients();
     }
 
-    fn deliver_to_clients(&mut self) {
+    /// The exchange behind a host poll: twice a step, so half its time each.
+    pub(super) fn deliver_to_clients(&mut self) {
         for index in 0..self.clients.len() {
             let client_id = self.clients[index].id;
             let packets = self.server().packets_to_send(client_id);
+            let client = &mut self.clients[index];
+            let down = client.link.as_mut().map(|[_, down]| down);
+            let packets = across(down, packets, STEP / 2);
             if let Some(recorded) = self.recorded.as_mut() {
                 recorded.extend(packets.iter().cloned());
             }
-            let client = &mut self.clients[index];
             for packet in packets {
                 client.client.process_packet(&packet);
             }
@@ -631,6 +680,14 @@ impl Relay {
         let client = self.client(client_id);
         client.set_level_parity(Some((identity.into(), digest)));
         client.set_revealed_level(Some(RevealedLevel::new(identity, life)));
+    }
+
+    /// `client_id` declares the level it has in by its digest, and its reveal.
+    pub(super) fn declare(&mut self, client_id: u64, level: Option<([u8; 32], RevealedLevel)>) {
+        let client = self.client(client_id);
+        let parity = level.as_ref();
+        client.set_level_parity(parity.map(|(digest, level)| (level.identity.clone(), *digest)));
+        client.set_revealed_level(level.map(|(_, level)| level));
     }
 
     /// `client_id`'s Relevels, hints and participation markers, in arrival order.

@@ -3,14 +3,14 @@
 Read this first, then your track's rows in `living-sky/index.md` ("the brief"). The brief owns behaviour, names, the wire format and acceptance. This file owns what the brief leaves open, who edits what, and each track's gate. Where the two disagree, stop and report.
 
 ## Goal
-A brush face wearing a sky texture shows a living pixel sky: layers from script and PNGs, baked into the level, moved by controls every player sees. Both strides are built on branch `living-sky`. The first gets its own pull request; the second follows on top.
+A brush face wearing a sky texture shows a living pixel sky: layers from script and PNGs, baked into the level, moved by controls every player sees. The first stride is on `main` (PR #805). The second (sky light in rooms) and the third (the sky in baked reflections) follow, each on a branch of its own.
 
 The look: games that looked pixelated in the 90s, with pixels that come alive in ways they could not then. Images are small on purpose. A texel is a visible thing.
 
 ## Decisions since the brief
 | Decision | Consequence |
 |---|---|
-| Both strides are built here (owner). | Nothing in the first may be shaped so the second must undo it: a sky colour by direction has a CPU form from the start (Track 1). |
+| Every stride is built here (owner). | Nothing in one may be shaped so the next must undo it: a sky colour by direction has a CPU form from the start (Track 1). |
 | Cost gate (owner): over 3 times a lit brick wall, work pauses. | Method under Cost gate. A track never picks the fallback itself. |
 | Screen-space and planar reflections show the live sky (owner). | The sky writes every colour target forward writes, or a glossy floor reflects a hole. |
 | Seam rows wait for `E25--seamless-seam` (owner). | The carry is built and tested here as one pure function. Nothing calls it at a swap. |
@@ -94,19 +94,40 @@ Hard constraints. Breaking one breaks the build or the design; turn each you tou
 - **Track 7.** Release builds name the engine package, so `sky` compiles without `png`. A whole-workspace build turns it on for everyone. Prove the shipped binary with the release row, not a workspace build.
 - **Track 7.** Luau's checker refuses neither an unknown prop nor a `streak` on `visible`; only the build warns. In a `--!strict` file, a `defineSkyLayer` function whose props carry no type fails at its second use, so the docs' Luau examples annotate them.
 - **Track 7.** The docs say: a sun with `_shadow_type sdf` never comes in by a sky; a scripted sun changes baked light only in a level that shows a sky and has some static light.
-- **Track 8.** The bounce colour of a sky face has one home, `SKY_COLOR` in the SH bake. Later-bounce gathers read nothing on a sky face, and the reflection-probe key does not fold the colour: both need work with it.
+- **Track 8.** A ray that ends on a sky face reads black today, in some places as `SKY_COLOR` and in others by finding no patch. Leave the constant alone, since one reader must stay black:
+
+  | Reader | Bakes | At a sky face |
+  |---|---|---|
+  | `PatchGather::radiance_at` | Fixed bounce light at a probe (id 34); also the unmoved world in a mover's poses | The sky's colour along the ray |
+  | `gather_patch` in `surface_radiance` and in `mover_probe_channel` | Light one wall throws on another, without and with a mover posed | Black. Sky light on a wall belongs in bounce one |
+  | `sample_radiance_rgb` | One animated light's bounce (id 27) | Black, always |
+  | `CaptureScene::radiance_of` | Reflection captures | Black in Track 8. The sky's colour, at a miss's distance, in Track 9 |
+
+  - *Bounce one is a sum over lights today.* A wall needs the sky gathered over its hemisphere there, once. It is built in two places: summed by the stage on a cold build, and by `HitRadiance::bounce_one` when id 34 comes from the cache and only a mover re-bakes. Read in `gather_patch` instead, the sky would be scaled by `_bounce_fill`, added again on every bounce, and skipped where `is_zero` finds no lamp.
+  - *A mover's poses need the same.* `posed_bounce_one` re-shades only a patch whose shadow segments can meet the pose. A door also changes how much sky a wall sees.
+  - *Keys.* Id 34's, id 57's (`mover_world_key`) and the captures' each take what the sky's colour depends on. So does the ray-chunk memo's (`ChunkKeyBase::pass_key`): a sky face has no patch, so it folds nothing there today.
+  - *Which sky.* `SkyFaces` records that a face shows a sky, not which one. The bake needs the index.
+  - *Tests that will turn.* `a_warm_build_serves_the_sky_and_an_edit_rebuilds_it_alone` asserts that a colour edit bakes no light, and `sky_sun_compile.rs` that a coloured sky bakes like a wall. Three assert that an animated-only level has no blocks: `animated_only_map_compiles_at_sh_budget_with_empty_static_lightmap`, `levels_without_static_lightmap_lights_complete_and_analyse_every_mover`, and `single_animated_fixture_uses_weights_only_with_a_static_block_frame`, which is ignored by default.
+  - *Levels with no static light.* Do this first: it stands alone and can land alone. Where `static_lights` is empty, `atlas_layout.rs` plans no charts and `lightmap_stage.rs` bakes no blocks, so animated lights get no weight maps (`build_placed_animated_light_chunks`) and the runtime will not compose them (`AnimatedLightmapPlan::NoBlockFrame`). Gate each on whether the level has any static or animated baked light, SDF-shadowed ones too: a level of static SDF lights already bakes black blocks this way. The same test sits in `gate_runtime_pool`, `bakes_nothing` in the stage's memory estimate, `fused_lighting_stage.rs`'s finished-or-skipped report, `bake_prepared_lightmap_controlled` and `light_setup_stage.rs`'s warning.
+  - *What that costs.* Measure the black blocks in level size and lightmap memory, and report it. Such a level now meets the limits every lit level meets: the animated block cap, the pool's layer limit and the chart size limit. One that builds today can fail, so the docs say so.
+  - *White.* With no blocks, `upload_placeholder_irradiance` fills the lightmap with white. A level that shows a sky needs black there, a pool the GPU refuses included: its walls then hold the sky's light. Pass the renderer whether the level shows a sky. `light_setup_stage.rs` warns of white before the sky stage runs: hold that warning until the sky is known.
+  - *Doors that bake no bounce.* The runtime adds each mover's change to a probe, so two leaves already combine; only the warning needs them together. Every analysed mover traces its probes at both ends (`trace_posed_depth` at `light_bounces` 0). For each probe the mover's rays meet, keep per end the probe's sky rays, which of them the mover stops, and whether the mover encloses the probe. A probe is shut off where one end of each mover, none enclosing it, stops them all between them. Every probe uses the same directions, so movers' masks combine directly. Judge the light let past by `BOUNCE_FLOOR_LEVELS`. A pose served from the cache traces nothing, so keep that answer with the entry. Track 9's two-skies warning needs the same of a probe's entry.
+  - *Docs.* `docs/level_design.md` says the sky lights nothing and that bounce light and reflections see it as black. Each track changes its half. It also says a scripted sun needs some static light, which stops being true. `context/lib/build_pipeline.md` states the white rule twice, under the mover light gate and at id 22, and `area-lights-demo.README.md` once.
+  - *Preview.* Its rebuild warning speaks only of sunlight, and `PreviewLevel` keeps the baked skies without their images, so it cannot see a repainted one.
 - **Track 9, patent rules S15–S22** (`living-sky/ip-check-reflections.md`) bind it, beside S1–S14. Three things they settle:
-  - *The live-light ratio skips the sky.* Water and glossy faces multiply the whole capture by it today, so a flickering lamp would scale the sky. The sky read is unscaled; at a blended edge the ratio touches the corrected share only.
+  - *The live-light ratio skips the sky.* Water and glossy faces multiply the whole capture by it today, so a flickering lamp would scale the sky. `fluid_reflection_sample` and `glossy_overlay_sample` each do it. The sky read is unscaled; at a blended edge the ratio touches the corrected share only.
   - *A miss picks the read.* The stored distance at the corrected lookup is 0: read the same capture by plain direction. Nothing else chooses, and no other source is read.
   - *Where the plain direction lands on a wall texel,* the corrected read's colour stands. That is sky too, only out of place, and a wall's colour there would be wrong.
-- **Tracks 8 and 9.** Settle together whether a probe's baked light shares count sky light, since the ratio divides by them. The sky must never make a lamp's share look smaller or larger.
+- **Track 9, blurred faces.** The brief's Open question comes first. The blurred copies of a capture mix sky and wall in `prefilter.rs`, and a glossy face never reads the unblurred one.
+- **Track 9.** `ShareSums::add` leaves out of the captured total a sample that ends on a sky face. The ratio no longer touches that sample, so counting it would make a lamp's share too small. Sky light on a wall stays in: the ratio scales the wall.
 - **Tracks 8 and 9, read before starting.** `colour_in_direction` (`render-cpu`) gives the sky's colour from its anchor, but is not ready to bake through:
   - It uses std `sin_cos`, `atan2` and `powf`. Bakes need `libm` (`development_guide.md` §3.7), and `render-cpu` has no clippy list to catch it.
   - `level-compiler` has `render-cpu` as a dev-dependency only. A normal edge must pass `layering_invariants_hold`.
   - It packs a sky frame on every call. Split that out: a bake calls it per ray.
   - It reads the clock at 0, so blinks bake in their opening state.
-  - The cache key needs `tilt`, `dither`, `emissive`, a blink's `share` and a control's transition, beside the list in `living-sky/research.md` §6.
-  - `SKY_COLOR` also answers a ray that hits nothing. Only a ray that ends on a sky face has a sky to read.
+  - It darkens a streak by setting the streak's control to 0, which also moves everything else that control drives. `DrawnControls` keeps `streaks` apart from `values`: zero those alone (pin K11).
+  - For the cache key, digest what this function reads, not a hand-kept list of fields. Beside the list in `living-sky/research.md` §6 it reads `tilt`, `dither` and `emissive`.
+  - A ray that hits nothing stays black. Only one that ends on a sky face has a sky to read.
 - **Known and left.** A shot that hits a mover within about 1 mm of a sky face leaves no impact.
 
 ## Draw
@@ -122,14 +143,10 @@ On a test map, one view filled by a single face, at 1920×1080, on the GTX 1660 
 - Over 3 in either: stop, and report the per-layer cost and the options.
 - **Result, 2026-12-25:** 1.13 at rest and 1.16 mid-collapse. Without skipping, about 2.2. Re-measured 2026-12-26 on the compiled, drifting sky with its 256-texel bolt images: 1.11 at rest and 1.17 mid-collapse. The 8-texel skip tile stays: it halves the full sky's cost and adds about 0.01 ms to one layer. With both decks tilted 20 degrees the pass is no dearer. Blending the drift under each cell, with `dither`, doubled the pass (2026-12-26, GTX 1660 Super, 1080p, two rounds): 2.24 and 2.25 at rest, 2.36 and 2.34 mid-collapse, 3.6 and 3.8 ms against 1.6. Within the gate, with little left for a heavier sky. A second pair of cloud banks (2026-12-26, eleven layers, same machine, two rounds): 2.46 and 2.43 at rest, 2.53 and 2.52 mid-collapse, 3.9 and 4.0 ms against 1.6. The rooftop's view straight at the new pair took 4.5 ms with it and 4.2 without: start the performance follow-up from that view, which costs more than the gate's own. Later tracks keep `tools/measure_sky.py` running and stay under the gate.
 - **Mac result, 2026-12-26** (Radeon Pro 5300M, Metal System Trace, median of two runs, commit 8e1e1fa97): at 3840×2160, 1.53 at rest and 1.59 mid-collapse, 25.9 and 26.8 ms against 16.9. At 1920×1080, 1.93 and 2.00, 8.5 and 8.8 ms against 4.4; the sky ran at a core clock about 12% higher there, so at equal clocks it is nearer 2.2. The 1080p brick's mid-collapse runs idled at a low clock, so both 1080p ratios divide by the brick at rest, which is the same view. Within the gate. Fewer layers and skipping off were not timed on the Mac.
-- **Performance follow-up** (owner, 2026-12-26): its own brief after the first stride, with two parts.
-  1. *Slide once a frame.* Draw each drifting image, already slid, into a small texture, so a cell reads one texel again. Time drift and `dither` apart first.
-  2. *Store the far layers.* Keep a picture of the layers that barely change (stars, the high deck, the far skyline) and refresh it a few times a second. Near layers, streaks and blackouts stay live. Settle what a control that moves a stored layer does to it.
-
-  Both need a patent check. Caching every lit cell, the brief's idea, does not pay for clouds: the near deck alone spans over 5 million.
+- **Performance follow-up:** `living-sky--performance`, its own brief. A leaner shader with the same picture is on `main` (PR #806) and takes the rooftop's cloud-bank view from 4.5 to 3.2 ms on the GTX 1660 Super. The ratios above predate it.
 
 ## Tracks
-Sequential, on this branch in this worktree, except Track 0, which compiles nothing and runs beside Track 1. Builds never overlap: the machine is disk-bound. Tracks leave their work uncommitted and list the files they changed; the orchestrator commits. No track stashes, resets or checks out. Files stay LF.
+Tracks 8 and 9 run in order, each on a new branch from `main`. Builds never overlap: the machine is disk-bound. Tracks leave their work uncommitted and list the files they changed; the orchestrator commits. No track stashes, resets or checks out. Files stay LF.
 
 | # | Track | Owns | Brief rows | Model |
 |---|---|---|---|---|
@@ -141,12 +158,12 @@ Sequential, on this branch in this worktree, except Track 0, which compiles noth
 | 5 | Full drawing from the section: helpers, streak light, skip map, mirror | `render-cpu` sky, `renderer` sky, installs | Texels; the skipping rows | opus |
 | 6 | Controls: host apply, wire, client, limiter, carry | `net`, `netcode`, `postretro/src/sky`, limiter | Control | opus |
 | 7 | Live preview, rooftop content, docs | `postretro` preview, `content/dev`, `docs` | preview row; Manual, made ready | sonnet |
-| 8 | Second stride: sky light in probes | `level-compiler` bounce | Second stride, rows 1, 3–5 | opus |
-| 9 | Second stride: reflections by direction | `level-compiler` capture, `renderer` probe read | Second stride, rows 2, 3 | opus |
+| 8 | Second stride: sky light in probes | `level-compiler` atlas and lightmap gates, bounce and mover poses, `render-cpu` sky colour by direction, `renderer` lightmap placeholder, the preview's warning | Second stride | opus |
+| 9 | Third stride: reflections by direction | `level-compiler` capture, `renderer` probe read and its `render-cpu` reference | Third stride | opus |
 
-Tracks 0 to 7 are done and reviewed. The first stride waits for the owner to land it. One row holds only for compressed builds: a raw section has no checksum, so a flipped byte in a raw sky image goes unseen.
+Tracks 0 to 7 are done, reviewed and on `main`. Tracks 8 and 9 have not started. One row holds only for compressed builds: a raw section has no checksum, so a flipped byte in a raw sky image goes unseen.
 
-Review runs once before each pull request. Track 9's patent screen is done and recorded.
+Review runs once before each pull request. Track 9's patent screen covers the read, not a second stored part.
 
 ## Gate for every track
 Set `CARGO_INCREMENTAL=0`; build in this worktree's own `target/`.
@@ -163,4 +180,4 @@ Each brief row a track owns has a test that fails without the work, named in its
 
 ## Open
 - The horizon fade and a streak's reach stay as Track 5 left them: the stills showed no fault in either. The owner judges both in motion.
-- `E25--seamless-seam` checkpoint 2 is being built elsewhere and edits the section registry, `pack.rs` and the loader. Merge `main` before Tracks 2, 5 and 8.
+- `E25--seamless-seam` is still being built. Merge `main` before Track 8.

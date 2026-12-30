@@ -3,6 +3,14 @@
 What changed in each SDK release, newest first. **Upgrading** lists the steps
 someone holding the previous version's bundle takes.
 
+## Unreleased
+
+### Fixed
+
+- The ghost of a player or an enemy no longer vanishes while its feet are inside a
+  solid, such as a fallen slab, that only the room copy it appears in has. It shows
+  as long as its middle or its head is clear.
+
 ## 0.5.0 — 2026-12-29
 
 Melee weapons, particle effects, skies, see-through fences and glass, weapon

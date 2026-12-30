@@ -51,7 +51,7 @@ Luau `require` runs a module again on each call. A shared setup and a fixture th
 
 ## Where play and the defaults differ
 - `publish_save_rows` marks each save slot the mod declares as present, with no session. The declared default is false. Following play would need a rule for one list, and its occupied rows come from the machine's saves.
-- `build_ui_read_snapshot` drops every always-on tree while the title menu is up. Always-on trees sort by scope tier, then name.
+- `build_ui_read_snapshot` drops every always-on tree while the frontend menu, the mod's or the engine's, is up. Always-on trees sort by scope tier, then name.
 - Play lays out presentation templates in `PresentationTemplateLayout`, apart from `UiTree`, and draws them first.
 
 ## Second evaluation
@@ -86,7 +86,7 @@ Luau `require` runs a module again on each call. A shared setup and a fixture th
 | P3 | A release engine is built with `capture` | Script evaluation and its TypeScript bundling compile only in debug builds, whatever `capture` says | It refuses `--ui-preview` as any other release engine does |
 | P4 | A fixture shows or sets `occupancy.tag(…)` for a tag only a level names | Its slots are created when that level installs, and a preview loads none | The slot is known: unset it reads its default, 0, and a fixture may set it |
 | P5 | A preview shows a presentation template over a backdrop image | Play paints templates before the first tree, so a backdrop made as a bottom tree covers them | The backdrop sits beneath templates as well as trees |
-| P6 | A fixture shows a tree or template the mod registers | Mod init and the fixture each evaluate their own copy, and local-cell scope ids can differ between them | Registered means the same tree name or template id. Coverage, problem or note, and always-on order use that, never content equality |
+| P6 | A fixture shows a tree or template the mod registers | Mod init and the fixture each evaluate their own copy, and local-cell scope ids can differ between them | Registered means the mod registers the same tree name or template id; an engine fallback of that name does not count. Coverage, problem or note, and always-on order use that, never content equality |
 
 ## Neighbouring commitments
 - `ui.md` §4.2 fixes the accessibility snapshot's vocabulary; `ready/E23--accessibility` U4 builds it. Whichever lands first owns the walk.

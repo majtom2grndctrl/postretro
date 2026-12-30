@@ -3,6 +3,17 @@
 What changed in each SDK release, newest first. **Upgrading** lists the steps
 someone holding the previous version's bundle takes.
 
+## Unreleased
+
+### Fixed
+
+- A TypeScript level script can import another level script's `setupLevel` under
+  an alias and call it from its own. Before, the two became one function that
+  called itself, and the level's build crashed.
+- A TypeScript or JavaScript script that calls itself without end fails with an
+  error naming the script. Before, on Windows, it could crash the build or the
+  game.
+
 ## 0.5.0 — 2026-12-29
 
 Melee weapons, particle effects, skies, see-through fences and glass, weapon

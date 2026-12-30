@@ -6,6 +6,15 @@
 /// Canonical fixed simulation step, shared by tick scheduling and elapsed facts.
 pub const TICK_DURATION: std::time::Duration = std::time::Duration::from_micros(16_667);
 
+/// Native stack a QuickJS script may use before it throws. Bake, level load and
+/// mod-init share it, so a script that bakes does not then fail to load.
+///
+/// Scripts run on the main thread, which has 1 MiB on Windows. The engine's own
+/// frames take up to half of that by the time a level script runs, measured in
+/// a headless debug run. A higher limit needs a larger main-thread stack first,
+/// or the process overflows before QuickJS can throw.
+pub const SCRIPT_STACK_LIMIT_BYTES: usize = 256 * 1024;
+
 pub mod attack_budget;
 pub mod behavior_draws;
 pub mod brain;

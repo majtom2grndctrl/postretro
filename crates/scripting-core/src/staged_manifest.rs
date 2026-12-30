@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 
+use postretro_foundation::SCRIPT_STACK_LIMIT_BYTES;
 use rquickjs::{
     Array as JsArray, Context as JsContext, Object as JsObject, Runtime as JsRuntime,
     Value as JsValue,
@@ -395,6 +396,7 @@ fn run_staged_mod_init_quickjs(
         reason: format!("mod-init: failed to create runtime: {e}"),
     })?;
     runtime.set_memory_limit(cfg.memory_limit_bytes);
+    runtime.set_max_stack_size(SCRIPT_STACK_LIMIT_BYTES);
 
     let ctx = JsContext::full(&runtime).map_err(|e| ScriptError::InvalidArgument {
         reason: format!("mod-init: failed to create context: {e}"),
@@ -2816,6 +2818,38 @@ mod tests {
                     && d.message.contains("object")
                     && !d.message.contains("missing")),
             "expected non-object diagnostic, got {:?}",
+            result.diagnostics
+        );
+    }
+
+    // Regression: the staged runtime kept the QuickJS default stack limit, which
+    // overflows the main thread before the script can throw. The thread here has
+    // what the engine leaves of the 1 MiB on Windows.
+    #[test]
+    fn staged_manifest_build_reports_recursive_start_script() {
+        let dir = temp_mod_root("js_recursive_manifest");
+        fs::write(
+            dir.join("start-script.js"),
+            "function f() { return f(); }\nglobalThis.__postretroModManifest = f();\n",
+        )
+        .unwrap();
+
+        let mod_root = dir.0.clone();
+        let result = thread::Builder::new()
+            .stack_size(512 * 1024)
+            .spawn(move || {
+                build_staged_manifest(&mod_root, 1, &StagedManifestBuildConfig::default())
+            })
+            .unwrap()
+            .join()
+            .expect("staged build returns after recursion");
+        assert_eq!(result.status, StagedManifestBuildStatus::Failed);
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains("Maximum call stack size exceeded")),
+            "expected a stack-limit diagnostic, got {:?}",
             result.diagnostics
         );
     }

@@ -450,6 +450,10 @@ Both preludes are baked at compile time. SDK library changes require an engine r
 
 `.ts` scripts compile to `.js` via `scripts-build` (`postretro-script-compiler` crate) — the sole TypeScript compiler. No tsc or npx dependency. `scripts-build` bundles the entry file with its relative imports, strips TypeScript-only syntax, and removes bare-specifier imports. Engine APIs and SDK library symbols arrive as QuickJS globals, not module imports.
 
+When an entry exports `setupLevel`, the bundle evaluates in a function scope and publishes only that export, as `globalThis.setupLevel`. An entry can therefore import another script's `setupLevel` under an alias and call it.
+
+Bake, level load and mod-init (staged included) share one QuickJS native stack limit, so a script that bakes does not then fail to load. Runaway recursion is a script error naming the source. The main thread has 1 MiB on Windows, and the engine's own frames take up to half before a level script runs. The limit must fit in the rest, or the process overflows before QuickJS can throw.
+
 CLI: `scripts-build --in <entry.ts> --out <output.js>`
 
 The canonical development launch path is `cargo run -p xtask -- run [engine args...]`. To pass Cargo-level flags to the inner engine run, use `cargo run -p xtask -- run [cargo-run flags...] -- [engine args...]`; for example, `cargo run -p xtask -- run --features dev-tools -- content/dev/maps/campaign-test.prl`. Cargo flags before `--` go to the engine `cargo run`; profile and target flags are also mirrored to the `scripts-build` sidecar build. xtask builds the sidecar first, then launches the engine. Raw `cargo run -p postretro-engine -- ...` is a lower-level engine run and assumes the sidecar is already present and fresh.

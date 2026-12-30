@@ -329,6 +329,34 @@ export const mapCatalog = defineMapCatalog([
     name: "Airlock Seam B",
     tags: ["seam", "test"],
   },
+  // The puzzle seam pair: a jumping puzzle as the open seamless seam `puzzle_seam`.
+  // See maps/puzzle-seam.README.md.
+  {
+    id: "puzzle-seam-a",
+    path: "maps/puzzle-seam-a.prl",
+    name: "Puzzle Seam A",
+    tags: ["seam", "test"],
+  },
+  {
+    id: "puzzle-seam-b",
+    path: "maps/puzzle-seam-b.prl",
+    name: "Puzzle Seam B",
+    tags: ["seam", "test"],
+  },
+  // The dock seam pair: a platform rides into the seamless seam `dock_seam`.
+  // See maps/dock-seam.README.md.
+  {
+    id: "dock-seam-a",
+    path: "maps/dock-seam-a.prl",
+    name: "Dock Seam A",
+    tags: ["seam", "test"],
+  },
+  {
+    id: "dock-seam-b",
+    path: "maps/dock-seam-b.prl",
+    name: "Dock Seam B",
+    tags: ["seam", "test"],
+  },
   // The oversized seam pair: a lit hall as the seamless seam `oversized_seam`,
   // with a prefetch region too small for it. See maps/oversized-seam.README.md.
   {
@@ -366,7 +394,7 @@ function levelButton(entry: ModMapEntry) {
 }
 
 // A column of level buttons that scrolls once it outgrows the screen. Scroll
-// opens no focus group, so both columns' buttons share the level select's
+// opens no focus group, so all the columns' buttons share the level select's
 // spatial group: Left and Right cross between columns.
 function section(caption: string, entries: ModMapEntry[]) {
   return VStack({ gap: 8, align: "stretch" }, [
@@ -378,6 +406,8 @@ function section(caption: string, entries: ModMapEntry[]) {
 function mapsTagged(tag: string): ModMapEntry[] {
   return mapCatalog.filter((entry) => hasTag(entry, tag));
 }
+
+const testMaps = mapsTagged("test");
 
 export const devLevelSelectMenu = defineUiTree({
   name: LEVEL_SELECT_MENU_NAME,
@@ -399,7 +429,8 @@ export const devLevelSelectMenu = defineUiTree({
       ]),
       HStack({ gap: 18, align: "start", focus: { policy: "spatial" } }, [
         section("Recommended", mapsTagged("recommended")),
-        section("Development tests", mapsTagged("test")),
+        section("Development tests", testMaps.filter((entry) => !hasTag(entry, "seam"))),
+        section("Level seams", testMaps.filter((entry) => hasTag(entry, "seam"))),
       ]),
       footer(backAction("levelSelectBack")),
     ]),

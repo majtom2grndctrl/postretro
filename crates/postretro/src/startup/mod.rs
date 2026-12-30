@@ -94,6 +94,8 @@ pub(crate) mod save_verbs;
 #[cfg(test)]
 mod script_impact_surface_tests;
 mod seam_level_change;
+#[cfg(test)]
+mod seam_pair_scripts_surface_tests;
 pub(crate) mod session;
 pub(crate) mod settle_decision;
 pub(crate) mod settle_hold;

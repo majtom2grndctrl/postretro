@@ -1,179 +1,155 @@
-//! The airlock pair walked as a player walks it: from one room, through the
-//! chamber, into the next map's room; a stop there until the door has shut; then
-//! back in through it, and home. Real maps, doors, triggers, sight and streaming;
-//! a frame for every tick, drawn offscreen.
-//!
-//! On demand, with both maps baked (`content/dev/maps/airlock-seam.README.md`):
-//!
-//! ```text
-//! POSTRETRO_REQUIRE_GPU=1 cargo test -p postretro-engine --bin postretro-engine \
-//!   a_player_walks_through_the_airlock_and_back -- --ignored --nocapture --test-threads=1
-//! ```
-//! See: context/lib/entity_model.md §7e (Seamless crossing)
+//! The airlock pair: a fight, a button behind a plate, the chamber, and home.
 
-use std::f32::consts::PI;
-
-use postretro_entities::{ComponentKind, ComponentValue};
-use postretro_test_log_capture::LogCapture;
-use winit::keyboard::KeyCode;
+use postretro_entities::ComponentKind;
 
 use super::*;
-use crate::session::role_state::{RoleBoundState, SessionRole, apply_role};
-use crate::trigger_system::TriggerSystem;
 
-const MAPS: [&str; 2] = ["airlock-seam-a", "airlock-seam-b"];
-/// A minute of ticks: a crossing takes a few seconds of them.
-const MOST_FRAMES: usize = 3600;
-/// Out in the room, in metres from the block's middle: past the reach of the
-/// door's trigger, which would keep it open.
-const IN_THE_ROOM: f32 = 10.5;
-/// A door shuts by itself within this many ticks.
-const DOOR_SHUTS_WITHIN: usize = 600;
-/// More than a player walks in a tick, in metres.
-const ONE_STEP: f32 = 0.3;
+const WEST: &str = "airlock_door_west";
+const EAST: &str = "airlock_door_east";
+const COVER: &str = "airlock_cover";
+/// From the start to the fight's far side, clear of its screen and low covers.
+const TO_THE_FIGHT: [(f32, f32); 6] = [
+    (-1440.0, 320.0),
+    (-1440.0, -200.0),
+    (-1280.0, -240.0),
+    (-960.0, -280.0),
+    (-480.0, -280.0),
+    (-480.0, 0.0),
+];
+/// In the booth's mouth, before the plate, and in the booth.
+const AT_THE_PLATE: (f32, f32) = (-330.0, 176.0);
+const AT_THE_BUTTON: (f32, f32) = (-290.0, 176.0);
+const AT_THE_DOOR: (f32, f32) = (-290.0, 0.0);
+const CHAMBER: (f32, f32) = (0.0, 0.0);
+/// In each map's room, past the reach of its door's trigger.
+const ROOM_A: (f32, f32) = (-440.0, 0.0);
+const ROOM_B: (f32, f32) = (480.0, 0.0);
 
-/// One frame as play runs it, but for its window.
-fn play_frame(rig: &mut Rig, first: bool) {
-    let app = &mut rig.app;
-    let mut frame = OffscreenFrame::next_tick(app);
-    assert_eq!(app.boot_state, BootState::Running, "no loading screen");
-    app.dispatch_prefetch_target();
-    app.poll_beside_level_load(&rig.exit);
-    if first {
-        frame.follow_commit(app);
+impl Walk {
+    /// Press use towards the button from `place`, and step out of the booth.
+    fn press(&mut self, place: (f32, f32)) {
+        self.walk(&[AT_THE_PLATE, place]);
+        self.face((-256.0, 176.0));
+        self.tap(KeyCode::KeyE);
+        self.walk(&[AT_THE_PLATE]);
     }
-    frame.play(app, &rig.exit);
-    let _ = frame.size_pools(app);
-    app.settle_held_prefetch();
-    frame.prepare(app);
-    frame.draw(app, DrawInstead::default());
-    let renderer = app.renderer.as_mut().unwrap();
-    renderer.take_timed_frame_passes().expect("pass times");
-    let _ = frame.close(app);
-    assert!(app.level_requests.is_empty(), "no loading screen asked for");
-}
 
-fn body(app: &App) -> Vec3 {
-    let ctx = script_ctx(app);
-    let registry = ctx.registry.borrow();
-    let pawn = registry.local_player_movement_pawn().expect("a player");
-    registry.get_component::<Transform>(pawn).unwrap().position
-}
+    fn guards(&self) -> Vec<EntityId> {
+        let ctx = script_ctx(&self.rig.app);
+        let registry = ctx.registry.borrow();
+        let brains = registry.iter_with_kind(ComponentKind::Brain);
+        let living = brains.map(|(id, _)| id).filter(|&id| {
+            let tags = registry.get_tags(id).unwrap();
+            tags.iter().any(|tag| tag == "airlock_guard") && !registry.npc_is_dead(id)
+        });
+        living.collect()
+    }
 
-fn hold_forward(app: &mut App, down: bool) {
-    let input = &mut app.session.as_mut().unwrap().input_system;
-    input.handle_keyboard_event(KeyCode::KeyW, down);
-}
+    /// Leave one guard as a shot that killed them would.
+    fn kill_a_guard(&mut self) {
+        let guard = self.guards()[0];
+        let ctx = script_ctx(&self.rig.app);
+        let mut registry = ctx.registry.borrow_mut();
+        let health = registry.get_component::<HealthComponent>(guard);
+        let mut health = health.unwrap().clone();
+        health.set_current_absolute(0.0);
+        registry.set_component(guard, health).unwrap();
+        assert!(registry.enter_npc_life_state(guard, "dead"));
+    }
 
-/// Every door of the running level is shut, and at rest until told to open.
-fn doors_shut(app: &App) -> bool {
-    let ctx = script_ctx(app);
-    let registry = ctx.registry.borrow();
-    let mut movers = registry.iter_with_kind(ComponentKind::KinematicMover);
-    movers.all(|(_, value)| match value {
-        ComponentValue::KinematicMover(door) => !door.started && door.segment_index == 0,
-        _ => true,
-    })
-}
-
-/// The session plays alone, as a real one does: its player has a seat, and doors
-/// shut behind them.
-fn play_alone(app: &mut App) {
-    let ctx = script_ctx(app);
-    let session = app.session.as_mut().unwrap();
-    let alone = RoleBoundState::derive(SessionRole::SinglePlayer, None);
-    let mut registry = ctx.registry.borrow_mut();
-    apply_role(
-        &mut session.scripting,
-        &mut session.seat_table,
-        &mut registry,
-        &alone,
-    );
-    let timers = session.scripting.auto_close_timers.clone();
-    session.trigger_system = TriggerSystem::with_mover_auto_close_timers(timers);
-}
-
-/// Every line a crossing told, as they came.
-fn told(log: &LogCapture) -> Vec<String> {
-    let lines = log.records().into_iter().map(|record| record.message);
-    lines
-        .filter(|line| line.contains("seam") || line.contains("[Swap]"))
-        .collect()
+    /// Each of the airlock's lamps, as part of its authored brightness.
+    fn lamps(&self) -> Vec<f32> {
+        let app = &self.rig.app;
+        let ctx = script_ctx(app);
+        let time = app.presentation.script_time as f32;
+        let bridge = &app.presentation.light_bridge;
+        let lights = bridge.collect_all_as_map_lights(&ctx.registry.borrow(), time);
+        let in_the_chamber = lights.into_iter().filter(|(light, _)| {
+            let at = light.origin.map(|axis| (axis as f32 / UNIT).round() as i32);
+            matches!(at, [0, 128, -96 | 96])
+        });
+        in_the_chamber.map(|(_, brightness)| brightness).collect()
+    }
 }
 
 #[test]
 #[ignore = "the airlock pair baked, and a GPU"]
-fn a_player_walks_through_the_airlock_and_back() {
-    let test = "a_player_walks_through_the_airlock_and_back";
-    let [Some(_), Some(_)] = MAPS.map(dev_map) else {
+fn a_seam_pair_walk_through_the_airlock_and_back() {
+    let test = "a_seam_pair_walk_through_the_airlock_and_back";
+    let Some(mut walk) = Walk::into("airlock-seam", test) else {
         return;
     };
-    let Some(mut rig) = Rig::new(test) else {
-        return;
-    };
-    let maps = MAPS.map(|map| catalog_map(map, &format!("maps/{map}.prl"), map, &[]));
-    let ctx = script_ctx(&rig.app);
-    ctx.data_registry.borrow_mut().replace_maps(maps.into());
-    play_alone(&mut rig.app);
-    let log = LogCapture::start();
-    let first = LevelSource::Catalog(MAPS[0].into());
-    rig.app.enqueue_level_request(LevelRequest::Load(first));
-    run_to_commit(&mut rig.app, &rig.exit, MAPS[0]);
-    // At the way in, facing the door.
-    let place = parse_start_pose("0,0.81,9.75,0,0").unwrap();
-    rig.stand_body_at(place);
-    let pose = rig.stand.take().unwrap();
-    stand_at(&mut rig.app, pose);
-    play_frame(&mut rig, true);
-    for _ in 0..60 {
-        play_frame(&mut rig, false);
+    // The next map is a slow one: asked for in the fight, not there until later.
+    walk.hold_the_load(true);
+    walk.walk(&TO_THE_FIGHT);
+    assert!(
+        walk.rig.app.seam_transition.prefetch().is_some(),
+        "it loads in the fight"
+    );
+    // No way in while a guard lives: not by the plate, nor by the door itself.
+    walk.press(AT_THE_PLATE);
+    walk.walk(&[ROOM_A, AT_THE_DOOR]);
+    walk.frames(60);
+    assert!(walk.shut(WEST) && walk.shut(COVER));
+    for _ in 0..2 {
+        walk.kill_a_guard();
+        walk.frames(60);
+        assert!(walk.shut(COVER), "a guard lives");
     }
+    walk.kill_a_guard();
+    assert_eq!(walk.guards(), []);
+    walk.until("the plate is off the button", |walk| walk.open(COVER));
 
-    let mut printed = 0;
-    // A's room is on +z, B's on -z: ahead at yaw 0, and behind.
-    for (from, to, yaw, ahead) in [(0, 1, 0.0, -1.0), (1, 0, PI, 1.0)] {
-        assert_eq!(rig.app.running_level_identity(), MAPS[from]);
-        rig.app.camera.yaw = yaw;
-        assert!(doors_shut(&rig.app), "the way in is shut");
-        hold_forward(&mut rig.app, true);
-        let mut crossed = None;
-        for frame in 0..MOST_FRAMES {
-            let left_at = body(&rig.app);
-            play_frame(&mut rig, false);
-            let runs = rig.app.running_level_identity();
-            if runs == MAPS[to] && crossed.is_none() {
-                let at = body(&rig.app);
-                println!("{test}: in {runs} on frame {frame}, at {at}");
-                // Both maps measure from the origin, so they stay where they are.
-                assert!(at.distance(left_at) < ONE_STEP, "from {left_at} to {at}");
-                crossed = Some(frame);
-            }
-            if body(&rig.app).z * ahead > IN_THE_ROOM {
-                break;
-            }
-        }
-        for line in told(&log).split_off(printed) {
-            println!("  {line}");
-            printed += 1;
-        }
-        assert!(crossed.is_some(), "still at {}", body(&rig.app));
-        let at = body(&rig.app).z * ahead;
-        assert!(at > IN_THE_ROOM, "it stopped at {at}");
-        assert!(!doors_shut(&rig.app), "it opened");
-        hold_forward(&mut rig.app, false);
-        let shut = (0..DOOR_SHUTS_WITHIN).find(|_| {
-            play_frame(&mut rig, false);
-            doors_shut(&rig.app)
-        });
-        println!("{test}: the door shut after {shut:?} frames");
-        assert!(shut.is_some(), "the door never shut");
-        for _ in 0..60 {
-            play_frame(&mut rig, false);
-        }
-    }
-    let warned: Vec<_> = told(&log)
-        .into_iter()
-        .filter(|line| line.contains("loading screen") || line.contains("refused"))
+    // It is late: the lamps pulse until the player gives up.
+    walk.press(AT_THE_BUTTON);
+    assert!(!walk.shut(WEST), "the button opens the door");
+    walk.walk(&[ROOM_A, CHAMBER]);
+    walk.until("a wait", Walk::waits);
+    let pulse: Vec<Vec<f32>> = (0..60)
+        .map(|_| {
+            walk.frame();
+            walk.lamps()
+        })
         .collect();
-    assert_eq!(warned, [""; 0]);
+    let dimmest = pulse.iter().flatten().copied().fold(f32::MAX, f32::min);
+    assert!(pulse[0].len() == 2 && dimmest < 0.4, "{pulse:?}");
+    walk.walk(&[ROOM_A]);
+    assert!(
+        !walk.waits() && walk.lamps() == [1.0, 1.0],
+        "{:?}",
+        walk.lamps()
+    );
+    walk.until("the door shut", |walk| walk.shut(WEST));
+    assert_eq!(walk.map(), "a");
+
+    // In again, and through.
+    walk.press(AT_THE_BUTTON);
+    walk.walk(&[ROOM_A, CHAMBER]);
+    walk.until("a wait", Walk::waits);
+    walk.frames(30);
+    walk.hold_the_load(false);
+    let mut last = (Vec::new(), false);
+    while walk.map() == "a" {
+        last = (walk.lamps(), walk.shut(WEST) && walk.shut(EAST));
+        walk.frame();
+    }
+    assert_eq!(
+        last,
+        (vec![1.0, 1.0], true),
+        "A's last frame: its lamps, and both doors shut"
+    );
+    assert_eq!(walk.lamps(), [1.0, 1.0], "as B draws them");
+    walk.until("the way ahead opens", |walk| !walk.shut(EAST));
+    walk.walk(&[ROOM_B]);
+    walk.until("the door shut", |walk| walk.shut(EAST));
+
+    // Home, where the guards stand again and the button works.
+    walk.walk(&[CHAMBER]);
+    walk.until("home", |walk| walk.map() == "a");
+    walk.walk(&[ROOM_A]);
+    walk.until("the door shut", |walk| walk.shut(WEST));
+    walk.press(AT_THE_BUTTON);
+    assert!(!walk.shut(WEST), "the plate is off, with the guards alive");
+    walk.assert_no_fallback();
+    assert_eq!(walk.crossings.len(), 2);
 }

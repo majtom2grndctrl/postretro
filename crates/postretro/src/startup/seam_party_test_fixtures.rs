@@ -196,6 +196,14 @@ impl Party {
     pub(super) fn among(levels: Levels, ids: &[u64]) -> Self {
         let app = seam_app();
         give_health(&app);
+        let mut party = Self::hosted_by(app, levels);
+        party.stand_host(OUTSIDE);
+        party.gather(ids);
+        party
+    }
+
+    /// `app` hosts [`SOURCE`] of `levels`, and nobody has joined.
+    pub(super) fn hosted_by(app: App, levels: Levels) -> Self {
         let scheduler = &app.session.as_ref().unwrap().scripting.scheduler;
         scheduler.set_role(SchedulerRole::Host);
         let mut party = Self {
@@ -208,14 +216,17 @@ impl Party {
         };
         install(&mut party.relay.app, SOURCE, levels(SOURCE));
         pace(party.app(), |_| STEPPER_CPU_CAP);
-        party.stand_host(OUTSIDE);
+        party
+    }
+
+    /// `ids` join, and play.
+    pub(super) fn gather(&mut self, ids: &[u64]) {
         for &id in ids {
-            party.join(id);
+            self.join(id);
         }
-        party.until("everyone plays", |party| {
+        self.until("everyone plays", |party| {
             ids.iter().all(|&id| party.relay.pawn(id).is_some())
         });
-        party
     }
 
     /// `id` connects; no frame has run.
@@ -300,7 +311,10 @@ impl Party {
                 LoadOrder::LoadingScreen => None,
             });
             if let Some(id) = unread.filter(|_| self.reads_ahead) {
-                deliver(app, (self.levels)(&id), Some(&[MIDDLE]));
+                let world = (self.levels)(&id);
+                let windows = world.seam_windows.as_ref().expect("a seamless seam");
+                let seam = windows.records[0].seam_cells.clone();
+                deliver(app, world, Some(&seam));
             }
             frame.play(app, &self.exit);
             frame.size_pools(app);

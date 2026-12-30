@@ -39,6 +39,10 @@ someone holding the previous version's bundle takes.
   `on_waiting`, `on_ready` and `on_cancelled`. A lamp can pulse while the door
   waits and settle before the maps change. See "The `waiting`, `ready` and
   `cancelled` events" in `docs/level-seams.md`.
+- **How to build three kinds of seamless seam.** An airlock whose button is behind
+  a cover until a fight is won, a hallway round a jumping puzzle, and a platform
+  that rides into a dock: step by step, with the scripts in TypeScript and Luau.
+  See "Three seams to build" in `docs/level-seams.md`.
 - **A script can follow a seamless crossing.** The live channel's `dump` takes
   `transition`: whether a next map is loading, how far it is, what holds the
   door, and how much of the map just entered is still to be put in place.

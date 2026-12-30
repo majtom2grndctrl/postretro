@@ -1,6 +1,5 @@
-"""What both generated seam pairs promise, and the map reading their tests share.
-Not a test file: `test_stress_seam_pair.py` and `test_horde_seam_pair.py` mix
-these in."""
+"""What every generated seam pair promises, and the map reading their tests
+share. Not a test file: each `test_*_seam_pair.py` mixes these in."""
 
 import contextlib
 import importlib.util

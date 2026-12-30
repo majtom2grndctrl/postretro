@@ -163,6 +163,15 @@ fn documented_lamps() -> [DataScriptSection; 2] {
     baked(&block("typescript").unwrap(), &block("luau").unwrap())
 }
 
+/// The airlock pair's own script, in each language.
+fn airlock_script() -> [DataScriptSection; 2] {
+    let script = |language: &str| {
+        let content = concat!(env!("CARGO_MANIFEST_DIR"), "/../../content/dev/scripts");
+        std::fs::read_to_string(format!("{content}/airlock-seam.{language}")).unwrap()
+    };
+    baked(&script("ts"), &script("luau"))
+}
+
 /// The lamp of the level running, as bright as the frame at `time` draws it.
 fn lamp_at(app: &mut App, time: f32) -> f32 {
     let ctx = script_ctx(app);
@@ -468,7 +477,7 @@ fn a_level_load_that_starts_a_door_of_the_seam_warns_once_as_the_level_is_whole(
 // So the two levels' lamps match on the frame that swaps them, and a level left
 // standing looks as it did.
 #[test]
-fn the_documented_lamps_pulse_through_a_wait_and_end_it_at_their_own_brightness() {
+fn the_airlocks_lamps_pulse_through_a_wait_and_end_it_at_their_own_brightness() {
     type Ends = fn(&mut Told);
     let ends: [(&str, Ends); 2] = [
         ("ready", |told| told.get_ready(&[])),
@@ -478,7 +487,7 @@ fn the_documented_lamps_pulse_through_a_wait_and_end_it_at_their_own_brightness(
             assert!(!told.seam.app.seam_transition.wait_open());
         }),
     ];
-    for script in documented_lamps() {
+    for script in documented_lamps().into_iter().chain(airlock_script()) {
         for (end, ends) in ends {
             let lamp_lit = |world: &mut LevelWorld| {
                 world.data_script = Some(script.clone());

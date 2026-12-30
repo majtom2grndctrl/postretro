@@ -242,6 +242,9 @@ mod seam_level_change_tests;
 #[path = "seam_observe_tests.rs"]
 mod seam_observe_tests;
 #[cfg(test)]
+#[path = "seam_pair_party_tests.rs"]
+mod seam_pair_party_tests;
+#[cfg(test)]
 #[path = "seam_party_test_fixtures.rs"]
 mod seam_party_test_fixtures;
 #[cfg(test)]

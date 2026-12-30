@@ -232,26 +232,33 @@ def shell(spaces, keep_out=None):
     return boxes
 
 
-def _clear(rect, height):
-    return rect[4] if len(rect) > 4 else height
+def open_boxes(hallway, height):
+    """A hallway's plan rects as open boxes from the floor at 0. A rect may carry
+    a fifth value, its own clear height."""
+    return [(x0, y0, 0, x1, y1, own[0] if own else height)
+            for x0, y0, x1, y1, *own in hallway]
 
 
-def seam_block(block=BLOCK, hallway=HALLWAY, height=HALL_H):
-    """The seam block's solids: `block` less the hallway, whose floor is at 0.
-    A hallway rect may carry a fifth value, its own clear height."""
+def carve(block, opens):
+    """The solids left of `block` once the `opens` boxes are cut out of it."""
     x0, y0, z0, x1, y1, z1 = block
-    xs = sorted({x0, x1} | {v for r in hallway for v in (r[0], r[2])})
-    ys = sorted({y0, y1} | {v for r in hallway for v in (r[1], r[3])})
+    xs = sorted({x0, x1} | {v for b in opens for v in (b[0], b[3])})
+    ys = sorted({y0, y1} | {v for b in opens for v in (b[1], b[4])})
     by_span = {}
     for i in range(len(xs) - 1):
         for j in range(len(ys) - 1):
             x, y = (xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2
-            opens = [(0, _clear(r, height)) for r in hallway if _inside(r, x, y)]
-            for span in _solid_spans(opens, z0, z1):
+            spans = [(b[2], b[5]) for b in opens if _inside((b[0], b[1], b[3], b[4]), x, y)]
+            for span in _solid_spans(spans, z0, z1):
                 by_span.setdefault(span, set()).add((i, j))
     return [(xs[a], ys[b], lo, xs[c + 1], ys[d + 1], hi)
             for (lo, hi), cells in sorted(by_span.items())
             for a, b, c, d in _merged(cells)]
+
+
+def seam_block(block=BLOCK, hallway=HALLWAY, height=HALL_H):
+    """The seam block's solids: `block` less the hallway, whose floor is at 0."""
+    return carve(block, open_boxes(hallway, height))
 
 
 # --- Placing a side ---------------------------------------------------------
@@ -288,18 +295,21 @@ def add_light(side, light_entity, kind, point, color, falloff, intensity, **keys
                                       spot, None, **keys))
 
 
-def add_seam(side, name, target, block, hallway, height, box_brush):
+def add_seam_space(side, name, target, block, opens, box_brush, textures=SEAM_TEX, keys=()):
     """The seam's own space: its solids, then the seamless `level_seam` that
-    fills its hallway. Call it first, so both files open with the same brushes."""
-    add_solids(side, seam_block(block, hallway, height), SEAM_TEX, box_brush)
+    fills its open boxes, with further `(key, value)` pairs `keys`. Call it
+    first, so both files open with the same brushes."""
+    add_solids(side, carve(block, opens), textures, box_brush)
     side.seam_brush_count = len(side.boxes)
-    seam = ["{", '"classname" "level_seam"', f'"name" "{name}"',
-            f'"target" "{target}"', '"mode" "seamless"']
-    for rect in hallway:
-        x0, y0, x1, y1 = rect[:4]
-        seam.append(box_brush(x0, y0, 0, x1, y1, _clear(rect, height),
-                              *SEAM_TEX).rstrip("\n"))
-    side.entities.append(seam + ["}"])
+    side.entities.append(
+        ["{", '"classname" "level_seam"', f'"name" "{name}"', f'"target" "{target}"',
+         '"mode" "seamless"', *(f'"{key}" "{value}"' for key, value in keys),
+         *(box_brush(*box, *textures).rstrip("\n") for box in opens), "}"])
+
+
+def add_seam(side, name, target, block, hallway, height, box_brush):
+    """`add_seam_space` for a hallway of plan rects."""
+    add_seam_space(side, name, target, block, open_boxes(hallway, height), box_brush)
 
 
 def brush_entity(keys, box, texture, box_brush):
@@ -308,19 +318,27 @@ def brush_entity(keys, box, texture, box_brush):
     return ["{", *(f'"{key}" "{value}"' for key, value in keys), brush, "}"]
 
 
-def mover_entities(name, box, travel, texture, box_brush, keys):
-    """A `kinematic_mover` of one brush that rises `travel` units from `box`,
-    and its two waypoints. `keys` are the mover's further `(key, value)` pairs."""
-    cx, cy, cz = ((box[k] + box[k + 3]) // 2 for k in range(3))
-    low, high = f"{name}_low", f"{name}_high"
-
-    def waypoint(own, z, *more):
-        return ["{", '"classname" "kinematic_waypoint"', f'"name" "{own}"', *more,
-                f'"origin" "{cx} {cy} {z}"', "}"]
-
-    mover = brush_entity([("classname", "kinematic_mover"), ("name", name), ("path", low),
+def path_mover_entities(name, box, path, texture, box_brush, keys):
+    """A `kinematic_mover` of one brush and its waypoints. `path` holds each
+    waypoint's `(suffix, offset from the brush's place)`, the first at rest."""
+    centre = [(box[k] + box[k + 3]) // 2 for k in range(3)]
+    names = [f"{name}_{suffix}" for suffix, _ in path]
+    mover = brush_entity([("classname", "kinematic_mover"), ("name", name), ("path", names[0]),
                           *keys], box, texture, box_brush)
-    return [mover, waypoint(low, cz, f'"next" "{high}"'), waypoint(high, cz + travel)]
+    waypoints = []
+    for n, (_, offset) in enumerate(path):
+        x, y, z = (centre[k] + offset[k] for k in range(3))
+        onward = [f'"next" "{names[n + 1]}"'] if n + 1 < len(names) else []
+        waypoints.append(["{", '"classname" "kinematic_waypoint"', f'"name" "{names[n]}"',
+                          *onward, f'"origin" "{x} {y} {z}"', "}"])
+    return [mover, *waypoints]
+
+
+def mover_entities(name, box, travel, texture, box_brush, keys):
+    """A mover that rises `travel` units from `box`. `keys` are its further
+    `(key, value)` pairs."""
+    return path_mover_entities(name, box, (("low", (0, 0, 0)), ("high", (0, 0, travel))),
+                               texture, box_brush, keys)
 
 
 def hall_solids(style, box, bays):

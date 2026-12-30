@@ -1,9 +1,13 @@
 # airlock-seam-a and airlock-seam-b: a small airlock
 
-The seam of the ideal size, `airlock_seam`: a chamber with a door at each end.
-There should be no wait at the door and nothing to see at the swap.
-`horde-seam-a` and `-b` cover a seam of the expected size and `oversized-seam-a`
-and `-b` one that is too big.
+A seamless seam to walk and to copy: a chamber with a door at each end. In A a
+fight stands before it, and the next map loads while it lasts. There should be no
+wait at the door and nothing to see at the swap.
+
+`puzzle-seam-a` and `-b` are the same thing with no door, and `dock-seam-a` and
+`-b` with a platform. `horde-seam` and `oversized-seam` are for measuring.
+[docs/level-seams.md](../../../docs/level-seams.md) tells how to build one by
+hand.
 
 ## How they were made
 
@@ -34,23 +38,40 @@ Each `.prl` is a local build artifact; do not commit it.
 - **Airlock**, 9.8 x 6.5 x 4 m, the seam. Two lamps light it. It is the same,
   brush for brush, light for light and door for door, in both maps, and both
   maps measure the crossing from the landmark `airlock_landmark`. The seam is
-  tagged `airlock` and its lamps `airlock_lamp`, for a script.
-- **Room**, 23 m square, west of the airlock in A and east of it in B. It holds
-  the player start and a speed bump: in A a cover wall, under cool light; in B
-  two pillars, under a higher roof and warm light.
-- **Stub**, a small closed room behind the other door. A crossing player never
-  sees it.
+  tagged `airlock` and its lamps `airlock_lamp`, for the script.
+- **A's rooms**, west of the airlock, under cool light: a start room, a landing,
+  and the fight, 19.5 x 16.3 m, with three guards. A tall screen hides the
+  airlock from the way in, and two low walls give cover. The button's booth
+  stands beside the airlock's door, under a warm lamp.
+- **B's room**, 23 m square, east of the airlock: two pillars, a higher roof and
+  warm light.
+- **Stub**, a small closed room behind each map's other door. A crossing player
+  never sees it.
 
-## Doors
+## The fight, the button and the doors
 
-Both doors spawn shut. In each map only the door to its room has a trigger: walk
-up to it and it opens, walk on and it closes behind you. The other door stays
-shut until the next map is in, where it is that map's way into its room. With
-both shut the chamber sees nothing past itself, so the swap can happen anywhere
-in it.
+| When | What moves |
+|---|---|
+| A player turns in to the fight | The next map starts to load: a `level_seam_prefetch` covers the room and its way in. |
+| The last guard dies | The cover plate slides up off the button. |
+| The button is pressed | A's door opens, and shuts itself 1.5 s later. |
+| Both doors are shut | The maps change. |
+| A player arrives in B | B's door opens. After that it opens at a touch from either side. |
+| A player comes back to A | A's door opens and the plate goes up, though the guards are back. |
 
-A player who crosses goes on to the far door, and to go back walks out into the
-new room and in again.
+From inside the airlock A's door opens at a touch, so a player who turns round is
+never shut in. The plate never comes back down. An invisible wall that stops only
+NPCs keeps the guards out of the doorway, because a living NPC in a seam holds
+the door.
+
+The next map is usually in long before the fight ends. If it is not, the lamps
+pulse until it is.
+
+## Script
+
+`scripts/airlock-seam.ts` runs A and `scripts/airlock-seam.luau` runs B. They
+give the same wire, so either runs either map. Each map's seam names its own
+reaction for an arriving player in `on_arrive`.
 
 ## Start poses
 
@@ -59,5 +80,14 @@ The command prints a `--start-pose` for each.
 | Pose | Where |
 |---|---|
 | `start` | the player start |
-| `at the way in` | in the room, facing the door that opens |
-| `arrival` | the middle of the airlock, facing the door to this map's room, as a crossing arrives |
+| `the fight` | A only: just inside the fight |
+| `the button` | A only: before the covered button |
+| `at the way in` | facing the door that opens |
+| `arrival` | the middle of the airlock, facing the door to this map's rooms, as a crossing arrives |
+
+## Look for
+
+- The plate moves as the last guard falls, and the button shows behind it.
+- The door ahead opens as if the airlock had cycled, with no change in light on
+  the walls, the lamps or the weapon.
+- Walk back to A: the door opens onto the fight, and the button still works.

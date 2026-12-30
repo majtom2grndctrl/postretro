@@ -13,11 +13,11 @@ entity, mover, trigger, and animated-lighting paths under load.
 The `env-volumes` preset adds test zones (stress_zones.py) plus fluid/gravity
 volumes and particle emitters (stress_environment.py). The `street` preset is
 not a warren: it writes the occluder classifier's street map (stress_street.py,
-stress-street.README.md). Nor are `seam-pair`, `horde-seam` and `oversized-seam`:
-each writes two maps joined by one seamless level seam (stress_seam_pair.py,
-stress-seam.README.md; horde_seam_pair.py, horde-seam.README.md;
-oversized_seam_pair.py, oversized-seam.README.md; airlock_seam_pair.py,
-airlock-seam.README.md).
+stress-street.README.md). Nor are the seam presets: each writes two maps joined by
+one seamless level seam. `seam-pair` (stress_seam_pair.py, stress-seam.README.md),
+`horde-seam` and `oversized-seam` are for measuring; `airlock-seam`,
+`puzzle-seam` and `dock-seam` are for walking and copying. Each of those five has
+its module, <name>_seam_pair.py, and its <name>-seam.README.md.
 
 The binding engine constraint
 -----------------------------
@@ -210,8 +210,10 @@ import sys
 # when this file is loaded by path (the tests do) rather than run as a script.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import airlock_seam_pair  # noqa: E402
+import dock_seam_pair  # noqa: E402
 import horde_seam_pair  # noqa: E402
 import oversized_seam_pair  # noqa: E402
+import puzzle_seam_pair  # noqa: E402
 import stress_environment  # noqa: E402
 import stress_seam_pair  # noqa: E402
 import stress_street  # noqa: E402
@@ -964,11 +966,12 @@ def light_entity(mode, origin, color, falloff, intensity, spot, rng,
 
 # --- Gameplay entities: enemies, weapon pickups, doors, lifts ---------------
 
-def enemy_entity(origin, yaw):
-    """A pre-placed reference AI enemy (health + mesh + behavior graph)."""
+def enemy_entity(origin, yaw, *tags):
+    """A pre-placed reference AI enemy (health + mesh + behavior graph).
+    `tags` join the tag every enemy carries."""
     return ["{", f'"classname" "{ENEMY_CLASS}"',
             f'"origin" "{origin[0]} {origin[1]} {origin[2]}"',
-            f'"angles" "0 {yaw} 0"', f'"_tags" "{ENEMY_TAG}"', "}"]
+            f'"angles" "0 {yaw} 0"', f'"_tags" "{" ".join((ENEMY_TAG, *tags))}"', "}"]
 
 
 def weapon_entity(origin, cls):
@@ -2129,10 +2132,28 @@ def write_oversized_seam(args, parser):
 def write_airlock_seam(args, parser):
     """Write both maps of the airlock-seam preset (airlock_seam_pair.py)."""
     paths, names = pair_paths(args, parser, airlock_seam_pair.STYLES)
-    sides = airlock_seam_pair.generate(names, box_brush, light_entity)
-    for path, side in zip(paths, sides):
+    sides = airlock_seam_pair.generate(names, box_brush, light_entity, enemy_entity)
+    for path, side, style in zip(paths, sides, airlock_seam_pair.STYLES):
         write_side(path, side, "--preset airlock-seam", f"{len(side.lights)} baked lights",
-                   worldspawn=airlock_seam_pair.WORLDSPAWN)
+                   worldspawn=airlock_seam_pair.worldspawn(style),
+                   nav_cell_size=airlock_seam_pair.NAV_CELL_SIZE)
+
+
+def write_puzzle_seam(args, parser):
+    """Write both maps of the puzzle-seam preset (puzzle_seam_pair.py)."""
+    paths, names = pair_paths(args, parser, puzzle_seam_pair.STYLES)
+    for path, side in zip(paths, puzzle_seam_pair.generate(names, box_brush, light_entity)):
+        write_side(path, side, "--preset puzzle-seam", f"{len(side.lights)} baked lights",
+                   worldspawn=puzzle_seam_pair.WORLDSPAWN)
+
+
+def write_dock_seam(args, parser):
+    """Write both maps of the dock-seam preset (dock_seam_pair.py)."""
+    paths, names = pair_paths(args, parser, dock_seam_pair.STYLES)
+    sides = dock_seam_pair.generate(names, box_brush, light_entity)
+    for path, side, style in zip(paths, sides, dock_seam_pair.STYLES):
+        write_side(path, side, "--preset dock-seam", f"{len(side.lights)} baked lights",
+                   worldspawn=dock_seam_pair.worldspawn(style))
 
 
 def refuse_unused_knobs(args, parser, used):
@@ -2220,6 +2241,14 @@ def main(argv):
         #           at each end (airlock_seam_pair.py). A fixed layout. See
         #           airlock-seam.README.md.
         "airlock-seam": dict(airlock_seam=True, out="content/dev/maps/airlock-seam"),
+        # puzzle-seam: two small maps joined by a jumping puzzle, an open
+        #           seamless seam (puzzle_seam_pair.py). A fixed layout. See
+        #           puzzle-seam.README.md.
+        "puzzle-seam": dict(puzzle_seam=True, out="content/dev/maps/puzzle-seam"),
+        # dock-seam: two small maps joined by the dock a platform rides into, a
+        #           seamless seam (dock_seam_pair.py). A fixed layout. See
+        #           dock-seam.README.md.
+        "dock-seam": dict(dock_seam=True, out="content/dev/maps/dock-seam"),
     }
 
     ap = argparse.ArgumentParser(description=__doc__,
@@ -2240,7 +2269,9 @@ def main(argv):
                          "'seam-pair' => two maps joined by a seamless level seam; "
                          "takes only --out and --hall-bays. 'horde-seam' => two maps "
                          "joined by an open seamless seam, the second full of NPCs; "
-                         "takes only --out.")
+                         "takes only --out. 'airlock-seam', 'puzzle-seam' and "
+                         "'dock-seam' => two small maps joined by an airlock, a "
+                         "jumping puzzle or a platform's dock; each takes only --out.")
     ap.add_argument("--grid", nargs=3, type=int, default=None,
                     metavar=("NX", "NY", "NZ"),
                     help="cells along X, Y, and vertical layers (default 7 6 3, "
@@ -2248,8 +2279,7 @@ def main(argv):
     ap.add_argument("-o", "--out", default=None,
                     help="map to write (default content/dev/maps/stress-warren.map; "
                          "the street preset defaults to stress-street.map). The "
-                         "seam-pair, horde-seam, oversized-seam and airlock-seam "
-                         "presets take a stem and write <stem>-a.map and <stem>-b.map "
+                         "seam presets take a stem and write <stem>-a.map and <stem>-b.map "
                          "(default content/dev/maps/ and the preset's name, stress-seam "
                          "for seam-pair)")
     ap.add_argument("--hall-bays", nargs=2, type=int, default=None, metavar=("NX", "NY"),
@@ -2401,6 +2431,14 @@ def main(argv):
     if preset.get("airlock_seam"):
         refuse_unused_knobs(args, ap, used=("preset", "out"))
         write_airlock_seam(args, ap)
+        return
+    if preset.get("puzzle_seam"):
+        refuse_unused_knobs(args, ap, used=("preset", "out"))
+        write_puzzle_seam(args, ap)
+        return
+    if preset.get("dock_seam"):
+        refuse_unused_knobs(args, ap, used=("preset", "out"))
+        write_dock_seam(args, ap)
         return
     if preset.get("oversized_seam"):
         refuse_unused_knobs(args, ap, used=("preset", "out", "hall_bays"))

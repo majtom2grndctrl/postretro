@@ -103,6 +103,9 @@ the same in both. Two shapes do it:
   From its middle a player sees neither end, and the maps change there without
   the player stopping.
 
+[Three seams to build](#three-seams-to-build) takes each further: an airlock
+behind a fight, a hallway round a jumping puzzle, and a platform into a dock.
+
 For an airlock:
 
 1. Make each door a `kinematic_mover` that fills its doorway when shut, with two
@@ -131,12 +134,12 @@ started over. These go on as if the map had not changed:
 - the wait before the next dash, the dashes and jumps left in the air, and a swim
   or a vault under way
 - burns, poisons and other statuses, with the time they had left
-- the wait before a shield recharges
-- the sway, bob and tilt of the view, and any flash, vignette or shake
-- the tint and muffled sound of a view under water, where both maps have water
 - the numbers your impact policies wrote on the player with
   `impact.target.setState(...)`, and any shield size or weapon speed that reads
   them
+- the wait before a shield recharges
+- the sway, bob and tilt of the view, and any flash, vignette or shake
+- the tint and muffled sound of a view under water, where both maps have water
   there; with water on one side only, they fade from where they stood
 - your mod's HUD and menus, their animations, and the presentation cells they
   use; an open menu keeps its cursor and goes on holding input
@@ -391,6 +394,244 @@ with `[Loader]`, and the change itself with `[Swap]`:
 
 A script can ask the running game the same things, or read them from a recorded
 file. See "Watch a seamless crossing" in `docs/agent-runs.md`.
+
+---
+
+## Three seams to build
+
+Each of these gives the next map time to load while the player does something
+they came to do. That is the best speed bump: a fight, a puzzle or a ride, before
+a seam that then opens at once.
+
+Four things are the same for all three:
+
+1. Build the seam's space first, in one map: its walls, floor, lamps, doors and
+   seam brushes. Copy all of it into the second map at the same coordinates, then
+   change only the seam's `target` and `on_arrive`. After any later edit, copy it
+   again.
+2. In each map, put that map's own rooms behind one end. Behind the other end
+   leave a small closed room. A player who goes straight across never sees it.
+3. Set `mode` to `seamless` on both seams.
+4. Build both maps and read the Build Summary. The time under "leaving it here"
+   must be longer than the next map takes to load, which the log prints when you
+   play the crossing. No line should warn that the seam can never cross.
+
+### An airlock behind a fight
+
+A room full of enemies stands before the airlock. The button that opens it is
+behind a cover plate until they are dead, and the next map loads while they fight.
+
+Both maps have the airlock: a room with a door at each end, and a seam that fills
+it (see [What to build](#what-to-build)). Tag the doors `airlock_door_west` and
+`airlock_door_east`, and give each `start_on_spawn` `0`, `block_policy` `reverse`
+and an `auto_close_ms` of about `1500`.
+
+In the first map only:
+
+1. **The fight.** Give every enemy in the room the tag `airlock_guard`. Keep them
+   out of the airlock's doorway with a `blocking_volume` whose `blocks` is `npcs`:
+   a living enemy in the seam holds the door.
+2. **The load.** Draw a `level_seam_prefetch` over the room and its way in, so the
+   next map starts to load as the player joins the fight.
+3. **The button.** Make a `switch` in a niche beside the door, with `target_tag`
+   `airlock_door_west`, `command` `start` and `fire_mode` `multiple`.
+4. **The plate.** Make a `kinematic_mover` that shuts the niche, tagged
+   `airlock_cover`, with `start_on_spawn` `0`, `auto_close_ms` `0` and a second
+   waypoint that lifts it clear. Stand it as far in front of the button as the
+   button's `use_reach`, so nobody can press the button past it.
+5. **The way out.** Draw a `trigger_volume` inside the airlock, by its west door,
+   that starts the same door at a touch, with `fire_mode` `multiple`. A player who
+   turns round is then never shut in. End it at the door's inner face: if it
+   reached the room, it would open the door without the button.
+6. **The script.** Set the seam's `on_arrive` to `fight.letOut`.
+
+```typescript
+import { defineReaction, getMapEntities } from "postretro";
+
+export function setupLevel() {
+  const door = getMapEntities("mover", { tag: "airlock_door_west" });
+  const cover = getMapEntities("mover", { tag: "airlock_cover" });
+  const uncover = defineReaction("fight.uncover", {
+    sequence: cover.flatMap((c) => c.start()),
+  });
+  // Runs once every entity tagged `airlock_guard` is dead.
+  const won = defineReaction("fight.won", {
+    progress: { tag: "airlock_guard", at: 1, fire: "fight.uncover" },
+  });
+  // The seam's `on_arrive`: the way back.
+  const letOut = defineReaction("fight.letOut", {
+    sequence: [...door, ...cover].flatMap((m) => m.start()),
+  });
+  return { reactions: [uncover, won, letOut] };
+}
+```
+
+```luau
+function setupLevel()
+  local uncovers, opens = {}, {}
+  for _, door in ipairs(getMapEntities("mover", { tag = "airlock_door_west" })) do
+    table.insert(opens, door:start())
+  end
+  for _, cover in ipairs(getMapEntities("mover", { tag = "airlock_cover" })) do
+    table.insert(uncovers, cover:start())
+    table.insert(opens, cover:start())
+  end
+  local uncover = defineReaction("fight.uncover", { sequence = uncovers })
+  -- Runs once every entity tagged `airlock_guard` is dead.
+  local won = defineReaction("fight.won", {
+    progress = { tag = "airlock_guard", at = 1, fire = "fight.uncover" },
+  })
+  -- The seam's `on_arrive`: the way back.
+  local letOut = defineReaction("fight.letOut", { sequence = opens })
+  return { reactions = { uncover, won, letOut } }
+end
+```
+
+A player who comes back finds this map loaded fresh, enemies and all. That is why
+`fight.letOut` lifts the plate too: without it, the button would be shut behind a
+fight they have already won.
+
+In the second map, have `on_arrive` start `airlock_door_east`, and draw a
+`trigger_volume` across that door that starts it from either side.
+
+Add the lamps from
+[The `waiting`, `ready` and `cancelled` events](#the-waiting-ready-and-cancelled-events)
+to the same script to show a player who has to wait that the door is working.
+
+### A hallway round a jumping puzzle
+
+No doors: the seam is a hallway, a bend, a room of ledges over a pit, a bend, and
+a hallway. The maps change while the player jumps.
+
+1. Put the two hallways at opposite corners of the room, and stand walls in the
+   room so that a player on the middle ledges sees into neither. Two walls that
+   split the room into an S do it. Leave a gap in each to jump through.
+2. Cover all of it with the seam's brushes, the pit and both hallways included,
+   out to the mouths. Leave none of it out: the space beside a brush is outside
+   the seam.
+3. Keep the ledges still, and make them of plain brushes. A `kinematic_mover`
+   starts over when the maps change, so a moving ledge would jump, and drop its
+   rider.
+4. Make the pit too deep to jump out of, and harmless. Build steps up from its
+   floor to the first ledge. Check that a player can walk to them from every part
+   of the pit. A fall then costs time, and nobody is stuck.
+5. Light the room from inside the seam, the same in both maps.
+6. Give each map a slow way in to its mouth: a low wall to hop, or a platform to
+   climb over. A straight run at the mouth gives the next map the least time.
+
+It needs no script. The maps can change in the middle of a jump, and the jump goes
+on.
+
+A player may turn round after the maps have changed. The hallway they came in by
+then leads to the second map's small closed room, not to where they came from. Let
+it look like a way that is shut, with a closed door on its wall. Nobody is stuck
+there: once they have stepped out of the seam, going in again takes them back.
+
+The seam crosses only when **no** player in it sees out. In a co-op game, one who
+waits in a hallway holds the crossing for the rest.
+
+### A platform into a dock
+
+A platform carries the player from a large space, in the first map only, up into a
+small dock. The dock is the seam. The door behind shuts, the maps change, and the
+door ahead opens.
+
+Both maps have the dock: a closed room with a door at each end, tagged
+`dock_door_west` and `dock_door_east`, and a platform on its floor tagged
+`dock_ride`. Give all three `start_on_spawn` `0`.
+
+1. **The platform** is a `kinematic_mover` whose first waypoint is **at the dock**,
+   in both maps. Every map starts its movers at their first waypoint, so the
+   platform is under the player when the maps change. Name the last waypoint
+   `dock_ride_landing`. Set `move_mode` to `once` and `auto_close_ms` to `0`. Set
+   its `close_event` to `dock.docked`: that reaction runs each time it gets back to
+   its first waypoint.
+2. **In the second map** the platform goes nowhere. It still needs a second
+   waypoint, so put one a little way off, in open space.
+3. **The west door** waits for the script: `auto_close_ms` `0`. Name its first
+   waypoint `dock_door_west_low`. The east door can shut itself.
+4. **The large space.** Make it tall or winding, with walls and pipes between, and
+   not one bare hall. The engine draws and loads less when less is in view.
+5. **The call.** The platform starts at the dock, so the player who starts the
+   first map must call it. Draw a `trigger_volume` where they set out, with
+   `on_fire` `dock.call` and `fire_mode` `once`, and it comes down as they walk.
+6. **The console.** Make a `switch` at the landing, within reach from the
+   platform, with `on_fire` `dock.ride` and `fire_mode` `multiple`. It works from
+   beside the platform too, so a player left behind can call it back.
+7. **The seams' `on_arrive`:** `dock.rideDown` in the first map, `dock.openAhead`
+   in the second.
+
+One script does for both maps:
+
+```typescript
+import { defineReaction, getMapEntities, wait } from "postretro";
+
+// Time for the door to clear the platform, and for a player to step aboard.
+const DOOR_CLEAR_MS = 900;
+
+export function setupLevel() {
+  const westDoor = getMapEntities("mover", { tag: "dock_door_west" });
+  const eastDoor = getMapEntities("mover", { tag: "dock_door_east" });
+  const platform = getMapEntities("mover", { tag: "dock_ride" });
+  const open = westDoor.flatMap((d) => d.start());
+  const toLanding = platform.flatMap((p) => p.goToPathNode("dock_ride_landing"));
+  return {
+    reactions: [
+      defineReaction("dock.call", [...open, wait(DOOR_CLEAR_MS), ...toLanding]),
+      // To the other end, or back the way it came if it is under way.
+      defineReaction("dock.ride", [
+        ...open,
+        wait(DOOR_CLEAR_MS),
+        ...platform.flatMap((p) => p.reverse()),
+      ]),
+      defineReaction("dock.docked", {
+        sequence: westDoor.flatMap((d) => d.goToPathNode("dock_door_west_low")),
+      }),
+      defineReaction("dock.openAhead", { sequence: eastDoor.flatMap((d) => d.start()) }),
+      defineReaction("dock.rideDown", [...open, wait(DOOR_CLEAR_MS), ...toLanding]),
+    ],
+  };
+}
+```
+
+```luau
+-- Time for the door to clear the platform, and for a player to step aboard.
+local DOOR_CLEAR_MS = 900
+
+-- One step per member, from `build(member)`.
+local function each(members, build)
+  local steps = {}
+  for _, member in ipairs(members) do
+    table.insert(steps, build(member))
+  end
+  return steps
+end
+
+function setupLevel()
+  local westDoor = getMapEntities("mover", { tag = "dock_door_west" })
+  local eastDoor = getMapEntities("mover", { tag = "dock_door_east" })
+  local platform = getMapEntities("mover", { tag = "dock_ride" })
+  local function start(mover) return mover:start() end
+  local open = each(westDoor, start)
+  local toLanding = each(platform, function(p) return p:goToPathNode("dock_ride_landing") end)
+  local away = each(platform, function(p) return p:reverse() end)
+  local shut = each(westDoor, function(d) return d:goToPathNode("dock_door_west_low") end)
+  return {
+    reactions = {
+      defineReaction("dock.call", { open, wait(DOOR_CLEAR_MS), toLanding }),
+      -- To the other end, or back the way it came if it is under way.
+      defineReaction("dock.ride", { open, wait(DOOR_CLEAR_MS), away }),
+      defineReaction("dock.docked", { sequence = shut }),
+      defineReaction("dock.openAhead", { sequence = each(eastDoor, start) }),
+      defineReaction("dock.rideDown", { open, wait(DOOR_CLEAR_MS), toLanding }),
+    },
+  }
+end
+```
+
+A `wait` that has not finished ends when the maps change, so nothing of the ride
+may still be waiting by then. Here the last thing the first map does is shut a
+door.
 
 ---
 

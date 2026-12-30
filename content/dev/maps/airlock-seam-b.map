@@ -5,117 +5,118 @@
 {
 "classname" "worldspawn"
 "ambient_color" "64 64 72"
-"nav_cell_size" "1.0"
+"nav_cell_size" "0.5"
 "wad" ""
 "_tb_mod" "dev"
 "_lightmap_density" "0.04"
+"data_script" "../scripts/airlock-seam.luau"
 // brush 0
 {
-( -192 128 -64 ) ( -192 -128 0 ) ( -192 -128 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -192 -128 -64 ) ( 192 -128 0 ) ( 192 -128 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -192 -128 -64 ) ( 192 128 -64 ) ( -192 128 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -192 128 0 ) ( 192 -128 0 ) ( -192 -128 0 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( 192 128 -64 ) ( -192 128 0 ) ( -192 128 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 192 -128 -64 ) ( 192 128 0 ) ( 192 128 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
+( -192 128 -64 ) ( -192 -128 0 ) ( -192 -128 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -192 -128 -64 ) ( 192 -128 0 ) ( 192 -128 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -192 -128 -64 ) ( 192 128 -64 ) ( -192 128 -64 ) cyberpunk/concrete_ceiling_services 0 0 0 1 1
+( -192 128 0 ) ( 192 -128 0 ) ( -192 -128 0 ) cyberpunk/concrete_floor_corridor 0 0 0 1 1
+( 192 128 -64 ) ( -192 128 0 ) ( -192 128 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 192 -128 -64 ) ( 192 128 0 ) ( 192 128 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
 }
 // brush 1
 {
-( -256 64 -64 ) ( -256 -64 0 ) ( -256 -64 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -256 -64 -64 ) ( -192 -64 0 ) ( -192 -64 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -256 -64 -64 ) ( -192 64 -64 ) ( -256 64 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -256 64 0 ) ( -192 -64 0 ) ( -256 -64 0 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( -192 64 -64 ) ( -256 64 0 ) ( -256 64 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -192 -64 -64 ) ( -192 64 0 ) ( -192 64 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
+( -256 64 -64 ) ( -256 -64 0 ) ( -256 -64 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -256 -64 -64 ) ( -192 -64 0 ) ( -192 -64 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -256 -64 -64 ) ( -192 64 -64 ) ( -256 64 -64 ) cyberpunk/concrete_ceiling_services 0 0 0 1 1
+( -256 64 0 ) ( -192 -64 0 ) ( -256 -64 0 ) cyberpunk/concrete_floor_corridor 0 0 0 1 1
+( -192 64 -64 ) ( -256 64 0 ) ( -256 64 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -192 -64 -64 ) ( -192 64 0 ) ( -192 64 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
 }
 // brush 2
 {
-( 192 64 -64 ) ( 192 -64 0 ) ( 192 -64 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 192 -64 -64 ) ( 256 -64 0 ) ( 256 -64 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 192 -64 -64 ) ( 256 64 -64 ) ( 192 64 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 192 64 0 ) ( 256 -64 0 ) ( 192 -64 0 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( 256 64 -64 ) ( 192 64 0 ) ( 192 64 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 256 -64 -64 ) ( 256 64 0 ) ( 256 64 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
+( 192 64 -64 ) ( 192 -64 0 ) ( 192 -64 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 192 -64 -64 ) ( 256 -64 0 ) ( 256 -64 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 192 -64 -64 ) ( 256 64 -64 ) ( 192 64 -64 ) cyberpunk/concrete_ceiling_services 0 0 0 1 1
+( 192 64 0 ) ( 256 -64 0 ) ( 192 -64 0 ) cyberpunk/concrete_floor_corridor 0 0 0 1 1
+( 256 64 -64 ) ( 192 64 0 ) ( 192 64 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 256 -64 -64 ) ( 256 64 0 ) ( 256 64 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
 }
 // brush 3
 {
-( -256 -128 -64 ) ( -256 -192 320 ) ( -256 -192 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -256 -192 -64 ) ( 256 -192 320 ) ( 256 -192 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -256 -192 -64 ) ( 256 -128 -64 ) ( -256 -128 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -256 -128 320 ) ( 256 -192 320 ) ( -256 -192 320 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( 256 -128 -64 ) ( -256 -128 320 ) ( -256 -128 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 256 -192 -64 ) ( 256 -128 320 ) ( 256 -128 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
+( -256 -128 -64 ) ( -256 -192 320 ) ( -256 -192 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -256 -192 -64 ) ( 256 -192 320 ) ( 256 -192 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -256 -192 -64 ) ( 256 -128 -64 ) ( -256 -128 -64 ) cyberpunk/concrete_ceiling_services 0 0 0 1 1
+( -256 -128 320 ) ( 256 -192 320 ) ( -256 -192 320 ) cyberpunk/concrete_floor_corridor 0 0 0 1 1
+( 256 -128 -64 ) ( -256 -128 320 ) ( -256 -128 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 256 -192 -64 ) ( 256 -128 320 ) ( 256 -128 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
 }
 // brush 4
 {
-( -256 -64 -64 ) ( -256 -128 320 ) ( -256 -128 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -256 -128 -64 ) ( -192 -128 320 ) ( -192 -128 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -256 -128 -64 ) ( -192 -64 -64 ) ( -256 -64 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -256 -64 320 ) ( -192 -128 320 ) ( -256 -128 320 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( -192 -64 -64 ) ( -256 -64 320 ) ( -256 -64 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -192 -128 -64 ) ( -192 -64 320 ) ( -192 -64 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
+( -256 -64 -64 ) ( -256 -128 320 ) ( -256 -128 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -256 -128 -64 ) ( -192 -128 320 ) ( -192 -128 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -256 -128 -64 ) ( -192 -64 -64 ) ( -256 -64 -64 ) cyberpunk/concrete_ceiling_services 0 0 0 1 1
+( -256 -64 320 ) ( -192 -128 320 ) ( -256 -128 320 ) cyberpunk/concrete_floor_corridor 0 0 0 1 1
+( -192 -64 -64 ) ( -256 -64 320 ) ( -256 -64 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -192 -128 -64 ) ( -192 -64 320 ) ( -192 -64 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
 }
 // brush 5
 {
-( 192 -64 -64 ) ( 192 -128 320 ) ( 192 -128 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 192 -128 -64 ) ( 256 -128 320 ) ( 256 -128 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 192 -128 -64 ) ( 256 -64 -64 ) ( 192 -64 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 192 -64 320 ) ( 256 -128 320 ) ( 192 -128 320 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( 256 -64 -64 ) ( 192 -64 320 ) ( 192 -64 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 256 -128 -64 ) ( 256 -64 320 ) ( 256 -64 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
+( 192 -64 -64 ) ( 192 -128 320 ) ( 192 -128 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 192 -128 -64 ) ( 256 -128 320 ) ( 256 -128 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 192 -128 -64 ) ( 256 -64 -64 ) ( 192 -64 -64 ) cyberpunk/concrete_ceiling_services 0 0 0 1 1
+( 192 -64 320 ) ( 256 -128 320 ) ( 192 -128 320 ) cyberpunk/concrete_floor_corridor 0 0 0 1 1
+( 256 -64 -64 ) ( 192 -64 320 ) ( 192 -64 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 256 -128 -64 ) ( 256 -64 320 ) ( 256 -64 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
 }
 // brush 6
 {
-( -256 192 -64 ) ( -256 64 320 ) ( -256 64 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -256 64 -64 ) ( -192 64 320 ) ( -192 64 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -256 64 -64 ) ( -192 192 -64 ) ( -256 192 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -256 192 320 ) ( -192 64 320 ) ( -256 64 320 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( -192 192 -64 ) ( -256 192 320 ) ( -256 192 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -192 64 -64 ) ( -192 192 320 ) ( -192 192 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
+( -256 192 -64 ) ( -256 64 320 ) ( -256 64 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -256 64 -64 ) ( -192 64 320 ) ( -192 64 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -256 64 -64 ) ( -192 192 -64 ) ( -256 192 -64 ) cyberpunk/concrete_ceiling_services 0 0 0 1 1
+( -256 192 320 ) ( -192 64 320 ) ( -256 64 320 ) cyberpunk/concrete_floor_corridor 0 0 0 1 1
+( -192 192 -64 ) ( -256 192 320 ) ( -256 192 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -192 64 -64 ) ( -192 192 320 ) ( -192 192 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
 }
 // brush 7
 {
-( 192 192 -64 ) ( 192 64 320 ) ( 192 64 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 192 64 -64 ) ( 256 64 320 ) ( 256 64 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 192 64 -64 ) ( 256 192 -64 ) ( 192 192 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 192 192 320 ) ( 256 64 320 ) ( 192 64 320 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( 256 192 -64 ) ( 192 192 320 ) ( 192 192 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 256 64 -64 ) ( 256 192 320 ) ( 256 192 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
+( 192 192 -64 ) ( 192 64 320 ) ( 192 64 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 192 64 -64 ) ( 256 64 320 ) ( 256 64 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 192 64 -64 ) ( 256 192 -64 ) ( 192 192 -64 ) cyberpunk/concrete_ceiling_services 0 0 0 1 1
+( 192 192 320 ) ( 256 64 320 ) ( 192 64 320 ) cyberpunk/concrete_floor_corridor 0 0 0 1 1
+( 256 192 -64 ) ( 192 192 320 ) ( 192 192 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 256 64 -64 ) ( 256 192 320 ) ( 256 192 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
 }
 // brush 8
 {
-( -192 192 -64 ) ( -192 128 320 ) ( -192 128 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -192 128 -64 ) ( 192 128 320 ) ( 192 128 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -192 128 -64 ) ( 192 192 -64 ) ( -192 192 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -192 192 320 ) ( 192 128 320 ) ( -192 128 320 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( 192 192 -64 ) ( -192 192 320 ) ( -192 192 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 192 128 -64 ) ( 192 192 320 ) ( 192 192 -64 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
+( -192 192 -64 ) ( -192 128 320 ) ( -192 128 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -192 128 -64 ) ( 192 128 320 ) ( 192 128 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -192 128 -64 ) ( 192 192 -64 ) ( -192 192 -64 ) cyberpunk/concrete_ceiling_services 0 0 0 1 1
+( -192 192 320 ) ( 192 128 320 ) ( -192 128 320 ) cyberpunk/concrete_floor_corridor 0 0 0 1 1
+( 192 192 -64 ) ( -192 192 320 ) ( -192 192 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 192 128 -64 ) ( 192 192 320 ) ( 192 192 -64 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
 }
 // brush 9
 {
-( -256 64 128 ) ( -256 -64 320 ) ( -256 -64 128 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -256 -64 128 ) ( -192 -64 320 ) ( -192 -64 128 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -256 -64 128 ) ( -192 64 128 ) ( -256 64 128 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -256 64 320 ) ( -192 -64 320 ) ( -256 -64 320 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( -192 64 128 ) ( -256 64 320 ) ( -256 64 128 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -192 -64 128 ) ( -192 64 320 ) ( -192 64 128 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
+( -256 64 128 ) ( -256 -64 320 ) ( -256 -64 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -256 -64 128 ) ( -192 -64 320 ) ( -192 -64 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -256 -64 128 ) ( -192 64 128 ) ( -256 64 128 ) cyberpunk/concrete_ceiling_services 0 0 0 1 1
+( -256 64 320 ) ( -192 -64 320 ) ( -256 -64 320 ) cyberpunk/concrete_floor_corridor 0 0 0 1 1
+( -192 64 128 ) ( -256 64 320 ) ( -256 64 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -192 -64 128 ) ( -192 64 320 ) ( -192 64 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
 }
 // brush 10
 {
-( 192 64 128 ) ( 192 -64 320 ) ( 192 -64 128 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 192 -64 128 ) ( 256 -64 320 ) ( 256 -64 128 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 192 -64 128 ) ( 256 64 128 ) ( 192 64 128 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 192 64 320 ) ( 256 -64 320 ) ( 192 -64 320 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( 256 64 128 ) ( 192 64 320 ) ( 192 64 128 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 256 -64 128 ) ( 256 64 320 ) ( 256 64 128 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
+( 192 64 128 ) ( 192 -64 320 ) ( 192 -64 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 192 -64 128 ) ( 256 -64 320 ) ( 256 -64 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 192 -64 128 ) ( 256 64 128 ) ( 192 64 128 ) cyberpunk/concrete_ceiling_services 0 0 0 1 1
+( 192 64 320 ) ( 256 -64 320 ) ( 192 -64 320 ) cyberpunk/concrete_floor_corridor 0 0 0 1 1
+( 256 64 128 ) ( 192 64 320 ) ( 192 64 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 256 -64 128 ) ( 256 64 320 ) ( 256 64 128 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
 }
 // brush 11
 {
-( -192 128 160 ) ( -192 -128 320 ) ( -192 -128 160 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -192 -128 160 ) ( 192 -128 320 ) ( 192 -128 160 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -192 -128 160 ) ( 192 128 160 ) ( -192 128 160 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -192 128 320 ) ( 192 -128 320 ) ( -192 -128 320 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( 192 128 160 ) ( -192 128 320 ) ( -192 128 160 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 192 -128 160 ) ( 192 128 320 ) ( 192 128 160 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
+( -192 128 160 ) ( -192 -128 320 ) ( -192 -128 160 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -192 -128 160 ) ( 192 -128 320 ) ( 192 -128 160 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -192 -128 160 ) ( 192 128 160 ) ( -192 128 160 ) cyberpunk/concrete_ceiling_services 0 0 0 1 1
+( -192 128 320 ) ( 192 -128 320 ) ( -192 -128 320 ) cyberpunk/concrete_floor_corridor 0 0 0 1 1
+( 192 128 160 ) ( -192 128 320 ) ( -192 128 160 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 192 -128 160 ) ( 192 128 320 ) ( 192 128 160 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
 }
 // brush 12
 {
@@ -276,29 +277,30 @@
 "mode" "seamless"
 "landmark" "airlock_landmark"
 "_tags" "airlock"
+"on_arrive" "airlock.openAhead"
 {
-( -192 128 0 ) ( -192 -128 160 ) ( -192 -128 0 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -192 -128 0 ) ( 192 -128 160 ) ( 192 -128 0 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -192 -128 0 ) ( 192 128 0 ) ( -192 128 0 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -192 128 160 ) ( 192 -128 160 ) ( -192 -128 160 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( 192 128 0 ) ( -192 128 160 ) ( -192 128 0 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 192 -128 0 ) ( 192 128 160 ) ( 192 128 0 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
+( -192 128 0 ) ( -192 -128 160 ) ( -192 -128 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -192 -128 0 ) ( 192 -128 160 ) ( 192 -128 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -192 -128 0 ) ( 192 128 0 ) ( -192 128 0 ) cyberpunk/concrete_ceiling_services 0 0 0 1 1
+( -192 128 160 ) ( 192 -128 160 ) ( -192 -128 160 ) cyberpunk/concrete_floor_corridor 0 0 0 1 1
+( 192 128 0 ) ( -192 128 160 ) ( -192 128 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 192 -128 0 ) ( 192 128 160 ) ( 192 128 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
 }
 {
-( -256 64 0 ) ( -256 -64 128 ) ( -256 -64 0 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -256 -64 0 ) ( -192 -64 128 ) ( -192 -64 0 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -256 -64 0 ) ( -192 64 0 ) ( -256 64 0 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -256 64 128 ) ( -192 -64 128 ) ( -256 -64 128 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( -192 64 0 ) ( -256 64 128 ) ( -256 64 0 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( -192 -64 0 ) ( -192 64 128 ) ( -192 64 0 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
+( -256 64 0 ) ( -256 -64 128 ) ( -256 -64 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -256 -64 0 ) ( -192 -64 128 ) ( -192 -64 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -256 -64 0 ) ( -192 64 0 ) ( -256 64 0 ) cyberpunk/concrete_ceiling_services 0 0 0 1 1
+( -256 64 128 ) ( -192 -64 128 ) ( -256 -64 128 ) cyberpunk/concrete_floor_corridor 0 0 0 1 1
+( -192 64 0 ) ( -256 64 128 ) ( -256 64 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( -192 -64 0 ) ( -192 64 128 ) ( -192 64 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
 }
 {
-( 192 64 0 ) ( 192 -64 128 ) ( 192 -64 0 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 192 -64 0 ) ( 256 -64 128 ) ( 256 -64 0 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 192 -64 0 ) ( 256 64 0 ) ( 192 64 0 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 192 64 128 ) ( 256 -64 128 ) ( 192 -64 128 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( 256 64 0 ) ( 192 64 128 ) ( 192 64 0 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
-( 256 -64 0 ) ( 256 64 128 ) ( 256 64 0 ) 50-free-textures/concrete_stone_022 0 0 0 1 1
+( 192 64 0 ) ( 192 -64 128 ) ( 192 -64 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 192 -64 0 ) ( 256 -64 128 ) ( 256 -64 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 192 -64 0 ) ( 256 64 0 ) ( 192 64 0 ) cyberpunk/concrete_ceiling_services 0 0 0 1 1
+( 192 64 128 ) ( 256 -64 128 ) ( 192 -64 128 ) cyberpunk/concrete_floor_corridor 0 0 0 1 1
+( 256 64 0 ) ( 192 64 128 ) ( 192 64 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
+( 256 -64 0 ) ( 256 64 128 ) ( 256 64 0 ) cyberpunk/metal_cladding_dark 0 0 0 1 1
 }
 }
 // entity 3
@@ -320,12 +322,12 @@
 "block_policy" "reverse"
 "_tags" "airlock_door_west"
 {
-( -256 64 0 ) ( -256 -64 128 ) ( -256 -64 0 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( -256 -64 0 ) ( -192 -64 128 ) ( -192 -64 0 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( -256 -64 0 ) ( -192 64 0 ) ( -256 64 0 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( -256 64 128 ) ( -192 -64 128 ) ( -256 -64 128 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( -192 64 0 ) ( -256 64 128 ) ( -256 64 0 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( -192 -64 0 ) ( -192 64 128 ) ( -192 64 0 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
+( -256 64 0 ) ( -256 -64 128 ) ( -256 -64 0 ) cyberpunk/metal_door_bulkhead 0 0 0 1 1
+( -256 -64 0 ) ( -192 -64 128 ) ( -192 -64 0 ) cyberpunk/metal_door_bulkhead 0 0 0 1 1
+( -256 -64 0 ) ( -192 64 0 ) ( -256 64 0 ) cyberpunk/metal_door_bulkhead 0 0 0 1 1
+( -256 64 128 ) ( -192 -64 128 ) ( -256 -64 128 ) cyberpunk/metal_door_bulkhead 0 0 0 1 1
+( -192 64 0 ) ( -256 64 128 ) ( -256 64 0 ) cyberpunk/metal_door_bulkhead 0 0 0 1 1
+( -192 -64 0 ) ( -192 64 128 ) ( -192 64 0 ) cyberpunk/metal_door_bulkhead 0 0 0 1 1
 }
 }
 // entity 5
@@ -353,12 +355,12 @@
 "block_policy" "reverse"
 "_tags" "airlock_door_east"
 {
-( 192 64 0 ) ( 192 -64 128 ) ( 192 -64 0 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( 192 -64 0 ) ( 256 -64 128 ) ( 256 -64 0 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( 192 -64 0 ) ( 256 64 0 ) ( 192 64 0 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( 192 64 128 ) ( 256 -64 128 ) ( 192 -64 128 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( 256 64 0 ) ( 192 64 128 ) ( 192 64 0 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( 256 -64 0 ) ( 256 64 128 ) ( 256 64 0 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
+( 192 64 0 ) ( 192 -64 128 ) ( 192 -64 0 ) cyberpunk/metal_door_bulkhead 0 0 0 1 1
+( 192 -64 0 ) ( 256 -64 128 ) ( 256 -64 0 ) cyberpunk/metal_door_bulkhead 0 0 0 1 1
+( 192 -64 0 ) ( 256 64 0 ) ( 192 64 0 ) cyberpunk/metal_door_bulkhead 0 0 0 1 1
+( 192 64 128 ) ( 256 -64 128 ) ( 192 -64 128 ) cyberpunk/metal_door_bulkhead 0 0 0 1 1
+( 256 64 0 ) ( 192 64 128 ) ( 192 64 0 ) cyberpunk/metal_door_bulkhead 0 0 0 1 1
+( 256 -64 0 ) ( 256 64 128 ) ( 256 64 0 ) cyberpunk/metal_door_bulkhead 0 0 0 1 1
 }
 }
 // entity 8
@@ -411,12 +413,12 @@
 "fire_mode" "multiple"
 "rearm_ms" "500"
 {
-( 128 64 0 ) ( 128 -64 128 ) ( 128 -64 0 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( 128 -64 0 ) ( 352 -64 128 ) ( 352 -64 0 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( 128 -64 0 ) ( 352 64 0 ) ( 128 64 0 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( 128 64 128 ) ( 352 -64 128 ) ( 128 -64 128 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( 352 64 0 ) ( 128 64 128 ) ( 128 64 0 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
-( 352 -64 0 ) ( 352 64 128 ) ( 352 64 0 ) 50-free-textures/concrete_pavement_042 0 0 0 1 1
+( 128 64 0 ) ( 128 -64 128 ) ( 128 -64 0 ) cyberpunk/metal_door_bulkhead 0 0 0 1 1
+( 128 -64 0 ) ( 352 -64 128 ) ( 352 -64 0 ) cyberpunk/metal_door_bulkhead 0 0 0 1 1
+( 128 -64 0 ) ( 352 64 0 ) ( 128 64 0 ) cyberpunk/metal_door_bulkhead 0 0 0 1 1
+( 128 64 128 ) ( 352 -64 128 ) ( 128 -64 128 ) cyberpunk/metal_door_bulkhead 0 0 0 1 1
+( 352 64 0 ) ( 128 64 128 ) ( 128 64 0 ) cyberpunk/metal_door_bulkhead 0 0 0 1 1
+( 352 -64 0 ) ( 352 64 128 ) ( 352 64 0 ) cyberpunk/metal_door_bulkhead 0 0 0 1 1
 }
 }
 // entity 13
@@ -459,6 +461,19 @@
 "_light_size" "0.75"
 }
 // entity 16
+{
+"classname" "light"
+"origin" "480 200 240"
+"light" "240"
+"_color" "255 170 90"
+"_falloff_range" "272"
+"delay" "0"
+"style" "0"
+"_bake_only" "1"
+"_shadow_type" "static_light_map"
+"_light_size" "0.75"
+}
+// entity 17
 {
 "classname" "light"
 "origin" "-480 96 144"

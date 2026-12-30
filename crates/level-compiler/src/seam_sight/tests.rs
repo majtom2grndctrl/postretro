@@ -308,7 +308,7 @@ fn a_walk_with_no_answer_says_so() {
 
 #[test]
 fn the_dev_seam_pairs_draw_no_warning() {
-    for pair in ["airlock", "horde", "oversized", "stress"] {
+    for pair in ["airlock", "dock", "horde", "oversized", "puzzle", "stress"] {
         for side in ["a", "b"] {
             let path = format!("../../content/dev/maps/{pair}-seam-{side}.map");
             let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);

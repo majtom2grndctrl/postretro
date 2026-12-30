@@ -1,6 +1,6 @@
 # E20--ui-previews research
 
-Read at 7ff19787. Spike run at a9d1396c.
+Read at 161ca947. Spike run at a9d1396c.
 
 ## Spike
 A throwaway test bundled the dev mod, ran mod init, registered its trees, theme, fonts and images, and drew UI through `capture_world_less_frame` on llvmpipe (LLVM 20.1.2), in a container with no GPU.
@@ -33,17 +33,21 @@ state: [given(player.health, 18)]
 **An object keyed by slot name.** Short, but strings where handles exist (`scripting.md` §1).
 
 ## Where fixtures live
-**`previews/` at the mod root (drafted).** One `tsconfig.json` and short imports. The mod root is what ships, so exclusion is machinery: a skip and a sweep rule in `dist`, and an import rule in the bundler and each Luau `require`. A shipped manifest path into the folder, such as a `uiImages` entry, works in development and is missing from the payload unless something checks it.
-
-**`previews/` at the project root, beside `postretro.toml` (direction review's recommendation).** `dist` copies only the mod tree, so nothing there can be copied into a payload. Luau `require` and `uiImages` already refuse paths outside the mod. The command reads like the others: `--ui-preview previews/hud.ts`, as `--headless runs/spawn.json`.
+**The project root, outside the mod (chosen).** `dist` copies only the mod tree, so exclusion needs no rule. `uiImages` and Luau `require` already refuse paths outside the mod. The command reads like the others: `--ui-preview previews/hud/status.ts`, as `--headless runs/spawn.json`.
 - Luau fixtures can import the UI: `require` resolves against the mod root, not the requiring file, and `evaluate_luau` in `sky_module.rs` takes the entry and that root separately.
-- Still needed: the TypeScript bundler refuses a shipped script that imports a fixture, since it would inline it.
-- Costs: a second `tsconfig.json`, longer TypeScript imports, and a second `require` root for Luau fixtures that share modules.
+- Costs: a second `tsconfig.json`, longer TypeScript imports, and a new `require` root for Luau fixtures that share modules.
 
-**`hud.preview.ts` beside the UI.** The familiar story-file layout, but the owner wants fixtures apart from UI. A suffix covers no PNG or data file, and both resolvers mishandle a dotted stem: `resolve_with_extensions` replaces `.preview`, and `resolve_require_path` takes it for an extension.
+**`previews/` at the mod root.** One `tsconfig.json` and short imports. The mod root is what ships, so it needs a skip and a sweep rule in `dist`, and an import rule in each Luau `require`. A `uiImages` path into the folder works in development and is missing from the payload.
+
+**`hud.preview.ts` beside the UI.** The familiar story-file layout, but the owner wants fixtures apart from UI. Its strength is that a missing fixture is visible; the index's coverage list answers that here. A suffix covers no PNG or data file, and both resolvers mishandle a dotted stem: `resolve_with_extensions` replaces `.preview`, and `resolve_require_path` takes it for an extension.
+
+## Dozens of fixtures
+The owner expects one game to have dozens of UIs. By the spike's figures, 100 previews cost about 5 s of startup and under 10 s of drawing. What does not scale is the first sketch's shape: one flat folder, one report holding every element of every screen, and one bad file stopping the run. Hence subfolders, a report per image, an index, errors per file, and coverage.
+
+Luau `require` runs a module again on each call. A shared setup and a fixture that both load `scripts/loot-tabs` would hold two copies, with different local-cell scopes, and a cell set through one would not reach the other's tree. TypeScript bundles each module once. Hence one load per fixture file in both.
 
 ## Exclusion today
-`should_exclude` drops `.ts` and `.js` and keeps every `.luau` and image. `is_sweep_forbidden` checks the result. TypeScript inlines imports, so a fixture imported by a shipped script would ship inside the bundle whatever the copy filter does; only the import rule stops that. Level scripts are embedded in the `.prl`, outside `dist`'s view.
+`dist` copies the mod tree through `should_exclude`, which drops `.ts` and `.js` and keeps every `.luau` and image. TypeScript inlines imports, so a fixture imported by a shipped script would ship inside the bundle wherever it lives; only the bundler rule stops that. Level scripts are embedded in the `.prl`, outside `dist`'s view, so the rule sits in the bundler and not in `dist`.
 
 ## Second evaluation
 - `defineStore`, `defineTheme`, `defineReaction`, `defineUiTree` and `getGameState` have no engine effect, so importing `hud.ts` a second time is safe. Level scripts already import modules that call `defineStore`.

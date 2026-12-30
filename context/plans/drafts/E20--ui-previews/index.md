@@ -1,64 +1,86 @@
 # E20--ui-previews
 
-Brief · compact · Epic 20 · reads: `context/lib/ui.md` §1–§5 · `context/lib/scripting.md` §1, §2 · `context/lib/development_guide.md` §6.4 · `context/lib/build_pipeline.md` §Distribution packaging, §Shipped scripts · `context/lib/rendering_pipeline.md` §7.8 · research: `research.md` · read at 7ff19787
+Brief · compact · Epic 20 · reads: `context/lib/ui.md` §1–§5 · `context/lib/scripting.md` §1, §2 · `context/lib/development_guide.md` §6.4 · `context/lib/build_pipeline.md` §Distribution packaging, §Shipped scripts, §SDK bundle · `context/lib/rendering_pipeline.md` §7.8 · research: `research.md` · read at 161ca947
 
 ## Problem
-The owner asks for a way for agents to see the UI they are building. Today nothing shows it to them. Headless runs draw no UI, and frame capture and scripted-run captures leave it out. Most UI also depends on state that exists only in play, so an agent cannot reach the screen it is changing: the dev ammo readout stays hidden until `player.weaponResource` is `"ammo"`, and nothing says so. When this is done, an author writes fixtures for a UI: the trees to show and the state to show them in. One command draws each fixture to a PNG with no window, level or play session. A report beside it says where every element landed, what is hidden and why, and which state the UI reads. Fixtures never reach a player.
+The owner asks for a way for agents to see the UI they are building. Today nothing shows it to them. Headless runs draw no UI, and frame capture and scripted-run captures leave it out. Most UI also depends on state that exists only in play, so an agent cannot reach the screen it is changing: the dev ammo readout stays hidden until `player.weaponResource` is `"ammo"`, and nothing says so. When this is done, an author writes fixtures for a UI: the trees to show and the state to show them in. One command draws one fixture, or a game's dozens, to PNGs with no window, level or play session. A report beside each says where every element landed, what is hidden and why, and which state the UI reads. Fixtures never reach a player.
 
 ## Decisions
-- **Fixtures are script, in the mod's `previews/` folder.** They import the UI, so they can show a component no mod manifest registers, and the type checker sees their state names and values. The folder sits at the mod root and holds everything only fixtures need, backdrop PNGs included. Rivals: `research.md` §Fixture form, §Where fixtures live.
-- **The dependency runs one way: no script outside `previews/` may import from it.** The TypeScript bundler and each Luau `require` refuse it, naming both files. This covers the start script, level scripts and the sky module. The mistake therefore fails on the author's first launch or build, not at packaging (`scripting.md` §1, Mistakes reach the author early).
-- **A payload carries nothing from `previews/`.** `dist` skips the mod root's `previews/`, and its final sweep refuses a payload that holds one. The skip is owed because a payload ships every `.luau` file and image in the mod (`build_pipeline.md` §Shipped scripts). A folder named `previews` deeper in the mod is ordinary content and ships.
-- **Player engines cannot evaluate a fixture.** The mode builds behind `capture`, in the SDK's authoring engine only (`development_guide.md` §6.4). `defineUiPreview` exists only while a fixture is evaluated, in its own module, `postretro/preview`.
-- **The mod boots as it does in play, then the fixture is evaluated alone.** Mod init supplies theme, fonts, images, stores and reactions. The fixture runs in a fresh script context with no engine primitives, as the sky module does, with the clock and random numbers pinned. No level loads.
+- **Fixtures are script.** They import the UI, so they can show a component no mod manifest registers, and the type checker sees their state names and values. Rival: `research.md` §Fixture form.
+- **Fixtures live at the project root, outside the mod.** `dist` copies the mod, so a fixture, its data and its backdrops cannot reach a payload, and no `dist` rule is owed. `previews/`, with subfolders that mirror the mod's scripts, is the documented layout; the engine reserves no name. A fixture inside a mod folder is an error, because it would ship. Rivals: `research.md` §Where fixtures live.
+- **The dependency runs one way.** The TypeScript bundler refuses `postretro/preview` in any module a start, level or sky script reaches, naming the file, since it would otherwise inline the fixture. Luau `require` already refuses paths outside the mod. A plain data file with no preview in it is ordinary code, and importing it stays legal.
+- **Fixtures share setups.** `basedOn` takes a preview from any file, and a preview kept only as a parent may omit `show`. A Luau fixture reaches other project files through `require("@project/…")`, which exists only in fixtures; every other path still resolves from the mod root. A module loads once per fixture file, in both languages, so a tree and a cell handle that reach a fixture by two routes stay the same objects.
+- **Player engines cannot evaluate a fixture.** The mode builds behind `capture`, in the SDK's authoring engine only (`development_guide.md` §6.4). `defineUiPreview` exists only while a fixture is evaluated, in its own module, `postretro/preview`. Only the fixtures' `tsconfig.json` maps that module, so an editor flags it in a game script.
+- **The mod boots as it does in play, then the fixture is evaluated alone.** Mod init runs once per command and supplies theme, fonts, images, stores and reactions. Each fixture file runs in its own fresh script context with no engine primitives, as the sky module does, with the clock and random numbers pinned. No level loads.
 - **Synthetic state enters what the UI reads, never the store.** Readonly engine slots can therefore be set, and nothing is saved, replicated or able to fire a reaction. `ui.md`'s rule that UI never writes state holds.
-- **A value the game could never hold is an error.** An unknown slot, a wrong type, an undeclared enum value or a number outside its range fails the run before anything draws. Play clamps an out-of-range write; a preview refuses it, because a clamped fixture shows a state its author did not ask for.
+- **A value the game could never hold is an error.** An unknown slot, a wrong type, an undeclared enum value or a number outside its range is refused before its fixture file draws. Play clamps an out-of-range write; a preview refuses it, because a clamped fixture shows a state its author did not ask for.
 - **Unset state reads as it does in play with no session.** A slot the fixture leaves alone keeps its store default, or has no value. Player options and controls take their defaults, whatever the machine has saved.
 - **`show` names what is on screen, and the game's own rules compose it.** Nothing is added that the fixture does not list. Always-on trees draw beneath pushed ones, `hideBelow` hides, and a background fills the window. Drawing uses the retained build and passes that play uses, so a preview cannot drift from the game.
 - **`show` takes handles.** A registered or unregistered tree, a bare widget (drawn centred) or a presentation template (its root, centred, without its rise and fade). `facts` supplies a template's facts. A string names an engine tree, which has no handle; a string naming a mod tree is an error that says to import the handle.
 - **Animations draw settled by default.** The picture shows entry tweens at their targets. `atMs` draws that many milliseconds after the trees appear instead, and repeating pulses draw at that same time. Each image starts from fresh display state.
-- **The report explains the picture.** It goes to stdout as one JSON document, as a headless run's does. Its vocabulary for names, roles, states and bounds is the planned accessibility snapshot's (`ui.md` §4.2), so `E23--accessibility` can adopt the same walk. It covers:
+- **Each image has a report that explains it.** The JSON file sits beside the PNG under the same name, so an agent opens only the screens it is working on. Its vocabulary for names, roles, states and bounds is the planned accessibility snapshot's (`ui.md` §4.2), so `E23--accessibility` can adopt the same walk. It covers:
   - every element's kind, id, bounds and drawn text;
   - every hidden element's cause: the outermost failing condition with its expected and actual value, or the tree that hides it;
   - every slot, cell and fact read, with its type, allowed values, current value and whether the fixture set it;
   - where focus starts, where each direction leads, and what each button fires, including the trees it may open;
   - problems: unknown theme tokens, missing images, unregistered reactions, reads with no value, state the preview itself sets that nothing shown reads, and elements clipped or off screen.
-- **Problems never fail a run; errors do.** A UI mid-build has problems, and the picture is still wanted. One run lists every error in every fixture it was given.
+- **Stdout is an index.** One JSON document lists each fixture file, its previews, their image and report paths, their problems and every error. It carries no element data, so it stays readable at dozens of fixtures.
+- **A folder draws every fixture under it.** A fixture file is one whose default export is a list. A folder run skips any other script and names it in the index; naming such a file directly is an error.
+- **A folder run reports coverage.** The index lists the registered trees and presentation templates that no fixture in the run shows. Trees only a level script registers are out of its sight, and the docs page says so.
+- **Problems never fail a run; errors do, one file at a time.** A UI mid-build has problems, and the picture is still wanted. A file with an error draws nothing, the other files still draw, and the run exits non-zero listing every error.
+- **No stale pictures.** A run first removes the images and reports an earlier run wrote for the fixture files it covers, a file that now fails included, and removes nothing else.
 - **Quick looks need no fixture.** The same flag takes a registered tree's name, and `--ui-state` sets a slot on the command line. It also overrides a fixture's state, so one fixture can be tried at several values.
-- **Fixtures ship with agent-facing docs.** `docs/` gains a UI preview page, and the project `AGENTS.md` template points at it. The dev mod carries fixtures for its HUD and menus, which are also this brief's tests.
+- **Fixtures ship with agent-facing docs.** `docs/` gains a UI preview page, and the project `AGENTS.md` template points at it. The bundle's starter project gains `previews/` with its `tsconfig.json` and one example. The checkout carries fixtures for the dev mod's HUD and menus, which are also this brief's tests.
 - **Non-goals.**
   - UI over a live or scripted run: Epic 20's scripted-run player view owns it. A backdrop PNG from frame capture serves until then.
   - Clicking through menus, or state that changes over time. The report names where a button leads; the author adds that tree to `show`.
   - Setting state in a running game: the live channel is read-only (`networking.md`).
+  - A browsable gallery page. The images and index are files; one could be built on them later.
   - Image comparison against a stored baseline. The owner judges visuals by eye.
   - Watch mode.
 
 ### Scripting surface
 ```ts
-// content/base/previews/hud.ts
+// previews/shared/party.ts: a setup to build on. No default export, so a folder run skips it.
 import { getGameState } from "postretro";
 import { defineUiPreview } from "postretro/preview";
-import { ammoReadout, hud, playerListReadout } from "../scripts/hud";
-import { lootTabs, selectedTab } from "../scripts/loot-tabs";
-import { pauseMenu } from "../scripts/pause-menu";
-import { reviveMarker } from "../scripts/revive-marker";
 
-const { player, session } = getGameState();
+const { session } = getGameState();
+
+export const partyOfTwo = defineUiPreview({
+  state: [
+    [session.players[0].present, true],
+    [session.players[0].name, "Ana"],
+    [session.players[1].present, true],
+    [session.players[1].name, "Bo"],
+    [session.players[1].status, "down"],
+  ],
+});
+```
+```ts
+// previews/hud/status.ts
+import { getGameState } from "postretro";
+import { defineUiPreview } from "postretro/preview";
+import { ammoReadout, hud, playerListReadout } from "../../content/base/scripts/hud";
+import { lootTabs, selectedTab } from "../../content/base/scripts/loot-tabs";
+import { pauseMenu } from "../../content/base/scripts/pause-menu";
+import { reviveMarker } from "../../content/base/scripts/revive-marker";
+import { partyOfTwo } from "../shared/party";
+
+const { player } = getGameState();
 
 const hurt = defineUiPreview({
+  basedOn: partyOfTwo,                     // its fields, with `state` merged slot by slot
   show: [hud, ammoReadout, playerListReadout],
   state: [
     [player.health, 18],
     [player.maxHealth, 100],
     [player.weaponResource, "ammo"],
     [player.ammo, 7],
-    [session.players[0].present, true],
-    [session.players[0].name, "Ana"],
   ],
-  backdrop: "previews/corridor.png",       // or an RGBA colour; default mid-grey
+  backdrop: "previews/shared/corridor.png", // from the project root, or an RGBA colour; default mid-grey
 });
 
-// A variant: its parent's fields, with `state` merged slot by slot.
 const pausedWhileHurt = defineUiPreview({
   basedOn: hurt,
   show: [hud, ammoReadout, pauseMenu],     // bottom to top
@@ -76,34 +98,41 @@ export default [hurt, pausedWhileHurt, lootAmmoTab, downed];
 ```
 
 ```bash
-postretro run --ui-preview content/base/previews/hud.ts       # one file; a folder draws every fixture in it
+postretro run --ui-preview previews                       # every fixture; also a subfolder or one file
 postretro run --ui-preview pauseMenu --ui-state player.health=18
-postretro run --ui-preview content/base/previews/hud.ts --ui-preview-out shots
+postretro run --ui-preview previews/hud/status.ts --ui-preview-out shots
 ```
 
-Previews are named by binding, as damage types are; Luau passes the name first. Images land in `.postretro/ui-previews/<file>/<name>-<width>x<height>.png` unless `--ui-preview-out` names a folder.
+```lua
+-- previews/menus/lobby.luau
+local partyOfTwo = require("@project/previews/shared/party_of_two") -- another fixture-side file
+local lobby = require("scripts/lobby")                              -- the mod's UI, from the mod root
+```
+
+Previews are named by binding, as damage types are; Luau passes the name first. `previews/hud/status.ts` writes `.postretro/ui-previews/previews/hud/status/<name>-<width>x<height>.png`, with its report beside it as `.json`. A quick look writes `.postretro/ui-previews/<tree>-<width>x<height>.png`. `--ui-preview-out` replaces `.postretro/ui-previews`.
 
 ## Boundary inventory
 
 | Name | JS / TS | Luau | Elsewhere |
 |---|---|---|---|
 | Module | `postretro/preview` | `require("postretro/preview")` | fixture evaluation only |
+| Project files | relative import | `require("@project/<path from the project root>")` | fixture evaluation only |
 | `defineUiPreview` | `defineUiPreview(props)`, name from the binding or passed first | `defineUiPreview(name, props)` | — |
 | Props | `show`, `state`, `facts`, `focus`, `device`, `backdrop`, `sizes`, `atMs`, `basedOn` | same | — |
 | `state` entry | `[ref, value]`; `ref` is a slot reference or a local cell handle | `{ ref, value }` | — |
 | `device` | `"keyboardMouse"`, `"xbox"`, `"playstation"`, `"nintendo"` | same | — |
 | Exports | `export default [ … ]` | `return { … }` | — |
 | Flags | — | — | `--ui-preview <FILE\|FOLDER\|TREE>`, `--ui-state <SLOT=VALUE>` (repeatable), `--ui-preview-out <DIR>` |
-| Report keys | — | — | `snake_case` JSON, with a `version` |
+| Report and index keys | — | — | `snake_case` JSON, each with a `version` |
 
 ## Acceptance
 
 ### Automated
 Pictures
-- [ ] The Scripting surface example runs as a dev-mod fixture on a software driver, in both languages, and writes one PNG per preview and size at the documented paths. Its loot-tab import is authored with it.
+- [ ] The Scripting surface example runs on a software driver against the dev mod, in TypeScript and as a Luau twin, and writes one PNG and one report per preview and size at the documented paths. Its loot-tab import is authored with it.
 - [ ] A preview of the dev pause menu over the HUD is pixel-identical to the game's own frame composed from the same trees and state.
-- [ ] Two runs in fresh processes on one adapter write identical PNGs and identical reports, one of them beside saved player options that differ from the defaults.
-- [ ] Several fixtures in one run draw what each draws alone, in either order.
+- [ ] Two runs in fresh processes on one adapter write identical PNGs, reports and indexes, one of them beside saved player options that differ from the defaults.
+- [ ] Every fixture in a folder run draws what it draws alone.
 - [ ] A tween with an authored start draws its target by default, its start at `atMs: 0`, and between them at half its duration.
 - [ ] With no graphics adapter, the run fails and names the software-driver section of the docs.
 
@@ -113,27 +142,37 @@ Report
 - [ ] A slot read only by a hidden element is still listed among the slots read.
 - [ ] A button that opens a menu reports that menu, including through a sequence step. A close button reports a close, and a button naming no registered reaction is a problem.
 - [ ] An element inside the canvas is no problem. One partly past its edge is reported clipped, and one fully past it off screen, at that size only.
-- [ ] A misspelled colour token, a missing image and a missing font family, and a slot set that nothing shown reads, each appear as problems; an inherited one does not, and the run still exits 0 with its PNG written.
+- [ ] A misspelled colour token, a missing image, a missing font family and a slot set that nothing shown reads each appear as problems, and the run still exits 0 with its PNG written. A slot inherited from a parent and read by nothing is no problem.
 - [ ] A masked text element reports its mask, never its content.
 
-Errors: each exits non-zero with no PNG written, naming the fixture, the preview and the fix
-- [ ] An unknown slot, a wrong type, an undeclared enum value, a number outside its range, a slot set twice in one `state` list, an unknown fact, an unknown `focus` id, a string naming a mod tree or no tree, two previews of one name, an empty `show` and an empty default export.
-- [ ] Two fixtures with one error each report both in one run.
+Many fixtures
+- [ ] A run over a folder with nested subfolders draws every fixture in it. A script without a list as its default export is named as skipped, and naming it directly fails.
+- [ ] In a run over three files, the middle one broken, the other two draw, the index lists the error, and the run exits non-zero. Images an earlier run wrote for the broken file are gone, and an unrelated file in the output folder is untouched.
+- [ ] A preview removed from a file leaves no image after the next run of that file.
+- [ ] The index names a registered tree and a registered template that no fixture shows, and stops naming each once one does.
+- [ ] A parent in another file supplies its state in both languages, and a parent changed there changes every variant.
+- [ ] A Luau fixture whose shared module and own `require` both reach one UI module can set that module's local cell, and the shown tree reads it.
+- [ ] A generated project of 100 fixture files completes a folder run. Measure and report its wall time and peak memory; the index holds no element data.
+
+Errors: each draws nothing for its file and exits non-zero, naming the file, the preview and the fix
+- [ ] An unknown slot, a wrong type, an undeclared enum value, a number outside its range, a slot set twice in one `state` list, an unknown fact, an unknown `focus` id, a string naming a mod tree or no tree, two previews of one name, an exported preview with no `show`, its parents' included, an empty default export, and a TypeScript and a Luau fixture that would write to one path.
+- [ ] Two errors in one file and one in another are all reported in one run.
+- [ ] A fixture inside a mod folder or outside the project is refused, whichever way it is named.
+- [ ] When the mod's own start script fails, the run reports that error, draws nothing and leaves earlier images in place.
 - [ ] A number at the edge of its range is accepted, and a variant may set a slot its parent set: the variant's value draws.
 - [ ] A fixture that calls an engine primitive fails and changes nothing.
 - [ ] `tsc` refuses a wrong-typed value and an undeclared enum value in `state`, and accepts readonly, writable, player-list and local-cell references.
 
 Production
-- [ ] A start script, a module it imports, a level script and a sky module that import a fixture each fail in both languages, naming both files. For Luau, a computed `require` path fails too. A fixture importing the same UI modules, or another fixture, succeeds.
-- [ ] `dist` on a mod with TypeScript and Luau fixtures, a backdrop and a fixture data file writes a payload with no `previews/` at the mod root. A `textures/previews/` folder ships whole.
-- [ ] A payload with a mod-root `previews/` added after the copy fails the sweep, naming it.
+- [ ] A start script, a module it imports, a level script and a sky module that reach a fixture each fail in both languages, naming the file. For Luau, a computed `require` path fails too, `@project/` included. A shipped script that imports a data file with no preview in it still builds.
+- [ ] `dist` on a project with TypeScript and Luau fixtures, a backdrop and a data file writes the same file list and the same entry script as with those files absent.
 - [ ] A release engine given `--ui-preview` exits with an error naming the authoring engine. `defineUiPreview` is undefined in a start script.
-- [ ] `sdk-check` runs a fixture through the bundle's `postretro run` in its external project, and then its `dist` leaves the fixture out.
+- [ ] `sdk-check` runs the starter's example fixture through the bundle's `postretro run`, and one in its external project. The editor config accepts `postretro/preview` in a fixture and refuses it in a game script.
 - [ ] Saving a fixture while the game runs triggers no hot reload.
 
 ### Manual
 - [ ] The owner looks at the dev mod's HUD and menu previews and finds them the same as play.
-- [ ] A fresh agent with only the SDK bundle builds a new HUD readout that depends on state, using previews and the docs alone. Hypothesis: the report's hidden causes and slot list are enough to find the state it needs, with no engine source. Record where it got stuck.
+- [ ] A fresh agent with only the SDK bundle, in a project that already has dozens of fixtures, builds a new HUD readout that depends on state, using previews and the docs alone. Hypothesis: the report's hidden causes and slot list are enough to find the state it needs, with no engine source. Record where it got stuck.
 - [ ] Measure and report the wall time of a one-fixture run in the SDK's authoring engine, on the owner's machine and on a software driver.
 
 ## Path
@@ -141,14 +180,13 @@ Production
 - **Evaluation.** `evaluate_sky_module` is the precedent for a fresh context, bundling and Luau. Local cell ids are minted per context, so a cell handle and the tree that uses it must come from the same evaluation.
 - **Drawing.** `Renderer::capture_world_less_frame` reads back UI through the real passes; `App::build_ui_read_snapshot`, `ModalStack` and `resolve_snapshot_glyphs` compose it. The spike in `research.md` §Spike joined them. Rival: a UI-only path beside the game's; it would be faster to start and free to drift.
 - **Report.** `UiTree` keeps layout and visibility private. A new export in `postretro-ui`, walking descriptor and layout together as `export_focus_rects` does, is the likely shape. Theme and image faults are only logged today, so the report needs its own checks. `validate_widget_sources` is the closest model for collecting reads.
-- **Import rule.** Luau `require` is resolved in three places: the engine, the script compiler's evaluators and `dist`'s module walk. The TypeScript bundler does not know the mod root today.
+- **Import rule.** `TsLoader` sees each module's imports with its path, and already validates SDK imports there. Bundling needs to know it is building a fixture.
+- **`@project/`.** The engine's working directory is the project root under `postretro run`. `require` caches nothing today; caching belongs to fixture evaluation only, since start and level scripts rely on the present behaviour.
 - **Validation.** `validate_slot_value` clamps ranges, so it cannot be used as is.
-- **Split first.** `main.rs`, `ui_tree.rs`, `script-compiler`'s `lib.rs`, `luau_prelude.rs` and `dist/payload.rs` are past ~800 lines. Split only what this extends.
+- **Split first.** `main.rs`, `ui_tree.rs`, `script-compiler`'s `lib.rs` and `luau_prelude.rs` are past ~800 lines. Split only what this extends.
 - **Neighbours.** `drafts/ui-tween-clock` reports that menus outside a level do not animate in play. Until it lands, `atMs` on such a menu shows motion the game does not. It and `drafts/ui-timed-reactions` edit the same tree files.
 
 ## Open questions
-- Fixtures at the project root, beside `postretro.toml`, or in the mod as drafted? The root removes the `dist` and Luau rules above; recommended (`research.md` §Where fixtures live). — owner — **blocks build**
-- Approve the scripting surface and flags above: `postretro/preview`, `defineUiPreview` and its props, `[ref, value]` state pairs, `basedOn`. — owner — **blocks build**
 - Which engine trees make sense to name in `show`, and how the report refuses the rest. — **delegated**
 - Whether the settled picture advances the clock past every entry tween or resolves targets directly. — **delegated**
-- Report key names below the listed contents, documented on the docs page. — **delegated**
+- Report and index key names, and the coverage list's shape. The docs page records them. — **delegated**

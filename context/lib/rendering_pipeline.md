@@ -33,6 +33,7 @@ Upload storage is reused after warmup. Staging buffers return through wgpu map c
 
 - *New staging.* One function creates every mapped staging buffer. Off the frame thread it maps the buffer a small piece at a time, polling after each, then whole. wgpu fills only what a map asks for and no earlier map covered, so no hold fills more than a piece, whatever the buffer's size; the size, and what the fit guard counts, stay the same. The frame's own pool fills in the creating call, since the frame thread presents only after it. A source gate holds both rules.
 - *Encoders.* The upload and stream threads record through one recorder, which finishes an encoder once it holds a bounded number of copies. A submit or slice is then several command buffers, submitted together and in order: its own bounds do not change. A source gate names every file that makes an encoder.
+- *No wait with a time limit.* wgpu's timed wait panics where another thread's poll empties the queue between its two looks, and loses every callback it had gathered, a staging map's among them. A bounded wait polls and sleeps instead; a wait without a limit is safe. A source gate refuses the first outside tests.
 - *Room for a slower machine.* Both bounds are counts, and time is the machine's. They rest on a Radeon Pro 5300M MacBook Pro: a piece fills in 0.22 ms and 0.4 at worst, where a whole 4 MiB block took 6 to 7; a full encoder finishes in about 0.1 ms. The target is under 1 ms on any thread.
 
 ---
@@ -1705,18 +1706,26 @@ zero-cost pass.
 
 **A windowed run's frame record** (`development_guide.md` §6.4) asks more of the renderer:
 
-- **A late reading says so.** The polling thread's own ask can be held up behind another
-  thread's wgpu call, so it first sees an end late: that frame reads long and the next
+- **Without timestamp queries, a callback tells of an end.** Each marked submission asks
+  wgpu for a work-done callback, which notes the time; a thread of the clock's own polls,
+  so it runs soon.
+- **A late reading says so.** Whichever thread's poll or submit first finds the work done
+  runs the callback, and may be held up before it does: that frame reads long and the next
   short. A reading that may be 1 ms or more out carries how late it may be and the least
   and most it can be. The reading itself is never corrected.
+- **What bounds an end from below.** A poll of the clock's own that came back without the
+  callback proves the work still ran only if it ended before the call that ran the callback
+  began, so every poll and submit notes its start. wgpu hangs a callback on the newest
+  submission: where another thread submitted in between, the end may have come at any time.
+- **A clock that stops says why**, once, and the record goes on without it.
 - **Long background calls are told.** Each wgpu call of 1 ms or more made off the frame
   thread, with its thread, call site, start and end. So are a load's dispatch and the
   freeing of a left level, at any length. All go by the record's own clock.
 - **A background thread's calls go through the renderer's device wrapper or its call
   log.** One made on a bare device or queue is never told. View and layout lookups,
   encoder recording, and frees inside wgpu's own callbacks are not timed.
-- **Nobody listens in a normal run.** A call then costs one atomic load, and nothing
-  without `dev-tools`.
+- **Nobody listens in a normal run.** A call then costs a few atomic operations at most,
+  and nothing without `dev-tools`.
 
 **Without timestamp support.** Some Metal adapters lack the timestamp features, so the
 engine's GPU timing reports unsupported. On macOS, take per-pass GPU time from an

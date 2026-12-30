@@ -32,6 +32,7 @@ mod ghost_order;
 mod ghost_pipeline;
 mod glossy_floor;
 mod glossy_overlay;
+mod gpu_callbacks;
 mod gpu_calls;
 pub(crate) mod gpu_create;
 pub(crate) mod gpu_device;

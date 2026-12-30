@@ -5,6 +5,7 @@ mod background_lock_gate;
 mod classes;
 mod gpu_create_gate;
 mod scanner;
+mod timed_wait_gate;
 use classes::*;
 use scanner::*;
 use std::path::Path;

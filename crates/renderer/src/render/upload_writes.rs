@@ -450,7 +450,8 @@ fn flush_staged_writes(
     queue: &wgpu::Queue,
     commands: Vec<wgpu::CommandBuffer>,
 ) {
-    device.calls().time("submit", || queue.submit(commands));
+    let submit = || device.calls().time("submit", || queue.submit(commands));
+    device.callbacks().submit_beside(submit);
 }
 
 // The upload thread's writer's unsubmitted bytes, mirrored where a job's

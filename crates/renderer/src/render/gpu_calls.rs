@@ -62,8 +62,9 @@ impl CallLog {
         self.time_at(what, Location::caller(), call)
     }
 
+    /// [`Self::time`], from a line the caller names.
     #[inline]
-    fn time_at<T>(
+    pub(crate) fn time_at<T>(
         &self,
         what: &'static str,
         site: &'static Location<'static>,

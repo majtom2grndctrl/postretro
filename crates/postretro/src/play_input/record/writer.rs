@@ -24,12 +24,16 @@ const LATEST_GPU_TIME: u64 = 240;
 const OFF: &str = "off";
 const NOT_DRAWN: &str = "not_drawn";
 const NEVER_CAME: &str = "never_came";
+/// Its clock stopped by itself; the record's last line says why.
+const CLOCK_STOPPED: &str = "clock_stopped";
 
 pub(super) enum Message {
     /// The level every later frame ran in.
     Level(String),
     /// Where every later frame's GPU time comes from.
     Clock(FrameGpuClock),
+    /// It stopped by itself, and why. Every time it had came before this.
+    ClockStopped(String),
     Frame {
         row: FrameRow,
         split: CpuSplit,
@@ -49,6 +53,7 @@ pub(super) struct Written {
     pub(super) frames: u64,
     pub(super) without_gpu_time: u64,
     pub(super) calls: u64,
+    pub(super) clock_stopped: bool,
 }
 
 pub(super) struct RecordWriter {
@@ -131,6 +136,15 @@ struct CallLine<'a> {
     end_ms: f64,
 }
 
+/// The record's last line, where its GPU clock stopped by itself.
+#[derive(Serialize)]
+struct ClockStoppedLine<'a> {
+    kind: &'static str,
+    why: &'a str,
+    /// The last frame it timed.
+    last_timed: Option<u64>,
+}
+
 struct Waiting {
     level: usize,
     row: FrameRow,
@@ -141,25 +155,26 @@ struct Waiting {
 
 impl Waiting {
     /// Its GPU time, or the word that none will come.
-    fn is_settled(&self, newest: u64) -> bool {
+    fn is_settled(&self, newest: u64, clock_stopped: bool) -> bool {
         self.time.is_some()
-            || self.why_untimed() != NEVER_CAME
+            || self.why_untimed(clock_stopped) != NEVER_CAME
             || newest - self.row.frame > LATEST_GPU_TIME
     }
 
-    fn why_untimed(&self) -> &'static str {
+    fn why_untimed(&self, clock_stopped: bool) -> &'static str {
         match self.clock {
             FrameGpuClock::Off => OFF,
             _ if !self.row.presented => NOT_DRAWN,
+            _ if clock_stopped => CLOCK_STOPPED,
             _ => NEVER_CAME,
         }
     }
 
-    fn source(&self) -> &'static str {
+    fn source(&self, clock_stopped: bool) -> &'static str {
         match (self.time, self.clock) {
             (Some(_), FrameGpuClock::Timestamps) => "timestamps",
             (Some(_), _) => "submit_to_done",
-            (None, _) => self.why_untimed(),
+            (None, _) => self.why_untimed(clock_stopped),
         }
     }
 }
@@ -171,10 +186,16 @@ fn write_all(out: impl Write, sent: &Receiver<Message>) -> io::Result<Written> {
     let mut waiting: VecDeque<Waiting> = VecDeque::new();
     let mut written = Written::default();
     let mut newest = 0;
+    let mut stopped: Option<String> = None;
+    let mut last_timed = None;
     for message in sent {
         match message {
             Message::Level(level) => levels.push(level),
             Message::Clock(started) => clock = started,
+            Message::ClockStopped(why) => {
+                written.clock_stopped = true;
+                stopped = Some(why);
+            }
             Message::Frame { row, split } => {
                 newest = row.frame;
                 waiting.push_back(Waiting {
@@ -186,6 +207,7 @@ fn write_all(out: impl Write, sent: &Receiver<Message>) -> io::Result<Written> {
                 });
             }
             Message::Gpu(time) => {
+                last_timed = last_timed.max(Some(time.frame));
                 let mut lines = waiting.iter_mut();
                 if let Some(timed) = lines.find(|line| line.row.frame == time.frame) {
                     timed.time = Some(time);
@@ -208,12 +230,22 @@ fn write_all(out: impl Write, sent: &Receiver<Message>) -> io::Result<Written> {
                 write_json(&mut out, &line)?;
             }
         }
-        while let Some(line) = waiting.pop_front_if(|line| line.is_settled(newest)) {
+        while let Some(line) =
+            waiting.pop_front_if(|line| line.is_settled(newest, stopped.is_some()))
+        {
             write_line(&mut out, &levels, &line, &mut written)?;
         }
     }
     for line in &waiting {
         write_line(&mut out, &levels, line, &mut written)?;
+    }
+    if let Some(why) = stopped {
+        let line = ClockStoppedLine {
+            kind: "gpu_clock_stopped",
+            why: &why,
+            last_timed,
+        };
+        write_json(&mut out, &line)?;
     }
     out.flush()?;
     Ok(written)
@@ -233,7 +265,7 @@ fn write_line(
         level: &levels[line.level],
         row: line.row,
         gpu_ms: line.time.map(|time| ms(time.nanos)),
-        gpu: line.source(),
+        gpu: line.source(written.clock_stopped),
         gpu_late_ms: doubt.map(|doubt| ms(doubt.late)),
         gpu_least_ms: doubt.map(|doubt| ms(doubt.least)),
         gpu_most_ms: doubt.map(|doubt| ms(doubt.most)),

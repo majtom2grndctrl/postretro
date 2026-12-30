@@ -32,7 +32,7 @@ pub(crate) mod work_counters;
 #[cfg(feature = "dev-tools")]
 pub use done_clock::ClockDoubt;
 #[cfg(feature = "dev-tools")]
-pub(crate) use done_clock::DoneSample;
+pub(crate) use done_clock::{DoneClock, DoneSample};
 #[cfg(feature = "dev-tools")]
 pub use playback_timing::{PlaybackGpuSample, PlaybackGpuSpan};
 pub(crate) use staged_uploads::{SliceBound, StagedUploads};
@@ -448,10 +448,12 @@ impl UploadQueue {
             clock.submitting();
         }
         // This is the only raw renderer submission, including boot and readbacks.
-        let index = self.raw.submit(first.into_iter().chain(commands));
+        let commands = first.into_iter().chain(commands);
+        let callbacks = self.device.callbacks();
+        let index = callbacks.during(|| self.raw.submit(commands));
         #[cfg(feature = "dev-tools")]
         if let Some(clock) = self.done_clock.borrow_mut().as_mut() {
-            clock.submitted(&index);
+            clock.submitted(&self.raw);
         }
         if let Some(staging) = staging {
             pool.recycle(staging);

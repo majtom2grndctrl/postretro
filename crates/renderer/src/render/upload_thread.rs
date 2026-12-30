@@ -362,7 +362,7 @@ fn run_job<T>(
 }
 
 /// A caught panic's message, for an [`UploadError::Panicked`].
-pub(super) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+pub(in crate::render) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     payload
         .downcast_ref::<&str>()
         .map(|message| message.to_string())

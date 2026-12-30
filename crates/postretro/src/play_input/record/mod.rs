@@ -101,6 +101,14 @@ impl FrameRecord {
         }
     }
 
+    /// The GPU clock stopped by itself, if `stopped` says why.
+    fn note_clock(&mut self, stopped: Option<String>) {
+        if let Some(why) = stopped {
+            log::error!("[Play] the GPU clock stopped, and later frames go untimed: {why}");
+            self.writer.send(Message::ClockStopped(why));
+        }
+    }
+
     /// Every long call told since the last frame goes to the writer, once a
     /// first frame has set the clock they are told by.
     fn send_calls(&mut self) {
@@ -272,7 +280,9 @@ impl App {
         let split = CpuSplit::of(row.work_ms, &self.cpu_timer);
         record.writer.send(Message::Frame { row, split });
         if let Some(renderer) = self.renderer.as_mut() {
-            renderer.take_frame_gpu_times(|time| record.writer.send(Message::Gpu(time)));
+            let sink = |time| record.writer.send(Message::Gpu(time));
+            let stopped = renderer.take_frame_gpu_times(sink);
+            record.note_clock(stopped);
         }
         record.send_calls();
         if self.play_input.is_done()
@@ -289,7 +299,8 @@ impl App {
         };
         if let Some(renderer) = self.renderer.as_mut() {
             let sink = |time| record.writer.send(Message::Gpu(time));
-            renderer.finish_frame_gpu_clock(GPU_TIMES_END_WAIT, sink);
+            let stopped = renderer.finish_frame_gpu_clock(GPU_TIMES_END_WAIT, sink);
+            record.note_clock(stopped);
         }
         record.send_calls();
         if let Some(calls) = record.calls.as_ref() {
@@ -299,9 +310,14 @@ impl App {
         let written = record.writer.finish();
         let written = written.map_err(|err| format!("the frame record {path}: {err}"))?;
         log::info!(
-            "[Play] {} frames in {path}, {} of them with no GPU time; {} long GPU calls",
+            "[Play] {} frames in {path}, {} of them with no GPU time{}; {} long GPU calls",
             written.frames,
             written.without_gpu_time,
+            if written.clock_stopped {
+                " (its clock stopped)"
+            } else {
+                ""
+            },
             written.calls,
         );
         Ok(())

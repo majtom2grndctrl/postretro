@@ -1,4 +1,4 @@
-// A background thread's bounded wait for the GPU: it polls and sleeps, and ends in an error, never a hang.
+// A bounded wait for the GPU, a background thread's or the one at a run's end: it polls and sleeps, and ends in an error, never a hang.
 // See: context/lib/boot_sequence.md §2 (Upload thread, Stream thread)
 
 use std::time::{Duration, Instant};
@@ -25,7 +25,7 @@ impl Patience {
     }
 }
 
-/// Wait, off the frame thread, until `arrived`: the frame thread need not
+/// Wait, never within a frame, until `arrived`: the frame thread need not
 /// submit or poll for the GPU's progress to be seen here. An error of
 /// `arrived`'s or a GPU that stopped answering ends the wait with an error,
 /// never a hang; a lost device's poll panics into the caller's `catch_unwind`.

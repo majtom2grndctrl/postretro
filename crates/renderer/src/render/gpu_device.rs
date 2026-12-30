@@ -1,4 +1,4 @@
-// The renderer's device: a wgpu device carrying its memory ledger, surplus staging, open level work, withheld content and call log, and the per-frame epoch close.
+// The renderer's device: a wgpu device carrying its memory ledger, surplus staging, open level work, withheld content, call log and callback runs, and the per-frame epoch close.
 // See: context/lib/rendering_pipeline.md §12 (Memory Accounting)
 
 use std::collections::BTreeSet;
@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use postretro_memory::Ledger;
 
+use super::gpu_callbacks::CallbackRuns;
 use super::gpu_calls::CallLog;
 use super::level_work::LevelWork;
 use super::uploads::surplus_staging::SurplusStaging;
@@ -34,6 +35,7 @@ pub(crate) struct GpuDevice {
     /// Content levels asked for and this device could not take.
     withheld: Arc<Mutex<BTreeSet<&'static str>>>,
     calls: CallLog,
+    callbacks: CallbackRuns,
 }
 
 impl GpuDevice {
@@ -46,6 +48,7 @@ impl GpuDevice {
             level_work: Arc::default(),
             withheld: Arc::default(),
             calls: CallLog::default(),
+            callbacks: CallbackRuns::default(),
         }
     }
 
@@ -60,6 +63,24 @@ impl GpuDevice {
     /// What times a long call made off the frame thread.
     pub(crate) fn calls(&self) -> &CallLog {
         &self.calls
+    }
+
+    /// What every poll and submit goes through, since it may run callbacks.
+    pub(crate) fn callbacks(&self) -> &CallbackRuns {
+        &self.callbacks
+    }
+
+    #[inline]
+    #[track_caller]
+    pub(crate) fn poll(
+        &self,
+        poll_type: wgpu::PollType,
+    ) -> Result<wgpu::PollStatus, wgpu::PollError> {
+        // Named out here: a closure's caller is not the poll's.
+        let site = std::panic::Location::caller();
+        let poll = || self.device.poll(poll_type);
+        self.callbacks
+            .during(|| self.calls.time_at("poll", site, poll))
     }
 
     pub(crate) fn level_work(&self) -> &Arc<LevelWork> {
@@ -115,7 +136,6 @@ timed_calls! {
     create_pipeline_layout(desc: &wgpu::PipelineLayoutDescriptor<'_>) -> wgpu::PipelineLayout;
     create_render_pipeline(desc: &wgpu::RenderPipelineDescriptor<'_>) -> wgpu::RenderPipeline;
     create_compute_pipeline(desc: &wgpu::ComputePipelineDescriptor<'_>) -> wgpu::ComputePipeline;
-    poll(poll_type: wgpu::PollType) -> Result<wgpu::PollStatus, wgpu::PollError>;
 }
 
 impl Deref for GpuDevice {

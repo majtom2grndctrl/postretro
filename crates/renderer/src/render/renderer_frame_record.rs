@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use super::gpu_calls::{CallMark, TimedCalls};
-use super::uploads::{ClockDoubt, DoneSample, PlaybackGpuSample, PlaybackGpuSpan};
+use super::uploads::{ClockDoubt, DoneClock, DoneSample, PlaybackGpuSample, PlaybackGpuSpan};
 use super::*;
 
 /// Where a frame's GPU time comes from.
@@ -86,30 +86,38 @@ impl Renderer {
     }
 
     /// Hands over every marked frame's GPU time that has come back. Never waits.
-    pub fn take_frame_gpu_times(&mut self, mut sink: impl FnMut(FrameGpuTime)) {
-        if let Some(clock) = self.queue.done_clock().as_mut() {
-            clock.take(&mut |sample| sink(by_clock(sample)));
+    /// `Some` why, once, if the clock stopped by itself: no more will come.
+    #[must_use]
+    pub fn take_frame_gpu_times(&mut self, mut sink: impl FnMut(FrameGpuTime)) -> Option<String> {
+        let mut clock = self.queue.done_clock();
+        let take = |clock: &mut DoneClock| clock.take(&mut |sample| sink(by_clock(sample)));
+        let stopped = clock.as_mut().and_then(take);
+        if stopped.is_some() {
+            *clock = None;
         }
+        drop(clock);
         self.take_playback_gpu_samples(|sample| {
             by_timestamps(&sample).into_iter().for_each(&mut sink)
         });
+        stopped
     }
 
     /// Waits up to `timeout` for the times still out, hands them over and stops
-    /// timing.
+    /// timing. `Some` why, if the clock had stopped by itself.
+    #[must_use]
     pub fn finish_frame_gpu_clock(
         &mut self,
         timeout: Duration,
         mut sink: impl FnMut(FrameGpuTime),
-    ) {
+    ) -> Option<String> {
         self.set_frame_mark(None);
         let clock = self.queue.done_clock().take();
-        if let Some(clock) = clock {
-            clock.finish(timeout, &mut |sample| sink(by_clock(sample)));
-        }
+        let finish = |clock: DoneClock| clock.finish(timeout, &mut |sample| sink(by_clock(sample)));
+        let stopped = clock.and_then(finish);
         self.finish_playback_gpu_timing(timeout, |sample| {
             by_timestamps(&sample).into_iter().for_each(&mut sink);
         });
+        stopped
     }
 
     /// Times every long GPU call made off the calling thread, from now on. The

@@ -125,6 +125,43 @@ fn a_gpu_time_lands_on_its_own_frame_however_late_and_every_frame_has_one_line()
 }
 
 #[test]
+fn a_clock_that_stopped_says_so_on_every_later_frame_and_why_on_the_last_line() {
+    let kept = Kept::default();
+    let mut writer = RecordWriter::writing_to(kept.clone()).unwrap();
+    writer.send(Message::Clock(FrameGpuClock::SubmitToDone));
+    for frame in 0..6 {
+        writer.send(row(frame, frame != 4));
+        if frame < 2 {
+            writer.send(Message::Gpu(FrameGpuTime {
+                frame,
+                nanos: 1_000_000,
+                doubt: None,
+            }));
+        }
+        // Frame 2's time was still out.
+        if frame == 3 {
+            writer.send(Message::ClockStopped("the fault".to_string()));
+        }
+    }
+    let written = writer.finish().unwrap();
+    assert_eq!((written.frames, written.without_gpu_time), (6, 4));
+    assert!(written.clock_stopped);
+    let mut lines = kept.lines();
+    let last = json!({ "kind": "gpu_clock_stopped", "why": "the fault", "last_timed": 1 });
+    assert_eq!(lines.pop(), Some(last));
+    let stopped = "clock_stopped";
+    let told = [
+        "submit_to_done",
+        "submit_to_done",
+        stopped,
+        stopped,
+        "not_drawn",
+        stopped,
+    ];
+    assert_eq!(column(&lines, "gpu"), told);
+}
+
+#[test]
 fn a_line_tells_the_ticks_both_waits_and_the_time_since_the_last_present() {
     let mut app = test_app();
     app.active_level_source = Some(LevelSource::Catalog("first".to_string()));

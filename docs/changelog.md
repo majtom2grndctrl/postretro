@@ -3,6 +3,15 @@
 What changed in each SDK release, newest first. **Upgrading** lists the steps
 someone holding the previous version's bundle takes.
 
+## Unreleased
+
+### Fixed
+
+- A brush side that leans a couple of degrees off square no longer stops
+  `prl-build` with "inverted bounds". Before, the farther such a brush was from
+  the map's origin, the more likely the build was to fail, and a build that
+  passed could still take the space beside it as smaller than it is.
+
 ## 0.5.0 — 2026-12-29
 
 Melee weapons, particle effects, skies, see-through fences and glass, weapon

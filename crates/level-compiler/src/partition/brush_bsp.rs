@@ -409,24 +409,18 @@ fn select_splitter(
 }
 
 /// Shrink a region AABB to the half-space selected by `side`. Only effective
-/// for axis-aligned planes; non-axis-aligned planes return the parent bounds
-/// unchanged. Candidate routing remains conservative and AABB-based; exact
-/// solidity and splitter qualification use `RegionPolytope`.
+/// for planes exactly square to an axis; any other plane returns the parent
+/// bounds unchanged, so the result always encloses the region's polytope and
+/// `leaf_bounds` can clamp to it. A plane even slightly off its axis has no
+/// single coordinate there: the one it crosses the axis at strays from the
+/// region in proportion to the region's distance from the origin.
 fn tighten_region(region: &Aabb, normal: DVec3, distance: f64, side: AabbSide) -> Aabb {
     let mut child = region.clone();
-    // A unit normal aligned to an axis has exactly one component ±1, others 0.
-    let axis = if normal.x.abs() > 0.999 {
-        Some(0)
-    } else if normal.y.abs() > 0.999 {
-        Some(1)
-    } else if normal.z.abs() > 0.999 {
-        Some(2)
-    } else {
-        None
-    };
-
-    let Some(axis) = axis else {
-        return child;
+    let axis = match normal.to_array().map(|component| component != 0.0) {
+        [true, false, false] => 0,
+        [false, true, false] => 1,
+        [false, false, true] => 2,
+        _ => return child,
     };
 
     // Plane equation: axis_sign * coord = distance, so coord = distance / axis_sign.

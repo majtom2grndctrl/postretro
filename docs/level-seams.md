@@ -341,6 +341,9 @@ with `[Loader]`, and the change itself with `[Swap]`:
 - **`starts a door of seam`** is a warning: the next map's `levelLoad` opened a
   door the crossing counted shut. Open it from `arrive`, or from a trigger.
 
+A script can ask the running game the same things, or read them from a recorded
+file. See "Watch a seamless crossing" in `docs/agent-runs.md`.
+
 ---
 
 ## What crosses, and how

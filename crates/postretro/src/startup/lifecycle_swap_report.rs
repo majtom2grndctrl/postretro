@@ -8,6 +8,8 @@ use postretro_telemetry::Kind;
 use serde::Serialize;
 
 use super::lifecycle_commit_watch::{CommitWatch, StageTime, slower_of};
+#[cfg(feature = "observe-live")]
+use crate::observability::{LevelSwapDump, StageDump};
 use crate::startup::timing_events::{MarkEvent, ms};
 
 /// The longest a frame may spend on a swap's commit unremarked: one frame at
@@ -26,6 +28,9 @@ pub(crate) struct SwapReport {
     pub(crate) to: String,
     /// The load that brought the level entered.
     pub(crate) generation: u64,
+    /// How long before the swap frame that load began. `None` for one no seam
+    /// loaded ahead.
+    pub(crate) since_dispatch: Option<Duration>,
     pub(crate) swap_frame: Duration,
     /// The swap frame's work, the unload of the level left behind first.
     pub(crate) swap_frame_stages: Vec<StageTime>,
@@ -51,6 +56,8 @@ struct TransitionSwapEvent {
     from: String,
     to: String,
     generation: u64,
+    /// Up to the swap frame, by the clock of `transition_prefetch`.
+    since_dispatch_ms: Option<f64>,
     swap_frame_ms: f64,
     swap_frame: Vec<MarkEvent>,
     stepper_frames: usize,
@@ -122,12 +129,35 @@ impl SwapReport {
         postretro_telemetry::emit_with(Kind::TransitionSwap, || self.event());
     }
 
+    /// The swap as it stands, with the rest of its commit ahead.
+    #[cfg(feature = "observe-live")]
+    pub(super) fn dump(&self, next_stage: Option<&str>, stages_left: usize) -> LevelSwapDump {
+        LevelSwapDump {
+            seam: self.seam.clone(),
+            from: self.from.clone(),
+            to: self.to.clone(),
+            generation: self.generation,
+            swap_frame_ms: ms(self.swap_frame),
+            stepper_frames: self.stepper_frames,
+            slowest_frame_ms: ms(self.slowest_frame),
+            slowest_stage: self.slowest_stage.map(|(name, time)| StageDump {
+                name: name.to_owned(),
+                ms: ms(time),
+            }),
+            late_spawns: self.late_spawns,
+            incomplete_entries: self.incomplete_entries,
+            next_stage: next_stage.map(str::to_owned),
+            stages_left,
+        }
+    }
+
     fn event(&self) -> TransitionSwapEvent {
         TransitionSwapEvent {
             seam: self.seam.clone(),
             from: self.from.clone(),
             to: self.to.clone(),
             generation: self.generation,
+            since_dispatch_ms: self.since_dispatch.map(ms),
             swap_frame_ms: ms(self.swap_frame),
             swap_frame: self.swap_frame_stages.iter().copied().map(mark).collect(),
             stepper_frames: self.stepper_frames,

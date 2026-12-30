@@ -6,6 +6,8 @@
 
 mod arrivals;
 mod dispatch;
+#[cfg(feature = "observe-live")]
+mod dump;
 mod evaluate;
 mod eye_cells;
 mod fallback;
@@ -30,7 +32,7 @@ pub(crate) use sight::SeamSight;
 #[cfg(test)]
 pub(crate) use table::{Holder, Side};
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use queued_swap::QueuedSwap;
 use report::CrossingNames;
@@ -84,6 +86,13 @@ impl SeamTransition {
     /// The seam the load beside the running level is for.
     fn loaded_for(&self) -> Option<u16> {
         self.prefetch.as_ref().map(|held| held.seam)
+    }
+
+    /// How long ago the load of `generation` began, if it is the one ahead.
+    pub(crate) fn since_dispatch_of(&self, generation: u64) -> Option<Duration> {
+        let held = self.prefetch.as_ref();
+        let held = held.filter(|held| held.generation == generation)?;
+        Some(held.dispatched.elapsed())
     }
 
     fn waiting_seam(&self) -> Option<u16> {
@@ -140,6 +149,12 @@ impl SeamTransition {
     pub(crate) fn prefetch(&self) -> Option<(u16, u64)> {
         let held = self.prefetch.as_ref()?;
         Some((held.seam, held.generation))
+    }
+
+    /// The load ahead began `age` ago.
+    pub(crate) fn dispatched_ago(&mut self, age: Duration) {
+        let held = self.prefetch.as_mut().expect("a load ahead");
+        held.dispatched = Instant::now() - age;
     }
 
     pub(crate) fn failed(&self) -> Vec<u16> {

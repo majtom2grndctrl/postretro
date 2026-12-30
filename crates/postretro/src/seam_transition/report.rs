@@ -116,11 +116,11 @@ struct TransitionWaitEvent<'a> {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
-struct HolderReport<'a> {
-    holder: &'static str,
+pub(super) struct HolderReport<'a> {
+    pub(super) holder: &'static str,
     /// Whose eye it is, and the level it sees past the seam in.
-    viewer: Option<String>,
-    map: Option<&'a str>,
+    pub(super) viewer: Option<String>,
+    pub(super) map: Option<&'a str>,
 }
 
 impl fmt::Display for Viewer {
@@ -176,7 +176,7 @@ impl CrossingNames {
         });
     }
 
-    fn report(&self, holder: Holder) -> HolderReport<'_> {
+    pub(super) fn report(&self, holder: Holder) -> HolderReport<'_> {
         let bare = |holder| HolderReport {
             holder,
             viewer: None,

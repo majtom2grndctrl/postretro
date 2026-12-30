@@ -8,6 +8,7 @@ mod document;
 #[cfg(feature = "observability")]
 mod driver;
 mod live_memory;
+mod live_transition;
 #[cfg(all(test, feature = "observability"))]
 mod melee_example_tests;
 #[cfg(all(test, feature = "observability"))]
@@ -35,6 +36,11 @@ pub(crate) use document::{TickEventRecord, slot_dump};
 pub(crate) use document::{build_output_document, build_player_summary};
 #[cfg(feature = "observe-live")]
 pub(crate) use live_memory::LiveMemorySection;
+#[cfg(feature = "observe-live")]
+pub(crate) use live_transition::{
+    HeldLevelDump, HeldPhase, HolderDump, LevelSwapDump, LiveTransitionSection, SeamWaitDump,
+    StageDump, TransitionDump,
+};
 #[cfg(feature = "observe-live")]
 pub(crate) use runspec::DumpSpec;
 #[cfg(feature = "observability")]

@@ -301,17 +301,21 @@ impl StageRun {
         let mut part = self.part;
         let mut from = self.next;
         loop {
-            let runs = |index: &usize| {
-                let stage = &COMMIT_STAGES[*index];
-                stage.reach <= self.reach
-                    && part.is_none_or(|part| stage.on_swap.share_in(part).is_some())
-            };
-            if let Some(index) = (from..COMMIT_STAGES.len()).find(runs) {
+            if let Some(index) = self.stages_of(part, from).next() {
                 return Some((part, index));
             }
             part = Some(part?.next()?);
             from = 0;
         }
+    }
+
+    /// The stages this install runs in `part`, by index, from the one at `from`.
+    fn stages_of(&self, part: Option<SwapPart>, from: usize) -> impl Iterator<Item = usize> {
+        let reach = self.reach;
+        (from..COMMIT_STAGES.len()).filter(move |&index| {
+            let stage = &COMMIT_STAGES[index];
+            stage.reach <= reach && part.is_none_or(|part| stage.on_swap.share_in(part).is_some())
+        })
     }
 }
 
@@ -332,6 +336,26 @@ impl App {
         if let Some(set) = self.committing_set.take() {
             self.release_bundle_set(set);
         }
+    }
+}
+
+/// How far a run has come.
+#[cfg(any(test, feature = "observe-live"))]
+impl StageRun {
+    pub(super) fn next_stage(&self) -> Option<&'static str> {
+        self.upcoming().map(|(_, index)| COMMIT_STAGES[index].name)
+    }
+
+    /// How many stages are still to run or to end. One that a swap runs in two
+    /// parts counts in each.
+    #[cfg(feature = "observe-live")]
+    pub(super) fn stages_left(&self) -> usize {
+        let Some((part, from)) = self.upcoming() else {
+            return 0;
+        };
+        let later = std::iter::successors(part.and_then(SwapPart::next), |part| part.next());
+        let later = later.map(|part| self.stages_of(Some(part), 0).count());
+        self.stages_of(part, from).count() + later.sum::<usize>()
     }
 }
 
@@ -389,10 +413,6 @@ impl StageRun {
     pub(super) fn settled_by(mut self, hold: SettleHold) -> Self {
         self.state.hold = Some(hold);
         self
-    }
-
-    pub(super) fn next_stage(&self) -> Option<&'static str> {
-        self.upcoming().map(|(_, index)| COMMIT_STAGES[index].name)
     }
 
     /// Run the next stage to its end. Its name, or `None` once every stage ran.

@@ -116,12 +116,12 @@ pub(super) fn walled(world: &mut LevelWorld) {
 }
 
 /// The east door starts to open: the next tick moves it.
-fn opening(seam: &mut Doorway) {
+pub(super) fn opening(seam: &mut Doorway) {
     seam.tell_east(MoverCommand::Start);
     seam.tick();
 }
 
-fn shut_again(seam: &mut Doorway) {
+pub(super) fn shut_again(seam: &mut Doorway) {
     seam.tell_east(MoverCommand::Reverse);
     for _ in 0..8 {
         seam.tick();

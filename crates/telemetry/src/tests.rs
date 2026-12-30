@@ -430,6 +430,27 @@ fn a_late_client_reads_pins_first_then_the_retained_run() {
     );
 }
 
+// Of a load ahead, a wait, a fallback and a swap, the latest each.
+#[test]
+fn a_late_client_reads_the_latest_of_each_transition_event() {
+    for kind in [
+        Kind::TransitionPrefetch,
+        Kind::TransitionWait,
+        Kind::TransitionFallback,
+        Kind::TransitionSwap,
+    ] {
+        let hub = Hub::start(config(Some(small_caps())));
+        for n in [1, 2] {
+            hub.emit(kind, &Probe { n });
+        }
+        for n in 0..8 {
+            hub.emit(Kind::CpuTimingWindow, &Probe { n });
+        }
+        let page = hub.page(0, 100, Some(&[kind.as_str().to_owned()]));
+        assert_eq!(seqs(&page.unwrap()), [2], "{}", kind.as_str());
+    }
+}
+
 // P2: paging from 0 with a small max while the latest load is pinned and
 // newer than the oldest retained event.
 #[test]

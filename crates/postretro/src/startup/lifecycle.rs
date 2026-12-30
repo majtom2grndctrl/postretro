@@ -194,6 +194,9 @@ mod seam_checkpoint_tests;
 #[path = "seam_coop_tests.rs"]
 mod seam_coop_tests;
 #[cfg(test)]
+#[path = "seam_crossing_record_tests.rs"]
+mod seam_crossing_record_tests;
+#[cfg(test)]
 #[path = "seam_doorway_test_fixtures.rs"]
 mod seam_doorway_test_fixtures;
 #[cfg(test)]
@@ -214,6 +217,9 @@ mod seam_install_tests;
 #[cfg(test)]
 #[path = "seam_level_change_tests.rs"]
 mod seam_level_change_tests;
+#[cfg(all(test, feature = "observe-live"))]
+#[path = "seam_observe_tests.rs"]
+mod seam_observe_tests;
 #[cfg(test)]
 #[path = "seam_prefetch_test_fixtures.rs"]
 mod seam_prefetch_test_fixtures;

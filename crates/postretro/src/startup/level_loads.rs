@@ -7,6 +7,8 @@ use std::sync::Arc;
 use postretro_level_loader::LevelLoadProgress;
 
 use crate::level_load::{CheckedLevelBundle, LevelLoadFailure, LevelLoadStages, LevelTiers};
+#[cfg(feature = "observe-live")]
+use crate::observability::HeldPhase;
 use crate::seam_transition::SettleTarget;
 use crate::startup::InFlightLevelLoad;
 use crate::startup::settle_hold::SettleHold;
@@ -100,6 +102,16 @@ impl ActiveLevelLoad {
             ActivePhase::Queued => None,
             ActivePhase::Staged(stages) => Some(stages.tiers()),
             ActivePhase::Ready(held) => Some(held.bundle.tiers),
+        }
+    }
+
+    /// How far it has come, for the live channel.
+    #[cfg(feature = "observe-live")]
+    pub(crate) fn held_phase(&self) -> HeldPhase {
+        match self.phase {
+            ActivePhase::Queued => HeldPhase::Queued,
+            ActivePhase::Staged(_) => HeldPhase::Loading,
+            ActivePhase::Ready(_) => HeldPhase::Ready,
         }
     }
 

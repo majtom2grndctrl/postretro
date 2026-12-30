@@ -32,6 +32,11 @@ someone holding the previous version's bundle takes.
   `on_waiting`, `on_ready` and `on_cancelled`. A lamp can pulse while the door
   waits and settle before the maps change. See "The `waiting`, `ready` and
   `cancelled` events" in `docs/level-seams.md`.
+- **A script can follow a seamless crossing.** The live channel's `dump` takes
+  `transition`: whether a next map is loading, how far it is, what holds the
+  door, and how much of the map just entered is still to be put in place.
+  `tools/telemetry_reduce.py` sums up each crossing of a recorded run. See
+  "Watch a seamless crossing" in `docs/agent-runs.md`.
 - **A slow frame says where its time went.** With `POSTRETRO_CPU_TIMING=1`, a
   frame that spends over 16.7 ms of CPU carries its time by stage in the file
   `--play-input-report` writes, under `cpu_stages`. The frame that changes maps

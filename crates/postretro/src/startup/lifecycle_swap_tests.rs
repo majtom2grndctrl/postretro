@@ -375,6 +375,8 @@ fn a_swap_logs_one_line_and_emits_one_event_as_its_commit_ends() {
     assert_eq!(payload["from"], SOURCE);
     assert_eq!(payload["to"], DESTINATION);
     assert_eq!(payload["generation"], generation);
+    // No seam loaded this one ahead.
+    assert!(payload["since_dispatch_ms"].is_null());
     assert_eq!(payload["swap_frame_ms"], 2.0);
     assert_eq!(payload["swap_frame"][0]["name"], "unload");
     assert_eq!(payload["swap_frame"][0]["ms"], 2.0);

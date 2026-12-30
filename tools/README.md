@@ -312,12 +312,16 @@ engine, `prl-build`, or both appending to the same path. It joins the file per
 run and per load: producer states and exit reason, bake stage durations, each
 load's phase table, geometry install and matching bake, cancelled generations,
 SH and lightmap miss buckets per level, CPU stage and GPU pass p50 and max
-across timing windows, and camera-route playback window figures with their
-pacing and cap, noting when the cap changed between windows. A playback
-window counts frames over 33 ms, not `playback_trace_reduce.py`'s budget.
+across timing windows, each crossing of a seamless seam (its load, its waits and
+what held them, how it ended and what the swap cost), and camera-route playback
+window figures with their pacing and cap, noting when the cap changed between
+windows. A playback window counts frames over 33 ms, not
+`playback_trace_reduce.py`'s budget.
 Standard library only. Run with `python3 tools/telemetry_reduce.py
 <file.jsonl>`, or add `--json` for the same summary as JSON. Its tests run with
 `python3 -m unittest discover -s tools/tests -p test_telemetry_reduce.py`.
+The crossings sit in `telemetry_parts/` beside it, which has no entry point of
+its own.
 
 ### `playback_trace_reduce.py`
 

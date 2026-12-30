@@ -95,6 +95,10 @@ pub(crate) struct DumpSpec {
     /// `not-requested` until this is set. A wall-clock device reading has no
     /// batch meaning, so a batch runspec that requests it is rejected.
     pub memory: bool,
+    /// Live-only: what crossing a seamless seam is doing now. Every live
+    /// document carries the section, `not-requested` until this is set. A batch
+    /// run crosses no seam, so a batch runspec that requests it is rejected.
+    pub transition: bool,
 }
 
 impl Default for DumpSpec {
@@ -110,6 +114,7 @@ impl Default for DumpSpec {
             strikes: true,
             cpu_timing: false,
             memory: false,
+            transition: false,
         }
     }
 }
@@ -149,8 +154,8 @@ pub(crate) enum RunSpecError {
     #[error("invalid runspec: ticks {ticks} exceeds the cap of {cap}")]
     TicksExceedCap { ticks: u32, cap: u32 },
     /// A live-only dump section has no batch meaning (wall-clock CPU timing
-    /// over rendered frames, the device's memory ledger), and batch output
-    /// must stay byte-identical.
+    /// over rendered frames, the device's memory ledger, a crossing between
+    /// levels), and batch output must stay byte-identical.
     #[error(
         "invalid runspec: {field} is a live-only dump section (observe-live); batch runs cannot request it"
     )]
@@ -196,6 +201,11 @@ pub(crate) fn parse_runspec(json: &str) -> Result<RunSpec, RunSpecError> {
     if spec.dump.memory {
         return Err(RunSpecError::LiveOnlySection {
             field: "dump.memory",
+        });
+    }
+    if spec.dump.transition {
+        return Err(RunSpecError::LiveOnlySection {
+            field: "dump.transition",
         });
     }
     if spec.ticks > MAX_TICKS {

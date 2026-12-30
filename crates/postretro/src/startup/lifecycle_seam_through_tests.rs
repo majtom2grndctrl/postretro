@@ -173,6 +173,12 @@ fn a_wait_with_its_eye_out_of_the_region_loads_beside_a_level_that_stays_whole()
     walk.step();
     assert!(walk.pair.app.seam_transition.wait_open());
     walk.until_beside_waits_for_its_pools();
+    #[cfg(feature = "observe-live")]
+    {
+        use crate::observability::HeldPhase;
+        let dump = walk.pair.app.transition_dump(Instant::now());
+        assert_eq!(dump.held.map(|held| held.phase), Some(HeldPhase::Loading));
+    }
     walk.frames(LONG_WAIT);
     assert_eq!(walk.sizes, [sizes.whole], "it shrinks for no eye out there");
     assert_eq!(

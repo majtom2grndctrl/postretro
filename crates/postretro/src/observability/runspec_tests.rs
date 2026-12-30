@@ -44,6 +44,7 @@ fn sample_runspec() -> RunSpec {
         dump: DumpSpec {
             cpu_timing: false,
             memory: false,
+            transition: false,
             component: Some("health".to_string()),
             tag: None,
             entities: None,
@@ -375,25 +376,25 @@ fn batch_runspec_rejects_the_live_only_cpu_timing_section_by_name() {
     assert!(err.to_string().contains("dump.cpu_timing"));
 }
 
-// The memory section reads the device's ledger, which a batch run has no
-// meaning for: a batch runspec asking for it is refused by name, and one
-// that leaves it unset still parses.
+// One reads the device's ledger and the other a crossing between levels, which
+// a batch run has no meaning for: a batch runspec asking for either is refused
+// by name, and one that leaves it unset still parses.
 #[test]
-fn batch_runspec_rejects_the_live_only_memory_section_by_name() {
-    let err = parse_runspec(r#"{ "map": "maps/x.prl", "ticks": 1, "dump": { "memory": true } }"#)
-        .expect_err("memory is live-only");
-    assert!(matches!(
-        err,
-        RunSpecError::LiveOnlySection {
-            field: "dump.memory"
-        }
-    ));
-    assert!(err.to_string().contains("dump.memory"));
-    assert!(err.to_string().contains("live-only"));
-    let unset =
-        parse_runspec(r#"{ "map": "maps/x.prl", "ticks": 1, "dump": { "memory": false } }"#)
-            .expect("an unset memory section parses");
-    assert!(!unset.dump.memory);
+fn batch_runspec_rejects_the_live_only_memory_and_transition_sections_by_name() {
+    for section in ["memory", "transition"] {
+        let spec = |set: bool| {
+            parse_runspec(&format!(
+                r#"{{ "map": "maps/x.prl", "ticks": 1, "dump": {{ "{section}": {set} }} }}"#
+            ))
+        };
+        let err = spec(true).expect_err("live-only");
+        let named = format!("dump.{section}");
+        assert!(matches!(err, RunSpecError::LiveOnlySection { field } if field == named));
+        assert!(err.to_string().contains(&named));
+        assert!(err.to_string().contains("live-only"));
+        let unset = spec(false).expect("an unset section parses");
+        assert!(!unset.dump.memory && !unset.dump.transition);
+    }
 }
 
 #[cfg(not(feature = "capture"))]

@@ -160,7 +160,7 @@ A command whose `tick` is at or past `ticks` never runs. The engine logs a warni
 | `slots` | bool | `true` | Include the state slots: your stores' values and the `player.*` values a HUD binds to. |
 | `strikes` | bool | `true` | Include the timing of every strike your weapons and enemies swing. |
 | `cell_visibility` | bool | `false` | Include the level's baked cell-to-cell visibility. |
-| `cpu_timing`, `memory` | bool | `false` | Live channel only. A runspec that sets either is refused. |
+| `cpu_timing`, `memory`, `transition` | bool | `false` | Live channel only. A runspec that sets one is refused. |
 
 The filters combine: `component` with `tag` keeps that component on entities with that tag.
 
@@ -768,12 +768,13 @@ If the game doesn't reach its next frame within 5 seconds of a `dump` request, t
 {"verb":"dump","spec":{"component":"health","tag":"boss"}}
 ```
 
-`spec` is the runspec's `dump` object, with the same keys and defaults; leave it out for the defaults. It also takes two keys a headless run refuses:
+`spec` is the runspec's `dump` object, with the same keys and defaults; leave it out for the defaults. It also takes three keys a headless run refuses:
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `cpu_timing` | bool | `false` | Add `cpu_timing`: the latest complete window of CPU stage times. |
 | `memory` | bool | `false` | Fill `memory` with a snapshot of the engine's memory, the same snapshot a camera-route report's memory windows carry. Reading it changes no peak. |
+| `transition` | bool | `false` | Fill `transition` with what crossing a seamless seam is doing now. See [Watch a seamless crossing](#watch-a-seamless-crossing). |
 
 The engine answers at the start of its next frame, before game logic runs. The reply's keys print in sorted order:
 
@@ -789,9 +790,10 @@ The engine answers at the start of its next frame, before game logic runs. The r
 - `out_of_frame` describes the live game: `absent_headless` is empty, and `present_not_dumped` lists `collision_geometry`, `mover_geometry`, `hit_zones`, `events`, `slots` and `ui`.
 - `player.facing_yaw` is the camera's yaw, in radians.
 - `memory` is always present. Without `spec.memory` it reads `{"availability":"not-requested","reason":"dump-memory-unset"}`. With it, `availability` is `available`, `level` is `installed` or `no-level`, and `snapshot` holds the figures. `unavailable` means there was no renderer to read.
+- `transition` is always present. Without `spec.transition` it reads `{"availability":"not-requested","reason":"dump-transition-unset"}`. With it, `availability` is `available`, and `held`, `wait` and `swap` are each an object, or `null` while there is none.
 - `cpu_timing` is present only when asked. Its `availability` is `available` with a `window`, `not-requested` without `POSTRETRO_CPU_TIMING=1` in the engine's environment, or `not-yet-windowed` before the first window closes.
 
-With no level loaded, at a menu, `map` is empty and `entities` is empty, but `memory` still answers.
+With no level loaded, at a menu, `map` is empty and `entities` is empty, but `memory` and `transition` still answer.
 
 A bad request returns `{"message":"<what was wrong>","status":"error"}`: malformed JSON, an unknown verb, an unknown key in `spec`, or an unknown component name.
 
@@ -835,6 +837,159 @@ An error reply names the run and `head`, when it can:
 ```
 
 It also errors on an unknown kind and on a malformed request.
+
+### Watch a seamless crossing
+
+A [seamless seam](level-seams.md#seamless-seams) loads its next map while you play, waits until nobody can see the change, then swaps the maps. Three questions follow it without looking at the screen:
+
+- **What is it doing now?** Ask a running game for a `dump` with `transition`.
+- **What did the last one do?** Ask for the `transition_*` events. The latest of each kind is always kept.
+- **How did each one of a whole run go?** Record the run, then sum it up with `tools/telemetry_reduce.py`.
+
+#### What it is doing now
+
+```json
+{"verb":"dump","spec":{"transition":true,"cap":0}}
+```
+
+The `transition` key of a reply, while a player waits in a seam whose door is open:
+
+```json
+{
+  "availability": "available",
+  "held": {
+    "from": "seam-source", "generation": 1, "phase": "ready", "seam": "door",
+    "since_dispatch_ms": 2.307946, "to": "seam-destination"
+  },
+  "swap": null,
+  "wait": {
+    "from": "seam-source",
+    "holders": [
+      {"holder": "blocked_arrival", "map": null, "viewer": null},
+      {"holder": "eye", "map": "seam-source", "viewer": "local"}
+    ],
+    "seam": "door", "since_open_ms": 2.072112, "to": "seam-destination"
+  }
+}
+```
+
+With nothing going on, all three parts say so:
+
+```json
+{"availability": "available", "held": null, "swap": null, "wait": null}
+```
+
+Each part names its `seam`, and the catalog ids of the maps it leaves (`from`) and enters (`to`). `generation` is the number of the load, the same in every event about it.
+
+**`held`** is the next map, loading or loaded beside the running one.
+
+| Key | Meaning |
+|---|---|
+| `phase` | `queued`: nothing of it is read yet. `loading`: it is being read and uploaded. `ready`: it is loaded. |
+| `since_dispatch_ms` | Time since the load began. |
+
+A `ready` map may still hold the door as `not_ready` for a moment, while the textures and light around the arrival settle.
+
+**`wait`** is there while a player stands in the seam and the maps cannot change yet. `since_open_ms` is how long it has run. `holders` lists everything that holds the door, as of the last game tick:
+
+| `holder` | What holds the door |
+|---|---|
+| `not_ready` | The next map is not loaded and settled. |
+| `blocked_arrival` | Something in the next map stands where the player would arrive. |
+| `eye` | A player sees past the seam. `viewer` is `local`, or `seat <n>` for a guest. `map` is the map whose opening they would see through. |
+| `npc` | A living NPC is in the seam. |
+
+**`swap`** is there once the maps have changed, until all of the new map is in place. `map` in the same reply already names the new map. The new map goes in over several frames:
+
+```json
+{
+  "from": "seam-source", "generation": 1, "incomplete_entries": 0, "late_spawns": 0,
+  "next_stage": "archetype_sweep", "seam": "door", "slowest_frame_ms": 6.0,
+  "slowest_stage": {"ms": 6.0, "name": "data_script"}, "stages_left": 32,
+  "stepper_frames": 1, "swap_frame_ms": 2.0, "to": "seam-destination"
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `swap_frame_ms` | The work on the frame that changed the maps. |
+| `stepper_frames` | How many frames after it have put parts of the map in place so far. |
+| `slowest_frame_ms`, `slowest_stage` | The most work on one of those frames, and the stage that took longest. `slowest_stage` is `null` before the first. |
+| `late_spawns` | Things placed where a player could have seen them appear. |
+| `incomplete_entries` | Players who came in before their surroundings were whole. |
+| `next_stage`, `stages_left` | The stage the next frame starts with, and how many are left with that one. |
+
+A crossing behind a loading screen shows in none of the three: the load is then an ordinary one, and `load_phases` tells how it went. On a co-op guest's machine all three are always `null`, because a guest crosses behind a loading screen.
+
+#### What the last one did
+
+```json
+{"verb":"events","since":0,"max":100,"kinds":["transition_prefetch","transition_wait","transition_fallback","transition_swap"]}
+```
+
+Every payload has `seam`, `from`, `to` and `generation`. `generation` is `null` where no load belongs to the event.
+
+| Kind | When | Its other keys |
+|---|---|---|
+| `transition_prefetch` | The load ahead of a seam changed `state`: `started`, `ready`, `released`, `restarted`, `failed`, or `converted` to a load behind a loading screen. | `reason` for the last four, `since_dispatch_ms` |
+| `transition_wait` | A wait `opened`, its `holders` changed, or it `ended`. | `state`, `reason` for how it ended, `holders`, `since_open_ms` |
+| `transition_fallback` | A seam gave up and crosses behind a loading screen. | `reason`: `no_window`, `load_failed` or `timeout`; `holders` |
+| `transition_swap` | A swap is whole, or was stopped. | `since_dispatch_ms` when the maps changed, the figures of `swap` above, `swap_frame` with each stage of that frame, and `stopped_by`, `null` for a whole swap |
+
+One event of the reply, written as the next map got ready and a player still saw out of the seam. In a game you play, `level` names the running map; this example is from a test that had none to name:
+
+```json
+{
+  "kind": "transition_wait", "level": null, "run": "fixture-run", "seq": 9, "source": "engine", "t_ms": 9000, "v": 1,
+  "payload": {
+    "from": "seam-source", "generation": 3,
+    "holders": [{"holder": "eye", "map": "seam-source", "viewer": "local"}],
+    "reason": null, "seam": "door", "since_open_ms": 1000.0, "state": "holders", "to": "seam-destination"
+  }
+}
+```
+
+A swap writes no `transition_prefetch` of its own: `transition_swap` is how that load ended.
+
+#### Sum up a recorded run
+
+Name a file in `POSTRETRO_TELEMETRY` and play, then hand the file to the reducer. It needs Python 3 and nothing else.
+
+```bash
+POSTRETRO_TELEMETRY=run.jsonl bin/postretro run content/base/maps/arena.prl
+python3 tools/telemetry_reduce.py run.jsonl
+```
+
+After its other sections, it prints one entry for each crossing, by the generation of its load:
+
+```text
+Crossings
+  fixture-run  gen 1  `door`  seam-source -> seam-destination  released (window_empty)
+    load: not seen ready, released (window_empty)
+  fixture-run  gen 2  `door`  seam-source -> seam-destination  restarted (shadow_tier)
+    load: not seen ready, restarted (shadow_tier)
+  fixture-run  gen 3  `door`  seam-source -> seam-destination  swapped
+    load: ready 3000.00 ms after dispatch, held 4000.00 ms
+    wait: 4000.00 ms, ended ready; held by
+      holder     viewer  sees out in  ms
+      ---------  ------  -----------  -------
+      not_ready                       1000.00
+      eye        local   seam-source  3000.00
+    swap: swap frame 3.00 ms, then 3 stepper frames, the slowest 5.00 ms (slowest stage data_script 5.00 ms); late spawns 0, incomplete entries 0
+  fixture-run  gen 4  `door`  seam-destination -> seam-source  loading screen (timeout)
+    load: not seen ready, converted (loading_screen)
+    wait: 10000.00 ms, ended loading_screen; held by
+      holder     viewer  sees out in  ms
+      ---------  ------  -----------  --------
+      not_ready                       10000.00
+```
+
+- **The first line** ends with how it went: `swapped`, `swap stopped`, `loading screen`, `released`, `restarted`, `failed`, or `unfinished` when the file does not tell.
+- **`load`** gives the time from the load's start until it was ready, then how long it was held before the swap, or before it was given up. `the level loaded afresh` means the loading screen could not use what was loaded.
+- **`wait`** gives how long the wait ran, how it ended, and how long each holder held the door. Two holders at once both count that time.
+- **`swap`** gives the figures of the table above.
+
+A file that begins in the middle of a crossing says which parts came before it. A file without a crossing prints no such section. Add `--json` for the same summary as JSON, under `crossings`.
 
 ### Example: poll the player's health
 

@@ -2462,6 +2462,7 @@ impl App {
                     &self.cpu_timer,
                     self.renderer.as_ref(),
                     self.session.as_ref(),
+                    &|| self.transition_dump(Instant::now()),
                 ),
             )
         });

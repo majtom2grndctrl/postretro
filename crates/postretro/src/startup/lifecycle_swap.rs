@@ -19,6 +19,8 @@ use super::lifecycle_swap_report::SwapReport;
 use super::*;
 use crate::app::world_less_frame::HeldLevelView;
 use crate::level_load::ArrivalCells;
+#[cfg(feature = "observe-live")]
+use crate::observability::LevelSwapDump;
 use crate::session::role_state::SessionRole;
 use crate::session::store_saves::send_character_loadouts;
 use crate::startup::commit_edge::LevelEntry;
@@ -69,6 +71,13 @@ impl LevelSwap {
                 }
             }
         }
+    }
+
+    /// How far it is, for the live channel.
+    #[cfg(feature = "observe-live")]
+    pub(crate) fn dump(&self) -> LevelSwapDump {
+        self.report
+            .dump(self.run.next_stage(), self.run.stages_left())
     }
 
     fn arm(&mut self, app: &mut App) {
@@ -290,6 +299,7 @@ impl App {
 
     fn new_swap_report(&self, seam: &str) -> SwapReport {
         let active = self.level_loads.active();
+        let generation = active.map_or(0, |active| active.generation);
         let to = active.and_then(|active| match &active.order {
             LoadOrder::Beside(load) => Some(load),
             LoadOrder::LoadingScreen => None,
@@ -298,7 +308,8 @@ impl App {
             seam: seam.to_string(),
             from: self.running_level_identity(),
             to: to.map(|load| load.identity()).unwrap_or_default(),
-            generation: active.map_or(0, |active| active.generation),
+            generation,
+            since_dispatch: self.seam_transition.since_dispatch_of(generation),
             swap_frame: Duration::ZERO,
             swap_frame_stages: Vec::new(),
             stepper_frames: 0,

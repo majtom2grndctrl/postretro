@@ -6,7 +6,7 @@ Read and run at c561de2f, debug build of `postretro-cli`, on maps made for the p
 
 | Report item | Run | Result | Cause |
 |---|---|---|---|
-| 1 Values lost | Two unlabelled groups named `prefab:gate@kit` with their own door and destination names, beside a labelled prefab; `update-prefabs --overwrite` | Both take the prefab's names. The note gives the prefab's value, never the lost one | `own_values` returns unless both labels are equal, though `Pairs::pair_entities` paired the entities by place or keys. `Keeps::Protected` also needs the instance to protect the key |
+| 1 Values lost | Two unlabelled groups named `prefab:gate@kit` with their own door and destination names, beside a labelled prefab; `update-prefabs --overwrite` | Both take the prefab's names. The report gives the lost value where the instance marks the key, and only the prefab's where it does not | `own_values` returns unless both labels are equal, though `Pairs::pair_entities` paired the entities by place or keys. `Keeps::Protected` also needs the instance to protect the key |
 | 2 No adoption | `extract --name gate`, `place gate` | Both refuse: a map holds instances, no file | `refuse_name` over `Holders`. Its reason is the pivot: a new prefab with another would shift them all |
 | 3 Bulk edits | `set class:light --all` | Lights in instances change, one warning each instance | No negation in `Term`. `find 'members:prefab:*'` lists exactly those lights |
 | 4 Fractions | `rotate` and `place` at 90, yaw 87.3 | `-0 177 0`; waypoints gain `angle "90"` | `edit::facing::turned` ports TrenchBroom's `EntityRotation.cpp` |
@@ -15,15 +15,35 @@ Read and run at c561de2f, debug build of `postretro-cli`, on maps made for the p
 | 6 Wrong note | `update-prefabs --overwrite` on a Valve map | The Standard-map note at yaw 87.3, none at 87 | `Source::as_rebuilt` fails on the facing; `Told::notes` words every failure as alignment. Same text in `extract/says.rs` |
 | 7 Conflict | Two branches each add a light and group it, at the file's end | Git conflicts inside the group and inside the light, interleaving keys of the two | Both write at one place |
 | 7 Silent | One branch groups a light mid-file, the other adds at the end | Git merges cleanly; two groups hold `_tb_id 3`; `check` reports `shared-id` | `GroupIds::next` is highest plus one, as TrenchBroom's |
+| 7 Renumbered | `diff` of a map of four groups and the same map with their `_tb_id`s reversed | Eight changes: each group renamed, each light in another group | `pair_containers` joins free groups on `_tb_id` first, by the read surface's accepted design. Right for `diff`, since TrenchBroom keeps ids; wrong for a merge of generated maps |
+| 7 Link ids | Two copies of a map, each given a recipe that opens `l = group --name sconce`, with different lights | One `_tb_linked_group_id` on both | `GroupIds::link` hashes the map's text and the line's words |
 | 8 Warning | Revert the file, read twice | Warns each time | By decision, `done/E26--map-cli-entity-edits` |
 
 Classes declaring no facing key: `light`, `light_dynamic`, `ai_attack_pool`, `kinematic_waypoint`, `map_note`, `fog_lamp`, `fog_tube`. A light with none is already left alone.
 
+An `unprotect` inside an instance the tool placed reads as edited today, and an update leaves it alone. A merge driver that exits 1 leaves `ours` in the file with no marks and the path unmerged.
+
+## Field evidence
+
+From the game project, on 0.5.0. Its counts, not checked here.
+
+- **Instances.** 682 in 15 maps, named by its own scripts with a whole number a person raises by hand. All carry `_tb_transformation` and a link id. 442 hold entities, 1,191 in all, none with a `label`; 344 of those carry protected keys, in 77 instances.
+- **Matching.** With each instance's motion undone, class and place matched every entity to one in the prefab's source. Class and order matched 1,182, so order is the weaker rule. Its maps are written by scripts, so places are exact; the tool allows half a unit.
+- **Looks.** A worldspawn key picks a texture and light set for a whole map. In six maps, 54 prefabs hold one name and number with different textures. A prefab file holds one look, so the maps of another look stay as they are.
+- **Merges.** Two in its history had both sides change one map, both from a generator. New objects mid-file renumbered up to 347 of 356 unmoved groups. Of 1,158 and 650 conflict hunks, 63 and 172 held map content. In one, git left two pairs of groups on shared ids outside every conflict. One spotlight had its cone changed on one side and its `angles` on the other.
+
 ## The paving workflow
 
-Works today. A 25-line script read a region of 1000 by 400 with `measure --json`, wrote a recipe of 59 slabs in running bond with cut edge pieces, and `apply` wrote it in under 0.1 s. The recipe's first line on a second run was `remove group:paving`; the run reported the map unchanged. `docs/map-agent-guide.md` says a recipe has no loops, "write those in whatever makes the recipe", and shows no such script.
+Works today. The game project's script and one written here both read a region with `measure --json`, write a recipe and `apply` it. `docs/map-agent-guide.md` says a recipe has no loops, "write those in whatever makes the recipe", and shows no such script.
 
-Not covered: an author's edit inside the group goes at the next run, with no refusal.
+| Form | A run with nothing resized |
+|---|---|
+| `remove group:paving`, then a new group | The group moves to the file's end, out of its layer, under the next free `_tb_id`. Unchanged only where it stood last already |
+| `remove members:paving --all`, then `--into group:paving` | File byte for byte the same. Refuses, exit 1, while the group is empty or missing |
+
+`clone --count` keeps a recipe short: 1,040 slabs took 27 lines and 0.5 s in a debug build. One `brush box` a slab grows faster than the slabs do: 0.3 s for 250, 0.8 s for 500, 2.0 s for 1,000. The game project's 2,081 lines took about 10 s.
+
+Not covered: an author's edit inside the group goes at the next run. The report lists it, unmarked.
 
 ## Rivals
 
@@ -42,6 +62,10 @@ extract maps/a.map 'group#12' --adopt                       # chosen
 extract maps/a.map 'group#12' --name gate --pivot 32,8,0    # allowed at last, but a wrong pivot shifts every instance
 adopt gate maps/                                            # one verb for all: picks the model instance itself
 ```
+
+**Finding the entity.** Class and order, the report's first idea, needs no frame but fails where an instance lists its classes in another order. Class and place needs the instance's frame, which a rebuild has.
+
+**Which instances take the lenient rule.** Every instance that lacks a mark would undo an author's `unprotect`. A flag on `update-prefabs` leaves the choice to an agent that cannot see the loss. The version tells the two apart: the tool's own is a letter and eight hex digits.
 
 **Adopting the rest.** `--adopt` could rewrite every map in one run. It does not: `extract` tests two files before writing either, and `update-prefabs` already plans many maps, reports each instance and leaves the doubtful alone.
 

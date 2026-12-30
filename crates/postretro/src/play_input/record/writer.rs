@@ -11,6 +11,7 @@ use postretro_renderer::FrameGpuClock;
 use serde::Serialize;
 
 use super::row::FrameRow;
+use super::split::{CpuSplit, StageTime};
 
 /// Room for half a minute of messages at 60 Hz, reserved up front.
 const MESSAGES: usize = 4096;
@@ -28,7 +29,10 @@ pub(super) enum Message {
     Level(String),
     /// Where every later frame's GPU time comes from.
     Clock(FrameGpuClock),
-    Frame(FrameRow),
+    Frame {
+        row: FrameRow,
+        split: CpuSplit,
+    },
     Gpu {
         frame: u64,
         nanos: u64,
@@ -91,11 +95,17 @@ struct Line<'a> {
     gpu_ms: Option<f64>,
     /// The clock that timed it, or why none did.
     gpu: &'static str,
+    /// On a frame over the limit alone: whether its stages follow, or why not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cpu: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cpu_stages: Option<&'a [StageTime]>,
 }
 
 struct Waiting {
     level: usize,
     row: FrameRow,
+    split: CpuSplit,
     clock: FrameGpuClock,
     nanos: Option<u64>,
 }
@@ -136,11 +146,12 @@ fn write_all(out: impl Write, sent: &Receiver<Message>) -> io::Result<Written> {
         match message {
             Message::Level(level) => levels.push(level),
             Message::Clock(started) => clock = started,
-            Message::Frame(row) => {
+            Message::Frame { row, split } => {
                 newest = row.frame;
                 waiting.push_back(Waiting {
                     level: levels.len() - 1,
                     row,
+                    split,
                     clock,
                     nanos: None,
                 });
@@ -175,6 +186,8 @@ fn write_line(
         row: line.row,
         gpu_ms: line.nanos.map(|nanos| nanos as f64 / 1.0e6),
         gpu: line.source(),
+        cpu: line.split.word(),
+        cpu_stages: line.split.stages(),
     };
     serde_json::to_writer(&mut *out, &text)?;
     out.write_all(b"\n")

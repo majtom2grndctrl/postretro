@@ -32,6 +32,11 @@ someone holding the previous version's bundle takes.
   `on_waiting`, `on_ready` and `on_cancelled`. A lamp can pulse while the door
   waits and settle before the maps change. See "The `waiting`, `ready` and
   `cancelled` events" in `docs/level-seams.md`.
+- **A slow frame says where its time went.** With `POSTRETRO_CPU_TIMING=1`, a
+  frame that spends over 16.7 ms of CPU carries its time by stage in the file
+  `--play-input-report` writes, under `cpu_stages`. The frame that changes maps
+  has it too. CPU timing also has a new stage, `sim_ai_weapon_setup`: the time
+  spent giving enemies their weapons.
 - The Build Summary prints two more lines for each seamless seam: the lighting the
   map composes before a player can enter it there, and the time a player takes to
   cross the seam's prefetch region.

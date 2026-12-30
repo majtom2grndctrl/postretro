@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::super::tests::launch_with;
 use super::*;
 use crate::alloc_probe::AllocSnapshot;
+use crate::cpu_timing::{CpuFrameTimer, FrameStage, TimingGate, WaitSource};
 use crate::startup::lifecycle::tests::test_app;
 
 /// What a record wrote, kept to read back.
@@ -50,7 +51,7 @@ pub(crate) fn column(lines: &[Value], key: &str) -> Vec<Value> {
 }
 
 fn row(frame: u64, presented: bool) -> Message {
-    Message::Frame(FrameRow {
+    let row = FrameRow {
         frame,
         at_ms: 0.0,
         kind: FrameKind::Ordinary,
@@ -63,7 +64,9 @@ fn row(frame: u64, presented: bool) -> Message {
         rows_composed: None,
         held_rows_composed: None,
         lights_promoted: 0,
-    })
+    };
+    let split = CpuSplit::Unasked;
+    Message::Frame { row, split }
 }
 
 #[test]
@@ -154,19 +157,112 @@ fn a_line_tells_the_ticks_the_wait_and_the_time_since_the_last_present() {
 
 #[test]
 fn a_warm_frame_allocates_nothing() {
+    for gate in [TimingGate::OFF, TimingGate::ON] {
+        let mut app = test_app();
+        app.active_level_source = Some(LevelSource::Catalog("first".to_string()));
+        app.cpu_timer = CpuFrameTimer::new(gate);
+        let kept = record_frames(&mut app);
+        // Begun ahead of the clock, it does no work however busy the machine is.
+        let frame = |app: &mut App| {
+            let start = Instant::now() + Duration::from_secs(60);
+            app.cpu_timer.begin_frame(start);
+            app.open_recorded_frame(start);
+            app.play_input.note_present(Instant::now());
+            app.cpu_timer.commit_frame(Instant::now());
+            app.close_recorded_frame();
+        };
+        (0..8).for_each(|_| frame(&mut app));
+        let probe = AllocSnapshot::arm();
+        (0..100).for_each(|_| frame(&mut app));
+        assert_eq!(probe.allocs_since(), 0, "{gate:?}");
+        let lines = lines(&mut app, &kept);
+        assert_eq!(lines.len(), 108);
+        assert!(lines.iter().all(|line| line.get("cpu").is_none()));
+    }
+}
+
+/// Frames of `gate`'s timer: one over the limit, one whose time went to the
+/// display, and one over it that returned before its end.
+fn slow_quick_and_cut_short(gate: TimingGate) -> Vec<Value> {
     let mut app = test_app();
-    app.active_level_source = Some(LevelSource::Catalog("first".to_string()));
+    app.cpu_timer = CpuFrameTimer::new(gate);
     let kept = record_frames(&mut app);
-    let frame = |app: &mut App| {
-        app.open_recorded_frame(Instant::now());
-        app.play_input.note_present(Instant::now());
+    let ms = |ms: u64| ms * 1_000_000;
+    for (waited, ends) in [(ms(20), true), (ms(3_600_000), true), (ms(20), false)] {
+        let start = Instant::now() - Duration::from_millis(200);
+        app.cpu_timer.begin_frame(start);
+        app.open_recorded_frame(start);
+        let stages = app.cpu_timer.stages();
+        stages.add_nanos(FrameStage::FixedStep, ms(90));
+        stages.add_nanos(FrameStage::Render, ms(50));
+        stages.add_count(FrameStage::Ticks, 2);
+        let nested = app.cpu_timer.nested_mut();
+        nested.push_time("sim_tick", Some("fixed_step"), ms(80));
+        let (render, acquire) = (FrameStage::Render, WaitSource::Acquire);
+        app.cpu_timer.add_wait_within(render, acquire, ms(20));
+        app.play_input.note_surface_wait(Some(waited));
+        if ends {
+            app.cpu_timer.commit_frame(Instant::now());
+        }
         app.close_recorded_frame();
+    }
+    lines(&mut app, &kept)
+}
+
+#[test]
+fn a_frame_over_the_limit_carries_its_cpu_by_stage_and_one_under_it_none() {
+    let lines = slow_quick_and_cut_short(TimingGate::ON);
+    let slow = &lines[0];
+    assert_eq!(slow["cpu"], "stages");
+    let stages = slow["cpu_stages"].as_array().unwrap();
+    let told: Vec<_> = stages
+        .iter()
+        .map(|stage| (stage["stage"].as_str().unwrap(), &stage["parent"]))
+        .collect();
+    let (none, nested) = (Value::Null, json!("fixed_step"));
+    let expected = [
+        ("unattributed", &none),
+        ("fixed_step", &none),
+        ("render", &none),
+        ("sim_tick", &nested),
+    ];
+    assert_eq!(told, expected, "work alone, by stage: no wait and no total");
+    let time = |stage: &Value| stage["ms"].as_f64().unwrap();
+    let times: Vec<_> = stages[1..].iter().map(time).collect();
+    assert_eq!(times, [90.0, 30.0, 80.0], "the wait is out of its stage");
+    let whole = stages.iter().filter(|stage| stage["parent"].is_null());
+    let (whole, work) = (whole.map(time).sum::<f64>(), slow["work_ms"].as_f64());
+    // The recorder closes the frame a moment after its timer does.
+    assert!(whole >= 180.0 && whole <= work.unwrap() + 1.0e-3, "{slow}");
+
+    for key in ["cpu", "cpu_stages"] {
+        assert!(lines[1].get(key).is_none(), "{}", lines[1]);
+    }
+    assert_eq!(lines[2]["cpu"], "cut_short");
+    assert!(lines[2].get("cpu_stages").is_none());
+}
+
+#[test]
+fn a_frame_over_the_limit_with_the_timer_off_says_so_and_changes_nothing_else() {
+    let on = slow_quick_and_cut_short(TimingGate::ON);
+    let off = slow_quick_and_cut_short(TimingGate::OFF);
+    let split = |line: &Value| (line.get("cpu").cloned(), line.get("cpu_stages").cloned());
+    let missing = (Some(json!("timer_off")), None);
+    assert_eq!(split(&off[0]), missing);
+    assert_eq!(split(&off[1]), (None, None));
+    assert_eq!(split(&off[2]), missing);
+    let others = |line: &Value| {
+        let keys = line.as_object().unwrap().keys();
+        let mut keys: Vec<_> = keys
+            .filter(|key| !key.starts_with("cpu"))
+            .cloned()
+            .collect();
+        keys.sort();
+        keys
     };
-    (0..8).for_each(|_| frame(&mut app));
-    let probe = AllocSnapshot::arm();
-    (0..100).for_each(|_| frame(&mut app));
-    assert_eq!(probe.allocs_since(), 0);
-    assert_eq!(lines(&mut app, &kept).len(), 108);
+    for (on, off) in on.iter().zip(&off) {
+        assert_eq!(others(on), others(off));
+    }
 }
 
 #[test]

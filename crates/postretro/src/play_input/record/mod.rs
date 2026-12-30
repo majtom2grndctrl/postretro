@@ -3,6 +3,7 @@
 // See: context/lib/development_guide.md §6.4
 
 mod row;
+mod split;
 mod writer;
 
 use std::fs::OpenOptions;
@@ -16,6 +17,7 @@ use crate::startup::cli_flags::PLAY_INPUT_REPORT_FLAG;
 use crate::startup::level_loads::ActivePhase;
 use crate::startup::{BootState, LevelSource};
 use row::{FrameKind, FrameRow, LoadPhase, SwapSeen, ms};
+use split::CpuSplit;
 use writer::{Message, RecordWriter};
 
 /// How long the record's end waits, once, for GPU times still out.
@@ -210,7 +212,8 @@ impl App {
             record.writer.send(Message::Level(level));
         }
         let row = record.close(&open, end, ended);
-        record.writer.send(Message::Frame(row));
+        let split = CpuSplit::of(row.work_ms, &self.cpu_timer);
+        record.writer.send(Message::Frame { row, split });
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.take_frame_gpu_times(|frame, nanos| {
                 record.writer.send(Message::Gpu { frame, nanos });

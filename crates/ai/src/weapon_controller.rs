@@ -140,9 +140,17 @@ struct AiWeapon {
     incarnation: u64,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Weapons this test thread built from a descriptor, copies not among them.
+    static WEAPONS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl AiWeapon {
     /// One no NPC has carried yet.
     fn new(descriptor: Arc<WeaponDescriptor>, canonical: &str) -> Self {
+        #[cfg(test)]
+        WEAPONS_BUILT.set(WEAPONS_BUILT.get() + 1);
         Self {
             component: WeaponComponent::from_descriptor_with_canonical(
                 &descriptor,

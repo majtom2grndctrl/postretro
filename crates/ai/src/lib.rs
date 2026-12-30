@@ -571,7 +571,10 @@ where
     if let Some(clips) = clips {
         programs.warn_unclipped_moments(registry, clips, tick_dt, warned);
     }
-    weapons.sync(registry, programs, descriptors, descriptor_generation);
+    {
+        let _stage = ai_stage(cpu, SimStage::AiWeaponSetup);
+        weapons.sync(registry, programs, descriptors, descriptor_generation);
+    }
     weapons.begin_sweeps(perception::agent_height(nav_graph));
     weapons.begin_tick(registry, dt_ms, |registry, actor| {
         host.is_quiescent(registry, actor)

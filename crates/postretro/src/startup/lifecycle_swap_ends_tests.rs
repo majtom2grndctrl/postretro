@@ -23,8 +23,6 @@ use super::lifecycle_test_fixtures::script_ctx;
 use super::seam_doorway_test_fixtures::Doorway;
 use super::seam_test_fixtures::*;
 use super::*;
-use crate::input::InputMode;
-use crate::scripting_systems::input_mode::ModeSignal;
 use crate::seam_transition::Viewer;
 
 /// Something of a level's own: how it comes about, and whether it is there.
@@ -223,17 +221,6 @@ const LEVELS_OWN: &[Of] = &[
         what: "the cell an eye was in",
         put: |app| app.eye_cells.follow([(Viewer::Local, Some(9001))]),
         there: |app| app.eye_cells.any_in(&[9001]),
-    },
-    Of {
-        what: "a cursor that was up",
-        put: |app| {
-            let tracker = &mut app.session.as_mut().unwrap().scripting.input_mode_tracker;
-            tracker.update(Some(ModeSignal::MouseMotion), 10.0);
-        },
-        there: |app| {
-            let tracker = &app.session.as_ref().unwrap().scripting.input_mode_tracker;
-            tracker.mode() != InputMode::default()
-        },
     },
     Of {
         what: "how its trigger pools fell",

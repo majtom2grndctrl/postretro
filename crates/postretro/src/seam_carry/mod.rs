@@ -1,9 +1,10 @@
 //! What the local player keeps past a swap besides what their seat carries: the
-//! weapons as they were at work, the statuses running on them, and the view of
-//! both. Each entity is another in the next level, so every record of one is
-//! handed to the entity that stands in for it.
+//! weapons as they were at work, the statuses running on them, their movement's
+//! timers, and the view of it all. Each entity is another in the next level, so
+//! every record of one is handed to the entity that stands in for it.
 //! See: context/lib/entity_model.md §7e (What a swap keeps)
 
+mod body;
 mod roster;
 mod view;
 mod voices;
@@ -19,6 +20,8 @@ use postretro_entities::components::inventory::{Inventory, START_SLOT_CAPACITY};
 use postretro_entities::components::statuses::CarriedStatuses;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::{EntityId, EntityRegistry};
+
+use body::CarriedBody;
 
 /// Who stands in for whom past a seam: the local pawn and its weapons.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -70,9 +73,13 @@ struct CarriedWeapon {
 /// frame. Empty for any other crossing.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SwapCarry {
+    /// The local player was dead or down: they stand up anew, with nothing here.
+    player_down: bool,
     pawn: Option<EntityId>,
+    inventory: Option<Inventory>,
     weapons: Vec<CarriedWeapon>,
     statuses: Option<CarriedStatuses>,
+    body: Option<CarriedBody>,
     /// How far the eye went over its last tick, as the next level's axes lie.
     pub(crate) eye_travel: Vec3,
     /// The names of the UI trees the level left registered.
@@ -80,9 +87,12 @@ pub(crate) struct SwapCarry {
 }
 
 impl SwapCarry {
-    /// The local pawn's weapons, whatever each is doing.
+    /// The local pawn's weapons, whatever each is doing, and the switch between them.
     fn take_weapons(&mut self, registry: &EntityRegistry) {
         self.pawn = registry.local_player_pawn();
+        self.inventory = self
+            .pawn
+            .and_then(|pawn| registry.get_component::<Inventory>(pawn).ok().cloned());
         self.weapons = self.pawn.map_or_else(Vec::new, |pawn| {
             weapons_of(registry, pawn)
                 .filter_map(|(start_slot, entity)| {
@@ -109,27 +119,35 @@ impl SwapCarry {
         let (Some(left), Some(heir)) = (self.pawn, registry.local_player_pawn()) else {
             return Heirs::default();
         };
-        let mut heirs = vec![(left, heir)];
         let fresh: Vec<_> = weapons_of(registry, heir).collect();
-        for (start_slot, entity) in fresh {
-            let Ok(fresh) = registry.get_component::<WeaponComponent>(entity) else {
-                continue;
-            };
+        let stands_in = fresh.iter().filter_map(|&(start_slot, entity)| {
+            let fresh = registry.get_component::<WeaponComponent>(entity).ok()?;
             let carried = self.weapons.iter().find(|carried| {
                 carried.start_slot == start_slot
                     && carried.weapon.descriptor_identity == fresh.descriptor_identity
             });
-            let Some(carried) = carried else {
-                continue;
-            };
-            let weapon = carried.weapon.carried_by(heir, fresh);
-            heirs.push((carried.entity, entity));
-            let _ = registry.set_component(entity, weapon);
+            Some((carried?, entity))
+        });
+        let stands_in: Vec<_> = stands_in.collect();
+        let pairs = stands_in.iter().map(|&(left, heir)| (left.entity, heir));
+        let heirs = Heirs(std::iter::once((left, heir)).chain(pairs).collect());
+
+        let inventory = registry.get_component::<Inventory>(heir).ok().cloned();
+        let mut lowering_on = false;
+        if let (Some(left), Some(mut arrived)) = (&self.inventory, inventory) {
+            lowering_on = arrived.go_on_switching(left, |weapon| heirs.of(weapon));
+            let _ = registry.set_component(heir, arrived);
+        }
+        for (carried, entity) in stands_in {
+            if let Ok(fresh) = registry.get_component::<WeaponComponent>(entity) {
+                let weapon = carried.weapon.carried_by(heir, fresh, lowering_on);
+                let _ = registry.set_component(entity, weapon);
+            }
         }
         if let Some(statuses) = &self.statuses {
             registry.inherit_statuses(heir, statuses);
         }
-        Heirs(heirs)
+        heirs
     }
 }
 

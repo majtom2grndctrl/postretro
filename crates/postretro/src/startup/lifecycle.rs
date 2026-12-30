@@ -154,6 +154,9 @@ mod lifecycle_swap_edge_tests;
 #[path = "lifecycle_swap_ends_tests.rs"]
 mod lifecycle_swap_ends_tests;
 #[cfg(test)]
+#[path = "lifecycle_swap_keep_fixtures.rs"]
+mod lifecycle_swap_keep_fixtures;
+#[cfg(test)]
 #[path = "lifecycle_swap_keep_tests.rs"]
 mod lifecycle_swap_keep_tests;
 #[cfg(test)]
@@ -162,6 +165,9 @@ mod lifecycle_swap_keep_tests;
 mod lifecycle_swap_record_tests;
 #[path = "lifecycle_swap_report.rs"]
 mod lifecycle_swap_report;
+#[cfg(test)]
+#[path = "lifecycle_swap_restart_tests.rs"]
+mod lifecycle_swap_restart_tests;
 #[cfg(test)]
 #[path = "lifecycle_swap_test_fixtures.rs"]
 mod lifecycle_swap_test_fixtures;

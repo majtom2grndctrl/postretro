@@ -340,9 +340,7 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
     // them.
     app("carried_player", None, World, Frame, |app, state| {
         if state.installed.entry == LevelEntry::SeamSwap {
-            let carry = app.hand_over_swap_carry();
-            state.installed.eye_travel = carry.eye_travel;
-            state.installed.left_trees = carry.level_trees;
+            state.installed.carried = app.hand_over_swap_carry();
         }
     }),
     world_units(
@@ -485,9 +483,11 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         let start = state.installed.first_spawn;
         state.installed.first_spawn = app.install_level_seams(start);
         // One who takes a start goes on from no seam.
-        if state.installed.first_spawn == start {
-            state.installed.eye_travel = Vec3::ZERO;
+        let at_seam = state.installed.first_spawn != start;
+        if !at_seam {
+            state.installed.carried.eye_travel = Vec3::ZERO;
         }
+        app.hand_over_body(&state.installed.carried, at_seam);
     }),
     app("spawn_pose_hints", None, World, Arming, |app, _| {
         app.send_install_spawn_pose_hints();
@@ -500,7 +500,7 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         |app, state| {
             app.install_level_camera_pose(state.installed.first_spawn);
             app.check_presented_pose(state.hold.as_ref().and_then(|hold| hold.pose));
-            app.keep_eye_travelling(state.installed.eye_travel);
+            app.keep_eye_travelling(state.installed.carried.eye_travel);
         },
     ),
     app(

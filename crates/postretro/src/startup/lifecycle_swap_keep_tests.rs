@@ -4,160 +4,24 @@
 
 use std::collections::BTreeMap;
 
-use postretro_entities::components::health::HealthComponent;
-use postretro_entities::components::inventory::Inventory;
+use postretro_entities::SlotValue;
 use postretro_entities::components::statuses::StatusApplier;
-use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
-use postretro_entities::data_descriptors::InventoryDescriptor;
-use postretro_entities::{EntityId, SlotValue};
 use postretro_foundation::defense::DefenseVocabulary;
 use postretro_foundation::status::parse_statuses;
-use postretro_foundation::{BobParams, QuickMeleeChoice, SwayParams, TiltParams, ViewFeelParams};
 use postretro_test_log_capture::LogCapture;
 use postretro_ui::modal_stack::ScopeTier;
 use serde_json::json;
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
-use super::lifecycle_commit_run_fixtures::data_script;
 use super::lifecycle_hold_test_fixtures::*;
+use super::lifecycle_swap_keep_fixtures::*;
 use super::lifecycle_swap_test_fixtures::*;
-use super::lifecycle_test_fixtures::{descriptor, script_ctx};
+use super::lifecycle_test_fixtures::script_ctx;
 use super::seam_test_fixtures::*;
 use super::*;
 use crate::input::PhysicalInput;
-
-const RIFLE: &str = "keep_rifle";
-const BLASTER: &str = "keep_blaster";
-const CELLS: &str = "keep_cells";
-const KNIFE: &str = "keep_knife";
-
-/// How the players enter the level past the door.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum By {
-    Swap,
-    LoadingScreen,
-}
-
-const EACH: [By; 2] = [By::Swap, By::LoadingScreen];
-
-fn beyond() -> postretro_level_loader::LevelWorld {
-    crowd_past_the_door(&data_script(json!([])), |_| {})
-}
-
-/// The host goes through the door, with no tick on the first frame past it.
-fn cross(hold: Hold, by: By) -> Hold {
-    match by {
-        By::Swap => {
-            let mut hold = hold.with_beyond(beyond());
-            hold.swap(0);
-            hold
-        }
-        By::LoadingScreen => behind_a_loading_screen(hold),
-    }
-}
-
-fn behind_a_loading_screen(mut hold: Hold) -> Hold {
-    let host = local_pawn(&hold.app);
-    place(&hold.app, host, INSIDE, 0.3, Vec3::new(2.0, 0.0, -1.0));
-    hold.app.unload_level_crossing(Some(DOOR));
-    install(&mut hold.app, DESTINATION, beyond());
-    hold.play(0);
-    hold
-}
-
-/// A player with a rifle, a gun that heats, one that charges, and a knife.
-fn arm(app: &App) {
-    let gun = |resource: serde_json::Value| {
-        json!({
-            "damage": 5.0, "range": 100.0, "resolution": "hitscan",
-            "primary": { "trigger": "press", "recoveryMs": 400.0, "steps": [{ "kind": "shot" }] },
-            "resource": resource,
-        })
-    };
-    let weapons = [
-        (
-            RIFLE,
-            gun(
-                json!({ "kind": "ammo", "type": "rounds", "magazine": 8, "reserve": 40,
-                "reloadMs": 500 }),
-            ),
-        ),
-        (
-            BLASTER,
-            gun(
-                json!({ "kind": "heat", "heatPerShot": 10.0, "overheatAt": 100.0,
-                "coolPerSecond": 20.0 }),
-            ),
-        ),
-        (
-            CELLS,
-            gun(
-                json!({ "kind": "cell", "capacity": 40.0, "costPerShot": 4.0,
-                "regenPerSecond": 8.0 }),
-            ),
-        ),
-        (
-            KNIFE,
-            crate::frame_loop::tapped_triggers_tests::charged_blade(),
-        ),
-    ];
-    let ctx = script_ctx(app);
-    let mut data = ctx.data_registry.borrow_mut();
-    for player in &mut data.entities {
-        if player.movement.is_some() {
-            player.inventory = Some(InventoryDescriptor {
-                quick_melee: QuickMeleeChoice::Weapon(KNIFE.to_string()),
-                loadout: [RIFLE, BLASTER, CELLS].map(str::to_string).to_vec(),
-            });
-        }
-    }
-    for (name, weapon) in weapons {
-        let mut entity = descriptor(name);
-        entity.weapon = Some(serde_json::from_value(weapon).unwrap());
-        data.entities.push(entity);
-    }
-}
-
-fn inventory(app: &App) -> Inventory {
-    let ctx = script_ctx(app);
-    let registry = ctx.registry.borrow();
-    let inventory = registry.get_component::<Inventory>(local_pawn(app));
-    inventory.unwrap().clone()
-}
-
-fn component(app: &App, weapon: EntityId) -> WeaponComponent {
-    let ctx = script_ctx(app);
-    let registry = ctx.registry.borrow();
-    let weapon = registry.get_component::<WeaponComponent>(weapon);
-    weapon.unwrap().clone()
-}
-
-/// The weapon in the hand, or the slot, `slot`.
-fn held(app: &App, slot: usize) -> WeaponComponent {
-    component(app, inventory(app).wieldables[slot].expect("a weapon"))
-}
-
-fn edit_held(app: &App, slot: usize, edit: impl FnOnce(&mut WeaponComponent)) {
-    let mut weapon = held(app, slot);
-    edit(&mut weapon);
-    let ctx = script_ctx(app);
-    let entity = inventory(app).wieldables[slot].unwrap();
-    ctx.registry
-        .borrow_mut()
-        .set_component(entity, weapon)
-        .unwrap();
-}
-
-fn press(hold: &mut Hold, input: PhysicalInput, down: bool) {
-    let system = &mut hold.app.session.as_mut().unwrap().input_system;
-    match input {
-        PhysicalInput::Key(key) => system.handle_keyboard_event(key, down),
-        PhysicalInput::MouseButton(button) => system.handle_mouse_button(button, down),
-        _ => panic!("a key or a mouse button"),
-    }
-}
 
 // The reload takes its own time from first to last, the seam in the middle of it.
 #[test]
@@ -227,31 +91,6 @@ fn heat_a_cell_and_recovery_stand_where_they_stood_past_a_swap_alone() {
                 assert_eq!(arrived[2].cell.unwrap().charge, 40.0);
             }
         }
-    }
-}
-
-// A switch is the inventory's, which arrives with none: what is in the hand is up.
-#[test]
-fn a_weapon_switch_ends_with_the_level_either_way() {
-    for by in EACH {
-        let hold = Hold::in_source(ModSet::default(), arm);
-        edit_held(&hold.app, 0, |rifle| {
-            rifle.state = WieldableState::Lowering;
-            (rifle.state_total_ms, rifle.state_remaining_ms) = (400, 200);
-        });
-        let ctx = script_ctx(&hold.app);
-        let mut switching = inventory(&hold.app);
-        switching.begin_switch(1, 200);
-        let pawn = local_pawn(&hold.app);
-        ctx.registry
-            .borrow_mut()
-            .set_component(pawn, switching)
-            .unwrap();
-
-        let hold = cross(hold, by);
-        let arrived = inventory(&hold.app);
-        assert_eq!((arrived.active_slot, arrived.switch_target), (0, None));
-        assert_eq!(held(&hold.app, 0).state, WieldableState::Idle, "{by:?}");
     }
 }
 
@@ -373,25 +212,6 @@ fn a_weapons_clips_and_glow_go_on_past_a_swap_alone() {
     }
 }
 
-fn health(app: &App) -> f32 {
-    let ctx = script_ctx(app);
-    let registry = ctx.registry.borrow();
-    let health = registry.get_component::<HealthComponent>(local_pawn(app));
-    health.unwrap().current
-}
-
-fn set_health(app: &App, current: f32) {
-    let ctx = script_ctx(app);
-    let mut registry = ctx.registry.borrow_mut();
-    let pawn = registry.local_player_pawn().unwrap();
-    let mut health = registry
-        .get_component::<HealthComponent>(pawn)
-        .unwrap()
-        .clone();
-    health.current = current;
-    registry.set_component(pawn, health).unwrap();
-}
-
 // The burn ticks on the beat it began on, and ends when it would have.
 #[test]
 fn a_burn_goes_on_past_a_swap_alone_and_health_crosses_both_ways() {
@@ -444,47 +264,6 @@ fn a_burn_goes_on_past_a_swap_alone_and_health_crosses_both_ways() {
         assert_eq!(watch(&mut hold), expected, "{by:?}");
     }
 }
-
-fn swaying(app: &App) {
-    let ctx = script_ctx(app);
-    let mut data = ctx.data_registry.borrow_mut();
-    for player in &mut data.entities {
-        if let Some(movement) = player.movement.as_mut() {
-            movement.view_feel = Some(ViewFeelParams {
-                bob: Some(BobParams {
-                    vertical_frequency: 1.0,
-                    lateral_frequency: 0.5,
-                    vertical_amplitude: 0.05,
-                    lateral_amplitude: 0.05,
-                    speed_threshold: 0.1,
-                    grounded_only: false,
-                }),
-                tilt: Some(TiltParams {
-                    max_angle: 8.0,
-                    speed_reference: 2.0,
-                    tension: 4.0,
-                    grounded_only: false,
-                }),
-                sway: Some(SwayParams {
-                    amplitude: 1.0,
-                    frequency: 0.7,
-                    speed_scale: 0.5,
-                    grounded_only: false,
-                }),
-                impulse: None,
-                pose: None,
-            });
-        }
-    }
-}
-
-fn slot(app: &App, name: &str) -> Option<SlotValue> {
-    let ctx = script_ctx(app);
-    let slots = ctx.slot_table.borrow();
-    slots.get(name).expect("a slot").value.clone()
-}
-
-const EFFECTS: [&str; 3] = ["screen.flash", "screen.vignette", "screen.shake"];
 
 // One frame past the seam the view is where it would be had the player stayed.
 #[test]
@@ -660,23 +439,6 @@ fn the_roster_never_empties_on_a_swap() {
 }
 
 const OTHER_TREES: &str = "UI trees are not those";
-
-/// Register `name` at `tier`, as a manifest does.
-fn show(app: &mut App, name: &str, tier: ScopeTier) {
-    let tree = serde_json::from_value(json!({
-        "anchor": "topLeft", "offset": [0.0, 0.0],
-        "root": { "kind": "text", "content": name, "fontSize": 12.0, "color": [1.0, 1.0, 1.0, 1.0] },
-    }))
-    .unwrap();
-    let stack = &mut app.session.as_mut().unwrap().modal_stack;
-    let tree = postretro_scripting_core::data_descriptors::RegisteredUiTree {
-        name: name.into(),
-        tree,
-        always_on: false,
-        hide_below: false,
-    };
-    stack.register_script_trees([tree], tier);
-}
 
 fn trees(app: &App, tier: ScopeTier) -> Vec<String> {
     let stack = &app.session.as_ref().unwrap().modal_stack;

@@ -126,11 +126,17 @@ starts. Put anything that changes before the seam, not in it.
 Crossing with no loading screen, a player should not notice that anything
 started over. These go on as if the map had not changed:
 
-- a reload, a charge, a combo or a swing under way, weapon heat, a recharging
-  cell, and the wait before the next shot
+- a reload, a charge, a combo, a swing or a weapon switch under way, weapon heat,
+  a recharging cell, and the wait before the next shot
+- the wait before the next dash, the dashes and jumps left in the air, and a swim
+  or a vault under way
 - burns, poisons and other statuses, with the time they had left
+- the wait before a shield recharges
 - the sway, bob and tilt of the view, and any flash, vignette or shake
-- your mod's HUD and menus, their animations, and the presentation cells they use
+- the tint and muffled sound of a view under water, where both maps have water
+  there; with water on one side only, they fade from where they stood
+- your mod's HUD and menus, their animations, and the presentation cells they
+  use; an open menu keeps its cursor and goes on holding input
 - your mod's own reactions, crossings and player events: a condition that was
   already met does not fire again
 - sounds from the player, and sounds inside the seam; others fade out
@@ -138,13 +144,18 @@ started over. These go on as if the map had not changed:
 
 These end with the map, as at any level change:
 
-- UI trees registered by the map's own script (`setupLevel`). Register a HUD that
-  should stay up from your mod's script. The log warns when the next map's trees
-  differ from this one's.
+- UI trees registered by the map's own script (`setupLevel`), and an open menu's
+  hold on input with them. Register a HUD that should stay up from your mod's
+  script. The log warns when the next map's trees differ from this one's.
 - every `wait` that has not finished, your mod's included, with a warning
-- a weapon switch under way: the weapon in hand at that moment stays, up at
-  once, so a player still putting the old one away has to switch again
+- a vault onto a moving platform, which stays behind
 - particles, dropped items, and everything else the map placed
+
+A player who is dead or down in the seam crosses with the party. They stand up
+alive on the other side, as at any level change: in the life state their class
+starts in, with full health if they had none left. Nothing they were in the
+middle of comes with them: no statuses, no reload or swing, no flash or vignette.
+That goes for any life state but the starting one. There is no spectator mode.
 
 When the players cross behind a loading screen, at a classic seam, as a guest,
 or because the wait gave up, only gear, ammo and health come along. Reloads,
@@ -386,15 +397,17 @@ shape, is read before the map unloads: where they stand relative to the
 landmark, which way they look, and every part of their motion, dash and slide
 included. In the next map each of them arrives at the same place relative to
 that map's seam, turned by the landmark difference, looking the same way
-relative to it and moving the same way. A dash or slide continues; a vault in
-progress ends. Looking up or down carries over unchanged.
+relative to it and moving the same way. A dash or slide continues. A vault in
+progress ends, unless the crossing had no loading screen. Looking up or down
+carries over unchanged.
 
 - **Who arrives at the seam.** Only players inside the seam when the map
   unloads. One who triggered it and stepped back out before the load began
   arrives at a player start.
 - **Gear and health.** As for any level change: the seam changes where a player
-  arrives, never what they carry or their health. A downed player inside the
-  seam crosses too. What they were in the middle of depends on the seam: see
+  arrives, never what they carry or their health. A dead or downed player inside
+  the seam crosses too, and stands up alive on the other side. What players were
+  in the middle of depends on the seam: see
   [What a seamless seam keeps](#what-a-seamless-seam-keeps).
 - **Blocked arrivals.** If a player's arrival would put them inside a wall, a
   [`blocking_volume`](level_design.md#invisible-walls-blocking-volumes) that

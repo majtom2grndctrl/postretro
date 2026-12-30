@@ -11,6 +11,7 @@ pub const WIELDABLE_SLOT_CAPACITY: usize = 10;
 /// select. Nothing that walks `wieldables` ever meets it.
 pub const QUICK_MELEE_SLOT: usize = WIELDABLE_SLOT_CAPACITY;
 
+mod carry;
 mod quick_melee;
 pub use quick_melee::{HandQuickMelee, QuickStartSlots, START_SLOT_CAPACITY};
 

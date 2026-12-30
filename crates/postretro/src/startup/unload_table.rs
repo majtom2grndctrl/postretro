@@ -47,6 +47,9 @@ enum When {
 enum OnSwap {
     /// It goes on. The step does what that takes in place of the clear.
     Keep(Step),
+    /// It goes on with a player on their feet. One who is dead or down stands up in
+    /// the next level as at any level change, so there it is cleared.
+    KeepAlive(Step),
     /// Cleared, as a rule of its own says.
     Drop,
     /// Cleared, since no rule names it: a swap follows a classic crossing.
@@ -80,6 +83,10 @@ impl Row {
 
 const fn keep(item: &'static str, clear: Step, instead: Step) -> Row {
     Row::new(item, clear, OnSwap::Keep(instead))
+}
+
+const fn keep_alive(item: &'static str, clear: Step, instead: Step) -> Row {
+    Row::new(item, clear, OnSwap::KeepAlive(instead))
 }
 
 const fn dropped(item: &'static str, clear: Step) -> Row {
@@ -158,10 +165,16 @@ const UNLOAD: &[Row] = &[
     ),
     // For a frame that draws the next level before a tick of it ran. The camera's
     // row takes both ticks.
-    keep(
+    keep_alive(
         "the eye's travel between ticks",
         with_another_row,
         |app, leaving| app.put_eye_travel_by(leaving.seam.unwrap_or_default()),
+    ),
+    // While its seams still stand, for a vault to be mapped through.
+    keep_alive(
+        "a player's movement timers",
+        with_another_row,
+        |app, leaving| app.put_body_by(leaving.seam.unwrap_or_default()),
     ),
     classic("the level's sounds", |app, _| {
         in_session(app, |session| {
@@ -234,7 +247,7 @@ const UNLOAD: &[Row] = &[
         presentation.impact_particle_requests.clear();
     })
     .at(UnloadOrSuspend),
-    keep(
+    keep_alive(
         "a player's weapons at work",
         |app, _| {
             in_session(app, |session| {
@@ -247,7 +260,7 @@ const UNLOAD: &[Row] = &[
     )
     .at(UnloadOrSuspend),
     // They go with every other entity.
-    keep("a player's statuses", with_another_row, |app, _| {
+    keep_alive("a player's statuses", with_another_row, |app, _| {
         app.put_statuses_by();
     }),
     classic("script command diagnostics", |app, _| {
@@ -297,7 +310,7 @@ const UNLOAD: &[Row] = &[
     })
     .at(UnloadOrSuspend),
     // Held buttons, and the selection's cursor, dwell and last slot.
-    keep(
+    keep_alive(
         "held gameplay input",
         |app, _| {
             in_session(app, |session| {
@@ -324,13 +337,13 @@ const UNLOAD: &[Row] = &[
     // The next install restarts the animation clock, which would leave their
     // start times in the future. A swap's does not, and its first player takes
     // over the glows of the one before.
-    keep(
+    keep_alive(
         "model glows",
         |app, _| app.presentation.model_glow.clear(),
         left_alone,
     )
     .at(UnloadOrSuspend),
-    keep(
+    keep_alive(
         "the local player's weapon clips",
         |app, _| app.presentation.weapon_actions.clear_level(),
         left_alone,
@@ -400,12 +413,18 @@ const UNLOAD: &[Row] = &[
     })
     .at(UnloadOrSuspend),
     classic("the NPC scheduler", |app, _| app.npc_scheduler = None),
-    // Nothing may resolve against its fluids, nor drift, tint or muffle by them.
+    // Nothing may resolve against its fluids, nor drift by them.
     classic("environment volumes and their fluids", |app, _| {
         app.environment_volumes = postretro_collision::EnvironmentVolumes::empty();
         app.fluid_surface_drift.clear();
-        app.clear_fluid_eye_presentation();
     }),
+    // The next level's fluids say where they go from here. A suspend clears them
+    // too, by itself.
+    keep(
+        "the tint and muffling of an eye under a fluid",
+        |app, _| app.clear_fluid_eye_presentation(),
+        |app, _| app.presentation.fluid_eye.pass_seam(),
+    ),
     // Their entities go below, and a stale id must never be targeted again.
     #[cfg(feature = "dev-tools")]
     classic("the debug chase agent and outlines", |app, _| {
@@ -557,7 +576,7 @@ const UNLOAD: &[Row] = &[
         left_alone,
     ),
     // Tilt, bob, sway and the poses easing in and out.
-    keep(
+    keep_alive(
         "the view's motion",
         |app, _| {
             app.view_feel_state = Default::default();
@@ -567,7 +586,7 @@ const UNLOAD: &[Row] = &[
         left_alone,
     )
     .at(Install),
-    keep(
+    keep_alive(
         "the first-person weapon's motion",
         |app, _| app.presentation.viewmodel_motion = Default::default(),
         left_alone,
@@ -578,7 +597,7 @@ const UNLOAD: &[Row] = &[
         app.life_state_eye = Default::default();
     })
     .at(Install),
-    keep(
+    keep_alive(
         "a flash, a vignette or a shake",
         |app, _| {
             in_session(app, |session| {
@@ -590,9 +609,12 @@ const UNLOAD: &[Row] = &[
         left_alone,
     )
     .at(Install),
-    classic("a change of input mode under way", |app, _| {
-        in_session(app, |session| session.scripting.input_mode_tracker.reset());
-    })
+    // Whether the pointer shows over a menu. A menu of the mod's stays up.
+    keep(
+        "the input mode, and a change of it under way",
+        |app, _| in_session(app, |session| session.scripting.input_mode_tracker.reset()),
+        left_alone,
+    )
     .at(Install),
 ];
 
@@ -617,9 +639,11 @@ impl App {
     }
 
     fn run_unload_rows(&mut self, leaving: &mut Leaving<'_>, due: impl Fn(When) -> bool) {
+        let up = !self.swaps_with_player_down();
         for row in UNLOAD.iter().filter(|row| due(row.when)) {
             let step = match (&row.on_swap, leaving.next) {
                 (OnSwap::Keep(instead), LevelEntry::SeamSwap) => instead,
+                (OnSwap::KeepAlive(instead), LevelEntry::SeamSwap) if up => instead,
                 _ => &row.clear,
             };
             step(self, leaving);

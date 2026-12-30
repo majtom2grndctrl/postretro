@@ -23,7 +23,7 @@ pub(super) fn run_level_data_script(
         None => read_level_script(handles, state.entry),
     };
     if state.entry == LevelEntry::SeamSwap {
-        warn_of_other_trees(handles, &state.left_trees);
+        warn_of_other_trees(handles, &state.carried.level_trees);
     }
 }
 

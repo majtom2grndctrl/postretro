@@ -149,7 +149,9 @@ impl App {
             "[Loader] seam `{seam}` crossing: {} seat(s) arrive landmark-relative",
             crossing.arrivals.len()
         );
+        drop(registry);
         self.seam_crossing = Some(crossing);
+        self.note_player_down();
     }
 
     /// A seam load that ends without committing, suspend, and a superseding

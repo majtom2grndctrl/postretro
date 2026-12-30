@@ -68,7 +68,7 @@ fn every_row_a_swap_keeps_says_what_a_loading_screen_clears() {
     let rows = &table[table.find("const UNLOAD").unwrap()..table.find("\nimpl App").unwrap()];
     let kept = UNLOAD
         .iter()
-        .filter(|row| matches!(row.on_swap, OnSwap::Keep(_)));
+        .filter(|row| matches!(row.on_swap, OnSwap::Keep(_) | OnSwap::KeepAlive(_)));
     for row in kept {
         let after = rows.split(&format!("\"{}\"", row.item)).nth(1).unwrap();
         let clear = after.trim_start_matches(',').trim_start();

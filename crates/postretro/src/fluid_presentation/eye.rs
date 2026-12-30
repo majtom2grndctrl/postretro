@@ -49,9 +49,18 @@ impl FluidLook {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct EyeFluidTrigger {
     active: Option<usize>,
+    /// The eye was in a fluid of the level left through a seam, and has not been
+    /// looked for in the volumes of this one yet.
+    crossed_in_fluid: bool,
 }
 
 impl EyeFluidTrigger {
+    /// The volumes are another level's from here on. An eye in a fluid still counts
+    /// as in one until the next [`Self::step`] says which.
+    fn pass_seam(&mut self) {
+        self.crossed_in_fluid |= self.active.take().is_some();
+    }
+
     /// Advance to `eye`, where `fluid_at_eye` reported `hit`, and return the
     /// volume the eye is in.
     ///
@@ -71,6 +80,9 @@ impl EyeFluidTrigger {
         hit: Option<EyeFluid>,
         margin: f32,
     ) -> Option<usize> {
+        if std::mem::take(&mut self.crossed_in_fluid) {
+            self.active = volume_about(view, eye, hit);
+        }
         if let Some(volume) = self.active
             && eye_has_left(view, volume, eye, margin)
         {
@@ -103,6 +115,17 @@ impl EyeFluidTrigger {
     }
 }
 
+/// The fluid volume the eye is in, or else the one it is least far outside of.
+fn volume_about(view: EnvironmentView<'_>, eye: Vec3, hit: Option<EyeFluid>) -> Option<usize> {
+    let depth = |volume| Some((volume, fluid_volume_plane_depth(view, volume, eye)?));
+    hit.map(|hit| hit.volume).or_else(|| {
+        (0..view.volumes.len())
+            .filter_map(depth)
+            .max_by(|(_, a), (_, b)| a.total_cmp(b))
+            .map(|(volume, _)| volume)
+    })
+}
+
 /// Whether the eye is `margin` outside the fluid of `volume` (or that volume no
 /// longer sets a fluid, or no brush of it is within the eye reach).
 fn eye_has_left(view: EnvironmentView<'_>, volume: usize, eye: Vec3, margin: f32) -> bool {
@@ -127,6 +150,12 @@ pub(crate) struct FluidEye {
 }
 
 impl FluidEye {
+    /// Past a seam the look and ramp stand as they were, and the next update
+    /// reads the volumes of the level entered.
+    pub(crate) fn pass_seam(&mut self) {
+        self.trigger.pass_seam();
+    }
+
     /// Advance one presented frame of `dt` seconds with the eye at `eye`.
     /// `look_of` reads the local presentation of the volume the eye is in;
     /// `None` (a fluid this machine does not declare) presents nothing, so the

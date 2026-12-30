@@ -24,6 +24,7 @@ Read and run at c561de2f, debug build of `postretro-cli`, on maps made for the p
 | 7 Both add a file | Two branches add one file of the same name, with a driver | Git runs the driver on an empty base; the index holds no stage 1. The tool reads an empty file as no map, exit 2 | Git's contract |
 | 7 Merged twice | Two branches each merge the other and settle one conflict differently, then merge. The driver refuses by leaving `ours` | Exit 0, one side's value, no conflict. With `merge.<driver>.recursive binary` it conflicts | Git makes the base by running the driver on the older commits, and takes the file a refusal left |
 | 8 After a merge | `set` one key of a light, then add another key to it as a merge would | The next read says the write is missing or reverted | A record compares an entity by all its keys |
+| 4 `extract` | An instance turned by 90 holds 177.3; `extract --overwrite` | 87 in the prefab file, 177 in the map | `edit::facing::turned` rounds there too |
 | 8 Warning | Revert the file, read twice | Warns each time | By decision, `done/E26--map-cli-entity-edits` |
 
 Classes declaring no facing key: `light`, `light_dynamic`, `ai_attack_pool`, `kinematic_waypoint`, `map_note`, `fog_lamp`, `fog_tube`. A light with none is already left alone.
@@ -50,6 +51,15 @@ Works today. The game project's script and one written here both read a region w
 
 `clone --count` keeps a recipe short: 1,040 slabs took 27 lines and 0.5 s in a debug build. One `brush box` a slab grows faster than the slabs do: 0.3 s for 250, 0.8 s for 500, 2.0 s for 1,000. The game project's 2,081 lines took about 10 s.
 
+What the trial had to find out, for the guide:
+
+- `remove members:` refuses on a missing or empty group, so the script asks `find` first and leaves the line out.
+- Slabs laid on the world grid, not from the space's corner, keep their place when it is resized.
+- `find` with `not:members:<name>` lists what stands in the way without the slabs.
+- An L-shaped region measures as its outer box. A region is resized by pushing the brush that `show` names. A locked one refuses the paving.
+
+A new face takes the scale most of the map's faces of its texture hold, and `clone` carries the first slab's texture along. With a 128-pixel texture and slabs 52 units apart, a scale edit outside the group, or a row begun one slab lower, changed the texture of every old slab. With `face set members:paving scale=1 offset=0 --all` as the last line neither changed any, in Valve and in Standard. In Valve, `scale=1` alone cured neither.
+
 An author's edit inside the group goes at the next run, and the report lists it, unmarked. The last recipe run on a copy tells: `diff` of map and copy finds nothing with the layout untouched, or in another spelling, and lists the edit after a slab is retextured or removed or a light added inside. `--dry-run` does not tell, since it lists an untouched slab as removed and added. Not tried on a map TrenchBroom itself has saved.
 
 ## Rivals
@@ -69,6 +79,8 @@ extract maps/a.map 'group#12' --adopt                       # chosen
 extract maps/a.map 'group#12' --name gate --pivot 32,8,0    # allowed at last, but a wrong pivot shifts every instance
 adopt gate maps/                                            # one verb for all: picks the model instance itself
 ```
+
+**Merging inside a named group.** A plain group both sides changed could conflict whole, as an edited instance does. It is simpler, and refuses two branches that each add a lamp to one room.
 
 **Finding the entity.** Class and order, the report's first idea, needs no frame but fails where an instance lists its classes in another order. Class and place needs the instance's frame, which a rebuild has.
 

@@ -451,7 +451,7 @@ fn runtime_registered_font_is_usable_by_a_text_widget_font_token() {
     assert!(font_system.register_mod_family(
         &fonts_dir,
         "Terminal",
-        &FontFamilyFiles::single("JetBrainsMono-Variable.ttf"),
+        &FontFamilyFiles::single("SpaceGrotesk-Variable.ttf"),
     ));
 
     let theme = UiTheme::engine_default().with_override(&ThemeDescriptor {

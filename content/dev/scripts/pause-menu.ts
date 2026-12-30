@@ -16,8 +16,8 @@ const pauseTheme = defineTheme({
     },
   },
   font: {
-    primary: "JetBrains Mono",
-    mono: "JetBrains Mono",
+    primary: "Space Grotesk",
+    mono: "Space Grotesk",
   },
   fontWeight: {
     strong: 700,

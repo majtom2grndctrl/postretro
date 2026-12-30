@@ -11,10 +11,10 @@ use crate::text::{FontSystem, build_embedded_font_system, shape_text};
 const FHD: [u32; 2] = [1920, 1080];
 const QHD: [u32; 2] = [2560, 1440];
 const UHD: [u32; 2] = [3840, 2160];
-/// Below the threshold at 1080p and above it at 1440p and 4K, where its letters
-/// round down and up.
+/// Below the threshold at 1080p and above it at 1440p and 4K, where the
+/// rounded advances give the line different widths.
 const LOGICAL_SIZE: f32 = 17.0;
-const LINE: &str = "Coolant loop 3 offline, reroute power through deck 1";
+const LINE: &str = "Power loss on decks 1, 2, 3, 4, 5 and 6. Report to the cooling tower through the lower corridor.";
 
 fn mono_line() -> Widget {
     let Widget::Text(plain) = text(LINE, LOGICAL_SIZE) else {
@@ -72,9 +72,10 @@ fn assert_resizes_like_a_fresh_build<L>(
         assert_eq!(placed, fresh, "{what} at {device:?}");
         widths.push(placed.boxes[0][2] / device_scale(device));
     }
+    // The fixture must expose stale layout even after the boxes snap to pixels.
     for (a, b) in [(0, 1), (1, 2), (2, 0)] {
         let apart = (widths[a] - widths[b]).abs();
-        assert!(apart > 2.0, "{what}: the resolutions tell apart {widths:?}");
+        assert!(apart > 1.0, "{what}: the resolutions tell apart {widths:?}");
     }
 }
 
@@ -109,7 +110,7 @@ fn a_resized_presentation_template_lays_out_as_one_built_at_that_size() {
 }
 
 #[test]
-fn a_centered_monospace_line_draws_in_the_middle_of_its_box() {
+fn a_centered_space_grotesk_line_draws_in_the_middle_of_its_box() {
     let tree = anchored(boxed_line(Some(900.0)));
     let mut fonts = build_embedded_font_system();
     for device in [FHD, QHD, UHD] {

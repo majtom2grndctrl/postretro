@@ -1069,7 +1069,7 @@ mod tests {
             import { Text, defineTheme, getDesignTokens } from "postretro/ui";
             const theme = defineTheme({
                 color: { ok: [0.0, 1.0, 0.0, 1.0] },
-                font: { primary: "JetBrains Mono" },
+                font: { primary: "Space Grotesk" },
             });
             const tokens = getDesignTokens(theme);
             const label = Text({

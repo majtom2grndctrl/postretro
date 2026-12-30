@@ -34,10 +34,10 @@ export const hudTheme = defineTheme({
   },
   font: {
     hud: {
-      status: "JetBrains Mono",
+      status: "Space Grotesk",
     },
-    primary: "JetBrains Mono",
-    mono: "JetBrains Mono",
+    primary: "Space Grotesk",
+    mono: "Space Grotesk",
   },
   fontWeight: {
     strong: 700,

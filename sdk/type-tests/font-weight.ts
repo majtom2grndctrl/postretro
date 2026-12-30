@@ -3,7 +3,7 @@ import type { FontFiles, ModManifest } from "postretro";
 import { Text, defineTheme, getDesignTokens } from "postretro/ui";
 
 const theme = defineTheme({
-  font: { primary: "Inter", mono: "JetBrains Mono", story: "Chronicle" },
+  font: { primary: "Inter", mono: "Space Grotesk", story: "Chronicle" },
   fontWeight: { regular: 400, strong: 700, hud: { value: 600 } },
 });
 const { font, fontWeight } = getDesignTokens(theme);

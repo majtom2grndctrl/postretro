@@ -46,7 +46,7 @@ const fixtureTheme = defineTheme({
     },
   },
   font: {
-    primary: "JetBrains Mono",
+    primary: "Space Grotesk",
   },
 });
 
@@ -105,7 +105,7 @@ const _flashPanel = Panel({
 const _badPanelColor = Panel({ fill: tokens.font.primary });
 
 // @ts-expect-error — font slots reject one-off font family literals.
-const _badFontLiteral = Text({ content: "Bad font", font: "JetBrains Mono" });
+const _badFontLiteral = Text({ content: "Bad font", font: "Space Grotesk" });
 
 // Slider writes require a writable number ref; engine health is readonly.
 // @ts-expect-error — readonly health cannot feed an interactive Slider.

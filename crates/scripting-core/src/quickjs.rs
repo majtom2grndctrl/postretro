@@ -16,6 +16,7 @@ use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
+use postretro_foundation::SCRIPT_STACK_LIMIT_BYTES;
 use rquickjs::{CatchResultExt, CaughtError, Context, Ctx, FromJs, Function, IntoJs, Runtime};
 use serde::{Deserialize, Serialize};
 
@@ -101,6 +102,7 @@ impl QuickJsSubsystem {
             reason: e.to_string(),
         })?;
         runtime.set_memory_limit(cfg.memory_limit_bytes);
+        runtime.set_max_stack_size(SCRIPT_STACK_LIMIT_BYTES);
 
         let archetypes: ArchetypeAccumulator = Rc::new(RefCell::new(Vec::new()));
 

@@ -4,13 +4,15 @@ Plays scripted walks through three pairs of maps, ten times over, and records ev
 
 `airlock.json` fits the airlock maps as they were at `3fe374920`. Later ones have a fight and a button before the airlock, which a walk file cannot play, so run the airlock at that commit.
 
-Two rules (`context/lib/development_guide.md` §6.3): write what you expect before you run, and nothing else runs on the machine meanwhile, builds and other games included. The display must be awake and unlocked, and the engine's window in front.
+Two rules (`context/lib/development_guide.md` §6.3): write what you expect before you run, and nothing else runs on the machine meanwhile, builds and other games included. The display must be awake and unlocked, and the engine's window in front. After a build or a bake, let the disk go quiet first: the log is written to it by the frame thread.
 
 ## Build
 
 1. A clean checkout of the branch. `git apply context/plans/in-progress/E25--seamless-seam/gate/gate-window.patch` lets the window open at 1920x1080 pixels whatever the display's scale. Do not commit it.
 2. `cargo build --release -p postretro-engine --features dev-tools`, and the map compiler: `cargo build --release -p postretro-level-compiler --bin prl-build`.
 3. Bake `airlock-seam-a`, `airlock-seam-b`, `horde-seam-a`, `horde-seam-b`, `oversized-seam-a` and `oversized-seam-b`, one at a time: `target/release/prl-build content/dev/maps/<name>.map --no-tui -o content/dev/maps/<name>.prl`. Bake model textures if a run logs a placeholder (`using p` in the log).
+4. A fresh checkout has no `content/dev/start-script.js`, and the engine exits without it: `cargo build --release -p postretro-script-compiler`, then `target/release/scripts-build --in content/dev/start-script.ts --out content/dev/start-script.js`.
+5. A new `--app-name` profile stops at the first-launch accessibility panel. Close it once by hand, or set `accessibility_panel_shown = true` in that profile's settings.
 
 ## Run
 

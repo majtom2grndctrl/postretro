@@ -197,6 +197,24 @@ A prefab carries a fixture between maps. All of it is TrenchBroom vocabulary, so
 - **`rename-texture` keeps instances in step.** An instance that matched its version takes the version of its renamed content, so a rename turns none into an edit. It refuses to rename in an instance whose prefab keeps the old name, or has a file that does not read, since the next update would undo it.
 - **A skip or refusal over a prefab names the way out too,** as one over a link does (§Edit verbs). Where that command drops an author's edit, the message first names the one that keeps it.
 
+### Existing maps and merging (decided, not yet built)
+
+What the tool owes a project that had maps, prefab instances and branches before it had the tool. Where a rule here differs from one above, the one above describes the tool until this lands.
+
+- **A quarter turn or mirror keeps a facing's fraction.** TrenchBroom rounds it to whole degrees, which loses the author's value: an exception to writing what TrenchBroom recomputes (§Map editing; owner). Off the quarter turns the tool still rounds. TrenchBroom goes on rounding what it turns, so the state test counts such a rounding as no edit. A turn adds a facing key only where the class declares one. A face turned by a multiple of 90 gets exact axes, since noise there parts equal surfaces.
+- **A version the tool did not write marks a project's own instance.** Its values are the project's: it keeps every one the prefab protects, and missing labels or marks alone make it outdated, not edited. One with another look still reads as edited. Under a version the tool wrote, the same gaps are an author's edit.
+- **An update that cannot place a value leaves the link alone,** with `--overwrite` too, and names the label that settles it. It reports every value it drops: a lost door name stays unseen until a level script fails.
+- **`extract --adopt` makes the first prefab file from an instance that already carries its name,** in the frame it stands in, so no other instance shifts. Scripts ask for that name, so a command that meets a missing file offers git, then `--adopt`, never a new name first.
+- **`not:<filter>` leaves out what a filter matches.** A plain name in it that names nothing refuses, since the edit would take what it was to spare.
+- **`accept` ends a lost-write warning without a write.** No read ends one by itself, since the reader may not be who made the change.
+- **A map is merged by content, never as text.** A text merge can give two groups one id, which strands their members. A project commits `*.map -merge`, so git stops where both sides changed a map, and `postretro map merge` finishes. No merge driver: it needs setup in each clone, fails silent without it, and runs before the other side's textures are on disk.
+- **The file on disk is `ours` in a merge.** A conflict is settled in the map with the ordinary verbs, then merged again. While git is stopped the file reads as a sound map, so each command that reads it says that `theirs` is still out.
+- **The base is the version git stored.** Only a merge or squash of branches with several common versions differs: there a change must come out alike against each, or it conflicts, since against one alone an undo reads as no change.
+- **A merge accounts for every change and every pile-up.** Each change is in the result or listed, and so is each pair of things that newly share a place. A conflict refuses and writes nothing. In doubt over which object is which, it refuses; where no rule speaks, it writes and warns.
+- **An equal `_tb_id` proves nothing across branches.** Generators and saves renumber. Sides pair by content and place first; ids in `ours` never change.
+- **An instance merges as one unit:** place, version and each protected value apart, its body whole from one side. Loose objects would leave parts of two versions in one instance.
+- **Locks hold in a merge.** A change by one side inside what the other newly locked refuses, and so does anything the merge itself carries into a locked region. `--prefer` settles neither; `--force-lock` writes and flags both.
+
 ---
 
 ## PNG Texture Pipeline

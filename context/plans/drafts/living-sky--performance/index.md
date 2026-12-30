@@ -2,7 +2,7 @@
 
 Brief · compact · reads: `context/lib/rendering_pipeline.md` §7.3b §10 §12 · `context/lib/resource_management.md` §4.9 · `context/lib/development_guide.md` §1.4 · `context/lib/testing_guide.md` §3 §Resource bounds · `context/plans/in-progress/living-sky-contract.md` §Conventions §Invariants · `context/plans/in-progress/living-sky/ip-check.md` · `research.md` · `ip-check.md` · read at a67e16b75
 
-**Depends on:** `E25--seamless-seam` checkpoint 2 on `main` (owner, 2026-12-26). Its session reports it built, on a branch not yet pushed: `level-format` sizes a level's sky images from the Sky section (`SkyAtlases`) and prices them (`LoadTerm::SkyImages`). This brief adds textures to that price. Confirm both on `main` before building. The leaner sky shader (`research.md`), same picture, lands first, on its own.
+**Depends on:** nothing unbuilt. E25's checkpoint 2 is on `main` (PR #808): `level-format` sizes a level's sky images from the Sky section (`SkyAtlases`) and prices them (`LoadTerm::SkyImages`). This brief adds textures to that price. The leaner sky shader (`research.md`), same picture, is on `main` too (PR #806).
 
 ## Problem
 
@@ -19,7 +19,7 @@ Placement: engine mechanism, in the renderer. No change to script, the Sky secti
 - **A layer whose authored speed is a constant 0, and overhead, stores nothing** and draws from its own image, as now. One whose speed a control can raise from 0 counts as drifting.
 - **Every stored layer fills in full, every frame its sky draws** (owner). Redrawing only what changed, stepped drift for far clouds and staggered cells are rejected: together they could save part of a fill guessed at 0.2 ms, and they lean toward claims `ip-check.md` keeps clear of.
 - **Horizon layers are built and timed first, on both machines.** If fill and sky pass together save under a quarter of the leaner shader's time in the cloud-bank view on either, the build stops for the owner. Overhead layers are stored only if that lowers the sum again, in the same view, on both; horizon layers alone are an acceptable end.
-- **No stored picture of the far layers** (owner). `living-sky-contract.md` proposed one. It softens cells, saves little once cells are stored, and a live patent appears to read on it.
+- **No stored picture of the far layers** (owner). The first plan for this work proposed one. It softens cells, saves little once cells are stored, and a live patent appears to read on it.
 
 **Limits**
 - **One limit caps the cells a level stores, all its skies together.** A layer that does not fit draws as it does today. An image may be 8192 texels a side and sixteen layers may share it, so without a cap a legal sky could ask for a gigabyte.

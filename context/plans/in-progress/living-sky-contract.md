@@ -3,7 +3,7 @@
 Read this first, then your track's rows in `living-sky/index.md` ("the brief"). The brief owns behaviour, names, the wire format and acceptance. This file owns what the brief leaves open, who edits what, and each track's gate. Where the two disagree, stop and report.
 
 ## Goal
-A brush face wearing a sky texture shows a living pixel sky: layers from script and PNGs, baked into the level, moved by controls every player sees. Both strides are built on branch `living-sky`. The first gets its own pull request; the second follows on top.
+A brush face wearing a sky texture shows a living pixel sky: layers from script and PNGs, baked into the level, moved by controls every player sees. The first stride is on `main` (PR #805). The second follows on a branch of its own.
 
 The look: games that looked pixelated in the 90s, with pixels that come alive in ways they could not then. Images are small on purpose. A texel is a visible thing.
 
@@ -122,14 +122,10 @@ On a test map, one view filled by a single face, at 1920×1080, on the GTX 1660 
 - Over 3 in either: stop, and report the per-layer cost and the options.
 - **Result, 2026-12-25:** 1.13 at rest and 1.16 mid-collapse. Without skipping, about 2.2. Re-measured 2026-12-26 on the compiled, drifting sky with its 256-texel bolt images: 1.11 at rest and 1.17 mid-collapse. The 8-texel skip tile stays: it halves the full sky's cost and adds about 0.01 ms to one layer. With both decks tilted 20 degrees the pass is no dearer. Blending the drift under each cell, with `dither`, doubled the pass (2026-12-26, GTX 1660 Super, 1080p, two rounds): 2.24 and 2.25 at rest, 2.36 and 2.34 mid-collapse, 3.6 and 3.8 ms against 1.6. Within the gate, with little left for a heavier sky. A second pair of cloud banks (2026-12-26, eleven layers, same machine, two rounds): 2.46 and 2.43 at rest, 2.53 and 2.52 mid-collapse, 3.9 and 4.0 ms against 1.6. The rooftop's view straight at the new pair took 4.5 ms with it and 4.2 without: start the performance follow-up from that view, which costs more than the gate's own. Later tracks keep `tools/measure_sky.py` running and stay under the gate.
 - **Mac result, 2026-12-26** (Radeon Pro 5300M, Metal System Trace, median of two runs, commit 8e1e1fa97): at 3840×2160, 1.53 at rest and 1.59 mid-collapse, 25.9 and 26.8 ms against 16.9. At 1920×1080, 1.93 and 2.00, 8.5 and 8.8 ms against 4.4; the sky ran at a core clock about 12% higher there, so at equal clocks it is nearer 2.2. The 1080p brick's mid-collapse runs idled at a low clock, so both 1080p ratios divide by the brick at rest, which is the same view. Within the gate. Fewer layers and skipping off were not timed on the Mac.
-- **Performance follow-up** (owner, 2026-12-26): its own brief after the first stride, with two parts.
-  1. *Slide once a frame.* Draw each drifting image, already slid, into a small texture, so a cell reads one texel again. Time drift and `dither` apart first.
-  2. *Store the far layers.* Keep a picture of the layers that barely change (stars, the high deck, the far skyline) and refresh it a few times a second. Near layers, streaks and blackouts stay live. Settle what a control that moves a stored layer does to it.
-
-  Both need a patent check. Caching every lit cell, the brief's idea, does not pay for clouds: the near deck alone spans over 5 million.
+- **Performance follow-up:** `living-sky--performance`, its own brief. A leaner shader with the same picture is on `main` (PR #806) and takes the rooftop's cloud-bank view from 4.5 to 3.2 ms on the GTX 1660 Super. The ratios above predate it.
 
 ## Tracks
-Sequential, on this branch in this worktree, except Track 0, which compiles nothing and runs beside Track 1. Builds never overlap: the machine is disk-bound. Tracks leave their work uncommitted and list the files they changed; the orchestrator commits. No track stashes, resets or checks out. Files stay LF.
+Sequential, on one branch in one worktree, except Track 0, which compiles nothing and runs beside Track 1. Builds never overlap: the machine is disk-bound. Tracks leave their work uncommitted and list the files they changed; the orchestrator commits. No track stashes, resets or checks out. Files stay LF.
 
 | # | Track | Owns | Brief rows | Model |
 |---|---|---|---|---|
@@ -144,7 +140,7 @@ Sequential, on this branch in this worktree, except Track 0, which compiles noth
 | 8 | Second stride: sky light in probes | `level-compiler` bounce | Second stride, rows 1, 3–5 | opus |
 | 9 | Second stride: reflections by direction | `level-compiler` capture, `renderer` probe read | Second stride, rows 2, 3 | opus |
 
-Tracks 0 to 7 are done and reviewed. The first stride waits for the owner to land it. One row holds only for compressed builds: a raw section has no checksum, so a flipped byte in a raw sky image goes unseen.
+Tracks 0 to 7 are done, reviewed and on `main`. Tracks 8 and 9 have not started. One row holds only for compressed builds: a raw section has no checksum, so a flipped byte in a raw sky image goes unseen.
 
 Review runs once before each pull request. Track 9's patent screen is done and recorded.
 
@@ -163,4 +159,4 @@ Each brief row a track owns has a test that fails without the work, named in its
 
 ## Open
 - The horizon fade and a streak's reach stay as Track 5 left them: the stills showed no fault in either. The owner judges both in motion.
-- `E25--seamless-seam` checkpoint 2 is being built elsewhere and edits the section registry, `pack.rs` and the loader. Merge `main` before Tracks 2, 5 and 8.
+- `E25--seamless-seam` is still being built. Merge `main` before Track 8.

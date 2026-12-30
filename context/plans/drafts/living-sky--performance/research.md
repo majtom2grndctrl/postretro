@@ -11,7 +11,7 @@ Rewrites of the shader, run through a throwaway engine that read it from a file.
 | Shader | Banks, 1080p | Gate, 1080p | Banks, 960×540 |
 |---|---|---|---|
 | At a67e16b75 | 4.47–4.49 | 3.91 | 1.37 |
-| Leaner, same picture to the byte (landing first) | 3.23 | 2.82 | 1.01 |
+| Leaner, same picture to the byte (on `main`, PR #806) | 3.23 | 2.82 | 1.01 |
 | Horizon cells stored, decks live, four plain reads | 2.40 | — | — |
 | Horizon cells stored, decks live, one filtered read | 2.13 | — | — |
 | Horizon cells and decks' drift stored, four plain reads | 2.18 | — | — |

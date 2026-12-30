@@ -17,7 +17,7 @@ Two first-stride rows stay open, each for a known gap:
 - *A flipped byte.* A raw-coded image has no checksum, so there it goes unseen. zstd, the default, catches it.
 - *The type tests.* Luau's checker accepts an unknown prop; only the build warns.
 
-**The later strides' plan** was reviewed and signed off with the rest on 2026-12-23, as one stride. On 2026-12-30 it took in what the first stride's builders found and two rounds of detail review against source, and the owner split it in two: light in rooms does not wait for the reflections' open question. Rules S15–S22 in `ip-check-reflections.md` bind the third. `living-sky-contract.md` lists the code each one touches.
+**The later strides' plan** was reviewed and signed off with the rest on 2026-12-23, as one stride. On 2026-12-30 it took in what the first stride's builders found and three rounds of detail review against source, and the owner split it in two: light in rooms does not wait for the reflections' open question. Rules S15–S22 in `ip-check-reflections.md` bind the third. `living-sky-contract.md` lists the code each one touches.
 
 The sky's cost has its own brief, `living-sky--performance`.
 
@@ -421,9 +421,9 @@ end)
 - [ ] In a development build, a save that changes what the bake read, an image included, warns that baked light is stale. Saving the first sky back ends the warning, and a save that leaves the baked light right gives none (pin K16).
 - [ ] In a room open to a sky, an animated light's own bake is the same with a red sky as with a black one. With that light off, the room keeps the sky's light.
 - [ ] At high bake fidelity, a door between a room and a red sky matches a bake with the door fixed there, to within the bars the mover bake's own tests keep, probes inside the door left out. At either end it matches in the whole room. At each pose between, it matches near the door with `_bounce_fill` 0; with more, it may also differ by the later bounces it takes from farther off, as a lamp's light does. It holds in a level with no lamp.
-- [ ] With both leaves of a double door shut, each baking its bounces, the room behind matches one behind a single door of that size, to within the difference a lamp's light shows in the same two rooms.
-- [ ] The build warns where some choice of ends for the level's movers leaves a probe outside them no sky, though it sees one without them. The warning names each mover with `light_bounces` 0 that hides part of that sky. It fires for one door, for the two leaves of a double door and for two doors of one room, on a warm build as on a cold one.
-- [ ] That warning stays silent for a lift that leaves every probe some sky, for doors that all bake bounces, and for a glass or cutout door.
+- [ ] With both leaves of a double door shut, each baking its bounces, the room behind keeps no larger a share of its open-door sky light than it keeps of the bounced light of a lamp outside the same door, to within what storing them loses.
+- [ ] The build warns where some choice of ends for the level's movers leaves a probe outside them no sky, though it sees one without them, and part of that sky is hidden only by movers with `light_bounces` 0. The warning names each of those movers. It fires for one door, for the two leaves of a double door and for two doors of one room, on a warm build as on a cold one.
+- [ ] That warning stays silent where the light let past is under the floor the mover bake uses for a change that shows; for a lift that leaves every probe some sky; for doors that all bake bounces; for a mover with `light_bounces` 0 in front of a sky that a door which bakes its bounces shuts off alone; for a mover that spins; and for a glass or cutout door.
 - [ ] In a room with no lamps and `_bounce_fill` 0, a wall that faces the sky lights probes that cannot see it.
 - [ ] Raising `_bounce_fill` adds only light that has left a wall at least twice. The sky a probe sees, and the light off the first wall, stay as they were.
 

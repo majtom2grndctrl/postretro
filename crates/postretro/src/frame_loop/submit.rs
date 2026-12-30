@@ -143,13 +143,13 @@ pub(super) fn render_and_present(
         render::FrameScene::World(&app.presentation.fade_poses),
     );
     #[cfg(feature = "dev-tools")]
-    app.play_input.note_surface_wait(rendered.acquire_nanos);
+    app.play_input.note_surface_wait(rendered.acquire);
     // The surface request is where a vsync block lands: wait, not render.
-    if let Some(acquire) = rendered.acquire_nanos {
+    if let Some(acquire) = rendered.acquire {
         app.cpu_timer.add_wait_within(
             cpu_timing::FrameStage::Render,
             cpu_timing::WaitSource::Acquire,
-            acquire,
+            acquire.nanos,
         );
     }
     let present_handle = rendered.frame?;

@@ -1697,6 +1697,21 @@ reports a trailing partial window only as a count. Disabled, unsupported, inacce
 and not-yet-windowed states remain distinct so missing GPU data cannot be mistaken for a
 zero-cost pass.
 
+**A windowed run's frame record** (`development_guide.md` §6.4) asks more of the renderer:
+
+- **A late reading says so.** The polling thread's own ask can be held up behind another
+  thread's wgpu call, so it first sees an end late: that frame reads long and the next
+  short. A reading that may be 1 ms or more out carries how late it may be and the least
+  and most it can be. The reading itself is never corrected.
+- **Long background calls are told.** Each wgpu call of 1 ms or more made off the frame
+  thread, with its thread, call site, start and end. So are a load's dispatch and the
+  freeing of a left level, at any length. All go by the record's own clock.
+- **A background thread's calls go through the renderer's device wrapper or its call
+  log.** One made on a bare device or queue is never told. View and layout lookups,
+  encoder recording, and frees inside wgpu's own callbacks are not timed.
+- **Nobody listens in a normal run.** A call then costs one atomic load, and nothing
+  without `dev-tools`.
+
 **Without timestamp support.** Some Metal adapters lack the timestamp features, so the
 engine's GPU timing reports unsupported. On macOS, take per-pass GPU time from an
 Instruments Metal System Trace instead. wgpu forwards pass labels, so the trace groups

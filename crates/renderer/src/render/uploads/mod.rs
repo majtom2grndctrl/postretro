@@ -30,6 +30,10 @@ pub(crate) mod surplus_staging;
 #[cfg(test)]
 pub(crate) mod work_counters;
 #[cfg(feature = "dev-tools")]
+pub use done_clock::ClockDoubt;
+#[cfg(feature = "dev-tools")]
+pub(crate) use done_clock::DoneSample;
+#[cfg(feature = "dev-tools")]
 pub use playback_timing::{PlaybackGpuSample, PlaybackGpuSpan};
 pub(crate) use staged_uploads::{SliceBound, StagedUploads};
 pub(crate) use staging_pool::{StagingCounts, StagingPool};

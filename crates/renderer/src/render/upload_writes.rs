@@ -126,6 +126,7 @@ impl ChunkedWrites {
         queue: wgpu::Queue,
         #[cfg(feature = "test-seams")] ledger: std::sync::Arc<UploadWriteLedger>,
     ) -> Self {
+        let calls = device.calls().clone();
         Self {
             device,
             queue,
@@ -134,7 +135,7 @@ impl ChunkedWrites {
             batch: Rc::new(RefCell::new(Batch {
                 encoder: None,
                 copies: 0,
-                blocks: StagingBlocks::new(),
+                blocks: StagingBlocks::new(calls),
                 zeroing: Zeroing::new(),
                 failure: None,
             })),
@@ -193,14 +194,21 @@ impl ChunkedWrites {
             batch.blocks.close();
             let copies = std::mem::take(&mut batch.copies);
             let zeroed = batch.zeroing.submitted(copies);
-            let commands = batch.encoder.take().map(wgpu::CommandEncoder::finish);
+            let commands = batch.encoder.take();
+            let commands = commands.map(|encoder| {
+                let calls = self.device.calls();
+                calls.time("encoder_finish", || encoder.finish())
+            });
             (commands, zeroed)
         };
-        flush_staged_writes(&self.queue, commands);
+        flush_staged_writes(&self.device, &self.queue, commands);
         {
             let mut batch = self.batch.borrow_mut();
             if zeroed > 0 {
-                batch.zeroing.track(&self.queue);
+                let calls = self.device.calls();
+                calls.time("on_submitted_work_done", || {
+                    batch.zeroing.track(&self.queue);
+                });
             }
             batch.blocks.submitted();
             // A lost device refuses the maps at once, and that fails the job.
@@ -262,7 +270,9 @@ impl ChunkedWrites {
     /// Drop the zero source, for the next zeroing to make again. A failed job
     /// drops it too: one that ran out of memory left a buffer wgpu refuses.
     pub(super) fn release_zero_source(&self) {
-        self.batch.borrow_mut().zeroing.release_source();
+        let batch = &mut *self.batch.borrow_mut();
+        let calls = self.device.calls();
+        calls.time("free", || batch.zeroing.release_source());
     }
 
     /// Stage one texture write; a failure is the job's, which its end reports.
@@ -445,8 +455,12 @@ fn piece_target<'a>(
 }
 
 /// Submit `commands`, after anything wgpu has pending on the queue.
-fn flush_staged_writes(queue: &wgpu::Queue, commands: Option<wgpu::CommandBuffer>) {
-    queue.submit(commands);
+fn flush_staged_writes(
+    device: &GpuDevice,
+    queue: &wgpu::Queue,
+    commands: Option<wgpu::CommandBuffer>,
+) {
+    device.calls().time("submit", || queue.submit(commands));
 }
 
 // The upload thread's writer's unsubmitted bytes, mirrored where a job's

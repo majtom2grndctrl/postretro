@@ -3,8 +3,10 @@
 // See: context/lib/testing_guide.md · context/lib/development_guide.md §6.4
 
 use std::io::Write;
+use std::panic::Location;
 use std::sync::{Arc, Mutex};
 
+use postretro_renderer::{ClockDoubt, FrameGpuTime, TimedCall};
 use serde_json::{Value, json};
 
 use super::super::tests::launch_with;
@@ -16,6 +18,14 @@ use crate::startup::lifecycle::tests::test_app;
 /// What a record wrote, kept to read back.
 #[derive(Clone, Default)]
 pub(crate) struct Kept(Arc<Mutex<Vec<u8>>>);
+
+impl Kept {
+    pub(crate) fn lines(&self) -> Vec<Value> {
+        let text = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
+        let lines = text.lines().map(serde_json::from_str);
+        lines.collect::<Result<_, _>>().unwrap()
+    }
+}
 
 impl Write for Kept {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
@@ -40,14 +50,16 @@ pub(crate) fn record_frames(app: &mut App) -> Kept {
 /// Every line of `app`'s record, which ends here.
 pub(crate) fn lines(app: &mut App, kept: &Kept) -> Vec<Value> {
     app.finish_frame_record().unwrap();
-    let text = String::from_utf8(kept.0.lock().unwrap().clone()).unwrap();
-    let lines = text.lines().map(serde_json::from_str);
-    lines.collect::<Result<_, _>>().unwrap()
+    kept.lines()
 }
 
 /// `key` of every line.
 pub(crate) fn column(lines: &[Value], key: &str) -> Vec<Value> {
     lines.iter().map(|line| line[key].clone()).collect()
+}
+
+fn surface_wait(start: Instant, nanos: u64) -> Option<SurfaceWait> {
+    Some(SurfaceWait { start, nanos })
 }
 
 fn row(frame: u64, presented: bool) -> Message {
@@ -61,6 +73,10 @@ fn row(frame: u64, presented: bool) -> Message {
         interval_ms: None,
         work_ms: Some(1.0),
         wait_ms: Some(0.0),
+        acquire_ms: None,
+        acquire_at_ms: None,
+        present_ms: None,
+        present_at_ms: None,
         rows_composed: None,
         held_rows_composed: None,
         lights_promoted: 0,
@@ -84,21 +100,17 @@ fn a_gpu_time_lands_on_its_own_frame_however_late_and_every_frame_has_one_line()
         }
         writer.send(row(frame, frame != 5));
         if let Some(timed) = frame.checked_sub(3).filter(|timed| ![5, 7].contains(timed)) {
-            let nanos = timed * 1_000_000;
-            writer.send(Message::Gpu {
+            writer.send(Message::Gpu(FrameGpuTime {
                 frame: timed,
-                nanos,
-            });
+                nanos: timed * 1_000_000,
+                doubt: None,
+            }));
         }
     }
     let written = writer.finish().unwrap();
     assert_eq!((written.frames, written.without_gpu_time), (frames, 5));
 
-    let text = String::from_utf8(kept.0.lock().unwrap().clone()).unwrap();
-    let lines: Vec<Value> = text
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
+    let lines = kept.lines();
     for (frame, line) in lines.iter().enumerate() {
         assert_eq!(line["frame"], json!(frame));
         let level = if frame < 300 { "first" } else { "second" };
@@ -113,7 +125,7 @@ fn a_gpu_time_lands_on_its_own_frame_however_late_and_every_frame_has_one_line()
 }
 
 #[test]
-fn a_line_tells_the_ticks_the_wait_and_the_time_since_the_last_present() {
+fn a_line_tells_the_ticks_both_waits_and_the_time_since_the_last_present() {
     let mut app = test_app();
     app.active_level_source = Some(LevelSource::Catalog("first".to_string()));
     let kept = record_frames(&mut app);
@@ -124,7 +136,8 @@ fn a_line_tells_the_ticks_the_wait_and_the_time_since_the_last_present() {
         for _ in 0..frame {
             app.play_input.record.as_mut().unwrap().tick_ran();
         }
-        app.play_input.note_surface_wait(Some(30_000_000));
+        app.play_input
+            .note_surface_wait(surface_wait(ago(60), 30_000_000));
         if frame != 1 {
             app.play_input.note_present(ago(20));
         }
@@ -145,14 +158,107 @@ fn a_line_tells_the_ticks_the_wait_and_the_time_since_the_last_present() {
     let near = |value: &Value, ms: f64| (ms..ms + 15.0).contains(&value.as_f64().unwrap());
     assert!(near(&lines[0]["wait_ms"], 50.0) && near(&lines[0]["work_ms"], 50.0));
     assert!(near(&lines[1]["wait_ms"], 30.0) && near(&lines[1]["work_ms"], 70.0));
-    assert_eq!(
-        (&lines[3]["wait_ms"], &lines[3]["work_ms"]),
-        (&Value::Null, &Value::Null)
-    );
+    // The wait in its two parts, each from where it began: 40 and 80 ms in.
+    for (line, present) in lines.iter().zip([true, false, true]) {
+        let start = line["at_ms"].as_f64().unwrap();
+        let is = |key: &str, ms: f64| near(&line[key], ms);
+        assert_eq!(line["acquire_ms"], 30.0);
+        assert!(is("acquire_at_ms", start + 40.0), "{line}");
+        let present_ms = line["present_ms"].as_f64();
+        assert_eq!(present_ms.is_some(), present, "{line}");
+        if present {
+            assert!(is("present_ms", 20.0) && is("present_at_ms", start + 80.0));
+        }
+        let whole = 30.0 + present_ms.unwrap_or(0.0);
+        let wait = line["wait_ms"].as_f64().unwrap();
+        assert!((wait - whole).abs() < 1.0e-6, "nothing else counts: {line}");
+    }
+    let timed = [
+        "work",
+        "wait",
+        "acquire",
+        "acquire_at",
+        "present",
+        "present_at",
+    ];
+    for key in timed {
+        assert_eq!(lines[3][format!("{key}_ms")], Value::Null, "{key}");
+    }
     // From present to present, over the frame that made none.
     let presented = told("interval_ms");
     assert_eq!(presented[..2], [Value::Null, Value::Null]);
     assert!(presented[2].as_f64().unwrap() >= 0.0);
+}
+
+#[test]
+fn a_reading_in_doubt_carries_its_bounds_and_one_that_is_not_carries_none() {
+    let kept = Kept::default();
+    let mut writer = RecordWriter::writing_to(kept.clone()).unwrap();
+    writer.send(Message::Clock(FrameGpuClock::SubmitToDone));
+    let doubt = ClockDoubt {
+        late: 6_000_000,
+        least: 9_000_000,
+        most: 15_500_000,
+    };
+    for (frame, doubt) in [(0, Some(doubt)), (1, None)] {
+        writer.send(row(frame, true));
+        writer.send(Message::Gpu(FrameGpuTime {
+            frame,
+            nanos: 15_000_000,
+            doubt,
+        }));
+    }
+    writer.finish().unwrap();
+    let lines = kept.lines();
+    let doubted = |line: &Value| {
+        let keys = ["gpu_late_ms", "gpu_least_ms", "gpu_most_ms"];
+        keys.map(|key| line.get(key).and_then(Value::as_f64))
+    };
+    // The reading stands as it was read.
+    assert_eq!(column(&lines, "gpu_ms"), [15.0, 15.0]);
+    assert_eq!(doubted(&lines[0]), [Some(6.0), Some(9.0), Some(15.5)]);
+    assert_eq!(doubted(&lines[1]), [None; 3]);
+}
+
+#[test]
+fn a_long_call_has_a_line_of_its_own_kind_by_the_records_clock() {
+    let mut app = test_app();
+    let kept = record_frames(&mut app);
+    let first = Instant::now();
+    let record = app.play_input.record.as_mut().unwrap();
+    record.first = Some(first);
+    let ms = |ms| Duration::from_millis(ms);
+    let site = Location::caller();
+    let call = |thread: &str, start, end| TimedCall {
+        what: "submit",
+        thread: thread.to_owned(),
+        site,
+        start,
+        end,
+    };
+    record.write_call(first, call("render-upload", first + ms(20), first + ms(26)));
+    // One under way as the record's first frame began.
+    record.write_call(first, call("render-stream", first - ms(3), first + ms(1)));
+    let lines = lines(&mut app, &kept);
+    assert_eq!(column(&lines, "kind"), ["call"; 2]);
+    assert_eq!(column(&lines, "what"), ["submit"; 2]);
+    assert_eq!(column(&lines, "thread"), ["render-upload", "render-stream"]);
+    assert_eq!(
+        column(&lines, "site"),
+        [json!(site.to_string()), json!(site.to_string())]
+    );
+    assert_eq!(column(&lines, "start_ms"), [20.0, -3.0]);
+    assert_eq!(column(&lines, "end_ms"), [26.0, 1.0]);
+    assert!(lines.iter().all(|line| line.get("frame").is_none()));
+}
+
+#[test]
+fn a_record_that_lost_a_call_is_an_error() {
+    let mut writer = RecordWriter::writing_to(Kept::default()).unwrap();
+    writer.send(row(0, true));
+    writer.lose(3);
+    let reason = writer.finish().unwrap_err().to_string();
+    assert!(reason.contains("lost 3"), "{reason}");
 }
 
 #[test]
@@ -200,7 +306,8 @@ fn slow_quick_and_cut_short(gate: TimingGate) -> Vec<Value> {
         nested.push_time("sim_tick", Some("fixed_step"), ms(80));
         let (render, acquire) = (FrameStage::Render, WaitSource::Acquire);
         app.cpu_timer.add_wait_within(render, acquire, ms(20));
-        app.play_input.note_surface_wait(Some(waited));
+        app.play_input
+            .note_surface_wait(surface_wait(start, waited));
         if ends {
             app.cpu_timer.commit_frame(Instant::now());
         }

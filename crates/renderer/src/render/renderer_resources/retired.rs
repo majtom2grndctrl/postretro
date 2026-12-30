@@ -5,6 +5,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(feature = "dev-tools")]
+use super::super::gpu_calls::{CallLog, CallMark};
 use super::super::level_resource_set::LevelResourceSet;
 use super::*;
 
@@ -16,6 +18,8 @@ pub struct RetiredLevelSet {
     set: Box<LevelResourceSet>,
     /// The GPU finished every frame that drew the set.
     drawn_out: Arc<AtomicBool>,
+    #[cfg(feature = "dev-tools")]
+    calls: CallLog,
 }
 
 impl std::fmt::Debug for RetiredLevelSet {
@@ -33,6 +37,13 @@ impl RetiredLevelSet {
     /// resources too, and whichever thread next submits would free them.
     pub fn is_drawn_out(&self) -> bool {
         self.drawn_out.load(Ordering::Acquire)
+    }
+
+    /// Tells a windowed run's frame record that the level is being freed, from
+    /// now until the mark drops.
+    #[cfg(feature = "dev-tools")]
+    pub fn mark_freeing(&self) -> Option<CallMark> {
+        self.calls.mark("free_left_level")
     }
 }
 
@@ -69,6 +80,11 @@ impl Renderer {
         self.queue
             .raw()
             .on_submitted_work_done(move || done.store(true, Ordering::Release));
-        Some(RetiredLevelSet { set, drawn_out })
+        Some(RetiredLevelSet {
+            set,
+            drawn_out,
+            #[cfg(feature = "dev-tools")]
+            calls: self.device.calls().clone(),
+        })
     }
 }

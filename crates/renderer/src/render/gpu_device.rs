@@ -1,4 +1,4 @@
-// The renderer's device: a wgpu device carrying its memory ledger, surplus staging, open level work and withheld content, and the per-frame epoch close.
+// The renderer's device: a wgpu device carrying its memory ledger, surplus staging, open level work, withheld content and call log, and the per-frame epoch close.
 // See: context/lib/rendering_pipeline.md §12 (Memory Accounting)
 
 use std::collections::BTreeSet;
@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use postretro_memory::Ledger;
 
+use super::gpu_calls::CallLog;
 use super::level_work::LevelWork;
 use super::uploads::surplus_staging::SurplusStaging;
 
@@ -32,6 +33,7 @@ pub(crate) struct GpuDevice {
     level_work: Arc<LevelWork>,
     /// Content levels asked for and this device could not take.
     withheld: Arc<Mutex<BTreeSet<&'static str>>>,
+    calls: CallLog,
 }
 
 impl GpuDevice {
@@ -43,6 +45,7 @@ impl GpuDevice {
             surplus_staging: Arc::default(),
             level_work: Arc::default(),
             withheld: Arc::default(),
+            calls: CallLog::default(),
         }
     }
 
@@ -52,6 +55,11 @@ impl GpuDevice {
 
     pub(crate) fn surplus_staging(&self) -> &Arc<SurplusStaging> {
         &self.surplus_staging
+    }
+
+    /// What times a long call made off the frame thread.
+    pub(crate) fn calls(&self) -> &CallLog {
+        &self.calls
     }
 
     pub(crate) fn level_work(&self) -> &Arc<LevelWork> {
@@ -74,6 +82,40 @@ impl GpuDevice {
         let withheld = self.withheld.lock().unwrap_or_else(PoisonError::into_inner);
         withheld.iter().copied().collect()
     }
+}
+
+/// The device's own calls, each timed through [`GpuDevice::calls`]. They stand
+/// in front of `wgpu::Device`'s, which the deref reaches, so a caller spells
+/// them the same and none goes untimed.
+macro_rules! timed_calls {
+    ($($name:ident($($arg:ident: $kind:ty),*) -> $made:ty;)*) => {
+        impl GpuDevice {
+            $(
+                #[inline]
+                #[track_caller]
+                pub(crate) fn $name(&self, $($arg: $kind),*) -> $made {
+                    self.calls.time(stringify!($name), || self.device.$name($($arg),*))
+                }
+            )*
+        }
+    };
+}
+
+timed_calls! {
+    create_shader_module(desc: wgpu::ShaderModuleDescriptor<'_>) -> wgpu::ShaderModule;
+    create_command_encoder(desc: &wgpu::CommandEncoderDescriptor<'_>) -> wgpu::CommandEncoder;
+    create_buffer(desc: &wgpu::BufferDescriptor<'_>) -> wgpu::Buffer;
+    create_texture(desc: &wgpu::TextureDescriptor<'_>) -> wgpu::Texture;
+    create_sampler(desc: &wgpu::SamplerDescriptor<'_>) -> wgpu::Sampler;
+    create_query_set(desc: &wgpu::QuerySetDescriptor<'_>) -> wgpu::QuerySet;
+    create_bind_group(desc: &wgpu::BindGroupDescriptor<'_>) -> wgpu::BindGroup;
+    create_bind_group_layout(
+        desc: &wgpu::BindGroupLayoutDescriptor<'_>
+    ) -> wgpu::BindGroupLayout;
+    create_pipeline_layout(desc: &wgpu::PipelineLayoutDescriptor<'_>) -> wgpu::PipelineLayout;
+    create_render_pipeline(desc: &wgpu::RenderPipelineDescriptor<'_>) -> wgpu::RenderPipeline;
+    create_compute_pipeline(desc: &wgpu::ComputePipelineDescriptor<'_>) -> wgpu::ComputePipeline;
+    poll(poll_type: wgpu::PollType) -> Result<wgpu::PollStatus, wgpu::PollError>;
 }
 
 impl Deref for GpuDevice {

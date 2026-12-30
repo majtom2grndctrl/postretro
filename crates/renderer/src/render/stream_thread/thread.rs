@@ -325,7 +325,8 @@ fn run(
     #[cfg(test)] parks: &AtomicU64,
 ) {
     // Dropped last, so it frees what the lanes' pools give up at the end.
-    let surplus = device.surplus_staging().server();
+    let calls = device.calls();
+    let surplus = device.surplus_staging().server(calls);
     let mut lanes: HashMap<u64, LaneState> = HashMap::new();
     let mut queued = PendingCommands::default();
     loop {
@@ -399,14 +400,14 @@ fn run(
                 _ => drop(job),
             },
             Command::Recycle { lane, staging } => match lanes.get(&lane) {
-                Some(state) => state.pool.recycle(staging),
-                None => drop(staging),
+                Some(state) => calls.time("map_async", || state.pool.recycle(staging)),
+                None => calls.time("free", || drop(staging)),
             },
-            Command::Discard { leftovers, .. } => drop(leftovers),
+            Command::Discard { leftovers, .. } => calls.time("free", || drop(leftovers)),
             Command::Close { lane, leftovers } => {
-                drop(leftovers);
+                calls.time("free", || drop(leftovers));
                 queued.close(lane);
-                drop(lanes.remove(&lane));
+                calls.time("free", || drop(lanes.remove(&lane)));
             }
             Command::Run { lane, work } => run_handed_off(&lanes, lane, work),
             #[cfg(test)]
@@ -535,7 +536,8 @@ fn build_slices(
         let mut encoder =
             device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) });
         let staging = uploads.record_slice(plan, pool, device, &mut encoder);
-        let commands = encoder.finish();
+        let calls = device.calls();
+        let commands = calls.time("encoder_finish", || encoder.finish());
         #[cfg(test)]
         crate::render::uploads::work_counters::finished();
         let (bytes, copies) = uploads.slice_size(plan);

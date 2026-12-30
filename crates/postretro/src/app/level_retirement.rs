@@ -79,7 +79,13 @@ impl LevelRetirement {
         };
         if let Ok(pool) = pool.get_or_build() {
             let group = pool.group();
-            let freed = group.spawn(Priority::Ui, move |_| drop(level));
+            let freed = group.spawn(Priority::Ui, move |_| {
+                #[cfg(feature = "dev-tools")]
+                let set = level.set.as_ref();
+                #[cfg(feature = "dev-tools")]
+                let _told = set.and_then(RetiredLevelSet::mark_freeing);
+                drop(level);
+            });
             self.0 = Step::Freeing {
                 _group: group,
                 freed,

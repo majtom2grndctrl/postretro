@@ -30,6 +30,10 @@ enum Made {
     End { frame: u64 },
 }
 
+/// How far past or short of the reading a frame's true time may be before the
+/// reading is in doubt: several of the clock's grains.
+const DOUBT_FROM: Duration = Duration::from_millis(1);
+
 /// One frame's answer: how long the GPU had its work in hand. Each submission
 /// counts from its start, or from the end of the one before it where that came
 /// later, to its own end; the time between them with none in hand does not.
@@ -37,6 +41,20 @@ enum Made {
 pub(crate) struct DoneSample {
     pub(crate) frame: u64,
     pub(crate) nanos: u64,
+    /// `None` for a reading good to [`DOUBT_FROM`].
+    pub(crate) doubt: Option<ClockDoubt>,
+}
+
+/// How far a reading may be out. An ask that is held up, or that comes late,
+/// sees an end long after it came: that frame reads long, and the next one,
+/// which counts from the same end, short.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClockDoubt {
+    /// The most the frame's own end can have come before it was seen.
+    pub late: u64,
+    /// The true time is no less than this, and no more than `most`.
+    pub least: u64,
+    pub most: u64,
 }
 
 pub(crate) struct DoneClock {
@@ -150,26 +168,17 @@ impl Drop for DoneClock {
 }
 
 fn watch(device: &GpuDevice, work: &Receiver<Made>, answers: &SyncSender<DoneSample>) {
-    let mut free_from: Option<Instant> = None;
-    // The frame at work, and its time so far.
-    let mut so_far = (0, Duration::ZERO);
+    let mut busy = BusyTime::default();
     for made in work {
         match made {
             Made::Submission { frame, at, index } => {
-                if !wait_until_done(device, &index) {
+                let Some(end) = wait_until_done(device, at, &index) else {
                     return;
-                }
-                let done = Instant::now();
-                let from = free_from.replace(done).map_or(at, |free| free.max(at));
-                if so_far.0 != frame {
-                    so_far = (frame, Duration::ZERO);
-                }
-                so_far.1 += done.saturating_duration_since(from);
+                };
+                busy.add(frame, at, end);
             }
             Made::End { frame } => {
-                let nanos = u64::try_from(so_far.1.as_nanos()).unwrap_or(u64::MAX);
-                let sample = DoneSample { frame, nanos };
-                if let Err(TrySendError::Disconnected(_)) = answers.try_send(sample) {
+                if let Err(TrySendError::Disconnected(_)) = answers.try_send(busy.sample(frame)) {
                     return;
                 }
             }
@@ -177,16 +186,113 @@ fn watch(device: &GpuDevice, work: &Receiver<Made>, answers: &SyncSender<DoneSam
     }
 }
 
-/// False once the device is gone: no later frame has an answer either.
-fn wait_until_done(device: &GpuDevice, index: &wgpu::SubmissionIndex) -> bool {
+/// When a submission begun `at` was done. `None` once the device is gone: no
+/// later frame has an answer either.
+fn wait_until_done(device: &GpuDevice, at: Instant, index: &wgpu::SubmissionIndex) -> Option<End> {
+    let mut asks = Asks::from(at);
     loop {
-        match device.poll(wgpu::PollType::Wait {
+        let asked = Instant::now();
+        let is_done = match device.poll(wgpu::PollType::Wait {
             submission_index: Some(index.clone()),
             timeout: Some(Duration::ZERO),
         }) {
-            Ok(_) => return true,
-            Err(wgpu::PollError::Timeout) => std::thread::sleep(ASK_EVERY),
-            Err(_) => return false,
+            Ok(_) => true,
+            Err(wgpu::PollError::Timeout) => false,
+            Err(_) => return None,
+        };
+        if let Some(end) = asks.answered(asked, Instant::now(), is_done) {
+            return Some(end);
+        }
+        std::thread::sleep(ASK_EVERY);
+    }
+}
+
+/// A submission's end: when the clock saw it, and the earliest it can have come.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct End {
+    first: Instant,
+    seen: Instant,
+}
+
+/// The asks about one submission.
+struct Asks {
+    /// It was not done yet here.
+    running: Instant,
+}
+
+impl Asks {
+    fn from(at: Instant) -> Self {
+        Self { running: at }
+    }
+
+    /// The device answered at `answered` what it was asked at `asked`. Its look
+    /// at the GPU lies somewhere between, so "not done" holds for `asked` alone.
+    fn answered(&mut self, asked: Instant, answered: Instant, is_done: bool) -> Option<End> {
+        if is_done {
+            return Some(End {
+                first: self.running,
+                seen: answered,
+            });
+        }
+        self.running = asked;
+        None
+    }
+}
+
+/// The frame at work: its time as read, and the least and the most it can be.
+#[derive(Debug, Default)]
+struct BusyTime {
+    frame: Option<u64>,
+    read: Duration,
+    least: Duration,
+    most: Duration,
+    /// The last submission's end, of whichever frame.
+    last: Option<End>,
+    /// That end, as the least and the most of this frame count from it.
+    least_from: Option<Instant>,
+    most_from: Option<Instant>,
+}
+
+impl BusyTime {
+    /// `frame` made a submission `at`, which came to `end`.
+    fn add(&mut self, frame: u64, at: Instant, end: End) {
+        let last = self.last;
+        if self.frame != Some(frame) {
+            *self = Self {
+                frame: Some(frame),
+                last,
+                least_from: last.map(|last| last.seen),
+                most_from: last.map(|last| last.first),
+                ..Self::default()
+            };
+        }
+        // The queue runs in order: no end comes before the last one's.
+        let first = last.map_or(end.first, |last| last.first.max(end.first));
+        let since = |from: Option<Instant>, until: Instant| {
+            until.saturating_duration_since(from.map_or(at, |from| from.max(at)))
+        };
+        self.read += since(last.map(|last| last.seen), end.seen);
+        self.least += since(self.least_from, first);
+        self.most += since(self.most_from, end.seen);
+        self.least_from = self.least_from.max(Some(first));
+        self.most_from = Some(end.seen);
+        self.last = Some(End { first, ..end });
+    }
+
+    /// The answer for `frame`, which made its last submission.
+    fn sample(&self, frame: u64) -> DoneSample {
+        let nanos = |time: Duration| u64::try_from(time.as_nanos()).unwrap_or(u64::MAX);
+        let late = self.last.map(|last| last.seen - last.first);
+        let doubt = ClockDoubt {
+            late: nanos(late.unwrap_or_default()),
+            least: nanos(self.least),
+            most: nanos(self.most),
+        };
+        let out = (self.read - self.least).max(self.most - self.read);
+        DoneSample {
+            frame,
+            nanos: nanos(self.read),
+            doubt: (out >= DOUBT_FROM).then_some(doubt),
         }
     }
 }

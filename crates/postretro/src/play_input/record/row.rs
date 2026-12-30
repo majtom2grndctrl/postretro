@@ -1,7 +1,7 @@
 // One frame of a windowed run's record, and what kind of frame it was.
 // See: context/lib/development_guide.md §6.4
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -92,11 +92,26 @@ pub(super) struct FrameRow {
     /// The frame's CPU time without what it waited for the display. Absent
     /// behind a loading screen, which times no wait.
     pub(super) work_ms: Option<f64>,
+    /// What it waited for the display: the next two together.
     pub(super) wait_ms: Option<f64>,
+    /// For a surface to draw to, and from when on the record's clock.
+    pub(super) acquire_ms: Option<f64>,
+    pub(super) acquire_at_ms: Option<f64>,
+    /// In the present, and from when.
+    pub(super) present_ms: Option<f64>,
+    pub(super) present_at_ms: Option<f64>,
     /// SH rows composed for the running level, and for the level held beside it.
     pub(super) rows_composed: Option<u64>,
     pub(super) held_rows_composed: Option<u64>,
     pub(super) lights_promoted: u32,
+}
+
+/// `at` on a clock that began at `first`: below zero for what came before.
+pub(super) fn ms_from(first: Instant, at: Instant) -> f64 {
+    match at.checked_duration_since(first) {
+        Some(after) => ms(after),
+        None => -ms(first - at),
+    }
 }
 
 pub(super) fn ms(time: Duration) -> f64 {

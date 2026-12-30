@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use postretro_memory::{Family, Lifetime};
 
+use crate::render::gpu_calls::CallLog;
 use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuBuffer, GpuDevice};
 
@@ -92,6 +93,8 @@ pub(super) struct StagingBlocks {
     returning: Vec<Returning>,
     free: Vec<GpuBuffer>,
     return_limit: Duration,
+    /// Its device's.
+    calls: CallLog,
     #[cfg(test)]
     pub(super) fault: Option<BlockFault>,
     #[cfg(test)]
@@ -101,13 +104,14 @@ pub(super) struct StagingBlocks {
 }
 
 impl StagingBlocks {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(calls: CallLog) -> Self {
         Self {
             open: None,
             filled: Vec::with_capacity(STAGING_BLOCKS),
             returning: Vec::with_capacity(STAGING_BLOCKS),
             free: Vec::with_capacity(STAGING_BLOCKS),
             return_limit: RETURN_LIMIT,
+            calls,
             #[cfg(test)]
             fault: None,
             #[cfg(test)]
@@ -182,10 +186,11 @@ impl StagingBlocks {
         };
         let start = block.used;
         // A block that cannot be written (its creation failed) drops here.
-        let mut view = block
-            .buffer
-            .get_mapped_range_mut(start..start + bytes)
-            .map_err(|error| format!("a staging block is not mapped: {error}"))?;
+        let range = start..start + bytes;
+        let mapped = self.calls.time("get_mapped_range", || {
+            block.buffer.get_mapped_range_mut(range)
+        });
+        let mut view = mapped.map_err(|error| format!("a staging block is not mapped: {error}"))?;
         write(&mut view);
         drop(view);
         // Every texture copy's offset rule, whatever the write before it left.
@@ -198,7 +203,7 @@ impl StagingBlocks {
     pub(super) fn close(&mut self) {
         self.filled.extend(self.open.take());
         for block in &self.filled {
-            block.buffer.unmap();
+            self.calls.time("unmap", || block.buffer.unmap());
         }
     }
 
@@ -210,13 +215,14 @@ impl StagingBlocks {
         for block in self.filled.drain(..) {
             let state = Arc::new(AtomicU8::new(MAPPING));
             let returned = Arc::clone(&state);
-            block
-                .buffer
-                .slice(..)
-                .map_async(wgpu::MapMode::Write, move |result| {
-                    let state = if result.is_ok() { MAPPED } else { MAP_FAILED };
-                    returned.store(state, Ordering::Release);
-                });
+            let mapped = move |result: Result<(), wgpu::BufferAsyncError>| {
+                let state = if result.is_ok() { MAPPED } else { MAP_FAILED };
+                returned.store(state, Ordering::Release);
+            };
+            self.calls.time("map_async", || {
+                let whole = block.buffer.slice(..);
+                whole.map_async(wgpu::MapMode::Write, mapped);
+            });
             self.returning.push(Returning {
                 buffer: block.buffer,
                 state,
@@ -263,12 +269,12 @@ impl StagingBlocks {
         if let Err(error) = self.reclaim() {
             log::warn!("[Renderer] releasing the upload thread's staging: {error}");
         }
-        self.free.clear();
+        self.calls.time("free", || self.free.clear());
     }
 
     /// Drop every block at once: the device is gone, so no frame follows.
     pub(super) fn abandon(&mut self) {
-        *self = Self::new();
+        *self = Self::new(self.calls.clone());
     }
 }
 

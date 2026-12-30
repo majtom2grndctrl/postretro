@@ -10,13 +10,13 @@ use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use postretro_renderer::{FrameCounts, FrameGpuClock};
+use postretro_renderer::{FrameCounts, FrameGpuClock, SurfaceWait, TimedCall, TimedCalls};
 
 use crate::App;
 use crate::startup::cli_flags::PLAY_INPUT_REPORT_FLAG;
 use crate::startup::level_loads::ActivePhase;
 use crate::startup::{BootState, LevelSource};
-use row::{FrameKind, FrameRow, LoadPhase, SwapSeen, ms};
+use row::{FrameKind, FrameRow, LoadPhase, SwapSeen, ms, ms_from};
 use split::CpuSplit;
 use writer::{Message, RecordWriter};
 
@@ -30,6 +30,8 @@ pub(super) struct FrameRecord {
     writer: RecordWriter,
     /// `None` before the timeline starts.
     clock: Option<FrameGpuClock>,
+    /// The long GPU calls other threads make, from the timeline's start.
+    calls: Option<TimedCalls>,
     open: Option<OpenFrame>,
     /// When the first frame began.
     first: Option<Instant>,
@@ -46,8 +48,26 @@ struct OpenFrame {
     swap_before: Option<u64>,
     in_play: bool,
     ticks: u32,
-    waited: Duration,
-    presented_at: Option<Instant>,
+    acquire: Option<Wait>,
+    present: Option<Wait>,
+}
+
+/// One wait for the display.
+#[derive(Clone, Copy)]
+struct Wait {
+    start: Instant,
+    time: Duration,
+}
+
+impl OpenFrame {
+    fn waited(&self) -> Duration {
+        let waits = [self.acquire, self.present].into_iter().flatten();
+        waits.map(|wait| wait.time).sum()
+    }
+
+    fn presented_at(&self) -> Option<Instant> {
+        self.present.map(|present| present.start + present.time)
+    }
 }
 
 impl FrameRecord {
@@ -65,6 +85,7 @@ impl FrameRecord {
             path,
             writer,
             clock: None,
+            calls: None,
             open: None,
             first: None,
             next: 0,
@@ -80,6 +101,27 @@ impl FrameRecord {
         }
     }
 
+    /// Every long call told since the last frame goes to the writer, once a
+    /// first frame has set the clock they are told by.
+    fn send_calls(&mut self) {
+        let Some(first) = self.first else {
+            return;
+        };
+        let Some(calls) = self.calls.take() else {
+            return;
+        };
+        calls.take(|call| self.write_call(first, call));
+        self.calls = Some(calls);
+    }
+
+    fn write_call(&mut self, first: Instant, call: TimedCall) {
+        self.writer.send(Message::Call {
+            start_ms: ms_from(first, call.start),
+            end_ms: ms_from(first, call.end),
+            call,
+        });
+    }
+
     /// The open frame's line, ended at `end`.
     fn close(&mut self, open: &OpenFrame, end: Instant, ended: FrameEnd) -> FrameRow {
         let in_play = open.in_play && ended.in_play;
@@ -89,13 +131,20 @@ impl FrameRecord {
         };
         let kind = FrameKind::of(swap, ended.load, self.last_kind, in_play);
         self.last_kind = Some(kind);
-        let last_present = match open.presented_at {
+        let presented_at = open.presented_at();
+        let last_present = match presented_at {
             Some(at) => self.last_present.replace(at),
             None => None,
         };
-        let interval = open.presented_at.zip(last_present);
+        let interval = presented_at.zip(last_present);
         let first = *self.first.get_or_insert(open.start);
-        let work = (end - open.start).saturating_sub(open.waited);
+        let waited = open.waited();
+        let work = (end - open.start).saturating_sub(waited);
+        let time = |wait: Option<Wait>| wait.filter(|_| in_play).map(|wait| ms(wait.time));
+        let from = |wait: Option<Wait>| {
+            let wait = wait.filter(|_| in_play);
+            wait.map(|wait| ms_from(first, wait.start))
+        };
         let frame = self.next;
         self.next += 1;
         FrameRow {
@@ -104,10 +153,14 @@ impl FrameRecord {
             kind,
             load: ended.load,
             ticks: open.ticks,
-            presented: open.presented_at.is_some(),
+            presented: open.present.is_some(),
             interval_ms: interval.map(|(at, last)| ms(at - last)),
             work_ms: in_play.then_some(ms(work)),
-            wait_ms: in_play.then_some(ms(open.waited)),
+            wait_ms: in_play.then_some(ms(waited)),
+            acquire_ms: time(open.acquire),
+            acquire_at_ms: from(open.acquire),
+            present_ms: time(open.present),
+            present_at_ms: from(open.present),
             rows_composed: ended.counts.rows_composed,
             held_rows_composed: ended.counts.held_rows_composed,
             lights_promoted: ended.counts.lights_promoted,
@@ -124,11 +177,14 @@ struct FrameEnd {
 }
 
 impl super::PlayInput {
-    /// The frame waited `nanos` for the display to give it a surface.
-    pub(crate) fn note_surface_wait(&mut self, nanos: Option<u64>) {
+    /// The frame waited for the display to give it a surface.
+    pub(crate) fn note_surface_wait(&mut self, wait: Option<SurfaceWait>) {
         let open = self.record.as_mut().and_then(|record| record.open.as_mut());
-        if let (Some(open), Some(nanos)) = (open, nanos) {
-            open.waited += Duration::from_nanos(nanos);
+        if let Some(open) = open {
+            open.acquire = wait.map(|wait| Wait {
+                start: wait.start,
+                time: Duration::from_nanos(wait.nanos),
+            });
         }
     }
 
@@ -136,9 +192,8 @@ impl super::PlayInput {
     pub(crate) fn note_present(&mut self, start: Instant) {
         let open = self.record.as_mut().and_then(|record| record.open.as_mut());
         if let Some(open) = open {
-            let at = Instant::now();
-            open.waited += at - start;
-            open.presented_at = Some(at);
+            let time = start.elapsed();
+            open.present = Some(Wait { start, time });
         }
     }
 }
@@ -154,6 +209,8 @@ impl App {
             renderer.enable_frame_gpu_clock()
         });
         record.clock = Some(clock);
+        let renderer = self.renderer.as_ref();
+        record.calls = renderer.and_then(|renderer| renderer.listen_to_calls());
         record.writer.send(Message::Clock(clock));
         log::info!(
             "[Play] a line for every frame goes to {}; GPU times: {clock:?}",
@@ -181,8 +238,8 @@ impl App {
             swap_before,
             in_play,
             ticks: 0,
-            waited: Duration::ZERO,
-            presented_at: None,
+            acquire: None,
+            present: None,
         });
     }
 
@@ -215,10 +272,9 @@ impl App {
         let split = CpuSplit::of(row.work_ms, &self.cpu_timer);
         record.writer.send(Message::Frame { row, split });
         if let Some(renderer) = self.renderer.as_mut() {
-            renderer.take_frame_gpu_times(|frame, nanos| {
-                record.writer.send(Message::Gpu { frame, nanos });
-            });
+            renderer.take_frame_gpu_times(|time| record.writer.send(Message::Gpu(time)));
         }
+        record.send_calls();
         if self.play_input.is_done()
             && let Err(reason) = self.finish_frame_record()
         {
@@ -232,17 +288,21 @@ impl App {
             return Ok(());
         };
         if let Some(renderer) = self.renderer.as_mut() {
-            renderer.finish_frame_gpu_clock(GPU_TIMES_END_WAIT, |frame, nanos| {
-                record.writer.send(Message::Gpu { frame, nanos });
-            });
+            let sink = |time| record.writer.send(Message::Gpu(time));
+            renderer.finish_frame_gpu_clock(GPU_TIMES_END_WAIT, sink);
+        }
+        record.send_calls();
+        if let Some(calls) = record.calls.as_ref() {
+            record.writer.lose(calls.lost());
         }
         let path = record.path.display().to_string();
         let written = record.writer.finish();
         let written = written.map_err(|err| format!("the frame record {path}: {err}"))?;
         log::info!(
-            "[Play] {} frames in {path}, {} of them with no GPU time",
+            "[Play] {} frames in {path}, {} of them with no GPU time; {} long GPU calls",
             written.frames,
             written.without_gpu_time,
+            written.calls,
         );
         Ok(())
     }

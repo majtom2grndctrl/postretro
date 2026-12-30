@@ -202,6 +202,8 @@ impl LevelSetBuilder {
             if state.ended() {
                 // Ended (a cancel) while this part built: its product drops
                 // here instead of lingering in the ended state.
+                drop(state);
+                upload.device.calls().time("free", || drop(textures));
                 return Ok(PartDone::Skipped);
             }
             if state.textures.is_some() {
@@ -443,6 +445,7 @@ impl LevelSetBuilder {
             set.install_textures(textures);
             // A cancelled load compiles nothing; the lock is not held over it.
             if shared.state().ended() {
+                upload.device.calls().time("free", || drop(set));
                 return Ok(PartDone::Skipped);
             }
             shared.context.cutout_fill.prepare(&upload.device, &set);
@@ -454,6 +457,8 @@ impl LevelSetBuilder {
             let mut state = shared.state();
             if state.ended() {
                 // A cancel landed while the set was joined: it drops here.
+                drop(state);
+                upload.device.calls().time("free", || drop(set));
                 return Ok(PartDone::Skipped);
             }
             set.samplers.absorb(&mut state.samplers);

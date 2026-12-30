@@ -31,6 +31,7 @@ mod ghost_order;
 mod ghost_pipeline;
 mod glossy_floor;
 mod glossy_overlay;
+mod gpu_calls;
 pub(crate) mod gpu_create;
 pub(crate) mod gpu_device;
 pub(crate) mod gpu_tracked;
@@ -429,6 +430,8 @@ pub use glossy_floor::{
     GLOSSY_FLOOR_LAYER, GLOSSY_FLOOR_LAYER_DEPTH, GLOSSY_HIGHLIGHT_FREE, GLOSSY_SCENE_COLOUR_CHAIN,
 };
 pub use glossy_overlay::GLOSSY_STATIC_DIFFUSE;
+#[cfg(feature = "dev-tools")]
+pub use gpu_calls::{CallMark, TimedCall, TimedCalls};
 pub use level_build::{
     LevelBuildError, LevelBuildEvent, LevelBuildPart, LevelBuildSnapshotInputs, LevelGeometryParts,
     LevelSetBuilder, LevelSetBuilderProbe, PendingLevelSet, SmokeCollectionRequest,
@@ -467,7 +470,7 @@ pub use reflection_probe_streaming::{
 #[cfg(feature = "test-seams")]
 pub use renderer_first_use::ShadowWork;
 #[cfg(feature = "dev-tools")]
-pub use renderer_frame_record::{FrameCounts, FrameGpuClock};
+pub use renderer_frame_record::{FrameCounts, FrameGpuClock, FrameGpuTime};
 #[cfg(feature = "dev-tools")]
 pub use renderer_playback::{
     PlaybackDrainCounters, PlaybackPoolCounters, PlaybackStepCounters, PlaybackStreamWait,
@@ -501,6 +504,8 @@ pub use smoke::{
     LoadedSpriteArt, SpriteCollectionDraw, SpriteCollectionLoad, SpriteCollectionRegistration,
     sprite_specular_exponent_is_valid,
 };
+#[cfg(feature = "dev-tools")]
+pub use uploads::ClockDoubt;
 #[cfg(feature = "dev-tools")]
 pub use uploads::{PlaybackGpuSample, PlaybackGpuSpan};
 pub(crate) use uploads::{StagedUploads, StagingPool, UploadQueue};
@@ -549,7 +554,7 @@ pub use renderer_types::{
     DEFAULT_INDIRECT_SCALE, GpuTimingSupport, LevelGeometry, LevelGeometryLightmapStreaming,
     LevelGeometryShStorage, LevelReflectionProbes, LocatorDiagnostics, PortalOverlayState,
     PresentChoice, PresentHandle, RUNTIME_DYNAMIC_LIGHT_RESERVE, Renderer, SPLASH_CLEAR_COLOR,
-    SpatialCellSetDiagnostics, SpatialDiagnostics, WorldWireframeMode,
+    SpatialCellSetDiagnostics, SpatialDiagnostics, SurfaceWait, WorldWireframeMode,
 };
 pub(crate) use renderer_types::{GpuMaterial, POST_RETRO_ANISO_CLAMP};
 pub use rigid_occluder_depth::MoverOccluderAabb;

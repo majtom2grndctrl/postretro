@@ -123,7 +123,7 @@ impl Renderer {
         FrameResult {
             compose_submitted,
             frame,
-            acquire_nanos: None,
+            acquire: None,
         }
     }
 }

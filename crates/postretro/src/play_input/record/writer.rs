@@ -1,5 +1,6 @@
-// Writes a windowed run's frames, one JSON line each, on its own thread. A
-// frame's GPU time comes back frames later, so its line waits here for it.
+// Writes a windowed run's frames and the long GPU calls beside them, one JSON
+// line each, on its own thread. A frame's GPU time comes back frames later, so
+// its line waits here for it.
 // See: context/lib/development_guide.md §6.4
 
 use std::collections::VecDeque;
@@ -7,7 +8,7 @@ use std::io::{self, Write};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::thread::JoinHandle;
 
-use postretro_renderer::FrameGpuClock;
+use postretro_renderer::{FrameGpuClock, FrameGpuTime, TimedCall};
 use serde::Serialize;
 
 use super::row::FrameRow;
@@ -33,9 +34,12 @@ pub(super) enum Message {
         row: FrameRow,
         split: CpuSplit,
     },
-    Gpu {
-        frame: u64,
-        nanos: u64,
+    Gpu(FrameGpuTime),
+    /// A long GPU call, by the record's clock.
+    Call {
+        call: TimedCall,
+        start_ms: f64,
+        end_ms: f64,
     },
 }
 
@@ -44,6 +48,7 @@ pub(super) enum Message {
 pub(super) struct Written {
     pub(super) frames: u64,
     pub(super) without_gpu_time: u64,
+    pub(super) calls: u64,
 }
 
 pub(super) struct RecordWriter {
@@ -72,6 +77,11 @@ impl RecordWriter {
         }
     }
 
+    /// The renderer had no room for `calls` of its own.
+    pub(super) fn lose(&mut self, calls: u64) {
+        self.lost += calls;
+    }
+
     /// Waits until every line is written. A record that misses a frame is an
     /// error: nothing may read it as whole.
     pub(super) fn finish(self) -> io::Result<Written> {
@@ -95,6 +105,14 @@ struct Line<'a> {
     gpu_ms: Option<f64>,
     /// The clock that timed it, or why none did.
     gpu: &'static str,
+    /// On a reading the clock may have got wrong alone: the most its end can
+    /// have come before it was seen, and the least and the most it can be.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gpu_late_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gpu_least_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gpu_most_ms: Option<f64>,
     /// On a frame over the limit alone: whether its stages follow, or why not.
     #[serde(skip_serializing_if = "Option::is_none")]
     cpu: Option<&'static str>,
@@ -102,18 +120,29 @@ struct Line<'a> {
     cpu_stages: Option<&'a [StageTime]>,
 }
 
+/// A long GPU call's line. A frame's has a `frame`, and no `what`.
+#[derive(Serialize)]
+struct CallLine<'a> {
+    kind: &'static str,
+    what: &'static str,
+    thread: &'a str,
+    site: String,
+    start_ms: f64,
+    end_ms: f64,
+}
+
 struct Waiting {
     level: usize,
     row: FrameRow,
     split: CpuSplit,
     clock: FrameGpuClock,
-    nanos: Option<u64>,
+    time: Option<FrameGpuTime>,
 }
 
 impl Waiting {
     /// Its GPU time, or the word that none will come.
     fn is_settled(&self, newest: u64) -> bool {
-        self.nanos.is_some()
+        self.time.is_some()
             || self.why_untimed() != NEVER_CAME
             || newest - self.row.frame > LATEST_GPU_TIME
     }
@@ -127,7 +156,7 @@ impl Waiting {
     }
 
     fn source(&self) -> &'static str {
-        match (self.nanos, self.clock) {
+        match (self.time, self.clock) {
             (Some(_), FrameGpuClock::Timestamps) => "timestamps",
             (Some(_), _) => "submit_to_done",
             (None, _) => self.why_untimed(),
@@ -153,13 +182,30 @@ fn write_all(out: impl Write, sent: &Receiver<Message>) -> io::Result<Written> {
                     row,
                     split,
                     clock,
-                    nanos: None,
+                    time: None,
                 });
             }
-            Message::Gpu { frame, nanos } => {
-                if let Some(timed) = waiting.iter_mut().find(|line| line.row.frame == frame) {
-                    timed.nanos = Some(nanos);
+            Message::Gpu(time) => {
+                let mut lines = waiting.iter_mut();
+                if let Some(timed) = lines.find(|line| line.row.frame == time.frame) {
+                    timed.time = Some(time);
                 }
+            }
+            Message::Call {
+                call,
+                start_ms,
+                end_ms,
+            } => {
+                written.calls += 1;
+                let line = CallLine {
+                    kind: "call",
+                    what: call.what,
+                    thread: &call.thread,
+                    site: call.site.to_string(),
+                    start_ms,
+                    end_ms,
+                };
+                write_json(&mut out, &line)?;
             }
         }
         while let Some(line) = waiting.pop_front_if(|line| line.is_settled(newest)) {
@@ -180,15 +226,24 @@ fn write_line(
     written: &mut Written,
 ) -> io::Result<()> {
     written.frames += 1;
-    written.without_gpu_time += u64::from(line.nanos.is_none());
+    written.without_gpu_time += u64::from(line.time.is_none());
+    let ms = |nanos: u64| nanos as f64 / 1.0e6;
+    let doubt = line.time.and_then(|time| time.doubt);
     let text = Line {
         level: &levels[line.level],
         row: line.row,
-        gpu_ms: line.nanos.map(|nanos| nanos as f64 / 1.0e6),
+        gpu_ms: line.time.map(|time| ms(time.nanos)),
         gpu: line.source(),
+        gpu_late_ms: doubt.map(|doubt| ms(doubt.late)),
+        gpu_least_ms: doubt.map(|doubt| ms(doubt.least)),
+        gpu_most_ms: doubt.map(|doubt| ms(doubt.most)),
         cpu: line.split.word(),
         cpu_stages: line.split.stages(),
     };
-    serde_json::to_writer(&mut *out, &text)?;
+    write_json(out, &text)
+}
+
+fn write_json(out: &mut impl Write, line: &impl Serialize) -> io::Result<()> {
+    serde_json::to_writer(&mut *out, line)?;
     out.write_all(b"\n")
 }

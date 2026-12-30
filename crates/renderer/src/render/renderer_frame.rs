@@ -169,8 +169,10 @@ impl Renderer {
             .as_ref()
             .expect("surface presence checked above")
             .get_current_texture();
-        self.last_acquire_nanos = acquire_start
-            .map(|start| u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX));
+        self.last_acquire = acquire_start.map(|start| SurfaceWait {
+            start,
+            nanos: u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX),
+        });
         let output = match current {
             wgpu::CurrentSurfaceTexture::Success(tex) => tex,
             wgpu::CurrentSurfaceTexture::Suboptimal(tex) => {

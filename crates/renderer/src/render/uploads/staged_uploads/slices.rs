@@ -221,14 +221,15 @@ impl StagedUploads {
             return None;
         }
         let staging = pool.acquire(device, len);
+        let calls = device.calls();
         let mut mapped = gpu_call(|| {
-            staging.get_mapped_range_mut(..len).expect(
+            calls.time("get_mapped_range", || staging.get_mapped_range_mut(..len)).expect(
                 "the staging pool hands out mapped buffers of at least `len` bytes; fails only after device loss (no recovery contract)",
             )
         });
         mapped.copy_from_slice(bytes);
         gpu_call(|| drop(mapped));
-        gpu_call(|| staging.unmap());
+        gpu_call(|| calls.time("unmap", || staging.unmap()));
         let rebase = slice.bytes.start as u64;
         record_copies(
             device,

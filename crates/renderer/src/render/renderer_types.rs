@@ -152,6 +152,13 @@ impl From<ClearColor> for wgpu::Color {
     }
 }
 
+/// One surface texture request: when it was made, and how long it took.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SurfaceWait {
+    pub start: std::time::Instant,
+    pub nanos: u64,
+}
+
 /// Opaque handle for an acquired swapchain texture ready to present.
 pub struct PresentHandle {
     output: wgpu::SurfaceTexture,
@@ -282,9 +289,9 @@ pub struct Renderer {
     pub(super) surface_reconfigure_pending: bool,
     /// CPU stage timing gate, handed in by the binary after construction.
     pub(super) cpu_timing: postretro_stage_timing::TimingGate,
-    /// Duration of the last surface texture request, when timing is on. Taken
-    /// into the frame result so the binary can count the vsync block as wait.
-    pub(super) last_acquire_nanos: Option<u64>,
+    /// The last surface texture request, when timing is on. Taken into the
+    /// frame result so the binary can count the vsync block as wait.
+    pub(super) last_acquire: Option<SurfaceWait>,
     /// The frame-thread time this frame's other streaming drains took, timed
     /// always: the SH drain, which runs after them, takes it to bound a
     /// raised SH budget by what they left of the one ceiling

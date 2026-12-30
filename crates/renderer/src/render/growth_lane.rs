@@ -511,7 +511,8 @@ impl<K: Copy + Eq + Send + 'static, S: GrowthSpec> GrowthLane<K, S> {
                         // It left while being built: it drops here, before
                         // the key's next creation, which waits for this
                         // job's reply.
-                        drop(generation);
+                        let calls = context.device.calls();
+                        calls.time("free", || drop(generation));
                         #[cfg(test)]
                         spec.dropped(id);
                         return Ok(None);
@@ -622,8 +623,8 @@ impl<K: Copy + Eq + Send + 'static, S: GrowthSpec> GrowthLane<K, S> {
         };
         let sender = self.sender.clone();
         let sent = uploads.submit_in_play(
-            move |_: &UploadContext| {
-                drop(leftovers);
+            move |context: &UploadContext| {
+                context.device.calls().time("free", || drop(leftovers));
                 dropped();
                 Ok(())
             },
@@ -670,7 +671,7 @@ impl<K: Copy + Eq + Send + 'static, S: GrowthSpec> Drop for GrowthLane<K, S> {
         };
         let replies = std::mem::replace(&mut self.replies, mpsc::channel().1);
         uploads.submit_in_play(
-            move |_: &UploadContext| {
+            move |context: &UploadContext| {
                 while let Ok(reply) = replies.try_recv() {
                     if let Reply::Created {
                         id,
@@ -679,7 +680,7 @@ impl<K: Copy + Eq + Send + 'static, S: GrowthSpec> Drop for GrowthLane<K, S> {
                         ..
                     } = reply
                     {
-                        drop(created);
+                        context.device.calls().time("free", || drop(created));
                         #[cfg(test)]
                         spec.dropped(id);
                         let _ = (id, spec);

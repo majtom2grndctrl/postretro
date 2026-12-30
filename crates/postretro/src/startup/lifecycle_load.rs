@@ -95,9 +95,15 @@ impl App {
         if capture && let Some(renderer) = self.renderer.as_ref() {
             renderer.arm_load_error_capture(generation);
         }
-        let Some(stages) =
-            self.begin_level_load_stages(group, map_path, content_root, &set_build, progress)
-        else {
+        #[cfg(feature = "dev-tools")]
+        let renderer = self.renderer.as_ref();
+        #[cfg(feature = "dev-tools")]
+        let told = renderer.and_then(|renderer| renderer.mark_call("load_dispatch"));
+        let stages =
+            self.begin_level_load_stages(group, map_path, content_root, &set_build, progress);
+        #[cfg(feature = "dev-tools")]
+        drop(told);
+        let Some(stages) = stages else {
             if capture && let Some(renderer) = self.renderer.as_ref() {
                 renderer.disarm_load_error_capture();
             }

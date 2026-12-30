@@ -1,10 +1,12 @@
 // What a windowed run's per-frame record asks the renderer: each frame's GPU
-// time, from whichever clock the adapter has, and the frame's counts.
+// time, from whichever clock the adapter has, the frame's counts, and the long
+// GPU calls other threads make.
 // See: context/lib/rendering_pipeline.md §12
 
 use std::time::Duration;
 
-use super::uploads::PlaybackGpuSpan;
+use super::gpu_calls::{CallMark, TimedCalls};
+use super::uploads::{ClockDoubt, DoneSample, PlaybackGpuSample, PlaybackGpuSpan};
 use super::*;
 
 /// Where a frame's GPU time comes from.
@@ -20,6 +22,16 @@ pub enum FrameGpuClock {
     SubmitToDone,
 }
 
+/// One marked frame's time on the GPU.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameGpuTime {
+    pub frame: u64,
+    pub nanos: u64,
+    /// How far out the reading may be, where the clock was late. Timestamps
+    /// leave none.
+    pub doubt: Option<ClockDoubt>,
+}
+
 /// What the last frame did, as its passes counted it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FrameCounts {
@@ -30,6 +42,30 @@ pub struct FrameCounts {
     pub held_rows_composed: Option<u64>,
     /// Baked lights lit live.
     pub lights_promoted: u32,
+}
+
+fn by_clock(sample: DoneSample) -> FrameGpuTime {
+    let DoneSample {
+        frame,
+        nanos,
+        doubt,
+    } = sample;
+    FrameGpuTime {
+        frame,
+        nanos,
+        doubt,
+    }
+}
+
+fn by_timestamps(sample: &PlaybackGpuSample) -> Option<FrameGpuTime> {
+    match sample.whole_frame {
+        PlaybackGpuSpan::Nanos(nanos) => Some(FrameGpuTime {
+            frame: sample.frame,
+            nanos,
+            doubt: None,
+        }),
+        _ => None,
+    }
 }
 
 impl Renderer {
@@ -49,32 +85,44 @@ impl Renderer {
         }
     }
 
-    /// Hands over every frame's GPU time that has come back, by its mark, in
-    /// nanoseconds. Never waits.
-    pub fn take_frame_gpu_times(&mut self, mut sink: impl FnMut(u64, u64)) {
+    /// Hands over every marked frame's GPU time that has come back. Never waits.
+    pub fn take_frame_gpu_times(&mut self, mut sink: impl FnMut(FrameGpuTime)) {
         if let Some(clock) = self.queue.done_clock().as_mut() {
-            clock.take(&mut |sample| sink(sample.frame, sample.nanos));
+            clock.take(&mut |sample| sink(by_clock(sample)));
         }
         self.take_playback_gpu_samples(|sample| {
-            if let PlaybackGpuSpan::Nanos(nanos) = sample.whole_frame {
-                sink(sample.frame, nanos);
-            }
+            by_timestamps(&sample).into_iter().for_each(&mut sink)
         });
     }
 
     /// Waits up to `timeout` for the times still out, hands them over and stops
     /// timing.
-    pub fn finish_frame_gpu_clock(&mut self, timeout: Duration, mut sink: impl FnMut(u64, u64)) {
+    pub fn finish_frame_gpu_clock(
+        &mut self,
+        timeout: Duration,
+        mut sink: impl FnMut(FrameGpuTime),
+    ) {
         self.set_frame_mark(None);
         let clock = self.queue.done_clock().take();
         if let Some(clock) = clock {
-            clock.finish(timeout, &mut |sample| sink(sample.frame, sample.nanos));
+            clock.finish(timeout, &mut |sample| sink(by_clock(sample)));
         }
         self.finish_playback_gpu_timing(timeout, |sample| {
-            if let PlaybackGpuSpan::Nanos(nanos) = sample.whole_frame {
-                sink(sample.frame, nanos);
-            }
+            by_timestamps(&sample).into_iter().for_each(&mut sink);
         });
+    }
+
+    /// Times every long GPU call made off the calling thread, from now on. The
+    /// frame thread calls this once; `None` after that.
+    pub fn listen_to_calls(&self) -> Option<TimedCalls> {
+        self.device.calls().listen()
+    }
+
+    /// Tells the calls' listener the stretch from now until the mark drops, as
+    /// `what`. `None` with no listener.
+    #[track_caller]
+    pub fn mark_call(&self, what: &'static str) -> Option<CallMark> {
+        self.device.calls().mark(what)
     }
 
     /// The last frame's counts. Reads what its passes left, and copies nothing.

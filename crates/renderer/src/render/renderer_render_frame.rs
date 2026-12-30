@@ -16,9 +16,9 @@ pub struct FrameResult<T> {
     /// that lands a promotion names the cluster sampleable in its outcome.
     pub compose_submitted: bool,
     pub frame: std::result::Result<T, anyhow::Error>,
-    /// Time spent in the surface texture request, when CPU timing is on and a
-    /// request was made. The binary moves it out of render work into wait.
-    pub acquire_nanos: Option<u64>,
+    /// The surface texture request, when CPU timing is on and one was made.
+    /// The binary moves its time out of render work into wait.
+    pub acquire: Option<SurfaceWait>,
 }
 
 /// What a windowed frame records beneath its UI.
@@ -92,7 +92,7 @@ impl Renderer {
         }
         self.begin_cpu_frame();
         // A splash acquire leaves its time behind; only this frame's counts.
-        self.last_acquire_nanos = None;
+        self.last_acquire = None;
         let cpu = std::rc::Rc::clone(&self.cpu_frame);
         let mut compose_submitted = false;
         let frame = (|| -> Result<Option<PresentHandle>> {
@@ -169,7 +169,7 @@ impl Renderer {
         FrameResult {
             compose_submitted,
             frame,
-            acquire_nanos: self.last_acquire_nanos.take(),
+            acquire: self.last_acquire.take(),
         }
     }
 

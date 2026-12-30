@@ -340,3 +340,24 @@ fn a_module_that_throws_outside_a_layer_function_fails() {
         assert!(error.contains("broken sky"), "{entry}: {error}");
     }
 }
+
+// Regression: the QuickJS default stack limit is the whole Windows main-thread
+// stack, so the process overflowed before the module could throw.
+#[test]
+fn a_module_that_calls_itself_without_end_throws() {
+    let root = Mod::new(&[(
+        TS,
+        "function f(): any { return f(); } export default [f()];",
+    )]);
+    let path = root.0.clone();
+    let error = std::thread::Builder::new()
+        .stack_size(1024 * 1024)
+        .spawn(move || format!("{:#}", evaluate(&path, TS).expect_err(TS)))
+        .unwrap()
+        .join()
+        .expect("the evaluator returns after recursion");
+    assert!(
+        error.contains("Maximum call stack size exceeded"),
+        "{error}"
+    );
+}

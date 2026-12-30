@@ -15,6 +15,7 @@ use std::sync::LazyLock;
 use anyhow::{Context as _, Result, anyhow, bail};
 use mlua::chunk::Compiler as LuaCompiler;
 use mlua::{Function as LuaFunction, Lua, Table as LuaTable, Value as LuaValue};
+use postretro_foundation::SCRIPT_STACK_LIMIT_BYTES;
 use postretro_foundation::data_descriptors::validate::consequential::{
     INVALID_RESPAWN_HEALTH, validate_consequential_args,
 };
@@ -300,6 +301,7 @@ fn evaluate_quickjs(
 ) -> Result<JsonValue> {
     let runtime =
         JsRuntime::new().context("failed to create QuickJS manifest-evaluation runtime")?;
+    runtime.set_max_stack_size(SCRIPT_STACK_LIMIT_BYTES);
     let context = JsContext::full(&runtime)
         .context("failed to create QuickJS manifest-evaluation context")?;
     let source_name = script_path.display().to_string();

@@ -281,3 +281,48 @@ fn run_data_script_luau(
         reason: e.to_string(),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::primitives_registry::PrimitiveRegistry;
+    use crate::quickjs::QuickJsConfig;
+
+    /// Load a level script on the stack the engine leaves it on Windows: 1 MiB,
+    /// less up to half for the engine's own frames.
+    fn load_on_windows_stack(source: &'static str) -> Result<LevelManifest, ScriptError> {
+        std::thread::Builder::new()
+            .stack_size(512 * 1024)
+            .spawn(move || {
+                let subsystem =
+                    QuickJsSubsystem::new(&PrimitiveRegistry::new(), &QuickJsConfig::default())
+                        .expect("QuickJS subsystem initializes");
+                run_data_script_quickjs(&subsystem, source.as_bytes(), "scripts/recursive.js")
+            })
+            .expect("start level loader test thread")
+            .join()
+            .expect("level loader returns after recursion")
+    }
+
+    // Regression: an infinitely recursive `setupLevel` overflowed the native stack.
+    #[test]
+    fn quickjs_level_load_reports_recursive_script_with_source_name() {
+        let result = load_on_windows_stack("function setupLevel(ctx) { return setupLevel(ctx); }");
+        let Err(ScriptError::ScriptThrew { msg, source_name }) = result else {
+            panic!("expected a script exception from recursive setupLevel");
+        };
+        assert_eq!(source_name, "scripts/recursive.js");
+        assert!(msg.contains("Maximum call stack size exceeded"), "{msg}");
+    }
+
+    #[test]
+    fn quickjs_level_load_allows_ordinary_recursion() {
+        let result = load_on_windows_stack(
+            "function f(n) { return n ? f(n - 1) : { reactions: [] }; }
+             function setupLevel() { return f(40); }",
+        );
+        if let Err(error) = result {
+            panic!("40 nested calls should load: {error}");
+        }
+    }
+}

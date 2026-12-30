@@ -49,12 +49,18 @@ Luau `require` runs a module again on each call. A shared setup and a fixture th
 ## Exclusion today
 `dist` copies the mod tree through `should_exclude`, which drops `.ts` and `.js` and keeps every `.luau` and image. TypeScript inlines imports, so a fixture imported by a shipped script would ship inside the bundle wherever it lives; only the bundler rule stops that. Level scripts are embedded in the `.prl`, outside `dist`'s view, so the rule sits in the bundler and not in `dist`.
 
+## Where play and the defaults differ
+- `publish_save_rows` marks each save slot the mod declares as present, with no session. The declared default is false. Following play would need a rule for one list, and its occupied rows come from the machine's saves.
+- `build_ui_read_snapshot` drops every always-on tree while the title menu is up. Always-on trees sort by scope tier, then name.
+- Play lays out presentation templates in `PresentationTemplateLayout`, apart from `UiTree`, and draws them first.
+
 ## Second evaluation
 - `defineStore`, `defineTheme`, `defineReaction`, `defineUiTree` and `getGameState` have no engine effect, so importing `hud.ts` a second time is safe. Level scripts already import modules that call `defineStore`.
 - `createLocalState` numbers its scopes per context, in evaluation order. A tree from mod init and one from a fixture can share an id for different cells. The surface avoids mixing them: mod trees come by handle, and only engine trees by name.
 - `LocalStateHandle.get()` carries no scope; `.set()` does, in its reaction's arguments.
 - A state reference is `{ slot, kind }`. A list row is indexed directly: `session.players[0].name`.
 - TypeScript module ids gate nothing: bare imports are stripped and every SDK name is a prelude global. Keeping `defineUiPreview` out of start scripts means leaving it out of their prelude. In Luau, the virtual module is registered only for fixtures.
+- TypeScript declares every SDK module in one ambient `postretro.d.ts`, and importing any of them resolves them all. Tested with `tsc` 6.0.3: `postretro/preview` declared there resolves in a game script with no mapping; declared in its own file it does not. `script_types.rs` copies a fixed list of declaration files.
 - Fixture evaluation compiles TypeScript, which is debug-only in the engine today. The SDK's authoring engine is a debug build.
 
 ## Report sources

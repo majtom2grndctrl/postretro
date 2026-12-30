@@ -385,11 +385,19 @@ The swap by its verb (Task 6), same pair, machine and size, 8 crossings by turns
 | airlock | 20, one run | 0 of 60 frames, worst 14.7 ms | 0 of 60 frames, worst 18.8 ms | 19.2, 19.3 |
 | oversized, reported only | 20, one run | 15 of 60 frames, all swap frames, worst 19.9 ms | 1 of 60 frames, 33.7 ms | 32.9, 32.2 |
 
-- **The horde crossing misses its limit on the GPU.** Equal stretches of steady play have a frame over it in 2 of 60 at the median, 5 at the 97.5th percentile. Six of the ten frames are middle stepper frames into b, three are last stepper frames into a, one is a swap frame into a. Cause unknown. Each composed 12 or 24 rows and promoted two lights, but so did the usual crossing frame.
+- **The horde crossing misses its limit on the GPU, as the rule is written.** Equal stretches of steady play have a frame over it in 2 of 60 at the median, 5 at the 97.5th percentile. Six of the ten frames are middle stepper frames into b, three are last stepper frames into a, one is a swap frame into a. Cause unknown. Each composed 12 or 24 rows and promoted two lights, but so did the usual crossing frame.
 - **The approach misses its rule as written:** 10 of 57 horde approaches, and 2 of 19 airlock ones, have a 99th percentile over the GPU limit. Steady play does as badly: equal stretches give 8 at the median (3 to 14), and 2 (0 to 5). An approach here is about 20 frames, so its 99th percentile is its longest frame. The rule stands until the owner changes it. No approach's CPU passed the limit on either pair.
 - No horde or airlock crossing frame took over 25 ms from the one before.
 - The CPU ended slowed by heat in every run but the first, to 84 and 56% in the second and third horde runs. Seven of the ten frames come from the first two.
-- **Not measured:** the GTX 1660 Super, a return prefetch apart, a fading predicted light.
+- **Not measured:** the GTX 1660 Super, an approach that begins in steady play, a fading predicted light. Every approach here is a return load, begun a few frames after a swap.
+
+**Read again the same day,** by the Fable agent; the executor checked the figures below against the records.
+
+- **Eight of the ten slow GPU readings are the clock's.** Each is followed by a reading of 1.6 to 5.3 ms, less than any real frame takes. None of 299 slow steady frames has such a follower. The clock saw those frames end late, so one reading ran long and the next short. The other two read 19.3 and 22.0 ms.
+- **The horde crossing adds no GPU load.** Six frames from the swap on average 11.9 ms at the median and 12.8 at most; steady play averages 12.2, with a 99th percentile of 13.4. On the airlock pair they average 13.2 and 16.6 at most, against 12.0 and 14.6.
+- **A single GPU reading is a poor judge here.** Steady frames alternate between about 8 and 16.5 ms. A low GPU clock under vsync is the likely reason; no run has tested it. A limit at steady play's 99th percentile, asked of 242 frames, fails nine times in ten with nothing wrong.
+- **The gate missed a stall.** Some frames near a seam reach the display's queue 3.5 to 6 ms late, and the next comes that much early. On the horde pair the interval passes 19.5 ms on 12% of loading frames, 20% of middle stepper frames and 23% of first frames after, against 0.1% in steady play. The time is in the wait for the display, not in work. None passed 25 ms.
+- **Suspected, not confirmed:** a background thread's submit holds a wgpu lock the present needs. Next: tell the acquire's wait from the present's, log each long background wgpu call, then one horde walk; and one walk with vsync off for the alternation.
 
 ### Way forward
 Approved by the owner, 2026-12-28, after an independent reviewer read the code and the raw frames and agreed it with the executor. The next release ships without this branch, so it can take the time to be right (owner). `contract.md` binds Tasks 9 to 14: what each may assume of the others. Items 1 and 2 do not wait for it.

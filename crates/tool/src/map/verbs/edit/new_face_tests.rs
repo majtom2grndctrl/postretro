@@ -174,6 +174,8 @@ const EVERY_EDIT_VERB: &[(&str, &[&str])] = &[
     ("retexture", &["brush[0,0,0..64,64,64]", "stone/a"]),
     // The old and new names; the map follows them.
     ("rename-texture", &["wall", "stone/a"]),
+    // The map follows the option.
+    ("update-prefabs", &["--all"]),
     ("push", &["brush[0,0,0..64,64,64]:+z", "8"]),
     ("clip", &["brush[0,0,0..64,64,64]", "z=32"]),
     ("carve", &["brush[0,0,0..64,64,64]", "0,0,0..8,8,8"]),
@@ -186,9 +188,9 @@ fn run_verb(bench: &Bench, verb: &str, rest: &[&str]) -> Output {
     match verb {
         "brush" => bench.run_brush(rest[0], &rest[1..]),
         "face" => bench.run_face(rest[0], &rest[1..]),
-        "rename-texture" => {
+        "rename-texture" | "update-prefabs" => {
             let mut args: Vec<OsString> = rest.iter().map(OsString::from).collect();
-            args.insert(2, OsString::from(&bench.path));
+            args.insert(rest.len() - 1, OsString::from(&bench.path));
             let detector = Fixed(Detection::NotRunning);
             let seams = Seams {
                 cache: None,
@@ -249,9 +251,9 @@ fn manifest_read_by_every_edit_verb() {
                 message.contains(names) && message.contains("postretro.toml"),
                 "{verb} under {table}: {message}"
             );
-            // The run over many maps keeps its own shape: no map read
-            // before this one, and the refusal names it.
-            if *verb == "rename-texture" {
+            // A run over many maps keeps its own shape: no map read before
+            // this one, and the refusal names it.
+            if ["rename-texture", "update-prefabs"].contains(verb) {
                 assert_eq!(report["files"], serde_json::json!([]), "{report}");
                 assert_eq!(
                     report["error"]["files"],

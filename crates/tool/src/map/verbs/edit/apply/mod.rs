@@ -4,6 +4,8 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
+#[cfg(test)]
+mod names_tests;
 mod recipe;
 #[cfg(test)]
 mod recipe_tests;
@@ -51,5 +53,5 @@ pub(super) fn apply(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         }
         chain.take(Some(FromLine { number, binds }), step);
     }
-    chain.finish(&opened, &How::of(args), seams)
+    chain.finish(&opened, &How::of(args), seams, None)
 }

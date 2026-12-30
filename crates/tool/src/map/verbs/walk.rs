@@ -9,6 +9,9 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use super::refusal::Refusal;
+use crate::map::output::Failure;
+
 /// TrenchBroom writes its autosaves here, beside the map.
 const AUTOSAVE: &str = "autosave";
 
@@ -19,6 +22,35 @@ pub(crate) fn maps_under(root: &Path) -> Result<Vec<PathBuf>, String> {
     let mut walk = Walk::default();
     walk.visit(root)?;
     Ok(walk.maps)
+}
+
+/// Every map the paths reach, in the order typed, each directory walked as
+/// the read verbs walk one. A map reached twice, by two spellings of one
+/// folder entry ([`MapId`]), is listed once, under the first path that
+/// reached it, so the run reads and writes it once. Refuses paths that reach
+/// none.
+pub(crate) fn maps_named(paths: &[String]) -> Result<Vec<String>, Refusal> {
+    let mut seen = HashSet::new();
+    let mut maps = Vec::new();
+    for typed in paths {
+        let path = Path::new(typed);
+        let reached = if path.is_dir() {
+            // The walk's message names the folder.
+            maps_under(path).map_err(|message| Refusal::failure(None, Failure::Input(message)))?
+        } else {
+            vec![path.to_path_buf()]
+        };
+        for map in reached {
+            if seen.insert(MapId::of(&map)) {
+                maps.push(map.display().to_string());
+            }
+        }
+    }
+    if maps.is_empty() {
+        let message = format!("no .map file under {}; nothing written", paths.join(", "));
+        return Err(Refusal::failure(None, Failure::Refused(message)));
+    }
+    Ok(maps)
 }
 
 /// What makes two paths one file or folder. On unix, the device and inode

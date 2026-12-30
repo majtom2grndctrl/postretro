@@ -49,17 +49,31 @@ read and written once; two hard links to one map are two maps. A face in
 a TrenchBroom linked group renames in place in every instance, turned and
 mirrored ones too, with no copy proof: nothing is carried.
 
+A prefab and its instances rename together: name the prefab's file, or the
+prefabs/ folder, beside the maps. An instance that was current or outdated
+stays so, and its name takes the version that goes with the new texture. An
+edited one stays edited, and extract --overwrite still saves it if it did
+before. A note counts the names changed. A run over the prefabs first and
+the maps after does the same, but for an edited instance of a prefab that
+held <new> already: its name stays, and saving it over the prefab refuses. A
+run that renames inside an instance whose prefab file is neither in the run
+nor renamed yet refuses, and names the file to add. Where the two textures
+differ in size, an instance whose offsets a motion had wrapped may read as
+outdated; update-prefabs rebuilds it.
+
 Every map is planned before any is written. A refusal in any map writes
 nothing in any: a renamed face whose brush lies in a locked region, a map
 the run changes that is read-only or changed on disk since it was read, or
 a postretro.toml above a map that the manifest reader refuses. A map with
-no face to rename is read and never written, read-only or not. Then each
-changed map is replaced atomically on its own, in order; a write that fails
-partway, such as a folder that refuses the temporary file, stops the run,
-and the report names the maps written. A run in which no face is named
-<old> refuses, with close matches among the names the maps hold. A <new>
-not under a map's textures folder warns once per textures folder, with
-close matches, and is written as typed. The report lists each map: the
+no face to rename and no instance's name to change is read and never
+written, read-only or not. Then each changed map is replaced atomically on
+its own, prefab files first; a write that fails partway, such as a folder
+that refuses the temporary file, stops the run, and the report names the
+maps written. The same run again, or update-prefabs for the instances,
+finishes it. A run in which no face is named <old> refuses, with close
+matches among the names the maps hold. A <new> not under a map's textures
+folder warns once per textures folder, with close matches, and is written
+as typed. The report lists each map: the
 faces renamed, counted by the name each held, or unchanged, and whether it
 was written. TrenchBroom does not reload a map changed on disk: reopen each
 one written before saving there. The next run warns if a later save
@@ -72,9 +86,9 @@ USAGE:
 OPTIONS:
   --dry-run  print the report and write nothing
   --force-lock
-             rename faces inside a locked region, flagging each per map; a
-             locked region's own brushes stay out of reach. Pass it only when
-             the author asks for it
+             rename faces, and name instances, inside a locked region,
+             flagging each per map; a locked region's own brushes stay out
+             of reach. Pass it only when the author asks for it
   --json     print one JSON object on stdout: the report, with one entry
              per map, and any refusal or failed write under error, with the
              maps it names; a bad argument prints the failure alone. Ignored
@@ -84,9 +98,10 @@ OPTIONS:
 EXIT STATUS:
   0  done, or nothing to change
   1  refused, and nothing written in any map: no face is named <old>; a
-     locked region; a map the run changes is read-only or changed on disk;
-     a postretro.toml the reader refuses. Also a write that failed
-     partway, after the maps the report names as written
+     prefab that keeps <old> and is not in the run; a locked region; a map
+     the run changes is read-only or changed on disk; a postretro.toml the
+     reader refuses. Also a write that failed partway, after the maps the
+     report names as written
   2  bad arguments (<old> equal to <new> byte for byte, --resolve, or a
      <new> a face line cannot hold: empty, a double quote, line break or
      trailing backslash, or whitespace other than spaces and tabs), or a

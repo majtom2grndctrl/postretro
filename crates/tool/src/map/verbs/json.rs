@@ -26,7 +26,7 @@ pub(crate) enum Json {
 }
 
 /// An object built field by field.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Fields(Vec<(String, Json)>);
 
 impl Fields {

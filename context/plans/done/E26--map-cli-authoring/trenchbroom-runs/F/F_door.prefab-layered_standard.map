@@ -1,0 +1,133 @@
+// Game: Postretro
+// Format: Standard
+// Generator: TrenchBroom 2026.2 (Build v2026.2 Release Linux headless-driver)
+// entity 0
+{
+"classname" "worldspawn"
+"message" "a door"
+// brush 0
+{
+( 0 80 0 ) ( 13 101 97 ) ( 13 87 97 ) test/wide128x32 0 0 0 1 1
+( 48 80 0 ) ( 13 87 97 ) ( 29 87 97 ) test/wide128x32 0 0 0 1 1
+( 48 120 0 ) ( 0 80 0 ) ( 48 80 0 ) test/wide128x32 0 0 0 1 1
+( 29 101 97 ) ( 13 87 97 ) ( 13 101 97 ) test/wide128x32 0 0 0 1 1
+( 48 120 0 ) ( 13 101 97 ) ( 0 120 0 ) test/wide128x32 0 0 0 1 1
+( 48 120 0 ) ( 29 87 97 ) ( 29 101 97 ) test/wide128x32 0 0 0 1 1
+}
+}
+// entity 1
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "leaf"
+"_tb_id" "2"
+"_tb_linked_group_id" "c41921ef-7116-46c9-9be3-b4acee6fdefe"
+}
+// entity 2
+{
+"classname" "kinematic_mover"
+"name" "door"
+"path" "shut"
+"speed" "4"
+"move_mode" "once"
+"_tags" "door"
+"_tb_group" "2"
+// brush 0
+{
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) test/grid64 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) test/grid64 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/grid64 0 0 0 1 1
+( 64 8 96 ) ( 64 9 96 ) ( 65 8 96 ) test/grid64 0 0 0 1 1
+( 64 8 96 ) ( 65 8 96 ) ( 64 8 97 ) test/grid64 0 0 0 1 1
+( 64 8 96 ) ( 64 8 97 ) ( 64 9 96 ) test/grid64 0 0 0 1 1
+}
+}
+// entity 3
+{
+"classname" "kinematic_waypoint"
+"origin" "32 4 48"
+"name" "shut"
+"next" "open"
+"_tb_group" "2"
+}
+// entity 4
+{
+"classname" "kinematic_waypoint"
+"origin" "96 4 48"
+"name" "open"
+"_tb_group" "2"
+}
+// entity 5
+{
+"classname" "light"
+"origin" "32 16 80"
+"label" "bulb"
+"light" "300"
+"_falloff_range" "512"
+"_tb_group" "2"
+}
+// entity 6
+{
+"classname" "switch"
+"target_tag" "door"
+"target_scope" "group"
+"command" "start"
+"_tb_group" "2"
+// brush 0
+{
+( -24 0 40 ) ( -24 1 40 ) ( -24 0 41 ) test/absent 0 0 0 1 1
+( -24 0 40 ) ( -24 0 41 ) ( -23 0 40 ) test/absent 0 0 0 1 1
+( -24 0 40 ) ( -23 0 40 ) ( -24 1 40 ) test/absent 0 0 0 1 1
+( -16 8 56 ) ( -16 9 56 ) ( -15 8 56 ) test/absent 0 0 0 1 1
+( -16 8 56 ) ( -15 8 56 ) ( -16 8 57 ) test/absent 0 0 0 1 1
+( -16 8 56 ) ( -16 8 57 ) ( -16 9 56 ) test/absent 0 0 0 1 1
+}
+}
+// entity 7
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "knob"
+"_tb_id" "1"
+"_tb_linked_group_id" "9bfa1f8c-f03d-4ca8-9972-ab98dac394f3"
+"_tb_group" "2"
+// brush 0
+{
+( 66 0 40 ) ( 66 1 40 ) ( 66 0 41 ) test/grid64 0 0 0 1 1
+( 66 0 40 ) ( 66 0 41 ) ( 67 0 40 ) test/grid64 0 0 0 1 1
+( 66 0 40 ) ( 67 0 40 ) ( 66 1 40 ) test/grid64 0 0 0 1 1
+( 70 4 48 ) ( 70 5 48 ) ( 71 4 48 ) test/grid64 0 0 0 1 1
+( 70 4 48 ) ( 71 4 48 ) ( 70 4 49 ) test/grid64 0 0 0 1 1
+( 70 4 48 ) ( 70 4 49 ) ( 70 5 48 ) test/grid64 0 0 0 1 1
+}
+}
+// entity 8
+{
+"classname" "light_spot"
+"origin" "32 40 104"
+"label" "spot"
+"light" "300"
+"_falloff_range" "512"
+"mangle" "30 -45 0"
+}
+// entity 9
+{
+"classname" "player_spawn"
+"origin" "32 64 32"
+}
+// entity 10
+{
+"classname" "func_group"
+"_tb_type" "_tb_layer"
+"_tb_name" "trim"
+"_tb_id" "3"
+// brush 0
+{
+( -8 -4 96 ) ( -8 -3 96 ) ( -8 -4 97 ) test/grid64 7 13 0 1 1
+( -8 -4 96 ) ( -8 -4 97 ) ( -7 -4 96 ) test/grid64 7 13 0 1 1
+( -8 -4 96 ) ( -7 -4 96 ) ( -8 -3 96 ) test/grid64 7 13 0 1 1
+( 72 12 112 ) ( 72 13 112 ) ( 73 12 112 ) test/grid64 7 13 0 1 1
+( 72 12 112 ) ( 73 12 112 ) ( 72 12 113 ) test/grid64 7 13 0 1 1
+( 72 12 112 ) ( 72 12 113 ) ( 72 13 112 ) test/grid64 7 13 0 1 1
+}
+}

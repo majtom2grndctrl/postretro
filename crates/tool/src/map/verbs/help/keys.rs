@@ -31,7 +31,12 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              written. A class no FGD declares warns and is written. A value that\n\
              holds a double quote or a line break, or ends in a backslash, is a bad\n\
              argument (exit 2). classname, origin (use move), locked and _tb_* keys\n\
-             refuse.",
+             refuse.\n\
+             \n\
+             In a prefab instance, a value for a protected key refuses when it\n\
+             changes what a reference inside the instance reaches, beside what it\n\
+             reaches with the prefab's own value. The message names the reference and\n\
+             the ways out.",
             "  --undeclared  write a key the class's FGD entry does not declare; pass\n\
              \x20               it only when the author asks for it",
         ),
@@ -40,7 +45,34 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              [--resolve <note>] [--force-lock] [--with-refs] [--json]",
             "Remove one key from one entity, or from every match with --all. An\n\
              entity that lacks the key refuses the run, with close matches.\n\
-             classname, origin, locked and _tb_* keys refuse.",
+             classname, origin, locked and _tb_* keys refuse. So does a protected key\n\
+             of a prefab instance that a reference inside it needs, as in set.",
+            "",
+        ),
+        "protect" => (
+            "postretro map protect <map> <term>… <key> [--all] [--undeclared]\n      \
+             [--dry-run] [--resolve <note>] [--force-lock] [--json]",
+            "Mark a key on an entity as each copy's own, as TrenchBroom's protected\n\
+             properties do. In a prefab file the key becomes a parameter: place takes\n\
+             a value for it, and update-prefabs keeps the one each instance holds. On\n\
+             a linked copy that copy alone is marked, and a change to the key in one\n\
+             copy no longer reaches the others.\n\
+             \n\
+             place and update-prefabs find the entity by its label, so one without a\n\
+             label of its own in its prefab or group refuses, naming the set that\n\
+             gives it. label, classname, origin, locked and _tb_* keys refuse. A key\n\
+             the entity lacks and its class does not declare refuses with close\n\
+             matches.",
+            "  --undeclared  protect a key the entity lacks and its class's FGD entry\n\
+             \x20               does not declare",
+        ),
+        "unprotect" => (
+            "postretro map unprotect <map> <term>… <key> [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--json]",
+            "Take the mark protect made off a key. On a linked copy the key takes\n\
+             the value a copy holds unprotected, as in TrenchBroom, turned into this\n\
+             copy's frame where it is a facing. Where no copy holds it unprotected,\n\
+             the value stays. A key the entity does not protect refuses.",
             "",
         ),
         "add" => (

@@ -102,7 +102,7 @@ fn children(session: &Session<'_>, group: usize) -> Vec<ObjectId> {
 fn cut_inner_links(session: &mut Session<'_>, dissolved: &[usize]) {
     let read = Table::of(&session.index.view);
     let mut table = Table::of(&session.index.view);
-    let mut ids = GroupIds::of(&session.run.doc, session.opening.document());
+    let mut ids = GroupIds::of(session);
     for &copy in dissolved {
         if session.links.is_instance(copy) {
             let held = with_inner(session, copy);

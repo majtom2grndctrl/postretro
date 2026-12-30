@@ -13,7 +13,7 @@ use super::linked_sync::sync_copies;
 use super::remove::{linked_copies, outermost, without_regions};
 use super::session::inside_lock;
 use super::{Session, linked_facing};
-use crate::map::document::NodeId;
+use crate::map::document::{Face, NodeId};
 use crate::map::edit::lock::{Hit, shape_of};
 use crate::map::edit::ops::parse_vector;
 use crate::map::edit::uv;
@@ -487,24 +487,27 @@ pub(super) fn once(parts: &[Part]) -> impl Iterator<Item = &Part> {
 /// one texel when that texture is not found or its PNG cannot be read; each
 /// such texture warns once, as a linked face carry warns.
 fn warn_of_unsized_wraps(session: &mut Session<'_>, sizes: &TextureSizes, brushes: &[Part]) {
-    let mut warnings = Vec::new();
+    let document = session.index.view.document;
+    let mut moved = Vec::new();
     // A motion that moves nothing leaves the brush as it is.
     for part in brushes.iter().filter(|part| !part.motion.is_still()) {
         let Some((entity, held)) = part.brush_as_read(session) else {
             continue;
         };
-        let document = session.index.view.document;
-        for face in &document.entities[entity].brushes[held].faces {
-            let texture = &face.surface.texture;
-            if uv::wraps(&face.surface)
-                && let Some(warning) = sizes.lookup(texture).wrap_warning(texture)
-            {
-                warnings.push(warning);
-            }
-        }
+        moved.extend(&document.entities[entity].brushes[held].faces);
     }
-    for warning in warnings {
-        session.notes.warn_once(warning);
+    warn_of_unsized(session, sizes, &moved);
+}
+
+/// [`warn_of_unsized_wraps`] for the faces that move.
+pub(super) fn warn_of_unsized(session: &mut Session<'_>, sizes: &TextureSizes, moved: &[&Face]) {
+    for face in moved {
+        let texture = &face.surface.texture;
+        if uv::wraps(&face.surface)
+            && let Some(warning) = sizes.lookup(texture).wrap_warning(texture)
+        {
+            session.notes.warn_once(warning);
+        }
     }
 }
 

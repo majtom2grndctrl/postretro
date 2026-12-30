@@ -2,6 +2,8 @@
 //!
 //! See: context/lib/testing_guide.md
 
+mod prefabs;
+
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -115,8 +117,13 @@ fn e1m1(lamp_x: f64) -> String {
             &[cube([1200.0, 0.0, 16.0], 64.0)],
         ),
         ent(
-            &[("classname", "trigger_volume"), ("target_tag", "door_east")],
-            &[cube([1100.0, 0.0, 16.0], 64.0)],
+            &[
+                ("classname", "light_dynamic"),
+                ("origin", "1132 32 48"),
+                ("_falloff_range", "128"),
+                ("carrier", "door_east"),
+            ],
+            &[],
         ),
         ent(
             &[
@@ -288,7 +295,10 @@ fn resolved(words: &[String], project: &Project, out: &Path) -> Vec<String> {
     for word in words {
         let next = if after_output {
             out.join(word).display().to_string()
-        } else if word.starts_with("maps/") || word.starts_with("scratch/") {
+        } else if ["maps/", "scratch/", "prefabs/", "runs/"]
+            .iter()
+            .any(|folder| word.starts_with(folder))
+        {
             project.mod_root().join(word).display().to_string()
         } else {
             word.clone()
@@ -692,6 +702,12 @@ fn agent_guide_states_required_facts() {
         "Every edit verb reads the file before it plans.",
         "The report names where each field came from",
         "The read verbs do not read it",
+        // Prefabs: what a run that exits 0 may have left, what is the
+        // author's, what the tool names, and the last step after a change.
+        "`update-prefabs` exits 0 even when it leaves an instance alone.",
+        "An edit you did not make may be their work.",
+        "The tool writes that name: do not change it.",
+        "run `update-prefabs <name> maps/` before `check`, and check `prefabs/` too",
     ] {
         assert!(guide.contains(phrase), "the guide states: {phrase}");
     }
@@ -901,11 +917,13 @@ fn help_lists_every_edit_verb_and_each_verb_has_help() {
             help.stdout
         );
         // `brush` names its shape before the map, `face` its command;
-        // `rename-texture` its two names before maps or directories.
+        // `rename-texture` its two names and `update-prefabs` its prefab
+        // before maps or directories.
         let (before, map) = match verb {
             "brush" => ("<shape> ", "<file.map>"),
             "face" => ("set ", "<file.map>"),
             "rename-texture" => ("<old> <new> ", "<file.map or directory>…"),
+            "update-prefabs" => ("<prefab> ", "<file.map or directory>…"),
             _ => ("", "<file.map>"),
         };
         assert!(
@@ -1077,4 +1095,18 @@ fn read_verbs_change_no_file() {
         .expect("the output folder")
         .collect();
     assert_eq!(written.len(), 1, "render wrote only its -o image");
+}
+
+/// `apply` judges references, protected values and lights on the last map.
+#[test]
+fn apply_counts_the_tests_that_wait_for_the_last_line() {
+    let guide = std::fs::read_to_string(guide_path()).expect("the guide");
+    let help = run(&["apply".to_string(), "--help".to_string()]).stdout;
+    for text in [guide, help] {
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(text.contains("one of those three tests"), "{text}");
+        for other in ["last two tests", "two last tests", "two tests"] {
+            assert!(!text.contains(other), "{other}");
+        }
+    }
 }

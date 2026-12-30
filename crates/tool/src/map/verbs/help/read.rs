@@ -98,6 +98,10 @@ WARNINGS (probably a mistake):
   buried-light        a light inside a brush
   changed-copy        a linked copy no longer matches the others
   scaled-copy         a linked copy is scaled or sheared
+  instance            a prefab instance is outdated or edited, or its prefab
+                      cannot be used
+  unusable-prefab     a prefab file holds what place refuses, or has a name
+                      no prefab may
   dropped-key         TrenchBroom drops a key from a group or layer
   dropped-container   TrenchBroom drops a group or layer
   leaks-untested      nothing in the map could be tested for leaks
@@ -107,7 +111,8 @@ WARNINGS (probably a mistake):
 A map under a postretro.toml is read with the FGDs its [trenchbroom]
 definitions lists. An archetype, weapon or model is not looked up. Lighting,
 the texture bake and scripts are not tested: only a full build finds their
-errors.
+errors. The compiler does not read a prefab file, prefabs/<name>.prefab.map:
+every other rule runs on it.
 
 USAGE:
   postretro map check <map or directory> [--prl-build <path>] [--json]
@@ -117,7 +122,8 @@ OPTIONS:
              the compiler to run (default: prl-build beside this tool)
   --json     print one JSON object on stdout: findings (file, rule, severity,
              objects, count, message), maps (each with its counts and
-             leaks_tested), and error when the compiler could not be asked
+             leaks_tested, and prefab: true for a prefab file), not_tested,
+             and error when the compiler could not be asked
   -h, --help print this help
 
 Writes nothing. A directory runs the compiler on one map at a time.
@@ -143,7 +149,11 @@ pub(super) fn verb(name: &str) -> String {
             "postretro map ls <map or directory> [--json]",
             "Summarize each map: entity counts by class, brushes, faces, layers,\n\
              groups, regions (flagging unnamed ones), notes, and any group or layer\n\
-             TrenchBroom or the compiler reads differently from how it is written.",
+             TrenchBroom or the compiler reads differently from how it is written.\n\
+             A group that is a prefab instance gives the prefab, its state and its\n\
+             link's: current, outdated, edited or no usable prefab. A prefab file,\n\
+             prefabs/<name>.prefab.map, gives its bounds from the pivot and its\n\
+             parameters with their values.",
             false,
         ),
         "find" => (

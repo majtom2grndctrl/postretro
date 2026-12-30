@@ -4,9 +4,9 @@
 //! The first run asks for an MP4 as well, and must be refused for want of
 //! ffmpeg: that proves the second run, which asks for the sheet alone, had none
 //! either. The refusal comes before the engine looks for a GPU adapter, so it
-//! always runs. A machine without an adapter then skips the drawing, and one
-//! whose ffmpeg cannot be used skips the MP4. `POSTRETRO_REQUIRE_GPU` makes
-//! either a failure.
+//! always runs. A machine that cannot draw then fails, or skips the drawing
+//! under the exception the capture step names. One whose ffmpeg cannot be used
+//! skips the MP4 unless `POSTRETRO_REQUIRE_GPU` is set.
 //!
 //! See: context/lib/build_pipeline.md §SDK bundle · docs/agent-runs.md
 
@@ -17,7 +17,9 @@ use std::process::{Output, Stdio};
 use serde_json::{Value, json};
 
 use super::bundle_tool;
-use super::capture::{NO_ADAPTER, OUTPUT_FOLDER, check_png, gpu_required};
+use super::capture::{
+    OUTPUT_FOLDER, cannot_draw, check_png, gpu_required, undrawn_allowed, undrawn_hint,
+};
 use super::headless::{check_document, level_output, parse_document, write_runspec};
 
 /// Relative to the project root, as the docs' command names its runspec.
@@ -38,7 +40,8 @@ const NO_FFMPEG: &str = "capture.video.output needs ffmpeg";
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum VideoOutcome {
     Recorded,
-    SkippedWithoutAdapter,
+    /// Holds what the engine said of the machine's GPU.
+    Skipped(String),
     /// The sheet passed. Holds what the engine said of the machine's ffmpeg.
     SheetAlone(String),
 }
@@ -61,10 +64,14 @@ pub(super) fn check(tool: &Path, project_root: &Path) -> Result<VideoOutcome, St
     let output = run(tool, project_root, SHEET_RUNSPEC, Ffmpeg::Hidden, label)?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        if stderr.contains(NO_ADAPTER) && !gpu_required() {
-            return Ok(VideoOutcome::SkippedWithoutAdapter);
+        if cannot_draw(&stderr) && undrawn_allowed() {
+            return Ok(VideoOutcome::Skipped(stderr.trim().to_owned()));
         }
-        return Err(format!("{label}: exited with {}:\n{stderr}", output.status));
+        return Err(format!(
+            "{label}: exited with {}:\n{stderr}{}",
+            output.status,
+            undrawn_hint(&stderr)
+        ));
     }
     check_run(&output, project_root, SHEET).map_err(|problem| format!("{label}: {problem}"))?;
 

@@ -9,18 +9,23 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
+use super::beside::Beside;
 use super::ending::{Read, Step};
 use super::face::FaceReport;
 use super::linked::Links;
-use super::print::Report;
-use super::refs::{self, Judged};
+use super::prefab::placed::Placed;
+use super::prefab::worked::Worked;
+use super::prefab::{edited, values};
+use super::print::{Prefab, Report};
+use super::redirects;
+use super::refs::{self, Edit, Judged, Settled};
 use super::session::Notes;
 use super::written::written_objects;
 use super::{Opening, Seams, light, names, refused, rides};
 use crate::map::document::{Brush, Document, Entity, NodeId};
 use crate::map::edit::new_face::Resolved;
 use crate::map::edit::proved;
-use crate::map::edit::report;
+use crate::map::edit::{Finished, report};
 use crate::map::editor;
 use crate::map::index::Index;
 use crate::map::lost_write;
@@ -123,8 +128,13 @@ pub(super) struct Chain<'a> {
     broken_lights: light::Broken,
     pieces: Lineage,
     copied: Lineage,
+    worked: Worked,
+    placed: Placed,
     face_reports: Vec<(Option<usize>, FaceReport)>,
     new_faces: Vec<(String, Resolved)>,
+    /// The instances an update left as their prefab has them, whose values
+    /// are judged though the run gave none.
+    updated: HashSet<NodeId>,
 }
 
 impl<'a> Chain<'a> {
@@ -139,8 +149,11 @@ impl<'a> Chain<'a> {
             broken_lights: light::Broken::default(),
             pieces: Lineage::default(),
             copied: Lineage::default(),
+            worked: Worked::default(),
+            placed: Placed::default(),
             face_reports: Vec::new(),
             new_faces: Vec::new(),
+            updated: HashSet::new(),
         }
     }
 
@@ -149,6 +162,14 @@ impl<'a> Chain<'a> {
         Self {
             read: Some(read),
             ..Self::new(first)
+        }
+    }
+
+    /// The same chain, of a run that updates `instances` from their prefabs.
+    pub(super) fn updating(self, instances: impl IntoIterator<Item = NodeId>) -> Self {
+        Self {
+            updated: instances.into_iter().collect(),
+            ..self
         }
     }
 
@@ -171,15 +192,46 @@ impl<'a> Chain<'a> {
             }
             names
         });
-        self.last = Some(self.standing().next(step.doc, names));
+        if let Some(placed) = step.placed {
+            self.placed.take(&step.doc, placed);
+        }
+        let standing = self.standing();
+        let turned =
+            !self.updated.is_empty() || redirects::relevant(standing.document(), &step.doc);
+        // An edit that can turn none leaves each as it was.
+        let known = match turned {
+            true => None,
+            false => standing.known_references(),
+        };
+        let mut last = standing.next(step.doc, names).knows(known);
+        let first = self.first;
+        let settled = self.last.as_mut().and_then(|last| last.settled.take());
+        last.settled = if turned {
+            let mut settled = settled.unwrap_or_else(|| Settled::of(&first.references()));
+            settled.take(&Edit {
+                first: first.document(),
+                before: self.last.as_ref().unwrap_or(first).document(),
+                after: last.document(),
+                rewrites: &step.lost.rewrites,
+                copied: &step.copied,
+                losses: &step.lost.losses,
+                now: &last.references(),
+            });
+            Some(settled)
+        } else {
+            settled
+        };
+        self.last = Some(last);
         say(&mut self.notes, number, step.notes.notes);
         say(&mut self.warnings, number, step.notes.warnings);
-        self.losses.extend(step.losses.into_iter().map(|mut loss| {
-            loss.line = number;
-            loss
-        }));
+        self.losses
+            .extend(step.lost.losses.into_iter().map(|mut loss| {
+                loss.line = number;
+                loss
+            }));
         self.pieces.extend(step.pieces);
         self.copied.extend(step.copied);
+        self.worked.take(step.worked);
         self.face_reports
             .extend(step.face_report.map(|report| (number, report)));
         for (texture, resolved) in step.new_faces {
@@ -193,13 +245,98 @@ impl<'a> Chain<'a> {
         }
     }
 
+    /// What speaks against the last map, or else what the run is told of it.
+    /// `index` and `links` are the first map's, `after` is the last one's; `beside` is
+    /// a prefab the run writes too.
+    fn judge(
+        &self,
+        index: &Index<'_>,
+        links: &Links,
+        after: &Index<'_>,
+        beside: Option<&Beside>,
+    ) -> Result<Notes, Vec<String>> {
+        let first = self.first;
+        let last = self.standing();
+        let mut notes = Notes {
+            notes: self.notes.iter().map(Said::text).collect(),
+            warnings: self.warnings.iter().map(Said::text).collect(),
+        };
+        // `None` where no edit could have turned a reference.
+        let references = last
+            .settled
+            .as_ref()
+            .map(|settled| (settled, first.references(), last.references()));
+        let values = references.as_ref().map(|(_, read, now)| {
+            values::judge(&values::Run {
+                first,
+                before: index,
+                after,
+                read,
+                now,
+                copied: &self.copied,
+                updated: &self.updated,
+                saved: beside.map(|beside| (beside.prefab.as_str(), &beside.source)),
+            })
+        });
+        let values = values.unwrap_or_default();
+        let broken = references
+            .as_ref()
+            .map_or_else(Vec::new, |(settled, _, now)| {
+                let judged = Judged {
+                    map: Path::new(&first.input.typed),
+                    before: index,
+                    after,
+                    definitions: &first.definitions,
+                    now,
+                    settled,
+                    losses: &self.losses,
+                    by_values: &values.judged,
+                    copied: &self.copied,
+                };
+                refs::judge(&judged, &mut notes)
+            });
+        let mut problems = values.problems;
+        problems.extend(broken);
+        if problems.is_empty() {
+            let describe = |entity: &Entity| described(index, links, entity);
+            let (was, now) = (first.document(), last.document());
+            problems = light::check(was, now, &self.broken_lights, describe, &mut notes);
+        }
+        if !problems.is_empty() {
+            return Err(problems);
+        }
+        notes
+            .notes
+            .extend(rides::changes(index, after, &self.copied));
+        notes.warnings.extend(values.warnings);
+        if let Some((settled, _, now)) = &references {
+            let told = &values.told;
+            redirects::report(after, index, settled, now, &self.copied, told, &mut notes);
+        }
+        Ok(notes)
+    }
+
+    /// Judge the last map as [`Chain::finish`] does, for a run that goes on
+    /// from it: the map and what is told of it, or what speaks against it.
+    pub(super) fn judged(mut self) -> Result<(Opening, Notes), Vec<String>> {
+        let Read { index, links } = self.read.take().unwrap_or_else(|| read(self.first));
+        let after = Index::build(self.standing().document());
+        let notes = self.judge(&index, &links, &after, None)?;
+        let mut last = self.last.expect("a run that goes on took a step");
+        // The next run is judged by the map it reads.
+        last.settled = None;
+        Ok((last, notes))
+    }
+
     /// Judge the last map, report how it differs from the first, and write
-    /// it unless `how` says not to.
+    /// it unless `how` says not to: together with the prefab `beside` it, for
+    /// a run that writes one.
     pub(super) fn finish(
         mut self,
         opened: &Opened,
         how: &How,
         seams: &Seams<'_>,
+        beside: Option<Beside>,
     ) -> Result<Output, Refusal> {
         let first = self.first;
         let input = &first.input;
@@ -213,35 +350,21 @@ impl<'a> Chain<'a> {
         let doc = last.document();
         let text = proved(doc).map_err(refuse)?;
         let after = Index::build(doc);
-        let mut notes = Notes {
-            notes: self.notes.iter().map(Said::text).collect(),
-            warnings: first
-                .definitions
-                .warnings()
-                .chain(self.warnings.iter().map(Said::text))
-                .collect(),
-        };
-        let mut problems = refs::judge(
-            &Judged {
-                map: path,
+        let judged = self.judge(index, &links, &after, beside.as_ref());
+        let mut notes = judged.map_err(|problems| refused(input, &problems))?;
+        notes.warnings.splice(0..0, first.definitions.warnings());
+        // One beside a prefab the run writes holds what that will.
+        if beside.is_none() {
+            let warnings = edited::warnings(&edited::Run {
+                first,
                 before: index,
                 after: &after,
-                losses: &self.losses,
                 copied: &self.copied,
-            },
-            &mut notes,
-        );
-        if problems.is_empty() {
-            let describe = |entity: &Entity| described(index, &links, entity);
-            let broken = &self.broken_lights;
-            problems = light::check(first.document(), doc, broken, describe, &mut notes);
+                placed: &self.placed,
+                worked: &self.worked,
+            });
+            notes.warnings.extend(warnings);
         }
-        if !problems.is_empty() {
-            return Err(refused(input, &problems));
-        }
-        notes
-            .notes
-            .extend(rides::changes(index, &after, &self.copied));
         let sizes = first.sizes();
         let mut entries = report::entries(
             index,
@@ -261,9 +384,26 @@ impl<'a> Chain<'a> {
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
-        let write = text != opened.text && !how.dry_run;
+        let write = (text != opened.text || beside.is_some()) && !how.dry_run;
+        let prefab = beside.as_ref().map(|beside| Prefab {
+            file: beside.file.clone(),
+            json: beside.json(write),
+        });
         if write {
-            opened.replace_with(&text).map_err(refuse)?;
+            match beside {
+                None => opened.replace_with(&text).map_err(refuse)?,
+                Some(beside) => {
+                    let (cache, read) = (seams.cache.clone(), first.document().clone());
+                    let finished = Finished {
+                        doc: doc.clone(),
+                        text,
+                    };
+                    let saved = beside.save(cache, file, opened.clone(), read, finished);
+                    saved.map_err(|failed| {
+                        Refusal::failure(Some(failed.file), Failure::Refused(failed.message))
+                    })?;
+                }
+            }
             if let Some(notice) = editor::write_notice(seams.detector.detect()) {
                 notes.warnings.push(notice);
             }
@@ -282,6 +422,7 @@ impl<'a> Chain<'a> {
             file,
             how,
             written: write,
+            prefab: prefab.as_ref(),
             before: index,
             after: &after,
             entries: &entries,
@@ -312,7 +453,7 @@ fn textures_made<'d>(before: &'d Document, after: &'d Document) -> HashSet<&'d s
         .collect()
 }
 
-fn read(opening: &Opening) -> Read<'_> {
+pub(super) fn read(opening: &Opening) -> Read<'_> {
     let index = Index::build(opening.document());
     let links = Links::of(&index.view, &opening.definitions, |object| {
         index.shell_descriptor(object).into_owned()

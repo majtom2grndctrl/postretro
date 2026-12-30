@@ -1,0 +1,26 @@
+// Game: Postretro
+// Format: Valve
+// Generator: TrenchBroom 2026.2 (Build v2026.2 Release Linux headless-driver)
+// entity 0
+{
+"mapversion" "220"
+"classname" "worldspawn"
+}
+// entity 1
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "prefab:bulb@a1b2c3d4e"
+"_tb_id" "1"
+"_tb_linked_group_id" "81eefad5-70d3-4d4c-933e-8899b259cd5c"
+"_tb_transformation" "0.7071067811865476 -0.7071067811865475 0 219.79898987322335 0.7071067811865475 0.7071067811865476 0 159.39696961967 0 0 1 32 0 0 0 1"
+}
+// entity 2
+{
+"classname" "light"
+"origin" "219.799 159.397 48"
+"label" "bulb"
+"light" "300"
+"_falloff_range" "512"
+"_tb_group" "1"
+}

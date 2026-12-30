@@ -7,15 +7,70 @@ someone holding the previous version's bundle takes.
 
 ### Upgrading
 
-1. **Rebuild every level,** even one you rebuilt for an earlier preview of this
-   release. The engine refuses a level built by 0.4.0 or before, and a level
-   with movers or a `level_seam` built by an earlier preview, naming the section
-   that is missing or out of date and asking for a rebuild. It may load another
-   preview's level without complaint, so rebuild that one too. `bin/postretro
-   dist` rebuilds every level it ships. A rebuilt level records how steep its
-   ground is, so enemies route by slope, and `nav_max_slope` defaults to 70
-   where it was 45. See "Slopes in enemy routes" in `docs/level_design.md`.
-2. **Check which textures now have holes.** The alpha of a world texture's
+1. **Rebuild every level that has a `level_seam`.** The engine refuses one built
+   by 0.5.0, naming the section and asking for a rebuild. `bin/postretro dist`
+   rebuilds every level it ships.
+2. **Check your `seamless` seams in play.** One crossed as a classic seam before.
+   Now it crosses with no loading screen. See "Seamless seams" in
+   `docs/level-seams.md`.
+3. **Set TrenchBroom up again.** Run `bin/postretro trenchbroom install` from your
+   project. It adds the seam keys `on_waiting`, `on_ready` and `on_cancelled`.
+
+### Added
+
+- **Cross into the next map with no loading screen.** Set a `level_seam`'s
+  `mode` to `seamless` in both maps. The next map loads beside the running one as
+  a player comes near, and takes over while nobody in the seam can see past it:
+  in an airlock with both doors shut, or in the middle of a hallway with two
+  bends. Until then the players wait in the seam, free to move. If the next map
+  cannot be ready within ten seconds of waiting they cross behind a loading
+  screen, and a co-op client always does for now. See "Seamless seams" in
+  `docs/level-seams.md`.
+- **A seamless seam tells your script about its wait.** Bind `waiting`, `ready`
+  and `cancelled` with `s.on(...)`, or name a reaction in the brush keys
+  `on_waiting`, `on_ready` and `on_cancelled`. A lamp can pulse while the door
+  waits and settle before the maps change. See "The `waiting`, `ready` and
+  `cancelled` events" in `docs/level-seams.md`.
+- The Build Summary prints two more lines for each seamless seam: the lighting the
+  map composes before a player can enter it there, and the time a player takes to
+  cross the seam's prefetch region.
+- The build warns about a seamless seam that could never cross, because no place
+  in it is hidden from the rest of the map or because a door of it starts open.
+  It also warns about a light outside the seam that shines into it, since the
+  room would change brightness as the maps change. See "When the build warns" in
+  `docs/level-seams.md`.
+
+### Changed
+
+- A crowd that appears all at once costs much less on its first frame. Enemies of
+  one kind now share what their weapons compile to.
+
+### Fixed
+
+- **An auto-closing door opens again.** A door that `auto_close_ms` closed ignored
+  its trigger's `start` from then on. A mover sent back to its first waypoint now
+  ends unstarted, so `start` opens it each time. See "Block policy" in
+  `docs/level_design.md`.
+
+## 0.5.0 — 2026-12-29
+
+Melee weapons, particle effects, skies, see-through fences and glass, weapon
+animations, prefabs and map checks, pictures and video from a scripted run, and
+a security fix for mod scripts. Every level needs rebuilding.
+
+### Upgrading
+
+1. **Rebuild every level.** The engine refuses a level built by 0.4.0 or before,
+   naming the section that is missing and asking for a rebuild.
+   `bin/postretro dist` rebuilds every level it ships. A rebuilt level records
+   how steep its ground is, so enemies route by slope, and `nav_max_slope`
+   defaults to 70 where it was 45. See "Slopes in enemy routes" in
+   `docs/level_design.md`.
+2. **Set TrenchBroom up again.** Run `bin/postretro trenchbroom install` from
+   your project. It adds `blocking_volume`, `level_seam_prefetch`, the
+   `target_scope` key and the new emitter keys, and offers the Valve map format
+   first for a new map.
+3. **Check which textures now have holes.** The alpha of a world texture's
    diffuse was ignored before. Now one texel with alpha 127 or less makes every
    world or mover brush wearing that texture see-through: it closes no room,
    casts no shadow, and shots and sight pass it. After the rebuild, read the
@@ -24,50 +79,50 @@ someone holding the previous version's bundle takes.
    `materials.toml`. Then run `bin/postretro map leaks` on the map, since a
    brush that closes nothing can open a leak. See "Fences, Grates and Glass" in
    `docs/level_design.md`.
-3. **Check the switch speed of an NPC that swaps on a clip's event.** A `wield`
+4. **Check the switch speed of an NPC that swaps on a clip's event.** A `wield`
    activity whose clip times the swap now plays at the NPC's
    `weaponSpeed.switch`, where before the speed left it alone. At `switch: 2` the
    weapon changes hands in half the time. An NPC with no `weaponSpeed` is
    unchanged. See "components.weaponSpeed" in `docs/scripting-reference.md`.
-4. **Look at any skinned viewmodel in first person.** It now draws in the pose
+5. **Look at any skinned viewmodel in first person.** It now draws in the pose
    its joints rest in, where before it drew in the pose its mesh was bound in.
    The two are the same in most exports. If the weapon moved, correct its
    `placement`, or its rest pose in the source file. A rigid viewmodel is
    unchanged.
-5. **Package your game again for every co-op player.** This version does not
+6. **Package your game again for every co-op player.** This version does not
    connect to a 0.4.0 host or client.
-6. **Name unnamed reactions that must each run.** Two unnamed reactions with
+7. **Name unnamed reactions that must each run.** Two unnamed reactions with
    the same body now count as one and run once, where both ran before. Give
    each a name to keep both. See "Named and unnamed reactions" in
    `docs/scripting-reference.md`.
-7. **Write `members:` where a `postretro map` script selects a group's
+8. **Write `members:` where a `postretro map` script selects a group's
    contents.** `group:`, `layer:` and `link:` now select the groups and layers
    themselves, so `remove group:booth` takes the group whole. Use
    `members:booth` for what it holds. Several descriptors in one command now
    select all they name, where they matched nothing before. See "Selecting"
    in `docs/map-agent-guide.md`.
-8. **Replace a player's `ground.maxSlope` with `movement.slopes`.** A leftover
+9. **Replace a player's `ground.maxSlope` with `movement.slopes`.** A leftover
    `maxSlope` fails load. Delete it to take the default: full speed to 50°,
    standing still at 69° and slipping by 70°. To keep a hard limit, say at 45°,
    write `slopes: { climbAngle: 45, falloff: [{ degreesPast: 0, speedScale: 1 }] }`.
    See "Slopes" in `docs/scripting-reference.md`.
-9. **Move `knockback` and `spacingRadius` to `movement`.** An enemy's
-   `behavior.knockback` and `behavior.spacingRadius` go in a `movement` block
-   beside `behavior`, and a player's `movement.capsule.spacingRadius` becomes
-   `movement.spacingRadius`. The values stay the same. The old places fail load.
-   See "An enemy's `movement` block" in `docs/scripting-reference.md`.
-10. **Take player fields out of any descriptor with `behavior`.** One with both
+10. **Move `knockback` and `spacingRadius` to `movement`.** An enemy's
+    `behavior.knockback` and `behavior.spacingRadius` go in a `movement` block
+    beside `behavior`, and a player's `movement.capsule.spacingRadius` becomes
+    `movement.spacingRadius`. The values stay the same. The old places fail load.
+    See "An enemy's `movement` block" in `docs/scripting-reference.md`.
+11. **Take player fields out of any descriptor with `behavior`.** One with both
     `behavior` and a player's `movement` used to spawn as a player. It is now an
     enemy, and a player field such as `capsule` in its `movement` fails load.
     Drop `behavior` to keep a player.
-11. **Set `air.climbJumpCap` to 0 to keep every jump the height it was.** A jump
+12. **Set `air.climbJumpCap` to 0 to keep every jump the height it was.** A jump
     while running uphill now rises higher than one on flat ground. See "Jumping
     uphill" in `docs/scripting-reference.md`.
-12. **Check any ledge just taller than a step.** Players and enemies no longer
+13. **Check any ledge just taller than a step.** Players and enemies no longer
     step onto a ledge more than 1 cm taller than their step height, where before
     they climbed one up to about 10 cm taller. Lower the ledge, or raise the
     player's `ground.stepHeight` or the map's `nav_step_height`.
-13. **Give a runspec's `aim` two angles.** A headless run now refuses
+14. **Give a runspec's `aim` two angles.** A headless run now refuses
     `aim.origin` and `aim.direction`, naming them as unknown fields. Write
     `aim: { yaw_deg, pitch_deg }`, both in degrees. For an old `direction` of
     `[x, y, z]`, `yaw_deg` is `atan2(-x, -z)` and `pitch_deg` is
@@ -82,7 +137,7 @@ someone holding the previous version's bundle takes.
     that, aim at `yaw_deg` 0, `pitch_deg` 0 on tick 0. And a teleporter's turn
     now lasts until the next `aim`: to undo it, repeat the `aim` on the tick
     after the teleport. See "Commands" in `docs/agent-runs.md`.
-14. **Move every particle emitter to a named effect.** Declare the look with
+15. **Move every particle emitter to a named effect.** Declare the look with
     `defineParticles`, list it in `defineMod`'s `particles`, and name it:
     - A `billboard_emitter` names it in `particles`. Its old keys (`rate`,
       `lifetime`, `sprite` and the rest) do nothing, and each warns at level load.
@@ -101,8 +156,7 @@ someone holding the previous version's bundle takes.
     `spinDegreesPerSecond` are in degrees, and `gravityScale` is the old `buoyancy`
     with its sign turned round. See "Particle effects" in
     `docs/scripting-reference.md`.
-
-14. **Move `damage`, `maxRange` and `damageType` off every enemy attack.** They
+16. **Move `damage`, `maxRange` and `damageType` off every enemy attack.** They
     fail load there now, and the message names the attack. Declare a strike and
     name it on the attack:
 
@@ -121,25 +175,33 @@ someone holding the previous version's bundle takes.
     event it swings at that moment even when the target has stepped away. And it
     hits what a shot can: give a player whose `health` has no `hitbox` one. See
     "Attacks" in `docs/scripting-reference.md`.
-15. **Check the `standoffDistance` of enemies that chase.** An enemy whose
+17. **Check the `standoffDistance` of enemies that chase.** An enemy whose
     standoff equals its reach can settle just outside it and never swing. Set
     `standoffDistance` to 0.8 of the strike's `reach` or less. See "Reach,
     `queueRange`, `standoffDistance` and `engagementRadius`" in
     `docs/scripting-reference.md`.
-16. **Check behavior that counts on a target switch during an attack.** An enemy
+18. **Check behavior that counts on a target switch during an attack.** An enemy
     now keeps its target from the start of a tell until the attack and its
     recovery end. Before, a nearer player or one who hurt it could take over the
     tell or cut a burst short. Your own rows still end an attack where they did.
     See "An enemy keeps its target through an attack" in
     `docs/scripting-reference.md`.
-17. **Rename any entity of yours called `fists`, and choose your quick melee.**
+19. **Rename any entity of yours called `fists`, and choose your quick melee.**
     `fists` is now the SDK's own weapon, and every player with an `inventory` can
     swing it once `quick_melee` is bound. The engine binds nothing by itself. For a
     game without it, set `inventory.quickMelee: false` and name none on a weapon. The
     controls panel lists the command until you do. See "Quick melee" in
     `docs/scripting-reference.md`.
-18. **Fix misspelled `inventory` fields.** A key the block does not know now fails
+20. **Fix misspelled `inventory` fields.** A key the block does not know now fails
     load, where it was ignored.
+21. **Add `--core-root` to a `prl-build` command of your own.** Point it at the
+    SDK's `core/` folder, so the engine's own sprites bake beside your mod's.
+    Without it the build warns, and the engine reads those sprites from their
+    PNGs. `bin/postretro dist` passes it already.
+22. **To script a sky, add its module to your `tsconfig.json`.** Under
+    `compilerOptions.paths`, give `postretro/sky` the same value `postretro` has,
+    or your editor will not find the module. `sdk/templates/tsconfig.json` shows
+    it.
 
 ### Added
 
@@ -228,17 +290,6 @@ someone holding the previous version's bundle takes.
   walls would hide what is behind them. Seen square on, its holes stay open at any
   distance. A grate with no height map is never filled. See "Depth in holes and
   cracks" in `docs/level_design.md`.
-- Captures work on a machine with no GPU. Install Mesa's software Vulkan driver
-  (`mesa-vulkan-drivers` on Debian and Ubuntu) and `--capture` and a runspec's
-  `capture` section draw on it, with nothing to set up. Every capture PNG now
-  names the adapter that drew it. A capture of a level too big for the device
-  fails and names what the picture would lack, where it used to leave that out
-  with only a logged error. See "Machines without a GPU" in
-  `docs/agent-runs.md`.
-- A capture scene takes `surface_depth_range`, a number from 0.25 to 10: how
-  far off height maps keep their depth, as a multiple of each material's own
-  fade distance. Without it a capture renders at 1, as before. See
-  `docs/agent-runs.md`.
 - Text shadows. UI text that is not inside a filled container draws with a dark
   outline and a soft shadow, so it reads over any scene. `textShadow` in a theme
   sets that `default` and names others. The `textShadow` prop on `Text`,
@@ -258,8 +309,8 @@ someone holding the previous version's bundle takes.
   A span named `release_l` or `release_r` takes that hand off the weapon.
 - Invisible walls. A `blocking_volume` brush stops players and enemies, or only
   the kind its `blocks` key names, and lets shots, sight, light and sound
-  through. Enemies plan their routes round one that stops them. Run
-  `bin/postretro trenchbroom install` again for the class in TrenchBroom. See
+  through. Enemies plan their routes round one that stops them. In the
+  SDK engine, Alt+Shift+B outlines them. See
   "Invisible Walls: Blocking Volumes" in `docs/level_design.md`.
 - A headless run draws pictures. A `capture` section in the runspec writes a PNG
   at each tick you name, from the player's view, with the first-person weapon if
@@ -279,6 +330,17 @@ someone holding the previous version's bundle takes.
 - Slow motion. `slow` in `capture.video` shows spans of ticks 2 to 60 times
   slower, with everything that moves drawn between ticks too. The game runs as
   it did, so the document stays the same. See "Slow motion" in
+  `docs/agent-runs.md`.
+- Captures work on a machine with no GPU. Install Mesa's software Vulkan driver
+  (`mesa-vulkan-drivers` on Debian and Ubuntu) and `--capture` and a runspec's
+  `capture` section draw on it, with nothing to set up. Every capture PNG now
+  names the adapter that drew it. A capture of a level too big for the device
+  fails and names what the picture would lack, where it used to leave that out
+  with only a logged error. See "Machines without a GPU" in
+  `docs/agent-runs.md`.
+- A capture scene takes `surface_depth_range`, a number from 0.25 to 10: how
+  far off height maps keep their depth, as a multiple of each material's own
+  fade distance. Without it a capture renders at 1, as before. See
   `docs/agent-runs.md`.
 - A runspec switches weapons. `select_slot` on a command is a press of that
   slot's number key. See "Commands" in `docs/agent-runs.md`.
@@ -304,11 +366,19 @@ someone holding the previous version's bundle takes.
   `<name> = <command>` names what a line adds, for later lines to select as
   `@<name>`. A refusal on any line writes nothing. See "Several edits as one"
   in `docs/map-agent-guide.md`.
+- Prefabs: a group kept in a file of its own, `prefabs/<name>.prefab.map`, to
+  place in any map of the mod. `postretro map extract` makes one from a group,
+  `place` puts an instance in a map, and `update-prefabs` brings instances up
+  to date after the prefab changes, leaving any you edited. `protect` lets each
+  instance keep its own value for a key, and `unprotect` undoes that. `ls` and
+  `check` report each instance that is out of date, edited or missing its
+  prefab. A map builds without its prefab files. See "Prefabs" in
+  `docs/map-agent-guide.md` and in `docs/level_design.md`.
 - `postretro map check <map or folder>` lists what is wrong with a map before
   it is handed on: the tool's own findings beside the compiler's refusal,
   leaks and warnings, each with what mends it. It exits 1 on an error and 0
   on warnings alone. The starter's `AGENTS.md` makes it an agent's last step
-  on a map; copy that line into an existing project's.
+  on a map, and says how to use prefabs; copy both into an existing project's.
 - `postretro map`'s edit verbs check keys against your project's FGDs as well
   as the engine's, so an entity class of your own takes its own keys without
   `--undeclared`.
@@ -321,29 +391,13 @@ someone holding the previous version's bundle takes.
   you can see straight through, the room behind it keeps drawing. The warning
   names the mover and says where each gap is. See "Cells and Portals" in
   `docs/level_design.md`.
-- **Cross into the next map with no loading screen.** Set a `level_seam`'s
-  `mode` to `seamless` in both maps. The next map loads beside the running one as
-  a player comes near, and takes over while nobody in the seam can see past it:
-  in an airlock with both doors shut, or in the middle of a hallway with two
-  bends. Until then the players wait in the seam, free to move. If the next map
-  cannot be ready within ten seconds of waiting they cross behind a loading
-  screen, and a co-op client always does for now. A `seamless` seam crossed as a
-  classic one before, so check each of yours in play. See "Seamless seams" in
-  `docs/level-seams.md`.
-- **A seamless seam tells your script about its wait.** Bind `waiting`, `ready`
-  and `cancelled` with `s.on(...)`, or name a reaction in the brush keys
-  `on_waiting`, `on_ready` and `on_cancelled`. Run
-  `bin/postretro trenchbroom install` again to get the keys. A lamp can pulse
-  while the door waits and settle before the maps change. See "The `waiting`,
-  `ready` and `cancelled` events" in `docs/level-seams.md`.
-- The build works out what each seamless `level_seam` costs. The Build Summary
-  prints a line for each with its window and this map's share of memory, reading
-  "at least" when scripts may load more. It warns when a share is over half of
-  what two maps can have between them, and when a seam has no window because
-  none of its space can hold a player. Two more lines give the lighting the map
-  composes before a player can enter it at that seam, and the time a player
-  takes to cross the seam's prefetch region.
-- `level_seam_prefetch` marks where the next map starts loading. Draw the
+- The build works out what each seamless `level_seam` will cost. Crossing one
+  without a loading screen is not in the game yet, so nothing changes in play.
+  The Build Summary prints a line for each with its window and this map's share
+  of memory, reading "at least" when scripts may load more. It warns when a
+  share is over half of what two maps can have between them, and when a seam
+  has no window because none of its space can hold a player.
+- `level_seam_prefetch` will mark where the next map starts loading. Draw the
   brush over the space a player crosses on the way to a seamless seam, and set
   its `seam` key to the seam's `name`. Run `bin/postretro trenchbroom install`
   again to get it. The build fails when `seam` names no seam in the map, or when
@@ -430,13 +484,14 @@ someone holding the previous version's bundle takes.
   192 MiB of video memory at the default shadow quality. The lights that matter
   most from where the player stands keep their shadows. One past the limit still
   lights surfaces, but shines through walls and shows no beam in fog.
+- `postretro map` judges a reference by what it reaches, as a build does, not by
+  its text. A rename or removal refuses when a reference loses what it reached,
+  even if another copy of the group holds the same name, and `--with-refs`
+  rewrites those references alone. Any other edit that turns a reference to
+  another target says so. See "References" in `docs/map-agent-guide.md`.
 
 ### Fixed
 
-- **An auto-closing door opens again.** A door that `auto_close_ms` closed ignored
-  its trigger's `start` from then on. A mover sent back to its first waypoint now
-  ends unstarted, so `start` opens it each time. See "Block policy" in
-  `docs/level_design.md`.
 - An enemy whose release repeats with a burst weapon fires its burst on every
   pass. Before, it stopped once it had fired as many shots as the release has
   passes.
@@ -453,8 +508,8 @@ someone holding the previous version's bundle takes.
   could cut such a ramp off, shallow ones most often.
 - **Security:** the JavaScript engine that runs mod scripts had memory-safety
   bugs (RUSTSEC-2026-0709) that a hostile mod could use to corrupt the game's
-  memory. 0.4.0 is affected. If you ship a game on it, rebuild your payload with
-  this version.
+  memory. 0.4.0 and every earlier version are affected. If you ship a game on
+  one, rebuild your payload with this version.
 - A planar mirror, such as still water at the `"very_high"` reflection tier,
   shows the shadow a character casts from a baked light on the same frame the
   main view does. Before, the reflection took it up a frame late, and a frame

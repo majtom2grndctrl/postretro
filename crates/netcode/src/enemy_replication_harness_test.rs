@@ -1413,6 +1413,7 @@ fn host_armed_trap_pool_spawn_reaches_client() {
                     activator: Some(player),
                     occupancy,
                     event_player: None,
+                    seam_players: Vec::new(),
                 },
             );
         },

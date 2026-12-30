@@ -36,6 +36,28 @@ EXIT STATUS:
   2  bad arguments, a missing or blank name, a selection, or a map that
      cannot be read";
 
+/// `place`'s exit statuses: it takes no selection.
+pub(super) const PLACE_EXIT: &str = "\
+EXIT STATUS:
+  0  done
+  1  refused, and nothing written: no such prefab, or one the map cannot
+     hold; a word that names no parameter; a value the key or a reference
+     inside cannot take; an instance there already; a locked region; a light
+     the compiler would refuse; a corner off the grid; the file changed on
+     disk or is read-only; a postretro.toml above the map that does not read
+  2  bad arguments, a selection, or a map that cannot be read";
+
+/// `extract`'s exit statuses: it takes one group, and writes two files.
+pub(super) const EXTRACT_EXIT: &str = "\
+EXIT STATUS:
+  0  done, or nothing to save
+  1  refused, and nothing written: nothing matches; the selection names more
+     than one object; a group, name or instance refused above; either file
+     changed on disk or is read-only; a postretro.toml above the map that
+     does not read. Also a map write that failed after its prefab's: the
+     message says what was written and what to do
+  2  bad arguments, a malformed term, or a map that cannot be read";
+
 pub(super) fn entry(name: &str) -> Option<Entry> {
     Some(match name {
         "group" => (
@@ -76,6 +98,73 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              Worldspawn, layers and faces.",
             "\x20 --into <group or layer>\n\
              \x20            where the objects go",
+        ),
+        "place" => (
+            "postretro map place <map> <prefab> --at <x,y,z> [--rotate 0|90|180|270]\n      \
+             [<label>.<key>=<value>]… [--grid <n>|none] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--json]",
+            "Write an instance of a prefab of the mod: a group that holds all the prefab\n\
+             does, with the prefab's pivot at --at. <prefab> is what its file\n\
+             `prefabs/<prefab>.prefab.map` is called. `ls` on that file gives its bounds\n\
+             from the pivot, and each parameter with the prefab's value in the form\n\
+             this takes. A value is read in the prefab's frame, so a facing turns with\n\
+             the instance. `set` changes one later.\n\
+             \n\
+             The instance goes into the default layer, on a link of its own; `put` moves\n\
+             it, and `clone --linked` makes copies that follow it. Groups linked to each\n\
+             other in the prefab are not linked in an instance, and the report says so.\n\
+             \n\
+             Refused: a key the prefab does not protect; an instance of the prefab with\n\
+             that pivot and turn already; a prefab in the other map format, or one that\n\
+             `check` warns of; a map that is itself a prefab's file; a landing in a\n\
+             locked region, without --force-lock; a value that changes what a\n\
+             reference inside the instance reaches, as a tag that takes a door from\n\
+             the switch beside it. The message names the reference and the ways out:\n\
+             keep the old tag beside the new one, or protect the other key too and\n\
+             give both. An ai_attack_pool shares its tag with no other, so there\n\
+             only the second way is open.",
+            "\x20 --at <x,y,z>\n\
+             \x20            where the prefab's pivot goes\n\
+             \x20 --rotate 0|90|180|270\n\
+             \x20            turn it about the pivot, counterclockwise from above; 0, no\n\
+             \x20            turn, without it\n\
+             \x20 --grid <n>|none\n\
+             \x20            refuse a corner this takes off the grid; 1 without it",
+        ),
+        "extract" => (
+            "postretro map extract <map> <group> --name <name> --pivot <x,y,z> [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--json]\n  \
+             postretro map extract <map> <instance> --overwrite [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--json]",
+            "Make a prefab of a group. The run writes `prefabs/<name>.prefab.map` in the\n\
+             mod, with --pivot at its origin, and makes the group and every copy on its\n\
+             link an instance of it, where they stand. Both files are tested before\n\
+             either is written. A key any copy protects becomes a parameter, and each\n\
+             copy keeps its own value; `protect` a key first to make it one.\n\
+             \n\
+             With --overwrite, save an edited instance over its own prefab, in that\n\
+             prefab's frame. The prefab keeps its own value for each parameter. Other\n\
+             links and maps then read as outdated.\n\
+             \n\
+             Groups linked to each other inside stay linked in a new prefab; in the map\n\
+             that link is cut, and the report says so. The report also names each script\n\
+             line that looks the group up by the name it loses.\n\
+             \n\
+             Refused: a map that is itself a prefab's file; a name a prefab file has,\n\
+             or that instances in a map of the mod carry; any name, while a map of the\n\
+             mod cannot be read; a group in an instance; one turned off the quarter\n\
+             turns; one on a link with a scaled or sheared copy; copies that name a\n\
+             group inside differently; a group with an inner link that leads outside\n\
+             it; a protected key on an entity with no label of its own; a locked\n\
+             region, without --force-lock. With --overwrite: a group that is no\n\
+             instance; an outdated one, or one whose prefab changed since; a protected\n\
+             value that changes what a reference inside an instance reaches.",
+            "\x20 --name <name>\n\
+             \x20            what the prefab is called: ASCII letters, digits, _ and -\n\
+             \x20 --pivot <x,y,z>\n\
+             \x20            the point of the map that `place` puts at its --at\n\
+             \x20 --overwrite\n\
+             \x20            save an instance over its own prefab",
         ),
         "ungroup" => (
             "postretro map ungroup <map> <term>… [--all] [--dry-run]\n      \

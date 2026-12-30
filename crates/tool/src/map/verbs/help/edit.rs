@@ -5,7 +5,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use super::{SELECTION, apply, containers, geometry, keys, new, rigid, texture};
+use super::{SELECTION, apply, containers, geometry, keys, new, rigid, texture, update};
 
 /// One verb's own text: its usage, what it does, and the options only it
 /// takes.
@@ -27,8 +27,9 @@ OPTIONS:
              region's own entities, brushes and name stay out of reach.
              Pass it only when the author asks for it
   --with-refs
-             rewrite a rename's map references. A removal that would
-             leave one always refuses
+             rewrite the map references that reached what a rename
+             renames, each found as a build finds it. A removal that
+             would leave one always refuses
   --json     print one JSON object on stdout: the report, or the failure;
              ignored beside --help, which prints text
   -h, --help print this help";
@@ -39,12 +40,12 @@ EXIT STATUS:
   1  refused, and nothing written: nothing matches; the selection names
      more than one object without --all, other than by descriptors that
      each name one; a key, value or object the edit
-     cannot take, for any object; a locked region; a map reference a
-     rename or removal would leave; a light the compiler would refuse; a
-     linked group that cannot be edited alike; a vertex taken off the grid;
-     a copy that exactly duplicates another object; the file changed on
-     disk or is read-only; a postretro.toml above the map that does not
-     read
+     cannot take, for any object; a locked region; a map reference
+     that a rename or removal would take from what it reached; a light the
+     compiler would refuse; a linked group that cannot be edited alike; a
+     vertex taken off the grid; a copy that exactly duplicates another
+     object; the file changed on disk or is read-only; a postretro.toml
+     above the map that does not read
   2  bad arguments, a malformed term, or a map that cannot be read";
 
 const EDIT_AFTER: &str = "\
@@ -65,6 +66,7 @@ pub(super) fn verb(name: &str) -> Option<String> {
         "apply" => return Some(apply::APPLY.to_string()),
         "new" => return Some(new::NEW.to_string()),
         "rename-texture" => return Some(texture::RENAME_TEXTURE.to_string()),
+        "update-prefabs" => return Some(update::UPDATE_PREFABS.to_string()),
         "brush" => return Some(format!("{}\n\n{EDIT_AFTER}", geometry::BRUSH)),
         "face" => return Some(texture::FACE.to_string()),
         "layer" => return Some(format!("{}\n\n{EDIT_AFTER}", containers::LAYER)),
@@ -80,7 +82,29 @@ pub(super) fn verb(name: &str) -> Option<String> {
         _ if name.starts_with("face ") => format!("{about}\n\n{}", texture::FACE_SELECTION),
         _ => about.to_string(),
     };
-    let mut text = format!("{about}\n\n{EDIT_AFTER}\n\nUSAGE:\n  {usage}\n\n{SELECTION}\n\n");
+    let mut text = format!("{about}\n\n{EDIT_AFTER}\n\nUSAGE:\n  {usage}\n\n");
+    // `place` names a prefab where the others select, and `extract` takes one
+    // group.
+    let exit = match name {
+        "place" => containers::PLACE_EXIT,
+        "extract" => containers::EXTRACT_EXIT,
+        _ => EDIT_EXIT,
+    };
+    if name != "place" {
+        text.push_str(SELECTION);
+        text.push_str("\n\n");
+    }
+    let options = if !matches!(name, "place" | "extract") {
+        EDIT_OPTIONS.to_string()
+    } else {
+        let (head, tail) = EDIT_OPTIONS
+            .split_once("  --all ")
+            .expect("EDIT_OPTIONS lists --all");
+        let (_, tail) = tail
+            .split_once("  --dry-run ")
+            .expect("EDIT_OPTIONS lists --dry-run after --all");
+        format!("{head}  --dry-run {tail}")
+    };
     if matches!(
         name,
         "rotate"
@@ -98,10 +122,14 @@ pub(super) fn verb(name: &str) -> Option<String> {
             | "put"
             | "ungroup"
             | "unlink"
+            | "place"
+            | "extract"
+            | "protect"
+            | "unprotect"
     ) {
         // These verbs take no --with-refs: they rename nothing, and what they
         // remove is brushes and groups, which no key references.
-        let (head, tail) = EDIT_OPTIONS
+        let (head, tail) = options
             .split_once("  --with-refs\n")
             .expect("EDIT_OPTIONS lists --with-refs");
         let (_, tail) = tail
@@ -111,13 +139,13 @@ pub(super) fn verb(name: &str) -> Option<String> {
         text.push_str("  --json ");
         text.push_str(tail);
     } else {
-        text.push_str(EDIT_OPTIONS);
+        text.push_str(&options);
     }
     if !extra.is_empty() {
         text.push('\n');
         text.push_str(extra);
     }
     text.push_str("\n\n");
-    text.push_str(EDIT_EXIT);
+    text.push_str(exit);
     Some(text)
 }

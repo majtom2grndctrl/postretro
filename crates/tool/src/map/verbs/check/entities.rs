@@ -10,7 +10,7 @@ use super::finding::{Fault, Findings, Rule};
 use crate::map::document::Entity;
 use crate::map::edit::facing::is_facing_key;
 use crate::map::fgd::{
-    ClassUse, Definitions, KeyDecl, KeyType, ValueCheck, check_value, did_you_mean,
+    ClassKind, ClassUse, Definitions, KeyDecl, KeyType, ValueCheck, check_value, did_you_mean,
 };
 use crate::map::query::stats::fog_volumes;
 use crate::map::view::{ObjectId, View};
@@ -49,9 +49,14 @@ fn goes_undeclared(class_use: &ClassUse<'_>, key: &str) -> bool {
         "classname" | "origin" => true,
         "wad" | "mapversion" => class_use.name == "worldspawn",
         _ if key.starts_with("_tb_") => true,
-        _ if is_facing_key(key) => class_use
-            .found
-            .is_some_and(|class| class.keys.iter().any(|decl| is_facing_key(&decl.name))),
+        _ if is_facing_key(key) => class_use.found.is_some_and(|class| {
+            let faces = class.keys.iter().any(|decl| is_facing_key(&decl.name));
+            // A turn writes an `angle` on every other point entity.
+            let turned = key == "angle"
+                && class.kind == ClassKind::Point
+                && !is_light_classname(class_use.name);
+            faces || turned
+        }),
         _ => false,
     }
 }

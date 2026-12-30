@@ -27,7 +27,7 @@ pub(in crate::map::verbs::edit) fn unlink<'a>(
     let selected = session.select(&terms, args.all)?;
     let mut table = Table::of(&session.index.view);
     let read = Table::of(&session.index.view);
-    let mut ids = GroupIds::of(&session.run.doc, opening.document());
+    let mut ids = GroupIds::of(&session);
     // Groups an earlier selected copy's unlinking reached already.
     let mut done: HashSet<usize> = HashSet::new();
     let mut left: Vec<usize> = Vec::new();
@@ -95,11 +95,11 @@ fn targets(session: &Session<'_>, table: &Table, group: usize) -> Result<Vec<Vec
         .links
         .in_each_copy(view.document, around, &sources)?;
     let mut targets = vec![held];
-    for (copy, sources) in copies {
+    for copy in copies {
         // One the run parted already follows nothing here.
-        if copy != around && table.id(copy) == table.id(around) {
+        if copy.group != around && table.id(copy.group) == table.id(around) {
             targets.push(
-                sources
+                copy.members
                     .iter()
                     .map(|source| groups[source])
                     .collect::<Vec<usize>>(),

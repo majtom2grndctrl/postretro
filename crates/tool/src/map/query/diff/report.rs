@@ -14,6 +14,7 @@ use super::lock::{Alignment, locked_by_moves, same_in_place};
 use super::pair::Pairs;
 use super::textures::{TextureSizes, common};
 use crate::map::index::{Index, number};
+use crate::map::protected::{self, PROTECTED};
 use crate::map::view::{Bounds, Container, ObjectId, Owner};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -106,13 +107,25 @@ fn container_text(index: &Index<'_>, container: Container) -> String {
 
 /// Keys changed between two versions of one entity. A point entity's
 /// `origin` is its place and reports as moved; a brush entity's place is its
-/// brushes, so its `origin` is data like any other key.
+/// brushes, so its `origin` is data like any other key. Of TrenchBroom's own
+/// keys only the list of protected ones counts, in any order: it decides
+/// what a linked copy keeps.
 fn key_changes(
     a: &crate::map::document::Entity,
     b: &crate::map::document::Entity,
     place_is_origin: bool,
 ) -> Vec<KeyChange> {
-    let counts = |key: &str| !key.starts_with("_tb_") && !(place_is_origin && key == "origin");
+    let protects = |entity| {
+        let mut keys = protected::keys(entity);
+        keys.sort_unstable();
+        keys
+    };
+    let protects_others = protects(a) != protects(b);
+    let counts = |key: &str| match key {
+        PROTECTED => protects_others,
+        "origin" => !place_is_origin,
+        _ => !key.starts_with("_tb_"),
+    };
     let mut changes = Vec::new();
     for (key, value) in &a.properties {
         if counts(key) && b.property(key) != Some(value.as_str()) {

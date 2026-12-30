@@ -7,11 +7,12 @@
 use std::collections::HashMap;
 
 use super::{Block, Body, Brush, Document, Entity, Face, Node, NodeId, Part, Shared};
+use crate::map::protected::PROTECTED;
 use crate::map::style;
 
 /// Keys TrenchBroom writes after an entity's own, from its tree: a new key
 /// goes before them, where its next save would put it.
-const TRAILING_KEYS: &[&str] = &["_tb_group", "_tb_layer", "_tb_protected_properties"];
+const TRAILING_KEYS: &[&str] = &["_tb_group", "_tb_layer", PROTECTED];
 
 impl Document {
     /// The first id no node held yet: one at or past it is new since.
@@ -129,7 +130,9 @@ impl Body {
             .iter()
             .rposition(|part| matches!(part, Part::Property(_)))
             .map_or(0, |last| last + 1);
-        while at > 0
+        // TrenchBroom writes this one last of all.
+        while key != PROTECTED
+            && at > 0
             && let Part::Property(before) = self.order[at - 1]
             && TRAILING_KEYS.contains(&self.properties[before].0.as_str())
         {

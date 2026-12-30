@@ -10,12 +10,14 @@
 //! `bin/postretro dist` in it. A pass proves a game developer holding only a
 //! bundle can build, run, capture, record and ship a level.
 //!
-//! No engine boot opens a window. The headless run needs no GPU, so it runs on
-//! CI runners that have no adapter; the capture and video runs need one, and are
-//! skipped aloud without it unless `POSTRETRO_REQUIRE_GPU` is set. The MP4 needs
-//! the machine's own ffmpeg, on the same terms. Camera-route playback, the one
-//! windowed run that exits on its own, stays out: it waits behind the
-//! first-launch accessibility panel of an app name that has never launched.
+//! No engine boot opens a window. The headless run needs no GPU. The capture
+//! and video runs need a GPU or software adapter the engine accepts, and fail
+//! without one; a hosted runner that has neither takes the exception the capture
+//! step names, and its pass proves no drawing. The MP4 needs the machine's own
+//! ffmpeg, and is skipped aloud without it unless `POSTRETRO_REQUIRE_GPU` is
+//! set. Camera-route playback, the one windowed run that exits on its own, stays
+//! out: it waits behind the first-launch accessibility panel of an app name that
+//! has never launched.
 //!
 //! See: context/lib/build_pipeline.md §Distribution packaging (§SDK bundle)
 
@@ -142,9 +144,9 @@ fn check_outside_repository(bundle: &Path, scratch: &Path) -> Result<(), String>
     let release_engine = installed.join("bin").join(binary_name(RELEASE_ENGINE_STEM));
     match capture::check(&tool, &release_engine, &project_root)? {
         CaptureOutcome::Captured => println!("  capture run passed: PNGs and dump written"),
-        CaptureOutcome::SkippedWithoutAdapter => println!(
-            "  capture run SKIPPED: no GPU adapter; set POSTRETRO_REQUIRE_GPU to fail instead. \
-             The release engine's refusal passed"
+        CaptureOutcome::Skipped(refusal) => println!(
+            "  capture run SKIPPED: this machine cannot draw, so this pass proves no drawing. The \
+             release engine's refusal passed. The engine said:\n  {refusal}"
         ),
     }
 
@@ -154,9 +156,9 @@ fn check_outside_repository(bundle: &Path, scratch: &Path) -> Result<(), String>
     );
     match video::check(&tool, &project_root)? {
         VideoOutcome::Recorded => println!("  video run passed: contact sheet and MP4 written"),
-        VideoOutcome::SkippedWithoutAdapter => println!(
-            "  video run SKIPPED: no GPU adapter; set POSTRETRO_REQUIRE_GPU to fail instead. \
-             The refusal of an MP4 without ffmpeg passed"
+        VideoOutcome::Skipped(refusal) => println!(
+            "  video run SKIPPED: this machine cannot draw, so this pass proves no drawing. The \
+             refusal of an MP4 without ffmpeg passed. The engine said:\n  {refusal}"
         ),
         VideoOutcome::SheetAlone(refusal) => println!(
             "  MP4 SKIPPED: no ffmpeg to use; set POSTRETRO_REQUIRE_GPU to fail instead. The \

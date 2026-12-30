@@ -176,9 +176,10 @@ starts in the free-fly camera.
 
 - **Where the player stands.** Rest the spawn's box on the floor, as
   TrenchBroom does when you drop it there. The bottom of the box is where the
-  player's feet stand, whatever size your mod makes the player. A box floating
-  above the floor starts the player in the air, and they drop. A box sunk into
-  the floor is an error in the map, not something the engine fixes.
+  player's feet stand, whatever size your mod makes the player: 24 units below
+  the spawn's origin. A box floating above the floor starts the player in the
+  air, and they drop. A box sunk into the floor is an error in the map, not
+  something the engine fixes.
 - **Who starts where.** In single player, and for the host of a co-op game, the
   player starts at the first `player_spawn` in the map that is not marked
   `coop_only` and whose `entity_class` is registered. Each player who joins a
@@ -1159,6 +1160,24 @@ Scripts find a group by the same name: see [getMapGroups](scripting-reference.md
 | `target_scope` with no `target_tag`, or with a value other than `group` | Fails | Set the tag, or leave `target_scope` unset |
 | A grouped switch or `trigger_volume` without `target_scope` whose tag reaches targets both in a group around it and in a copy of that group | Warns and names both groups | Set `target_scope` to `group`. If it should drive every copy, move it out of the group |
 
+### Prefabs: one group for many maps
+
+A linked duplicate stays in its map. To use a fixture in several maps, make a prefab of it: a map file of its own, `prefabs/<name>.prefab.map`, beside your mod's `maps/` folder. The map's origin is the prefab's pivot.
+
+1. Build the fixture once and group it. `bin/postretro map extract <map> group:<group> --name <name> --pivot <x,y,z>` saves the group as a prefab, and your group becomes its first copy, an **instance**.
+2. `bin/postretro map place <map> <name> --at <x,y,z>` puts another instance in any map.
+3. To change them all, open the prefab file in TrenchBroom as you would a map, change it and save. Close your maps, run `bin/postretro map update-prefabs <name> <maps folder>`, open them again and rebuild.
+
+An instance is a group named `prefab:<name>@<version>`, with everything the prefab holds inside. So a map builds without the prefab file, and an instance keeps its old look until you update it.
+
+- **Leave the group's name alone.** The tool finds an instance by it. Move or turn the group as you like.
+- **To let copies differ, protect a key.** In the prefab file, give the entity a `label` that no other entity there has, then protect the key, say a lamp's `light`. Each instance keeps its own value through every update.
+- **A change inside an instance stays there.** An update leaves an instance you changed as it is and says so. `extract --overwrite` saves your change to the prefab, and `update-prefabs --overwrite` throws it away.
+- **An instance made in TrenchBroom works too.** Duplicate one, linked or not, or copy and paste it into another map of the mod in the same format.
+- **Scripts use the prefab's name alone:** `getMapGroups("wall_lamp")` finds every instance of `wall_lamp`. A prefab brings no script with it.
+
+`bin/postretro map check` warns of each instance that is out of date, changed or missing its prefab. See "Prefabs" in `docs/map-agent-guide.md` for every command and state.
+
 ### What copies still share
 
 - **Reactions and events.** `on_fire`, `on_exit`, a mover's `open_event` and the like run a reaction by name, the same one for every copy.
@@ -1820,7 +1839,7 @@ A **leak** is a gap in your brush hull. The flood pours through it and drops the
 
 The build still succeeds. Pass `--fail-on-leak` to make a leak fail it, as a release check would.
 
-**Checking a whole map.** `bin/postretro map check <map>` lists what is wrong with a map before you ship it or hand it on: leaks, entities that lack a key the engine needs, names that nothing answers to, missing textures and the compiler's own warnings. It takes a folder of maps too. See `docs/map-agent-guide.md` for its rules.
+**Checking a whole map.** `bin/postretro map check <map>` lists what is wrong with a map before you ship it or hand it on: leaks, entities that lack a key the engine needs, names that nothing answers to, missing textures, prefab instances that are out of date and the compiler's own warnings. It takes a folder of maps too. See `docs/map-agent-guide.md` for its rules.
 
 **Finding the hole.** `bin/postretro map leaks <map>` reports each leaking entity with its path out, from the entity to the outside. It also names any see-through brush on the way. A room with no entity in it can leak without a warning; test it with `--from x,y,z`, a point inside the room in map units. `--pointfile` also writes the first path to `<map>.pts` beside the map. In TrenchBroom, choose File > Load Point File and open it: a line runs from the entity out through the hole. Seal the hole, save, and run `leaks` again; File > Unload Point File clears the line. See `docs/map-agent-guide.md` for its options and exit statuses.
 

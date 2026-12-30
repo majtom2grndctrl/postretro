@@ -12,7 +12,7 @@ use crate::map::verbs::edit::tests::{Bench, json};
 
 /// A world box, a lamp of one light and one brush in a group, a door with a
 /// trigger that names it, and a locked region away from them all.
-fn hall() -> String {
+pub(super) fn hall() -> String {
     map(&[
         worldspawn(&[
             plain([0.0, 0.0, -16.0], [512.0, 512.0, 0.0]),
@@ -88,10 +88,34 @@ fn ok(output: &Output) {
 /// The one texture whose size a recipe here reads.
 const SIZED: &[&str] = &["trim/edge"];
 
+/// `before` in a mod with that texture and a prefab `lamp`.
+fn hall_in_mod(before: &str) -> (tempfile::TempDir, Bench) {
+    let (root, bench) = in_mod(before, SIZED);
+    let prefab = map(&[
+        worldspawn(&[]),
+        entity(
+            1,
+            &[
+                ("classname", "light"),
+                ("origin", "0 0 16"),
+                ("label", "glow"),
+                ("light", "300"),
+                ("_falloff_range", "256"),
+                ("_tb_protected_properties", "light"),
+            ],
+            &[],
+        ),
+    ]);
+    let folder = root.path().join("prefabs");
+    std::fs::create_dir_all(&folder).expect("prefabs");
+    std::fs::write(folder.join("lamp.prefab.map"), prefab).expect("the prefab writes");
+    (root, bench)
+}
+
 /// The map after `lines`, each run as a command of its own.
 #[track_caller]
-fn singly(before: &str, lines: &str) -> String {
-    let (_root, bench) = in_mod(before, SIZED);
+pub(super) fn singly(before: &str, lines: &str) -> String {
+    let (_root, bench) = hall_in_mod(before);
     for line in lines.lines() {
         let mut words = words(line).expect("the line splits");
         if words.is_empty() {
@@ -107,15 +131,15 @@ fn singly(before: &str, lines: &str) -> String {
 
 /// The map after `recipe`, which must write.
 #[track_caller]
-fn applied(before: &str, recipe: &str) -> String {
-    let (_root, bench) = in_mod(before, SIZED);
+pub(super) fn applied(before: &str, recipe: &str) -> String {
+    let (_root, bench) = hall_in_mod(before);
     ok(&bench.apply(recipe, &[]));
     bench.text()
 }
 
 /// `recipe` refuses, says each of `says`, and leaves the map alone.
 #[track_caller]
-fn refused(before: &str, recipe: &str, says: &[&str]) {
+pub(super) fn refused(before: &str, recipe: &str, says: &[&str]) {
     stopped(before, recipe, 1, says);
 }
 
@@ -135,7 +159,7 @@ fn stopped(before: &str, recipe: &str, code: i32, says: &[&str]) {
 }
 
 /// What each name holds at the end, by descriptor.
-fn names(before: &str, recipe: &str) -> serde_json::Value {
+pub(super) fn names(before: &str, recipe: &str) -> serde_json::Value {
     let bench = Bench::new(before);
     let output = bench.apply(recipe, &["--json"]);
     ok(&output);
@@ -164,6 +188,9 @@ unset label:lever message
 add light --origin 300,300,64 label=spare light=200 _falloff_range=128
 add map_note --origin 300,300,80 'text=two words  here'
 move label:spare 0,0,16
+protect label:spare light
+protect label:spare _falloff_range
+unprotect label:spare light
 brush box 64,64,0..128,128,64 --texture metal/plate
 brush ramp 200,200,0..264,264,32 --rise +x --texture metal/plate
 brush stairs 200,300,0..264,364,32 --rise +x --steps 2 --texture metal/plate
@@ -191,6 +218,7 @@ mirror group#5 x --about 8
 unlink group#4
 ungroup group#5
 remove label:the_door label:lever --resolve map_note@300,300,80
+place lamp --at 900,900,0 glow.light=450
 ";
 
 /// The names of the verbs in `recipe`.
@@ -203,9 +231,16 @@ fn verbs_in(recipe: &str) -> Vec<String> {
 
 #[test]
 fn a_recipe_of_every_verb_writes_what_its_lines_write_run_singly() {
-    let taken = super::super::EDIT_VERBS
-        .iter()
-        .filter(|verb| !["new", "rename-texture", "apply"].contains(verb));
+    let taken = super::super::EDIT_VERBS.iter().filter(|verb| {
+        ![
+            "new",
+            "rename-texture",
+            "apply",
+            "extract",
+            "update-prefabs",
+        ]
+        .contains(verb)
+    });
     let covered = verbs_in(EVERY_VERB);
     for verb in taken {
         assert!(
@@ -453,19 +488,19 @@ fn references_are_judged_on_the_last_map() {
     );
 }
 
-/// A reference a later line made to a name the recipe took is one more it
-/// leaves dangling, though it is none the taking broke.
+/// A reference the recipe made to a name it took is one more it leaves
+/// dangling, whichever line came first.
 #[test]
-fn a_reference_made_to_a_name_a_line_took_refuses() {
+fn a_reference_made_to_a_name_a_line_took_refuses_in_any_order() {
     let rename = "set label:the_door name=gate\n";
     let bare = "unset label:lever target\n";
-    let named = "set label:lever target=door";
+    let named = "set label:lever target=door\n";
     refused(
         &hall(),
         &format!("{rename}{bare}set label:lever landmark=door --undeclared"),
         &[
             "line 1: renaming `door` to `gate` on label:the_door",
-            "a later line made label:lever: landmark = door",
+            "the recipe itself made label:lever: landmark = door",
         ],
     );
     refused(
@@ -475,13 +510,32 @@ fn a_reference_made_to_a_name_a_line_took_refuses() {
         ),
         &["line 1: renaming `door` to `gate`", "= door"],
     );
-    // Nothing named it when it went, the last time it went: the reference is
-    // the author's own.
-    applied(&hall(), &format!("{bare}{rename}{named}"));
-    applied(
-        &hall(),
-        &format!("{rename}set label:the_door name=door\n{bare}{rename}{named}"),
-    );
+    // What named it when it went, or between two lines, has no say.
+    let back = "set label:the_door name=door\n";
+    for lines in [
+        &[bare, rename, named][..],
+        &[bare, named, rename],
+        &[rename, back, bare, rename, named],
+    ] {
+        refused(
+            &hall(),
+            &lines.concat(),
+            &[
+                "renaming `door` to `gate` on label:the_door",
+                "label:lever: target = door",
+                "pass --with-refs",
+            ],
+        );
+    }
+    let add = "add mod_trigger --origin 256,0,0 label=spare target=door\n";
+    let gone = "remove label:lever\n";
+    for lines in [&[gone, add, rename][..], &[rename, gone, add]] {
+        refused(
+            &hall(),
+            &lines.concat(),
+            &["the recipe itself made", "label:spare: target = door"],
+        );
+    }
     // An owner another line relabelled is named as the map on disk has it.
     refused(
         &hall(),
@@ -557,192 +611,6 @@ fn a_force_lock_covers_its_own_line() {
             .contains("note: line 1: label:safe: changed inside"),
         "{output:?}"
     );
-}
-
-const ROW: &str = "row = clone group:lamp --by 0,64,0 --count 3\n";
-
-#[test]
-fn a_name_holds_the_outermost_objects_its_line_made() {
-    assert_eq!(
-        names(&hall(), ROW)["row"],
-        serde_json::json!(["group#2", "group#3", "group#4"])
-    );
-    assert_eq!(
-        names(&hall(), &format!("{ROW}remove group#3"))["row"],
-        serde_json::json!(["group#2", "group#4"])
-    );
-    refused(
-        &hall(),
-        &format!("{ROW}remove @row\nmove @row 1,0,0"),
-        &["line 3: ", "holds nothing"],
-    );
-    // Every group of the row, with no --all.
-    let moved = applied(&hall(), &format!("{ROW}move @row 64,0,0"));
-    let singles = "clone group:lamp --by 0,64,0 --count 3\nmove group#2 group#3 group#4 64,0,0";
-    assert_eq!(moved, singly(&hall(), singles));
-}
-
-#[test]
-fn a_name_holds_the_pieces_of_what_a_line_cut() {
-    let bricks = "bricks = clone 'brush[0,0,0..16,16,16]' --by 64,0,0 --count 2\n";
-    let cut = format!("{bricks}clip 'brush[64,0,0..80,16,16]' z=8 --keep both\n");
-    let held = names(&hall(), &cut)["bricks"].clone();
-    assert_eq!(
-        held,
-        serde_json::json!([
-            "brush[64,0,0..80,16,8]",
-            "brush[64,0,8..80,16,16]",
-            "brush[128,0,0..144,16,16]"
-        ])
-    );
-    let again = format!("{cut}clip 'brush[64,0,0..80,16,8]' x=72 --keep both\n");
-    let held = names(&hall(), &again)["bricks"].clone();
-    assert_eq!(held.as_array().map(Vec::len), Some(4), "{held}");
-    // All four at once, with no --all.
-    let gone = applied(&hall(), &format!("{again}remove @bricks"));
-    assert_eq!(
-        gone.matches("// brush").count(),
-        hall().matches("// brush").count()
-    );
-    assert_eq!(gone, hall());
-}
-
-/// A group whose brush is cut stays the name's, with its pieces inside; one
-/// cut alone gives the name its pieces.
-#[test]
-fn a_row_of_groups_keeps_its_name_through_cuts() {
-    let cut = format!("{ROW}clip 'brush[0,64,0..16,80,16]' z=8 --keep both\n");
-    assert_eq!(
-        names(&hall(), &cut)["row"],
-        serde_json::json!(["group#2", "group#3", "group#4"])
-    );
-    let moved = applied(&hall(), &format!("{cut}move @row 0,0,64\nremove @row"));
-    assert_eq!(moved, hall());
-}
-
-/// What a turn leaves can be cut, moved and removed by later lines, by the
-/// descriptor it then has or by name.
-#[test]
-fn later_lines_work_on_what_a_line_turned() {
-    let slab = "slab = brush box 64,64,0..128,96,32 --texture metal/plate\n";
-    for (turn, brush) in [
-        (
-            "rotate @slab 90 --about 96,80,16",
-            "brush[80,48,0..112,112,32]",
-        ),
-        ("rotate @slab 180 --about 96,80,16", "@slab"),
-        ("mirror @slab x --about 200", "brush[272,64,0..336,96,32]"),
-    ] {
-        let recipe = format!(
-            "{slab}{turn}\nclip '{brush}' z=16 --keep both\nmove @slab 0,0,8\nset label:lever message=hi\n"
-        );
-        let text = applied(&hall(), &recipe);
-        assert_eq!(
-            text.matches("// brush").count(),
-            hall().matches("// brush").count() + 2,
-            "{turn}"
-        );
-        let gone = applied(
-            &hall(),
-            &format!("{recipe}remove @slab\nunset label:lever message"),
-        );
-        assert_eq!(gone, hall(), "{turn}");
-    }
-}
-
-#[test]
-fn names_that_hold_nothing_or_are_not_bound_refuse() {
-    refused(
-        &hall(),
-        "remove @row",
-        &["line 1: no line before this one binds `row`"],
-    );
-    refused(
-        &hall(),
-        "a = set label:lever message=hi",
-        &["line 1: `a` would hold nothing"],
-    );
-    refused(
-        &hall(),
-        "a = group --name x\na = group --name y",
-        &["test.recipe: line 2: line 1 binds `a` already"],
-    );
-    // Outside a recipe the grammar reads no such word.
-    let bench = Bench::new(&hall());
-    assert_eq!(bench.run("remove", &["@row"]).code, 2);
-}
-
-#[test]
-fn a_name_scopes_a_term_to_the_one_group_it_holds() {
-    let lamp = "lamp = clone group:lamp --by 0,64,0\n";
-    let text = applied(&hall(), &format!("{lamp}set @lamp/label:bulb light=77"));
-    assert_eq!(text.matches("\"light\" \"77\"").count(), 1);
-    assert!(text.contains("\"light\" \"300\""));
-    refused(
-        &hall(),
-        &format!("{ROW}set @row/label:bulb light=77"),
-        &["line 2: ", "`@row` holds 'group#2', 'group#3', 'group#4'"],
-    );
-    refused(
-        &hall(),
-        "slab = brush box 64,64,0..128,128,64 --texture a\nset @slab/label:bulb light=77",
-        &["looks inside one group", "brush[64,64,0..128,128,64]"],
-    );
-    // A filter beside the group itself is advised into its scope.
-    refused(
-        &hall(),
-        &format!("{lamp}remove @lamp class:light"),
-        &["@lamp/class:light"],
-    );
-}
-
-#[test]
-fn a_name_reaches_options_and_a_brushs_faces() {
-    let recipe = "\
-lamp = group --name sconce
-plate = brush box 64,64,0..128,128,64 --texture metal/plate --into @lamp
-add light --origin 96,96,80 light=300 _falloff_range=512 --into @lamp
-push @plate:+z 16
-hole = brush box 80,80,0..96,96,128 --texture metal/plate
-carve @plate --cutter @hole
-";
-    let singles = "\
-group --name sconce
-brush box 64,64,0..128,128,64 --texture metal/plate --into group#2
-add light --origin 96,96,80 light=300 _falloff_range=512 --into group#2
-push 'brush[64,64,0..128,128,64]:+z' 16
-brush box 80,80,0..96,96,128 --texture metal/plate
-carve 'brush[64,64,0..128,128,80]' --cutter 'brush[80,80,0..96,96,128]'
-";
-    assert_eq!(applied(&hall(), recipe), singly(&hall(), singles));
-    // A face reads as it does after a descriptor: any spelling of a normal.
-    assert_eq!(
-        applied(&hall(), &recipe.replace("@plate:+z", "'@plate:(0,0,1)'")),
-        applied(&hall(), recipe)
-    );
-    refused(
-        &hall(),
-        "lamp = clone group:lamp --by 0,64,0\npush @lamp:+z 16",
-        &["names a face of a brush", "holds 'group#2'"],
-    );
-}
-
-#[test]
-fn a_name_in_a_linked_copy_holds_the_copy_its_line_named() {
-    let recipe = "\
-clone group:lamp --linked --by 0,64,0 --count 2
-shade = brush box 16,64,0..32,80,16 --texture a --into group#2
-clip @shade z=8 --keep both
-";
-    assert_eq!(
-        names(&hall(), recipe)["shade"],
-        serde_json::json!(["brush[16,64,0..32,80,8]", "brush[16,64,8..32,80,16]"])
-    );
-    let text = applied(&hall(), recipe);
-    assert_eq!(text.matches("\"_tb_group\" \"1\"").count(), 1);
-    let brushes = |text: &str| text.matches("// brush").count();
-    // Two copies of the lamp's brush, and two pieces in each of the three.
-    assert_eq!(brushes(&text), brushes(&hall()) + 2 + 6);
 }
 
 #[test]
@@ -873,7 +741,7 @@ fn a_map_changed_on_disk_during_the_run_is_not_written() {
         dry_run: false,
         json: false,
     };
-    let refusal = chain.finish(&opened, &how, &seams).err();
+    let refusal = chain.finish(&opened, &how, &seams, None).err();
     let output = refusal.expect("it refuses").output(false);
     assert_eq!(output.code, 1, "{output:?}");
     assert!(output.stderr.contains("changed on disk"), "{output:?}");
@@ -921,13 +789,4 @@ rotate group#2 group#3 group#4 group#5 group#6 180 --about 512,384,0
     let held = names(&empty, recipe);
     assert_eq!(held["lamp"], serde_json::json!(["group#1"]));
     assert_eq!(held["row"].as_array().map(Vec::len), Some(5));
-}
-
-#[test]
-fn a_scope_on_a_name_that_holds_nothing_refuses() {
-    refused(
-        &hall(),
-        "lamp = clone group:lamp --by 0,64,0\nremove @lamp\nset @lamp/label:bulb light=77",
-        &["line 3: ", "holds nothing"],
-    );
 }

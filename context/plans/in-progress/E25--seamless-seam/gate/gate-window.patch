@@ -1,0 +1,16 @@
+diff --git a/crates/postretro/src/main.rs b/crates/postretro/src/main.rs
+index e5ada92cc..08984b023 100644
+--- a/crates/postretro/src/main.rs
++++ b/crates/postretro/src/main.rs
+@@ -770,7 +770,10 @@ fn window_attributes() -> WindowAttributes {
+     // color). See: context/lib/boot_sequence.md §1 (Splash state machine).
+     Window::default_attributes()
+         .with_title("Postretro")
+-        .with_inner_size(winit::dpi::LogicalSize::new(1280, 720))
++        .with_inner_size(match std::env::var("GATE_PHYSICAL").ok().as_deref() {
++            Some("1080") => winit::dpi::Size::from(winit::dpi::PhysicalSize::new(1920u32, 1080u32)),
++            _ => winit::dpi::Size::from(winit::dpi::LogicalSize::new(1280, 720)),
++        })
+ }
+ 
+ /// Resolve the per-tick crouch intent bit from `crouch_mode` and the current

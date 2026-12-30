@@ -7,6 +7,10 @@ someone holding the previous version's bundle takes.
 
 ### Fixed
 
+- A brush side that leans a couple of degrees off square no longer stops
+  `prl-build` with "inverted bounds". Before, the farther such a brush was from
+  the map's origin, the more likely the build was to fail, and a build that
+  passed could still take the space beside it as smaller than it is.
 - A TypeScript level script can import another level script's `setupLevel` under
   an alias and call it from its own. Before, the two became one function that
   called itself, and the level's build crashed.

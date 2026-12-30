@@ -452,6 +452,53 @@ fn wedge_air_gap_between_angled_brushes_stays_empty() {
     assert_all_leaf_bounds_valid(&tree);
 }
 
+/// A block 100 m along Z whose +X side leans 1.5 degrees off the axis, through
+/// x = 2 at the block's middle.
+fn leaning_block_far_from_origin() -> BrushVolume {
+    let lean = 1.5_f64.to_radians();
+    let (min, max) = (DVec3::new(0.0, 0.0, 100.0), DVec3::new(2.0, 3.0, 104.0));
+    let normal = DVec3::new(lean.cos(), 0.0, lean.sin());
+    let mut brush = box_brush(min, max);
+    brush.planes[0] = BrushPlane {
+        normal,
+        distance: normal.dot(DVec3::new(2.0, 0.0, 102.0)),
+    };
+    brush.aabb.max.x = 2.0 + 2.0 * lean.tan();
+    brush
+}
+
+#[test]
+fn leaf_bounds_enclose_the_leaf_beside_a_side_leaning_off_its_axis() {
+    // Regression: a plane within 2.5 degrees of an axis was read as square to
+    // it, at the coordinate where it crosses the axis. 100 m away that cut the
+    // leaf in front of the block short, and with nothing past the block it
+    // inverted the leaf's bounds, which the Cells section refuses.
+    let block = leaning_block_far_from_origin();
+    let floor = box_brush(DVec3::new(0.0, -1.0, 100.0), DVec3::new(10.0, 0.0, 104.0));
+
+    for brushes in [vec![block.clone()], vec![block, floor]] {
+        let tree = build_bsp_from_brushes(&brushes).expect("leaning block should build");
+        assert_all_leaf_bounds_valid(&tree);
+
+        let all: Vec<usize> = (0..brushes.len()).collect();
+        let world = world_aabb_from_brushes(&brushes, &all);
+        let steps = 12;
+        for index in 0..steps * steps * steps {
+            let cell = DVec3::new(
+                (index % steps) as f64,
+                (index / steps % steps) as f64,
+                (index / (steps * steps)) as f64,
+            );
+            let point = world.min + (world.max - world.min) * (cell + 0.5) / steps as f64;
+            let bounds = &leaf_at(&tree, point).bounds;
+            assert!(
+                point.cmpge(bounds.min).all() && point.cmple(bounds.max).all(),
+                "{point:?} lies in a leaf whose bounds miss it: {bounds:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn single_brush_interior_is_solid_exterior_is_empty() {
     let brushes = vec![box_brush(

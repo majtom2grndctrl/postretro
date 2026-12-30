@@ -17,6 +17,9 @@ Read and run at c561de2f, debug build of `postretro-cli`, on maps made for the p
 | 7 Silent | One branch groups a light mid-file, the other adds at the end | Git merges cleanly; two groups hold `_tb_id 3`; `check` reports `shared-id` | `GroupIds::next` is highest plus one, as TrenchBroom's |
 | 7 Renumbered | `diff` of a map of four groups and the same map with their `_tb_id`s reversed | Eight changes: each group renamed, each light in another group | `pair_containers` joins free groups on `_tb_id` first, by the read surface's accepted design. Right for `diff`, since TrenchBroom keeps ids; wrong for a merge of generated maps |
 | 7 Link ids | Two copies of a map, each given a recipe that opens `l = group --name sconce`, with different lights | One `_tb_linked_group_id` on both | `GroupIds::link` hashes the map's text and the line's words |
+| 7 Loose brushes | Each side pushes one wall's top, by 32 and by 64; `diff` of each against the base | Each reads as the wall removed and a taller one added, so by object both would stay | A push changes the bounds a brush pairs by |
+| 7 Driver | A driver that prints its arguments, map in `content/base/maps/` | Git runs it at the repository's root on `.merge_file_…` names there. `%P` alone gives the map's path | Git's contract |
+| 7 No driver | `.gitattributes` names a driver the clone has not configured | Plain text merge, exit 0, no message | Git's contract |
 | 8 Warning | Revert the file, read twice | Warns each time | By decision, `done/E26--map-cli-entity-edits` |
 
 Classes declaring no facing key: `light`, `light_dynamic`, `ai_attack_pool`, `kinematic_waypoint`, `map_note`, `fog_lamp`, `fog_tube`. A light with none is already left alone.
@@ -30,7 +33,7 @@ From the game project, on 0.5.0. Its counts, not checked here.
 - **Instances.** 682 in 15 maps, named by its own scripts with a whole number a person raises by hand. All carry `_tb_transformation` and a link id. 442 hold entities, 1,191 in all, none with a `label`; 344 of those carry protected keys, in 77 instances.
 - **Matching.** With each instance's motion undone, class and place matched every entity to one in the prefab's source. Class and order matched 1,182, so order is the weaker rule. Its maps are written by scripts, so places are exact; the tool allows half a unit.
 - **Looks.** A worldspawn key picks a texture and light set for a whole map. In six maps, 54 prefabs hold one name and number with different textures. A prefab file holds one look, so the maps of another look stay as they are.
-- **Merges.** Two in its history had both sides change one map, both from a generator. New objects mid-file renumbered up to 347 of 356 unmoved groups. Of 1,158 and 650 conflict hunks, 63 and 172 held map content. In one, git left two pairs of groups on shared ids outside every conflict. One spotlight had its cone changed on one side and its `angles` on the other.
+- **Merges.** Two in its history had both sides change one map, both from a generator. Agents that edit one map on two branches are expected, not yet seen there. New objects mid-file renumbered up to 347 of 356 unmoved groups. Of 1,158 and 650 conflict hunks, 63 and 172 held map content. In one, git left two pairs of groups on shared ids outside every conflict. One spotlight had its cone changed on one side and its `angles` on the other.
 
 ## The paving workflow
 
@@ -43,7 +46,7 @@ Works today. The game project's script and one written here both read a region w
 
 `clone --count` keeps a recipe short: 1,040 slabs took 27 lines and 0.5 s in a debug build. One `brush box` a slab grows faster than the slabs do: 0.3 s for 250, 0.8 s for 500, 2.0 s for 1,000. The game project's 2,081 lines took about 10 s.
 
-Not covered: an author's edit inside the group goes at the next run. The report lists it, unmarked.
+An author's edit inside the group goes at the next run, and the report lists it, unmarked. The last recipe run on a copy tells: `diff` of map and copy finds nothing with the layout untouched, or in another spelling, and lists the edit after a slab is retextured or removed or a light added inside. `--dry-run` does not tell, since it lists an untouched slab as removed and added. Not tried on a map TrenchBroom itself has saved.
 
 ## Rivals
 

@@ -19,9 +19,8 @@ Read and run at c561de2f, debug build of `postretro-cli`, on maps made for the p
 | 7 Link ids | Two copies of a map, each given a recipe that opens `l = group --name sconce`, with different lights | One `_tb_linked_group_id` on both | `GroupIds::link` hashes the map's text and the line's words |
 | 7 Loose brushes | Each side pushes one wall's top, by 32 and by 64; `diff` of each against the base | Each reads as the wall removed and a taller one added, so by object both would stay | A push changes the bounds a brush pairs by |
 | 7 Loose brushes, moved | Two of three alike columns moved by 64 and 128 | Each reads as removed and added, clear of its old place | `diff` reads brushes as moved only when one step carries every one of a shape |
-| 7 Driver | A driver that prints its arguments, map in `content/base/maps/` | Git runs it at the repository's root on `.merge_file_…` names there. `%P` alone gives the map's path | Git's contract |
 | 7 No driver | `.gitattributes` names a driver the clone has not configured | Plain text merge, exit 0, no message | Git's contract |
-| 7 Both add a file | Two branches add one file of the same name, with a driver | Git runs the driver on an empty base; the index holds no stage 1. The tool reads an empty file as no map, exit 2 | Git's contract |
+| 7 Both add a file | Two branches add one file of the same name | The index holds no stage 1, so no base. The tool reads an empty file as no map, exit 2 | Git's contract |
 | 7 Merged twice | Two branches each merge the other and settle one conflict differently, then merge. The driver refuses by leaving `ours` | Exit 0, one side's value, no conflict. With `merge.<driver>.recursive binary` it conflicts | Git makes the base by running the driver on the older commits, and takes the file a refusal left |
 | 7 Merged twice, undone | Two branches merge each other with no conflict; one then undoes a change and removes an added object; they merge again, with `merge.<driver>.recursive binary` | Exit 0, both undone edits gone, the driver never called. Right without the line, and with a second driver for inner merges that settles a conflict by the base's value; that one also ends the run above in a conflict | `binary` makes the oldest common version the base, so an undo equals it |
 | 7 Class changed | An unlabelled `light` given the class `light_spot`, in place | One removed, one added | `diff`'s pairing by place includes the class |
@@ -31,6 +30,15 @@ Read and run at c561de2f, debug build of `postretro-cli`, on maps made for the p
 | 7 Texture not there | `move` of a brush with offsets, and of a room that holds a current instance, with the texture file away | Offsets all 0; the instance reads as edited once the file is back | An unknown size counts as 1, and a carry wraps by it |
 | 7 No driver, `*.map -merge` | The line committed, a fresh clone with no setup, both sides edit one map, both add another, one adds a texture | Git stops, exit 1, `ours` in each map, the texture on disk, each version in the index. A map one side changed merges by itself. A rebase stops alike | Git never merges such a file as text |
 | 7 The same, merged twice | Two branches merged each other, then one undoes a change | Git stops, and gives the oldest version as the base; `git merge-base --all` lists two. Where the undo restores the oldest file byte for byte, git takes the other side unasked | Git compares whole files first |
+| 7 Line ends | `*.map -merge` with `core.autocrlf true`, git stops | CRLF in the file, LF in the index, nobody's edit between. `git hash-object` compares the two rightly | The line leaves git's line-end conversion on |
+| 7 Which base | A rebase of several commits; a cherry-pick; branches that merged each other | In a rebase or cherry-pick the index holds the picked commit's parent. In a merge of such branches it holds a version older than each common one, where both changed the map. `git merge-base --all` lists the common ones | Git replays one commit at a time |
+| 7 No file in a common version | One side added or renamed the map before the branches merged each other | One version that `git merge-base --all` lists has no file of that name | Git follows renames in the index alone |
+| 7 Other stops | `git stash pop`, `git rebase --autostash`, `git merge --squash`, `git revert` | Each leaves the versions in the index and `ours` in the file. Only `revert` leaves a mark that names its commit; a squash names its commits in the squash message | Git's contract |
+| 7 Past the line, as text | A branch without the line merges one that has it; `git rebase --apply`, `git am`, a merge of several branches at once | Exit 0, merged as text, two groups on one id | Git reads the line from the branch checked out, and these ways do not ask it |
+| 7 Past the line, whole | `git merge -X ours`, `-X theirs`; `git commit -a` during a stop | Exit 0, one side's whole map | Git's contract for a file it does not merge as text |
+| 7 A stopped map read | `find`, `check` and `changes` while git is stopped over the map | It reads as sound, and `changes` says "no changes since HEAD". Without the line git's marks made it unreadable | The file holds `ours` whole |
+| 7 Texture renamed away | One branch renames a prefab's texture, the other moves an instance; git stops | `ours` reads as edited. With the old file put back it reads as current | The other side's removal is on disk too |
+| 7 Staged too soon | `git add` during a stop, then `git checkout -m -- <map>` | The stop is back, with `ours` in the file. `git update-index --unresolve <map>` brings it back and leaves the file as edited | The index remembers what a `git add` settled |
 | 1 Value dropped | An instance's unprotected `light 777` over a prefab's 300, `update-prefabs --overwrite` | "edited; rebuilt", neither value named | The report gives no dropped value where nothing protects the key |
 | 8 After a merge | `set` one key of a light, then add another key to it as a merge would | The next read says the write is missing or reverted | A record compares an entity by all its keys |
 | 4 `extract` | An instance turned by 90 holds 177.3; `extract --overwrite` | 87 in the prefab file, 177 in the map | `edit::facing::turned` rounds there too |
@@ -38,7 +46,7 @@ Read and run at c561de2f, debug build of `postretro-cli`, on maps made for the p
 
 Classes declaring no facing key: `light`, `light_dynamic`, `ai_attack_pool`, `kinematic_waypoint`, `map_note`, `fog_lamp`, `fog_tube`. A light with none is already left alone.
 
-An `unprotect` inside an instance the tool placed reads as edited today, and an update leaves it alone. A merge driver that exits 1 leaves `ours` in the file with no marks and the path unmerged.
+An `unprotect` inside an instance the tool placed reads as edited today, and an update leaves it alone.
 
 ## Field evidence
 
@@ -103,7 +111,7 @@ adopt gate maps/                                            # one verb for all: 
 
 **Branches.** Ids that differ, as a hash of the map and the run, cure the silent merge alone. Git still conflicts at the file's end; `group#12` becomes `group#48213`; and TrenchBroom's own groups still count from the highest. A verb that repairs a shared id after the merge cannot know whose members are whose.
 
-**How merge meets git.** A driver in three setups, and a stop with `merge` after it, were tried with stand-ins that merge by key (§Reproductions).
+**How merge meets git.** Several driver setups, and a stop with `merge` after it, were tried with stand-ins that merge by key (§Reproductions).
 
 ```sh
 git config merge.postretro-map.driver 'postretro map merge %O %A %B -o %A --path %P'   # a driver: git calls merge
@@ -115,7 +123,7 @@ postretro map merge maps/keep.map                                               
 - With a second driver for those bases, which settles a conflict by the base's value, a side that settled on that value reads as unchanged. It goes in silence.
 - Each driver runs before the other side's textures are on disk and needs setup in each clone. Without it git merges as text and says nothing.
 
-After a stop, `merge` can ask git for every common version. Against each in turn, the four histories tried (settled two ways, settled on the old value, a change undone, an added object removed) each come out unlike and so conflict; one with nothing touched since merges. It costs a command for each map both sides changed.
+After a stop, `merge` can ask git for every common version. Against each in turn, the histories tried (settled two ways, settled on the old value, a change undone, an added object removed) each come out unlike and so conflict; one with nothing touched since merges. It costs a command for each map both sides changed.
 
 **A group moved on one side and added to on the other.** A refusal is safer, and stops one `update-prefabs` over a project wherever a branch moved a room. A whole move is known by its motion, which places the added part too.
 

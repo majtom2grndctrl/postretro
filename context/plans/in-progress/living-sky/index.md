@@ -16,12 +16,7 @@ Two first-stride rows stay open, each for a known gap:
 - *A flipped byte.* A raw-coded image has no checksum, so there it goes unseen. zstd, the default, catches it.
 - *The type tests.* Luau's checker accepts an unknown prop; only the build warns.
 
-**The second stride's plan.** Its Decisions and rows were reviewed and signed off with the rest on 2026-12-23, and its reflection read has passed its patent screen (rules S15–S22, `ip-check-reflections.md`). What was settled later is in `living-sky-contract.md`, What Track 2 left for later tracks, and no review has read it:
-- The live-light ratio skips the sky, which changes the water and glossy shaders.
-- Where the plain direction lands on a wall texel, the corrected read's colour stands.
-- The sky's CPU colour is not ready to bake through; the contract lists the work.
-
-Not settled: whether a probe's baked light shares count sky light, since the ratio divides by them. Not looked at: movers' probes, which gather through a path of their own (`PosedRay`).
+**The second stride's plan** was reviewed and signed off with the rest on 2026-12-23. Its reflection read has passed its patent screen (rules S15–S22, `ip-check-reflections.md`). On 2026-12-30 it took in what the first stride's builders found and what a read of the bakes that meet a sky face showed. `living-sky-contract.md` lists the code each one touches.
 
 The sky's cost has its own brief, `living-sky--performance`.
 
@@ -95,8 +90,12 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 **Light**
 - **Sunlight enters through sky** (owner). A `light_sun` ray that reaches a sky face is lit, whatever stands beyond the face. Every other light treats the face as a wall. This holds for every bake that traces the sun. A sun with `_shadow_type sdf` is traced in play instead: a sky face still blocks it, and the build warns (owner).
 - **A sky face ends every other baked ray, and to a reflection it is infinitely far** (owner). A reflection capture stores the distance of a miss there, which `done/reflection-probes` reserved for a sky. A light probe stores the real distance, which is what keeps light from leaking into a room above or beside the sky (owner). Until the second stride the face is also black, so the placeholder PNG lights nothing.
-- **Second stride: the sky lights the level.** Bounce and reflection-capture rays that meet a sky face take the sky's colour in that direction. A reflection whose stored distance is a miss reads the capture by direction, with no box correction.
+- **Second stride: the sky lights the level.** Bounce and reflection-capture rays that meet a sky face take the sky's colour in that direction. A reflection whose stored distance is a miss reads the capture by direction, with no box correction. Where that direction meets a wall, the corrected read stands: it is sky too, only a little out of place.
+- **Second stride: sky light bounces as a lamp's does.** Off the first wall it counts in full; `_bounce_fill` scales what follows. A room with no lamps still gets it.
 - **Second stride: that light is fixed** (owner). It is baked with every control at its start value, a streak dark, and no control changes it: a blackout darkens the sky and leaves its glow in the room. `context/research/gi-rtx-lite/ip-check.md` §Design rules forbids scaling baked bounce by a live value.
+- **Second stride: sky light is baked once, with the level's fixed light.** An animated light's own bake holds none, because play scales that bake: a flickering lamp would flicker the sky's light with it.
+- **Second stride: the light around a mover holds the sky at every pose.** The build bakes the light near a door or lift again for each of its poses. A pose that left the sky out would switch its light off around a moving door.
+- **Second stride: no light scales a reflected sky.** Water and glossy faces scale a whole capture as the lights in it change. The part read as sky is left out of that. So a light's stored share is its part of what the capture took from surfaces: with sky seen directly counted in, a lamp's reflection would dim too little. Sky light on a wall is part of the wall's colour and still counts.
 
 **Control**
 - **A control is its own definition, shared by the mod** (owner): a number from 0 to 1 with a start value. 1 is whole and 0 is gone. Two skies that use one control change together.
@@ -406,13 +405,18 @@ end)
 - [ ] Moving any control changes no baked light and no baked reflection.
 - [ ] Changing a control's start value rebakes light, and the room matches the sky as the level opens.
 - [ ] Changing a sky's colours rebakes light; changing only its speed does not.
+- [ ] In a room open to a sky, an animated light's own bake is the same with a red sky as with a black one. With that light off, the room keeps the sky's light.
+- [ ] The light around a door between a room and a red sky matches, at each pose, a bake with the door fixed there, as closely as it does with a black sky.
+- [ ] One capture holds a sky and a wall lit by an animated light. As the light goes from its reference to off, in a sharp reflection away from the edge between them, the sky does not change, and the wall loses the light it would lose with a black sky.
+- [ ] Where a miss's uncorrected direction meets a wall, the reflection shows the sky.
+- [ ] In a room with no lamps and `_bounce_fill` 0, a wall that faces the sky lights a wall that cannot see it.
 
 ### Manual
 - [ ] The rooftop level matches `mockup.html` at its defaults: drift, stepped light, cloud banks between towers, window life (owner's eye).
 - [ ] The collapse matches the mockup: the tower crumbles from the top, dust rises and settles, clouds open outward from it, stars show.
 - [ ] The blackout spreads out from the power plant, each window flickers as it dies, with the flash limiter at its default, and the glow under the clouds dies with it.
 - [ ] Lightning runs along the clouds, lights the ones round it as in the mockup, and does not white out the sky.
-- [ ] The planar water mirror shows the on-screen sky in the right place as the camera moves. In other water and on glossy floors, report how far off the sky looks under a low and a high ceiling. Second stride: the baked reflection shows it in the right place.
+- [ ] The planar water mirror shows the on-screen sky in the right place as the camera moves. In other water and on glossy floors, report how far off the sky looks under a low and a high ceiling. Second stride: the baked reflection shows it in the right place, and on a blurred floor a flickering lamp beside a sky shows no seam where the two meet.
 - [ ] No shimmer or crawl at the horizon while walking.
 - [ ] Two machines: a blackout started on one is seen on the other; a late joiner sees it finished.
 - [ ] Measure and report GPU time with the sky filling the screen, at one, four and all example layers, with skipping on and, through the test switch, off, on the GTX 1660 Super and the Mac, at the owner's usual resolutions.

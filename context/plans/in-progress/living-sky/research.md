@@ -31,7 +31,7 @@ Differences to expect: the mockup's horizon layers drift round the full ring. It
 - `light_sun` is `LightType::Directional`. Any ceiling face blocks it.
 - `segment_clear_remembering` returns at the first blocker the traversal yields, or at the remembered one. Neither is the nearest. A sky test after the fact cannot tell a beam before the sky from a room beyond it.
 - Tracers outside that function: `ray_clear`, `gather_hit`, `bounce_hit`, the reflection tracer's `closest_hit`.
-- A bounce ray that meets a face gathers light there by the face's albedo (`sample_radiance_rgb`). An unmarked sky face would bounce sunlight in its placeholder PNG's colour. `SKY_COLOR` is the value for a ray that meets nothing; a sky face is met, so the second stride needs no change to it.
+- A bounce ray that meets a face gathers light there by the face's albedo (`sample_radiance_rgb`). An unmarked sky face would bounce sunlight in its placeholder PNG's colour. `SKY_COLOR` is the value for a ray that meets nothing, and the first stride gives a sky face the same black.
 - Section ids: 63 is `E25--seamless-seam`'s, 64 is `see-through-surfaces`'. 65 is free.
 
 ### Script lifecycle

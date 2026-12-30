@@ -94,19 +94,30 @@ Hard constraints. Breaking one breaks the build or the design; turn each you tou
 - **Track 7.** Release builds name the engine package, so `sky` compiles without `png`. A whole-workspace build turns it on for everyone. Prove the shipped binary with the release row, not a workspace build.
 - **Track 7.** Luau's checker refuses neither an unknown prop nor a `streak` on `visible`; only the build warns. In a `--!strict` file, a `defineSkyLayer` function whose props carry no type fails at its second use, so the docs' Luau examples annotate them.
 - **Track 7.** The docs say: a sun with `_shadow_type sdf` never comes in by a sky; a scripted sun changes baked light only in a level that shows a sky and has some static light.
-- **Track 8.** The bounce colour of a sky face has one home, `SKY_COLOR` in the SH bake. Later-bounce gathers read nothing on a sky face, and the reflection-probe key does not fold the colour: both need work with it.
+- **Track 8.** A ray that ends on a sky face reads black today, in some places as `SKY_COLOR` and in others by finding no patch. Leave the constant alone, since one reader must stay black:
+
+  | Reader | Bakes | At a sky face |
+  |---|---|---|
+  | `PatchGather::radiance_at` | Fixed bounce light at a probe (id 34); also the unmoved world in a mover's poses | The sky's colour along the ray |
+  | `gather_patch` in `surface_radiance` and in `mover_probe_channel` | Light one wall throws on another, without and with a mover posed | Black. Sky light on a wall belongs in bounce one |
+  | `sample_radiance_rgb` | One animated light's bounce (id 27) | Black, always |
+  | `CaptureScene::radiance_of` | Reflection captures | The sky's colour, at a miss's distance (Track 9) |
+
+  - *Bounce one is a sum over lights today.* A wall needs the sky gathered over its hemisphere there, once. Read in `gather_patch` instead, the sky would be scaled by `_bounce_fill`, added again on every bounce, and skipped where `is_zero` finds no lamp.
+  - *A mover's poses need the same.* `posed_bounce_one` re-shades only a patch whose shadow segments can meet the pose. A door also changes how much sky a wall sees.
+  - *Keys.* Id 34's, id 57's and the captures' each take what the sky's colour depends on.
 - **Track 9, patent rules S15–S22** (`living-sky/ip-check-reflections.md`) bind it, beside S1–S14. Three things they settle:
   - *The live-light ratio skips the sky.* Water and glossy faces multiply the whole capture by it today, so a flickering lamp would scale the sky. The sky read is unscaled; at a blended edge the ratio touches the corrected share only.
   - *A miss picks the read.* The stored distance at the corrected lookup is 0: read the same capture by plain direction. Nothing else chooses, and no other source is read.
   - *Where the plain direction lands on a wall texel,* the corrected read's colour stands. That is sky too, only out of place, and a wall's colour there would be wrong.
-- **Tracks 8 and 9.** Settle together whether a probe's baked light shares count sky light, since the ratio divides by them. The sky must never make a lamp's share look smaller or larger.
+- **Track 9.** `ShareSums::add` leaves out of the captured total a sample that ends on a sky face. The ratio no longer touches that sample, so counting it would make a lamp's share too small. Sky light on a wall stays in: the ratio scales the wall.
 - **Tracks 8 and 9, read before starting.** `colour_in_direction` (`render-cpu`) gives the sky's colour from its anchor, but is not ready to bake through:
   - It uses std `sin_cos`, `atan2` and `powf`. Bakes need `libm` (`development_guide.md` §3.7), and `render-cpu` has no clippy list to catch it.
   - `level-compiler` has `render-cpu` as a dev-dependency only. A normal edge must pass `layering_invariants_hold`.
   - It packs a sky frame on every call. Split that out: a bake calls it per ray.
   - It reads the clock at 0, so blinks bake in their opening state.
   - The cache key needs `tilt`, `dither`, `emissive`, a blink's `share` and a control's transition, beside the list in `living-sky/research.md` §6.
-  - `SKY_COLOR` also answers a ray that hits nothing. Only a ray that ends on a sky face has a sky to read.
+  - A ray that hits nothing stays black. Only one that ends on a sky face has a sky to read.
 - **Known and left.** A shot that hits a mover within about 1 mm of a sky face leaves no impact.
 
 ## Draw

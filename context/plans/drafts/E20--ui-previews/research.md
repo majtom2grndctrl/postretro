@@ -84,6 +84,9 @@ Luau `require` runs a module again on each call. A shared setup and a fixture th
 | P1 | A preview shows a loading tree | Mod init holds back images that only loading screens name; play loads them with the screen | The preview loads them before it draws, so its picture and report match play |
 | P2 | A preview boots on a machine that has played the game, or never has | Play's boot reads saved options, saves and OS accessibility preferences, and writes a settings file, a device id and a first save where none exist | A preview takes only mod init from that boot. It reads none of these and writes none |
 | P3 | A release engine is built with `capture` | Script evaluation and its TypeScript bundling compile only in debug builds, whatever `capture` says | It refuses `--ui-preview` as any other release engine does |
+| P4 | A fixture shows or sets `occupancy.tag(…)` for a tag only a level names | Its slots are created when that level installs, and a preview loads none | The slot is known: unset it reads its default, 0, and a fixture may set it |
+| P5 | A preview shows a presentation template over a backdrop image | Play paints templates before the first tree, so a backdrop made as a bottom tree covers them | The backdrop sits beneath templates as well as trees |
+| P6 | A fixture shows a tree or template the mod registers | Mod init and the fixture each evaluate their own copy, and local-cell scope ids can differ between them | Registered means the same tree name or template id. Coverage, problem or note, and always-on order use that, never content equality |
 
 ## Neighbouring commitments
 - `ui.md` §4.2 fixes the accessibility snapshot's vocabulary; `ready/E23--accessibility` U4 builds it. Whichever lands first owns the walk.

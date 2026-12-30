@@ -666,7 +666,7 @@ fn the_byte_work_happens_on_the_stream_thread() {
     let stream = recv.recv().unwrap();
     assert_eq!(stream.staged_bytes, 6 * 256);
     assert_eq!(stream.copies_recorded, 6);
-    assert_eq!(stream.encoders_finished, 3);
+    assert_eq!((stream.slices_built, stream.encoders_finished), (3, 3));
     assert!(stream.buffers_created >= 1);
 }
 

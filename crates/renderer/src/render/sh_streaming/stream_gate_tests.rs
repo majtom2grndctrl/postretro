@@ -440,13 +440,12 @@ fn lightmap_and_probe_streaming_record_nothing_and_stage_only_in_their_jobs() {
         ]
     );
 
-    // The same scan finds the stream thread's own recording, and a copy
-    // recorded right after a test-only field and item.
+    // The same scan finds the stream thread's own recording, its recorder's
+    // encoders, and a copy recorded right after a test-only field and item.
     let thread = needles_in(&production("stream_thread/thread.rs"), &RECORDING);
-    assert_eq!(
-        thread,
-        ["create_command_encoder", ".finish()", "record_slice("]
-    );
+    assert_eq!(thread, ["record_slice("]);
+    let recorder = needles_in(&production("copy_encoders.rs"), &RECORDING);
+    assert_eq!(recorder, ["create_command_encoder", ".finish()"]);
     let put_back = without_test_items(
         "Self {\n    #[cfg(test)]\n    fail: false,\n};\n#[cfg(test)]\nfn hook() {\n    \
          one();\n}\nlet mut encoder = device.create_command_encoder(&desc);\n\

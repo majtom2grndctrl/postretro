@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use postretro_memory::{Family, Lifetime};
 
-use super::staging_blocks::{RETURN_LIMIT, wait_for_gpu};
-use super::{ChunkedWrites, new_encoder};
+use super::ChunkedWrites;
 use crate::render::gpu_create::GpuCreate;
+use crate::render::gpu_wait::{RETURN_LIMIT, wait_for_gpu};
 use crate::render::texture_bytes::texture_bytes;
 use crate::render::{GpuBuffer, GpuDevice};
 
@@ -236,16 +236,14 @@ impl ChunkedWrites {
         self.submit_before(0);
         let (started, zeroed) = {
             let batch = self.batch.borrow();
-            (batch.encoder.is_some(), batch.zeroing.bytes)
+            (!batch.encoders.is_empty(), batch.zeroing.bytes)
         };
         if started && (alone || zeroed + bytes > ZERO_SUBMIT_BYTES) {
             self.flush();
         }
         let mut pending = self.batch.borrow_mut();
         let batch = &mut *pending;
-        let encoder = batch
-            .encoder
-            .get_or_insert_with(|| new_encoder(&self.device));
+        let encoder = batch.encoders.with_room(&self.device, 1);
         record(&mut batch.zeroing, &self.device, encoder);
         batch.copies += 1;
         batch.zeroing.bytes += bytes;

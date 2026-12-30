@@ -140,12 +140,15 @@ impl UploadQueue {
             ledger: Arc::clone(device.ledger()),
             enabled: Cell::new(enabled),
             batch: RefCell::new(StagedUploads::default()),
-            pool: RefCell::new(StagingPool::bounded(
-                device,
-                FRAME_STAGING_MIN_BYTES,
-                FRAME_STAGING_MAX_BYTES,
-                FRAME_STAGING_MAX_BUFFERS,
-            )),
+            pool: RefCell::new(
+                StagingPool::bounded(
+                    device,
+                    FRAME_STAGING_MIN_BYTES,
+                    FRAME_STAGING_MAX_BYTES,
+                    FRAME_STAGING_MAX_BUFFERS,
+                )
+                .on_the_frame_thread(),
+            ),
             counts: Cell::new(UploadCounts::default()),
             writers: RefCell::new(Vec::with_capacity(128)),
             diagnostics: cfg!(test) || std::env::var_os("POSTRETRO_UPLOAD_TIMING").is_some(),

@@ -2,8 +2,8 @@
 // See: context/lib/rendering_pipeline.md §1, §4
 
 use super::surplus_staging::SurplusStaging;
-use crate::render::gpu_create::GpuCreate;
 use crate::render::level_work::LevelWorkGuard;
+use crate::render::mapped_staging::{FirstFill, new_mapped_staging};
 use crate::render::{GpuBuffer, GpuDevice};
 use postretro_memory::{Family, Lifetime};
 use std::sync::{
@@ -73,6 +73,7 @@ pub(super) fn gpu_call<T>(call: impl FnOnce() -> T) -> T {
 pub(crate) struct StagingPool {
     state: Arc<PoolState>,
     minimum: u64,
+    fill: FirstFill,
     /// The lifetime open where the pool was made: its buffers, created on
     /// later frames with no scope open, read in `staging` under it.
     lifetime: Lifetime,
@@ -111,9 +112,17 @@ impl StagingPool {
                 allocation_proof: AllocationProof::default(),
             }),
             minimum,
+            fill: FirstFill::InPieces,
             lifetime,
             _level_work: device.level_work().begin(lifetime),
         }
+    }
+
+    /// This pool, for the frame thread's own uploads and no other thread's: a
+    /// buffer it creates is ready in one call, which polls nothing.
+    pub(super) fn on_the_frame_thread(mut self) -> Self {
+        self.fill = FirstFill::AtOnceOnTheFrameThread;
+        self
     }
 
     pub(crate) fn acquire(&mut self, device: &GpuDevice, len: u64) -> GpuBuffer {
@@ -180,9 +189,9 @@ impl StagingPool {
     /// free list now. Acquires of up to `len` bytes then reuse a pooled buffer
     /// at least that large, and create only when none is free. A larger class
     /// returning to a full pool may evict warmed buffers (`return_mapped`).
-    /// For a stream's level install, where creating costs no frame: creating
-    /// a mapped buffer costs about 1.4 ms a MiB on Metal and 0.2 ms on a
-    /// GTX 1660. Stops at the pool's bounds.
+    /// For a stream's level install: creating a mapped buffer costs about
+    /// 1.4 ms a MiB on Metal and 0.2 ms on a GTX 1660, which a drain's build
+    /// would wait for. Stops at the pool's bounds.
     pub(crate) fn warm(&mut self, device: &GpuDevice, len: u64, count: usize) {
         let class = staging_buffer_size_with_minimum(len, self.minimum);
         for _ in 0..count {
@@ -222,15 +231,9 @@ impl StagingPool {
         #[cfg(test)]
         super::work_counters::created();
         self.state.live.fetch_add(1, Ordering::Relaxed);
-        let descriptor = wgpu::BufferDescriptor {
-            label: Some("Renderer Upload Staging"),
-            size: class,
-            usage: wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: true,
-        };
         gpu_call(|| {
             let _claim = postretro_memory::scope(Family::Staging, self.lifetime);
-            device.new_buffer(&descriptor)
+            new_mapped_staging(device, "Renderer Upload Staging", class, self.fill)
         })
     }
 

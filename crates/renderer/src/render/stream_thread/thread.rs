@@ -10,6 +10,7 @@ use std::time::Instant;
 use super::commands::{Command, CommandSender, Leftovers, RunAhead, ThreadGone};
 use super::pending::{LaneRank, PendingCommands, RaisedBelow};
 use super::{BuildClock, BuiltBatch, StreamJob};
+use crate::render::copy_encoders::CopyEncoders;
 use crate::render::uploads::{SliceBound, StagingCounts, StagingPool};
 use crate::render::{GpuBuffer, GpuDevice};
 
@@ -29,8 +30,9 @@ pub(crate) struct BuiltSlice {
     pub(crate) index: u32,
     /// The batch's last slice: once it is submitted, the batch has landed.
     pub(crate) last: bool,
-    /// `None` only for an empty batch's one marker slice.
-    pub(crate) commands: Option<wgpu::CommandBuffer>,
+    /// In order, for one submit. Empty only for an empty batch's one marker
+    /// slice.
+    pub(crate) commands: Vec<wgpu::CommandBuffer>,
     pub(crate) staging: Option<GpuBuffer>,
     pub(crate) bytes: u64,
     pub(crate) copies: u32,
@@ -533,19 +535,17 @@ fn build_slices(
     let count = plans.len();
     let mut slices = Vec::with_capacity(count.max(1));
     for (index, plan) in plans.iter().enumerate() {
-        let mut encoder =
-            device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) });
-        let staging = uploads.record_slice(plan, pool, device, &mut encoder);
-        let calls = device.calls();
-        let commands = calls.time("encoder_finish", || encoder.finish());
+        let mut encoders = CopyEncoders::new(label);
+        let staging = uploads.record_slice(plan, pool, device, &mut encoders);
+        let commands = encoders.finish(device);
         #[cfg(test)]
-        crate::render::uploads::work_counters::finished();
+        crate::render::uploads::work_counters::built();
         let (bytes, copies) = uploads.slice_size(plan);
         slices.push(BuiltSlice {
             ticket,
             index: index as u32,
             last: index + 1 == count,
-            commands: Some(commands),
+            commands,
             staging,
             bytes,
             copies,
@@ -561,7 +561,7 @@ fn build_slices(
             ticket,
             index: 0,
             last: true,
-            commands: None,
+            commands: Vec::new(),
             staging: None,
             bytes: 0,
             copies: 0,

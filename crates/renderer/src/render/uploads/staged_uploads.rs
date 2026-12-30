@@ -5,8 +5,7 @@
 //! thousands of small writes (tile spans, scattered probe words, sparse CSR
 //! pairs), so per-call allocation, not bytes, dominated its CPU cost. A batch
 //! packs every write into one mapped staging buffer and records ordered copies
-//! into one command buffer, so upload cost scales with copied bytes and copy
-//! count.
+//! for one submit, so upload cost scales with copied bytes and copy count.
 //!
 //! Copies preserve write order, including overlapping ranges. `UploadQueue`
 //! consumes pending frame writes before the first subsequent scene or drain

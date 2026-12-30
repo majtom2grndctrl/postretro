@@ -25,6 +25,7 @@ pub(crate) use zeroing::Zeroed;
 use zeroing::Zeroing;
 
 use super::GpuDevice;
+use super::copy_encoders::CopyEncoders;
 use super::queue_writes::QueueWrites;
 
 /// The most staged bytes one upload-thread submit carries. Every byte a job
@@ -37,10 +38,9 @@ use super::queue_writes::QueueWrites;
 pub const UPLOAD_SUBMIT_CHUNK_BYTES: u64 = 32 * 1024 * 1024;
 
 /// The most copies one upload-thread submit carries, a new layer's zeroing
-/// included. wgpu encodes them all as the encoder finishes, under a lock that
-/// presenting a frame waits for: about 4 us each on the Mac, so half a
-/// millisecond at the bound, and 1.4 ms at worst. The byte bound alone would
-/// let a level's thousands of single-row spans through in one go.
+/// included. The byte bound alone would let a level's thousands of single-row
+/// spans through in one go. [`CopyEncoders`] cuts them finer still, where
+/// wgpu encodes them under a lock that presenting a frame waits for.
 const UPLOAD_SUBMIT_COPIES: u32 = 128;
 
 /// The upload thread's byte-counting writer: submits the pending batch
@@ -55,9 +55,9 @@ const UPLOAD_SUBMIT_COPIES: u32 = 128;
 /// pending-writes lock, which every submit takes, while it allocates and
 /// copies; and any staging wgpu makes for a write or a buffer's contents is
 /// freed inside whichever submit next sees it done, often the frame's, at a
-/// cost by its size. All copy from [`StagingBlocks`] in one encoder instead,
-/// so they land in call order, and when the blocks run out this thread waits,
-/// never the frame.
+/// cost by its size. All copy from [`StagingBlocks`] through [`CopyEncoders`]
+/// instead, so they land in call order, and when the blocks run out this
+/// thread waits, never the frame.
 #[derive(Clone)]
 pub(crate) struct ChunkedWrites {
     device: GpuDevice,
@@ -82,8 +82,8 @@ type Releases = std::sync::Arc<std::sync::Mutex<Vec<(std::thread::ThreadId, usiz
 
 /// What the next submit carries.
 struct Batch {
-    encoder: Option<wgpu::CommandEncoder>,
-    /// Copies and clears in the encoder, against [`UPLOAD_SUBMIT_COPIES`].
+    encoders: CopyEncoders,
+    /// Copies and clears in the encoders, against [`UPLOAD_SUBMIT_COPIES`].
     copies: u32,
     blocks: StagingBlocks,
     zeroing: Zeroing,
@@ -133,7 +133,7 @@ impl ChunkedWrites {
             chunk_bytes: UPLOAD_SUBMIT_CHUNK_BYTES,
             pending: Rc::new(Cell::new(0)),
             batch: Rc::new(RefCell::new(Batch {
-                encoder: None,
+                encoders: CopyEncoders::new("Upload Thread Copies"),
                 copies: 0,
                 blocks: StagingBlocks::new(calls),
                 zeroing: Zeroing::new(),
@@ -194,11 +194,7 @@ impl ChunkedWrites {
             batch.blocks.close();
             let copies = std::mem::take(&mut batch.copies);
             let zeroed = batch.zeroing.submitted(copies);
-            let commands = batch.encoder.take();
-            let commands = commands.map(|encoder| {
-                let calls = self.device.calls();
-                calls.time("encoder_finish", || encoder.finish())
-            });
+            let commands = batch.encoders.finish(&self.device);
             (commands, zeroed)
         };
         flush_staged_writes(&self.device, &self.queue, commands);
@@ -210,7 +206,7 @@ impl ChunkedWrites {
                     batch.zeroing.track(&self.queue);
                 });
             }
-            batch.blocks.submitted();
+            batch.blocks.submitted(&self.device);
             // A lost device refuses the maps at once, and that fails the job.
             if let Err(error) = batch.blocks.reclaim() {
                 batch.fail(error);
@@ -338,8 +334,8 @@ impl ChunkedWrites {
             view.slice(piece.len()..).fill(0);
         })?;
         batch
-            .encoder
-            .get_or_insert_with(|| new_encoder(&self.device))
+            .encoders
+            .with_room(&self.device, 1)
             .copy_buffer_to_buffer(staging, start, buffer, target, bytes);
         batch.copies += 1;
         self.count(bytes);
@@ -375,8 +371,8 @@ impl ChunkedWrites {
             })?;
             let (target, extent) = piece_target(texture, piece, size);
             batch
-                .encoder
-                .get_or_insert_with(|| new_encoder(&self.device))
+                .encoders
+                .with_room(&self.device, 1)
                 .copy_buffer_to_texture(
                     wgpu::TexelCopyBufferInfo {
                         buffer,
@@ -424,12 +420,6 @@ impl Batch {
     }
 }
 
-fn new_encoder(device: &GpuDevice) -> wgpu::CommandEncoder {
-    device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("Upload Thread Copies"),
-    })
-}
-
 /// Where `piece` of a `size` write at `texture` lands, and its extent.
 fn piece_target<'a>(
     texture: &wgpu::TexelCopyTextureInfo<'a>,
@@ -458,7 +448,7 @@ fn piece_target<'a>(
 fn flush_staged_writes(
     device: &GpuDevice,
     queue: &wgpu::Queue,
-    commands: Option<wgpu::CommandBuffer>,
+    commands: Vec<wgpu::CommandBuffer>,
 ) {
     device.calls().time("submit", || queue.submit(commands));
 }

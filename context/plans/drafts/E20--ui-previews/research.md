@@ -71,6 +71,14 @@ Luau `require` runs a module again on each call. A shared setup and a fixture th
 | Token and image faults | log lines | structured checks |
 | Off screen, clipped | bounds and clip rects | the comparison |
 
+## Pins
+
+| Id | Scenario | Ordering | Expected outcome |
+|---|---|---|---|
+| P1 | A preview shows a loading tree | Mod init holds back images that only loading screens name; play loads them with the screen | The preview loads them before it draws, so its picture and report match play |
+| P2 | A preview boots on a machine that has played the game, or never has | Play's boot reads saved options, saves and OS accessibility preferences, and writes a settings file, a device id and a first save where none exist | A preview takes only mod init from that boot. It reads none of these and writes none |
+| P3 | A release engine is built with `capture` | Script evaluation and its TypeScript bundling compile only in debug builds, whatever `capture` says | It refuses `--ui-preview` as any other release engine does |
+
 ## Neighbouring commitments
 - `ui.md` §4.2 fixes the accessibility snapshot's vocabulary; `ready/E23--accessibility` U4 builds it. Whichever lands first owns the walk.
 - Epic 20's scripted-run player view reverses UI's exclusion from captures. It composes a live session's UI and shares this brief's drawing path, not its state.

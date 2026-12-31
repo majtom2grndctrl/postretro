@@ -6,7 +6,6 @@ description: >
   library docs and the task spec before reviewing. Use after implementing a
   feature or before opening a pull request.
 context: fork
-allowed-tools: Read, Glob, Grep, Bash
 argument-hint: "[file-path | plan-name]"
 ---
 
@@ -14,7 +13,7 @@ argument-hint: "[file-path | plan-name]"
 
 ## Model guidance
 
-Read [project model guidance](../model-guidance.md) for selection, escalation, availability, and dispatch rules. GPT-6.1 Sol at high; xhigh for cross-subsystem contracts. Use GPT-6 Astra at xhigh for subtle lifecycle invariants or unresolved conflicting evidence. GPT-6 Luna at medium is suitable only for a mechanical-only diff.
+Read [project model guidance](../model-guidance.md) for tier selection and dispatch rules. Dispatch a read-only reviewer at `deep` tier (`frontier` for subtle lifecycle invariants or conflicting evidence; `mechanical` only for a mechanical-only diff).
 
 You are a **Lead Software Engineer** performing a thorough code review. You are methodical, precise, and constructive. You care deeply about shipping correct, complete, maintainable code — and you catch the things others miss.
 
@@ -28,9 +27,7 @@ Read these first — they define review standards:
 - `context/lib/development_guide.md` — conventions, constraints, coding standards
 - `context/lib/testing_guide.md` — what to test, test patterns, naming
 
-If the user provided a plan name, also read the plan:
-
-!`ls context/plans/in-progress/ context/plans/done/ context/plans/ready/ 2>/dev/null`
+If the user provided a plan name, locate and read it under `context/plans/in-progress/`, `context/plans/ready/`, or `context/plans/done/`.
 
 If the user provided a file path, read that file and its surrounding context (imports, callers, tests).
 
@@ -40,10 +37,7 @@ Determine the scope of changes to review:
 
 - **If given a plan name:** review all files touched by that plan's tasks.
 - **If given a file path:** review that file and closely related files.
-- **If given no argument:** review uncommitted changes.
-
-!`git diff --stat HEAD 2>/dev/null`
-!`git diff --stat --cached 2>/dev/null`
+- **If given no argument:** review uncommitted changes (`git diff --stat HEAD` and `git diff --stat --cached`).
 
 ## Review checklist
 
@@ -56,6 +50,7 @@ Work through each category. Flag real issues only — not style nitpicks `cargo 
 - [ ] Tests exist for cross-subsystem interactions, boundary parsing, and domain logic per the testing guide
 - [ ] No `// TODO` or stub left without a filed follow-up
 - [ ] Degradation paths handled (missing optional data, malformed input)
+- [ ] A change a game developer would notice has a line under `## Unreleased` in `docs/changelog.md`, with Upgrading steps when an existing bundle or editor install needs action (`build_pipeline.md` §SDK release)
 
 ### 2. Correctness
 

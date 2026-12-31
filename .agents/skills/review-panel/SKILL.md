@@ -6,15 +6,14 @@ description: >
   merging. Runs in a forked context so the active agent's context window stays
   clean and reviewers have no bias from prior work. Use mid-session after
   implementing a feature, or before opening a pull request.
-allowed-tools: Read, Glob, Grep, Bash, Agent
-argument-hint: "[file-path | plan-name] [reviewers:N] [effort:xhigh|high|medium]"
+argument-hint: "[file-path | plan-name] [reviewers:N] [tier:deep|standard]"
 ---
 
 # Review Panel
 
 ## Model guidance
 
-Read [project model guidance](../model-guidance.md) for selection, escalation, availability, and dispatch rules. Coordinator: GPT-6.1 Sol at medium. Depth and breadth workers use the dispatch defaults below.
+Read [project model guidance](../model-guidance.md) for tier selection and dispatch rules. Coordinator: `standard` tier. Depth and breadth reviewers follow step 5 below.
 
 Review panel coordinator, isolated from the implementing agent's context. Reviewers evaluate code on its own merits — no access to prior reasoning or conversation history.
 
@@ -33,28 +32,24 @@ The panel is **lens-based**, not subject-based. A lens is a way of reviewing, no
 
 **Small Rust diffs: one solo agent (owner rule).** Under 2,500 changed Rust lines (`git diff --shortstat -- '*.rs'`, insertions plus deletions), skip the panel: one read-only agent runs two or more lenses, chosen as triage would choose them, one after another, reporting by lens. Above that, the grouping rule holds.
 
-**Global agent budget (hard cap).** The per-slice counts in step 4 are local; left unbounded they scale linearly with diff size (a ~5k-line diff → ~5 slices → ~16 agents; a 10k diff → 30+). Cap the WHOLE invocation at **12 agents total** across all slices plus the seam pass — not 12 per slice. If triage would exceed 12, do not silently fan out: (a) widen slices so there are fewer of them, (b) drop the lowest-value lenses (a slice's second tracer before another slice's sole hygiene agent), or (c) surface the tradeoff and let the user approve a larger fleet before launching. Only the user's yes to a stated agent count is approval. "Usage doesn't matter", an unlimited plan, or a handoff that asks to keep coverage is not: ask, naming the count and what the extra agents buy. On very large diffs prefer a two-phase pass — depth + seam first, breadth only where depth surfaced risk — over launching everything at once. Reasoning effort compounds cost: at `xhigh` every agent burns far more than at `high` or `medium`, and a large fleet multiplies that — so at the default `xhigh` lean toward the low end of the cap, or pass `effort:high` for a larger approved fleet.
+**Global agent budget (hard cap).** The per-slice counts in step 4 are local; left unbounded they scale linearly with diff size (a ~5k-line diff → ~5 slices → ~16 agents; a 10k diff → 30+). Cap the WHOLE invocation at **12 agents total** across all slices plus the seam pass — not 12 per slice. If triage would exceed 12, do not silently fan out: (a) widen slices so there are fewer of them, (b) drop the lowest-value lenses (a slice's second tracer before another slice's sole hygiene agent), or (c) surface the tradeoff and let the user approve a larger fleet before launching. Only the user's yes to a stated agent count is approval. "Usage doesn't matter", an unlimited plan, or a handoff that asks to keep coverage is not: ask, naming the count and what the extra agents buy. On very large diffs prefer a two-phase pass — depth + seam first, breadth only where depth surfaced risk — over launching everything at once. Reasoning level compounds cost: at high/extra reasoning every agent burns far more, so a large fleet multiplies token spend fast — lean toward the low end of the cap there.
 
 ## Scope detection
 
 Determine review target from first argument (same rules as `/code-review`):
 
-- **Plan name:** all files touched by the plan's tasks
+- **Plan name:** all files touched by the plan's tasks (check `context/plans/in-progress/` and `context/plans/done/`)
 - **File path:** that file and closely related files
-- **No argument:** uncommitted changes
-
-!`git diff --stat HEAD 2>/dev/null`
-!`git diff --stat --cached 2>/dev/null`
-!`ls context/plans/in-progress/ context/plans/done/ 2>/dev/null`
+- **No argument:** uncommitted changes (`git diff --stat HEAD` and `git diff --stat --cached`)
 
 ## Process
 
 ### 1. Parse arguments
 
-Extract from `$ARGUMENTS`:
+Extract from the arguments:
 - The review target (plan name, file path, or empty for uncommitted changes)
 - `reviewers:N` — force exactly N depth agents, bypassing the dispatch table
-- `effort:xhigh|high|medium` — reasoning effort for the depth agents (default: xhigh)
+- `tier:deep|standard` — tier for depth agents, default `deep`; Codex also accepts `effort:xhigh|high|medium`
 
 ### 2. Partition large diffs
 
@@ -86,16 +81,16 @@ Size each slice's panel from its triage:
 
 **Floor.** Always run the hygiene+drift agent. For any slice carrying logic, run at least one depth agent alongside it — one agent reviewing everything loses the cross-check that makes this a panel. Typical slice panel is 2–3; rarely past 5. Counts and the cap-3 are per slice; every slice draws on the one global agent budget. A two-phase pass defers the breadth floor to its second phase.
 
-`reviewers:N` forces the depth-agent count to N and skips the table — triage still picks the lens mix (N=3 might be two tracers and one verifier). `effort:high` or `effort:medium` lowers the depth-agent reasoning effort. The hygiene+drift agent always runs at medium reasoning effort, unaffected by overrides; use Luna for a mechanical-only slice, Sol for a slice carrying logic.
+`reviewers:N` forces the depth-agent count to N and skips the table — triage still picks the lens mix (N=3 might be two tracers and one verifier). `tier:standard` — or `effort:high` / `effort:medium` in Codex — lowers the depth-agent tier or reasoning effort. The hygiene+drift agent always runs at `mechanical` tier for a mechanical-only slice and `standard` tier for a slice carrying logic, unaffected by overrides.
 
 ### 5. Spawn all agents in parallel
 
-Launch a slice's agents in a single message. Slices and the seam pass can run concurrently — triage is done, so nothing blocks. No `isolation: "worktree"` needed — reviewers read code and report findings, they don't write files.
+Launch a slice's agents in a single turn. Slices and the seam pass can run concurrently — triage is done, so nothing blocks. No isolated worktree is needed — reviewers read code and report findings, they never write files.
 
-- **Each depth agent:** a `worker` agent with `model: "gpt-6.1-sol"` and the specified `reasoning_effort` (default: xhigh). Pass the shared preamble (below), then its lens prompt, then the specific flow or surface from triage. The lens governs — depth agents do not run the general code-review checklist; that is the breadth pass's job.
-- **Hygiene + drift agent:** a `worker` agent with `model: "gpt-6-luna"` for mechanical-only slices, otherwise `model: "gpt-6.1-sol"`, and `reasoning_effort: "medium"`. Pass full content of `.agents/skills/code-review/SKILL.md` (the breadth checklist), then the hygiene+drift prompt (below).
+**Reviewers must be read-only.** Dispatch every reviewer with a read-only subagent that lacks subagent-spawning tools: `TypeName: "research"` in Antigravity, or a read-only worker without spawn tools in Codex. A reviewer handed a spawn tool can recursively fan out into its own sub-panel and blow the 12-agent cap. Never dispatch reviewers as general write/spawn agents such as `TypeName: "self"`. The coordinator keeps the spawn tool; reviewers must not.
 
-`gpt-6.1-sol` at xhigh is the default for deep, cross-subsystem checking. Use `gpt-6-astra` for a named flow with subtle invariants or conflicting evidence, at the specified effort. Reserve `max` for a small number of unusually consequential or subtle flows rather than making it the panel default.
+- **Each depth agent:** `deep` tier by default, escalating to `frontier` for a named flow with subtle invariants or conflicting evidence. Pass the shared preamble (below), then its lens prompt, then the specific flow or surface from triage. The lens governs — depth agents do not run the general code-review checklist; that is the breadth pass's job.
+- **Hygiene + drift agent:** `mechanical` tier for mechanical-only slices, otherwise `standard` tier. Pass the full content of `.agents/skills/code-review/SKILL.md` (the breadth checklist), then the hygiene+drift prompt (below).
 
 Every agent reports findings **bucketed by lens** so coverage per lens stays visible at aggregation.
 
@@ -118,7 +113,7 @@ Dispatch one correctness tracer per cross-slice flow (cap 3). Brief it with the 
 ```
 ## Review Panel Summary
 
-**Panel:** [lenses that ran and their effort, e.g. "2 correctness tracers + 1 contract verifier (high effort) + hygiene/drift (medium effort)"]
+**Panel:** [lenses that ran and their tier/model, e.g. "2 correctness tracers + 1 contract verifier (deep) + hygiene/drift (standard)"]
 **Scope:** [single panel, or "N slices + seam pass"]
 **Target:** [what was reviewed]
 **Verdict:** approve / request changes / needs discussion
@@ -172,7 +167,7 @@ You are a **Correctness Tracer**. Review by execution, not by scanning.
 
 Your brief names one data flow — an entry point and the files it crosses. Trace it end to end. Mentally execute it: at each step, what is the state, what does this step hand the next, does the consumer expect that shape and that order? Review code outside the flow only where it feeds or reads the flow.
 
-Hunt for: ordering and lifecycle bugs (X runs before Y but depends on it), state-machine gaps (a transition nothing handles), producer/consumer mismatches (a caller passes what the callee never reads), and degradation that aborts where the contract says degrade.
+Hunt for: ordering and lifecycle bugs (X runs before Y but depends on it), state-machine gaps (a transition nothing handles), producer/consumer mismatches (a caller passes what the callee never reads), cadence mismatches (a consumer samples slower than the producer mutates: values repeat, endpoints drop), and degradation that aborts where the contract says degrade.
 
 A finding names the step, what you expected when executing it, and what the code does instead.
 ```
@@ -194,7 +189,7 @@ A finding names the two layers that disagree and quotes both.
 ```
 You are an **Adversarial Tester**. Try to break the change.
 
-Construct edge cases the happy path ignores: double-fire, re-entrancy, zero/empty/missing input, an event mid-transition (a switch during a fade, a write during a rebuild), boundary values, out-of-order calls. For each, trace what the code actually does — panic, corrupt state, silently drop, or hold the invariant?
+Construct edge cases the happy path ignores. Work the ordering probes systematically: two events the code assumes land on different ticks arriving on one; B arriving before A where the code implies A first; a timer, queued intent, or in-flight message crossing a reset, unload, respawn, or authority handoff; N of the same event in one tick where the handler expects one; a duration authored at zero or shorter than a tick; a consumer sampling slower than the producer mutates. Then the classics: double-fire, re-entrancy, zero/empty/missing input, boundary values. For each, trace what the code actually does — panic, corrupt state, silently drop, or hold the invariant?
 
 Tie every case to code; do not list hypotheticals you can't ground. A finding is a concrete input sequence, the invariant it violates, and where in the code it goes wrong.
 ```

@@ -80,6 +80,14 @@ Runtime-only environment variables never trigger a rebuild: `RUST_LOG`, `WGPU_BA
 - **Engine.** Flags are declared once in a registry (`crates/postretro/src/startup/cli_flags.rs`), each with its value shape, feature gate, help text and whether its value is secret (§6.5). `--help` is generated from the registry. An undeclared flag token exits 2 before telemetry or a window starts. A test fails on any flag literal in an argv-reading file the registry does not declare, so a new flag is declared or the build is red. A bare `--` is a separator and passes.
 - **Single-parser binaries.** `prl-build`, `scripts-build` and the texture tools keep hand-written help, and a test compares the help's flags with the flag literals in the parser, failing on any difference. `gen-script-types` and `mint-identity` take one flag each and reject anything else.
 
+**Windows shells.** Windows sessions often run Windows PowerShell 5.1 rather than `pwsh` 7+ or bash. Bash examples in docs and skills state intent; translate the shell wrapper on Windows:
+
+- **Chaining.** `&&` and `||` fail to parse in PowerShell 5.1. Separate commands with `;` and check `$LASTEXITCODE`, or run dependent steps separately.
+- **POSIX utilities.** `head`, `tail`, `xargs`, `rm -rf`, and `2>/dev/null` are absent. Use cmdlets (`Select-Object -First`/`-Last`, `Remove-Item -Recurse -Force`, `(cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages.name`).
+- **Python.** `python3` may hit the Windows Store stub when only `python` is installed. Check which binary runs before launching `tools/` scripts or reducer tests.
+- **Tree walks.** Never pipe an unscoped `Get-ChildItem -Recurse` into `Where-Object`; PowerShell walks `target/`, `.git/`, and worktree checkouts before filtering. Scope `-Path` or use `git ls-files`.
+- **Free disk space.** Inside a Windows AppContainer sandbox, `Get-PSDrive` reports blank `Free`. Read `[System.IO.DriveInfo]::new(<drive>).AvailableFreeSpace` for the 15 GB budget check below.
+
 ### Worktree builds
 
 Default: sequential tracks on the main checkout's warm `target/`. A worktree is for genuine parallelism or another commit's build. Each one builds the engine cold; the `rquickjs-sys` QuickJS C dependency dominates.

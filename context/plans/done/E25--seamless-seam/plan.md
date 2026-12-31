@@ -589,6 +589,17 @@ The GTX 1660 Super runs H12, H13 and H14 first. The Mac runs all four, and its f
 
 - **One frame of 42.9 ms of CPU** in the horde run, 6.7 s in, while the next level was held and no crossing near. The disk was not busy that second. Cause unknown.
 
+### Co-op on two machines, 2026-12-31
+
+The owner played `3aaed860a` on the Mac as host and the PC as guest, on the airlock pair, and reports that it went as expected. The host's logs hold 12 crossings in three sessions, both ways:
+
+- Every one is a swap; none crossed behind a loading screen. The swap frame took 5.9 to 7.9 ms of CPU, and no stepper frame over 3.4.
+- Five crossings brought both players through together and seven brought one.
+- A wait of 34.7 seconds ended in a crossing of both.
+- The guest was back in the host's level within about a second each time.
+
+**Not in these logs:** the PC as host, and the horde pair.
+
 **After the merge,** in a branch of its own (owner, 2026-12-31):
 
 1. H45, then a writer thread for the telemetry file if it holds.
@@ -597,6 +608,8 @@ The GTX 1660 Super runs H12, H13 and H14 first. The Mac runs all four, and its f
 4. The PC's steady runs and its repeats, and its 42.9 ms frame.
 5. The 73 pictures against `main` on the final code.
 6. A map with a script stores the script's absolute path, so two people who bake it in different folders cannot play together, and the file tells the folder's name. Already on `main`.
+7. A guest who joins a host that opened a map by its path, without naming the map too, reads "Waiting for the host to start a level" while the host stands in one, and `--help` says a guest needs no map. Say what is wrong.
+8. Co-op with the PC as host, with `POSTRETRO_NET_LAG`, and on the horde pair.
 
 ## Overlap with open work
 Read on 2026-12-27; recheck at each merge of `main`.

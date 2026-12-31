@@ -92,4 +92,4 @@ impl CarriedAnimation {
 
 #[cfg(test)]
 #[path = "animation_tests.rs"]
-mod tests;
+pub(super) mod tests;

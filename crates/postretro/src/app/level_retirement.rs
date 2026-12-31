@@ -100,6 +100,12 @@ impl LevelRetirement {
         };
     }
 
+    /// Whether it still has the level's GPU set to free. Test-only.
+    #[cfg(test)]
+    pub(super) fn holds_a_set(&self) -> bool {
+        matches!(&self.0, Step::Drawn(level) if level.set.is_some())
+    }
+
     pub(super) fn try_finish(&mut self) -> bool {
         match &mut self.0 {
             Step::Drawn(_) => false,

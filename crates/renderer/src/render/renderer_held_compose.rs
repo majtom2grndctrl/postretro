@@ -11,7 +11,7 @@ use super::*;
 /// authored: the animation clock, and its movers where they spawn. A running
 /// level's come from its own frames.
 pub(in crate::render) struct HeldLight {
-    time: f32,
+    pub(in crate::render) time: f32,
     movers: mover_travel::MoverTravelTable,
     /// The last compose failed, and said so.
     failing: bool,

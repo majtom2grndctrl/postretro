@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use log::Level;
+use postretro_level_format::environment_volumes::EnvironmentPlane;
 use postretro_level_format::texture_names::TextureNamesSection;
 use postretro_test_log_capture::LogCapture;
 
@@ -141,6 +142,44 @@ fn a_seam_with_a_doorway_no_door_closes_says_where_it_sees_out() {
     // The open doorway's near face, and not the closed one's.
     assert!(warning.contains("near (752, 128, 56)."), "{warning}");
     assert!(!warning.contains("272"), "{warning}");
+}
+
+#[test]
+fn a_closed_door_beside_an_open_doorway_to_the_same_room_is_no_opening() {
+    let doorway = PortalRecord {
+        vertex_start: 0,
+        vertex_count: 0,
+        front_leaf: 0,
+        back_leaf: 1,
+    };
+    let two = PortalsSection {
+        vertices: Vec::new(),
+        portals: vec![doorway.clone(), doorway],
+    };
+    assert_eq!(openings_out(&two, &[0], &[0, 1], &[false; 2]), [0, 1]);
+    assert_eq!(openings_out(&two, &[0], &[0, 1], &[true, false]), [1]);
+}
+
+#[test]
+fn a_warning_lists_the_first_openings_and_counts_the_rest() {
+    let mut map = airlock();
+    seam(&mut map, "seamless", &[MIDDLE]);
+    let map = map.parse();
+    let text = |openings: usize| {
+        let fault = SeamSightFault::NeverBlind {
+            eyes: 1,
+            best_eye: Vec3::ZERO,
+            openings: vec![0; openings],
+        };
+        with_inputs(&map, |inputs| {
+            warning(0, &fault, inputs, MapFormat::IdTech2)
+        })
+    };
+    let four = text(MAX_OPENINGS_LISTED);
+    assert!(!four.contains("more."), "{four}");
+    let six = text(MAX_OPENINGS_LISTED + 2);
+    assert!(six.contains(") and 2 more."), "{six}");
+    assert_eq!(six.matches('(').count(), four.matches('(').count());
 }
 
 #[test]
@@ -292,6 +331,120 @@ fn a_door_inside_a_seam_that_alone_hides_the_rest_of_the_map_is_named() {
     };
     assert!(first.contains("'first' hides the rest"), "{first}");
     assert!(second.contains("'second' hides the rest"), "{second}");
+}
+
+#[test]
+fn a_door_inside_a_seam_is_not_named_where_one_named_already_hides_it() {
+    // Shut, the door at the seam's end hides all the inner one would.
+    let (mut map, doors) = corridor(&[256.0, 752.0]);
+    moving_door(&mut map, "inner", doors[0]);
+    moving_door(&mut map, "end", doors[1]);
+    let named = warnings(&map.parse());
+    let [warning] = named.as_slice() else {
+        panic!("one warning: {named:?}");
+    };
+    assert!(
+        warning.contains("'end' closes an opening of it"),
+        "{warning}"
+    );
+}
+
+#[test]
+fn a_door_inside_a_seam_that_hides_nothing_is_not_named_beside_one_that_does() {
+    // The hatch is flush with the floor, over a pit too shallow for an eye.
+    let (mut map, doors) = corridor(&[256.0]);
+    map.solid([512.0, 0.0, 0.0], [600.0, 96.0, 32.0])
+        .solid([664.0, 0.0, 0.0], [1024.0, 96.0, 32.0]);
+    moving_door(&mut map, "inner", doors[0]);
+    moving_door(&mut map, "hatch", ([600.0, 0.0, 24.0], [664.0, 96.0, 32.0]));
+    let named = warnings(&map.parse());
+    let [warning] = named.as_slice() else {
+        panic!("one warning: {named:?}");
+    };
+    assert!(warning.contains("'inner' hides the rest"), "{warning}");
+}
+
+/// The map height of each eye tried at the first seam of `map`, lowest first.
+fn eye_heights(map: &MapText, cut: Option<EnvironmentPlane>) -> Vec<i32> {
+    let map = map.parse();
+    with_inputs(&map, |inputs| {
+        let locator = crate::pack::encode_cell_locator(inputs.tree).unwrap();
+        let world =
+            LevelWorld::visibility_only_from_sections(inputs.cells, inputs.portals, &locator)
+                .unwrap();
+        let mut brushes = inputs.seams.seams[0].brushes.clone();
+        for brush in &mut brushes {
+            brush.planes.extend(cut);
+        }
+        let eyes = player_eyes(&brushes, &inputs.windows[0].seam, &world);
+        if let Some(cut) = cut {
+            let past = |eye: &&Vec3| Vec3::from(cut.normal).dot(**eye) > cut.distance;
+            assert_eq!(eyes.iter().find(past), None);
+        }
+        let mut heights: Vec<i32> = eyes
+            .iter()
+            .map(|eye| (eye.y / MapFormat::IdTech2.units_to_meters() as f32).round() as i32)
+            .collect();
+        heights.sort_unstable();
+        heights.dedup();
+        heights
+    })
+}
+
+#[test]
+fn eyes_stand_on_the_seams_own_floor_and_reach_up_to_its_ceiling() {
+    // Two rooms over one another, the seam in the upper, whose floor is at 160.
+    // A player 2 m tall looks from 59 up, and could from 64 and 107 as they
+    // jump, but no crouch brings an eye down to 21.
+    let mut map = MapText::new();
+    map.hall([256.0, 256.0, 288.0])
+        .solid([0.0, 0.0, 128.0], [256.0, 256.0, 160.0]);
+    seam(
+        &mut map,
+        "seamless",
+        &[([0.0, 0.0, 160.0], [256.0, 256.0, 288.0])],
+    );
+    assert_eq!(eye_heights(&map, None), [219, 224, 267]);
+}
+
+#[test]
+fn no_eye_is_tried_past_a_brushs_slanted_side() {
+    let mut map = MapText::new();
+    map.hall([256.0, 256.0, 128.0]);
+    seam(&mut map, "seamless", &[([0.0; 3], [256.0, 256.0, 128.0])]);
+    // Upright, through the brush's middle, whose corner is the origin.
+    let mut middle = Vec3::ZERO;
+    with_inputs(&map.parse(), |inputs| {
+        let brush = &inputs.seams.seams[0].brushes[0];
+        middle = (Vec3::from(brush.aabb_min) + Vec3::from(brush.aabb_max)) * 0.5;
+    });
+    let normal = Vec3::new(1.0, 0.0, 1.0).normalize();
+    let slant = EnvironmentPlane {
+        normal: normal.to_array(),
+        distance: normal.dot(middle),
+    };
+    assert_eq!(eye_heights(&map, Some(slant)), [59, 64, 107]);
+}
+
+#[test]
+fn a_seam_with_no_place_to_stand_draws_no_warning() {
+    // In solid, with a window by its prefetch region alone.
+    let mut map = MapText::new();
+    map.hall([256.0, 256.0, 128.0])
+        .solid([0.0, 0.0, 0.0], [64.0, 256.0, 128.0]);
+    seam(
+        &mut map,
+        "seamless",
+        &[([16.0, 16.0, 16.0], [48.0, 240.0, 112.0])],
+    );
+    map.brush_entity(
+        "level_seam_prefetch",
+        &[("seam", "lock")],
+        &[([64.0, 0.0, 0.0], [256.0, 256.0, 128.0])],
+    );
+    let map = map.parse();
+    assert_eq!(with_inputs(&map, |inputs| inputs.windows.len()), 1);
+    assert_eq!(warnings(&map), Vec::<String>::new());
 }
 
 #[test]

@@ -3,6 +3,7 @@ use crate::cell_residency_bake::test_fixtures::{L_SOLID, l_corridor_sections};
 use crate::partition::{Aabb, HullPiece};
 use glam::DVec3;
 use log::Level;
+use postretro_level_format::cells::CELL_FLAG_EXTERIOR;
 use postretro_level_format::environment_volumes::EnvironmentPlane;
 use postretro_level_format::seams::{SeamActivation, SeamRecord};
 use postretro_test_log_capture::LogCapture;
@@ -297,6 +298,16 @@ fn a_region_holds_a_seam_cell_that_no_portal_reaches() {
     let windows = corridor.plan(&door, &[]);
     assert_eq!(windows[0].region, [0]);
     assert_eq!(windows[0].window, [0]);
+}
+
+#[test]
+fn a_cell_no_player_stands_in_is_in_no_region_and_no_window() {
+    let mut corridor = corridor();
+    corridor.cells.cells[1].flags |= CELL_FLAG_EXTERIOR;
+    let door = seams(vec![seam("door", SeamMode::Seamless, &[2])]);
+    let windows = corridor.plan(&door, &[authored(0, &[1, 2])]);
+    assert_eq!(windows[0].region, [2]);
+    assert_eq!(windows[0].window, [2, 3]);
 }
 
 /// How long the corridor's window for `door` takes to cross.

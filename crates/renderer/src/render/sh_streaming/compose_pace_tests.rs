@@ -10,6 +10,14 @@ use super::super::install_tests::SyntheticMap;
 use super::*;
 use postretro_level_format::sh_held_compose::{HeldComposeWork, HeldShLevel};
 
+impl ShResidencyState {
+    /// Whether the rows `weights` leave stale are counted: the static lights'
+    /// weights as last observed.
+    pub(in crate::render) fn counts_rows_stale_by(&self, weights: &[f32]) -> bool {
+        self.compose_planner.last_saw_static(weights)
+    }
+}
+
 /// Compose passes a row of these maps is resident in.
 const PASSES: usize = 3;
 
@@ -388,6 +396,30 @@ fn an_unsettled_levels_sampled_row_composes_at_once_whatever_the_cap() {
     level.state.indirect_dirty_rows.extend(0..clusters);
     let [indirect, ..] = level.frame(Frame::idle());
     assert_eq!(indirect.len(), clusters as usize);
+}
+
+/// A scaled node's writer composes the tile every brick under the node reads.
+#[test]
+fn a_node_writers_row_is_sampled_wherever_the_node_is_read() {
+    let map = SyntheticMap::new([8, 8, 8], [2, 2, 2])
+        .with_density_levels(&[1])
+        .with_node_scales(&[1]);
+    let rows = map.row_count();
+    let mut level = held(map, &[0]);
+    level.state.sampled_words.fill(0);
+    let grid = level.state.grid_dimensions;
+    let writer = level.state.sample_region_index.writer_row(0).unwrap();
+    let writer = writer.expect("the node has a writer");
+    let other = (0..rows).find(|&row| row != writer).unwrap();
+    let read = row_probes(grid, other).next().unwrap();
+    for (word, sampled) in [(0, false), (1, true)] {
+        level.state.sampled_words[read as usize] = word;
+        assert_eq!(level.state.row_is_sampled(writer).unwrap(), sampled);
+        for row in (0..rows).filter(|&row| row != writer) {
+            let own = level.state.row_is_sampled(row).unwrap();
+            assert_eq!(own, sampled && row == other, "{row}");
+        }
+    }
 }
 
 #[test]

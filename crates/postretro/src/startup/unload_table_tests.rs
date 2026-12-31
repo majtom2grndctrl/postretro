@@ -83,5 +83,5 @@ fn a_swap_takes_sounds_through_where_a_loading_screen_fades_them() {
     let row = UNLOAD.iter().find(|row| row.item == "voices in the world");
     assert!(matches!(row.unwrap().on_swap, OnSwap::Keep(_)));
     let step = include_str!("../seam_carry/voices.rs");
-    assert!(step.contains("audio.carry_positional(moved, comes_along)"));
+    assert!(step.contains("audio.carry_positional(past(mapping), comes_along("));
 }

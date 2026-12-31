@@ -11,6 +11,7 @@ use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
 use crate::render::level_resource_set_tests::{CLEAR, capture, hash, world_less};
 use crate::render::mover_channel::depth_test_support::{depth_section, ramp_tile};
+use crate::render::renderer_held_compose::HeldFrame;
 use crate::render::{
     FrameScene, LevelGeometry, LevelSetId, MoverTravel, PreviousLevelSet, Renderer,
     ShResidencySnapshot, ShSampleRegionSets, level_world_to_geometry,
@@ -189,6 +190,44 @@ fn every_kind_of_frame_composes_a_held_set_from_its_own_movers() {
         }
         assert!(renderer.release_level_set(held));
     }
+}
+
+#[test]
+fn a_held_set_composes_at_the_last_clock_it_was_told_until_it_is_published() {
+    let test = "a_held_set_composes_at_the_last_clock_it_was_told_until_it_is_published";
+    let Some(mut renderer) = offscreen_renderer_or_skip(test, 16, 16) else {
+        return;
+    };
+    let (set, _) = build(&mut renderer);
+    let clock = |renderer: &Renderer| {
+        let light = renderer.level_set(set).unwrap().held_light.as_ref();
+        light.map(|light| light.time)
+    };
+    for time in [0.5, 0.75] {
+        renderer.set_held_level_light(set, time, &[]).unwrap();
+        assert_eq!(clock(&renderer), Some(time));
+    }
+    renderer.publish_level_set(set, PreviousLevelSet::Retire);
+    light(&mut renderer, set);
+    assert_eq!(clock(&renderer), None, "its own frames light it");
+    renderer.release_level_resources();
+}
+
+/// A held set may take more of a frame that has no level to draw.
+#[test]
+fn a_frame_is_a_running_levels_only_where_it_draws_one() {
+    let test = "a_frame_is_a_running_levels_only_where_it_draws_one";
+    let Some(mut renderer) = offscreen_renderer_or_skip(test, 16, 16) else {
+        return;
+    };
+    let poses = Default::default();
+    let world = FrameScene::World(&poses);
+    assert_eq!(renderer.held_frame(world), HeldFrame::WorldLess);
+    let (running, _) = build(&mut renderer);
+    renderer.publish_level_set(running, PreviousLevelSet::Retire);
+    assert_eq!(renderer.held_frame(world), HeldFrame::BesideWorld);
+    assert_eq!(renderer.held_frame(FrameScene::Empty), HeldFrame::WorldLess);
+    renderer.release_level_resources();
 }
 
 /// P25: after a settled publish no frame has a row to compose, with a surface

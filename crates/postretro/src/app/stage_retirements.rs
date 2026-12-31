@@ -97,6 +97,12 @@ impl StageRetirements {
             .collect()
     }
 
+    /// Whether a level left behind has its GPU set still to free. Test-only.
+    #[cfg(test)]
+    pub(crate) fn holds_a_level_set(&self) -> bool {
+        self.levels.iter().any(LevelRetirement::holds_a_set)
+    }
+
     /// How many retiring upload threads remain. Test-only.
     #[cfg(test)]
     pub(crate) fn retiring_uploads(&self) -> usize {

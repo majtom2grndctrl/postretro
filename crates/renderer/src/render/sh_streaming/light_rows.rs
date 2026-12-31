@@ -131,6 +131,14 @@ pub(super) struct WeightSnapshot {
 }
 
 impl WeightSnapshot {
+    #[cfg(test)]
+    pub(super) fn last_saw(&self, weights: &[f32]) -> bool {
+        let seen = weights.iter().map(|weight| weight.to_bits());
+        self.bits
+            .as_ref()
+            .is_some_and(|bits| bits.iter().copied().eq(seen))
+    }
+
     /// Take `weights`, calling `moved` with each light whose weight differs
     /// from the last call's. The first call has nothing to differ from, and a
     /// list of another length differs whole.

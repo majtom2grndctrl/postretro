@@ -560,15 +560,20 @@ fn a_load_ends_and_a_pose_is_mapped_only_where_the_transition_hears_of_it() {
 }
 
 #[test]
-fn an_eye_at_another_seam_takes_no_load_from_a_queued_swap() {
-    for queued in [true, false] {
+fn an_eye_at_another_seam_takes_no_load_from_a_wait_or_a_queued_swap() {
+    for (held_by, expected) in [
+        ("a wait", DOOR_SEAM),
+        ("a swap", DOOR_SEAM),
+        ("nothing", HATCH_SEAM),
+    ] {
         let mut app = loading_past_the_door();
         let (seam, generation) = app.seam_transition.prefetch().unwrap();
-        if queued {
-            app.seam_transition.stand_swap(seam, generation);
+        match held_by {
+            "a wait" => app.seam_transition.stand_wait_at(seam),
+            "a swap" => app.seam_transition.stand_swap(seam, generation),
+            _ => {}
         }
         app.step_seams(HATCH_REGION);
-        let expected = if queued { DOOR_SEAM } else { HATCH_SEAM };
-        assert_eq!(app.seam_transition.target(), Some(expected), "{queued}");
+        assert_eq!(app.seam_transition.target(), Some(expected), "{held_by}");
     }
 }

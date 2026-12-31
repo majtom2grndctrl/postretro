@@ -332,3 +332,29 @@ fn a_level_released_for_a_need_loads_again_and_the_same_need_releases_it_no_more
         assert_eq!(release_and_growth_warnings(&capture).0.len(), 1);
     }
 }
+
+#[test]
+fn a_seams_level_let_go_of_for_a_second_need_in_one_stay_is_told_of_no_more() {
+    let test = "a_seams_level_let_go_of_for_a_second_need_in_one_stay_is_told_of_no_more";
+    let (left, entered) = (left_case_short_of_sh(), entered_case(OTHER_SEAM));
+    let Some(mut walk) = Walk::start(test, &left, HOP_RING) else {
+        return;
+    };
+    joined_player_at(&mut walk.pair.app, middle_of(HOP_RING));
+    walk.pair.play_toward(&entered);
+    let running = walk.pair.running();
+    let window = SeamSizes::left(walk.world(), OTHER_SEAM).window;
+    walk.until("the held level at its window's size", |walk| {
+        settled(walk) && walk.sizes_now() == window && walk.changing(running) == 0
+    });
+    let (_, first) = walk.prefetch().unwrap();
+    let told = walk.pair.app.seam_transition.gives_way_to_a_need();
+    assert!(told, "the stay's first");
+    let capture = LogCapture::start();
+    walk.leave_no_room();
+    walk.look_from(OUTSIDE);
+    walk.until("the level let go of", |walk| {
+        walk.prefetch().is_none_or(|(_, load)| load != first)
+    });
+    assert_eq!(release_and_growth_warnings(&capture).0, [""; 0]);
+}

@@ -6,10 +6,13 @@
 
 use glam::Vec3;
 use postretro_foundation::Seat;
+use postretro_level_format::reflection_probes::ReflectionProbeClass;
 use postretro_level_loader::LevelWorld;
 use postretro_telemetry::Kind;
 
-use super::super::super::super::super::lifecycle_test_fixtures::{lifecycle_events, telemetry_hub};
+use super::super::super::super::super::lifecycle_test_fixtures::{
+    lifecycle_events, payload_generation, telemetry_hub,
+};
 use super::super::super::super::super::seam_test_fixtures::{
     descriptors, local_pawn, place, place_spawn_points, spawn_points, spawn_seat_pawn, transform,
     trigger_tick,
@@ -89,6 +92,13 @@ fn a_player_walks_through_a_seam_and_back_with_no_loading_screen_between() {
     };
     seat_the_host(walk.app(), in_the_seam_of(OUTSIDE));
     let capture = LogCapture::start();
+    let (hub, _scope) = telemetry_hub();
+    // Which load each build of a level's geometry was told of under.
+    let builds_told = || -> Vec<_> {
+        let events = lifecycle_events(&hub).into_iter();
+        let builds = events.filter(|event| event.kind == Kind::GeometryInstall);
+        builds.map(|event| payload_generation(&event)).collect()
+    };
     let mut from = (REGION, OUTSIDE);
     for (beyond, to) in [
         (&entered, (ENTRY_REGION, ENTRY_HOP_RING)),
@@ -100,6 +110,8 @@ fn a_player_walks_through_a_seam_and_back_with_no_loading_screen_between() {
         walk.until("the level beyond settled", settled);
         let checks = walk.pair.app.level_loads.test.commit_checks;
         let held = walk.beside().unwrap();
+        let load = walk.pair.app.level_loads.active().unwrap().generation;
+        let told = builds_told();
         // Held for as long as nobody goes through.
         for _ in 0..5 {
             walk.step();
@@ -110,8 +122,10 @@ fn a_player_walks_through_a_seam_and_back_with_no_loading_screen_between() {
         assert!(walk.swap_queued(), "nothing holds it");
         assert_eq!(walk.pair.running(), gone);
         assert!(walk.pool_bytes(gone) > 0);
+        assert_eq!(builds_told(), told, "nothing before it swaps");
 
         walk.swap(to.0);
+        assert_eq!(builds_told(), [told, vec![Some(load)]].concat());
         assert_eq!(walk.pair.running(), held, "the set that settled, as it is");
         assert_eq!(walk.pair.app.boot_state, BootState::Running);
         assert!(walk.resident(), "all its first frame draws from was there");
@@ -142,6 +156,98 @@ fn a_player_walks_through_a_seam_and_back_with_no_loading_screen_between() {
     let swaps = swaps.iter().filter(|line| line.message.contains("[Swap] "));
     assert_eq!(swaps.count(), 2);
     assert_eq!(warnings(&capture), NONE);
+}
+
+/// [`entered_case`], its seam four cells long. The third sees into the one on
+/// either side of it, and neither of those sees on.
+fn entered_by_a_long_seam() -> CommitCase {
+    CommitCase {
+        edit_world: Some(|world| {
+            lit(world);
+            place_spawn_points(world, &spawn_points(1));
+            for room in [ENTRY_REGION - 1, ENTRY_REGION + 1] {
+                world.cells[room as usize].portal_ref_count = 0;
+            }
+            let record = &mut world.seam_windows.as_mut().unwrap().records[0];
+            let seam: Vec<u32> = (0..=ENTRY_REGION + 1).collect();
+            record.window_cells = seam.clone();
+            (record.region_cells, record.seam_cells) = (seam.clone(), seam);
+        }),
+        ..entered_case(SEAM)
+    }
+}
+
+/// What the running level shows the camera, ascending.
+fn cells_in_view(app: &App) -> Vec<u32> {
+    let seen = crate::render_preparation::VisibleRenderPreparation::for_level(
+        app.level.as_ref().unwrap(),
+        app.camera.position,
+        app.camera.view_projection(),
+        &[],
+        false,
+        &mut Default::default(),
+        postretro_visibility::TimingGate::OFF,
+    );
+    match seen.visible_cells {
+        VisibleCells::Culled(cells) => cells,
+        VisibleCells::DrawAll => panic!("the level has cells"),
+    }
+}
+
+// The held level settles on all its seam's cells can see, whichever way a player
+// faces as they arrive.
+#[test]
+fn a_player_who_turns_round_on_the_swap_frame_draws_nothing_that_is_missing() {
+    let test = "a_player_who_turns_round_on_the_swap_frame_draws_nothing_that_is_missing";
+    let left = shut_off(left_case_at(REGION));
+    let entered = entered_by_a_long_seam();
+    let Some(mut walk) = Walk::start(test, &left, REGION) else {
+        return;
+    };
+    seat_the_host(walk.app(), in_the_seam_of(OUTSIDE));
+    walk.pair.play_toward(&entered);
+    walk.until("the level beyond settled", settled);
+    let set = walk.beside().unwrap();
+    walk.app().camera.yaw = std::f32::consts::FRAC_PI_2;
+    walk.stand_host(in_the_seam_of(REGION));
+    walk.step();
+    let holders = walk.pair.app.seam_transition.wait_holders();
+    assert!(walk.swap_queued(), "{holders:?}");
+
+    let app = walk.app();
+    let input = &mut app.session.as_mut().unwrap().input_system;
+    input.handle_mouse_delta(1.0, 0.0);
+    let a_step = input.drain_look_inputs().yaw_delta(0.0);
+    input.handle_mouse_delta(f64::from(std::f32::consts::PI / a_step), 0.0);
+    app.change_levels();
+    assert_eq!(active_set(app), Some(set), "it swapped");
+    // The level left is freed on a later frame, off this thread.
+    assert!(app.stage_retirements.holds_a_level_set());
+    let ahead = cells_in_view(app);
+    assert_eq!(ahead, [ENTRY_REGION - 1, ENTRY_REGION]);
+    let look = app
+        .session
+        .as_mut()
+        .unwrap()
+        .input_system
+        .drain_look_inputs();
+    let ctx = script_ctx(app);
+    crate::life_state_eye::apply_look(
+        &ctx.registry.borrow(),
+        &mut app.camera,
+        look.yaw_delta(0.0),
+        0.0,
+    );
+    let behind = cells_in_view(app);
+    assert_eq!(behind, [ENTRY_REGION, ENTRY_REGION + 1]);
+
+    walk.pair.frame_that_draws(behind);
+    let load = walk.pair.app.running_level_streaming().unwrap();
+    assert_eq!(load.last_frame_lightmap_misses(), Some(0));
+    assert_eq!(load.last_frame_sh_misses(), Some(0));
+    let probes = load.probe().expect("its probes stream").controller();
+    let counters = probes.counters(ReflectionProbeClass::Water);
+    assert_eq!(counters.last_frame_drawn_not_resident, 0);
 }
 
 // The body is in the seam and the eye is not in its region: the wait loads the

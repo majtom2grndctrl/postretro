@@ -393,3 +393,19 @@ fn a_loading_screen_replaced_by_a_level_that_does_not_exist_is_asked_for_again()
     seam.boundary();
     assert_eq!(seam.app.boot_state, BootState::Loading);
 }
+
+// The request it lost was made good once: it owes nothing to a later level that is
+// not there.
+#[test]
+fn a_seam_asked_for_again_is_not_asked_for_at_each_level_that_does_not_exist() {
+    let mut seam = waiting();
+    seam.app.seam_transition.wait_has_lasted(SETTLE_TIMEOUT);
+    seam.evaluate(Instant::now());
+    for goes_off in [true, false] {
+        seam.app.enqueue_level_request(unknown());
+        seam.boundary();
+        seam.evaluate(Instant::now());
+        assert_eq!(seam.app.seam_transition.wait_open(), goes_off);
+        seam.app.seam_transition.clear_crossing();
+    }
+}

@@ -232,6 +232,12 @@ fn a_prediction_leaves_the_running_levels_promotions_and_pools_alone() {
     );
     assert!(before.1[0].iter().any(|&slot| slot != NO_SHADOW_SLOT));
 
+    // An answer about the held level is asked for with no compose in between.
+    let counted = |renderer: &Renderer| {
+        let level = renderer.level_set(held).unwrap();
+        let streaming = level.sh_streaming.as_ref().unwrap();
+        streaming.counts_rows_stale_by(&level.promoted_static_weights)
+    };
     for (frame, x) in (0..8).zip([0.0, 4.0].iter().cycle()) {
         Seen::at(*x).predict(&mut renderer, held, 1.0 + f64::from(frame) * FRAME);
         assert!(!promoted(&renderer, held).is_empty());
@@ -242,6 +248,7 @@ fn a_prediction_leaves_the_running_levels_promotions_and_pools_alone() {
             slots(&renderer),
         );
         assert_eq!(after, before, "frame {frame}");
+        assert!(counted(&renderer), "frame {frame}");
     }
     // It ignores the level that runs.
     Seen::at(0.0).predict(&mut renderer, running, 2.0);
@@ -256,7 +263,66 @@ fn a_prediction_leaves_the_running_levels_promotions_and_pools_alone() {
     renderer.forget_predicted_promotions(held);
     assert_eq!(promoted(&renderer, held), [0usize; 0]);
     assert!(!lit(&renderer));
+    assert!(counted(&renderer));
     assert_eq!(format!("{:?}", states(&renderer, running)), before.0);
+    renderer.release_level_resources();
+}
+
+/// Which dynamic lights shine as a held level is entered is not known, and a
+/// frame that finds a slot taken only lets go of a promotion.
+#[test]
+fn a_prediction_gives_no_slot_to_a_dynamic_light() {
+    let test = "a_prediction_gives_no_slot_to_a_dynamic_light";
+    let Some(mut renderer) = offscreen_renderer_or_skip(test, 16, 16) else {
+        return;
+    };
+    let spots = renderer.full().spot_shadow_pool.textures.slots + 2;
+    let mut lights = baked(1, 0);
+    lights.extend((0..spots).map(|_| light(LightType::Spot, 4.0, true)));
+    let held = build(&mut renderer, &lights);
+    Seen::at(4.0).predict(&mut renderer, held, 1.0);
+    assert_eq!(promoted(&renderer, held), [0]);
+    renderer.release_level_resources();
+}
+
+/// It is promoted while it shines within a promotion of now, and loses its
+/// weight at once with the last thing it lights, where a steady one lingers.
+#[test]
+fn a_prediction_promotes_an_animated_light_as_it_shines_on_something() {
+    let test = "a_prediction_promotes_an_animated_light_as_it_shines_on_something";
+    let Some(mut renderer) = offscreen_renderer_or_skip(test, 16, 16) else {
+        return;
+    };
+    let held = build(&mut renderer, &baked(2, 0));
+    // The first of the two is the level's one animated light.
+    let level = renderer.level_set_mut(held).unwrap();
+    level.shadow_candidate_selection_indices[0] = None;
+    level.shadow_candidate_animated_baked_indices[0] = Some(0);
+    level.promoted_animated_states = vec![Default::default()];
+    let mut now_seconds = 1.0;
+    let mut weights = |brightness: f32, receivers: &[Aabb]| {
+        now_seconds += FRAME;
+        let facts = HeldPromotionFacts {
+            eye: Vec3::ZERO,
+            reachable_cell_aabbs: &[],
+            receivers,
+            animated_window_brightness: &[brightness],
+            now_seconds,
+        };
+        renderer.predict_held_promotions(held, &facts).unwrap();
+        let level = renderer.level_set(held).unwrap();
+        let steady = level.promoted_static_states[1].weight;
+        (level.promoted_animated_states[0].weight, steady)
+    };
+    let lit = Seen::at(1.0).receivers;
+    assert_eq!(weights(0.0, &lit), (0.0, 1.0), "dark");
+    assert_eq!(weights(0.5, &lit), (1.0, 1.0));
+    assert_eq!(weights(0.5, &[]), (0.0, 1.0), "nothing to light");
+
+    assert_eq!(weights(0.5, &lit), (1.0, 1.0));
+    renderer.forget_predicted_promotions(held);
+    let level = renderer.level_set(held).unwrap();
+    assert_eq!(level.promoted_animated_states[0].weight, 0.0);
     renderer.release_level_resources();
 }
 

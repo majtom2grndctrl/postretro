@@ -386,6 +386,12 @@ impl StreamedComposePlanner {
         });
     }
 
+    /// Whether `weights` are the static lights' own as last observed.
+    #[cfg(test)]
+    pub(super) fn last_saw_static(&self, weights: &[f32]) -> bool {
+        self.static_weights.last_saw(weights)
+    }
+
     /// Take the rows that composed off the lists [`Self::take_reweighed_rows`]
     /// walks, before the next weights are seen: one they stale again then goes
     /// behind those that have waited longer. Weights that move every frame

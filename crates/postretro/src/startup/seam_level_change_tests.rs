@@ -4,7 +4,7 @@
 //! See: context/lib/entity_model.md §7e · context/lib/boot_sequence.md §4 ·
 //! context/plans/in-progress/E25--landmark-level-change/research.md §6
 
-use super::lifecycle_test_fixtures::script_ctx;
+use super::lifecycle_test_fixtures::{connect_test_app_as_client, script_ctx};
 use super::seam_test_fixtures::*;
 use super::*;
 use crate::startup::LevelRequest;
@@ -621,6 +621,19 @@ fn seam_pick_takes_first_in_map_order_whatever_the_activation_order() {
     let _ = other;
     app.pick_seam_level_request();
     assert_eq!(seam_requests(&app), [seam_request(DESTINATION, "first")]);
+}
+
+// The host names every level a client plays.
+#[test]
+fn a_client_asks_for_no_level_by_a_seam() {
+    let mut app = two_seams(DESTINATION);
+    connect_test_app_as_client(&mut app);
+    let host = local_pawn(&app);
+    place(&app, host, IN_FIRST, 0.0, Vec3::ZERO);
+    trigger_tick(&mut app);
+    assert!(!app.seam_stage.is_inert());
+    app.pick_seam_level_request();
+    assert_eq!(seam_requests(&app), []);
 }
 
 // Act 7 / P21: a seam that activated still loads when it is disarmed or

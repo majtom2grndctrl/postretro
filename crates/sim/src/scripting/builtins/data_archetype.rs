@@ -3081,7 +3081,10 @@ mod tests {
             placement("grunt", &[("enabled_on_spawn", "not-a-bool")]),
         ];
         let mut reg = EntityRegistry::new();
+        let capture = postretro_test_log_capture::LogCapture::start();
         apply_data_archetype_dispatch(&placements, &descriptors, &HashSet::new(), &mut reg, None);
+        // The one that names none asks for the default.
+        capture.assert_logged_once(log::Level::Warn, "enabled_on_spawn");
 
         let gates: Vec<bool> = reg
             .iter_with_kind(ComponentKind::Brain)

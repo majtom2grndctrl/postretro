@@ -1345,3 +1345,23 @@ fn level_install_returns_the_first_person_weapon_to_rest() {
         ViewmodelMotion::default()
     );
 }
+
+#[test]
+fn a_classs_damage_factors_for_zones_its_model_lacks_are_named_in_one_line() {
+    use crate::scripting::builtins::data_archetype_test_fixtures::behavior_enemy_descriptor;
+
+    let class = |name: &str, factors: serde_json::Value| {
+        let mut class = behavior_enemy_descriptor(name);
+        let health = serde_json::json!({ "max": 10.0, "zoneMultipliers": factors });
+        class.health = Some(serde_json::from_value(health).unwrap());
+        class
+    };
+    let classes = [
+        class("grunt", serde_json::json!({ "head": 2.0, "tail": 0.5 })),
+        class("plain", serde_json::json!({})),
+    ];
+    let log = postretro_test_log_capture::LogCapture::start();
+    crate::warn_unknown_zone_multipliers(&classes, &Default::default());
+    log.assert_logged_once(log::Level::Warn, "health.zoneMultipliers");
+    log.assert_logged_once(log::Level::Warn, r#"["head", "tail"]"#);
+}

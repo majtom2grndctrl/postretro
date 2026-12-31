@@ -325,6 +325,12 @@ impl Pair {
         std::thread::sleep(Duration::from_millis(1));
     }
 
+    /// A frame as play makes it, that draws `cells`.
+    pub(super) fn frame_that_draws(&mut self, cells: Vec<u32>) {
+        let cells = VisibleCells::Culled(cells);
+        running_frame_as_played(&mut self.app, &self.exit, &cells).expect("Running");
+    }
+
     pub(super) fn frames(&mut self, count: usize) {
         for _ in 0..count {
             self.frame();

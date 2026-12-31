@@ -446,6 +446,12 @@ fn a_wall_where_a_guest_arrives_holds_nobody_and_they_take_a_start() {
     let clear = INSIDE - Vec3::X * 3.0;
     party.stand_host(clear);
     party.stand(NEAR, INSIDE);
+    party.until("the guests are told where they arrive", |party| {
+        let app = &party.relay.app;
+        app.running_level_identity() == identity(DESTINATION) && app.swap_under_way().is_none()
+    });
+    log.assert_logged_once(log::Level::Warn, BLOCKED);
+    assert!(party.relay.pawn(NEAR).is_none(), "they still load");
     party.until_all_play_at(DESTINATION);
     party.assert_together("a guest was blocked");
     let host = local_pawn(&party.relay.app);

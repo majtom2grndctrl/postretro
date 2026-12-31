@@ -89,11 +89,12 @@ impl App {
         })
     }
 
+    /// Every player as a frame finds them, over what the frame before found.
     #[cfg(test)]
     pub(crate) fn mapped_arrivals(&self, seam: u16) -> Option<Vec<MappedArrival>> {
         let mut arrivals = Arrivals::default();
-        self.map_arrivals(seam, &mut arrivals)
-            .then_some(arrivals.mapped)
+        let mapped = [(); 2].map(|()| self.map_arrivals(seam, &mut arrivals));
+        mapped[1].then_some(arrivals.mapped)
     }
 
     /// Bring `into` to every player with a pawn, mapped into the held level: the

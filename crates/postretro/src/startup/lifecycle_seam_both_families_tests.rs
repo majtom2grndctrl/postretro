@@ -85,9 +85,18 @@ fn least_target(walk: &mut Walk, beside: &CommitCase) -> u64 {
     walk.frames(LONG_WAIT);
     let beside = walk.beside().expect("the load beside");
     assert_eq!(walk.pool_bytes(beside), 0, "they do not fit yet");
+    // The load makes its pools on a thread of its own, so the target may be well
+    // past what let it start by the time they are seen: what it was weighed at
+    // tells how much it needs.
+    let staging = walk.pair.staging_weighed();
     walk.raise_target_until("its pools", |walk| walk.pool_bytes(beside) > 0);
-    let target = walk.target() + CAPTURE_BYTES;
-    walk.until("the held level", |walk| held(&walk.pair.app));
+    walk.until("the held level", |walk| {
+        held(&walk.pair.app) && walk.pair.first_pools_weighed().is_some()
+    });
+    let needed = walk.pair.first_pools_weighed().unwrap() - staging;
+    assert!(needed <= walk.target(), "{needed} of {}", walk.target());
+    let target = needed + STEP + CAPTURE_BYTES;
+    walk.set_target(target);
     // With the SH still whole they would not fit there.
     assert!(sh_let_go > PAST_THE_LEAST, "{sh_let_go}");
     target

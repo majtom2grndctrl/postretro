@@ -2905,10 +2905,12 @@ fn line_c_names_staged_marks_and_adds_up() {
     unique.sort_unstable();
     unique.dedup();
     assert_eq!(unique.len(), inside.len(), "no repeated label: {line}");
+    // They run on other threads, which may begin before the dispatch is marked.
+    let since_dispatch = mark("load_dispatch").ms + bundle_ready.ms;
     for (name, ms) in &bundle_ready.inside[..2] {
         assert!(
-            *ms > 0.0 && *ms <= bundle_ready.ms + LINE_C_ROUNDING_MS * 2.0,
-            "{name} ran inside bundle_ready: {line}"
+            *ms > 0.0 && *ms <= since_dispatch + LINE_C_ROUNDING_MS * 3.0,
+            "{name} ran inside the load: {line}"
         );
     }
 

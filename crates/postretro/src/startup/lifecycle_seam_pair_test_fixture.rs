@@ -352,6 +352,13 @@ impl Pair {
         }
     }
 
+    /// What the last load's first pools were weighed at, once they are made.
+    pub(super) fn first_pools_weighed(&self) -> Option<u64> {
+        let first = |change: &&WeighedChange| change.cause == ChangeCause::FirstAllocation;
+        let change = self.ended.iter().rfind(first)?;
+        Some(change.projected_bytes)
+    }
+
     pub(super) fn causes(&mut self) -> Vec<ChangeCause> {
         self.staged.clear();
         let ended = std::mem::take(&mut self.ended);

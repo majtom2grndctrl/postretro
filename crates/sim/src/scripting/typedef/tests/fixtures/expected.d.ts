@@ -2722,12 +2722,21 @@ declare module "postretro" {
     arm(): SequenceStep[];
     /** Disarm the seam. Applies on the host at the start of its next tick. */
     disarm(): SequenceStep[];
-    /** Fire `fire` once per pawn arriving by this seam, host-only, inside the first fixed tick after its spawn, and for no sibling sharing its tag. Return the entry from `setupLevel`'s `seamEvents`. */
-    on(event: "arrive", fire: SeamEventReaction[]): SeamEventDescriptor;
+    /**
+     * Fire `fire` on one of this seam's events, host-only, and for no sibling sharing its tag. Return the entry from `setupLevel`'s `seamEvents`.
+     *
+     * - `"arrive"`: once per pawn arriving by this seam, inside the first fixed tick after its spawn. After a crossing with no loading screen it comes after this level's `levelLoad`.
+     * - `"waiting"`: a player is in this `seamless` seam and the next level cannot be shown yet.
+     * - `"ready"`: that wait is over, and the players cross on the next frame. Only what a reaction does at once is seen here.
+     * - `"cancelled"`: that wait was given up and this level plays on.
+     *
+     * A crossing that never waits fires neither `"waiting"` nor `"ready"`. One that falls back to a loading screen, and a level change or a suspend that ends a wait, fire no `"cancelled"`.
+     */
+    on(event: "arrive" | "waiting" | "ready" | "cancelled", fire: SeamEventReaction[]): SeamEventDescriptor;
   }
-  /** A seam member binding: the reactions named by `fire` run on the seam's `arrive` event. */
-  export type SeamEventDescriptor = { seam: EntityId; event: "arrive"; fire: string[] };
-  /** What a seam member's `on("arrive", …)` accepts: a sourceless or seam-scoped reaction, or a reaction's name. */
+  /** A seam member binding: the reactions named by `fire` run on the seam's event. */
+  export type SeamEventDescriptor = { seam: EntityId; event: "arrive" | "waiting" | "ready" | "cancelled"; fire: string[] };
+  /** What a seam member's `on` accepts: a sourceless or seam-scoped reaction, or a reaction's name. */
   export type SeamEventReaction = Reaction<{}> | Reaction<SeamEventParams> | string;
 
   /** Snapshot of a map-placed ghost link: id, position and tags. */
@@ -3118,9 +3127,9 @@ declare module "postretro" {
   export interface TeleporterTarget { readonly [teleporterTargetBrand]: true; arm(): SubjectTokenCommand; disarm(): SubjectTokenCommand; }
   export type TeleportEventParams = Readonly<{ activators: ActivatorsTarget; teleporter: TeleporterTarget }>;
   const seamTargetBrand: unique symbol;
-  /** The level seam a pawn arrived by (`on.seam`). Legal only before any `wait`. */
+  /** The level seam the event fired on (`on.seam`). Legal only before any `wait`. */
   export interface SeamTarget { readonly [seamTargetBrand]: true; arm(): SubjectTokenCommand; disarm(): SubjectTokenCommand; }
-  /** Dispatch values published by a level seam's `arrive` event: the arriving pawn and the seam it arrived by. */
+  /** Dispatch values published by a level seam's event: the seam it fired on, and the players it fired for. `arrive` carries the arriving pawn. `waiting`, `ready` and `cancelled` carry every player inside the seam, which is nobody when a wait is given up because the seam emptied. */
   export type SeamEventParams = Readonly<{ activators: ActivatorsTarget; seam: SeamTarget }>;
   export type TriggerEventParams = Readonly<{ activators: ActivatorsTarget; trigger: TriggerTarget; occupancy: RuntimeRead }>;
   const emitterTargetBrand: unique symbol;

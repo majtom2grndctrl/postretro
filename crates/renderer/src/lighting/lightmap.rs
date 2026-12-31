@@ -327,6 +327,13 @@ impl LightmapResources {
             .is_some_and(LightmapStreamState::settle_plan)
     }
 
+    /// See [`LightmapStreamState::waits_on_failed_job`].
+    pub(crate) fn stream_waits_on_failed_job(&self) -> bool {
+        self.stream
+            .as_ref()
+            .is_some_and(LightmapStreamState::waits_on_failed_job)
+    }
+
     pub(crate) fn streams(&self) -> bool {
         self.stream.is_some()
     }
@@ -342,6 +349,14 @@ impl LightmapResources {
     pub(crate) fn attach_stream_uploads(&mut self, uploads: crate::render::UploadSubmitter) {
         if let Some(stream) = self.stream.as_mut() {
             stream.attach_uploads(uploads);
+        }
+    }
+
+    /// The level is left for good: the streamed pools build no growth still
+    /// queued.
+    pub(crate) fn leave_stream_growths(&self) {
+        if let Some(stream) = self.stream.as_ref() {
+            stream.leave_growths();
         }
     }
 

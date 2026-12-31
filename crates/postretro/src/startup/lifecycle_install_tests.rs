@@ -27,7 +27,7 @@ fn spawner_install_resolves_only_ai_descriptors_and_replaces_prior_level_data() 
     use crate::scripting::builtins::data_archetype_test_fixtures::{
         behavior_enemy_descriptor, mesh_descriptor,
     };
-    use crate::scripting::builtins::entity_spawner;
+    use crate::scripting::builtins::{entity_spawner, handle_in_next_slot};
     use crate::scripting::map_entity::MapEntity;
     use postretro_entities::components::spawner::SpawnerComponent;
 
@@ -45,9 +45,12 @@ fn spawner_install_resolves_only_ai_descriptors_and_replaces_prior_level_data() 
         .collect(),
         tags: vec![],
     };
-    let enemy = entity_spawner::handle(&map_entity("cultist"), &mut registry).unwrap();
-    let non_ai = entity_spawner::handle(&map_entity("crate"), &mut registry).unwrap();
-    let missing = entity_spawner::handle(&map_entity("absent"), &mut registry).unwrap();
+    let mut place = |entity: &MapEntity| {
+        handle_in_next_slot(entity_spawner::handle, entity, &mut registry).unwrap()
+    };
+    let enemy = place(&map_entity("cultist"));
+    let non_ai = place(&map_entity("crate"));
+    let missing = place(&map_entity("absent"));
     let context = crate::spawner::SpawnContext::default();
     context.replace_level_data(std::collections::HashMap::new(), None, &[]);
 
@@ -930,7 +933,7 @@ fn windowed_install_assigns_light_entity_ids_before_fog_entity_ids() {
             script_ctx: &ctx,
             content_root: std::path::Path::new("content/dev"),
             active_level_tags: &[],
-            nav_graph: None,
+            agent_params: None,
             light_bridge: &app.presentation.light_bridge,
             fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
             emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
@@ -1297,6 +1300,7 @@ fn streamed_sh_install_error_rejects_the_load_instead_of_panicking() {
 
 #[test]
 fn level_install_returns_the_first_person_weapon_to_rest() {
+    use crate::startup::commit_edge::LevelEntry;
     use crate::viewmodel::motion::layer::ViewmodelMotion;
     use crate::viewmodel::motion::{FrameClock, FrameInputs};
     use postretro_entities::components::inventory::Inventory;
@@ -1332,9 +1336,32 @@ fn level_install_returns_the_first_person_weapon_to_rest() {
     );
     assert!(app.presentation.viewmodel_motion.lowered_weight() > 0.3);
 
-    app.install_level_identity(&level_world("maps/next.prl", 1));
+    let under_way = app.presentation.viewmodel_motion;
+    app.clear_what_the_last_level_showed(LevelEntry::SeamSwap);
+    assert_eq!(app.presentation.viewmodel_motion, under_way);
+    app.clear_what_the_last_level_showed(LevelEntry::LoadingScreen);
     assert_eq!(
         app.presentation.viewmodel_motion,
         ViewmodelMotion::default()
     );
+}
+
+#[test]
+fn a_classs_damage_factors_for_zones_its_model_lacks_are_named_in_one_line() {
+    use crate::scripting::builtins::data_archetype_test_fixtures::behavior_enemy_descriptor;
+
+    let class = |name: &str, factors: serde_json::Value| {
+        let mut class = behavior_enemy_descriptor(name);
+        let health = serde_json::json!({ "max": 10.0, "zoneMultipliers": factors });
+        class.health = Some(serde_json::from_value(health).unwrap());
+        class
+    };
+    let classes = [
+        class("grunt", serde_json::json!({ "head": 2.0, "tail": 0.5 })),
+        class("plain", serde_json::json!({})),
+    ];
+    let log = postretro_test_log_capture::LogCapture::start();
+    crate::warn_unknown_zone_multipliers(&classes, &Default::default());
+    log.assert_logged_once(log::Level::Warn, "health.zoneMultipliers");
+    log.assert_logged_once(log::Level::Warn, r#"["head", "tail"]"#);
 }

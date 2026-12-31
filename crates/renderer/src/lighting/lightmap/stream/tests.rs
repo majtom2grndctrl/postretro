@@ -395,10 +395,24 @@ impl Stream {
         let mut outcomes = Vec::new();
         while self.state.model().level_held() {
             self.state.settle_plan();
+            if self.state.waits_on_failed_job() {
+                self.end_frame();
+            }
             let batch = self.delta(Vec::new(), Vec::new(), Vec::new());
             outcomes.push(self.drain(batch));
         }
         outcomes
+    }
+
+    /// A frame's end, and all its GPU work done: what was dropped before it
+    /// leaves the ledger.
+    fn end_frame(&self) {
+        self.queue.flush_skipped_frame();
+        self.queue.complete_frame();
+        self.ctx
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll stream test device");
     }
 
     /// The first batch after a hold: the pairs it handed back ride again,

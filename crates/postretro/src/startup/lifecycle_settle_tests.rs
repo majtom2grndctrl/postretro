@@ -7,7 +7,10 @@
 use postretro_entities::SystemReactionCommand;
 use postretro_level_format::reflection_probes::ReflectionProbeClass::Water;
 
-use super::sh::{rows_composed, sh_case, sh_state};
+use super::sh::{
+    assert_left_over_rows_compose_after_the_commit_frame, assert_nothing_left_to_compose,
+    fail_compose, rows_composed, sh_case, sh_state,
+};
 use super::streaming::probes_case;
 use super::*;
 use crate::sh_streaming::sync_manifest_test_fixture::{StoredChunk, write_one_cluster_prl_stored};
@@ -118,6 +121,7 @@ fn every_entry_commits_only_once_settled_and_first_draws_no_miss() {
         running_frame(&mut app, &exit).expect("Running");
         let state = sh_state(&app, set);
         assert_eq!(state.counters.last_frame_drawn_not_resident, 0, "{entry}");
+        assert_nothing_left_to_compose(&app, set, entry);
         retire_all(&mut app);
     }
 }
@@ -260,51 +264,56 @@ fn a_following_clients_load_outlasts_any_number_of_frames() {
     retire_all(&mut app);
 }
 
-// P25 in the loading-screen order: a commit frame that acquires no surface
-// leaves the first compose owed, and the frame that does draw composes first.
+// P25 in the loading-screen order: the hold composed the settled set, so
+// commit frames that acquire no surface, and the one that does draw, have
+// none of it to compose.
 #[test]
-fn a_commit_frame_with_no_surface_leaves_its_first_compose_to_the_next() {
-    let test = "a_commit_frame_with_no_surface_leaves_its_first_compose_to_the_next";
+fn a_commit_frame_with_no_surface_leaves_the_next_nothing_to_compose() {
+    let test = "a_commit_frame_with_no_surface_leaves_the_next_nothing_to_compose";
     let Some((mut app, exit, set)) = committed(test, &sh_case()) else {
         return;
     };
     skipped_level_frame(&mut app);
     skipped_level_frame(&mut app);
-    assert_eq!(rows_composed(&app, set), 0, "no frame drew");
+    assert_nothing_left_to_compose(&app, set, "no surface");
     let frame = running_frame(&mut app, &exit).expect("Running");
     assert!(frame.composed);
-    assert!(rows_composed(&app, set) > 0);
+    assert_nothing_left_to_compose(&app, set, "the first drawn frame");
+    assert_eq!(rows_composed(&app, set), 0, "no light changed either");
     let state = sh_state(&app, set);
     assert_eq!(state.counters.last_frame_drawn_not_resident, 0);
 }
 
-// P69 in the loading-screen order: the commit frame draws its settled cluster
-// as a miss while no compose covers it, and it returns once one does.
+// P69 and P110 in the loading-screen order: while its compose fails the hold
+// stays open to its timeout, and the level then draws the cluster as a miss
+// until a frame past the commit composes it.
 #[test]
-fn a_commit_frame_whose_compose_fails_draws_misses_until_one_covers_them() {
-    let test = "a_commit_frame_whose_compose_fails_draws_misses_until_one_covers_them";
-    let Some((mut app, exit, set)) = committed(test, &sh_case()) else {
+fn a_hold_whose_compose_fails_times_out_and_composes_after_the_commit() {
+    let test = "a_hold_whose_compose_fails_times_out_and_composes_after_the_commit";
+    let case = sh_case();
+    let Some(mut app) = catalog_app(test, &case) else {
         return;
     };
-    let fail = |app: &mut App, failing| {
-        let renderer = app.renderer.as_mut().unwrap();
-        renderer.fail_streamed_sh_compose(failing);
-    };
-    fail(&mut app, true);
-    running_frame(&mut app, &exit).expect("Running");
-    let state = sh_state(&app, set);
-    assert_eq!(state.counters.last_frame_drawn_not_resident, 1);
-    fail(&mut app, false);
-    run_running_until(
-        &mut app,
-        &exit,
-        "its promotion after a compose",
-        |app| sh_state(app, set).sampleable_clusters == 1,
-        |_, _| {},
-    );
-    running_frame(&mut app, &exit).expect("Running");
-    let state = sh_state(&app, set);
-    assert_eq!(state.counters.last_frame_drawn_not_resident, 0);
+    let exit = TestExit::default();
+    let held_from = Instant::now();
+    load_catalog_level(&mut app, &exit);
+    run_to_undecided_hold(&mut app, &exit, "the hold");
+    let set = held_set(&app);
+    fail_compose(&mut app, set, true);
+    run_until(&mut app, &exit, "its cluster landed", |app| {
+        sh_state(app, set).installed_uncomposed_clusters == 1
+    });
+    for _ in 0..4 {
+        frame(&mut app, &exit);
+        assert!(!app.settle_release_decided(), "it holds on");
+    }
+    let answer = held_answer(&app);
+    assert!(!answer.settled());
+    app.advance_settle(answer, held_from + SETTLE_TIMEOUT + APP_LOAD_TIMEOUT);
+    assert_eq!(frame(&mut app, &exit), Some(LoadingFrame::Committed));
+    retire_all(&mut app);
+    fail_compose(&mut app, set, false);
+    assert_left_over_rows_compose_after_the_commit_frame(&mut app, &exit, set);
 }
 
 // P15's other half: the commit presents what its installed level resolves,

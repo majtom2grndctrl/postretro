@@ -108,6 +108,11 @@ impl ShResidencyState {
     ) {
         self.growth.lane.attach(uploads);
     }
+
+    /// The level is left for good: no growth still queued is built.
+    pub(in crate::render) fn leave_growths(&self) {
+        self.growth.lane.leave();
+    }
 }
 
 impl Drop for ShResidencyState {

@@ -32,6 +32,7 @@ impl Members<'_> {
 
     fn reaches(&self, reg: &EntityRegistry, id: EntityId) -> bool {
         is_map_placed(reg, id)
+            && !reg.is_hidden_from_scripts(id)
             && self
                 .map_group
                 .is_none_or(|group| reg.map_groups().holds(group, id))
@@ -380,5 +381,7 @@ pub(super) fn register_world_queries(registry: &mut PrimitiveRegistry, ctx: Scri
         .finish();
 }
 
+#[cfg(test)]
+mod hidden_entity_tests;
 #[cfg(test)]
 mod map_group_tests;

@@ -34,6 +34,7 @@ use kira::{AudioManager, AudioManagerSettings, DefaultBackend};
 
 use audio_core::{AudioCore, CAPACITIES, main_track_builder};
 use mono::MonoFoldHandle;
+use spatial::WorldCarry;
 
 /// Owns the kira audio manager and the spatial listener anchor.
 ///
@@ -183,6 +184,21 @@ impl Audio {
     /// (music, UI) are untouched.
     pub fn fade_out_positional(&mut self) {
         self.core.fade_out_positional();
+    }
+
+    /// The listener jumps to another world, where a point of the one it leaves
+    /// lies at `moved` of it. Its own pawn's sounds play on, and so does a
+    /// positioned sound whose point `comes_along`, at its moved point. Any other
+    /// fades as in [`fade_out_positional`](Self::fade_out_positional).
+    pub fn carry_positional(
+        &mut self,
+        moved: impl Fn([f32; 3]) -> [f32; 3],
+        comes_along: impl Fn([f32; 3]) -> bool,
+    ) {
+        self.core.carry_positional(&WorldCarry {
+            moved: &moved,
+            comes_along: &comes_along,
+        });
     }
 
     /// Fade out every ghost voice and release its slot, leaving every real

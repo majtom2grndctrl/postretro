@@ -21,10 +21,12 @@ pub(super) fn validate_life_state_references(data: &mut DataRegistry) {
             ReactionDescriptor::Progress(_) => None,
         };
         if let Some(state) = missing {
-            log::error!(
-                "[LifeState] reaction `{}` names unknown state `{state}`; dropping the reaction",
-                reaction.name
-            );
+            if !data.awaits_level_set {
+                log::error!(
+                    "[LifeState] reaction `{}` names unknown state `{state}`; dropping the reaction",
+                    reaction.name
+                );
+            }
             reaction.descriptor = ReactionDescriptor::Sequence(Vec::new());
         }
     }

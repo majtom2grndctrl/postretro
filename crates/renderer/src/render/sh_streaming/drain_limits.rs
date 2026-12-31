@@ -217,6 +217,8 @@ pub(super) enum LimitClock {
 pub(super) struct TestClock {
     pub(super) now_ns: std::sync::atomic::AtomicU64,
     pub(super) step_ns: std::sync::atomic::AtomicU64,
+    /// What looking at one of a cluster's rows costs, zero unless a test sets it.
+    pub(super) row_ns: std::sync::atomic::AtomicU64,
 }
 
 #[cfg(test)]
@@ -228,6 +230,15 @@ impl TestClock {
 }
 
 impl LimitClock {
+    /// One of a cluster's rows was looked at, on a clock a test may price it by.
+    #[cfg(test)]
+    pub(super) fn charge_row(&self) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if let Self::Test(clock) = self {
+            clock.now_ns.fetch_add(clock.row_ns.load(Relaxed), Relaxed);
+        }
+    }
+
     fn read(&self, origin: Instant) -> u64 {
         match self {
             Self::Wall => u64::try_from(origin.elapsed().as_nanos()).unwrap_or(u64::MAX),

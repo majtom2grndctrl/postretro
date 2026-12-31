@@ -1,5 +1,6 @@
 // Per-mover row lists the streamed planner recomposes when a mover travels,
-// per pass, and the rows whose membership the channel widens.
+// per pass, the rows whose membership the channel widens, and the rows a
+// gated light's promotion weight reaches.
 // See: context/lib/rendering_pipeline.md §4 (Mover state lighting)
 
 /// Rows per mover slot, CSR: which affinity rows carry a mover's entries in
@@ -11,7 +12,7 @@ pub(in crate::render) struct MoverRows {
 }
 
 impl MoverRows {
-    pub(super) fn from_sets(sets: Vec<Vec<u32>>) -> Self {
+    pub(in crate::render) fn from_sets(sets: Vec<Vec<u32>>) -> Self {
         let mut offsets = Vec::with_capacity(sets.len() + 1);
         let mut rows = Vec::new();
         offsets.push(0);
@@ -50,12 +51,20 @@ pub(in crate::render) struct MoverChannelRows {
     pub(in crate::render) animated_by_mover: MoverRows,
     /// The indirect pass: rows carrying a mover's bounce entries.
     pub(in crate::render) bounce_by_mover: MoverRows,
-    /// Rows with a gated static light that can promote: a promotion weight
-    /// change moves their handoff even with no id-41 entry there.
-    pub(in crate::render) promotable: Vec<u32>,
     /// Rows with a gated animated-baked light: its curve moves them even
     /// with no id-45 entry there.
     pub(in crate::render) animated: Vec<u32>,
+}
+
+/// `(light, row)` for every gated light a promotion weight can move, once
+/// each: that weight moves the row's handoff even with no delta entry there.
+/// Held apart from [`MoverChannelRows`], so no mover trigger reads a light.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in crate::render) struct GatedLightRows {
+    /// Pass A, by selection slot (id 40). A light with no slot never promotes.
+    pub(in crate::render) static_direct: Vec<(u32, u32)>,
+    /// Pass B, by animated-baked light.
+    pub(in crate::render) animated_direct: Vec<(u32, u32)>,
 }
 
 /// A level with no channel, borrowable for any lifetime: planner tests that
@@ -74,15 +83,10 @@ pub(in crate::render) static NO_MOVER_ROWS: MoverChannelRows = MoverChannelRows 
         offsets: Vec::new(),
         rows: Vec::new(),
     },
-    promotable: Vec::new(),
     animated: Vec::new(),
 };
 
 impl MoverChannelRows {
-    pub(in crate::render) fn has_promotable(&self, row: u32) -> bool {
-        self.promotable.binary_search(&row).is_ok()
-    }
-
     pub(in crate::render) fn has_animated(&self, row: u32) -> bool {
         self.animated.binary_search(&row).is_ok()
     }

@@ -95,8 +95,9 @@ impl TierBuild {
         sections: &[&[usize]],
         cap: Option<&CellSizeCap<'_>>,
     ) -> Self {
-        let (tree, tier) = build_bsp_with_occluder_tier(brushes, roles, sections, &[], &[], cap)
-            .expect("two-tier tree builds");
+        let (tree, tier) =
+            build_bsp_with_occluder_tier(brushes, roles, sections, &[], &[], cap, None)
+                .expect("two-tier tree builds");
         let portals = generate_portals(&tree);
         let exterior = find_exterior_leaves(&tree, &portals);
         let cells = CellTree::build(

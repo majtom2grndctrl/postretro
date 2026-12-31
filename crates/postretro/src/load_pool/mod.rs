@@ -26,9 +26,11 @@ fn width_for_parallelism(parallelism: usize) -> usize {
 }
 
 /// Which queue a task joins. A worker takes every queued `Ui` task before any
-/// `Load` task: the player sees loading-screen images first.
+/// `Load` task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Priority {
+    /// Short work something waits on: loading-screen images, which the player
+    /// sees first, and freeing a level left behind.
     Ui,
     Load,
 }
@@ -171,8 +173,9 @@ impl LoadPool {
     /// current task. Workers already finished are joined; the rest are
     /// detached and end with their task or the process. Safe because a
     /// worker owns everything it touches (`'static` tasks, `Arc` pool
-    /// state) and load tasks only read files and build memory, so no state
-    /// outlives a task cut short at exit. Idempotent.
+    /// state). A task reads files, builds memory, or drops a level left
+    /// behind, whose GPU objects keep their device alive: cut short at exit,
+    /// it leaves nothing the process's end does not free. Idempotent.
     pub(crate) fn shutdown(&mut self) {
         self.shared.shutdown_flag.store(true, Ordering::Release);
         let dropped = {

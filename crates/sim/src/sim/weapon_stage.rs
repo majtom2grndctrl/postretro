@@ -15,10 +15,10 @@ pub use switching::{
 #[cfg(any(test, feature = "test-support"))]
 pub(super) use commands::run_local_weapon_command;
 pub(super) use commands::{
-    LocalWeaponCommandResult, RemoteWeaponScene, apply_local_selection_before_drop,
-    apply_remote_selection_before_drop, normalize_all_inventory_liveness,
-    normalize_inventory_liveness, refuse_local_switch, run_client_weapon_equip,
-    run_local_weapon_command_with_content, run_remote_weapon_commands, weapon_fire_command,
+    LocalWeaponCommandResult, RemoteWeaponScene, apply_selections_before_drop,
+    normalize_all_inventory_liveness, normalize_inventory_liveness, refuse_local_switch,
+    run_client_weapon_equip, run_local_weapon_command_with_content, run_remote_weapon_commands,
+    weapon_fire_command,
 };
 pub use commands::{ProjectileSource, projectile_model_body_rotation, spawn_projectile};
 pub(crate) use impact::apply_authorized_splash_impact_damage;

@@ -2,6 +2,8 @@
 //! trigger and player events) at level install and staged recompose.
 //! See: context/lib/boot_sequence.md §3 · context/lib/scripting.md §2
 
+use postretro_scripting_core::state_crossings::SlotValues;
+
 use super::*;
 
 impl App {
@@ -123,28 +125,33 @@ impl App {
 
 /// Which lifecycle moment rebuilds the subscribers. A `progress` counts kills
 /// among the entities carrying its tag at level install, so only an install
-/// captures that membership ([`capture_progress_membership`]); a recompose keeps
-/// it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum SubscriberRebuild {
+/// captures that membership (the commit's `progress_membership` stage); a
+/// recompose keeps it.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum SubscriberRebuild<'a> {
     LevelInstall,
     Recompose,
+    /// A swap goes from one level's set to the mod's own, then to the next
+    /// level's. Nothing is captured yet, and a crossing already observed goes on
+    /// from what it saw. The level's own compare with these values, the swap
+    /// frame's; the mod's compose with none.
+    Swap(Option<&'a SlotValues>),
 }
 
 /// Rebuild the level's reaction subscribers from the current data registry and
 /// slot table. At level install this only drops the previous level's
-/// kill-progress state: membership is captured later, by
-/// [`capture_progress_membership`], once the map placements it counts exist. A
-/// recompose keeps that membership, its kill record and its fired latches, and
-/// only re-reads the subscriptions. The state-crossing detector reinitializes on
-/// both. Returns progress events a recompose's subscriptions already meet (a
-/// lowered `at`); install returns none. Free function so both [`App`]'s method
-/// and segment B drive it without an `App`.
+/// kill-progress state: the commit's `progress_membership` stage captures
+/// membership later, once the map placements it counts exist. A recompose keeps
+/// that membership, its kill record and its fired latches, and only re-reads the
+/// subscriptions. The state-crossing detector reinitializes on both; on a swap it
+/// keeps what it observed. Returns progress events a recompose's subscriptions
+/// already meet (a lowered `at`); install returns none. Free function so both
+/// [`App`]'s method and segment B drive it without an `App`.
 pub(super) fn rebuild_reaction_subscribers(
     progress_tracker: &mut postretro_scripting_core::reaction_dispatch::ProgressTracker,
     crossing_detector: &mut postretro_scripting_core::state_crossings::CrossingDetector,
     script_ctx: &postretro_entities::ScriptCtx,
-    rebuild: SubscriberRebuild,
+    rebuild: SubscriberRebuild<'_>,
 ) -> Vec<String> {
     {
         let mut data_registry = script_ctx.data_registry.borrow_mut();
@@ -267,31 +274,17 @@ pub(super) fn rebuild_reaction_subscribers(
         SubscriberRebuild::Recompose => {
             progress_tracker.recompose(&script_ctx.data_registry.borrow())
         }
+        SubscriberRebuild::Swap(_) => Vec::new(),
     };
-    crossing_detector.clear();
-    crossing_detector.initialize(
-        &script_ctx.data_registry.borrow(),
-        &script_ctx.slot_table.borrow(),
-        script_ctx,
-    );
+    let data_registry = script_ctx.data_registry.borrow();
+    let slot_table = script_ctx.slot_table.borrow();
+    if let SubscriberRebuild::Swap(since) = rebuild {
+        crossing_detector.recompose(&data_registry, &slot_table, script_ctx, since);
+    } else {
+        crossing_detector.clear();
+        crossing_detector.initialize(&data_registry, &slot_table, script_ctx);
+    }
     progress_events
-}
-
-/// Level install: capture kill-progress membership and subscribe the composed
-/// `progress` set. Runs after every map placement has materialized — the
-/// data-archetype sweep (descriptor NPCs, player pawns) and the spawner
-/// resolve — and before `levelLoad`, so a `progress` over a map-placed NPC tag
-/// counts those NPCs while anything `levelLoad` or a later tick spawns stays
-/// out. Returns events whose threshold the set already meets (an `at` at or
-/// below zero); the caller dispatches them after `levelLoad`.
-pub(super) fn capture_progress_membership(
-    progress_tracker: &mut postretro_scripting_core::reaction_dispatch::ProgressTracker,
-    script_ctx: &postretro_entities::ScriptCtx,
-) -> Vec<String> {
-    progress_tracker.initialize(
-        &script_ctx.data_registry.borrow(),
-        &script_ctx.registry.borrow(),
-    )
 }
 
 pub(super) fn reaction_uses_trigger_sentinel(

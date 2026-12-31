@@ -4,18 +4,12 @@
 
 use super::*;
 
-/// Segment A of the CPU world install (renderer-free): seed world gravity and
-/// the map's corpse budget, then build the runtime navigation graph from the
-/// baked navmesh section (`None` when the map has no navmesh bake). Split from
-/// segment B ([`install_world_cpu`]) so a caller can populate the light bridge
-/// BETWEEN the two, and the windowed path its renderer texture/UV/geometry
-/// upload: light entities must take registry ids before the fog entities segment
-/// B creates (both bridges key dirty tracking on `EntityId`). Headless populates
-/// its lights there too, so its entity ids are play's.
-pub(crate) fn install_world_gravity_and_nav(
+/// World gravity and the map's corpse budget, before anything of the level can
+/// read either.
+pub(super) fn install_world_gravity(
     world: &postretro_level_loader::LevelWorld,
     script_ctx: &postretro_entities::ScriptCtx,
-) -> Option<crate::nav::NavGraph> {
+) {
     script_ctx
         .gravity
         .set(world.environment_volumes.level_gravity);
@@ -23,6 +17,23 @@ pub(crate) fn install_world_gravity_and_nav(
         .registry
         .borrow_mut()
         .set_map_corpse_budget(world.environment_volumes.corpse_budget);
+}
+
+/// Segment A of the CPU world install (renderer-free): seed world gravity and
+/// the map's corpse budget, then build the runtime navigation graph from the
+/// baked navmesh section (`None` when the map has no navmesh bake). A commit
+/// runs the two halves as stages of their own. Split from
+/// segment B ([`install_world_cpu`]) so a caller can populate the light bridge
+/// BETWEEN the two, and the windowed path its renderer texture/UV/geometry
+/// upload: light entities must take registry ids before the fog entities segment
+/// B creates (both bridges key dirty tracking on `EntityId`). Headless populates
+/// its lights there too, so its entity ids are play's.
+#[cfg(any(test, feature = "observability"))]
+pub(crate) fn install_world_gravity_and_nav(
+    world: &postretro_level_loader::LevelWorld,
+    script_ctx: &postretro_entities::ScriptCtx,
+) -> Option<crate::nav::NavGraph> {
+    install_world_gravity(world, script_ctx);
     world
         .navmesh
         .as_ref()
@@ -63,9 +74,9 @@ pub(crate) struct WorldInstallHandles<'a> {
     pub(crate) npc_volumes: crate::collision::NpcVolumes,
     pub(crate) content_root: &'a std::path::Path,
     pub(crate) active_level_tags: &'a [String],
-    /// The nav graph produced by segment A; supplies the descriptor-spawn agent
-    /// capsule params. `None` on maps without a navmesh bake.
-    pub(crate) nav_graph: Option<&'a crate::nav::NavGraph>,
+    /// The agent the level's navmesh was baked for, whose capsule descriptor
+    /// spawns take. `None` on maps without a navmesh bake.
+    pub(crate) agent_params: Option<postretro_foundation::NavAgentParams>,
     /// Already holds the level's map lights, which spawn before segment B.
     pub(crate) light_bridge: &'a crate::scripting_systems::light_bridge::LightBridge,
     pub(crate) fog_volume_bridge:

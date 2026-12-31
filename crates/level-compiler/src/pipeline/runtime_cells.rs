@@ -7,6 +7,7 @@ use std::collections::HashSet;
 
 use anyhow::Result;
 use postretro_level_format::bsp::BspLeavesSection;
+use postretro_level_format::seams::SeamsSection;
 
 use crate::map_data::{BrushVolume, MapKinematicMover, MapStreamingHintRegion};
 use crate::pack;
@@ -20,7 +21,7 @@ use crate::partition::{
     CellSizeCap, CellTree, DoorSplitter, FREE_END_MIN_OPEN_PROBES, FREE_END_PROBE_DEPTHS_M,
     FREE_END_PROBE_FRACTIONS, FREE_END_PROBE_OFFSET_M, GRID_FIRST_MIN_OPEN_SLICE_FRACTION,
     GRID_FIRST_MIN_WIDTH_PITCHES, OccluderTier, PartitionResult, SHADOW_PRISM_LENGTH_FACTOR,
-    ShadowPrism, build_bsp_from_solid_brushes, recognize_doors, shadow_prisms,
+    SeamBrush, SeamCuts, ShadowPrism, build_bsp_from_solid_brushes, recognize_doors, shadow_prisms,
 };
 use crate::portals::{self, Portal};
 use crate::visibility;
@@ -28,8 +29,8 @@ use crate::visibility;
 /// The two-tier partition: the full tree with its faces, the record of
 /// which of its leaves each occluder-tier leaf holds, the full tree's
 /// exterior flood the faces were listed by, and what the collapse pass reads
-/// beside them: the doors' planes, the authored split hints and the
-/// cell-grid pitch the tier was capped at.
+/// beside them: the doors' planes, the level seams' brushes, the authored
+/// split hints and the cell-grid pitch the tier was capped at.
 pub(crate) struct OccluderPartition {
     pub(crate) result: PartitionResult,
     /// The uncollapsed tier: faces clip through its nodes and list by its
@@ -45,6 +46,9 @@ pub(crate) struct OccluderPartition {
     /// Each recognised door's planes and closed bounds: the collapse never
     /// undoes a split on a door's plane whose sides' open leaves reach it.
     pub(crate) doors: Vec<collapse::DoorPlanes>,
+    /// Each seamless seam's brushes: the collapse never undoes a split their
+    /// sides make.
+    pub(crate) seams: Vec<SeamBrush>,
     /// The map's `stream_split_volume` regions, whose matched splits the
     /// collapse never undoes. Empty unless [`Self::with_split_hints`] set
     /// them: hints never shape the tier itself.
@@ -63,7 +67,8 @@ impl OccluderPartition {
 
 /// Classify every static brush and recognise the doors among `movers`, then
 /// build the two-tier tree on the verdicts, the shadow prisms of the
-/// occluding wall faces, the door splitters and the cell-size cap, flood it
+/// occluding wall faces, the door splitters, the cell-size cap and the sides
+/// of the brushes in `seams` that bound a seamless seam, flood it
 /// from outside, and extract world faces per (side, pre-collapse pocket)
 /// ([`world_faces`]). Classification, prisms and doors are logged at info.
 /// `pitch_m` is the resolved cell-grid pitch (`partition::resolve_cell_pitch`).
@@ -83,6 +88,7 @@ pub(crate) fn partition_with_occluders(
     brushes: &[BrushVolume],
     see_through: &[bool],
     movers: &[MapKinematicMover],
+    seams: &SeamsSection,
     pitch_m: f64,
 ) -> Result<OccluderPartition> {
     let first_pass = FirstPass::build(brushes, see_through)?;
@@ -113,6 +119,11 @@ pub(crate) fn partition_with_occluders(
         .map(|first_pass| shadow_prisms(brushes, &classification, &first_pass.space()))
         .unwrap_or_default();
     log_prisms(&prisms);
+    let seams = SeamBrush::of_seams(seams);
+    let seam_cuts = first_pass
+        .as_ref()
+        .filter(|_| !seams.is_empty())
+        .map(|first_pass| SeamCuts::new(&seams, first_pass.space()));
     let (tree, tier) = partition::partition_with_occluder_tier(
         brushes,
         &classification.tier_roles(),
@@ -120,6 +131,7 @@ pub(crate) fn partition_with_occluders(
         &prisms,
         &doors,
         cap.as_ref(),
+        seam_cuts.as_ref(),
     )?;
     let world_faces::WorldFaces {
         result,
@@ -152,6 +164,7 @@ pub(crate) fn partition_with_occluders(
         full_tree_portal_count,
         void_reach,
         doors,
+        seams,
         split_hints: Vec::new(),
         pitch_m,
     })
@@ -195,11 +208,18 @@ impl ShippedCells {
         pitch_m: f64,
     ) -> Result<Self> {
         let solid = vec![false; brushes.len()];
-        Self::of_partition(partition_with_occluders(brushes, &solid, movers, pitch_m)?)
+        Self::of_partition(partition_with_occluders(
+            brushes,
+            &solid,
+            movers,
+            &SeamsSection::default(),
+            pitch_m,
+        )?)
     }
 
     /// The cells of `map_data` with every brush solid: its brushes and movers
-    /// at `pitch_m`, with its split hints kept through the collapse.
+    /// at `pitch_m`, cut by its seams, with its split hints kept through the
+    /// collapse.
     pub(crate) fn of_map(map_data: &crate::map_data::MapData, pitch_m: f64) -> Result<Self> {
         Self::of_classed_map(
             map_data,
@@ -218,8 +238,14 @@ impl ShippedCells {
         pitch_m: f64,
     ) -> Result<Self> {
         Self::of_partition(
-            partition_with_occluders(&map_data.brush_volumes, see_through, movers, pitch_m)?
-                .with_split_hints(&map_data.streaming_split_regions),
+            partition_with_occluders(
+                &map_data.brush_volumes,
+                see_through,
+                movers,
+                &map_data.seams,
+                pitch_m,
+            )?
+            .with_split_hints(&map_data.streaming_split_regions),
         )
     }
 
@@ -375,6 +401,7 @@ impl RuntimeCells {
             partition.tier.clone(),
             &full_exterior,
             &partition.doors,
+            &partition.seams,
             &partition.split_hints,
             partition.pitch_m,
         );
@@ -488,6 +515,9 @@ mod door_tests;
 
 #[cfg(test)]
 mod hint_tests;
+
+#[cfg(test)]
+mod seam_tests;
 
 #[cfg(test)]
 mod cap_tests;

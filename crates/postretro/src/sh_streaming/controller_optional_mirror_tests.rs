@@ -288,17 +288,6 @@ fn a_mirror_drawn_outside_the_targets_holds_its_room_only_as_a_demand() {
 }
 
 #[test]
-fn a_mirror_cluster_the_frame_took_back_is_the_mirrors_miss() {
-    let mut level = Level::settled();
-    level.view_targeting(&[0], PORTAL, &[0, 6], Some(&[0]));
-    let before = level.c.counters();
-    level.c.withdraw_sampleable(&[6]).unwrap();
-    let after = level.c.counters();
-    assert_eq!(after.misses, before.misses);
-    assert_eq!(after.mirror_misses, before.mirror_misses + 1);
-}
-
-#[test]
 fn an_optional_mirror_cluster_starts_no_ceiling_until_it_is_demanded() {
     let mut level = Level::settled();
     let drawn = [0, 7];

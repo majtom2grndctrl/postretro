@@ -1,18 +1,26 @@
-//! GPU proofs of clusters promoted before their first compose: an
-//! unpublished set's settle clusters turn sampleable as their words land, the
-//! first frame that draws them composes their rows whatever its gates, and no
-//! probe is sampled over a row no compose covered.
+//! GPU proofs of a held level's compose: its rows compose on frames that do
+//! not draw it, a cluster turns sampleable a drain after its own, and the
+//! first frame that draws the level composes only what a light, a mover or
+//! the light terms changed. In play a light whose promotion weight moves
+//! recomposes its own rows, to what composing every row writes.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency)
 
 use std::collections::BTreeSet;
 
+use postretro_level_format::mover_probe_channel::{MoverLightNamespace, MoverProbeChannelSection};
+use postretro_level_format::sh_volume::AnimationDescriptor;
+
+use super::mover_channel_tests::{channel, state as mover_at};
 use super::pool_readback_test_support::read_pool;
 use super::shared_storage_tests::gpu_sampled_words;
-use super::stream_tests::{Rig, WIDE, eight_clusters};
 use super::*;
 use crate::render::gpu_test_harness::{GpuCtx, bc_gpu_or_skip};
+use crate::render::renderer_types::{PromotedBakedLightState, PromotedShadowPoolKind};
 use crate::render::sh_indirection::decode_probe_indirection_word;
 use crate::render::sh_streaming::compose_plan::ComposePass;
+use crate::render::sh_streaming::{
+    ANIMATED_DIRECT_DELTA_ID, DIRECT_DELTA_ID, HELD_ROW_PASSES_BESIDE, HELD_ROW_PASSES_LOADING,
+};
 use crate::render::uploads::stream_landing::LandingPolicy;
 use postretro_level_loader::ShDrainOutcome;
 
@@ -22,68 +30,157 @@ const FILL: PayloadFill = PayloadFill {
     sparse_tile: 0x3000,
 };
 
-/// A two-cluster set that composes every pass, no frame having drawn it:
-/// cluster `n` holds affinity row `n` alone.
+const PASSES: [ComposePass; 3] = [
+    ComposePass::Indirect,
+    ComposePass::StaticDirect,
+    ComposePass::AnimatedDirect,
+];
+
+/// One affinity row through every pass.
+const ONE_ROW: usize = 3;
+
+/// What every case of a test shares: a device and its compiled passes.
+struct Gpu {
+    fixtures: FixtureGpu,
+    queue: wgpu::Queue,
+}
+
+/// A two-cluster set that composes every pass, held: cluster `n` holds
+/// affinity row `n` alone.
 struct Set {
     f: UploadOrderSh,
     device: GpuDevice,
     queue: UploadQueue,
+    light: FrameLight,
+}
+
+impl Gpu {
+    fn new(test: &str) -> Option<Self> {
+        let GpuCtx { device, queue } = bc_gpu_or_skip(test)?;
+        let fixtures = FixtureGpu::new(&device);
+        Some(Self { fixtures, queue })
+    }
+
+    fn set(&self) -> Set {
+        let light = FrameLight::overridden(LightTermMask::ALL, true);
+        self.held(two_rows(), None, &[], light)
+    }
+
+    /// Row 0 also carries a light mover 7 closes, and both rows an animated
+    /// baked light, `lit` by its curve or off.
+    fn set_with_moving_light(&self, lit: bool) -> Set {
+        let mut light = FrameLight::new(LightTermMask::ALL);
+        light.movers = vec![mover_at(1.0)];
+        self.held(two_rows(), Some(&channel()), &[lamp(lit)], light)
+    }
+
+    /// Three selected static lights and two lamps, none promoted: light 0
+    /// reaches row 0, light 2 both rows, and light 1 row 1 through the mover
+    /// channel alone, half closed there. Lamp `n` reaches row `n`.
+    fn set_with_promotable_lights(&self, lit: bool) -> Set {
+        let map = two_rows()
+            .with_row_lights(DIRECT_DELTA_ID, &[&[0, 2], &[2]])
+            .with_row_lights(ANIMATED_DIRECT_DELTA_ID, &[&[0], &[1]]);
+        let mut gated = channel();
+        gated.cells[0].cell = 1;
+        gated.direct_records[0].namespace = MoverLightNamespace::StaticLight;
+        gated.direct_records[0].light_index = 1;
+        let mut light = FrameLight::new(LightTermMask::ALL);
+        light.movers = vec![mover_at(0.5)];
+        light.static_weights = vec![0.0; 3];
+        light.animated_promotions = vec![PromotedBakedLightState::default(); 2];
+        self.held(map, Some(&gated), &[lamp(lit), lamp(lit)], light)
+    }
+
+    fn held(
+        &self,
+        map: SyntheticMap,
+        channel: Option<&MoverProbeChannelSection>,
+        animations: &[AnimationDescriptor],
+        light: FrameLight,
+    ) -> Set {
+        let (gpu, raw) = (&self.fixtures, &self.queue);
+        let selected = light.static_weights.len();
+        let mut f = UploadOrderSh::on(gpu, raw, 128, map, None, channel, animations, selected);
+        f.payload_fill = FILL;
+        f.state.targets.clear();
+        f.state.hold_compose();
+        f.state.frame_held();
+        Set {
+            f,
+            device: gpu.device.clone(),
+            queue: UploadQueue::new(&gpu.device, raw.clone(), true),
+            light,
+        }
+    }
 }
 
 impl Set {
+    /// [`Gpu::set`] for a test of one case.
     fn new(test: &str) -> Option<Self> {
-        let GpuCtx { device, queue: raw } = bc_gpu_or_skip(test)?;
-        let mut f = UploadOrderSh::with_direct_compose(&device, &raw);
-        f.payload_fill = FILL;
-        f.state.targets.clear();
-        let queue = UploadQueue::new(&device, raw, true);
-        Some(Self { f, device, queue })
+        Gpu::new(test).map(|gpu| gpu.set())
     }
 
-    /// Targets move from `from` to `to`, which install; `settle` names what
-    /// may promote before a compose. A second drain lets the installs promote.
-    fn retarget(&mut self, from: &[u32], to: &[u32], settle: &[u32]) -> ShDrainOutcome {
+    /// Targets move from `from` to `to`, which install.
+    fn retarget(&mut self, from: &[u32], to: &[u32]) -> ShDrainOutcome {
         let change = ShDrainBatch {
             target_remove: from.to_vec(),
             target_add: to.to_vec(),
             evictions: from.to_vec(),
             mandatory: to.to_vec(),
-            settle: settle.to_vec(),
             ..ShDrainBatch::default()
         };
         self.f
             .drain_batch(&self.device, &self.queue, change, to)
-            .expect("install drain");
-        self.drain(settle)
+            .expect("install drain")
     }
 
-    fn drain(&mut self, settle: &[u32]) -> ShDrainOutcome {
-        let batch = ShDrainBatch {
-            settle: settle.to_vec(),
-            ..ShDrainBatch::default()
-        };
+    fn drain(&mut self) -> ShDrainOutcome {
         self.f
-            .drain_batch(&self.device, &self.queue, batch, &[])
+            .drain_batch(&self.device, &self.queue, ShDrainBatch::default(), &[])
             .expect("SH drain")
     }
 
-    /// One drawn frame under `mask` whose gates pass no row: the clusters it
-    /// withdrew.
-    fn frame(&mut self, mask: LightTermMask) -> Vec<u32> {
+    /// One frame over `rows`: whether every pass composed, and the rows each
+    /// planned.
+    fn frame(&mut self, rows: FrameRows) -> (bool, [Vec<u32>; 3]) {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let composed = self
             .f
-            .record_compose(&self.device, &self.queue, &mut encoder, mask, false, false)
+            .record_lit_compose(&self.device, &self.queue, &mut encoder, &self.light, rows)
             .iter()
             .all(Result::is_ok);
-        let references = self.f.sh.depth_tiles.references();
-        let withdrawn = self
-            .f
-            .state
-            .finish_first_compose(&self.queue, references, composed)
-            .expect("the frame's words");
         self.queue.submit([encoder.finish()]);
-        withdrawn
+        let plan = self.f.state.compose_frame_plan.as_ref().unwrap();
+        (composed, plan.ordered().map(|pass| pass.rows().to_vec()))
+    }
+
+    fn held_frame(&mut self, row_passes: usize) -> [Vec<u32>; 3] {
+        let (composed, rows) = self.frame(FrameRows::Held { row_passes });
+        assert!(composed);
+        rows
+    }
+
+    /// A frame that draws the level with every row in view.
+    fn drawn_frame(&mut self) -> [Vec<u32>; 3] {
+        let (composed, rows) = self.frame(FrameRows::Drawn {
+            gated: true,
+            whole: false,
+        });
+        assert!(composed);
+        rows
+    }
+
+    /// Hold both clusters until they settle, composing at most `row_passes`
+    /// a frame, then publish the level.
+    fn settle_and_publish(&mut self, row_passes: usize) {
+        self.retarget(&[], &[0, 1]);
+        for _ in 0..4 {
+            self.held_frame(row_passes);
+            self.drain();
+        }
+        assert_eq!(self.f.state.sampleable, BTreeSet::from([0, 1]));
+        self.f.state.enter_play();
     }
 
     /// The composed atlases: indirect, promotion-free direct, handoff direct.
@@ -95,6 +192,19 @@ impl Set {
             &gpu.direct_handoff.as_ref().unwrap().texture,
         ]
         .map(|texture| read_pool(&self.device, &self.queue, texture))
+    }
+
+    /// The composed atlases are what composing every resident row now, from
+    /// the same light, writes.
+    fn assert_equals_a_full_compose(&mut self) {
+        let composed = self.composed();
+        let (ok, rows) = self.frame(FrameRows::Drawn {
+            gated: true,
+            whole: true,
+        });
+        assert!(ok);
+        assert_eq!(rows, [[0, 1]; 3], "every row, every pass");
+        assert!(composed == self.composed(), "a composed atlas differs");
     }
 
     /// The clusters whose every probe the sampler reads a valid word for;
@@ -129,8 +239,24 @@ impl Set {
             .collect()
     }
 
-    fn indirect_rows_composed(&self) -> u64 {
-        self.f.state.snapshot().indirect_compose.rows_composed
+    fn first_time_row_passes(&self) -> u64 {
+        self.f.state.snapshot().first_time_row_passes
+    }
+}
+
+/// Two clusters of one affinity row each.
+fn two_rows() -> SyntheticMap {
+    SyntheticMap::new([8, 4, 4], [1, 1, 1])
+}
+
+/// An animated baked light, `lit` by its curve or off.
+fn lamp(lit: bool) -> AnimationDescriptor {
+    AnimationDescriptor {
+        period: 1.0,
+        base_color: [1.0; 3],
+        brightness: vec![0.25, 1.0, 0.5, 0.75],
+        start_active: u32::from(lit),
+        ..AnimationDescriptor::default()
     }
 }
 
@@ -143,90 +269,250 @@ fn dimmed() -> LightTermMask {
 }
 
 #[test]
-fn a_settle_cluster_is_sampleable_with_no_compose_and_another_is_not() {
-    let test = "a_settle_cluster_is_sampleable_with_no_compose_and_another_is_not";
+fn a_held_cluster_turns_sampleable_a_drain_after_its_own_compose() {
+    let test = "a_held_cluster_turns_sampleable_a_drain_after_its_own_compose";
     let Some(mut set) = Set::new(test) else {
         return;
     };
-    let outcome = set.retarget(&[], &[0, 1], &[0]);
-    assert_eq!(outcome.sampleable, [0], "what a settle waits for");
-    assert_eq!(set.sampled(), [0]);
-    assert_eq!(set.f.state.owed_rows(), [0]);
-    assert_eq!(set.f.state.indirect_compose_epoch, 0, "nothing composed");
+    set.retarget(&[], &[0, 1]);
+    assert_eq!(set.drain().sampleable, [0u32; 0], "landed, not composed");
+    for (row, before, after) in [(0, &[][..], &[0][..]), (1, &[0], &[0, 1])] {
+        assert_eq!(set.held_frame(ONE_ROW), [[row]; 3]);
+        assert_eq!(set.sampled(), before, "the frame that composes it");
+        assert_eq!(set.drain().sampleable, [row]);
+        assert_eq!(set.sampled(), after);
+    }
 }
 
-/// P21.
+/// Both orders' caps, and one so small each row takes a frame of its own.
 #[test]
-fn the_first_frame_composes_settle_rows_under_that_frames_light_terms() {
-    let test = "the_first_frame_composes_settle_rows_under_that_frames_light_terms";
-    let Some(mut warm) = Set::new(test) else {
+fn a_settled_levels_first_drawn_frame_composes_nothing_in_any_pass() {
+    let test = "a_settled_levels_first_drawn_frame_composes_nothing_in_any_pass";
+    let Some(gpu) = Gpu::new(test) else {
         return;
     };
-    warm.retarget(&[], &[0, 1], &[]);
-    warm.frame(LightTermMask::ALL);
-    let lit = warm.composed();
-    warm.drain(&[]);
-    warm.frame(dimmed());
-    let warm = warm.composed();
-    for (lit, dimmed) in lit.iter().zip(&warm) {
-        assert_ne!(lit, dimmed, "every atlas follows the light terms");
+    for cap in [ONE_ROW, HELD_ROW_PASSES_BESIDE, HELD_ROW_PASSES_LOADING] {
+        let mut set = gpu.set_with_moving_light(false);
+        set.settle_and_publish(cap);
+        assert_eq!(set.drawn_frame(), [[0u32; 0]; 3], "cap {cap}");
+        assert_eq!(set.first_time_row_passes(), 0);
+        assert_eq!(set.sampled(), [0, 1]);
+        set.assert_equals_a_full_compose();
+    }
+}
+
+/// P109. The lamp reaches both rows in the indirect and animated passes; the
+/// mover closes a baked light of row 0, whose static pass feeds the animated.
+#[test]
+fn a_first_drawn_frame_recomposes_what_a_lamp_and_a_mover_changed() {
+    let test = "a_first_drawn_frame_recomposes_what_a_lamp_and_a_mover_changed";
+    let Some(gpu) = Gpu::new(test) else {
+        return;
+    };
+    let none = Vec::<u32>::new;
+    for (lit, travel, expected) in [
+        (true, 1.0, [vec![0, 1], none(), vec![0, 1]]),
+        (false, 0.5, [none(), vec![0], vec![0]]),
+        (true, 0.5, [vec![0, 1], vec![0], vec![0, 1]]),
+    ] {
+        let mut set = gpu.set_with_moving_light(lit);
+        set.light.time = 0.3;
+        set.settle_and_publish(ONE_ROW);
+        let held = set.composed();
+        set.light.time = 0.7;
+        set.light.movers = vec![mover_at(travel)];
+        assert_eq!(set.drawn_frame(), expected, "lit {lit}, travel {travel}");
+        assert_eq!(set.first_time_row_passes(), 0);
+        assert!(set.composed() != held, "the change reaches an atlas");
+        set.assert_equals_a_full_compose();
+    }
+}
+
+/// P21: a `levelLoad` command turns the lamp on after the publish.
+#[test]
+fn a_lamp_lit_at_the_commit_shows_in_the_first_drawn_frames_rows() {
+    let test = "a_lamp_lit_at_the_commit_shows_in_the_first_drawn_frames_rows";
+    let Some(gpu) = Gpu::new(test) else {
+        return;
+    };
+    let mut set = gpu.set_with_moving_light(false);
+    set.light.time = 0.7;
+    set.settle_and_publish(HELD_ROW_PASSES_BESIDE);
+    let dark = set.composed();
+    set.f.sh.animation.set_active(0, true);
+    set.f.sh.animation.upload_descriptors_if_dirty(&set.queue);
+    assert_eq!(set.drawn_frame(), [vec![0, 1], vec![], vec![0, 1]]);
+    assert_eq!(set.first_time_row_passes(), 0);
+    let [indirect, direct, _] = set.composed();
+    assert!(indirect != dark[0] && direct != dark[1], "the lamp is lit");
+    set.assert_equals_a_full_compose();
+}
+
+#[test]
+fn a_first_drawn_frame_recomposes_every_row_the_light_terms_changed() {
+    let test = "a_first_drawn_frame_recomposes_every_row_the_light_terms_changed";
+    let Some(mut set) = Set::new(test) else {
+        return;
+    };
+    set.settle_and_publish(ONE_ROW);
+    let lit = set.composed();
+    set.light.mask = dimmed();
+    assert_eq!(set.drawn_frame(), [[0, 1]; 3]);
+    assert_eq!(set.first_time_row_passes(), 0);
+    for (lit, dimmed) in lit.iter().zip(&set.composed()) {
+        assert!(lit != dimmed, "every atlas follows the light terms");
+    }
+    set.assert_equals_a_full_compose();
+}
+
+/// A static light's fade, one light at a time: each frame rewrites its rows
+/// of the handoff atlas and no others, and leaves every atlas as a compose of
+/// every row would. One moved out of view is owed to the frame that sees it.
+#[test]
+fn a_fading_light_recomposes_its_own_rows_to_a_full_composes_bytes() {
+    let test = "a_fading_light_recomposes_its_own_rows_to_a_full_composes_bytes";
+    let Some(gpu) = Gpu::new(test) else {
+        return;
+    };
+    let mut set = gpu.set_with_promotable_lights(false);
+    set.settle_and_publish(HELD_ROW_PASSES_LOADING);
+    let mut before = set.composed();
+    let mut fade = |set: &mut Set, light: usize, weight: f32, rows: Vec<u32>| {
+        set.light.static_weights[light] = weight;
+        assert_eq!(set.drawn_frame(), [vec![], rows.clone(), rows]);
+        let after = set.composed();
+        assert!(before[..2] == after[..2], "bounce and the free atlas hold");
+        assert!(before[2] != after[2], "light {light} at {weight}");
+        before = after;
+        set.assert_equals_a_full_compose();
+    };
+    for (light, rows) in [(0, vec![0]), (1, vec![1]), (2, vec![0, 1])] {
+        for weight in [0.25, 0.5, 0.75] {
+            fade(&mut set, light, weight, rows.clone());
+        }
     }
 
-    let mut first = Set::new(test).expect("the adapter is here");
-    first.retarget(&[], &[0, 1], &[0, 1]);
-    assert_eq!(first.sampled(), [0, 1], "sampled before any compose");
-    assert_eq!(first.frame(dimmed()), [0u32; 0]);
-    assert!(
-        first.composed() == warm,
-        "the first frame draws a warm one's"
-    );
-    assert_eq!(first.sampled(), [0, 1]);
-    assert!(first.f.state.owed_rows().is_empty());
+    set.light.static_weights[1] = 0.0;
+    let (composed, rows) = set.frame(FrameRows::Drawn {
+        gated: false,
+        whole: false,
+    });
+    assert!(composed);
+    assert_eq!(rows, [[0u32; 0]; 3], "no row is in view");
+    fade(&mut set, 0, 1.0, vec![0, 1]);
+    assert_eq!(set.drawn_frame(), [[0u32; 0]; 3], "the fades are over");
 }
 
-/// P80, the cluster still resident.
+/// An animated light's promotion. Dark, its weight alone names its row; lit,
+/// the curve composes every lamp's row each frame, the weight's among them.
 #[test]
-fn a_superseded_settle_clusters_rows_compose_with_the_new_ones() {
-    let test = "a_superseded_settle_clusters_rows_compose_with_the_new_ones";
-    let Some(mut set) = Set::new(test) else {
+fn a_promoted_lamp_recomposes_its_row_to_a_full_composes_bytes() {
+    let test = "a_promoted_lamp_recomposes_its_row_to_a_full_composes_bytes";
+    let Some(gpu) = Gpu::new(test) else {
         return;
     };
-    set.retarget(&[], &[0], &[0]);
-    set.retarget(&[], &[1], &[1]);
-    assert_eq!(set.sampled(), [0, 1]);
-    assert_eq!(set.f.state.owed_rows(), [0, 1]);
-    set.frame(LightTermMask::ALL);
-    assert_eq!(set.indirect_rows_composed(), 2);
-    assert!(set.f.state.owed_rows().is_empty());
+    for (lit, rows) in [(false, vec![1]), (true, vec![0, 1])] {
+        let mut set = gpu.set_with_promotable_lights(lit);
+        set.light.time = 0.3;
+        set.settle_and_publish(HELD_ROW_PASSES_LOADING);
+        set.drawn_frame();
+        let before = set.composed();
+        set.light.animated_promotions[1] = PromotedBakedLightState {
+            weight: 0.5,
+            pool_kind: Some(PromotedShadowPoolKind::Spot),
+            ..PromotedBakedLightState::default()
+        };
+        assert_eq!(
+            set.drawn_frame(),
+            [if lit { vec![0, 1] } else { vec![] }, vec![], rows]
+        );
+        assert_eq!(set.composed()[2] != before[2], lit, "lit {lit}");
+        set.assert_equals_a_full_compose();
+    }
 }
 
-/// P69: whichever pass fails, that frame samples no probe of the set, nor
-/// does a later one until a compose covers them; then they promote as in play.
+/// A light a held level promotes ahead composes its own rows in the frames that
+/// hold the level, rows never composed first. The frame that first draws it
+/// recomposes the rows of a light whose weight that frame changed, and no other.
 #[test]
-fn a_failed_first_compose_samples_nothing_until_one_covers_it() {
-    let test = "a_failed_first_compose_samples_nothing_until_one_covers_it";
-    for pass in [
-        ComposePass::Indirect,
-        ComposePass::StaticDirect,
-        ComposePass::AnimatedDirect,
+fn a_held_levels_promoted_lights_compose_ahead_and_a_refused_one_alone_again() {
+    let test = "a_held_levels_promoted_lights_compose_ahead_and_a_refused_one_alone_again";
+    let Some(gpu) = Gpu::new(test) else {
+        return;
+    };
+    let predicted = PromotedBakedLightState {
+        weight: 1.0,
+        ..PromotedBakedLightState::default()
+    };
+    let none = Vec::<u32>::new;
+    let hold = |set: &mut Set, passes: [Vec<u32>; 3]| {
+        assert_eq!(set.held_frame(HELD_ROW_PASSES_BESIDE), passes);
+        set.drain();
+    };
+    for (refuse, rows) in [
+        ("neither", [none(), none(), none()]),
+        ("the static light", [none(), vec![0], vec![0]]),
+        ("the lamp", [none(), none(), vec![1]]),
     ] {
-        let Some(mut set) = Set::new(test) else {
-            return;
-        };
-        set.retarget(&[], &[0, 1], &[0, 1]);
-        set.f.state.fail_compose_passes(&[pass]);
-        assert_eq!(set.frame(LightTermMask::ALL), [0, 1], "{pass:?}");
-        assert!(set.sampled().is_empty(), "{pass:?}: that same frame");
-        // Published now, so no drain names a settle set.
-        assert!(set.drain(&[]).sampleable.is_empty(), "{pass:?}");
-        assert_eq!(set.frame(LightTermMask::ALL), [0u32; 0], "{pass:?}");
-        assert!(set.sampled().is_empty(), "{pass:?}: the next frame");
+        let mut set = gpu.set_with_promotable_lights(false);
+        set.retarget(&[], &[0, 1]);
+        hold(&mut set, [[0, 1]; 3].map(Vec::from));
+        hold(&mut set, [none(), none(), none()]);
+        let plain = set.composed();
 
+        set.light.static_weights[0] = 1.0;
+        set.light.animated_promotions[1] = predicted;
+        hold(&mut set, [none(), vec![0], vec![0, 1]]);
+        hold(&mut set, [none(), none(), none()]);
+        let held = set.composed();
+        assert!(plain[..2] == held[..2], "bounce and the free atlas hold");
+        assert!(plain[2] != held[2], "the light left the handoff atlas");
+
+        // Published, the frame seats both lights but the one it refuses.
+        set.f.state.enter_play();
+        set.light.animated_promotions[1].pool_kind = Some(PromotedShadowPoolKind::Spot);
+        match refuse {
+            "the static light" => set.light.static_weights[0] = 0.0,
+            "the lamp" => set.light.animated_promotions[1] = Default::default(),
+            _ => {}
+        }
+        assert_eq!(set.drawn_frame(), rows, "refused: {refuse}");
+        assert_eq!(set.first_time_row_passes(), 0);
+        set.assert_equals_a_full_compose();
+    }
+}
+
+/// P69: whichever pass fails, no frame samples the clusters it left
+/// uncomposed, the settle is told, and the next frame tries them again.
+#[test]
+fn a_failed_held_compose_leaves_its_clusters_unsampled_and_is_tried_again() {
+    let test = "a_failed_held_compose_leaves_its_clusters_unsampled_and_is_tried_again";
+    let Some(gpu) = Gpu::new(test) else {
+        return;
+    };
+    for pass in PASSES {
+        let mut set = gpu.set();
+        set.retarget(&[], &[0, 1]);
+        set.f.state.fail_compose_passes(&[pass]);
+        for _ in 0..2 {
+            let held = FrameRows::Held {
+                row_passes: HELD_ROW_PASSES_BESIDE,
+            };
+            assert!(!set.frame(held).0, "{pass:?}");
+            let outcome = set.drain();
+            assert_eq!(outcome.sampleable, [0u32; 0], "{pass:?}");
+            assert!(outcome.compose_behind, "{pass:?}: the settle waits");
+            assert_eq!(set.sampled(), [0u32; 0], "{pass:?}");
+        }
         set.f.state.fail_compose_passes(&[]);
-        set.frame(LightTermMask::ALL);
-        assert!(set.sampled().is_empty(), "{pass:?}: a drain after compose");
-        assert_eq!(set.drain(&[]).sampleable, [0, 1], "{pass:?}");
+        set.held_frame(HELD_ROW_PASSES_BESIDE);
+        let outcome = set.drain();
+        assert_eq!(outcome.sampleable, [0, 1], "{pass:?}");
+        assert!(!outcome.compose_behind, "{pass:?}");
         assert_eq!(set.sampled(), [0, 1], "{pass:?}: recovered");
+        set.f.state.enter_play();
+        set.drawn_frame();
+        set.assert_equals_a_full_compose();
     }
 }
 
@@ -237,116 +523,99 @@ fn a_failed_compose_in_play_takes_no_word_back() {
     let Some(mut set) = Set::new(test) else {
         return;
     };
-    set.retarget(&[], &[0, 1], &[0, 1]);
-    set.frame(LightTermMask::ALL);
+    set.settle_and_publish(ONE_ROW);
     set.f.state.fail_compose_passes(&[ComposePass::Indirect]);
-    assert_eq!(set.frame(dimmed()), [0u32; 0]);
+    set.light.mask = dimmed();
+    let drawn = FrameRows::Drawn {
+        gated: true,
+        whole: false,
+    };
+    assert!(!set.frame(drawn).0);
+    set.drain();
     assert_eq!(set.sampled(), [0, 1]);
 }
 
-/// P80, the cluster evicted: its slots go to another before the first frame,
-/// whose own promotion came before the publish (`settle` names it) or waits
-/// for a compose after it (`settle` is empty).
+/// P80: a cluster that left a held settle set goes under an invalid word
+/// before another takes its slots, whether or not it had composed.
 #[test]
-fn slots_of_an_early_promoted_cluster_are_reused_under_an_invalid_word() {
-    let test = "slots_of_an_early_promoted_cluster_are_reused_under_an_invalid_word";
-    for settle in [&[1][..], &[]] {
-        let Some(mut set) = Set::new(test) else {
-            return;
-        };
-        set.retarget(&[], &[0], &[0]);
-        assert_eq!(set.sampled(), [0]);
+fn an_evicted_held_clusters_words_are_zero_before_its_slots_are_reused() {
+    let test = "an_evicted_held_clusters_words_are_zero_before_its_slots_are_reused";
+    let Some(gpu) = Gpu::new(test) else {
+        return;
+    };
+    for composed in [true, false] {
+        let mut set = gpu.set();
+        set.retarget(&[], &[0]);
+        if composed {
+            set.held_frame(HELD_ROW_PASSES_BESIDE);
+        }
+        set.drain();
+        assert_eq!(set.sampled().len(), usize::from(composed));
         let slots = set.slots(0);
 
-        set.retarget(&[0], &[1], settle);
+        set.retarget(&[0], &[1]);
         assert_eq!(set.slots(1), slots, "cluster 1 took cluster 0's slots");
-        assert_eq!(set.sampled(), settle, "{settle:?}: cluster 0's words went");
-        assert_eq!(set.frame(LightTermMask::ALL), [0u32; 0]);
-        assert_eq!(set.indirect_rows_composed(), 1, "{settle:?}: row 1 alone");
-        assert_eq!(set.sampled(), settle, "{settle:?}: the first frame");
-        set.drain(&[]);
-        assert_eq!(set.sampled(), [1], "{settle:?}: a drain later");
+        assert_eq!(set.sampled(), [0u32; 0], "composed {composed}");
+        // Published with cluster 1 uncomposed, no frame samples it early.
+        set.f.state.enter_play();
+        for composes in [&[][..], &[1]] {
+            assert_eq!(set.drawn_frame()[0], composes);
+            assert_eq!(set.sampled(), [0u32; 0]);
+        }
+        set.drain();
+        assert_eq!(set.sampled(), [1], "a drain after its compose");
     }
 }
 
-/// A controller replaced before the first frame clears the pool over drains:
-/// a frame drawn meanwhile samples no row that never composed.
+/// A new session over a held level clears the old one's words over drains.
+/// No frame samples a row of either that never composed.
 #[test]
-fn a_replacement_clear_hides_uncomposed_rows_while_it_lands() {
-    let test = "a_replacement_clear_hides_uncomposed_rows_while_it_lands";
-    let Some(mut set) = Set::new(test) else {
+fn a_held_levels_session_clear_leaves_no_uncomposed_row_sampled() {
+    let test = "a_held_levels_session_clear_leaves_no_uncomposed_row_sampled";
+    let Some(gpu) = Gpu::new(test) else {
         return;
     };
-    set.retarget(&[], &[0, 1], &[0, 1]);
-    set.f.state.set_landing_policy(LandingPolicy::FixedCount(1));
-    let replace = ShDrainBatch {
-        generation: set.f.state.generation + 1,
-        content_tag: set.f.state.content_tag,
-        target_reset: Some(vec![0b11]),
-        ..ShDrainBatch::default()
-    };
-    let Set { f, device, queue } = &mut set;
-    let outcome = f
-        .state
-        .drain(device, queue, &mut f.sh, &f.weights, replace)
-        .expect("SH drain");
-    assert!(outcome.clearing);
-    assert_eq!(set.sampled(), [0, 1], "the zeros are out");
-    set.frame(LightTermMask::ALL);
-    assert!(set.sampled().is_empty());
-}
-
-/// P80 with the eviction's zeros still out at the first frame: the frame
-/// samples none of the evicted cluster's words, which no compose covers.
-#[test]
-fn an_evicted_uncomposed_cluster_is_hidden_before_its_zeros_land() {
-    let test = "an_evicted_uncomposed_cluster_is_hidden_before_its_zeros_land";
-    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip(test) else {
-        return;
-    };
-    let mut rig = Rig::new(&device, raw, eight_clusters(), LandingPolicy::Bounded, WIDE);
-    let settle = || ShDrainBatch {
-        mandatory: vec![0, 1],
-        settle: vec![0, 1],
-        ..ShDrainBatch::default()
-    };
-    rig.drain_batch(settle(), &[0, 1]).unwrap();
-    rig.land_everything();
-    rig.drain_batch(settle(), &[]).unwrap();
-    rig.land_everything();
-    assert_eq!(rig.f.state.sampleable, BTreeSet::from([0, 1]));
-
-    let release = rig.park();
-    rig.evict(&[0]);
-    let evicted = rig.f.map.cluster_probes(0);
-    let valid = |rig: &Rig| {
-        let words = rig.sampled_words();
-        evicted
-            .iter()
-            .filter(|&&at| words[at as usize] != 0)
-            .count()
-    };
-    assert_eq!(valid(&rig), evicted.len(), "the zeros are out");
-    let mut encoder = device.create_command_encoder(&Default::default());
-    let mask = LightTermMask::ALL;
-    let results = rig
-        .f
-        .record_compose(&device, &rig.queue, &mut encoder, mask, false, false);
-    assert!(results.iter().all(Result::is_ok));
-    let references = rig.f.sh.depth_tiles.references();
-    rig.f
-        .state
-        .finish_first_compose(&rig.queue, references, true)
-        .unwrap();
-    rig.queue.submit([encoder.finish()]);
-    assert_eq!(valid(&rig), 0, "the first frame samples none of them");
-    let words = rig.sampled_words();
-    let kept = rig.f.map.cluster_probes(1);
-    assert!(kept.iter().all(|&at| words[at as usize] != 0));
-    drop(release);
-    rig.wait_idle();
-    rig.land_everything();
-    assert_eq!(rig.sampled_words(), rig.f.state.sampled_words);
+    for composed in [&[][..], &[0]] {
+        let mut set = gpu.set();
+        set.retarget(&[], &[0, 1]);
+        if !composed.is_empty() {
+            set.held_frame(ONE_ROW);
+        }
+        set.drain();
+        assert_eq!(set.sampled(), composed);
+        set.f.state.set_landing_policy(LandingPolicy::FixedCount(1));
+        let mut replace = ShDrainBatch {
+            generation: set.f.state.generation + 1,
+            content_tag: set.f.state.content_tag,
+            target_reset: Some(vec![0b11]),
+            ..ShDrainBatch::default()
+        };
+        for drains in 0.. {
+            assert!(drains < 64, "the clear never landed");
+            let Set {
+                f, device, queue, ..
+            } = &mut set;
+            let outcome = f
+                .state
+                .drain(device, queue, &mut f.sh, &f.weights, replace)
+                .expect("SH drain");
+            assert_eq!(set.held_frame(HELD_ROW_PASSES_BESIDE), [[0u32; 0]; 3]);
+            assert!(
+                set.sampled()
+                    .iter()
+                    .all(|cluster| composed.contains(cluster))
+            );
+            if !outcome.clearing {
+                break;
+            }
+            replace = ShDrainBatch {
+                generation: set.f.state.generation,
+                content_tag: set.f.state.content_tag,
+                ..ShDrainBatch::default()
+            };
+        }
+        assert_eq!(set.sampled(), [0u32; 0], "the old session is gone");
+    }
 }
 
 #[test]
@@ -357,50 +626,52 @@ fn a_landed_cluster_is_on_its_way_only_while_something_will_promote_it() {
     };
     let on_its_way = |set: &Set| set.f.state.a_cluster_will_turn_sampleable(|_| true);
     assert!(!on_its_way(&set), "nothing is installed");
-    set.retarget(&[], &[0], &[]);
-    assert!(on_its_way(&set), "a frame will compose it");
+    set.retarget(&[], &[0]);
+    set.drain();
+    assert!(on_its_way(&set), "a held frame will compose it");
     assert!(set.f.state.a_victim_is_on_its_way(&[1]));
     let mandatory = [0];
     assert!(
         !set.f.state.a_victim_is_on_its_way(&mandatory),
         "no shrink waits for what it may not evict"
     );
-    set.f.state.set_drawn(false);
-    assert!(!on_its_way(&set), "no frame draws the set");
-    set.f.state.settle_before_compose(vec![0]);
-    assert!(on_its_way(&set), "it needs no compose");
-    set.f.state.settle_before_compose(Vec::new());
+    set.f.state.hold_compose();
+    assert!(!on_its_way(&set), "no frame composes the set");
+    set.f.state.frame_held();
 
-    set.f.state.set_drawn(true);
     set.f.state.fail_compose_passes(&[ComposePass::Indirect]);
-    set.frame(LightTermMask::ALL);
+    let held = FrameRows::Held {
+        row_passes: ONE_ROW,
+    };
+    set.frame(held);
     assert!(!on_its_way(&set), "the frame's compose was refused");
     set.f.state.fail_compose_passes(&[]);
-    set.frame(LightTermMask::ALL);
+    set.frame(held);
     assert!(on_its_way(&set), "a later one was not");
-    set.f.state.set_drawn(false);
+    set.f.state.hold_compose();
     assert!(
         on_its_way(&set),
         "composed, it only waits for its promotion"
     );
-    assert_eq!(set.drain(&[]).sampleable, [0]);
+    assert_eq!(set.drain().sampleable, [0]);
     assert!(!on_its_way(&set), "its controller has heard");
 }
 
-/// Its promotion is out, and no later settle set or compose takes it back.
+/// Its promotion is out, and no later compose or hold takes it back.
 #[test]
-fn a_settle_cluster_out_of_the_set_is_still_on_its_way_once_promoted() {
-    let test = "a_settle_cluster_out_of_the_set_is_still_on_its_way_once_promoted";
+fn a_promotion_on_its_way_lands_though_no_later_frame_composes_the_level() {
+    let test = "a_promotion_on_its_way_lands_though_no_later_frame_composes_the_level";
     let Some(mut set) = Set::new(test) else {
         return;
     };
-    set.f.state.set_drawn(false);
-    set.retarget(&[], &[0], &[]);
-    let policy = LandingPolicy::FixedCount(2);
-    set.f.state.set_landing_policy(policy);
-    assert_eq!(set.drain(&[0]).sampleable, [0u32; 0]);
-    assert_eq!(set.drain(&[]).sampleable, [0u32; 0]);
+    set.retarget(&[], &[0]);
+    set.drain();
+    set.held_frame(ONE_ROW);
+    set.f.state.set_landing_policy(LandingPolicy::FixedCount(2));
+    assert_eq!(set.drain().sampleable, [0u32; 0]);
+    set.f.state.hold_compose();
+    assert_eq!(set.drain().sampleable, [0u32; 0]);
     assert!(set.f.state.a_cluster_will_turn_sampleable(|_| true));
-    assert_eq!(set.drain(&[]).sampleable, [0]);
+    assert_eq!(set.drain().sampleable, [0]);
     assert!(!set.f.state.a_cluster_will_turn_sampleable(|_| true));
 }

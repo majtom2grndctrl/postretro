@@ -128,34 +128,6 @@ impl ShResidencyController {
         Ok(())
     }
 
-    /// The frame just recorded could not compose these clusters, which a
-    /// drain had named sampleable ahead of their first compose: it samples
-    /// none of them, so each it draws is its miss, awaiting compose, unless
-    /// it already counted one before its own drain. A later drain names each
-    /// sampleable again.
-    pub(crate) fn withdraw_sampleable(
-        &mut self,
-        withdrawn: &[u32],
-    ) -> Result<(), ShResidencyControllerError> {
-        for &cluster_id in withdrawn {
-            if self.states[cluster_id as usize].state != ClusterResidencyState::Sampleable {
-                return Err(ShResidencyControllerError::InvalidDrainOutcome(
-                    "renderer withdrew a cluster the controller does not hold sampleable".into(),
-                ));
-            }
-            self.set_state(cluster_id, ClusterResidencyState::InstalledUncomposed);
-            let drawn = self.index.prev_visible.contains(&cluster_id)
-                || self.drawn_outside_targets.contains(&cluster_id)
-                || self.mirror_only.contains(&cluster_id);
-            let counted = self.sampleable_this_frame.contains(&cluster_id);
-            if drawn && !counted && !self.full_demand && !self.beside {
-                self.record_miss(cluster_id)?;
-            }
-        }
-        self.refresh_index();
-        Ok(())
-    }
-
     /// The cluster's own state names the cause: no cluster waits on another.
     /// An absent drawn cluster a held frame will not read reads as outside
     /// the reach, because only the reach reads there.

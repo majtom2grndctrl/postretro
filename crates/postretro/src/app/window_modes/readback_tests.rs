@@ -423,8 +423,9 @@ fn empty_choices_project_zero_and_idle_projection_writes_nothing() {
 #[test]
 fn every_redraw_reads_once_before_boot_and_loading_services_deadline() {
     assert!(
-        include_str!("../../main.rs")
-            .contains("WindowEvent::RedrawRequested => frame_loop::redraw(self,")
+        include_str!("../../main.rs").contains(
+            "WindowEvent::RedrawRequested => {\n                frame_loop::redraw(self,"
+        )
     );
     let source = crate::frame_loop::source::file("mod.rs");
     let redraw = &source[source.find("fn redraw(").unwrap()..];

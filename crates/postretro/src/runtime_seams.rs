@@ -2,8 +2,10 @@
 // See: context/lib/entity_model.md §7e
 
 use glam::Vec3;
-use postretro_entities::{ComponentKind, ComponentValue, EntityRegistry, SeamComponent, Transform};
-use postretro_level_format::seams::{SEAM_CLASSNAME, SEAM_SOURCE_ENTITY_KEY};
+use postretro_entities::{
+    ComponentKind, ComponentValue, EntityRegistry, SeamComponent, SeamReactions, Transform,
+};
+use postretro_level_format::seams::{SEAM_CLASSNAME, SEAM_SOURCE_ENTITY_KEY, SeamReactionNames};
 use postretro_level_loader::LevelWorld;
 use postretro_sim::seam_stage::SeamStage;
 
@@ -48,7 +50,7 @@ pub(crate) fn spawn_loaded_seams(registry: &mut EntityRegistry, world: &LevelWor
                 source_entity: record.source_entity,
                 name: record.name.clone(),
                 armed: record.enabled_on_spawn,
-                on_arrive: record.on_arrive.clone(),
+                reactions: reactions_named(&record.reactions),
             },
         );
         if let Some((ordinal, _)) = companion {
@@ -57,6 +59,21 @@ pub(crate) fn spawn_loaded_seams(registry: &mut EntityRegistry, world: &LevelWor
                 postretro_entities::components::map_ordinal::MapOrdinal(ordinal as u32),
             );
         }
+    }
+}
+
+fn reactions_named(names: &SeamReactionNames) -> SeamReactions {
+    let SeamReactionNames {
+        on_arrive,
+        on_waiting,
+        on_ready,
+        on_cancelled,
+    } = names;
+    SeamReactions {
+        arrive: on_arrive.clone(),
+        waiting: on_waiting.clone(),
+        ready: on_ready.clone(),
+        cancelled: on_cancelled.clone(),
     }
 }
 

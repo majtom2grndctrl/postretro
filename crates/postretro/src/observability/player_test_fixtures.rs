@@ -15,12 +15,13 @@ use postretro_foundation::{
 };
 use serde_json::json;
 
+use super::parse_runspec;
 use super::tick_loop::{TICK_DT, TickInputs, TickLoop};
-use super::{CommandEntry, parse_runspec};
 use crate::App;
 use crate::collision::CollisionWorld;
 use crate::kinematic_mover::MoverTickStateTable;
 use crate::scene_presentation::PresentationState;
+use crate::scripted_input::CommandEntry;
 use crate::sim::TickEvents;
 pub(super) use crate::startup::lifecycle::tests::script_ctx;
 use crate::viewmodel::test_support::weapon_viewmodel_descriptor;

@@ -84,18 +84,65 @@ impl ProgressTracker {
 
     /// Level install, once every map placement exists: drop any previous level's
     /// state, snapshot the install-time tag index from `entity_registry`, and
-    /// subscribe. Warns once per subscribed tag that captures no members, since
-    /// such a `progress` can never fire, and once per subscription over a
-    /// non-empty set whose `at` is not in `(0, 1]`. Returns event names whose
-    /// threshold the set already meets (`at: 0`), latched exactly as a
-    /// recompose would; the caller dispatches them like kill-driven fires.
+    /// subscribe ([`Self::begin_capture`], [`Self::capture_member`],
+    /// [`Self::finish_capture`]).
     pub fn initialize(
         &mut self,
         data_registry: &DataRegistry,
         entity_registry: &EntityRegistry,
     ) -> Vec<String> {
+        for member in self.begin_capture(entity_registry) {
+            self.capture_member(entity_registry, member);
+        }
+        self.finish_capture(data_registry)
+    }
+
+    /// Drop any previous level's state. Returns every tagged map-placed entity:
+    /// the members to capture.
+    pub fn begin_capture(&mut self, entity_registry: &EntityRegistry) -> Vec<EntityId> {
+        use crate::registry::ComponentKind;
+
         self.clear();
-        self.install_tags = snapshot_install_tags(entity_registry);
+        // INVARIANT: every spawned entity carries a Transform component — `EntityRegistry::spawn`
+        // writes it unconditionally. Walking only the Transform column visits each entity once.
+        entity_registry
+            .iter_with_kind(ComponentKind::Transform)
+            .map(|(id, _)| id)
+            .filter(|id| is_map_placed(entity_registry, *id))
+            .filter(|id| {
+                entity_registry
+                    .get_tags(*id)
+                    .is_ok_and(|tags| !tags.is_empty())
+            })
+            .collect()
+    }
+
+    /// Record one member's tags. An entity gone since the capture began is no
+    /// member.
+    pub fn capture_member(&mut self, entity_registry: &EntityRegistry, id: EntityId) {
+        let Ok(tags) = entity_registry.get_tags(id) else {
+            return;
+        };
+        // `_tags "wave1 wave1"` names one membership, not two: a duplicate
+        // would credit one kill twice.
+        let mut distinct: Vec<String> = Vec::with_capacity(tags.len());
+        for tag in tags {
+            if !distinct.contains(tag) {
+                distinct.push(tag.clone());
+            }
+        }
+        if !distinct.is_empty() {
+            self.install_tags.insert(id, distinct);
+        }
+    }
+
+    /// Subscribe over the captured members. Warns once per subscribed tag that
+    /// captured no members, since such a `progress` can never fire, and once per
+    /// subscription over a non-empty set whose `at` is not in `(0, 1]`. Returns
+    /// event names whose threshold the set already meets (`at: 0`), latched
+    /// exactly as a recompose would; the caller dispatches them like kill-driven
+    /// fires.
+    pub fn finish_capture(&mut self, data_registry: &DataRegistry) -> Vec<String> {
         self.captured = true;
         self.subscribe(data_registry);
         self.warn_install_thresholds();
@@ -281,30 +328,6 @@ impl Default for ProgressTracker {
     fn default() -> Self {
         Self::new()
     }
-}
-
-/// Every distinct tag on every map-placed entity in `entity_registry`, by entity.
-fn snapshot_install_tags(entity_registry: &EntityRegistry) -> HashMap<EntityId, Vec<String>> {
-    use crate::registry::ComponentKind;
-
-    // INVARIANT: every spawned entity carries a Transform component — `EntityRegistry::spawn`
-    // writes it unconditionally. Walking only the Transform column visits each entity once.
-    entity_registry
-        .iter_with_kind(ComponentKind::Transform)
-        .filter(|(id, _)| is_map_placed(entity_registry, *id))
-        .filter_map(|(id, _)| {
-            let tags = entity_registry.get_tags(id).ok()?;
-            // `_tags "wave1 wave1"` names one membership, not two: a duplicate
-            // would credit one kill twice.
-            let mut distinct: Vec<String> = Vec::with_capacity(tags.len());
-            for tag in tags {
-                if !distinct.contains(tag) {
-                    distinct.push(tag.clone());
-                }
-            }
-            (!distinct.is_empty()).then_some((id, distinct))
-        })
-        .collect()
 }
 
 /// Map placement, or no descriptor provenance at all (built-in map kinds such

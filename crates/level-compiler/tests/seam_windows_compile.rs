@@ -1,14 +1,16 @@
 //! SeamWindows (id 63) through `prl-build`: written for a seamless seam alone,
-//! loaded back, changing no other section, and priced in the Build Summary.
+//! loaded back, changing no other section where the seam cuts no cell, and priced
+//! in the Build Summary. Also the stage cache against a moved seam brush.
 //! See: context/lib/build_pipeline.md §PRL section IDs (SeamWindows, id 63)
 
 mod prl_build_support;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::sync::OnceLock;
 
+use postretro_level_format::cell_residency_set::DEFAULT_LEAD;
 use postretro_level_format::content_root::content_root_for_map;
 use postretro_level_format::level_load_cost::{
     LevelLoadCost, LevelLoadSections, LoadAssets, LoadTerm, ModelLoad, price_level_load,
@@ -18,6 +20,7 @@ use postretro_level_format::pool_window_cost::{
     PoolWindow, WindowCost, WindowedLightmapPools, WindowedPools, WindowedShPool, price_pool_window,
 };
 use postretro_level_format::prm::cache_filename_for_key;
+use postretro_level_format::sh_held_compose::{HeldComposeWork, HeldShLevel, ShDirectPasses};
 use postretro_level_format::sh_pool_cost::{ShDenseSlotTextures, sh_dense_slot_bytes};
 use postretro_level_format::sh_pool_size::{ShPoolBound, ShPoolMap, ShSparseRows};
 use postretro_level_format::{SectionId, read_container, read_section_data};
@@ -37,10 +40,33 @@ fn classic_map() -> String {
 }
 
 fn seamless_map() -> String {
+    seamless(&classic_map())
+}
+
+fn seamless(map: &str) -> String {
     let name = "\"name\" \"pair_door\"\n";
-    let classic = classic_map();
-    assert_eq!(classic.matches(name).count(), 1, "one seam");
-    classic.replace(name, &format!("{name}\"mode\" \"seamless\"\n"))
+    assert_eq!(map.matches(name).count(), 1, "one seam");
+    map.replace(name, &format!("{name}\"mode\" \"seamless\"\n"))
+}
+
+/// `map` with its seam's brush drawn as the box from `min` to `max` instead, in
+/// map units.
+fn with_seam_over(map: &str, min: [i32; 3], max: [i32; 3]) -> String {
+    let start = map.find("// brush pair_door").expect("the seam's brush");
+    let end = start + map[start..].find('}').expect("the brush closes");
+    let ([x0, y0, z0], [x1, y1, z1]) = (min, max);
+    let sides: String = [
+        format!("( {x0} 0 0 ) ( {x0} 1 0 ) ( {x0} 0 1 )"),
+        format!("( {x1} 0 0 ) ( {x1} 0 1 ) ( {x1} 1 0 )"),
+        format!("( 0 {y0} 0 ) ( 0 {y0} 1 ) ( 1 {y0} 0 )"),
+        format!("( 0 {y1} 0 ) ( 1 {y1} 0 ) ( 0 {y1} 1 )"),
+        format!("( 0 0 {z0} ) ( 1 0 {z0} ) ( 0 1 {z0} )"),
+        format!("( 0 0 {z1} ) ( 0 1 {z1} ) ( 1 0 {z1} )"),
+    ]
+    .iter()
+    .map(|points| format!("{points} DebugTextures/debug_floor_purple 0 0 0 1 1\n"))
+    .collect();
+    format!("{}{{\n{sides}{}", &map[..start], &map[end..])
 }
 
 /// `map` with a prefetch region naming `seam`, over the seam's own brush.
@@ -59,16 +85,25 @@ fn with_prefetch(map: &str, seam: &str) -> String {
 }
 
 fn build(out: &Path, name: &str, map_text: &str) -> (PathBuf, Output) {
+    build_on(out, name, map_text, None)
+}
+
+/// `build` on the stage cache in `cache`, or on none.
+fn build_on(out: &Path, name: &str, map_text: &str, cache: Option<&Path>) -> (PathBuf, Output) {
     let map = out.join(format!("{name}.map"));
     std::fs::write(&map, map_text).expect("write map");
     let prl = out.join(format!("{name}.prl"));
-    let output = prl_build()
+    let mut command = prl_build();
+    match cache {
+        Some(dir) => command.arg("--cache-dir").arg(dir),
+        None => command.arg("--no-cache"),
+    };
+    let output = command
         .env("RUST_LOG", "info,seam_share=debug")
         .arg(&map)
         .arg("-o")
         .arg(&prl)
         .arg("--no-tui")
-        .arg("--no-cache")
         .arg("--baked-root")
         .arg(out.join("baked"))
         .output()
@@ -83,7 +118,11 @@ struct Built {
 }
 
 fn compile(out: &Path, name: &str, map_text: &str) -> Built {
-    let (prl, output) = build(out, name, map_text);
+    compile_on(out, name, map_text, None)
+}
+
+fn compile_on(out: &Path, name: &str, map_text: &str, cache: Option<&Path>) -> Built {
+    let (prl, output) = build_on(out, name, map_text, cache);
     let text = format!(
         "{}\n{}",
         String::from_utf8_lossy(&output.stdout),
@@ -132,8 +171,12 @@ fn sections(prl: &Path) -> BTreeMap<u32, Vec<u8>> {
 }
 
 #[test]
-fn only_a_seamless_seam_writes_seam_windows_and_it_changes_no_other_section() {
-    let [classic, seamless] = pair();
+fn a_seamless_seam_that_cuts_no_cell_adds_its_window_and_changes_no_other_section() {
+    // Over the whole map, so its brush ends at walls alone.
+    let out = tempfile::tempdir().expect("temp output directory");
+    let map = with_seam_over(&classic_map(), [0, 0, 0], [832, 384, 256]);
+    let classic = compile(out.path(), "classic", &map);
+    let seamless = compile(out.path(), "seamless", &seamless(&map));
 
     let world = load_world(&seamless.prl);
     let windows = world.seam_windows.as_ref().expect("a seamless seam");
@@ -163,6 +206,26 @@ fn only_a_seamless_seam_writes_seam_windows_and_it_changes_no_other_section() {
     for (id, bytes) in &classic {
         assert!(seamless[id] == *bytes, "section {id} differs");
     }
+}
+
+#[test]
+fn moving_only_a_seams_brush_on_a_warm_cache_equals_a_cold_build() {
+    let out = tempfile::tempdir().expect("temp output directory");
+    let cache = out.path().join("cache");
+    let cells = SectionId::Cells as u32;
+    let mut built_cells = Vec::new();
+    // The hallway runs on past the brush at both ends.
+    for (name, west, east) in [("first", 640, 768), ("moved", 648, 736)] {
+        let map = with_seam_over(&seamless_map(), [west, 160, 0], [east, 224, 128]);
+        let warm = sections(&compile_on(out.path(), name, &map, Some(&cache)).prl);
+        let cold = sections(&compile(out.path(), &format!("{name}-cold"), &map).prl);
+        assert!(warm.keys().eq(cold.keys()), "{name}");
+        for (id, bytes) in &cold {
+            assert!(warm[id] == *bytes, "{name}: section {id} differs");
+        }
+        built_cells.push(cold[&cells].clone());
+    }
+    assert!(built_cells[0] != built_cells[1], "the brush moves cells");
 }
 
 #[test]
@@ -278,6 +341,72 @@ fn runtime_price(prl: &Path) -> (WindowCost, LevelLoadCost) {
         price_pool_window(&pools, &window).unwrap(),
         price_level_load(&level, &mut assets),
     )
+}
+
+/// What the runtime composes before a player enters the one seam, from the
+/// written file as it reads it: the seam cells' id-51 sets at its lead.
+fn runtime_settle(prl: &Path) -> HeldComposeWork {
+    let world = load_world(prl);
+    let manifest = world.sh_stream_manifest().expect("the map streams SH");
+    let directory = manifest.cluster_directory();
+    let sources = manifest.sources();
+    let residency = world.cell_residency_set.as_ref().expect("id 51");
+    let windows = world.seam_windows.as_ref().expect("a seamless seam");
+    let record = windows.record_for(0).expect("the one seam's record");
+    let settled: BTreeSet<u32> = record
+        .seam_cells
+        .iter()
+        .flat_map(|&cell| residency.entries_for(cell as usize))
+        .filter(|entry| entry.lead <= DEFAULT_LEAD)
+        .map(|entry| entry.cell_id)
+        .collect();
+    assert!(directory.cluster_hints.is_empty(), "the map pins nothing");
+    let clusters: Vec<u32> = (0..)
+        .zip(&directory.clusters)
+        .filter(|(_, cluster)| {
+            let start = cluster.member_start as usize;
+            let members = &directory.members[start..start + cluster.member_count as usize];
+            members.iter().any(|cell| settled.contains(cell))
+        })
+        .map(|(id, _)| id)
+        .collect();
+    let animated = sources.animated_direct_delta.is_some();
+    HeldShLevel {
+        directory,
+        grid_dimensions: manifest.base().grid_dimensions,
+        probes: &manifest.base().probes,
+        direct_base: sources.direct.is_some(),
+        // The map has no mover to gate a static direct term.
+        passes: ShDirectPasses {
+            direct: sources.direct_delta.is_some() || animated,
+            animated,
+        },
+    }
+    .compose_work(&clusters)
+    .unwrap()
+}
+
+#[test]
+fn the_build_summary_counts_the_rows_the_runtime_settles_for_a_seamless_seam_alone() {
+    let [classic, seamless] = pair();
+    let work = runtime_settle(&seamless.prl);
+    assert!(work.rows > 0, "the seam's cells hold probes");
+    let line = format!(
+        "  entering this map here: {} rows of probe lighting for the whole seam, {} row-passes, \
+         {} frames; composing takes at least ",
+        work.rows, work.row_passes, work.frames,
+    );
+    let printed = |built: &Built, text: &str| built.text.matches(text).count();
+    assert_eq!(
+        printed(seamless, &line),
+        1,
+        "`{line}` in\n{}",
+        seamless.text
+    );
+    assert_eq!(printed(seamless, "\n  leaving it here: "), 1);
+    for text in ["entering this map here", "leaving it here"] {
+        assert_eq!(printed(classic, text), 0, "a classic seam costs neither");
+    }
 }
 
 #[test]

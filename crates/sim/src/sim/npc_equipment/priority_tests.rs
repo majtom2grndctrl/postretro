@@ -139,7 +139,7 @@ fn matrix_scene(
     postretro_ai::AiRuntime,
 ) {
     let (_, mut descriptors, _) = fixture();
-    descriptors[0].behavior = Some(graph);
+    descriptors[0].behavior = Some(std::sync::Arc::new(graph));
     descriptors[0]
         .equipment
         .as_mut()

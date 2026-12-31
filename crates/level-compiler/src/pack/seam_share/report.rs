@@ -1,21 +1,73 @@
-//! The seam windows as an author reads them, with a warning when this map's
-//! share is more than half of what two maps can have between them.
+//! What each seam costs as an author reads it, with a warning when this map's
+//! share is more than half of what two maps can have between them, and for
+//! nothing else.
 //! See: context/lib/build_pipeline.md §PRL section IDs (SeamWindows, id 63)
 
 use postretro_level_format::level_load_cost::{LevelLoadCost, LoadTerm};
 use postretro_level_format::memory_target::SEAM_SIDE_BYTES;
+use postretro_level_format::sh_held_compose::HeldComposeWork;
 
 use crate::pack::bound_report::mib;
+use crate::seam_windows::{RegionCrossing, SUSTAINED_SPEED_METERS_PER_SECOND};
+
+/// The frame rate a count of frames is read as seconds at.
+const FRAMES_PER_SECOND: f64 = 60.0;
 
 /// Log target of the exact bytes: `RUST_LOG=info,seam_share=debug`.
 const BYTES_LOG_TARGET: &str = "seam_share";
 
-/// One seamless seam's window, at the larger of the sizes its pools take when
-/// the map is left and when it is entered.
+/// One seamless seam's costs.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct PricedSeam {
     pub(super) name: String,
+    /// At the larger of the sizes its pools take when the map is left and when
+    /// it is entered.
     pub(super) window_bytes: u64,
+    /// What the map composes before a player can enter it here.
+    pub(super) settle: HeldComposeWork,
+    /// What leaving it here gives the next map to load in.
+    pub(super) crossing: RegionCrossing,
+}
+
+impl PricedSeam {
+    /// The time is a floor for composing alone: loading what composes, and the
+    /// running level's own work, add to it.
+    fn settle_text(&self) -> String {
+        let HeldComposeWork {
+            rows,
+            row_passes,
+            frames,
+        } = self.settle;
+        format!(
+            "entering this map here: {rows} rows of probe lighting for the whole seam, \
+             {row_passes} row-passes, {frames} frames; composing takes at least {:.1} s at \
+             {FRAMES_PER_SECOND} frames a second",
+            frames as f64 / FRAMES_PER_SECOND,
+        )
+    }
+
+    fn crossing_text(&self) -> String {
+        let player = format!("a player at {SUSTAINED_SPEED_METERS_PER_SECOND} m/s");
+        let seconds = self.crossing.seconds().unwrap_or_default();
+        match self.crossing {
+            RegionCrossing::WayIn(_) => format!(
+                "leaving it here: {player} reaches the seam {seconds:.1} s after entering its \
+                 prefetch region"
+            ),
+            RegionCrossing::FarEnd(_) => format!(
+                "leaving it here: the prefetch region takes in every way to the seam; {player} \
+                 reaches it in {seconds:.1} s from the far end"
+            ),
+            RegionCrossing::PastRegion(_) => format!(
+                "leaving it here: a way opens straight into the seam, past its prefetch region, \
+                 and gives the next map no time to load; {player} reaches the seam in \
+                 {seconds:.1} s from the region's far end"
+            ),
+            RegionCrossing::Apart => {
+                "leaving it here: no way leads from the prefetch region to the seam".to_owned()
+            }
+        }
+    }
 }
 
 /// What the Build Summary says about seam windows. No seam means no line: a map
@@ -44,6 +96,8 @@ impl SeamShareReport {
                 self.share_text(seam),
                 mib(SEAM_SIDE_BYTES),
             ));
+            lines.push(format!("  {}", seam.settle_text()));
+            lines.push(format!("  {}", seam.crossing_text()));
             lines.extend(
                 self.warning(seam)
                     .map(|warning| format!("  warning: {warning}")),
@@ -51,8 +105,8 @@ impl SeamShareReport {
         }
         if !self.seams.is_empty() && self.load.is_lower_bound() {
             lines.push(
-                "  at least: counts the models this map places and the build can read; scripts may \
-                 load more"
+                "  share at least: counts the models this map places and the build can read; \
+                 scripts may load more"
                     .to_owned(),
             );
         }
@@ -67,6 +121,9 @@ impl SeamShareReport {
                 mib(seam.window_bytes),
                 self.share_text(seam),
             );
+            for text in [seam.settle_text(), seam.crossing_text()] {
+                log::info!("[Compiler] Seam window \"{}\", {text}", seam.name);
+            }
             log::debug!(
                 target: BYTES_LOG_TARGET,
                 "Seam window \"{}\": {} bytes",

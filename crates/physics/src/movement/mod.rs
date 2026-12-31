@@ -22,6 +22,7 @@ mod push;
 mod shove_ledge;
 mod substrate;
 mod surface_follow;
+pub mod swap_carry;
 pub mod swept;
 mod swim_transition;
 mod vault;

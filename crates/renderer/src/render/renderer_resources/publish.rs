@@ -101,9 +101,11 @@ impl Renderer {
     /// once the replaced set has given its own up (counted by
     /// [`Renderer::glossy_target_builds`]), so a level change never holds
     /// two sets of them; its sampler map merges into the renderer's add-only
-    /// maps; the active spot pool and depth caches point at its shadow tier,
-    /// every slot unoccupied and every cache layer cold; and per-frame draw
-    /// inputs the previous level's ids index clear. `previous` says what
+    /// maps; its materials' uniforms are rewritten in place if the Surface
+    /// Depth tier moved since they were written; the active spot pool and
+    /// depth caches point at its shadow tier, every slot unoccupied and every
+    /// cache layer cold; and per-frame draw inputs the previous level's ids
+    /// index clear. `previous` says what
     /// becomes of the set it replaces: retired, or kept resident (its key
     /// returned) without its glossy targets. Publishing the active set, or
     /// an unknown key, changes nothing and returns `None`.
@@ -113,7 +115,13 @@ impl Renderer {
         previous: PreviousLevelSet,
     ) -> Option<LevelSetId> {
         let scene = self.scene_extent();
-        let Self { device, full, .. } = self;
+        let surface_depth = self.surface_depth;
+        let Self {
+            device,
+            queue,
+            full,
+            ..
+        } = self;
         let full = full
             .as_mut()
             .expect("renderer full-init must complete before full-ready paths run");
@@ -133,6 +141,16 @@ impl Renderer {
             rebuild_level_extent_groups(device, full, &mut level, scene);
             full.extent_rebuilds += 1;
         }
+        if level.surface_depth != surface_depth {
+            rewrite_level_surface_depth(queue, &level.gpu_textures, surface_depth);
+            level.surface_depth = surface_depth;
+            log::info!(
+                "[Renderer] Surface Depth: {:?} at {}x range as the level publishes ({} materials)",
+                surface_depth.quality,
+                surface_depth.range,
+                level.gpu_textures.len(),
+            );
+        }
         full.samplers.absorb(&mut level.samplers);
         shadow_pools::publish_shadow_tier(full, &level.shadow);
         reset_level_frame_state(full);
@@ -147,9 +165,17 @@ impl Renderer {
             full.fluid_surface.set_planar_app_candidate(candidate);
         }
         level.lane_rank.set_running(true);
+        // Its rows go on as the held frames left them.
+        level.held_light = None;
+        if let Some(streaming) = level.sh_streaming.as_mut() {
+            streaming.enter_play();
+        }
         let kept = match (full.level.replace(level), previous) {
             (Some(mut replaced), PreviousLevelSet::KeepResident) => {
                 replaced.lane_rank.set_running(false);
+                if let Some(streaming) = replaced.sh_streaming.as_mut() {
+                    streaming.hold_compose();
+                }
                 replaced.fluid_targets = replaced_fluid;
                 replaced.mirror_targets = replaced_mirror;
                 // Only the published set holds glossy targets; this one
@@ -202,16 +228,12 @@ impl Renderer {
     /// empty scene) and clears the per-frame inputs that indexed it; every
     /// other set stays bound and drawable. Returns whether a set was dropped.
     pub fn release_level_set(&mut self, id: LevelSetId) -> bool {
-        self.queue.assert_empty("level unload");
-        let full = self.full_mut();
-        if full.level.as_ref().is_some_and(|level| level.id == id) {
-            let level = full.level.take().expect("checked above");
-            full.retire_level_set(level);
-            reset_level_frame_state(full);
-            full.mesh_pass.release_level_resources();
-            full.fluid_surface.release_level_targets();
+        if self.active_level_set() == Some(id) {
+            drop(self.retire_active_level_set());
             return true;
         }
+        self.queue.assert_empty("level unload");
+        let full = self.full_mut();
         let Some(index) = full.resident_levels.iter().position(|level| level.id == id) else {
             return false;
         };

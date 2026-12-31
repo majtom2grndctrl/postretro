@@ -12,9 +12,10 @@
 
 use postretro_level_format::cell_residency_set::{CellResidencySetSection, ResidencyEntry};
 use postretro_level_format::cell_visibility::CELL_VISIBILITY_DISTANCE_FIXED_POINT_SCALE;
+use postretro_level_format::portal_graph::PortalGraphInput;
 use rayon::prelude::*;
 
-use super::portal_distance::{Neighbors, PortalGraphInput};
+use super::portal_distance::Neighbors;
 
 /// Baked maximum lead, in metres; the runtime lead slider tops out here.
 /// 32 m is roughly two to three seconds of sustained movement at 11–15 m/s;

@@ -7,16 +7,19 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use postretro_level_format::level_load_cost::{LevelLoadCost, LevelModels};
 use postretro_level_format::pool_window_cost::WindowRoleBytes;
+use postretro_level_loader::{LightType, MapLight};
 use postretro_model::gltf_loader::LoadedModel;
 use postretro_render_cpu::texture_prep::{PreparedModelMaterials, prepare_model_materials};
 
 use super::*;
 use crate::render::fit_guard::{GuardedPools, LoadBytes, LoadPrice};
 use crate::render::gpu_create::{GpuCreate, metered};
+use crate::render::gpu_test_harness::live_label_bytes;
 use crate::render::level_build::tests::{
-    LegacyFixture, MODEL, dev_root, legacy_fixture, parsed_model,
+    LegacyFixture, MODEL, dev_root, legacy_fixture, parsed_model, smoke_request,
 };
 use crate::render::level_load_price_tests::{UNPLACED_MODEL, legacy_price, legacy_price_with};
+use crate::render::level_resource_set_tests::spot_light;
 use crate::render::{LevelSetBuilder, ModelCacheOffer, ModelContentKey, PendingLevelSet};
 
 /// A load beside the running level, parked, nothing queued yet.
@@ -28,7 +31,14 @@ struct Load {
 }
 
 impl Load {
+    /// Unlit, so it asks for no shadow cache.
     fn begin(play: &mut Play) -> Self {
+        let mut fixture = legacy_fixture(0x5A);
+        fixture.lights.clear();
+        Self::begin_with(play, fixture)
+    }
+
+    fn begin_with(play: &mut Play, fixture: LegacyFixture) -> Self {
         let renderer = &mut play.sets.renderer;
         let (builder, pending) = renderer.begin_level_set_build(renderer.level_build_tiers());
         builder.park_assets();
@@ -36,7 +46,7 @@ impl Load {
         let set = pending.id();
         renderer.guard_load_beside(set);
         Self {
-            fixture: legacy_fixture(0x5A),
+            fixture,
             builder,
             pending,
             set,
@@ -155,6 +165,12 @@ impl Play {
         ledger.lifetime_bytes(set.lifetime())
     }
 
+    /// The part of [`Self::set_bytes`] no price counts.
+    fn sprite_bytes(&self, set: LevelSetId) -> u64 {
+        let ledger = self.sets.renderer.device.ledger();
+        ledger.bytes_of(Family::Particles, set.lifetime())
+    }
+
     /// What the parked load is weighed at: a target of it lets it start.
     fn weighed(&self) -> u64 {
         let projected = self.sets.renderer.projected_first_allocation();
@@ -245,9 +261,9 @@ fn a_loads_pools_wait_for_their_price_and_for_the_last_byte_of_room() {
     play.sets.renderer.price_load_beside(load.set, bytes);
     load.run_priced(&mut play);
     let exact = play.weighed();
-    // All of the load, the part it has made counted as held, and the shared
-    // staging once.
-    let made = play.set_bytes(load.set);
+    // All of the load, the part of its price it has made counted as held, and
+    // the shared staging once.
+    let made = play.set_bytes(load.set) - play.sprite_bytes(load.set);
     assert!(made > 0 && play.staging_to_come() > 0);
     assert_eq!(exact, play.settled() + bytes.total - made);
     play.target(exact - 1);
@@ -330,10 +346,11 @@ fn a_load_still_parked_builds_unweighed_once_the_running_level_has_left() {
 }
 
 // The level beside is let go of for a growth, and another load begins before
-// the growth could start: with no room beside that one either, it is named too.
+// the growth could start. That one holds nothing, priced or not, so the growth
+// starts beside it as it would alone, and nothing else is asked to leave.
 #[test]
-fn a_growth_that_still_waits_as_another_load_begins_asks_its_release_too() {
-    let test = "a_growth_that_still_waits_as_another_load_begins_asks_its_release_too";
+fn a_growth_that_still_waits_as_another_load_begins_starts_beside_it() {
+    let test = "a_growth_that_still_waits_as_another_load_begins_starts_beside_it";
     let Some(mut play) = Play::guarded(test) else {
         return;
     };
@@ -343,12 +360,26 @@ fn a_growth_that_still_waits_as_another_load_begins_asks_its_release_too() {
     play.until("the first release", |play| play.releases.len() == 1);
     assert!(play.sets.renderer.release_level_set(gone));
     let load = Load::begin(&mut play);
-    play.until("the second", |play| play.releases.len() == 2);
-    play_on(&mut play, 12);
-    assert_eq!(play.releases.len(), 2, "each load once");
-    load.builder.cancel();
-    drop(load);
+    let own = load.queue_with_unplaced();
+    let bytes = load.price_at(&mut play, &own);
+    let models = play.device_models();
+    let made = |play: &Play| play.set_bytes(load.set) + play.device_models() - models;
+    let growth = GuardedChange::lightmap(running);
+    play.until("the growth begins", |play| {
+        load.run_queued(play);
+        assert_eq!(made(play), 0, "beside a growth that waits");
+        play.changing() == [growth]
+    });
+    play.until_over(growth);
     play.until("the block lands", |play| play.lightmap_wants.is_empty());
+    assert_eq!(play.releases.len(), 1, "the first load alone");
+    load.run_priced(&mut play);
+    assert_eq!(made(&play), bytes.parked);
+
+    // A growth past that one asks for its release: it holds something now.
+    play.lightmap_wants
+        .extend([2, 3, 4].map(|block| (running, block)));
+    play.until("the second release", |play| play.releases.len() == 2);
 }
 
 // What the price says its textures and models take is what they take, a model
@@ -464,6 +495,32 @@ fn a_models_bytes_count_as_made_from_its_first_buffer() {
     drop(buffers);
 }
 
+// Sprites are never parked and in no price. Counted as made, they would hide as
+// many bytes of the textures and models still to come.
+#[test]
+fn a_loads_sprites_are_weighed_beside_its_price() {
+    let test = "a_loads_sprites_are_weighed_beside_its_price";
+    let Some(mut play) = regrown_alone(test) else {
+        return;
+    };
+    play.target(0);
+    let load = Load::begin(&mut play);
+    let own = load.queue_with_unplaced();
+    load.builder.finish();
+    let bytes = load.price_at(&mut play, &own);
+    load.run_queued(&play);
+    let unmade = play.weighed();
+    assert_eq!(unmade, play.settled() + bytes.total);
+
+    load.builder.smoke(smoke_request("proof", "smoke_puff"));
+    load.run_queued(&play);
+    let sprites = play.sprite_bytes(load.set);
+    assert!(sprites > 0);
+    assert_eq!(play.set_bytes(load.set), sprites, "the rest is parked");
+    assert_eq!(play.weighed(), play.settled() + bytes.total);
+    assert!(play.weighed() >= unmade + sprites);
+}
+
 // Only its own models are a load's: neither those of the load it replaces,
 // still held as it begins, nor one the running level uploads meanwhile.
 #[test]
@@ -519,9 +576,6 @@ fn a_growth_needed_before_a_load_is_priced_is_over_before_its_parts_upload() {
     let made = |play: &Play| play.set_bytes(load.set) + play.device_models() - models;
     play.target(0);
     play.lightmap_wants.push((running, 1));
-    play.until("the growth waits", |play| play.waiting(growth).is_some());
-    let exact = play.settled() + play.waiting(growth).unwrap().1;
-    play.target(exact);
     play.until("the growth begins", |play| play.changing() == [growth]);
     let bytes = load.price_at(&mut play, &own);
     while play.ended.is_empty() {
@@ -530,8 +584,8 @@ fn a_growth_needed_before_a_load_is_priced_is_over_before_its_parts_upload() {
         play.frame();
     }
     let over = play.until_over(growth);
-    assert_eq!(over.projected_bytes, exact);
-    assert!(over.peak_bytes <= exact);
+    assert!(over.peak_bytes <= over.projected_bytes);
+    play.target(u64::MAX);
     load.run_priced(&mut play);
     assert_eq!(made(&play), bytes.parked);
 
@@ -597,4 +651,88 @@ fn a_level_with_no_pool_to_resize_holds_no_other_back() {
         !play.ended.is_empty()
     });
     assert_eq!(play.ended[0].change, GuardedChange::sh(running));
+}
+
+/// The world-depth caches levels at one shadow tier share.
+const SHADOW_CACHES: [&str; 4] = [
+    "Promoted Spot World Depth Cache",
+    "Promoted Cube World Depth Cache",
+    "Dynamic Spot World Depth Cache",
+    "Dynamic Cube World Depth Cache",
+];
+
+// A load shares the running level's shadow tier, and a cache joins the tier
+// with the first level whose lights ask for it. One the load would make is the
+// device's, not the load's, so only its weighing can count it; one a level made
+// before is held.
+#[test]
+fn a_load_is_weighed_with_the_shadow_caches_no_level_has_made() {
+    let test = "a_load_is_weighed_with_the_shadow_caches_no_level_has_made";
+    let Some(mut play) = regrown_alone(test) else {
+        return;
+    };
+    if !play.sets.renderer.cube_array_supported {
+        eprintln!("skipping {test}: the adapter has no cube arrays");
+        return;
+    }
+    let made = |play: &Play| {
+        SHADOW_CACHES.map(|cache| {
+            let device = &play.sets.renderer.device;
+            live_label_bytes(device, Some(Lifetime::Device), &[cache])
+        })
+    };
+    assert_eq!(made(&play), [0; 4], "the running level asks for none");
+
+    let baked = MapLight {
+        is_dynamic: false,
+        ..spot_light()
+    };
+    let point = MapLight {
+        light_type: LightType::Point,
+        ..spot_light()
+    };
+    let every = vec![baked.clone(), spot_light(), point];
+    for (lights, makes) in [
+        (vec![baked], [true, true, false, false]),
+        (every.clone(), [false, false, true, true]),
+        (every, [false; 4]),
+    ] {
+        let before = made(&play);
+        let mut fixture = legacy_fixture(0x5A);
+        fixture.lights = lights;
+        fixture.entity_shadow_lights = vec![0];
+        let mut load = Load::begin_with(&mut play, fixture);
+        let bytes = load.price(&mut play);
+        load.queue();
+        play.target(0);
+        load.run_priced(&mut play);
+        let own = play.set_bytes(load.set) - play.sprite_bytes(load.set);
+        let exact = play.weighed();
+        let shadows = exact - (play.settled() + bytes.total - own);
+
+        play.target(exact - 1);
+        play_on(&mut play, 8);
+        load.run_queued(&play);
+        assert!(!load.received(&mut play), "{makes:?}: a byte short");
+        assert_eq!(made(&play), before);
+        play.target(exact);
+        play.until("the load builds", |play| load.received(play));
+        let over = play.until_over(GuardedChange {
+            set: load.set,
+            pools: GuardedPools::First,
+        });
+        assert_eq!(over.projected_bytes, exact);
+        assert!(over.peak_bytes <= exact, "{makes:?}: {over:?}");
+        let after = made(&play);
+        let gained = [0, 1, 2, 3].map(|cache| after[cache] - before[cache]);
+        assert_eq!(gained.map(|bytes| bytes > 0), makes);
+        assert_eq!(shadows, gained.iter().sum::<u64>());
+
+        assert!(play.sets.renderer.release_level_set(load.set));
+        let gone = load.set;
+        drop(load);
+        play.until("the load leaves", |play| {
+            play.sets.renderer.level_set_has_left(gone)
+        });
+    }
 }

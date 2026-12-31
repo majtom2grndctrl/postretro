@@ -315,6 +315,31 @@ fn a_replacement_clears_waiters_ride_uncharged_in_the_wait_bucket_and_hold_the_s
     assert!(c.take_requests().unwrap().is_empty(), "none was read again");
 }
 
+/// A held level whose sampled rows changed past what its frames composed, or
+/// whose compose failed, would draw its first frame catching up.
+#[test]
+fn a_held_levels_compose_behind_its_storage_holds_the_settle() {
+    let mut c = independent(1);
+    view(&mut c, &[0], 0.0);
+    ready_all(&mut c);
+    drain(&mut c, |batch| ShDrainOutcome {
+        installed: handed(batch),
+        placed: handed(batch),
+        ..ShDrainOutcome::default()
+    });
+    drain(&mut c, |_| ShDrainOutcome {
+        sampleable: vec![0],
+        ..ShDrainOutcome::default()
+    });
+    for (compose_behind, unsettled) in [(true, 1), (false, 0), (true, 1)] {
+        drain(&mut c, |_| ShDrainOutcome {
+            compose_behind,
+            ..ShDrainOutcome::default()
+        });
+        assert_eq!(c.unsettled_targets(), Some(unsettled));
+    }
+}
+
 /// A cluster read while a replacement clear is out is offered to no
 /// admission: it rides each hand-off uncharged beside the clear's other
 /// waiters, each drawn frame of it counts in the wait's bucket, and the

@@ -66,11 +66,14 @@ pub enum LevelBuildPart {
 /// upload thread (or the thread that ended the build).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LevelBuildEvent {
-    /// The part's job ran and its writes are submitted. A part that found
-    /// the build already ended reports nothing.
+    /// The part's job begins. A part that finds the build already ended
+    /// reports nothing.
+    PartStarted(LevelBuildPart),
+    /// The part's job ran, and the last of its writes was submitted just now.
+    /// The GPU may still have them to do.
     PartDone(LevelBuildPart),
     /// The build failed: reported once, before the failure is delivered,
-    /// including after the hook itself panicked on a `PartDone` (any part,
+    /// including after the hook itself panicked on a part (any part,
     /// `Finish` too). A cancel ([`LevelSetBuilder::cancel`]) reports nothing.
     Failed,
 }

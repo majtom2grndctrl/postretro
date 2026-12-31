@@ -10,12 +10,12 @@
 //! Reuses the walks of `block_pool_sim`.
 //! See: context/plans/large-map-spatial-residency.md
 
+use postretro_level_format::portal_graph::PortalGraphInput;
 use rayon::prelude::*;
 
 use super::block_pool_sim::FIXED_POOL_PERCENT;
 use super::camera_walks::{WalkKind, camera_adjacency, walk_path};
 use super::cell_blocks::{CellBlocks, POOL_LAYER_EDGE};
-use crate::cell_residency_bake::portal_distance::PortalGraphInput;
 use postretro_level_loader::{DrainBounds, LightmapBlockClass, LightmapTarget};
 use postretro_render_cpu::lightmap_pool::{
     DrainRequest, EvictionReason, LightmapPoolModel, PerPool, PoolKind,

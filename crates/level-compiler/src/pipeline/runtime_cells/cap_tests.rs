@@ -439,9 +439,14 @@ fn cell_size_cap_puts_no_cell_boundary_inside_an_axis_aligned_facade_slab() {
         line > z0 && line < z0 + 0.3,
         "precondition: the line is in the slab"
     );
-    let partition =
-        partition_with_occluders(&brushes, &vec![false; brushes.len()], &[], quake_pitch_m())
-            .expect("partition builds");
+    let partition = partition_with_occluders(
+        &brushes,
+        &vec![false; brushes.len()],
+        &[],
+        &Default::default(),
+        quake_pitch_m(),
+    )
+    .expect("partition builds");
     let ends_on = |z: f64| {
         partition
             .tier

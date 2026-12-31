@@ -9676,6 +9676,7 @@ fn shipped_reference_behavior_graph() -> BehaviorGraphDescriptor {
     postretro_scripting_core::data_descriptors::entity_descriptor_from_lua(entity)
         .expect("the shipped reference enemy reads through the engine's Luau reader")
         .behavior
+        .map(Arc::unwrap_or_clone)
         .expect("the reference enemy is authored as a behavior graph")
 }
 
@@ -14394,3 +14395,6 @@ fn engaged_on(mut brain: BrainComponent, target: EntityId, life: u32) -> BrainCo
 
 #[path = "attack_mode_tests.rs"]
 mod attack_modes;
+
+#[path = "shared_graph_tick_tests.rs"]
+mod shared_graphs;

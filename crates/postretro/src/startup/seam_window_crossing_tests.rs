@@ -1,5 +1,5 @@
-//! A seamless seam with no compiled window: it crosses as classic, with one
-//! warning that names a rebuild only when the level has no windows at all.
+//! A seamless seam with no compiled window: it crosses behind a loading screen,
+//! with one warning that names a rebuild only when the level has no windows at all.
 //! See: context/lib/entity_model.md §7e
 
 use super::seam_test_fixtures::*;
@@ -39,7 +39,7 @@ fn windows(indices: &[u32]) -> Option<SeamWindowsSection> {
 }
 
 /// Walk the host into the first of two seams, `door` in `mode` and a seamless
-/// `hatch`, on a level holding `windows`, and run the frame-end pick.
+/// `hatch`, on a level holding `windows`, and run what a frame does of its seams.
 fn cross_door(mode: SeamMode, windows: Option<SeamWindowsSection>) -> App {
     let hatch = seam(HATCH, THIRD, HATCH_LANDMARK, 0.0);
     let mut world = seam_world(
@@ -56,11 +56,12 @@ fn cross_door(mode: SeamMode, windows: Option<SeamWindowsSection>) -> App {
     let inside = SOURCE_LANDMARK + Vec3::new(1.0, 1.2, 1.0);
     place(&app, host, inside, 0.0, Vec3::ZERO);
     trigger_tick(&mut app);
+    let _ = app.evaluate_seams(std::time::Instant::now());
     app.pick_seam_level_request();
     app
 }
 
-/// The classic crossing every seam makes: its target's load, by name.
+/// The door's crossing behind a loading screen: its target's load, by name.
 fn assert_crosses_classic(app: &App) {
     let requests: Vec<LevelRequest> = app.level_requests.iter().cloned().collect();
     assert_eq!(
@@ -68,6 +69,7 @@ fn assert_crosses_classic(app: &App) {
         [LevelRequest::Seam {
             catalog_id: DESTINATION.into(),
             seam: DOOR.into(),
+            held: None,
         }]
     );
 }
@@ -95,9 +97,18 @@ fn a_seamless_seam_without_a_record_beside_one_that_has_it_crosses_classic_and_n
 }
 
 #[test]
-fn a_seam_with_a_window_and_a_classic_seam_without_one_cross_silently() {
+fn a_seamless_seam_with_a_window_asks_for_no_loading_screen() {
+    let capture = LogCapture::start();
+    let app = cross_door(SeamMode::Seamless, windows(&[0, 1]));
+
+    assert!(app.level_requests.is_empty());
+    assert!(app.seam_transition.wait_open(), "nothing is loaded yet");
+    capture.assert_not_logged(Level::Warn, WARNING);
+}
+
+#[test]
+fn a_classic_seam_crosses_silently_whether_the_level_has_windows_or_not() {
     for (mode, windows) in [
-        (SeamMode::Seamless, windows(&[0, 1])),
         (SeamMode::Classic, None),
         (SeamMode::Classic, windows(&[1])),
     ] {

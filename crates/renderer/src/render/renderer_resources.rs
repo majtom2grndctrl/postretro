@@ -6,6 +6,7 @@
 mod lightmap_shadow;
 mod lights;
 mod publish;
+mod retired;
 mod sh_family;
 mod shadow_pools;
 mod world_geometry;
@@ -13,6 +14,7 @@ mod world_geometry;
 pub use lightmap_shadow::lightmap_family_inputs;
 pub(in crate::render) use lights::LevelLightBuffers;
 pub(in crate::render) use publish::rebuild_level_extent_groups;
+pub use retired::RetiredLevelSet;
 
 use std::path::PathBuf;
 
@@ -83,6 +85,16 @@ impl Renderer {
         )
     }
 
+    /// What the active level set, or the staging for the next build, holds of
+    /// `collection_id`.
+    pub fn sprite_collection_load(&self, collection_id: &str) -> SpriteCollectionLoad {
+        let full = self.full();
+        let collections = full.level.as_ref().map(|level| &level.smoke);
+        collections
+            .unwrap_or(&full.pending_smoke)
+            .load_of(collection_id)
+    }
+
     /// Release the active level's renderer resources while keeping the
     /// device, queue, surface, UI, and window-facing state alive for the
     /// no-level Frontend: releases the active set (and drops anything staged
@@ -90,14 +102,19 @@ impl Renderer {
     /// object; the renderer-wide floor keeps the dropped set's lightmap
     /// generations.
     pub fn release_level_resources(&mut self) {
-        if let Some(id) = self.active_level_set() {
-            self.release_level_set(id);
-        }
+        drop(self.take_level_resources());
+    }
+
+    /// [`Self::release_level_resources`], handing the active set back for the
+    /// caller to drop when and where it likes.
+    pub fn take_level_resources(&mut self) -> Option<RetiredLevelSet> {
+        let retired = self.retire_active_level_set();
         let full = self.full_mut();
         full.pending_textures = None;
         full.pending_models = Default::default();
         full.pending_smoke = Default::default();
         full.pending_samplers = Default::default();
+        retired
     }
 
     /// Build one level's renderer resources into a fresh set and publish it
@@ -289,7 +306,6 @@ pub(in crate::render) fn build_level_set_core(
             context.shadow_tier_for_build(),
             context.cube_array_supported,
             geometry,
-            &selection,
         )
     };
     let promoted = in_family(Family::Lights, || {
@@ -435,6 +451,7 @@ pub(in crate::render) fn build_level_set_core(
         planar_app_candidate: None,
         loaded_textures: Vec::new(),
         gpu_textures: Vec::new(),
+        surface_depth: context.tiers.surface_depth,
         stored_texture_materials: geometry.texture_materials.to_vec(),
         texture_surfaces: geometry.texture_surfaces.to_vec(),
         has_cutout_texture: geometry
@@ -508,7 +525,11 @@ pub(in crate::render) fn build_level_set_core(
         sh_volume_resources: sh.sh_volume_resources,
         sh_residency_report: compose.sh_residency_report,
         lightmap_residency_report: lightmap.lightmap_residency_report,
-        sh_streaming: sh.sh_streaming,
+        sh_streaming: sh.sh_streaming.map(|mut streaming| {
+            streaming.hold_compose();
+            streaming
+        }),
+        held_light: None,
         sdf_atlas_resources: compose.sdf_atlas_resources,
         lightmap_mode: compose.lightmap_mode,
         #[cfg(feature = "dev-tools")]
@@ -568,10 +589,16 @@ impl FullRenderer {
     /// Drop a level set the renderer no longer draws, folding its lightmap
     /// generations into the renderer-wide floor first. Creates nothing.
     pub(in crate::render) fn retire_level_set(&mut self, level: LevelResourceSet) {
+        self.keep_lightmap_generations(&level);
+        drop(level);
+    }
+
+    /// Fold `level`'s lightmap generations into the renderer-wide floor before
+    /// it goes.
+    fn keep_lightmap_generations(&mut self, level: &LevelResourceSet) {
         self.lightmap_generation_floor = self
             .lightmap_generation_floor
             .max(level.lightmap_resources.generation_high_water());
-        drop(level);
     }
 }
 

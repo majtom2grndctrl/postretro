@@ -1,6 +1,7 @@
 // CPU-side runtime portal traversal and frustum visibility, and the planar water mirror's crop and walk.
 // See: context/lib/build_pipeline.md §Runtime visibility · context/lib/rendering_pipeline.md §2, §7.3a
 
+mod blind;
 mod cpu_stages;
 mod mirror_crop;
 mod mirror_visibility;
@@ -18,6 +19,7 @@ mod visibility;
 /// A pure speedup with identical output keeps it.
 pub const PORTAL_WALK_EPOCH: u32 = 4;
 
+pub use blind::{Blind, blind, cells_in_all_directions};
 pub use cpu_stages::VisibilityStage;
 pub use mirror_crop::{MIRROR_CROP_PAD_RADIANS, MirrorCropScratch, crop_mirror_view_proj};
 #[cfg(any(test, feature = "test-seams"))]

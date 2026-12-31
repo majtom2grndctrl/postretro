@@ -1,6 +1,7 @@
 // The authoritative fixed tick: every stage in `entity_model.md` §5 order.
 // See: context/lib/entity_model.md §5 · context/lib/networking.md
 
+use super::hold::{HeldTick, TickStep};
 use super::*;
 use crate::collision::MovingBody;
 
@@ -51,6 +52,7 @@ where
     AiResult: Into<AiTickResult>,
 {
     use cpu_stages::SimStage;
+    let hold = HeldTick::of(&registry.borrow());
     let friendly_fire = postretro_entities::LiveFriendlyFire::new(factions, friendly_fire);
     let cpu = postretro_stage_timing::StageFrame::new(timing);
     let tick_scope = cpu.scope(SimStage::Tick);
@@ -79,7 +81,9 @@ where
     // first, ahead of deferred effects and every impact phase.
     {
         let mut registry = registry.borrow_mut();
-        super::npc_equipment::apply_requests(&mut registry, descriptors);
+        if hold.runs(TickStep::NpcEquipment) {
+            super::npc_equipment::apply_requests(&mut registry, descriptors);
+        }
         crate::impact_effects::tick_deferred_effects(&mut registry, tick_dt);
     }
 
@@ -96,7 +100,7 @@ where
     // drain, player-event fire lists) reach the driver only along a course
     // the pin test has seen (`movement.md` §6, Pinned bodies).
     let mut mover_events = Vec::new();
-    {
+    if hold.runs(TickStep::Movers) {
         let mut registry = registry.borrow_mut();
         let (mover_poses, blocking_state) = mover_tick_states.split_for_blocking();
         kinematic_mover::run_mover_pin_pretest(
@@ -109,10 +113,10 @@ where
             &mut mover_events,
         );
         kinematic_mover::run_kinematic_mover_tick(&mut registry, mover_tick_states, tick_dt);
-    }
-    mover_events.extend(mover_tick_states.terminus_events());
-    if let Some(auto_close_timers) = auto_close_timers.as_ref() {
-        auto_close_timers.arm_opened_termini(&mut registry.borrow_mut(), &mover_events);
+        mover_events.extend(mover_tick_states.terminus_events());
+        if let Some(auto_close_timers) = auto_close_timers.as_ref() {
+            auto_close_timers.arm_opened_termini(&mut registry, &mover_events);
+        }
     }
     drop(stage);
 
@@ -199,7 +203,8 @@ where
         teleports.push((pawn, event));
     }
     let mut teleport_residuals = Vec::new();
-    if let Some(context) = trigger_context.as_ref()
+    if hold.runs(TickStep::TeleportEvents)
+        && let Some(context) = trigger_context.as_ref()
         && let (Some(bindings), Some(ctx)) = (context.teleporters, context.script_ctx.as_ref())
     {
         // Event order: remote pawns in command order, then the local pawn
@@ -278,7 +283,7 @@ where
         .as_ref()
         .and_then(|context| context.script_ctx.clone());
     let seam_use_edges = trigger_context.as_ref().map(|context| context.use_edges);
-    if let Some(trigger_context) = trigger_context {
+    if let Some(trigger_context) = trigger_context.filter(|_| hold.runs(TickStep::Triggers)) {
         let canonical_player_pawns = &stage_capabilities.pawns;
         let alive_players = &stage_capabilities.occupants;
         let mut registry = registry.borrow_mut();
@@ -404,7 +409,9 @@ where
     if let Some(seams) = seam_context {
         // Arrivals spawned since the last tick fire `arrive` inside this one,
         // host-only, as teleport events fire inside theirs.
-        if let Some(ctx) = seam_script_ctx.as_ref() {
+        if hold.runs(TickStep::SeamArrivals)
+            && let Some(ctx) = seam_script_ctx.as_ref()
+        {
             for (index, pawn) in seams.stage.take_arrivals() {
                 let player = players
                     .iter()
@@ -433,7 +440,6 @@ where
     // takes, before the touch stage below releases it (research O5). That
     // pre-pass, when it runs, owns the tick's selection: the weapon stage gets
     // none.
-    let mut local_attack_mode_selector = Some(command.attack_mode_selector);
     let mut local_activation = crate::weapon::execution::ActivationCommand {
         tick: command.input_tick,
         pawn: 0,
@@ -444,49 +450,14 @@ where
         secondary: command.secondary_button,
         quick: command.quick_button,
     };
-    let mut drop_tick_selection_cue = None;
-    {
-        let mut registry = registry.borrow_mut();
-        if let Some(pawn) = local_player
-            && drop_pressed
-                .get(&PlayerId::Local(pawn))
-                .copied()
-                .unwrap_or(false)
-            && let Some(cue) = weapon_stage::apply_local_selection_before_drop(
-                &mut registry,
-                pawn,
-                command.attack_mode_selector,
-                &mut local_activation,
-                tick_dt,
-            )
-        {
-            drop_tick_selection_cue = cue;
-            local_attack_mode_selector = None;
-        }
-        let dropping: Vec<usize> = remote_pawn_commands
-            .iter()
-            .enumerate()
-            .filter(|(_, remote)| {
-                remote.command.attack_mode_press.is_some()
-                    && drop_pressed
-                        .get(&PlayerId::Remote(remote.owner_client_id))
-                        .copied()
-                        .unwrap_or(false)
-            })
-            .map(|(index, _)| index)
-            .collect();
-        for index in dropping {
-            if weapon_stage::apply_remote_selection_before_drop(
-                &mut registry,
-                &remote_pawn_commands[index],
-                tick_dt,
-            ) {
-                remote_pawn_commands.to_mut()[index]
-                    .command
-                    .attack_mode_press = None;
-            }
-        }
-    }
+    let drop_tick_selection = weapon_stage::apply_selections_before_drop(
+        &mut registry.borrow_mut(),
+        local_player.map(|pawn| (pawn, command.attack_mode_selector)),
+        &mut local_activation,
+        &mut remote_pawn_commands,
+        drop_pressed,
+        tick_dt,
+    );
     let touch_events = {
         let mut registry = registry.borrow_mut();
         touch_system.run_authoritative_tick_with_capabilities(
@@ -542,7 +513,9 @@ where
     // so far moves its NPC up now. Without a level input (headless fixtures)
     // every NPC runs every tick.
     let mut schedule = schedule;
-    if let Some(schedule) = schedule.as_mut() {
+    if let Some(schedule) = schedule.as_mut()
+        && hold.runs(TickStep::NpcTiers)
+    {
         let registry = registry.borrow();
         let crate::npc_tiers::NpcScheduler { perception, tiers } = &mut *schedule.scheduler;
         perception.step(
@@ -563,7 +536,7 @@ where
     let tiers = schedule.as_ref().map(|schedule| &schedule.scheduler.tiers);
     let ai_run = |id| tiers.map_or(crate::ai_host::AiRun::Run, |tiers| tiers.ai_run(id));
     let stage = cpu.scope(SimStage::Ai);
-    let (ai_result, strikes_open) = {
+    let (ai_result, strikes_open): (AiTickResult, bool) = if hold.runs(TickStep::Ai) {
         let mut registry = registry.borrow_mut();
         // Attack-pool requests apply after this tick's triggers fired and
         // before arbitration: a trigger-bound start acts on this tick, and
@@ -593,12 +566,16 @@ where
             &mut host,
         );
         (result.into(), host.strikes_open())
+    } else {
+        Default::default()
     };
     let AiTickResult {
         events: ai,
         projectile_spawns: enemy_projectile_spawns,
     } = ai_result;
-    if let Some(schedule) = schedule.as_mut() {
+    if let Some(schedule) = schedule.as_mut()
+        && hold.runs(TickStep::NpcTiers)
+    {
         schedule.scheduler.tiers.settle_after_ai(&registry.borrow());
     }
     let tiers = schedule.as_ref().map(|schedule| &schedule.scheduler.tiers);
@@ -608,13 +585,18 @@ where
             tiers.agent_step(id)
         })
     };
+    let may_be_seen = |id| tiers.is_none_or(|tiers| tiers.may_be_seen(id));
 
     drop(stage);
     // Traps run after this tick's trigger and teleport requests were issued,
     // so those act on this tick; work issued later (player events, the
     // frame-end drain) waits on the trap's pending set for the next one.
     let stage = cpu.scope(SimStage::Traps);
-    let trap_output = crate::traps::run_trap_stage(&mut registry.borrow_mut(), tick_dt);
+    let trap_output = if hold.runs(TickStep::Traps) {
+        crate::traps::run_trap_stage(&mut registry.borrow_mut(), tick_dt)
+    } else {
+        Default::default()
+    };
     drop(stage);
     let post_movement_command = post_movement(&registry);
 
@@ -623,35 +605,39 @@ where
     {
         let mut registry = registry.borrow_mut();
         let substage = cpu.scope(SimStage::SteerAgents);
-        // AgentTickResult only carries a diagnostic `replans` counter, not observable sim state, so the return value is intentionally discarded.
-        let mut corpse_yields = Vec::new();
-        let agent_collision = CombinedCollisionWorld::new(
-            collision_world,
-            mover_colliders,
-            &*mover_tick_states,
-            MovingBody::Npc,
-        );
-        let _ = agent_steering::tick_with_mover_pins(
-            &mut registry,
-            &agent_collision,
-            nav_graph,
-            agent_steering::MoverPins {
-                yields: mover_tick_states.agent_yields(),
-                gate: crate::nav::NavGate::new(mover_tick_states.docks()),
-            },
-            agent_steering::AgentSteps::ranked(&agent_step, &replan_rank),
-            &mut corpse_yields,
-            environment,
-            tick_dt,
-        );
-        for (agent, mover_id) in corpse_yields {
-            mover_tick_states.yield_agent_as_corpse(agent, mover_id);
+        if hold.runs(TickStep::Agents) {
+            // AgentTickResult only carries a diagnostic `replans` counter, not observable sim state, so the return value is intentionally discarded.
+            let mut corpse_yields = Vec::new();
+            let agent_collision = CombinedCollisionWorld::new(
+                collision_world,
+                mover_colliders,
+                &*mover_tick_states,
+                MovingBody::Npc,
+            );
+            let _ = agent_steering::tick_with_mover_pins(
+                &mut registry,
+                &agent_collision,
+                nav_graph,
+                agent_steering::MoverPins {
+                    yields: mover_tick_states.agent_yields(),
+                    gate: crate::nav::NavGate::new(mover_tick_states.docks()),
+                },
+                agent_steering::AgentSteps::ranked(&agent_step, &replan_rank),
+                &mut corpse_yields,
+                environment,
+                tick_dt,
+            );
+            for (agent, mover_id) in corpse_yields {
+                mover_tick_states.yield_agent_as_corpse(agent, mover_id);
+            }
         }
         drop(substage);
         let substage = cpu.scope(SimStage::SteerPose);
         update_player_animation_locomotion(&mut registry, hit_zone_store, anim_time);
-        update_brain_animation_playback_rates(&mut registry, hit_zone_store, anim_time);
-        update_npc_rate_scales(&mut registry, anim_time);
+        if hold.runs(TickStep::NpcPose) {
+            update_brain_animation_playback_rates(&mut registry, hit_zone_store, anim_time);
+            update_npc_rate_scales(&mut registry, anim_time);
+        }
         update_presentation_pose_inputs(
             &mut registry,
             collision_world,
@@ -667,24 +653,27 @@ where
                 remote_network_ids: &HashMap::new(),
                 local_pawn_owns_direction: false,
                 riders: RiderFeet::Skip,
+                plants_feet: &may_be_seen,
             },
         );
         drop(substage);
         let substage = cpu.scope(SimStage::SteerMovers);
-        if let Some(auto_close_timers) = auto_close_timers.as_ref() {
-            auto_close_timers.tick(&mut registry, tick_dt);
+        if hold.runs(TickStep::Movers) {
+            if let Some(auto_close_timers) = auto_close_timers.as_ref() {
+                auto_close_timers.tick(&mut registry, tick_dt);
+            }
+            let (mover_poses, blocking_state) = mover_tick_states.split_for_blocking();
+            kinematic_mover::run_mover_blocking_pass(
+                &mut registry,
+                collision_world,
+                mover_colliders,
+                &mover_poses,
+                blocking_state,
+                tick_dt,
+                &mut mover_events,
+                &mut on_impact,
+            );
         }
-        let (mover_poses, blocking_state) = mover_tick_states.split_for_blocking();
-        kinematic_mover::run_mover_blocking_pass(
-            &mut registry,
-            collision_world,
-            mover_colliders,
-            &mover_poses,
-            blocking_state,
-            tick_dt,
-            &mut mover_events,
-            &mut on_impact,
-        );
         drop(substage);
     }
 
@@ -702,7 +691,7 @@ where
     weapon_stage::tick_weapon_resources(&mut registry.borrow_mut(), tick_dt);
     // Every body has moved: what an NPC swings this tick meets them where a
     // player's swing below does.
-    let npc_strike_impacts = if strikes_open {
+    let npc_strike_impacts = if strikes_open && hold.runs(TickStep::Ai) {
         let mut host = SimAiHost::new(&mut on_impact);
         let _ = run_ai(
             &mut registry.borrow_mut(),
@@ -755,7 +744,9 @@ where
             anim_time,
             tick_dt,
             &mut on_impact,
-            local_attack_mode_selector,
+            drop_tick_selection
+                .is_none()
+                .then_some(command.attack_mode_selector),
             Some(local_activation),
             local_fire_blocked,
         );
@@ -763,7 +754,7 @@ where
     reload_deliveries.extend(local_result.reload_deliveries);
     let mut reload = remote_weapon_result.reload_emissions;
     reload.extend(local_result.reload_emissions);
-    let mut weapon: Vec<_> = drop_tick_selection_cue.into_iter().collect();
+    let mut weapon: Vec<_> = drop_tick_selection.flatten().into_iter().collect();
     weapon.extend(local_result.weapon_events);
     let weapon_fluid_splashes = local_result.fluid_splashes;
     let repointed_pawn = local_result.repointed_pawn;
@@ -905,6 +896,7 @@ pub(super) fn trigger_fire_context(
         fired_teleporter: None,
         fired_seam: None,
         activator,
+        seam_players: Vec::new(),
         occupancy,
         event_player: None,
     }

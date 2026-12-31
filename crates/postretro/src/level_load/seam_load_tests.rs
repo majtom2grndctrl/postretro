@@ -29,7 +29,7 @@ fn seam(name: &str) -> SeamRecord {
         brushes: Vec::new(),
         landmark_origin: [0.0; 3],
         landmark_yaw: 0.0,
-        on_arrive: String::new(),
+        reactions: Default::default(),
     }
 }
 
@@ -86,6 +86,33 @@ fn a_load_through_a_seam_sizes_its_first_sh_pool_from_its_window_there() {
     assert_eq!(plan.pool_bound.dense_slots, 1);
     assert!(load.price().own.total() > 0);
     assert!(!load.is_lower_bound());
+}
+
+fn add_window_of_a_seam_in_no_cell(world: &mut LevelWorld) {
+    add_window(world);
+    for record in &mut world.seam_windows.as_mut().unwrap().records {
+        record.seam_cells.clear();
+    }
+}
+
+// The swap frame places in the very cells the level's window lists for the
+// seam, which a settle lights.
+#[test]
+fn a_load_through_a_seam_tells_the_cells_its_window_lists_for_it() {
+    for (edit, cells) in [
+        (add_window as fn(&mut LevelWorld), vec![0]),
+        (add_window_of_a_seam_in_no_cell, vec![]),
+    ] {
+        let (_, told) = prepared(Some("gate"), |inputs| {
+            inputs.hooks.edit_world = Some(edit);
+        });
+        let Some(SeamLoad::Windowed(load)) = told.as_deref() else {
+            panic!("it has a window: {told:?}");
+        };
+        assert_eq!(load.window.cells.seam, cells);
+        let held = (0..9).filter(|&cell| load.arrival().hold(Some(cell)));
+        assert_eq!(held.collect::<Vec<u32>>(), cells);
+    }
 }
 
 #[test]

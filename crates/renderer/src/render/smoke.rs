@@ -38,7 +38,8 @@ pub use pass::SmokePass;
 pub(crate) use registration::SmokeRegistrar;
 pub(super) use registration::SpriteCollectionAssetSource;
 pub use registration::{
-    LoadedSpriteArt, SpriteCollectionRegistration, sprite_specular_exponent_is_valid,
+    LoadedSpriteArt, SpriteCollectionLoad, SpriteCollectionRegistration,
+    sprite_specular_exponent_is_valid,
 };
 pub(super) use upload::CollectionPlacement;
 pub use upload::SpriteCollectionDraw;

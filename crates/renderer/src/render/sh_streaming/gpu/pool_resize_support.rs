@@ -81,8 +81,10 @@ pub(super) enum Frames {
     Compose,
     /// The device refuses the indirect compose each time.
     Refused,
-    /// The level is not the one drawn.
+    /// No frame draws the level, and nothing composes it.
     None,
+    /// No frame draws the level: each composes this many row-passes of it.
+    Held(usize),
 }
 
 impl Level {
@@ -95,7 +97,19 @@ impl Level {
         shape: AtlasShape,
         lit_rows: bool,
     ) -> Self {
-        let mut f = UploadOrderSh::with_map(device, raw, 128, map);
+        Self::on(&FixtureGpu::new(device), raw, map, shape, lit_rows)
+    }
+
+    /// [`Self::new`], on passes compiled once for several levels.
+    fn on(
+        gpu: &FixtureGpu,
+        raw: &wgpu::Queue,
+        map: SyntheticMap,
+        shape: AtlasShape,
+        lit_rows: bool,
+    ) -> Self {
+        let device = &gpu.device;
+        let mut f = UploadOrderSh::on(gpu, raw, 128, map, None, None, &[], 0);
         let whole = f
             .state
             .pool_map
@@ -218,7 +232,7 @@ impl Level {
                 .partition(|cluster| self.mandatory.contains(cluster));
             first.into_iter().chain(rest).collect()
         };
-        self.f.state.set_drawn(self.frames != Frames::None);
+        self.enter_frames();
         let joining = std::mem::take(&mut self.joining);
         let leaving = std::mem::take(&mut self.leaving);
         // The payload reads the state's own tables, so none changes yet.
@@ -279,6 +293,23 @@ impl Level {
         outcome
     }
 
+    /// Hold the level, or publish one that was held, as [`Self::frames`] says.
+    fn enter_frames(&mut self) {
+        let state = &mut self.f.state;
+        match self.frames {
+            Frames::Compose | Frames::Refused => {
+                if state.compose_pace.is_held() {
+                    state.enter_play();
+                }
+            }
+            Frames::None => state.hold_compose(),
+            Frames::Held(_) => {
+                state.hold_compose();
+                state.frame_held();
+            }
+        }
+    }
+
     fn is_mandatory(&self, cluster: u32) -> bool {
         self.mandatory.contains(&cluster)
     }
@@ -286,28 +317,24 @@ impl Level {
     /// Compose what changed under [`Self::mask`], as play does, and finish it
     /// on the GPU.
     pub(super) fn compose(&mut self) {
-        let refused: &[_] = match self.frames {
-            Frames::Compose => &[],
-            Frames::Refused => &[ComposePass::Indirect],
+        let drawn = FrameRows::Drawn {
+            gated: true,
+            whole: false,
+        };
+        let (rows, refused): (_, &[_]) = match self.frames {
+            Frames::Compose => (drawn, &[]),
+            Frames::Refused => (drawn, &[ComposePass::Indirect]),
             Frames::None => return,
+            Frames::Held(row_passes) => (FrameRows::Held { row_passes }, &[]),
         };
         self.f.state.fail_compose_passes(refused);
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        let passes = self.f.record_compose(
-            &self.device,
-            &self.queue,
-            &mut encoder,
-            self.mask,
-            true,
-            false,
-        );
+        let light = FrameLight::overridden(self.mask, self.f.state.direct_compose_required);
+        let passes =
+            self.f
+                .record_lit_compose(&self.device, &self.queue, &mut encoder, &light, rows);
         let composed = passes.iter().all(Result::is_ok);
         assert!(composed || self.frames == Frames::Refused, "{passes:?}");
-        let references = self.f.sh.depth_tiles.references();
-        self.f
-            .state
-            .finish_first_compose(&self.queue, references, composed)
-            .expect("the frame's words");
         self.queue.submit([encoder.finish()]);
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
@@ -435,8 +462,13 @@ impl Level {
 /// Six one-brick clusters, every sparse family baked, over a layer each; the
 /// last two resident, at the pool's far end.
 pub(super) fn tail_resident(device: &GpuDevice, raw: &wgpu::Queue) -> Level {
+    tail_resident_on(&FixtureGpu::new(device), raw)
+}
+
+/// [`tail_resident`], on passes compiled once for several levels.
+pub(super) fn tail_resident_on(gpu: &FixtureGpu, raw: &wgpu::Queue) -> Level {
     let map = SyntheticMap::new([24, 4, 4], [1, 1, 1]).with_entries_per_row(3);
-    let mut level = Level::new(device, raw, map, brick_layers(6), true);
+    let mut level = Level::on(gpu, raw, map, brick_layers(6), true);
     level.settle(&[0, 1, 2, 3, 4, 5], &[4, 5]);
     level
 }

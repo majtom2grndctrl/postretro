@@ -4,14 +4,19 @@
 
 use super::*;
 use glam::Quat;
-use postretro_entities::Transform;
+use postretro_entities::components::brain::BrainComponent;
 use postretro_entities::components::health::HealthComponent;
+use postretro_entities::{
+    HealthDescriptor, LifeStatesDescriptor, NpcBody, NpcLifeStateProfile, Transform,
+};
 use postretro_foundation::{
     AirParams, CapsuleParams, FallParams, GroundParams, LifeStateProfile, PlayerMovementComponent,
     PlayerMovementDescriptor, SlopeParams, SpeedParams, enter_life_state,
 };
 use postretro_level_format::environment_volumes::EnvironmentPlane;
 use postretro_level_format::seams::SeamMode;
+
+use crate::scripting::builtins::data_archetype_test_fixtures::behavior_enemy_descriptor;
 
 const RADIUS: f32 = 0.4;
 const HALF_HEIGHT: f32 = 0.8;
@@ -93,7 +98,7 @@ fn record(name: &str, activation: SeamActivation, brushes: Vec<EnvironmentBrush>
         brushes,
         landmark_origin: [0.0; 3],
         landmark_yaw: 0.0,
-        on_arrive: String::new(),
+        reactions: Default::default(),
     }
 }
 
@@ -131,7 +136,7 @@ fn rig(activation: SeamActivation, armed: bool) -> Rig {
                 source_entity: 1,
                 name: "door".into(),
                 armed,
-                on_arrive: String::new(),
+                reactions: Default::default(),
             },
         )
         .unwrap();
@@ -189,7 +194,7 @@ fn tick(rig: &mut Rig, pawns: &[EntityId], use_by: &[EntityId]) -> (bool, Vec<En
     let occupied = rig
         .stage
         .run_tick(&rig.registry, &players, &capabilities, &use_pressed);
-    let fired = !rig.stage.take_activations().is_empty();
+    let fired = !rig.stage.take_activations(SeamMode::Classic).is_empty();
     let counted = occupied
         .into_iter()
         .find(|(volume, _)| *volume == rig.seam)
@@ -415,6 +420,20 @@ fn seam_zero_health_undeclared_pawn_cannot_activate_and_a_declared_one_follows_i
         move_to(&mut rig.registry, downed, IN_HALL);
         assert_eq!(tick(rig, &[downed], &[]).0, touch);
     }
+
+    for use_enabled in [false, true] {
+        let mut declared = rig(SeamActivation::Use, true);
+        let rig = &mut declared;
+        let downed = spawn_player(&mut rig.registry, IN_HALL);
+        let mut movement = movement();
+        let profile = LifeStateProfile {
+            use_enabled,
+            ..LifeStateProfile::default()
+        };
+        enter_life_state(&mut movement, 0, &profile, 0);
+        rig.registry.set_component(downed, movement).unwrap();
+        assert_eq!(tick(rig, &[downed], &[downed]).0, use_enabled);
+    }
 }
 
 #[test]
@@ -451,7 +470,9 @@ fn seam_in_a_backdrop_never_activates() {
     run(&mut stage, &registry);
     move_to(&mut registry, pawn, IN_HALL);
     run(&mut stage, &registry);
-    assert!(stage.take_activations().is_empty());
+    for mode in [SeamMode::Classic, SeamMode::Seamless] {
+        assert!(stage.take_activations(mode).is_empty());
+    }
 }
 
 #[test]
@@ -486,6 +507,143 @@ fn seam_activations_record_each_seam_once_in_activation_order() {
     run(&registry);
     move_to(&mut registry, a, Vec3::splat(1.0));
     run(&registry);
-    assert_eq!(stage.take_activations(), vec![1, 0]);
-    assert!(stage.take_activations().is_empty());
+    // Someone comes into the second again before anything takes them.
+    for position in [OUTSIDE, Vec3::new(11.0, 1.0, 1.0)] {
+        move_to(&mut registry, b, position);
+        run(&registry);
+    }
+    assert_eq!(stage.take_activations(SeamMode::Classic), vec![1, 0]);
+    assert!(stage.take_activations(SeamMode::Classic).is_empty());
+}
+
+#[test]
+fn each_mode_of_seam_has_its_own_activations_to_take() {
+    let beside = |name: &str, mode: SeamMode| SeamRecord {
+        mode,
+        ..record(
+            name,
+            SeamActivation::Touch,
+            vec![box_brush(Vec3::ZERO, Vec3::splat(2.0))],
+        )
+    };
+    let section = SeamsSection {
+        seams: vec![
+            beside("swaps", SeamMode::Seamless),
+            beside("loads", SeamMode::Classic),
+            beside("swaps too", SeamMode::Seamless),
+        ],
+    };
+    let mut registry = EntityRegistry::new();
+    let mut stage = SeamStage::install(&section, false);
+    let players = players(&[spawn_player(&mut registry, Vec3::splat(1.0))]);
+    let capabilities = TriggerStageCapabilities::capture(&registry, &players);
+    stage.run_tick(&registry, &players, &capabilities, &HashMap::new());
+    assert_eq!(stage.take_activations(SeamMode::Seamless), vec![0, 2]);
+    assert_eq!(stage.take_activations(SeamMode::Seamless), vec![0; 0]);
+    assert_eq!(stage.take_activations(SeamMode::Classic), vec![1]);
+}
+
+/// Production change this catches: a seam that goes off, counts a player or
+/// keeps a left latch in a hold, and one that takes a player who came back
+/// meanwhile for one who stood there all along.
+#[test]
+fn seam_in_a_held_level_clears_latches_and_goes_off_for_those_who_came_back() {
+    for leaves in [true, false] {
+        let mut rig = rig(SeamActivation::Touch, true);
+        let pawn = spawn_player(&mut rig.registry, IN_HALL);
+        rig.stage.latch_spawned_in(&rig.registry, pawn);
+        rig.registry.hold_level();
+        assert_eq!(tick(&mut rig, &[pawn], &[]), (false, vec![]));
+        assert!(rig.stage.is_latched(pawn, 0));
+        if leaves {
+            move_to(&mut rig.registry, pawn, OUTSIDE);
+            assert_eq!(tick(&mut rig, &[pawn], &[]), (false, vec![]));
+            assert!(!rig.stage.is_latched(pawn, 0), "left it");
+            move_to(&mut rig.registry, pawn, IN_HALL);
+            assert_eq!(tick(&mut rig, &[pawn], &[]), (false, vec![]));
+        }
+
+        rig.registry.release_level_hold();
+        assert_eq!(tick(&mut rig, &[pawn], &[]), (leaves, vec![pawn]));
+        assert!(!tick(&mut rig, &[pawn], &[]).0, "once");
+    }
+}
+
+// One that lies down may get up. A corpse may not, once its death is settled.
+#[test]
+fn an_npc_holds_a_seam_alive_or_down_and_until_its_death_is_settled() {
+    let Rig {
+        mut registry,
+        stage,
+        ..
+    } = rig(SeamActivation::Touch, true);
+    let npc = registry.spawn(Transform {
+        position: IN_HALL,
+        ..Transform::default()
+    });
+    let graph = behavior_enemy_descriptor("sentry").behavior.unwrap();
+    let brain = BrainComponent::from_graph(&graph);
+    registry.set_component(npc, brain).unwrap();
+    let agent = AgentComponent::new(RADIUS, 1.8, 0.4, 4.0);
+    registry.set_component(npc, agent).unwrap();
+    let mut health = HealthComponent::from_descriptor(&HealthDescriptor {
+        max: 10.0,
+        ..Default::default()
+    });
+    registry.set_component(npc, health.clone()).unwrap();
+    let names = ["alive", "down", "dead"];
+    let bodies = [NpcBody::Living, NpcBody::Down, NpcBody::Corpse];
+    let profiles = names.iter().zip(bodies).map(|(&name, body)| {
+        let profile = NpcLifeStateProfile {
+            body,
+            ..Default::default()
+        };
+        (name.to_owned(), profile)
+    });
+    let states = LifeStatesDescriptor {
+        initial: "alive".into(),
+        states: Default::default(),
+        npc_states: profiles.collect::<BTreeMap<_, _>>().into(),
+        state_ids: (0..)
+            .zip(names)
+            .map(|(id, name)| (name.to_owned(), id))
+            .collect::<BTreeMap<_, _>>()
+            .into(),
+        rejoin: Default::default(),
+        table_revision: 0,
+    };
+    registry.bind_npc_life_states(npc, Some(&states), None);
+    assert!(stage.holds_an_npc(&registry, 0), "alive");
+    assert!(registry.enter_npc_life_state(npc, "down"));
+    health = registry
+        .get_component::<HealthComponent>(npc)
+        .unwrap()
+        .clone();
+    health.current = 0.0;
+    registry.set_component(npc, health.clone()).unwrap();
+    assert!(stage.holds_an_npc(&registry, 0), "down");
+    assert!(registry.enter_npc_life_state(npc, "dead"));
+    assert!(stage.holds_an_npc(&registry, 0), "its death is unsettled");
+    health = registry
+        .get_component::<HealthComponent>(npc)
+        .unwrap()
+        .clone();
+    health.death_handled = true;
+    registry.set_component(npc, health).unwrap();
+    assert!(!stage.holds_an_npc(&registry, 0), "a corpse");
+
+    // Its capsule counts, not its centre alone, and only against this seam.
+    assert!(registry.enter_npc_life_state(npc, "alive"));
+    for (position, holds) in [
+        (Vec3::new(-RADIUS / 2.0, 1.0, 1.0), true),
+        (Vec3::new(-RADIUS * 2.0, 1.0, 1.0), false),
+        (BESIDE_BEND, false),
+    ] {
+        let at = Transform {
+            position,
+            ..Transform::default()
+        };
+        registry.set_component(npc, at).unwrap();
+        assert_eq!(stage.holds_an_npc(&registry, 0), holds, "{position}");
+    }
 }

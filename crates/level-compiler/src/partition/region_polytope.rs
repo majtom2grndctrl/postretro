@@ -141,6 +141,16 @@ impl RegionPolytope {
         )
     }
 
+    /// The region with every facet moved `depth` inward; empty when it is
+    /// nowhere that thick.
+    pub(crate) fn inset(&self, depth: f64) -> Self {
+        self.half_spaces()
+            .into_iter()
+            .fold(self.clone(), |region, (normal, distance)| {
+                region.clip(normal, distance + depth).0
+            })
+    }
+
     pub(crate) fn all_vertices_behind(&self, normal: DVec3, distance: f64, tol: f64) -> bool {
         let mut saw_vertex = false;
         for vertex in self.vertices() {

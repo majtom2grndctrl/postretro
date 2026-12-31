@@ -2,29 +2,26 @@
 //! turned into asks, warnings and a release.
 //! See: context/lib/rendering_pipeline.md §4 (Seam windows, Fit guard)
 
-use std::sync::Arc;
-
 use postretro_level_format::lightmap_pool::PoolKind;
-use postretro_level_loader::LevelWorld;
 
 use super::SeamPools;
 use super::asks::{RendererPools, take_need_growth};
-use super::policy::{Eye, Facts, HeldLevel, Release, Viewer};
+use super::policy::{EntryWindow, Facts, HeldLevel, Release};
 use super::turns::Family;
 use crate::App;
 use crate::level_load::SeamLoad;
-use crate::local_eye::pawn_eye_position;
 use crate::render::{BesideRelease, GuardedPools, LevelSetId, LightmapPoolStepCause, Renderer};
+use crate::seam_transition::{EyeCells, PrefetchEnd, SeamTransition, Viewer};
 use crate::session::level_streaming::SessionStreaming;
 use crate::startup::level_loads::{ActivePhase, LevelLoads, SetBuild};
 
 impl App {
     /// Size the running level's pools for where its players' eyes are, let go
     /// of the level beside when it must, and let at most one waiting change
-    /// start. Once a Running frame, after its polls and before its streaming
-    /// drains. `camera_cell` holds the eye the frame draws from.
-    pub(crate) fn step_seam_pools(&mut self, camera_cell: u32) {
-        let eyes = self.player_eyes(camera_cell);
+    /// start. Once a Running frame, once [`EyeCells`] holds its eyes and before
+    /// its streaming drains.
+    pub(crate) fn step_seam_pools(&mut self) {
+        let falls_back = self.falls_back_with_the_held_load();
         let Some(renderer) = self.renderer.as_mut() else {
             return;
         };
@@ -32,13 +29,29 @@ impl App {
         let streaming = self.session.as_mut().map(|session| &mut session.streaming);
         self.seam_pools
             .follow_held(&self.level_loads, renderer, streaming);
-        if let Some(release) = self.seam_pools.release(&eyes, renderer) {
+        let release =
+            self.seam_pools
+                .release(&self.eye_cells, &self.seam_transition, falls_back, renderer);
+        if let Some(release) = release {
             self.release_for_window(release);
         }
         if let (Some(renderer), Some(session)) = (self.renderer.as_mut(), self.session.as_mut()) {
             let holds = self.level_loads.beside_active();
             self.seam_pools
-                .size_running(renderer, &mut session.streaming, holds);
+                .size_running(renderer, &mut session.streaming, &self.eye_cells, holds);
+        }
+        self.weigh_pool_changes();
+    }
+
+    /// The pools of a load behind a loading screen, once a Loading frame and
+    /// before it drains any streaming. One that ran beside a level until then may
+    /// wait for its first pools or for a growth: it gets them once the level that
+    /// left holds nothing, with nothing weighed any more.
+    pub(crate) fn step_loading_pools(&mut self) {
+        if let Some(renderer) = self.renderer.as_mut() {
+            let streaming = self.session.as_mut().map(|session| &mut session.streaming);
+            self.seam_pools
+                .follow_held(&self.level_loads, renderer, streaming);
         }
         self.weigh_pool_changes();
     }
@@ -50,7 +63,7 @@ impl App {
         let Some(renderer) = self.renderer.as_mut() else {
             return;
         };
-        let swap_queued = self.seam_pools.swap_queued();
+        let swap_queued = self.seam_transition.swap_queued();
         let Some(BesideRelease {
             growth,
             projected_bytes,
@@ -64,7 +77,8 @@ impl App {
             GuardedPools::First => "first",
         };
         let map = self.beside_map();
-        if self.cancel_beside_level_load() {
+        let warns = self.seam_transition.gives_way_to_a_need();
+        if self.end_prefetch(PrefetchEnd::NeedGrowth) && warns {
             log::warn!(
                 "[Streaming] the running level's {pools} pools need a growth that would hold \
                  {projected_bytes} bytes beside {map}, past the GPU memory target; the level \
@@ -73,26 +87,25 @@ impl App {
         }
     }
 
-    fn release_for_window(&mut self, release: Release) {
-        let map = self.beside_map();
-        let seam = self.level_loads.active().and_then(|active| {
-            let SetBuild::ThroughSeam(seam) = &active.set_build else {
-                return None;
-            };
-            Some(Arc::clone(seam))
-        });
-        if !self.cancel_beside_level_load() {
+    pub(crate) fn release_for_window(&mut self, release: Release) {
+        if release == Release::WindowEmpty {
+            self.end_prefetch(PrefetchEnd::WindowEmpty);
             return;
         }
-        match release {
-            Release::WindowEmpty => {
-                log::debug!("[Streaming] no player is near the seam {map} was held for");
-            }
-            Release::NoEntryWindow => log::warn!(
+        let map = self.beside_map();
+        let seam = self
+            .level_loads
+            .active()
+            .and_then(|active| match &active.set_build {
+                SetBuild::ThroughSeam(seam) => Some(seam.to_string()),
+                SetBuild::AtOnce | SetBuild::Parked => None,
+            });
+        if self.end_prefetch(PrefetchEnd::NoEntryWindow) {
+            log::warn!(
                 "[Loader] {map} has no window at seam `{}`, so it is not loaded beside the \
                  running level",
-                seam.as_deref().unwrap_or_default(),
-            ),
+                seam.unwrap_or_default(),
+            );
         }
     }
 
@@ -102,44 +115,6 @@ impl App {
             .map(|active| active.map_path.display().to_string())
             .unwrap_or_default()
     }
-
-    /// The local eye as drawn, and on a host each other seat's as its pawn
-    /// holds it.
-    fn player_eyes(&self, camera_cell: u32) -> Vec<Eye> {
-        let Some(level) = self.level.as_ref() else {
-            return Vec::new();
-        };
-        let mut eyes = vec![Eye {
-            viewer: Viewer::Local,
-            cell: open_cell(level, camera_cell),
-        }];
-        let Some(session) = self.session.as_ref() else {
-            return eyes;
-        };
-        let Some(seats) = session.seat_table.as_ref() else {
-            return eyes;
-        };
-        let registry = session.scripting.script_ctx.registry.borrow();
-        let local = registry.local_player_pawn();
-        eyes.extend(seats.seats().into_iter().filter_map(|seat| {
-            let pawn = registry.pawn_for_seat(seat)?;
-            if Some(pawn) == local {
-                return None;
-            }
-            let eye = pawn_eye_position(&registry, pawn, glam::Vec3::ZERO)?;
-            Some(Eye {
-                viewer: Viewer::Remote(seat),
-                cell: open_cell(level, level.locate_cell(eye) as u32),
-            })
-        }));
-        eyes
-    }
-}
-
-/// `cell`, unless it is one no player can stand in.
-fn open_cell(level: &LevelWorld, cell: u32) -> Option<u32> {
-    let located = level.cells.get(cell as usize)?;
-    (!located.is_solid && !located.is_exterior).then_some(cell)
 }
 
 impl SeamPools {
@@ -163,6 +138,12 @@ impl SeamPools {
             ActivePhase::Queued => return,
             ActivePhase::Staged(stages) => stages,
             ActivePhase::Ready(ready) => {
+                // Both may come between two frames.
+                held.set = ready.bundle.set;
+                if let (EntryWindow::Unread, Some(load)) = (held.entry_window(), &ready.bundle.seam)
+                {
+                    held.note_load(load);
+                }
                 if let (false, Some(set), Some(streaming)) =
                     (held.quiet, ready.bundle.set, streaming)
                 {
@@ -198,7 +179,13 @@ impl SeamPools {
     }
 
     /// The policy's step: the size wanted is kept for [`Self::size_running`].
-    fn release(&mut self, eyes: &[Eye], renderer: &mut Renderer) -> Option<Release> {
+    fn release(
+        &mut self,
+        eyes: &EyeCells,
+        transition: &SeamTransition,
+        falls_back: bool,
+        renderer: &mut Renderer,
+    ) -> Option<Release> {
         let running = self.running.as_mut()?;
         let grown = running.turns.below_whole_map_only(
             take_need_growth(renderer, running.set),
@@ -210,9 +197,10 @@ impl SeamPools {
                 exit: &held.exit,
                 entry: held.entry_window(),
             }),
+            superseded: transition.supersedes_next(),
             grown,
-            wait_open: self.crossing.wait_open,
-            swap_queued: self.crossing.swap_queued,
+            wait_open: transition.wait_open() || falls_back,
+            swap_queued: transition.swap_queued(),
         });
         running.want = decision.want;
         decision.release
@@ -222,12 +210,13 @@ impl SeamPools {
         &mut self,
         renderer: &mut Renderer,
         streaming: &mut SessionStreaming,
+        eyes: &EyeCells,
         holds: bool,
     ) {
         let Some(running) = self.running.as_mut() else {
             return;
         };
-        let local = running.policy.local_cell();
+        let local = eyes.of(Viewer::Local);
         let moved = std::mem::replace(&mut running.local, local) != local;
         // A level that left still holds bytes until the guard is idle, and so
         // does a lightmap pool just replaced, though its ask is over. Alone,

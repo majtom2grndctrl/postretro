@@ -55,6 +55,7 @@ fn report(args: &Args) -> anyhow::Result<Value> {
         &map_data.brush_volumes,
         &see_through,
         &surface_classes.light_blocking_movers(&map_data.kinematic_movers),
+        &map_data.seams,
         pitch_m,
     )?;
     let from: Vec<DVec3> = args

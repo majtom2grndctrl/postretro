@@ -391,10 +391,7 @@ mod tests {
             tick(&mut door);
         }
         assert_eq!(door.segment_index, 0);
-        assert!(
-            door.completed,
-            "the auto-close target completes at waypoint 0"
-        );
+        assert!(!door.started, "the auto-close target ends its run at home");
         assert_eq!(
             fraction(&door),
             0.0,

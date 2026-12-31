@@ -1830,6 +1830,7 @@ mod tests {
                 remote_network_ids: &HashMap::new(),
                 local_pawn_owns_direction: false,
                 riders: crate::sim::RiderFeet::Skip,
+                plants_feet: &|_| true,
             },
         );
         let mesh = reg.get_component::<MeshComponent>(id).unwrap();

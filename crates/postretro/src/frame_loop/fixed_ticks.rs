@@ -6,11 +6,13 @@ use std::collections::HashMap;
 
 use glam::Vec3;
 use postretro_entities::{EntityId, ScriptCtx};
+use postretro_sim::sim::hold::HeldTick;
 use postretro_sim::trigger_bindings::TriggerResidualHandle;
 use postretro_sim::trigger_system::PlayerId;
 use postretro_stage_timing::StageFrame;
 
 use super::event_moments::{EventCounts, EventMoments};
+use super::held_steps::HostStep;
 use super::{FrameTimes, client_tick, host_tick};
 use crate::input::{Action, ActionSnapshot, ButtonState, TickSnapshots};
 use crate::sim_intents::SimIntents;
@@ -38,6 +40,8 @@ pub(super) struct TickOutcome {
     pub(super) trigger_residuals: Vec<(TriggerResidualHandle, EntityId, PlayerId, Vec<PlayerId>)>,
     pub(super) teleport_residuals: Vec<postretro_sim::teleporter_system::TeleportResidual>,
     pub(super) seam_residuals: Vec<postretro_sim::seam_system::SeamArriveResidual>,
+    /// What the seams' doors told, asked once after the frame's last tick.
+    pub(super) seam_door_events: Vec<postretro_sim::seam_system::SeamDoorEvent>,
     pub(super) player_event_residuals: Vec<postretro_sim::player_events::PlayerEventResidual>,
     pub(super) repointed_pawns: Vec<EntityId>,
     /// Death-event names accumulate here and join the sequence-aware
@@ -114,7 +118,9 @@ pub(super) fn run(
     // Unconditional so it runs even on zero-tick / no-gameplay-snapshot frames —
     // serialization never ingests a delayed pose. A no-op off the host path.
     app.host_restore_client_pawn_authoritative_poses();
-    if let Some(session) = app.session.as_ref() {
+    if let Some(session) = app.session.as_ref()
+        && HeldTick::of(&script_ctx.registry.borrow()).runs(HostStep::NpcLifeStates)
+    {
         session.scripting.dispatch_npc_life_state_entries();
     }
 
@@ -147,6 +153,8 @@ pub(super) fn run(
                 host_tick::run(app, script_ctx, tick, &sim_cpu, times, &mut outcome);
             }
             outcome.end_tick(script_ctx);
+            #[cfg(feature = "dev-tools")]
+            app.play_input_tick_ran(&script_ctx.registry.borrow());
         }
     }
     app.frame_timing.leave_ticks();
@@ -205,7 +213,7 @@ fn held_intents(app: &mut App, snapshot: &ActionSnapshot) -> SimIntents {
 
 /// Builds one tick's command from its snapshot, claims its input tick
 /// and stages its weapon activation.
-fn build_tick_command(
+pub(super) fn build_tick_command(
     app: &mut App,
     script_ctx: &ScriptCtx,
     snapshot: &ActionSnapshot,
@@ -289,6 +297,8 @@ fn build_tick_command(
         );
         app.mover_yaw_carry_ground = local_player_ground(&registry);
     }
+    #[cfg(feature = "dev-tools")]
+    let scripted = app.play_input_next_tick(&script_ctx.registry.borrow());
     let select_slot = if tick_index == 0 {
         let (occupied, active_slot) = {
             let registry = script_ctx.registry.borrow();
@@ -340,6 +350,23 @@ fn build_tick_command(
         .activation;
     capture.set_active(active_token);
     let input_tick = input_tick.unwrap_or_else(|| capture.next_local_tick());
+    #[cfg(feature = "dev-tools")]
+    if let Some(scripted) = scripted {
+        let look = (app.camera.pitch, app.camera.yaw);
+        let command = scripted.sim_command(look, input_tick, capture);
+        if command.use_pressed
+            && let Some(pawn) = followed_player_pawn(&script_ctx.registry.borrow())
+        {
+            trigger_use_edges.insert(trigger_system::PlayerId::Local(pawn), true);
+        }
+        return TickCommand {
+            index: tick_index,
+            command,
+            has_player_pawn,
+            trigger_use_edges,
+            touch_drop_edges,
+        };
+    }
     command.input_tick = input_tick;
     // A suspension cancel latched on a zero-tick frame rides this
     // command: a cancel never takes a client tick of its own, so host

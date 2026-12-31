@@ -253,6 +253,7 @@ fn run_fused_labeled(
         prepared,
         None,
         None,
+        None,
     )
     .expect("fused fixture bake must succeed")
 }
@@ -892,6 +893,7 @@ fn multi_block_fused_outputs(workers: usize, uncompressed: bool) -> (Vec<u8>, Ve
                 prepared,
                 None,
                 None,
+                None,
             )
             .expect("multi-block fused bake must succeed");
             (
@@ -1298,6 +1300,7 @@ fn too_many_static_spec_lights_fail_before_any_lightmap_work() {
         &primitives,
         &config,
         prepared,
+        None,
         None,
         None,
     ) {

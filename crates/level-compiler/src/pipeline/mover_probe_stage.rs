@@ -241,6 +241,10 @@ impl DirectHalf {
         Ok(())
     }
 
+    pub(super) fn bake(&self) -> &MoverDirectBake {
+        &self.bake
+    }
+
     /// Per mover, the lights the bake gates only at a mid pose.
     pub(super) fn mid_pose_only(&self) -> &MidPoseOnlyLights {
         &self.mid_pose_only

@@ -129,9 +129,11 @@ impl PlayerEventTable {
                 .filter(|reaction| reaction.name == *address)
                 .collect();
             if matched.is_empty() {
-                log::warn!(
-                    "[Scripting] player event {source}: fire address `{address}` matches no active reaction; skipped"
-                );
+                if !data_registry.awaits_level_set {
+                    log::warn!(
+                        "[Scripting] player event {source}: fire address `{address}` matches no active reaction; skipped"
+                    );
+                }
                 continue;
             }
             // One breaking reaction costs the whole address: this source has

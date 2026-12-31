@@ -7,7 +7,7 @@ use super::MapEntity;
 use postretro_entities::components::projectile_trap::{
     DEFAULT_TRAP_INTERVAL_MS, ProjectileTrapComponent,
 };
-use postretro_entities::registry::{EntityId, EntityRegistry, Transform};
+use postretro_entities::registry::{EntityId, EntityRegistry, ReservedSlot, Transform};
 
 /// FGD `classname` this handler binds to.
 pub const CLASSNAME: &str = "projectile_trap";
@@ -51,19 +51,13 @@ fn timing_from_entity(entity: &MapEntity) -> Result<(f64, f64, bool), String> {
 
 /// Spawn the trap at its origin. Its rotation is the view frame (forward `-Z`
 /// along the map arrow): a trap has no model, and it fires along that axis.
-pub fn handle(entity: &MapEntity, registry: &mut EntityRegistry) -> Option<EntityId> {
+pub fn handle(entity: &MapEntity, registry: &mut EntityRegistry, slot: ReservedSlot) -> EntityId {
     let transform = Transform {
         position: entity.origin,
         rotation: entity.rotation_quat(),
         scale: Vec3::ONE,
     };
-    let id = registry.try_spawn(transform, &entity.tags).or_else(|| {
-        log::warn!(
-            "[Loader] {}: entity registry exhausted; dropping projectile_trap",
-            entity.diagnostic_origin()
-        );
-        None
-    })?;
+    let id = registry.spawn_reserved(slot, transform, &entity.tags);
     let weapon = entity
         .key_values
         .get("weapon")
@@ -85,7 +79,7 @@ pub fn handle(entity: &MapEntity, registry: &mut EntityRegistry) -> Option<Entit
         }
     };
     let _ = registry.set_component(id, component);
-    Some(id)
+    id
 }
 
 #[cfg(test)]
@@ -93,6 +87,10 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
+
+    fn handle(entity: &MapEntity, registry: &mut EntityRegistry) -> Option<EntityId> {
+        super::super::handle_in_next_slot(super::handle, entity, registry)
+    }
 
     fn entity_with_kvps(pairs: &[(&str, &str)]) -> MapEntity {
         MapEntity {

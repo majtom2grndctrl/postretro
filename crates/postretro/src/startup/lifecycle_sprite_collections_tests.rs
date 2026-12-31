@@ -68,7 +68,7 @@ fn a_suppressed_placements_emitter_is_loaded_before_its_display_copy_emits() {
             layers: [layer].into(),
         }]));
         let mut collector = ParticleRenderCollector::new();
-        for sprite in level_sprites(&data) {
+        for sprite in level_sprites(&data.particles, &data.entities) {
             collector.register_sprite(&sprite.collection_id);
         }
 
@@ -107,7 +107,7 @@ fn a_level_loads_every_registered_effects_sprites_once_each() {
     let mut data = DataRegistry::new();
     data.replace_particles(effects(&["Gore/Drop", "smoke", "gore/drop"]));
 
-    let sprites = level_sprites(&data);
+    let sprites = level_sprites(&data.particles, &data.entities);
     let mut expected = vec!["gore/drop", "smoke"];
     let engine = postretro_foundation::engine_particles()
         .iter()
@@ -265,7 +265,7 @@ fn install_loads_an_effects_sprites_from_their_baked_files_and_leaves_missing_on
     let mut data = DataRegistry::new();
     data.replace_particles(effects(&["Gore/Drop", "unbaked", "absent"]));
 
-    let sprites = level_sprites(&data);
+    let sprites = level_sprites(&data.particles, &data.entities);
     let mut collector = ParticleRenderCollector::new();
     let sources = SpriteSources {
         texture_roots: &roots,

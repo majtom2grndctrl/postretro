@@ -1100,9 +1100,7 @@ fn a_complete_remote_npc_equipment_update_binds_its_mounts_without_the_registry_
     npc.movement = None;
     npc.inventory = None;
     npc.behavior = behavior_enemy_descriptor("grunt").behavior;
-    npc.behavior
-        .as_mut()
-        .unwrap()
+    Arc::make_mut(npc.behavior.as_mut().unwrap())
         .attacks
         .get_mut("claw")
         .unwrap()

@@ -123,6 +123,11 @@ impl Rig {
         steps: Vec<SequenceStep>,
     ) {
         let _origin = self.scheduler.begin_origin(source, player, false);
+        self.present(origin, steps);
+    }
+
+    /// Drain one residual that is no one player's, as a seam's door events are.
+    fn present(&self, origin: FireOrigin, steps: Vec<SequenceStep>) {
         let previous = self
             .ctx
             .system_commands
@@ -353,6 +358,31 @@ fn s24_trigger_tail_after_its_activator_leaves_still_sounds_everywhere() {
             ("playSound", Recipients::Everyone),
         ]
     );
+}
+
+// A seam's door event is told to everyone in the seam: one who leaves during
+// the wait takes the flash from nobody else.
+#[test]
+fn a_door_events_tail_still_reaches_the_others_once_one_player_has_left() {
+    let mut rig = Rig::new();
+    rig.present(
+        FireOrigin::HostOnly(FireSubject::Seam {
+            players: vec![Some(Seat(1)), Some(Seat(0))],
+            seam: EntityId::from_raw(92),
+        }),
+        vec![wait(300.0), flash(), sound("y")],
+    );
+    rig.disconnect_client();
+    let routes = routes(&rig.land());
+    let [
+        ("flashScreen", Recipients::Seats(seats)),
+        ("playSound", sound),
+    ] = routes.as_slice()
+    else {
+        panic!("unexpected routes: {routes:?}");
+    };
+    assert!(seats.contains(&Seat(0)), "the host's player: {seats:?}");
+    assert_eq!(*sound, Recipients::Everyone);
 }
 
 // AC 8, trigger half: `audience: "everyone"` names no subject, so a flash

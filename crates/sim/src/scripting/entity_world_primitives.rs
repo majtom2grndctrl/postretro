@@ -1,7 +1,7 @@
 // Entity/world scripting primitive handlers and registration.
 // See: context/lib/scripting.md
 
-use postretro_entities::{EntityId, ScriptCtx, ScriptError};
+use postretro_entities::{EntityId, RegistryError, ScriptCtx, ScriptError};
 use postretro_scripting_core::primitive_adapters::NullableString;
 use postretro_scripting_core::primitives_registry::{ContextScope, PrimitiveRegistry};
 
@@ -33,7 +33,8 @@ pub(crate) fn register_entity_primitives(registry: &mut PrimitiveRegistry, ctx: 
 }
 
 pub(crate) fn entity_exists(ctx: &ScriptCtx, id: EntityId) -> Result<bool, ScriptError> {
-    Ok(ctx.registry.borrow().exists(id))
+    let reg = ctx.registry.borrow();
+    Ok(reg.exists(id) && !reg.is_hidden_from_scripts(id))
 }
 
 pub(crate) fn get_entity_property(
@@ -42,6 +43,9 @@ pub(crate) fn get_entity_property(
     key: &str,
 ) -> Result<Option<String>, ScriptError> {
     let reg = ctx.registry.borrow();
+    if reg.is_hidden_from_scripts(id) {
+        return Err(RegistryError::GenerationMismatch(id).into());
+    }
     Ok(reg.get_map_kvp(id, key)?)
 }
 
@@ -1654,7 +1658,7 @@ mod tests {
                 source_entity: 20 + u32::from(index),
                 name: format!("seam{index}"),
                 armed: true,
-                on_arrive: String::new(),
+                reactions: Default::default(),
             },
         )
         .unwrap();
@@ -1663,7 +1667,7 @@ mod tests {
 
     // `getMapEntities("seam", { tag })` resolves to the entities carrying a
     // seam component, tagged from their map tags, in map order; each verb
-    // bakes the seam's id into a step and `on("arrive")` builds its binding.
+    // bakes the seam's id into a step and `on` builds a binding for each event.
     // TS and Luau agree.
     #[test]
     fn seam_members_query_by_tag_and_build_their_steps_in_both_runtimes() {
@@ -1689,7 +1693,8 @@ mod tests {
                       all: getMapEntities("seam").length,
                       arm: airlock[0].arm(),
                       disarm: airlock[1].disarm(),
-                      on: airlock[0].on("arrive", ["airlock.sealed"]),
+                      on: ["arrive", "waiting", "ready", "cancelled"]
+                        .map((event) => airlock[0].on(event, ["airlock.sealed"])),
                     })
                     "#,
                 )
@@ -1708,12 +1713,16 @@ mod tests {
                 for i, s in ipairs(airlock) do
                   members[i] = { id = s.id, position = s.position, tags = s.tags }
                 end
+                local on = {}
+                for i, event in ipairs({ "arrive", "waiting", "ready", "cancelled" }) do
+                  on[i] = airlock[1]:on(event, { "airlock.sealed" })
+                end
                 return {
                   members = members,
                   all = #getMapEntities("seam"),
                   arm = airlock[1]:arm(),
                   disarm = airlock[2]:disarm(),
-                  on = airlock[1]:on("arrive", { "airlock.sealed" }),
+                  on = on,
                   bridgeHidden = wrapSeamEntity == nil,
                 }
                 "#,
@@ -1726,6 +1735,8 @@ mod tests {
 
         assert_eq!(ts, luau, "TS and Luau seam members diverged");
         let (a, b) = (first.to_raw(), second.to_raw());
+        let on = ["arrive", "waiting", "ready", "cancelled"]
+            .map(|event| json!({ "seam": a, "event": event, "fire": ["airlock.sealed"] }));
         assert_eq!(
             ts,
             json!({
@@ -1736,7 +1747,7 @@ mod tests {
                 "all": 3,
                 "arm": [{ "id": a, "primitive": "armSeam", "args": {} }],
                 "disarm": [{ "id": b, "primitive": "disarmSeam", "args": {} }],
-                "on": { "seam": a, "event": "arrive", "fire": ["airlock.sealed"] },
+                "on": on,
             })
         );
     }

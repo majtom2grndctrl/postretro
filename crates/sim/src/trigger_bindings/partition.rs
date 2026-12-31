@@ -101,15 +101,17 @@ pub(crate) fn partition_direct_reaction(
         }
         ReactionDescriptor::Primitive(primitive) => {
             if classify(&primitive.primitive) == PrimitiveClass::Consequential {
-                if let Some(command) = bind_primitive(primitive, site, slot_table, script_ctx) {
-                    commands.push(command);
-                }
+                let command = bind_primitive(primitive, site, slot_table, script_ctx);
                 if let Some(on_complete) = &primitive.on_complete {
                     warn_for_deferred_event(&reaction.name, on_complete, data_registry);
-                    steps.push(PrepartitionedReactionStep::DeferredEvent(
-                        on_complete.clone(),
-                    ));
+                    let event = on_complete.clone();
+                    let target = command.as_ref().and_then(BoundTriggerCommand::may_wait_for);
+                    steps.push(match target {
+                        Some(target) => PrepartitionedReactionStep::OnComplete { event, target },
+                        None => PrepartitionedReactionStep::DeferredEvent(event),
+                    });
                 }
+                commands.extend(command);
             } else {
                 if primitive.target.is_some() {
                     log::warn!(
@@ -207,6 +209,9 @@ pub(crate) fn partition_direct_reaction(
 /// on this trigger's fire — one drain later than the in-tick steps.
 fn warn_for_deferred_event(root_event: &str, deferred_event: &str, data_registry: &DataRegistry) {
     if !event_exists(deferred_event, data_registry) {
+        if data_registry.awaits_level_set {
+            return;
+        }
         log::warn!(
             "[Trigger] event `{root_event}` references missing onComplete event `{deferred_event}`; it will be skipped at app dispatch"
         );
@@ -230,6 +235,9 @@ fn warn_for_progress_target(
 ) {
     let fire = &progress.fire;
     if !event_exists(fire, data_registry) {
+        if data_registry.awaits_level_set {
+            return;
+        }
         log::warn!(
             "[Trigger] event `{root_event}` references missing Progress event `{fire}`; it will be skipped when the kill threshold is reached"
         );

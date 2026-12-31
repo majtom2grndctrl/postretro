@@ -27,12 +27,12 @@ const SAVES: Option<SavesManifest> = Some(SavesManifest {
     run_slots: 2,
 });
 
-const INSIDE: Vec3 = Vec3::new(21.0, 1.2, 1.0);
+pub(super) const INSIDE: Vec3 = Vec3::new(21.0, 1.2, 1.0);
 const OUTSIDE: Vec3 = Vec3::new(-10.0, 1.2, -10.0);
 
 /// The pose the host saves crossing at `INSIDE` with the camera at yaw 0.4,
 /// pitch -0.2, through the source landmark at yaw 0.
-fn saved_pose() -> SeamPoseRecord {
+pub(super) fn saved_pose() -> SeamPoseRecord {
     SeamPoseRecord {
         offset: (INSIDE - SOURCE_LANDMARK).to_array(),
         view_yaw: 0.4,
@@ -72,7 +72,7 @@ fn verb(command: &str, index: usize, name: &str) -> SystemReactionCommand {
     }
 }
 
-fn checkpoint(app: &mut App, name: &str) {
+pub(super) fn checkpoint(app: &mut App, name: &str) {
     app.handle_save_verb(verb("checkpoint", 0, name));
 }
 
@@ -126,12 +126,12 @@ fn keyed_points(keys: &[Option<&str>]) -> Vec<MapEntity> {
     points
 }
 
-fn destination_world(points: &[MapEntity]) -> postretro_level_loader::LevelWorld {
+pub(super) fn destination_world(points: &[MapEntity]) -> postretro_level_loader::LevelWorld {
     seam_world(vec![destination_door()], points)
 }
 
 /// A run of Vex's started at the source and revealed there.
-fn run_in_source(dir: &Path) -> App {
+pub(super) fn run_in_source(dir: &Path) -> App {
     let mut app = frontend(dir);
     app.handle_save_verb(verb("newRun", 0, SOURCE));
     drain_and_install(&mut app, source_world());
@@ -153,11 +153,11 @@ fn run_file(dir: &Path) -> Option<LedgerDocument> {
     read_document(&SaveDir::new(dir, MOD_ID).run_path(0)).unwrap()
 }
 
-fn run_level(dir: &Path) -> LevelRecord {
+pub(super) fn run_level(dir: &Path) -> LevelRecord {
     run_file(dir).unwrap().level.unwrap()
 }
 
-fn seam_level(pose: Option<SeamPoseRecord>) -> LevelRecord {
+pub(super) fn seam_level(pose: Option<SeamPoseRecord>) -> LevelRecord {
     LevelRecord {
         catalog_id: DESTINATION.into(),
         checkpoint: Some(DOOR.into()),
@@ -410,6 +410,71 @@ fn seam_spawn_set_serves_until_a_later_checkpoint_or_level_start() {
     drain_and_install(&mut app, destination_world(&points));
     assert_eq!(active_keys(&app), [None]);
     assert_eq!(app.session.as_ref().unwrap().saves.spawn_checkpoint(), None);
+}
+
+// P89 and P61: a swap's settle, its host's start and a respawn on any frame
+// after it all choose among the seam's own starts, whatever checkpoint was
+// active in the level left behind.
+#[test]
+fn a_swap_starts_and_respawns_players_at_the_seams_own_set() {
+    use super::lifecycle_swap_test_fixtures::{hold_beyond, pace};
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = run_in_source(dir.path());
+    checkpoint(&mut app, "c1");
+    let capture = LogCapture::start();
+    place(&app, local_pawn(&app), OUTSIDE, 0.0, Vec3::ZERO);
+    let points = keyed_points(&[Some("c1"), None, Some(DOOR), Some(DOOR)]);
+    hold_beyond(&mut app, destination_world(&points), &[0]);
+    let settled = app.bundle_presented_pose(app.held_level().unwrap());
+    pace(&mut app, |_| std::time::Duration::from_millis(5));
+
+    assert!(app.swap_through_seam(DOOR));
+    assert_host_on_start(&app, &points, 2, "the swap frame");
+    assert!(!app.presented_pose().differs_from(settled));
+    let respawns = |app: &App| {
+        let ctx = script_ctx(app);
+        let placements = ctx.respawn_placements.borrow();
+        let order = placements.map_order.iter();
+        order
+            .map(|placement| placement.foot_anchor)
+            .collect::<Vec<_>>()
+    };
+    while app.swap_under_way().is_some() {
+        assert_eq!(active_keys(&app), [Some(DOOR.into()), Some(DOOR.into())]);
+        assert_eq!(respawns(&app), [points[2].origin, points[3].origin]);
+        app.change_levels();
+    }
+    assert_eq!(respawns(&app), [points[2].origin, points[3].origin]);
+    assert!(
+        app.session
+            .as_ref()
+            .unwrap()
+            .saves
+            .spawn_checkpoint_is_seam()
+    );
+    capture.assert_not_logged(log::Level::Warn, "settled toward");
+    capture.assert_not_logged(log::Level::Warn, "names no player_spawn");
+}
+
+#[test]
+fn a_crossing_that_goes_on_with_the_load_ahead_of_it_saves_its_pose() {
+    use crate::startup::level_loads::SetBuild;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = run_in_source(dir.path());
+    let host = local_pawn(&app);
+    place(&app, host, INSIDE, 0.0, Vec3::ZERO);
+    (app.camera.yaw, app.camera.pitch) = (0.4, -0.2);
+    assert!(app.begin_level_load_beside(load_entry(DESTINATION), SetBuild::AtOnce));
+    let held = app.level_loads.active().map(|load| load.generation);
+    app.enqueue_level_request(LevelRequest::Seam {
+        catalog_id: DESTINATION.into(),
+        seam: DOOR.into(),
+        held,
+    });
+    app.drain_level_requests();
+    let load = app.level_loads.active().expect("it goes on");
+    assert_eq!(Some(load.generation), held);
+    assert_eq!(run_level(dir.path()), seam_level(Some(saved_pose())));
 }
 
 // P25: a crossing outside a run, and one whose store cannot save, still makes

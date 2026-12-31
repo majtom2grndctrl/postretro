@@ -10,7 +10,7 @@ use glam::Vec3;
 use super::MapEntity;
 use super::data_archetype::keep_corpse_on_spawn;
 use postretro_entities::components::spawner::SpawnerComponent;
-use postretro_entities::registry::{EntityId, EntityRegistry, Transform};
+use postretro_entities::registry::{EntityId, EntityRegistry, ReservedSlot, Transform};
 
 /// FGD `classname` this handler binds to.
 pub const CLASSNAME: &str = "entity_spawner";
@@ -80,9 +80,9 @@ fn spawned_tags_from_entity(entity: &MapEntity) -> Vec<String> {
 }
 
 /// Spawn an inert, unresolved spawner configuration. Its own tags are attached
-/// at `try_spawn` and never pass to its spawns; `spawned_tags` labels those.
+/// at spawn and never pass to its spawns; `spawned_tags` labels those.
 /// The common dispatch layer writes the raw KVP table.
-pub fn handle(entity: &MapEntity, registry: &mut EntityRegistry) -> Option<EntityId> {
+pub fn handle(entity: &MapEntity, registry: &mut EntityRegistry, slot: ReservedSlot) -> EntityId {
     let transform = Transform {
         position: entity.origin,
         // The spawner's rotation is the one its `+Z`-front enemies spawn with,
@@ -90,13 +90,7 @@ pub fn handle(entity: &MapEntity, registry: &mut EntityRegistry) -> Option<Entit
         rotation: entity.model_rotation_quat(),
         scale: Vec3::ONE,
     };
-    let id = registry.try_spawn(transform, &entity.tags).or_else(|| {
-        log::warn!(
-            "[Loader] {}: entity registry exhausted; dropping entity_spawner",
-            entity.diagnostic_origin()
-        );
-        None
-    })?;
+    let id = registry.spawn_reserved(slot, transform, &entity.tags);
     let _ = registry.set_component(
         id,
         SpawnerComponent {
@@ -107,7 +101,7 @@ pub fn handle(entity: &MapEntity, registry: &mut EntityRegistry) -> Option<Entit
             resolved: false,
         },
     );
-    Some(id)
+    id
 }
 
 #[cfg(test)]
@@ -115,6 +109,10 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
+
+    fn handle(entity: &MapEntity, registry: &mut EntityRegistry) -> Option<EntityId> {
+        super::super::handle_in_next_slot(super::handle, entity, registry)
+    }
 
     fn entity_with_kvps(pairs: &[(&str, &str)]) -> MapEntity {
         let key_values = pairs

@@ -14,6 +14,7 @@ mod manifold;
 pub mod occluder_classify;
 pub mod occluder_cluster;
 pub(crate) mod region_polytope;
+pub mod seam_splitter;
 mod types;
 
 pub use brush_bsp::{
@@ -35,6 +36,7 @@ pub use face_extract::{
 pub use manifold::{
     MAX_SAMPLES as OPEN_EDGE_SAMPLE_CAP, OpenEdge, WatertightReport, check_watertight,
 };
+pub use seam_splitter::{SeamBrush, SeamCuts};
 pub use types::*;
 
 use crate::map_data::{BrushVolume, Face};
@@ -63,9 +65,10 @@ pub fn partition(brush_volumes: &[BrushVolume]) -> Result<PartitionResult> {
 /// brush `i` splits inside the occluder tier, or that it is see-through and
 /// outside the tree, each of `prisms` splits the
 /// tier regions it overlaps on its free end planes, each of `doors` splits the
-/// tier leaf holding its doorway, and `cap` divides tier leaves wider than
+/// tier leaf holding its doorway, `cap` divides tier leaves wider than
 /// the cell-size cap, with the cell pitch also ranking its grid line ahead of
-/// every other plane in a region wider than three pitches; `sections` lists
+/// every other plane in a region wider than three pitches, and `seams` cuts
+/// what is left where a level seam's brush ends inside it; `sections` lists
 /// each occluding cluster section's members, which the occluder rank's score
 /// counts as one unit per section. Faces come later, from the tree, its
 /// exterior flood and the tier's pockets ([`pocket_faces`]); the tier record
@@ -77,6 +80,7 @@ pub fn partition_with_occluder_tier(
     prisms: &[ShadowPrism],
     doors: &[DoorSplitter],
     cap: Option<&CellSizeCap<'_>>,
+    seams: Option<&SeamCuts<'_>>,
 ) -> Result<(BspTree, OccluderTier)> {
     if brush_volumes.is_empty() {
         let tier = OccluderTier {
@@ -87,7 +91,7 @@ pub fn partition_with_occluder_tier(
         };
         return Ok((empty_partition().tree, tier));
     }
-    build_bsp_with_occluder_tier(brush_volumes, roles, sections, prisms, doors, cap)
+    build_bsp_with_occluder_tier(brush_volumes, roles, sections, prisms, doors, cap, seams)
 }
 
 /// World faces per (brush side, interior pocket) over `tree`, as `scope`

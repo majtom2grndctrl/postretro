@@ -106,7 +106,7 @@ impl Level {
                 spawn_context: session.scripting.spawn_context.clone(),
                 content_root: &content_root,
                 active_level_tags: &[],
-                nav_graph: nav_graph.as_ref(),
+                agent_params: nav_graph.as_ref().map(|graph| graph.agent_params()),
                 light_bridge: &app.presentation.light_bridge,
                 fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
                 emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
@@ -141,6 +141,7 @@ impl Level {
         {
             start_installed_presentation_animations(
                 &ctx.registry.borrow(),
+                0.0,
                 &mut app.presentation.light_bridge,
                 &mut app.presentation.fog_volume_bridge,
                 &mut app.presentation.emissive_volume_bridge,
@@ -258,6 +259,7 @@ impl Level {
                     &TriggerFireContext {
                         fired_teleporter: None,
                         fired_seam: None,
+                        seam_players: Vec::new(),
                         fired_trigger: Some(event.fire.trigger),
                         activator: Some(player.pawn),
                         occupancy,

@@ -389,10 +389,12 @@ fn npc_equipment_spawn_legacy_carries_attack_weapons_and_keeps_original_key_for_
     let mut legacy = guard(kit());
     legacy.equipment = None;
     // The fixture's attack spelling is not part of this rule: supply one explicit weapon row.
-    legacy.behavior.as_mut().unwrap().attacks.insert(
-        "legacyShot".into(),
-        serde_json::from_value(json!({"weapon":"rifle"})).unwrap(),
-    );
+    std::sync::Arc::make_mut(legacy.behavior.as_mut().unwrap())
+        .attacks
+        .insert(
+            "legacyShot".into(),
+            serde_json::from_value(json!({"weapon":"rifle"})).unwrap(),
+        );
     let descriptors = descriptors(legacy);
     let mut registry = EntityRegistry::new();
     let id = spawn(&mut registry, &descriptors, 3, Some("kit"));

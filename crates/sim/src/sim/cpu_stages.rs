@@ -57,6 +57,9 @@ pub enum SimStage {
     /// Defense-layer clamp and recharge at tick start, after the respawn
     /// drain. Runs outside `Tick`, so it reports beside it.
     DefenseLayers,
+    /// Inside `Ai`: giving each enemy the weapons it carries and attacks with,
+    /// what a crowd shares of them included. Entered once a tick, enemies or not.
+    AiWeaponSetup,
     /// Inside `Ai`: target offers and due-tick selection, candidate line of
     /// sight included. Entered once per evaluated enemy.
     AiTargeting,
@@ -100,6 +103,7 @@ impl StageSet for SimStage {
         Self::OverlapCheck,
         Self::PlayerEvents,
         Self::DefenseLayers,
+        Self::AiWeaponSetup,
         Self::AiTargeting,
         Self::AiPositioning,
         Self::AiPerception,
@@ -132,6 +136,7 @@ impl StageSet for SimStage {
             Self::OverlapCheck => "sim_overlap_check",
             Self::PlayerEvents => "sim_player_events",
             Self::DefenseLayers => "sim_defense_layers",
+            Self::AiWeaponSetup => "sim_ai_weapon_setup",
             Self::AiTargeting => "sim_ai_targeting",
             Self::AiPositioning => "sim_ai_positioning",
             Self::AiPerception => "sim_ai_perception",
@@ -147,7 +152,8 @@ impl StageSet for SimStage {
             Self::Tick | Self::PlayerEvents | Self::DefenseLayers | Self::WeaponSpeeds => None,
             Self::SteerAgents | Self::SteerPose | Self::SteerMovers => Some(Self::Steering),
             Self::WeaponFluidCrossings => Some(Self::Weapons),
-            Self::AiTargeting
+            Self::AiWeaponSetup
+            | Self::AiTargeting
             | Self::AiPositioning
             | Self::AiPerception
             | Self::AiGraph

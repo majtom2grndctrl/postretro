@@ -2,6 +2,7 @@
 // system reactions.
 // See: context/lib/scripting.md §12 (Reaction Dispatch Model)
 
+use postretro_entities::CommandTarget;
 use serde::Deserialize;
 
 use crate::ctx::ScriptCtx;
@@ -22,22 +23,24 @@ use super::group_dispatch::dispatch_group;
 ///   `ScriptCtx::system_commands` for the app's per-frame drain.
 ///
 /// All arms share the one named-event vocabulary.
+///
+/// True when the command waits for a held level: none of it ran, and what
+/// follows it waits too.
 pub(super) fn dispatch_primitive(
     descriptor: &PrimitiveDescriptor,
     reaction_registry: &ReactionPrimitiveRegistry,
     system_registry: &SystemReactionRegistry,
     script_ctx: &ScriptCtx,
-) {
+) -> bool {
     // A `kind` makes this a group command: resolved by kind, host-only.
     if let Some(group) = descriptor.group_target() {
-        dispatch_group(
+        return dispatch_group(
             &descriptor.primitive,
             &group,
             &descriptor.args,
             reaction_registry,
             script_ctx,
         );
-        return;
     }
 
     // Connected clients compose the same descriptor graph for presentation
@@ -48,13 +51,13 @@ pub(super) fn dispatch_primitive(
         "addSlot" | "equipNpc" | "wieldNpc"
     ) && !script_ctx.owner_slot_writes_enabled.get()
     {
-        return;
+        return false;
     }
 
     let Some(tag) = descriptor.tag.as_deref() else {
         if descriptor.primitive == "addSlot" {
             log::warn!("[Scripting] addSlot requires a target tag; reaction had no effect");
-            return;
+            return false;
         }
         dispatch_system_reaction(
             &descriptor.primitive,
@@ -62,9 +65,37 @@ pub(super) fn dispatch_primitive(
             system_registry,
             script_ctx,
         );
-        return;
+        return false;
     };
 
+    let whom = || CommandTarget::Tag(tag.to_string());
+    if super::held::keeps(
+        &descriptor.primitive,
+        whom,
+        &descriptor.args,
+        None,
+        script_ctx,
+    ) {
+        return true;
+    }
+    dispatch_tag(
+        &descriptor.primitive,
+        tag,
+        &descriptor.args,
+        reaction_registry,
+        script_ctx,
+    );
+    false
+}
+
+/// The tag arm: run `primitive` over every entity that carries `tag` now.
+pub(super) fn dispatch_tag(
+    primitive: &str,
+    tag: &str,
+    args: &serde_json::Value,
+    reaction_registry: &ReactionPrimitiveRegistry,
+    script_ctx: &ScriptCtx,
+) {
     // Raw tag scans walk the Transform column: every spawned entity carries a
     // Transform, so it enumerates all of them. Empty target sets are passed
     // through; handlers decide whether to warn.
@@ -75,8 +106,8 @@ pub(super) fn dispatch_primitive(
             .collect()
     };
 
-    if descriptor.primitive == "addSlot" {
-        dispatch_add_owner_slot(&descriptor.args, &targets, script_ctx);
+    if primitive == "addSlot" {
+        dispatch_add_owner_slot(args, &targets, script_ctx);
         return;
     }
 
@@ -85,33 +116,22 @@ pub(super) fn dispatch_primitive(
     // debug (`scripting.md` §12).
     log::debug!(
         "[Scripting] dispatch primitive '{}' on tag '{}' ({} targets)",
-        descriptor.primitive,
+        primitive,
         tag,
         targets.len(),
     );
 
     let mut reg = script_ctx.registry.borrow_mut();
-    super::presentation_capture::before_apply(script_ctx, &reg, &descriptor.primitive, &targets);
-    match reaction_registry.dispatch_tagged(
-        &descriptor.primitive,
-        &mut reg,
-        tag,
-        &targets,
-        &descriptor.args,
-    ) {
-        Ok(true) => super::presentation_capture::after_apply(
-            script_ctx,
-            &reg,
-            &descriptor.primitive,
-            &targets,
-        ),
+    super::presentation_capture::before_apply(script_ctx, &reg, primitive, &targets);
+    match reaction_registry.dispatch_tagged(primitive, &mut reg, tag, &targets, args) {
+        Ok(true) => super::presentation_capture::after_apply(script_ctx, &reg, primitive, &targets),
         Ok(false) => log::warn!(
             "[Scripting] primitive '{}' is not registered; reaction had no effect",
-            descriptor.primitive,
+            primitive,
         ),
         Err(e) => log::warn!(
             "[Scripting] primitive '{}' dispatch failed: {e:?}",
-            descriptor.primitive,
+            primitive,
         ),
     }
 }

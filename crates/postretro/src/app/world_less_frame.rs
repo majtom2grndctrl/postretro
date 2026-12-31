@@ -93,10 +93,7 @@ impl App {
             clear_color,
             render::FrameScene::Empty,
         );
-        let withdrawn = session
-            .streaming
-            .withdraw_sampled_sh(&rendered.sh_withdrawn);
-        let present_handle = match rendered.frame.and_then(|frame| withdrawn.map(|()| frame)) {
+        let present_handle = match rendered.frame {
             Ok(present_handle) => present_handle,
             Err(err) => {
                 self.exit_result = Err(err);

@@ -23,6 +23,8 @@ pub(crate) const POOL_SEED_FLAG: &str = "--pool-seed";
 pub(crate) const HEADLESS_FLAG: &str = "--headless";
 pub(crate) const CAPTURE_FLAG: &str = "--capture";
 pub(crate) const FFMPEG_FLAG: &str = "--ffmpeg";
+pub(crate) const PLAY_INPUT_FLAG: &str = "--play-input";
+pub(crate) const PLAY_INPUT_REPORT_FLAG: &str = "--play-input-report";
 pub(crate) const OBSERVE_LIVE_FLAG: &str = "--observe-live";
 /// Retired: refused by name with a pointer to `--mod`, so it stays registered
 /// (hidden from help) to reach that message instead of the unknown-flag one.
@@ -215,6 +217,18 @@ pub(crate) static FLAGS: &[FlagSpec] = &[
         Value::Required("PORT"),
         "observe-live",
         "Open the live introspection channel on this localhost TCP port.",
+    ),
+    gated(
+        PLAY_INPUT_FLAG,
+        Value::Required("FILE"),
+        "dev-tools",
+        "Play the first level's player from an input timeline in place of keys and mouse, then exit.",
+    ),
+    gated(
+        PLAY_INPUT_REPORT_FLAG,
+        Value::Required("FILE"),
+        "dev-tools",
+        "Write a JSON line for every frame of the input timeline's run to this new file.",
     ),
     gated(
         CAMERA_ROUTE_FLAG,

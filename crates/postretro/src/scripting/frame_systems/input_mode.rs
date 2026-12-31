@@ -77,8 +77,9 @@ impl InputModeTracker {
     }
 
     /// Reset to the `Focus` default and drop any pending candidate, re-seeding
-    /// the slot on the next `update`. Called on level load so a mid-transition
-    /// mode never bleeds across levels.
+    /// the slot on the next `update`. Called on a level load behind a loading
+    /// screen, so a mid-transition mode never bleeds across levels. A seam's
+    /// swap goes on with the mode it had.
     pub(crate) fn reset(&mut self) {
         self.current = InputMode::default();
         self.pending = None;

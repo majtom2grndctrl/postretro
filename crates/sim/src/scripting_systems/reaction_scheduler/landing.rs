@@ -307,18 +307,17 @@ fn subject_at_landing(
                 sounds_everywhere: true,
             },
         },
-        FireSubject::Seam {
-            player: seated,
-            seam,
-        } => match seat_now(*seated) {
-            Ok(player) => FireSubject::Seam {
-                player,
-                seam: *seam,
-            },
-            Err(()) => FireSubject::Departed {
-                sounds_everywhere: true,
-            },
-        },
+        FireSubject::Seam { players, seam } => {
+            match players.iter().map(|&seated| seat_now(seated)).collect() {
+                Ok(players) => FireSubject::Seam {
+                    players,
+                    seam: *seam,
+                },
+                Err(()) => FireSubject::Departed {
+                    sounds_everywhere: true,
+                },
+            }
+        }
         FireSubject::PlayerEvent { player: seated } => match seat_now(*seated) {
             Ok(player) => FireSubject::PlayerEvent { player },
             Err(()) => FireSubject::Departed {

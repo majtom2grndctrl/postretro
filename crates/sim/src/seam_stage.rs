@@ -4,9 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use glam::Vec3;
-use postretro_entities::{EntityId, EntityRegistry, SeamComponent};
+use postretro_entities::components::agent::AgentComponent;
+use postretro_entities::{ComponentKind, EntityId, EntityRegistry, SeamComponent, Transform};
 use postretro_level_format::environment_volumes::EnvironmentBrush;
-use postretro_level_format::seams::{SeamActivation, SeamRecord, SeamsSection};
+use postretro_level_format::seams::{SeamActivation, SeamMode, SeamRecord, SeamsSection};
 
 use crate::sim::player_life::TriggerStageCapabilities;
 use crate::trigger_system::{AuthoritativePlayer, PlayerId, canonical_player_capsules};
@@ -40,8 +41,8 @@ pub struct SeamStage {
     reactivation: Vec<bool>,
     /// `(pawn, seam)` latches: set at spawn, cleared when the capsule leaves.
     latches: BTreeSet<(EntityId, u16)>,
-    /// Seams activated since the frame-end pick last took them, each once.
-    /// The pick orders them by index, so the first in map order wins.
+    /// Seams activated since their mode's taker last took them, each once. A
+    /// taker orders them by index, so the first in map order wins.
     activated: Vec<u16>,
     /// Arrivals spawned since the last stage run, each firing `arrive` once.
     arrivals: Vec<(u16, EntityId)>,
@@ -189,14 +190,36 @@ impl SeamStage {
         self.warned_unknown_target.insert(index)
     }
 
-    /// Seams activated since the last take, for the frame-end pick.
-    pub fn take_activations(&mut self) -> Vec<u16> {
-        std::mem::take(&mut self.activated)
+    /// Seams of `mode` activated since the last take of that mode: seamless ones
+    /// for the evaluation after a frame's ticks, classic ones for the frame-end
+    /// pick.
+    pub fn take_activations(&mut self, mode: SeamMode) -> Vec<u16> {
+        let records = &self.records;
+        let is_of_mode = |index: &mut u16| {
+            let record = records.get(usize::from(*index));
+            record.is_some_and(|record| record.mode == mode)
+        };
+        self.activated.extract_if(.., is_of_mode).collect()
+    }
+
+    /// Whether an NPC that has not died overlaps seam `index`. One that is down
+    /// counts. A dead one counts until a death sweep settled its death, so
+    /// nobody loses the kill.
+    pub fn holds_an_npc(&self, registry: &EntityRegistry, index: u16) -> bool {
+        registry
+            .iter_with_kind(ComponentKind::Brain)
+            .filter(|&(npc, _)| registry.is_npc(npc) && !registry.npc_death_has_settled(npc))
+            .filter_map(|(npc, _)| npc_capsule(registry, npc))
+            .any(|capsule| self.contains(index, capsule))
     }
 
     /// Evaluate every seam for this tick's players: clear latches whose
     /// capsule left, record activations, and return each seam with a counted
     /// pawn inside, armed or not, for the occupancy families.
+    ///
+    /// While the level is held it clears latches and does no more: no seam goes
+    /// off, counts anyone, or remembers who stood inside. So whoever stands in
+    /// one unlatched when the hold ends has just entered it.
     pub fn run_tick(
         &mut self,
         registry: &EntityRegistry,
@@ -226,6 +249,10 @@ impl SeamStage {
                 })
                 .collect();
         self.latches.retain(|(pawn, _)| registry.exists(*pawn));
+        if registry.is_level_held() {
+            self.clear_left_latches(&capsules);
+            return Vec::new();
+        }
         let mut occupied = Vec::new();
         for slot in 0..self.records.len() {
             let Ok(index) = u16::try_from(slot) else {
@@ -274,6 +301,18 @@ impl SeamStage {
         }
         occupied
     }
+
+    /// Clear each latch whose capsule left its seam.
+    fn clear_left_latches(&mut self, capsules: &BTreeMap<PlayerId, (EntityId, SeamCapsule)>) {
+        let mut latches = std::mem::take(&mut self.latches);
+        latches.retain(|(pawn, index)| {
+            capsules
+                .values()
+                .find(|(latched, _)| latched == pawn)
+                .is_none_or(|(_, capsule)| self.contains(*index, *capsule))
+        });
+        self.latches = latches;
+    }
 }
 
 /// A movement pawn's upright capsule at its registry pose.
@@ -281,13 +320,25 @@ pub fn pawn_capsule(registry: &EntityRegistry, pawn: EntityId) -> Option<SeamCap
     let movement = registry
         .get_component::<postretro_foundation::PlayerMovementComponent>(pawn)
         .ok()?;
-    let transform = registry
-        .get_component::<postretro_entities::Transform>(pawn)
-        .ok()?;
+    let transform = registry.get_component::<Transform>(pawn).ok()?;
     Some(SeamCapsule {
         center: transform.position,
         radius: movement.capsule.radius,
         half_height: movement.capsule.half_height,
+    })
+}
+
+/// An NPC's upright capsule at its registry pose. One that steers nowhere has
+/// no size: its centre stands for it.
+fn npc_capsule(registry: &EntityRegistry, npc: EntityId) -> Option<SeamCapsule> {
+    let center = registry.get_component::<Transform>(npc).ok()?.position;
+    let agent = registry.get_component::<AgentComponent>(npc);
+    let (radius, half_height) =
+        agent.map_or((0.0, 0.0), |agent| (agent.radius, agent.half_height()));
+    Some(SeamCapsule {
+        center,
+        radius,
+        half_height,
     })
 }
 

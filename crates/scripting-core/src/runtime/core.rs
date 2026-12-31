@@ -91,6 +91,7 @@ impl ScriptRuntime {
         Ok(Self {
             quickjs,
             luau,
+            level_vm_units: Default::default(),
             mod_manifest: None,
             store_identity: None,
             committed_store_slots: Default::default(),
@@ -621,7 +622,8 @@ mod tests {
         committed_descriptor.tolerance = Some(8.0);
         let graph: BehaviorGraphDescriptor = committed_descriptor
             .behavior
-            .clone()
+            .as_deref()
+            .cloned()
             .expect("fixture descriptor carries a brain graph");
         let committed_factions = crate::data_registry::FactionRegistry::from_descriptors(vec![
             crate::data_registry::FactionDescriptor {

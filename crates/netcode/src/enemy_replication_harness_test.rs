@@ -388,7 +388,7 @@ fn enemy_descriptor(class: &str) -> EntityTypeDescriptor {
             glow: None,
         }),
         health: None,
-        behavior: Some(enemy_behavior_graph()),
+        behavior: Some(std::sync::Arc::new(enemy_behavior_graph())),
         equipment: None,
         arms: None,
     }
@@ -1413,6 +1413,7 @@ fn host_armed_trap_pool_spawn_reaches_client() {
                     activator: Some(player),
                     occupancy,
                     event_player: None,
+                    seam_players: Vec::new(),
                 },
             );
         },

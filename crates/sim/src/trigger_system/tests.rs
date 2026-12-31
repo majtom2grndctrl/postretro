@@ -1064,7 +1064,8 @@ fn closet_reveal_enter_edge_dispatches_door_and_enemy_release_reactions() {
         engagement_radius: None,
         move_speed: 3.0,
     };
-    attach_brain_graph(&mut registry, enemy, &graph).expect("attach closed closet brain");
+    attach_brain_graph(&mut registry, enemy, std::sync::Arc::new(graph))
+        .expect("attach closed closet brain");
     let mut brain = registry
         .get_component::<BrainComponent>(enemy)
         .expect("closet brain attached")

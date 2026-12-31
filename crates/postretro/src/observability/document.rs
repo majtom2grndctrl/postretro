@@ -60,6 +60,11 @@ pub(crate) struct OutputDocument {
     /// it, `not-requested` until the dump asks; batch runs never set it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<super::live_memory::LiveMemorySection>,
+    /// Live-only: what crossing a seamless seam is doing. Every observe-live
+    /// document carries it, `not-requested` until the dump asks; batch runs
+    /// never set it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition: Option<super::live_transition::LiveTransitionSection>,
     /// State absent from this output, split into two categories.
     pub out_of_frame: OutOfFrame,
 }
@@ -355,6 +360,7 @@ pub(crate) fn build_output_document(
         slots: None,
         cpu_timing: None,
         memory: None,
+        transition: None,
         out_of_frame: OutOfFrame::headless(),
     })
 }

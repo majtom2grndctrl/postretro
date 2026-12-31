@@ -43,6 +43,9 @@ pub(super) struct SyntheticMap {
     /// CSR entries each non-empty sparse row carries: the payload's bytes at
     /// equal node, patch and row counts.
     entries_per_row: u32,
+    /// `(section, row)` sparse rows whose entries name these lights, one
+    /// each. Every other entry names light 0.
+    row_lights: BTreeMap<(u32, u32), Vec<u32>>,
 }
 
 impl SyntheticMap {
@@ -69,6 +72,26 @@ impl SyntheticMap {
             halo_bricks: BTreeMap::new(),
             moved_probes: BTreeMap::new(),
             entries_per_row: 1,
+            row_lights: BTreeMap::new(),
+        }
+    }
+
+    /// The same map with row `n` of `section_id` carrying an entry for each
+    /// of `rows[n]`.
+    pub(super) fn with_row_lights(mut self, section_id: u32, rows: &[&[u32]]) -> Self {
+        self.row_lights.extend(
+            (0u32..)
+                .zip(rows)
+                .map(|(row, lights)| ((section_id, row), lights.to_vec())),
+        );
+        self
+    }
+
+    /// The light each of `row`'s entries in `section_id` names.
+    fn entry_lights(&self, section_id: u32, row: u32) -> Vec<u32> {
+        match self.row_lights.get(&(section_id, row)) {
+            Some(lights) => lights.clone(),
+            None => vec![0; self.entry_count(section_id, row) as usize],
         }
     }
 
@@ -123,7 +146,10 @@ impl SyntheticMap {
     }
 
     pub(super) fn entry_count(&self, section_id: u32, row: u32) -> u32 {
-        self.entries_per_row * u32::from(!self.empty_rows.contains(&(section_id, row)))
+        match self.row_lights.get(&(section_id, row)) {
+            Some(lights) => lights.len() as u32,
+            None => self.entries_per_row * u32::from(!self.empty_rows.contains(&(section_id, row))),
+        }
     }
 
     /// The same map with an id-35 base but no id-41 or id-45 data, as a level
@@ -241,7 +267,7 @@ impl SyntheticMap {
         probes.into_iter().collect()
     }
 
-    fn directory(&self) -> ClusterDirectorySection {
+    pub(super) fn directory(&self) -> ClusterDirectorySection {
         let mut resources = vec![ClusterResourceRecord {
             section_id: INDIRECT_BASE_ID,
             domain: ClusterResourceDomain::DenseProbe,
@@ -349,7 +375,6 @@ impl SyntheticMap {
                 affinity_offsets
                     .push(affinity_offsets[row as usize] + self.entry_count(section_id, row));
             }
-            let entries = *affinity_offsets.last().unwrap() as usize;
             postretro_level_loader::ShStreamSparseMetadata {
                 section_id,
                 internal_version: 1,
@@ -359,7 +384,9 @@ impl SyntheticMap {
                 valid_probe_masks: vec![u64::MAX; rows],
                 cell_levels: vec![2; rows],
                 affinity_offsets,
-                affinity_lights: vec![0; entries],
+                affinity_lights: (0..rows as u32)
+                    .flat_map(|row| self.entry_lights(section_id, row))
+                    .collect(),
                 animation_descriptor_indices,
             }
         };
@@ -488,8 +515,11 @@ impl SyntheticMap {
                 words.extend_from_slice(&[row, first_entry, count]);
                 first_entry += count;
             }
-            for index in 0..entry_total {
-                words.extend_from_slice(&[0, index * halves, halves, 0]);
+            let lights = rows
+                .iter()
+                .flat_map(|&row| self.entry_lights(section_id, row));
+            for (index, light) in (0u32..).zip(lights) {
+                words.extend_from_slice(&[light, index * halves, halves, 0]);
             }
             // Two f16 halves per u32 word. Every payload is zero, as a
             // retained zero-payload record's is.
@@ -863,8 +893,11 @@ fn touched_rows_cover_membership_changes_on(map: SyntheticMap) {
             animated_direct_active: false,
             effective_static_weights: &[],
             effective_animated_weights: &[],
+            light_rows: &light_rows::NO_LIGHT_ROWS,
             mover_changes: &[],
             mover_rows: &crate::render::mover_channel::NO_MOVER_ROWS,
+            deferred: None,
+            pending_only: false,
             controls: compose_plan::ComposeControlSnapshot {
                 light_term_mask: LightTermMask::ALL,
                 promotion_override: DirectShDebugOverride::default(),

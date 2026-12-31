@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use glam::Vec3;
+use postretro_entities::EntityRegistry;
 use postretro_level_loader::{LevelLoadProgress, LevelWorld};
 use postretro_render_cpu::planar_reflection::{PlanarPreset, planar_preset};
 
@@ -12,7 +13,7 @@ use crate::app::held_bundle_view::BundleView;
 use crate::app::world_less_frame::HeldLevelView;
 use crate::level_load::test_support::{inputs_for, test_pool, write_textured_level};
 use crate::level_load::{
-    BundleLevel, LevelBundle, LevelCollision, LevelEntry, start_level_load_stages,
+    BundleLevel, EntryPoints, LevelBundle, LevelCollision, start_level_load_stages,
 };
 use crate::lightmap_streaming::controller::BlockPhase;
 use crate::lightmap_streaming::test_fixtures::{Rig, headroom};
@@ -22,6 +23,9 @@ use crate::render_preparation::planar_test_fixtures::{
     play_frame_walk, world, world_with_waters,
 };
 use crate::runtime_movers::spawn_state_tests::door;
+use crate::runtime_movers::{
+    ENGINE_AUTO_CLOSE_MS, KinematicMoverRenderCollector, spawn_loaded_kinematic_movers,
+};
 use crate::startup::lifecycle::tests::{declare_fluids, load_entry, script_ctx, test_app};
 
 fn planar() -> Option<PlanarPreset> {
@@ -58,15 +62,16 @@ fn sealing(mut world: LevelWorld, portal: u32) -> LevelWorld {
 struct Held {
     world: LevelWorld,
     collision: LevelCollision,
-    entry: LevelEntry,
+    entry: EntryPoints,
     view: BundleView,
 }
 
 impl Held {
     fn new(world: LevelWorld) -> Self {
+        let collision = LevelCollision::from_level(&world).unwrap();
         Self {
-            collision: LevelCollision::from_level(&world).unwrap(),
-            entry: LevelEntry::of_level(&world),
+            entry: EntryPoints::of_level(&world, &collision.spawn_state),
+            collision,
             view: BundleView::default(),
             world,
         }
@@ -104,6 +109,21 @@ fn a_bundles_closed_door_seals_its_portal_for_the_camera_and_the_mirror() {
     let drawn = cells(closed.view.planar().drawn_cells(&below.visible_cells));
     assert!(!drawn.contains(&sealed_room), "{drawn:?}");
     assert!(drawn.contains(&open_room), "{drawn:?}");
+}
+
+// The travel a held level is lit by is what its first Running frame would hand
+// over with no tick run: a commit leaves its lighting as it settled.
+#[test]
+fn a_bundles_mover_travel_is_what_its_spawn_would_hand_over() {
+    let app = water_app();
+    let mut held = Held::new(sealing(world(WATER_ROOM), 0));
+    held.walk(&app, &looking_up());
+    let mut registry = EntityRegistry::new();
+    spawn_loaded_kinematic_movers(&mut registry, &held.world, ENGINE_AUTO_CLOSE_MS).unwrap();
+    let mut running = KinematicMoverRenderCollector::new();
+    running.collect_mover_travel(&registry, Some(&held.world));
+    assert_eq!(held.view.mover_travel().len(), 1);
+    assert_eq!(held.view.mover_travel(), running.mover_travel());
 }
 
 // Blocks only the bundle's mirror draws are in its settle demand.

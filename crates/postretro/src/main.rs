@@ -104,7 +104,7 @@ mod observability;
 // before boot constructs winit state, so this remains independent of UI.
 #[cfg(feature = "capture")]
 mod capture;
-#[cfg(any(feature = "observability", feature = "capture"))]
+#[cfg(any(feature = "observability", feature = "capture", feature = "dev-tools"))]
 mod json_key;
 mod options;
 mod os_preferences;
@@ -112,6 +112,12 @@ mod os_preferences;
 // writes a per-frame record.
 #[cfg(feature = "dev-tools")]
 mod playback;
+// `--play-input`: a scripted input timeline plays the windowed player.
+#[cfg(feature = "dev-tools")]
+mod play_input;
+// The `commands` timeline headless runs and `--play-input` share.
+#[cfg(any(feature = "observability", feature = "dev-tools"))]
+mod scripted_input;
 use postretro_sim::weapon;
 pub(crate) use postretro_sim::{
     presentation_pool, resolve_mesh_entity_bindings, resolve_mesh_entity_bindings_for_entities,
@@ -128,8 +134,10 @@ mod runtime_movers;
 mod runtime_seams;
 mod runtime_teleporters;
 mod scene_presentation;
+mod seam_carry;
 mod seam_crossing;
 mod seam_pools;
+mod seam_transition;
 use postretro_sim::scripting;
 // Live session-lifetime container: all session-lifetime state (scripting core,
 // audio, net endpoint, input/UI/modal group, and their bridges and registries),
@@ -694,10 +702,11 @@ fn warn_unknown_zone_multipliers(
         let unknown =
             scripting_systems::hit_zones::unknown_zone_multiplier_tags(declared, joint_zones);
         let archetype = desc.canonical_name.as_deref().unwrap_or("<unnamed>");
-        for tag in &unknown {
+        // One line for them all: a seamless seam checks them on a frame of play.
+        if !unknown.is_empty() {
             log::warn!(
-                "[HitZones] archetype '{archetype}' declares health.zoneMultipliers tag '{tag}' \
-                 absent from model '{}' — that multiplier never applies",
+                "[HitZones] archetype '{archetype}' declares health.zoneMultipliers tags \
+                 {unknown:?} absent from model '{}' — those multipliers never apply",
                 mesh.model,
             );
         }
@@ -1163,8 +1172,8 @@ pub(crate) struct App {
     /// The installed level's seams: inside test, latches, activations and
     /// queued `arrive` events. Host-side; level-scoped.
     seam_stage: postretro_sim::seam_stage::SeamStage,
-    /// The installed level's `arrive` bindings: brush `on_arrive` and script
-    /// `seamEvents`, host-only.
+    /// The installed level's seam event bindings: brush reaction keys and
+    /// script `seamEvents`, host-only.
     seam_bindings: postretro_sim::seam_system::SeamBindingTable,
     /// Arrivals a seam load's unload harvested, for the next level's first
     /// spawns. Cleared by the next unload, suspend, and a failed, cancelled
@@ -1234,9 +1243,9 @@ pub(crate) struct App {
     /// it settles. `None` with neither, or without a net endpoint.
     published_level_identity: Option<String>,
 
-    /// The set of a commit whose stages have not all run. Until they have, the
-    /// set may be unpublished and its streaming load beside, which the level's
-    /// own release does not reach.
+    /// The set of a commit whose stages have not all run. The level's own release
+    /// reaches neither one still unpublished nor, past its publish, the streaming
+    /// load that a later stage makes the level's.
     committing_set: Option<render::LevelSetId>,
 
     /// The committed entry's settle record, set at the commit edge and logged
@@ -1382,6 +1391,12 @@ pub(crate) struct App {
     /// What size the running level's streamed pools stand at around a seam.
     seam_pools: seam_pools::SeamPools,
 
+    /// Which cell each player's eye is in this frame.
+    eye_cells: seam_transition::EyeCells,
+
+    /// The load ahead of a seam: which seam wants one, and which one runs.
+    seam_transition: seam_transition::SeamTransition,
+
     /// A connected client's last `Relevel` naming a known catalog id: the id
     /// and the host level life. A later life naming the active map reinstalls
     /// it; the same life again changes nothing. The reveal declares this life
@@ -1389,6 +1404,10 @@ pub(crate) struct App {
     /// drops the request. `None` until the first such relevel; the session's
     /// one endpoint never reconnects, so nothing resets it.
     last_relevel: Option<(String, u64)>,
+
+    /// The swap whose level is not whole yet, from its first frame to its last.
+    /// A level's release drops it, so it never outlives that level.
+    level_swap: Option<Box<startup::lifecycle::LevelSwap>>,
 
     /// Every stage still winding down: cancelled or ended loads' stages and
     /// the upload threads of renderers torn down at suspend. One list, polled
@@ -1433,6 +1452,10 @@ pub(crate) struct App {
     /// `--camera-route` playback: inactive unless the launch named a pose file.
     #[cfg(feature = "dev-tools")]
     playback: playback::Playback,
+
+    /// `--play-input`: empty unless the launch named a timeline.
+    #[cfg(feature = "dev-tools")]
+    play_input: play_input::PlayInput,
 }
 
 struct WindowState {
@@ -1752,6 +1775,10 @@ fn update_debug_chase_agent_destination(
     let Some(agent) = debug_chase_agent else {
         return;
     };
+    // An agent is the level's, and stands still while the level is held.
+    if registry.is_held(agent) {
+        return;
+    }
     let target = followed_player_pawn(registry)
         .and_then(|id| registry.get_component::<Transform>(id).ok())
         .map(|t| t.position)
@@ -1777,6 +1804,11 @@ impl App {
             self.boot_phase()
         );
         self.window_state = None;
+        // An unload would forget which seam the load beside its level is for.
+        self.end_prefetch(seam_transition::PrefetchEnd::Suspend);
+        // While the level's renderer and its players' bindings exist. The rest
+        // of the suspend then finds no level installed.
+        self.unload_swap_under_way_for_suspend();
         // Cancel the level load in flight while its renderer still exists:
         // a set it already received is released, every builder clone drops,
         // and its stages join through the retirement list, polled on later
@@ -1957,6 +1989,10 @@ impl ApplicationHandler for App {
         _window_id: winit::window::WindowId,
         event: WindowEvent,
     ) {
+        #[cfg(feature = "dev-tools")]
+        if self.play_input.ignores(&event) {
+            return;
+        }
         // Feed every window event to egui-winit to keep its internal state
         // current (scale factor, modifier state, cursor position) regardless
         // of focus. `response.consumed` is honored only in DevTools/Menu
@@ -2196,7 +2232,12 @@ impl ApplicationHandler for App {
                     self.diagnostic_inputs.clear_modifiers();
                 }
             }
-            WindowEvent::RedrawRequested => frame_loop::redraw(self, event_loop),
+            WindowEvent::RedrawRequested => {
+                frame_loop::redraw(self, event_loop);
+                // Here, since a redraw returns from many places.
+                #[cfg(feature = "dev-tools")]
+                self.close_recorded_frame();
+            }
             // A hidden window's gap marks the playback rows that span it.
             #[cfg(feature = "dev-tools")]
             WindowEvent::Occluded(occluded) => self.playback.note_occluded(occluded),
@@ -2210,6 +2251,9 @@ impl ApplicationHandler for App {
         _device_id: DeviceId,
         event: DeviceEvent,
     ) {
+        if self.timeline_holds_input() {
+            return;
+        }
         if input::wheel_diagnostics_enabled()
             && let DeviceEvent::MouseWheel { delta } = &event
         {
@@ -2248,14 +2292,20 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        // A camera route exits here once it ends, and fails a stalled run:
+        let exiting = event_loop.exiting();
+        // An input timeline and a camera route exit here once they end, and a
+        // stalled route fails:
         // a hidden window gets no redraw to check it from.
         #[cfg(feature = "dev-tools")]
-        if self.playback_about_to_wait(event_loop) {
+        let exiting = exiting
+            || self.playback_about_to_wait(event_loop)
+            || self.play_input_take_exit(event_loop);
+        if exiting {
+            // On Windows winit waits after this before it looks at the exit, and
+            // an idle desktop may send no message to end that wait.
+            event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
             return;
         }
-        #[cfg(not(feature = "dev-tools"))]
-        let _ = event_loop;
         if let Some(ws) = self.window_state.as_ref() {
             ws.window.request_redraw();
         }
@@ -2266,7 +2316,10 @@ impl ApplicationHandler for App {
         // written is written once, and an unfinished playback run writes its
         // record, while the level and renderer still exist.
         #[cfg(feature = "dev-tools")]
-        self.playback_session_exits();
+        {
+            self.play_input_session_exits();
+            self.playback_session_exits();
+        }
         self.exit_saves_and_teardown();
     }
 }
@@ -2295,6 +2348,7 @@ impl App {
         // peers learn now rather than at their keepalive timeout, and the
         // saves below run as single-player.
         self.leave_end_and_save_for_exit();
+        self.abandon_level_swap("exit");
 
         // Release the level's sound registry at teardown too, mirroring the
         // runtime level-unload path. Audio is session-owned.
@@ -2415,6 +2469,7 @@ impl App {
                     &self.cpu_timer,
                     self.renderer.as_ref(),
                     self.session.as_ref(),
+                    &|| self.transition_dump(Instant::now()),
                 ),
             )
         });
@@ -3785,7 +3840,7 @@ impl App {
             }
         };
         client_drain_control(self, client_controls);
-        let host_agent_params = self.nav_graph.as_ref().map(|g| g.agent_params());
+        let host_agent_params = self.level_agent_params();
         let host_spawn_points = std::mem::take(&mut self.host_spawn_points);
         // M15 Phase 3 Task 5: the client reconcile replay threads collision and the
         // environment through `client_receive_and_apply`, which takes the level
@@ -5105,7 +5160,7 @@ impl App {
     /// selection have written the exact transforms and animation state rendered
     /// this frame. Fact ingestion remains in the earlier snapshot-apply seam.
     fn update_client_overlay_anchors(&mut self, script_ctx: &ScriptCtx, anim_time: f64) {
-        let agent_params = self.nav_graph.as_ref().map(|graph| graph.agent_params());
+        let agent_params = self.level_agent_params();
         let Some(session) = self.session.as_mut() else {
             return;
         };
@@ -5182,6 +5237,7 @@ impl App {
                     alpha,
                     remote_riders,
                 },
+                plants_feet: &|_| true,
             },
         );
     }
@@ -6309,6 +6365,7 @@ impl App {
     /// and clearing carry-over input state so keys/mouse held during the
     /// transition do not stick in the new mode.
     fn set_input_focus(&mut self, focus: InputFocus) {
+        let player_has_input = !self.timeline_holds_input();
         // Disjoint field borrows: the session group plus the non-session window
         // and diagnostic state all mutate here. No-op if the session is not yet
         // installed (focus transitions only happen post-install).
@@ -6323,7 +6380,9 @@ impl App {
         if let Some(ws) = self.window_state.as_ref() {
             match focus {
                 InputFocus::Gameplay => {
-                    input::cursor::capture_cursor(&ws.window);
+                    if player_has_input {
+                        input::cursor::capture_cursor(&ws.window);
+                    }
                 }
                 InputFocus::DevTools | InputFocus::Menu => {
                     input::cursor::release_cursor(&ws.window);
@@ -6624,6 +6683,32 @@ mod tests {
             [1, 1, 0],
             "gameplay and held frames drain SH, which applies the renderer's outcome"
         );
+    }
+
+    #[cfg(feature = "dev-tools")]
+    #[test]
+    fn the_debug_chase_agent_is_sent_nowhere_until_the_level_is_let_go() {
+        use postretro_entities::components::agent::{AgentComponent, attach_agent};
+        use postretro_entities::{EntityRegistry, Transform};
+
+        let mut registry = EntityRegistry::new();
+        let agent = registry.spawn(Transform::default());
+        let params = postretro_foundation::NavAgentParams {
+            radius: 0.35,
+            height: 1.8,
+            step_height: 0.4,
+            max_slope_deg: 45.0,
+        };
+        attach_agent(&mut registry, agent, &params, 4.0).unwrap();
+        let sent_to = |registry: &mut EntityRegistry| {
+            update_debug_chase_agent_destination(registry, Some(agent), Vec3::X);
+            let agent = registry.get_component::<AgentComponent>(agent).unwrap();
+            agent.destination
+        };
+        registry.hold_level();
+        assert_eq!(sent_to(&mut registry), None);
+        registry.release_level_hold();
+        assert_eq!(sent_to(&mut registry), Some(Vec3::X));
     }
 
     #[test]
@@ -10091,7 +10176,7 @@ mod tests {
         assert_eq!(mod_pause.initial_focus.as_deref(), Some("pauseResume"));
         assert_eq!(mod_pause.accessible_name.as_deref(), Some("Pause menu"));
         assert_eq!(mod_pause.role, Some(postretro_ui::descriptor::Role::Group));
-        assert!(widget_contains_text(&mod_pause.root, "PAUSED"));
+        assert!(widget_contains_text(&mod_pause.root, "Paused"));
         let postretro_ui::descriptor::Widget::VStack(pause_root) = &mod_pause.root else {
             panic!("pause menu root is a vstack");
         };
@@ -10138,7 +10223,7 @@ mod tests {
             "retained descriptor builds layout after the mod-init context has dropped",
         );
         assert!(
-            draw.texts.iter().any(|text| text.content == "RESUME"),
+            draw.texts.iter().any(|text| text.content == "Resume"),
             "retained draw data includes the SDK-authored Resume label",
         );
         let focus_rects =
@@ -10301,7 +10386,7 @@ mod tests {
             "staged omission reveals the fallback in the registry",
         );
         assert!(
-            widget_contains_text(&stack.entries()[0].descriptor.root, "PAUSED"),
+            widget_contains_text(&stack.entries()[0].descriptor.root, "Paused"),
             "already-open pause menu keeps its cloned descriptor",
         );
         assert_eq!(
@@ -10726,30 +10811,30 @@ mod tests {
                             is("accessibility.reduceMotionFollowsSystem", true),
                             is("accessibility.reduceMotion", true),
                         ],
-                        "SYSTEM (ON)",
+                        "System (on)",
                     ),
                     (
                         vec![is("accessibility.reduceMotionFollowsSystem", true)],
-                        "SYSTEM (OFF)",
+                        "System (off)",
                     ),
-                    (vec![is("accessibility.reduceMotion", true)], "ON"),
-                    (vec![], "OFF"),
+                    (vec![is("accessibility.reduceMotion", true)], "On"),
+                    (vec![], "Off"),
                 ],
             ),
             (
                 "optionsFlashLimiter",
                 "flashLimiter",
                 vec![
-                    (vec![is("accessibility.flashLimiter", true)], "ON"),
-                    (vec![], "OFF"),
+                    (vec![is("accessibility.flashLimiter", true)], "On"),
+                    (vec![], "Off"),
                 ],
             ),
             (
                 "optionsMonoAudio",
                 "monoAudio",
                 vec![
-                    (vec![is("accessibility.monoAudio", true)], "ON"),
-                    (vec![], "OFF"),
+                    (vec![is("accessibility.monoAudio", true)], "On"),
+                    (vec![], "Off"),
                 ],
             ),
         ] {

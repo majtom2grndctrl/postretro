@@ -22,6 +22,7 @@ use super::switch_weight::SwitchWeight;
 use super::vault_lower::{VaultLower, vault_shares};
 use super::{FrameClock, FrameInputs, ResolvedClips};
 use crate::life_state_eye::LookTurn;
+use crate::seam_carry::Heirs;
 use crate::view_feel::pose::VaultViewInput;
 
 /// What an empty hand moves by: nothing new, though what already moves settles.
@@ -199,6 +200,18 @@ impl ViewmodelMotion {
         let at_rest = ViewmodelMotionPose::default();
         self.quick
             .settle(&profile, moves, quick.bare_strikes, action, at_rest);
+    }
+
+    /// Past a seam: whoever stands in for the pawn, and for its weapons, moves on
+    /// from here. Another pawn starts from rest.
+    pub(crate) fn pass_to(&mut self, heirs: &Heirs) {
+        let Some(pawn) = heirs.passed(self.pawn) else {
+            *self = Self::default();
+            return;
+        };
+        self.pawn = Some(pawn);
+        self.switch.pass_to(heirs);
+        self.quick_dip.pass_to(heirs);
     }
 
     /// What this frame's transform of the weapon in hand takes on top of its placement.

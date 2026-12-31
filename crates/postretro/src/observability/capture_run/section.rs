@@ -12,7 +12,8 @@ use super::video::{VideoError, VideoJson, VideoRequest};
 use crate::capture::{
     CameraPose, CaptureReflectionQuality, ViewError, validate_camera, validate_resolution,
 };
-use crate::observability::runspec::{named, present};
+use crate::json_key::named;
+use crate::observability::runspec::present;
 
 /// The captures a runspec asks for, checked as far as the section alone allows.
 /// `parse_runspec` holds each frame's tick, or the video's ticks, to the run's

@@ -13,6 +13,7 @@
 //! `pvs_sampling`). Every figure here inherits that.
 
 use postretro_level_format::cell_visibility::CELL_VISIBILITY_DISTANCE_FIXED_POINT_SCALE;
+use postretro_level_format::portal_graph::{HubGraph, PortalGraphInput};
 use postretro_level_loader::LevelWorld;
 use rayon::prelude::*;
 
@@ -26,7 +27,7 @@ use super::mandatory::{
 };
 use super::tiles::{TileLayout, UnitStamp};
 use crate::bake_control::BakeControl;
-use crate::cell_residency_bake::portal_distance::{HubGraph, Neighbors, PortalGraphInput};
+use crate::cell_residency_bake::portal_distance::Neighbors;
 use crate::cell_residency_bake::pvs_sampling::{
     LATTICE_STEPS, SampleDensity, SampledPvs, SamplingStats, sample_pvs,
 };

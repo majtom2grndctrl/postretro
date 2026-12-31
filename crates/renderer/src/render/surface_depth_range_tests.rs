@@ -11,10 +11,10 @@ use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
 use postretro_render_cpu::surface_depth::{SurfaceDepthQuality, SurfaceDepthTier};
 use postretro_render_data::material::{Material, TextureMaterial};
 
-use super::Renderer;
 use super::gpu_test_harness::{offscreen_renderer_or_skip, read_uniform_bytes};
-use super::renderer_textures::tests::{chain, install_one_triangle, write_prm};
+use super::renderer_textures::tests::{chain, install_one_triangle, with_one_triangle, write_prm};
 use super::specular_style_frame_tests::frame;
+use super::{LevelSetId, PreviousLevelSet, Renderer};
 
 const MATERIALS: [TextureMaterial; 1] = [TextureMaterial {
     material: Material::Concrete,
@@ -57,6 +57,15 @@ impl Relief {
     fn install(&self, renderer: &mut Renderer) {
         self.textures(renderer);
         install_one_triangle(renderer, &MATERIALS);
+    }
+
+    /// The same level, resident beside the active one.
+    fn build(&self, renderer: &mut Renderer) -> LevelSetId {
+        self.textures(renderer);
+        with_one_triangle(&MATERIALS, None, None, &[], |geometry| {
+            let built = renderer.build_level_set(geometry, Default::default());
+            built.expect("level set builds")
+        })
     }
 }
 
@@ -124,6 +133,30 @@ fn the_surface_depth_range_reaches_every_install_and_rebuild_and_applies_live() 
     renderer.queue.flush_skipped_frame();
     install_one_triangle(&mut renderer, &MATERIALS);
     assert_eq!(fade_distance(&gpu_bytes(&mut renderer)), authored * 3.0);
+
+    // Changed with another level resident beside: the active level's materials
+    // are rewritten, and the other's as it publishes, once.
+    renderer.queue.flush_skipped_frame();
+    let first = renderer.active_level_set().expect("an active level");
+    let beside = relief.build(&mut renderer);
+    renderer.set_surface_depth(at_range(2.0));
+    assert_eq!(fade_distance(&gpu_bytes(&mut renderer)), authored * 2.0);
+    let publish = |renderer: &mut Renderer, id| {
+        let before = renderer.queue.counts().writes;
+        renderer.publish_level_set(id, PreviousLevelSet::KeepResident);
+        renderer.queue.counts().writes - before
+    };
+    let rewriting = publish(&mut renderer, beside);
+    assert_eq!(fade_distance(&gpu_bytes(&mut renderer)), authored * 2.0);
+    let unchanged = publish(&mut renderer, first);
+    assert_eq!(fade_distance(&gpu_bytes(&mut renderer)), authored * 2.0);
+    assert_eq!(rewriting, unchanged + 1, "its one material, rewritten");
+    // The one left resident hears of the next change the same way.
+    renderer.set_surface_depth(at_range(3.0));
+    renderer.queue.flush_skipped_frame();
+    publish(&mut renderer, beside);
+    assert_eq!(fade_distance(&gpu_bytes(&mut renderer)), authored * 3.0);
+    assert!(renderer.release_level_set(first));
 
     // A full-renderer rebuild, as after surface recovery.
     renderer.finish_full_init().expect("full init rebuilds");

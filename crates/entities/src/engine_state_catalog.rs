@@ -504,6 +504,16 @@ const PLAYER_COUNT_RANGE: NumericRange = NumericRange {
     max: u16::MAX as f32 + 1.0,
 };
 
+/// The entries that count the session's players: `connected`, `loading`,
+/// `inPlay`, `down` and `reconnecting`, in that order.
+pub const PLAYER_COUNT_SLOTS: [&str; 5] = [
+    "session.playerCounts.connected",
+    "session.playerCounts.loading",
+    "session.playerCounts.inPlay",
+    "session.playerCounts.down",
+    "session.playerCounts.reconnecting",
+];
+
 const BUILTIN_ENGINE_STATE: &[EngineStateCatalogEntry<'static>] = &[
     // Accessibility preferences: engine-owned, readonly, always-live resolved
     // values, plus one `…FollowsSystem` source flag per OS-seedable field.
@@ -1794,6 +1804,16 @@ mod tests {
             assert_eq!(slot.network, ReplicationScope::None);
             assert!(!slot.persist);
         }
+    }
+
+    #[test]
+    fn the_player_count_slots_are_the_catalogs_player_counts() {
+        let catalog = engine_state_catalog().unwrap();
+        let counts = catalog.entries().iter();
+        let counts =
+            counts.filter(|entry| entry.sdk_path.starts_with(&["session", "playerCounts"]));
+        let names: BTreeSet<_> = counts.map(|entry| entry.wire_name).collect();
+        assert_eq!(names, PLAYER_COUNT_SLOTS.into());
     }
 
     #[test]

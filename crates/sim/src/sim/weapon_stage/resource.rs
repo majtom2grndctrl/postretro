@@ -4,14 +4,14 @@
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::registry::{ComponentKind, ComponentValue, EntityRegistry};
 
-/// Advance every heat and cell instance by one fixed tick: wielded, holstered
-/// and unowned alike, so swapping away to cool a gun is a real tactic. Runs on
-/// the authoritative path only, once per tick, before any fire gate; connected
-/// clients read the replicated values instead. `cooldown_remaining_ms` is not
-/// touched here — inactive instances keep freezing it.
+/// Advance every heat and cell instance by one fixed tick, but a held one's:
+/// wielded, holstered and unowned alike, so swapping away to cool a gun is a real
+/// tactic. Runs on the authoritative path only, once per tick, before any fire
+/// gate; connected clients read the replicated values instead.
+/// `cooldown_remaining_ms` is not touched here — inactive instances keep freezing it.
 pub(in crate::sim) fn tick_weapon_resources(registry: &mut EntityRegistry, tick_dt: f32) {
     let dt_ms = tick_dt.max(0.0) * 1000.0;
-    registry.for_each_with_kind_mut(ComponentKind::Weapon, |_, value| {
+    registry.for_each_acting_with_kind_mut(ComponentKind::Weapon, |_, value| {
         if let ComponentValue::Weapon(weapon) = value {
             advance_weapon_resource(weapon, dt_ms);
         }
@@ -176,6 +176,33 @@ mod tests {
     fn live_heat(loadout: &Loadout, slot: usize) -> (f32, bool) {
         let heat = loadout.weapon(slot).heat.unwrap();
         (heat.heat, heat.overheated)
+    }
+
+    /// Production change this catches: a held weapon that cools or recharges
+    /// before its level is let go.
+    #[test]
+    fn a_held_weapon_keeps_its_heat_until_the_level_is_let_go() {
+        let mut hot = weapon("semi", heat(40.0, 8.0, 0.0));
+        hot.heat.as_mut().unwrap().heat = 50.0;
+        let mut registry = EntityRegistry::new();
+        registry.hold_level();
+        let placed = registry.spawn(Transform::default());
+        registry.set_component(placed, hot.clone()).unwrap();
+        registry.set_players_spawn(true);
+        let carried = registry.spawn(Transform::default());
+        registry.set_component(carried, hot).unwrap();
+        let tick = |registry: &mut EntityRegistry| {
+            super::tick_weapon_resources(registry, DT);
+            [placed, carried].map(|id| {
+                let weapon = registry.get_component::<WeaponComponent>(id).unwrap();
+                weapon.heat.as_ref().unwrap().heat
+            })
+        };
+
+        // 8/s at 125 ms is 1 heat a tick.
+        assert_eq!(tick(&mut registry), [50.0, 49.0]);
+        registry.release_level_hold();
+        assert_eq!(tick(&mut registry), [49.0, 48.0]);
     }
 
     #[test]

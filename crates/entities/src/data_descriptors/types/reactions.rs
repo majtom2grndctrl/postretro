@@ -38,12 +38,43 @@ pub struct TeleportEventDescriptor {
     pub fire: Vec<String>,
 }
 
+/// What a level seam tells reactions of. The host alone fires each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SeamEvent {
+    /// A player arrived by it.
+    Arrive,
+    /// Its players wait to cross with no loading screen.
+    Waiting,
+    /// That wait is over, and they cross next frame.
+    Ready,
+    /// That wait is over, and they stay.
+    Cancelled,
+}
+
+impl SeamEvent {
+    pub const ALL: [Self; 4] = [Self::Arrive, Self::Waiting, Self::Ready, Self::Cancelled];
+
+    /// The event as scripts spell it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Arrive => "arrive",
+            Self::Waiting => "waiting",
+            Self::Ready => "ready",
+            Self::Cancelled => "cancelled",
+        }
+    }
+
+    pub fn from_wire(spelling: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|event| event.name() == spelling)
+    }
+}
+
 /// Level-local seam member event (`s.on("arrive", …)`); bound only to its
 /// installed seam entity. Wire: `{ seam: <id>, event, fire }`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SeamEventDescriptor {
     pub seam: EntityId,
-    pub event: String,
+    pub event: SeamEvent,
     pub fire: Vec<String>,
 }
 
@@ -134,7 +165,7 @@ pub enum SequenceTarget {
     FiredTrigger,
     /// `on.teleporter`: the teleporter that fired an authoritative relocation.
     FiredTeleporter,
-    /// `on.seam`: the level seam a pawn arrived by.
+    /// `on.seam`: the level seam whose event fired.
     FiredSeam,
     /// `on.player`: the player a player event fires for.
     EventPlayer,

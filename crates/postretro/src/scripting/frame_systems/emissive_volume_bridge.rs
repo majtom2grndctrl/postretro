@@ -157,12 +157,15 @@ impl EmissiveVolumeBridge {
     }
 
     /// Start every animation the level install left running (its `levelLoad`
-    /// installs) at script time 0, so the first running frame samples each
-    /// from its first sample, as the fog and light bridges start theirs.
-    pub(crate) fn start_installed_animations(&mut self, registry: &EntityRegistry) {
+    /// installs) at script time `start`, in seconds, so the frame at that time
+    /// samples each from its first sample, as the fog and light bridges start
+    /// theirs. One that already runs runs on.
+    pub(crate) fn start_installed_animations(&mut self, registry: &EntityRegistry, start: f64) {
         for (index, &id) in self.entity_ids.iter().enumerate() {
-            if let Ok(volume) = registry.get_component::<EmissiveVolumeComponent>(id) {
-                self.clock.seed(index, volume, 0.0);
+            if let Ok(volume) = registry.get_component::<EmissiveVolumeComponent>(id)
+                && !self.clock.runs(index, volume)
+            {
+                self.clock.seed(index, volume, start * 1000.0);
             }
         }
     }

@@ -22,7 +22,7 @@ use super::PartitionWindow;
 use super::inert_verdicts::InertVerdicts;
 use super::layer_items::LayerItems;
 use super::light_entries::{LightEntries, StageKeys};
-use super::mover_gate::MoverGateDetector;
+use super::pass_items::PartitionReaders;
 use super::reach::StageReach;
 use super::texel_steps::StepDetector;
 use super::window_admission::WindowAdmission;
@@ -60,9 +60,8 @@ pub(super) struct LayerPartitions<'a> {
     /// The texel-step detector, on the pass that composes the lightmap; the
     /// re-read pass after a memo hit replays the memo's report.
     steps: Option<&'a StepDetector<'a>>,
-    /// The mover light gate, for the lights its memo did not serve; on
-    /// either pass.
-    gate: Option<&'a MoverGateDetector<'a>>,
+    /// On either pass.
+    readers: PartitionReaders<'a>,
     /// The window's admission: each item's predicted cost, and the stage's
     /// range-only chart reach, built once by the working-set gate.
     admission: &'a WindowAdmission<'a>,
@@ -132,7 +131,7 @@ impl<'a> LayerPartitions<'a> {
         penumbra_floor: bool,
         embedded_emitters: &'a EmbeddedEmitters,
         steps: Option<&'a StepDetector<'a>>,
-        gate: Option<&'a MoverGateDetector<'a>>,
+        readers: PartitionReaders<'a>,
         reach: Option<&'a StageReach<'a>>,
         admission: &'a WindowAdmission<'a>,
         window: &PartitionWindow,
@@ -158,7 +157,7 @@ impl<'a> LayerPartitions<'a> {
             penumbra_floor,
             embedded_emitters,
             steps,
-            gate,
+            readers,
             admission,
             layer_tiles,
             exact_skips,
@@ -181,16 +180,23 @@ impl<'a> LayerPartitions<'a> {
         self.cache.zip(self.keys)
     }
 
-    /// Run the step detector and the mover light gate over a baked or loaded
+    /// Run the step detector and the readers over a baked or loaded
     /// partition: the same checks either way, so a cache hit reports what the
     /// bake did. Segment tests make them ray work, so they hold a permit.
     fn inspect(&self, item: usize, partition: &lightmap_layer::LightmapLayer) {
         let (layer, light) = self.items.get(item);
-        let gate = self.gate.filter(|gate| gate.wants(light));
+        let source = self.layer_lights[light].source_index;
+        let gate = self.readers.gate.filter(|gate| gate.wants(light));
+        let seam_faces = self
+            .readers
+            .seam_faces
+            .filter(|watch| watch.wants(source, layer));
         if let Some(gate) = gate {
             gate.note_inspected(light);
         }
-        if (self.steps.is_none() && gate.is_none()) || partition.texels.is_empty() {
+        if (self.steps.is_none() && gate.is_none() && seam_faces.is_none())
+            || partition.texels.is_empty()
+        {
             return;
         }
         // The detector and the gate read the remapped partition, which
@@ -208,6 +214,9 @@ impl<'a> LayerPartitions<'a> {
                 partition,
                 reached().map(|chart| (chart, chart_reach.chart_bounds(chart))),
             );
+        }
+        if let Some(watch) = seam_faces {
+            watch.read(source, partition, self.shared);
         }
     }
 }

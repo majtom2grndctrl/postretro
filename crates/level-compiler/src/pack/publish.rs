@@ -194,9 +194,14 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
         windows: seam_windows,
         governor: work.governor,
     })?;
+    let (window_bounds, settle_clusters): (Vec<_>, Vec<_>) = sh_bound
+        .windows
+        .into_iter()
+        .map(|window| (window.bound, window.settle_clusters))
+        .unzip();
     let seam_windows_section = seam_windows_section(SeamWindowsInputs {
         windows: seam_windows,
-        sh_bounds: sh_bound.windows,
+        sh_bounds: window_bounds,
         lightmap_layers: lightmap_pool.windows,
         seams,
         cell_count: cells_section.cells.len(),
@@ -211,9 +216,12 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
                 sh_pool: cluster_payload.as_ref().map(|payload| StreamedShPool {
                     demand: payload.storage_demand(),
                     level_bound: &sh_bound.entries,
-                    resources: &cluster_bake.directory.resources,
+                    directory: &cluster_bake.directory,
+                    settle_clusters: &settle_clusters,
                     mover_direct_records,
                 }),
+                cells: &cells_section,
+                portals,
                 lightmap,
                 shadowmask: shadowmask_atlas,
                 lightmap_streams: cell_residency_set_section.is_some(),

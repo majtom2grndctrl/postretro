@@ -1578,3 +1578,33 @@ fn a_followed_glow_above_one_keeps_its_brightness_and_loses_its_strobe() {
         "{shown:?}"
     );
 }
+
+// A strobe that goes on under another name is the same strobe: naming it afresh
+// every few frames shows no more of it than leaving it be.
+#[test]
+fn a_renamed_glow_keeps_what_it_has_shown() {
+    let on = frame(DT, true);
+    let run = |renames: bool| -> Vec<f32> {
+        let mut clamp = ModelGlowClamp::default();
+        let mut key = NPC;
+        (0..240)
+            .map(|n| {
+                if renames && n % 7 == 6 {
+                    let next = (key.0 + 1, 1);
+                    clamp.rename(|named| (named == key).then_some(next));
+                    key = next;
+                }
+                clamp.begin_frame(Some(&on));
+                let asked = white(square(6.0, n as f32 * DT));
+                let glow = clamp.present(key, source(1.0), asked);
+                clamp.end_frame();
+                clamp.finish_presentation(true);
+                glow.strength()
+            })
+            .collect()
+    };
+    let left_be = run(false);
+    let raw: Vec<f32> = (0..240).map(|n| square(6.0, n as f32 * DT)).collect();
+    assert_ne!(left_be, raw, "it is limited");
+    assert_eq!(run(true), left_be);
+}

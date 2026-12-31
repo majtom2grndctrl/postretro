@@ -1,198 +1,9 @@
-//! Frame-bound compose planning, dispatch, and streamed residency reporting.
-
-use std::time::Instant;
-
-use postretro_render_cpu::mesh_instances;
+//! Compose dispatch, its commits, and streamed residency reporting.
+//! See: context/lib/rendering_pipeline.md §4 (Sampled-row compose)
 
 use super::*;
 
 impl ShResidencyState {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "compose planning keeps the three passes' exact frame inputs explicit"
-    )]
-    pub(in crate::render) fn prepare_compose_frame(
-        &mut self,
-        region_sets: crate::render::ShSampleRegionSets<'_>,
-        mesh_frame_plans: Option<&mesh_instances::MeshFramePlans>,
-        include_viewmodels: bool,
-        fog_draw_all: bool,
-        records_compose: bool,
-        force_full_resident: bool,
-        indirect_active: bool,
-        animated_direct_active: bool,
-        frame_light_term_mask: LightTermMask,
-        promotion_override: DirectShDebugOverride,
-        animated_override: AnimatedDirectShDebugOverride,
-        promoted_static_weights: &[f32],
-        promoted_animated_states: &[PromotedBakedLightState],
-        mover_changes: &[u32],
-    ) -> Result<(), ShResidencyDrainError> {
-        // A replacement clear composes nothing: its rows are being cleared
-        // under the old session's mirrors, which stay until the fresh ones
-        // swap in, and a probe samples the old session whole or invalid.
-        if self.clearing() {
-            self.compose_frame_plan = Some(ComposeFramePlan::default());
-            return Ok(());
-        }
-        let started = Instant::now();
-        // Scratch buffers leave `self` while borrowed alongside it and return
-        // on every path, so an erroring frame keeps their warmed capacity.
-        let mut dynamic_regions = std::mem::take(&mut self.compose_input_regions);
-        let mut region_rows = std::mem::take(&mut self.compose_region_rows);
-        let mut residency_rows = std::mem::take(&mut self.compose_residency_rows);
-        let result: Result<(), ShResidencyDrainError> = (|| {
-            // Cells resolve through the load-time cell index; only regions
-            // that move with the frame walk bricks.
-            dynamic_regions.clear();
-            dynamic_regions.extend_from_slice(region_sets.movers);
-            if let Some(plans) = mesh_frame_plans {
-                dynamic_regions.extend(
-                    mesh_instances::planned_forward_sample_bounds(plans, include_viewmodels)
-                        .map(|bounds| crate::render::ShSampleRegion::new(bounds.min, bounds.max)),
-                );
-            }
-            self.resolve_sample_region_rows(
-                sample_region_index::GateInputs {
-                    visible_cells: region_sets.visible_cells,
-                    fog_cells: region_sets.fog_cells,
-                    dynamic_regions: &dynamic_regions,
-                    #[cfg(feature = "dev-tools")]
-                    probe_bricks: self.probe_overlay_bricks(),
-                    fog_draw_all,
-                },
-                &mut region_rows,
-            )?;
-
-            self.prune_nonresident_dirty_rows();
-
-            self.close_residency_rows_over_scaled_writers(
-                self.indirect_dirty_rows.iter().copied(),
-                |row| self.indirect_resident_rows.contains(&row),
-                &mut residency_rows,
-            )?;
-            self.compose_planner.mark_residency_rows(
-                compose_plan::ComposePass::Indirect,
-                residency_rows.iter().copied(),
-            );
-
-            // A level whose id-35 base has no id-41/id-45 data never
-            // dispatches the direct passes; it holds no direct dirty rows.
-            if self.direct_compose_required {
-                self.close_residency_rows_over_scaled_writers(
-                    self.direct_promotion_dirty_rows
-                        .iter()
-                        .chain(&self.direct_animated_dirty_rows)
-                        .copied(),
-                    |row| self.direct_compose_resident(row),
-                    &mut residency_rows,
-                )?;
-                self.compose_planner.mark_residency_rows(
-                    compose_plan::ComposePass::StaticDirect,
-                    residency_rows.iter().copied(),
-                );
-                if self.animated_direct_compose_required {
-                    self.compose_planner.mark_residency_rows(
-                        compose_plan::ComposePass::AnimatedDirect,
-                        residency_rows.iter().copied(),
-                    );
-                }
-            }
-
-            self.compose_animated_weights.clear();
-            self.compose_animated_weights
-                .extend((0..MAX_ANIMATED_BAKED_LIGHTS).map(|index| {
-                    1.0 - animated_baked_promotion_weight(
-                        index,
-                        promoted_animated_states.get(index),
-                    )
-                }));
-
-            // Only rows whose row-ref presence changed since the last plan
-            // can have changed membership; the planner re-observes just
-            // those. The queue holds each row once.
-            let mut membership_changes = std::mem::take(&mut self.compose_membership_changes);
-            membership_changes.clear();
-            membership_changes.extend(
-                self.compose_membership_touched
-                    .rows()
-                    .iter()
-                    .map(|&row| (row, self.compose_row_membership(row))),
-            );
-            self.compose_membership_touched.clear();
-            let mut frame_plan = self.compose_frame_plan.take().unwrap_or_default();
-            self.compose_planner.plan_frame_into(
-                compose_plan::ComposePlannerFrame {
-                    records_compose,
-                    force_full_resident,
-                    gated_rows: &region_rows,
-                    membership_changes: &membership_changes,
-                    indirect_active,
-                    animated_direct_active,
-                    effective_static_weights: promoted_static_weights,
-                    effective_animated_weights: &self.compose_animated_weights,
-                    controls: compose_plan::ComposeControlSnapshot {
-                        light_term_mask: frame_light_term_mask,
-                        promotion_override,
-                        animated_override,
-                    },
-                    mover_changes,
-                    mover_rows: &self.mover_channel_rows,
-                },
-                &mut frame_plan,
-            );
-            self.compose_frame_plan = Some(frame_plan);
-            self.compose_membership_changes = membership_changes;
-            Ok(())
-        })();
-        self.compose_input_regions = dynamic_regions;
-        self.compose_region_rows = region_rows;
-        self.compose_residency_rows = residency_rows;
-
-        // Lag counts are O(1) planner state, so an erroring frame still
-        // reports the rows it leaves lagging. A successful dispatch replaces
-        // these with its own counters.
-        self.indirect_compose_diagnostics = lag_diagnostics(
-            self.compose_planner
-                .lagging_rows(compose_plan::ComposePass::Indirect),
-        );
-        self.static_direct_compose_diagnostics = lag_diagnostics(
-            self.compose_planner
-                .lagging_rows(compose_plan::ComposePass::StaticDirect),
-        );
-        self.animated_direct_compose_diagnostics = lag_diagnostics(
-            self.compose_planner
-                .lagging_rows(compose_plan::ComposePass::AnimatedDirect),
-        );
-        self.compose_planning_cpu_micros =
-            u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
-        result
-    }
-
-    /// O(dirty rows): each membership check is a bitset or map lookup.
-    pub(super) fn prune_nonresident_dirty_rows(&mut self) {
-        let indirect_resident_rows = &self.indirect_resident_rows;
-        self.indirect_dirty_rows
-            .retain(|row| indirect_resident_rows.contains(row));
-        let mut dirty = std::mem::take(&mut self.direct_promotion_dirty_rows);
-        dirty.retain(|&row| self.direct_compose_resident(row));
-        self.direct_promotion_dirty_rows = dirty;
-        let mut dirty = std::mem::take(&mut self.direct_animated_dirty_rows);
-        dirty.retain(|&row| {
-            self.animated_direct_compose_required && self.direct_compose_resident(row)
-        });
-        self.direct_animated_dirty_rows = dirty;
-        let indirect_delta_row_refs = &self.indirect_delta_row_refs;
-        let direct_promotion_row_refs = &self.direct_promotion_row_refs;
-        let direct_animated_row_refs = &self.direct_animated_row_refs;
-        self.dirty_rows.retain(|&(section, row)| match section {
-            INDIRECT_DELTA_ID => indirect_delta_row_refs.contains_key(&row),
-            DIRECT_DELTA_ID => direct_promotion_row_refs.contains_key(&row),
-            ANIMATED_DIRECT_DELTA_ID => direct_animated_row_refs.contains_key(&row),
-            _ => true,
-        });
-    }
-
     #[expect(
         clippy::too_many_arguments,
         reason = "the frame boundary must pass the queue, encoder, uniform binding, direct-compose state, and separate promotion/animated timing-pass inputs together"
@@ -277,6 +88,9 @@ impl ShResidencyState {
             Ok(())
         })();
         self.compose_frame_plan = Some(frame_plan);
+        if result.is_err() {
+            self.compose_pace.refuse();
+        }
         result
     }
 
@@ -321,7 +135,18 @@ impl ShResidencyState {
             self.commit_indirect_compose(plan, dispatches)
         })();
         self.compose_frame_plan = Some(frame_plan);
+        if result.is_err() {
+            self.compose_pace.refuse();
+        }
         result
+    }
+
+    /// Rows the last planned frame composed, over all three passes.
+    #[cfg(feature = "dev-tools")]
+    pub(in crate::render) fn rows_composed(&self) -> u64 {
+        self.indirect_compose_diagnostics.rows_composed
+            + self.static_direct_compose_diagnostics.rows_composed
+            + self.animated_direct_compose_diagnostics.rows_composed
     }
 
     pub(in crate::render) fn snapshot(&self) -> ShResidencySnapshot {
@@ -415,6 +240,8 @@ impl ShResidencyState {
             static_direct_compose: self.static_direct_compose_diagnostics,
             animated_direct_compose: self.animated_direct_compose_diagnostics,
             compose_planning_cpu_micros: self.compose_planning_cpu_micros,
+            first_time_row_passes: self.compose_pace.first_time_row_passes() as u64,
+            rows_left_waiting: self.compose_pace.rows_left() as u64,
         }
     }
 
@@ -444,9 +271,11 @@ impl ShResidencyState {
             .indirect_compose_epoch
             .checked_add(1)
             .ok_or(ShResidencyDrainError::SlotOverflow)?;
-        self.indirect_dirty_rows.clear();
+        // What the frame's pace left waiting stays waiting.
+        let left = |row: u32| !self.compose_pace.takes(row);
+        self.indirect_dirty_rows.retain(|&row| left(row));
         self.dirty_rows
-            .retain(|(section, _)| *section != INDIRECT_DELTA_ID);
+            .retain(|&(section, row)| section != INDIRECT_DELTA_ID || left(row));
         Ok(())
     }
 
@@ -465,13 +294,14 @@ impl ShResidencyState {
             self.compose_planner
                 .lagging_rows(compose_plan::ComposePass::StaticDirect),
         );
-        self.direct_promotion_dirty_rows.clear();
         // Planning Pass A already made the matching Pass-B work durable.
         // Clearing both residency dirty sets here prevents a failed Pass B
         // from needlessly reseeding and rewriting committed Pass A.
-        self.direct_animated_dirty_rows.clear();
+        let left = |row: u32| !self.compose_pace.takes(row);
+        self.direct_promotion_dirty_rows.retain(|&row| left(row));
+        self.direct_animated_dirty_rows.retain(|&row| left(row));
         self.dirty_rows
-            .retain(|(section, _)| *section != DIRECT_DELTA_ID);
+            .retain(|&(section, row)| section != DIRECT_DELTA_ID || left(row));
     }
 
     /// `promotion_plan` is the same frame's Pass A plan: a row Pass A
@@ -493,9 +323,10 @@ impl ShResidencyState {
             self.compose_planner
                 .lagging_rows(compose_plan::ComposePass::AnimatedDirect),
         );
-        self.direct_animated_dirty_rows.clear();
+        let left = |row: u32| !self.compose_pace.takes(row);
+        self.direct_animated_dirty_rows.retain(|&row| left(row));
         self.dirty_rows
-            .retain(|(section, _)| *section != ANIMATED_DIRECT_DELTA_ID);
+            .retain(|&(section, row)| section != ANIMATED_DIRECT_DELTA_ID || left(row));
     }
 
     /// Planned rows whose pass input carries a CSR entry. O(planned rows).
@@ -540,13 +371,6 @@ fn pass_diagnostics(
     }
 }
 
-fn lag_diagnostics(remaining_lag: usize) -> ShComposePassDiagnostics {
-    ShComposePassDiagnostics {
-        resident_rows_still_lagging: u64::try_from(remaining_lag).unwrap_or(u64::MAX),
-        ..ShComposePassDiagnostics::default()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -566,17 +390,6 @@ mod tests {
                 dispatches: 1,
                 lagged_rows_composed: 2,
                 resident_rows_still_lagging: 4,
-            }
-        );
-    }
-
-    #[test]
-    fn empty_dispatch_diagnostics_preserve_resident_lag() {
-        assert_eq!(
-            lag_diagnostics(3),
-            ShComposePassDiagnostics {
-                resident_rows_still_lagging: 3,
-                ..ShComposePassDiagnostics::default()
             }
         );
     }

@@ -2,6 +2,7 @@
 // See: context/lib/entity_model.md §2, §7c · context/lib/scripting.md §2
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use glam::Vec3;
 use postretro_entities::components::agent::attach_agent;
@@ -187,7 +188,7 @@ pub(crate) fn attach_descriptor_components(
     // animation-state map is validated against the entity's mesh
     // (cross-component: neither block could see the mesh at its own parse).
     let brain_move_speed = if let Some(behavior) = descriptor.behavior.as_ref() {
-        let _ = attach_brain_graph(registry, id, behavior);
+        let _ = attach_brain_graph(registry, id, Arc::clone(behavior));
         Some(behavior.move_speed)
     } else {
         None
@@ -341,7 +342,8 @@ pub(crate) fn descriptor_mesh_component_with_equipment(
                 .with_zero_phase_states(ZeroPhaseStates::of(
                     descriptor
                         .behavior
-                        .iter()
+                        .as_deref()
+                        .into_iter()
                         .flat_map(postretro_foundation::repeating_release_states),
                 )),
         ),
@@ -406,11 +408,9 @@ pub(in super::super) fn keep_corpse_on_spawn(entity: &MapEntity) -> bool {
 /// not replace `BrainComponent`, so a hot descriptor reload preserves this
 /// placement-seeded host state rather than reopening a sealed enemy.
 fn ai_aggro_armed_on_spawn(entity: &MapEntity) -> bool {
+    // Left out means open. No word of it: a horde would log a line an NPC, on
+    // the frames that place it.
     let Some(raw) = entity.key_values.get("enabled_on_spawn") else {
-        log::warn!(
-            "[Loader] {}: AI enemy has no `enabled_on_spawn`; defaulting aggro gate open",
-            entity.diagnostic_origin(),
-        );
         return true;
     };
     match parse_bool(raw) {

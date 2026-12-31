@@ -7,10 +7,9 @@ use super::inert_verdicts::InertVerdicts;
 use super::layer_items::LayerItems;
 use super::light_entries::{LightEntries, StageKeys};
 use super::light_tier::LayerLight;
-use super::mover_gate::MoverGateDetector;
 use super::partition_window::PartitionWindow;
 use super::partitions::LayerPartitions;
-use super::pass_items::{advance_skipped, still_read};
+use super::pass_items::{PartitionReaders, advance_skipped, still_read};
 use super::reach::StageReach;
 use super::window::consume_in_order;
 use super::window_admission::WindowAdmission;
@@ -24,11 +23,11 @@ use crate::lightmap_layer::SharedAtlas;
 use crate::shadowmask_bake;
 use crate::texel_footprint::EmbeddedEmitters;
 
-/// After a lightmap memo hit, read the partitions the shadowmask memo or the
-/// gate's memo still needs: the owner-eligible lights on a layer the
-/// shadowmask's memos did not serve, and the lights the gate did not serve.
+/// After a lightmap memo hit, read the partitions the shadowmask memo or a
+/// reader still needs: the owner-eligible lights on a layer the shadowmask's
+/// memos did not serve, the lights the gate did not serve, and the seam faces'.
 /// Each partition is read (or, with its layer entry gone, baked) once here,
-/// feeds both, and is never read by a later pipeline stage. The shadowmask
+/// feeds them all, and is never read by a later pipeline stage. The shadowmask
 /// ignores a source that cannot own.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn feed_after_lightmap_hit(
@@ -48,14 +47,14 @@ pub(super) fn feed_after_lightmap_hit(
     embedded_emitters: &EmbeddedEmitters,
     window: &PartitionWindow,
     admission: &WindowAdmission<'_>,
-    gate: Option<&MoverGateDetector<'_>>,
+    readers: PartitionReaders<'_>,
     stage_reach: &mut Option<StageReach<'_>>,
     shadowmask: &mut shadowmask_bake::FusedShadowmaskPlan<'_>,
     layer_tiles: &[usize],
 ) {
     let listed: Vec<(u32, usize)> = (0..prepared.layer_count)
         .flat_map(|layer| (0..layer_lights.len()).map(move |light| (layer, light)))
-        .filter(|&(layer, light)| still_read(layer_lights, shadowmask, gate, layer, light))
+        .filter(|&(layer, light)| still_read(layer_lights, shadowmask, readers, layer, light))
         .collect();
     advance_skipped(
         lightmap_control,
@@ -89,7 +88,7 @@ pub(super) fn feed_after_lightmap_hit(
         config.penumbra_floor,
         embedded_emitters,
         None,
-        gate,
+        readers,
         stage_reach.as_ref(),
         admission,
         window,

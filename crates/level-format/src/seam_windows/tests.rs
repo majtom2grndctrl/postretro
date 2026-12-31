@@ -57,7 +57,7 @@ fn seam(name: &str, mode: SeamMode) -> SeamRecord {
         brushes: Vec::new(),
         landmark_origin: [0.0; 3],
         landmark_yaw: 0.0,
-        on_arrive: String::new(),
+        reactions: Default::default(),
     }
 }
 
@@ -156,7 +156,7 @@ fn an_unknown_version_is_refused_by_name_at_any_length() {
     for len in [bytes.len(), 2] {
         assert_names(
             &decode_error(&bytes[..len]),
-            &["version 2 is unknown", "reads version 1", "re-bake"],
+            &["version 2 is unknown", "reads version 1", "rebuild the map"],
         );
     }
 }

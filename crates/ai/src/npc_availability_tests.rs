@@ -5,7 +5,7 @@ use std::sync::Arc;
 use super::*;
 use crate::ai_host::{AiRun, AiSchedule};
 use crate::alloc_probe::AllocSnapshot;
-use crate::brain_programs::bind_graph;
+use crate::brain_programs::{GraphPrograms, bind_alone};
 use crate::brain_scope::BrainScope;
 use crate::candidate_scope::CandidateScope;
 use crate::graph_eval::{action_for_path, select_transitions};
@@ -387,16 +387,9 @@ fn unavailable_graph_selection_and_selector_walk_add_no_tick_allocations() {
         );
     let scope = BrainScope::for_validation();
     let candidate = CandidateScope::for_validation();
-    let bound = bind_graph(
-        &scope,
-        &candidate,
-        Arc::new(graph.clone()),
-        None,
-        &[],
-        0,
-        &postretro_foundation::attack_budget::AttackBudgetVocabulary::default(),
-        &mut HashSet::new(),
-    );
+    let mut warned = HashSet::new();
+    let programs = GraphPrograms::bind(&scope, &candidate, Arc::new(graph.clone()), &mut warned);
+    let bound = bind_alone(programs, &mut warned);
     let mut brain = BrainComponent::from_graph(&graph);
     let mut scope = scope;
     // Both weapon rows are unavailable; no path entry/allocation occurs.

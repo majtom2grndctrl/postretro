@@ -96,7 +96,7 @@ function buildHud() {
         warning: [0.95, 0.62, 0.12, 1.0],
         ok: [0.12, 0.72, 0.40, 1.0],
       },
-      fonts: { mono: "JetBrains Mono" },
+      fonts: { mono: "Space Grotesk" },
       spacing: {},
     },
   };
@@ -330,9 +330,6 @@ fn manifest_flags_require_a_pair_and_compile_only_mode_stays_sidecar_free() {
 fn manifest_flags_emit_resolved_typescript_membership() {
     let dir = unique_tempdir("manifest-cli-membership");
     let entry = dir.join("data.ts");
-    let output = dir.join("data.js");
-    let table = dir.join("lights.json");
-    let manifest = dir.join("membership.json");
     fs::write(
         &entry,
         r#"
@@ -346,26 +343,14 @@ fn manifest_flags_emit_resolved_typescript_membership() {
         "#,
     )
     .expect("write source");
-    write_light_table(&table);
-
-    let result = Command::new(env!("CARGO_BIN_EXE_scripts-build"))
-        .arg("--in")
-        .arg(&entry)
-        .arg("--out")
-        .arg(&output)
-        .arg("--light-table")
-        .arg(&table)
-        .arg("--manifest-out")
-        .arg(&manifest)
-        .output()
-        .expect("run scripts-build manifest mode");
+    let result = run_membership_build(&entry);
     assert!(
         result.status.success(),
         "scripts-build failed: {}",
         String::from_utf8_lossy(&result.stderr)
     );
     let sidecar: LightMembershipManifest =
-        serde_json::from_slice(&fs::read(&manifest).expect("read manifest"))
+        serde_json::from_slice(&fs::read(dir.join("membership.json")).expect("read manifest"))
             .expect("parse manifest");
     assert_eq!(sidecar.version, LightMembershipManifest::VERSION);
     assert_eq!(sidecar.lights.len(), 1);
@@ -373,6 +358,113 @@ fn manifest_flags_emit_resolved_typescript_membership() {
     assert_eq!(sidecar.lights[0].start_active, Some(true));
     assert!(sidecar.stubbed_primitives.is_empty());
 
+    let _ = fs::remove_dir_all(&dir);
+}
+
+fn run_membership_build(entry: &std::path::Path) -> std::process::Output {
+    let dir = entry.parent().expect("entry directory");
+    let table = dir.join("lights.json");
+    write_light_table(&table);
+    Command::new(env!("CARGO_BIN_EXE_scripts-build"))
+        .arg("--in")
+        .arg(entry)
+        .arg("--out")
+        .arg(dir.join("data.js"))
+        .arg("--light-table")
+        .arg(&table)
+        .arg("--manifest-out")
+        .arg(dir.join("membership.json"))
+        .output()
+        .expect("run scripts-build manifest mode")
+}
+
+// Regression: publishing the entry overwrote the imported `setupLevel`, causing recursion.
+#[test]
+fn manifest_build_calls_aliased_setup_level_import() {
+    let dir = unique_tempdir("manifest-cli-setup-alias");
+    fs::write(
+        dir.join("base.ts"),
+        r#"
+        import { defineReaction, getMapEntities } from "postretro";
+        export function setupLevel(ctx: { animate?: boolean }) {
+          if (!ctx.animate) return { reactions: [] };
+          const light = getMapEntities("light", { tag: "arena" })[0];
+          return { reactions: [
+            defineReaction("levelLoad", { sequence: light.pulse({ min: 0.2, max: 1.0, periodMs: 500 }) }),
+          ] };
+        }
+        "#,
+    )
+    .expect("write imported module");
+    let entry = dir.join("derived.ts");
+    fs::write(
+        &entry,
+        r#"
+        import { setupLevel as setupBase } from "./base";
+        export function setupLevel(ctx: { animate?: boolean }) {
+          ctx.animate = true;
+          return setupBase(ctx);
+        }
+        "#,
+    )
+    .expect("write level entry");
+
+    let result = run_membership_build(&entry);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let sidecar: LightMembershipManifest =
+        serde_json::from_slice(&fs::read(dir.join("membership.json")).expect("read manifest"))
+            .expect("parse manifest");
+    assert_eq!(sidecar.lights.len(), 1);
+    assert_eq!(sidecar.lights[0].index, 4);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+// Regression: an infinitely recursive `setupLevel` overflowed the native stack.
+#[test]
+fn manifest_build_reports_recursive_script_with_source_name() {
+    let dir = unique_tempdir("manifest-cli-recursion");
+    let entry = dir.join("recursive.ts");
+    fs::write(
+        &entry,
+        "export function setupLevel(ctx: unknown) { return setupLevel(ctx); }",
+    )
+    .expect("write recursive entry");
+
+    let result = run_membership_build(&entry);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert_eq!(result.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("recursive.ts"), "{stderr}");
+    assert!(stderr.contains("setupLevel threw"), "{stderr}");
+    assert!(
+        stderr.contains("Maximum call stack size exceeded"),
+        "{stderr}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn manifest_build_allows_ordinary_recursion() {
+    let dir = unique_tempdir("manifest-cli-bounded-recursion");
+    let entry = dir.join("nested.ts");
+    fs::write(
+        &entry,
+        r#"
+        function f(n: number): unknown { return n ? f(n - 1) : { reactions: [] }; }
+        export function setupLevel() { return f(40); }
+        "#,
+    )
+    .expect("write nested entry");
+
+    let result = run_membership_build(&entry);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 

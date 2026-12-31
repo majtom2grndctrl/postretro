@@ -151,6 +151,7 @@ External stress and performance rows follow `context/lib/testing_guide.md` §Res
 - A resolved question becomes one Decisions bullet and leaves. No history: not "was open," not "we settled on." The executor never saw the question.
 - A review finding lands as an Acceptance row, a `research.md` pin row, a meaning-preserving Decisions correction, or a Decisions edit the owner makes in their own words. Reviewer prose never lands in Decisions as a new clause — that parenthetical is how a brief turns back into a spec.
 - Re-read Decisions after any Problem edit. A reframed basis orphans a decision that answered the old one, and the diff never touches the orphan.
+- Self-review and edit until a pass finds nothing, then go on to the next step (`/draft-session` §6, *Brief loop*).
 - Read the diff, not the result. Amend-only histories destroy the per-round diff, so snapshot before each round and diff against the snapshot. An edit that drops a trailing line reads fine everywhere you think to look.
 
 ### 5. Commit

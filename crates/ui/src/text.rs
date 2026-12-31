@@ -15,10 +15,8 @@ use postretro_scripting_core::ui::descriptor::{FontStyle, FontWeight};
 
 use faces::{FaceTable, FamilyFaces, FontSource};
 
-// Both default faces are embedded, so the OFL text they require cannot ride
-// along in a content tree the way it did when these files lived under
-// `content/base/fonts/`. It lives in `core/licenses/`, which every payload
-// copies whether or not the game that payload ships supplies fonts of its own.
+// The OFL notices for the embedded faces live in `core/licenses/`, which
+// every payload copies.
 
 /// Engine default UI typeface: Inter, every weight (SIL Open Font License 1.1).
 const UI_FONT_TTF: &[u8] = include_bytes!("../assets/fonts/InterVariable.ttf");
@@ -26,12 +24,12 @@ const UI_FONT_TTF: &[u8] = include_bytes!("../assets/fonts/InterVariable.ttf");
 /// Family name the engine registers `UI_FONT_TTF` under.
 pub const UI_FONT_FAMILY: &str = "Inter";
 
-/// Engine default UI monospace typeface: JetBrains Mono, every weight (SIL Open
-/// Font License 1.1).
-const UI_MONO_FONT_TTF: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Variable.ttf");
+/// Space Grotesk, the proportional face for the default `mono` theme token
+/// (SIL Open Font License 1.1).
+const UI_MONO_FONT_TTF: &[u8] = include_bytes!("../assets/fonts/SpaceGrotesk-Variable.ttf");
 
 /// Family name the engine registers `UI_MONO_FONT_TTF` under.
-pub const UI_MONO_FONT_FAMILY: &str = "JetBrains Mono";
+pub const UI_MONO_FONT_FAMILY: &str = "Space Grotesk";
 
 /// cosmic-text shapes against a `Metrics { font_size, line_height }`.
 const LINE_HEIGHT_FACTOR: f32 = 1.25;
@@ -81,8 +79,7 @@ pub struct FontSystem {
     ui_frames_since_cleanup: u32,
 }
 
-/// Build a `FontSystem` over the host's fonts with the embedded Inter (body)
-/// and JetBrains Mono (mono) families registered.
+/// Build a `FontSystem` over the host's fonts with the engine families registered.
 pub fn build_font_system() -> FontSystem {
     FontSystem::with_engine_families(cosmic_text::FontSystem::new())
 }

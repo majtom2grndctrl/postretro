@@ -16,7 +16,7 @@
     "children": [
       {
         "kind": "text",
-        "content": "ACCESSIBILITY",
+        "content": "Accessibility",
         "fontSize": 24,
         "color": "ok",
         "font": "mono"
@@ -30,7 +30,7 @@
         "children": [
           {
             "kind": "text",
-            "content": "REDUCE MOTION",
+            "content": "Reduce motion",
             "fontSize": 16,
             "color": "ok",
             "font": "mono",
@@ -53,7 +53,7 @@
                     "equals": true
                   }
                 ],
-                "text": "SYSTEM (ON)"
+                "text": "System (on)"
               },
               {
                 "when": [
@@ -62,7 +62,7 @@
                     "equals": true
                   }
                 ],
-                "text": "SYSTEM (OFF)"
+                "text": "System (off)"
               },
               {
                 "when": [
@@ -71,16 +71,16 @@
                     "equals": true
                   }
                 ],
-                "text": "ON"
+                "text": "On"
               },
               {
-                "text": "OFF"
+                "text": "Off"
               }
             ]
           },
           {
             "kind": "text",
-            "content": "SCREEN SHAKE",
+            "content": "Screen shake",
             "fontSize": 16,
             "color": "ok",
             "font": "mono",
@@ -109,7 +109,7 @@
           },
           {
             "kind": "text",
-            "content": "VIEW FEEL",
+            "content": "View feel",
             "fontSize": 16,
             "color": "ok",
             "font": "mono",
@@ -138,7 +138,7 @@
           },
           {
             "kind": "text",
-            "content": "HOLD TIMING",
+            "content": "Hold timing",
             "fontSize": 16,
             "color": "ok",
             "font": "mono",
@@ -167,7 +167,7 @@
           },
           {
             "kind": "text",
-            "content": "FLASH LIMITER",
+            "content": "Flash limiter",
             "fontSize": 16,
             "color": "ok",
             "font": "mono",
@@ -186,16 +186,16 @@
                     "equals": true
                   }
                 ],
-                "text": "ON"
+                "text": "On"
               },
               {
-                "text": "OFF"
+                "text": "Off"
               }
             ]
           },
           {
             "kind": "text",
-            "content": "MASTER VOLUME",
+            "content": "Master volume",
             "fontSize": 16,
             "color": "ok",
             "font": "mono",
@@ -224,7 +224,7 @@
           },
           {
             "kind": "text",
-            "content": "SFX VOLUME",
+            "content": "SFX volume",
             "fontSize": 16,
             "color": "ok",
             "font": "mono",
@@ -253,7 +253,7 @@
           },
           {
             "kind": "text",
-            "content": "MUSIC VOLUME",
+            "content": "Music volume",
             "fontSize": 16,
             "color": "ok",
             "font": "mono",
@@ -282,7 +282,7 @@
           },
           {
             "kind": "text",
-            "content": "UI VOLUME",
+            "content": "UI volume",
             "fontSize": 16,
             "color": "ok",
             "font": "mono",
@@ -311,7 +311,7 @@
           },
           {
             "kind": "text",
-            "content": "MONO AUDIO",
+            "content": "Mono audio",
             "fontSize": 16,
             "color": "ok",
             "font": "mono",
@@ -330,10 +330,10 @@
                     "equals": true
                   }
                 ],
-                "text": "ON"
+                "text": "On"
               },
               {
-                "text": "OFF"
+                "text": "Off"
               }
             ]
           }
@@ -342,7 +342,7 @@
       {
         "kind": "button",
         "id": "a11y_close",
-        "label": "CLOSE",
+        "label": "Close",
         "onPress": "ui.closeDialog"
       }
     ]

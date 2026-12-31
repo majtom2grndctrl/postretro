@@ -141,7 +141,7 @@ mod tests {
         );
         assert!(fonts.register_mod_family(&root, "Titles", &files));
         let mut buffers = Vec::new();
-        for family in ["Inter", "JetBrains Mono", "Titles"] {
+        for family in ["Inter", "Space Grotesk", "Titles"] {
             for value in [1.0, 100.0, 400.0, 650.0, 700.0, 900.0, 1000.0] {
                 for style in [FontStyle::Normal, FontStyle::Italic] {
                     for (scale, snapped) in [(1.5, false), (2.0, true), (3.0, true)] {

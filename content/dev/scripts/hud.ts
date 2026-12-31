@@ -35,10 +35,10 @@ export const hudTheme = defineTheme({
   },
   font: {
     hud: {
-      status: "JetBrains Mono",
+      status: "Space Grotesk",
     },
-    primary: "JetBrains Mono",
-    mono: "JetBrains Mono",
+    primary: "Space Grotesk",
+    mono: "Space Grotesk",
   },
   fontWeight: {
     strong: 700,
@@ -56,12 +56,12 @@ const { player, session } = getGameState();
 const { color, font, fontWeight, spacing } = getDesignTokens(hudTheme);
 
 const ammo = Text({
-  content: "AMMO -- / --",
+  content: "Ammo -- / --",
   color: color.hud.text,
   font: font.hud.status,
   fontWeight: fontWeight.strong,
   fontSize: 24.0,
-  bind: bindState(player.ammo, { format: "AMMO {}" }),
+  bind: bindState(player.ammo, { format: "Ammo {}" }),
 });
 
 const ammoReserve = Text({
@@ -105,7 +105,7 @@ const openSeats = Text({
   color: color.hud.text,
   font: font.hud.status,
   fontSize: 18.0,
-  bind: bindState(session.openSeats, { format: "OPEN SEATS {}" }),
+  bind: bindState(session.openSeats, { format: "Open seats {}" }),
 });
 
 // Each meter sits under a small caption naming it; the bars carry no number.
@@ -168,8 +168,8 @@ export const hud = defineUiTree({
         fill: color.hud.panel,
       },
       [
-        VStack({ gap: 2.0, align: "start" }, [meterLabel("SHIELD"), shieldBar]),
-        VStack({ gap: 2.0, align: "start" }, [meterLabel("HEALTH"), bar]),
+        VStack({ gap: 2.0, align: "start" }, [meterLabel("Shield"), shieldBar]),
+        VStack({ gap: 2.0, align: "start" }, [meterLabel("Health"), bar]),
       ],
     ),
   ),
@@ -226,9 +226,9 @@ const playerList = VStack(
         fontSize: 14.0,
         bind: bindState(p.name),
       }),
-      statusTag(p, "loading", "LOADING"),
+      statusTag(p, "loading", "Loading"),
       statusTag(p, "down", "DOWN"),
-      statusTag(p, "reconnecting", "RECONNECTING"),
+      statusTag(p, "reconnecting", "Reconnecting"),
     ]),
   ),
 );
@@ -295,7 +295,7 @@ const chargeMeter = VStack(
   },
   [
     Text({
-      content: "CHARGE",
+      content: "Charge",
       color: color.hud.text,
       font: font.hud.status,
       fontSize: 18.0,
@@ -431,7 +431,7 @@ export const revivingMeterTree = defineUiTree({
       },
       [
         Text({
-          content: "REVIVING",
+          content: "Reviving",
           color: color.ok,
           font: font.hud.status,
           fontSize: 18,
@@ -464,7 +464,7 @@ export const beingRevivedMeterTree = defineUiTree({
       },
       [
         Text({
-          content: "BEING REVIVED",
+          content: "Being revived",
           color: color.ok,
           font: font.hud.status,
           fontSize: 18,
@@ -499,10 +499,10 @@ export const statusReadout = defineUiTree({
   tree: Tree(
     { anchor: "top", offset: [0.0, 24.0] },
     HStack({ gap: spacing.hud.rowGap }, [
-      statusIndicator("BURNING", burning.active, color.warning),
-      statusIndicator("SCALDING", scalding.active, color.critical),
-      statusIndicator("CORRODING", corroding.active, color.ok),
-      statusIndicator("WET", wet.active, color.hud.text),
+      statusIndicator("Burning", burning.active, color.warning),
+      statusIndicator("Scalding", scalding.active, color.critical),
+      statusIndicator("Corroding", corroding.active, color.ok),
+      statusIndicator("Wet", wet.active, color.hud.text),
     ]),
   ),
 });

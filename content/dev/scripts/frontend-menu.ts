@@ -86,7 +86,7 @@ const COLOR_PANEL: Color = [0.018, 0.026, 0.039, 0.94];
 // - Information is text and only text: a screen title, callouts (a tinted box
 //   under a stripe: green for status, amber for a notice), body copy in
 //   sentence case, hints muted. Nothing informational sits in a filled box.
-// - A control is CAPS in a filled box. The fill says what pressing it does:
+// - A control is sentence case in a filled box. The fill says what pressing it does:
 //   green is the screen's one primary action, slate a secondary one, red
 //   ends a session or quits, and the faint box in the footer closes this layer.
 // - An editable value is one row: its caption, its value in a dark well, and
@@ -160,7 +160,7 @@ export function footer(close: WidgetDescriptor[], right: WidgetDescriptor[] = le
 }
 
 /// The back box that closes the layer it sits in.
-export function backAction(id: string, label = "BACK"): WidgetDescriptor[] {
+export function backAction(id: string, label = "Back"): WidgetDescriptor[] {
   return [action("nav", { id, label, onPress: CLOSE_DIALOG_ACTION }), Glyph({ command: "nav_cancel" })];
 }
 
@@ -422,7 +422,7 @@ export const devLevelSelectMenu = defineUiTree({
       role: "group",
     },
     panel({}, [
-      title("LEVEL SELECT"),
+      title("Level select"),
       // A host's players follow it into the level it starts.
       VStack({ align: "stretch", visibleWhen: stateEquals(getGameState().session.hosting, true) }, [
         body("Players waiting at your menu join you in this level."),
@@ -469,7 +469,7 @@ export function confirmDialog(
       panel({ width: 380, wrap: false }, [
         title(prompt, 22),
         ...detail,
-        footer(backAction(`${idPrefix}Cancel`, "CANCEL"), [action("session", { id: `${idPrefix}Confirm`, label, onPress })]),
+        footer(backAction(`${idPrefix}Cancel`, "Cancel"), [action("session", { id: `${idPrefix}Confirm`, label, onPress })]),
       ]),
     ),
   });
@@ -477,16 +477,16 @@ export function confirmDialog(
 
 export const exitConfirm = confirmDialog(
   EXIT_CONFIRM_NAME,
-  "EXIT TO DESKTOP?",
-  "EXIT",
+  "Exit to desktop?",
+  "Exit",
   EXIT_TO_DESKTOP_ACTION,
   "exitConfirm",
 );
 
 export const quitConfirm = confirmDialog(
   QUIT_CONFIRM_NAME,
-  "QUIT TO THE MAIN MENU?",
-  "QUIT",
+  "Quit to the main menu?",
+  "Quit",
   QUIT_TO_MENU_ACTION,
   "quitConfirm",
 );
@@ -521,13 +521,13 @@ const { session } = getGameState();
 /// The headline for each `session.endCause` value: why the last session or
 /// attempt ended. ASCII only: it renders in every bundled typeface.
 export const END_CAUSE_NOTICES = {
-  sessionEnded: "THE HOST ENDED THE SESSION",
-  hostLost: "LOST CONNECTION TO THE HOST",
-  connectFailed: "COULD NOT REACH THE HOST",
-  refusedMod: "THE HOST IS PLAYING A DIFFERENT MOD",
-  refusedPassword: "PASSWORD REFUSED",
-  badAddress: "NOT A HOST ADDRESS",
-  hostFailed: "COULD NOT START HOSTING",
+  sessionEnded: "The host ended the session",
+  hostLost: "Lost connection to the host",
+  connectFailed: "Could not reach the host",
+  refusedMod: "The host is playing a different mod",
+  refusedPassword: "Password refused",
+  badAddress: "Not a host address",
+  hostFailed: "Could not start hosting",
 } as const;
 
 type EndCause = keyof typeof END_CAUSE_NOTICES;
@@ -597,19 +597,19 @@ function editFieldSteps(target: typeof session.joinPassword, field: KeyboardFiel
 const JOIN_ADDRESS_FIELD: KeyboardField = {
   layout: "address",
   masked: false,
-  title: "HOST ADDRESS",
+  title: "Host address",
   hint: "IPv4, like 192.168.1.20. Add :port only if the host set one.",
 };
 const JOIN_PASSWORD_FIELD: KeyboardField = {
   layout: "letters",
   masked: true,
-  title: "PASSWORD",
+  title: "Password",
   hint: "The host's password, exactly. Empty for none.",
 };
 const HOST_PASSWORD_FIELD: KeyboardField = {
   layout: "letters",
   masked: true,
-  title: "PASSWORD FOR YOUR GAME",
+  title: "Password for your game",
   hint: "Players type this to join. Empty for an open game.",
 };
 
@@ -704,10 +704,10 @@ export const devKeyboard = defineUiTree({
           editKey("secondary", "key_space", "SPACE", "kbAppend_space", "text_space"),
         ]),
         Spacer({ flexGrow: 1 }),
-        editKey("primary", "key_done", "DONE", COMMIT_TEXT_ENTRY_ACTION, "text_commit"),
+        editKey("primary", "key_done", "Done", COMMIT_TEXT_ENTRY_ACTION, "text_commit"),
       ]),
       footer(
-        [action("nav", { id: "key_cancel", label: "CANCEL", onPress: CLOSE_DIALOG_ACTION }), Glyph({ command: "nav_cancel" })],
+        [action("nav", { id: "key_cancel", label: "Cancel", onPress: CLOSE_DIALOG_ACTION }), Glyph({ command: "nav_cancel" })],
         [hint("Or type: Enter is done, Esc cancels")],
       ),
     ]),
@@ -731,7 +731,7 @@ function field(
       value,
       Text({ content: empty, fontSize: 15, color: COLOR_MUTED, visibleWhen: stateEquals(slot, "") }),
     ]),
-    action("secondary", { id, labelledBy: `${id}Caption`, valueText: [{ text: "EDIT" }], onPress: edit }),
+    action("secondary", { id, labelledBy: `${id}Caption`, valueText: [{ text: "Edit" }], onPress: edit }),
   ]);
 }
 
@@ -791,9 +791,9 @@ function characterNotice(id: string, why: string): WidgetDescriptor {
   return callout(
     "notice",
     [
-      headline("notice", "CHOOSE A CHARACTER FIRST"),
+      headline("notice", "Choose a character first"),
       hint(why),
-      action("primary", { id, label: "CHARACTERS", onPress: openPlay }),
+      action("primary", { id, label: "Characters", onPress: openPlay }),
     ],
     noCharacter,
   );
@@ -805,7 +805,7 @@ function hostAddressLine(): WidgetDescriptor {
     content: "",
     fontSize: 16,
     color: COLOR_ACCENT,
-    bind: bindState(session.hostAddress, { format: "HOSTING ON {}" }),
+    bind: bindState(session.hostAddress, { format: "Hosting on {}" }),
   });
 }
 
@@ -829,9 +829,9 @@ function waitReasons(): WidgetDescriptor[] {
   const reason = (value: string, notice: string, detail: string) =>
     callout("status", [headline("status", notice), hint(detail)], stateEquals(session.waitReason, value));
   return [
-    reason("host", "CONNECTED", "Waiting for the host to start a level."),
-    reason("modDiffers", "YOUR MOD DIFFERS FROM THE HOST'S", "Update it to match, then join again."),
-    reason("levelDiffers", "YOU DON'T HAVE THE HOST'S LEVEL", "Get the host's map, or wait for the next level."),
+    reason("host", "Connected", "Waiting for the host to start a level."),
+    reason("modDiffers", "Your mod differs from the host's", "Update it to match, then join again."),
+    reason("levelDiffers", "You don't have the host's level", "Get the host's map, or wait for the next level."),
   ];
 }
 
@@ -844,7 +844,7 @@ function connectingStatus(): WidgetDescriptor {
         content: "",
         fontSize: 16,
         color: COLOR_ACCENT,
-        bind: bindState(session.joinAddress, { format: "CONNECTING TO {}..." }),
+        bind: bindState(session.joinAddress, { format: "Connecting to {}..." }),
       }),
     ],
     isConnecting,
@@ -873,31 +873,31 @@ function sessionMenu(name: string, heading: string, initialFocus: string, rows: 
 
 // Opens on START HOSTING: the password is optional, so one press hosts, and
 // the lobby takes this menu's place. While hosting, OPEN LOBBY returns there.
-export const hostMenu = sessionMenu(HOST_MENU_NAME, "HOST A GAME", "hostStart", [
+export const hostMenu = sessionMenu(HOST_MENU_NAME, "Host a game", "hostStart", [
   VStack({ gap: 14, align: "stretch", visibleWhen: isHosting }, [
     hostingStatus(),
-    action("primary", { id: "hostLobby", label: "OPEN LOBBY", onPress: showLobby }),
-    action("session", { id: "hostStop", label: "STOP HOSTING", onPress: stopHosting }),
+    action("primary", { id: "hostLobby", label: "Open lobby", onPress: showLobby }),
+    action("session", { id: "hostStop", label: "Stop hosting", onPress: stopHosting }),
   ]),
   VStack({ gap: 14, align: "stretch", visibleWhen: notHosting }, [
     endCauseNotice("hostFailed"),
     body("Finishing the last session...", isConnecting),
     characterNotice("hostCharacters", "Players join you as the character you play."),
     passwordField("hostPassword", editHostPassword, session.hostPassword, "None: anyone can join"),
-    action("primary", { id: "hostStart", label: "START HOSTING", onPress: host, visibleWhen: characterChosen }),
+    action("primary", { id: "hostStart", label: "Start hosting", onPress: host, visibleWhen: characterChosen }),
   ]),
 ]);
 
 // Opens on JOIN: the address is remembered from the last join, so a rejoin is
 // one press. A blank address answers with its notice, one move from the field.
-export const joinMenu = sessionMenu(JOIN_MENU_NAME, "JOIN A GAME", "joinStart", [
+export const joinMenu = sessionMenu(JOIN_MENU_NAME, "Join a game", "joinStart", [
   VStack({ gap: 14, align: "stretch", visibleWhen: isConnecting }, [
     connectingStatus(),
-    action("session", { id: "joinCancel", label: "STOP CONNECTING", onPress: leave }),
+    action("session", { id: "joinCancel", label: "Stop connecting", onPress: leave }),
   ]),
   VStack({ gap: 14, align: "stretch", visibleWhen: isWaiting }, [
     ...waitReasons(),
-    action("session", { id: "joinLeave", label: "LEAVE GAME", onPress: leave }),
+    action("session", { id: "joinLeave", label: "Leave game", onPress: leave }),
   ]),
   VStack({ gap: 14, align: "stretch", visibleWhen: isOffline }, [
     ...endCauseNotices(JOIN_END_CAUSES),
@@ -913,7 +913,7 @@ export const joinMenu = sessionMenu(JOIN_MENU_NAME, "JOIN A GAME", "joinStart", 
       ),
       passwordField("joinPassword", editPassword, session.joinPassword, "None"),
     ]),
-    action("primary", { id: "joinStart", label: "JOIN", onPress: join, visibleWhen: characterChosen }),
+    action("primary", { id: "joinStart", label: "Join", onPress: join, visibleWhen: characterChosen }),
   ]),
 ]);
 
@@ -977,7 +977,7 @@ export function deleteRunDialogName(i: number): string {
 const CHARACTER_NAME_FIELD: KeyboardField = {
   layout: "letters",
   masked: false,
-  title: "NAME YOUR CHARACTER",
+  title: "Name your character",
   hint: "Other players see this name.",
 };
 
@@ -1039,12 +1039,12 @@ const sessionReactions: NamedReactionDescriptor[] = [
 /// The title menu's answer to a notice: rejoin, or go straight to the field
 /// that needs fixing. A wrong mod has nothing to retry.
 const END_CAUSE_ACTIONS: Partial<Record<EndCause, { label: string; onPress: NamedReactionDescriptor }>> = {
-  sessionEnded: { label: "JOIN AGAIN", onPress: openJoin },
-  hostLost: { label: "JOIN AGAIN", onPress: openJoin },
-  connectFailed: { label: "TRY AGAIN", onPress: openJoin },
-  refusedPassword: { label: "ENTER PASSWORD", onPress: retypePassword },
-  badAddress: { label: "ENTER ADDRESS", onPress: retypeAddress },
-  hostFailed: { label: "TRY AGAIN", onPress: openHost },
+  sessionEnded: { label: "Join again", onPress: openJoin },
+  hostLost: { label: "Join again", onPress: openJoin },
+  connectFailed: { label: "Try again", onPress: openJoin },
+  refusedPassword: { label: "Enter password", onPress: retypePassword },
+  badAddress: { label: "Enter address", onPress: retypeAddress },
+  hostFailed: { label: "Try again", onPress: openHost },
 };
 
 /// Each notice, with its answer as the title's primary action.
@@ -1086,43 +1086,43 @@ export const frontendMenu = defineUiTree({
     panel({ width: 400 }, [
       title("POSTRETRO", 36),
       hostingStatus(),
-      callout("status", [headline("status", "CONNECTING...")], isConnecting),
+      callout("status", [headline("status", "Connecting...")], isConnecting),
       ...waitReasons(),
       // A client lands here when its session ends: say why.
       ...titleNotices(),
       VStack({ gap: 8, align: "stretch" }, [
         // A connected client plays the host's levels, and hosts nothing.
         VStack({ gap: 8, align: "stretch", visibleWhen: isOffline }, [
-          action("secondary", { id: "frontendPlay", label: "PLAY", onPress: openPlay, visibleWhen: notHosting }),
-          action("secondary", { id: "frontendLobby", label: "LOBBY", onPress: openLobby, visibleWhen: isHosting }),
+          action("secondary", { id: "frontendPlay", label: "Play", onPress: openPlay, visibleWhen: notHosting }),
+          action("secondary", { id: "frontendLobby", label: "Lobby", onPress: openLobby, visibleWhen: isHosting }),
           action("secondary", {
             id: "frontendHost",
-            label: "HOST",
+            label: "Host",
             onPress: openHost,
-            valueText: [{ when: [isHosting], text: "VIEW SESSION" }],
+            valueText: [{ when: [isHosting], text: "View session" }],
           }),
         ]),
         // A host joins nothing.
         action("secondary", {
           id: "frontendJoin",
-          label: "JOIN",
+          label: "Join",
           onPress: openJoin,
           visibleWhen: notHosting,
           valueText: [
-            { when: [isConnecting], text: "VIEW SESSION" },
-            { when: [isWaiting], text: "VIEW SESSION" },
+            { when: [isConnecting], text: "View session" },
+            { when: [isWaiting], text: "View session" },
           ],
         }),
         // A connected client plays the host's levels, so it picks none.
         action("secondary", {
           id: "frontendLevels",
-          label: "LEVEL SELECT",
+          label: "Level select",
           onPress: openLevelSelect,
           visibleWhen: isOffline,
         }),
-        action("secondary", { id: "frontendOptions", label: "OPTIONS", onPress: openOptions }),
+        action("secondary", { id: "frontendOptions", label: "Options", onPress: openOptions }),
       ]),
-      footer([action("nav", { id: "frontendExit", label: "EXIT", onPress: askExit })]),
+      footer([action("nav", { id: "frontendExit", label: "Exit", onPress: askExit })]),
     ]),
   ),
 });
@@ -1130,16 +1130,16 @@ export const frontendMenu = defineUiTree({
 const { options, window } = getGameState();
 
 const WINDOW_MODE_CHOICES = [
-  { value: "windowed", id: "optionsWindowed", label: "WINDOWED" },
-  { value: "borderless", id: "optionsBorderless", label: "BORDERLESS" },
-  { value: "exclusive", id: "optionsExclusive", label: "EXCLUSIVE" },
+  { value: "windowed", id: "optionsWindowed", label: "Windowed" },
+  { value: "borderless", id: "optionsBorderless", label: "Borderless" },
+  { value: "exclusive", id: "optionsExclusive", label: "Exclusive" },
 ] as const;
 
 /// Render resolution choices, in display order. ASCII fractions render in every
 /// bundled typeface.
 const RENDER_RESOLUTION_CHOICES = [
-  { value: "auto", id: "optionsRenderResolutionAuto", label: "AUTO" },
-  { value: "native", id: "optionsRenderResolutionNative", label: "NATIVE" },
+  { value: "auto", id: "optionsRenderResolutionAuto", label: "Auto" },
+  { value: "native", id: "optionsRenderResolutionNative", label: "Native" },
   { value: "half", id: "optionsRenderResolutionHalf", label: "1/2" },
   { value: "third", id: "optionsRenderResolutionThird", label: "1/3" },
   { value: "quarter", id: "optionsRenderResolutionQuarter", label: "1/4" },
@@ -1147,28 +1147,28 @@ const RENDER_RESOLUTION_CHOICES = [
 
 /// Surface Depth: height maps drawn flat (off) or with their depth (on).
 const SURFACE_DEPTH_QUALITY_CHOICES = [
-  { value: "off", id: "optionsSurfaceDepthOff", label: "OFF" },
-  { value: "on", id: "optionsSurfaceDepthOn", label: "ON" },
+  { value: "off", id: "optionsSurfaceDepthOff", label: "Off" },
+  { value: "on", id: "optionsSurfaceDepthOn", label: "On" },
 ] as const;
 
 /// Fluid reflection tiers, cheapest first: off, the probe term alone (low),
 /// then the screen-space layer by each tier's preset. A cost choice only: the
 /// reflection style is the game's, never the player's.
 const REFLECTION_QUALITY_CHOICES = [
-  { value: "off", id: "optionsReflectionOff", label: "OFF" },
-  { value: "low", id: "optionsReflectionLow", label: "LOW" },
-  { value: "medium", id: "optionsReflectionMedium", label: "MEDIUM" },
-  { value: "high", id: "optionsReflectionHigh", label: "HIGH" },
-  { value: "very_high", id: "optionsReflectionVeryHigh", label: "VERY HIGH" },
-  { value: "ultra", id: "optionsReflectionUltra", label: "ULTRA" },
+  { value: "off", id: "optionsReflectionOff", label: "Off" },
+  { value: "low", id: "optionsReflectionLow", label: "Low" },
+  { value: "medium", id: "optionsReflectionMedium", label: "Medium" },
+  { value: "high", id: "optionsReflectionHigh", label: "High" },
+  { value: "very_high", id: "optionsReflectionVeryHigh", label: "Very high" },
+  { value: "ultra", id: "optionsReflectionUltra", label: "Ultra" },
 ] as const;
 
 /// How many particles may collide in one frame: fewer lets more debris fall
 /// through walls when a fight throws a lot of it.
 const PARTICLE_QUALITY_CHOICES = [
-  { value: "low", id: "optionsParticleLow", label: "LOW" },
-  { value: "medium", id: "optionsParticleMedium", label: "MEDIUM" },
-  { value: "high", id: "optionsParticleHigh", label: "HIGH" },
+  { value: "low", id: "optionsParticleLow", label: "Low" },
+  { value: "medium", id: "optionsParticleMedium", label: "Medium" },
+  { value: "high", id: "optionsParticleHigh", label: "High" },
 ] as const;
 
 const optionReactions: NamedReactionDescriptor[] = [
@@ -1266,8 +1266,8 @@ function radioChoice(id: string, label: string, checked: Predicate, onPress: str
 /// `frontend.options.<field>.off|on`.
 function offOnChoices(idPrefix: string, field: string, slot: typeof options.invertY) {
   return optionChoices([
-    radioChoice(`${idPrefix}Off`, "OFF", stateEquals(slot, false), `frontend.options.${field}.off`),
-    radioChoice(`${idPrefix}On`, "ON", stateEquals(slot, true), `frontend.options.${field}.on`),
+    radioChoice(`${idPrefix}Off`, "Off", stateEquals(slot, false), `frontend.options.${field}.off`),
+    radioChoice(`${idPrefix}On`, "On", stateEquals(slot, true), `frontend.options.${field}.on`),
   ]);
 }
 
@@ -1322,9 +1322,9 @@ const optionsTab = optionsTabState.cells.tab;
 type OptionsTabKey = "controls" | "graphics" | "accessibility";
 
 const OPTIONS_TABS: ReadonlyArray<{ key: OptionsTabKey; id: string; label: string }> = [
-  { key: "controls", id: "optionsTabControls", label: "CONTROLS" },
-  { key: "graphics", id: "optionsTabGraphics", label: "GRAPHICS" },
-  { key: "accessibility", id: "optionsTabAccessibility", label: "ACCESSIBILITY" },
+  { key: "controls", id: "optionsTabControls", label: "Controls" },
+  { key: "graphics", id: "optionsTabGraphics", label: "Graphics" },
+  { key: "accessibility", id: "optionsTabAccessibility", label: "Accessibility" },
 ];
 
 const optionsTabReactions: NamedReactionDescriptor[] = OPTIONS_TABS.map(({ key }) =>
@@ -1356,17 +1356,17 @@ function optionsPanel(id: string, children: WidgetDescriptor[]) {
 // bottom row reaches BACK, and returning lands on the control last focused.
 const controlsPanel = optionsPanel("optionsPanelControls", [
   Grid({ gap: 12, align: "stretch", cols: 2, focus: { policy: "spatial" } }, [
-    optionLabel("optionsRebindLabel", "BINDINGS", "Keyboard, mouse and gamepad"),
+    optionLabel("optionsRebindLabel", "Bindings", "Keyboard, mouse and gamepad"),
     // Opens the engine controls panel: an EDIT box, as a field's is.
     optionValue(
       action("secondary", {
         id: "optionsRebind",
         labelledBy: "optionsRebindLabel",
-        valueText: [{ text: "EDIT" }],
+        valueText: [{ text: "Edit" }],
         onPress: OPEN_CONTROLS_ACTION,
       }),
     ),
-    optionLabel("optionsMouseSensitivityLabel", "MOUSE SENSITIVITY"),
+    optionLabel("optionsMouseSensitivityLabel", "Mouse sensitivity"),
     optionValue(
       Slider({
         id: "optionsMouseSensitivity",
@@ -1379,22 +1379,22 @@ const controlsPanel = optionsPanel("optionsPanelControls", [
         capturesNav: ["nav.left", "nav.right"],
       }),
     ),
-    optionLabel("optionsInvertYLabel", "INVERT Y"),
+    optionLabel("optionsInvertYLabel", "Invert Y"),
     optionChoices([
       radioChoice(
         "optionsInvertYOff",
-        "OFF",
+        "Off",
         stateEquals(options.invertY, false),
         "frontend.options.invertY.off",
       ),
       radioChoice(
         "optionsInvertYOn",
-        "ON",
+        "On",
         stateEquals(options.invertY, true),
         "frontend.options.invertY.on",
       ),
     ]),
-    optionLabel("optionsViewFeelScaleLabel", "VIEW FEEL"),
+    optionLabel("optionsViewFeelScaleLabel", "View feel"),
     optionValue(
       Slider({
         id: "optionsViewFeelScale",
@@ -1406,37 +1406,37 @@ const controlsPanel = optionsPanel("optionsPanelControls", [
         capturesNav: ["nav.left", "nav.right"],
       }),
     ),
-    optionLabel("optionsCrouchModeLabel", "CROUCH MODE"),
+    optionLabel("optionsCrouchModeLabel", "Crouch mode"),
     optionChoices([
       radioChoice(
         "optionsCrouchHold",
-        "HOLD",
+        "Hold",
         stateEquals(options.crouchMode, "hold"),
         "frontend.options.crouchMode.hold",
       ),
       radioChoice(
         "optionsCrouchToggle",
-        "TOGGLE",
+        "Toggle",
         stateEquals(options.crouchMode, "toggle"),
         "frontend.options.crouchMode.toggle",
       ),
     ]),
-    optionLabel("optionsSprintModeLabel", "SPRINT MODE"),
+    optionLabel("optionsSprintModeLabel", "Sprint mode"),
     optionChoices([
       radioChoice(
         "optionsSprintHold",
-        "HOLD",
+        "Hold",
         stateEquals(options.sprintMode, "hold"),
         "frontend.options.sprintMode.hold",
       ),
       radioChoice(
         "optionsSprintToggle",
-        "TOGGLE",
+        "Toggle",
         stateEquals(options.sprintMode, "toggle"),
         "frontend.options.sprintMode.toggle",
       ),
     ]),
-    optionLabel("optionsGamepadLookSensitivityLabel", "GAMEPAD LOOK SPEED"),
+    optionLabel("optionsGamepadLookSensitivityLabel", "Gamepad look speed"),
     rangeSlider(
       "optionsGamepadLookSensitivity",
       "optionsGamepadLookSensitivityLabel",
@@ -1446,7 +1446,7 @@ const controlsPanel = optionsPanel("optionsPanelControls", [
       0.25,
       2,
     ),
-    optionLabel("optionsGamepadLookDeadZoneLabel", "GAMEPAD LOOK DEAD ZONE"),
+    optionLabel("optionsGamepadLookDeadZoneLabel", "Gamepad look dead zone"),
     rangeSlider(
       "optionsGamepadLookDeadZone",
       "optionsGamepadLookDeadZoneLabel",
@@ -1456,9 +1456,9 @@ const controlsPanel = optionsPanel("optionsPanelControls", [
       0.05,
       2,
     ),
-    optionLabel("optionsGamepadInvertYLabel", "GAMEPAD INVERT Y"),
+    optionLabel("optionsGamepadInvertYLabel", "Gamepad invert Y"),
     offOnChoices("optionsGamepadInvertY", "gamepadInvertY", options.gamepadInvertY),
-    optionLabel("optionsSwapConfirmCancelLabel", "SWAP CONFIRM / CANCEL", "For pads with confirm on the right"),
+    optionLabel("optionsSwapConfirmCancelLabel", "Swap confirm / cancel", "For pads with confirm on the right"),
     offOnChoices("optionsSwapConfirmCancel", "swapConfirmCancel", options.swapConfirmCancel),
   ]),
 ]);
@@ -1484,12 +1484,12 @@ function displayModeControls(value: (typeof WINDOW_MODE_CHOICES)[number]["value"
       Text({ content: "", color, bind: bindState(window.displayModeRefreshHz, { format: " @ {} Hz", decimalPlaces: 0 }) }),
       button("displayModeNext", ">", "next"),
     ]),
-    ...(disabled ? [button("displayModeApply", "APPLY RESOLUTION", "apply")] : [
+    ...(disabled ? [button("displayModeApply", "Apply resolution", "apply")] : [
       VStack({ visibleWhen: stateEquals(window.displayModeCanApply, true) }, [
-        button("displayModeApply", "APPLY RESOLUTION", "apply"),
+        button("displayModeApply", "Apply resolution", "apply"),
       ]),
       VStack({ visibleWhen: stateEquals(window.displayModeCanApply, false) }, [
-        button("displayModeApplyDisabled", "APPLY RESOLUTION", "apply", true),
+        button("displayModeApplyDisabled", "Apply resolution", "apply", true),
       ]),
     ]),
   ]);
@@ -1497,60 +1497,60 @@ function displayModeControls(value: (typeof WINDOW_MODE_CHOICES)[number]["value"
 
 const graphicsPanel = optionsPanel("optionsPanelGraphics", [
   Grid({ gap: 12, align: "stretch", cols: 2, focus: { policy: "spatial" } }, [
-    optionLabel("optionsWindowModeLabel", "WINDOW MODE"),
+    optionLabel("optionsWindowModeLabel", "Window mode"),
     optionChoices(WINDOW_MODE_CHOICES.map(({ value, id, label }) =>
       radioChoice(id, label, stateEquals(options.windowMode, value), `frontend.options.windowMode.${value}`),
     )),
     VStack({ id: "optionsDisplayModeLabel", align: "start" }, WINDOW_MODE_CHOICES.map(({ value }) => Text({
-      content: "DISPLAY MODE",
+      content: "Display mode",
       fontSize: 14,
       color: [1, 1, 1, value === "borderless" ? 0.8 : 1],
       visibleWhen: stateEquals(options.windowMode, value),
     }))),
     optionValue(VStack({ align: "start" }, WINDOW_MODE_CHOICES.map(({ value }) => displayModeControls(value)))),
-    optionLabel("optionsShadowQualityLabel", "SHADOW QUALITY", "Applies after reload"),
+    optionLabel("optionsShadowQualityLabel", "Shadow quality", "Applies after reload"),
     optionChoices([
       radioChoice(
         "optionsShadowLow",
-        "LOW",
+        "Low",
         stateEquals(options.shadowQuality, "low"),
         "frontend.options.shadowQuality.low",
       ),
       radioChoice(
         "optionsShadowMedium",
-        "MEDIUM",
+        "Medium",
         stateEquals(options.shadowQuality, "medium"),
         "frontend.options.shadowQuality.medium",
       ),
       radioChoice(
         "optionsShadowHigh",
-        "HIGH",
+        "High",
         stateEquals(options.shadowQuality, "high"),
         "frontend.options.shadowQuality.high",
       ),
     ]),
-    optionLabel("optionsFogQualityLabel", "FOG QUALITY"),
+    optionLabel("optionsFogQualityLabel", "Fog quality"),
     optionChoices([
       radioChoice(
         "optionsFogLow",
-        "LOW",
+        "Low",
         stateEquals(options.fogQuality, "low"),
         "frontend.options.fogQuality.low",
       ),
       radioChoice(
         "optionsFogMedium",
-        "MEDIUM",
+        "Medium",
         stateEquals(options.fogQuality, "medium"),
         "frontend.options.fogQuality.medium",
       ),
       radioChoice(
         "optionsFogHigh",
-        "HIGH",
+        "High",
         stateEquals(options.fogQuality, "high"),
         "frontend.options.fogQuality.high",
       ),
     ]),
-    optionLabel("optionsSurfaceDepthQualityLabel", "SURFACE DEPTH"),
+    optionLabel("optionsSurfaceDepthQualityLabel", "Surface depth"),
     optionChoices(
       SURFACE_DEPTH_QUALITY_CHOICES.map(({ value, id, label }) =>
         radioChoice(
@@ -1561,7 +1561,7 @@ const graphicsPanel = optionsPanel("optionsPanelGraphics", [
         ),
       ),
     ),
-    optionLabel("optionsReflectionQualityLabel", "REFLECTIONS"),
+    optionLabel("optionsReflectionQualityLabel", "Reflections"),
     optionChoices(
       REFLECTION_QUALITY_CHOICES.map(({ value, id, label }) =>
         radioChoice(
@@ -1572,7 +1572,7 @@ const graphicsPanel = optionsPanel("optionsPanelGraphics", [
         ),
       ),
     ),
-    optionLabel("optionsParticleQualityLabel", "PARTICLE QUALITY"),
+    optionLabel("optionsParticleQualityLabel", "Particle quality"),
     optionChoices(
       PARTICLE_QUALITY_CHOICES.map(({ value, id, label }) =>
         radioChoice(
@@ -1583,7 +1583,7 @@ const graphicsPanel = optionsPanel("optionsPanelGraphics", [
         ),
       ),
     ),
-    optionLabel("optionsRenderResolutionLabel", "RENDER RESOLUTION"),
+    optionLabel("optionsRenderResolutionLabel", "Render resolution"),
     optionChoices(
       RENDER_RESOLUTION_CHOICES.map(({ value, id, label }) =>
         radioChoice(
@@ -1614,7 +1614,7 @@ function valueButton(
 
 /// ON while the resolved `accessibility.<field>` slot is true, else OFF.
 function onOff(on: Predicate): ValueTextCase[] {
-  return [{ when: [on], text: "ON" }, { text: "OFF" }];
+  return [{ when: [on], text: "On" }, { text: "Off" }];
 }
 
 const followsSystem = stateEquals(accessibility.reduceMotionFollowsSystem, true);
@@ -1622,28 +1622,28 @@ const motionReduced = stateEquals(accessibility.reduceMotion, true);
 
 const accessibilityPanel = optionsPanel("optionsPanelAccessibility", [
   Grid({ gap: 12, align: "stretch", cols: 2, focus: { policy: "spatial" } }, [
-    optionLabel("optionsReduceMotionLabel", "REDUCE MOTION"),
+    optionLabel("optionsReduceMotionLabel", "Reduce motion"),
     valueButton("optionsReduceMotion", "optionsReduceMotionLabel", "reduceMotion", [
-      { when: [followsSystem, motionReduced], text: "SYSTEM (ON)" },
-      { when: [followsSystem], text: "SYSTEM (OFF)" },
-      { when: [motionReduced], text: "ON" },
-      { text: "OFF" },
+      { when: [followsSystem, motionReduced], text: "System (on)" },
+      { when: [followsSystem], text: "System (off)" },
+      { when: [motionReduced], text: "On" },
+      { text: "Off" },
     ]),
-    optionLabel("optionsScreenShakeScaleLabel", "SCREEN SHAKE"),
+    optionLabel("optionsScreenShakeScaleLabel", "Screen shake"),
     unitSlider(
       "optionsScreenShakeScale",
       "optionsScreenShakeScaleLabel",
       options.screenShakeScale,
       0.1,
     ),
-    optionLabel("optionsA11yViewFeelScaleLabel", "VIEW FEEL"),
+    optionLabel("optionsA11yViewFeelScaleLabel", "View feel"),
     unitSlider(
       "optionsA11yViewFeelScale",
       "optionsA11yViewFeelScaleLabel",
       options.viewFeelScale,
       0.1,
     ),
-    optionLabel("optionsHoldTimingScaleLabel", "HOLD TIMING", "Longer tap and hold windows"),
+    optionLabel("optionsHoldTimingScaleLabel", "Hold timing", "Longer tap and hold windows"),
     rangeSlider(
       "optionsHoldTimingScale",
       "optionsHoldTimingScaleLabel",
@@ -1653,22 +1653,22 @@ const accessibilityPanel = optionsPanel("optionsPanelAccessibility", [
       0.25,
       2,
     ),
-    optionLabel("optionsFlashLimiterLabel", "FLASH LIMITER"),
+    optionLabel("optionsFlashLimiterLabel", "Flash limiter"),
     valueButton(
       "optionsFlashLimiter",
       "optionsFlashLimiterLabel",
       "flashLimiter",
       onOff(stateEquals(accessibility.flashLimiter, true)),
     ),
-    optionLabel("optionsMasterVolumeLabel", "MASTER VOLUME"),
+    optionLabel("optionsMasterVolumeLabel", "Master volume"),
     unitSlider("optionsMasterVolume", "optionsMasterVolumeLabel", options.masterVolume, 0.05),
-    optionLabel("optionsSfxVolumeLabel", "SFX VOLUME"),
+    optionLabel("optionsSfxVolumeLabel", "SFX volume"),
     unitSlider("optionsSfxVolume", "optionsSfxVolumeLabel", options.sfxVolume, 0.05),
-    optionLabel("optionsMusicVolumeLabel", "MUSIC VOLUME"),
+    optionLabel("optionsMusicVolumeLabel", "Music volume"),
     unitSlider("optionsMusicVolume", "optionsMusicVolumeLabel", options.musicVolume, 0.05),
-    optionLabel("optionsUiVolumeLabel", "UI VOLUME"),
+    optionLabel("optionsUiVolumeLabel", "UI volume"),
     unitSlider("optionsUiVolume", "optionsUiVolumeLabel", options.uiVolume, 0.05),
-    optionLabel("optionsMonoAudioLabel", "MONO AUDIO"),
+    optionLabel("optionsMonoAudioLabel", "Mono audio"),
     valueButton(
       "optionsMonoAudio",
       "optionsMonoAudioLabel",
@@ -1707,7 +1707,7 @@ export const optionsMenu = defineUiTree({
         focus: { policy: "linear", wrap: true },
       },
       [
-        Text({ content: "OPTIONS", fontSize: 24, color: COLOR_ACCENT }),
+        Text({ content: "Options", fontSize: 24, color: COLOR_ACCENT }),
         HStack(
           { gap: 20, align: "stretch", role: "tablist", focus: { policy: "linear", wrap: true } },
           OPTIONS_TABS.map(optionsTabButton),

@@ -383,7 +383,10 @@ SDK types. Luau exposes the same split through literal
 `require("postretro/audio")`, `require("postretro/combat")` and
 `require("postretro/sky")` overloads in `postretro.d.luau`. Each new module
 ID also joins the script compiler's specifier allowlist and build-side Luau
-`require`.
+`require`. Decided, not yet built: the UI preview module (`ui.md` §5.1) is the
+exception. It has its own declaration file, mapped only for preview scripts,
+because an ambient module in the shared file resolves for every script. Game
+script bundling refuses it.
 
 Scripts written against the SDK get IDE completions and type checking.
 
@@ -452,6 +455,10 @@ Both preludes are baked at compile time. SDK library changes require an engine r
 ## 8. Compilation Tooling
 
 `.ts` scripts compile to `.js` via `scripts-build` (`postretro-script-compiler` crate) — the sole TypeScript compiler. No tsc or npx dependency. `scripts-build` bundles the entry file with its relative imports, strips TypeScript-only syntax, and removes bare-specifier imports. Engine APIs and SDK library symbols arrive as QuickJS globals, not module imports.
+
+When an entry exports `setupLevel`, the bundle evaluates in a function scope and publishes only that export, as `globalThis.setupLevel`. An entry can therefore import another script's `setupLevel` under an alias and call it.
+
+Bake, level load, mod-init (staged included) and sky modules share one QuickJS native stack limit, so a script that bakes does not then fail to load. Runaway recursion is a script error naming the source. The main thread has 1 MiB on Windows, and the engine's own frames take up to half before a level script runs. The limit must fit in the rest, or the process overflows before QuickJS can throw.
 
 CLI: `scripts-build --in <entry.ts> --out <output.js>`
 

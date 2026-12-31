@@ -10039,7 +10039,7 @@ import {
 
 const pauseTheme = defineTheme({
   color: { ok: [0.12, 0.72, 0.40, 1], panel: { default: [0.02, 0.03, 0.04, 0.92] } },
-  font: { primary: "JetBrains Mono", mono: "JetBrains Mono" },
+  font: { primary: "Space Grotesk", mono: "Space Grotesk" },
   spacing: { m: 8, l: 16 },
 });
 const { color, font, spacing } = getDesignTokens(pauseTheme);
@@ -10331,7 +10331,7 @@ props accept font tokens only.
 
 ```typescript
 const theme = defineTheme({
-  font: { primary: "Inter", mono: "JetBrains Mono", story: "Chronicle" },
+  font: { primary: "Inter", mono: "Space Grotesk", story: "Chronicle" },
   fontWeight: { regular: 400, strong: 700, hud: { value: 600 } },
 });
 const { font, fontWeight } = getDesignTokens(theme);
@@ -10400,7 +10400,7 @@ const statsTheme = defineTheme({
     panel: { default: [0.02, 0.03, 0.04, 0.92] },
     text: [0.82, 0.95, 0.98, 1],
   },
-  font: { primary: "JetBrains Mono" },
+  font: { primary: "Space Grotesk" },
   spacing: { s: 4, m: 8 },
 });
 const tokens = getDesignTokens(statsTheme);
@@ -10523,8 +10523,9 @@ replace, and again after a hot reload, naming what was asked for and what drew:
   weight past the end of a variable font's range draws at that end.
 - A character the chosen file lacks comes from another font, alone.
 
-The engine supplies `Inter` and `JetBrains Mono`, upright, at every weight from
-100 to 900 and 100 to 800. A mod family with either name replaces the engine's.
+The default `primary` token selects `Inter` (100–900). The default `mono` token
+selects the proportional `Space Grotesk` (300–700). The engine supplies both
+families upright. A mod family with the same name replaces the engine's.
 A `font` token that names a family neither your mod nor the engine supplies draws
 from the player's installed fonts, if they have it.
 
@@ -10923,7 +10924,7 @@ revive bar's label can show only while its progress is above 0:
 ```typescript
 const reviveTheme = defineTheme({
   color: { ok: [0.12, 0.72, 0.40, 1], panel: { default: [0.02, 0.03, 0.04, 0.92] } },
-  font: { primary: "JetBrains Mono" },
+  font: { primary: "Space Grotesk" },
 });
 const { color } = getDesignTokens(reviveTheme);
 

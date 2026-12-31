@@ -33,8 +33,8 @@ const fixtureTheme = defineTheme({
     },
   },
   font: {
-    primary: "JetBrains Mono",
-    mono: "JetBrains Mono",
+    primary: "Space Grotesk",
+    mono: "Space Grotesk",
   },
   spacing: {
     m: 8,
@@ -82,7 +82,7 @@ const _bar = Bar({
 const _badColorToken = Text({ content: "Bad color", color: tokens.spacing.m });
 
 // @ts-expect-error — font props accept font tokens only, not literal font families.
-const _badFontLiteral = Text({ content: "Bad font", font: "JetBrains Mono" });
+const _badFontLiteral = Text({ content: "Bad font", font: "Space Grotesk" });
 
 // @ts-expect-error — font props accept font tokens, not color tokens.
 const _badFontToken = Text({ content: "Bad font token", font: tokens.color.ok });

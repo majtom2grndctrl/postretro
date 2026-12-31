@@ -2,7 +2,7 @@
 
 Brief · resumable · Epic 11 · reads: `context/lib/movement.md` §1 §2 §4 §6, `context/lib/scripting.md` §12 (Player life states), `context/lib/networking.md` §Combat authority §Snapshot apply ordering, `context/lib/player_options.md` §5 · read at 603e7c0a
 
-**Sequence:** build after `movement--slope-following` lands. It rewrites the step code this brief measures, and until then a player sticks on ordinary 45° stairs. Do not wait for the seam swap in `E25--seamless-seam`: whichever of the two lands second checks the swap on screen.
+**Draft after the first measurement.** Slope-following has landed. Read the [diagnostic notes](findings.md) before revising the step measurement and uphill curb proof. The owner has not selected a replacement method. Whichever of eye easing and `E25--seamless-seam` lands second checks the swap on screen.
 
 ## Problem
 

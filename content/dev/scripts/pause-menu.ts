@@ -16,8 +16,8 @@ const pauseTheme = defineTheme({
     },
   },
   font: {
-    primary: "JetBrains Mono",
-    mono: "JetBrains Mono",
+    primary: "Space Grotesk",
+    mono: "Space Grotesk",
   },
   fontWeight: {
     strong: 700,
@@ -51,7 +51,8 @@ export const pauseMenu = defineUiTree({
       },
       [
         Text({
-          content: "PAUSED",
+          content: "Paused",
+          fontSize: 24,
           font: font.mono,
           fontWeight: fontWeight.strong,
           color: color.ok,
@@ -60,20 +61,20 @@ export const pauseMenu = defineUiTree({
         // which here resumes play.
         action("secondary", {
           id: "pauseOptions",
-          label: "OPTIONS",
+          label: "Options",
           onPress: openOptions,
         }),
         action("secondary", {
           id: "pauseQuitToMenu",
-          label: "QUIT TO MENU",
+          label: "Quit to menu",
           onPress: askQuit,
         }),
         action("secondary", {
           id: "pauseExitDesktop",
-          label: "EXIT TO DESKTOP",
+          label: "Exit to desktop",
           onPress: askExit,
         }),
-        footer(backAction("pauseResume", "RESUME")),
+        footer(backAction("pauseResume", "Resume")),
       ],
     ),
   ),

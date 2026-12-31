@@ -13,7 +13,7 @@ The look: games that looked pixelated in the 90s, with pixels that come alive in
 | Every stride is built here (owner). | Nothing in one may be shaped so the next must undo it: a sky colour by direction has a CPU form from the start (Track 1). |
 | Cost gate (owner): over 3 times a lit brick wall, work pauses. | Method under Cost gate. A track never picks the fallback itself. |
 | Screen-space and planar reflections show the live sky (owner). | The sky writes every colour target forward writes, or a glossy floor reflects a hole. |
-| Seam rows wait for `E25--seamless-seam` (owner). | The carry is built and tested here as one pure function. Nothing calls it at a swap. |
+| Seam rows wait for `E25--seamless-seam` (owner). | The carry is built and tested here as one pure function. E25's swap and its fallback run it (PR #820). |
 | An image is at most 8192 texels a side. | It is the GPU's guaranteed limit, not a target. A larger one drops its layer with a warning. Docs teach small images and do not lead with the limit. |
 | Characters cast no sun shadow. | Directional lights never promote to the entity shadow pool. The docs say so. Not fixed here. |
 | Example art is exported from `mockup.html` once; only PNGs are committed. | Done: `content/dev/textures/skies/`. The generator fills order maps by window. `tools/` ships in every SDK bundle, so a committed generator breaks rule S13. |
@@ -180,4 +180,4 @@ Each brief row a track owns has a test that fails without the work, named in its
 
 ## Open
 - The horizon fade and a streak's reach stay as Track 5 left them: the stills showed no fault in either. The owner judges both in motion.
-- `E25--seamless-seam` is still being built. Merge `main` before Track 8.
+- `E25--seamless-seam` is on `main` (PR #820).

@@ -10,7 +10,7 @@ Brief · resumable · reads: `context/lib/rendering_pipeline.md` §7.2, §7.3, �
 | Second stride: sky light in rooms | Nothing. Not started | A builder of this brief |
 | Third stride: the sky in baked reflections | The second stride, and its Open question | A builder of this brief |
 | With the seam, first row: the build warning | Nothing. E25's checkpoint 2 is on `main` (PR #808): `seam_own_cells` is the list to read | A builder of this brief |
-| With the seam, the other five rows | E25's checkpoint 4. The carry is built (`postretro/src/sky/carry.rs`); nothing on `main` calls it | E25's builder |
+| With the seam, the other five rows | Nothing. The swap is on `main` and runs the carry (PR #820). Match each row to its test, add what is missing, then tick it | A builder of this brief |
 | Manual | The owner's eye, a two-machine session, load time, and Mac timings with fewer layers and with skipping off | Owner |
 
 Two first-stride rows stay open, each for a known gap:
@@ -23,9 +23,9 @@ The sky's cost has its own brief, `living-sky--performance`.
 
 **Depends on** (owner): `see-through-surfaces`, first stride only: the class table, the `materials.toml` keys and the draw sweeps by class. On `main`.
 
-**Built beside `E25--seamless-seam`.** Neither waits for the other (owner, 2026-12-24). The first stride can merge with rows under Acceptance, With the seam, still open; this brief stays in `in-progress/` until they close. Until the swap is built, a `seamless` seam crosses by loading screen and the next level's sky opens at its start values.
+**Built beside `E25--seamless-seam`.** Neither waits for the other (owner, 2026-12-24). The first stride can merge with rows under Acceptance, With the seam, still open; this brief stays in `in-progress/` until they close. The swap is on `main` since PR #820.
 - **The build warning** reads the compiler's list of a seam's own cells, from E25's checkpoint 2. Section 63 will not do, since a seam whose window has no camera cell has no record there.
-- **The carry** needs checkpoint 4, the swap. E25's builder plans it with the sky on `main` and closes its rows. If checkpoint 4 lands first, the sky's builder does.
+- **The carry** runs at the swap and at a seam's fallback. E25 is done and ticked none of this brief's rows, so the sky's builder closes them.
 - **Memory.** Sky textures hold claims on the memory ledger, which E25's fit guard reads. The whole-load bytes checkpoint 2 prices also count a level's sky images, as allocated on the GPU (`LoadTerm::SkyImages`).
 
 ## Problem
@@ -395,7 +395,7 @@ end)
 - [x] Limiter on: a control set from 1 to 0 at once takes at least 250 ms to get there on screen, at 30 and at 240 frames a second. When a streak ends it goes dark at once, and never runs back along its path.
 - [x] Limiter on or off: a blink authored under 500 ms runs at 500 ms, with a warning that names its layer.
 
-**With the seam** (may close after the first stride merges: the first row needs E25's checkpoint 2, the rest checkpoint 4)
+**With the seam** (may close after the first stride merges; what they waited for in E25 is on `main`)
 - [ ] A sky face that touches a `seamless` seam's cells warns at the build; one elsewhere does not.
 - [ ] A half-finished blackout goes on through a `seamless` seam, and through one that fell back to a loading screen. A `set` still waiting behind a `wait` never lands.
 - [ ] A co-op client that reloads for the host's crossing ends on the host's value (pin K9).

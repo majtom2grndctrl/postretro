@@ -3,6 +3,8 @@
 // See: context/lib/entity_model.md §7
 
 use postretro_collision::EnvironmentView;
+use postretro_entities::components::agent::AgentComponent;
+use postretro_foundation::GroundRef;
 use postretro_level_format::blocking_volumes::BlockedBodies;
 
 use super::tests::{drop_descriptor, held_item, players, spawn_item, spawn_player};
@@ -12,8 +14,8 @@ use crate::collision::moving::MoverCollider;
 use crate::collision::test_drawn::drawn_boxes;
 use crate::collision::test_movers::{DoorPoses, door_slab};
 use crate::collision::test_volumes::volume_box;
-use crate::collision::{CollisionWorld, MovingBody, SKIN_DISTANCE};
-use glam::Quat;
+use crate::collision::{CollisionCapsule, CollisionWorld, MovingBody, SKIN_DISTANCE};
+use glam::{Quat, Vec3};
 
 const DT: f32 = 1.0 / 60.0;
 const ENV: EnvironmentView<'static> = EnvironmentView::level_only(-20.0);

@@ -1,8 +1,17 @@
 // The authoritative fixed tick: every stage in `entity_model.md` §5 order.
 // See: context/lib/entity_model.md §5 · context/lib/networking.md
 
+mod movement_stage;
+mod steering_stage;
+mod triggers_and_touch;
+
 use super::*;
 use crate::collision::MovingBody;
+use movement_stage::run_player_movement_stage;
+use steering_stage::{SteeringStageInputs, run_steering_stage};
+#[cfg(test)]
+pub(super) use triggers_and_touch::trigger_fire_context;
+use triggers_and_touch::{TriggersAndTouchInputs, run_triggers_and_touch_stage};
 
 /// Fixed-tick simulation. `presentation_camera_aim` is the local player's view as
 /// `(pitch, yaw)`, for the drawn pose of their body: play passes the live
@@ -38,7 +47,7 @@ pub fn simulate_started_tick_with_presentation_aim<AiResult>(
     default_weapon_placement: Option<&WeaponPlacementDescriptor>,
     use_pressed: &HashMap<PlayerId, bool>,
     drop_pressed: &HashMap<PlayerId, bool>,
-    mut trigger_context: Option<TriggerTickContext<'_>>,
+    trigger_context: Option<TriggerTickContext<'_>>,
     mut ingest_ready_remote_hits: impl FnMut(
         &mut EntityRegistry,
         &CombinedCollisionWorld<'_>,
@@ -124,20 +133,6 @@ where
             .local_player_movement_pawn()
             .is_some_and(|pawn| crate::weapon::pawn_gate::pawn_fire_blocked(&registry, pawn))
     };
-    let stage = cpu.scope(SimStage::Movement);
-    let remote_pawn_inputs: Vec<(EntityId, MovementInput)> = remote_pawn_commands
-        .iter()
-        .map(|remote| (remote.pawn, remote.command.movement.clone()))
-        .collect();
-    let mut remote_player_aims: HashMap<EntityId, (f32, f32)> = remote_pawn_commands
-        .iter()
-        .map(|remote| {
-            (
-                remote.pawn,
-                (remote.aim_pitch, remote.command.movement.facing_yaw),
-            )
-        })
-        .collect();
 
     let combined_collision = CombinedCollisionWorld::new(
         collision_world,
@@ -145,361 +140,41 @@ where
         mover_tick_states,
         MovingBody::Player,
     );
-    let bodies = crate::body_spacing::BodySnapshot::take(&registry.borrow());
-    let remote_movement = {
-        let mut registry = registry.borrow_mut();
-        host_movement::step_pawns(
-            &mut registry,
-            &combined_collision,
-            environment,
-            &remote_pawn_inputs,
-            &bodies,
-            tick_dt,
-        )
-    };
-    // Remote pawns are authoritatively simulated above, but their local-only
-    // presentation/reaction events must never enter the host's script registry.
-    let movement = run_movement_tick(
+    let mut remote_pawn_commands = std::borrow::Cow::Borrowed(remote_pawn_commands);
+    let stage = cpu.scope(SimStage::Movement);
+    let movement_out = run_player_movement_stage(
         &registry,
         &combined_collision,
         environment,
         &command.movement,
-        &bodies,
+        &mut presentation_camera_aim,
+        &mut remote_pawn_commands,
+        trigger_context.as_ref(),
         tick_dt,
+        &mut on_impact,
     );
-    crate::life_state_commands::advance_unstepped_life_state_time(
-        &mut registry.borrow_mut(),
-        &remote_movement,
-        movement.stepped_pawn,
-    );
-    let mut remote_pawn_commands = std::borrow::Cow::Borrowed(remote_pawn_commands);
-    let mut teleports: Vec<_> = remote_movement
-        .into_iter()
-        .filter_map(|(pawn, events)| {
-            events.teleport.map(|event| {
-                if let Some(aim) = remote_player_aims.get_mut(&pawn) {
-                    aim.1 += event.yaw_delta;
-                }
-                if let Some(command) = remote_pawn_commands
-                    .to_mut()
-                    .iter_mut()
-                    .find(|command| command.pawn == pawn)
-                {
-                    command.command.movement.facing_yaw += event.yaw_delta;
-                    if let Some(aim) = &mut command.start_aim {
-                        aim.yaw += event.yaw_delta;
-                    }
-                }
-                (pawn, event)
-            })
-        })
-        .collect();
-    if let Some((pawn, event)) = movement.teleport {
-        presentation_camera_aim.1 += event.yaw_delta;
-        teleports.push((pawn, event));
-    }
-    let mut teleport_residuals = Vec::new();
-    if let Some(context) = trigger_context.as_ref()
-        && let (Some(bindings), Some(ctx)) = (context.teleporters, context.script_ctx.as_ref())
-    {
-        // Event order: remote pawns in command order, then the local pawn
-        // (the order `teleports` was built in above); residuals keep it.
-        for (pawn, event) in &teleports {
-            let player = remote_pawn_commands
-                .iter()
-                .find(|remote| remote.pawn == *pawn)
-                .map_or(PlayerId::Local(*pawn), |remote| {
-                    PlayerId::Remote(remote.owner_client_id)
-                });
-            if let Some(residual) = bindings.execute_evaluating_impacts(
-                ctx,
-                event.teleporter,
-                *pawn,
-                player,
-                &mut on_impact,
-            ) {
-                teleport_residuals.push(residual);
-            }
-        }
-    }
-    // Movement may have resized a capsule (crouch, stand, slide, life posture)
-    // with the feet planted; reseat the mesh before this tick's projectile and
-    // weapon hit zones read the offset against the moved centre.
-    sync_player_mesh_origin_offsets(&mut registry.borrow_mut());
     drop(stage);
-    let stage = cpu.scope(SimStage::Triggers);
-    // Presence is every owned remote pawn, not only those with a command this
-    // tick: a joiner's pawn presses plates and collects pickups from spawn, while
-    // movement above stays command-gated and holds its pose.
-    let mut players: Vec<AuthoritativePlayer> = remote_present
-        .iter()
-        .map(|&(owner_client_id, pawn)| AuthoritativePlayer {
-            id: PlayerId::Remote(owner_client_id),
-            pawn,
-        })
-        .collect();
-    debug_assert!(
-        remote_pawn_commands
-            .iter()
-            .all(|remote| remote_present.contains(&(remote.owner_client_id, remote.pawn))),
-        "every commanded remote pawn must be in the present roster"
-    );
-    let local_player = {
-        let registry = registry.borrow();
-        registry.local_player_movement_pawn()
-    };
-    // A defence for owned pawns with no seat, which only fixtures make: the
-    // registry cannot see ownership. It keeps presence from listing such a pawn
-    // twice; it does not keep host input off it.
-    if let Some(pawn) = local_player
-        && !players.iter().any(|player| player.pawn == pawn)
-    {
-        players.push(AuthoritativePlayer {
-            id: PlayerId::Local(pawn),
-            pawn,
-        });
-    }
 
-    let mut trigger_residuals = Vec::new();
-    let mut trigger_exit_fires: Vec<(EntityId, PlayerId)> = Vec::new();
-    #[cfg(test)]
-    let mut trigger_fires = Vec::new();
-    #[cfg(test)]
-    let mut trigger_command_fires = Vec::new();
-    let stage_capabilities =
-        player_life::TriggerStageCapabilities::capture(&registry.borrow(), &players);
-    let mut trigger_stage_pawns = stage_capabilities.stage_pawns();
-    // Seams evaluate after triggers, against the same capture, once the
-    // trigger stage's registry borrow ends: an `arrive` reaction writes it.
-    let seam_context = trigger_context
-        .as_mut()
-        .and_then(|context| context.seams.take());
-    let seam_script_ctx = trigger_context
-        .as_ref()
-        .and_then(|context| context.script_ctx.clone());
-    let seam_use_edges = trigger_context.as_ref().map(|context| context.use_edges);
-    if let Some(trigger_context) = trigger_context {
-        let canonical_player_pawns = &stage_capabilities.pawns;
-        let alive_players = &stage_capabilities.occupants;
-        let mut registry = registry.borrow_mut();
-        let bound_edges = trigger_context.bindings.bound_edges();
-        if let Some(script_ctx) = trigger_context.script_ctx.as_ref() {
-            let dispatch_inputs = crate::trigger_system::TriggerDispatchInputs {
-                alive_players,
-                bound_edges,
-            };
-            let _report = trigger_context
-                .system
-                .run_authoritative_tick_with_capabilities(
-                    &mut registry,
-                    trigger_context.bridge,
-                    crate::trigger_system::TriggerTickInputs {
-                        players: &players,
-                        use_pressed: trigger_context.use_edges,
-                        tick_dt,
-                    },
-                    dispatch_inputs,
-                    &stage_capabilities,
-                    |event, occupancy, occupants, registry| {
-                        let fire_context =
-                            trigger_fire_context(event, occupancy, canonical_player_pawns);
-                        let execution = trigger_context.bindings.execute_evaluating_impacts(
-                            event.fire.trigger,
-                            event.edge,
-                            registry,
-                            script_ctx,
-                            &fire_context,
-                            &mut on_impact,
-                        );
-                        #[cfg(test)]
-                        {
-                            trigger_fires.push(event.clone());
-                            trigger_command_fires.push(TriggerCommandFire {
-                                event: event.clone(),
-                                commands: execution.commands.clone(),
-                            });
-                        }
-                        if let Some(handle) = execution.residual() {
-                            // Carry the firing origin beside the handle so the
-                            // frame-end drain keys each enrolled instance to its
-                            // activator; one handle fired by two players yields two
-                            // origins, not one collapsed instance (O59).
-                            trigger_residuals.push((
-                                handle,
-                                event.fire.trigger,
-                                event.fire.player,
-                                occupants.to_vec(),
-                            ));
-                        }
-                        if event.edge == crate::trigger_system::TriggerEventEdge::Exit {
-                            trigger_exit_fires.push((event.fire.trigger, event.fire.player));
-                        }
-                    },
-                );
-        } else {
-            // Literal fixtures only. This borrow spans command application, so
-            // a bound `grantLayer` panics here when the registry's layer
-            // parameters read this same slot table (an expression capacity).
-            // Narrowing it means threading the `RefCell` into bound-command
-            // execution; the script-context path borrows per write.
-            let mut slot_table = trigger_context.slot_table.borrow_mut();
-            let dispatch_inputs = crate::trigger_system::TriggerDispatchInputs {
-                alive_players,
-                bound_edges,
-            };
-            let _report = trigger_context
-                .system
-                .run_authoritative_tick_with_capabilities(
-                    &mut registry,
-                    trigger_context.bridge,
-                    crate::trigger_system::TriggerTickInputs {
-                        players: &players,
-                        use_pressed: trigger_context.use_edges,
-                        tick_dt,
-                    },
-                    dispatch_inputs,
-                    &stage_capabilities,
-                    |event, _occupancy, occupants, registry| {
-                        let fire_context = TriggerFireContext::default();
-                        let execution = trigger_context.bindings.execute(
-                            event.fire.trigger,
-                            event.edge,
-                            registry,
-                            &mut slot_table,
-                            &fire_context,
-                        );
-                        #[cfg(test)]
-                        {
-                            trigger_fires.push(event.clone());
-                            trigger_command_fires.push(TriggerCommandFire {
-                                event: event.clone(),
-                                commands: execution.commands.clone(),
-                            });
-                        }
-                        if let Some(handle) = execution.residual() {
-                            // Carry the firing origin beside the handle so the
-                            // frame-end drain keys each enrolled instance to its
-                            // activator; one handle fired by two players yields two
-                            // origins, not one collapsed instance (O59).
-                            trigger_residuals.push((
-                                handle,
-                                event.fire.trigger,
-                                event.fire.player,
-                                occupants.to_vec(),
-                            ));
-                        }
-                        if event.edge == crate::trigger_system::TriggerEventEdge::Exit {
-                            trigger_exit_fires.push((event.fire.trigger, event.fire.player));
-                        }
-                    },
-                );
-        }
-        // Occupancy after the trigger stage settles, from the same capture
-        // the stage counted with: a player killed later this tick still
-        // occupies for it, and leaves on the next.
-        trigger_stage_pawns.occupied_volumes =
-            trigger_context.system.counted_volumes(&stage_capabilities);
-    }
-    let mut seam_residuals = Vec::new();
-    if let Some(seams) = seam_context {
-        // Arrivals spawned since the last tick fire `arrive` inside this one,
-        // host-only, as teleport events fire inside theirs.
-        if let Some(ctx) = seam_script_ctx.as_ref() {
-            for (index, pawn) in seams.stage.take_arrivals() {
-                let player = players
-                    .iter()
-                    .find(|player| player.pawn == pawn)
-                    .map_or(PlayerId::Local(pawn), |player| player.id);
-                if let Some(residual) = seams.bindings.execute(ctx, index, pawn, player) {
-                    seam_residuals.push(residual);
-                }
-            }
-        }
-        let empty = HashMap::new();
-        let occupied = seams.stage.run_tick(
-            &registry.borrow(),
-            &players,
-            &stage_capabilities,
-            seam_use_edges.unwrap_or(&empty),
-        );
-        if !occupied.is_empty() {
-            trigger_stage_pawns.occupied_volumes.extend(occupied);
-            trigger_stage_pawns
-                .occupied_volumes
-                .sort_unstable_by_key(|(volume, _)| *volume);
-        }
-    }
-    // A selection pressed on a drop tick applies to the instance the drop
-    // takes, before the touch stage below releases it (research O5). That
-    // pre-pass, when it runs, owns the tick's selection: the weapon stage gets
-    // none.
-    let mut local_attack_mode_selector = Some(command.attack_mode_selector);
-    let mut local_activation = crate::weapon::execution::ActivationCommand {
-        tick: command.input_tick,
-        pawn: 0,
-        real_command: true,
-        input: command.activation,
-        controller_starts: true,
-        primary: command.fire_button,
-        secondary: command.secondary_button,
-        quick: command.quick_button,
-    };
-    let mut drop_tick_selection_cue = None;
-    {
-        let mut registry = registry.borrow_mut();
-        if let Some(pawn) = local_player
-            && drop_pressed
-                .get(&PlayerId::Local(pawn))
-                .copied()
-                .unwrap_or(false)
-            && let Some(cue) = weapon_stage::apply_local_selection_before_drop(
-                &mut registry,
-                pawn,
-                command.attack_mode_selector,
-                &mut local_activation,
-                tick_dt,
-            )
-        {
-            drop_tick_selection_cue = cue;
-            local_attack_mode_selector = None;
-        }
-        let dropping: Vec<usize> = remote_pawn_commands
-            .iter()
-            .enumerate()
-            .filter(|(_, remote)| {
-                remote.command.attack_mode_press.is_some()
-                    && drop_pressed
-                        .get(&PlayerId::Remote(remote.owner_client_id))
-                        .copied()
-                        .unwrap_or(false)
-            })
-            .map(|(index, _)| index)
-            .collect();
-        for index in dropping {
-            if weapon_stage::apply_remote_selection_before_drop(
-                &mut registry,
-                &remote_pawn_commands[index],
-                tick_dt,
-            ) {
-                remote_pawn_commands.to_mut()[index]
-                    .command
-                    .attack_mode_press = None;
-            }
-        }
-    }
-    let touch_events = {
-        let mut registry = registry.borrow_mut();
-        touch_system.run_authoritative_tick_with_capabilities(
-            &mut registry,
-            &combined_collision,
+    let stage = cpu.scope(SimStage::Triggers);
+    let triggers_out = run_triggers_and_touch_stage(
+        &registry,
+        &combined_collision,
+        TriggersAndTouchInputs {
+            remote_present,
+            remote_pawn_commands: &mut remote_pawn_commands,
+            command,
+            touch_system,
             descriptors,
-            &players,
             use_pressed,
             drop_pressed,
-            &stage_capabilities,
-        )
-    };
+            trigger_context,
+            tick_dt,
+        },
+        &mut on_impact,
+    );
     drop(stage);
+    let players = triggers_out.players;
+
     // Decay is the first writer in the impact phase. Its mutable overlay
     // borrow ends before ready-hit/projectile impacts and the AI's transient
     // immutable read view, so all same-tick writes remain borrow-safe and
@@ -536,6 +211,7 @@ where
         &mut on_impact,
     );
     drop(stage);
+
     // The NPC tiers: perception, then each NPC's tier, after movement,
     // teleports and projectiles, so a player who teleports into a dormant
     // arena has its NPCs perceived on this tick's AI stage, and damage landed
@@ -608,8 +284,8 @@ where
             tiers.agent_step(id)
         })
     };
-
     drop(stage);
+
     // Traps run after this tick's trigger and teleport requests were issued,
     // so those act on this tick; work issued later (player events, the
     // frame-end drain) waits on the trap's pending set for the next one.
@@ -619,76 +295,29 @@ where
     let post_movement_command = post_movement(&registry);
 
     let stage = cpu.scope(SimStage::Steering);
-
-    {
-        let mut registry = registry.borrow_mut();
-        let substage = cpu.scope(SimStage::SteerAgents);
-        // AgentTickResult only carries a diagnostic `replans` counter, not observable sim state, so the return value is intentionally discarded.
-        let mut corpse_yields = Vec::new();
-        let agent_collision = CombinedCollisionWorld::new(
+    run_steering_stage(
+        &mut registry.borrow_mut(),
+        &cpu,
+        SteeringStageInputs {
             collision_world,
-            mover_colliders,
-            &*mover_tick_states,
-            MovingBody::Npc,
-        );
-        let _ = agent_steering::tick_with_mover_pins(
-            &mut registry,
-            &agent_collision,
-            nav_graph,
-            agent_steering::MoverPins {
-                yields: mover_tick_states.agent_yields(),
-                gate: crate::nav::NavGate::new(mover_tick_states.docks()),
-            },
-            agent_steering::AgentSteps::ranked(&agent_step, &replan_rank),
-            &mut corpse_yields,
-            environment,
-            tick_dt,
-        );
-        for (agent, mover_id) in corpse_yields {
-            mover_tick_states.yield_agent_as_corpse(agent, mover_id);
-        }
-        drop(substage);
-        let substage = cpu.scope(SimStage::SteerPose);
-        update_player_animation_locomotion(&mut registry, hit_zone_store, anim_time);
-        update_brain_animation_playback_rates(&mut registry, hit_zone_store, anim_time);
-        update_npc_rate_scales(&mut registry, anim_time);
-        update_presentation_pose_inputs(
-            &mut registry,
-            collision_world,
-            mover_colliders,
-            &*mover_tick_states,
             hit_zone_store,
+            nav_graph,
+            environment,
             anim_time,
-            PresentationPoseInputs {
-                camera_aim: presentation_camera_aim,
-                remote_player_aims: &remote_player_aims,
-                remote_aim_pitches: &HashMap::new(),
-                remote_heading_yaws: &HashMap::new(),
-                remote_network_ids: &HashMap::new(),
-                local_pawn_owns_direction: false,
-                riders: RiderFeet::Skip,
-            },
-        );
-        drop(substage);
-        let substage = cpu.scope(SimStage::SteerMovers);
-        if let Some(auto_close_timers) = auto_close_timers.as_ref() {
-            auto_close_timers.tick(&mut registry, tick_dt);
-        }
-        let (mover_poses, blocking_state) = mover_tick_states.split_for_blocking();
-        kinematic_mover::run_mover_blocking_pass(
-            &mut registry,
-            collision_world,
+            presentation_camera_aim,
+            remote_player_aims: &movement_out.remote_player_aims,
             mover_colliders,
-            &mover_poses,
-            blocking_state,
+            mover_tick_states,
+            auto_close_timers: auto_close_timers.as_ref(),
             tick_dt,
-            &mut mover_events,
-            &mut on_impact,
-        );
-        drop(substage);
-    }
-
+            mover_events: &mut mover_events,
+        },
+        &agent_step,
+        &replan_rank,
+        &mut on_impact,
+    );
     drop(stage);
+
     let stage = cpu.scope(SimStage::Weapons);
     // Shots read the table Movers published this tick. The blocking pass
     // above reads it and never rewrites it, so Projectiles, Ai and Weapons
@@ -755,15 +384,15 @@ where
             anim_time,
             tick_dt,
             &mut on_impact,
-            local_attack_mode_selector,
-            Some(local_activation),
+            triggers_out.local_attack_mode_selector,
+            Some(triggers_out.local_activation),
             local_fire_blocked,
         );
     let mut reload_deliveries = remote_weapon_result.reload_deliveries;
     reload_deliveries.extend(local_result.reload_deliveries);
     let mut reload = remote_weapon_result.reload_emissions;
     reload.extend(local_result.reload_emissions);
-    let mut weapon: Vec<_> = drop_tick_selection_cue.into_iter().collect();
+    let mut weapon: Vec<_> = triggers_out.drop_tick_selection_cue.into_iter().collect();
     weapon.extend(local_result.weapon_events);
     let weapon_fluid_splashes = local_result.fluid_splashes;
     let repointed_pawn = local_result.repointed_pawn;
@@ -826,7 +455,7 @@ where
         &remote_pawn_commands,
     );
 
-    let mut repointed_pawns = touch_events.repointed_pawns;
+    let mut repointed_pawns = triggers_out.touch_events.repointed_pawns;
     if let Some(pawn) = repointed_pawn {
         repointed_pawns.push(pawn);
     }
@@ -845,11 +474,11 @@ where
 
     TickEvents {
         cpu,
-        movement: movement.emissions,
-        movement_edges: movement.state_edges,
-        teleports,
-        teleport_residuals,
-        seam_residuals,
+        movement: movement_out.emissions,
+        movement_edges: movement_out.state_edges,
+        teleports: movement_out.teleports,
+        teleport_residuals: movement_out.teleport_residuals,
+        seam_residuals: triggers_out.seam_residuals,
         ai,
         weapon,
         weapon_fluid_splashes,
@@ -873,39 +502,14 @@ where
         accepted_switch: local_result.accepted_switch,
         local_shot_weapon: local_result.shot_weapon,
         repointed_pawns,
-        dropped_item_meshes: touch_events.dropped_item_meshes,
-        trigger_residuals,
-        trigger_exit_fires,
+        dropped_item_meshes: triggers_out.touch_events.dropped_item_meshes,
+        trigger_residuals: triggers_out.trigger_residuals,
+        trigger_exit_fires: triggers_out.trigger_exit_fires,
         assist_completions,
-        trigger_stage_pawns,
+        trigger_stage_pawns: triggers_out.trigger_stage_pawns,
         #[cfg(test)]
-        trigger_fires,
+        trigger_fires: triggers_out.trigger_fires,
         #[cfg(test)]
-        trigger_command_fires,
-    }
-}
-
-pub(super) fn trigger_fire_context(
-    event: &crate::trigger_system::TriggerEvent,
-    occupancy: usize,
-    canonical_player_pawns: &BTreeMap<PlayerId, EntityId>,
-) -> TriggerFireContext {
-    let activator = match event.fire.player {
-        PlayerId::Local(pawn) => Some(pawn),
-        PlayerId::Remote(_) => canonical_player_pawns.get(&event.fire.player).copied(),
-    };
-    if activator.is_none() && matches!(event.fire.player, PlayerId::Remote(_)) {
-        log::warn!(
-            "[Trigger] remote activator {:?} is absent from this tick; @activators is empty",
-            event.fire.player
-        );
-    }
-    TriggerFireContext {
-        fired_trigger: Some(event.fire.trigger),
-        fired_teleporter: None,
-        fired_seam: None,
-        activator,
-        occupancy,
-        event_player: None,
+        trigger_command_fires: triggers_out.trigger_command_fires,
     }
 }

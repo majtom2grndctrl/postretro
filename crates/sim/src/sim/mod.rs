@@ -106,7 +106,9 @@ pub mod weapon_speeds;
 pub use crate::scripting::builtins::{acquire_wieldable_at_for_test, release_wieldable_for_test};
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+#[cfg(test)]
+use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use glam::{EulerRot, Mat4, Vec3};
@@ -125,10 +127,11 @@ use crate::scripting_systems::hit_zones::{HitZoneStore, model_matrix_at};
 use crate::scripting_systems::trigger_volume_bridge::TriggerVolumeBridge;
 use crate::sim::touch::TouchSystem;
 use crate::trigger_bindings::{TriggerBindingTable, TriggerResidualHandle};
-use crate::trigger_commands::TriggerFireContext;
+#[cfg(test)]
+use crate::trigger_system::AuthoritativePlayer;
 #[cfg(test)]
 use crate::trigger_system::TriggerEvent;
-use crate::trigger_system::{AuthoritativePlayer, PlayerId, TriggerSystem};
+use crate::trigger_system::{PlayerId, TriggerSystem};
 #[cfg(test)]
 use crate::weapon;
 use crate::weapon::FireButtonState;
@@ -807,6 +810,7 @@ pub fn run_death_sweep_with_progress(
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use super::tick::trigger_fire_context;
     use super::*;
     use crate::collision::CollisionWorld;
     use crate::kinematic_mover::MoverTickStateTable;
@@ -957,7 +961,8 @@ pub(crate) mod tests {
         ResidualOrigin, fire_prepartitioned_reactions_with_sequences,
     };
     use postretro_scripting_core::sequence::SequencedPrimitiveRegistry;
-    use std::collections::{BTreeMap, HashMap};
+    use std::collections::BTreeMap;
+    use std::collections::HashMap;
 
     #[test]
     fn trigger_effective_occupancy_uses_live_health_and_allows_healthless_pawns() {

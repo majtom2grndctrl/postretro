@@ -1,7 +1,7 @@
 # E16--item-pickups — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: df0d883f6
 
 Every source symbol cited by Decisions, Path, Boundary inventory, and Wire format was re-read at `df0d883f6`. No Decision premise is false, and every Acceptance row is achievable as stated. Row numbers count the brief's Acceptance checkboxes in order: 1–116 automated, 117–119 capacity (measure and report), and 120–125 manual.

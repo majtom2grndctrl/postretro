@@ -1,6 +1,6 @@
 # movement--eye-easing — research
 
-Read at 603e7c0a. Scratch tests ran on the shipped physics and were removed.
+Scratch tests ran on the shipped physics and were removed. The step and posture tables were measured at 603e7c0a, before slope-following. The slope and curb tables and the comparison of measures were taken at bba5b6d29, after it.
 
 ## What a step does to the eye today
 
@@ -40,7 +40,7 @@ Idealised one-tick steps, 45° flight at a run, 12 steps. Ripple is the spread o
 | spring 20 /s, hard cap 0.5 m | 0.50 m | 20.3 |
 | spring 25 /s, rate rising past 0.4 m | 0.71 m | 6.7 |
 
-The table's fixed rates are slow ones. At 15 to 20 /s a single exponential trails no more than the stiffening spring does, so the spring earns nothing over a plain ease but a softer start. Eases in series give that softer start with no speed state, no overshoot and no point where they stiffen, and one author number sets it.
+The table's fixed rates are slow ones. At 15 to 20 /s a single exponential trails no more than the stiffening spring does, so the spring earns nothing over a plain ease but a softer start. A hard cap on the trail brings the jolt back, because on steep stairs every step hits it. Eases in series give a softer start with no speed state, no overshoot and no point where they stiffen, and one author number sets it.
 
 Two eases in series on the shipped physics at 60 Hz, dev player, all grounded height change as input. Largest eye move in one tick, then greatest trail, in metres:
 
@@ -52,7 +52,7 @@ Two eases in series on the shipped physics at 60 Hz, dev player, all grounded he
 | 0.41 on 0.81 m, down | 0.40 | 0.14 / 0.49 | **0.12 / 0.46** | 0.12 / 0.46 | 0.14 / 0.36 |
 | 0.41 on 0.41 m, down | 0.40 | 0.21 / 0.75 | **0.21 / 0.69** | 0.21 / 0.70 | 0.22 / 0.51 |
 
-The bold column is the proposed default. At crouch and walk speed its single-step moves are 0.07 to 0.08 m, and it is within a centimetre of rest 10 ticks after the body stops moving. At 8 /s one step moves 0.04 m a tick and takes 20 ticks to settle: the floaty end. At 30 /s it moves 0.13 to 0.15 m and takes 4: the crisp end. At 1000 /s the eye follows the body. Upward runs on narrow treads need slope-following's step code and were not measured. Going down, the trail can put the eye above the capsule's top: the dev player has 0.5 m of room there standing and 0.3 m crouched.
+The bold column is the proposed default. At crouch and walk speed its single-step moves are 0.07 to 0.08 m, and it is within a centimetre of rest 10 ticks after the body stops moving. At 8 /s one step moves 0.04 m a tick and takes 20 ticks to settle: the floaty end. At 30 /s it moves 0.13 to 0.15 m and takes 4: the crisp end. At 1000 /s the eye follows the body. Upward runs on narrow treads were not measured: the step code at 603e7c0a could not climb them. Going down, the trail can put the eye above the capsule's top: the dev player has 0.5 m of room there standing and 0.3 m crouched.
 
 ## Surface rivals
 
@@ -67,12 +67,87 @@ An entry and exit pair on a life state's `cameraEaseRate` was left out: a revive
 
 ## Other rivals
 
-- Spreading the step over ticks in the body itself would smooth other bodies too. It reopens collision, hit shapes and the step code slope-following rewrites.
+- Spreading the step over ticks in the body itself would smooth other bodies too. It reopens collision, hit shapes and the step code slope-following settled.
 - One ease for steps and posture would drop the authored posture rate.
 
 ## Rounding at ramps and ledges
 
-A capsule of contact radius R rests R(1/cos θ − 1) higher over a ramp's face than over a flat one: 0.03 m at 30° and 0.09 m at 45° for the dev player, gained at the foot and lost at the crest. Over a tall ledge's lip it rolls down up to 0.06 m while still grounded.
+A capsule of contact radius R (radius plus collision skin, 0.22 m for the dev player) rests R(1/cos θ − 1) higher over a ramp's face than over a flat one: 0.03 m at 30°, 0.09 m at 45° and 0.12 m at 50°, gained at the foot and lost at the crest. Over a tall ledge's lip it rolls down up to 0.14 m while still grounded: R(1 − cos 69°), the steepest the dev player stands on.
+
+## Telling a step from a slope
+
+The face under the centre at tick start, applied to the whole stride, misses the boundary when a stride crosses a ramp's foot or crest. On a 2 m rise over 4 m at a run it left 0.056 m unexplained, against 0.026 m of rounding, and was wrong by up to 0.047 m in one tick.
+
+Reading the centre's face at both ends of the tick fixes that. Let `h0` and `h1` be the heights under the centre, `g0` and `g1` the grades along the stride, and `d` its length. Slope explains `h1 − h0`, clamped between `g0 × d` and `g1 × d`. Two faces that meet once inside the stride always give a rise between those limits.
+
+Straight-line crossings of one join, static world, walk (7 m/s) and run (11 m/s), 12 starts each spread over a run's stride of 0.183 m. The ease's total intake, in metres:
+
+| Join | Expected | Walk | Run |
+|---|---|---|---|
+| flat to 27° ramp | 0.026 | 0.026 | 0.026 |
+| flat to 50° ramp | 0.122 | 0.122 | 0.122 |
+| 27° up to 27° down | 0 | 0 | 0 |
+| 27° down to 27° up | 0 | 0 | 0 |
+| 0.2 m step, flat to flat | 0.200 | 0.200 | 0.200 |
+| 0.2 m drop, both sides 27° uphill | −0.200 | −0.200 | −0.200 |
+| 0.2 m step up, flat to 27° uphill | 0.226 | 0.172 to 0.223 | 0.141 to 0.226 |
+| 0.2 m drop, flat to 27° uphill | −0.174 | −0.119 to −0.170 | −0.083 to −0.167 |
+| 0.2 m step up, 27° uphill to flat (with a slope-aware `step_up` probe, not shipped) | 0.174 | 0.119 to 0.170 | 0.083 to 0.167 |
+| 0.2 m step up, 27° downhill to 27° uphill | 0.200 | 0.092 to 0.193 | 0.031 to 0.199 |
+
+The crests mirror the feet. Every shortfall stays within the grade difference times one stride: 0.092 m at a run for flat against 27°, 0.183 m for 27° down against 27° up. No ramp left more than its rounding on any tick. A flight of six 0.41 m rises counted 2.46 m each way, read at tick start or at both ends.
+
+That measure alone fails on short faces the dev player can stand on, and over a gutter narrower than the body, where it adds a jolt. Above a ledge it must ignore ground too far below to carry the body. Three measures were compared with the default ease, a slope-aware `step_up` probe (not shipped) and 12 starts each:
+
+- **Ground:** the measure above.
+- **Body:** the body's own rise, clamped between the same two grades, reading only faces near enough to carry it.
+- **Body, tall faces:** the same, with a face that rises no more than a step height, foot to top, read as level. `is_taller_than` in `grade.rs` makes that test for slope-following. Touching faces more than half as steep as the one read add to its height.
+
+Largest eye move in one tick, up and down, at a run, in metres:
+
+| Course | No ease | Ground | Body | Body, tall faces |
+|---|---|---|---|---|
+| 0.41 m rises on 0.81 m treads, upright | 0.41 | 0.12 | 0.12 | 0.12 |
+| the same with 80° risers | 0.40 | 0.12 | 0.12 | 0.12 |
+| the same with 60° risers | 0.31 | 0.34 | 0.34 | 0.11 |
+| 0.49 m curb with a 60° bevel | 0.32 | 0.35 | 0.33 | 0.09 |
+| 0.4 m ramp at 20° | 0.067 | 0.069 | 0.069 | 0.055 |
+| gutter 0.2 m wide, 0.1 m deep | 0.023 | 0.085 | 0.023 | 0.004 |
+| gutter 0.1 m wide, 0.05 m deep | 0.005 | 0.040 | 0.004 | 0.001 |
+| 0.4 m curb with a 45° bevel | 0.183 | 0.201 | 0.199 | 0.071 |
+| 2 m ramp at 27° | 0.092 | 0.097 | 0.096 | 0.096 |
+| 3 m ramp at 50° | 0.218 | 0.242 | 0.240 | 0.240 |
+| 3 m ledge over ground falling away at 45°, off it only | 0.138 | 0.167 | 0.023 | 0.023 |
+
+With the third measure, every flight and curb counted its full height, and curbs on ramps and a 0.2 m step between flat and 27° came out as with the ground measure. The long ramps' excess over no ease is the rounding given back on the ramp: about a fifth of it. Reading the face that carries the body, in place of the one under its centre, lost about half of the 0.2 m step between flat and 27°.
+
+A step or a short face that leads into a ramp taller than a step leaves the eye trailing. On the ramp the eye rises with the body and also closes that trail. The third measure, uphill, largest move in one tick, in metres:
+
+| Ground | Walk: body | Walk: eye | Run: body | Run: eye |
+|---|---|---|---|---|
+| 0.45 m at 30°, 0.3 m landing, 2 m at 30° | 0.067 | 0.095 | 0.106 | 0.152 |
+| the same at 45° | 0.117 | 0.161 | 0.183 | 0.247 |
+| 0.52 m ramp at 30°, read partly as step | 0.067 | 0.116 | 0.106 | 0.159 |
+| upright 0.41 m step onto a 30° ramp | 0.379 | 0.143 | 0.421 | 0.186 |
+| ramp of 20°, 25° and 30° faces, 0.3 m each | 0.067 | 0.069 | 0.106 | 0.108 |
+| rolling ground, slopes to 24° | 0.051 | 0.052 | 0.079 | 0.081 |
+
+Going down, only the 0.52 m ramp moved the eye further than the body, by up to 0.05 m. The trail closes no faster than it was fed, so at one climb rate the eye moves less than twice as far as the body. A 2-D model, not the engine, gives 0.124 m against 0.075 m where a wall crosses a 30° ramp at 45°, and 0.191 m against 0.106 m on a 30° ramp whose height grows along the path.
+
+Not tried: moving decks, diagonal headings, the cost of the height test per tick.
+
+## Climbing a step from a slope
+
+`step_up` finds a riser with a level sweep. On an uphill slope that sweep touches the slope first, at distance 0, and `step_up` gives up. Only what the round bottom rolls over still passes. A run or walk up a slope into a curb, same slope beyond it:
+
+| Slope | 0.05 and 0.1 m | 0.2 m | 0.4 m |
+|---|---|---|---|
+| level | crossed | crossed | crossed |
+| 2% | crossed | crossed, slowed | stopped |
+| 5% | crossed | walk stopped, run slowed | stopped |
+| 10% and 50% | crossed, 0.1 m slowed at 50% | stopped | stopped |
+
+The controller stops with its centre at x = −0.2201 against a riser at 0. Sweeping along the slope instead crossed every case at full speed, with the physics tests still passing. The fix is separate work: this brief leaves climbing alone.
 
 ## Who reads the eye
 

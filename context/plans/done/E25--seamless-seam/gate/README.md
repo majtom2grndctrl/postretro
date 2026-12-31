@@ -8,7 +8,7 @@ Two rules (`context/lib/development_guide.md` §6.3): write what you expect befo
 
 ## Build
 
-1. A clean checkout of the branch. `git apply context/plans/in-progress/E25--seamless-seam/gate/gate-window.patch` lets the window open at 1920x1080 pixels whatever the display's scale. Do not commit it.
+1. A clean checkout of the branch. `git apply context/plans/done/E25--seamless-seam/gate/gate-window.patch` lets the window open at 1920x1080 pixels whatever the display's scale. Do not commit it.
 2. `cargo build --release -p postretro-engine --features dev-tools`, and the map compiler: `cargo build --release -p postretro-level-compiler --bin prl-build`.
 3. Bake `airlock-seam-a`, `airlock-seam-b`, `horde-seam-a`, `horde-seam-b`, `oversized-seam-a` and `oversized-seam-b`, one at a time: `target/release/prl-build content/dev/maps/<name>.map --no-tui -o content/dev/maps/<name>.prl`. Bake model textures if a run logs a placeholder (`using p` in the log).
 4. A fresh checkout has no `content/dev/start-script.js`, and the engine exits without it: `cargo build --release -p postretro-script-compiler`, then `target/release/scripts-build --in content/dev/start-script.ts --out content/dev/start-script.js`.

@@ -220,7 +220,7 @@ Movers (second stride)
 - Enclosure is a winding sum over the whole mover mesh. Summed over the triangles of the brushes whose every side stops shots, it answers the per-brush rule in one pass (pin S20).
 - If deriving mover face ranges from their fans proves fragile, a per-face index count could ride the same version bump: a format change, so the owner's.
 - `parse.rs` is past 800 lines: split first, behaviour-preserving, own commit.
-- Doors: `drafts/bvh-leaf-clustering` (groups leaves by cell and bucket; a merged leaf breaks the one-face sort unit and mixes shadow flags), `drafts/E10--enemy-cover` (a grate is not cover), `in-progress/E26--map-cli-face-edits` (a retexture can now open a leak), `in-progress/signed-surface-height-windows-perf.md` (its `Off` baseline), `ready/E25--seamless-seam` (a see-through mover seals no portal, so its seam can never be blind). A mod's render profile already picks blend or dither for ghosts; glass could join that switch.
+- Doors: `drafts/bvh-leaf-clustering` (groups leaves by cell and bucket; a merged leaf breaks the one-face sort unit and mixes shadow flags), `drafts/E10--enemy-cover` (a grate is not cover), `in-progress/E26--map-cli-face-edits` (a retexture can now open a leak), `in-progress/signed-surface-height-windows-perf.md` (its `Off` baseline), `done/E25--seamless-seam` (a see-through mover seals no portal, so its seam can never be blind). A mod's render profile already picks blend or dither for ghosts; glass could join that switch.
 
 ## Open questions
 - Do see-through brushes bury each other's faces where they touch? — **delegated**
@@ -240,7 +240,7 @@ Movers (second stride)
 | Mover face's source brush | per-face index | `u32` in id 43's face entry | n/a | n/a | n/a |
 
 ## Wire format
-**First stride: new section, id 64** (63 is reserved by `ready/E25--seamless-seam`), the class table. Mirrors the per-texture table at the head of id 60.
+**First stride: new section, id 64** (63 is reserved by `done/E25--seamless-seam`), the class table. Mirrors the per-texture table at the head of id 60.
 
 - Little-endian. `u16` version, an exact-match epoch.
 - `u32` texture count, equal to the TextureNames count; entries in TextureNames order.

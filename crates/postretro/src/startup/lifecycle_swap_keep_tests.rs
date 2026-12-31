@@ -514,17 +514,18 @@ fn a_mods_trees_stay_up_and_a_levels_go_either_way() {
 // What sounds inside the door plays on past it, where the door puts that spot.
 #[test]
 fn a_sound_inside_the_door_goes_on_where_the_door_puts_it() {
-    use crate::seam_carry::voices_past;
+    use crate::seam_carry::voices;
     let app = door_app();
     let mapping = app.mapping_through(DOOR).expect("a door on both sides");
-    let (moved, comes_along) = voices_past(&app.seam_stage, DOOR, mapping);
+    let moved = voices::past(mapping);
     let past = |point: Vec3| Vec3::from(moved(point.into()));
     assert!(past(SOURCE_LANDMARK).distance(DESTINATION_LANDMARK) < 1e-4);
     let turned = glam::Quat::from_rotation_y(DESTINATION_YAW) * Vec3::X;
     assert!(past(SOURCE_LANDMARK + Vec3::X).distance(DESTINATION_LANDMARK + turned) < 1e-4);
 
+    let comes_along = voices::comes_along(&app.seam_stage, DOOR);
     assert!(comes_along(INSIDE.into()));
     assert!(!comes_along(OUTSIDE.into()));
-    let (_, along_a_seam_that_is_not_there) = voices_past(&app.seam_stage, "hatch", mapping);
+    let along_a_seam_that_is_not_there = voices::comes_along(&app.seam_stage, "hatch");
     assert!(!along_a_seam_that_is_not_there(INSIDE.into()));
 }

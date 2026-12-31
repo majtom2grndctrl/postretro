@@ -9,10 +9,7 @@ mod animation;
 mod body;
 mod roster;
 mod view;
-mod voices;
-
-#[cfg(test)]
-pub(crate) use voices::voices_past;
+pub(crate) mod voices;
 
 use std::collections::{BTreeSet, HashMap};
 use std::hash::Hash;

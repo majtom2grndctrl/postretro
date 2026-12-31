@@ -2,7 +2,6 @@
 //! seam goes with it, and the rest of the level left fades.
 //! See: context/lib/audio.md §5
 
-use glam::Vec3;
 use postretro_foundation::SeamlessMapping;
 use postretro_sim::seam_stage::{SeamCapsule, SeamStage};
 
@@ -18,36 +17,25 @@ impl App {
         };
         match mapping {
             Some(mapping) => {
-                let (moved, comes_along) = voices_past(&self.seam_stage, seam, mapping);
-                audio.carry_positional(moved, comes_along);
+                audio.carry_positional(past(mapping), comes_along(&self.seam_stage, seam));
             }
             None => audio.fade_out_positional(),
         }
     }
 }
 
-/// Where each point lies past `seam`, and whether a sound there comes along.
-pub(crate) fn voices_past<'a>(
-    stage: &'a SeamStage,
-    seam: &str,
-    mapping: SeamlessMapping,
-) -> (
-    impl Fn([f32; 3]) -> [f32; 3] + 'a,
-    impl Fn([f32; 3]) -> bool + 'a,
-) {
-    let inside = points_inside(stage, seam);
-    (
-        move |point| mapping.point(point.into()).into(),
-        move |point| inside(point.into()),
-    )
+/// Where each point lies past the seam that `mapping` crosses.
+pub(crate) fn past(mapping: SeamlessMapping) -> impl Fn([f32; 3]) -> [f32; 3] {
+    move |point| mapping.point(point.into()).into()
 }
 
-/// Whether a point lies inside `seam`. None does in a seam that is not there.
-fn points_inside<'a>(stage: &'a SeamStage, seam: &str) -> impl Fn(Vec3) -> bool + 'a {
+/// Whether a sound at each point comes along through `seam`: it lies inside.
+/// None does in a seam that is not there.
+pub(crate) fn comes_along<'a>(stage: &'a SeamStage, seam: &str) -> impl Fn([f32; 3]) -> bool + 'a {
     let index = stage.index_by_name(seam);
     move |center| {
         let point = SeamCapsule {
-            center,
+            center: center.into(),
             radius: 0.0,
             half_height: 0.0,
         };

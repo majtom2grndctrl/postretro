@@ -10176,7 +10176,7 @@ mod tests {
         assert_eq!(mod_pause.initial_focus.as_deref(), Some("pauseResume"));
         assert_eq!(mod_pause.accessible_name.as_deref(), Some("Pause menu"));
         assert_eq!(mod_pause.role, Some(postretro_ui::descriptor::Role::Group));
-        assert!(widget_contains_text(&mod_pause.root, "PAUSED"));
+        assert!(widget_contains_text(&mod_pause.root, "Paused"));
         let postretro_ui::descriptor::Widget::VStack(pause_root) = &mod_pause.root else {
             panic!("pause menu root is a vstack");
         };
@@ -10223,7 +10223,7 @@ mod tests {
             "retained descriptor builds layout after the mod-init context has dropped",
         );
         assert!(
-            draw.texts.iter().any(|text| text.content == "RESUME"),
+            draw.texts.iter().any(|text| text.content == "Resume"),
             "retained draw data includes the SDK-authored Resume label",
         );
         let focus_rects =
@@ -10386,7 +10386,7 @@ mod tests {
             "staged omission reveals the fallback in the registry",
         );
         assert!(
-            widget_contains_text(&stack.entries()[0].descriptor.root, "PAUSED"),
+            widget_contains_text(&stack.entries()[0].descriptor.root, "Paused"),
             "already-open pause menu keeps its cloned descriptor",
         );
         assert_eq!(
@@ -10811,30 +10811,30 @@ mod tests {
                             is("accessibility.reduceMotionFollowsSystem", true),
                             is("accessibility.reduceMotion", true),
                         ],
-                        "SYSTEM (ON)",
+                        "System (on)",
                     ),
                     (
                         vec![is("accessibility.reduceMotionFollowsSystem", true)],
-                        "SYSTEM (OFF)",
+                        "System (off)",
                     ),
-                    (vec![is("accessibility.reduceMotion", true)], "ON"),
-                    (vec![], "OFF"),
+                    (vec![is("accessibility.reduceMotion", true)], "On"),
+                    (vec![], "Off"),
                 ],
             ),
             (
                 "optionsFlashLimiter",
                 "flashLimiter",
                 vec![
-                    (vec![is("accessibility.flashLimiter", true)], "ON"),
-                    (vec![], "OFF"),
+                    (vec![is("accessibility.flashLimiter", true)], "On"),
+                    (vec![], "Off"),
                 ],
             ),
             (
                 "optionsMonoAudio",
                 "monoAudio",
                 vec![
-                    (vec![is("accessibility.monoAudio", true)], "ON"),
-                    (vec![], "OFF"),
+                    (vec![is("accessibility.monoAudio", true)], "On"),
+                    (vec![], "Off"),
                 ],
             ),
         ] {

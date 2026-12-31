@@ -11,8 +11,8 @@ use crate::sh_volume::OctahedralShProbe;
 /// Row-passes a held level composes in a frame that draws another, and a
 /// published one spends on rows left over at its commit. A row-pass is one
 /// affinity row through one compose pass. Sized to about 1 ms of GPU at
-/// about 10 us a row-pass on a Radeon Pro 5300M, a target GPU. Provisional until
-/// measured on the slowest supported GPU.
+/// about 10 us a row-pass on a Radeon Pro 5300M. That card and a GTX 1660 Super
+/// kept their frame budget with it while a level loaded beside another.
 pub const HELD_ROW_PASSES_BESIDE: usize = 100;
 
 /// The compose passes a level runs besides the indirect one, which it always

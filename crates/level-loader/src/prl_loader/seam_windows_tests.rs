@@ -133,7 +133,7 @@ fn an_unknown_seam_windows_version_is_refused_by_name() {
         "postretro_seam_windows_version.prl",
     );
     assert!(error.contains("version 9 is unknown"), "{error}");
-    assert!(error.contains("re-bake"), "{error}");
+    assert!(error.contains("rebuild the map"), "{error}");
 }
 
 #[test]

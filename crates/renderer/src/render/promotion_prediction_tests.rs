@@ -277,8 +277,10 @@ fn predicted_weights_go_to_the_gpu_with_a_compose_that_reads_them() {
         let level = renderer.level_set(held).unwrap();
         let sent: Vec<f32> = level
             .promoted_static_weight_scratch
-            .chunks_exact(4)
-            .map(|bytes| f32::from_ne_bytes(bytes.try_into().unwrap()))
+            .as_chunks()
+            .0
+            .iter()
+            .map(|bytes| f32::from_ne_bytes(*bytes))
             .collect();
         assert_eq!(sent, level.promoted_static_weights);
         sent.iter().any(|&weight| weight > 0.0)

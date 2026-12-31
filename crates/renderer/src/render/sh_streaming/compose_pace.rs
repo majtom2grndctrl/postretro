@@ -12,13 +12,13 @@ pub use postretro_level_format::sh_held_compose::HELD_ROW_PASSES_BESIDE;
 use postretro_level_format::sh_held_compose::{RowPassRoom, ShDirectPasses, row_probes, run_rows};
 
 /// Row-passes a held level composes in a frame that draws no world, whose GPU
-/// is otherwise idle: about 6 ms at the same cost, inside a 60 Hz frame.
-/// Provisional until measured.
+/// is otherwise idle: about 6 ms at the same cost, inside a 60 Hz frame. Worked
+/// out from that cost, not measured.
 pub const HELD_ROW_PASSES_LOADING: usize = 600;
 
 /// Row-passes a held level may leave stale by its lights' weights and still be
 /// swapped in: the frame that first draws it composes them, and one held
-/// frame's share makes that an ordinary frame. Provisional until measured.
+/// frame's share makes that an ordinary frame.
 const SWAP_ROW_PASSES: usize = HELD_ROW_PASSES_BESIDE;
 
 /// Which rows a frame of this set composes.

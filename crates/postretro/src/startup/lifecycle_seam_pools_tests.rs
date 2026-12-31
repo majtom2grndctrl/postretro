@@ -471,7 +471,7 @@ fn a_load_through_a_seam_uploads_no_texture_or_model_before_its_price_is_known()
     };
     // Its one model stays unread, so nothing prices the load.
     let hold = Hold::default();
-    let parked = hold.clone();
+    let parked = hold.point();
     assert!(pair.begin_edited(SEAM, &entered, move |inputs| {
         let parked = parked.clone();
         inputs.hooks.before_model_parse = Some(Arc::new(move |_| parked.park()));

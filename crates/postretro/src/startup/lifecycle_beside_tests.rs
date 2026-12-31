@@ -492,9 +492,9 @@ fn release_then_commit_frees_nothing_the_bundle_holds() {
 /// are done, until `hold` opens: the load has hit the running level's entry
 /// and uploaded a new one.
 fn hold_after_hit_and_miss(hold: &Hold) -> impl Fn(&mut LevelPrepInputs) + 'static {
-    let hold = hold.clone();
+    let point = hold.point();
     move |inputs: &mut LevelPrepInputs| {
-        let parked = hold.clone();
+        let parked = point.clone();
         let seen = Arc::new(std::sync::Mutex::new((false, false)));
         inputs.hooks.upload_parts.after = Some(Arc::new(move |part| {
             let both = {

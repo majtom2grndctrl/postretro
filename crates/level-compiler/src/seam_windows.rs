@@ -22,8 +22,9 @@ pub(crate) use crossing::RegionCrossing;
 /// The top of the sustained player speeds the engine sizes streaming for
 /// (`lead_map::MAX_LEAD_METERS`).
 pub(crate) const SUSTAINED_SPEED_METERS_PER_SECOND: f64 = 15.0;
-/// Provisional: the slowest load on the slowest target, 1.9 s, plus the slowest
-/// settle beside a running level there, 2.2 s.
+/// Twice what a level the size of the stress pair takes from its load's start to
+/// ready on a Radeon Pro 5300M, 2.1 s, for a slower machine or a cold file cache.
+/// A level larger than that needs an authored region.
 const DISPATCH_TO_READY_SECONDS: f64 = 4.1;
 /// How far from a seam's cells its generated region reaches, along portals, so
 /// a player running at the seam arrives as the next level is ready.

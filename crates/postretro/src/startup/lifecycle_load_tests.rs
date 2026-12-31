@@ -17,7 +17,7 @@ use postretro_test_log_capture::LogCapture;
 use super::lifecycle_commit_tests::{CommitCase, dev_content_root};
 use super::lifecycle_test_fixtures::*;
 use super::*;
-use crate::level_load::test_support::{APP_LOAD_TIMEOUT, HOLD_TIMEOUT, UploadFault};
+use crate::level_load::test_support::{APP_LOAD_TIMEOUT, UploadFault};
 use crate::level_load::{LevelPrepInputs, PrepKind};
 use crate::render::{LevelBuildPart, Renderer};
 use crate::session::level_streaming::settle::{ResourceSettle, SettleReport};
@@ -43,11 +43,16 @@ impl LoopExit for TestExit {
     }
 }
 
-/// A point a stage thread parks at until the test releases it (or
-/// [`HOLD_TIMEOUT`] passes, so a failed test never strands a thread). Once
-/// released it stays open: later loads pass straight through.
-#[derive(Clone, Default)]
+/// The test's end of a point stage threads park at. They stay parked, however
+/// long the test takes, until it releases the hold; dropping it releases too,
+/// so a failed test never strands a thread. Once released it stays open: later
+/// loads pass straight through.
+#[derive(Default)]
 struct Hold(Arc<HoldState>);
+
+/// A stage thread's end of a [`Hold`].
+#[derive(Clone)]
+struct HoldPoint(Arc<HoldState>);
 
 #[derive(Default)]
 struct HoldState {
@@ -55,13 +60,24 @@ struct HoldState {
     open: AtomicBool,
 }
 
-impl Hold {
+impl HoldPoint {
     fn park(&self) {
         self.0.reached.store(true, Ordering::Release);
-        let deadline = Instant::now() + HOLD_TIMEOUT;
-        while !self.0.open.load(Ordering::Acquire) && Instant::now() < deadline {
+        while !self.0.open.load(Ordering::Acquire) {
             std::thread::sleep(Duration::from_millis(1));
         }
+    }
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
+impl Hold {
+    fn point(&self) -> HoldPoint {
+        HoldPoint(Arc::clone(&self.0))
     }
 
     fn reached(&self) -> bool {
@@ -308,15 +324,10 @@ fn registry_fingerprint(app: &App) -> (usize, usize, usize, bool) {
 /// up, no stage work.
 fn block_dispatch(app: &mut App) -> Hold {
     let gate = Hold::default();
-    let open = gate.clone();
+    let parked = gate.point();
     app.stage_retirements
         .push_upload(postretro_renderer::UploadRetirement::from_thread(
-            std::thread::spawn(move || {
-                let deadline = Instant::now() + HOLD_TIMEOUT;
-                while !open.0.open.load(Ordering::Acquire) && Instant::now() < deadline {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-            }),
+            std::thread::spawn(move || parked.park()),
         ));
     gate
 }
@@ -521,7 +532,7 @@ fn loading_step_paints_when_bundle_not_ready() {
         return;
     };
     let hold = Hold::default();
-    let parked = hold.clone();
+    let parked = hold.point();
     use_case(&mut app, &case, move |inputs| {
         let parked = parked.clone();
         inputs.hooks.after_hand_out = Some(Arc::new(move |stage, _| {
@@ -1036,7 +1047,7 @@ fn suspend_mid_load_retires_stages() {
             return;
         };
         let hold = Hold::default();
-        let parked = hold.clone();
+        let parked = hold.point();
         use_case(&mut app, &case, move |inputs| match point {
             SuspendPoint::Prep => {
                 let parked = parked.clone();
@@ -1157,7 +1168,7 @@ fn cancelled_load_errors_reach_no_failure_path() {
         return;
     };
     let hold = Hold::default();
-    let parked = hold.clone();
+    let parked = hold.point();
     let first_load = Arc::new(AtomicBool::new(true));
     use_case(&mut app, &case, move |inputs| {
         if first_load.swap(false, Ordering::AcqRel) {
@@ -1221,7 +1232,7 @@ fn suspend_during_boot_load_resumes_and_installs() {
         return;
     };
     let hold = Hold::default();
-    let parked = hold.clone();
+    let parked = hold.point();
     use_case(&mut app, &case, move |inputs| {
         let parked = parked.clone();
         inputs.hooks.after_hand_out = Some(Arc::new(move |stage, _| {
@@ -1250,9 +1261,9 @@ fn suspend_during_boot_load_resumes_and_installs() {
 
 /// Park the upload thread after each build part, through one hold.
 fn hold_upload(hold: &Hold) -> impl Fn(&mut LevelPrepInputs) + 'static {
-    let hold = hold.clone();
+    let point = hold.point();
     move |inputs: &mut LevelPrepInputs| {
-        let parked = hold.clone();
+        let parked = point.clone();
         inputs.hooks.upload_parts.after = Some(Arc::new(move |_| parked.park()));
     }
 }
@@ -1529,7 +1540,7 @@ fn runtime_request_during_boot_load_refused_per_stage() {
     };
     let mut app = app_with(renderer, &case.content_root);
     let (parse, prep, upload) = (Hold::default(), Hold::default(), Hold::default());
-    let (parse_hook, prep_hook, upload_hook) = (parse.clone(), prep.clone(), upload.clone());
+    let (parse_hook, prep_hook, upload_hook) = (parse.point(), prep.point(), upload.point());
     use_case(&mut app, &case, move |inputs| {
         let parse_hook = parse_hook.clone();
         inputs.hooks.after_hand_out = Some(Arc::new(move |stage, _| {
@@ -1607,7 +1618,7 @@ fn runtime_request_supersedes_runtime_load() {
         return;
     };
     let hold = Hold::default();
-    let parked = hold.clone();
+    let parked = hold.point();
     use_case(&mut app, &case, move |inputs| {
         let parked = parked.clone();
         inputs.hooks.after_hand_out = Some(Arc::new(move |stage, _| {
@@ -1691,7 +1702,7 @@ fn superseded_load_keeps_loading_tree_and_restarts_bar() {
     };
     register_loading_tree(&mut app);
     let hold = Hold::default();
-    let parked = hold.clone();
+    let parked = hold.point();
     let first_load = Arc::new(AtomicBool::new(true));
     use_case(&mut app, &case, move |inputs| {
         if first_load.swap(false, Ordering::AcqRel) {

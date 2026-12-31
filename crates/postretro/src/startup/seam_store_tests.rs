@@ -198,8 +198,11 @@ fn scripted(id: &str, scripts: &Scripts) -> LevelWorld {
     world
 }
 
+/// One language's scripts, compiled once.
+type ScriptsOf = fn() -> &'static Scripts;
+
 /// How each language's levels are read, and its scripts.
-const LANGUAGES: [(Levels, fn() -> &'static Scripts); 2] = [
+const LANGUAGES: [(Levels, ScriptsOf); 2] = [
     (|id| scripted(id, typescript()), typescript),
     (|id| scripted(id, luau()), luau),
 ];

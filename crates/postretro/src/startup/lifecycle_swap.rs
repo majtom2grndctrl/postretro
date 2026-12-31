@@ -41,8 +41,8 @@ pub(crate) struct LevelSwap {
     report: SwapReport,
     /// The cell each player stood in on the last frame that drew, or arrived in.
     stood_in: Vec<(EntityId, u32)>,
-    /// The frame wrote the swap's save before the stepper's turn.
-    wrote_save: bool,
+    /// The frame saw to the swap's save before the stepper's turn.
+    saw_to_save: bool,
 }
 
 impl LevelSwap {
@@ -50,11 +50,11 @@ impl LevelSwap {
     ///
     /// The part that arms the level runs whole, on a frame that did no other
     /// commit work: that frame also runs the level's first full tick, which
-    /// wakes everyone the level placed. A save the frame wrote first is counted
-    /// in its time and takes none of the stages' share.
+    /// wakes everyone the level placed. What the frame did first for a save is
+    /// counted in its time and takes none of the stages' share.
     fn step(&mut self, app: &mut App) -> bool {
         let watch = self.run.watch();
-        let before = if std::mem::take(&mut self.wrote_save) {
+        let before = if std::mem::take(&mut self.saw_to_save) {
             watch.begin_work();
             watch.spent()
         } else {
@@ -162,7 +162,7 @@ impl App {
             run,
             report,
             stood_in: self.cells_arrived_in(),
-            wrote_save: false,
+            saw_to_save: false,
         };
         swap.report.count_swap_frame(swap.run.watch());
         self.level_swap = Some(Box::new(swap));
@@ -342,23 +342,24 @@ impl App {
         self.level_swap.as_ref().map(|swap| swap.report.generation)
     }
 
-    /// Write the level start's save an earlier frame read, if one waits. A swap
-    /// still under way counts it in this frame, ahead of its stages.
-    pub(super) fn write_owed_save(&mut self) {
+    /// This thread's share of the save an earlier frame read, if there is any now:
+    /// a thread of its own writes the files. A swap still under way counts the
+    /// share in this frame, ahead of its stages.
+    pub(super) fn step_owed_save(&mut self) {
         let Some(session) = self.session.as_mut() else {
             return;
         };
-        if !session.saves.owes_save() {
+        if !session.saves.owes_step() {
             return;
         }
         let mut swap = self.level_swap.as_deref_mut();
         if let Some(swap) = swap.as_mut() {
             swap.run.watch().begin_frame();
         }
-        crate::session::saves::write_owed_save(session);
+        crate::session::saves::step_owed_save(session);
         if let Some(swap) = swap {
-            swap.report.owed_save = swap.run.watch().end_work("owed_save");
-            swap.wrote_save = true;
+            swap.report.owed_save += swap.run.watch().end_work("owed_save");
+            swap.saw_to_save = true;
         }
     }
 

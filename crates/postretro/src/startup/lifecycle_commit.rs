@@ -70,7 +70,7 @@ impl App {
             active.generation,
             crate::seam_transition::PrefetchEnd::Swapped,
         );
-        let run = StageRun::of_bundle(self, *held);
+        let run = StageRun::of_bundle(self, *held).running_script_in(active.script_vm);
         if let LoadOrder::Beside(load) = active.order {
             self.level_load = Some(*load);
         }

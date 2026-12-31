@@ -252,8 +252,9 @@ fn heard(app: &App) -> [f32; 2] {
     HEARD.map(|slot| number(app, slot))
 }
 
-/// The value as the world's file holds it.
-fn saved(dir: &Path) -> Option<PersistedValue> {
+/// The value as the world's file holds it, once a save on its way is there.
+fn saved(app: &mut App, dir: &Path) -> Option<PersistedValue> {
+    crate::session::saves::write_owed_save(app.session.as_mut().unwrap());
     let world = read_document(&SaveDir::new(dir, MOD_ID).world_path());
     world.unwrap()?.slots.get(DURABLE_KEY).cloned()
 }
@@ -290,7 +291,7 @@ fn each_maps_script_reads_what_the_other_wrote_last_there_and_back() {
         assert!(party.app().swap_under_way().is_some());
         assert_eq!(number(party.app(), TALLY), 113.0, "the mod wrote it");
         assert_eq!(
-            saved(dir.path()),
+            saved(party.app(), dir.path()),
             Some(PersistedValue::Number(11.0)),
             "the swap's save is what the swap frame read"
         );
@@ -319,7 +320,10 @@ fn each_maps_script_reads_what_the_other_wrote_last_there_and_back() {
         assert_eq!(number(party.app(), FOUND), 11322.0, "A found what B left");
         assert_eq!(number(party.app(), TALLY), 113_221.0);
         assert_eq!(heard(party.app()), [3.0, 3.0]);
-        assert_eq!(saved(dir.path()), Some(PersistedValue::Number(11322.0)));
+        assert_eq!(
+            saved(party.app(), dir.path()),
+            Some(PersistedValue::Number(11322.0))
+        );
     }
 }
 

@@ -17,6 +17,9 @@ mod bundle_reservation_tests;
 #[cfg(test)]
 #[path = "character_loadout_wire_tests.rs"]
 mod character_loadout_wire_tests;
+#[cfg(test)]
+#[path = "held_script_vm_tests.rs"]
+mod held_script_vm_tests;
 #[path = "host_named_level.rs"]
 mod host_named_level;
 #[cfg(test)]
@@ -78,6 +81,8 @@ mod lifecycle_convert;
 pub(crate) mod lifecycle_environment_install_tests;
 #[path = "lifecycle_finish.rs"]
 mod lifecycle_finish;
+#[path = "lifecycle_held_script_vm.rs"]
+mod lifecycle_held_script_vm;
 #[cfg(test)]
 #[path = "lifecycle_hold_test_fixtures.rs"]
 mod lifecycle_hold_test_fixtures;

@@ -146,6 +146,9 @@ impl CrossingNames {
             .iter()
             .map(|holder| match *holder {
                 Holder::NotReady => format!("`{}` is not ready", self.to),
+                Holder::ScriptVm => {
+                    format!("`{}` is settled, but its script cannot run yet", self.to)
+                }
                 Holder::BlockedArrival => {
                     format!("something in `{}` stands where the host arrives", self.to)
                 }
@@ -184,6 +187,7 @@ impl CrossingNames {
         };
         match holder {
             Holder::NotReady => bare("not_ready"),
+            Holder::ScriptVm => bare("script_vm"),
             Holder::BlockedArrival => bare("blocked_arrival"),
             Holder::Npc => bare("npc"),
             Holder::Eye { viewer, side } => HolderReport {

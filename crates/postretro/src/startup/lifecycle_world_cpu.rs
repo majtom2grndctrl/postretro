@@ -85,6 +85,8 @@ pub(crate) struct WorldInstallState {
     pub(super) share: StageShare,
     /// On a swap, what the local player goes on with.
     pub(super) carried: crate::seam_carry::SwapCarry,
+    /// The VM the level's data script runs in, as far as it was built ahead.
+    pub(super) script_vm: Option<postretro_scripting_core::runtime::LevelScriptVm>,
     /// What the level's data script may see, kept on a swap until it ran.
     pub(super) script_view: Option<ScriptView>,
     /// The mesh entities whose models a swap frame bound.

@@ -423,13 +423,15 @@ Lines about loading and waiting start with `[Loader]`, and the change itself wit
   not cross without one.
 - **`[Swap]`** times the change. `swap_frame` is the work on the frame that
   changed the maps, and `slowest_frame` the most on any frame after it that
-  placed the rest of the next map. `owed_save` is the part of the first of those
-  frames that wrote the crossing's save, and 0 when it made none. A frame has
+  placed the rest of the next map. `owed_save` is what the crossing's save took of
+  those frames, and 0 when it made none. The files themselves are written in the
+  background. A frame has
   16.7 ms at 60 frames a second. `late_spawns` counts things that a player could
   have seen appear. A door that stays shut a moment longer brings it to 0.
 - **`a frame spent … on the swap`** is a warning: putting the next map in place
   took more than 16.7 ms of one frame. It names the stage that took longest, such
-  as `data_script`, the next map's own script, or `owed_save`, writing the save.
+  as `data_script`, running the next map's own script, or `owed_save`, putting the
+  save together.
 - **`starts a door of seam`** is a warning: the next map's `levelLoad` opened a
   door the crossing counted shut. Open it from `arrive`, or from a trigger.
 

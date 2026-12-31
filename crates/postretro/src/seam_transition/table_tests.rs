@@ -55,7 +55,7 @@ fn the_doors_table_answers_its_first_row_that_matches() {
             }
         }
     }
-    let every_holder = [Holder::NotReady, Holder::BlockedArrival]
+    let every_holder = [Holder::NotReady, Holder::ScriptVm, Holder::BlockedArrival]
         .into_iter()
         .chain(seen_or_entered());
     let holders: Vec<Vec<Holder>> = std::iter::once(vec![])

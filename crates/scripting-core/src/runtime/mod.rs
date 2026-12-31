@@ -9,6 +9,7 @@ mod engine_weapons;
 mod entity_checks;
 mod equipment_checks;
 mod input_block;
+mod level_vm;
 mod loading_screen;
 mod mod_init;
 mod mod_init_exec;
@@ -25,6 +26,7 @@ mod visual_deferral;
 pub(crate) use engine_weapons::register_engine_weapons;
 pub(crate) use entity_checks::check_entity_defense_references;
 pub use input_block::{ModInputBinding, ModInputBlock, ModInputCommand, ModInputGlyphs};
+pub use level_vm::LevelScriptVm;
 pub use loading_screen::ModLoading;
 pub use saves_manifest::{MAX_CHARACTER_SLOTS, MAX_RUN_SLOTS, SavesManifest};
 pub use types::{

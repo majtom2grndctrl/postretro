@@ -25,6 +25,7 @@ use crate::startup::render_profile::renderer_surface_depth_tier;
 use crate::startup::settle_hold::SettleHold;
 use postretro_level_loader::LevelWorld;
 use postretro_renderer::gpu_creation_counts;
+use postretro_scripting_core::runtime::LevelScriptVm;
 use postretro_scripting_core::state_crossings::SlotValues;
 
 /// What the stages take from the load and hand one another. All of it owned.
@@ -166,6 +167,12 @@ impl StageRun {
         debug_assert!(self.times.is_empty(), "a swap is one from its first stage");
         self.part = Some(SwapPart::Frame);
         self.state.installed.arrive_in(cells);
+        self
+    }
+
+    /// The level's script runs in `vm`, as far as its load built it.
+    pub(super) fn running_script_in(mut self, vm: Option<LevelScriptVm>) -> Self {
+        self.state.installed.script_vm = vm;
         self
     }
 

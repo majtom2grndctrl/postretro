@@ -980,13 +980,14 @@ Each part names its `seam`, and the catalog ids of the maps it leaves (`from`) a
 | `phase` | `queued`: nothing of it is read yet. `loading`: it is being read and uploaded. `ready`: it is loaded. |
 | `since_dispatch_ms` | Time since the load began. |
 
-A `ready` map may still hold the door as `not_ready` for a moment, while the textures and light around the arrival settle.
+A `ready` map may still hold the door as `not_ready` or `script_vm` for a moment, while the textures and light around the arrival settle and its script is made ready to run.
 
 **`wait`** is there while a player stands in the seam and the maps cannot change yet. `since_open_ms` is how long it has run. `holders` lists everything that holds the door, as of the last game tick:
 
 | `holder` | What holds the door |
 |---|---|
 | `not_ready` | The next map is not loaded and settled. |
+| `script_vm` | The next map is loaded and settled, but what its script runs in is still being set up. It starts once the map is loaded, builds a little each frame, and usually takes under a second. |
 | `blocked_arrival` | Something in the next map stands where the player would arrive. |
 | `eye` | A player sees past the seam. `viewer` is `local`, or `seat <n>` for a guest. `map` is the map whose opening they would see through. |
 | `npc` | A living NPC is in the seam. |
@@ -1006,7 +1007,7 @@ A `ready` map may still hold the door as `not_ready` for a moment, while the tex
 |---|---|
 | `swap_frame_ms` | The work on the frame that changed the maps. |
 | `stepper_frames` | How many frames after it have put parts of the map in place so far. |
-| `slowest_frame_ms`, `slowest_stage` | The most work on one of those frames, and the stage that took longest. The stage `owed_save` is writing the save the crossing made. `slowest_stage` is `null` before the first. |
+| `slowest_frame_ms`, `slowest_stage` | The most work on one of those frames, and the stage that took longest. The stage `owed_save` is putting together the save the crossing made; the files are written in the background. `slowest_stage` is `null` before the first. |
 | `late_spawns` | Things placed where a player could have seen them appear. |
 | `incomplete_entries` | Players who came in before their surroundings were whole. |
 | `next_stage`, `stages_left` | The stage the next frame starts with, and how many are left with that one. |

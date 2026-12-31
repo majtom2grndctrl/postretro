@@ -143,14 +143,16 @@ impl App {
     /// ended stops it there.
     pub(crate) fn change_levels(&mut self) {
         let swap_under_way = self.swap_under_way();
+        self.level_loads.frame_swaps = swap_under_way.is_some();
         // The last frame's, if it swapped levels: before a request can save again.
-        self.write_owed_save();
+        self.step_owed_save();
         self.drain_level_requests();
         #[cfg(feature = "dev-tools")]
         if self.playback_ended() {
             return;
         }
         self.commit_queued_swap();
+        self.level_loads.frame_swaps |= self.swap_under_way().is_some();
         #[cfg(feature = "dev-tools")]
         if self.playback_ended() {
             return;
@@ -439,7 +441,7 @@ impl App {
 
     /// As [`Self::save_on_level_start`], for a swap through `seam`. What is saved
     /// is read now, before anything of the next level can change it. The files are
-    /// written at the next frame's start ([`Self::change_levels`]).
+    /// written from the next frame's start on ([`Self::change_levels`]).
     pub(super) fn owe_save_on_seam_swap(&mut self, destination: Option<&str>, seam: &str) {
         let save = crate::session::saves::owe_save_on_level_start;
         self.start_level_saving(destination, Some(seam), save);

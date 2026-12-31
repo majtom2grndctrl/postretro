@@ -91,6 +91,7 @@ impl ScriptRuntime {
         Ok(Self {
             quickjs,
             luau,
+            level_vm_units: Default::default(),
             mod_manifest: None,
             store_identity: None,
             committed_store_slots: Default::default(),

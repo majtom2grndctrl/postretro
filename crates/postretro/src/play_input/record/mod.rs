@@ -328,7 +328,9 @@ impl App {
         load.is_beside().then(|| match &load.phase {
             ActivePhase::Queued => LoadPhase::Queued,
             ActivePhase::Staged(_) => LoadPhase::Loading,
-            ActivePhase::Ready(_) if self.held_level_has_settled() => LoadPhase::Held,
+            ActivePhase::Ready(_) if self.held_level_has_settled() && load.script_vm_is_built() => {
+                LoadPhase::Held
+            }
             ActivePhase::Ready(_) => LoadPhase::Settling,
         })
     }

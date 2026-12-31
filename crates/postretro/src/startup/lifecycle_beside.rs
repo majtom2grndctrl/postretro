@@ -167,6 +167,7 @@ impl App {
                     self.seam_transition.load_ready(ready);
                 }
                 self.make_room_for_held_entities();
+                self.build_held_script_vm();
                 BesideLoadStep::Held
             }
             BundlePoll::Failed(failure) => {

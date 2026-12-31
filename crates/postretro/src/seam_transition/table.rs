@@ -30,6 +30,8 @@ pub(crate) enum Side {
 pub(crate) enum Holder {
     /// The level beyond is not loaded and settled.
     NotReady,
+    /// The level beyond is settled, and the VM its script runs in is not whole.
+    ScriptVm,
     /// Something of the level beyond stands where the host would arrive.
     BlockedArrival,
     /// A player sees past the seam.

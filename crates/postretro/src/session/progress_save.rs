@@ -3,7 +3,9 @@
 // See: context/lib/scripting.md §5 · context/lib/networking.md §Role model
 
 use super::Session;
-use super::saves::{SaveSlots, collect_character_record, collect_world_and_run, publish_save_rows};
+use super::saves::{
+    collect_character_record, collect_world_and_run, publish_save_rows, write_owed_save,
+};
 use crate::scripting::state_persistence::PersistedState;
 use postretro_sim::scripting::save_files::{LedgerDocument, SeatRecord};
 
@@ -45,32 +47,16 @@ pub(crate) fn collect_progress(session: &Session) -> Option<ProgressToSave> {
 /// skipped. Only the host or single player calls this; a connected client
 /// saves its character alone.
 pub(crate) fn save_world_and_character(session: &mut Session) -> Option<ProgressSave> {
+    write_owed_save(session);
     let progress = collect_progress(session)?;
+    let state = PersistedState::from_ledger(
+        Some(&progress.world),
+        Some(&progress.run),
+        progress.character.as_ref(),
+    );
     if session.state_store_lifecycle.can_save() {
-        session.saves.save_progress(&progress);
+        session.saves.save_progress(progress);
         publish_save_rows(session);
     }
-    Some(ProgressSave {
-        state: PersistedState::from_ledger(
-            Some(&progress.world),
-            Some(&progress.run),
-            progress.character.as_ref(),
-        ),
-    })
-}
-
-impl SaveSlots {
-    /// Write `progress`'s character and world files. A write that fails warns.
-    pub(crate) fn save_progress(&mut self, progress: &ProgressToSave) {
-        let character = progress.character.clone();
-        let character_saved =
-            character.is_none_or(|character| self.save_selected_character(character));
-        let world_saved = self.save_world(progress.world.clone());
-        // These two lines are named by the join-save tests.
-        if character_saved && world_saved {
-            log::info!("[State] saved persistent slots to the world and character saves");
-        } else {
-            log::warn!("[State] failed to save persistent slots; the previous saves are kept");
-        }
-    }
+    Some(ProgressSave { state })
 }

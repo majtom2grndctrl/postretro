@@ -205,6 +205,13 @@ impl Doorway {
         self.app.poll_beside_level_load(&TestExit::default());
     }
 
+    /// Frames pass until the held level's script has a VM to run in.
+    pub(super) fn build_script_vm(&mut self) {
+        while !self.app.held_script_vm_is_built() {
+            self.app.poll_beside_level_load(&TestExit::default());
+        }
+    }
+
     /// Whoever entered a seam sets it off, and the frame asks about its seams.
     pub(super) fn evaluate(&mut self, now: Instant) {
         trigger_tick(&mut self.app);

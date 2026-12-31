@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use postretro_level_loader::LevelLoadProgress;
+use postretro_scripting_core::runtime::LevelScriptVm;
 
 use crate::level_load::{CheckedLevelBundle, LevelLoadFailure, LevelLoadStages, LevelTiers};
 #[cfg(feature = "observe-live")]
@@ -45,6 +46,8 @@ pub(crate) struct LevelLoads {
     /// The last generation handed out; each load takes the next.
     generation: u64,
     active: Option<ActiveLevelLoad>,
+    /// This redraw does a swap's work, so nothing is built ahead on it.
+    pub(crate) frame_swaps: bool,
     /// A dispatch that could not start (the engine pool failed to build):
     /// the active load's one failure, routed by the next Loading frame.
     pub(crate) pending_dispatch_failure: Option<LevelLoadFailure>,
@@ -73,6 +76,10 @@ pub(crate) struct ActiveLevelLoad {
     pub(crate) order: LoadOrder,
     pub(crate) set_build: SetBuild,
     pub(crate) phase: ActivePhase,
+    /// The VM its level's script will run in, as far as it is built. `None` until
+    /// a frame begins it, and for a level with no script. It ends with the load,
+    /// or goes to its commit, which builds what it lacks.
+    pub(crate) script_vm: Option<LevelScriptVm>,
     /// The renderer's uncaptured-error capture is armed for this load.
     pub(crate) error_capture_armed: bool,
 }
@@ -247,6 +254,7 @@ impl LevelLoads {
             order,
             set_build,
             phase: ActivePhase::Queued,
+            script_vm: None,
             error_capture_armed: false,
         });
         self.generation
@@ -395,6 +403,8 @@ pub(crate) struct LoadTestSeams {
     pub(crate) world_without_a_renderer: bool,
     /// Times the next swap's commit.
     pub(crate) swap_clock: Option<crate::startup::lifecycle::StageClock>,
+    /// Times what the next frame builds of a held level's VM.
+    pub(crate) script_vm_clock: Option<crate::startup::lifecycle::StageClock>,
     /// When a stand-in frame asks about its seams; the time itself with none.
     pub(crate) evaluated_at: Option<std::time::Instant>,
     /// The last swap whose commit ended, whole or not.

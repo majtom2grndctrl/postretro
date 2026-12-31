@@ -422,6 +422,7 @@ fn doors_told_of(edit: impl FnOnce(&mut LevelWorld)) -> Vec<usize> {
         edit(world);
     });
     seam.finish_frame();
+    seam.build_script_vm();
     seam.stand_host(INSIDE);
     seam.evaluate(Instant::now());
     seam.boundary();

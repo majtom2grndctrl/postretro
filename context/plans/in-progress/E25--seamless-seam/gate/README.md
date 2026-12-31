@@ -2,7 +2,7 @@
 
 Plays scripted walks through three pairs of maps, ten times over, and records every frame. `stall-judge.py` judges the records by AC 12's frame budget (`../index.md`). The figures of the Radeon Pro 5300M are in `../plan.md`, *Second gate*. What this must answer: do the horde and airlock pairs pass on a GTX 1660 Super too? The oversized pair only reports.
 
-`airlock.json` fits the airlock maps as they were at `3fe374920`. Later ones have a fight and a button before the airlock, which a walk file cannot play, so run the airlock at that commit.
+`airlock.json` fits the two maps in `maps/`: the airlock pair as it was at `3fe374920`, with today's level scripts, one in TypeScript and one in Luau. The dev maps of the same names have a fight and a button before the airlock, which a walk file cannot play. Copy `maps/` over them in `content/dev/maps/` before the bake, and do not commit that.
 
 Two rules (`context/lib/development_guide.md` §6.3): write what you expect before you run, and nothing else runs on the machine meanwhile, builds and other games included. The display must be awake and unlocked, and the engine's window in front. On Windows a program started in the background gets no window in front, so click the game's window as each run starts. After a build or a bake, let the disk go quiet first: the log is written to it by the frame thread.
 

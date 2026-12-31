@@ -151,7 +151,7 @@ impl App {
         let mut scratch = std::mem::take(&mut self.seam_transition.scratch);
         self.add_what_the_held_level_holds_on(seam, &mut scratch, &mut reading.holders);
         self.seam_transition.scratch = scratch;
-        let unready = [Holder::NotReady, Holder::BlockedArrival];
+        let unready = [Holder::NotReady, Holder::ScriptVm, Holder::BlockedArrival];
         if !unready
             .iter()
             .any(|holder| reading.holders.contains(holder))
@@ -187,6 +187,8 @@ impl App {
         }
         if !driven || !self.held_level_has_settled() {
             holders.insert(Holder::NotReady);
+        } else if !self.held_script_vm_is_built() {
+            holders.insert(Holder::ScriptVm);
         }
         let told = self.read_live_doors(doors);
         for arrival in arrivals.iter().filter(|arrival| arrival.inside_seam) {

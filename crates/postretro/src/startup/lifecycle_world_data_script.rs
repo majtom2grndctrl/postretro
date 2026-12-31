@@ -7,6 +7,7 @@ use super::*;
 use crate::startup::commit_edge::LevelEntry;
 use postretro_scripting_core::data_descriptors::LevelManifest;
 use postretro_scripting_core::occupancy_references::FamilyReferences;
+use postretro_scripting_core::runtime::LevelScriptVm;
 use std::collections::BTreeSet;
 
 /// Run the level's data script over the entities a loading-screen install holds
@@ -16,11 +17,12 @@ pub(super) fn run_level_data_script(
     state: &mut WorldInstallState,
 ) {
     let script_ctx = handles.script_ctx;
+    let (entry, vm) = (state.entry, state.script_vm.take());
     state.manifest = match state.script_view.take() {
         Some(mut view) => view.show(&script_ctx.registry, || {
-            read_level_script(handles, state.entry)
+            read_level_script(handles, entry, vm)
         }),
-        None => read_level_script(handles, state.entry),
+        None => read_level_script(handles, entry, vm),
     };
     if state.entry == LevelEntry::SeamSwap {
         warn_of_other_trees(handles, &state.carried.level_trees);
@@ -44,16 +46,20 @@ fn warn_of_other_trees(handles: &WorldInstallHandles<'_>, left: &BTreeSet<String
     }
 }
 
-/// Data script runs once at level open. Errors surface as an empty manifest so
+/// Data script runs once at level open, in `vm` if its load began one. Errors surface as an empty manifest so
 /// the level still loads. The families it reads and the trees it draws join the
 /// session's here; its reactions wait in the manifest for [`compose_level_set`].
-fn read_level_script(handles: &mut WorldInstallHandles<'_>, entry: LevelEntry) -> LevelManifest {
+fn read_level_script(
+    handles: &mut WorldInstallHandles<'_>,
+    entry: LevelEntry,
+    vm: Option<LevelScriptVm>,
+) -> LevelManifest {
     let script_ctx = handles.script_ctx;
     let world = handles.world;
     let mut manifest = if let Some(data_script) = &world.data_script {
         handles
             .script_runtime
-            .run_data_script(data_script, handles.content_root)
+            .run_data_script_in(vm, data_script, handles.content_root)
     } else {
         LevelManifest::default()
     };

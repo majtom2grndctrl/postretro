@@ -11,6 +11,8 @@ Every mod has a single `start-script` at its root that runs once at engine init,
 
 If both `start-script.js` and `start-script.luau` exist, the engine errors at init.
 
+**Pick one language per game.** Write the start script, every level script and the sky module in TypeScript, or all of them in Luau. A level script in the other language does load, but a game that mixes the two is not fully supported.
+
 If neither exists: in debug builds, the engine boots normally with no mod-declared types. In release builds, the engine errors at init.
 
 **Mod manifest contract.** The start script must provide a `ModManifest`:

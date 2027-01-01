@@ -115,11 +115,13 @@ Largest eye move in one tick, up and down, at a run, in metres:
 | gutter 0.2 m wide, 0.1 m deep | 0.023 | 0.085 | 0.023 | 0.004 |
 | gutter 0.1 m wide, 0.05 m deep | 0.005 | 0.040 | 0.004 | 0.001 |
 | 0.4 m curb with a 45° bevel | 0.183 | 0.201 | 0.199 | 0.071 |
+| 0.41 m curb with a 60° bevel on a 10° ramp | 0.318 | 0.335 | 0.319 | 0.106 |
 | 2 m ramp at 27° | 0.092 | 0.097 | 0.096 | 0.096 |
 | 3 m ramp at 50° | 0.218 | 0.242 | 0.240 | 0.240 |
+| 3 m ledge over level ground, off it only | 0.138 | 0.023 | 0.023 | 0.023 |
 | 3 m ledge over ground falling away at 45°, off it only | 0.138 | 0.167 | 0.023 | 0.023 |
 
-With the third measure, every flight and curb counted its full height, and curbs on ramps and a 0.2 m step between flat and 27° came out as with the ground measure. The long ramps' excess over no ease is the rounding given back on the ramp: about a fifth of it. Reading the face that carries the body, in place of the one under its centre, lost about half of the 0.2 m step between flat and 27°.
+With the third measure, every flight and every curb on level ground counted its full height. The bevelled curb on a 10° ramp counted 0.37 to 0.40 m of its 0.41 m. Upright curbs on ramps and a 0.2 m step between flat and 27° came out as with the ground measure. The long ramps' excess over no ease is the rounding given back on the ramp: about a fifth of it. Reading the face that carries the body, in place of the one under its centre, lost about half of the 0.2 m step between flat and 27°.
 
 A step or a short face that leads into a ramp taller than a step leaves the eye trailing. On the ramp the eye rises with the body and also closes that trail. The third measure, uphill, largest move in one tick, in metres:
 
@@ -138,7 +140,7 @@ A step or a short face that leads into a ramp taller than a step leaves the eye 
 
 The last four read as a step while the face above and below the body is short, then as a ramp once it is tall. The worst ratio is 1.83, on the walkways, and the greatest trail there 0.27 m. Reading every slope as a ramp brings these within 0.006 m of the body, but leaves low bevels and slanted risers jolting as they do with no ease.
 
-Going down, only the 0.52 m ramp moved the eye further than the body, by up to 0.05 m. The trail closes no faster than it was fed, so at one climb rate the eye moves less than twice as far as the body.
+Going down, only the 0.52 m ramp moved the eye further than the body, by up to 0.05 m. The trail closes no faster than it was fed, so at one climb rate the eye moves less than twice as far as the body. Worked from the two eases, the ratio cannot pass 1.84 at the default, nor 2 at any rate or softness. After an upright step it can, against the ramp alone: 0.143 m against 0.067 m at a walk. Against the body's largest move, the step, it is 0.38.
 
 ### Slants and movers
 
@@ -200,3 +202,4 @@ The controller stops with its centre at x = −0.2201 against a riser at 0. Swee
 | O5 | Client crouches or stands a tick before the host does | Snapshot restores the other size and centre | The eye glides by its own error, which is small; the 0.4 m centre shift never shows |
 | O6 | A seamless crossing while the eye rides above the capsule, into less headroom | The tick eases and checks the eye, then the teleport moves the body; a seam swap lands outside any tick | The eye is checked where it arrives and gives way there at once; with the same headroom it carries unchanged |
 | O7 | A script reload drops `crouch` while the player is crouched | The live capsule and eye carry over; the next tick stands up with no `transitionRate` to ease at | The eye still reaches standing height and stays there |
+| O8 | A seam crossed mid-ease | One kind of arrival data serves a swap and a loading screen. A swap then applies its carry, places the camera, and rebuilds the eye of the tick before from the last tick's travel | The host's swap keeps the ease, and both eyes it draws between are in clear space. A classic seam, a fallback, a guest, a player start and a host who was dead or down all start at posture height |

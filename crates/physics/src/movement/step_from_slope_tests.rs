@@ -8,6 +8,8 @@ use postretro_foundation::{PlayerMovementComponent, PlayerMovementDescriptor};
 use super::MovementInput;
 use super::overlap_tests::{Geometry, step_clear};
 use super::slope_tests::{crouching, push, rest_over, runner, speed, standing, uphill};
+use super::substrate::player_step_params;
+use super::swept::ground_stick_reach;
 use crate::collision::{CollisionWorld, SKIN_DISTANCE};
 
 /// Rise over run.
@@ -416,6 +418,52 @@ fn a_slow_body_keeps_its_footing_while_it_steps_up_from_a_steep_ramp() {
         faults.len(),
         faults.join("\n")
     );
+}
+
+// The floor check looks further over a slope than over level ground, but just
+// past a crest the body would come to rest on the crest, no higher than on a
+// level floor there.
+#[test]
+fn a_body_is_not_pulled_down_to_a_steep_ramps_crest_past_its_reach() {
+    let desc = runner();
+    let drop = 0.8;
+    let mut cases = 0;
+    for deg in [45.0_f32, 60.0, 69.0] {
+        for strip in [0.05_f32, 0.15, 0.25] {
+            let far = strip + 20.0 / deg.to_radians().tan();
+            let world = Geometry::default()
+                .floor((-40.0, 0.0), 0.0)
+                .wall_x(0.0, (-drop, 0.0), Vec3::X)
+                .floor((0.0, strip), -drop)
+                .slope((strip, far), (-drop, -drop - 20.0))
+                .build();
+            for running in [false, true] {
+                for start in 0..24 {
+                    cases += 1;
+                    let back = 2.0 + start as f32 * 0.005;
+                    let label =
+                        format!("{deg} degrees past {strip} m, running {running}, from {back} m");
+                    let from = Vec3::new(-back, rest_over(&desc, 0.0, 0.0), 0.0);
+                    let (mut component, mut position) = standing(&desc, &world, from);
+                    let reach = ground_stick_reach(player_step_params(&component));
+                    let mut left_ground = false;
+                    while position.x < 0.5 {
+                        let from = position;
+                        let input = push(Vec3::X, running);
+                        position = step_clear(&mut component, &world, &input, from, &label);
+                        left_ground |= !component.is_grounded();
+                        let fell = from.y - position.y;
+                        assert!(
+                            !component.is_grounded() || fell <= reach,
+                            "{label}: snapped {fell} m down, past its {reach} m, to {position}"
+                        );
+                    }
+                    assert!(left_ground, "{label}: never fell");
+                }
+            }
+        }
+    }
+    assert_eq!(cases, 432);
 }
 
 // The trim fits under the round bottom, so it is no footing to measure from. On

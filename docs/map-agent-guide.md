@@ -45,7 +45,7 @@ Every verb takes `--help`, which prints text help and exits 0, even beside `--js
 | 1 | `leaks` found a leak; see [Leaks](#leaks). `check` found an error; see [Before you hand a map back](#before-you-hand-a-map-back). Refused: `show`, `get`, a `measure` operand or a `render` selection matched nothing, held a descriptor that names nothing, or matched several objects where one is needed; `get` found the key missing (with `--all`, on any match); in any selection, a path step or group scope named several groups, or an `in:` named several regions, or a `not:` named something the map lacks; `render --marks` would draw more than 64 marks. A refusal over several objects lists them, except the mark ceiling, which counts them by class. |
 | 2 | Bad arguments, a malformed term, or a file that cannot be read as a map. |
 
-Messages go to stderr, each prefixed `postretro map:`. A name that matches nothing (a key, class, texture, region, label, name, group, layer or link) comes with close matches; a value holding `/` is also compared by its part after the last `/`, so `texture:wall` suggests `concrete/wall`. `find` and `textures` print close matches on stderr, or under `--json` in `suggestions`; a refusal adds them to its message. `label:` takes no wildcard: a `label:` term holding `*` or `?` that no label equals matches nothing, and the message names the form that does match many, as `'key:label=hall_*'` for `label:hall_*`.
+Messages go to stderr, each prefixed `postretro map:`. A name that matches nothing (a key, class, texture, region, label, name, group, layer or link) comes with close matches; a value holding `/` is also compared by its part after the last `/`, so `texture:wall` suggests `concrete/wall`. `find` and `textures` print close matches on stderr, or under `--json` in `suggestions`; a refusal adds them to its message. `show`, `get`, `measure` and `render` print there the note on a `not:` that leaves nothing out. `label:` takes no wildcard: a `label:` term holding `*` or `?` that no label equals matches nothing, and the message names the form that does match many, as `'key:label=hall_*'` for `label:hall_*`.
 
 ## Verbs
 
@@ -125,7 +125,7 @@ postretro map set maps/e1m1.map class:light 'not:members:prefab:*' --all 'light*
 postretro map find maps/e1m1.map kind:entity not:in:arrival_hall                                  # exit 0
 ```
 
-It tests only the objects the other terms select. So `group:room 'not:members:prefab:*'` still moves the instances the room holds, since they go with the room. A plain name the map lacks refuses, with close names: a mistyped `not:in:hal` would otherwise edit the hall you meant to spare. A wildcard that matches no name, or a `key:` value no object holds, leaves nothing out; the edit is written and a note says so. `not:` takes no descriptor: for `label:lamp`, write `not:key:label=lamp`. `not:` terms alone select nothing and exit 2.
+It tests only the objects the other terms select. So `group:room 'not:members:prefab:*'` still moves the instances the room holds, since they go with the room. A plain name the map lacks refuses, with close names: a mistyped `not:in:hal` would otherwise edit the hall you meant to spare. A wildcard that matches no name, or a `key:` value no object holds, leaves nothing out; the edit is written and a note says so. So does a filter that tests another kind of object than the selection takes: `not:group:booth` spares the group and not the lights in it, so write `not:members:booth`, and `class:` and `key:` test entities, not their brushes. `not:` takes no descriptor: for `label:lamp`, write `not:key:label=lamp`. `not:` terms alone select nothing and exit 2. A `not:` narrows what you select, not where an edit lands: an edit to one linked copy still reaches the copies a `not:` left out, as [Editing](#editing) says under **Linked groups**.
 
 **Faces by direction.** A face selection by region or bounds takes every side of each brush in it. `normal:` keeps one: `in:arrival_hall normal:+z` is the top of each brush in the hall, and no side. Use it to `push` or `retexture` floors, or with `-z` ceilings, alone.
 
@@ -322,7 +322,7 @@ A dynamic light rides a moving door or lift: the one named `kinematic_mover` dir
 postretro map accept maps/e1m1.map   # exit 0
 ```
 
-`accept` prints what was lost and drops the record of that write, so the next command is silent. Run it after a revert you meant, such as a `git checkout` of the map. Do not run it over a loss you cannot explain: redo the edit if it is still wanted, or ask the author. Where nothing is lost it keeps the record, and a later revert still warns. When the warning names a prefab's file, give `accept` that file.
+`accept` prints what was lost and drops the record of that write, so the next command is silent. Run it after a revert you meant, such as a `git checkout` of the map. Do not run it over a loss you cannot explain: redo the edit if it is still wanted, or ask the author. Where nothing is lost it keeps the record, and a later revert still warns. If the map keeps changing while `accept` runs, it keeps the record too and exits 1: run it again. When the warning names a prefab's file, give `accept` that file.
 
 | Exit status | Meaning |
 |---|---|
@@ -797,7 +797,7 @@ face set members:paving scale=1 offset=0 --all
 - **Slabs are counted from the map's origin,** not from the region's corner, so the old ones stay put when the region is resized.
 - **`clone --count` keeps it short.** A thousand slabs run much faster as rows than as a `brush box` each.
 
-**The script.** Save it as `scratch/pave.py`, in a folder `scratch` beside `maps`. `REGION`, `GROUP`, `TEXTURE` and the sizes are yours to change, and `layout` is the part to rewrite for another pattern.
+**The script.** Save it as `scratch/pave.py`, in a folder `scratch` beside `maps`. `REGION`, `GROUP`, `TEXTURE` and the sizes are yours to change, and `layout` is the part to rewrite for another pattern. Give the group a name without spaces.
 
 ```python
 # scratch/pave.py
@@ -833,7 +833,10 @@ def layout(low, high):
 def ask(verb, *words):
     """What `postretro map <verb>` answers. A refusal ends the script."""
     command = [TOOL, "map", verb, *words, "--json"]
-    answer = json.loads(subprocess.run(command, capture_output=True).stdout)
+    try:
+        answer = json.loads(subprocess.run(command, capture_output=True).stdout)
+    except (OSError, ValueError):
+        sys.exit(f"cannot run {TOOL}: set POSTRETRO to the full path of bin/postretro")
     if "error" in answer:
         sys.exit(f"{verb}: {answer['error']['message']}")
     return answer
@@ -856,6 +859,9 @@ def stop_over_edits(map_file, last):
 map_file = Path(sys.argv[1])
 last = map_file.with_suffix(f".{GROUP}.recipe")
 region = ask("measure", map_file, f"region:{REGION}")["a"]["bounds"]
+lines = layout(region["min"], region["max"])
+if not lines:
+    sys.exit(f"stopped: region {REGION} has no room for a whole slab; the map is unchanged")
 filled = ask("find", map_file, f"members:{GROUP}")["objects"]
 if filled and not last.exists():
     sys.exit(f"stopped: group {GROUP} is not empty, and {last} is missing; the map is unchanged")
@@ -865,14 +871,13 @@ if filled:
     stop_over_edits(map_file, last)
 
 empty = f"remove members:{GROUP} --all\n"
-fill = "\n".join(layout(region["min"], region["max"]))
-fill += f"\nface set members:{GROUP} scale=1 offset=0 --all\n"
+fill = "\n".join(lines) + f"\nface set members:{GROUP} scale=1 offset=0 --all\n"
 new = last.with_suffix(".new")
-new.write_text(empty + fill if filled else fill)
+new.write_text(empty + fill if filled else fill, encoding="utf-8")
 for warning in ask("apply", map_file, new)["warnings"]:
     print(warning)
 # Only a recipe that was applied becomes the last one.
-new.write_text(empty + fill)
+new.write_text(empty + fill, encoding="utf-8")
 new.replace(last)
 ```
 
@@ -886,18 +891,20 @@ python3 scratch/pave.py maps/yard.map
 
 The first run lays 12 slabs. The `push` widens the region by 64, and the second run adds a slab at the low end of each row and leaves the others where they were. A run that is done prints only what the tool warns of.
 
-**Over an author's edit it stops.** A new run would drop what someone changed inside the group. So the script keeps the recipe it last applied, as `maps/yard.paving.recipe`; commit it with the map. Before it writes, it runs that recipe on a copy of the map, and the copy comes out the same unless the group was edited. An edit anywhere else does not stop it. When it stops, the map is unchanged:
+**Over an author's edit it stops.** A new run would drop what someone changed inside the group. So the script keeps the recipe it last applied, as `maps/yard.paving.recipe`; commit it with the map. Before it writes, it runs that recipe on a copy of the map, and the copy comes out the same unless the group was edited. An edit to other objects does not stop it. Two changes outside the group do, since the recipe then lays other slabs than the map holds. After a `rename-texture` of the slabs' texture, put the new name in the script and in the recipe file. After a change to `rotation` under `[trenchbroom.face_defaults]` in `postretro.toml`, lay the slabs anew, as in the table's first row. When the script stops, the map is unchanged:
 
 | It says | What to do |
 |---|---|
 | `group paving was edited` | It lists the edit, from the script's layout to the map. To drop the edit, empty the group with `remove <map> members:paving --all`, delete the recipe file and run the script again. To keep it, have `layout` leave that place free, move what you keep out of the group with `put`, then do the same. |
 | `group paving is not empty, and … is missing` | Get the recipe file back from git, or, if nothing in the group is an edit to keep, empty the group. |
 | `… is there, and group paving is gone or empty` | Someone renamed, ungrouped or deleted the group. Find its slabs first: a new run would lay a second set over them. With the slabs gone, make the group again if it is missing, delete the recipe file and run the script. |
+| either of the first two, though what the group holds is the script's own layout | The last run was killed after it wrote the map and before it kept its recipe, which is still in `maps/yard.paving.new`. Rename that file to `maps/yard.paving.recipe`. If it does not start with `remove members:paving --all`, put that line first. |
+| `region yard has no room for a whole slab` | Widen the region, or make `SLAB` smaller. To have no slabs there, empty the group and delete the recipe file. |
 | a refusal, such as `apply: …` | The tool would not run a command, and the message says why. A new recipe it refused stays in `maps/yard.paving.new`, for you to read. |
 
 An edit may be the author's work, so ask before you drop one.
 
-**The space.** `measure` gives a region's outer box, so an L-shaped one is paved as the whole rectangle: use a region for each arm, each with a group of its own. To resize a region, `push` the brush that `show <map> region:yard` names under `brushes`. A locked region refuses the slabs.
+**The space.** `measure` gives a region's outer box, so an L-shaped one is paved as the whole rectangle: use a region for each arm, each with a group of its own. To resize a region, `push` the brush that `show <map> region:yard` names under `brushes`. A locked region refuses the slabs. Where its floor or top is not at a whole unit, add `--grid none` to the `brush box` and `clone` lines.
 
 ## Skies
 

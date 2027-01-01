@@ -4,16 +4,17 @@
 //!
 //! See: context/lib/build_pipeline.md §Read surface
 
-use super::glob::holds_wildcard;
+use super::advice::in_members;
+use super::glob::{Glob, holds_wildcard};
 use super::matcher::{Matcher, matches};
 use super::term::{self, Printed, Term, Word};
-use super::{Suggestion, is_descriptor};
+use super::{Kind, Suggestion, is_descriptor, kinds};
 use crate::map::index::Index;
 use crate::map::index::descriptor::{self, Address, Malformed, shell_word};
 
 pub(super) const PREFIX: &str = "not:";
 
-/// A `not:` term that leaves nothing out, whatever the other terms select.
+/// A `not:` term that leaves nothing out, and why.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Idle {
     /// The term's place in the selection.
@@ -160,13 +161,111 @@ pub(super) fn idle(
     None
 }
 
-/// Whether a term leaves out faces by where they face, which does nothing in
-/// a selection that takes no face of its own.
-pub(super) fn turns_on_faces(term: &Term) -> bool {
+/// The kinds of object a selection's other terms take.
+pub(super) struct Taken {
+    kinds: Vec<Kind>,
+    /// Whether `kind:face` beside the other terms would select faces.
+    faces_by_kind: bool,
+}
+
+impl Taken {
+    /// Those every filter among `terms` can match.
+    pub(super) fn by(terms: &[Term], holders: bool) -> Self {
+        let mut taken = vec![
+            Kind::Entity,
+            Kind::Brush,
+            Kind::Face,
+            Kind::Group,
+            Kind::Layer,
+        ];
+        for term in terms {
+            let matched = kinds(term, holders);
+            taken.retain(|kind| matched.contains(kind));
+        }
+        Self {
+            kinds: taken,
+            faces_by_kind: false,
+        }
+    }
+
+    /// For a selection with no descriptor, which takes a face only where a
+    /// term asks for faces.
+    pub(super) fn leave_faces_unless(&mut self, asked: bool) {
+        if !asked {
+            self.faces_by_kind = self.kinds.contains(&Kind::Face);
+            self.kinds.retain(|&kind| kind != Kind::Face);
+        }
+    }
+
+    /// For one with descriptors, which name objects of the kinds `named`.
+    pub(super) fn keep_named(&mut self, named: Vec<Kind>) {
+        self.kinds.retain(|kind| named.contains(kind));
+    }
+}
+
+/// Why `term`, if it is a `not:`, leaves nothing out of a selection that
+/// takes `taken`: its filter matches only other kinds.
+pub(super) fn beside(
+    index: &Index<'_>,
+    term: &Term,
+    taken: &Taken,
+    holders: bool,
+) -> Option<String> {
+    let (scope, filter, inner) = opened(term)?;
+    let matched = kinds(inner, holders);
+    // A selection that can take nothing is told so by its own message.
+    if taken.kinds.is_empty() || matched.iter().any(|kind| taken.kinds.contains(kind)) {
+        return None;
+    }
+    let inside = |kind: Kind| kinds(&Term::Members(Glob::new("*")), holders).contains(&kind);
+    let asked = in_members(index, inner).filter(|_| taken.kinds.iter().copied().any(inside));
+    let (but, instead) = match innermost(inner) {
+        Term::Group(_) | Term::Layer(_) | Term::Link(_) => {
+            let members = asked.map(|asked| {
+                let members = asked
+                    .choices
+                    .iter()
+                    .map(|(text, _)| shell_word(&format!("{scope}{PREFIX}{text}")).into_owned());
+                let members: Vec<_> = members.collect();
+                format!("; to leave that out, write {}", members.join(" "))
+            });
+            (", not what they hold", members.unwrap_or_default())
+        }
+        Term::Class(_) | Term::Key { .. }
+            if taken.kinds.contains(&Kind::Brush) || taken.kinds.contains(&Kind::Face) =>
+        {
+            (", not their brushes", String::new())
+        }
+        Term::Normal(_) if taken.faces_by_kind => {
+            ("", "; add kind:face to select faces".to_string())
+        }
+        _ => ("", String::new()),
+    };
+    Some(format!(
+        "`{filter}` matches only {}{but}, and the selection takes only {}{instead}",
+        listed(matched),
+        listed(&taken.kinds)
+    ))
+}
+
+/// The scope before a `not:`, its filter as typed, and the filter; `None`
+/// for a term that is no `not:`.
+fn opened(term: &Term) -> Option<(String, &str, &Term)> {
     match term {
-        Term::Not { inner, .. } => matches!(innermost(inner), Term::Normal(_)),
-        Term::Scoped { inner, .. } => turns_on_faces(inner),
-        _ => false,
+        Term::Not { filter, inner } => Some((String::new(), filter, inner)),
+        Term::Scoped { typed, inner, .. } => {
+            let (scope, filter, inner) = opened(inner)?;
+            Some((format!("{typed}{scope}"), filter, inner))
+        }
+        _ => None,
+    }
+}
+
+fn listed(kinds: &[Kind]) -> String {
+    let words: Vec<_> = kinds.iter().map(|kind| kind.plural()).collect();
+    match words.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => words.concat(),
     }
 }
 

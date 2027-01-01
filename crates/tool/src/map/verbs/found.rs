@@ -74,7 +74,8 @@ pub(super) struct Found {
     suggestions: Vec<Suggestion>,
     /// For a selection that finds nothing, the terms that would.
     advice: Vec<Advice>,
-    /// What to say of each `not:` term that left nothing out.
+    /// What to say of each `not:` term that left nothing out. A verb that
+    /// prints no other suggestion prints these where `find` prints its own.
     pub(super) idle: Vec<String>,
 }
 

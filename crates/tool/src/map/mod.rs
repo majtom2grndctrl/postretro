@@ -262,9 +262,9 @@ EXIT STATUS:
   0  done, or --check found nothing to change
   1  refused (nothing matches, a selection names more than one object
      where one is needed, a path step or in: names several groups or
-     regions, a not: names what the map lacks, or get's key is missing), leaks found a leak, check found an
-     error, or --check found changes. An edit
-     also refuses for a locked region, a map reference a rename or removal
+     regions, a not: names what the map lacks, or get's key is missing),
+     leaks found a leak, check found an error, or --check found changes. An
+     edit also refuses for a locked region, a map reference a rename or removal
      would leave, a light the compiler would refuse, a linked group that
      cannot be edited alike, a vertex taken off the grid, a copy that
      exactly duplicates another object, a file that changed on disk or is

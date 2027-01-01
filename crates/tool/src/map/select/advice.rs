@@ -86,7 +86,7 @@ pub(crate) fn advice(index: &Index<'_>, words: &[Word]) -> Result<Vec<Advice>, A
             continue;
         };
         let mut members = Vec::new();
-        for (text, choice) in asked.choices {
+        for (text, choice) in asked.choices.into_iter().take(LIMIT) {
             let mut tried = terms.to_vec();
             tried[place] = choice;
             if !select(index, &tried)?.objects.is_empty() {
@@ -116,16 +116,16 @@ fn names_group(term: &Term) -> bool {
 }
 
 /// A term that names groups or layers.
-struct Asked {
+pub(super) struct Asked {
     typed: String,
     containers: &'static str,
     /// The `members:` terms for what they hold, each as text and read.
-    choices: Vec<(String, Term)>,
+    pub(super) choices: Vec<(String, Term)>,
 }
 
 /// A `group:`, `layer:` or `link:` term and its `members:` terms: a glob as
 /// typed, a link's groups by their names. `None` for any other term.
-fn in_members(index: &Index<'_>, term: &Term) -> Option<Asked> {
+pub(super) fn in_members(index: &Index<'_>, term: &Term) -> Option<Asked> {
     let members = |glob: Glob| (format!("members:{}", glob.text()), Term::Members(glob));
     match term {
         Term::Group(glob) => Some(Asked {
@@ -148,7 +148,6 @@ fn in_members(index: &Index<'_>, term: &Term) -> Option<Asked> {
                 .collect();
             names.sort_unstable();
             names.dedup();
-            names.truncate(LIMIT);
             Some(Asked {
                 typed: format!("link:{link}"),
                 containers: "groups",

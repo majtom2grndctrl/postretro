@@ -163,8 +163,8 @@ guards the last write against a later loss. With no record it says so.
 
 EXIT STATUS:
   0  done, whatever each file's outcome
-  1  a record could not be removed, so its warning goes on; or refused: a
-     directory holds no map
+  1  a record could not be removed, or its map changed meanwhile, so the
+     warning goes on; or refused: a directory holds no map
   2  bad arguments, or a map that cannot be read; no record is dropped";
 
 /// The help text for one read verb, empty for a name that is none.

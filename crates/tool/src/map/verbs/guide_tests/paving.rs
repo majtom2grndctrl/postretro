@@ -4,7 +4,7 @@
 //!
 //! See: context/lib/testing_guide.md
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use postretro_test_built_binary::built_binary;
@@ -113,10 +113,15 @@ impl Yard {
     /// Run the script as the guide does, from the folder that holds `maps/`:
     /// whether it was done, and what it printed.
     fn script(&self) -> (bool, String) {
+        self.script_with(&built_binary("postretro"))
+    }
+
+    /// [`Self::script`] with `tool` as `POSTRETRO`.
+    fn script_with(&self, tool: &Path) -> (bool, String) {
         let output = Command::new(python())
             .args([SCRIPT, MAP])
             .current_dir(self.project.mod_root())
-            .env("POSTRETRO", built_binary("postretro"))
+            .env("POSTRETRO", tool)
             .env("POSTRETRO_MAP_CACHE_DIR", self.cache.path())
             .output()
             .expect("python runs");
@@ -316,5 +321,85 @@ fn the_script_runs_after_a_run_that_apply_refused() {
         yard.write(SCRIPT, &script);
         yard.paves();
         assert_eq!(yard.group().1.len(), slabs);
+    }
+}
+
+#[test]
+fn the_script_stops_where_no_whole_slab_fits() {
+    let says = ["stopped: region yard has no room for a whole slab; the map is unchanged"];
+    let narrow = |yard: &Yard| {
+        yard.done("push maps/yard.map 'brush[256,64,0..512,256,4]:+x' -240");
+    };
+    let yard = Yard::bare("valve");
+    narrow(&yard);
+    yard.stops(&says);
+    assert!(!yard.path(LAST).exists());
+    assert!(!yard.path("maps/yard.paving.new").exists());
+    // Over slabs that stand, it leaves them.
+    let yard = Yard::paved("valve");
+    narrow(&yard);
+    yard.stops(&says);
+}
+
+#[test]
+fn a_yard_at_negative_coordinates_is_paved_and_resized_alike() {
+    let yard = Yard::bare("valve");
+    yard.done("move maps/yard.map region:yard -700,-400,-64");
+    yard.paves();
+    let slabs = yard.done("find maps/yard.map members:paving");
+    assert!(
+        slabs.contains("brush[-416,-312,-64..-368,-264,-60]"),
+        "{slabs}"
+    );
+    let within = yard.done("find maps/yard.map members:paving in:yard");
+    assert_eq!(within, slabs, "each lies in the region");
+    yard.done("push maps/yard.map 'brush[-444,-336,-64..-188,-144,-60]:-x' 64");
+    yard.paves();
+    let wider = yard.done("find maps/yard.map members:paving");
+    assert!(
+        slabs
+            .lines()
+            .all(|slab| wider.lines().any(|held| held == slab))
+    );
+    assert!(wider.lines().count() > slabs.lines().count(), "{wider}");
+}
+
+#[test]
+fn a_layout_whose_recipe_was_never_kept_is_taken_up_as_the_guide_says() {
+    let yard = Yard::paved("valve");
+    let first = yard.read(LAST);
+    // As if the run that widened it were killed once the map was written.
+    yard.done(&yard.widen);
+    yard.paves();
+    std::fs::rename(yard.path(LAST), yard.path("maps/yard.paving.new")).expect("renames");
+    yard.write(LAST, &first);
+    yard.stops(&["group paving was edited"]);
+    std::fs::rename(yard.path("maps/yard.paving.new"), yard.path(LAST)).expect("renames");
+    yard.paves();
+}
+
+#[test]
+fn a_renamed_slab_texture_stops_the_script_until_both_files_name_it() {
+    let yard = Yard::paved("valve");
+    yard.done("rename-texture concrete/floor_01 trim/cap maps/yard.map");
+    yard.stops(&["group paving was edited"]);
+    for file in [SCRIPT, LAST] {
+        let text = yard.read(file).replace("concrete/floor_01", "trim/cap");
+        yard.write(file, &text);
+    }
+    let before = yard.read(MAP);
+    yard.paves();
+    assert_eq!(yard.read(MAP), before);
+}
+
+#[test]
+fn the_script_names_the_variable_when_the_tool_does_not_run() {
+    let yard = Yard::bare("valve");
+    // One that is no file, and one that is another program.
+    for tool in ["no/such/postretro".to_string(), python().to_string()] {
+        let (done, told) = yard.script_with(Path::new(&tool));
+        assert!(!done, "{told}");
+        assert!(told.contains("set POSTRETRO to the full path"), "{told}");
+        assert!(!told.contains("Traceback"), "{told}");
     }
 }

@@ -34,6 +34,31 @@ pub(crate) enum Kind {
     Layer,
 }
 
+impl Kind {
+    /// The kind of an object a filter tests; `None` for a region, which
+    /// stands for entities and is tested as none.
+    fn of(object: ObjectId) -> Option<Self> {
+        match object {
+            ObjectId::Entity(_) | ObjectId::Worldspawn => Some(Self::Entity),
+            ObjectId::Brush(_) => Some(Self::Brush),
+            ObjectId::Face(_) => Some(Self::Face),
+            ObjectId::Group(_) => Some(Self::Group),
+            ObjectId::Layer(_) => Some(Self::Layer),
+            ObjectId::Region(_) => None,
+        }
+    }
+
+    fn plural(self) -> &'static str {
+        match self {
+            Self::Entity => "entities",
+            Self::Brush => "brushes",
+            Self::Face => "faces",
+            Self::Group => "groups",
+            Self::Layer => "layers",
+        }
+    }
+}
+
 /// A term that names nothing in the map, and the values it may have meant.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Suggestion {
@@ -140,6 +165,30 @@ fn selects_containers(term: &Term) -> bool {
     }
 }
 
+/// The kinds of object a filter term can match, whatever the map holds.
+/// `holders` is whether `in:` and `bounds:` reach containers.
+fn kinds(term: &Term, holders: bool) -> &'static [Kind] {
+    use Kind::{Brush, Entity, Face, Group, Layer};
+    match term {
+        Term::Class(_) | Term::Key { .. } | Term::Kind(Entity) => &[Entity],
+        Term::Kind(Brush) => &[Brush],
+        Term::Kind(Face) | Term::Normal(_) => &[Face],
+        Term::Group(_) | Term::Link(_) | Term::Kind(Group) => &[Group],
+        Term::Layer(_) | Term::Kind(Layer) => &[Layer],
+        Term::Texture(_) => &[Brush, Face],
+        Term::Members(_) => &[Entity, Brush, Face, Group],
+        Term::In(_) | Term::Bounds(_) if !holders => &[Entity, Brush, Face],
+        Term::Scoped { inner, .. } => kinds(inner, holders),
+        // A descriptor is no filter: what it names says its kind.
+        Term::In(_)
+        | Term::Bounds(_)
+        | Term::Not { .. }
+        | Term::Printed(_)
+        | Term::Bound(_)
+        | Term::Descriptor(_) => &[Entity, Brush, Face, Group, Layer],
+    }
+}
+
 /// Run a selection.
 pub(crate) fn select(index: &Index<'_>, terms: &[Term]) -> Result<Selection, Ambiguous> {
     let holders = terms.iter().any(selects_containers);
@@ -151,14 +200,6 @@ pub(crate) fn select(index: &Index<'_>, terms: &[Term]) -> Result<Selection, Amb
     for (place, term) in terms.iter().enumerate() {
         let known = told.idle.len();
         let matcher = prepare(index, term, None, holders, &mut told)?;
-        if !faces && not::turns_on_faces(term) {
-            told.idle.push(Idle {
-                term: place,
-                missed: false,
-                why: "the selection takes no face by itself; add kind:face to select faces"
-                    .to_string(),
-            });
-        }
         for idle in &mut told.idle[known..] {
             idle.term = place;
         }
@@ -168,6 +209,24 @@ pub(crate) fn select(index: &Index<'_>, terms: &[Term]) -> Result<Selection, Amb
             filters.push(matcher);
         }
     }
+    let mut taken = not::Taken::by(terms, holders);
+    if descriptors.is_empty() {
+        taken.leave_faces_unless(faces);
+    } else {
+        let named = descriptors.iter().flat_map(|(_, held)| held.named(index));
+        taken.keep_named(named.filter_map(Kind::of).collect());
+    }
+    for (place, term) in terms.iter().enumerate() {
+        if told.idle.iter().all(|idle| idle.term != place) {
+            let why = not::beside(index, term, &taken, holders);
+            told.idle.extend(why.map(|why| Idle {
+                term: place,
+                missed: false,
+                why,
+            }));
+        }
+    }
+    told.idle.sort_by_key(|idle| idle.term);
     selection.suggestions = told.suggestions;
     selection.idle = told.idle;
     let kept = |object: &ObjectId| {

@@ -317,3 +317,96 @@ fn the_surfaces_set_and_accept_lines_run_as_written() {
     ok(&accepted);
     assert!(accepted.stdout.contains("Accepted; "), "{accepted:?}");
 }
+
+/// A `not:` whose filter tests another kind of object than the selection
+/// takes spares nothing, and the edit says so and what was meant.
+#[test]
+fn a_not_of_another_kind_writes_and_names_the_term_that_was_meant() {
+    let before = keep();
+    for (filter, says) in [
+        (
+            "not:group:prefab:*",
+            "`not:group:prefab:*` leaves nothing out: `group:prefab:*` matches only groups, not \
+             what they hold, and the selection takes only entities; to leave that out, write \
+             'not:members:prefab:*'",
+        ),
+        (
+            "not:link:lamps",
+            "`not:link:lamps` leaves nothing out: `link:lamps` matches only groups, not what they \
+             hold, and the selection takes only entities; to leave that out, write \
+             not:members:prefab:lamp@1",
+        ),
+    ] {
+        let bench = Bench::new(&before);
+        let output = bench.run(
+            "set",
+            &["class:light", filter, "--all", "light=7", "--json"],
+        );
+        ok(&output);
+        assert_eq!(notes(&output), [says]);
+        assert_eq!(bench.text().matches(&strength("7")).count(), 5);
+    }
+    let bench = Bench::new(&before);
+    let faces = ["kind:face", "not:class:func_wall", "not:class:light"];
+    let refused = bench.run("retexture", &[&faces[..2], &["--all", "a/b"]].concat());
+    assert_eq!(refused.code, 1, "the map has no such class: {refused:?}");
+    let output = bench.run(
+        "retexture",
+        &["kind:face", faces[2], "--all", "a/b", "--json"],
+    );
+    ok(&output);
+    let says = "`not:class:light` leaves nothing out: `class:light` matches only entities, not \
+                their brushes, and the selection takes only faces";
+    assert_eq!(notes(&output), [says]);
+}
+
+#[test]
+fn every_read_verb_that_takes_a_selection_says_that_a_not_leaves_nothing_out() {
+    let bench = Bench::new(&keep());
+    let image = bench.folder().join("plan.svg").display().to_string();
+    let says = "`not:kind:brush` leaves nothing out";
+    let lamp = ["light@0,0,128", "not:kind:brush"];
+    let view = ["--plan", "64", "-o", &image];
+    for (verb, rest) in [
+        ("find", &[][..]),
+        ("textures", &[]),
+        ("show", &[]),
+        ("get", &["light"]),
+        ("measure", &[]),
+        ("measure", &["--", "light@2000,0,128"]),
+        ("render", &view),
+    ] {
+        let words = [&lamp[..], rest].concat();
+        let output = bench.run(verb, &words);
+        ok(&output);
+        assert!(output.stderr.contains(says), "{verb}: {output:?}");
+        let second = words.iter().position(|word| *word == "--");
+        let mut words = words.clone();
+        words.insert(second.unwrap_or(words.len()), "--json");
+        let output = bench.run(verb, &words);
+        ok(&output);
+        let told = json(&output)["suggestions"][0].to_string();
+        assert!(told.contains(says), "{verb}: {output:?}");
+    }
+}
+
+/// One map lacks the key the filter names, and the other only the value, in
+/// either order of the files.
+#[test]
+fn a_not_that_misses_in_one_map_and_is_idle_in_another_notes_it() {
+    let dark = map(&[
+        worldspawn(&[plain([0.0; 3], [64.0; 3])]),
+        light(1, "0 0 128", &[]),
+    ]);
+    for (first, second) in [(&dark, &no_instance()), (&no_instance(), &dark)] {
+        let folder = tempfile::tempdir().expect("a temp dir");
+        std::fs::write(folder.path().join("a.map"), first).expect("writes");
+        std::fs::write(folder.path().join("b.map"), second).expect("writes");
+        let folder = folder.path().display().to_string();
+        let words = [folder.as_str(), "class:light", "not:key:light=900"];
+        let output = Bench::new(first).run_words("find", &words.map(str::to_string));
+        ok(&output);
+        let says = "`key:light=900` matches nothing in the map";
+        assert!(output.stderr.contains(says), "{output:?}");
+    }
+}

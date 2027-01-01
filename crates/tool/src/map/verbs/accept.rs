@@ -7,7 +7,7 @@ use std::path::Path;
 
 use super::args::Args;
 use super::edit::Seams;
-use super::input::{Loaded, loaded};
+use super::input::loaded;
 use super::json::{Fields, Json};
 use super::refusal::{Refusal, usage};
 use super::{printed, walk};
@@ -17,26 +17,39 @@ use crate::map::output::Output;
 /// What became of one file's record.
 struct Row {
     file: String,
-    /// `accepted`, `nothing_lost`, `no_record`, or `failed` where the record
-    /// could not be dropped.
+    /// `accepted`, `nothing_lost`, `no_record`, or `failed` where a loss was
+    /// found and the record stays.
     outcome: &'static str,
     message: String,
     lost: Vec<LostObject>,
 }
 
+/// How often a map that changes meanwhile is judged before its record stays.
+const TRIES: usize = 2;
+
 pub(super) fn accept(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
+    accept_while(args, seams, &mut |_| {})
+}
+
+/// [`accept`], with `meanwhile` called for each file between judging its loss
+/// and dropping its record. Another run may write the map there.
+pub(super) fn accept_while(
+    args: &Args,
+    seams: &Seams<'_>,
+    meanwhile: &mut dyn FnMut(&str),
+) -> Result<Output, Refusal> {
     if args.positionals.is_empty() {
         return Err(usage("accept needs a map or a directory"));
     }
+    let files = walk::maps_named(&args.positionals)?;
     // Every file is read before any record goes, so a mistyped path settles
     // nothing.
-    let mut read = Vec::new();
-    for file in walk::maps_named(&args.positionals)? {
-        let input = loaded(&file, false)?;
-        read.extend(input.maps);
+    for file in &files {
+        loaded(file, false)?;
     }
     let root = seams.cache.as_deref();
-    let rows: Vec<Row> = read.iter().map(|map| Row::settle(map, root)).collect();
+    let rows = files.iter().map(|file| Row::settle(file, root, meanwhile));
+    let rows: Vec<Row> = rows.collect();
     let code = i32::from(rows.iter().any(|row| row.outcome == "failed"));
     let out = if args.json {
         let files = rows.iter().map(Row::json).collect();
@@ -50,50 +63,77 @@ pub(super) fn accept(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> 
     Ok(printed(code, out, String::new()))
 }
 
+/// The text of `file` as it is now, and how its last write stands in it.
+fn judge(file: &str, root: &Path) -> Result<(String, Standing), Refusal> {
+    let read = loaded(file, false)?.maps;
+    let document = &read.first().expect("a file is one map").document;
+    let text = document.print();
+    let standing = lost_write::standing(root, Path::new(file), document, &text);
+    Ok((text, standing))
+}
+
 impl Row {
-    /// Settle `map`, whose record lies under `root`; `None` where the user
-    /// has no cache, and so no record.
-    fn settle(map: &Loaded, root: Option<&Path>) -> Self {
-        let path = Path::new(&map.file);
-        let standing = root.map(|root| {
-            let text = map.document.print();
-            (root, lost_write::standing(root, path, &map.document, &text))
-        });
-        let row = |outcome, message: String, lost| Self {
-            file: map.file.clone(),
+    fn new(file: &str, outcome: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            file: file.to_string(),
             outcome,
-            message,
-            lost,
-        };
-        match standing {
-            None | Some((_, Standing::Unrecorded)) => {
-                let message = "no write by postretro map is on record here, so there is nothing \
-                               to accept";
-                row("no_record", message.to_string(), Vec::new())
-            }
-            Some((_, Standing::Kept)) => {
-                let message = "nothing is lost: the last write by postretro map still stands. Its \
-                               record stays, so a later loss still warns.";
-                row("nothing_lost", message.to_string(), Vec::new())
-            }
-            Some((root, Standing::Lost(loss))) => {
-                let (outcome, after) = match lost_write::forget(root, path) {
-                    Ok(()) => (
-                        "accepted",
-                        "Accepted; no later run warns of this write.".to_string(),
-                    ),
-                    Err(error) => (
-                        "failed",
-                        format!(
-                            "Not accepted, and each run still warns: its record could not be \
-                             removed ({error})."
-                        ),
-                    ),
-                };
-                let message = format!("{}\n{after}", loss.changes());
-                row(outcome, message, loss.objects)
-            }
+            message: message.into(),
+            lost: Vec::new(),
         }
+    }
+
+    /// Settle `file`, whose record lies under `root`; `None` where the user
+    /// has no cache, and so no record. A record goes only if the file and the
+    /// record still stand as judged: another run may have written both since,
+    /// and its record is of an edit that is not lost.
+    fn settle(file: &str, root: Option<&Path>, meanwhile: &mut dyn FnMut(&str)) -> Self {
+        let none = "no write by postretro map is on record here, so there is nothing to accept";
+        let Some(root) = root else {
+            return Self::new(file, "no_record", none);
+        };
+        for _ in 0..TRIES {
+            let Ok(judged) = judge(file, root) else {
+                break;
+            };
+            let loss = match &judged.1 {
+                Standing::Unrecorded => return Self::new(file, "no_record", none),
+                Standing::Kept => {
+                    let message = "nothing is lost: the last write by postretro map still stands. \
+                                   Its record stays, so a later loss still warns.";
+                    return Self::new(file, "nothing_lost", message);
+                }
+                Standing::Lost(loss) => loss,
+            };
+            meanwhile(file);
+            if judge(file, root).ok().as_ref() != Some(&judged) {
+                continue;
+            }
+            let (outcome, after) = match lost_write::forget(root, Path::new(file)) {
+                Ok(()) => (
+                    "accepted",
+                    "Accepted; no later run warns of this write.".to_string(),
+                ),
+                Err(error) => (
+                    "failed",
+                    format!(
+                        "Not accepted, and each run still warns: its record could not be removed \
+                         ({error})."
+                    ),
+                ),
+            };
+            let message = format!("{}\n{after}", loss.changes());
+            let lost = loss.objects.clone();
+            return Self {
+                lost,
+                ..Self::new(file, outcome, message)
+            };
+        }
+        Self::new(
+            file,
+            "failed",
+            "not accepted: the map changed while accept read it, so its record stays. Run accept \
+             again.",
+        )
     }
 
     fn json(&self) -> Json {

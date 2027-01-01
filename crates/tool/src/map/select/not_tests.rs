@@ -111,12 +111,74 @@ fn not_reaches_no_kind_the_other_terms_do_not() {
     // Faces go by direction only where a term selects faces.
     let tops = found(&index, &["in:hall", "kind:face", "not:normal:+z"]);
     assert!(!tops.is_empty() && tops.iter().all(|face| !face.ends_with(":+z")));
-    let whole = idle(&index, &["kind:brush", "not:normal:+z"]);
-    assert_eq!(whole.len(), 1, "{whole:?}");
-    assert!(
-        !whole[0].1 && whole[0].2.contains("add kind:face"),
-        "{whole:?}"
-    );
+}
+
+/// Each filter beside terms that take none of the kinds it tests.
+#[test]
+fn a_not_of_a_kind_the_selection_does_not_take_is_idle() {
+    let document = parse(&hall());
+    let index = Index::build(&document);
+    for (typed, why) in [
+        (
+            ["class:light", "not:group:booth"],
+            "`group:booth` matches only groups, not what they hold, and the selection takes only \
+             entities; to leave that out, write not:members:booth",
+        ),
+        (
+            ["in:hall", "not:group:booth"],
+            "takes only entities and brushes; to leave that out, write not:members:booth",
+        ),
+        (
+            ["class:light", "group#9/not:group:booth"],
+            "write 'group#9/not:members:booth'",
+        ),
+        (
+            ["kind:face", "not:class:light"],
+            "`class:light` matches only entities, not their brushes, and the selection takes only \
+             faces",
+        ),
+        (
+            ["kind:brush", "not:key:light"],
+            "matches only entities, not their brushes",
+        ),
+        (
+            ["group:booth", "not:class:light"],
+            "`class:light` matches only entities, and the selection takes only groups",
+        ),
+        (
+            ["class:light", "not:texture:*"],
+            "matches only brushes and faces",
+        ),
+        (
+            ["in:hall", "not:normal:+z"],
+            "the selection takes only entities and brushes; add kind:face to select faces",
+        ),
+        (
+            ["brush[8,8,8..16,16,16]", "not:class:light"],
+            "the selection takes only brushes",
+        ),
+    ] {
+        let found = idle(&index, &typed);
+        assert_eq!(found.len(), 1, "{typed:?}: {found:?}");
+        assert_eq!((found[0].0, found[0].1), (1, false), "{typed:?}");
+        assert!(found[0].2.contains(why), "{typed:?}: {found:?}");
+    }
+    // `kind:face` beside these would select nothing, so none is advised.
+    for first in ["brush[8,8,8..16,16,16]", "kind:brush", "class:light"] {
+        let found = idle(&index, &[first, "not:normal:+z"]);
+        assert!(!found[0].2.contains("kind:face"), "{first}: {found:?}");
+    }
+    for typed in [
+        ["in:hall", "not:class:light"],
+        ["texture:*", "not:texture:wall"],
+        ["group:booth", "not:members:empty"],
+        ["kind:group", "not:group:booth"],
+        ["label:inside", "not:class:light"],
+        ["kind:face", "not:normal:+z"],
+        ["brush[8,8,8..16,16,16]:+z", "not:normal:+z"],
+    ] {
+        assert_eq!(idle(&index, &typed), [], "{typed:?}");
+    }
 }
 
 #[test]

@@ -2,7 +2,11 @@
 //!
 //! See: context/lib/testing_guide.md
 
-use super::edit::tests::{Bench, json};
+use super::accept::accept_while;
+use super::args::Args;
+use super::edit::Seams;
+use super::edit::tests::{Bench, Fixed, json};
+use crate::map::editor::Detection;
 use crate::map::output::Output;
 use crate::map::test_maps::{entity, map, plain, worldspawn};
 
@@ -211,4 +215,71 @@ fn a_loss_in_an_edits_json_names_accept_too() {
     ok(&output);
     let warnings = json(&output)["warnings"].to_string();
     assert!(warnings.contains("postretro map accept"), "{warnings}");
+}
+
+/// `accept` of the bench's map, `meanwhile` run between its judging the map
+/// and its dropping the record.
+fn accept_while_another(bench: &Bench, meanwhile: &mut dyn FnMut()) -> Output {
+    let args = Args {
+        positionals: vec![bench.path.clone()],
+        json: true,
+        ..Args::default()
+    };
+    let seams = Seams {
+        cache: Some(bench.cache()),
+        detector: &Fixed(Detection::NotRunning),
+        prl_build: None,
+    };
+    match accept_while(&args, &seams, &mut |_| meanwhile()) {
+        Ok(output) => output,
+        Err(refusal) => refusal.output(true),
+    }
+}
+
+#[test]
+fn accept_keeps_the_record_of_an_edit_written_meanwhile() {
+    let before = lit("100");
+    let bench = Bench::new(&before);
+    set(&bench, "200");
+    bench.replace(&before);
+
+    let output = accept_while_another(&bench, &mut || set(&bench, "300"));
+    ok(&output);
+    assert_eq!(outcomes(&output), ["nothing_lost"], "{output:?}");
+    bench.replace(&before);
+    assert!(warns(&bench), "the other run's edit is still watched");
+}
+
+#[test]
+fn accept_fails_and_keeps_the_record_of_a_map_that_keeps_changing() {
+    let before = lit("100");
+    let bench = Bench::new(&before);
+    set(&bench, "200");
+    bench.replace(&before);
+
+    let mut strength = 100;
+    let output = accept_while_another(&bench, &mut || {
+        strength += 1;
+        bench.replace(&lit(&strength.to_string()));
+    });
+    assert_eq!(output.code, 1, "{output:?}");
+    assert_eq!(outcomes(&output), ["failed"]);
+    assert!(output.stdout.contains("its record stays"), "{output:?}");
+    assert!(warns(&bench));
+}
+
+#[test]
+fn accept_reads_a_broken_record_as_none() {
+    let before = lit("100");
+    let bench = Bench::new(&before);
+    set(&bench, "200");
+    bench.replace(&before);
+    let records = std::fs::read_dir(bench.cache().join("map-writes")).expect("records");
+    for record in records {
+        std::fs::write(record.expect("a record").path(), "{ not a record").expect("writes");
+    }
+    let output = accept(&bench, &["test.map", "--json"]);
+    ok(&output);
+    assert_eq!(outcomes(&output), ["no_record"]);
+    assert!(!warns(&bench));
 }

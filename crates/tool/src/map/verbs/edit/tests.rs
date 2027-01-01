@@ -102,6 +102,11 @@ impl Bench {
         self.run("apply", &words)
     }
 
+    /// The cache root its runs keep their lost-write records under.
+    pub(crate) fn cache(&self) -> PathBuf {
+        self.cache.path().to_path_buf()
+    }
+
     pub(crate) fn text(&self) -> String {
         std::fs::read_to_string(&self.path).expect("the map reads")
     }

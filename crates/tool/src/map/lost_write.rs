@@ -229,11 +229,12 @@ pub(crate) fn lost(
 }
 
 /// How the last write to `map` stands in `current`. Lost is every recorded
-/// object it no longer holds as the write left it: an added or changed object with fewer equals than the write left, a
-/// removed one with more. Objects compare by content, never by text or
-/// place, since an editor save renumbers comments and may reorder entities
-/// and keys. Reads the record and never changes it: the warning repeats
-/// until a write replaces the record, or [`forget`] drops it.
+/// object it no longer holds as the write left it: an added or changed
+/// object with fewer equals than the write left, a removed one with more.
+/// Objects compare by content, never by text or place, since an editor save
+/// renumbers comments and may reorder entities and keys. Reads the record
+/// and never changes it: the warning repeats until a write replaces the
+/// record, or [`forget`] drops it.
 pub(crate) fn standing(
     root: &Path,
     map: &Path,

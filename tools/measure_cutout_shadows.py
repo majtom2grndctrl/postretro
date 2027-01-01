@@ -28,6 +28,7 @@ import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
+from statistics import median
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cutout_shadow_cases import (  # noqa: E402
@@ -253,21 +254,38 @@ def stills(folder):
 
 
 def timing(path):
-    """Per arm: mean over its windows, weighted by samples, and their spread."""
-    arms = {}
+    """Each arm's pass times, then each arm's cost over solid, in ms.
+
+    A label is averaged only over the frames that drew it, so a window that
+    spans two blocks still keeps them apart. The median is over windows that
+    hold 40 samples or more, and shrugs off a window some other program
+    disturbed. The mean is over every sample after the first window, which
+    holds the start-up."""
+    arms, first = {}, True
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         event = json.loads(line)
-        for row in find_passes(event):
-            if "_depth_upper" in row["label"] and row.get("average_ms") is not None:
-                arms.setdefault(row["label"], []).append((row["average_ms"], row["sampled_readbacks"]))
-    for label, rows in sorted(arms.items()):
-        weight = sum(n for _, n in rows)
-        average = sum(ms * n for ms, n in rows) / weight
-        full = [ms for ms, n in rows if n >= 60]
-        spread = math.sqrt(mean([(ms - average) ** 2 for ms in full])) if full else float("nan")
-        print(f"{label:<42}{average:8.4f} ms  window sd {spread:.4f}  {len(rows)} windows, {weight} samples")
+        if event["kind"] != "gpu_timing_window":
+            continue
+        for row in () if first else event["payload"]["passes"]:
+            if "_depth_upper." in row["label"] and row["mean_ms"] is not None:
+                light, arm = row["label"].split("_depth_upper.")
+                arms.setdefault(light.split("_")[1], {}).setdefault(arm, []).append((row["mean_ms"], row["sampled_readbacks"]))
+        first = False
+    print(f"{'light':<6}{'arm':<12}{'median':>8}{'mean':>8}{'low':>8}{'high':>8}  windows, samples")
+    for light, rows in sorted(arms.items()):
+        middles = {}
+        for arm, windows in sorted(rows.items()):
+            full = sorted(ms for ms, n in windows if n >= 40)
+            samples = sum(n for _, n in windows)
+            middle, average = median(full), sum(ms * n for ms, n in windows) / samples
+            middles[arm] = middle, average
+            print(f"{light:<6}{arm:<12}{middle:8.4f}{average:8.4f}{full[0]:8.4f}{full[-1]:8.4f}  {len(full)}, {samples}")
+        for kind, at in (("median", 0), ("mean", 1)):
+            solid = (middles["solid_a"][at] + middles["solid_b"][at]) / 2
+            noise = abs(middles["solid_a"][at] - middles["solid_b"][at])
+            near, both = (middles[arm][at] - solid for arm in ("holes_near", "holes_both"))
+            print(f"  {kind}: holes near +{near:.4f}, holes both +{both:.4f}; solid against itself {noise:.4f}")
     return 0
-
 
 def flicker(folder):
     """How a whole patch of shadow changes brightness while its gate moves.
@@ -291,18 +309,6 @@ def flicker(folder):
                 f"of the mean; {jumps} jumps over a tenth between {len(light)} frames"
             )
     return 0
-
-def find_passes(node):
-    """Every pass row in an event, wherever the envelope keeps them."""
-    if isinstance(node, dict):
-        if "label" in node and "sampled_readbacks" in node:
-            yield node
-        for value in node.values():
-            yield from find_passes(value)
-    elif isinstance(node, list):
-        for value in node:
-            yield from find_passes(value)
-
 
 if __name__ == "__main__":
     sys.exit({"stills": stills, "timing": timing, "flicker": flicker}[sys.argv[1]](sys.argv[2]))

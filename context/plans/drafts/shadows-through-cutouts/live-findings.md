@@ -6,7 +6,7 @@ Results of `live-experiment.md`. The code is on branch `claude/spike-cutout-shad
 
 | # | Question | Verdict |
 |---|---|---|
-| 1 | What testing holes costs | **Not measured yet** |
+| 1 | What testing holes costs | **Confirmed** on the GTX 1660 Super: about 0.011 ms more for a spot and 0.008 ms more for a point light, against a limit of 0.1 ms. Not run on the Radeon Pro 5300M |
 | 2 | How thin a bar can be | **Confirmed**, near enough: every bar under 1.5 shadow texels broke, every bar of 3.4 or more kept a fully dark core, and one of 3.2 was slightly soft |
 | 3 | Which sides block light | **Confirmed**, with a cost the prediction missed: both sides narrow the holes of a thick or close gate |
 
@@ -50,7 +50,43 @@ An opaque cage has the same gap today: near sides only, a lamp inside a solid mo
 
 ## 1. Cost
 
-TIMING PENDING
+One thin gate, 2 m from a point light and a 60° spot, filling the spot's view and one face of the point light's cube. GPU time of the whole spot or point shadow pass, in ms: median over reading windows, with the two solid blocks averaged. The mean over all samples agrees.
+
+| Pass | Run | Solid | Holes, near sides | Holes, both sides | Added by both | Solid against itself |
+|---|---|---|---|---|---|---|
+| `dynamic_spot_depth_upper` | main | 0.0512 | 0.0532 | 0.0621 | **+0.0109** | 0.0001 |
+| `dynamic_spot_depth_upper` | confirm | 0.0511 | 0.0532 | 0.0621 | **+0.0110** | under 0.0001 |
+| `dynamic_cube_depth_upper` | main | 0.0720 | 0.0760 | 0.0795 | **+0.0075** | 0.0017 |
+| `dynamic_cube_depth_upper` | confirm | 0.0712 | 0.0788 | 0.0796 | **+0.0084** | under 0.0001 |
+
+Most of a spot's extra comes from drawing the second side, not from the hole test. By source, a gate at rest is redrawn every frame, so it costs the same. Four settings ran in one launch in balanced blocks of 240 frames. This is one gate per light; the figure for many gates in reach of several lights is still to be measured in the real build.
+
+**Conditions.** GPU at 99% use and 1920 to 1950 MHz throughout. No build, bake or other engine ran; Windows Search was running. The window drew at 2560 × 1440, not the 1920 × 1080 the prompt asks for, since no launch flag sets it. Shadow maps have a fixed size, so these passes do not depend on it.
+
+### What the Mac must run
+
+It has no GPU timers, so it needs one Metal System Trace. Check out `claude/spike-cutout-shadows` and, from the workspace root:
+
+```bash
+cargo build --profile profiling -p postretro-engine --features dev-tools,observability,capture
+cargo build --profile profiling -p postretro-level-compiler -p postretro-script-compiler
+target/profiling/scripts-build --in content/dev/start-script.ts --out content/dev/start-script.js
+target/profiling/prl-build content/dev/maps/cutout-shadow-live.map -o content/dev/maps/cutout-shadow-live.prl --no-tui
+# The route names the bake it was made for, so make it on the Mac.
+cargo run --profile profiling -p postretro-camera-route --example still_route -- \
+  content/dev/maps/cutout-shadow-live.prl -265.633 2.083 -0.508 0 0 15360 > target/still-route.txt
+# Ask the owner first: the window must stay visible, unlocked and in front.
+POSTRETRO_SPIKE_CUTOUT_SHADOWS=blocks caffeinate -diu target/profiling/postretro-engine \
+  content/dev/maps/cutout-shadow-live.prl --camera-route target/still-route.txt --present-mode no-vsync &
+# Once the gate has been on screen for about 10 seconds, with the engine's own pid:
+xcrun xctrace record --template 'Metal System Trace' --attach "$(pgrep -x postretro-engine)" \
+  --time-limit 20s --no-prompt --output target/cutout-shadows.trace < /dev/null
+```
+
+- Saving the trace can take 11 to 25 minutes. Do not kill `xctrace` while it saves.
+- Blocks are 240 frames, so at 100 frames a second a 20 s trace holds each setting twice. If a setting is missing, trace again a few seconds later in the run.
+- Reduce it per encoder as `context/lib/rendering_pipeline.md` §12 says. Sum the passes labelled `dynamic_spot_depth_upper.<arm>` and `dynamic_cube_depth_upper.<arm>` per frame, for the arms `solid_a`, `solid_b`, `holes_near` and `holes_both`.
+- The answer is `holes_both` less the mean of the two solid arms, per light, against a limit of 0.3 ms. A difference no larger than `solid_a` against `solid_b` is no result.
 
 ## What surprised me
 
@@ -69,7 +105,7 @@ TIMING PENDING
 
 - Adapter NVIDIA GeForce GTX 1660 SUPER, driver 621.47, Windows 11. Shadow quality high: 1024² spot maps, 512² cube faces.
 - Stills 1200 × 1200, videos 1920 × 1080.
-- Engine: `profiling` profile with `dev-tools,observability,capture`.
+- Engine: `profiling` profile with `dev-tools,observability,capture`, Vulkan backend. Spike code as committed in 5e8e33252; the engine from before the change is e3df23a66.
 
 ```powershell
 python tools/gen_cutout_shadow_maps.py
@@ -86,6 +122,12 @@ target/profiling/postretro-engine --headless context/plans/drafts/shadows-throug
 # Save each follow-<tick> run's stdout as target/cutout-shadows/follow-<tick>.out.json.
 python tools/measure_cutout_shadows.py stills target/cutout-shadows
 python tools/measure_cutout_shadows.py flicker target/cutout-shadows/video
+
+# Timing. still_route prints the route; save it as UTF-8 with LF line ends.
+# still_route content/dev/maps/cutout-shadow-live.prl -265.633 2.083 -0.508 0 0 15360
+$env:POSTRETRO_SPIKE_CUTOUT_SHADOWS = 'blocks'; $env:POSTRETRO_GPU_TIMING = '1'; $env:POSTRETRO_TELEMETRY = '<run>.jsonl'
+target/profiling/postretro-engine content/dev/maps/cutout-shadow-live.prl --camera-route <route> --present-mode no-vsync
+python tools/measure_cutout_shadows.py timing <run>.jsonl
 ```
 
-Pictures, all in `live/`: `contact-sheet.png` (every gate, light and distance), `sides.png` (near against both), and one `video-*-sheet.png` per video. The videos are not in git.
+Pictures, all in `live/`: `contact-sheet.png` (every gate, light and distance), `sides.png` (near against both), one `video-*-sheet.png` per video, and a few full stills in `stills/`. The videos are not in git; the owner has them.

@@ -103,13 +103,15 @@ After A→B a guest has no pawn on the host until it has loaded B and is let in.
 
 The first row rules the left column out: it bounces with no one reversing. A middle rule, where only players inside must agree, passes that row and fails the next two.
 
-## What promotion amends
+## What the library says of it
+
+Captured at promotion and marked not yet built. The build drops the marks and brings the text around them into line.
 
 - `entity_model.md` §7e: Latch; Seamless crossing, for a new way a wait ends.
 - `boot_sequence.md` §3, §4: what becomes of the map left at a swap; the unload table.
 - `rendering_pipeline.md` §4 (Seam windows): *B yields*, *Release*, and *Policy*, where time joins the facts a release is decided from. The IP constraint on dwell time stands: it is about capacity, and the count sets none.
 - `networking.md` ("Every player counts"), which turning back narrows for activation only. §Session-state ledger, for what the run knows of its seams.
-- Hub D11 and its table, D7's table, and the pinned ordering "Arrival inside the return seam".
+- Hub D11 and its pinned ordering "Arrival inside the return seam" point here. D11's table and D7's still state the plain latch.
 - The build rewrites `docs/level-seams.md` in both places that describe the latch, and where it says a map is loaded fresh. It also tells a mod to set `touch` and `use` false for a dead state, warns against a teleporter into a far end's closed room, and says how to make a seam entered by a drop safe.
 
 ## Pinned orderings

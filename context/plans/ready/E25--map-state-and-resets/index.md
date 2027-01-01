@@ -71,7 +71,7 @@ Marked (owner): decided or accepted by the owner in session, 2026-12-31 and 2027
 
 **Non-goals**
 - Loading a save during play, and resuming a fight exactly: roadmap *Live-state saves*.
-- Keeping both maps of a seam in memory: `drafts/E25--seam-double-back`, which reads this record.
+- Keeping both maps of a seam in memory: `ready/E25--seam-double-back`, which reads this record.
 - Slots that only one map can read (owner). `onStart` puts a map's own slots back when it starts over.
 - Merging `triggerEvents`, `npcEvents`, `crossings` and their siblings into one list, and shortening how each is written: a brief of its own.
 - Enemies that follow players between maps: only players cross a seam (`entity_model.md` §7e, Not supported).

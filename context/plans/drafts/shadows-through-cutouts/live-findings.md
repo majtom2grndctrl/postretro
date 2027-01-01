@@ -1,0 +1,91 @@
+# Live findings: a gate's shadow with its holes in it
+
+Results of `live-experiment.md`. The code is on branch `claude/spike-cutout-shadows` and must not merge.
+
+## Verdicts
+
+| # | Question | Verdict |
+|---|---|---|
+| 1 | What testing holes costs | **Not measured yet** |
+| 2 | How thin a bar can be | **Confirmed**, near enough: every bar under 1.5 shadow texels broke, every bar of 3.4 or more kept a fully dark core, and one of 3.2 was slightly soft |
+| 3 | Which sides block light | **Confirmed**, with a cost the prediction missed: both sides narrow the holes of a thick or close gate |
+
+All automated checks passed before anything was measured: 17 of 17 views of opaque gates are byte-identical to the engine before the change. At the nearest distances every hole let through all the light and every thick bar none. The pattern tracked the gate at rest, moving up, at the far stop, on the tick it turned back (128) and on the way down.
+
+## 2. Bar width
+
+Shares are of the light that reaches the wall with no gate: 1 is open, 0 is solid shadow. Both sides drawn, stills at rest. The classes were fixed before the first picture. *Sharp*: bars at 0.10 or less and contrast at least 0.80. *Broken*: contrast under 0.25, or the lightest twentieth of the bar middles losing half of it. *Soft*: the rest.
+
+| Light | Distance | Gate | Bar, in shadow texels | Hole | Bar | Contrast | Class |
+|---|---|---|---|---|---|---|---|
+| Point | 2 m | thick | 9.7 | 1.00 | 0.00 | 1.00 | sharp |
+| Point | 5 m | thick | 3.9 | 1.00 | 0.00 | 1.00 | sharp |
+| Point | 10 m | thick | 1.9 | 1.00 | 0.20 | 0.80 | soft |
+| Point | 2 m | thin | 3.2 | 0.64 | 0.11 | 0.53 | soft |
+| Point | 5 m | thin | 1.3 | 0.63 | 0.36 | 0.28 | broken |
+| Point | 10 m | thin | 0.6 | 0.29 | 0.37 | -0.09 | broken |
+| Spot | 5 m | thick | 13.5 | 1.00 | 0.00 | 1.00 | sharp |
+| Spot | 10 m | thick | 6.8 | 1.00 | 0.00 | 1.00 | sharp |
+| Spot | 20 m | thick | 3.4 | 1.00 | 0.00 | 1.00 | sharp |
+| Spot | 5 m | thin | 4.5 | 1.00 | 0.00 | 1.00 | sharp |
+| Spot | 10 m | thin | 2.3 | 0.98 | 0.33 | 0.65 | soft |
+| Spot | 20 m | thin | 1.1 | 0.44 | 0.44 | 0.00 | broken |
+
+**For a level designer.** A bar four shadow texels wide stays dark wherever it falls on the texel grid. That is about **1.6 cm of bar per metre** from a point light, and **0.5 cm per metre** from a 60° spot at high shadow quality. A wider cone or lower quality needs wider bars. Half that width still reads as a soft pattern; a third does not.
+
+**Break-up looks worse moving than still.** A broken pattern turns into false plaid (point light) or one flat grey patch (spot at 20 m). While the gate moves, the grey patch flickers as a whole: over the video it falls to 0.53 of its mean brightness, with 70 frame-to-frame jumps of more than a tenth in 381 frames. The thin gate at 10 m from the spot shimmers too (down to 0.79, 123 jumps). Judge "accept the break-up" from the videos, not the stills.
+
+## 3. Sides
+
+| Case | Near sides only | Both sides |
+|---|---|---|
+| Lamp in a cage: mean share on a patch of wall | 1.00, no shadow at all | 0.34, clean bars |
+| Gate's own lit face: bar pixels changed, of about 1,005,000 | 0 | 0 |
+| Thick gate, 10 cm deep, lit at 45°: mean share through it | 0.39, the texture's open area | 0.16, holes become slits |
+| Thin gate, 2.5 cm deep, 2 m from a point light: hole middles | 0.98 | 0.64 |
+
+Both sides fix the cage and stripe nothing. But the far side's pattern lands beside the near side's, so the deeper the brush against its holes, the less light gets through. A camera looking through the same gate sees only the near side's bars, since back faces are culled.
+
+An opaque cage has the same gap today: near sides only, a lamp inside a solid moving box lights the walls as if the box were not there.
+
+## 1. Cost
+
+TIMING PENDING
+
+## What surprised me
+
+- The whole-patch flicker above. The prediction said "crawls"; a spot at a distance where bar and texel nearly match blinks instead.
+- How much light both sides take from an ordinary 2.5 cm gate close to a point light.
+- A map with no baked light gets a white placeholder lightmap, which lights every room. The first bake hid two thirds of each shadow's contrast. The test map now has one baked light in a sealed room.
+
+## What I would change in the brief
+
+- **The sides decision needs a picture, not only the cage test.** "One rule serves both" holds for either choice, but both sides visibly darken a deep fence under slanted light. That is measured live only; by the brief's own account a bake ray hits both sides too. A third option to weigh: near sides only, plus the far sides of a brush the light is inside. That gives the cage its bars and leaves an ordinary gate's holes open. I did not build it.
+- **The thin-bar row should mention flicker in motion**, not only the distance at which bars break up.
+- **The spike leaves out a fence brush's opaque trim.** It casts only holed faces, so *its solid sides cast solid* is untested.
+- **Two renderer tests pin today's rule and fail on this branch, as they should** (2,406 others pass): `a_see_through_mover_brush_is_in_no_lights_shadow_draws` and `a_see_through_mover_alone_promotes_the_static_light_on_it_and_casts_nothing`. Each holds a mover with a fence brush, which now casts. Their check that the solid draws are unchanged still passes. The real build must rewrite both.
+
+## How it was run
+
+- Adapter NVIDIA GeForce GTX 1660 SUPER, driver 621.47, Windows 11. Shadow quality high: 1024² spot maps, 512² cube faces.
+- Stills 1200 × 1200, videos 1920 × 1080.
+- Engine: `profiling` profile with `dev-tools,observability,capture`.
+
+```powershell
+python tools/gen_cutout_shadow_maps.py
+cargo build --profile profiling -p postretro-engine --features dev-tools,observability,capture
+cargo build --profile profiling -p postretro-level-compiler -p postretro-script-compiler
+cargo build --profile profiling -p postretro-camera-route --example still_route
+target/profiling/scripts-build --in content/dev/start-script.ts --out content/dev/start-script.js
+# For each of cutout-shadow-live, -opaque, -none:
+target/profiling/prl-build content/dev/maps/<name>.map -o content/dev/maps/<name>.prl --no-tui
+# Make target/cutout-shadows/{base,opaque-base,opaque,none,near,both,follow,video} first.
+# base and opaque-base: the engine built before the spike's change.
+# near: POSTRETRO_SPIKE_CUTOUT_SHADOWS=near. Everything else: both.
+target/profiling/postretro-engine --headless context/plans/drafts/shadows-through-cutouts/live/<runspec>.json
+# Save each follow-<tick> run's stdout as target/cutout-shadows/follow-<tick>.out.json.
+python tools/measure_cutout_shadows.py stills target/cutout-shadows
+python tools/measure_cutout_shadows.py flicker target/cutout-shadows/video
+```
+
+Pictures, all in `live/`: `contact-sheet.png` (every gate, light and distance), `sides.png` (near against both), and one `video-*-sheet.png` per video. The videos are not in git.

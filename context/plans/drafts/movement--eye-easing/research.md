@@ -1,6 +1,6 @@
 # movement--eye-easing — research
 
-Scratch tests ran on the shipped physics and were removed. The step and posture tables were measured at 603e7c0a, before slope-following. The slope and curb tables and the comparison of measures were taken at bba5b6d29, after it.
+Scratch tests ran on the shipped physics and were removed. The step and posture tables were measured at 603e7c0a, before slope-following. The slope and curb tables and the comparison of measures were taken at bba5b6d29, after it. Ramps that grow along the path, slants, movers and cost were measured at dd52bf030. The movement code they ran is unchanged at 56e804290.
 
 ## What a step does to the eye today
 
@@ -131,10 +131,38 @@ A step or a short face that leads into a ramp taller than a step leaves the eye 
 | upright 0.41 m step onto a 30° ramp | 0.379 | 0.143 | 0.421 | 0.186 |
 | ramp of 20°, 25° and 30° faces, 0.3 m each | 0.067 | 0.069 | 0.106 | 0.108 |
 | rolling ground, slopes to 24° | 0.051 | 0.052 | 0.079 | 0.081 |
+| 30° ramp cut across by a wall at 45°, along the wall | 0.048 | 0.084 | 0.075 | 0.124 |
+| narrow walkway crossing a 30° face at 45°, then widening | 0.048 | 0.087 | 0.075 | 0.137 |
+| the same at 35° to straight up | 0.055 | 0.101 | 0.087 | 0.159 |
+| 30° face widening from a point, crossed at 25° | 0.061 | 0.096 | 0.096 | 0.135 |
 
-Going down, only the 0.52 m ramp moved the eye further than the body, by up to 0.05 m. The trail closes no faster than it was fed, so at one climb rate the eye moves less than twice as far as the body. A 2-D model, not the engine, gives 0.124 m against 0.075 m where a wall crosses a 30° ramp at 45°, and 0.191 m against 0.106 m on a 30° ramp whose height grows along the path.
+The last four read as a step while the face above and below the body is short, then as a ramp once it is tall. The worst ratio is 1.83, on the walkways, and the greatest trail there 0.27 m. Reading every slope as a ramp brings these within 0.006 m of the body, but leaves low bevels and slanted risers jolting as they do with no ease.
 
-Not tried: moving decks, diagonal headings, the cost of the height test per tick.
+Going down, only the 0.52 m ramp moved the eye further than the body, by up to 0.05 m. The trail closes no faster than it was fed, so at one climb rate the eye moves less than twice as far as the body.
+
+### Slants and movers
+
+The third measure, walk and run, 6 starts each on ramps, stairs and level decks, with the same unshipped `step_up` probe. Ramps of 30° and 50°, 3 m tall, were crossed up and down at 0°, 30°, 60° and 80° from straight up, and level across an endless one. The ease trailed at most 0.027 m of the 0.034 m rounding at 30°, and 0.101 of 0.122 m at 50°. The eye's largest move passed the body's by at most 0.022 m, under a fifth of the rounding. Straight across, the ease stayed at zero.
+
+Six 0.41 m rises on 0.81 m treads, crossed at 30° and 60°, counted 2.46 m both ways. The eye moved at most 0.10 m in a tick against 0.40 m.
+
+On ramp decks of 30° and 50° that drift sideways while they rise or sink, the ease stayed at zero: standing, and walking and running up, down, across and at 45° between. Stepping onto and off a level deck that was still, rising, sinking or sliding counted the deck's height at that tick to within 0.01 m, and never the carry. The start face must be read at the carried pose. Rotating decks were not measured.
+
+One run straight across a sinking 30° ramp deck threw the body 0.18 m downhill and 0.10 m down in a single tick. The shipped movement code does it too. It did not show at a walk, on a still deck, or on one drifting only sideways. The cause is not known. The ease added nothing to it.
+
+### Cost
+
+Reading both faces and testing their height, against the whole movement tick, on a Windows i5-9400F. Dev build, small test maps, three quiet passes that agreed:
+
+| Ground | Measure | Share of the tick |
+|---|---|---|
+| flat | 0.3 µs | 9 to 10% |
+| 30° ramp | 0.7 to 0.8 µs | 15 to 17% |
+| upright stairs | 0.5 µs | 4% |
+| stairs with 60° risers | 2.7 to 2.8 µs | 21 to 22% |
+| rolling facets 0.25 m long | 15 µs | 107 to 110% |
+
+The height test probes up to six touching faces each way, so facets cost the most. A co-op replay pays this again for every tick it repeats. A real level was not measured.
 
 ## Climbing a step from a slope
 

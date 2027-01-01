@@ -1,8 +1,8 @@
 # movement--eye-easing
 
-Brief · resumable · Epic 11 · reads: `context/lib/movement.md` §1 §2 §4 §6, `context/lib/scripting.md` §12 (Player life states), `context/lib/networking.md` §Combat authority §Snapshot apply ordering, `context/lib/player_options.md` §5 · read at dd52bf030
+Brief · resumable · Epic 11 · reads: `context/lib/movement.md` §1 §2 §4 §6, `context/lib/scripting.md` §12 (Player life states), `context/lib/networking.md` §Combat authority §Snapshot apply ordering, `context/lib/player_options.md` §5 · read at 56e804290
 
-**Orderings.** The uphill curb row and the row for a step between two different grades need the separate `step_up` fix on `main` first: today a body walking uphill climbs only what its round bottom rolls over (`research.md`, Climbing a step from a slope). Whichever of eye easing and `E25--seamless-seam` lands second checks the swap on screen.
+**Orderings.** The uphill curb row and the row for a step between two different grades need the separate `step_up` fix on `main` first: today a body walking uphill climbs only what its round bottom rolls over (`research.md`, Climbing a step from a slope). `E25--seamless-seam` landed first, so this build checks the swap on screen.
 
 ## Problem
 
@@ -25,8 +25,8 @@ Placement: the mechanism is engine substrate, in the movement tick. The feel is 
 **Steps**
 - **Only steps feed the step ease.** A step is grounded height gained or lost that the walkable faces under the pawn's centre do not explain, over every tick the rounded capsule takes to cross the edge. A sloped face no taller than a step counts as a step (owner, 2026-12-31): slope-following already treats it as a curb. Jumps, landings, falls, mover carry, vaults and posture changes add nothing.
 - **Small errors are accepted** (owner, 2026-12-30). At a ramp's foot and crest and a ledge's lip, the ease also takes what the capsule's round bottom rolls: 0.03 m on a 30° ramp and 0.12 m on a 50° one, for the dev player. Where a step joins two slopes of different grades, part of it may pass as slope and go uneased, up to one tick's travel times the difference of the grades.
-- **Easing adds no jolt of its own** (owner, 2026-12-31). Over a gutter narrower than the body, the view moves no more sharply than the body does. The one exception is a ramp taller than a step, where the eye gives back the rounding it took at the foot.
-- **If telling steps from slopes still fails in the build, posture easing ships alone** (owner, 2026-12-31), without `cameraStepEase` or its wire fields. The step part returns to draft with the figures.
+- **Easing adds no jolt of its own, bar a short catch-up on a ramp** (owner, 2026-12-31). Over a gutter narrower than the body, the view moves no more sharply than the body does. On a ramp taller than a step, the eye rises with the body and also closes what it still trails: the rounding from the foot, or a step or short face that led onto the ramp. There its largest move in one tick stays under twice the body's.
+- **If stairs, curbs or plain ramps, met from level ground, still fail in the build, posture easing ships alone** (owner, 2026-12-31), without `cameraStepEase` or its wire fields. The step part returns to draft with the figures. A miss on any other ground goes to the owner with its figures, and the build carries on.
 - **Each player class authors its step ease** (owner, 2026-12-24): how fast the view catches up, and how softly each step starts. Omitted, the engine default applies, so stairs are smooth in every mod. Neither value overshoots, and `softness` leaves how far the view trails to the rate alone.
 
 **Both**
@@ -96,7 +96,8 @@ Each `cameraStepEase` field is optional. `rate` and `cameraEaseRate` are finite 
 - [ ] The body's size, position and hit shape on every tick of these runs match today's.
 
 #### Only steps count as steps
-- [ ] A ramp taller than a step, walked and run up, down and over its foot and crest, from starts that spread one tick's stride, straight on, at a slant, straight across and sliding along a wall: the step ease never exceeds what the capsule's round bottom explains at that angle, and the eye's largest move in one tick exceeds the same run's without the ease by no more than a third of that rounding.
+- [ ] A ramp taller than a step, walked and run up, down and over its foot and crest, from starts that spread one tick's stride, straight on, at a slant and straight across: the step ease never exceeds what the capsule's round bottom explains at that angle, and the eye's largest move in one tick exceeds the same run's without the ease by no more than a third of that rounding.
+- [ ] A 30° ramp cut across by a wall at 45°, and a narrow walkway that crosses a 30° face at 45° and widens; a 0.45 m ramp, a 0.3 m landing and a 2 m ramp, at 30° and at 45°; and a 0.52 m ramp at 30°. Each both ways at walk and run, from starts that spread one tick's stride: the eye's largest move in one tick is under twice the same run's without the ease, and the eye settles at posture height after.
 - [ ] A ledge too tall to step down, above level ground and above a slope that falls away, walked and run off from starts that spread one tick's stride: the step ease never exceeds what the round bottom rolls down over the lip, and the eye's largest move in one tick is no more than the same run's without the ease.
 - [ ] A jump, a landing, a ride on a rising and a sinking lift, a vault, a crouch and a stand-up on flat ground each leave the step ease at zero throughout.
 - [ ] Stepping onto and off a lift deck, still and moving, eases the step and not the carry. A curb on a ramp, crossed uphill and downhill, eases the curb's height only.
@@ -115,6 +116,7 @@ Each `cameraStepEase` field is optional. `rate` and `cameraEaseRate` are finite 
 - [ ] A descriptor whose eye sits at its capsule's top gets the same eased steps down as the dev player under open sky.
 - [ ] On flat ground the dev player's eye reaches exactly posture height within two seconds of any step or posture change and stays there, bit for bit. The last move onto it may be up to a millimetre, whatever the rate allows.
 - [ ] A seamless teleport, and the seam's arrival data applied to a new pawn, taken mid-step, mid-crouch and mid-stand-up show no step in the view beyond the crossing's own mapping. Where the arrival has less headroom, the eye gives way on the arrival tick and is never drawn or fired from inside solid (pin O6).
+- [ ] Mid-ease inside a seam, the check that holds the swap while a player sees past it reads the view eye in both levels: the one the tick presents in the running level, and the one the player arrives with in the next.
 - [ ] A classic teleport, a respawn and a loading-screen entry on those ticks show the arrival eye at posture height, and the spawn pose a client is told names that same eye.
 - [ ] A script reload that drops `crouch` from a crouched player, in the open and under a ceiling, still ends with the eye at standing height once there is room, and inside the body until then (pin O7).
 
@@ -137,6 +139,8 @@ Each `cameraStepEase` field is optional. `rate` and `cameraEaseRate` are finite 
 
 ### Manual
 - [ ] On slope-following's dev course, walk, run, crouch and turn on the stairs, both ways: no jolt, no float at the top, no feeling of lag. The owner settles the default `cameraStepEase` here.
+- [ ] On a 0.45 m ramp, a 0.3 m landing and a 2 m ramp, at 30° and at 45°, added to that course: walked and run up and down, the catch-up on the long ramp does not feel like a surge.
+- [ ] Cross a dev seam pair running, mid-crouch and mid-stand-up: the view does not jump at the swap.
 - [ ] Script reload between crisp and floaty `cameraStepEase` values on the same stairs: the two feel clearly different.
 - [ ] Crouch, stand, slide and slide-jump in the open and under low ceilings: the view glides and ducking still feels quick. The dev player's crouch `cameraEaseRate` now covers the whole drop, so the owner retunes it here, and the one for going down.
 - [ ] Fire at a distant wall while running stairs and while ducking: marks land on the crosshair.
@@ -149,15 +153,16 @@ Each `cameraStepEase` field is optional. `rate` and `cameraEaseRate` are finite 
 - **Settled height** follows the body's size, not the movement state: a dash out of a crouch runs in `Dash`, then `Normal`, with a crouched body.
 - **Steps.** `integrate_collision` lifts by more than the step and `snap_to_floor` takes back the excess, so only net height counts. Lift less snap alone would miss the roll over an edge.
 - **Slope's share of a tick.** Read the walkable face under the centre at both ends of the sweep, after mover carry and any resize. Slope explains the body's own rise, clamped between what each face's grade alone gives over the stride. A face no taller than a step reads as level; `is_taller_than` in `grade.rs` makes that test, adding up touching faces more than half as steep as the one read. Read only a face near enough to carry the body: ground far below a ledge explains nothing. An end with no such face takes the other end's grade; with neither, slope explains nothing (`research.md`, Telling a step from a slope).
+- **Cost of the height test.** Small in time, but as long as the movement tick itself over small facets (`research.md`, Cost). When both ends rest on one face, one test can serve both; the saving is not measured.
 - **Curve.** The first ease follows the body and the second follows the first. Scaling their rates to `rate × (1 + softness)` and `rate × (1 + softness) / softness` keeps the steady trail at climb speed over `rate`; at `softness` 0 the second copies the first. `research.md` has the figures.
-- **Readers.** View eye: `pawn_eye_position`, `attacker_eye`, `remote_projectile_aim`, `anchors.rs`, `view_feel_driver`, `host_presentation.rs`, `BodyLine::of` for a player's swing, and the eye height remote samples carry. Body eye: `perception.rs::target_aim` and the environment probe. `between_ticks/parts.rs` blends the eye for capture video. Leave none on the raw field. A remote's centre is blended between samples but its eye height is held from the earlier one; blend both.
+- **Readers.** View eye: `pawn_eye_position`, `attacker_eye`, `remote_projectile_aim`, `anchors.rs`, `view_feel_driver`, `host_presentation.rs`, `BodyLine::of` for a player's swing, and the eye height remote samples carry. `body_eye` in `local_eye.rs` builds the view eye, despite its name, from a capsule alone. A seam's arrivals and spawn poses call it directly, so they would miss the step offset. Body eye: `perception.rs::target_aim` and the environment probe. `between_ticks/parts.rs` blends the eye for capture video. Leave none on the raw field. A remote's centre is blended between samples but its eye height is held from the earlier one; blend both.
 - **Tuning** rides routes that exist: the movement descriptor and life profiles in the tuning payload, and `restamp_life_state` with its carry twin. `docs/scripting-reference.md` documents both blocks. The dev `player.ts` authors `cameraStepEase` and a slower `cameraEaseRate` for `down`. The draft `player-descriptor-composition` shows the old crouch field; rename it there too.
 - **Corrections.** `presentation_offset` moves the first-person eye, and `place_local_pawn_body` draws the player's own body by the same offset. Seed it with the eye's displacement, because a predicted step or crouch and its ease cancel there. Keep classifying a correction as ordinary or teleport by the body's displacement. The mover share that `exclude_mover_share_from_offset` takes out stays as it is.
 - **Life-state corrections.** `LifeStateEye` already eases them apart from ordinary ones, at the crouch rate. Decaying the eye's error at the live state's rate reproduces the host's curve exactly, because both are the same exponential.
 - **Headroom** costs one upward sweep, only on ticks where the eye is above the capsule's top. The eye is not a body, so its sweep passes through blocking volumes (`MovingBody::Nobody`).
-- **Reload and seams.** Some carries skip a pawn of standing size: `carry_live_posture` returns early, and `LandmarkRelative` keeps a capsule only when it is not standing. A pawn still rising is already standing size, so both would drop its ease.
+- **Reload and seams.** Some carries skip a pawn of standing size: `carry_live_posture` returns early, and `LandmarkRelative` keeps a capsule only when it is not standing. A pawn still rising is already standing size, so both would drop its ease. `carry_through_swap` names every movement field, so it will not compile until the new ones are placed: kept through a seam, dropped at a player start. It runs after the arrival is applied, so the headroom check must follow it.
 - **Strongest rival:** a drawn-only ease, with shots converging on what the crosshair hits. The host rebuilds a client's projectile from its own eye, yaw and pitch, so convergence needs its own wire data, and posture easing is already simulated.
-- **First slice:** slope's share of a tick, in the movement tick, over what `research.md` lists as not tried.
+- **No first slice to prove.** The engine has already run the slope measure on every kind of ground the rows name (`research.md`), so build at full scope.
 - `crates/physics/src/movement/mod.rs` is far past the split size, mostly tests; new tests go in their own file.
 
 ## Boundary inventory

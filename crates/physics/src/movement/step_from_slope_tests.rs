@@ -5,12 +5,13 @@ use glam::{Quat, Vec3};
 
 use postretro_foundation::{PlayerMovementComponent, PlayerMovementDescriptor};
 
+use super::MovementInput;
 use super::overlap_tests::{Geometry, step_clear};
-use super::slope_tests::{push, rest_over, runner, speed, standing, uphill};
+use super::slope_tests::{crouching, push, rest_over, runner, speed, standing, uphill};
 use crate::collision::{CollisionWorld, SKIN_DISTANCE};
 
 /// Rise over run.
-pub(super) const GRADES: [f32; 5] = [0.0, 0.02, 0.05, 0.1, 0.5];
+pub(super) const GRADES: [f32; 6] = [0.0, 0.02, 0.05, 0.1, 0.5, 1.0];
 pub(super) const CURBS: [f32; 4] = [0.05, 0.1, 0.2, 0.4];
 /// Just under the players' 0.5 m step height.
 const TALLEST_CURB: f32 = 0.49;
@@ -366,6 +367,55 @@ fn a_body_resting_against_a_riser_on_a_slope_climbs_as_high() {
             }
         }
     }
+}
+
+// Regression: a body that came down just past the riser, its centre still over a
+// steep ramp, found no floor: it rests higher over a slope than over level
+// ground, and the centre ray's reach left that out.
+#[test]
+fn a_slow_body_keeps_its_footing_while_it_steps_up_from_a_steep_ramp() {
+    let mut desc = runner();
+    crouching(&mut desc);
+    let mut faults = Vec::new();
+    let mut cases = 0;
+    for deg in [26.6_f32, 35.0, 45.0, 50.0] {
+        let grade = deg.to_radians().tan();
+        for height in [0.1, 0.2, 0.4, TALLEST_CURB] {
+            let world = step_between(grade, grade, height).build();
+            for crouch_intent in [false, true] {
+                // From rest against the riser, and a little short of it.
+                for back in [0.0_f32, 0.01, 0.023, 0.05, 0.11] {
+                    cases += 1;
+                    let label = format!(
+                        "{height} m on {deg} degrees, crouching {crouch_intent}, from {back} m"
+                    );
+                    let x = -desc.capsule.radius - SKIN_DISTANCE - back;
+                    let start = Vec3::new(x, rest_over(&desc, deg, x * grade), 0.0);
+                    let (mut component, mut position) = standing(&desc, &world, start);
+                    let input = MovementInput {
+                        crouch_intent,
+                        ..push(Vec3::X, false)
+                    };
+                    let mut airborne = Vec::new();
+                    for tick in 0..60 {
+                        position = step_clear(&mut component, &world, &input, position, &label);
+                        if !component.is_grounded() {
+                            airborne.push(tick);
+                        }
+                    }
+                    if position.x < 0.2 || !airborne.is_empty() {
+                        faults.push(format!("{label}: at {position}, airborne on {airborne:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        faults.is_empty(),
+        "{} of {cases} fail\n{}",
+        faults.len(),
+        faults.join("\n")
+    );
 }
 
 // The trim fits under the round bottom, so it is no footing to measure from. On

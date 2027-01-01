@@ -22,7 +22,7 @@ Players walk from one map into the next as if into the next room. A **seam** is 
 ### Out of scope
 
 - **Drawing a non-active level.** A straight hallway or a vista that sees into the next map needs two worlds in one frame. No plan owns that capability today. Large-map residency (`context/plans/large-map-spatial-residency.md`) is its nearest home, but that plan streams baked resources inside one logical PRL and never draws a second level. This epic forbids it by I2, so a later spec that draws a vista revises I2; U1 and U3 leave it a second resident level to draw from. Planted in the roadmap (Future › Rendering and visual polish).
-- **Revisited-map state.** Planted separately in the roadmap (Future › Gameplay systems).
+- **Revisited-map state.** Its own brief, planted in the roadmap under this epic (Revisited-map state and resets).
 - **Non-player entities crossing.** Enemies following through a seam, dropped items carried across. Players only. At the swap, a non-player entity inside the active seam vanishes with its level unless the U3 brief makes a hostile one hold the swap (Open questions), and the next map's seam shows that map's own placements; the blind check hides neither. The U3 reference pairs keep their seams free of placements that differ between copies, and the manual playtest watches for an entity pop.
 - **Co-op players straddling a seam with both levels simulated.** One level simulates at a time; the swap moves everyone.
 - **A second, seamless-only load pipeline.** One pipeline serves both orders (D1).

@@ -65,9 +65,10 @@ impl<'c, 'd> Case<'c, 'd> {
         }
     }
 
-    /// Whether no brush says that it stands, as none kept a line, and some
-    /// motion of a brush explains all as well. Where lamps stayed that it does
-    /// not take to their places, the floor moved alone.
+    /// Whether the brushes do not say that it stands, as none kept a line or
+    /// more lines went along with some motion, and that motion explains all as
+    /// well. Where lamps stayed that it does not take to their places, the
+    /// floor moved alone.
     fn is_shaken(&self) -> bool {
         // All there, and no motion that the lines tell: another tool wrote
         // the lines anew.
@@ -76,9 +77,11 @@ impl<'c, 'd> Case<'c, 'd> {
         let as_well = |(fit, motion): Found<'_>| {
             fit.walls > 0 && fit.cost() <= self.still.cost() && self.leaves_none(motion)
         };
+        let has_more = |fit: Found<'_>| as_well(fit) && fit.0.lines > self.still.lines;
         !is_rewritten
-            && self.fits.iter().any(as_well)
-            && self.still.is_shaken(self.base, self.side, &self.around)
+            && (self.fits.iter().any(has_more)
+                || self.fits.iter().any(as_well)
+                    && self.still.is_shaken(self.base, self.side, &self.around))
     }
 
     fn stands(&self) -> Moved {

@@ -420,6 +420,18 @@ fn a_room_of_which_no_brush_kept_a_line_does_not_stand() {
         "move group:g 16,0,0",
     ];
     is_doubt(&base, &ours, &[WORK]);
+    // The face that was pushed back is the one line that says it stands.
+    let base = group(&[
+        FLOOR,
+        "add light --origin 1104,16,96 light=10 _falloff_range=256 --into @g",
+        "add light --origin 1296,80,40 light=20 _falloff_range=256 --into @g",
+    ]);
+    let ours = [
+        &format!("push {floor}:-x' 16"),
+        "remove light@1104,16,96",
+        "move group:g 16,0,0",
+    ];
+    is_doubt(&base, &ours, &[WORK]);
 }
 
 #[test]

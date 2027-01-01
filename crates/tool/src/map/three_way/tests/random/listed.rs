@@ -113,6 +113,8 @@ impl Sides {
                 && its != self.base.line(name)
                 && now != its
                 && now == other.line(name)
+                // Put where the result has it too, as it was.
+                && !its.zip(now).is_some_and(|(its, now)| self.start.holds(its) && in_one(its, now))
                 // Moved with its group, and taken out by the other side.
                 && !(now.is_none() && moved_with_group(name, &self.base, side))
                 // A brush is told by its group, which a side may take away.
@@ -126,6 +128,12 @@ impl Sides {
         };
         dropped.filter(|name| !is_listed(name)).cloned().collect()
     }
+}
+
+/// Whether `line` and `other` say one container.
+fn in_one(line: &str, other: &str) -> bool {
+    let container = |line: &str| line.rsplit_once(" in ").map(|(_, held)| held.to_string());
+    container(line) == container(other)
 }
 
 /// Whether all that became of a thing in a group from `base` to `side` may be

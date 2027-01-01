@@ -86,8 +86,8 @@ const MAX_TOUCHED_FACES: u32 = 4;
 struct Riser {
     /// Horizontal distance to contact.
     distance: f32,
-    /// How much higher a body stands at the riser's foot than where it is now.
-    /// Zero for a riser met by a level sweep.
+    /// How far the ground at the riser's foot lies above the lowest point of the
+    /// body's skin. Never below zero, and zero on level ground.
     climb: f32,
 }
 
@@ -121,10 +121,15 @@ fn riser_ahead(
         let distance = hit.time_of_impact / stretch;
         let met_at = position + heading * distance;
         if hit.normal.y.abs() < cos_walkable {
-            let climb = slope.map_or(0.0, |slope| {
-                let normals = (slope, hit.normal);
-                climb_to_foot(collision, capsule, position, met_at, normals, cos_walkable)
-            });
+            // A body against the riser meets it before the slope it stands on.
+            let climb = slope
+                .or_else(|| {
+                    surface_follow::carrying_slope(collision, capsule, position, cos_walkable)
+                })
+                .map_or(0.0, |slope| {
+                    let riser = (met_at, hit.normal);
+                    climb_to_foot(collision, capsule, position, slope, riser, cos_walkable)
+                });
             return (distance < reach).then_some(Riser { distance, climb });
         }
         // Off the face, not along the sweep: a gentle slope a hair away is met
@@ -143,53 +148,51 @@ fn riser_ahead(
         }
         heading = along;
         reach = travel + SKIN_DISTANCE;
-        slope = Some(face.normal);
+        slope = Some(face);
     }
     None
 }
 
-/// How much higher a body stands at the foot of a riser than at `position`,
-/// where it lies against a `slope`. The capsule meets the `riser` at `met_at`;
-/// both are given by normal. Negative for a riser beside the body: on a slope
-/// the round bottom rests above the ground under it.
+/// How far the ground at the foot of a riser lies above the lowest point of the
+/// skin of a body at `position`, carried by `slope`. The capsule meets the riser
+/// at `met_at`, with contact normal `riser`. Never below zero: beside or below
+/// the body a riser is measured from the feet, as on level ground.
 ///
 /// The floor is looked for rather than taken from the slope, which may end in a
-/// landing before the riser. Where none is found the height is never
-/// overstated, so no riser past the step height is let in.
+/// landing before the riser. It counts no higher than the slope: a trim at the
+/// riser's foot fits under the round bottom, and the body never stands on it.
 fn climb_to_foot(
     collision: &CombinedCollisionWorld<'_>,
     capsule: CollisionCapsule,
     position: Vec3,
-    met_at: Vec3,
-    (slope, riser): (Vec3, Vec3),
+    slope: surface_follow::Face,
+    (met_at, riser): (Vec3, Vec3),
     cos_walkable: f32,
 ) -> f32 {
     let skinned = capsule.radius + SKIN_DISTANCE;
     let ground = position.y - capsule.half_height - skinned;
-    let touch = position - Vec3::Y * capsule.half_height - slope * skinned;
     let slope_y = |at: Vec3| {
-        let (x, z) = (at.x - touch.x, at.z - touch.z);
-        touch.y - (slope.x * x + slope.z * z) / slope.y
+        let (x, z) = (at.x - slope.point.x, at.z - slope.point.z);
+        slope.point.y - (slope.normal.x * x + slope.normal.z * z) / slope.normal.y
     };
     let flat = Vec3::new(riser.x, 0.0, riser.z);
     let outward = flat.normalize_or_zero();
     let mut foot = met_at - flat * skinned + outward * EDGE_TOP_INSET;
     for _ in 0..2 {
-        let lowest = slope_y(foot).min(ground);
-        let reach = foot.y - lowest + SKIN_DISTANCE;
+        let reach = foot.y - ground + SKIN_DISTANCE;
         let Some(hit) = collision.cast_ray(foot, Vec3::NEG_Y, reach) else {
             break;
         };
         let found = foot.y - hit.time_of_impact;
         if hit.normal.y >= cos_walkable {
-            return found - ground;
+            return (found.min(slope_y(foot)) - ground).max(0.0);
         }
         // A leaning riser's own face, which reaches the slope further out.
         let steepness = Vec3::new(hit.normal.x, 0.0, hit.normal.z).length();
         let above = (found - slope_y(foot)).max(0.0);
         foot += outward * (above * hit.normal.y.max(0.0) / steepness + EDGE_TOP_INSET);
     }
-    (slope_y(foot) - ground).min(0.0)
+    0.0
 }
 
 /// Returns the lifted position when a step-up is warranted: a wall-like surface
@@ -242,9 +245,6 @@ pub fn step_up(
     // tangent; deeper in the band its coplanar seams tilt the contact normal
     // and refuse the forward probe.
     let lift = step_height + params.lift_margin + riser.climb;
-    if lift <= 0.0 {
-        return None;
-    }
     let rise = cast(position, Vec3::Y, lift).map_or(lift, |h| h.time_of_impact.clamp(0.0, lift));
     let lifted = position + Vec3::Y * rise;
 

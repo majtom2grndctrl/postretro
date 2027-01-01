@@ -7,7 +7,7 @@ use postretro_foundation::{PlayerMovementComponent, PlayerMovementDescriptor};
 
 use super::overlap_tests::{Geometry, step_clear};
 use super::slope_tests::{push, rest_over, runner, speed, standing, uphill};
-use crate::collision::CollisionWorld;
+use crate::collision::{CollisionWorld, SKIN_DISTANCE};
 
 /// Rise over run.
 pub(super) const GRADES: [f32; 5] = [0.0, 0.02, 0.05, 0.1, 0.5];
@@ -209,21 +209,27 @@ fn a_curb_at_the_end_of_a_curved_ramp_costs_no_speed() {
     }
 }
 
-/// Whether a walk or a run uphill gets past the origin.
-fn gets_past(
+/// Walk and run uphill at the origin on each slant; every one gets past it, or
+/// none does.
+fn assert_gets_past(
     desc: &PlayerMovementDescriptor,
     world: &CollisionWorld,
     before: f32,
+    climbed: bool,
     label: &str,
-) -> bool {
-    SLANTS_DEG.into_iter().any(|slant| {
-        [false, true].into_iter().any(|running| {
+) {
+    for slant in SLANTS_DEG {
+        for running in [false, true] {
             let heading = (uphill(slant), 2.0);
-            cross(desc, world, before, heading, running, label).end.x > 0.2
-        })
-    })
+            let end = cross(desc, world, before, heading, running, label).end;
+            assert_eq!(
+                end.x > 0.2,
+                climbed,
+                "{label}, {slant} degrees off, running {running}: at {end}"
+            );
+        }
+    }
 }
-
 // A slope makes no step taller: the height counts from the riser's foot.
 #[test]
 fn step_height_is_the_tallest_riser_climbed_from_any_slope() {
@@ -232,7 +238,7 @@ fn step_height_is_the_tallest_riser_climbed_from_any_slope() {
         for (height, climbed) in [(0.5, true), (0.55, false), (4.0, false)] {
             let label = format!("{height} m on grade {grade}");
             let world = step_between(grade, grade, height).build();
-            assert_eq!(gets_past(&desc, &world, grade, &label), climbed, "{label}");
+            assert_gets_past(&desc, &world, grade, climbed, &label);
         }
     }
 }
@@ -268,10 +274,9 @@ fn a_riser_just_past_a_crest_is_measured_from_the_floor_before_it() {
     }
 }
 
-// Regression: across a slope the round bottom rests above the ground beside it,
-// so a block there was measured short and one past the step height was climbed.
+// Across a slope the round bottom rests above the ground beside it.
 #[test]
-fn a_block_beside_the_path_is_measured_from_the_slope_at_its_foot() {
+fn a_block_beside_the_path_on_a_slope_is_no_easier_to_climb() {
     let desc = runner();
     for grade in [0.1_f32, 0.5, 1.0] {
         // A body rests this much higher over a top tilted across its path, which
@@ -333,7 +338,52 @@ fn a_leaning_riser_on_a_slope_is_measured_from_its_foot() {
                     .slope((0.0, depth), (0.0, height))
                     .slope((depth, 40.0), (height, height + (40.0 - depth) * grade))
                     .build();
-                assert_eq!(gets_past(&desc, &world, grade, &label), climbed, "{label}");
+                assert_gets_past(&desc, &world, grade, climbed, &label);
+            }
+        }
+    }
+}
+
+// There the capsule meets the riser before the slope it stands on.
+#[test]
+fn a_body_resting_against_a_riser_on_a_slope_climbs_as_high() {
+    let desc = runner();
+    for grade in GRADES {
+        for (height, climbed) in [(0.2, true), (0.5, true), (0.55, false)] {
+            let world = step_between(grade, grade, height).build();
+            for slant in SLANTS_DEG {
+                for running in [false, true] {
+                    let label = format!(
+                        "{height} m on grade {grade}, {slant} degrees off, running {running}"
+                    );
+                    let x = -desc.capsule.radius - SKIN_DISTANCE;
+                    let start = Vec3::new(x, rest_over(&desc, degrees(grade), x * grade), 0.0);
+                    let dir = uphill(slant);
+                    let end = cross_from(&desc, &world, start, dir, running, &label).end;
+                    assert_eq!(end.x > 0.2, climbed, "{label}: at {end}");
+                }
+            }
+        }
+    }
+}
+
+// The trim fits under the round bottom, so it is no footing to measure from. On
+// a steeper ramp the body touches it, and climbs it as a step of its own.
+#[test]
+fn a_trim_at_the_foot_of_a_riser_makes_it_no_shorter() {
+    let desc = runner();
+    for grade in GRADES.into_iter().filter(|grade| *grade <= 0.1) {
+        for (depth, trim) in [(0.02_f32, 0.05), (0.02, 0.09), (0.04, 0.06)] {
+            for (height, climbed) in [(0.45, true), (0.56, false), (0.6, false)] {
+                let label = format!("{height} m behind a {trim} m trim on grade {grade}");
+                let world = Geometry::default()
+                    .slope((-40.0, 0.0), (-40.0 * grade, 0.0))
+                    .wall_x(-depth, (-1.0, trim), Vec3::NEG_X)
+                    .floor((-depth, 0.0), trim)
+                    .wall_x(0.0, (trim, height), Vec3::NEG_X)
+                    .slope((0.0, 40.0), (height, height + 40.0 * grade))
+                    .build();
+                assert_gets_past(&desc, &world, grade, climbed, &label);
             }
         }
     }
@@ -350,7 +400,7 @@ fn a_step_on_a_slope_needs_headroom() {
             let world = step_between(grade, 0.0, height)
                 .ceiling((0.0, 40.0), height + room)
                 .build();
-            assert_eq!(gets_past(&desc, &world, grade, &label), climbed, "{label}");
+            assert_gets_past(&desc, &world, grade, climbed, &label);
         }
     }
 }

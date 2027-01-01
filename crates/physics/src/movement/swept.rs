@@ -159,8 +159,9 @@ fn riser_ahead(
 /// the body a riser is measured from the feet, as on level ground.
 ///
 /// The floor is looked for rather than taken from the slope, which may end in a
-/// landing before the riser. It counts no higher than the slope: a trim at the
-/// riser's foot fits under the round bottom, and the body never stands on it.
+/// landing before the riser. It counts no higher than the slope: a trim standing
+/// above that fits under the round bottom, and the body never stands on it. A
+/// trim on a landing below the slope's line still counts.
 fn climb_to_foot(
     collision: &CombinedCollisionWorld<'_>,
     capsule: CollisionCapsule,

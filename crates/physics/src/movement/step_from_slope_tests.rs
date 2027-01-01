@@ -230,6 +230,7 @@ fn assert_gets_past(
         }
     }
 }
+
 // A slope makes no step taller: the height counts from the riser's foot.
 #[test]
 fn step_height_is_the_tallest_riser_climbed_from_any_slope() {

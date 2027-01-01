@@ -6,6 +6,7 @@
 use super::extract_tests::{NEW, PILLAR, PLAIN, hall_with_lamp, named, pillar, then_change};
 use super::place_tests::{LAMP, MAP, done, hall, lamp, links, refused, value};
 use super::values_tests::commands;
+use crate::map::index::descriptor::shell_word;
 use crate::map::prefab::test_mod::Mod;
 use crate::map::test_maps::entity;
 
@@ -252,7 +253,8 @@ fn a_link_with_a_scaled_copy_is_not_saved() {
     hall.write(MAP, &scaled);
     let copies = named(&hall, MAP, "prefab:lamp");
     let prefab = hall.read(LAMP);
-    let unlink = format!("`unlink {} '{}'`", hall.path(MAP).display(), copies[1]);
+    let file = hall.path(MAP).display().to_string();
+    let unlink = format!("`unlink {} '{}'`", shell_word(&file), copies[1]);
     for copy in &copies {
         let says = ["scaled or sheared", &unlink];
         refused(&hall, "extract", &[MAP, copy, "--overwrite"], 1, &says);

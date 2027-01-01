@@ -10,7 +10,7 @@ use super::contents::{self, Goes, Ids, Kept, empty, give};
 use crate::map::document::{Document, Entity, NodeId};
 use crate::map::edit::{Finished, Transaction};
 use crate::map::fgd::Definitions;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::prefab::{Contents, LABEL, Pairs, Side};
 use crate::map::protected::{self, PROTECTED};
 use crate::map::query::diff::textures::TextureSizes;

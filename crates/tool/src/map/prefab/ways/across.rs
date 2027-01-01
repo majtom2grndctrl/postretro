@@ -14,7 +14,7 @@ use super::given::Given;
 use super::stood::Stood;
 use crate::map::document::Document;
 use crate::map::index::descriptor::shell_word;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::prefab::content::{Content, stands_square};
 use crate::map::prefab::holders::Holders;
 use crate::map::prefab::name::plain;

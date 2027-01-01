@@ -14,7 +14,7 @@ use super::{Given, Prefab, Run};
 use crate::map::document::NodeId;
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
-use crate::map::merge::linked::{Motion, parse_placement};
+use crate::map::merge_brushes::linked::{Motion, parse_placement};
 use crate::map::prefab::{
     Changed, Cut, LABEL, Library, Mend, Reason, State, Value, instance_links_with, mends,
 };

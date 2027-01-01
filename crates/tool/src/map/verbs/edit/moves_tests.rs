@@ -15,7 +15,7 @@ use super::tests::{Bench, Fixed, json};
 use crate::map::editor::Detection;
 use crate::map::fgd::Definitions;
 use crate::map::index::Index;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::output::Output;
 use crate::map::test_maps::{cuboid, entity, map, parse, plain, worldspawn};
 use crate::map::view::{ObjectId, Owner};

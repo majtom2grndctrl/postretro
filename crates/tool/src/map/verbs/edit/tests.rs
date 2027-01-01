@@ -126,7 +126,7 @@ impl Bench {
             detector: &detector,
             prl_build: None,
         };
-        crate::map::merge::execute_with(args, &seams)
+        crate::map::merge_brushes::execute_with(args, &seams)
     }
 
     #[allow(dead_code)]

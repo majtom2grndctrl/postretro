@@ -8,7 +8,7 @@ use glam::DVec3;
 use super::super::tests::Bench;
 use crate::map::document::Brush;
 use crate::map::edit::uv::{Alignment, parallel::set_rotation};
-use crate::map::merge::merge;
+use crate::map::merge_brushes::merge;
 use crate::map::test_maps::{cuboid, map, parse, worldspawn};
 
 const BOX: &str = "brush[0,0,0..64,64,64]";

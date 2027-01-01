@@ -26,7 +26,7 @@ pub(crate) use parallel::WrapStyle;
 use glam::DVec3;
 
 use crate::map::document::{Face, Surface, SurfaceField};
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::query::diff::textures::Size;
 use crate::map::vm::{self, Mat4, Scalar};
 

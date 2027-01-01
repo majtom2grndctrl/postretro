@@ -14,7 +14,7 @@ use super::refused::LABEL;
 use crate::map::document::{Brush, Entity};
 use crate::map::edit::facing::is_facing_key;
 use crate::map::edit::lock::shape_of;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::view::{Container, ObjectId, Owner, View};
 
 /// How far apart two objects may be and still stand in one place, where

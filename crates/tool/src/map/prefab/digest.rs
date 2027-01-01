@@ -19,7 +19,7 @@ use super::same::holds_slid;
 use crate::map::document::{Brush, Face, SurfaceField};
 use crate::map::edit::facing::carried_origin;
 use crate::map::geometry::Plane;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 
 /// The letter of the one method there is.
 const METHOD: char = 'a';

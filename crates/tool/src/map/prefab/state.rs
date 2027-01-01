@@ -22,7 +22,7 @@ use crate::map::dialect::Dialect;
 use crate::map::document::Document;
 use crate::map::fgd::Definitions;
 use crate::map::index::Index;
-use crate::map::merge::linked::{Motion, is_square};
+use crate::map::merge_brushes::linked::{Motion, is_square};
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::view::{Bounds, View};
 

@@ -4,7 +4,7 @@
 
 use super::{Map, Opening, Session, entity_node};
 use crate::map::index::Index;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::{ObjectId, Owner};

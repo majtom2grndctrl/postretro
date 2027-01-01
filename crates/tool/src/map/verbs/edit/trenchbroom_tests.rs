@@ -21,7 +21,7 @@ use super::tests::{Bench, changed_lines, json};
 use crate::map::document::{Document, Face, Surface, SurfaceField};
 use crate::map::edit::transform::centres;
 use crate::map::edit::uv;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::test_maps::parse;
 use crate::map::vm;
 

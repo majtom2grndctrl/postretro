@@ -11,7 +11,7 @@ use super::rigid::Part;
 use crate::map::document::{Brush, NodeId};
 use crate::map::edit::transform::{centres, moved_points};
 use crate::map::edit::uv;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::query::diff::textures::TextureSizes;
 
 /// One face of a moved brush and its copy in another linked instance.

@@ -9,7 +9,7 @@ use super::{Post, Transaction};
 use super::{facing, transform, uv};
 use crate::map::document::{Brush, Entity, Face, NodeId, SurfaceField};
 use crate::map::fgd::Definitions;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::query::diff::textures::Size;
 use crate::map::style;
 use crate::map::vm;

@@ -27,7 +27,7 @@ mod index;
 mod lost_write;
 #[cfg(test)]
 mod lost_write_tests;
-pub(crate) mod merge;
+pub(crate) mod merge_brushes;
 mod meta;
 mod nesting;
 #[cfg(test)]
@@ -286,7 +286,7 @@ fn execute(args: Vec<OsString>) -> Output {
     let verb = args.next();
     let usage = |message: String| Output::failure(None, &Failure::Usage(message), false);
     match verb.as_ref().and_then(|verb| verb.to_str()) {
-        Some("merge-brushes") => merge::execute(args.collect()),
+        Some("merge-brushes") => merge_brushes::execute(args.collect()),
         Some(verb) if verbs::VERBS.contains(&verb) || verbs::edit::EDIT_VERBS.contains(&verb) => {
             let verb = verb.to_string();
             verbs::execute(&verb, args.collect())

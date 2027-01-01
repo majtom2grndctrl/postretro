@@ -12,7 +12,7 @@ use super::content::{Content, Placed, Reads};
 use crate::map::document::NodeId;
 use crate::map::edit::facing::carried_origin;
 use crate::map::edit::facing::{self, Facing, means_nothing, of_angles, squared};
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 
 /// How far apart two facings may lie, in degrees, in an instance tilted off
 /// the quarter turns. Each turn there rounds the last one's rounding: eight

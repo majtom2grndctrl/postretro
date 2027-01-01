@@ -17,7 +17,7 @@ use crate::map::edit::Transaction;
 use crate::map::edit::lock::{Hit, shape_of};
 use crate::map::edit::ops::parse_vector;
 use crate::map::geometry::MAX_COORDINATE;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::prefab::{Contents, Keeps, LABEL};
 use crate::map::protected;
 use crate::map::view::View;

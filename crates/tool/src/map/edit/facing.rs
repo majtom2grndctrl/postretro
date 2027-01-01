@@ -16,7 +16,7 @@ use glam::{DMat3, DVec3};
 
 use crate::map::edit::decimal::Decimal;
 use crate::map::fgd::{Class, ClassKind, ClassUse, KeyType};
-use crate::map::merge::linked::{Motion, is_square};
+use crate::map::merge_brushes::linked::{Motion, is_square};
 use crate::map::vm;
 
 const ANGLE: &str = "angle";

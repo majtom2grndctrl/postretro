@@ -26,7 +26,7 @@ use crate::map::fgd::Definitions;
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
 use crate::map::index::number;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::view::{ObjectId, View};
 pub(crate) use across::Across;
 pub(crate) use adopt::{Adopt, apart, instance_around, placed};

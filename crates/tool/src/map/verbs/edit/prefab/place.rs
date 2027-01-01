@@ -23,7 +23,7 @@ use crate::map::exact::ExactMotion;
 use crate::map::fgd::{Definitions, ValueCheck, check_value};
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
-use crate::map::merge::linked::{Motion, parse_placement};
+use crate::map::merge_brushes::linked::{Motion, parse_placement};
 use crate::map::prefab::{
     Adopt, Edit, Holders, InstanceLink, InstanceName, Keeps, Library, Parameter, Reason, Source,
     State, Unusable, instance_links_with, is_allowed, listed, parameters, prefab_of_file,

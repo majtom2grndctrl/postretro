@@ -15,7 +15,7 @@ use crate::map::document::{Document, Entity};
 use crate::map::fgd::Definitions;
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
-use crate::map::merge::linked::{Motion, parse_placement};
+use crate::map::merge_brushes::linked::{Motion, parse_placement};
 use crate::map::prefab::content::{Misplaced, protected_keys, stands_square};
 use crate::map::prefab::holders::Holders;
 use crate::map::prefab::library::{Library, prefab_of_file, shown};

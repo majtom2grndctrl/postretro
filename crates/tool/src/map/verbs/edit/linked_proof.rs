@@ -13,7 +13,7 @@ use crate::map::document::{Document, Entity};
 use crate::map::edit::facing::{self, carried_origin};
 use crate::map::edit::ops::parse_vector;
 use crate::map::fgd::{ClassUse, Definitions};
-use crate::map::merge::linked::{
+use crate::map::merge_brushes::linked::{
     Motion, is_scaled_copy, match_instances_where, placed_out_of_shape,
 };
 use crate::map::protected;

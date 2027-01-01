@@ -20,7 +20,7 @@ use super::twins::{Twin, cuts, ties, twins};
 use crate::map::dialect::Dialect;
 use crate::map::document::{Document, NodeId};
 use crate::map::index::descriptor::shell_word;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::output::Output;
 use crate::map::prefab::{
     Adopt, Here, Holders, InstanceLink, Keeps, Library, Pairs, Reason, Source, State,

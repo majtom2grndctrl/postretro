@@ -6,7 +6,7 @@
 use glam::{DMat3, DVec3};
 
 use super::contents::Contents;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::view::{Bounds, ObjectId};
 
 /// How far apart two boxes may be and still be one.

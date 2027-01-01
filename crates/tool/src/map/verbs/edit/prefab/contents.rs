@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use crate::map::document::{Brush, Entity, NodeId};
 use crate::map::edit::Transaction;
 use crate::map::fgd::Definitions;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::prefab::{Contents, Pairs, Reads, same_brush, same_entity};
 use crate::map::protected::PROTECTED;
 use crate::map::query::diff::textures::TextureSizes;

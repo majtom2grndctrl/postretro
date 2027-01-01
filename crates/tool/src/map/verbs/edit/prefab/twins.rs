@@ -8,7 +8,7 @@ use std::collections::{BTreeSet, HashMap};
 use glam::DVec3;
 
 use super::super::{Links, Session};
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::prefab::Contents;
 use crate::map::view::{ObjectId, View};
 

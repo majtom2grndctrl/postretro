@@ -18,7 +18,7 @@ use crate::map::edit::lock::{Hit, shape_of};
 use crate::map::edit::ops::parse_vector;
 use crate::map::edit::uv;
 use crate::map::index::Index;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::view::{ObjectId, Owner};
 

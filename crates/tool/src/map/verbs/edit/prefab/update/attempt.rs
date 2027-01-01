@@ -16,7 +16,7 @@ use super::super::rebuild::{Rebuild, rebuild};
 use super::told::{self, Told};
 use super::units::{Act, Unit};
 use crate::map::document::NodeId;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::prefab::{Keeps, Pairs, Source, placed};
 use crate::map::verbs::args::Args;
 use crate::map::view::containers::TB_NAME_KEY;

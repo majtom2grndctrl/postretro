@@ -21,7 +21,7 @@ use crate::map::document::{Brush, Entity, Face, SurfaceField};
 use crate::map::edit::facing::carried_origin;
 use crate::map::edit::transform::centres;
 use crate::map::edit::uv;
-use crate::map::merge::linked::{BrushFaces, Motion, is_square};
+use crate::map::merge_brushes::linked::{BrushFaces, Motion, is_square};
 use crate::map::query::diff::textures::{NOT_FOUND, Size, Wraps};
 use crate::map::view::reading::parse_origin;
 

@@ -9,7 +9,7 @@ use super::super::Session;
 use super::contents::{Ids, empty};
 use super::instance::{self, Stand};
 use crate::map::document::NodeId;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::prefab::{Contents, Keeps, Pairs};
 use crate::map::view::{ObjectId, View};
 

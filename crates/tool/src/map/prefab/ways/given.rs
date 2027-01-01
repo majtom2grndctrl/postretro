@@ -10,7 +10,7 @@ use crate::map::document::Entity;
 use crate::map::edit::facing::{carried_origin, turned};
 use crate::map::index::descriptor::shell_word;
 use crate::map::index::number;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::prefab::content::protected_keys;
 use crate::map::prefab::refused::LABEL;
 use crate::map::prefab::unprotected::is_plain;

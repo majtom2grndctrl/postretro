@@ -1168,7 +1168,7 @@ fn linked_move_carries_the_moved_face_into_each_copy() {
     use crate::map::document::Face;
     use crate::map::edit::{transform, uv};
     use crate::map::geometry::Plane;
-    use crate::map::merge::linked::Motion;
+    use crate::map::merge_brushes::linked::Motion;
     use crate::map::query::diff::textures::TextureSizes;
 
     let bench = Bench::new(&rooms([&[]; 3]));

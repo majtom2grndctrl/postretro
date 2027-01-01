@@ -19,7 +19,7 @@ use glam::DVec3;
 use super::uv::{self, parallel};
 use crate::map::document::{Brush, Face, Surface};
 use crate::map::geometry::{Hull, Plane};
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::query::diff::textures::Size;
 use crate::map::vm;
 

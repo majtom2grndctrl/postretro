@@ -11,7 +11,7 @@ use super::super::update_ways_tests::{PLACEMENT, scaled, stated};
 use super::inside::ORIGIN;
 use super::*;
 use crate::map::dialect::Dialect;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::prefab::test_mod::saved_at;
 use crate::map::prefab::{Edit, State, Unusable, version_of};
 use glam::DVec3;

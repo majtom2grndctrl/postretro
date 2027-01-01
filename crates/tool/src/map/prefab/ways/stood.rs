@@ -5,7 +5,7 @@
 use glam::{DMat3, DVec3};
 
 use crate::map::index::number;
-use crate::map::merge::linked::{Motion, is_square, parse_placement};
+use crate::map::merge_brushes::linked::{Motion, is_square, parse_placement};
 use crate::map::prefab::places::quarters;
 use crate::map::view::View;
 

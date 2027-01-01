@@ -569,7 +569,37 @@ A **level seam** joins two maps: a player walks out of one into the other at the
   - *The level's own things end:* its UI trees, its overlays and particles, a health change an impact policy delayed on a player (DeferredEffect), and every parked `wait`, the mod's included. The waits get one warning. A level whose trees differ from the last level's warns once.
   - The save a crossing makes reads the player on the swap frame and is written on the next one (`scripting.md` §5).
 - **Sky controls at a seam.** Controls that both levels' skies use carry their value, a change under way, and calls already queued, which land ahead of the next level's own (`resource_management.md` §4.9). A swap carries them on its own frame, before it draws. A fallback carries them too, and restarts the script clock, so a play's start time moves with it. A classic seam and a plain level change carry nothing. No peer draws the moved play as a new one, or on another of a streak's maps. A peer does not draw a play already under way in the first record it hears, and a client starts its controls fresh behind its own loading screen, so its next record there is a first one.
-- **Not supported:** non-player crossings, revisited-map state (crossing back loads the map fresh), and cross-map build checks.
+- **Not supported:** non-player crossings, revisited-map state until §7f is built (crossing back loads the map fresh), and cross-map build checks.
+
+---
+
+## 7f. Map Memory and Resets
+
+*Decided, not yet built.* Until it lands, every load is fresh, and the rest of this library says so. How scripts start, resume and listen: `scripting.md` §12. Continue and slots: `scripting.md` §5.
+
+**Memory.** The engine remembers every map for the run (owner). A map's **record** is what it remembers. The host's record is the map's state for everyone.
+
+- **Written and read.** Leaving a map writes its record, as every run save does. Every way back reads it, Continue included.
+- **Forgotten.** `restartLevel` forgets its own map. A new run, a level started from the frontend and a boot straight into a level forget them all. A map the catalog marks `remember: false` has no record, and nor does a frontend backdrop.
+- **What it holds.** End states, and motion the map itself had under way: enemies, bodies, doors, triggers, lights, kill counts, parked waits. Nothing of a moment: shots, sounds, particles, whom an enemy hunted.
+- **No time passes in a map nobody is in** (owner). What was under way goes on with the time it had left.
+- **Restoring is not an event.** No reward, sound, entry event or kill count repeats.
+- **Nothing is left out in silence.** Every component kind and every level-scoped store says whether the record keeps it. One that does not say fails a check.
+- **Placed things match by kind, name and authored position,** never by compiled index, since deleting one placement renumbers the rest. One with no match starts fresh.
+- **A seam arrived through keeps its blind.** On a seamless swap its doors stand at their start, then move to where they were left. A door left open would otherwise hold the swap for good. Its triggers start over for anyone who arrives in it, since a used-up one could shut them in.
+
+**Resets.** A reset throws away the record, or part of it, so the map goes back to how its author built it. It never goes back to an earlier save.
+
+- **An event says when, a query says which, a verb resets** (owner). `resetEntities({ maps, match })` takes queries by `kind`, `tag` or both. Nothing placed carries a flag about resets. Queries select and never exclude, so a thing whose tag was forgotten stays as players left it.
+- **`resetMaps({ maps })` starts whole maps over,** with their listeners, waits and `onStart`. Of the map's own listeners, only one that fired the reset keeps what it saw. Otherwise a fact that stays true would reset the map for ever.
+- **In place.** The running map resets with no loading screen. Every run under way of the reaction that fired it goes to its end, so a cover it raised comes down.
+- **What follows from a match.** A spawner takes away what it made. Any trigger of a pool brings back the whole pool, which rolls again. A kill count forgets the enemies that came back.
+- **Delays go with what started them.** A reset drops every wait that an event of a reset thing started. A delay that must outlast the thing goes through a slot.
+- **Untouched:** slots, players, gear, and whatever the run itself holds. Only a new run clears the last: a `persist: "run"` slot, a weapon with `keep: "run"`, a take with `keep_taken`, and what a mod-level listener saw.
+- **Seen by nobody.** A reset from `onStart` or `onResume` is done before the first tick and the first drawn frame. A seamless swap draws sooner, so there it is done before any door of that seam moves.
+- **Host only,** as `restartLevel` is.
+
+**Type tags.** An entity type may declare `tags`. Everything of that type carries them, placed or spawned, and every tag query sees them.
 
 ---
 
@@ -604,6 +634,6 @@ Particles are anonymous presentation in a pool outside the registry. A particle 
 - Entity inheritance hierarchies
 - Per-entity script lifecycle callbacks (entity types don't have script attachment points; scripts manipulate entities through registered primitives)
 - Client-authoritative entity state; deterministic-lockstep replication. Server-authoritative replication owns gameplay entities on the server; clients receive replicated component state.
-- Entity serialization (save/load)
+- Entity serialization (save/load), beyond the chosen facts a map's record will keep (§7f)
 - Spatial partitioning for entity-entity queries (octree, grid), except combat-slot clearance's exact per-batch proximity query
 - Physics engine integration (rigid body, joints, constraints)

@@ -724,3 +724,24 @@ fn an_instance_placed_on_a_quarter_turn_keeps_a_facings_fraction_through_an_upda
     assert_eq!(hall.alike(MAP), ["current"; 3]);
     assert_eq!(facings(310), turned);
 }
+
+/// An instance whose facing TrenchBroom rounded still updates, and takes the
+/// fraction back.
+#[test]
+fn an_update_gives_a_rounded_facing_its_fraction_back() {
+    let hall = hall("valve");
+    let class = "\"classname\" \"light\"\n";
+    let spot = "\"classname\" \"light_spot\"\n\"angles\" \"0 87.3 0\"\n";
+    let aimed = lamp().replace(class, spot);
+    hall.write(LAMP, &aimed);
+    place(&hall, &["lamp", "--at", "64,0,0", "--rotate", "90"]);
+    let map = hall.read(MAP);
+    assert!(map.contains("0 177.3 0"), "{map}");
+    hall.write(MAP, &map.replace("0 177.3 0", "0 177 0"));
+    assert_eq!(hall.alike(MAP), ["current"]);
+    hall.write(LAMP, &aimed.replace("\"256\"", "\"512\""));
+    assert_eq!(hall.alike(MAP), ["outdated"]);
+    update(&hall, &["lamp", "maps/"]);
+    assert_eq!(hall.alike(MAP), ["current"]);
+    assert_eq!(value(&hall, MAP, "light_spot", "angles"), ["0 177.3 0"]);
+}

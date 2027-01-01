@@ -6,12 +6,12 @@
 //!
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
-use glam::DMat3;
+use glam::{DMat3, DVec3};
 
-use super::content::{Placed, Reads};
-use crate::map::edit::facing::{self, FACING_KEYS, Facing, of_angles, squared};
-use crate::map::fgd::{Class, ClassUse};
-use crate::map::merge::linked::{Motion, is_square};
+use super::content::{Content, Placed, Reads};
+use crate::map::edit::facing::carried_origin;
+use crate::map::edit::facing::{self, Facing, means_nothing, of_angles, squared};
+use crate::map::merge::linked::Motion;
 
 /// How far apart two facings may lie, in degrees, in an instance tilted off
 /// the quarter turns. Each turn there rounds the last one's rounding: eight
@@ -73,22 +73,17 @@ pub(super) fn alike(
     let Some(stands) = turning(copy, reads).filter(|stands| stands.key == key) else {
         return false;
     };
-    if turns_onto(&stood, &stands, frame) {
-        return true;
-    }
-    if is_square(&frame.rotation) {
-        return false;
-    }
-    undeclared(&original.class(reads), key)
-        || !upright(frame) && apart(stands.rotation, frame.rotation * stood.rotation) <= ROUNDED
+    let added = original.entity.property(key).is_none() || squared(&frame.rotation).is_none();
+    added && means_nothing(&original.class(reads), key) || reads_as(&stood, &stands, frame)
 }
 
-/// Whether `key` is an `angle` that means nothing to `class`: a turn gives
-/// one to every point entity whose class declares no facing key. Beside a
-/// declared `angles` it is the legacy key, which the compiler reads.
-fn undeclared(class: &ClassUse<'_>, key: &str) -> bool {
-    let faces = |class: &Class| FACING_KEYS.iter().any(|key| class.key(key).is_some());
-    key == "angle" && class.found.is_some_and(|class| !faces(class))
+/// Whether `stands`, in an instance standing in `frame`, is `stood` of the
+/// prefab, as it is or as turns round it.
+fn reads_as(stood: &Facing, stands: &Facing, frame: &Motion) -> bool {
+    turns_onto(stood, stands, frame)
+        || squared(&frame.rotation).is_none()
+            && !upright(frame)
+            && apart(stands.rotation, frame.rotation * stood.rotation) <= ROUNDED
 }
 
 /// Whether `frame` turns about the vertical alone, mirrored or not. Such a
@@ -147,18 +142,20 @@ fn same_way(a: &DMat3, b: &DMat3) -> bool {
 
 /// The angle, in degrees, between two orientations as they send +x and +z.
 fn apart(a: DMat3, b: DMat3) -> f64 {
-    let between = |a: glam::DVec3, b: glam::DVec3| a.angle_between(b).to_degrees();
+    let between = |a: DVec3, b: DVec3| a.angle_between(b).to_degrees();
     between(a.x_axis, b.x_axis).max(between(a.z_axis, b.z_axis))
 }
 
 /// Which angles between whole degrees an instance's facings are taken to have
-/// had in the prefab, where a turn may have rounded them. Tried in turn: the
-/// first two give each facing one way to read, so a prefab may hold any
+/// had in the prefab, where a turn may have rounded them. Tried in turn: all
+/// but the last give each facing one way to read, so a prefab may hold any
 /// number of lamps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Halves {
     /// None: each angle was whole.
     None,
+    /// Those the prefab holds now, where they may read as the instance's.
+    Present,
     /// The sixteenths of a turn authors aim by: 23 degrees was 22.5.
     Sixteenths,
     /// Any, and each both ways.
@@ -179,7 +176,7 @@ impl Halves {
             near.insert(0, angle);
         }
         match self {
-            Self::None => {}
+            Self::None | Self::Present => {}
             Self::Sixteenths if (sixteenth - angle).abs() <= 0.5 + NOISE => near = vec![sixteenth],
             Self::Sixteenths => {}
             // An angle along an axis was meant to be.
@@ -194,6 +191,91 @@ impl Halves {
 /// hold the key to face so.
 pub(super) type Said = Option<(&'static str, DMat3)>;
 
+/// A facing the prefab holds now.
+struct Aim {
+    class: String,
+    /// Where the entity stands; `None` for a brush entity.
+    origin: Option<DVec3>,
+    facing: Facing,
+    said: Said,
+}
+
+/// The facings a prefab holds now. One that a turn rounds to what an instance
+/// holds is taken for the one the instance was made with.
+#[derive(Default)]
+pub(crate) struct Aims(Vec<Aim>);
+
+/// How near two places are one, in units.
+const NEAR: f64 = 0.05;
+
+impl Aims {
+    pub(crate) fn of(prefab: &Content<'_>, reads: &Reads<'_>) -> Self {
+        let mut aims = Vec::new();
+        let mut groups = vec![&prefab.held];
+        while let Some(held) = groups.pop() {
+            groups.extend(&held.groups);
+            aims.extend(held.entities.iter().filter_map(|placed| {
+                let facing = turning(placed, reads)?;
+                Some(Aim {
+                    class: placed.entity.classname().to_string(),
+                    origin: placed.origin,
+                    said: said(placed, &facing, facing.rotation, reads),
+                    facing,
+                })
+            }));
+        }
+        Self(aims)
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// What those say that `placed`, which faces as `stands` in an instance
+    /// standing in `frame`, may have been: the one that stands where it does,
+    /// or else each of its class.
+    fn of_placed(
+        &self,
+        placed: &Placed<'_>,
+        stands: &Facing,
+        frame: &Motion,
+        reads: &Reads<'_>,
+    ) -> Vec<Said> {
+        let class = placed.class(reads);
+        let nothing = means_nothing(&class, stands.key);
+        let alike = |aim: &&Aim| {
+            aim.class == class.name
+                && aim.facing.key == stands.key
+                && (nothing && aim.said.is_none() || reads_as(&aim.facing, stands, frame))
+        };
+        let alike: Vec<&Aim> = self.0.iter().filter(alike).collect();
+        let place = placed
+            .origin
+            .and_then(|origin| carried_origin(&frame.inverse(), &class, origin));
+        let here = alike.iter().find(|aim| {
+            let both = aim.origin.zip(place);
+            both.is_some_and(|(own, place)| own.abs_diff_eq(place, NEAR))
+        });
+        let mut found: Vec<Said> = Vec::new();
+        for aim in here.map_or(alike.as_slice(), std::slice::from_ref) {
+            let known = found.iter().any(|known| match (known, &aim.said) {
+                (Some((_, known)), Some((_, said))) => same_way(known, said),
+                (known, said) => known.is_none() && said.is_none(),
+            });
+            if !known {
+                found.push(aim.said);
+            }
+        }
+        found
+    }
+}
+
+/// `facing` of `placed` where it is turned to `rotation`, as content states it.
+fn said(placed: &Placed<'_>, facing: &Facing, rotation: DMat3, reads: &Reads<'_>) -> Said {
+    let still = same_way(&rotation, &DMat3::IDENTITY);
+    (!(still && is_given(placed, facing.key, reads))).then_some((facing.key, rotation))
+}
+
 /// Each facing the entity `placed` may have in the prefab, given what it
 /// holds in an instance standing in `frame`. In the prefab itself, the one it
 /// holds comes first.
@@ -201,22 +283,25 @@ pub(super) fn before(
     placed: &Placed<'_>,
     frame: &Motion,
     halves: Halves,
+    aims: &Aims,
     reads: &Reads<'_>,
 ) -> Vec<Said> {
     let Some(stands) = turning(placed, reads) else {
         return vec![None];
     };
     let key = stands.key;
+    if halves == Halves::Present {
+        let present = aims.of_placed(placed, &stands, frame, reads);
+        if !present.is_empty() {
+            return present;
+        }
+    }
     // Turn upon turn may leave any such `angle` where the prefab has none.
-    let any = undeclared(&placed.class(reads), key) && !is_square(&frame.rotation);
-    if any && halves != Halves::None {
+    if means_nothing(&placed.class(reads), key)
+        && (halves != Halves::None || placed.entity.property(key).is_none())
+    {
         return vec![None];
     }
-    let given = is_given(placed, key, reads);
-    let said = |rotation: DMat3| {
-        let still = same_way(&rotation, &DMat3::IDENTITY);
-        (!(given && still)).then_some((key, rotation))
-    };
     let mut found: Vec<DMat3> = Vec::new();
     if frame.is_shift() {
         found.push(stands.rotation);
@@ -236,7 +321,10 @@ pub(super) fn before(
     if found.is_empty() {
         found.push(stands.rotation);
     }
-    found.into_iter().map(said).collect()
+    let found = found.into_iter();
+    found
+        .map(|rotation| said(placed, &stands, rotation, reads))
+        .collect()
 }
 
 /// Whether a turn gives `key` to an entity as `placed` that lacks it, so that

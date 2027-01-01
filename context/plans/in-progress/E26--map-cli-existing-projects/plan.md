@@ -71,11 +71,11 @@ Rows are numbered in the brief's order. Paths are under `crates/tool/src/map/`; 
 
 | AC | Proof | Status |
 |---|---|---|
-| 1 Exact turns through `place`, `rotate`, `mirror` | `verbs/edit/prefab/place_tests`, `update_tests`; `verbs/edit/turn_tests`; `edit/facing` tests | achievable as stated |
-| 2 Rounded facing: current, outdated, edited | `prefab/state_tests`, `facing_tests`; `verbs/edit/prefab/update_tests` | achievable as stated |
-| 3 No `angle` on a waypoint | `verbs/edit/turn_tests`, `linked_facing_tests`; `verbs/check/tests` | achievable as stated |
-| 4 `set` into a turned linked copy | `verbs/edit/linked_facing_tests` | achievable as stated |
-| 5 `extract --overwrite` of a re-aimed instance | `verbs/edit/prefab/extract_tests` | achievable as stated |
+| 1 Exact turns through `place`, `rotate`, `mirror` | `verbs/edit/prefab/update_tests`; `verbs/edit/fraction_tests` | achievable as stated |
+| 2 Rounded facing: current, outdated, edited | `prefab/facing_tests`; `verbs/edit/prefab/update_tests` | achievable as stated |
+| 3 No `angle` on a waypoint | `verbs/edit/fraction_tests` | achievable as stated |
+| 4 `set` into a turned linked copy | `verbs/edit/fraction_tests` | achievable as stated |
+| 5 `extract --overwrite` of a re-aimed instance | `verbs/edit/fraction_tests` | achievable as stated |
 | 6 Exact axes from `face set` | `verbs/edit/face/set_tests`, with a `merge-brushes` run | achievable as stated |
 | 7 The note names a facing | `verbs/edit/prefab/update_ways_tests`, `walk_tests` | achievable as stated |
 | 8 Adoption keeps every name | `verbs/edit/prefab/adopt_tests` (new) | achievable as stated |
@@ -135,7 +135,7 @@ Rows are numbered in the brief's order. Paths are under `crates/tool/src/map/`; 
 |---|---|---|---|---|
 | | **Phase 1: turns and texture axes** | | | |
 | 1 | The brief's first slice: the fractional facing through `place`, a prefab change and `update-prefabs`. Part of row 1 | integrating executor | — | done: `update_tests::an_instance_placed_on_a_quarter_turn_keeps_a_facings_fraction_through_an_update`, `facing_tests`. An exact turn back is told from an edit, so no stop |
-| 2 | Facings everywhere else: a rounded one reads by the prefab's own, both spellings of a missing key, no key where the class declares none, no `-0`. Rows 1 to 5 | integrating executor | 1 | |
+| 2 | Facings everywhere else: a rounded one reads by the prefab's own, both spellings of a missing key, no key where the class declares none, no `-0`. Rows 1 to 5 | integrating executor | 1 | done: `verbs/edit/fraction_tests` (rows 1, 3, 4, 5), `prefab/facing_tests` and `update_tests` (row 2). An instance TrenchBroom turned eight times about three axes now keeps updating too |
 | 3 | `face set` by multiples of 90, and the note that names what differs. Rows 6 and 7. Guide and changelog; preflight and review of phase 1 | worker; executor integrates | 2 | |
 | | **Phase 2: adoption** | | | |
 | 4 | The kind of a version, and the wider test for outdated. Rows 10, 11 and 13 | integrating executor | 3 | |

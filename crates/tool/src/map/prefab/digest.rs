@@ -13,7 +13,7 @@
 use glam::DVec3;
 
 use super::content::{Content, Held, Placed, Reads};
-use super::facing::{self, Halves};
+use super::facing::{self, Aims, Halves};
 use super::projection::{Projection, trailing};
 use super::same::holds_slid;
 use crate::map::document::{Brush, Face, SurfaceField};
@@ -62,6 +62,7 @@ pub(crate) fn version(prefab: &Content<'_>, reads: &Reads<'_>) -> Version {
         reads: *reads,
         doubt: 0.0,
         halves: Halves::None,
+        aims: &Aims::default(),
     };
     let only = forms.of(&prefab.held);
     told(
@@ -71,8 +72,14 @@ pub(crate) fn version(prefab: &Content<'_>, reads: &Reads<'_>) -> Version {
 }
 
 /// Whether `instance` holds the content of the prefab version `version`.
-pub(crate) fn matches_version(instance: &Content<'_>, version: Version, reads: &Reads<'_>) -> bool {
-    way_to(instance, version, reads).is_some()
+/// `aims` is what its prefab holds now, where that is known.
+pub(crate) fn matches_version(
+    instance: &Content<'_>,
+    version: Version,
+    aims: &Aims,
+    reads: &Reads<'_>,
+) -> bool {
+    way_to(instance, version, aims, reads).is_some()
 }
 
 /// The version of `after`, which is `before` but for the names of textures,
@@ -83,11 +90,12 @@ pub(super) fn carried(
     (before, reads): (&Content<'_>, &Reads<'_>),
     (after, now): (&Content<'_>, &Reads<'_>),
     version: Version,
+    aims: &Aims,
 ) -> Option<Version> {
     // A name decides no rounding, so the same way of it stands at the same
     // place among the forms of both.
-    let way = way_to(before, version, reads)?;
-    let forms = way.forms(after, now)?;
+    let way = way_to(before, version, aims, reads)?;
+    let forms = way.forms(after, aims, now)?;
     forms.get(way.at).copied().map(told)
 }
 
@@ -99,27 +107,31 @@ struct Way {
 }
 
 impl Way {
-    fn forms(&self, instance: &Content<'_>, reads: &Reads<'_>) -> Tried {
+    fn forms(&self, instance: &Content<'_>, aims: &Aims, reads: &Reads<'_>) -> Tried {
         let forms = Forms {
             frame: instance.frame,
             reads: *reads,
             doubt: self.doubt,
             halves: self.halves,
+            aims,
         };
         forms.of(&instance.held)
     }
 }
 
 /// The way `instance` rounds to the content of `version`, if one does.
-fn way_to(instance: &Content<'_>, version: Version, reads: &Reads<'_>) -> Option<Way> {
+fn way_to(instance: &Content<'_>, version: Version, aims: &Aims, reads: &Reads<'_>) -> Option<Way> {
     // The digest wraps it away.
     if holds_slid(instance, reads) {
         return None;
     }
-    let halves: &[Halves] = if turns(&instance.held, reads) {
-        &[Halves::None, Halves::Sixteenths, Halves::Any]
-    } else {
-        &[Halves::None]
+    let halves: &[Halves] = match (turns(&instance.held, reads), aims.is_empty()) {
+        (false, _) => &[Halves::None],
+        (true, true) => &[Halves::None, Halves::Sixteenths, Halves::Any],
+        (true, false) => {
+            use Halves::{Any, None, Present, Sixteenths};
+            &[None, Present, Sixteenths, Any]
+        }
     };
     halves.iter().find_map(|&halves| {
         DOUBTS.into_iter().find_map(|doubt| {
@@ -128,7 +140,7 @@ fn way_to(instance: &Content<'_>, version: Version, reads: &Reads<'_>) -> Option
                 doubt,
                 at: 0,
             };
-            let mut forms = way.forms(instance, reads)?.into_iter();
+            let mut forms = way.forms(instance, aims, reads)?.into_iter();
             let at = forms.position(|form| told(form) == version)?;
             Some(Way { at, ..way })
         })
@@ -204,6 +216,7 @@ struct Forms<'r> {
     /// How much of its slack a number may have strayed by; none in a prefab.
     doubt: f64,
     halves: Halves,
+    aims: &'r Aims,
 }
 
 /// `None` past [`MOST_FORMS`].
@@ -234,7 +247,7 @@ impl Forms<'_> {
             own = own.text(key).text(&value);
         }
         let mut owns = Vec::new();
-        for said in facing::before(placed, &self.frame, self.halves, &self.reads) {
+        for said in facing::before(placed, &self.frame, self.halves, self.aims, &self.reads) {
             let mut own = own.clone();
             if let Some((key, rotation)) = said {
                 own = own.text(key);

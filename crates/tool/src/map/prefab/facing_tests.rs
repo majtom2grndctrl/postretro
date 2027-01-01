@@ -190,7 +190,9 @@ const NO_TURN: &[(&str, Keys, Keys, bool)] = &[
     ("player_spawn", &[("angles", "0 0 0")], &[], true),
     ("kinematic_waypoint", &[], &[("angle", "0")], true),
     ("kinematic_waypoint", &[], &[("angle", "360")], true),
-    ("kinematic_waypoint", &[], &[("angle", "1")], false),
+    // Any at all: the class reads none, and a turn adds to what is there.
+    ("kinematic_waypoint", &[], &[("angle", "1")], true),
+    ("kinematic_waypoint", &[("angle", "90")], &[("angle", "91")], false),
 ];
 
 // Regression: a facing key that says no turn was taken for no key wherever it
@@ -288,4 +290,96 @@ fn off_the_quarter_turns_an_aim_by_hand_shows_by_a_degree() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// An entity TrenchBroom turned with its instance: its key, what the prefab
+/// holds, the turn, and what TrenchBroom rounded it to.
+#[rustfmt::skip]
+const ROUNDED: &[(&str, &str, &str, &[&str], &str)] = &[
+    ("light_spot", "angles", "0 87.3 0", &["90"], "0 177 0"),
+    ("light_spot", "angles", "0 87.3 0", &[], "0 87 0"),
+    ("light_spot", "angles", "0 87.6 0", &["270"], "0 358 0"),
+    ("light_spot", "angles", "-12.6 87.3 4.4", &["180"], "-13 267 4"),
+    ("light_spot", "mangle", "87.3 -12.6 0", &["90"], "177 -13 0"),
+    ("player_spawn", "angle", "87.3", &["x"], "93"),
+];
+
+// Regression: an instance TrenchBroom turned read as edited once its prefab
+// changed, where a facing in it stood between whole degrees.
+#[test]
+fn a_facing_trenchbroom_rounded_reads_by_the_prefabs_own() {
+    let mut wrong = Vec::new();
+    for &(class, key, value, motions, rounded) in ROUNDED {
+        let keys = [(key, value)];
+        let hall = moved(class, &keys, motions);
+        let give = |given: &str| {
+            let line = |value: &str| format!("\"{key}\" \"{value}\"");
+            let was = line(&held(&hall, key));
+            hall.write(MAP, &hall.read(MAP).replace(&was, &line(given)));
+        };
+        give(rounded);
+        let found = read(&hall, class, &keys);
+        // The prefab turns another way: the version that held the fraction
+        // cannot be told from the whole degree.
+        let first = value.split(' ').next().expect("a number");
+        let other = value.replacen(first, "33.3", 1);
+        hall.write(PREFAB, &prefab(class, &stated(&[(key, &other)]), 300));
+        let turned = hall.alike(MAP).remove(0);
+        // By a degree from what TrenchBroom wrote.
+        let first = rounded.split(' ').next().expect("a number");
+        let degree = first.parse::<i32>().expect("whole") + 2;
+        give(&rounded.replacen(first, &degree.to_string(), 1));
+        let aimed = read(&hall, class, &keys);
+        let found = (found, turned.as_str(), aimed);
+        let expected = (
+            ["current", "outdated"].map(str::to_string),
+            "edited",
+            ["edited", "edited"].map(str::to_string),
+        );
+        if found != expected {
+            wrong.push(format!(
+                "{class} {value:?} {motions:?} {rounded:?}: {found:?}"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+// Each lamp has one way to read, so their number does not matter.
+#[test]
+fn many_rounded_facings_read_by_the_prefabs_own() {
+    let yaw = |at: u32| f64::from(at * 73 + 2) / 10.0;
+    let lamps = |light: u32| {
+        let lamp = |at: u32| {
+            let yaw = yaw(at);
+            let one = prefab(
+                "light_spot",
+                &stated(&[("angles", &format!("0 {yaw} 0"))]),
+                light,
+            );
+            let one = one.strip_prefix(EMPTY).expect("the header");
+            one.replace("\"0 0 0\"", &format!("\"{} 0 0\"", 64 * at))
+        };
+        (0..40).map(lamp).collect::<String>()
+    };
+    let hall = moved("light_spot", &[], &[]);
+    hall.write(PREFAB, &format!("{EMPTY}{}", lamps(300)));
+    hall.write(MAP, EMPTY);
+    for (verb, words) in [
+        ("place", [MAP, "lamp", "--at", "64,32,16"].as_slice()),
+        ("rotate", [MAP, "group:prefab*", "90"].as_slice()),
+    ] {
+        assert_eq!(hall.run(verb, words).code, 0);
+    }
+    let mut map = hall.read(MAP);
+    for at in 0..40 {
+        let yaw = f64::from((at * 73 + 902) % 3600) / 10.0;
+        let exact = format!("\"0 {yaw} 0\"");
+        assert!(map.contains(&exact), "{exact}");
+        map = map.replace(&exact, &format!("\"0 {} 0\"", yaw.round()));
+    }
+    hall.write(MAP, &map);
+    assert_eq!(hall.alike(MAP), ["current"]);
+    hall.write(PREFAB, &format!("{EMPTY}{}", lamps(310)));
+    assert_eq!(hall.alike(MAP), ["outdated"]);
 }

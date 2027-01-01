@@ -330,7 +330,6 @@ fn a_protected_mangle_turns_with_its_instance() {
     place("0,0,0", &[]);
     place("0,1024,0", &["spot.mangle=0 -45 0"]);
     let turned = value(&hall, MAP, "light_spot", "mangle");
-    let turned: Vec<String> = turned.iter().map(|text| text.replace("-0", "0")).collect();
     assert_eq!(turned, ["120 -45 0", "90 -45 0"]);
     assert_eq!(hall.alike(MAP), ["current"; 2]);
 }

@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use super::content::{Content, Reads};
 use super::digest;
 use super::digest::{matches_version, version};
+use super::facing::Aims;
 use super::same::same;
 use crate::map::document::{Document, Face, SurfaceField};
 use crate::map::edit::uv;
@@ -74,12 +75,13 @@ fn read(prefab: &str, map: &str) -> Vec<(bool, bool)> {
     let instances = (0..map.groups.len()).filter(|&at| map.groups[at].name.starts_with("prefab:"));
     reading(|reads| {
         let version = version(&prefab, reads);
+        let aims = Aims::of(&prefab, reads);
         instances
             .map(|at| {
                 let instance = Content::of_instance(&map, at).expect("a placement");
                 (
                     same(&prefab, &instance, reads),
-                    matches_version(&instance, version, reads),
+                    matches_version(&instance, version, &aims, reads),
                 )
             })
             .collect()
@@ -115,7 +117,7 @@ const SAVED: &[Case] = &[
     ("C0_prefab_@.in", "C_rot45-far577_@.out", &[COMPARED], &[HOLDS]),
     ("C0_prefab_@.in", "C_rot45-far577-x8_@.out", &[EDITED], &[HOLDS]),
     // Eight turns about three axes round each facing eight times.
-    ("C0_prefab_@.in", "C_rot45-far577-xyz-x8_@.out", &[EDITED], &[COMPARED]),
+    ("C0_prefab_@.in", "C_rot45-far577-xyz-x8_@.out", &[EDITED], &[HOLDS]),
     // Its texture lock was off, so its textures stayed behind.
     ("C0_prefab_@.in", "C_move16-lockoff_@.out", &[EDITED], &[EDITED]),
     // The first copy's light reads 450; the duplicate stands apart.

@@ -38,6 +38,8 @@ mod face_carry;
 #[cfg(test)]
 mod face_carry_tests;
 mod faces;
+#[cfg(test)]
+mod fraction_tests;
 mod grid_test;
 mod group_ids;
 mod light;

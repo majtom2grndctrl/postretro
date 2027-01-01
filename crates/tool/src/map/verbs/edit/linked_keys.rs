@@ -50,6 +50,16 @@ pub(super) fn in_frame(
     }
 }
 
+/// Whether a copy that holds `held` for `key` holds the source's, `had` once
+/// carried: a facing by its numbers, and as TrenchBroom's sync rounds it.
+pub(super) fn same(key: &str, held: Option<&str>, had: Option<&str>) -> bool {
+    held == had
+        || facing::is_facing_key(key)
+            && held
+                .zip(had)
+                .is_some_and(|(held, had)| facing::rounds_to(had, held))
+}
+
 /// A key on a linked copy that held otherwise than the source's, carried.
 pub(super) struct Differed<'a> {
     pub(super) copy: &'a str,

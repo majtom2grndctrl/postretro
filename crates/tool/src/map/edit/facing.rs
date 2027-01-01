@@ -4,16 +4,18 @@
 //! where that puts its `origin`. An entity a motion turns, and a linked copy
 //! carried into a rotated or mirrored instance, take both this way.
 //!
-//! One departure: TrenchBroom rounds each facing it turns to whole degrees,
-//! which loses an author's 87.3. Where the motion takes each axis onto an
-//! axis, a facing keeps its fraction here.
+//! Two departures. TrenchBroom rounds each facing it turns to whole degrees,
+//! which loses an author's 87.3; where the motion takes each axis onto an
+//! axis, a facing keeps its fraction here. And it gives an `angle` to a point
+//! entity whose class declares no facing key, which nothing reads; one is
+//! turned here where it stands, never added.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 use glam::{DMat3, DVec3};
 
 use crate::map::edit::decimal::Decimal;
-use crate::map::fgd::{ClassKind, ClassUse, KeyType};
+use crate::map::fgd::{Class, ClassKind, ClassUse, KeyType};
 use crate::map::merge::linked::{Motion, is_square};
 use crate::map::vm;
 
@@ -200,6 +202,33 @@ pub(crate) fn facing(
     }))
 }
 
+/// Whether `key` is the `angle` TrenchBroom adds on a turn to a point entity
+/// of `class`, which declares no facing key: it says nothing, there or not.
+pub(crate) fn means_nothing(class: &ClassUse<'_>, key: &str) -> bool {
+    let faces = |class: &Class| FACING_KEYS.iter().any(|key| class.key(key).is_some());
+    let added = |found: &Class| found.kind != ClassKind::Solid && !is_light(class.name);
+    key == ANGLE
+        && class
+            .found
+            .is_some_and(|found| added(found) && !faces(found))
+}
+
+/// Whether `held` is `exact` or what TrenchBroom rounds it to.
+pub(crate) fn rounds_to(exact: &str, held: &str) -> bool {
+    let numbers = |text: &str| -> Option<Vec<f64>> {
+        text.split_whitespace().map(|t| t.parse().ok()).collect()
+    };
+    let (Some(exact), Some(held)) = (numbers(exact), numbers(held)) else {
+        return exact == held;
+    };
+    exact.len() == held.len()
+        && exact.iter().zip(&held).all(|(&exact, &held)| {
+            let apart = (exact - held).rem_euclid(360.0);
+            let whole = held.fract() == 0.0 && apart.min(360.0 - apart) <= 0.5 + NOISE;
+            exact == held || whole && exact.fract() != 0.0
+        })
+}
+
 /// `linear` with each axis exactly on the axis it goes to; `None` where one
 /// goes to none.
 pub(crate) fn squared(linear: &DMat3) -> Option<DMat3> {
@@ -229,6 +258,9 @@ pub(crate) fn turned(
         return Ok(None);
     };
     let Facing { key, kind, .. } = facing;
+    if means_nothing(class, key) && !properties.iter().any(|(held, _)| held == key) {
+        return Ok(None);
+    }
     let square = squared(&linear);
     let linear = square.unwrap_or(linear);
     let x = (linear * facing.rotation * DVec3::X).normalize();
@@ -346,7 +378,7 @@ const NOISE: f64 = 1e-6;
 
 /// `angle` without the noise of a turn.
 fn tidied(angle: f64) -> String {
-    const STEPS: f64 = 1e9;
+    const STEPS: f64 = 1e5;
     let steps = (angle * STEPS).round();
     format!("{}", steps / STEPS + 0.0)
 }

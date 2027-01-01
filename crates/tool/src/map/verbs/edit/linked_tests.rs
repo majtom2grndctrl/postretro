@@ -158,7 +158,7 @@ fn linked_add_set_move_remove_land_in_every_instance_frame() {
     // TrenchBroom's pitch is `-asin(0)`, which streams as `-0`.
     assert_eq!(
         values(&after, "projectile_trap", "angles"),
-        some(&["0 0 0", "-0 90 0", "-0 180 0"])
+        some(&["0 0 0", "0 90 0", "0 180 0"])
     );
     assert_eq!(
         values(&after, "projectile_trap", "_tb_group"),

@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use super::content::{Content, Reads};
 use super::digest::{Version, carried, matches_version, version};
+use super::facing::Aims;
 use super::library::{Library, Unusable};
 use super::name::InstanceName;
 use super::same::same;
@@ -162,11 +163,16 @@ impl Rename<'_> {
                 out.prefabs.push(path);
             }
             let saved = saved.filter(|saved| shares_format(saved, view.document));
+            let aims = saved.as_ref().map(|saved| {
+                let prefab = View::of(saved);
+                Aims::of(&Content::of_prefab(&prefab), &now)
+            });
             let judge = Judge {
                 rename: self,
                 was: &was,
                 now: &now,
                 spelled: &spelled,
+                aims: aims.unwrap_or_default(),
                 after: after.filter(|_| saved.is_some()),
                 saved,
                 known: OnceCell::new(),
@@ -190,6 +196,8 @@ struct Judge<'j> {
     /// by.
     was: &'j [Reads<'j>],
     now: &'j Reads<'j>,
+    /// The facings the prefab holds, which no rename changes.
+    aims: Aims,
     /// Each way the map writes the old name.
     spelled: &'j BTreeSet<&'j str>,
     /// The prefab on disk; `None` without one, or in the other format.
@@ -254,8 +262,11 @@ impl Judge<'_> {
     /// Whether an instance with no face to rename is no edited one, so that
     /// its name says what it did.
     fn stays(&self, before: &Content<'_>, own: Option<Version>) -> bool {
-        own.is_some_and(|own| self.was.iter().any(|was| matches_version(before, own, was)))
-            || self.is_present(before)
+        own.is_some_and(|own| {
+            self.was
+                .iter()
+                .any(|was| matches_version(before, own, &self.aims, was))
+        }) || self.is_present(before)
     }
 
     fn is_present(&self, before: &Content<'_>) -> bool {
@@ -284,7 +295,7 @@ impl Judge<'_> {
         let renamed = Content::of_prefab(&View::of(renamed));
         if same(&renamed, after, self.now) {
             let present = version(&renamed, self.now);
-            let own = own.filter(|_| !matches_version(after, present, self.now));
+            let own = own.filter(|_| !matches_version(after, present, &self.aims, self.now));
             let own = own.and_then(|own| self.carried(before, after, own));
             return Some(own.unwrap_or(present));
         }
@@ -296,7 +307,7 @@ impl Judge<'_> {
 
     fn carried(&self, before: &Content<'_>, after: &Content<'_>, own: Version) -> Option<Version> {
         let mut was = self.was.iter();
-        was.find_map(|was| carried((before, was), (after, self.now), own))
+        was.find_map(|was| carried((before, was), (after, self.now), own, &self.aims))
     }
 
     /// Versions the prefab is known to have had, each with the one that

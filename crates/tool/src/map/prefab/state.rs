@@ -9,6 +9,7 @@ use std::path::Path;
 
 use super::content::{Content, Misplaced, Reads};
 use super::digest::{Version, matches_version, version};
+use super::facing::Aims;
 use super::library::{Library, Unusable};
 use super::name::InstanceName;
 use super::refused::refused;
@@ -313,10 +314,11 @@ impl Source {
         let prefab = View::of(&self.document);
         let content = Content::of_prefab(&prefab);
         reading(file, definitions, |reads| {
+            let aims = Aims::of(&content, reads);
             let rebuilt = |&group: &usize| {
                 Content::of_instance(view, group).is_ok_and(|instance| {
                     same(&content, &instance, reads)
-                        && matches_version(&instance, self.version, reads)
+                        && matches_version(&instance, self.version, &aims, reads)
                 })
             };
             groups.iter().map(rebuilt).collect()
@@ -397,6 +399,7 @@ fn usable(library: &Library, prefab: &str, map: &Document) -> Result<Document, U
 /// A prefab ready to be held against its instances.
 struct Compared<'d> {
     content: Content<'d>,
+    aims: Aims,
     version: Version,
     bounds: Option<Bounds>,
     dialect: Option<Dialect>,
@@ -408,6 +411,7 @@ impl<'d> Compared<'d> {
         let content = Content::of_prefab(&view);
         Self {
             version: version(&content, reads),
+            aims: Aims::of(&content, reads),
             content,
             bounds: super::bounds(&view),
             dialect: Dialect::of(document).ok(),
@@ -430,7 +434,7 @@ impl<'d> Compared<'d> {
             Err(Misplaced::Unread) => return edited(Edit::PlaceLost),
         };
         let holds = same(&self.content, &instance, reads);
-        let held = |version| matches_version(&instance, version, reads);
+        let held = |version| matches_version(&instance, version, &self.aims, reads);
         let version = name.as_ref().and_then(|name| name.version);
         let known = holds || version.is_some_and(held);
         if !known && self.is_lost(&instance, view.groups[group].bounds) {

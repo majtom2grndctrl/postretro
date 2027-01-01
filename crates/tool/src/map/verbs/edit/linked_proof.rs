@@ -231,7 +231,8 @@ fn carries(
 /// either side lacks reads as unturned on both, so the answer does not
 /// hang on which instance comes first in the file. The key TrenchBroom
 /// turns is compared after the turn; any other facing key stays as it is. A
-/// key either protects is each copy's own, so it says nothing of the motion.
+/// key either protects is each copy's own, so it says nothing of the motion;
+/// nor does an `angle` TrenchBroom gave one of them alone.
 fn faces_alike(motion: &Motion, class: &ClassUse<'_>, copy: &Entity, original: &Entity) -> bool {
     let mut keys: Vec<String> = [copy, original]
         .into_iter()
@@ -241,6 +242,8 @@ fn faces_alike(motion: &Motion, class: &ClassUse<'_>, copy: &Entity, original: &
     keys.sort_unstable();
     keys.dedup();
     let own = [copy, original].map(protected::keys).concat();
+    let both = |key: &str| copy.property(key).is_some() && original.property(key).is_some();
+    keys.retain(|key| both(key) || !facing::means_nothing(class, key));
     let mut filled = copy.properties.clone();
     for key in &keys {
         if copy.property(key).is_none() {
@@ -252,6 +255,7 @@ fn faces_alike(motion: &Motion, class: &ClassUse<'_>, copy: &Entity, original: &
     };
     if let Some((key, _)) = &turned
         && !keys.contains(key)
+        && !facing::means_nothing(class, key)
     {
         keys.push(key.clone());
     }

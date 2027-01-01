@@ -185,10 +185,6 @@ fn a_prefab_with_no_file_is_made_anew_once_for_the_run() {
     assert_eq!(hall.alike(MAP), ["current"; 2]);
     let mut after = ls(&hall);
     for values in before.iter_mut().chain(&mut after) {
-        // A turn writes `-0` as TrenchBroom does.
-        values
-            .iter_mut()
-            .for_each(|value| *value = value.replace("-0 ", "0 "));
         values.sort_unstable();
     }
     assert_eq!(after, before);

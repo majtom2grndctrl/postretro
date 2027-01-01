@@ -91,6 +91,7 @@ Traced from source, and run through the real `scripts-build` with a small protot
 - Light probes weigh themselves down past a wall by stored distance. A miss there is four cell diagonals, so a sky face stored as a miss would stop holding light back.
 - `done/reflection-probes` stores distance 0 for a miss and holds it for a sky. A sky face stored as a hit would pin the reflected sky to the brush.
 - Colour, images, order maps, horizon layer placement, moon, city glow and each control's start value feed the light cache key. So do a control's transition, a blink's `share`, and whether a horizon layer of 180° or less drifts at all, by its speed, a control that can move it, or the wind: one that does thins at its ends. A wider one stands still. A blink's `seconds`, and one drifting speed for another, do not.
+- By layout arithmetic, the third stride grows a capture by about 20% on a glossy face and 17% on water. A picture takes about 22 KB.
 - In the mockup one point light stands in for the bolt: cloud normals and thinness shape it, and it falls off with the square of distance. The streak's light copies that.
 
 ## 7. API choices
@@ -157,6 +158,8 @@ Each is `(id, scenario, ordering, expected outcome)`.
 - (K20, a fade is halfway and a call waits when a call lands for the state coming in, the waiting call is dropped and the fade ends where it was going)
 - (K21, two calls for states in one tick, neither has started, the later alone starts)
 - (K22, a fade is halfway with a call waiting when the level crosses a seam, swap or loading screen then `levelLoad`, the fade goes on and the call still waits unless `levelLoad` shows a state, which replaces the waiting one)
+- (K23, a seam's `ready` event shows a state, the call is queued then the maps swap then the next level's `levelLoad` runs, the state shows in the next level where its sky names it, unless its `levelLoad` shows one, which wins)
+- (K24, a newer call takes a waiting one's place just before a fade ends, the host takes the call then the fade ends then the client hears of it, the client never shows the replaced state and ends on the host's)
 
 ## 9. Sky faces as area lights: a trial
 2026-12-31, GTX 1660 Super PC, `prl-build` release at `3aaed860a`, cold bakes, nothing else building. The rooftop level with its five sky sides turned to glowing panels tied to `light_area`; no engine change. Seconds are the stage's own.

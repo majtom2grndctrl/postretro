@@ -61,6 +61,9 @@ Generation numbers only rise, and a prefetch, a queued swap and stage retirement
 - The first draft derived home from the map: the end a `player_spawn` can be reached from without going through the seam. It needed a build warning, and failed where both ends or neither qualify. Where home came out as the same end in both maps, walking on read as turning back, and bounced.
 - Learning it from play avoids both. Players cross only from a map's own rooms, so the end they came in by is that map's.
 - What can still be learned wrong: a player who spawns inside a seam on a first visit, leaves by the far end, and comes back in by it. Taken for home, that end would be handed on at every crossing, and both maps would then lead only to dead ends. So such a player teaches nothing until they have been outside the window.
+- The same could come of forgetting. `resumeInPlace` can put a player in a seam, or in its dead end, that the run's one checkpoint does not name. A seam that had forgotten its ends would be taught backwards by the next walk in. So the run remembers, and not the checkpoint.
+- Accepted: on a map wholly inside the window, a player who began inside a seam nobody has learned can never teach it. It keeps today's latch.
+- Accepted: a teleporter that ends in a dead end, before anyone has walked in from the rooms, lets its player teach the seam backwards. Both maps then lead to dead ends whichever way they walk, which is worse than today. Nothing tells that room from a real one reached by teleporter, and the second must teach. Only a mapper who aims a teleporter at a sealed room meets it, so the docs warn of it.
 - A seam with more than two ends counts every end but the one walked in by as the other map's. A third end that is the first map's too is a dead end on the other side, as today.
 
 ## Distance to an end
@@ -71,6 +74,7 @@ The measure must never change by more than the distance walked, or a straight wa
 - Distance to the nearest point of each portal polygon, plus that portal's own distance by the same rule, is continuous across a portal and never outruns the walker. It can stand still where portals touch at an edge. That is the safe error: a turn is noticed late, never invented.
 - One distance is not enough. From either end alone, a side room reads as walking away and then back. Half the difference between the distances to the far end and to home holds still in a side room off a hallway, moves metre for metre along the hallway, and never outruns the walker either.
 - A move that counts as no step shifts the marks by what it changed.
+- A jump counts both up and down, or hopping under an opening overhead would add up to a turn. Only the part of a fall below where the player left the ground is a drop. What they travel along the seam meanwhile is still theirs.
 
 ## Rivals
 
@@ -88,19 +92,15 @@ The turn made at the swap point: a first crossing swaps on its first blind frame
 
 ## Proposed answers
 
-Cases the second detail review found. Each answer changes or settles what a Decision says, so none is applied until the owner agrees. Traced from source and the brief's rules, not run.
+Cases the third detail review found, none a blocker. Each settles what a Decision says, so none is applied until the owner agrees. Traced from source and the brief's rules, not run.
 
 | # | Case | As drafted | Proposed |
 |---|---|---|---|
-| 1 | `resumeInPlace` puts a player in a seam, or in its dead end, that the checkpoint does not name | The seam has forgotten its ends. A walk in from the dead end teaches it backwards, and both maps then lead only to dead ends | The run remembers whose end is whose for every seam it has learned, saved with the run and apart from the map's record. No Continue and no reset forgets it. This replaces saving it with the checkpoint |
-| 2 | A player who began inside a seam nobody has learned, on a map wholly inside its window | They can never teach it | Accepted: today's latch, no worse than now. So is a teleporter that ends in a dead end nobody has learned |
-| 3 | A player jumps, dashes or vaults back. On the puzzle pair a jump is the only way back | Undecided: being in the air may read as a fall | The player's own movement counts, in the air too. Only the drop itself, and what others do to them, does not |
-| 4 | A player falls or is knocked into the seam from outside | Undecided | Any way in but a spawn or a teleport is a walk in, as today: it activates the seam, teaches it, and latches at the far end |
-| 5 | A player steps in over the home end and out again. A wait stays open, and carries off a friend inside who is walking on | The friend ends in a dead end without having turned | A wait ends with **cancelled** once nobody inside asks to cross: no one there walked in from the home end, and the party has not all turned back. Dying withdraws nothing |
-| 6 | Each map walls off its far end, so each has a single way in, at opposite ends | Read as a lift cabin: turning back does nothing | The far end is a place the crossing hands on, with or without an opening there. Only a seam whose single way in is at that place keeps today's latch |
-| 7 | A guest joins, or loads after Continue or a loading screen, with no swap just past | Two rules disagree on whether they have a say | Their ten seconds run from when they begin to load this map |
-| 8 | A player walks in again, later, by the home end of a seam they once crossed | Read literally, stepping back latches them | "Neither crossed nor turned back" means since they last walked in |
-| 9 | A mod declares a dead state and says nothing of `touch`, which is then allowed | "The dead have none" is false: the body bars the party | The declared state decides, as it does for every seam today, and the docs say to set `touch: false`. With no declared states, a player at zero health has no say |
+| 1 | A mod with no `saves` block has one run that never ends. A mapper walks a seam, then moves or lengthens its hallway | The run keeps the old ends for good. Walking in from the rooms can latch, and the seam never crosses again. A seam taught backwards stays so after its cause is fixed | The run also forgets on a start from the frontend and on booting straight into a level, as it forgets every map's record. It forgets one seam's ends when either of its maps has been rebuilt. A reset at Continue still forgets none |
+| 2 | One map enters the seam by a drop. A player walks back up the wrong way from below | They stand in the first map with home overhead and only its closed room to walk to. Today stepping out and in takes them back; latched at the far end, they may never get out | The mapper's to prevent, and the docs say how: give the first map a way up, or keep the seam disarmed in the second. The engine cannot cheaply tell that home is out of reach |
+| 3 | The far end is overhead, and a jump on the spot rises more than the set distance: an air jump, low gravity, or a short seam | The Decision calls it a turn, and the row says it never is. As a turn it swaps in mid-air, and the fall back may swap again | Height gained in the air counts only once the player has landed |
+| 4 | At a use seam, the player who pressed use steps out while a wait is open. A friend who also came in by the home end has not pressed | No way in activates a use seam, so nobody is said to ask | Everyone inside who came in by the home end asks, pressed or not, as at a touch seam. So does one who stood there when the seam was armed |
+
 ## Co-op cases
 
 After A→B a guest has no pawn on the host until it has loaded B and is let in. Until then `viewers_inside` cannot see it, and it has no eye to keep A with. If B→A swapped first, unload would clear the guest's stored arrival and it would arrive at a player start.
@@ -116,12 +116,12 @@ The first row rules the left column out: it bounces with no one reversing. A mid
 
 ## What promotion amends
 
-- `entity_model.md` §7e: Latch; Seamless crossing, for a new way a wait ends. The seam checkpoint, which also saves whose end is whose.
+- `entity_model.md` §7e: Latch; Seamless crossing, for a new way a wait ends.
 - `boot_sequence.md` §3, §4: what becomes of the map left at a swap; the unload table.
 - `rendering_pipeline.md` §4 (Seam windows): *B yields*, *Release*, and *Policy*, where time joins the facts a release is decided from. The IP constraint on dwell time stands: it is about capacity, and the count sets none.
-- `networking.md` ("Every player counts"), which turning back narrows for activation only.
+- `networking.md` ("Every player counts"), which turning back narrows for activation only. §Session-state ledger, for what the run knows of its seams.
 - Hub D11 and its table, D7's table, and the pinned ordering "Arrival inside the return seam".
-- The build rewrites `docs/level-seams.md` in both places that describe the latch, and where it says a map is loaded fresh.
+- The build rewrites `docs/level-seams.md` in both places that describe the latch, and where it says a map is loaded fresh. It also tells a mod to set `touch` and `use` false for a dead state, and warns against a teleporter into a far end's closed room.
 
 ## Pinned orderings
 
@@ -138,3 +138,5 @@ The first row rules the left column out: it bounces with no one reversing. A mid
 | P12 | Two players, a frame of several ticks | All turned back on an early tick → one heads home, or steps out, on a later tick of that frame → the evaluation | No swap, and no wait opens |
 | P13 | One player walked in from the home end, another elsewhere or latched | Walked in → the seam is armed, or use is pressed, or a queued swap is dropped and offered again, or the hold after a swap ends | Activates, as today; the other's heading is not asked |
 | P14 | Player latched in a seam | Arrives → the running map is reset whole, in place → the seam is armed, or use is pressed | Still latched; no activation until they turn back or leave |
+| P15 | First approach, other map not ready | Walks in by the home end → out into the dead end → quits → resumes in place → walks in by the far end | Latched; the seam's ends are as first learned |
+| P16 | Two players after a crossing, one in the home rooms and one inside, latched and heading home | First steps in over the home end → a wait opens → steps out before a blind evaluation → the evaluation | One **cancelled**; no swap |

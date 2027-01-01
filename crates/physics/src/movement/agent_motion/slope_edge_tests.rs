@@ -54,7 +54,13 @@ impl Enemy {
         self.step_in_parts(world, steering, stride, stride);
     }
 
-    fn step_in_parts(&mut self, world: &CollisionWorld, steering: Vec3, stride: u32, parts: u32) {
+    pub(super) fn step_in_parts(
+        &mut self,
+        world: &CollisionWorld,
+        steering: Vec3,
+        stride: u32,
+        parts: u32,
+    ) {
         let motion = AgentMotion {
             steering,
             thrown: self.knockback,

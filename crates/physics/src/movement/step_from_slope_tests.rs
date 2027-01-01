@@ -12,6 +12,8 @@ use crate::collision::CollisionWorld;
 /// Rise over run.
 pub(super) const GRADES: [f32; 5] = [0.0, 0.02, 0.05, 0.1, 0.5];
 pub(super) const CURBS: [f32; 4] = [0.05, 0.1, 0.2, 0.4];
+/// Just under the players' 0.5 m step height.
+const TALLEST_CURB: f32 = 0.49;
 /// Degrees off straight uphill.
 pub(super) const SLANTS_DEG: [f32; 3] = [0.0, 30.0, -50.0];
 
@@ -37,8 +39,19 @@ struct Crossing {
     end: Vec3,
 }
 
-/// Push along `dir` from `back` metres short of the riser for a second and a
-/// half. Every tick must end clear of the geometry.
+impl Crossing {
+    /// Whether it lost no speed anywhere.
+    fn at_full_speed(&self, desc: &PlayerMovementDescriptor, running: bool) -> bool {
+        self.slowest >= gait(desc, running) * 0.98
+    }
+}
+
+fn gait(desc: &PlayerMovementDescriptor, running: bool) -> f32 {
+    let speed = &desc.ground.speed;
+    if running { speed.run } else { speed.walk }
+}
+
+/// Push along `dir` from `back` metres short of the riser.
 fn cross(
     desc: &PlayerMovementDescriptor,
     world: &CollisionWorld,
@@ -49,6 +62,19 @@ fn cross(
 ) -> Crossing {
     let from = dir * (-back / dir.x);
     let start = from + Vec3::Y * rest_over(desc, degrees(before), from.x * before);
+    cross_from(desc, world, start, dir, running, label)
+}
+
+/// Push along `dir` from `start` for a second and a half. Every tick must end
+/// clear of the geometry.
+fn cross_from(
+    desc: &PlayerMovementDescriptor,
+    world: &CollisionWorld,
+    start: Vec3,
+    dir: Vec3,
+    running: bool,
+    label: &str,
+) -> Crossing {
     let (mut component, mut position) = standing(desc, world, start);
     let mut crossing = Crossing {
         slowest: f32::MAX,
@@ -75,24 +101,28 @@ fn fault(
     (after, height): (f32, f32),
     running: bool,
 ) -> Option<String> {
-    let Crossing {
-        slowest,
-        left_ground,
-        end,
-    } = *crossing;
+    let end = crossing.end;
     if end.x < 1.0 {
         return Some(format!("stopped at {end}"));
     }
-    let gait = &desc.ground.speed;
-    let target = if running { gait.run } else { gait.walk };
-    if slowest < target * 0.98 {
-        return Some(format!("slowed to {slowest} of {target} m/s"));
+    if !crossing.at_full_speed(desc, running) {
+        let target = gait(desc, running);
+        return Some(format!("slowed to {} of {target} m/s", crossing.slowest));
     }
     let rests_at = rest_over(desc, degrees(after), height + end.x * after);
     if (end.y - rests_at).abs() > 0.01 {
         return Some(format!("ends at {end}, not at height {rests_at}"));
     }
-    left_ground.then(|| "left the ground".to_owned())
+    crossing.left_ground.then(|| "left the ground".to_owned())
+}
+
+/// Every curb a player climbs, between each pair of grades.
+fn curbs_between(grades: impl IntoIterator<Item = (f32, f32)>) -> Vec<(f32, f32, f32)> {
+    let heights = || CURBS.into_iter().chain([TALLEST_CURB]);
+    grades
+        .into_iter()
+        .flat_map(|(before, after)| heights().map(move |height| (before, after, height)))
+        .collect()
 }
 
 fn assert_all_cross(desc: &PlayerMovementDescriptor, steps: &[(f32, f32, f32)], what: &str) {
@@ -130,10 +160,7 @@ fn assert_all_cross(desc: &PlayerMovementDescriptor, steps: &[(f32, f32, f32)], 
 // slope itself and no riser was ever found.
 #[test]
 fn a_curb_on_a_ramp_costs_a_walk_or_a_run_no_speed() {
-    let steps: Vec<_> = GRADES
-        .into_iter()
-        .flat_map(|grade| CURBS.map(|height| (grade, grade, height)))
-        .collect();
+    let steps = curbs_between(GRADES.map(|grade| (grade, grade)));
     assert_all_cross(&runner(), &steps, "curbs on a ramp");
 }
 
@@ -147,16 +174,12 @@ fn a_step_joining_two_grades_is_climbed_uphill() {
         (0.5, 0.1),
         (0.3, -0.3),
     ];
-    let steps: Vec<_> = joins
-        .into_iter()
-        .flat_map(|(before, after)| CURBS.map(|height| (before, after, height)))
-        .collect();
-    assert_all_cross(&runner(), &steps, "steps joining two grades");
+    assert_all_cross(&runner(), &curbs_between(joins), "steps joining two grades");
 }
 
 // The body lies against two or three facets at once when it meets the riser.
 #[test]
-fn a_curb_at_the_end_of_a_curved_ramp_is_climbed() {
+fn a_curb_at_the_end_of_a_curved_ramp_costs_no_speed() {
     let desc = runner();
     for facet in [0.05_f32, 0.12, 0.3] {
         let (mut ramp, mut x, mut y) = (Geometry::default(), 0.0_f32, 0.0_f32);
@@ -174,12 +197,13 @@ fn a_curb_at_the_end_of_a_curved_ramp_is_climbed() {
                 let label = format!("{facet} m facets, {slant} degrees off, running {running}");
                 let dir = uphill(slant);
                 let start = dir * (-3.0 / dir.x) + Vec3::Y * rest_over(&desc, 0.0, y);
-                let (mut component, mut position) = standing(&desc, &world, start);
-                for _ in 0..90 {
-                    let input = push(dir, running);
-                    position = step_clear(&mut component, &world, &input, position, &label);
-                }
-                assert!(position.x > 1.0, "{label}: stopped at {position}");
+                let crossing = cross_from(&desc, &world, start, dir, running, &label);
+                assert!(crossing.end.x > 1.0, "{label}: stopped at {}", crossing.end);
+                let slowest = crossing.slowest;
+                assert!(
+                    crossing.at_full_speed(&desc, running),
+                    "{label}: slowed to {slowest} m/s"
+                );
             }
         }
     }
@@ -227,19 +251,89 @@ fn a_riser_just_past_a_crest_is_measured_from_the_floor_before_it() {
                     .wall_x(0.0, (0.0, height), Vec3::NEG_X)
                     .floor((0.0, 40.0), height)
                     .build();
-                let dir = Vec3::X;
-                let past = [false, true].into_iter().any(|running| {
-                    let x = -landing - 2.0;
-                    let surface = (x + landing) * grade;
-                    let start = Vec3::new(x, rest_over(&desc, degrees(grade), surface), 0.0);
-                    let (mut component, mut position) = standing(&desc, &world, start);
-                    for _ in 0..90 {
-                        let input = push(dir, running);
-                        position = step_clear(&mut component, &world, &input, position, &label);
-                    }
-                    position.x > 0.2
-                });
-                assert_eq!(past, climbed, "{label}");
+                let x = -landing - 2.0;
+                let surface = (x + landing) * grade;
+                let start = Vec3::new(x, rest_over(&desc, degrees(grade), surface), 0.0);
+                for running in [false, true] {
+                    let crossing = cross_from(&desc, &world, start, Vec3::X, running, &label);
+                    let (end, slowest) = (crossing.end, crossing.slowest);
+                    assert_eq!(end.x > 0.2, climbed, "{label}, running {running}: at {end}");
+                    assert!(
+                        !climbed || crossing.at_full_speed(&desc, running),
+                        "{label}, running {running}: slowed to {slowest} m/s"
+                    );
+                }
+            }
+        }
+    }
+}
+
+// Regression: across a slope the round bottom rests above the ground beside it,
+// so a block there was measured short and one past the step height was climbed.
+#[test]
+fn a_block_beside_the_path_is_measured_from_the_slope_at_its_foot() {
+    let desc = runner();
+    for grade in [0.1_f32, 0.5, 1.0] {
+        // A body rests this much higher over a top tilted across its path, which
+        // comes off the tallest climb, from level ground too.
+        let tilt = rest_over(&desc, degrees(grade), 0.0) - rest_over(&desc, 0.0, 0.0);
+        for (height, climbed) in [(0.5 - tilt, true), (0.55, false), (0.6, false)] {
+            let at = |x: f32, lift: f32, z: f32| Vec3::new(x, x * grade + lift, z);
+            let world = Geometry::default()
+                .slope((-40.0, 40.0), (-40.0 * grade, 40.0 * grade))
+                .quad(
+                    [
+                        at(-40.0, 0.0, 0.0),
+                        at(40.0, 0.0, 0.0),
+                        at(40.0, height, 0.0),
+                        at(-40.0, height, 0.0),
+                    ],
+                    Vec3::NEG_Z,
+                )
+                .quad(
+                    [
+                        at(-40.0, height, 0.0),
+                        at(40.0, height, 0.0),
+                        at(40.0, height, 40.0),
+                        at(-40.0, height, 40.0),
+                    ],
+                    Vec3::Y,
+                )
+                .build();
+            // Mostly into the block, and a little uphill.
+            for uphill_deg in [2.0_f32, 10.0, 30.0] {
+                for running in [false, true] {
+                    let label = format!(
+                        "{height} m beside grade {grade}, {uphill_deg} degrees uphill, \
+                         running {running}"
+                    );
+                    let (sin, cos) = uphill_deg.to_radians().sin_cos();
+                    let start = Vec3::new(0.0, rest_over(&desc, degrees(grade), 0.0), -2.0);
+                    let dir = Vec3::new(sin, 0.0, cos);
+                    let end = cross_from(&desc, &world, start, dir, running, &label).end;
+                    assert_eq!(end.z > 0.2, climbed, "{label}: at {end}");
+                }
+            }
+        }
+    }
+}
+
+// The riser's own face then covers the ground at its foot. Level ground is left
+// out: there a run carries a body some way up such a face before it steps.
+#[test]
+fn a_leaning_riser_on_a_slope_is_measured_from_its_foot() {
+    let desc = runner();
+    for grade in GRADES.into_iter().filter(|grade| *grade > 0.0) {
+        for lean_deg in [75.0_f32, 80.0, 86.0] {
+            for (height, climbed) in [(0.2, true), (0.5, true), (0.55, false)] {
+                let label = format!("{height} m leaning at {lean_deg} degrees on grade {grade}");
+                let depth = height / lean_deg.to_radians().tan();
+                let world = Geometry::default()
+                    .slope((-40.0, 0.0), (-40.0 * grade, 0.0))
+                    .slope((0.0, depth), (0.0, height))
+                    .slope((depth, 40.0), (height, height + (40.0 - depth) * grade))
+                    .build();
+                assert_eq!(gets_past(&desc, &world, grade, &label), climbed, "{label}");
             }
         }
     }
@@ -342,7 +436,7 @@ fn a_curb_at_the_foot_of_a_slope_is_climbed_walking_downhill() {
 
 // Off the axes, where contact normals round.
 #[test]
-fn a_curb_on_a_ramp_is_climbed_whichever_way_the_ramp_faces() {
+fn a_curb_on_a_ramp_costs_no_speed_whichever_way_the_ramp_faces() {
     let desc = runner();
     for yaw in [27.0_f32, 90.0, 211.0] {
         for (grade, height) in [(0.02, 0.4), (0.1, 0.2), (0.5, 0.4)] {
@@ -352,12 +446,13 @@ fn a_curb_on_a_ramp_is_climbed_whichever_way_the_ramp_faces() {
                 .build();
             let up = Quat::from_rotation_y(yaw.to_radians()) * Vec3::X;
             let start = up * -3.0 + Vec3::Y * rest_over(&desc, degrees(grade), -3.0 * grade);
-            let (mut component, mut position) = standing(&desc, &world, start);
-            for _ in 0..90 {
-                let input = push(up, true);
-                position = step_clear(&mut component, &world, &input, position, &label);
-            }
-            assert!(position.dot(up) > 1.0, "{label}: stopped at {position}");
+            let crossing = cross_from(&desc, &world, start, up, true, &label);
+            let (end, slowest) = (crossing.end, crossing.slowest);
+            assert!(end.dot(up) > 1.0, "{label}: stopped at {end}");
+            assert!(
+                crossing.at_full_speed(&desc, true),
+                "{label}: slowed to {slowest} m/s"
+            );
         }
     }
 }

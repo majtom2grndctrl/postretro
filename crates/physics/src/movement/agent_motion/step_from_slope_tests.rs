@@ -22,10 +22,13 @@ fn cross(
 ) -> Enemy {
     let from = dir * (-back / dir.x);
     let start = from + Vec3::Y * rest_over(degrees(before), from.x * before);
+    // As steering splits a stride: no part longer than the radius.
+    let travel = SPEED * DT * stride as f32;
+    let parts = ((travel / 0.35).ceil() as u32).clamp(1, stride);
     let mut enemy = Enemy::standing(start);
     enemy.step_height = step_height;
     for _ in 0..(150 / stride) {
-        enemy.step(world, dir * SPEED, stride);
+        enemy.step_in_parts(world, dir * SPEED, stride, parts);
     }
     enemy
 }

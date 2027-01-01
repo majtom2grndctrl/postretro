@@ -181,9 +181,9 @@ fn two_versions_merge_as_the_one_ours_has() {
 fn an_instance_edited_by_hand_survives_alone_and_refuses_beside_another_change() {
     let gates = Gates::new();
     let [first, second, _] = &gates.prefabs;
-    let ours = gates.side(None, &["set light@32,500,80 light=99"]);
+    let by_hand = gates.side(None, &["set light@32,500,80 light=99"]);
     let apart = gates.side(None, &["set light@448,64,96 light=7"]);
-    let trio = gates.merge(first, &ours, &apart);
+    let trio = gates.merge(first, &by_hand, &apart);
     trio.holds(&gates.side(
         None,
         &[
@@ -191,24 +191,28 @@ fn an_instance_edited_by_hand_survives_alone_and_refuses_beside_another_change()
             "set light@448,64,96 light=7",
         ],
     ));
-    for (theirs, states) in [
+    for (other, states) in [
         (gates.side(None, &MOVE), ["edited", "current"]),
         (gates.side(Some(second), &[]), ["edited", "outdated"]),
     ] {
-        let trio = gates.merge(first, &ours, &theirs);
-        let refused = trio.refused();
-        assert_eq!(refused.len(), 1, "{refused:#?}");
-        let edited = Fault::Edited {
-            missing: Vec::new(),
-        };
-        assert!(refused[0].faults.iter().any(|(_, fault)| *fault == edited));
-        same(&trio.preferring(Who::Theirs), &theirs);
-        // The other gate is as `theirs` left it on either side.
-        trio.hall
-            .write("maps/merged.map", &trio.preferring(Who::Ours));
-        let found = trio.hall.states("maps/merged.map");
-        let found: Vec<&str> = found.iter().map(|(own, _)| own.as_str()).collect();
-        assert_eq!(found, states);
+        for editor in Who::BOTH {
+            let trio = match editor {
+                Who::Ours => gates.merge(first, &by_hand, &other),
+                Who::Theirs => gates.merge(first, &other, &by_hand),
+            };
+            let refused = trio.refused();
+            assert_eq!(refused.len(), 1, "{refused:#?}");
+            let edited = Fault::Edited {
+                missing: Vec::new(),
+            };
+            assert!(refused[0].faults.iter().any(|(_, fault)| *fault == edited));
+            same(&trio.preferring(editor.other()), &other);
+            // The other gate is as `other` left it on either side.
+            trio.hall.write("maps/merged.map", &trio.preferring(editor));
+            let found = trio.hall.states("maps/merged.map");
+            let found: Vec<&str> = found.iter().map(|(own, _)| own.as_str()).collect();
+            assert_eq!(found, states);
+        }
     }
 }
 

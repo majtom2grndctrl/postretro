@@ -718,6 +718,11 @@ fn an_instance_placed_on_a_quarter_turn_keeps_a_facings_fraction_through_an_upda
     let turned = ["0 177.3 0", "0 267.3 0", "0 357.3 0"];
     assert_eq!(facings(300), turned);
     assert_eq!(hall.alike(MAP), ["current"; 3]);
+    let placed = hall.read(MAP);
+    for _ in 0..4 {
+        done(&hall, "rotate", &[MAP, "group#1", "90"]);
+    }
+    assert_eq!(hall.read(MAP), placed);
     hall.write(LAMP, &aimed(310));
     assert_eq!(hall.alike(MAP), ["outdated"; 3]);
     done(&hall, "update-prefabs", &["lamp", "maps/"]);
@@ -725,8 +730,9 @@ fn an_instance_placed_on_a_quarter_turn_keeps_a_facings_fraction_through_an_upda
     assert_eq!(facings(310), turned);
 }
 
-/// An instance whose facing TrenchBroom rounded still updates, and takes the
-/// fraction back.
+/// An instance whose facing TrenchBroom rounded still updates to a prefab
+/// with a brush more, and takes the fraction back. Only another facing in the
+/// prefab, or one aimed by hand, makes an edit of it.
 #[test]
 fn an_update_gives_a_rounded_facing_its_fraction_back() {
     let hall = hall("valve");
@@ -737,11 +743,24 @@ fn an_update_gives_a_rounded_facing_its_fraction_back() {
     place(&hall, &["lamp", "--at", "64,0,0", "--rotate", "90"]);
     let map = hall.read(MAP);
     assert!(map.contains("0 177.3 0"), "{map}");
-    hall.write(MAP, &map.replace("0 177.3 0", "0 177 0"));
-    assert_eq!(hall.alike(MAP), ["current"]);
-    hall.write(LAMP, &aimed.replace("\"256\"", "\"512\""));
-    assert_eq!(hall.alike(MAP), ["outdated"]);
+    let rounded = map.replace("0 177.3 0", "0 177 0");
+    let by_hand = ["0 176 0", "0 178 0"].map(|aim| map.replace("0 177.3 0", aim));
+    let reads = |state: &str| {
+        for aimed in &by_hand {
+            hall.write(MAP, aimed);
+            assert_eq!(hall.alike(MAP), ["edited"]);
+        }
+        hall.write(MAP, &rounded);
+        assert_eq!(hall.alike(MAP), [state]);
+    };
+    reads("current");
+    let shade = ["box", LAMP, "0,0,24..16,16,32", "--texture", "test/grid64"];
+    done(&hall, "brush", &shade);
+    reads("outdated");
     update(&hall, &["lamp", "maps/"]);
     assert_eq!(hall.alike(MAP), ["current"]);
     assert_eq!(value(&hall, MAP, "light_spot", "angles"), ["0 177.3 0"]);
+    assert_eq!(hall.read(MAP).matches("test/grid64").count(), 6);
+    hall.write(LAMP, &aimed.replace("0 87.3 0", "0 33.3 0"));
+    reads("edited");
 }

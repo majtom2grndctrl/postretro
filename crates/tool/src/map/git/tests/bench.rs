@@ -47,12 +47,30 @@ impl Bench {
         bench
     }
 
-    /// A repository with no commit: git merges its maps as text.
-    pub(crate) fn without_line() -> Self {
+    /// A fresh clone of this repository, with nothing set up in it. Who
+    /// commits there is said where a person's own settings stand.
+    pub(crate) fn cloned(&self) -> Self {
+        let bench = Self::empty(
+            "[user]\nname = test\nemail = test@example.com\n[commit]\ngpgsign = false\n",
+        );
+        let source = self.root().display().to_string();
+        bench.git(&["clone", "-q", &source, "."]);
+        bench
+    }
+
+    /// A folder with no repository yet, and the settings of whoever works in
+    /// it.
+    fn empty(settings: &str) -> Self {
         let folder = tempfile::tempdir().expect("a temp dir");
-        std::fs::write(folder.path().join("config"), "").expect("an empty git config");
+        std::fs::write(folder.path().join("config"), settings).expect("a git config");
         let bench = Self { folder };
         std::fs::create_dir(bench.root()).expect("a folder");
+        bench
+    }
+
+    /// A repository with no commit: git merges its maps as text.
+    pub(crate) fn without_line() -> Self {
+        let bench = Self::empty("");
         bench.git(&["init", "-q", "-b", "main"]);
         // In the repository, so that the tool's own git reads them too,
         // whatever the machine sets.

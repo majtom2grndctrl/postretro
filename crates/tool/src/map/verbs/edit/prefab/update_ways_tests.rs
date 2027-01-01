@@ -446,3 +446,42 @@ fn a_rebuild_off_the_quarter_turns_names_the_facing_it_rounds() {
         assert_eq!(hall.alike(MAP), [parted], "{yaw}");
     }
 }
+
+/// Off the quarter turns only a map in the Standard format may lose a texture
+/// alignment, so no command speaks of one over a Valve map, whether its
+/// instance is outdated or edited.
+#[test]
+fn a_valve_map_is_told_nothing_of_a_standard_one() {
+    let door = super::place_tests::DOOR;
+    for (format, edit, state) in [
+        ("valve", false, "outdated"),
+        ("valve", true, "edited"),
+        ("standard", false, "edited"),
+    ] {
+        let hall = hall(format);
+        let turned = saved_at(&format!("F_door-rot45_{format}"), &hall.read(door));
+        hall.write(MAP, &turned);
+        if edit {
+            done(&hall, "set", &[MAP, "group#3/label:bulb", "light=77"]);
+        }
+        done(&hall, "set", &[door, "label:bulb", "_falloff_range=99"]);
+        assert_eq!(hall.alike(MAP), [state], "{format}");
+
+        let commands: [(&str, &[&str]); 6] = [
+            ("ls", &[MAP]),
+            ("check", &[MAP]),
+            ("update-prefabs", &["door", MAP, "--dry-run"]),
+            ("extract", &[MAP, "group#3", "--overwrite", "--dry-run"]),
+            ("update-prefabs", &["door", MAP, "--overwrite"]),
+            ("check", &[MAP]),
+        ];
+        let told = commands.map(|(verb, words)| {
+            let output = hall.run(verb, words);
+            output.stdout + &output.stderr
+        });
+        assert!(told[1].contains(&format!("'group#3': {state}")), "{told:?}");
+        assert!(told[4].contains("rebuilt"), "{told:?}");
+        let speaks = told.iter().any(|told| told.contains("Standard map"));
+        assert_eq!(speaks, format == "standard", "{told:#?}");
+    }
+}

@@ -76,7 +76,8 @@ fn quarter_turns_and_mirrors_keep_a_facings_fraction() {
         ),
     ] {
         for (verb, last, expected) in runs {
-            let bench = Bench::new(&lit(key, held));
+            let text = lit(key, held);
+            let bench = Bench::new(&text);
             let run = || ok(&bench.run(verb, &["light_spot@0,0,0", last]));
             run();
             let after = value(&bench.text(), 1, key);
@@ -86,8 +87,7 @@ fn quarter_turns_and_mirrors_keep_a_facings_fraction() {
                 _ => 4,
             };
             (1..whole).for_each(|_| run());
-            let after = value(&bench.text(), 1, key);
-            assert_eq!(after.as_deref(), Some(held), "{verb} {last} {whole} times");
+            assert_eq!(bench.text(), text, "{verb} {last} {whole} times");
         }
         let bench = Bench::new(&lit(key, held));
         for _ in 0..2 {
@@ -296,13 +296,18 @@ fn a_waypoint_in_an_instance_gains_no_angle() {
         done(&hall, "place", &[MAP, "lamp", "--at", at, "--rotate", turn]);
     }
     assert!(!hall.read(MAP).contains("\"angle\""));
+    hall.write(LAMP, &lamp("0 40 0").replace("300", "310"));
+    assert_eq!(hall.alike(MAP), ["outdated"; 2]);
+    done(&hall, "update-prefabs", &["lamp", "maps/"]);
+    assert_eq!(hall.alike(MAP), ["current"; 2]);
+    assert!(!hall.read(MAP).contains("\"angle\""));
     let class = "\"classname\" \"kinematic_waypoint\"\n";
     let given = hall
         .read(MAP)
         .replace(class, &format!("{class}\"angle\" \"90\"\n"));
     hall.write(MAP, &given);
     assert_eq!(hall.alike(MAP), ["current"; 2]);
-    hall.write(LAMP, &lamp("0 40 0").replace("300", "310"));
+    hall.write(LAMP, &lamp("0 40 0").replace("300", "320"));
     assert_eq!(hall.alike(MAP), ["outdated"; 2]);
     done(&hall, "update-prefabs", &["lamp", "maps/"]);
     assert_eq!(hall.alike(MAP), ["current"; 2]);

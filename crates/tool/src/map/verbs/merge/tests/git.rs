@@ -99,8 +99,9 @@ pub(super) fn with_sconce(text: &str, name: &str, x: u32) -> String {
 
 #[test]
 fn every_way_git_stops_over_a_group_from_each_side_ends_in_both() {
+    let project = Bench::new();
     for way in WAYS {
-        let bench = Bench::new();
+        let bench = project.cloned();
         let [ours, theirs] = [
             with_sconce(HALL, "sconce", 400),
             with_sconce(HALL, "sconce", 600),
@@ -108,6 +109,15 @@ fn every_way_git_stops_over_a_group_from_each_side_ends_in_both() {
         assert_eq!(ids(&ours), ids(&theirs), "both took the next free id");
         bench.stop(way, KEEP, [HALL, &ours, &theirs]);
         let onto = bench.read(KEEP);
+        let commit = |name: &str| bench.git(&["log", "-1", "--format=commit %h \"%s\"", name]);
+        let brought_in = match way {
+            Way::Merge | Way::Squash | Way::Rebase | Way::CherryPick => commit("wing"),
+            Way::Revert => format!("the revert of {}", commit("HEAD~1")),
+            Way::StashPop | Way::StashApply => {
+                "the stash stash@{0} \"On main: their change\"".to_string()
+            }
+            Way::Autostash => "the stash stash@{0} \"autostash\"".to_string(),
+        };
 
         let output = merged(&bench, &[]);
 
@@ -132,11 +142,11 @@ fn every_way_git_stops_over_a_group_from_each_side_ends_in_both() {
             "{way:?}: {}",
             output.stdout
         );
-        let said = output.stdout.replace("ours is ", "");
-        assert!(
-            said.contains("their change") || said.contains("autostash"),
-            "{way:?}: {said}"
-        );
+        let named = output.stdout.lines().next().expect("the sides");
+        let named = named.strip_prefix("ours is ").expect("ours");
+        let (ours, theirs) = named.split_once(", theirs is ").expect("theirs");
+        assert!(ours.starts_with(&commit("HEAD")), "{way:?}: {ours}");
+        assert!(theirs.starts_with(&brought_in), "{way:?}: {theirs}");
 
         let again = merged(&bench, &[]);
         assert!(
@@ -148,31 +158,50 @@ fn every_way_git_stops_over_a_group_from_each_side_ends_in_both() {
     }
 }
 
+/// Two branches, `main` and `wing`, whose map is `lit(200, 0)` on both, and
+/// that merged each other on the way there where `crossed`. Ends on `wing`.
+fn two_branches(crossed: bool) -> Bench {
+    let both = lit(200, 0);
+    if !crossed {
+        let bench = Bench::new();
+        bench.save(KEEP, &both, "the base");
+        bench.branch("wing", "main");
+        return bench;
+    }
+    let bench = merged_each_other([&lit(200, 30), &both], [&lit(100, 0), &both], &lit(100, 30));
+    let common = bench.git(&["merge-base", "--all", "main", "wing"]);
+    assert_eq!(common.lines().count(), 2);
+    bench.checkout("wing");
+    bench
+}
+
 #[test]
 fn a_rebase_of_two_commits_stops_at_the_second_over_its_own_change_alone() {
-    let bench = Bench::new();
-    bench.save(KEEP, &lit(200, 0), "the base");
-    bench.branch("wing", "main");
-    bench.save(KEEP, &lit(300, 0), "first");
-    bench.save(KEEP, &lit(300, 90), "second");
-    bench.checkout("main");
-    bench.save(KEEP, &lit(400, 45), "our change");
-    bench.checkout("wing");
-    bench.stops(&["rebase", "main"]);
+    for crossed in [false, true] {
+        let bench = two_branches(crossed);
+        bench.save(KEEP, &lit(300, 0), "first");
+        bench.save(KEEP, &lit(300, 90), "second");
+        bench.checkout("main");
+        bench.save(KEEP, &lit(400, 45), "our change");
+        bench.checkout("wing");
+        bench.stops(&["rebase", "main"]);
 
-    let said = refused(&bench);
-    assert!(said.contains("light") && !said.contains("angle"), "{said}");
-    merged(&bench, &["--prefer", "ours"]);
-    assert_eq!(held(&bench.read(KEEP)), held(&lit(400, 45)));
-    bench.git(&["add", "-A"]);
-    // The first commit changes nothing now, so git drops it.
-    bench.run(&["rebase", "--continue"]);
+        let said = refused(&bench);
+        assert!(said.contains("light") && !said.contains("angle"), "{said}");
+        merged(&bench, &["--prefer", "ours"]);
+        assert_eq!(held(&bench.read(KEEP)), held(&lit(400, 45)));
+        bench.git(&["add", "-A"]);
+        // The first commit changes nothing now, so git drops it.
+        bench.run(&["rebase", "--continue"]);
 
-    let said = refused(&bench);
-    assert!(
-        said.contains("angle") && !said.contains("`light`"),
-        "{said}"
-    );
+        let said = refused(&bench);
+        assert!(
+            said.contains("angle") && !said.contains("`light`"),
+            "{said}"
+        );
+        merged(&bench, &["--prefer", "theirs"]);
+        assert_eq!(held(&bench.read(KEEP)), held(&lit(400, 90)));
+    }
 }
 
 #[test]
@@ -194,7 +223,7 @@ fn groups_at_two_places_that_merge_as_text_into_a_shared_id_stop_git_and_get_ids
     let shared = text.read(KEEP).matches("\"_tb_id\" \"1\"").count();
     assert_eq!(shared, 2, "git merges it as text");
 
-    let bench = Bench::new();
+    let bench = Bench::new().cloned();
     bench.stop(Way::Merge, KEEP, [HALL, &ours, &theirs]);
     merged(&bench, &[]);
     let found = ids(&bench.read(KEEP));
@@ -246,31 +275,35 @@ fn a_conflict_settled_in_the_map_keeps_the_rest_and_either_side_settles_it_whole
 
 #[test]
 fn a_cherry_pick_of_a_later_commit_brings_nothing_of_an_earlier_one() {
-    let bench = Bench::new();
-    bench.save(KEEP, &lit(200, 0), "the base");
-    bench.branch("wing", "main");
-    bench.save(KEEP, &lit(300, 0), "first");
-    bench.save(KEEP, &lit(300, 90), "second");
-    bench.checkout("main");
-    bench.save(
-        KEEP,
-        &with_sconce(&lit(200, 0), "sconce", 400),
-        "our change",
-    );
-    bench.stops(&["cherry-pick", "wing"]);
-
-    merged(&bench, &[]);
-
+    let ours = with_sconce(&lit(200, 0), "sconce", 400);
     let wanted = with_sconce(&lit(200, 90), "sconce", 400);
-    assert_eq!(held(&bench.read(KEEP)), held(&wanted));
+    for crossed in [false, true] {
+        let bench = two_branches(crossed);
+        bench.save(KEEP, &lit(300, 0), "first");
+        bench.save(KEEP, &lit(300, 90), "second");
+        bench.checkout("main");
+        bench.save(KEEP, &ours, "our change");
+        bench.stops(&["cherry-pick", "wing"]);
+
+        merged(&bench, &[]);
+
+        assert_eq!(held(&bench.read(KEEP)), held(&wanted));
+    }
 }
 
-/// Two branches, `main` and `wing`, that each made the first of these, then
-/// merged the other's and came to the second. Ends with git stopped over
-/// `main`'s merge of `wing`.
+/// [`merged_each_other`] from `lit(200, 0)`, and git stopped over `main`'s
+/// next merge of `wing`.
 fn crossed(ours: [&str; 2], theirs: [&str; 2], merge: &[&str]) -> Bench {
+    let bench = merged_each_other(ours, theirs, &lit(200, 0));
+    bench.stops(merge);
+    bench
+}
+
+/// Two branches, `main` and `wing`, that each made the first of these of
+/// `base`, then merged the other's and came to the second. Ends on `main`.
+fn merged_each_other(ours: [&str; 2], theirs: [&str; 2], base: &str) -> Bench {
     let bench = Bench::new();
-    bench.save(KEEP, &lit(200, 0), "the base");
+    bench.save(KEEP, base, "the base");
     bench.branch("wing", "main");
     bench.save(KEEP, theirs[0], "their first");
     bench.git(&["tag", "theirs"]);
@@ -282,7 +315,6 @@ fn crossed(ours: [&str; 2], theirs: [&str; 2], merge: &[&str]) -> Bench {
         bench.stops(&["merge", other]);
         bench.save(KEEP, then, "their second");
     }
-    bench.stops(merge);
     bench
 }
 
@@ -300,6 +332,14 @@ fn an_undo_of_what_two_branches_merged_is_refused_and_new_work_merges() {
         let bench = crossed([&ours_first, &sconce], [&theirs_first, &back], by);
         let said = refused(&bench);
         assert!(said.contains("versions in common"), "{said}");
+        // By the common version it goes by, the light is one side's change.
+        let (_, sides) = said.split_once("    ours:\n").expect("ours");
+        let (ours, theirs) = sides.split_once("    theirs:\n").expect("theirs");
+        let changed = ["key: light\n", "250\n", "200\n"];
+        let changes = [ours, theirs].map(|side| changed.iter().all(|part| side.contains(part)));
+        let keeps = [ours, theirs].map(|side| side.contains("as commit "));
+        assert!(changes[0] != changes[1], "{said}");
+        assert_eq!(keeps, changes.map(|changes| !changes), "{said}");
         // Settled in the map by the values of theirs, it merges.
         let settled = with_sconce(&back, "sconce", 400);
         bench.write(KEEP, &settled);
@@ -472,8 +512,9 @@ fn two_branches_that_each_add_the_file_merge_where_it_is_alike() {
     }
 }
 
-#[test]
-fn a_merge_after_git_stopped_keeps_the_record_of_the_last_write() {
+/// `main`, whose map is the last the tool wrote, a light set in it, and
+/// `wing`, which gave that light another key.
+fn written_last() -> Bench {
     let bench = Bench::new();
     bench.save(KEEP, HALL, "the base");
     bench.branch("wing", "main");
@@ -487,18 +528,48 @@ fn a_merge_after_git_stopped_keeps_the_record_of_the_last_write() {
         run(&bench, "set", KEEP, &["name:lamp", "light=300"]).code,
         0
     );
-    bench.commit("our change");
-    bench.checkout("wing");
-    // `ours` of a rebase is the other branch, whose write is the last one.
-    bench.stops(&["rebase", "main"]);
+    bench
+}
+
+#[test]
+fn a_merge_after_git_stopped_keeps_the_record_of_the_last_write() {
+    let both = hall(&[&["set", "name:lamp", "light=300", "_falloff_range=99"]]);
+    for rebase in [false, true] {
+        let bench = written_last();
+        bench.commit("our change");
+        if rebase {
+            // Its `ours` is the other branch, whose write is the last one.
+            bench.checkout("wing");
+            bench.stops(&["rebase", "main"]);
+        } else {
+            bench.stops(&["merge", "wing"]);
+        }
+
+        let output = merged(&bench, &[]);
+
+        assert_eq!(output.stderr, "");
+        assert_eq!(held(&bench.read(KEEP)), held(&both));
+        bench.git(&["add", "-A"]);
+        bench.git(&[if rebase { "rebase" } else { "merge" }, "--continue"]);
+        let read = run(&bench, "ls", KEEP, &[]);
+        assert_eq!((read.code, read.stderr.as_str()), (0, ""));
+    }
+}
+
+#[test]
+fn a_merge_after_git_stopped_warns_of_a_last_write_that_was_reverted_before_it() {
+    let bench = written_last();
+    bench.git(&["checkout", "-q", "--", KEEP]);
+    bench.save(KEEP, &lit(200, 90), "our change");
+    bench.stops(&["merge", "wing"]);
 
     let output = merged(&bench, &[]);
 
-    assert_eq!(output.stderr, "");
-    bench.git(&["add", "-A"]);
-    bench.git(&["rebase", "--continue"]);
+    let (_, lost) = (output.stderr.split_once("Lost changes:")).expect("the lost write");
+    assert!(lost.contains("name:lamp"), "{lost}");
     let read = run(&bench, "ls", KEEP, &[]);
-    assert_eq!((read.code, read.stderr.as_str()), (0, ""));
+    assert_eq!(read.code, 0);
+    assert!(!read.stderr.contains("Lost changes:"), "{}", read.stderr);
 }
 
 #[test]

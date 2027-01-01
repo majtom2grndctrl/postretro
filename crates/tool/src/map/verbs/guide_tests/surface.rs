@@ -1,5 +1,6 @@
 //! Each command line that the brief of a project with maps of its own holds
-//! normative, run as written.
+//! normative, run as written. `tests/map_agent_surface.rs` runs the one over
+//! three files beside the working directory.
 //!
 //! See: context/lib/build_pipeline.md §Existing maps and merging
 
@@ -102,26 +103,4 @@ fn the_lines_on_merging_run_as_written() {
         let lights = run(&project, "postretro map find maps/keep.map class:light");
         assert_eq!(lights.lines().count(), 4, "{lights}");
     }
-    let project = Project::new();
-    for (file, text) in [
-        ("base.map", &base),
-        ("ours.map", &keep("250", false)),
-        ("theirs.map", &keep("200", true)),
-    ] {
-        std::fs::write(project.root.path().join(file), text).expect("a map writes");
-    }
-    let here = project.root.path().display();
-    let line = "postretro map merge base.map ours.map theirs.map -o merged.map";
-    // The test's own folder is no place for the files.
-    let from_here =
-        line.split(' ').map(
-            |word| match word.ends_with(".map") && !word.starts_with("merged") {
-                true => format!("{here}/{word}"),
-                false => word.to_string(),
-            },
-        );
-    run(&project, &from_here.collect::<Vec<_>>().join(" "));
-    let merged = std::fs::read_to_string(project.root.path().join("merged.map"));
-    let merged = merged.expect("the map merge wrote");
-    assert!(merged.contains("\"light\" \"250\"") && merged.contains("\"light\" \"90\""));
 }

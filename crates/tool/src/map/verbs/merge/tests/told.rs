@@ -11,7 +11,7 @@ fn each_doubt_it_writes_over_is_printed_with_both_sides() {
     ];
     /// More of the base, each side's recipe, and the words looked for.
     type Case<'c> = [&'c [&'c str]; 4];
-    let cases: [Case<'_>; 4] = [
+    let cases: [Case<'_>; 6] = [
         [
             &[],
             &["add light --origin 408,8,8 light=90 _falloff_range=256"],
@@ -20,6 +20,24 @@ fn each_doubt_it_writes_over_is_printed_with_both_sides() {
                 "changed by ours",
                 "changed by theirs",
                 "now stand in one place",
+            ],
+        ],
+        [
+            &[],
+            &["brush box 400,0,0..464,16,16 --texture test/grid64"],
+            &["brush box 432,0,0..496,16,16 --texture test/grid64"],
+            &[
+                "'brush[400,0,0..464,16,16]' (changed by ours)",
+                "'brush[432,0,0..496,16,16]' (changed by theirs)",
+            ],
+        ],
+        [
+            &[],
+            &["add light --origin 400,0,0 light=90 _falloff_range=256"],
+            &["add light --origin 400,0,0 light=70 _falloff_range=256"],
+            &[
+                "'light@400,0,0~1' (changed by ours)",
+                "'light@400,0,0~2' (changed by theirs)",
             ],
         ],
         [

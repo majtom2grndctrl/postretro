@@ -3,7 +3,7 @@
 //! See: context/lib/testing_guide.md
 
 use super::bench::{Bench, Way, no_repository};
-use super::{KEEP, lit, refused, stopped, versions};
+use super::{KEEP, lit, merge_refuses, refused, refused_at, stopped, versions};
 use crate::map::git::stop;
 
 const BY_NAME: &str = "`postretro map merge <base> <ours> <theirs> -o <out>`";
@@ -42,6 +42,11 @@ fn a_map_outside_a_repository_is_refused_with_the_form_that_needs_none() {
         &refusal,
         &["the map is not inside a git work tree", BY_NAME],
     );
+    merge_refuses(&map, &refusal);
+    let held = std::fs::read_to_string(&map).expect("the map");
+    assert_eq!(held, lit(300, 300));
+    let files = std::fs::read_dir(folder.path()).expect("the folder");
+    assert_eq!(files.count(), 1);
 }
 
 #[test]
@@ -109,7 +114,7 @@ fn a_map_each_side_renamed_otherwise_is_refused_under_each_name() {
     bench.stops(&["merge", "wing"]);
     let root = std::fs::canonicalize(bench.root()).expect("a real path");
     for name in [old, den, hall] {
-        let refusal = stop(&bench.path(name)).err().expect("one version alone");
+        let refusal = refused_at(&bench, name);
         has(
             &refusal,
             &[

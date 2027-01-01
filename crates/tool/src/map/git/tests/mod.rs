@@ -9,6 +9,9 @@ mod notice;
 mod refusals;
 mod stops;
 
+use std::collections::BTreeMap;
+use std::path::Path;
+
 use super::stop;
 use super::stop::Stop;
 use crate::map::query::diff::tests::fixtures::{cube, light, map, ws};
@@ -47,10 +50,38 @@ fn stopped(bench: &Bench) -> Stop {
 }
 
 fn refused(bench: &Bench) -> String {
-    match read(bench) {
+    refused_at(bench, KEEP)
+}
+
+/// Why `file` cannot be merged, after a check that `merge` over it says so
+/// and changes neither a map nor git's index.
+fn refused_at(bench: &Bench, file: &str) -> String {
+    let held = || {
+        let folder = std::fs::read_dir(bench.path("mod/maps")).expect("the maps");
+        let maps = folder.map(|entry| {
+            let path = entry.expect("a map").path();
+            let bytes = std::fs::read(&path).expect("a map reads");
+            (path, bytes)
+        });
+        (bench.state(), maps.collect::<BTreeMap<_, _>>())
+    };
+    let before = held();
+    let refusal = match stop(&bench.path(file)) {
         Ok(_) => panic!("git stopped over the map, and the merge can go on"),
         Err(refusal) => refusal,
-    }
+    };
+    merge_refuses(&bench.path(file), &refusal);
+    assert_eq!(held(), before, "a refused merge wrote");
+    refusal
+}
+
+/// `merge` over `map` prints `refusal` and exits 1.
+fn merge_refuses(map: &Path, refusal: &str) {
+    let output = crate::map::execute(vec!["merge".into(), map.into()]);
+    assert_eq!(output.code, 1, "{output:?}");
+    assert_eq!(output.stdout, "");
+    let said = format!("postretro map: {}: {refusal}", map.display());
+    assert!(output.stderr.starts_with(&said), "{refusal}: {output:?}");
 }
 
 /// The common versions, by name and text.

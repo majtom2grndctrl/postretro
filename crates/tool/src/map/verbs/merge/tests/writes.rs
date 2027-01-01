@@ -15,7 +15,8 @@ fn read_back(hall: &Mod) -> String {
 
 #[test]
 fn a_merge_ends_the_record_of_the_write_before_it() {
-    let hall = hall(&[], &[&["set", "name:start", "angle=90"]]);
+    // Another key of the light that write changed.
+    let hall = hall(&[], &[&["set", "name:lamp", "_falloff_range=99"]]);
     hall.write(OUT, HALL);
     assert_eq!(hall.run("set", &[OUT, "name:lamp", "light=300"]).code, 0);
     hall.write(INPUTS[1], &hall.read(OUT));
@@ -24,6 +25,10 @@ fn a_merge_ends_the_record_of_the_write_before_it() {
 
     assert_eq!(output.code, 0, "{}", output.stderr);
     assert_eq!(output.stderr, "", "ours holds the last write");
+    assert!(
+        hall.read(OUT)
+            .contains("\"light\" \"300\"\n\"_falloff_range\" \"99\"")
+    );
     assert_eq!(read_back(&hall), "");
 }
 

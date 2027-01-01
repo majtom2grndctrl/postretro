@@ -240,19 +240,22 @@ fn a_group_and_a_layer_of_one_id_refuse() {
              \"{kind}\"\n\"_tb_id\" \"7\"\n}}\n"
         )
     };
-    hall.write(
-        INPUTS[2],
-        &format!("{HALL}{}{}", container("layer"), container("group")),
-    );
+    let shared = format!("{HALL}{}{}", container("layer"), container("group"));
+    for side in [1, 2] {
+        for (at, file) in INPUTS.iter().enumerate() {
+            hall.write(file, if at == side { &shared } else { HALL });
+        }
 
-    let output = merge(&hall, &[]);
+        let output = merge(&hall, &[]);
 
-    assert_eq!(output.code, 1, "{}", output.stderr);
-    assert!(
-        output.stderr.contains("share the id 7"),
-        "{}",
-        output.stderr
-    );
+        assert_eq!(output.code, 1, "{}", output.stderr);
+        assert!(
+            output.stderr.contains("share the id 7"),
+            "{}",
+            output.stderr
+        );
+        assert!(!hall.path(OUT).exists());
+    }
 }
 
 #[test]

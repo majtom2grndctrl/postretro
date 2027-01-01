@@ -327,14 +327,17 @@ fn a_facing_trenchbroom_rounded_reads_by_the_prefabs_own() {
         let turned = hall.alike(MAP).remove(0);
         // By a degree from what TrenchBroom wrote.
         let first = rounded.split(' ').next().expect("a number");
-        let degree = first.parse::<i32>().expect("whole") + 2;
-        give(&rounded.replacen(first, &degree.to_string(), 1));
-        let aimed = read(&hall, class, &keys);
+        let first: i32 = first.parse().expect("whole");
+        let aimed = [-1, 1].map(|by| {
+            let (_, rest) = rounded.split_at(first.to_string().len());
+            give(&format!("{}{rest}", first + by));
+            read(&hall, class, &keys)
+        });
         let found = (found, turned.as_str(), aimed);
         let expected = (
             ["current", "outdated"].map(str::to_string),
             "edited",
-            ["edited", "edited"].map(str::to_string),
+            [["edited", "edited"]; 2].map(|states| states.map(str::to_string)),
         );
         if found != expected {
             wrong.push(format!(

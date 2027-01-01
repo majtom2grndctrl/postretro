@@ -95,6 +95,11 @@ reasons! {
     NamedApart { group, prefab, names, unlink, extract } =>
         "{group} names prefab `{prefab}`, and has copies that do not: {names}. `{unlink}` first, \
          which leaves them the names they have; then `{extract}`",
+    /// `extract --adopt` where copies stand as nothing can be rebuilt.
+    /// `copies` says how each does.
+    CopyMisplaced { group, copies, unlink, extract } =>
+        "{group} has copies no prefab can be rebuilt in: {copies}. `{unlink}` first, which changes \
+         nothing they hold; then `{extract}`",
     /// `extract --overwrite` where a save would drop the prefab's change.
     ChangedSince { group, prefab, way } =>
         "the name of {group} does not give the version prefab `{prefab}` has now, so a save \
@@ -118,11 +123,10 @@ reasons! {
          it away",
     /// Entities of an instance that no label, place or keys tell from each
     /// other, where a guess would decide whose value goes where. `held` says
-    /// what each holds, and `sets` labels them.
-    Unsettled { labels, instance, why, held, sets } =>
+    /// what each holds, and `settle` which labels to set, and what that keeps.
+    Unsettled { labels, instance, why, held, settle } =>
         "nothing tells which of the prefab's {labels} each of these in {instance} is: none has a \
-         label, {why}, and a guess could give a value to the wrong one. {held}. {sets}, and the \
-         update then keeps each value; a label the prefab does not have says it is none of its own",
+         label, {why}, and a guess could give a value to the wrong one. {held}. {settle}",
     /// Protected values that take references inside their instance from what
     /// they reach. `cuts` says which and from what, `keep` gives values that
     /// do not, and `both` makes the references the instance's to give too.

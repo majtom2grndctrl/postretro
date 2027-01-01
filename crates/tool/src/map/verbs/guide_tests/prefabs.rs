@@ -142,8 +142,7 @@ fn the_guides_gate_keeps_its_switch_beside_a_tag_of_its_own() {
     assert_eq!(listed.matches(current).count(), 2, "{listed}");
 }
 
-/// A lamp from an empty map to four current instances, by way of layers,
-/// linked copies, a recipe and `check`.
+/// The gates the guide has a script make, by the lines the guide runs.
 #[test]
 fn the_guides_own_gates_are_adopted_with_their_names() {
     const KEEP: &str = "maps/keep.map";
@@ -177,6 +176,8 @@ fn the_guides_own_gates_are_adopted_with_their_names() {
     );
 }
 
+/// A lamp from an empty map to four current instances, by way of layers,
+/// linked copies, a recipe and `check`.
 #[test]
 fn a_fixture_goes_from_an_empty_map_to_current_instances() {
     let project = Project::new();

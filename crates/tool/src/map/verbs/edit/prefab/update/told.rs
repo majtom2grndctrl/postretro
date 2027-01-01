@@ -9,15 +9,13 @@ use std::path::Path;
 use postretro_level_compiler::name_scope::authored_group_name;
 
 use super::super::super::Opening;
-use super::super::contents::Contents;
-use super::super::instance::Keeps;
 use super::attempt::Job;
 use crate::map::dialect::Dialect;
 use crate::map::document::{Entity, NodeId};
 use crate::map::edit::facing::{is_facing_key, rounds_to};
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
-use crate::map::prefab::{Fit, InstanceName, LABEL, State, protected_keys};
+use crate::map::prefab::{Contents, Fit, InstanceName, Keeps, LABEL, State, protected_keys};
 use crate::map::query::diff::content::bounds_text;
 use crate::map::view::reading::parse_origin;
 use crate::map::view::{Bounds, ObjectId, View};
@@ -113,7 +111,7 @@ pub(super) fn of(
         now.push((node, new));
         let held = (&entities(before, old)[..], &entities(after, new)[..]);
         told.lost(node, held, state == State::Edited);
-        told.gained(node, held, Keeps::of(&before.groups[old].name));
+        told.gained(node, held, Keeps::of(before, old));
         told.names(before, old, after);
         told.dropped(node, before, old, after);
         if state == State::Edited {

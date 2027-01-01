@@ -10,15 +10,17 @@ use std::path::{Path, PathBuf};
 
 use super::Here;
 use super::adopt::Adopt;
-use super::stood::{Stood, protectors};
-use crate::map::document::Entity;
+use super::given::Given;
+use super::stood::Stood;
+use crate::map::document::Document;
 use crate::map::index::descriptor::shell_word;
+use crate::map::merge::linked::Motion;
 use crate::map::prefab::content::{Content, stands_square};
 use crate::map::prefab::holders::Holders;
 use crate::map::prefab::name::plain;
 use crate::map::prefab::state::{InstanceLink, State};
-use crate::map::prefab::values::Labelled;
-use crate::map::prefab::{Library, Unusable};
+use crate::map::prefab::{Library, Side, Unusable};
+use crate::map::view::View;
 
 /// A prefab by its mod's root, links on the way to it followed, and its name.
 type Of = (PathBuf, String);
@@ -43,7 +45,9 @@ struct Anew {
     file: String,
     descriptor: String,
     stood: Stood,
-    holders: Vec<Entity>,
+    /// Its map and its group there, which the prefab will hold as it stands.
+    document: Document,
+    group: usize,
 }
 
 impl Across {
@@ -125,28 +129,25 @@ impl Across {
                  this instance and its copies"
             ));
         }
-        let mut steps = Vec::new();
+        let (mut steps, mut left) = (Vec::new(), String::new());
+        let made = View::of(&first.document);
+        let prefab = Side::instance(&made, first.group, &Motion::shift(first.stood.pivot));
         for group in copies() {
             if here.in_linked_room(group) {
                 return None;
             }
             let stood = Stood::of(&here.index.view, group)?.beside(&first.stood);
             let at = stood.options()?;
-            let prefab = Labelled::among(&first.holders);
-            let values = Stood::values(
-                Some(&stood),
-                &here.index.view,
-                group,
-                &prefab,
-                here.definitions,
-            );
-            steps.push(format!("`place {map} {name}{at}{values}`"));
+            let given = Given::of(here, group, &prefab, &stood.motion());
+            steps.push(format!("`place {map} {name}{at}{}`", given.words));
+            left += &given.left_out();
             steps.push(format!("`remove {map} {}`", here.named(group)));
         }
         Some(format!(
             "once the `extract` named for {descriptor} in {own} has made prefab `{name}`, {} put \
-             this one on it",
-            steps.join(", then ")
+             this one on it{}",
+            steps.join(", then "),
+            left.trim_end_matches(',')
         ))
     }
 }
@@ -175,7 +176,8 @@ impl Anew {
             file: here.file.to_string(),
             descriptor: here.named(first),
             stood,
-            holders: protectors(view, first),
+            document: view.document.clone(),
+            group: first,
         })
     }
 }

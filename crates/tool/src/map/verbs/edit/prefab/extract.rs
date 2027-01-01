@@ -11,21 +11,21 @@ use super::super::beside::Beside;
 use super::super::chain::{Chain, How};
 use super::super::containers::carry::not_a_group;
 use super::super::group_ids::GroupIds;
-use super::super::{Map, Seams, Session};
+use super::super::{Links, Map, Seams, Session};
 use super::contents::Ids;
-use super::instance::{Keeps, fresh};
+use super::instance::fresh;
 use super::rebuild::{Rebuild, rebuild};
 use super::saved::{Made, Saved};
-use super::twins::{Twin, cuts, standing, ties, twins};
+use super::twins::{Twin, cuts, ties, twins};
 use crate::map::dialect::Dialect;
 use crate::map::document::{Document, NodeId};
 use crate::map::index::descriptor::shell_word;
 use crate::map::merge::linked::Motion;
 use crate::map::output::Output;
 use crate::map::prefab::{
-    Adopt, Here, Holders, InstanceLink, Library, Reason, Source, State, instance_around,
-    instance_links_with, instances, is_allowed, prefab_of_file, protected_keys, refused_in,
-    stands_square,
+    Adopt, Here, Holders, InstanceLink, Keeps, Library, Pairs, Reason, Source, State,
+    instance_around, instance_links_with, instances, is_allowed, placed, prefab_of_file,
+    protected_keys, refused_in, stands_square,
 };
 use crate::map::protected;
 use crate::map::save;
@@ -39,9 +39,11 @@ mod adopt;
 mod asked;
 mod says;
 mod severed;
+mod takes;
 mod unfinished;
 
 use asked::Asked;
+pub(crate) use takes::Takes;
 
 pub(in crate::map::verbs::edit) fn extract(
     args: &Args,
@@ -159,12 +161,13 @@ fn plan(
     };
     refuse_turned(session, group, asked, &map).map_err(|reason| one(reason.to_string()))?;
 
-    let twins = twins(session, group).map_err(one)?;
+    let (view, links) = (&session.index.view, &session.links);
+    let twins = twins(view, links, group).map_err(one)?;
     if let Asked::Adopt = asked {
         adopt::refuse_copies(session, &twins, &prefab, &map).map_err(one)?;
     }
     refuse_names(session, group, &twins, asked, &map).map_err(|reason| one(reason.to_string()))?;
-    refuse_nested(session, group).map_err(one)?;
+    refuse_nested(&session.index.view, &session.links, group).map_err(one)?;
     if !instances(&session.index.view).contains(&group) {
         refuse_reach(session, &twins, &named, &map)?;
     }
@@ -189,12 +192,15 @@ fn plan(
             frames.collect()
         }
         Asked::Overwrite | Asked::Adopt => {
-            let frames = twins
-                .iter()
-                .map(|twin| standing(&session.index.view, twin.group));
-            let frames: Option<Vec<Motion>> = frames.collect();
-            let lost = || one(format!("{named} has a copy whose place does not read"));
-            frames.ok_or_else(lost)?
+            let view = &session.index.view;
+            let frames = twins.iter().map(|twin| {
+                let lost = |_| {
+                    let copy = session.describe(ObjectId::Group(twin.group));
+                    format!("the place of {copy}, a copy of {named}, does not read")
+                };
+                placed(view, twin.group).map_err(lost)
+            });
+            frames.collect::<Result<_, _>>().map_err(one)?
         }
     };
     let opened = over
@@ -263,7 +269,8 @@ fn refuse_name(session: &Session<'_>, library: &Library, name: &str) -> Result<(
     let prefab = name.to_string();
     if !held.is_empty() {
         let typed = session.opening.input.typed.as_str();
-        let adopt = Adopt::of(&session.index, typed, library, name).map(|adopt| {
+        let definitions = &session.opening.definitions;
+        let adopt = Adopt::of(&session.index, typed, library, definitions, name).map(|adopt| {
             let made = adopt.says("makes it from one of them");
             format!("; where git has none, {made}")
         });
@@ -393,16 +400,10 @@ fn refuse_names(
         let descriptor = session.index.shell_descriptor(ObjectId::Group(group));
         descriptor.into_owned()
     };
-    let name = |group: usize| view.groups[group].name.as_str();
-    let places = 0..twins[0].groups.len();
-    let differ = |&place: &usize| {
-        let mut others = twins.iter().map(|twin| twin.groups[place]);
-        others.any(|other| name(other) != name(twins[0].groups[place]))
-    };
     let mut names: Vec<String> = Vec::new();
-    for place in places.filter(differ) {
+    for place in named_apart(view, twins) {
         for twin in twins {
-            let named = name(twin.groups[place]);
+            let named = &view.groups[twin.groups[place]].name;
             names.push(format!("\"{named}\" in {}", shell(twin.group)));
         }
     }
@@ -419,13 +420,22 @@ fn refuse_names(
     })
 }
 
+/// Which groups inside, by place, the copies name differently.
+fn named_apart(view: &View<'_>, twins: &[Twin]) -> Vec<usize> {
+    let name = |group: usize| view.groups[group].name.as_str();
+    let differ = |&place: &usize| {
+        let mut others = twins.iter().map(|twin| twin.groups[place]);
+        others.any(|other| name(other) != name(twins[0].groups[place]))
+    };
+    (0..twins[0].groups.len()).filter(differ).collect()
+}
+
 /// Refuse a group on a link that nests, or in a linked room on one: an edit
 /// cannot reach every copy alike.
-fn refuse_nested(session: &Session<'_>, group: usize) -> Result<(), String> {
-    let view = &session.index.view;
+fn refuse_nested(view: &View<'_>, links: &Links, group: usize) -> Result<(), String> {
     let around = view.enclosing_groups(ObjectId::Group(group));
     for held in std::iter::once(group).chain(around) {
-        session.links.touch_instance(view.document, held)?;
+        links.touch_instance(view.document, held)?;
     }
     Ok(())
 }
@@ -518,10 +528,11 @@ impl Plan {
         self.rebuild(session, &mut ids, &source, &saved.groups)?;
         self.say_links(session, &View::of(&read), &source);
         self.say_scripts(session, file)?;
+        self.say_overruled(session);
         self.say_copies(session, file, &source);
         self.say_lost(session, &library.shown(&self.prefab), &saved.lost);
         if self.were_instances && self.over.is_none() {
-            self.say_adopted(session, file, library);
+            self.say_adopted(session, file, library, &source);
         }
 
         let shown = library.shown(&self.prefab);
@@ -616,7 +627,8 @@ impl Plan {
 
         let name = source.instance_name(&self.prefab);
         let prefab = View::of(&source.document);
-        for ((&node, frame), linked) in nodes.iter().zip(&self.frames).zip(linked) {
+        let twins = self.twins.iter().zip(&self.frames);
+        for (((twin, frame), &node), linked) in twins.zip(&nodes).zip(linked) {
             session.run.set_key(node, TB_NAME_KEY, &name)?;
             if let Some(link) = own_link.as_ref().filter(|_| !linked) {
                 session.run.set_key(node, LINK_KEY, link)?;
@@ -639,10 +651,12 @@ impl Plan {
                         None => (fresh(ids)?.0, link),
                     })
                 };
+            let view = &session.index.view;
             let how = Rebuild {
                 node,
                 frame: *frame,
                 keeps: Keeps::Every,
+                pairs: &Pairs::in_instance(&prefab, view, twin.group, frame),
                 ids: &mut inner,
                 named: None,
             };

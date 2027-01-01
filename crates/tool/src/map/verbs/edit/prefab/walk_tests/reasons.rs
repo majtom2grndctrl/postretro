@@ -6,7 +6,7 @@
 use super::super::extract_tests::{NEW, PLAIN, drawn, hall_with_lamp, named, pillar};
 use super::super::place_tests::{DOOR, LAMP, MAP, done, hall, lamp, value};
 use super::super::update_tests::{place, wider};
-use super::super::update_ways_tests::stated;
+use super::super::update_ways_tests::{PLACEMENT, stated};
 use super::super::values_tests::{commands, run_all, unholdable, ways};
 use super::inside::{ORIGIN, from_prefab_file, in_prefab_file, inside_instance};
 use super::*;
@@ -46,6 +46,7 @@ fn walks(reason: &Reason) -> Vec<Walk> {
         Reason::HasFile { .. } => vec![has_file()],
         Reason::Unadoptable { .. } => unadoptable(),
         Reason::NamedApart { .. } => vec![named_apart()],
+        Reason::CopyMisplaced { .. } => copy_misplaced(),
         Reason::ChangedSince { .. } => changed_since(),
         Reason::Severs { .. } => super::severed::severs(),
         Reason::KeepsOldName { .. } => vec![keeps_old_name()],
@@ -658,6 +659,34 @@ fn named_apart() -> Walk {
         assert_eq!(named(hall, MAP, "hall lamp").len(), 1);
     });
     walk("a copy renamed", apart, refuses(&ADOPT), vec![parted]).says("\"hall lamp\" in ")
+}
+
+/// A linked copy no prefab can be rebuilt in.
+fn copy_misplaced() -> Vec<Walk> {
+    // Its brush proves the copy, whatever the group says.
+    fn lamps(how: &str) -> Mod {
+        let hall = hall("valve");
+        hall.write(LAMP, &lamp_on_a_post());
+        place(&hall, &["lamp", "--at", "0,0,0"]);
+        let clone = [MAP, "group#1", "--by", "0,512,0", "--linked"];
+        done(&hall, "clone", &clone);
+        stated(&hall, 0, PLACEMENT, |_| how.to_string());
+        std::fs::remove_file(hall.path(LAMP)).expect("removes");
+        hall
+    }
+    let parted = || {
+        way(&["unlink", "extract"]).done().asked(|hall| {
+            let states = hall.states(MAP);
+            assert_eq!([&states[0].0, &states[1].0], ["current", "edited"]);
+        })
+    };
+    let scaled = || lamps("2 0 0 0 0 1 0 512 0 0 1 0 0 0 0 1");
+    let lost = || lamps("lost");
+    let first = || refuses(&ADOPT);
+    vec![
+        walk("a copy scaled", scaled, first(), vec![parted()]).says("is scaled or sheared"),
+        walk("a copy lost", lost, first(), vec![parted()]).says("does not say where it stands"),
+    ]
 }
 
 fn changed_since() -> Vec<Walk> {

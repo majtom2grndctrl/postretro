@@ -8,18 +8,21 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::content::{Content, Misplaced, Reads};
+use super::contents::Contents;
 use super::digest::{Version, is_past_telling, matches_version, version};
 use super::facing::Aims;
 use super::fit::Fit;
+use super::keeps::Keeps;
 use super::library::{Library, Unusable};
 use super::name::{InstanceName, Stamp};
+use super::places::Boxes;
 use super::refused::refused;
-use super::same::{adoptable, holds_slid, holds_unfound, same, textures};
+use super::same::{adoptable, built_alike, holds_slid, holds_unfound, same, textures};
 use crate::map::dialect::Dialect;
 use crate::map::document::Document;
 use crate::map::fgd::Definitions;
 use crate::map::index::Index;
-use crate::map::merge::linked::is_square;
+use crate::map::merge::linked::{Motion, is_square};
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::view::{Bounds, View};
 
@@ -50,7 +53,7 @@ impl State {
 
 /// What makes a copy edited. The last three hold back its link whatever a
 /// caller asks for: nothing says where a rebuild would stand, or as what.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Edit {
     /// It holds something else. `off_axes` where that may be rounding alone:
     /// a Standard map loses some alignments off the quarter turns. `no_file`
@@ -68,8 +71,10 @@ pub(crate) enum Edit {
     OtherPrefab(String),
     /// The author scaled or sheared it.
     Scaled,
-    /// Its `_tb_transformation` does not say where it stands.
-    PlaceLost,
+    /// Its `_tb_transformation` does not say where it stands, or it has none
+    /// and does not stand at the map's origin. Where it stands by what it
+    /// holds, if that tells.
+    PlaceLost(Option<Motion>),
 }
 
 /// One group of an instance's link.
@@ -416,6 +421,7 @@ struct Compared<'d> {
     aims: Aims,
     version: Version,
     bounds: Option<Bounds>,
+    boxes: Boxes,
     dialect: Option<Dialect>,
 }
 
@@ -428,6 +434,10 @@ impl<'d> Compared<'d> {
             aims: Aims::of(&content, reads),
             content,
             bounds: super::bounds(&view),
+            boxes: Boxes::of(&Contents {
+                view: &view,
+                group: None,
+            }),
             dialect: Dialect::of(document).ok(),
         }
     }
@@ -445,17 +455,28 @@ impl<'d> Compared<'d> {
         let instance = match Content::of_instance(view, group) {
             Ok(instance) => instance,
             Err(Misplaced::Scaled) => return edited(Edit::Scaled),
-            Err(Misplaced::Unread) => return edited(Edit::PlaceLost),
+            Err(Misplaced::Unread) => return edited(Edit::PlaceLost(None)),
         };
         let holds = same(&self.content, &instance, reads);
         let held = |version| matches_version(&instance, version, &self.aims, reads);
         let stamp = name.as_ref().map(|name| name.stamp);
-        let by_project = stamp == Some(Stamp::Project);
+        let by_project = Keeps::of(view, group) == Keeps::Every;
         let known = holds
             || stamp.and_then(Stamp::version).is_some_and(held)
             || by_project && adoptable(&self.content, &instance, reads);
-        if !known && self.is_lost(&instance, view.groups[group].bounds) {
-            return edited(Edit::PlaceLost);
+        if !known {
+            let marker = &view.document.entities[view.groups[group].source];
+            let unplaced = by_project && marker.property("_tb_transformation").is_none();
+            let lost = self.is_lost(&instance, view.groups[group].bounds);
+            let places = match lost || unplaced {
+                true => self.elsewhere(view, group, &instance, reads),
+                false => Vec::new(),
+            };
+            if lost || !places.is_empty() {
+                // Of several its turn is not told, nor then its pivot.
+                let one = <[Motion; 1]>::try_from(places).ok();
+                return edited(Edit::PlaceLost(one.map(|[place]| place)));
+            }
         }
         match name {
             None => edited(Edit::Renamed(view.groups[group].name.clone())),
@@ -476,6 +497,48 @@ impl<'d> Compared<'d> {
                     false => Vec::new(),
                 },
             }),
+        }
+    }
+
+    /// The places `instance`, the group `group`, may stand at by what it
+    /// holds: the one where that is the prefab's, or is but for its keys, else
+    /// each where only the boxes fit. None where it is the place it has.
+    fn elsewhere(
+        &self,
+        view: &View<'_>,
+        group: usize,
+        instance: &Content<'_>,
+        reads: &Reads<'_>,
+    ) -> Vec<Motion> {
+        let contents = Contents {
+            view,
+            group: Some(group),
+        };
+        let places = self.boxes.onto(&Boxes::of(&contents));
+        let stays = |place: &Motion| {
+            let own = &instance.frame;
+            place.rotation.abs_diff_eq(own.rotation, STILL)
+                && place.translation.abs_diff_eq(own.translation, STILL)
+        };
+        let told = |alike: fn(&Content<'_>, &Content<'_>, &Reads<'_>) -> bool| {
+            places.iter().copied().find(|place| {
+                let moved = Content::of_instance(view, group).map(|held| Content {
+                    frame: *place,
+                    ..held
+                });
+                moved.is_ok_and(|moved| alike(&self.content, &moved, reads))
+            })
+        };
+        if let Some(place) = told(adoptable) {
+            return vec![place];
+        }
+        let there = match told(built_alike) {
+            Some(place) => vec![place],
+            None => places.clone(),
+        };
+        match !self.boxes.tell() || there.iter().any(stays) {
+            true => Vec::new(),
+            false => there,
         }
     }
 
@@ -504,3 +567,7 @@ impl<'d> Compared<'d> {
 /// How far, at least, an edit may put all of an instance from its place and
 /// still be an edit: two of the 64-unit tiles levels are laid out in.
 const NEAR: f64 = 128.0;
+
+/// How far off a place may be and still be the same: what TrenchBroom's six
+/// digits lose.
+const STILL: f64 = 1e-3;

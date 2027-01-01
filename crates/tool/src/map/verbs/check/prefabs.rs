@@ -4,6 +4,7 @@
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
 use std::path::Path;
+use std::rc::Rc;
 
 use super::finding::{Findings, Rule};
 use crate::map::fgd::Definitions;
@@ -16,7 +17,7 @@ use crate::map::view::ObjectId;
 pub(super) fn instances(
     index: &Index<'_>,
     file: &Path,
-    definitions: &Definitions,
+    definitions: &Rc<Definitions>,
     findings: &mut Findings,
 ) {
     if prefab::prefab_of_file(file).is_some() {

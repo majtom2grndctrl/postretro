@@ -9,7 +9,7 @@ use super::values_tests::{commands, protects, run_all};
 use crate::map::prefab::test_mod::Mod;
 use crate::map::test_maps::{cuboid, entity, map, worldspawn};
 
-const GATE: &str = "prefabs/gate.prefab.map";
+pub(super) const GATE: &str = "prefabs/gate.prefab.map";
 
 /// The prefab: a door, and the way it goes between two waypoints that differ
 /// in name, next and height alone.
@@ -41,7 +41,7 @@ fn gate() -> Vec<String> {
     ]
 }
 
-fn prefab(parts: &[String]) -> String {
+pub(super) fn prefab(parts: &[String]) -> String {
     map(&[&[worldspawn(&[])], parts].concat())
 }
 
@@ -53,7 +53,7 @@ const PLACES: [(&str, &str, &str); 3] = [
 ];
 
 /// A map of gates, each with names of its own.
-fn placed() -> Mod {
+pub(super) fn placed() -> Mod {
     let hall = Mod::new();
     hall.write(GATE, &prefab(&gate()));
     hall.write(MAP, &map(&[worldspawn(&[])]));
@@ -73,11 +73,11 @@ fn placed() -> Mod {
 }
 
 /// What marks the keys a gate protects are left, by the names of its parts.
-type Marked = &'static [&'static str];
+pub(super) type Marked = &'static [&'static str];
 
 /// `text` as the project's own script would have written it: every instance
 /// named with `stamp`, no label, and no mark but on those `marked`.
-fn foreign(text: &str, stamp: &str, marked: Marked) -> String {
+pub(super) fn foreign(text: &str, stamp: &str, marked: Marked) -> String {
     let objects = text.split_inclusive("\n}\n");
     let object = |object: &str| {
         let marked = marked.iter().any(|name| object.contains(name));
@@ -97,7 +97,7 @@ fn foreign(text: &str, stamp: &str, marked: Marked) -> String {
 }
 
 /// Each line of the map that states a name, a path or a next, sorted.
-fn names(hall: &Mod) -> Vec<String> {
+pub(super) fn names(hall: &Mod) -> Vec<String> {
     let text = hall.read(MAP);
     let own = |line: &&str| {
         ["\"name\"", "\"path\"", "\"next\""]
@@ -223,6 +223,24 @@ fn another_look_under_one_number_stays_as_it_is() {
     assert_eq!(hall.alike(MAP), ["current"; 3]);
     assert_eq!(names(&hall), held);
     assert!(hall.read(MAP).contains("wide128x32"));
+
+    // Or the project gives it that name itself, and makes the file of it.
+    let hall = placed();
+    let named = looks.replacen("prefab:gate@1", "prefab:gate_wide@1", 1);
+    hall.write(MAP, &named);
+    assert_eq!(
+        hall.alike(MAP),
+        ["no usable prefab", "outdated", "outdated"]
+    );
+    let held = names(&hall);
+    label(&hall, "west");
+    done(&hall, "extract", &[MAP, "group#1", "--adopt"]);
+    assert_eq!(hall.alike(MAP), ["current", "outdated", "outdated"]);
+    assert_eq!(names(&hall), held);
+    for file in [MAP, "prefabs/gate_wide.prefab.map"] {
+        let wide = hall.read(file).matches("wide128x32").count();
+        assert_eq!(wide, looks.matches("wide128x32").count(), "{file}");
+    }
 }
 
 /// Two doors of one class at one place, which differ in their name alone.
@@ -287,6 +305,48 @@ fn doors_nothing_tells_apart_are_left_until_a_label_does() {
 }
 
 #[test]
+fn of_two_doors_for_one_label_the_reader_says_which_keeps_its_name() {
+    let hall = || {
+        let hall = twins(["east", "west"]);
+        let keys = [
+            ("classname", "kinematic_mover"),
+            ("label", "leaf"),
+            ("name", "leaf"),
+            ("path", "other"),
+            protects("name"),
+        ];
+        let solid = cuboid([64.0, 0.0, 0.0], [80.0, 64.0, 96.0], ["grid64"; 6]);
+        hall.write(GATE, &prefab(&[entity(1, &keys, &[solid])]));
+        hall
+    };
+    let words = ["gate", MAP, "--overwrite"];
+    for (at, [kept, gone]) in [["east", "west"], ["west", "east"]].iter().enumerate() {
+        let hall = hall();
+        let told = update(&hall, &words);
+        for says in [
+            "`leaf`",
+            "room for 1 of these 2",
+            "drops what the others hold",
+        ] {
+            assert!(told.contains(says), "{says}: {told}");
+        }
+        assert!(!told.contains("keeps each value"), "{told}");
+        let sets = named_in(&told, &["set"]);
+        assert_eq!(sets.len(), 2, "{told}");
+        run_all(&hall, &sets[at..=at]);
+        // One is enough, and the report names what went.
+        let told = update(&hall, &words);
+        let lost = format!("`name={gone}`, `path=way`, of a `kinematic_mover` with no label");
+        assert!(told.contains(&lost), "{lost}: {told}");
+        assert_eq!(hall.alike(MAP), ["current"]);
+        assert_eq!(
+            names(&hall),
+            [format!("\"name\" \"{kept}\""), "\"path\" \"other\"".into()]
+        );
+    }
+}
+
+#[test]
 fn a_door_at_one_place_with_the_keys_of_another_is_left() {
     let hall = Mod::new();
     let door = |label: &str, x: f64, speed: &str| {
@@ -335,14 +395,7 @@ fn a_door_at_one_place_with_the_keys_of_another_is_left() {
 fn what_this_tool_made_keeps_its_own_rules() {
     let edit = |verb: &str, words: &[&str]| {
         let hall = placed();
-        let words = [&[MAP, "label:leaf & key:name=west_leaf"][..], words].concat();
-        let words: Vec<&str> = words
-            .iter()
-            .map(|word| match *word {
-                "label:leaf & key:name=west_leaf" => "key:name=west_leaf",
-                word => word,
-            })
-            .collect();
+        let words = [&[MAP, "key:name=west_leaf"][..], words].concat();
         done(&hall, verb, &words);
         assert_eq!(hall.alike(MAP)[0], "edited", "{verb} {words:?}");
         let before = hall.read(MAP);
@@ -371,7 +424,7 @@ fn what_this_tool_made_keeps_its_own_rules() {
 
 /// The same gates in a second map, and no prefab file: what a project that
 /// never had the tool holds.
-fn project(stamp: &str, marked: Marked) -> Mod {
+pub(super) fn project(stamp: &str, marked: Marked) -> Mod {
     let hall = placed();
     let text = foreign(&hall.read(MAP), stamp, marked);
     hall.write(MAP, &text);
@@ -381,25 +434,30 @@ fn project(stamp: &str, marked: Marked) -> Mod {
 }
 
 /// Each command `told` prints of `verbs`, with a path, in order.
-fn named_in(told: &str, verbs: &[&str]) -> Vec<Vec<String>> {
+pub(super) fn named_in(told: &str, verbs: &[&str]) -> Vec<Vec<String>> {
     let mut ways = commands(told);
     ways.retain(|way| way.len() > 1 && verbs.contains(&way[0].as_str()));
     ways
 }
 
+/// Label the parts of the gate `own`.
+fn label(hall: &Mod, own: &str) {
+    for part in ["leaf", "shut", "open"] {
+        let named = format!("key:name={own}_{part}");
+        done(hall, "set", &[MAP, &named, &format!("label={part}")]);
+    }
+}
+
 /// Label the parts of the gate `own`, then `extract --adopt` it. Returns what
 /// the run said.
-fn adopt(hall: &Mod, own: &str) -> String {
-    for (key, label) in [("leaf", "leaf"), ("shut", "shut"), ("open", "open")] {
-        let part = format!("key:name={own}_{key}");
-        done(hall, "set", &[MAP, &part, &format!("label={label}")]);
-    }
+pub(super) fn adopt(hall: &Mod, own: &str) -> String {
+    label(hall, own);
     let at = PLACES.iter().position(|place| place.2 == own);
     let group = named(hall, "prefab:gate").remove(at.expect("a gate"));
     done(hall, "extract", &[MAP, &group, "--adopt"])
 }
 
-const YARD: &str = "maps/yard.map";
+pub(super) const YARD: &str = "maps/yard.map";
 
 /// A map with no version, and no label: a new one goes last in its entity.
 fn plain(text: &str) -> String {

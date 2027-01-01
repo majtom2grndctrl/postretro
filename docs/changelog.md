@@ -67,8 +67,8 @@ someone holding the previous version's bundle takes.
   <map> <instance> --adopt` makes the missing prefab file from a group your own
   tool named `prefab:<name>`, with any number or none. The pivot stays where the
   instance has it, so no other copy moves. `update-prefabs` then brings the others
-  to the file, and each keeps its own values. See "A project's own instances" in
-  `docs/map-agent-guide.md`.
+  to the file, and each keeps its own values for the keys the file protects. See
+  "A project's own instances" in `docs/map-agent-guide.md`.
 - The Build Summary prints two more lines for each seamless seam: the lighting the
   map composes before a player can enter it there, and the time a player takes to
   cross the seam's prefetch region.

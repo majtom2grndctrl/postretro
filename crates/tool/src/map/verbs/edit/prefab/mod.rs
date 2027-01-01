@@ -6,6 +6,8 @@
 
 #[cfg(test)]
 mod adopt_tests;
+#[cfg(test)]
+mod adopt_ways_tests;
 mod contents;
 mod doubts;
 pub(super) mod edited;
@@ -15,7 +17,6 @@ pub(super) mod extract;
 #[cfg(test)]
 mod extract_tests;
 mod instance;
-mod pairs;
 pub(super) mod place;
 #[cfg(test)]
 pub(super) mod place_tests;

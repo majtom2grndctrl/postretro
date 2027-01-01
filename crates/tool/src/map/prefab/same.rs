@@ -34,22 +34,27 @@ const GRADIENT: f64 = TEXEL / 1000.0;
 
 /// Whether `instance` holds what `prefab` holds.
 pub(crate) fn same(prefab: &Content<'_>, instance: &Content<'_>, reads: &Reads<'_>) -> bool {
-    let same = Same {
-        frame: instance.frame,
-        reads,
-        unmarked: false,
-    };
-    same.held(&prefab.held, &instance.held) && !holds_slid(instance, reads)
+    like(prefab, instance, Lack::Nothing, reads)
 }
 
 /// Whether nothing sets `instance`, which a project's own hand made, apart
 /// from `prefab` but missing labels, missing protection marks and values the
 /// prefab protects.
 pub(super) fn adoptable(prefab: &Content<'_>, instance: &Content<'_>, reads: &Reads<'_>) -> bool {
+    like(prefab, instance, Lack::Marks, reads)
+}
+
+/// Whether `instance` is built as `prefab` is, whatever keys its entities
+/// hold.
+pub(super) fn built_alike(prefab: &Content<'_>, instance: &Content<'_>, reads: &Reads<'_>) -> bool {
+    like(prefab, instance, Lack::Keys, reads)
+}
+
+fn like(prefab: &Content<'_>, instance: &Content<'_>, may_lack: Lack, reads: &Reads<'_>) -> bool {
     let same = Same {
         frame: instance.frame,
         reads,
-        unmarked: true,
+        may_lack,
     };
     same.held(&prefab.held, &instance.held) && !holds_slid(instance, reads)
 }
@@ -142,9 +147,18 @@ pub(crate) fn same_entity(a: &Entity, b: &Entity, reads: &Reads<'_>) -> bool {
 struct Same<'r> {
     frame: Motion,
     reads: &'r Reads<'r>,
-    /// A copy may lack the original's labels and marks, and hold values of
-    /// its own for the keys the original protects.
-    unmarked: bool,
+    may_lack: Lack,
+}
+
+/// What an entity of a copy may lack of the original's.
+#[derive(Clone, Copy, PartialEq)]
+enum Lack {
+    Nothing,
+    /// The label and the marks, and it may hold values of its own for the
+    /// keys the original protects.
+    Marks,
+    /// Every key but what tells where it stands and faces.
+    Keys,
 }
 
 impl<'r> Same<'r> {
@@ -154,7 +168,7 @@ impl<'r> Same<'r> {
         Self {
             frame,
             reads,
-            unmarked: false,
+            may_lack: Lack::Nothing,
         }
     }
 
@@ -163,14 +177,14 @@ impl<'r> Same<'r> {
         let groups = (&original.groups, &copy.groups);
         let group = |a: &Held<'_>, b: &Held<'_>| a.name == b.name && self.held(a, b);
         self.brushes(&original.brushes, &copy.brushes)
-            && match self.unmarked {
+            && match self.may_lack {
                 // One with no label may be like two originals that are not
                 // like each other.
-                true => {
+                Lack::Marks | Lack::Keys => {
                     matched(entities.0, entities.1, |a, b| self.unmarked(a, b))
                         && matched(groups.0, groups.1, group)
                 }
-                false => {
+                Lack::Nothing => {
                     paired(entities.0, entities.1, |a, b| self.entity(a, b))
                         && paired(groups.0, groups.1, group)
                 }
@@ -180,6 +194,10 @@ impl<'r> Same<'r> {
     /// [`Same::entity`], of a copy read as if it bore the marks and the label
     /// it lacks.
     fn unmarked(&self, original: &Placed<'_>, copy: &Placed<'_>) -> bool {
+        if self.may_lack == Lack::Keys {
+            return original.entity.classname() == copy.entity.classname()
+                && self.stands(original, copy);
+        }
         let label = copy.entity.property(LABEL).unwrap_or_default();
         let marked = Placed {
             entity: copy.entity,

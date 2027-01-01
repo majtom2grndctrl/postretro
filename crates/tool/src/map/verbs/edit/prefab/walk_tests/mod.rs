@@ -12,11 +12,12 @@ mod reasons;
 mod severed;
 mod unfit;
 
-use super::place_tests::MAP;
+use super::place_tests::{MAP, lamp};
 use super::update_tests::rows;
 use super::values_tests::commands;
 use crate::map::document::Document;
 use crate::map::prefab::test_mod::Mod;
+use crate::map::test_maps::{cuboid, map, worldspawn};
 use crate::map::view::{Group, ObjectId, View};
 
 /// A field no message holds, to find each message's own words by.
@@ -411,6 +412,14 @@ fn holds(text: &str, group: Option<&str>, from: [f64; 3]) -> Vec<String> {
     }
     held.sort_unstable();
     held
+}
+
+/// The lamp with a brush no quarter turn puts on itself.
+fn lamp_on_a_post() -> String {
+    let post = cuboid([0.0; 3], [8.0, 16.0, 96.0], ["grid64"; 6]);
+    let text = lamp();
+    let (_, bulb) = text.split_once("\n}\n").expect("the lamp's light");
+    map(&[worldspawn(&[post]), bulb.to_string()])
 }
 
 /// The last group named `name` that stands in no other, as a term.

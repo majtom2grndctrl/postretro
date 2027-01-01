@@ -142,6 +142,7 @@ use chain::{Chain, How};
 pub(in crate::map::verbs) use face::COMMANDS as FACE_COMMANDS;
 pub(in crate::map::verbs) use linked::Links;
 use opening::{Map, Opening, open};
+pub(crate) use prefab::extract::Takes;
 use session::{Notes, Session};
 pub(crate) use written::record_write;
 

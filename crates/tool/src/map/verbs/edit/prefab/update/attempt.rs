@@ -10,14 +10,14 @@ use super::super::super::group_ids::GroupIds;
 use super::super::super::session::Notes;
 use super::super::super::{Opening, Session};
 use super::super::contents::Ids;
-use super::super::instance::{Keeps, fresh};
-use super::super::rebuild::{Rebuild, counterparts, doubts, rebuild};
-use super::super::twins::standing;
+use super::super::doubts::doubts;
+use super::super::instance::fresh;
+use super::super::rebuild::{Rebuild, rebuild};
 use super::told::{self, Told};
 use super::units::{Act, Unit};
 use crate::map::document::NodeId;
 use crate::map::merge::linked::Motion;
-use crate::map::prefab::Source;
+use crate::map::prefab::{Keeps, Pairs, Source, placed};
 use crate::map::verbs::args::Args;
 use crate::map::view::containers::TB_NAME_KEY;
 use crate::map::view::{ObjectId, View};
@@ -201,6 +201,8 @@ struct Held {
     node: NodeId,
     on: usize,
     frame: Motion,
+    /// What each thing of the prefab is in it, where the act asks.
+    pairs: Pairs,
 }
 
 /// Write the jobs of `set` in the map `standing` holds.
@@ -292,28 +294,33 @@ fn copies(session: &mut Session<'_>, job: &Job<'_>) -> Result<Vec<Held>, Vec<Str
             }
         }
     }
+    let prefab = View::of(&job.source.document);
     let mut held = Vec::new();
     for &(at, group) in &found {
         let node = job.unit.nodes[at];
-        match standing(view, group) {
-            Some(frame) => held.push(Held {
+        match placed(view, group) {
+            Ok(frame) => held.push(Held {
                 group,
                 node,
                 on: job.unit.on[at],
                 frame,
+                pairs: match job.act {
+                    Act::Rebuild => Pairs::in_instance(&prefab, view, group, &frame),
+                    Act::Rename => Pairs::default(),
+                },
             }),
-            None => say(format!(
+            Err(_) => say(format!(
                 "the place of {} does not read",
                 session.describe(ObjectId::Group(group))
             )),
         }
     }
     if job.act == Act::Rebuild {
-        let prefab = View::of(&job.source.document);
         for copy in &held {
             let named = session.describe(ObjectId::Group(copy.group));
             let describe = |at: usize| session.describe(ObjectId::Entity(at));
-            for doubt in doubts(view, &prefab, copy.group, &copy.frame) {
+            let keeps = Keeps::of(view, copy.group);
+            for doubt in doubts(&copy.pairs, &prefab, view, keeps) {
                 reasons.push(doubt.reason(&named, &describe));
             }
         }
@@ -365,7 +372,8 @@ fn rewritten(
         let how = Rebuild {
             node: copy.node,
             frame: copy.frame,
-            keeps: Keeps::of(&session.index.view.groups[copy.group].name),
+            keeps: Keeps::of(&session.index.view, copy.group),
+            pairs: &copy.pairs,
             ids: &mut inner,
             named: Some(&named),
         };
@@ -391,13 +399,9 @@ fn inner_links(
         let link = view.groups[group].link_id.as_deref();
         link.filter(|link| !link.is_empty())
     };
-    let pairs: Vec<HashMap<usize, usize>> = copies
-        .iter()
-        .map(|copy| counterparts(view, prefab, copy.group, &copy.frame))
-        .collect();
     let mut stands: HashMap<usize, usize> = HashMap::new();
-    for pairs in &pairs {
-        stands.extend(pairs.iter().map(|(&own, &held)| (held, own)));
+    for copy in copies {
+        stands.extend(copy.pairs.groups.iter().map(|(&own, &held)| (held, own)));
     }
     let inside = |group: usize| {
         let mut around = view.enclosing_groups(ObjectId::Group(group));
@@ -431,9 +435,8 @@ fn inner_links(
             if links.contains_key(&(copy.on, own)) {
                 continue;
             }
-            let on_link = copies.iter().zip(&pairs);
-            let on_link = on_link.filter(|(other, _)| other.on == copy.on);
-            let mut held = on_link.filter_map(|(_, pairs)| link(*pairs.get(&own)?));
+            let on_link = copies.iter().filter(|other| other.on == copy.on);
+            let mut held = on_link.filter_map(|other| link(*other.pairs.groups.get(&own)?));
             let kept = held.find(|id| stays(id, own)).map(str::to_string);
             links.insert((copy.on, own), kept.unwrap_or_else(|| ids.link()));
         }

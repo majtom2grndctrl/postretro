@@ -13,7 +13,7 @@ use super::super::twins::cuts;
 use super::Plan;
 use crate::map::dialect::Dialect;
 use crate::map::index::descriptor::shell_word;
-use crate::map::prefab::{Source, listed};
+use crate::map::prefab::{Source, is_plain, listed, some_of};
 use crate::map::query::diff::content::bounds_text;
 use crate::map::view::{ObjectId, View};
 
@@ -79,6 +79,39 @@ impl Plan {
                 shell_word(&format!("{key}=<value>"))
             ));
         }
+    }
+
+    /// Name each value a copy held that none protects: it holds the selected
+    /// group's now, as TrenchBroom would leave it.
+    pub(super) fn say_overruled(&self, session: &mut Session<'_>) {
+        let view = &session.index.view;
+        let entities = &view.document.entities;
+        let (first, copies) = self.twins.split_first().expect("the group itself");
+        let mut notes = Vec::new();
+        for copy in copies {
+            let mut values = Vec::new();
+            for (&own, &held) in first.entities.iter().zip(&copy.entities) {
+                let keys = self.protected.get(&own).map_or(&[][..], Vec::as_slice);
+                let (own, held) = (&entities[own], &entities[held]);
+                let plain = held.properties.iter().filter(|(key, value)| {
+                    let differs = own.property(key) != Some(value.as_str());
+                    differs && is_plain(key) && !keys.contains(key)
+                });
+                values.extend(plain.map(|(key, value)| match own.property(key) {
+                    Some(now) => format!("`{key}={value}` is `{now}` now"),
+                    None => format!("`{key}={value}` is gone"),
+                }));
+            }
+            if !values.is_empty() {
+                notes.push(format!(
+                    "{} is a linked copy and protected none of these, so it holds what {} does: {}",
+                    session.describe(ObjectId::Group(copy.group)),
+                    session.describe(ObjectId::Group(first.group)),
+                    some_of(&values)
+                ));
+            }
+        }
+        session.notes.notes.extend(notes);
     }
 
     pub(super) fn say_scripts(&self, session: &mut Session<'_>, file: &Path) -> Result<(), String> {

@@ -12,10 +12,10 @@ use super::super::super::Session;
 use super::super::twins::{Twin, ties};
 use super::{Plan, refuse_place};
 use crate::map::index::descriptor::shell_word;
-use crate::map::index::number;
+use crate::map::index::{Index, number};
 use crate::map::prefab::{
-    Adopt, Here, Holders, InstanceName, Library, Misplaced, Reason, instance_links_with,
-    is_allowed, place, prefab_of_file, shown, stands_square,
+    Adopt, Here, Holders, InstanceName, Library, Misplaced, Reason, Side, Source, apart,
+    instance_links_with, is_allowed, placed, prefab_of_file, protected_keys, shown, stands_square,
 };
 use crate::map::view::{ObjectId, View};
 
@@ -32,8 +32,8 @@ pub(super) fn adopted(
     let named = shell(session, group);
     let inside = match refuse_place(session, group, file, map) {
         Err(reason @ Reason::InsideInstance { .. }) => Some(reason.to_string()),
-        placed => {
-            placed.map_err(|reason| reason.to_string())?;
+        allowed => {
+            allowed.map_err(|reason| reason.to_string())?;
             None
         }
     };
@@ -62,16 +62,19 @@ pub(super) fn adopted(
         };
         return Err(reason.to_string());
     }
-    let why = match (&inside, place(view, group)) {
+    let why = match (&inside, placed(view, group)) {
         (Some(_), _) => "is inside another prefab instance",
-        (None, Err(Misplaced::Scaled)) => "is scaled or sheared",
-        (None, Err(Misplaced::Unread)) => {
-            "has a `_tb_transformation` that does not say where it stands"
-        }
-        (None, Ok(())) if !stands_square(view, group) => "is turned off the quarter turns",
-        (None, Ok(())) => return Ok(prefab),
+        (None, Err(misplaced)) => said(misplaced),
+        (None, Ok(_)) if !stands_square(view, group) => "is turned off the quarter turns",
+        (None, Ok(_)) => return Ok(prefab),
     };
-    let way = match Adopt::of(&session.index, typed, library, &prefab) {
+    let way = match Adopt::of(
+        &session.index,
+        typed,
+        library,
+        &session.opening.definitions,
+        &prefab,
+    ) {
         Some(adopt) => adopt.says(&format!("makes it from another instance of `{prefab}`")),
         None if let Some(inside) = inside => return Err(inside),
         None if stands_square(view, group) => format!(
@@ -110,7 +113,7 @@ pub(super) fn refuse_copies(
         .map(|twin| format!("\"{}\" in {}", name(&twin), shell(session, twin.group)))
         .collect();
     if names.is_empty() {
-        return Ok(());
+        return refuse_misplaced(session, twins, map);
     }
     let unlink = ties(session, group, twins).into_iter();
     let unlink: Vec<String> = unlink.map(|group| shell(session, group)).collect();
@@ -125,6 +128,45 @@ pub(super) fn refuse_copies(
     Err(reason.to_string())
 }
 
+/// Refuse copies whose place no rebuild keeps.
+fn refuse_misplaced(session: &Session<'_>, twins: &[Twin], map: &str) -> Result<(), String> {
+    let view = &session.index.view;
+    let group = twins[0].group;
+    let lost = twins.iter().filter_map(|twin| {
+        let misplaced = placed(view, twin.group).err()?;
+        Some((twin.group, said(misplaced)))
+    });
+    let lost: Vec<(usize, &str)> = lost.collect();
+    if lost.is_empty() {
+        return Ok(());
+    }
+    // A copy in another linked room goes only with its room.
+    let link = view.groups[group].link_id.as_ref();
+    let on_link = |&(copy, _): &(usize, &str)| view.groups[copy].link_id.as_ref() == link;
+    let unlink = match lost.iter().all(on_link) {
+        true => lost.iter().map(|&(copy, _)| copy).collect(),
+        false => ties(session, group, twins),
+    };
+    let unlink: Vec<String> = unlink.into_iter().map(|at| shell(session, at)).collect();
+    let copies = lost.iter();
+    let copies = copies.map(|&(copy, how)| format!("{} {how}", shell(session, copy)));
+    let named = shell(session, group);
+    let reason = Reason::CopyMisplaced {
+        copies: copies.collect::<Vec<_>>().join(", "),
+        unlink: format!("unlink {map} {}", unlink.join(" ")),
+        extract: format!("extract {map} {named} --adopt"),
+        group: named,
+    };
+    Err(reason.to_string())
+}
+
+fn said(misplaced: Misplaced) -> &'static str {
+    match misplaced {
+        Misplaced::Scaled => "is scaled or sheared",
+        Misplaced::Unread => "has a `_tb_transformation` that does not say where it stands",
+    }
+}
+
 fn shell(session: &Session<'_>, group: usize) -> String {
     let named = session.index.shell_descriptor(ObjectId::Group(group));
     named.into_owned()
@@ -133,7 +175,13 @@ fn shell(session: &Session<'_>, group: usize) -> String {
 impl Plan {
     /// Say where the pivot of the new prefab lies from what it holds, and
     /// what brings the prefab's other instances to it.
-    pub(super) fn say_adopted(&self, session: &mut Session<'_>, file: &Path, library: &Library) {
+    pub(super) fn say_adopted(
+        &self,
+        session: &mut Session<'_>,
+        file: &Path,
+        library: &Library,
+        source: &Source,
+    ) {
         let view = &session.index.view;
         let group = self.twins[0].group;
         let named = session.describe(ObjectId::Group(group));
@@ -156,6 +204,7 @@ impl Plan {
              map{lies}; `place` puts that point at its --at",
             number::point(pivot)
         )];
+        notes.extend(self.unprotected(view, library, source, &named));
         notes.extend(self.rest(view, file, library).map(|(count, paths)| {
             let maps = if count == 1 {
                 "1 map"
@@ -169,6 +218,42 @@ impl Plan {
             )
         }));
         session.notes.notes.extend(notes);
+    }
+
+    /// What keeps the map's other instances from the new prefab `source`, or
+    /// any from a value of its own, and what makes it a parameter.
+    fn unprotected(
+        &self,
+        view: &View<'_>,
+        library: &Library,
+        source: &Source,
+        named: &str,
+    ) -> Option<String> {
+        let prefab = &self.prefab;
+        let index = Index::build(&source.document);
+        let protects = |at: usize| protected_keys(index.view.entity(at));
+        let twins: Vec<usize> = self.twins.iter().map(|twin| twin.group).collect();
+        let keys = apart(&Side::prefab(&index.view), view, prefab, &twins, &protects);
+        let file = library.shown(prefab);
+        let bare = match self.protected.is_empty() {
+            true => format!("{named} protects no key, so prefab `{prefab}` has no parameter"),
+            false if keys.is_empty() => return None,
+            false => format!("{named} does not protect every key the others differ in"),
+        };
+        Some(match keys.is_empty() {
+            true => format!(
+                "{bare}: an instance with a value of its own for any key reads as edited, until \
+                 you `protect` that key in {}",
+                shell_word(&file)
+            ),
+            false => format!(
+                "{bare}: other instances of `{prefab}` in the map differ from it in {}, and read \
+                 as edited while the prefab does not protect that; {} first, and an update keeps \
+                 each value",
+                keys.listed(&index),
+                keys.commands(&index, &file)
+            ),
+        })
     }
 
     /// How many maps of the mod hold another instance of the prefab, and the

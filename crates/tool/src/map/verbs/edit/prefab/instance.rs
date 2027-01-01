@@ -11,40 +11,17 @@ use super::super::Session;
 use super::super::group_ids::GroupIds;
 use super::super::rigid::warn_of_unsized;
 use super::super::session::inside_lock;
-use super::contents::{self, Contents, Goes, Ids, Kept, Wrote, give};
+use super::contents::{self, Goes, Ids, Kept, Wrote, give};
 use crate::map::document::{Entity, Face, NodeId};
 use crate::map::edit::Transaction;
 use crate::map::edit::lock::{Hit, shape_of};
 use crate::map::edit::ops::parse_vector;
 use crate::map::geometry::MAX_COORDINATE;
 use crate::map::merge::linked::Motion;
-use crate::map::prefab::{InstanceName, LABEL, Stamp};
+use crate::map::prefab::{Contents, Keeps, LABEL};
 use crate::map::protected;
 use crate::map::view::View;
 use crate::map::view::containers::GROUP_KEY;
-
-/// Which of its own values an entity keeps from the one it is rebuilt from:
-/// one of its label, or of none.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum Keeps {
-    /// Those for the keys it and the prefab both protect.
-    Protected,
-    /// Those for every key the prefab protects, a missing one too.
-    Every,
-}
-
-impl Keeps {
-    /// What an update keeps of an instance with the group name `name`. One a
-    /// project's own hand made holds the project's values, marked or not; in
-    /// one this tool made, a key with no mark holds the old prefab's.
-    pub(super) fn of(name: &str) -> Self {
-        let stamp = InstanceName::read(name).map(|name| name.stamp);
-        match stamp {
-            Some(Stamp::Project) => Self::Every,
-            _ => Self::Protected,
-        }
-    }
-}
 
 /// Where one instance stands and what its groups are known by.
 pub(super) struct Stand<'s> {
@@ -159,7 +136,7 @@ fn own_values(
     }
     let own = protected::keys(kept);
     let mut keys = run.entity(id).map(protected::keys).unwrap_or_default();
-    keys.retain(|key| keeps == Keeps::Every || own.contains(key));
+    keys.retain(|key| keeps.takes(own.contains(key)));
     for key in keys {
         give(run, id, &key, kept.property(&key))?;
     }

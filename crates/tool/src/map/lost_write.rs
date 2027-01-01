@@ -134,6 +134,16 @@ pub(crate) struct Loss {
     pub(crate) reverted: bool,
 }
 
+/// What a map's record says of the map as it is now.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Standing {
+    /// No write is on record, or none this tool can compare with.
+    Unrecorded,
+    /// Everything the last write changed is as it left it.
+    Kept,
+    Lost(Loss),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LostObject {
     pub(crate) change: Change,
@@ -157,12 +167,10 @@ pub(crate) fn store(root: &Path, map: &Path, written: &Document, objects: Vec<Wr
     }
 }
 
-/// Drop the record a map once at `map` left, after a new file takes the
-/// name: that write is no part of this map, so nothing of it can be lost.
-pub(crate) fn forget(root: &Path, map: &Path) {
-    if let Ok(canonical) = fs::canonicalize(map) {
-        let _ = fs::remove_file(record_path(root, &canonical));
-    }
+/// Drop `map`'s record, so that no run finds anything of its last write lost
+/// again: a new file took the name, or the caller accepts the loss.
+pub(crate) fn forget(root: &Path, map: &Path) -> std::io::Result<()> {
+    fs::remove_file(record_path(root, &fs::canonicalize(map)?))
 }
 
 fn try_store(
@@ -206,25 +214,43 @@ fn replace(path: &Path, text: &str) -> std::io::Result<()> {
     written
 }
 
-/// Every recorded object `current` no longer holds as the write left it:
-/// an added or changed object with fewer equals than the write left, a
-/// removed one with more. Objects compare by content, never by text or
-/// place, since an editor save renumbers comments and may reorder entities
-/// and keys. Reads the record and never changes it: the warning repeats
-/// until a write replaces the record.
+/// What `map`'s record finds lost in `current`; `None` too where there is no
+/// record.
 pub(crate) fn lost(
     root: &Path,
     map: &Path,
     current: &Document,
     current_text: &str,
 ) -> Option<Loss> {
-    let canonical = fs::canonicalize(map).ok()?;
-    let record = read(root, &canonical)?;
+    match standing(root, map, current, current_text) {
+        Standing::Lost(loss) => Some(loss),
+        Standing::Kept | Standing::Unrecorded => None,
+    }
+}
+
+/// How the last write to `map` stands in `current`. Lost is every recorded
+/// object it no longer holds as the write left it: an added or changed object with fewer equals than the write left, a
+/// removed one with more. Objects compare by content, never by text or
+/// place, since an editor save renumbers comments and may reorder entities
+/// and keys. Reads the record and never changes it: the warning repeats
+/// until a write replaces the record, or [`forget`] drops it.
+pub(crate) fn standing(
+    root: &Path,
+    map: &Path,
+    current: &Document,
+    current_text: &str,
+) -> Standing {
+    let canonical = fs::canonicalize(map).ok();
+    let Some(record) = canonical.and_then(|canonical| read(root, &canonical)) else {
+        return Standing::Unrecorded;
+    };
     if hash(current_text) == record.written {
-        return None;
+        return Standing::Kept;
     }
     let texts: Vec<&ObjectText> = record.objects.iter().map(|stored| &stored.object).collect();
-    let found = count_in(current, &texts)?;
+    let Some(found) = count_in(current, &texts) else {
+        return Standing::Unrecorded;
+    };
     let objects: Vec<LostObject> = record
         .objects
         .iter()
@@ -245,10 +271,10 @@ pub(crate) fn lost(
         })
         .collect();
     if objects.is_empty() {
-        return None;
+        return Standing::Kept;
     }
     let reverted = objects.len() == record.objects.len();
-    Some(Loss { objects, reverted })
+    Standing::Lost(Loss { objects, reverted })
 }
 
 /// [`lost`] for the map as it is on disk now, read and parsed only when a
@@ -269,39 +295,47 @@ impl Loss {
     /// typed. Information, not an error.
     pub(crate) fn warning(&self, file: &str) -> String {
         let mut out = String::new();
-        for message in self.messages() {
+        for message in self.messages(file) {
             let _ = writeln!(out, "postretro map: {file}: {message}");
         }
         out
     }
 
-    /// The warning as `--json` lists it: the headline with one indented
-    /// line per lost object, then the note; no prefix.
-    pub(crate) fn messages(&self) -> Vec<String> {
-        let mut warning = String::from(if self.reverted {
-            "warning: the last write by postretro map is missing or reverted; \
+    /// The warning as `--json` lists it: what is lost, then the note on what
+    /// to do about `file`, the path as typed; no prefix.
+    pub(crate) fn messages(&self, file: &str) -> Vec<String> {
+        vec![
+            format!("warning: {}", self.changes()),
+            format!(
+                "note: this is information, not an error. Redo any change still wanted. If the \
+                 file is as it should be, settle it with `postretro map accept {}`; this warning \
+                 repeats on each run until then, or until the next postretro map write.",
+                shell_word(file)
+            ),
+        ]
+    }
+
+    /// The headline, with one indented line per lost object.
+    pub(crate) fn changes(&self) -> String {
+        let mut lost = String::from(if self.reverted {
+            "the last write by postretro map is missing or reverted; \
              the file looks saved or checked out from before it. Lost changes:"
         } else {
-            "warning: part of the last write by postretro map is missing or reverted; \
+            "part of the last write by postretro map is missing or reverted; \
              an editor save of an older copy drops it. Lost changes:"
         });
         for object in &self.objects {
             let _ = write!(
-                warning,
+                lost,
                 "\n  {}: {}",
                 object.change.word(),
                 shell_word(&object.descriptor)
             );
             if let Some(owner) = &object.owner_classname {
-                let _ = write!(warning, " in {owner}");
+                let _ = write!(lost, " in {owner}");
             }
         }
-        vec![
-            warning,
-            "note: this is information, not an error. Redo any change still wanted; \
-             this warning repeats on each run until the next postretro map write."
-                .to_string(),
-        ]
+        lost
     }
 }
 

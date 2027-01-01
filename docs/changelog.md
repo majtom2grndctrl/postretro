@@ -80,6 +80,13 @@ someone holding the previous version's bundle takes.
   change, and about a `classic` seam that sets `on_waiting`, `on_ready` or
   `on_cancelled`, which only a `seamless` seam runs. See "When the build warns"
   in `docs/level-seams.md`.
+- **Leave things out of a selection.** `not:` before a filter of `postretro map`
+  drops what the filter matches. `class:light 'not:members:prefab:*'` is every
+  light but those a prefab holds. A name the map lacks refuses, so a typo never
+  edits what you meant to spare. See "Selecting" in `docs/map-agent-guide.md`.
+- **Say that a revert was meant.** After you put a map back to an older version,
+  `postretro map accept <map>` prints what the last edit lost and ends the
+  warning about it. See "Editing" in `docs/map-agent-guide.md`.
 
 ### Changed
 

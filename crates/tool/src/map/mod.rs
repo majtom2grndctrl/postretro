@@ -139,6 +139,7 @@ USAGE:
   postretro map leaks <file.map> [--from x,y,z]… [--pointfile]
       [--prl-build <path>] [--json]
   postretro map check <file.map or directory> [--prl-build <path>] [--json]
+  postretro map accept <file.map or directory>… [--json]
   postretro map --agent-guide     print the guide for agents and scripts
   An option takes its value apart or joined: --origin -320,320,24 and
   --origin=-320,320,24 are one.
@@ -164,6 +165,8 @@ skipping TrenchBroom's autosave/ folders):
   check     what is wrong with a map before it is handed back: faults the
             compiler lets pass, and the compiler's own refusal, leaks and
             warnings (runs prl-build; exit 1 on an error)
+  accept    end the warning that a save or a revert lost the last edit of a
+            map, where that was meant: print what is lost, drop its record
   Every object prints a descriptor that selects it again. Run
   `postretro map <command> --help` for a command's selection terms.
 
@@ -259,7 +262,7 @@ EXIT STATUS:
   0  done, or --check found nothing to change
   1  refused (nothing matches, a selection names more than one object
      where one is needed, a path step or in: names several groups or
-     regions, or get's key is missing), leaks found a leak, check found an
+     regions, a not: names what the map lacks, or get's key is missing), leaks found a leak, check found an
      error, or --check found changes. An edit
      also refuses for a locked region, a map reference a rename or removal
      would leave, a light the compiler would refuse, a linked group that

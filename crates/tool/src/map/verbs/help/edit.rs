@@ -39,7 +39,8 @@ EXIT STATUS:
   0  done, or nothing to change
   1  refused, and nothing written: nothing matches; the selection names
      more than one object without --all, other than by descriptors that
-     each name one; a key, value or object the edit
+     each name one; a not: names a class, key, region or the like that
+     the map lacks; a key, value or object the edit
      cannot take, for any object; a locked region; a map reference
      that a rename or removal would take from what it reached; a light the
      compiler would refuse; a linked group that cannot be edited alike; a

@@ -16,7 +16,8 @@ EXIT STATUS:
   1  refused: nothing matches, a descriptor names nothing, or the selection
      names more than one object where one is needed; get's key is missing (with --all, on any match);
      a path step or group scope names several groups, or an in: names
-     several regions; render --marks would draw more than 64 marks
+     several regions; a not: names a class, key, region or the like that
+     the map lacks; render --marks would draw more than 64 marks
   2  bad arguments, a malformed term, or a map that cannot be read";
 
 const LEAKS: &str = "\
@@ -136,8 +137,41 @@ EXIT STATUS:
      from another SDK, or a map saved while it read it. The tool's own
      findings still print";
 
+const ACCEPT: &str = "\
+Settle a lost write that was meant, such as a revert, a checkout of an older
+version, or an author's save over an edit they did not want. After an edit,
+each run on the map warns while part of it is missing. accept prints what is
+missing and drops the record of that write, so the warning ends. What of the
+write still stands goes unwatched too, until the next edit.
+
+It settles the files named, not the prefabs of a map: the warning names the
+file it is about. Do not run it over a loss nobody asked for: redo the edit,
+and that write ends the warning.
+
+USAGE:
+  postretro map accept <map or directory>… [--json]
+
+OPTIONS:
+  --json     print one JSON object on stdout: files, each with its file,
+             outcome (accepted, nothing_lost, no_record or failed), lost
+             (change, descriptor, and a brush's owner) and message; or the
+             failure. Ignored beside --help, which prints text
+  -h, --help print this help
+
+Writes no map. Where nothing is lost it says so and keeps the record, which
+guards the last write against a later loss. With no record it says so.
+
+EXIT STATUS:
+  0  done, whatever each file's outcome
+  1  a record could not be removed, so its warning goes on; or refused: a
+     directory holds no map
+  2  bad arguments, or a map that cannot be read; no record is dropped";
+
 /// The help text for one read verb, empty for a name that is none.
 pub(super) fn verb(name: &str) -> String {
+    if name == "accept" {
+        return ACCEPT.to_string();
+    }
     if name == "leaks" {
         return LEAKS.to_string();
     }

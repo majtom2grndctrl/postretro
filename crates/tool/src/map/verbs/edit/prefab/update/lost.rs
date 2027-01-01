@@ -26,7 +26,7 @@ impl<'c> Losses<'c> {
     }
 
     pub(super) fn of_map(&mut self, map: &str) -> Vec<String> {
-        self.of(Path::new(map))
+        self.of(Path::new(map), map)
     }
 
     /// Those from the prefabs the map at `map`, of `text`, holds instances
@@ -39,13 +39,14 @@ impl<'c> Losses<'c> {
         let mut lost = Vec::new();
         for prefab in named_in(text) {
             let shown = library.shown(&prefab);
-            let said = self.of(&library.path(&prefab)).into_iter();
+            let said = self.of(&library.path(&prefab), &shown).into_iter();
             lost.extend(said.map(|said| format!("{shown}: {said}")));
         }
         lost
     }
 
-    fn of(&mut self, path: &Path) -> Vec<String> {
+    /// What is lost from the file at `path`, which the caller names `shown`.
+    fn of(&mut self, path: &Path, shown: &str) -> Vec<String> {
         let Some(cache) = self.cache else {
             return Vec::new();
         };
@@ -53,6 +54,6 @@ impl<'c> Losses<'c> {
         if !self.told.insert(real) {
             return Vec::new();
         }
-        lost_on_disk(cache, path).map_or_else(Vec::new, |loss| loss.messages())
+        lost_on_disk(cache, path).map_or_else(Vec::new, |loss| loss.messages(shown))
     }
 }

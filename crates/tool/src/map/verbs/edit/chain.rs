@@ -380,7 +380,7 @@ impl<'a> Chain<'a> {
         // lists it first too. Read before this write replaces the record.
         let lost = match &seams.cache {
             Some(root) if how.json => lost_write::lost(root, path, first.document(), &opened.text)
-                .map(|loss| loss.messages())
+                .map(|loss| loss.messages(file))
                 .unwrap_or_default(),
             _ => Vec::new(),
         };

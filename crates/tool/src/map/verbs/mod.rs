@@ -5,6 +5,9 @@
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
+mod accept;
+#[cfg(test)]
+mod accept_tests;
 pub(crate) mod args;
 #[cfg(test)]
 mod args_tests;
@@ -41,14 +44,14 @@ use crate::map::lost_write::lost_on_disk;
 use crate::map::output::{Failure, Output};
 use crate::map::prefab::{Library, named_in};
 
-/// Every read verb, for dispatch and help. Edit verbs are in
+/// Every verb that writes no map, for dispatch and help. Edit verbs are in
 /// [`edit::EDIT_VERBS`].
 pub(crate) const VERBS: &[&str] = &[
     "ls", "show", "get", "find", "textures", "stats", "measure", "notes", "refs", "diff",
-    "changes", "render", "leaks", "check",
+    "changes", "render", "leaks", "check", "accept",
 ];
 
-/// Run one read or edit verb.
+/// Run one verb.
 pub(crate) fn execute(verb: &str, args: Vec<OsString>) -> Output {
     execute_with(verb, args, &edit::Seams::system())
 }
@@ -95,6 +98,7 @@ pub(crate) fn execute_with(verb: &str, args: Vec<OsString>, seams: &edit::Seams<
         "render" => render::render(&args),
         "leaks" => leaks::leaks(&args, seams),
         "check" => check::check(&args, seams),
+        "accept" => accept::accept(&args, seams),
         _ => Err(Refusal::failure(
             None,
             Failure::Usage(format!("unknown map command `{verb}`")),
@@ -118,6 +122,8 @@ fn lost_writes(verb: &str, args: &Args, seams: &edit::Seams<'_>) -> String {
         // It reads each map's record itself, once per map however many
         // paths reach it; its first two words are texture names.
         "rename-texture" => return String::new(),
+        // Its report is what was lost.
+        "accept" => return String::new(),
         "diff" => &args.positionals[..args.positionals.len().min(2)],
         "update-prefabs" => &args.positionals[args.positionals.len().min(usize::from(!args.all))..],
         _ => {

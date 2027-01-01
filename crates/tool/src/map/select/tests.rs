@@ -14,14 +14,14 @@ use crate::map::test_maps::{
 };
 use crate::map::view::ObjectId;
 
-fn run(index: &Index<'_>, typed: &[&str]) -> Selection {
+pub(super) fn run(index: &Index<'_>, typed: &[&str]) -> Selection {
     let words = words(typed);
     check(&words, std::slice::from_ref(index))
         .unwrap_or_else(|error| panic!("{typed:?}: {error:?}"));
     select(index, &terms(index, &words)).unwrap_or_else(|error| panic!("{typed:?}: {error:?}"))
 }
 
-fn found(index: &Index<'_>, words: &[&str]) -> Vec<String> {
+pub(super) fn found(index: &Index<'_>, words: &[&str]) -> Vec<String> {
     run(index, words)
         .objects
         .into_iter()
@@ -29,13 +29,13 @@ fn found(index: &Index<'_>, words: &[&str]) -> Vec<String> {
         .collect()
 }
 
-fn light(number: usize, origin: &str, extra: &[(&str, &str)]) -> String {
+pub(super) fn light(number: usize, origin: &str, extra: &[(&str, &str)]) -> String {
     let mut keys = vec![("classname", "light"), ("origin", origin)];
     keys.extend_from_slice(extra);
     entity(number, &keys, &[])
 }
 
-fn group(
+pub(super) fn group(
     number: usize,
     id: &str,
     name: &str,

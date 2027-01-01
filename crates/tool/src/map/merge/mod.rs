@@ -107,7 +107,7 @@ fn merge_file(
     }
     let mut stdout = if args.json {
         // The lost-write lines lead, as on stderr.
-        let mut all: Vec<String> = loss.map(lost_write::Loss::messages).unwrap_or_default();
+        let mut all: Vec<String> = loss.map(|loss| loss.messages(file)).unwrap_or_default();
         all.extend(warnings);
         merged.report.json(file, write, &all)
     } else {

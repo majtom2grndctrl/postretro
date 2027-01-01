@@ -1064,6 +1064,7 @@ fn read_verbs_change_no_file() {
         vec!["refs", &map, "door_east"],
         vec!["leaks", &map, "--from", "256,192,96"],
         vec!["check", &maps],
+        vec!["accept", &maps],
         vec!["diff", &map, &sketch],
         vec!["changes", &map],
         vec![

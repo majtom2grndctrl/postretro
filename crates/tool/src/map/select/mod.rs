@@ -1,7 +1,7 @@
 //! Selections: one or more terms, each one shell word. Descriptors select
 //! all the objects they name between them; every filter term must match, and
-//! narrows. Faces are selected only by a face descriptor, `kind:face` or
-//! `normal:`.
+//! narrows, one under `not:` by what it leaves out. Faces are selected only
+//! by a face descriptor, `kind:face` or `normal:`.
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
@@ -9,12 +9,16 @@ pub(crate) mod advice;
 pub(crate) mod bound;
 pub(crate) mod glob;
 pub(crate) mod matcher;
+mod not;
+#[cfg(test)]
+mod not_tests;
 pub(crate) mod suggest;
 pub(crate) mod term;
 #[cfg(test)]
 mod tests;
 
-use matcher::{matches, prepare};
+use matcher::{Told, matches, prepare};
+pub(crate) use not::Idle;
 use term::Term;
 
 use crate::map::index::descriptor::{Address, shell_word};
@@ -43,17 +47,24 @@ pub(crate) struct Suggestion {
     pub(crate) by_glob: Option<String>,
 }
 
+impl Suggestion {
+    fn lacking(&self) -> String {
+        format!("no {} `{}` in the map", self.what, self.typed)
+    }
+
+    /// The clause that offers the close names, empty when there are none.
+    fn did_you_mean(&self) -> String {
+        if self.close.is_empty() {
+            return String::new();
+        }
+        let close = self.close.iter().map(|value| format!("`{value}`"));
+        format!("; did you mean {}?", close.collect::<Vec<_>>().join(", "))
+    }
+}
+
 impl std::fmt::Display for Suggestion {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "no {} `{}` in the map", self.what, self.typed)?;
-        if !self.close.is_empty() {
-            let quoted: Vec<String> = self
-                .close
-                .iter()
-                .map(|value| format!("`{value}`"))
-                .collect();
-            write!(formatter, "; did you mean {}?", quoted.join(", "))?;
-        }
+        write!(formatter, "{}{}", self.lacking(), self.did_you_mean())?;
         if let Some(term) = &self.by_glob {
             write!(
                 formatter,
@@ -92,12 +103,14 @@ pub(crate) struct Selection {
     /// Each descriptor term, in order.
     pub(crate) descriptors: Vec<Named>,
     pub(crate) suggestions: Vec<Suggestion>,
+    /// Each `not:` term that leaves nothing out.
+    pub(crate) idle: Vec<Idle>,
 }
 
 fn admits_faces(term: &Term) -> bool {
     match term {
         Term::Kind(Kind::Face) | Term::Normal(_) | Term::Descriptor(Address::Face { .. }) => true,
-        Term::Printed(objects) => objects
+        Term::Printed(objects) | Term::Bound(objects) => objects
             .iter()
             .any(|object| matches!(object, ObjectId::Face(_))),
         Term::Scoped { inner, .. } => admits_faces(inner),
@@ -130,24 +143,39 @@ fn selects_containers(term: &Term) -> bool {
 /// Run a selection.
 pub(crate) fn select(index: &Index<'_>, terms: &[Term]) -> Result<Selection, Ambiguous> {
     let holders = terms.iter().any(selects_containers);
+    let faces = terms.iter().any(admits_faces);
     let mut selection = Selection::default();
+    let mut told = Told::default();
     let mut descriptors = Vec::new();
     let mut filters = Vec::new();
     for (place, term) in terms.iter().enumerate() {
-        let matcher = prepare(index, term, None, holders, &mut selection.suggestions)?;
+        let known = told.idle.len();
+        let matcher = prepare(index, term, None, holders, &mut told)?;
+        if !faces && not::turns_on_faces(term) {
+            told.idle.push(Idle {
+                term: place,
+                missed: false,
+                why: "the selection takes no face by itself; add kind:face to select faces"
+                    .to_string(),
+            });
+        }
+        for idle in &mut told.idle[known..] {
+            idle.term = place;
+        }
         if is_descriptor(term) {
             descriptors.push((place, matcher));
         } else {
             filters.push(matcher);
         }
     }
+    selection.suggestions = told.suggestions;
+    selection.idle = told.idle;
     let kept = |object: &ObjectId| {
         filters
             .iter()
             .all(|matcher| matches(index, matcher, *object))
     };
     if descriptors.is_empty() {
-        let faces = terms.iter().any(admits_faces);
         selection.objects = index
             .objects()
             .filter(|object| match object {

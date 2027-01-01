@@ -147,9 +147,10 @@ COMMANDS:
                        needs no project. Read, writing no map: ls, find,
                        show, get, textures, stats, measure, notes, refs,
                        diff, changes, render, leaks, which finds where the
-                       void outside a map reaches into it, and check, which
-                       reports a map's faults before it is handed back. Write an
-                       empty map: new. Edit one map in place: set, unset,
+                       void outside a map reaches into it, check, which
+                       reports a map's faults before it is handed back, and
+                       accept, which ends the warning over a lost edit. Write
+                       an empty map: new. Edit one map in place: set, unset,
                        add, remove, move, rotate, mirror, clone, group,
                        layer, put, ungroup, unlink, place, extract, protect,
                        unprotect, retexture, face set, face align, face

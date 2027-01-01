@@ -2,7 +2,7 @@
 
 This guide is for agents and scripts that read and edit TrenchBroom `.map` files. `postretro map --agent-guide` prints it.
 
-The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). The read verbs write no map: `render` writes only the image you name with `-o`, and `leaks --pointfile` only the map's `.pts` file. The edit verbs (`set`, `unset`, `add`, `remove`, `move`, `rotate`, `mirror`, `clone`, the container verbs `group`, `layer`, `put`, `ungroup`, `unlink`, the prefab verbs `extract`, `place`, `protect`, `unprotect`, the brush verbs `brush`, `push`, `clip`, `carve`, `intersect`, and the face verbs `retexture`, `face set`, `face align`, `face copy`) change one map in place; `rename-texture` renames a texture across many maps, `update-prefabs` rebuilds prefab instances across many maps, and `new` writes an empty map. `apply` runs a file of edits on one map as one write; see [Several edits as one](#several-edits-as-one). See also [Starting a map](#starting-a-map), [Editing](#editing), [Turning, mirroring and cloning](#turning-mirroring-and-cloning), [Groups and layers](#groups-and-layers), [Prefabs](#prefabs), [Building and reshaping brushes](#building-and-reshaping-brushes) and [Retexturing and aligning faces](#retexturing-and-aligning-faces). Run `check` last, before you hand a map back; see [Before you hand a map back](#before-you-hand-a-map-back).
+The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). The read verbs write no map: `render` writes only the image you name with `-o`, and `leaks --pointfile` only the map's `.pts` file. `accept` writes no map either: it ends the warning over a [lost write](#editing). The edit verbs (`set`, `unset`, `add`, `remove`, `move`, `rotate`, `mirror`, `clone`, the container verbs `group`, `layer`, `put`, `ungroup`, `unlink`, the prefab verbs `extract`, `place`, `protect`, `unprotect`, the brush verbs `brush`, `push`, `clip`, `carve`, `intersect`, and the face verbs `retexture`, `face set`, `face align`, `face copy`) change one map in place; `rename-texture` renames a texture across many maps, `update-prefabs` rebuilds prefab instances across many maps, and `new` writes an empty map. `apply` runs a file of edits on one map as one write; see [Several edits as one](#several-edits-as-one). See also [Starting a map](#starting-a-map), [Editing](#editing), [Turning, mirroring and cloning](#turning-mirroring-and-cloning), [Groups and layers](#groups-and-layers), [Prefabs](#prefabs), [Building and reshaping brushes](#building-and-reshaping-brushes) and [Retexturing and aligning faces](#retexturing-and-aligning-faces). Run `check` last, before you hand a map back; see [Before you hand a map back](#before-you-hand-a-map-back).
 
 No command needs a project. Every edit verb reads the project's `postretro.toml` when one lies above the map, for the project's own entity classes (**Keys**, under [Editing](#editing)) and the alignment a new face takes ([New-face alignment](#new-face-alignment)), and refuses when that file does not read. The read verbs do not read it, except `refs`, which searches the project's scripts, and `check`, which reads the project's entity classes. Both refuse a `postretro.toml` that does not read.
 
@@ -42,7 +42,7 @@ Every verb takes `--help`, which prints text help and exits 0, even beside `--js
 | Exit status | Meaning |
 |---|---|
 | 0 | Done. `find` with no match is still 0, with an empty result. |
-| 1 | `leaks` found a leak; see [Leaks](#leaks). `check` found an error; see [Before you hand a map back](#before-you-hand-a-map-back). Refused: `show`, `get`, a `measure` operand or a `render` selection matched nothing, held a descriptor that names nothing, or matched several objects where one is needed; `get` found the key missing (with `--all`, on any match); in any selection, a path step or group scope named several groups, or an `in:` named several regions; `render --marks` would draw more than 64 marks. A refusal over several objects lists them, except the mark ceiling, which counts them by class. |
+| 1 | `leaks` found a leak; see [Leaks](#leaks). `check` found an error; see [Before you hand a map back](#before-you-hand-a-map-back). Refused: `show`, `get`, a `measure` operand or a `render` selection matched nothing, held a descriptor that names nothing, or matched several objects where one is needed; `get` found the key missing (with `--all`, on any match); in any selection, a path step or group scope named several groups, or an `in:` named several regions, or a `not:` named something the map lacks; `render --marks` would draw more than 64 marks. A refusal over several objects lists them, except the mark ceiling, which counts them by class. |
 | 2 | Bad arguments, a malformed term, or a file that cannot be read as a map. |
 
 Messages go to stderr, each prefixed `postretro map:`. A name that matches nothing (a key, class, texture, region, label, name, group, layer or link) comes with close matches; a value holding `/` is also compared by its part after the last `/`, so `texture:wall` suggests `concrete/wall`. `find` and `textures` print close matches on stderr, or under `--json` in `suggestions`; a refusal adds them to its message. `label:` takes no wildcard: a `label:` term holding `*` or `?` that no label equals matches nothing, and the message names the form that does match many, as `'key:label=hall_*'` for `label:hall_*`.
@@ -65,6 +65,7 @@ Messages go to stderr, each prefixed `postretro map:`. A name that matches nothi
 | `render <map> [terms…] <view> -o <file>` | An orthographic image of part of a map. |
 | `leaks <map> [--from x,y,z]… [--pointfile]` | Each point entity, or `--from` point, the void outside the map reaches, with its path out. |
 | `check <map or dir>` | What is wrong with a map, before you hand it back; see [Before you hand a map back](#before-you-hand-a-map-back). |
+| `accept <map or dir>…` | What the last edit lost to a save or a revert; it then ends the warning. See **Lost writes**, under [Editing](#editing). |
 
 A verb that takes a directory reads every `*.map` under it, skipping TrenchBroom's `autosave/` folders, in path order. Each result carries its `file`: the path you typed, then the rest in your system's separators. On Windows a directory typed with `/` therefore gives a path such as `maps/keep\hall.map`; it opens as it stands, but quote it in a shell and compare it as a path, not as text. `diff`, `changes`, `measure`, `render` and `leaks` read one map; a directory exits 2.
 
@@ -111,10 +112,20 @@ A selection is one or more terms, each one shell word. A descriptor names object
 | `in:<region name or descriptor>` | objects whose solid overlaps the region with positive volume; the value is read as a region name first, then as a descriptor |
 | `bounds:x,y,z..x,y,z` | objects whose solid overlaps the box with positive volume; a point entity inside it or on its face. A flat box matches point entities only. |
 | `<group descriptor>/<term>` | the term's objects inside that group |
+| `not:<filter>` | everything but what the filter matches; write it beside a term that selects |
 
 Globs take `*` (any run) and `?` (one character), case-sensitive, against the whole value. A descriptor takes no glob: `label:hall_1` names one exact label, and `'key:label=hall_*'` selects every label that starts `hall_`. A term's value may not be empty: `label:`, `name:`, `region:`, `in:` and the rest alone are malformed, exit 2. Faces are selected only by a face descriptor, `kind:face` or `normal:`.
 
 **Groups and what they hold.** `group:booth` is the booth group, to clone, move or remove whole. `members:booth` is what stands in it, so `members:booth normal:+z` is every top face there. `/` follows a descriptor only, as in `'group#212/normal:+z'`. So `group:booth class:light` matches nothing, since a group is no light, and the message names `members:booth`; for `'group#212' class:light` it names `'group#212/class:light'`. Alone, `in:` and `bounds:` match no group or layer, so `remove in:hall` takes the members in the hall, never a group that reaches outside it. Beside `group:`, `layer:`, `link:`, `kind:group` or `kind:layer` they match one that holds a matching object: `group:booth in:arrival_hall` is every booth with something in the hall, one that reaches outside it included.
+
+**Leaving out.** `not:` before any filter in the table, a scoped one such as `'not:group#212/class:light'` included, leaves out what it matches. To turn down the loose lights and spare those a prefab holds:
+
+```sh
+postretro map set maps/e1m1.map class:light 'not:members:prefab:*' --all 'light*=0.8' --dry-run   # exit 0
+postretro map find maps/e1m1.map kind:entity not:in:arrival_hall                                  # exit 0
+```
+
+It tests only the objects the other terms select. So `group:room 'not:members:prefab:*'` still moves the instances the room holds, since they go with the room. A plain name the map lacks refuses, with close names: a mistyped `not:in:hal` would otherwise edit the hall you meant to spare. A wildcard that matches no name, or a `key:` value no object holds, leaves nothing out; the edit is written and a note says so. `not:` takes no descriptor: for `label:lamp`, write `not:key:label=lamp`. `not:` terms alone select nothing and exit 2.
 
 **Faces by direction.** A face selection by region or bounds takes every side of each brush in it. `normal:` keeps one: `in:arrival_hall normal:+z` is the top of each brush in the hall, and no side. Use it to `push` or `retexture` floors, or with `-z` ceilings, alone.
 
@@ -305,12 +316,18 @@ A dynamic light rides a moving door or lift: the one named `kinematic_mover` dir
 
 **The report.** Every object the edit changed prints with its old and new descriptor and what changed, in `diff`'s words; `added` and `removed` list the rest. An untouched object whose `~N` descriptor the write shifted prints as `readdressed`: use its new descriptor. Under `--json` the report holds `file`, `written`, `dry_run`, `changed`, `removed`, `added`, `new_faces`, `notes` and `warnings`, and the face verbs add their counts (see [Retexturing and aligning faces](#retexturing-and-aligning-faces)); a warning about a write a TrenchBroom save lost appears in `warnings` too. Warnings also go to stderr.
 
-**Lost writes.** The next `postretro map` command on the map warns when a later save dropped part of an edit, naming each object lost. The warning repeats until an edit or `merge-brushes` writes the map again.
+**Lost writes.** The next `postretro map` command on the map warns when a later save dropped part of an edit, naming each object lost. The warning repeats until an edit or `merge-brushes` writes the map again, or until you `accept` the loss:
+
+```sh
+postretro map accept maps/e1m1.map   # exit 0
+```
+
+`accept` prints what was lost and drops the record of that write, so the next command is silent. Run it after a revert you meant, such as a `git checkout` of the map. Do not run it over a loss you cannot explain: redo the edit if it is still wanted, or ask the author. Where nothing is lost it keeps the record, and a later revert still warns. When the warning names a prefab's file, give `accept` that file.
 
 | Exit status | Meaning |
 |---|---|
 | 0 | Done, or nothing to change. |
-| 1 | Refused, and nothing written: nothing matches; the selection names more than one object without `--all`, other than by descriptors that each name one; a descriptor names nothing; a key, value or object the edit cannot take, on any object; a locked region; a map reference that a rename or removal would take from what it reached; a light the compiler would refuse; a linked group that cannot be edited alike; a vertex taken off the grid; a copy that exactly duplicates another object; the file changed on disk or is read-only; a `postretro.toml` above the map that does not read. |
+| 1 | Refused, and nothing written: nothing matches; the selection names more than one object without `--all`, other than by descriptors that each name one; a descriptor names nothing, or a `not:` names something the map lacks; a key, value or object the edit cannot take, on any object; a locked region; a map reference that a rename or removal would take from what it reached; a light the compiler would refuse; a linked group that cannot be edited alike; a vertex taken off the grid; a copy that exactly duplicates another object; the file changed on disk or is read-only; a `postretro.toml` above the map that does not read. |
 | 2 | Bad arguments, a malformed term, or a map that cannot be read. |
 
 ## Turning, mirroring and cloning

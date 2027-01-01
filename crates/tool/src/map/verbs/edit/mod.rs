@@ -69,6 +69,8 @@ mod names;
 mod new_face_report;
 #[cfg(test)]
 mod new_face_tests;
+#[cfg(test)]
+mod not_tests;
 mod opening;
 mod pivot;
 #[cfg(test)]
@@ -315,22 +317,20 @@ fn plan<'a>(verb: &str, args: &Args, map: &'a Map<'_>) -> Result<Session<'a>, Re
 
 /// The objects `terms` select: one, or any number with `--all` or by
 /// descriptors that each name one. `all` is `None` for an option's value,
-/// which takes one object.
+/// which takes one object. With them, a note for each `not:` term that left
+/// nothing out.
 pub(super) fn select(
     input: &Input,
     index: &Index<'_>,
     terms: &[String],
     all: Option<bool>,
-) -> Result<Vec<ObjectId>, Refusal> {
+) -> Result<(Vec<ObjectId>, Vec<String>), Refusal> {
     let indices = std::slice::from_ref(index);
     let words = read_words(input, indices, terms)?;
     let found = find_all(input, indices, &words)?;
     exactly_one(input, indices, &found, terms, all)?;
-    Ok(found
-        .objects
-        .into_iter()
-        .map(|(_, object)| object)
-        .collect())
+    let objects = found.objects.into_iter().map(|(_, object)| object);
+    Ok((objects.collect(), found.idle))
 }
 
 /// The entity node an object stands for, if it is one entity.

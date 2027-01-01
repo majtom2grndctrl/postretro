@@ -19,7 +19,6 @@ use super::{Opening, Seams, Session, open};
 use crate::map::edit::Finished;
 use crate::map::editor;
 use crate::map::fgd::did_you_mean;
-use crate::map::lost_write::Loss;
 use crate::map::output::Output;
 use crate::map::query::diff::textures::{TextureSizes, textures_folder};
 use crate::map::save::batch::Batch;
@@ -83,7 +82,9 @@ pub(super) fn rename_texture(args: &Args, seams: &Seams<'_>) -> Result<Output, R
             .document;
         batch.add(map, opened, read, finished);
         let added = batch.files().last().expect("the map just added");
-        report.warnings = added.loss.as_ref().map(Loss::messages).unwrap_or_default();
+        report.warnings = (added.loss.as_ref())
+            .map(|loss| loss.messages(&added.name))
+            .unwrap_or_default();
         run.files.push(report);
     }
 

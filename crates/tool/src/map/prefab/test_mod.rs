@@ -107,6 +107,25 @@ pub(crate) fn as_printed(file: &str) -> String {
     host_path(file).display().to_string()
 }
 
+/// The words of a command whose only quotes are single ones. A mod's path may
+/// hold a space, as where a Windows user's name does, so no test splits at one.
+pub(crate) fn command_words(command: &str) -> Vec<String> {
+    let mut words = vec![String::new()];
+    for (at, part) in command.split('\'').enumerate() {
+        if at % 2 == 1 {
+            words.last_mut().expect("a word").push_str(part);
+            continue;
+        }
+        for (at, part) in part.split(' ').enumerate() {
+            if at > 0 {
+                words.push(String::new());
+            }
+            words.last_mut().expect("a word").push_str(part);
+        }
+    }
+    words
+}
+
 /// The map TrenchBroom saved as `name`, its made-up versions replaced by the
 /// one `prefab` has.
 pub(crate) fn saved_at(name: &str, prefab: &str) -> String {

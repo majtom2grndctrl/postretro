@@ -1,7 +1,7 @@
 # E26--map-cli-existing-projects — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: 4507caba
 
 The map tool's source is as the brief read it at c561de2f. Only the golden list of `merge-brushes` changed.
@@ -10,9 +10,9 @@ Baseline at 4507caba: `cargo test -p postretro-cli --no-fail-fast`, 1,580 passed
 
 ## Scope of this plan
 
-Four phases, in the brief's order, on one branch, a commit a task. Each phase ends with its guide text, its changelog entry, `/preflight` and `/review-panel`, so the next builds on reviewed code and any phase could land by itself.
+Four phases, in the brief's order, on one branch, a commit a task. Each phase ends with its guide text, its changelog entry, `/preflight` and `/review-panel`, so the next builds on reviewed code.
 
-**Proposed landing:** one pull request after phase 3, one after phase 4. Phases 1 to 3 are what the game project waits for, and phase 4 is over half the work. The owner may choose four.
+**Landing:** one pull request for all four phases (owner, 2027-01-01). Work is produced fast enough that splitting it to unblock the game project gains nothing.
 
 **Planned stop.** Task 1 is the brief's first slice. If the digest cannot tell an exact turn back apart from an edit, work stops there for the owner.
 

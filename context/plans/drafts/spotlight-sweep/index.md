@@ -13,12 +13,12 @@ Brief · compact · reads: `context/lib/rendering_pipeline.md` §4 · `context/l
 - **A sweep whose time is up stays on its last key, whatever step lands next.** Today a step that lands on the same frame sends the aim back to rest, so the frame rate decides.
 - **Co-op follows the rule every light has** (`networking.md`, Presentation state). A sweep the host alone starts, as a trigger does, is the host's on every machine, and so is one that follows a `wait` in a `levelLoad` reaction. One started straight from `levelLoad`, a crossing or a UI press runs on each machine by its own clock, so two players may see it point different ways. The docs say so, and show the `wait`.
 - **Only a dynamic spotlight turns** (`light_dynamic_spot`). An entity's own light is always a point light. A baked spot's light is in the lightmap at its authored aim, and its promoted shadow is frozen there on purpose (`plans/done/animated-light-shadow-promotion`). The FGD already sends mappers to `light_dynamic_spot` for a cone that sweeps.
-- **Any other light refuses a step that carries `direction`** (proposed, Open question 1). It fails with `InvalidArgument`, as an area light does today, and the message names `light_dynamic_spot`. This overturns a choice in `animated-light-shadow-promotion`, where a baked light with `direction` keeps its brightness and ignores the aim: that silence is what hid this bug. The existing rules follow: the light keeps its animation, and a tagged or group step with one such target changes none. The build refuses the same steps, so a baked spot is not baked as an animated light for a sweep that never runs. Where the step names its light, the build warns, naming the light and `light_dynamic_spot`; today it drops the step without a word.
-- **The map key `direction_curve` goes** (proposed, Open question 2). It works on no light: a baked spot cannot turn, `light_sun` drops its curves, and a dynamic light's curves never leave the compiler. Set on any light, it stops the compile and names `light_dynamic_spot` with `sweep`. A blank value counts as unset. `light_area` refuses it already.
-- **The level file does not change.** With `direction_curve` gone, the aim list in its animated light record is always empty. Taking the list out is a format change for a few bytes.
+- **Any other light refuses a step that carries `direction`** (owner, 2027-01-01). It fails with `InvalidArgument`, as an area light does today, and the message names `light_dynamic_spot`. This overturns a choice in `animated-light-shadow-promotion`, where a baked light with `direction` keeps its brightness and ignores the aim: that silence is what hid this bug. A raw step that mixes `brightness` with `direction` there works in part today, and stops. The existing rules follow: the light keeps its animation, and a tagged or group step with one such target changes none. The build refuses the same steps, so a baked spot is not baked as an animated light for a sweep that never runs. Where the step names its light, the build warns, naming the light and `light_dynamic_spot`; today it drops the step without a word.
+- **The map key `direction_curve` stays, and is not fixed here.** It turns no light: a baked spot cannot turn, `light_sun` drops its curves, and a dynamic light's curves never leave the compiler. Making it work is a feature of its own, for all three curves (`roadmap.md`, Lighting and GI, *map-authored curves on dynamic lights*). Until then the docs and the FGD say it does nothing yet, and point to `sweep` on a `light_dynamic_spot`.
+- **The level file does not change.** A baked spot's `direction_curve` still reaches its animated light record, and the aim still holds at rest there.
 - **Order with `living-sky`'s second stride.** That stride gives brightness, colour and aim a run each. Either can land first. The second to land makes the aim's own run the clock the CPU reads. If this one lands first, it corrects Track 8 of `ready/living-sky-contract.md` and the `sweep` line under "Not doing" in that brief.
 - **`drafts/single-source-animated-light-brightness` leaves aim on the GPU** because it does "not gate shadows". For aim that fails, since it sets the shadow's view. Landing this corrects that draft.
-- **Not doing:** brightness or colour curves authored in the map on a dynamic light, which are dropped the same silent way. That is a new map feature, not this defect. Also not doing: a spot that turns with the mover it rides, which the FGD already defers.
+- **Not doing:** a spot that turns with the mover it rides, which the FGD already defers.
 
 ## Acceptance
 
@@ -38,14 +38,14 @@ Brief · compact · reads: `context/lib/rendering_pipeline.md` §4 · `context/l
 - [ ] For a sweep a trigger starts, and one `levelLoad` starts after a `wait`, a guest and a player who joins partway through see the host's aim, looping or with a `playCount`.
 - [ ] A guest sent a sweep with a zero key, or one too large to normalise, still draws a finite unit aim.
 
-**Lights that cannot turn** (Open questions 1 and 2)
+**Lights that cannot turn**
 - [ ] A step with `direction` on a point light, a baked spot, a sun and an area light fails with `InvalidArgument`, changes nothing and sends nothing to guests. The same step on a dynamic spot succeeds. A tagged step that reaches one of each changes neither.
 - [ ] A map script that sweeps a baked spot leaves the bake byte for byte as it is without the step, in TypeScript and Luau, and the build warns once, naming the light.
-- [ ] `direction_curve` on `light`, `light_spot`, `light_sun`, `light_dynamic` and `light_dynamic_spot` stops the compile and names the light and the key. Blank, it compiles.
+- [ ] A map with `direction_curve` on a baked spot compiles to the same bytes as before, and the spot's aim stays at rest.
 
 **Docs**
 - [ ] The example in `docs/scripting-reference.md` §sweep runs as a test in TypeScript and Luau, on a dynamic spot. Its loop has no two neighbouring keys opposite each other; today's does, between the last and the first.
-- [ ] Nothing in `docs/`, `context/lib/`, the FGD or the SDK comments still offers `direction_curve`, or a sweep on a light that cannot turn. Together they say which lights turn, what the others do, and to keep neighbouring keys well under half a turn apart.
+- [ ] Nothing in `docs/`, `context/lib/`, the FGD or the SDK comments still promises that `direction_curve` turns a light, or offers a sweep on one that cannot turn. Together they say which lights turn, what the others do, and to keep neighbouring keys well under half a turn apart.
 
 ### Manual
 - [ ] In a dev map, a searchlight sweeps past pillars, a mover and a character, in fog: pool of light, shadows and beam move as one, and smoothly. Watch the moment it points straight up or down, where the shadow's view changes which way is up.
@@ -59,14 +59,12 @@ Brief · compact · reads: `context/lib/rendering_pipeline.md` §4 · `context/l
 - **`collect_all_as_map_lights` needs no aim.** It feeds fog's point lights only.
 - **The sampler:** `sample_brightness_at` and its open twin take scalars. Sample three channels, then normalise, or reuse a vector sampler if one fits. One key sits at `t = i / n` in a loop and `i / (n - 1)` in a finite run.
 - **Shaders to trim:** nothing reaches their aim sampling, and a second path could drift from the first: `light_eval_animated_direction` and its callers in `forward`, `kinematic_brush`, `skinned_mesh` and `fluid_surface`. Keep the descriptor's stride. The frozen copies used as test references stay as they are.
-- **The two gates that must agree:** `validate_and_normalize` in `crates/lighting` and `runtime_refuses_step_for_light` in `crates/script-compiler`. Both know the light's type and whether it is dynamic. Two bridge tests hold the resting aim of a baked light with `direction`. Such a step is now refused, but a level file can still be built by hand, so keep the aim at rest there and keep the tests.
-- **Tests that hold the old rule and change with it:** in `script_primitives.rs` and `light_membership.rs`, the ones that sweep a point light or a baked spot; in `quake_map/light/tests.rs`, the one that parses `direction_curve`.
+- **The two gates that must agree:** `validate_and_normalize` in `crates/lighting` and `runtime_refuses_step_for_light` in `crates/script-compiler`. Both know the light's type and whether it is dynamic. Two bridge tests hold the resting aim of a baked light with `direction`. Steps no longer bring one, but `direction_curve` still does, so keep the aim at rest there and keep the tests.
+- **Tests that hold the old rule and change with it:** in `script_primitives.rs` and `light_membership.rs`, the ones that sweep a point light or a baked spot.
 - **Rival:** pack the aim keys and let the shaders sample them. That was the original design. It still needs the CPU aim for the shadow and fog, so it computes the same thing twice and can disagree by a frame.
 - **First slice:** the bridge change and the packed-record test. It proves the shadow follows before anything is removed.
 - `light_bridge.rs` is over 6,000 lines. Put the aim sampling in a module of its own.
 
 ## Open questions
 
-- **1. What should a light that cannot turn do with a sweep?** Recommended: refuse, as Decisions proposes. The rival: ignore the `direction`, play the rest, and warn. The cost of refusing: a raw step that mixes `brightness` with `direction` on a baked spot works in part today, and would stop. — owner: Dan — **blocks build**
-- **2. Should `direction_curve` go, or be made to work on `light_dynamic_spot`?** Recommended: it goes. Making it work means carrying map-authored curves for dynamic lights into the level file, a feature that should cover brightness and colour too. — owner: Dan — **blocks build**
 - Which dev map hosts the searchlight — **delegated**

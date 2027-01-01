@@ -6,7 +6,7 @@
 mod conflicts;
 mod settle;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::instance::{Instances, Library, Updated};
 use super::keys;
@@ -259,7 +259,12 @@ impl Plan {
             for (containers, fault, is_place) in doubts {
                 let mut touched = self.changed_in(subjects, who.other(), &containers);
                 if is_place {
-                    touched.retain(|&at| places(subjects, who.other(), at));
+                    let alone = self.alone_in(subjects, who, containers[0]);
+                    let is_told = |at: usize| {
+                        let class = subjects.entity(None, at).map(|entity| entity.classname());
+                        at == containers[0] || class.is_some_and(|class| alone.contains(class))
+                    };
+                    touched.retain(|&at| places(subjects, who.other(), at) || !is_told(at));
                 }
                 if touched.is_empty() {
                     continue;
@@ -275,6 +280,30 @@ impl Plan {
                 }
             }
         }
+    }
+
+    /// The classes `container` holds one entity of, in the base and as `who`
+    /// has it. Nothing but where they stand tells two apart.
+    fn alone_in<'i>(
+        &self,
+        subjects: &Subjects<'i>,
+        who: Who,
+        container: usize,
+    ) -> HashSet<&'i str> {
+        let mut count: HashMap<&str, [usize; 2]> = HashMap::new();
+        for at in 0..subjects.all.len() {
+            let is_in = [
+                subjects.was_in(at, container),
+                subjects.is_in(who, at, container),
+            ];
+            for (file, of) in [None, Some(who)].into_iter().enumerate() {
+                if let Some(entity) = subjects.entity(of, at).filter(|_| is_in[file]) {
+                    count.entry(entity.classname()).or_default()[file] += 1;
+                }
+            }
+        }
+        count.retain(|_, held| *held == [1, 1]);
+        count.into_keys().collect()
     }
 
     /// A conflict over what cannot be written where the result has it, with

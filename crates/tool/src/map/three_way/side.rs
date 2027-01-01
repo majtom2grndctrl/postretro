@@ -10,7 +10,7 @@ use glam::DVec3;
 
 use super::carry::{Carrier, carried};
 use super::contents::Contents;
-use super::motion::{self, Moved, Parts, STILL};
+use super::motion::{self, Held, Moved, Parts, STILL};
 use super::pair;
 use crate::map::document::{Document, Entity};
 use crate::map::edit::facing::FACING_KEYS;
@@ -256,17 +256,27 @@ fn moved_groups(
             motions[at] = STILL;
             continue;
         }
-        let parts = [
-            Parts::of(base, &base_held.inside[from]),
-            Parts::of(side, &side_held.inside[at]),
-        ];
-        match motion::of(&parts[0], &parts[1], stated, &around, false) {
+        let [stood, stands] = [(base, base_held, from), (side, side_held, at)]
+            .map(|(index, held, group)| held_by(index, held, group));
+        match motion::of_group(&stood, &stands, stated, &around) {
             Moved::Not => motions[at] = STILL,
             Moved::By(motion) => motions[at] = motion,
             Moved::Unsure => unsure.push(from),
         }
     }
     (motions, unsure)
+}
+
+fn held_by<'d>(index: &Index<'d>, held: &Contents, group: usize) -> Held<'d> {
+    let inside = &held.inside[group];
+    let inner = index.view.groups[group].children.iter();
+    Held {
+        all: Parts::of(index, inside),
+        own: Parts::of(index, &inside[..held.own[group]]),
+        inner: inner
+            .map(|&at| Parts::of(index, &held.inside[at]))
+            .collect(),
+    }
 }
 
 /// A brush by its document entity and its place in it, or an entity by its

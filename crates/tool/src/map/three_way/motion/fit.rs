@@ -32,6 +32,8 @@ pub(super) struct Fit {
     /// Of those, the brushes, and those whose lines it takes along too.
     pub(super) brushes: usize,
     pub(super) traced: usize,
+    /// The brushes that are there, edited ones too, whose lines mostly tell it.
+    pub(super) lines: usize,
     pub(super) dressed: usize,
     pushed: usize,
     gone: usize,
@@ -94,11 +96,15 @@ impl Fit {
             **level == Level::Gone && left.contains(&(part.kind, part.lengths()))
         });
         let walls = parts().filter(|(part, level)| part.is_brush() && **level > Level::Gone);
+        let lines = base.all().zip(&there).filter(|(part, there)| {
+            there.is_some_and(|held| part.is_mostly_traced(motion, side.at(held)))
+        });
         let count = |level: Level| levels.iter().filter(|held| **held == level).count();
         Self {
             exact: count(Level::Exact),
             brushes,
             traced,
+            lines: lines.count(),
             dressed: count(Level::Dressed),
             pushed: count(Level::Pushed),
             gone: count(Level::Gone),
@@ -115,6 +121,11 @@ impl Fit {
         self.exact == self.levels.len()
     }
 
+    /// Whether each part is there, as it was or edited, and no other.
+    pub(super) fn is_all_there(&self) -> bool {
+        self.gone == 0 && self.added == 0
+    }
+
     /// How many parts are there, edited.
     pub(super) fn edited(&self) -> usize {
         self.dressed + self.pushed
@@ -126,8 +137,8 @@ impl Fit {
         self.edited() + self.gone.max(self.added)
     }
 
-    /// How many parts `self` explains better than `still`, that nothing
-    /// moved, and how many `still` explains as well or better. What `self`
+    /// How many parts `self` explains better than `still`, that it did not
+    /// move, and how many `still` explains as well or better. What `self`
     /// takes onto one just like it is no other one edited.
     pub(super) fn beside(&self, still: &Self) -> [usize; 2] {
         let exact = self.there.iter().zip(&self.levels);

@@ -8,8 +8,8 @@ use std::collections::{HashMap, HashSet};
 
 use glam::{DMat3, DVec3};
 
+use super::alike;
 use super::parts::{Part, Parts, What};
-use super::{STILL, alike};
 use crate::map::merge_brushes::linked::{Motion, motions_between};
 
 /// How many parts are asked where they went, and how many for a turn: those
@@ -35,7 +35,8 @@ pub(super) struct Named {
     pub(super) untold: bool,
 }
 
-pub(super) fn named(base: &Parts<'_>, side: &Parts<'_>) -> Named {
+/// Those but for `around`, which what holds it moved by.
+pub(super) fn named(base: &Parts<'_>, side: &Parts<'_>, around: &Motion) -> Named {
     let like = Like::of(side);
     // Those fewest others are like say the most. The rest are asked evenly.
     let mut asked: Vec<(&Part<'_>, &[&Part<'_>])> =
@@ -45,7 +46,7 @@ pub(super) fn named(base: &Parts<'_>, side: &Parts<'_>) -> Named {
     let (first, rest) = asked.split_at(asked.len().min(TURNS_ASKED));
     let every = rest.len().div_ceil(ASKED - TURNS_ASKED).max(1);
     let mut untold = false;
-    let mut shifts = Votes::default();
+    let mut shifts = Votes::but(around);
     for &(part, to) in first.iter().chain(rest.iter().step_by(every)) {
         if to.len() > SHIFTS_TRIED {
             untold = true;
@@ -54,12 +55,12 @@ pub(super) fn named(base: &Parts<'_>, side: &Parts<'_>) -> Named {
         let shift = |held: &Part<'_>| Motion::shift(snapped(held.centre - part.centre));
         shifts.take(part, to.iter().map(|&held| (held, shift(held))));
     }
-    let mut turns = Votes::default();
+    let mut turns = Votes::but(around);
     let quarters = quarter_turns();
     let mut free = 0;
     for &(part, to) in first {
         if to.len() > TURNS_TRIED {
-            untold |= turns.0.is_empty();
+            untold |= turns.named.is_empty();
             continue;
         }
         let about = |held: &Part<'_>, turn: DMat3| Motion {
@@ -140,45 +141,84 @@ impl<'s, 'd> Like<'s, 'd> {
 /// fits with any turn.
 const TRACED: usize = 4;
 
-/// How many parts name each motion, by weight.
-#[derive(Default)]
-struct Votes(HashMap<[i64; 12], (usize, Motion)>);
+/// A motion, and how many parts name it.
+struct Vote {
+    motion: Motion,
+    count: usize,
+    /// Those whose lines tell it too weigh more.
+    weight: usize,
+    /// Whether a brush does. Any turn takes one lamp onto another.
+    has_wall: bool,
+}
 
-impl Votes {
+/// How many parts name each motion.
+struct Votes<'a> {
+    /// The motion that is asked about anyway.
+    around: &'a Motion,
+    named: HashMap<[i64; 12], Vote>,
+}
+
+impl<'a> Votes<'a> {
+    fn but(around: &'a Motion) -> Self {
+        Self {
+            around,
+            named: HashMap::new(),
+        }
+    }
+
     /// Those `part` names, each with what of the side it takes it onto.
     fn take<'p>(&mut self, part: &Part<'_>, motions: impl Iterator<Item = (&'p Part<'p>, Motion)>) {
         let mut own = HashSet::new();
         for (held, motion) in motions {
             let key = rounded(&motion);
-            if !alike(&motion, &STILL) && own.insert(key) {
-                let weight = match part.is_traced(&motion, held) {
+            if !alike(&motion, self.around) && own.insert(key) {
+                let vote = self.named.entry(key).or_insert(Vote {
+                    motion,
+                    count: 0,
+                    weight: 0,
+                    has_wall: false,
+                });
+                vote.has_wall |= part.is_brush();
+                vote.count += 1;
+                vote.weight += match part.is_traced(&motion, held) {
                     true => TRACED,
                     false => 1,
                 };
-                self.0.entry(key).or_insert((0, motion)).0 += weight;
             }
         }
     }
 
-    /// Those most parts name, and whether as many name some left out.
+    /// Those most parts name, by weight and by count, and the shortest of those
+    /// that nearly as many name: a row moved by its spacing may have moved by
+    /// any number of it. And whether as many name some left out.
     fn most(self) -> (Vec<Motion>, bool) {
-        let mut votes: Vec<([i64; 12], (usize, Motion))> = self.0.into_iter().collect();
-        let length = |motion: &Motion| motion.translation.length_squared();
-        votes.sort_by(|(a, (most, x)), (b, (least, y))| {
-            let by_count = Reverse(most).cmp(&Reverse(least));
-            by_count
-                .then(length(x).total_cmp(&length(y)))
-                .then(a.cmp(b))
+        let around = self.around.translation;
+        let mut votes: Vec<([i64; 12], Vote)> = self.named.into_iter().collect();
+        let length = |vote: &Vote| (vote.motion.translation - around).length_squared();
+        votes.sort_by(|(a, one), (b, other)| {
+            let by_length = length(one).total_cmp(&length(other));
+            by_length.then(a.cmp(b))
         });
-        let least = votes.get(TRIED).map(|(_, (count, _))| *count);
-        let as_many = votes.iter().filter(|(_, (count, _))| Some(*count) >= least);
-        let kept = as_many.count().clamp(TRIED, 4 * TRIED);
-        let top = votes.first().map(|(_, (count, _))| *count);
-        let left_out = votes.get(kept).map(|(_, (count, _))| *count);
-        let many = left_out.is_some() && left_out == top;
-        votes.truncate(kept);
-        let motions = votes.into_iter().map(|(_, (_, motion))| motion);
-        (motions.collect(), many)
+        let votes: Vec<Vote> = votes.into_iter().map(|(_, vote)| vote).collect();
+        let mut kept = vec![false; votes.len()];
+        let mut many = false;
+        for by in [|vote: &Vote| vote.weight, |vote: &Vote| vote.count] {
+            let mut order: Vec<usize> = (0..votes.len()).collect();
+            order.sort_by_key(|&at| Reverse((by(&votes[at]), votes[at].has_wall)));
+            let of = |at: usize| order.get(at).map(|&at| by(&votes[at]));
+            let as_many = order
+                .iter()
+                .filter(|&&at| Some(by(&votes[at])) >= of(TRIED));
+            let count = as_many.count().clamp(TRIED, 4 * TRIED);
+            let is_wall = order.get(count).is_some_and(|&at| votes[at].has_wall);
+            many |= is_wall && of(count) == of(0);
+            order.iter().take(count).for_each(|&at| kept[at] = true);
+        }
+        let top = votes.iter().map(|vote| vote.count).max().unwrap_or(0);
+        let near = (0..votes.len()).filter(|&at| 4 * votes[at].count >= 3 * top);
+        near.take(TRIED).for_each(|at| kept[at] = true);
+        let motions = votes.iter().zip(&kept).filter(|(_, kept)| **kept);
+        (motions.map(|(vote, _)| vote.motion).collect(), many)
     }
 }
 

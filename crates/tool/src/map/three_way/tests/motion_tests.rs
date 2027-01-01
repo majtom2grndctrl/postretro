@@ -417,8 +417,7 @@ fn a_floor_made_longer_whose_lamp_moved_has_not_moved() {
         "clone @x --by 64,0,0",
         "move light@128,32,64 64,0,0",
     ];
-    trio(&base, &ours, &[LAMP]).refused();
-    // An edit that says nothing of a move lets the work in.
+    trio(&base, &ours, &[LAMP]).holds(&one_after_the_other(&base, &ours, &[LAMP]));
     for ours in [
         "move light@128,32,64 64,0,0",
         "remove 'brush[0,0,0..64,64,16]'",

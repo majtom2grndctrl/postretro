@@ -165,24 +165,41 @@ impl<'d> Part<'d> {
     /// Whether `motion` takes the points that the face lines of `self` state
     /// onto those of `other`: an editor that turns a brush carries them too.
     pub(super) fn is_traced(&self, motion: &Motion, other: &Self) -> bool {
+        self.is_brush() && self.lines_to(motion, other) == self.lines()
+    }
+
+    /// The same of most of them: an edit of the brush leaves the others.
+    pub(super) fn is_mostly_traced(&self, motion: &Motion, other: &Self) -> bool {
+        2 * self.lines_to(motion, other) > self.lines()
+    }
+
+    fn lines(&self) -> usize {
+        match &self.what {
+            What::Brush { points, .. } => points.len(),
+            What::Point { .. } => 0,
+        }
+    }
+
+    /// How many of its face lines `motion` takes onto one of `other`.
+    fn lines_to(&self, motion: &Motion, other: &Self) -> usize {
         let (What::Brush { points: a, .. }, What::Brush { points: b, .. }) =
             (&self.what, &other.what)
         else {
-            return false;
+            return 0;
         };
-        a.iter().all(|points| {
+        let taken = a.iter().filter(|points| {
             let moved = points.map(|point| motion.point(point));
-            b.iter().any(|held| match motion.mirrors() {
-                // A mirrored face states its points the other way round.
-                true => moved
-                    .iter()
-                    .all(|moved| held.iter().any(|held| held.abs_diff_eq(*moved, STANDS))),
-                false => {
-                    let mut pairs = held.iter().zip(&moved);
-                    pairs.all(|(held, moved)| held.abs_diff_eq(*moved, STANDS))
-                }
+            // A mirrored face states the last two the other way round.
+            let moved = match motion.mirrors() {
+                true => [moved[0], moved[2], moved[1]],
+                false => moved,
+            };
+            b.iter().any(|held| {
+                let mut pairs = held.iter().zip(&moved);
+                pairs.all(|(held, moved)| held.abs_diff_eq(*moved, STANDS))
             })
-        })
+        });
+        taken.count()
     }
 }
 
@@ -245,6 +262,10 @@ impl<'d> Parts<'d> {
 
     pub(super) fn count(&self) -> usize {
         self.parts.len()
+    }
+
+    pub(super) fn has_brushes(&self) -> bool {
+        self.all().any(Part::is_brush)
     }
 
     /// How many it holds of the kind of `part`.

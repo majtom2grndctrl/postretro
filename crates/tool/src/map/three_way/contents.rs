@@ -21,8 +21,11 @@ pub(super) struct Contents {
     /// Per group, what stands in it, at any depth: entities, and brushes no
     /// entity owns. Sorted.
     pub(super) members: Vec<Vec<u64>>,
-    /// Per group, those same things themselves, in no order.
+    /// Per group, those same things themselves: its own, then those of the
+    /// groups in it.
     pub(super) inside: Vec<Vec<ObjectId>>,
+    /// Per group, how many of them are its own.
+    pub(super) own: Vec<usize>,
 }
 
 pub(super) fn hashed(value: impl Hash) -> u64 {
@@ -66,6 +69,7 @@ impl Contents {
             }
         }
         let mut contents = Self {
+            own: inside.iter().map(Vec::len).collect(),
             entities,
             brushes,
             groups: vec![0; view.groups.len()],

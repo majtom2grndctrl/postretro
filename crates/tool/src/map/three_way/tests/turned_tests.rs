@@ -136,9 +136,9 @@ fn a_floor_moved_by_a_tile_that_lost_one_is_a_doubt() {
 }
 
 // Regression: lamps slid by the step one end of a table was pushed by read as
-// the table moving with them.
+// the table moving with them. The lines of its other faces say that it stands.
 #[test]
-fn lamps_slid_along_a_table_made_longer_are_a_doubt() {
+fn lamps_slid_along_a_table_made_longer_move_by_themselves() {
     let lamp =
         |x: i32| format!("add light --origin {x},32,64 light=10 _falloff_range=256 --into @g");
     let table = "brush box 1088,0,0..1280,64,32 --texture test/grid64 --into @g";
@@ -151,10 +151,7 @@ fn lamps_slid_along_a_table_made_longer_are_a_doubt() {
     ];
     let push = "push 'brush[1088,0,0..1280,64,32]:+x' 16";
     let ours = [&slid[..], &[push]].concat();
-    is_doubt(&base, &ours, &[WORK]);
-    // How bright a lamp is hangs on no place.
-    merges(&base, &ours, &["set light@1056,32,64 light=3"]);
-    // The lamps alone say nothing of the table, which stands.
+    merges(&base, &ours, &[WORK]);
     merges(&base, &slid, &[WORK]);
 }
 
@@ -206,4 +203,200 @@ fn a_row_of_groups_moved_by_its_spacing_keeps_each_its_own() {
         trio.holds(&wanted);
         assert_eq!(beside_the_work(&trio.merged()).as_deref(), Some("200"));
     }
+}
+
+/// `text` with each box as a generator writes one: six lines from its two
+/// corners, a unit along each axis.
+fn restated(text: &str) -> String {
+    let map = Document::parse(text.to_string()).expect("parses");
+    let brushes = map.entities.iter().flat_map(|entity| &entity.brushes);
+    let mut boxes = brushes.map(|brush| brush.reading().bounds);
+    let mut out = String::new();
+    let mut line_of = 0;
+    for line in text.lines() {
+        if !line.starts_with("( ") {
+            line_of = 0;
+            out += &format!("{line}\n");
+            continue;
+        }
+        line_of += 1;
+        if line_of > 1 {
+            continue;
+        }
+        let held = boxes.next().expect("a box");
+        let (_, wears) = line.rsplit_once(") ").expect("a face");
+        let texture = wears.split_whitespace().next().expect("a texture");
+        for (corner, turns) in [
+            (held.min, [[1, 2], [2, 0], [0, 1]]),
+            (held.max, [[1, 0], [0, 2], [2, 1]]),
+        ] {
+            let corner = corner.to_array();
+            for turn in turns {
+                let step = |axis: usize| {
+                    let mut point = corner;
+                    point[axis] += 1.0;
+                    point
+                };
+                for point in [corner, step(turn[0]), step(turn[1])] {
+                    out += &format!("( {} {} {} ) ", point[0], point[1], point[2]);
+                }
+                let along = if turn.contains(&0) { "1 0 0" } else { "0 1 0" };
+                let down = if turn.contains(&2) {
+                    "0 0 -1"
+                } else {
+                    "0 -1 0"
+                };
+                out += &format!("{texture} [ {along} 0 ] [ {down} 0 ] 0 1 1\n");
+            }
+        }
+    }
+    out
+}
+
+// Regression: lines that state a corner and a step along each edge read the
+// same of a floor of squares turned as of one mirrored, and the turn was taken.
+#[test]
+fn a_floor_whose_lines_read_the_same_turned_and_mirrored_is_a_doubt() {
+    let base = restated(&group(&words(&tiles(3, 3, [-1, -1]))));
+    is_doubt(&base, &["mirror group:g y --about 0"], &[WORK]);
+    is_doubt(&base, &["rotate group:g 270 --about 0,0,0"], &[WORK]);
+    merges(&base, &["move group:g 512,0,0"], &[WORK]);
+}
+
+// Regression: a generator states the lines of a turned floor anew, which then
+// read as of a shift, and its lamp, which told of the turn, went unheard.
+#[test]
+fn a_turned_floor_written_anew_is_told_by_its_lamp() {
+    let lamp = "add light --origin 1045,10,90 light=10 _falloff_range=256 --into @g";
+    let tiles = tiles(3, 3, [-1, -1]);
+    let base = restated(&group(&[&words(&tiles)[..], &[lamp]].concat()));
+    let turn = ["rotate group:g 90 --about 0,0,0"];
+    let wanted = restated(&bare(&one_after_the_other(&base, &[WORK], &turn)));
+    let ours = restated(&bare(&edited(&Mod::new(), &base, &turn)));
+    let theirs = edited(&Mod::new(), &base, &[WORK]);
+    Trio::texts(Mod::new(), &base, &ours, &bare(&theirs)).holds(&wanted);
+}
+
+// Regression: the lines of a floor that was edited told nothing, so a mirror
+// that a shift fits too was read as the shift.
+#[test]
+fn a_floor_pushed_and_mirrored_is_told_by_the_lines_it_kept() {
+    let lamp =
+        |x: i32| format!("add light --origin {x},96,64 light=10 _falloff_range=256 --into @g");
+    let lamps = [1088, 1216].map(lamp);
+    let base = group(&[&[FLOOR], &words(&lamps)[..]].concat());
+    let ours = [
+        "push 'brush[1024,0,0..1280,192,16]:+z' 16",
+        "mirror group:g x --about 1024",
+    ];
+    merges(&base, &ours, &[WORK]);
+}
+
+// Regression: a colour merged into a row in doubt, onto the lamp that now
+// stood where the one it was given to had.
+#[test]
+fn a_key_of_one_of_several_lamps_in_doubt_is_a_doubt() {
+    let lamp = |at: i32| {
+        let x = 1040 + 32 * at;
+        format!("add light --origin {x},16,64 light=10 _falloff_range=256 --into @g")
+    };
+    let spot = "add light_spot --origin 1060,24,80 light=10 _falloff_range=256 --into @g";
+    let parts = [tiles(4, 1, [-1, -1]), (0..4).map(lamp).collect()].concat();
+    let base = group(&[&words(&parts)[..], &[spot]].concat());
+    // One lamp out of line, and nothing says whether the row moved.
+    let ours = ["move light_spot@1060,24,80 0,8,0", "move group:g 32,0,0"];
+    is_doubt(&base, &ours, &["set light@1040,16,64 light=3"]);
+    // The one spotlight is no other, wherever it stands.
+    merges(&base, &ours, &["set light_spot@1060,24,80 light=3"]);
+}
+
+/// One of two tiles edited, and both moved by one, is the file that is left
+/// where one of them was taken out and another put in.
+#[test]
+fn two_tiles_moved_by_one_and_edited_are_a_doubt() {
+    let base = group(&words(&tiles(2, 1, [-1, -1])));
+    let ours = [
+        "retexture 'brush[1056,0,0..1088,32,16]' test/plate32",
+        "move group:g 32,0,0",
+    ];
+    is_doubt(&base, &ours, &[WORK]);
+    let base = group(&words(&tiles(3, 1, [-1, -1])));
+    let ours = ["push 'brush[1088,0,0..1120,32,16]:+x' 8", ours[1]];
+    is_doubt(&base, &ours, &[WORK]);
+}
+
+/// A room with a group of `parts` in it.
+fn nested(parts: &[String]) -> String {
+    let inner: Vec<String> = parts
+        .iter()
+        .map(|part| part.replace("--into @g", "--into @inner"))
+        .collect();
+    let first = ["g = group --name g", "inner = group --name inner --into @g"];
+    let recipe = [&first[..], &[FLOOR, WALLS[0]], &words(&inner)].concat();
+    bare(&edited(&Mod::new(), &hall(), &recipe))
+}
+
+// Regression: three parts of a group that moved besides outvoted the two of
+// the room around it.
+#[test]
+fn a_room_is_told_by_its_own_parts_and_not_by_a_group_in_it() {
+    let base = nested(&[
+        "brush box 1100,40,16..1120,60,40 --texture test/grid64 --into @g".to_string(),
+        "brush box 1130,40,16..1180,50,32 --texture test/wide128x32 --into @g".to_string(),
+        "brush box 1100,90,16..1108,130,64 --texture test/plate32 --into @g".to_string(),
+    ]);
+    let ours = ["move group:inner 32,0,0", "move group:g 512,128,0"];
+    merges(&base, &ours, &[WORK]);
+    merges(&base, &ours, &[&WORK.replace("group:g", "group:inner")]);
+}
+
+// Regression: a row in a room that moved stood where one like it came with
+// the room, and the step it took besides was lost.
+#[test]
+fn a_row_that_moved_by_its_spacing_in_a_room_that_moved_takes_both() {
+    let row = tiles(4, 1, [-1, -1]);
+    let lamp = "add light --origin 1100,20,70 light=10 _falloff_range=256 --into @g";
+    let ours = ["move group:inner 32,0,0", "move group:g 0,64,0"];
+    let work = WORK.replace("group:g", "group:inner");
+    merges(
+        &nested(&[&row[..], &[lamp.to_string()]].concat()),
+        &ours,
+        &[&work],
+    );
+    is_doubt(&nested(&row), &ours, &[&work]);
+}
+
+// Regression: edits of each thing in a room, none of which moved it, were
+// refused.
+#[test]
+fn a_room_edited_all_over_has_not_moved() {
+    let base = group(&[FLOOR, LAMPS[0]]);
+    let floor = "retexture 'brush[1024,0,0..1280,192,16]' test/plate32";
+    for lamp in [
+        "set light@1088,48,96 light=7",
+        "move light@1088,48,96 0,0,16",
+    ] {
+        merges(&base, &[floor, lamp], &[WORK]);
+    }
+    let slid = [
+        "move light@1088,48,96 16,0,0",
+        "move light@1224,150,96 16,0,0",
+        "push 'brush[1024,0,0..1280,192,16]:+x' 8",
+    ];
+    merges(&group(&[&[FLOOR], &LAMPS[..]].concat()), &slid, &[WORK]);
+}
+
+// Regression: lamps moved together to the wall across, where a mirror of the
+// room would have them too, were refused.
+#[test]
+fn lamps_moved_to_the_wall_across_are_no_mirror() {
+    let lamp =
+        |y: i32| format!("add light --origin 1048,{y},96 light=10 _falloff_range=256 --into @g");
+    let lamps = [48, 144].map(lamp);
+    let parts = [&[FLOOR], &WALLS[..], &words(&lamps)].concat();
+    let ours = [
+        "move light@1048,48,96 208,0,0",
+        "move light@1048,144,96 208,0,0",
+    ];
+    merges(&group(&parts), &ours, &[WORK]);
 }

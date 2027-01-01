@@ -73,10 +73,10 @@ fn register_weapon_state(registry: &mut PrimitiveRegistry) {
         .field("full", "GlowLevel", "The glow at full charge. As the charge grows, strength and colour blend to this from what `idle` shows at that moment.")
         .finish();
     registry
-        .register_type("CellGlow")
-        .doc("`glow.byCell` options. The weapon needs a `cell` resource. Unknown keys reject content.")
-        .field("empty", "GlowLevel", "The glow with an empty cell.")
-        .field("full", "GlowLevel", "The glow with a full cell. Strength and colour blend between `empty` and this as the cell fills.")
+        .register_type("AmmoGlow")
+        .doc("`glow.byAmmo` options. The weapon needs an `ammo` block. Unknown keys reject content.")
+        .field("empty", "GlowLevel", "The glow with an empty magazine, or zero carried count for a weapon without a magazine.")
+        .field("full", "GlowLevel", "The glow at a full magazine, or at the carried resource's `max` for a weapon without a magazine. Strength and colour blend between `empty` and this.")
         .finish();
     registry
         .register_tagged_union("WeaponStateGlow")
@@ -84,7 +84,11 @@ fn register_weapon_state(registry: &mut PrimitiveRegistry) {
         .doc("A glow that follows the weapon's own state, so it is legal only on `weapon.glow`.")
         .variant("byHeat", "HeatGlow", "Follows heat.")
         .variant("byCharge", "ChargeGlow", "Follows the held charge.")
-        .variant("byCell", "CellGlow", "Follows the cell.")
+        .variant(
+            "byAmmo",
+            "AmmoGlow",
+            "Follows the magazine, or the carried count when magazineless.",
+        )
         .finish();
     registry
         .register_tagged_union("UnchargedGlow")
@@ -95,11 +99,15 @@ fn register_weapon_state(registry: &mut PrimitiveRegistry) {
         .variant("flicker", "FlickerGlow", "An irregular looping stutter.")
         .variant("curve", "CurveGlow", "Authored strengths over a period.")
         .variant("byHeat", "HeatGlow", "Follows heat.")
-        .variant("byCell", "CellGlow", "Follows the cell.")
+        .variant(
+            "byAmmo",
+            "AmmoGlow",
+            "Follows the magazine, or the carried count when magazineless.",
+        )
         .finish();
     registry
         .register_type("WeaponGlow")
-        .doc("What a weapon model's glowing materials do: any `Glow`, or one that follows the weapon's heat, charge or cell.")
+        .doc("What a weapon model's glowing materials do: any `Glow`, or one that follows the weapon's heat, charge or ammo.")
         .alias("Glow | WeaponStateGlow", "Glow | WeaponStateGlow")
         .finish();
 }

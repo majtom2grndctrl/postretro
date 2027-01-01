@@ -18,7 +18,7 @@ use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::provenance::DescriptorSpawnPath;
 use postretro_entities::registry::{EntityId, EntityRegistry};
-use postretro_scripting_core::data_descriptors::{EntityTypeDescriptor, WeaponResource};
+use postretro_scripting_core::data_descriptors::EntityTypeDescriptor;
 
 mod quick_melee;
 pub use quick_melee::refresh_quick_melee;
@@ -31,35 +31,44 @@ fn seed_weapon_reserve(
     pawn: EntityId,
     weapon_descriptor: &EntityTypeDescriptor,
 ) {
-    let Some(WeaponResource::Ammo(ammo)) = weapon_descriptor
+    let Some(ammo) = weapon_descriptor
         .weapon
         .as_ref()
-        .and_then(|weapon| weapon.resource.as_ref())
+        .and_then(|weapon| weapon.ammo.as_ref())
     else {
         return;
     };
+    let Some(ammo_type) = ammo.resolved_resource_name() else {
+        return;
+    };
 
+    let vocab = registry.resources().clone();
     let mut reserve = registry
         .get_component::<AmmoReserve>(pawn)
         .cloned()
-        .unwrap_or_default();
-    reserve.credit(&ammo.ammo_type, ammo.reserve);
+        .unwrap_or_else(|_| AmmoReserve::from_vocabulary(&vocab));
+    reserve.seed_from_vocabulary(&vocab);
+    reserve.seed_loadout_reserve(&ammo_type, ammo.reserve);
     let _ = registry.set_component(pawn, reserve);
 }
 
 fn restore_carried_reserve(
     registry: &mut EntityRegistry,
     pawn: EntityId,
-    carried_reserve: &AmmoReserve,
+    carried_loadout: &CarriedState,
 ) {
+    let vocab = registry.resources().clone();
     let mut restored = registry
         .get_component::<AmmoReserve>(pawn)
         .cloned()
-        .unwrap_or_default();
-    for (ammo_type, amount) in carried_reserve.balances() {
-        restored.set_exact(ammo_type, amount);
-    }
+        .unwrap_or_else(|_| AmmoReserve::from_vocabulary(&vocab));
+    restored.restore_carried(
+        &carried_loadout.reserve,
+        &vocab,
+        carried_loadout.warn_on_clamp,
+    );
     let _ = registry.set_component(pawn, restored);
+    postretro_entities::components::ammo_reserve::settle_resources_now(registry, pawn, |_| {});
 }
 
 /// Materialize one independent wieldable instance for each authored loadout
@@ -186,11 +195,12 @@ fn compose_wieldable_inventory_slots<'a>(
         inventory.wieldables[slot] = Some(weapon_id);
 
         if carried_loadout.is_none()
-            && let Some(WeaponResource::Ammo(ammo)) = weapon_descriptor
+            && let Some(ammo) = weapon_descriptor
                 .weapon
                 .as_ref()
-                .and_then(|weapon| weapon.resource.as_ref())
-            && seeded_ammo_types.insert(ammo.ammo_type.clone())
+                .and_then(|weapon| weapon.ammo.as_ref())
+            && let Some(ammo_type) = ammo.resolved_resource_name()
+            && seeded_ammo_types.insert(ammo_type)
         {
             reserve_descriptors.push(weapon_descriptor);
         }
@@ -242,11 +252,12 @@ fn compose_wieldable_inventory_slots<'a>(
     // Reserve writes belong to successful composition, so a failed ownership
     // commit cannot leave ammunition or newly spawned auxiliaries behind.
     if let Some(carried_loadout) = carried_loadout {
-        restore_carried_reserve(registry, pawn, &carried_loadout.reserve);
+        restore_carried_reserve(registry, pawn, carried_loadout);
     } else {
         for descriptor in reserve_descriptors {
             seed_weapon_reserve(registry, pawn, descriptor);
         }
+        postretro_entities::components::ammo_reserve::settle_resources_now(registry, pawn, |_| {});
     }
     active_weapon
 }
@@ -426,7 +437,7 @@ mod tests {
     use postretro_entities::registry::Transform;
     use postretro_scripting_core::data_descriptors::{
         AmmoResource, MeshDescriptor, ReloadStyle, ResolutionMode, TouchMode, TouchableDescriptor,
-        WeaponDescriptor, WeaponResource,
+        WeaponDescriptor,
     };
 
     fn pawn_descriptor() -> EntityTypeDescriptor {
@@ -500,14 +511,15 @@ mod tests {
                 glow: None,
                 impact: None,
                 muzzle_offset: None,
-                resource: Some(WeaponResource::Ammo(AmmoResource {
-                    ammo_type: ammo_type.to_string(),
-                    magazine,
+                ammo: Some(AmmoResource {
+                    resource: AmmoResource::resource_handle(ammo_type),
+                    magazine: Some(magazine),
                     cost_per_shot: 1,
                     reserve,
-                    reload_ms: 1000,
-                    reload_style: ReloadStyle::Magazine,
-                })),
+                    reload_ms: Some(1000),
+                    reload_style: Some(ReloadStyle::Magazine),
+                }),
+                heat: None,
                 lower_ms: 0,
                 raise_ms: 0,
                 block_during_reload: None,

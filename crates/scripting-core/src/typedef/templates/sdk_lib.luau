@@ -644,8 +644,10 @@ export type ActivatorsTarget = {
   setLifeState: (self: ActivatorsTarget, name: string) -> SubjectTokenCommand,
   --- Respawn on the next authoritative tick, preserving inventory.
   respawn: (self: ActivatorsTarget, options: RespawnOptions?) -> SubjectTokenCommand,
-  --- Add `amount` to this fire's activators' named ammo-reserve pool.
-  grantAmmo: (self: ActivatorsTarget, type: string, amount: number) -> SubjectTokenCommand,
+  --- Add `amount` of `resource` to this fire's activators, clamped to each player's limit.
+  grantResource: (self: ActivatorsTarget, resource: Resource, amount: number) -> SubjectTokenCommand,
+  --- Take `amount` of `resource` from this fire's activators, clamped at zero without restarting refill.
+  takeResource: (self: ActivatorsTarget, resource: Resource, amount: number) -> SubjectTokenCommand,
   --- Refill `layer` on this fire's activators: omit `amount` to fill to
   --- capacity, or add it, clamped to capacity.
   grantLayer: (self: ActivatorsTarget, layer: DefenseLayer, amount: number?) -> SubjectTokenCommand,
@@ -701,8 +703,10 @@ export type PlayerTarget = {
   setLifeState: (self: PlayerTarget, name: string) -> SubjectTokenCommand,
   --- Respawn on the next authoritative tick, preserving inventory.
   respawn: (self: PlayerTarget, options: RespawnOptions?) -> SubjectTokenCommand,
-  --- Add `amount` to this event's player's named ammo-reserve pool.
-  grantAmmo: (self: PlayerTarget, type: string, amount: number) -> SubjectTokenCommand,
+  --- Add `amount` of `resource` to this event's player, clamped to their limit.
+  grantResource: (self: PlayerTarget, resource: Resource, amount: number) -> SubjectTokenCommand,
+  --- Take `amount` of `resource` from this event's player, clamped at zero without restarting refill.
+  takeResource: (self: PlayerTarget, resource: Resource, amount: number) -> SubjectTokenCommand,
   --- Refill `layer` on this event's player: omit `amount` to fill to
   --- capacity, or add it, clamped to capacity.
   grantLayer: (self: PlayerTarget, layer: DefenseLayer, amount: number?) -> SubjectTokenCommand,
@@ -830,8 +834,8 @@ export type GlowBuilders = {
   byHeat: (options: HeatGlow) -> UnchargedGlow,
   --- Follow the held charge from `idle`, a level or any other weapon glow, to `full`. Legal only on `weapon.glow`, and only when a lane of the weapon or of one of its modes has `charge`.
   byCharge: (options: ChargeGlow) -> WeaponGlow,
-  --- Follow the weapon's cell from `empty` to `full`. Legal only on `weapon.glow`, and only with a `cell` resource.
-  byCell: (options: CellGlow) -> UnchargedGlow,
+  --- Follow the weapon's magazine, or its carried resource count when magazineless, from `empty` to `full`. Legal only on `weapon.glow`, and only with an `ammo` block.
+  byAmmo: (options: AmmoGlow) -> UnchargedGlow,
 }
 
 --- Builders for what a model's glowing materials do. Each returns plain data; none runs per frame.
@@ -846,7 +850,7 @@ type ImpactEffectWire =
   | { primitive: "setState", target: "@impact.target", args: { name: string, value: any } }
   | { primitive: "grantHealth", target: "@impact.target", args: { amount: any } }
   | { primitive: "grantHealth", target: "@impact.source", args: { amount: any } }
-  | { primitive: "grantAmmo", target: "@impact.source", args: { type: string, amount: any } }
+  | { primitive: "grantResource" | "takeResource", target: "@impact.source", args: { resource: Resource, amount: any } }
   | { primitive: "grantLayer", target: "@impact.source", args: { layer: DefenseLayer, amount: any? } }
   | { primitive: "applyStatus" | "clearStatus", target: "@impact.target", args: { status: Status } }
   | { primitive: "spawnParticles", target: "@impact.target", args: { effect: ParticlesHandle } }
@@ -918,11 +922,10 @@ export type SourceHandle = {
   --- damager, so a grant on it reaches no one. A status tick's damager is its
   --- applier, so a grant there reaches the applier.
   grantHealth: (self: SourceHandle, amount: NumberValue) -> Effect,
-  --- Add an ammo-pool balance to the impact damager. A fire with no damager
-  --- skips this effect. Script damage has no damager, so a grant on it reaches
-  --- no one; a status tick's damager is its applier, so a grant there reaches
-  --- the applier.
-  grantAmmo: (self: SourceHandle, type: string, amount: NumberValue) -> Effect,
+  --- Add `amount` of `resource` to the impact damager, clamped to their limit.
+  grantResource: (self: SourceHandle, resource: Resource, amount: NumberValue) -> Effect,
+  --- Take `amount` of `resource` from the impact damager, clamped at zero without restarting refill.
+  takeResource: (self: SourceHandle, resource: Resource, amount: NumberValue) -> Effect,
   --- Refill `layer` on the impact damager: omit `amount` to fill to
   --- capacity, or add it, clamped to capacity evaluated when the grant
   --- applies. A fire with no damager skips this effect.
@@ -1214,8 +1217,10 @@ export type PlayerGroup = {
   setLifeState: (self: PlayerGroup, name: string) -> GroupCommand,
   --- Respawn on the next authoritative tick, preserving inventory.
   respawn: (self: PlayerGroup, options: RespawnOptions?) -> GroupCommand,
-  --- Add `amount` to each player's named ammo-reserve pool.
-  grantAmmo: (self: PlayerGroup, type: string, amount: number) -> GroupCommand,
+  --- Add `amount` of `resource` to each player, clamped to their limit.
+  grantResource: (self: PlayerGroup, resource: Resource, amount: number) -> GroupCommand,
+  --- Take `amount` of `resource` from each player, clamped at zero without restarting refill.
+  takeResource: (self: PlayerGroup, resource: Resource, amount: number) -> GroupCommand,
   --- Refill `layer` on each player: omit `amount` to fill to capacity, or
   --- add it, clamped to capacity.
   grantLayer: (self: PlayerGroup, layer: DefenseLayer, amount: number?) -> GroupCommand,

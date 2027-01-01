@@ -2190,6 +2190,7 @@ pub fn tuning_payload_for_pawn(
             .and_then(|descriptor| descriptor.weapon.as_ref());
         let authored_placement = authored.and_then(|weapon| weapon.placement.as_ref());
         let (modes, mode_numbers) = WieldableTuningPayload::modes_from_weapon(weapon);
+        let (ammo, heat) = WieldableTuningPayload::ammo_and_heat_from_weapon(weapon);
         let mut row = WieldableTuningPayload {
             canonical_name,
             placement: postretro_foundation::resolve_weapon_placement(
@@ -2206,7 +2207,8 @@ pub fn tuning_payload_for_pawn(
             knockback: weapon.knockback,
             projectile: weapon.projectile.clone(),
             splash: weapon.splash.clone(),
-            resource: WieldableTuningPayload::resource_from_weapon(weapon),
+            ammo,
+            heat,
             pellet_count: weapon.pellet_count,
             spread_degrees: weapon.spread_degrees,
             bloom_per_shot_degrees: weapon.bloom_per_shot_degrees,
@@ -3525,7 +3527,8 @@ mod tests {
             knockback: None,
             projectile: None,
             splash: None,
-            resource: None,
+            ammo: None,
+            heat: None,
             pellet_count: 1,
             spread_degrees: 0.0,
             bloom_per_shot_degrees: 0.0,
@@ -3900,7 +3903,8 @@ mod tests {
                 glow: None,
                 impact: None,
                 muzzle_offset: None,
-                resource: None,
+                ammo: None,
+                heat: None,
                 lower_ms: 0,
                 raise_ms: 0,
                 block_during_reload: None,
@@ -3999,7 +4003,8 @@ mod tests {
             glow: None,
             impact: None,
             muzzle_offset: None,
-            resource: None,
+            ammo: None,
+            heat: None,
             lower_ms: 45,
             raise_ms: 70,
             block_during_reload: None,
@@ -4450,7 +4455,8 @@ mod tests {
             glow: None,
             impact: None,
             muzzle_offset: None,
-            resource: None,
+            ammo: None,
+            heat: None,
             lower_ms: 0,
             raise_ms: 0,
             block_during_reload: None,
@@ -9342,3 +9348,9 @@ pub fn send_activation_outcome(
 
 #[cfg(test)]
 mod activation_harness_test;
+#[cfg(test)]
+mod coop_resource_limits_tests;
+#[cfg(test)]
+mod dynamic_health_max_tests;
+#[cfg(test)]
+mod resource_seed_and_carry_tests;

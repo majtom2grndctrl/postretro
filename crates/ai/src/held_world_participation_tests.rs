@@ -19,12 +19,9 @@ fn held_world_participation_suspends_mixed_actor_and_retains_private_execution()
         "steps":[{"kind":"shot"}, {"kind":"wait", "durationMs":80}, {"kind":"shot"}]
     }))
     .unwrap();
-    weapon.resource = Some(
-        serde_json::from_value(serde_json::json!({
-            "kind":"ammo", "type":"bullets", "magazine":5, "reserve":0
-        }))
-        .unwrap(),
-    );
+    weapon.ammo = Some(postretro_foundation::AmmoResource::with_magazine(
+        "bullets", 5, 0,
+    ));
     let mut registry = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
     let holder = spawn_player(&mut registry, Vec3::X);

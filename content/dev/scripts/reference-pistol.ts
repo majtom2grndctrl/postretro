@@ -1,5 +1,6 @@
 import { activation, defineEntity, defineWeaponPlacement } from "postretro";
 import { ballistic } from "./damage-types";
+import { bulletsLight } from "./resources";
 
 const pistolPlacement =  defineWeaponPlacement({
   positionFromCenter: { right: 0.25, up: -0.3, forward: 0.5 },
@@ -27,9 +28,8 @@ export const referencePistolEntity = defineEntity({
       // Authored from the viewmodel's rigid `muzzle` socket. Hitscan ignores
       // it today; retaining it keeps this model ready for projectile tuning.
       muzzleOffset: [0.0, 0.225, -0.574],
-      resource: {
-        kind: "ammo",
-        type: "bullets.light",
+      ammo: {
+        resource: bulletsLight,
         magazine: 12,
         reserve: 600,
         reloadMs: 500,

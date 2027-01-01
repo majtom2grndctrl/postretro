@@ -3,8 +3,9 @@
 // button tops up every weapon that carries a reserve.
 
 import { defineReaction, players } from "postretro";
+import { bulletsLight, bulletsRifle, rockets, shellsBuck } from "./resources";
 
-const REFILL = 500;
+const REFILL = 600;
 
 export function setupLevel() {
   return {
@@ -16,10 +17,10 @@ export function setupLevel() {
         primitive: "setEmitterRate", tag: "gallery_crowd", args: { scale: 0 },
       }),
       defineReaction("particleGallery.refillAmmo", [
-        players().grantAmmo("shells.buck", REFILL),
-        players().grantAmmo("bullets.light", REFILL),
-        players().grantAmmo("bullets.rifle", REFILL),
-        players().grantAmmo("rockets", REFILL),
+        players().grantResource(shellsBuck, REFILL),
+        players().grantResource(bulletsLight, REFILL),
+        players().grantResource(bulletsRifle, REFILL),
+        players().grantResource(rockets, REFILL),
       ]),
     ],
   };

@@ -336,7 +336,7 @@ fn switching_weapons_that_share_a_mount_changes_the_glow_on_that_frame() {
 
 #[test]
 fn a_holstered_weapon_glows_by_its_own_state() {
-    let mut stage = Stage::unlimited(vec![heat_weapon("blaster", None), cell_weapon("bolter")]);
+    let mut stage = Stage::unlimited(vec![heat_weapon("blaster", None), ammo_weapon("bolter")]);
     let npc = stage.spawn_mesh(MeshComponent::stateless(DARK_MODEL.to_owned()));
     stage.edit::<MeshComponent>(npc, |mesh| {
         mesh.attachments = vec![
@@ -349,7 +349,7 @@ fn a_holstered_weapon_glows_by_its_own_state() {
     let hot = stage.ai.carry_weapon(npc, "blaster", &blaster);
     hot.heat.as_mut().unwrap().heat = 75.0;
     let drained = stage.ai.carry_weapon(npc, "bolter", &bolter);
-    drained.cell.as_mut().unwrap().charge = 5.0;
+    drained.magazine = 5;
     stage.frame();
     assert_eq!(stage.mount(npc, 0), 0.75);
     assert_eq!(stage.mount(npc, 1), 0.25);
@@ -358,7 +358,7 @@ fn a_holstered_weapon_glows_by_its_own_state() {
 
 #[test]
 fn a_weapon_in_the_world_shows_its_mesh_glow_or_its_weapon_glow_at_rest() {
-    let mut stage = Stage::unlimited(vec![cell_weapon("bolter")]);
+    let mut stage = Stage::unlimited(vec![ammo_weapon("bolter")]);
     let mut spawn = |glow, path| {
         let mut mesh = MeshComponent::stateless(MODEL.to_owned());
         mesh.glow = glow;
@@ -383,9 +383,9 @@ fn a_weapon_in_the_world_shows_its_mesh_glow_or_its_weapon_glow_at_rest() {
 // world showed no `weapon.glow` on a client.
 #[test]
 fn a_clients_copy_of_a_weapon_in_the_world_glows_as_the_hosts_does() {
-    let mut bolter = cell_weapon("bolter");
+    let mut bolter = ammo_weapon("bolter");
     bolter.mesh = Some(mesh_descriptor(MODEL));
-    let mut dressed = cell_weapon("dressed");
+    let mut dressed = ammo_weapon("dressed");
     dressed.mesh = Some(postretro_entities::MeshDescriptor {
         glow: Some(steady(0.5)),
         ..mesh_descriptor(MODEL)
@@ -408,7 +408,7 @@ fn a_clients_copy_of_a_weapon_in_the_world_glows_as_the_hosts_does() {
 
 #[test]
 fn a_clients_copy_of_a_pawn_or_a_projectile_is_not_taken_for_its_weapon() {
-    let mut bolter = cell_weapon("bolter");
+    let mut bolter = ammo_weapon("bolter");
     bolter.mesh = Some(mesh_descriptor(MODEL));
     let mut stage = Stage::client(vec![bolter]);
     let pawn = stage.display_copy(1, "pawn:bolter");
@@ -622,7 +622,7 @@ fn a_glow_its_model_cannot_show_warns_once_a_level() {
 fn a_settled_frame_allocates_nothing() {
     let mut stage = Stage::new(vec![
         heat_weapon("blaster", Some(ramp(1.0, None))),
-        cell_weapon("bolter"),
+        ammo_weapon("bolter"),
         super::visual_heat_tests::warming("rifle", super::visual_heat_tests::RIFLE),
     ]);
     let pawn = stage.spawn_pawn();

@@ -360,19 +360,19 @@ mod tests {
     fn a_quick_melee_weapon_that_overheats_is_heard_beside_a_locked_out_hand() {
         use postretro_entities::Transform;
         use postretro_entities::components::inventory::Inventory;
-        use postretro_foundation::{HeatResource, PlayerMovementComponent, WeaponResource};
+        use postretro_foundation::{HeatResource, PlayerMovementComponent};
         use postretro_sim::weapon::QuickMeleeProjection;
 
         let mut registry = EntityRegistry::new();
         let [pawn, rifle, saw] = [(); 3].map(|()| registry.spawn(Transform::default()));
         let mut hot = postretro_foundation::fists_weapon();
-        hot.resource = Some(WeaponResource::Heat(HeatResource {
-            heat_per_shot: 40.0,
+        hot.heat = Some(HeatResource {
+            per_shot: 40.0,
             overheat_at: 80.0,
             cool_per_second: 10.0,
             cool_delay_ms: 0.0,
             overheat_behavior: Default::default(),
-        }));
+        });
         for weapon in [rifle, saw] {
             let mut component = WeaponComponent::from_descriptor(&hot);
             component.host_instance = Some(weapon.to_raw());
@@ -397,7 +397,6 @@ mod tests {
                     instance: spoken_of.to_raw(),
                     cooldown_ms: 0.0,
                     overheated: saw_locked,
-                    cell: None,
                 }),
                 ..ReplicatedWeaponProjection::default()
             };

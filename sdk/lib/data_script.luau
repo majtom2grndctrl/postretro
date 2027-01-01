@@ -161,7 +161,8 @@ export type PlayerGroup = {
   grantHealth: (self: PlayerGroup, amount: number) -> GroupCommand,
   setLifeState: (self: PlayerGroup, name: string) -> GroupCommand,
   respawn: (self: PlayerGroup, options: RespawnOptions?) -> GroupCommand,
-  grantAmmo: (self: PlayerGroup, type: string, amount: number) -> GroupCommand,
+  grantResource: (self: PlayerGroup, resource: Resource, amount: number) -> GroupCommand,
+  takeResource: (self: PlayerGroup, resource: Resource, amount: number) -> GroupCommand,
   grantLayer: (self: PlayerGroup, layer: DefenseLayer, amount: number?) -> GroupCommand,
   addSlot: (self: PlayerGroup, slot: StateRef<number>, delta: number) -> GroupCommand,
   on: (self: PlayerGroup, edge: PlayerEventEdge, fire: {Reaction<any> | string}, options: PlayerEventOptions?) -> PlayerEventDescriptor,
@@ -403,7 +404,8 @@ export type ActivatorsTarget = {
   grantHealth: (self: ActivatorsTarget, amount: number) -> SubjectTokenCommand,
   setLifeState: (self: ActivatorsTarget, name: string) -> SubjectTokenCommand,
   respawn: (self: ActivatorsTarget, options: RespawnOptions?) -> SubjectTokenCommand,
-  grantAmmo: (self: ActivatorsTarget, type: string, amount: number) -> SubjectTokenCommand,
+  grantResource: (self: ActivatorsTarget, resource: Resource, amount: number) -> SubjectTokenCommand,
+  takeResource: (self: ActivatorsTarget, resource: Resource, amount: number) -> SubjectTokenCommand,
   grantLayer: (self: ActivatorsTarget, layer: DefenseLayer, amount: number?) -> SubjectTokenCommand,
   addSlot: (self: ActivatorsTarget, slot: StateRef<number>, delta: number) -> SubjectTokenCommand,
 }
@@ -415,7 +417,8 @@ export type PlayerTarget = {
   grantHealth: (self: PlayerTarget, amount: number) -> SubjectTokenCommand,
   setLifeState: (self: PlayerTarget, name: string) -> SubjectTokenCommand,
   respawn: (self: PlayerTarget, options: RespawnOptions?) -> SubjectTokenCommand,
-  grantAmmo: (self: PlayerTarget, type: string, amount: number) -> SubjectTokenCommand,
+  grantResource: (self: PlayerTarget, resource: Resource, amount: number) -> SubjectTokenCommand,
+  takeResource: (self: PlayerTarget, resource: Resource, amount: number) -> SubjectTokenCommand,
   grantLayer: (self: PlayerTarget, layer: DefenseLayer, amount: number?) -> SubjectTokenCommand,
   addSlot: (self: PlayerTarget, slot: StateRef<number>, delta: number) -> SubjectTokenCommand,
 }
@@ -497,7 +500,7 @@ type ImpactEffectWire =
   | { primitive: "setState", target: "@impact.target", args: { name: string, value: any } }
   | { primitive: "grantHealth", target: "@impact.target", args: { amount: any } }
   | { primitive: "grantHealth", target: "@impact.source", args: { amount: any } }
-  | { primitive: "grantAmmo", target: "@impact.source", args: { type: string, amount: any } }
+  | { primitive: "grantResource" | "takeResource", target: "@impact.source", args: { resource: Resource, amount: any } }
   | { primitive: "grantLayer", target: "@impact.source", args: { layer: DefenseLayer, amount: any? } }
   | { primitive: "setLifeState", target: "@impact.source", args: { state: string } }
   | { primitive: "adjustSentiment", target: "@impact.target" | "@impact.source", args: { toward: "@impact.target" | "@impact.source", delta: any } }
@@ -558,7 +561,8 @@ export type SourceHandle = {
   --- skips this effect. Script damage has no damager, so a grant on it reaches
   --- no one; a status tick's damager is its applier, so a grant there reaches
   --- the applier.
-  grantAmmo: (self: SourceHandle, type: string, amount: NumberValue) -> Effect,
+  grantResource: (self: SourceHandle, resource: Resource, amount: NumberValue) -> Effect,
+  takeResource: (self: SourceHandle, resource: Resource, amount: NumberValue) -> Effect,
   grantLayer: (self: SourceHandle, layer: DefenseLayer, amount: NumberValue?) -> Effect,
   --- Whether the damager is a player pawn in life state `name` at this fire.
   --- False for a damager that is not a player. An unknown name skips the policy.

@@ -211,8 +211,9 @@ pub(crate) fn rifle() -> Value {
         "damage": 5, "range": 20, "resolution": "hitscan",
         "viewmodel": RIFLE_VIEW, "clips": { "view": clips(view), "body": clips(body) },
         "primary": { "trigger": "press", "recoveryMs": 90, "steps": [{ "kind": "shot" }] },
-        "resource": {
-            "kind": "ammo", "type": "rounds", "magazine": 8, "reserve": 0, "reloadMs": 500,
+        "ammo": {
+            "resource": { "kind": "resource", "name": "rounds" },
+            "magazine": 8, "reserve": 0, "reloadMs": 500,
         },
         "viewmodelMotion": kick_alone(),
         "lowerMs": 0, "raiseMs": 0,

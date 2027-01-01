@@ -13,6 +13,15 @@ pub(super) fn weapon_descriptor_from_lua(
     let mut clips = None;
     let mut glows = WeaponGlows::default();
     if let LuaValue::Table(weapon) = &raw {
+        if !weapon
+            .raw_get::<LuaValue>("resource")
+            .map_err(lua_err)?
+            .is_nil()
+        {
+            return Err(DescriptorError::InvalidShape {
+                reason: "`components.weapon.resource` retired; use `components.weapon.ammo` or `components.weapon.heat`".to_string(),
+            });
+        }
         viewmodel_motion = weapon_motion_from_lua(weapon)?;
         // The bridge carries only own keys, so an inherited `viewmodel` is none.
         let viewmodel: LuaValue = weapon.raw_get("viewmodel").map_err(lua_err)?;

@@ -31,7 +31,6 @@ use postretro_foundation::{
     AirParams, AmmoResource, AuthoredHandle, CapsuleParams, FallParams, GiveDescriptor,
     GroundParams, NumberOrIr, PlayerMovementComponent, PlayerMovementDescriptor, ReloadStyle,
     ResolutionMode, SlopeParams, SpeedParams, TouchableDescriptor, WeaponDescriptor,
-    WeaponResource,
 };
 
 use super::*;
@@ -143,14 +142,15 @@ pub(super) fn weapon(canonical_name: &str, magazine: u32) -> WeaponComponent {
         glow: None,
         impact: None,
         muzzle_offset: None,
-        resource: Some(WeaponResource::Ammo(AmmoResource {
-            ammo_type: "cells".to_string(),
-            magazine,
+        ammo: Some(AmmoResource {
+            resource: AmmoResource::resource_handle("cells"),
+            magazine: Some(magazine),
             cost_per_shot: 1,
             reserve: 0,
-            reload_ms: 1000,
-            reload_style: ReloadStyle::Magazine,
-        })),
+            reload_ms: Some(1000),
+            reload_style: Some(ReloadStyle::Magazine),
+        }),
+        heat: None,
         lower_ms: 0,
         raise_ms: 0,
         block_during_reload: None,
@@ -294,14 +294,15 @@ pub(super) fn drop_descriptor(
             glow: None,
             impact: None,
             muzzle_offset: None,
-            resource: Some(WeaponResource::Ammo(AmmoResource {
-                ammo_type: "cells".to_string(),
-                magazine: 7,
+            ammo: Some(AmmoResource {
+                resource: AmmoResource::resource_handle("cells"),
+                magazine: Some(7),
                 cost_per_shot: 1,
                 reserve: 0,
-                reload_ms: 1000,
-                reload_style: ReloadStyle::Magazine,
-            })),
+                reload_ms: Some(1000),
+                reload_style: Some(ReloadStyle::Magazine),
+            }),
+            heat: None,
             lower_ms: 0,
             raise_ms: 0,
             block_during_reload: None,

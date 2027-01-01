@@ -7,7 +7,7 @@
 // See: context/lib/networking.md §Wire/codec invariants · §Channel model
 
 use postretro_entities::AmmoReserve;
-use postretro_entities::components::grant::{GrantOutcome, grant_ammo};
+use postretro_entities::components::grant::{GrantOutcome, grant_resource};
 use postretro_net::harness::{RenetDatagram, parse_renet_datagram, participation_frame_payload};
 use postretro_net::transport::Channel;
 use postretro_net::wire::{
@@ -45,7 +45,7 @@ fn unload(fixture: &Fixture) {
     let pawn = fixture.host_actors.pawn;
     let reserve = registry.get_component::<AmmoReserve>(pawn).unwrap();
     let spent = 100_u32.saturating_sub(reserve.available(&kind));
-    let granted = grant_ammo(&mut registry, pawn, &kind, spent as f32);
+    let granted = grant_resource(&mut registry, pawn, &kind, spent as f32);
     assert_eq!(granted, GrantOutcome::Applied);
 }
 

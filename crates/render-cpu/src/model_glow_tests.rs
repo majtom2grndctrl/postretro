@@ -57,8 +57,8 @@ fn by_visual_heat() -> WeaponGlowDescriptor {
     .into()
 }
 
-fn by_cell() -> WeaponGlowDescriptor {
-    UnchargedGlow::ByCell {
+fn by_ammo() -> WeaponGlowDescriptor {
+    UnchargedGlow::ByAmmo {
         empty: COLD,
         full: HOT,
     }
@@ -101,12 +101,12 @@ fn a_weapon_state_blends_strength_and_color_linearly() {
         charge: Some(fraction),
         ..Default::default()
     };
-    let cell = |fraction| WeaponGlowReading {
-        cell: Some(fraction),
+    let ammo = |fraction| WeaponGlowReading {
+        ammo: Some(fraction),
         ..Default::default()
     };
     let by_charge = charging(UnchargedGlow::Plain(GlowDescriptor::Steady(COLD)), HOT);
-    let by_cell = by_cell();
+    let by_ammo = by_ammo();
     let by_visual_heat = by_visual_heat();
     for (fraction, expected) in [
         (0.0, COLD),
@@ -118,7 +118,7 @@ fn a_weapon_state_blends_strength_and_color_linearly() {
         assert_eq!(read(&by_heat(None), heat(fraction, false)), expected);
         assert_eq!(read(&by_visual_heat, heat(fraction, false)), expected);
         assert_eq!(read(&by_charge, charge(fraction)), expected);
-        assert_eq!(read(&by_cell, cell(fraction)), expected);
+        assert_eq!(read(&by_ammo, ammo(fraction)), expected);
     }
 }
 
@@ -171,7 +171,7 @@ fn a_charge_blends_from_the_glow_it_builds_on() {
         color: [1.0, 1.0, 1.0],
     };
     let state = |fraction, overheated| WeaponGlowReading {
-        cell: Some(fraction),
+        ammo: Some(fraction),
         ..heat(fraction, overheated)
     };
     let clock = at(0.125, 0.25);
@@ -179,7 +179,7 @@ fn a_charge_blends_from_the_glow_it_builds_on() {
         by_heat(None),
         by_heat(Some(curve(&[0.0, 4.0], None))),
         by_visual_heat(),
-        by_cell(),
+        by_ammo(),
         UnchargedGlow::Plain(curve(&[0.0, 4.0], None)).into(),
         UnchargedGlow::Plain(GlowDescriptor::Steady(ALARM)).into(),
     ] {
@@ -234,21 +234,21 @@ fn a_weapon_glow_that_is_a_curve_runs_on_the_clock() {
 }
 
 // State nobody can answer for shows each form at rest: cold, idle, and a
-// full cell. A NaN is no answer.
+// full magazine/count. A NaN is no answer.
 #[test]
 fn missing_weapon_state_shows_the_glow_at_rest() {
     let alarmed = by_heat(Some(GlowDescriptor::Steady(ALARM)));
     let by_charge = charging(UnchargedGlow::Plain(GlowDescriptor::Steady(COLD)), HOT);
-    let by_cell = by_cell();
+    let by_ammo = by_ammo();
     let unreadable = WeaponGlowReading {
         charge: Some(f32::NAN),
-        cell: Some(f32::NAN),
+        ammo: Some(f32::NAN),
         ..heat(f32::NAN, false)
     };
     for weapon in [WeaponGlowReading::default(), unreadable] {
         assert_eq!(read(&alarmed, weapon), COLD);
         assert_eq!(read(&by_charge, weapon), COLD);
-        assert_eq!(read(&by_cell, weapon), HOT);
+        assert_eq!(read(&by_ammo, weapon), HOT);
     }
 }
 

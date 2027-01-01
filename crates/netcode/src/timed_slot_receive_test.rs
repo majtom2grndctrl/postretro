@@ -178,35 +178,6 @@ impl Receiver {
         };
         *value
     }
-
-    fn capacity_during_cell_repair(&mut self, sequence: u32, tick: u32, capacity: WireSlotValue) {
-        let mut snapshot = self.state_snapshot(
-            sequence,
-            tick,
-            &[
-                ("player.cell", number(0, 99.0)),
-                ("player.cellCapacity", capacity),
-            ],
-        );
-        let cell = &mut snapshot.state_records[0];
-        cell.kind = STATE_RECORD_KIND_DELTA;
-        cell.has_baseline_ref = true;
-        cell.baseline_ref = 1;
-        cell.baseline_id = 1;
-        let outcome = self.deliver(wire::encode(&snapshot), &[]);
-        assert!(outcome.replicated_state_changed);
-        assert!(outcome.owner_private_weapon.cell.is_none());
-        let debug = self.slots.timed_slot_debug().slots[3];
-        assert_eq!(debug.samples, 3, "repair never manufactures a cell sample");
-        assert_eq!(debug.newest_tick, Some(104.0));
-        assert_eq!(debug.newest_value, Some(14.0));
-        assert_eq!(debug.agreed_slope, Some(1.0));
-        assert_eq!(
-            self.table.get("player.cell").unwrap().value,
-            Some(SlotValue::Number(14.0)),
-            "repair leaves the raw store at its last accepted cell sample"
-        );
-    }
 }
 
 fn number(slot: usize, value: f32) -> WireSlotValue {
@@ -348,78 +319,6 @@ fn timed_slot_receive_deferral_and_undecodable_snapshot_do_not_sample() {
     assert_eq!(accepted.slots[0].samples, 4);
     assert_eq!(accepted.slots[0].newest_tick, Some(16.0));
     assert_eq!(accepted.slots[0].newest_value, Some(0.5));
-}
-
-// Regression: repair-excluded cell records skipped independently committed capacity changes.
-#[test]
-fn timed_slot_receive_cell_repair_applies_capacity_bounds_without_sampling_cell() {
-    let mut receiver = Receiver::new();
-    receiver.slots.advance_timed_slot_targets(Some(100.0), 0.0);
-    for (sequence, tick, cell) in [(1, 100, 10.0), (2, 102, 12.0), (3, 104, 14.0)] {
-        let snapshot = receiver.state_snapshot(
-            sequence,
-            tick,
-            &[
-                ("player.cell", number(0, cell)),
-                ("player.cellCapacity", number(0, 100.0)),
-            ],
-        );
-        assert!(
-            receiver
-                .deliver(wire::encode(&snapshot), &[])
-                .replicated_state_changed
-        );
-        receiver.slots.advance_timed_slot_targets(
-            Some(f64::from(tick)),
-            if sequence == 1 { 0.0 } else { 2.0 / 60.0 },
-        );
-    }
-    receiver
-        .slots
-        .advance_timed_slot_targets(Some(110.0), 6.0 / 60.0);
-    close(receiver.target("player.cell"), 20.0);
-
-    receiver.capacity_during_cell_repair(4, 106, number(0, 15.0));
-    close(receiver.target("player.cell"), 15.0);
-    receiver
-        .slots
-        .advance_timed_slot_targets(Some(111.0), 1.0 / 60.0);
-    close(receiver.target("player.cell"), 15.0);
-
-    receiver.capacity_during_cell_repair(5, 108, number(0, 100.0));
-    close(receiver.target("player.cell"), 21.0);
-    receiver.capacity_during_cell_repair(6, 110, number(1, 100.0));
-    close(receiver.target("player.cell"), 14.0);
-    assert!(receiver.slots.timed_slot_debug().slots[3].bound.is_none());
-    receiver
-        .slots
-        .advance_timed_slot_targets(Some(112.0), 1.0 / 60.0);
-    close(receiver.target("player.cell"), 14.0);
-
-    receiver.capacity_during_cell_repair(7, 112, number(0, 100.0));
-    close(receiver.target("player.cell"), 22.0);
-    receiver.capacity_during_cell_repair(8, 114, WireSlotValue::Array(vec![0.0]));
-    close(receiver.target("player.cell"), 14.0);
-    assert!(receiver.slots.timed_slot_debug().slots[3].bound.is_none());
-    receiver
-        .slots
-        .advance_timed_slot_targets(Some(140.0), 28.0 / 60.0);
-    close(receiver.target("player.cell"), 14.0);
-    receiver.capacity_during_cell_repair(9, 116, number(0, 100.0));
-    close(receiver.target("player.cell"), 30.0);
-    assert!(receiver.slots.timed_slot_debug().slots[3].cap_expired);
-
-    // Only the full cell repair advances its history and the outage cap.
-    let repaired = receiver.state_snapshot(10, 118, &[("player.cell", number(0, 28.0))]);
-    let outcome = receiver.deliver(wire::encode(&repaired), &[]);
-    close(
-        outcome.owner_private_weapon.cell.unwrap().value.unwrap(),
-        28.0,
-    );
-    let debug = receiver.slots.timed_slot_debug().slots[3];
-    assert_eq!(debug.samples, 4);
-    assert_eq!(debug.newest_tick, Some(118.0));
-    close(receiver.target("player.cell"), 44.0);
 }
 
 // Regression: empty batches bypassed fingerprint validation and fabricated held samples.

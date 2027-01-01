@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, HashMap};
 use glam::Vec3;
 use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
 use postretro_entities::components::grant::{
-    GrantOutcome, apply_item_health_grant, grant_resource_capped, would_grant_health_from_item,
-    would_grant_resource,
+    GrantOutcome, apply_item_health_grant, grant_resource_capped, resolved_carrier_resource_max,
+    would_grant_health_from_item, would_grant_resource,
 };
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::light::LightComponent;
@@ -186,11 +186,18 @@ fn apply_non_weapon_item_gives(
     true
 }
 
-fn literal_give_amount(amount: &NumberOrIr) -> Option<f32> {
-    match amount {
-        NumberOrIr::Literal(value) if value.is_finite() && *value >= 0.0 => Some(*value),
-        _ => None,
-    }
+fn evaluate_give_amount(
+    registry: &EntityRegistry,
+    pawn: EntityId,
+    amount: &NumberOrIr,
+) -> Option<f32> {
+    let raw = match amount {
+        NumberOrIr::Literal(value) => *value,
+        NumberOrIr::Ir(expr) => registry
+            .resource_parameters()?
+            .evaluate_taker_number(registry, pawn, expr)?,
+    };
+    (raw.is_finite() && raw > 0.0).then_some(raw)
 }
 
 fn give_entry_would_change(
@@ -199,10 +206,10 @@ fn give_entry_would_change(
     entry: &GiveDescriptor,
 ) -> bool {
     match entry {
-        GiveDescriptor::Health { amount } => literal_give_amount(amount)
+        GiveDescriptor::Health { amount } => evaluate_give_amount(registry, pawn, amount)
             .is_some_and(|value| would_grant_health_from_item(registry, pawn, value)),
         GiveDescriptor::Resource { resource, amount } => {
-            let Some(value) = literal_give_amount(amount) else {
+            let Some(value) = evaluate_give_amount(registry, pawn, amount) else {
                 return false;
             };
             let Ok(handle) = resource.handle("touchable.gives.resource") else {
@@ -211,7 +218,7 @@ fn give_entry_would_change(
             let Ok(name) = handle.expect_resource() else {
                 return false;
             };
-            let max = registry.resources().resolved_literal_max(name);
+            let max = resolved_carrier_resource_max(registry, pawn, name);
             would_grant_resource(registry, pawn, name, value, max)
         }
     }
@@ -223,12 +230,12 @@ fn apply_give_entry(
     entry: &GiveDescriptor,
 ) -> GrantOutcome {
     match entry {
-        GiveDescriptor::Health { amount } => match literal_give_amount(amount) {
+        GiveDescriptor::Health { amount } => match evaluate_give_amount(registry, pawn, amount) {
             Some(value) => apply_item_health_grant(registry, pawn, value),
             None => GrantOutcome::Unchanged,
         },
         GiveDescriptor::Resource { resource, amount } => {
-            let Some(value) = literal_give_amount(amount) else {
+            let Some(value) = evaluate_give_amount(registry, pawn, amount) else {
                 return GrantOutcome::Unchanged;
             };
             let Ok(handle) = resource.handle("touchable.gives.resource") else {
@@ -237,7 +244,7 @@ fn apply_give_entry(
             let Ok(name) = handle.expect_resource() else {
                 return GrantOutcome::SkippedInvalidAmount;
             };
-            let max = registry.resources().resolved_literal_max(name);
+            let max = resolved_carrier_resource_max(registry, pawn, name);
             grant_resource_capped(registry, pawn, name, value, max)
         }
     }

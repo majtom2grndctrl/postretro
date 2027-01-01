@@ -76,7 +76,7 @@ impl AiWeaponControllers {
     /// and no target once it has started.
     pub(crate) fn advance_swings<H: AiHost + ?Sized>(
         &mut self,
-        registry: &EntityRegistry,
+        registry: &mut EntityRegistry,
         actor: EntityId,
         request: Option<SwingRequest>,
         target: Option<EntityId>,
@@ -98,12 +98,22 @@ impl AiWeaponControllers {
         if let Some(request) = request
             && let Some(weapon) = weapons.swing_weapon(registry, actor, &request)
         {
-            weapon.start_swings(&request, target, run, &mut started);
+            weapon.start_swings(
+                super::actor_reserve_mut(registry, actor),
+                &request,
+                target,
+                run,
+                &mut started,
+            );
         }
         let mut open = false;
         for weapon in weapons.swinging() {
             // A charge its NPC lets go of this tick.
-            started.extend(weapon.run_swing(run.tick, run));
+            started.extend(weapon.run_swing(
+                super::actor_reserve_mut(registry, actor),
+                run.tick,
+                run,
+            ));
             open |= weapon.swing.open.is_some() || !weapon.swing.closed.is_empty();
         }
         if open {

@@ -40,7 +40,6 @@ use postretro_entities::{
 use postretro_foundation::{
     AmmoResource, HealthDescriptor, IrNode, ProjectileBodyVisual, ProjectileDescriptor,
     ProjectileVisual, ReloadStyle, ResolutionMode, SplashDescriptor, WeaponDescriptor,
-    WeaponResource,
 };
 use postretro_scripting_core::StoreIdentityLedger;
 
@@ -186,14 +185,15 @@ fn spawn_owned_ammo_weapons(registry: &mut EntityRegistry, pawn: EntityId) -> (E
             glow: None,
             impact: None,
             muzzle_offset: None,
-            resource: Some(WeaponResource::Ammo(AmmoResource {
-                ammo_type: ammo_type.to_string(),
-                magazine: 30,
+            ammo: Some(AmmoResource {
+                resource: AmmoResource::resource_handle(ammo_type),
+                magazine: Some(30),
                 cost_per_shot: 1,
                 reserve: 0,
-                reload_ms: 1000,
-                reload_style: ReloadStyle::Magazine,
-            })),
+                reload_ms: Some(1000),
+                reload_style: Some(ReloadStyle::Magazine),
+            }),
+            heat: None,
             lower_ms: 0,
             raise_ms: 0,
             block_during_reload: Some(true),

@@ -15,14 +15,13 @@ use crate::collision::SKIN_DISTANCE;
 #[test]
 fn drop_cancels_charge_and_future_shots_without_refunding_resources_or_recovery() {
     use postretro_entities::components::projectile::ProjectileComponent;
-    use postretro_entities::components::weapon_resource::{WeaponCell, WeaponHeat};
+    use postretro_entities::components::weapon_resource::WeaponHeat;
     use postretro_foundation::{
-        ActivationCursor, ActivationLane, ActivationPhase, ActivationToken, CellResource,
-        HeatResource,
+        ActivationCursor, ActivationLane, ActivationPhase, ActivationToken, HeatResource,
     };
 
     for charging in [true, false] {
-        for resource in 0..4 {
+        for resource in 0..3 {
             let mut registry = EntityRegistry::new();
             let pawn = spawn_player(&mut registry, Vec3::new(0.0, 2.0, 0.0));
             let item = spawn_item(
@@ -42,7 +41,7 @@ fn drop_cancels_charge_and_future_shots_without_refunding_resources_or_recovery(
             }
             if resource == 2 {
                 let mut heat = WeaponHeat::fresh(HeatResource {
-                    heat_per_shot: 10.0,
+                    per_shot: 10.0,
                     overheat_at: 100.0,
                     cool_per_second: 5.0,
                     cool_delay_ms: 200.0,
@@ -51,18 +50,6 @@ fn drop_cancels_charge_and_future_shots_without_refunding_resources_or_recovery(
                 heat.heat = 40.0;
                 heat.idle_ms = 20.0;
                 weapon.heat = Some(heat);
-            }
-            if resource == 3 {
-                weapon.cell = Some(WeaponCell {
-                    tuning: CellResource {
-                        capacity: 100.0,
-                        cost_per_shot: 10.0,
-                        regen_per_second: 5.0,
-                        regen_delay_ms: 200.0,
-                    },
-                    charge: 35.0,
-                    idle_ms: 20.0,
-                });
             }
             let cursor = ActivationCursor {
                 token: ActivationToken {
@@ -122,7 +109,6 @@ fn drop_cancels_charge_and_future_shots_without_refunding_resources_or_recovery(
             assert_eq!(dropped.cooldown_remaining_ms, before.cooldown_remaining_ms);
             assert_eq!(dropped.magazine, before.magazine);
             assert_eq!(dropped.heat, before.heat);
-            assert_eq!(dropped.cell, before.cell);
             assert!(!dropped.secondary_press_consumed);
             assert_eq!(
                 registry

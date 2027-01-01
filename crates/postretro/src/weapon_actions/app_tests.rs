@@ -290,7 +290,7 @@ const BESIDE: [Beside; 4] = [
 /// shot.
 fn full() -> AppRig {
     let mut rifle = weapon("rifle", &Action::ALL, |weapon| {
-        weapon.resource = reloading(ReloadStyle::Magazine, 500);
+        weapon.ammo = reloading(ReloadStyle::Magazine, 500);
     });
     mirror_in_view(&mut rifle, 200.0);
     let clips = rifle.weapon.as_mut().unwrap().clips.as_mut().unwrap();
@@ -401,7 +401,7 @@ fn clips_present_alike_at_every_view_feel_setting() {
     let run = |view_feel_scale: f32, reduce_motion: bool| {
         let gun = |name| {
             let mut gun = weapon(name, &Action::ALL, |weapon| {
-                weapon.resource = reloading(ReloadStyle::Magazine, 300);
+                weapon.ammo = reloading(ReloadStyle::Magazine, 300);
                 (weapon.lower_ms, weapon.raise_ms) = (150, 200);
                 weapon.viewmodel_motion = Some(ViewmodelMotionDescriptor {
                     fire_kick: Some(ViewmodelMotionGroup::On(ViewmodelKick {

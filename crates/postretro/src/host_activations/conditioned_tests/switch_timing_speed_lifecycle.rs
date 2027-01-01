@@ -7,7 +7,7 @@ use super::*;
 use postretro_entities::components::weapon_speed::WeaponSpeedComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::{AmmoReserve, EntityTypeDescriptor, RespawnPlacement, RespawnPlacements};
-use postretro_foundation::{NumberOrIr, WeaponResource, WeaponSpeedDescriptor};
+use postretro_foundation::{NumberOrIr, WeaponSpeedDescriptor};
 use postretro_scripting_core::reaction_registry::ReactionPrimitiveRegistry;
 
 /// 600 ms down and 200 ms up: 18 and 6 ticks at the stat's speed 2.
@@ -257,10 +257,10 @@ const RELOAD_MS: u32 = 900;
 
 fn slow_reloads(descriptors: &mut [EntityTypeDescriptor]) {
     for weapon in descriptors.iter_mut().filter_map(|d| d.weapon.as_mut()) {
-        let Some(WeaponResource::Ammo(ammo)) = weapon.resource.as_mut() else {
+        let Some(ammo) = weapon.ammo.as_mut() else {
             panic!("the fixture's weapons hold ammo")
         };
-        ammo.reload_ms = RELOAD_MS;
+        ammo.reload_ms = Some(RELOAD_MS);
     }
 }
 
@@ -370,11 +370,11 @@ fn picked_up_weapon_uses_the_new_wielders_speed() {
             .set_component(host_player, AmmoReserve::default())
             .unwrap();
         assert_eq!(
-            postretro_entities::components::grant::grant_ammo(
+            postretro_entities::components::grant::grant_resource(
                 &mut registry,
                 host_player,
                 &picked_up.ammo.as_ref().unwrap().ammo_type,
-                500.0,
+                250.0,
             ),
             postretro_entities::components::grant::GrantOutcome::Applied
         );

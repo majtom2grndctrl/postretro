@@ -16,7 +16,7 @@ pub(crate) fn of_pawn(registry: &EntityRegistry, pawn: EntityId) -> Option<WireQ
         instance: entity.to_raw(),
         cooldown_ms: weapon.cooldown_remaining_ms,
         overheated: weapon.heat.is_some_and(|heat| heat.overheated),
-        cell: weapon.cell.map(|cell| cell.charge),
+        cell: None,
     };
     record.is_valid().then_some(record)
 }
@@ -25,8 +25,6 @@ pub(crate) fn of_pawn(registry: &EntityRegistry, pawn: EntityId) -> Option<WireQ
 mod tests {
     use super::*;
     use postretro_entities::Transform;
-    use postretro_entities::components::weapon_resource::WeaponCell;
-    use postretro_foundation::CellResource;
 
     #[test]
     fn a_record_states_the_pawns_own_quick_weapon_and_a_pawn_without_one_has_none() {
@@ -35,16 +33,6 @@ mod tests {
             [(); 5].map(|()| registry.spawn(Transform::default()));
         let fists = |cooldown_remaining_ms| WeaponComponent {
             cooldown_remaining_ms,
-            cell: Some(WeaponCell {
-                tuning: CellResource {
-                    capacity: 50.0,
-                    cost_per_shot: 1.0,
-                    regen_per_second: 1.0,
-                    regen_delay_ms: 0.0,
-                },
-                charge: cooldown_remaining_ms / 10.0,
-                idle_ms: 0.0,
-            }),
             ..WeaponComponent::from_descriptor(&postretro_foundation::fists_weapon())
         };
         registry.set_component(hand, fists(100.0)).unwrap();
@@ -64,7 +52,7 @@ mod tests {
                 instance: quick.to_raw(),
                 cooldown_ms: 250.0,
                 overheated: false,
-                cell: Some(25.0),
+                cell: None,
             })
         );
         assert_eq!(of_pawn(&registry, bare), None);

@@ -16,7 +16,7 @@ use postretro_entities::registry::{EntityId, EntityRegistry};
 use postretro_foundation::defense::{
     LAYER_CAPACITY_RANGE, LAYER_DELAY_MS_RANGE, LAYER_RATE_RANGE, MULTIPLIER_RANGE,
 };
-use postretro_foundation::{HealthDescriptor, NumberOrIr};
+use postretro_foundation::{HEALTH_MAX_RANGE, HealthDescriptor, NumberOrIr};
 use postretro_scripting_core::ir_layer_validation::{LAYER_PARAMETER, LayerScopeEntity};
 
 use super::entity_expressions::{BoundValue, EntityExpressions};
@@ -30,9 +30,10 @@ struct BoundLayer {
 }
 
 struct BoundDescriptor {
+    health_max: BoundValue,
     layers: Vec<BoundLayer>,
     health_resist: Vec<(String, BoundValue)>,
-    /// Every parameter literal: nothing to evaluate.
+    /// Every layer and resist parameter literal: nothing in `DefenseLayersComponent` to evaluate.
     literal: bool,
 }
 
@@ -43,6 +44,7 @@ pub struct DefenseParameters {
     authoritative: Rc<Cell<bool>>,
     expressions: EntityExpressions,
     entries: HashMap<String, BoundDescriptor>,
+    has_any_dynamic_health_max: bool,
 }
 
 impl DefenseParameters {
@@ -60,7 +62,7 @@ impl DefenseParameters {
             ) else {
                 continue;
             };
-            if health.layers.is_empty() && health.resist.is_empty() {
+            if health.max_expr.is_none() && health.layers.is_empty() && health.resist.is_empty() {
                 continue;
             }
             expressions.bind_for(if descriptor.movement.is_some() {
@@ -73,20 +75,25 @@ impl DefenseParameters {
                 bind_descriptor(&expressions, name, health),
             );
         }
+        let has_any_dynamic_health_max =
+            entries.values().any(|bound| !bound.health_max.is_literal());
         Self {
             authoritative: ctx.owner_slot_writes_enabled.clone(),
             expressions,
             entries,
+            has_any_dynamic_health_max,
         }
     }
 
     /// Bind and install the evaluator on the registry, replacing any earlier
-    /// one and re-arming its fault warnings.
+    /// one and re-arming its fault warnings. Also refreshes bound carrier
+    /// resource parameters from the same `ScriptCtx`.
     pub fn install(ctx: &ScriptCtx) {
         let source: Rc<dyn DefenseParameterSource> = Rc::new(Self::bind(ctx));
         ctx.registry
             .borrow_mut()
             .set_defense_parameters(Some(source));
+        super::resource_parameters::ResourceParameters::install(ctx);
     }
 
     fn evaluate_resists(
@@ -229,6 +236,38 @@ impl DefenseParameterSource for DefenseParameters {
             None,
         );
     }
+
+    fn evaluate_health_max(
+        &self,
+        registry: &EntityRegistry,
+        entity: EntityId,
+        descriptor: &str,
+        max: &mut f32,
+        shared_tick: Option<u64>,
+    ) {
+        if !self.authoritative.get() {
+            return;
+        }
+        let Some(bound) = self.entries.get(descriptor) else {
+            return;
+        };
+        if bound.health_max.is_literal() {
+            return;
+        }
+        self.expressions.seed(registry, entity);
+        self.expressions
+            .evaluate_into(&bound.health_max, HEALTH_MAX_RANGE, max, shared_tick);
+    }
+
+    fn has_dynamic_health_max(&self, descriptor: &str) -> bool {
+        self.entries
+            .get(descriptor)
+            .is_some_and(|bound| !bound.health_max.is_literal())
+    }
+
+    fn has_any_dynamic_health_max(&self) -> bool {
+        self.has_any_dynamic_health_max
+    }
 }
 
 fn bind_descriptor(
@@ -236,6 +275,8 @@ fn bind_descriptor(
     name: &str,
     health: &HealthDescriptor,
 ) -> BoundDescriptor {
+    let authored_max = health.authored_max();
+    let health_max = expressions.bind_entry(name, "components.health.max", Some(&authored_max));
     let mut literal = true;
     let mut bind = |path: String, value: Option<&NumberOrIr>| {
         let bound = expressions.bind_entry(name, &path, value);
@@ -281,6 +322,7 @@ fn bind_descriptor(
         })
         .collect();
     BoundDescriptor {
+        health_max,
         layers,
         health_resist,
         literal,

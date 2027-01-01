@@ -89,12 +89,14 @@ impl ScriptRuntime {
 #[cfg(debug_assertions)]
 pub(super) fn follow_pawn_health_range_after_refresh(
     plan: &DescriptorRefreshPlan,
+    descriptors: &[crate::data_descriptors::EntityTypeDescriptor],
     registry: &crate::registry::EntityRegistry,
     slot_table: &mut crate::slot_table::SlotTable,
 ) {
     use crate::components::health::pawn_with_health;
     use crate::registry::ComponentValue;
     use crate::slot_table::NumericRange;
+    use postretro_entities::provenance::DescriptorProvenance;
 
     let Some((pawn, health)) = pawn_with_health(registry) else {
         // No pawn or no pawn health: nothing to follow. The slot retains its
@@ -115,13 +117,27 @@ pub(super) fn follow_pawn_health_range_after_refresh(
         return;
     }
 
-    if let Err(err) = slot_table.set_engine_numeric_range(
-        "player.health",
-        NumericRange {
-            min: 0.0,
-            max: health.max,
-        },
-    ) {
+    let has_dynamic_max = registry
+        .get_component::<DescriptorProvenance>(pawn)
+        .ok()
+        .and_then(|provenance| {
+            descriptors
+                .iter()
+                .rfind(|d| d.canonical_name.as_deref() == Some(provenance.canonical_name.as_str()))
+        })
+        .or_else(|| descriptors.iter().rfind(|d| d.movement.is_some()))
+        .and_then(|d| d.health.as_ref())
+        .is_some_and(|h| h.max_expr.is_some());
+
+    let max = if has_dynamic_max {
+        f32::INFINITY
+    } else {
+        health.max
+    };
+
+    if let Err(err) =
+        slot_table.set_engine_numeric_range("player.health", NumericRange { min: 0.0, max })
+    {
         log::warn!("[Scripting] failed to follow player.health range on hot reload: {err}");
     }
 }

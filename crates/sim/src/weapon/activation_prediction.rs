@@ -88,11 +88,13 @@ pub fn advance_predicted_weapon_tick_with_reload_gate(
     permission: StartPermission,
     reload_allowed: bool,
 ) -> WeaponActivationAdvance {
+    let reload_allowed = reload_allowed && !weapon.has_direct_ammo();
     let fresh_reload = reload && !weapon.reload_press_consumed && reload_allowed;
     weapon.reload_press_consumed = reload;
     let cancelled = fresh_reload.then(|| weapon.cancel_activation()).flatten();
     let mut result = advance_weapon_activation_with_shell_preemption(
         weapon,
+        None,
         command,
         dt_ms,
         true,

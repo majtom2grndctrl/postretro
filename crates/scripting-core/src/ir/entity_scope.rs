@@ -43,6 +43,8 @@ pub enum EntityInputHandle {
     /// not a player) reads absent, as an engine per-player slot does here:
     /// zero, with one warning per scope and read.
     OwnedDefense(usize),
+    /// `r.current.byPlayer(impact.source)`: the source player's resource read.
+    OwnedResource(usize),
 }
 
 /// A resolved output in an [`EntityScope`].
@@ -103,6 +105,9 @@ pub struct EntityScope {
     owner_defense_names: RefCell<Vec<String>>,
     /// `owner_defense` reads already warned about as absent, by bound index.
     warned_owned_defense: RefCell<Vec<usize>>,
+    owner_resource: crate::components::ammo_reserve::ResourceReads,
+    owner_resource_names: RefCell<Vec<String>>,
+    warned_owned_resource: RefCell<Vec<usize>>,
     /// Engine owner reads already warned about, one bit per
     /// `PlayerSlot::index()`: an absent value warns once per scope, not once
     /// per hit.
@@ -123,6 +128,12 @@ impl EntityScope {
             .defense_vocabulary()
             .layer_index(name)
             .is_some()
+    }
+
+    /// Whether the committed vocabulary declares resource `name`. Binding
+    /// checks `grantResource` and `takeResource` handles against it.
+    pub fn declares_resource(&self, name: &str) -> bool {
+        self.registry.borrow().resources().index_of(name).is_some()
     }
 
     /// The registered index of status `name`, `None` when no `defineMod`
@@ -160,6 +171,9 @@ impl EntityScope {
             owner_defense: Default::default(),
             owner_defense_names: RefCell::new(Vec::new()),
             warned_owned_defense: RefCell::new(Vec::new()),
+            owner_resource: Default::default(),
+            owner_resource_names: RefCell::new(Vec::new()),
+            warned_owned_resource: RefCell::new(Vec::new()),
             warned_owned_engine: std::cell::Cell::new(0),
             warned_owned_store: RefCell::new(Vec::new()),
         }
@@ -246,6 +260,7 @@ impl EntityScope {
         self.owner_life_state =
             player_source.and_then(|source| player_life_state(registry, source));
         self.owner_defense.seed(registry, player_source);
+        self.owner_resource.seed(registry, player_source);
         for slot in PlayerSlot::ALL {
             self.owner_engine[slot.index()] = player_source.and_then(|source| {
                 StoreScope::project_slot_value(
@@ -284,6 +299,22 @@ impl EntityScope {
             warned.push(index);
             let names = self.owner_defense_names.borrow();
             let name = names.get(index).map_or("player.defense", String::as_str);
+            log::warn!(
+                "[Impact] owner read for slot `{name}`: the impact source is not a player or has no value; using zero"
+            );
+        }
+        IrValue::Number(0.0)
+    }
+
+    fn read_owned_resource(&self, index: usize) -> IrValue {
+        if let Some(value) = self.owner_resource.get(index) {
+            return IrValue::Number(value);
+        }
+        let mut warned = self.warned_owned_resource.borrow_mut();
+        if !warned.contains(&index) {
+            warned.push(index);
+            let names = self.owner_resource_names.borrow();
+            let name = names.get(index).map_or("player.resource", String::as_str);
             log::warn!(
                 "[Impact] owner read for slot `{name}`: the impact source is not a player or has no value; using zero"
             );
@@ -508,6 +539,20 @@ impl BindingScope for EntityScope {
                 ir_type: IrType::Number,
             });
         }
+        if let Some((resource, max)) = crate::player_slots::resource_slot(name) {
+            if !self.declares_resource(resource) {
+                return None;
+            }
+            let index = self.owner_resource.bind(resource, max);
+            let mut names = self.owner_resource_names.borrow_mut();
+            if index == names.len() {
+                names.push(name.to_string());
+            }
+            return Some(ResolvedInput {
+                handle: EntityInputHandle::OwnedResource(index),
+                ir_type: IrType::Number,
+            });
+        }
         self.dispatch
             .store
             .resolve_owner_input(name)
@@ -577,6 +622,7 @@ impl BindingScope for EntityScope {
                 IrValue::Number(self.target_defense.get(*index).unwrap_or(0.0))
             }
             EntityInputHandle::OwnedDefense(index) => self.read_owned_defense(*index),
+            EntityInputHandle::OwnedResource(index) => self.read_owned_resource(*index),
         }
     }
 

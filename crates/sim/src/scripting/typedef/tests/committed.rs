@@ -300,8 +300,9 @@ fn committed_sdk_types_contain_weapon_ammo_resource() {
 
     for output in [&generated_ts, &committed_ts] {
         assert!(output.contains("export type AmmoResource = {"));
-        assert!(output.contains("| ({ kind: \"ammo\" } & AmmoResource)"));
-        assert!(output.contains("resource?: WeaponResource;"));
+        assert!(output.contains("resource: Resource;"));
+        assert!(output.contains("magazine?: number;"));
+        assert!(output.contains("ammo?: AmmoResource;"));
         assert!(output.contains("costPerShot?: number;"));
         assert!(output.contains("reloadMs?: number;"));
         assert!(output.contains("export type ReloadStyle ="));
@@ -311,8 +312,9 @@ fn committed_sdk_types_contain_weapon_ammo_resource() {
     }
     for output in [&generated_luau, &committed_luau] {
         assert!(output.contains("export type AmmoResource = {"));
-        assert!(output.contains("(AmmoResource & { kind: \"ammo\" })"));
-        assert!(output.contains("resource: WeaponResource?,"));
+        assert!(output.contains("resource: Resource,"));
+        assert!(output.contains("magazine: number?,"));
+        assert!(output.contains("ammo: AmmoResource?,"));
         assert!(output.contains("costPerShot: number?,"));
         assert!(output.contains("reloadMs: number?,"));
         assert!(output.contains("export type ReloadStyle ="));
@@ -342,22 +344,24 @@ fn committed_sdk_types_contain_heat_and_cell_resources() {
     };
 
     for output in [generate_typescript(&registry), committed("postretro.d.ts")] {
-        assert!(output.contains("| ({ kind: \"heat\" } & HeatResource)"));
-        assert!(output.contains("| ({ kind: \"cell\" } & CellResource);"));
+        assert!(output.contains("ammo?: AmmoResource;"));
+        assert!(output.contains("heat?: HeatResource;"));
+        assert!(output.contains("perShot: number;"));
         assert!(output.contains("overheatBehavior?: OverheatBehavior;"));
-        assert!(output.contains("regenDelayMs?: number;"));
         assert!(output.contains("overheat?: string;"));
         assert!(output.contains("readonly overheated: PlayerComputedRef<boolean>;"));
         assert!(output.contains(
-            "readonly weaponResource: ComputedRef<\"none\" | \"ammo\" | \"heat\" | \"cell\">;"
+            "readonly weaponFeed: ComputedRef<\"none\" | \"magazine\" | \"direct\" | \"heat\">;"
         ));
+        assert!(output.contains("readonly ammoReserveMax: PlayerComputedRef<number>;"));
     }
     for output in [generate_luau(&registry), committed("postretro.d.luau")] {
-        assert!(output.contains("| (HeatResource & { kind: \"heat\" })"));
-        assert!(output.contains("| (CellResource & { kind: \"cell\" })"));
+        assert!(output.contains("ammo: AmmoResource?,"));
+        assert!(output.contains("heat: HeatResource?,"));
+        assert!(output.contains("perShot: number,"));
         assert!(output.contains("coolDelayMs: number?,"));
         assert!(output.contains("overheat: string?,"));
-        assert!(output.contains("cellCapacity: PlayerComputedRef<number>,"));
+        assert!(output.contains("ammoReserveMax: PlayerComputedRef<number>,"));
     }
 }
 

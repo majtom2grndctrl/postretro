@@ -107,6 +107,18 @@ impl Fixture {
             )
             .expect("fixture slot is vacant");
 
+        ctx.registry
+            .borrow_mut()
+            .set_resource_vocabulary(std::sync::Arc::new(
+                postretro_foundation::resources::ResourceVocabulary {
+                    resources: vec![postretro_foundation::resources::ResourceDeclaration {
+                        name: "shells".to_string(),
+                        max: postretro_foundation::NumberOrIr::Literal(250.0),
+                        refill: None,
+                    }],
+                },
+            ));
+
         Self {
             ctx,
             scheduler,
@@ -757,8 +769,8 @@ fn disconnect_hold_skips_the_pawn_for_every_player_verb_and_reclaim_restores_it(
             "ammo",
             GroupKind::Player,
             None,
-            "grantAmmo",
-            serde_json::json!({ "type": "shells", "amount": 4 }),
+            "grantResource",
+            serde_json::json!({ "resource": { "kind": "resource", "name": "shells" }, "amount": 4 }),
         ),
         group_primitive(
             "xp",

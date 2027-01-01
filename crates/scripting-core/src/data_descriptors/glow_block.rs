@@ -23,10 +23,10 @@ pub(crate) const GLOW_DEPTH: u8 = 2;
 pub(crate) const WEAPON_GLOW_DEPTH: u8 = GLOW_DEPTH + 2;
 
 const PLAIN_BUILDERS: &str = "`glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`";
-const WEAPON_BUILDERS: &str = "`glow.steady`, `glow.pulse`, `glow.flicker`, `glow.curve`, `glow.byHeat`, `glow.byCharge` or `glow.byCell`";
+const WEAPON_BUILDERS: &str = "`glow.steady`, `glow.pulse`, `glow.flicker`, `glow.curve`, `glow.byHeat`, `glow.byCharge` or `glow.byAmmo`";
 /// What `byCharge` may build on, besides a level.
 const UNCHARGED_BUILDERS: &str =
-    "`glow.steady`, `glow.pulse`, `glow.flicker`, `glow.curve`, `glow.byHeat` or `glow.byCell`";
+    "`glow.steady`, `glow.pulse`, `glow.flicker`, `glow.curve`, `glow.byHeat` or `glow.byAmmo`";
 
 /// What one VM read off a projectile's body and light.
 #[derive(Debug, Default)]
@@ -151,9 +151,9 @@ fn uncharged_glow(
 ) -> Result<UnchargedGlow, DescriptorError> {
     match kind {
         "byHeat" => heat::by_heat(value, path),
-        "byCell" => {
+        "byAmmo" => {
             let mut form = open_form(value, path, kind, &["empty", "full"], &[])?;
-            Ok(UnchargedGlow::ByCell {
+            Ok(UnchargedGlow::ByAmmo {
                 empty: level(&mut form, "empty")?,
                 full: level(&mut form, "full")?,
             })
@@ -248,7 +248,7 @@ fn plain_glow(
                 color: color(&mut form)?,
             }))
         }
-        "byHeat" | "byCharge" | "byCell" => Err(invalid(format!(
+        "byHeat" | "byCharge" | "byAmmo" => Err(invalid(format!(
             "`{path}` is `glow.{kind}`, which follows a weapon's own state and is legal only as `components.weapon.glow`; use {PLAIN_BUILDERS}"
         ))),
         _ => Err(invalid(format!(

@@ -71,7 +71,8 @@ pub(super) fn row_from(weapon: &WeaponDescriptor) -> WieldableTuningPayload {
     row.primary = weapon.primary.clone();
     row.resolution = weapon.resolution;
     row.projectile = weapon.projectile.clone();
-    row.resource = weapon.resource.clone();
+    row.ammo = weapon.ammo.clone();
+    row.heat = weapon.heat;
     row.modes = weapon.modes.clone();
     row.mode_numbers = vec![0; weapon.modes.len()];
     let [row, ..] = TuningPayload::new(None, payload.wieldables, test_environment()).wieldables;
@@ -192,13 +193,13 @@ fn a_clients_glow_returns_when_the_host_restores_what_holds_it() {
 #[test]
 fn a_state_driven_glow_never_costs_a_client_the_hosts_row() {
     let mut local = weapon_descriptor("blaster").weapon.unwrap();
-    local.resource = Some(WeaponResource::Heat(HeatResource {
-        heat_per_shot: 10.0,
+    local.heat = Some(HeatResource {
+        per_shot: 10.0,
         overheat_at: 100.0,
         cool_per_second: 20.0,
         cool_delay_ms: 0.0,
         overheat_behavior: Default::default(),
-    }));
+    });
     local.glow = Some(
         UnchargedGlow::ByHeat {
             cold: level(0.1),
@@ -208,14 +209,14 @@ fn a_state_driven_glow_never_costs_a_client_the_hosts_row() {
         .into(),
     );
     let mut host = local.clone();
-    host.resource = None;
+    host.heat = None;
     host.glow = None;
     host.range = 99.0;
     let weapon = joined(&local.clone().validate().unwrap(), &row_from(&host));
     assert!(weapon.heat.is_none() && weapon.range == 99.0);
 
     // Nor does the resource that visual heat stands in for.
-    let resource = local.resource.take();
+    let heat = local.heat.take();
     local.glow = Some(
         UnchargedGlow::ByVisualHeat {
             cold: level(0.1),
@@ -230,7 +231,7 @@ fn a_state_driven_glow_never_costs_a_client_the_hosts_row() {
         }
         .into(),
     );
-    host.resource = resource;
+    host.heat = heat;
     let weapon = joined(&local.validate().unwrap(), &row_from(&host));
     assert!(weapon.heat.is_some() && weapon.range == 99.0);
 }

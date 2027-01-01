@@ -214,6 +214,7 @@ pub(crate) fn validate_reaction_bodies_pass_a(script_ctx: &ScriptCtx) {
         // siblings install.
         let defense_violation = {
             let vocabulary = &data_registry.defense;
+            let resources = &data_registry.resources;
             match &data_registry.reactions[index].descriptor {
                 ReactionDescriptor::Primitive(primitive) => {
                     postretro_sim::validate_defense_reference_args(
@@ -221,6 +222,13 @@ pub(crate) fn validate_reaction_bodies_pass_a(script_ctx: &ScriptCtx) {
                         &primitive.args,
                         vocabulary,
                     )
+                    .and_then(|()| {
+                        postretro_sim::validate_resource_reference_args(
+                            &primitive.primitive,
+                            &primitive.args,
+                            resources,
+                        )
+                    })
                     .err()
                 }
                 ReactionDescriptor::Sequence(steps) => steps.iter().find_map(|step| {
@@ -229,6 +237,13 @@ pub(crate) fn validate_reaction_bodies_pass_a(script_ctx: &ScriptCtx) {
                         &step.args,
                         vocabulary,
                     )
+                    .and_then(|()| {
+                        postretro_sim::validate_resource_reference_args(
+                            &step.primitive,
+                            &step.args,
+                            resources,
+                        )
+                    })
                     .err()
                 }),
                 ReactionDescriptor::Progress(_) => None,

@@ -50,6 +50,10 @@ pub(super) struct EntityScope {
     state_values: RefCell<Vec<f32>>,
     slot_names: RefCell<Vec<String>>,
     seat: Cell<Option<Seat>>,
+    /// When true (carrier resource expressions), a non-player entity without a
+    /// seat reads a per-owner slot's declared schema default (AC 20).
+    allow_non_player_per_owner_default: bool,
+    use_per_owner_default: Cell<bool>,
     /// A read found no value this evaluation: the result is a fault.
     missing: Cell<bool>,
     /// A per-owner read on a pawn no seat owns yet: not a fault. The value
@@ -79,6 +83,8 @@ impl EntityScope {
             state_values: RefCell::new(Vec::new()),
             slot_names: RefCell::new(Vec::new()),
             seat: Cell::new(None),
+            allow_non_player_per_owner_default: false,
+            use_per_owner_default: Cell::new(false),
             missing: Cell::new(false),
             unseated: Cell::new(false),
             binding_per_entity: Cell::new(false),
@@ -97,7 +103,19 @@ impl EntityScope {
     }
 
     fn seed(&self, registry: &EntityRegistry, entity: EntityId) {
-        self.seat.set(registry.seat_for_pawn(entity));
+        let seat = registry.seat_for_pawn(entity);
+        self.seat.set(seat);
+        self.use_per_owner_default.set(
+            seat.is_none()
+                && self.allow_non_player_per_owner_default
+                && !matches!(
+                    registry.has_component_kind(
+                        entity,
+                        postretro_entities::registry::ComponentKind::PlayerMovement,
+                    ),
+                    Ok(true)
+                ),
+        );
         let state = registry.get_component::<EntityStateComponent>(entity).ok();
         let names = self.state_names.borrow();
         let mut values = self.state_values.borrow_mut();
@@ -193,17 +211,26 @@ impl BindingScope for EntityScope {
                 )
             }
             EntityInput::PerOwner(index) => {
-                let Some(seat) = self.seat.get() else {
+                if let Some(seat) = self.seat.get() {
+                    let names = self.slot_names.borrow();
+                    let table = self.slot_table.borrow();
+                    self.slot_value(
+                        table
+                            .get(&names[*index])
+                            .and_then(|record| record.per_seat_value(seat)),
+                    )
+                } else if self.use_per_owner_default.get() {
+                    let names = self.slot_names.borrow();
+                    let table = self.slot_table.borrow();
+                    self.slot_value(
+                        table
+                            .get(&names[*index])
+                            .and_then(|record| record.schema.default.as_ref()),
+                    )
+                } else {
                     self.unseated.set(true);
-                    return IrValue::Number(0.0);
-                };
-                let names = self.slot_names.borrow();
-                let table = self.slot_table.borrow();
-                self.slot_value(
-                    table
-                        .get(&names[*index])
-                        .and_then(|record| record.per_seat_value(seat)),
-                )
+                    IrValue::Number(0.0)
+                }
             }
         }
     }
@@ -252,6 +279,37 @@ impl EntityExpressions {
         Self {
             tag,
             scope: EntityScope::new(noun, slot_table),
+        }
+    }
+
+    /// Enable reading a per-owner slot's declared schema default when
+    /// evaluating on a non-player entity (NPC carrier resources, AC 20).
+    pub(super) fn with_non_player_per_owner_defaults(mut self) -> Self {
+        self.scope.allow_non_player_per_owner_default = true;
+        self
+    }
+
+    /// Bind an expression with a custom diagnostic label (`resources[0].max`).
+    pub(super) fn bind_labeled(&self, label: String, value: Option<&NumberOrIr>) -> BoundValue {
+        let Some(NumberOrIr::Ir(node)) = value else {
+            return BoundValue::Literal;
+        };
+        self.scope.binding_per_entity.set(false);
+        match bind_node(&self.scope, node) {
+            Ok(program) => BoundValue::Expr {
+                program,
+                label,
+                warned: Cell::new(false),
+                global: !self.scope.binding_per_entity.get(),
+                shared: Cell::new(None),
+            },
+            Err(reason) => {
+                log::warn!(
+                    "[{}] {label} did not bind: {reason}; it keeps its literal default",
+                    self.tag
+                );
+                BoundValue::Literal
+            }
         }
     }
 

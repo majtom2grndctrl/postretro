@@ -90,6 +90,7 @@ where
         let mut registry = registry.borrow_mut();
         super::npc_equipment::apply_requests(&mut registry, descriptors);
         crate::impact_effects::tick_deferred_effects(&mut registry, tick_dt);
+        super::resource_parameters::tick_carrier_resources(&mut registry, tick_dt);
     }
 
     let auto_close_timers = trigger_context

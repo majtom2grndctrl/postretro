@@ -14,6 +14,7 @@ import { defineFaction, friendlyFire, playerFaction, sentiment } from "postretro
 import { kingHill } from "./scripts/coop-hill";
 import { onStateCrossing } from "postretro/ui";
 import { armor, shield } from "./scripts/defenses";
+import { devResources } from "./scripts/resources";
 import { heavy, melee, ranged } from "./scripts/attack-tokens";
 import {
   acid,
@@ -307,6 +308,7 @@ export default defineMod({
   ],
   triggerEvents: [...factionSentimentTriggerEvents, boosterPads, burnTraps],
   stores: [runCounter, progression, closetStore, leveling, a11yStrobeStore, swimStats, kingHill, waves],
+  resources: devResources,
   // Registration lists each handle, as `stores` does; the default is one of
   // them, dealt by anything that names no type.
   defenseLayers: [shield, armor],

@@ -6,7 +6,7 @@ use postretro_foundation::data_descriptors::VisualHeat;
 
 use super::*;
 
-const AMMO: &str = r#"resource: { kind: "ammo", type: "bullets", magazine: 30, reserve: 90, reloadMs: 1000, reloadStyle: "magazine" }"#;
+const MAGAZINE_AMMO: &str = r#"ammo: { resource: defineResource("bullets"), magazine: 30, reserve: 90, reloadMs: 1000, reloadStyle: "magazine" }"#;
 const LEVELS: &str = "cold: { strength: 0.1 }, hot: { strength: 1, color: [1, 0.5, 0] }";
 const COOLING: &str = "heatPerShot: 12.5, hotAt: 100, coolPerSecond: 67";
 
@@ -46,7 +46,7 @@ fn visual_heat_parses_alike_on_a_weapon_without_a_heat_resource() {
     for (fields, expected) in [
         (with_delay.clone(), rifle),
         (format!("{AMMO}, {with_delay}"), rifle),
-        (format!("{CELL}, {with_delay}"), rifle),
+        (format!("{MAGAZINE_AMMO}, {with_delay}"), rifle),
         (heated(COOLING), undelayed),
         (heated(&format!("{COOLING}, coolDelayMs: 0")), undelayed),
         (heated(&format!("{COOLING}, coolDelayMs: null")), undelayed),
@@ -108,7 +108,7 @@ fn visual_heat_parses_alike_on_a_weapon_without_a_heat_resource() {
 fn visual_heat_is_refused_where_the_weapon_or_the_glow_already_overheats() {
     refuses(
         &format!("{HEAT}, {}", heated(COOLING)),
-        "`@` is `glow.byHeat` with `visualHeat`, which is for a weapon without a `heat` resource; remove `visualHeat` to follow the one in `components.weapon.resource`",
+        "`@` is `glow.byHeat` with `visualHeat`, which is for a weapon without `components.weapon.heat`; remove `visualHeat` to follow `components.weapon.heat`",
     );
     let both = format!(
         "glow: glow.byHeat({{ {LEVELS}, overheated: glow.steady({{ strength: 1 }}), visualHeat: {{ {COOLING} }} }})"

@@ -34,13 +34,14 @@ pub fn install_descriptor_player_health_range(
         let Some(health) = descriptor.health.as_ref() else {
             return;
         };
-        if let Err(err) = slot_table.set_engine_numeric_range(
-            "player.health",
-            NumericRange {
-                min: 0.0,
-                max: health.max,
-            },
-        ) {
+        let max = if health.max_expr.is_some() {
+            f32::INFINITY
+        } else {
+            health.max
+        };
+        if let Err(err) =
+            slot_table.set_engine_numeric_range("player.health", NumericRange { min: 0.0, max })
+        {
             log::warn!("[Loader] failed to set player.health range: {err}");
         }
         return;

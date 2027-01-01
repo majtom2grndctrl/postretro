@@ -1,6 +1,7 @@
 import { activation, defineEntity, defineWeaponPlacement, glow } from "postretro";
 import { ballistic } from "./damage-types";
 import { rifleBody } from "./reference-rifle";
+import { shellsBuck } from "./resources";
 
 const shotgunPlacement =  defineWeaponPlacement({
   positionFromCenter: { right: 0.3, up: -0.45, forward: 0.5 },
@@ -45,9 +46,8 @@ export const referenceShotgunEntity = defineEntity({
           reload: { state: "rifle_reload", events: { swap: { sound: "weapons/shotgun_shell_load" } } },
         },
       },
-      resource: {
-        kind: "ammo",
-        type: "shells.buck",
+      ammo: {
+        resource: shellsBuck,
         magazine: 8,
         reserve: 32,
         reloadMs: 450,

@@ -211,12 +211,9 @@ fn rifle(shots: usize, wait_ms: f32, recovery_ms: f32, magazine: u32) -> EntityT
         "trigger": "press", "recoveryMs": recovery_ms, "steps": steps,
     }))
     .expect("a valid burst action");
-    weapon.resource = Some(
-        serde_json::from_value(serde_json::json!({
-            "kind": "ammo", "type": "bullets", "magazine": magazine, "reserve": 0
-        }))
-        .unwrap(),
-    );
+    weapon.ammo = Some(postretro_foundation::AmmoResource::with_magazine(
+        "bullets", magazine, 0,
+    ));
     weapon.projectile.as_mut().unwrap().radius = 0.15;
     descriptor
 }

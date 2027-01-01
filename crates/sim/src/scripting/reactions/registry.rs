@@ -112,6 +112,8 @@ mod tests {
         let mut r = ReactionPrimitiveRegistry::new();
         register_grant_reactions(&mut r);
         assert!(r.contains("grantHealth"));
-        assert!(r.contains("grantAmmo"));
+        assert!(r.contains("grantResource"));
+        assert!(r.contains("takeResource"));
+        assert!(!r.contains("grantAmmo"));
     }
 }

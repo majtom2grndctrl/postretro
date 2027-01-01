@@ -3,8 +3,7 @@
 // See: context/lib/scripting.md §7 · context/lib/networking.md
 
 use super::{
-    ProjectileBodyVisual, ProjectileDescriptor, ProjectileLight, ProjectileVisual,
-    WeaponDescriptor, WeaponResource,
+    ProjectileBodyVisual, ProjectileDescriptor, ProjectileLight, ProjectileVisual, WeaponDescriptor,
 };
 use crate::data_descriptors::{DescriptorError, UnchargedGlow, WeaponGlowDescriptor};
 
@@ -167,24 +166,20 @@ impl WeaponDescriptor {
             Some(_) => WEAPON_GLOW_IDLE,
             None => WEAPON_GLOW,
         };
-        let heats = matches!(self.resource, Some(WeaponResource::Heat(_)));
+        let heats = self.heat.is_some();
         match glow.uncharged {
             UnchargedGlow::ByHeat { .. } if !heats => refuse(
                 path,
-                "`glow.byHeat`, which needs a `heat` resource in `components.weapon.resource`, or `visualHeat` in the glow for a weapon without one",
+                "`glow.byHeat`, which needs `heat` in `components.weapon.heat`, or `visualHeat` in the glow for a weapon without one",
             ),
             UnchargedGlow::ByVisualHeat { .. } if heats => refuse(
                 path,
-                "`glow.byHeat` with `visualHeat`, which is for a weapon without a `heat` resource; remove `visualHeat` to follow the one in `components.weapon.resource`",
+                "`glow.byHeat` with `visualHeat`, which is for a weapon without `components.weapon.heat`; remove `visualHeat` to follow `components.weapon.heat`",
             ),
-            UnchargedGlow::ByCell { .. }
-                if !matches!(self.resource, Some(WeaponResource::Cell(_))) =>
-            {
-                refuse(
-                    path,
-                    "`glow.byCell`, which needs a `cell` resource in `components.weapon.resource`",
-                )
-            }
+            UnchargedGlow::ByAmmo { .. } if self.ammo.is_none() => refuse(
+                path,
+                "`glow.byAmmo`, which needs `ammo` in `components.weapon.ammo`",
+            ),
             _ => Ok(()),
         }
     }

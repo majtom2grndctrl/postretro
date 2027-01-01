@@ -31,6 +31,7 @@ struct PawnState {
     health: (f32, f32),
     weapon: Option<WeaponComponent>,
     reserve: u32,
+    reserve_max: Option<u32>,
     swim: Option<SwimState>,
     life_ticks: Option<u32>,
     /// Assist progress as helper and as target, on an assistable pawn.
@@ -50,6 +51,7 @@ impl PawnState {
             health: (current, max),
             weapon: None,
             reserve: 0,
+            reserve_max: None,
             swim: None,
             life_ticks: None,
             assist: None,
@@ -61,6 +63,7 @@ impl PawnState {
             health: (100.0, 100.0),
             weapon: Some(weapon),
             reserve: 0,
+            reserve_max: None,
             swim: None,
             life_ticks: None,
             assist: None,
@@ -79,15 +82,20 @@ impl PawnState {
     }
 }
 
-fn weapon(resource: serde_json::Value) -> WeaponComponent {
-    let descriptor: WeaponDescriptor = serde_json::from_value(serde_json::json!({
+fn weapon(ammo: Option<serde_json::Value>, heat: Option<serde_json::Value>) -> WeaponComponent {
+    let mut json = serde_json::json!({
         "damage": 10.0,
         "range": 64.0,
         "primary": { "trigger": "hold", "recoveryMs": 100.0, "steps": [{ "kind": "shot" }] },
         "resolution": "hitscan",
-        "resource": resource,
-    }))
-    .unwrap();
+    });
+    if let Some(ammo) = ammo {
+        json["ammo"] = ammo;
+    }
+    if let Some(heat) = heat {
+        json["heat"] = heat;
+    }
+    let descriptor: WeaponDescriptor = serde_json::from_value(json).unwrap();
     WeaponComponent::from_descriptor(&descriptor)
 }
 
@@ -108,28 +116,31 @@ fn modal_weapon(mode: u8) -> WeaponComponent {
 }
 
 fn ammo_weapon(magazine: u32) -> WeaponComponent {
-    let mut component = weapon(serde_json::json!({
-        "kind": "ammo", "type": "rounds", "magazine": 8, "reserve": 0, "reloadMs": 800
-    }));
+    let mut component = weapon(
+        Some(serde_json::json!({
+            "resource": { "kind": "resource", "name": "rounds" },
+            "magazine": 8,
+            "reserve": 0,
+            "reloadMs": 800,
+        })),
+        None,
+    );
     component.magazine = magazine;
     component
 }
 
 fn heat_weapon(heat: f32, overheat_at: f32, overheated: bool) -> WeaponComponent {
-    let mut component = weapon(serde_json::json!({
-        "kind": "heat", "heatPerShot": 10.0, "overheatAt": overheat_at, "coolPerSecond": 20.0
-    }));
+    let mut component = weapon(
+        None,
+        Some(serde_json::json!({
+            "perShot": 10.0,
+            "overheatAt": overheat_at,
+            "coolPerSecond": 20.0,
+        })),
+    );
     let live = component.heat.as_mut().unwrap();
     live.heat = heat;
     live.overheated = overheated;
-    component
-}
-
-fn cell_weapon(charge: f32, capacity: f32) -> WeaponComponent {
-    let mut component = weapon(serde_json::json!({
-        "kind": "cell", "capacity": capacity, "costPerShot": 4.0, "regenPerSecond": 8.0
-    }));
-    component.cell.as_mut().unwrap().charge = charge;
     component
 }
 
@@ -173,6 +184,16 @@ fn differing_states(slot: PlayerSlot) -> [PawnState; 2] {
                 ..PawnState::wielding(ammo_weapon(8))
             },
         ],
+        PlayerSlot::AmmoReserveMax => [
+            PawnState {
+                reserve_max: Some(120),
+                ..PawnState::wielding(ammo_weapon(8))
+            },
+            PawnState {
+                reserve_max: Some(60),
+                ..PawnState::wielding(ammo_weapon(8))
+            },
+        ],
         PlayerSlot::Heat => [
             PawnState::wielding(heat_weapon(30.0, 80.0, false)),
             PawnState::wielding(heat_weapon(50.0, 80.0, false)),
@@ -184,14 +205,6 @@ fn differing_states(slot: PlayerSlot) -> [PawnState; 2] {
         PlayerSlot::Overheated => [
             PawnState::wielding(heat_weapon(80.0, 80.0, true)),
             PawnState::wielding(heat_weapon(10.0, 80.0, false)),
-        ],
-        PlayerSlot::Cell => [
-            PawnState::wielding(cell_weapon(12.0, 40.0)),
-            PawnState::wielding(cell_weapon(20.0, 40.0)),
-        ],
-        PlayerSlot::CellCapacity => [
-            PawnState::wielding(cell_weapon(10.0, 40.0)),
-            PawnState::wielding(cell_weapon(10.0, 30.0)),
         ],
         PlayerSlot::ReloadActive => [
             PawnState::wielding(reloading(400)),
@@ -255,7 +268,11 @@ fn spawn(registry: &mut EntityRegistry, state: PawnState) -> EntityId {
     health.current = state.health.0;
     registry.set_component(pawn, health).unwrap();
     let mut reserve = AmmoReserve::new();
-    reserve.credit("rounds", state.reserve);
+    if let Some(max) = state.reserve_max {
+        reserve.credit_capped("rounds", state.reserve, max);
+    } else {
+        reserve.credit("rounds", state.reserve);
+    }
     registry.set_component(pawn, reserve).unwrap();
     if let Some(SwimState {
         swimming,

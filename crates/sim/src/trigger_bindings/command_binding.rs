@@ -13,7 +13,7 @@ use postretro_scripting_core::store_bridge::{json_value_for_slot, validate_slot_
 use serde::Deserialize;
 
 use super::TRIGGER_EVENT_INPUTS;
-use crate::grant::{GrantAmmoArgs, GrantHealthArgs, GrantLayerArgs};
+use crate::grant::{GrantHealthArgs, GrantLayerArgs, ResourceReactionArgs};
 use crate::health::reactions::ApplyDamageArgs;
 use crate::mover_commands::MoverSetSpinRateArgs;
 use crate::scripting::reactions::animation::SetAnimationStateArgs;
@@ -283,22 +283,59 @@ pub(super) fn bind_command_at(
                 amount: args.amount,
             })
         }
-        "grantAmmo" => {
-            let args: GrantAmmoArgs = match serde_json::from_value::<GrantAmmoArgs>(args.clone()) {
-                Ok(args) if args.amount.is_finite() => args,
-                Ok(_) => {
-                    log::warn!("[Trigger] grantAmmo amount is non-finite; not binding");
-                    return None;
-                }
+        "grantResource" | "takeResource" => {
+            let args: ResourceReactionArgs =
+                match serde_json::from_value::<ResourceReactionArgs>(args.clone()) {
+                    Ok(args) if args.amount.is_finite() => args,
+                    Ok(_) => {
+                        log::warn!("[Trigger] {primitive} amount is non-finite; not binding");
+                        return None;
+                    }
+                    Err(error) => {
+                        log::warn!("[Trigger] {primitive} has invalid args; not binding: {error}");
+                        return None;
+                    }
+                };
+            let field = format!("{primitive}.resource");
+            let resource = match args
+                .resource
+                .handle(&field)
+                .and_then(|handle| handle.expect_resource().map(str::to_string))
+            {
+                Ok(resource) => resource,
                 Err(error) => {
-                    log::warn!("[Trigger] grantAmmo has invalid args; not binding: {error}");
+                    log::warn!(
+                        "[Trigger] {primitive} has a bad resource reference; not binding: {error}"
+                    );
                     return None;
                 }
             };
-            Some(BoundTriggerCommand::GrantAmmo {
-                target: target(primitive)?,
-                ammo_type: args.ammo_type,
-                amount: args.amount,
+            if let Some(ctx) = script_ctx
+                && ctx
+                    .data_registry
+                    .borrow()
+                    .resources
+                    .index_of(&resource)
+                    .is_none()
+            {
+                log::warn!(
+                    "[Trigger] {primitive} references unregistered resource `{resource}`; not binding"
+                );
+                return None;
+            }
+            let target = target(primitive)?;
+            Some(if primitive == "grantResource" {
+                BoundTriggerCommand::GrantResource {
+                    target,
+                    resource,
+                    amount: args.amount,
+                }
+            } else {
+                BoundTriggerCommand::TakeResource {
+                    target,
+                    resource,
+                    amount: args.amount,
+                }
             })
         }
         crate::status_commands::APPLY_STATUS | crate::status_commands::CLEAR_STATUS => {

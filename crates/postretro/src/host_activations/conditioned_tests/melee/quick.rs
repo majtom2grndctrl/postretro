@@ -57,8 +57,9 @@ fn rifle_with(edit: impl FnOnce(&mut Value)) -> WeaponDescriptor {
     let mut rifle = json!({
         "damage": 5, "range": 20, "resolution": "hitscan",
         "primary": { "trigger": "press", "recoveryMs": 990, "steps": [{ "kind": "shot" }] },
-        "resource": {
-            "kind": "ammo", "type": "rounds", "magazine": 10, "reserve": 50, "reloadMs": 1000,
+        "ammo": {
+            "resource": { "kind": "resource", "name": "rounds" },
+            "magazine": 10, "reserve": 50, "reloadMs": 1000,
         },
         "lowerMs": 0, "raiseMs": 0,
     });
@@ -143,11 +144,11 @@ impl Joined {
         });
         let pawn = fixture.host_actors.pawn;
         {
-            use postretro_entities::components::grant::{GrantOutcome, grant_ammo};
+            use postretro_entities::components::grant::{GrantOutcome, grant_resource};
             let mut registry = fixture.host.borrow_mut();
             let reserve = postretro_entities::AmmoReserve::new();
             registry.set_component(pawn, reserve).unwrap();
-            let granted = grant_ammo(&mut registry, pawn, "rounds", 50.0);
+            let granted = grant_resource(&mut registry, pawn, "rounds", 50.0);
             assert_eq!(granted, GrantOutcome::Applied);
         }
         fixture.stand_target(at(0.0, 1.5), Vec3::splat(0.1));

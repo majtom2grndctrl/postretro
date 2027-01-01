@@ -11,10 +11,8 @@ mod visual_heat;
 
 const SHOT: &str = r#"primary: { trigger: "press", recoveryMs: 180, steps: [{ kind: "shot" }] }"#;
 const CHARGED: &str = r#"primary: { trigger: "press", recoveryMs: 180, steps: [{ kind: "shot" }], charge: { minMs: 0, fullMs: 500 } }"#;
-const HEAT: &str =
-    r#"resource: { kind: "heat", heatPerShot: 10, overheatAt: 100, coolPerSecond: 20 }"#;
-const CELL: &str =
-    r#"resource: { kind: "cell", capacity: 100, costPerShot: 10, regenPerSecond: 20 }"#;
+const HEAT: &str = r#"heat: { perShot: 10, overheatAt: 100, coolPerSecond: 20 }"#;
+const AMMO: &str = r#"ammo: { resource: defineResource("plasma"), costPerShot: 10 }"#;
 
 /// The Luau spelling of a JS body that uses only plain keys, numbers, strings,
 /// booleans, `null`, arrays and local constants.
@@ -292,13 +290,13 @@ fn weapon_state_glows_parse_alike_on_a_weapon_with_the_state_they_follow() {
             .into()
         )
     );
-    let cell = accepts(&hitscan(&format!(
-        "{CELL}, glow: glow.byCell({{ empty: {{ strength: 0 }}, full: {{ strength: 1 }} }})"
+    let ammo = accepts(&hitscan(&format!(
+        "{AMMO}, glow: glow.byAmmo({{ empty: {{ strength: 0 }}, full: {{ strength: 1 }} }})"
     )));
     assert_eq!(
-        cell.weapon.unwrap().glow,
+        ammo.weapon.unwrap().glow,
         Some(
-            UnchargedGlow::ByCell {
+            UnchargedGlow::ByAmmo {
                 empty: white(0.0),
                 full: white(1.0),
             }
@@ -328,24 +326,24 @@ fn weapon_state_glows_parse_alike_on_a_weapon_with_the_state_they_follow() {
 #[test]
 fn a_weapon_state_glow_is_refused_without_the_state_it_follows() {
     let by_heat = "glow: glow.byHeat({ cold: { strength: 0 }, hot: { strength: 1 } })";
-    let by_cell = "glow: glow.byCell({ empty: { strength: 0 }, full: { strength: 1 } })";
+    let by_ammo = "glow: glow.byAmmo({ empty: { strength: 0 }, full: { strength: 1 } })";
     let by_charge = "glow: glow.byCharge({ idle: { strength: 0 }, full: { strength: 1 } })";
     for (fields, expected) in [
         (
             by_heat.to_string(),
-            "`components.weapon.glow` is `glow.byHeat`, which needs a `heat` resource in `components.weapon.resource`, or `visualHeat` in the glow for a weapon without one",
+            "`components.weapon.glow` is `glow.byHeat`, which needs `heat` in `components.weapon.heat`, or `visualHeat` in the glow for a weapon without one",
         ),
         (
-            format!("{CELL}, {by_heat}"),
-            "`components.weapon.glow` is `glow.byHeat`, which needs a `heat` resource in `components.weapon.resource`, or `visualHeat` in the glow for a weapon without one",
+            format!("{AMMO}, {by_heat}"),
+            "`components.weapon.glow` is `glow.byHeat`, which needs `heat` in `components.weapon.heat`, or `visualHeat` in the glow for a weapon without one",
         ),
         (
-            by_cell.to_string(),
-            "`components.weapon.glow` is `glow.byCell`, which needs a `cell` resource in `components.weapon.resource`",
+            by_ammo.to_string(),
+            "`components.weapon.glow` is `glow.byAmmo`, which needs `ammo` in `components.weapon.ammo`",
         ),
         (
-            format!("{HEAT}, {by_cell}"),
-            "`components.weapon.glow` is `glow.byCell`, which needs a `cell` resource in `components.weapon.resource`",
+            format!("{HEAT}, {by_ammo}"),
+            "`components.weapon.glow` is `glow.byAmmo`, which needs `ammo` in `components.weapon.ammo`",
         ),
         (
             format!(r#"modes: [defineAttackMode("beam", {{ rangeScale: 0.5 }})], {by_charge}"#),
@@ -369,8 +367,8 @@ fn a_weapon_state_glow_is_refused_everywhere_but_on_a_weapon() {
             "glow.byCharge({ idle: { strength: 0 }, full: { strength: 1 } })",
         ),
         (
-            "byCell",
-            "glow.byCell({ empty: { strength: 0 }, full: { strength: 1 } })",
+            "byAmmo",
+            "glow.byAmmo({ empty: { strength: 0 }, full: { strength: 1 } })",
         ),
     ] {
         let expected = |path: &str| {
@@ -547,8 +545,8 @@ fn a_builder_refuses_the_fields_it_writes_itself() {
             "kind",
         ),
         (
-            r#"glow.byCell({ empty: { strength: 0 }, full: { strength: 1 }, kind: "byHeat" })"#,
-            "byCell",
+            r#"glow.byAmmo({ empty: { strength: 0 }, full: { strength: 1 }, kind: "byHeat" })"#,
+            "byAmmo",
             "kind",
         ),
         (

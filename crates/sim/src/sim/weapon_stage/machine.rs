@@ -216,7 +216,9 @@ fn tick_weapon_machine_phases(
     if activation_command.is_some()
         && let Some(pawn) = pawn
     {
+        let reload_supported = !component.has_direct_ammo();
         let fresh_press = reload
+            && reload_supported
             && !component.reload_press_consumed
             && !reload_refused
             && !hand.held
@@ -232,7 +234,7 @@ fn tick_weapon_machine_phases(
         }
         if fresh_press
             && component.state.allows_reload()
-            && let Some((capacity, ammo_type, reload_ms, reload_style)) =
+            && let Some((Some(capacity), ammo_type, reload_ms, reload_style)) =
                 component.effective().ammo.map(|ammo| {
                     (
                         ammo.capacity,
@@ -299,8 +301,17 @@ fn tick_weapon_machine_phases(
 
     let mut activation = activation_command
         .map(|activation_command| {
+            let carrier_reserve = pawn.and_then(|pawn| {
+                match registry
+                    .get_component_value_mut(pawn, postretro_entities::ComponentKind::AmmoReserve)
+                {
+                    Ok(postretro_entities::ComponentValue::AmmoReserve(reserve)) => Some(reserve),
+                    _ => None,
+                }
+            });
             advance_weapon_activation_with_shell_preemption(
                 component,
+                carrier_reserve,
                 activation_command,
                 tick_dt.max(0.0) * 1000.0,
                 false,

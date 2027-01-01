@@ -7,6 +7,7 @@
 
 import { activation, brain, candidate, defineAttack, defineEntity, defineReaction, defineStrike } from "postretro";
 import { ballistic } from "./damage-types";
+import { shellsBuck } from "./resources";
 import type { EmitterParams } from "postretro";
 import { playSound } from "postretro/ui";
 
@@ -25,9 +26,8 @@ export const positionalSoundShotgunEntity = defineEntity({
       range: 64.0,
       primary: { trigger: "press", recoveryMs: 700.0, steps: [activation.shot()] },
       resolution: "hitscan",
-      resource: {
-        kind: "ammo",
-        type: "shells.buck",
+      ammo: {
+        resource: shellsBuck,
         magazine: 8,
         reserve: 32,
         reloadMs: 450,

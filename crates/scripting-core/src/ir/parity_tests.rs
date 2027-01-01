@@ -689,32 +689,37 @@ fn wait_and_fire_step_builders_match_across_authoring_runtimes() {
 #[test]
 fn resource_reaction_builders_match_across_root_sdk_surfaces() {
     const TYPESCRIPT_FIXTURE: &str = r#"
-        import { defineStore, players } from "postretro";
+        import { defineResource, defineStore, players } from "postretro";
+        const bulletsLight = defineResource("bulletsLight");
         const currency = defineStore("currency", {
           xp: { type: "number", default: 0, perOwner: true },
         });
         JSON.stringify({
           health: players().grantHealth(12.5),
-          ammo: players().grantAmmo("bullets.light", 8),
+          ammo: players().grantResource(bulletsLight, 8),
+          take: players().takeResource(bulletsLight, 4),
           slot: players().addSlot(currency.xp, 3),
           damage: players().damage(35),
         });
     "#;
     const LUAU_FIXTURE: &str = r#"
         local Postretro = require("postretro")
+        local bulletsLight = Postretro.defineResource("bulletsLight")
         local currency = Postretro.defineStore("currency", {
           xp = { type = "number", default = 0, perOwner = true },
         })
         return {
           module = {
             health = Postretro.players():grantHealth(12.5),
-            ammo = Postretro.players():grantAmmo("bullets.light", 8),
+            ammo = Postretro.players():grantResource(bulletsLight, 8),
+            take = Postretro.players():takeResource(bulletsLight, 4),
             slot = Postretro.players():addSlot(currency.xp, 3),
             damage = Postretro.players():damage(35),
           },
           globals = {
             health = players():grantHealth(12.5),
-            ammo = players():grantAmmo("bullets.light", 8),
+            ammo = players():grantResource(bulletsLight, 8),
+            take = players():takeResource(bulletsLight, 4),
             slot = players():addSlot(currency.xp, 3),
             damage = players():damage(35),
           },
@@ -740,9 +745,14 @@ fn resource_reaction_builders_match_across_root_sdk_surfaces() {
                 "args": { "amount": 12.5 },
             },
             "ammo": {
-                "primitive": "grantAmmo",
+                "primitive": "grantResource",
                 "kind": "player",
-                "args": { "type": "bullets.light", "amount": 8 },
+                "args": { "resource": { "kind": "resource", "name": "bulletsLight" }, "amount": 8 },
+            },
+            "take": {
+                "primitive": "takeResource",
+                "kind": "player",
+                "args": { "resource": { "kind": "resource", "name": "bulletsLight" }, "amount": 4 },
             },
             "slot": {
                 "primitive": "addSlot",
@@ -1243,6 +1253,7 @@ fn impact_policy_sdk_lowering_matches_across_authoring_runtimes() {
         });
         const breakable = (impact: Impact) => {
           const hits = impact.target.state("hits");
+          const cells = defineResource("cells");
           return [
             impact.target.setState("hits", hits.plus(1)),
             {
@@ -1253,7 +1264,7 @@ fn impact_policy_sdk_lowering_matches_across_authoring_runtimes() {
                   { afterMs: 30 },
                 ),
                 impact.source.grantHealth(impact.amount.plus(2)),
-                impact.source.grantAmmo("cells", hits.plus(3)),
+                impact.source.grantResource(cells, hits.plus(3)),
                 impact.target.playAnim("shatter"),
                 update(counters.broken, (current) => current.plus(1)),
                 impact.target.despawn(),
@@ -1309,6 +1320,7 @@ fn impact_policy_sdk_lowering_matches_across_authoring_runtimes() {
         })
         local function breakable(impact)
           local hits = impact.target:state("hits")
+          local cells = Postretro.defineResource("cells")
           local threshold = hits:eq(2)
           local positive = impact.amount:gt(0)
           return {
@@ -1321,7 +1333,7 @@ fn impact_policy_sdk_lowering_matches_across_authoring_runtimes() {
                   { afterMs = 30 }
                 ),
                 impact.source:grantHealth(impact.amount:plus(2)),
-                impact.source:grantAmmo("cells", hits:plus(3)),
+                impact.source:grantResource(cells, hits:plus(3)),
                 impact.target:playAnim("shatter"),
                 Postretro.update(counters.broken, function(current)
                   return current:plus(1)
@@ -1465,10 +1477,10 @@ fn impact_policy_sdk_lowering_matches_across_authoring_runtimes() {
     assert_eq!(
         base["policy"][1]["do"][2],
         serde_json::json!({
-            "primitive": "grantAmmo",
+            "primitive": "grantResource",
             "target": "@impact.source",
             "args": {
-                "type": "cells",
+                "resource": { "kind": "resource", "name": "cells" },
                 "amount": {
                     "op": "add",
                     "a": { "op": "input", "name": "@state.hits" },

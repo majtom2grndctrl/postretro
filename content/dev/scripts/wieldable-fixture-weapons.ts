@@ -1,5 +1,6 @@
 import { activation, defineEntity } from "postretro";
 import { ballistic } from "./damage-types";
+import { fixtureAutoBullets, fixturePressShells } from "./resources";
 
 const SMG_MODEL = "models/cyberpunk_weapons/smg/model.gltf";
 const SHOTGUN_MODEL = "models/cyberpunk_weapons/shotgun/model.gltf";
@@ -17,9 +18,8 @@ export const wieldableFixtureAutoEntity = defineEntity({
       // Authored from the SMG viewmodel's rigid `muzzle` socket.
       muzzleOffset: [0.0, 0.274, -0.567],
       clips: { body: { reload: { state: "rifle_reload" } } },
-      resource: {
-        kind: "ammo",
-        type: "bullets.fixture_auto",
+      ammo: {
+        resource: fixtureAutoBullets,
         magazine: 9,
         reserve: 27,
         reloadMs: 450,
@@ -44,9 +44,8 @@ export const wieldableFixturePressEntity = defineEntity({
       // Authored from the shotgun viewmodel's rigid `muzzle` socket.
       muzzleOffset: [0.0, 0.34, -1.137],
       clips: { body: { reload: { state: "rifle_reload" } } },
-      resource: {
-        kind: "ammo",
-        type: "shells.fixture_press",
+      ammo: {
+        resource: fixturePressShells,
         magazine: 5,
         reserve: 15,
         reloadMs: 550,

@@ -147,7 +147,7 @@ fn pickup_and_drop_preserve_every_reserve_balance_including_explicit_zeroes() {
     assert_eq!(after.magazine, weapon.magazine);
     assert!((after.cooldown_remaining_ms - weapon.cooldown_remaining_ms).abs() < f32::EPSILON);
     assert_eq!(after.heat, weapon.heat);
-    assert_eq!(after.cell, weapon.cell);
+    assert_eq!(after.ammo, weapon.ammo);
     assert_eq!(
         registry
             .get_component::<AmmoReserve>(pawn)

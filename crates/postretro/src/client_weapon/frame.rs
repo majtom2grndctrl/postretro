@@ -191,6 +191,20 @@ impl ClientWeaponFrame {
         placement: Option<WeaponPlacementDescriptor>,
         projection: &weapon::ReplicatedWeaponProjection,
     ) -> Option<ActivationToken> {
+        self.predict_with_liveness_and_slots(registry, command, step, placement, projection, None)
+    }
+    /// [`Self::predict_with_liveness`] enriched with the client's replicated
+    /// [`postretro_entities::SlotTable`] so direct-ammo weapons (in hand and
+    /// `quickMelee`) read `player.resource.<name>` locally.
+    pub fn predict_with_liveness_and_slots(
+        &mut self,
+        registry: &mut EntityRegistry,
+        command: &mut sim::SimCommand,
+        step: PredictedStep,
+        placement: Option<WeaponPlacementDescriptor>,
+        projection: &weapon::ReplicatedWeaponProjection,
+        slots: Option<&postretro_entities::SlotTable>,
+    ) -> Option<ActivationToken> {
         self.quick_start = None;
         self.records.advance_time(step.dt_ms);
         let pawn = registry.local_player_movement_pawn()?;
@@ -234,6 +248,7 @@ impl ClientWeaponFrame {
             alive,
             fire_blocked,
             projection,
+            slots,
         );
         let mut hand_started = false;
         if let Some(((slot, weapon), placement)) = predicted_hand {
@@ -251,6 +266,7 @@ impl ClientWeaponFrame {
                 step,
                 alive && !fire_blocked,
                 projection,
+                slots,
             );
         }
         weapon::shown_swing::settle_shown_swings(registry, pawn, hand_started);
@@ -338,6 +354,7 @@ impl ClientWeaponFrame {
         step: PredictedStep,
         may_fire: bool,
         projection: &weapon::ReplicatedWeaponProjection,
+        slots: Option<&postretro_entities::SlotTable>,
     ) -> bool {
         let reload_allowed = postretro_sim::sim::player_life::permits(
             registry,
@@ -375,13 +392,15 @@ impl ClientWeaponFrame {
                 reload_allowed && !part.held,
             );
         let started = advanced.initiated.is_some();
+        let hand_projection =
+            projection.with_carrier_resource_from_slots(component, part.slot, slots);
         self.settle_advance(
             component,
             part,
             advanced,
             command,
             cooldown_before,
-            projection,
+            &hand_projection,
         );
         started
     }

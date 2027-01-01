@@ -7,7 +7,7 @@
 use postretro_entities::components::inventory::{Inventory, QUICK_MELEE_SLOT, START_SLOT_CAPACITY};
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
-use postretro_entities::{ComponentKind, ComponentValue, EntityId, EntityRegistry};
+use postretro_entities::{AmmoReserve, ComponentKind, ComponentValue, EntityId, EntityRegistry};
 use postretro_foundation::ActivationToken;
 
 use super::execution::{
@@ -123,7 +123,7 @@ pub fn rest_quick_melee(
             ..*command
         };
         let refused = StartPermission::Refused;
-        advance_quick_melee(quick, refused, &mut command, tick, dt_ms, predicted);
+        advance_quick_melee(quick, None, refused, &mut command, tick, dt_ms, predicted);
     }
 }
 
@@ -168,6 +168,7 @@ fn reload_completes(hand: &WeaponComponent, hand_timer_ends: bool) -> bool {
 /// that weapon and fills in [`HandTick::cut`].
 pub fn advance_quick_melee(
     quick: &mut WeaponComponent,
+    carrier_reserve: Option<&mut AmmoReserve>,
     permission: StartPermission,
     command: &mut ActivationCommand,
     tick: QuickMeleeTick,
@@ -182,6 +183,7 @@ pub fn advance_quick_melee(
     let can_fire = tick.alive && !tick.vaulting && tick.aimed;
     let activation = advance_weapon_activation_with_shell_preemption(
         quick,
+        carrier_reserve,
         *command,
         dt_ms,
         predicted,

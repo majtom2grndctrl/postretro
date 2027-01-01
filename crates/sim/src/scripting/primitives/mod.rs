@@ -397,13 +397,13 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .finish();
     registry
         .register_type("AmmoResource")
-        .doc("Finite-ammunition tuning for a weapon. Defines the authored magazine, starting reserve balance, shot cost, and reload timing contract.")
-        .field("type", "String", "Ammo resource identifier. Must be non-empty ASCII, at most 64 bytes, and use only [A-Za-z0-9_.:-].")
-        .field("magazine", "u32", "Magazine capacity. Range: 1..=4,294,967,295.")
+        .doc("Carried-resource ammunition tuning for a weapon. Names a `defineResource` handle: with `magazine`, the weapon reloads from the carrier's count; without `magazine`, every shot spends the carrier's count directly.")
+        .field("resource", "Resource", "Carried resource handle declared with `defineResource` and registered in `defineMod({ resources })`.")
+        .field("magazine?", "u32", "Optional magazine capacity (1..=4,294,967,295). Omit to spend directly from the carrier's count on every shot.")
         .field("costPerShot?", "u32", "Units consumed per shot. Range: 1..=4,294,967,295; defaults to 1.")
-        .field("reserve", "u32", "Starting reserve balance credited at spawn. Range: 0..=4,294,967,295.")
-        .field("reloadMs?", "u32", "Duration of one reload step in milliseconds, at a reload speed of 1: the whole reload for `magazine`, one shell for `perShell`. Range: 1..=4,294,967,295; defaults to 1000.")
-        .field("reloadStyle?", "ReloadStyle", "Reload behavior. `magazine` reloads the whole magazine in one step; `perShell` reloads one shell per step. Defaults to `magazine`.")
+        .field("reserve?", "u32", "Starting reserve balance credited at spawn for non-refilling resources. Defaults to 0.")
+        .field("reloadMs?", "u32", "Duration of one reload step in milliseconds, at a reload speed of 1 (requires `magazine`). Defaults to 1000.")
+        .field("reloadStyle?", "ReloadStyle", "Reload behavior (`magazine` or `perShell`; requires `magazine`). Defaults to `magazine`.")
         .finish();
     registry
         .register_enum("OverheatBehavior")
@@ -412,27 +412,11 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
     registry
         .register_type("HeatResource")
         .doc("Heat tuning for a weapon. Each shot adds heat and heat cools over time. The shot that reaches `overheatAt` still fires, then the weapon overheats: pulls are refused silently until heat cools to exactly 0. The lockout lasts `overheatAt / coolPerSecond` seconds. Heat and shared activation recovery must both permit each new execution. Heat has no reserve, no pickups and no reload. Every copy of the weapon cools every tick, held or holstered, so switching away to cool a gun works.")
-        .field("heatPerShot", "f32", "Heat added by each shot. Must be finite, > 0 and <= `overheatAt`.")
+        .field("perShot", "f32", "Heat added by each shot. Must be finite, > 0 and <= `overheatAt`.")
         .field("overheatAt", "f32", "Heat at which the weapon overheats; also the most heat it can hold. Must be finite and > 0.")
         .field("coolPerSecond", "f32", "Heat removed per second once cooling applies. Must be finite and > 0.")
         .field("coolDelayMs?", "f32", "Milliseconds after the last shot before cooling starts. An overheated weapon ignores this delay and cools at once. Must be finite and >= 0; defaults to 0.")
         .field("overheatBehavior?", "OverheatBehavior", "What overheating does. Defaults to `lockout`, the only value.")
-        .finish();
-    registry
-        .register_type("CellResource")
-        .doc("Cell tuning for a weapon: a charge each shot drains and that regenerates over time. The weapon spawns full. A shot needs at least `costPerShot` charge; below that a pull dry-fires, exactly as an empty magazine does. A cell has no reserve, no pickups and no reload. Every copy of the weapon regenerates every tick, held or holstered.")
-        .field("capacity", "f32", "Most charge the cell holds, and its charge at spawn. Must be finite and > 0.")
-        .field("costPerShot", "f32", "Charge drained by each shot. Must be finite, > 0 and <= `capacity`.")
-        .field("regenPerSecond", "f32", "Charge restored per second once regeneration applies. Must be finite and >= 0; 0 makes a battery that never recharges.")
-        .field("regenDelayMs?", "f32", "Milliseconds after the last shot before regeneration starts. Must be finite and >= 0; defaults to 0.")
-        .finish();
-    registry
-        .register_tagged_union("WeaponResource")
-        .flat()
-        .doc("Optional resource model for a weapon. Set `kind` to one of the values below; that choice decides which other keys are allowed. Omit the weapon resource to preserve unlimited-fire behavior. Heat and charge are unitless numbers on a scale you choose; rates are per second and delays are milliseconds.")
-        .variant("ammo", "AmmoResource", "Finite magazine-and-reserve ammunition.")
-        .variant("heat", "HeatResource", "Heat that builds per shot, dissipates over time, and locks the weapon out when it overheats.")
-        .variant("cell", "CellResource", "A regenerating charge each shot drains.")
         .finish();
     registry
         .register_type("PlacementOffset")
@@ -494,7 +478,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("projectileRadius?", "NumberOrIr", "Projectile swept collision-radius multiplier. Finite range: (0, 64]; defaults to 1.")
         .field("projectileSize?", "NumberOrIr", "Projectile visual-size multiplier, independent of collision and splash radius. Finite range: (0, 64]; defaults to 1.")
         .field("knockbackSpeed?", "NumberOrIr", "Direct and splash knockback-speed multiplier. Finite range: [0, 64]; defaults to 1.")
-        .field("resourceCost?", "NumberOrIr", "Ammo, heat, or cell cost multiplier per shot. Finite range: (0, 64]; defaults to 1. Positive scaled ammo cost rounds up; heat/cell retain fractional cost.")
+        .field("resourceCost?", "NumberOrIr", "Ammo or heat cost multiplier per shot. Finite range: (0, 64]; defaults to 1. Positive scaled ammo cost rounds up; heat retains fractional cost.")
         .finish();
     registry
         .register_type("ActivationShotStep")
@@ -549,16 +533,17 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("placement?", "WeaponPlacementDescriptor", "Optional per-weapon first-person placement. Position uses metres from screen center (right/up/forward map to +X/+Y/-Z) and rotation uses degrees. Whole-value resolution is per-instance (future) > this field > character (future) > mod `defaultWeaponPlacement` > legacy BASE_OFFSET with zero rotation. v1 supplies no character or per-instance placement. It never changes a third-person weapon mount (`mesh.mounts`).")
         .field("viewmodelMotion?", "ViewmodelMotionDescriptor", "Optional first-person motion for this weapon, built with `defineViewmodelMotion`. Unlike `placement` each group resolves on its own: a group set here replaces the mod `defaultViewmodelMotion` group whole, an omitted one inherits it, and `false` turns it off. Presentation only; it never changes when the weapon may fire.")
         .field("clips?", "WeaponClips", "Optional clips for what this weapon is doing: idle, fire, reload, draw and putAway, in the first-person view and on the wielder's body. Every entry is optional. Presentation only: each peer reads it from its own content.")
-        .field("glow?", "WeaponGlow", "Optional glow of the weapon model's glowing materials, held, mounted or lying in the world: any `glow` form, including `glow.byHeat`, `glow.byCharge` and `glow.byCell`, which only a weapon takes. A weapon lying in the world shows its `mesh.glow` instead when it has one. Omit it to leave the materials as authored. Presentation only; a hot reload applies it at once.")
+        .field("glow?", "WeaponGlow", "Optional glow of the weapon model's glowing materials, held, mounted or lying in the world: any `glow` form, including `glow.byHeat`, `glow.byCharge` and `glow.byAmmo`, which only a weapon takes. A weapon lying in the world shows its `mesh.glow` instead when it has one. Omit it to leave the materials as authored. Presentation only; a hot reload applies it at once.")
         .field("muzzleOffset?", "[f32; 3]", "Optional model-local [x, y, z] offset in metres in the viewmodel's own frame. Omit it to spawn projectiles at the camera eye; when set, it moves the projectile spawn to the barrel while still converging on the crosshair. Author values come from the `muzzle` socket of a rigid model of the weapon: the viewmodel itself, or one with its origin and scale when the viewmodel is skinned. No clip moves it.")
-        .field("resource?", "WeaponResource", "Optional weapon resource tuning. Omit to preserve unlimited-fire behavior.")
+        .field("ammo?", "AmmoResource", "Optional carried-resource ammunition tuning (`resource`, optional `magazine`, `costPerShot`, `reserve`, `reloadMs`, `reloadStyle`). Mutually exclusive with `heat`.")
+        .field("heat?", "HeatResource", "Optional per-weapon heat tuning (`perShot`, `overheatAt`, `coolPerSecond`, `coolDelayMs`, `overheatBehavior`). Mutually exclusive with `ammo`.")
         .field("lowerMs?", "u32", "Lowering duration in milliseconds at a weapon speed of 1, at most 60000, for every wielder. Optional; defaults to 150. 0 repoints within the same tick.")
         .field("raiseMs?", "u32", "Raising duration in milliseconds at a weapon speed of 1, at most 60000, for every wielder. Optional; defaults to 200. 0 is ready on the next tick.")
         .field("blockDuringReload?", "bool", "Optional override of the mod-global switching rule. When present, it determines whether this weapon must finish reload activity before a switch can begin.")
         .field("modes?", "Vec<AttackMode>", "Optional attack modes this weapon offers, handles from `defineAttackMode`, in index order: `select_attack_mode_1` reaches the first. At most 10, each listed once. A mode overrides the weapon's lanes, reach, damage type and projectile; every other field stays weapon-wide. Empty or omitted, the weapon has no modes.")
         .field("defaultMode?", "AttackMode", "Optional mode a fresh instance starts in, a handle `modes` lists. Defaults to the first listed mode.")
         .field("modeSwitchMs?", "u32", "Optional hold on new starts after a selection changes this weapon's mode, in whole milliseconds, beside recovery. Range: 0..=60000; defaults to 0.")
-        .field("quickMelee?", "QuickMeleeChoice", "What the `quick_melee` command swings while a player holds this weapon, in place of the player's own `inventory.quickMelee`: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Omitted, the player's own swings. Any weapon may name one, and weapons that name the same one share its recovery, heat and cell. Not read on a weapon while it swings as quick melee, nor by an NPC.")
+        .field("quickMelee?", "QuickMeleeChoice", "What the `quick_melee` command swings while a player holds this weapon, in place of the player's own `inventory.quickMelee`: a `defineEntity` value whose `resolution` is `melee` and whose `ammo` (if any) omits `magazine`, or `false` for none. Omitted, the player's own swings. Any weapon may name one, and weapons that name the same one share its recovery and heat. Not read on a weapon while it swings as quick melee, nor by an NPC.")
         .field("impact?", "WeaponImpact", "What this weapon's shots do to the effect their target throws: `add` throws one beside it, `replace` one instead of it. Applies to contacts the weapon makes. Optional; omitted, each target throws its own. Presentation only: each peer reads it from its own content.")
         .finish();
     registry
@@ -587,7 +572,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("mode?", "TouchMode", "Touch activation mode. Optional; defaults to `auto`.")
         .field("radius?", "f32", "Touch sphere radius in metres. Optional; defaults to 1. Must be finite and > 0.")
         .field("label?", "String", "Display label surfaced to `player.action.label` and `player.trade.label`. Optional; defaults to `canonicalName`.")
-        .field("gives?", "Vec<GiveAmount>", "Closed list of engine grants applied in list order when any part would change the recipient. Optional; refused beside `weapon`.")
+        .field("gives?", "Vec<GiveEntry>", "Closed list of engine grants applied in list order when any part would change the recipient. Optional; refused beside `weapon`.")
         .field("sound?", "String", "Sound cue played at the item's world position on pickup. Optional.")
         .finish();
     registry
@@ -599,7 +584,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
     registry
         .register_type("HealthDescriptor")
         .doc("Authored health component preset attached to `EntityTypeDescriptor.components.health`. `max` is the entity's hit-point ceiling. The optional `hitbox` supplies a world-aligned AABB to the shared hitscan/projectile target query; a zone-bearing skinned model can supply target shapes without it. Materializes into a Health component with `current == max` at spawn.")
-        .field("max", "f32", "Maximum hit points. Must be finite and >= 1.0; `current` initializes to this value at spawn.")
+        .field("max", "NumberValue", "Maximum hit points: a literal >= 1.0 or a Number expression under layer-capacity rules (clamped to >= 1.0; lowering clamps current HP without damage or death events; raising heals nothing).")
         .field("hitbox?", "HitboxDescriptor", "Optional direct-impact AABB. Present participates in the shared hitscan/projectile query; absent requires usable model hit zones for targetability.")
         .field("zoneMultipliers?", "ZoneMultipliers", "Per-skeletal-zone damage multipliers, tag → factor (e.g. `{ head: 1.5 }`). A shot on a tagged zone scales the weapon's payload by this factor; an absent zone or unlisted tag applies 1.0. Each factor must be finite and >= 0. Optional; defaults to empty.")
         .field("layers?", "Vec<DefenseLayerEntry>", "Defense layers in drain order. Every hit drains them before health, scaled per damage type; an empty layer is skipped. Each kind may appear once. Optional; defaults to none.")

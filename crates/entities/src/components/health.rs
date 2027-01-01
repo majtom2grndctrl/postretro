@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
+use crate::ComponentKind;
 use crate::components::allegiance::AllegianceStamp;
 use crate::components::deferred_effect::{DeferredEffectComponent, DeferredEffectKind};
 use crate::data_descriptors::HealthDescriptor;
@@ -113,6 +114,20 @@ pub use super::impact_dispatch::{
     IMPACT_TARGET_TOKEN, IMPACT_TYPE_INPUT_PREFIX, ImpactDispatch,
 };
 
+/// Pending spawn / carry / join-seed initialization for [`HealthComponent`]
+/// when `health.max` is an expression (P7).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum HealthPendingSettle {
+    #[default]
+    None,
+    Fill,
+    IfFull,
+    Restore {
+        carried: f32,
+        warn_on_clamp: bool,
+    },
+}
+
 // Not `Copy`: `zone_multipliers` carries a heap-backed `HashMap`, so
 // `HealthComponent` clones rather than copies. (`max`/`current`/`hitbox` stay
 // scalar; the map is the sole heap field.)
@@ -166,18 +181,61 @@ impl HealthComponent {
     }
 
     /// Hot-reload refresh: `max`, `hitbox`, and `zone_multipliers` reseed from
-    /// the new descriptor; `current` clamps to the new max so an authored max
-    /// reduction cannot leave HP above the cap. `death_handled` and its frozen
-    /// pending kill credit are live state and are preserved. The reseeded
-    /// multiplier map carries the edit onto live entities without a respawn.
+    /// the new descriptor; `current` clamps to a literal new max so an authored
+    /// max reduction cannot leave HP above the cap (an expression `max` keeps
+    /// its last evaluated `self.max` until [`DefenseParameterSource`] evaluates
+    /// it). `death_handled` and its frozen pending kill credit are live state
+    /// and are preserved.
     pub fn refresh_from_descriptor(&mut self, desc: &HealthDescriptor) {
-        self.max = desc.max;
-        self.current = self.current.min(desc.max);
+        if desc.max_expr.is_none() {
+            self.max = desc.max;
+            self.current = self.current.min(desc.max);
+        }
         self.hitbox = desc.hitbox.as_ref().map(|h| Hitbox {
             half_extents: Vec3::from_array(h.half_extents),
             offset: Vec3::from_array(h.offset.unwrap_or([0.0, 0.0, 0.0])),
         });
         self.zone_multipliers = desc.zone_multipliers.clone();
+    }
+
+    /// Apply a newly evaluated `max` (`>= 1.0`): a rise heals nobody, and a
+    /// drop lowers `current` to `self.max` directly without dealing damage or
+    /// firing death events (`items.md` §1, AC 14).
+    pub fn apply_evaluated_max(&mut self, new_max: f32) {
+        let clamped_max = if new_max.is_finite() {
+            new_max.max(1.0)
+        } else {
+            self.max.max(1.0)
+        };
+        self.max = clamped_max;
+        if self.current > self.max {
+            self.current = self.max;
+        }
+    }
+
+    pub fn settle_with_pending(&mut self, entity: EntityId, pending: HealthPendingSettle) {
+        match pending {
+            HealthPendingSettle::Fill => {
+                self.current = self.max;
+            }
+            HealthPendingSettle::Restore {
+                carried,
+                warn_on_clamp,
+            } => {
+                if carried > self.max && warn_on_clamp {
+                    log::warn!(
+                        "[State] entity {entity}: clamped carried health from {carried} to the player's maximum {}",
+                        self.max
+                    );
+                }
+                self.current = carried.clamp(0.0, self.max);
+            }
+            HealthPendingSettle::None | HealthPendingSettle::IfFull => {
+                if self.current > self.max {
+                    self.current = self.max;
+                }
+            }
+        }
     }
 
     /// Apply an absolute health value from an impact effect.
@@ -197,6 +255,78 @@ impl HealthComponent {
     pub fn record_contributor_damage(&mut self, record: ContributorLedgerRecord) {
         self.contributor_ledger.record(record);
     }
+}
+
+/// Evaluate `id`'s `health.max` expression now and settle any pending spawn/carry
+/// initialization (P7).
+pub fn settle_health_now(
+    registry: &mut EntityRegistry,
+    id: EntityId,
+    prepare: impl FnOnce(&mut HealthPendingSettle),
+) {
+    let Ok(component) = registry.get_component::<HealthComponent>(id) else {
+        return;
+    };
+    let mut component = component.clone();
+    let mut pending = registry.health_pending_settle(id);
+    prepare(&mut pending);
+    if pending == HealthPendingSettle::IfFull {
+        pending = if component.current >= component.max {
+            HealthPendingSettle::Fill
+        } else {
+            HealthPendingSettle::None
+        };
+    }
+    let descriptor_name = registry
+        .get_component::<crate::provenance::DescriptorProvenance>(id)
+        .ok()
+        .map(|p| p.canonical_name.clone());
+    let source = registry.defense_parameters().cloned();
+    let has_dynamic_max = match (&source, descriptor_name.as_deref()) {
+        (Some(source), Some(descriptor)) => {
+            let mut evaluated_max = component.max;
+            source.evaluate_health_max(registry, id, descriptor, &mut evaluated_max, None);
+            component.apply_evaluated_max(evaluated_max);
+            source.has_dynamic_health_max(descriptor)
+        }
+        _ => false,
+    };
+    let is_unseated_player = matches!(
+        registry.has_component_kind(id, ComponentKind::PlayerMovement),
+        Ok(true)
+    ) && registry.seat_for_pawn(id).is_none();
+    if is_unseated_player && has_dynamic_max {
+        match pending {
+            HealthPendingSettle::Fill => component.current = component.max,
+            HealthPendingSettle::Restore { carried, .. } => {
+                component.current = carried.clamp(0.0, component.max);
+            }
+            HealthPendingSettle::None | HealthPendingSettle::IfFull => {}
+        }
+        registry.set_health_pending_settle(id, pending);
+    } else {
+        component.settle_with_pending(id, pending);
+        registry.set_health_pending_settle(id, HealthPendingSettle::None);
+    }
+    let _ = registry.set_component(id, component);
+}
+
+/// A seat just bound `pawn`: evaluate `health.max` with the seat's per-owner
+/// store values now (P7).
+pub fn settle_health_on_seat_bind(registry: &mut EntityRegistry, pawn: EntityId) {
+    settle_health_now(registry, pawn, |pending| {
+        if *pending == HealthPendingSettle::None {
+            *pending = HealthPendingSettle::IfFull;
+        }
+    });
+}
+
+/// Evaluate `pawn`'s `health.max` expression right before respawn chooses its
+/// restored HP (AC 14, P7).
+pub fn evaluate_health_max_on_respawn(registry: &mut EntityRegistry, pawn: EntityId) {
+    settle_health_now(registry, pawn, |pending| {
+        *pending = HealthPendingSettle::None;
+    });
 }
 
 /// Locate the local player pawn and return it paired with its live `Health`

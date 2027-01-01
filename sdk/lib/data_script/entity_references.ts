@@ -131,10 +131,13 @@ export function lowerAssistableReferences(descriptor: import("postretro").Entity
  */
 export function lowerDefenseLayerReferences(descriptor: import("postretro").EntityTypeDescriptor): void {
   const health = descriptor.components?.health as
-    | { layers?: unknown; resist?: unknown }
+    | { max?: unknown; layers?: unknown; resist?: unknown }
     | null
     | undefined;
   if (health === null || typeof health !== "object") return;
+  if (health.max !== undefined) {
+    health.max = loweredValue(health.max);
+  }
   const lowerResist = (resist: unknown) => {
     if (resist === null || typeof resist !== "object") return;
     const map = resist as Record<string, unknown>;

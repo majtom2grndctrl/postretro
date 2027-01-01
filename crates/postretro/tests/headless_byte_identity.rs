@@ -79,7 +79,7 @@ fn identical_batch_runs_are_byte_identical_whatever_the_cpu_timing_env() {
         wielded.as_str().is_some_and(|name| !name.is_empty()),
         "{wielded}"
     );
-    assert_eq!(document["slots"]["player.weaponResource"], "ammo");
+    assert_eq!(document["slots"]["player.weaponFeed"], "magazine");
 }
 
 // `WGPU_BACKEND=none` names no backend, so building any renderer fails on every

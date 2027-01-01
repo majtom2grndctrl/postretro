@@ -8,6 +8,7 @@ import {
   type SubjectTokenCommand,
   type TriggerEventParams,
   defineReaction,
+  defineResource,
   defineTriggerEvent,
   getGravity,
   getMapEntities,
@@ -80,9 +81,10 @@ dartTraps[0].tags;
 dartTraps[0].getMapEntities("npc");
 
 // Groups: one descriptor per verb, legal as a body and directly as a step.
+const shells = defineResource("shells");
 const closet = npcs({ tag: "closet" });
 const everyNpc = npcs();
-const resupply = defineReaction("closet.resupply", players().grantAmmo("shells.buck", 8));
+const resupply = defineReaction("closet.resupply", players().grantResource(shells, 8));
 const reveal = defineReaction("closet.reveal", {
   sequence: [...memberSteps, closet.update({ aggro: true }), closet.damage(5), everyNpc.damage(1)],
 });

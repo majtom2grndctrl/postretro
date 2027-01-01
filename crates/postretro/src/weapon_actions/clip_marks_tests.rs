@@ -181,7 +181,7 @@ fn just_marked() -> (MachineRig, Reactions) {
     let gun = |name| {
         let actions = [Action::Reload, Action::PutAway, Action::Draw];
         let mut gun = weapon(name, &actions, |weapon| {
-            weapon.resource = reloading(ReloadStyle::Magazine, 500);
+            weapon.ammo = reloading(ReloadStyle::Magazine, 500);
             (weapon.lower_ms, weapon.raise_ms) = (100, 100);
         });
         mirror_in_view(&mut gun, 0.0);

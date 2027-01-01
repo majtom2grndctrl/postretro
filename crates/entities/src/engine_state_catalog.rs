@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::components::weapon::MAX_EFFECTIVE_SPREAD_DEGREES;
-use crate::components::weapon_resource::WEAPON_RESOURCE_KIND_NAMES;
+use crate::components::weapon_resource::WEAPON_FEED_KIND_NAMES;
 use crate::engine_state_collections::{
     BUILTIN_ENGINE_STATE_FAMILIES, BUILTIN_ENGINE_STATE_LISTS, EngineStateFamily, EngineStateList,
 };
@@ -111,7 +111,7 @@ impl EngineStateCatalogEntry<'_> {
 }
 
 impl EngineStateValueType<'_> {
-    pub(crate) fn slot_type(self) -> SlotType {
+    pub fn slot_type(self) -> SlotType {
         match self {
             Self::Number => SlotType::Number,
             Self::Boolean => SlotType::Boolean,
@@ -676,19 +676,31 @@ const BUILTIN_ENGINE_STATE: &[EngineStateCatalogEntry<'static>] = &[
         network: ReplicationScope::OwnerPrivatePlayer,
     },
     EngineStateCatalogEntry {
-        wire_name: "player.weaponResource",
-        sdk_path: &["player", "weaponResource"],
+        wire_name: "player.ammoReserveMax",
+        sdk_path: &["player", "ammoReserveMax"],
+        value_type: EngineStateValueType::Number,
+        default: EngineStateDefault::None,
+        range: Some(NumericRange {
+            min: 0.0,
+            max: f32::INFINITY,
+        }),
+        persist: false,
+        capability: EngineStateCapability::Readonly,
+        // Companion max for `player.ammoReserve`.
+        network: ReplicationScope::OwnerPrivatePlayer,
+    },
+    EngineStateCatalogEntry {
+        wire_name: "player.weaponFeed",
+        sdk_path: &["player", "weaponFeed"],
         value_type: EngineStateValueType::Enum {
-            values: WEAPON_RESOURCE_KIND_NAMES,
+            values: WEAPON_FEED_KIND_NAMES,
         },
         default: EngineStateDefault::Enum("none"),
         range: None,
         persist: false,
         capability: EngineStateCapability::Readonly,
-        // Which resource the active weapon runs; `none` names a resourceless weapon.
-        // Every role publishes it from its own active weapon, like
-        // `player.weapon.current`: a replicated plain value would hand every
-        // client the host player's kind.
+        // Which readout the weapon in hand uses; `none` for a resourceless
+        // weapon or empty hands. Published locally on every role.
         network: ReplicationScope::None,
     },
     EngineStateCatalogEntry {
@@ -728,34 +740,6 @@ const BUILTIN_ENGINE_STATE: &[EngineStateCatalogEntry<'static>] = &[
         persist: false,
         capability: EngineStateCapability::Readonly,
         // Overheat latch of the active heat weapon; false for any other kind.
-        network: ReplicationScope::OwnerPrivatePlayer,
-    },
-    EngineStateCatalogEntry {
-        wire_name: "player.cell",
-        sdk_path: &["player", "cell"],
-        value_type: EngineStateValueType::Number,
-        default: EngineStateDefault::None,
-        range: Some(NumericRange {
-            min: 0.0,
-            max: f32::INFINITY,
-        }),
-        persist: false,
-        capability: EngineStateCapability::Readonly,
-        // Active cell weapon's charge; absent for any other kind.
-        network: ReplicationScope::OwnerPrivatePlayer,
-    },
-    EngineStateCatalogEntry {
-        wire_name: "player.cellCapacity",
-        sdk_path: &["player", "cellCapacity"],
-        value_type: EngineStateValueType::Number,
-        default: EngineStateDefault::None,
-        range: Some(NumericRange {
-            min: 0.0,
-            max: f32::INFINITY,
-        }),
-        persist: false,
-        capability: EngineStateCapability::Readonly,
-        // Companion max for `player.cell`.
         network: ReplicationScope::OwnerPrivatePlayer,
     },
     EngineStateCatalogEntry {
@@ -1848,11 +1832,10 @@ mod tests {
                 "options.windowMode",
                 "player.ammo",
                 "player.ammoReserve",
+                "player.ammoReserveMax",
                 "player.assistProgress",
                 "player.assistReceivedProgress",
                 "player.attackMode",
-                "player.cell",
-                "player.cellCapacity",
                 "player.health",
                 "player.heat",
                 "player.immersion",
@@ -1874,7 +1857,7 @@ mod tests {
                 "player.weaponChargeProgress",
                 "player.weaponCharging",
                 "player.weaponCooldownMs",
-                "player.weaponResource",
+                "player.weaponFeed",
                 "saves.character",
                 "saves.run",
                 "screen.flash",
@@ -2271,14 +2254,13 @@ mod tests {
             "player.maxHealth",
             "player.ammo",
             "player.ammoReserve",
+            "player.ammoReserveMax",
             "player.reloadActive",
             "player.reloadProgress",
             "player.weaponCooldownMs",
             "player.heat",
             "player.overheatAt",
             "player.overheated",
-            "player.cell",
-            "player.cellCapacity",
             "player.swimming",
             "player.immersion",
             "player.assistProgress",
@@ -2298,7 +2280,7 @@ mod tests {
 
         for wire_name in [
             "player.spread",
-            "player.weaponResource",
+            "player.weaponFeed",
             "player.weapon.current",
             "player.weapon.pending",
             "player.weapon.switching",
@@ -2325,14 +2307,13 @@ mod tests {
                 "player.maxHealth",
                 "player.ammo",
                 "player.ammoReserve",
+                "player.ammoReserveMax",
                 "player.reloadActive",
                 "player.reloadProgress",
                 "player.weaponCooldownMs",
                 "player.heat",
                 "player.overheatAt",
                 "player.overheated",
-                "player.cell",
-                "player.cellCapacity",
                 "player.swimming",
                 "player.immersion",
                 "player.lifeState",
@@ -2393,7 +2374,7 @@ mod tests {
     }
 
     #[test]
-    fn weapon_resource_slots_are_readonly_with_health_style_defaults_and_a_local_kind() {
+    fn weapon_feed_and_heat_slots_are_readonly_with_health_style_defaults_and_a_local_feed() {
         let catalog = engine_state_catalog().unwrap();
         let find = |wire_name: &str| {
             *catalog
@@ -2406,11 +2387,11 @@ mod tests {
             min: 0.0,
             max: f32::INFINITY,
         });
-        let kind = find("player.weaponResource");
+        let kind = find("player.weaponFeed");
         assert_eq!(
             kind.value_type,
             EngineStateValueType::Enum {
-                values: &["none", "ammo", "heat", "cell"]
+                values: &["none", "magazine", "direct", "heat"]
             }
         );
         assert_eq!(kind.default, EngineStateDefault::Enum("none"));
@@ -2418,12 +2399,7 @@ mod tests {
         let overheated = find("player.overheated");
         assert_eq!(overheated.value_type, EngineStateValueType::Boolean);
         assert_eq!(overheated.default, EngineStateDefault::Boolean(false));
-        for wire_name in [
-            "player.heat",
-            "player.overheatAt",
-            "player.cell",
-            "player.cellCapacity",
-        ] {
+        for wire_name in ["player.heat", "player.overheatAt", "player.ammoReserveMax"] {
             let entry = find(wire_name);
             assert_eq!(
                 entry.value_type,
@@ -2434,18 +2410,17 @@ mod tests {
             assert_eq!(entry.range, unbounded, "{wire_name}");
         }
         for wire_name in [
-            "player.weaponResource",
+            "player.weaponFeed",
             "player.heat",
             "player.overheatAt",
             "player.overheated",
-            "player.cell",
-            "player.cellCapacity",
+            "player.ammoReserveMax",
         ] {
             let entry = find(wire_name);
             assert_eq!(entry.sdk_path.join("."), wire_name);
             assert_eq!(entry.capability, EngineStateCapability::Readonly);
             assert!(!entry.persist, "{wire_name}");
-            let expected = if wire_name == "player.weaponResource" {
+            let expected = if wire_name == "player.weaponFeed" {
                 // Published locally on every role from its own active weapon.
                 ReplicationScope::None
             } else {

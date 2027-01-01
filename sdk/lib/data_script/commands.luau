@@ -122,8 +122,11 @@ local function playerVerbs(make)
       end
       return make("respawn", args)
     end,
-    grantAmmo = function(_self, ammoType: string, amount: number)
-      return make("grantAmmo", { type = ammoType, amount = amount })
+    grantResource = function(_self, resource, amount: number)
+      return make("grantResource", { resource = resource, amount = amount })
+    end,
+    takeResource = function(_self, resource, amount: number)
+      return make("takeResource", { resource = resource, amount = amount })
     end,
     grantLayer = function(_self, layer, amount: number?)
       return make("grantLayer", { layer = layer, amount = amount })

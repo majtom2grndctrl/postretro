@@ -8,7 +8,7 @@ use super::*;
 #[test]
 fn a_bad_glow_value_is_refused_by_its_full_path_on_every_surface() {
     const BUILD: &str = "`glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`";
-    const BUILD_WEAPON: &str = "`glow.steady`, `glow.pulse`, `glow.flicker`, `glow.curve`, `glow.byHeat`, `glow.byCharge` or `glow.byCell`";
+    const BUILD_WEAPON: &str = "`glow.steady`, `glow.pulse`, `glow.flicker`, `glow.curve`, `glow.byHeat`, `glow.byCharge` or `glow.byAmmo`";
     let max = format!("{:e}", f64::from(f32::MAX));
     let least =
         |field: &str, got: &str| format!("`@.{field}` must be finite in [0, {max}], got {got}");

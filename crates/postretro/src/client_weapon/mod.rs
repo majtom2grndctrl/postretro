@@ -168,12 +168,13 @@ impl App {
                     }),
             );
         let projection = netcode::client_weapon_projection(session.net_endpoint.as_ref());
+        let slot_table = session.scripting.script_ctx.slot_table.borrow();
         let owner_alive = self.client_weapon.apply_owner_liveness(
             &mut registry,
-            &session.scripting.script_ctx.slot_table.borrow(),
+            &slot_table,
             &mut session.gameplay_input_latch.activation,
         );
-        self.client_weapon.predict_with_liveness(
+        self.client_weapon.predict_with_liveness_and_slots(
             &mut registry,
             command,
             PredictedStep {
@@ -186,7 +187,9 @@ impl App {
             },
             hand.map(|(_, terms)| terms.placement),
             &projection,
+            Some(&slot_table),
         );
+        drop(slot_table);
         if let Some(press) = command.attack_mode_press
             && let Some(netcode::NetEndpoint::Client { time_sync, .. }) =
                 session.net_endpoint.as_mut()
@@ -397,5 +400,7 @@ impl App {
     }
 }
 
+#[cfg(test)]
+mod quick_melee_ammo_tests;
 #[cfg(test)]
 mod tests;

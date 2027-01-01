@@ -48,9 +48,14 @@ pub(crate) enum BoundTriggerCommand {
         target: BoundTarget,
         amount: f32,
     },
-    GrantAmmo {
+    GrantResource {
         target: BoundTarget,
-        ammo_type: String,
+        resource: String,
+        amount: f32,
+    },
+    TakeResource {
+        target: BoundTarget,
+        resource: String,
         amount: f32,
     },
     /// `grantLayer`: the layer name is checked against the vocabulary at
@@ -200,7 +205,8 @@ pub(crate) enum BoundTriggerCommandKind {
     Mover,
     Damage,
     GrantHealth,
-    GrantAmmo,
+    GrantResource,
+    TakeResource,
     GrantLayer,
     ApplyStatus,
     ClearStatus,
@@ -485,15 +491,27 @@ impl BoundTriggerCommand {
                     );
                 }
             }
-            Self::GrantAmmo {
+            Self::GrantResource {
                 target,
-                ammo_type,
+                resource,
                 amount,
             } => {
                 let targets = target.resolve(registry, fire_context);
                 for &target in targets.as_slice() {
-                    let _ = postretro_entities::components::grant::grant_ammo(
-                        registry, target, ammo_type, *amount,
+                    let _ = postretro_entities::components::grant::grant_resource(
+                        registry, target, resource, *amount,
+                    );
+                }
+            }
+            Self::TakeResource {
+                target,
+                resource,
+                amount,
+            } => {
+                let targets = target.resolve(registry, fire_context);
+                for &target in targets.as_slice() {
+                    let _ = postretro_entities::components::grant::take_resource(
+                        registry, target, resource, *amount,
                     );
                 }
             }
@@ -611,7 +629,8 @@ impl BoundTriggerCommand {
             | Self::Mover { target, .. }
             | Self::Damage { target, .. }
             | Self::GrantHealth { target, .. }
-            | Self::GrantAmmo { target, .. }
+            | Self::GrantResource { target, .. }
+            | Self::TakeResource { target, .. }
             | Self::GrantLayer { target, .. }
             | Self::ApplyStatus { target, .. }
             | Self::ClearStatus { target, .. }
@@ -643,7 +662,8 @@ impl BoundTriggerCommand {
             Self::Mover { .. } => BoundTriggerCommandKind::Mover,
             Self::Damage { .. } => BoundTriggerCommandKind::Damage,
             Self::GrantHealth { .. } => BoundTriggerCommandKind::GrantHealth,
-            Self::GrantAmmo { .. } => BoundTriggerCommandKind::GrantAmmo,
+            Self::GrantResource { .. } => BoundTriggerCommandKind::GrantResource,
+            Self::TakeResource { .. } => BoundTriggerCommandKind::TakeResource,
             Self::GrantLayer { .. } => BoundTriggerCommandKind::GrantLayer,
             Self::ApplyStatus { .. } => BoundTriggerCommandKind::ApplyStatus,
             Self::ClearStatus { .. } => BoundTriggerCommandKind::ClearStatus,

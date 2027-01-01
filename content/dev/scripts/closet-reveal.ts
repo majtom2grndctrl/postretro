@@ -10,6 +10,7 @@ import { defineReaction, getMapEntities, npcs, players, updateState, wait } from
 import type { TriggerEventParams } from "postretro";
 import { onStateCrossing } from "postretro/ui";
 import { closetStore } from "./closet-store";
+import { shellsBuck } from "./resources";
 import { posed } from "./statuses";
 
 // Stepping off the plate heals whoever stepped off.
@@ -51,7 +52,7 @@ export function setupLevel() {
     closets.map((s) => s.fire()),
     closet.update({ aggro: true }), // whoever exists when this step runs
     closet.damage(5),
-    players().grantAmmo("shells.buck", 8), // resolved when this step runs
+    players().grantResource(shellsBuck, 8), // resolved when this step runs
     wait(1500), // past the hold, nothing cancels this
     champion.clearStatus(posed),
   ]);

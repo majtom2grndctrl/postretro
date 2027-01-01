@@ -16,7 +16,7 @@ const LAUNCHER: usize = 2;
 const BAYONET_RECOVERY: u32 = 60;
 const BAYONET_SWING: u32 = 30;
 
-/// Slower and stronger than the player's own knife, with a cell good for two swings.
+/// Slower and stronger than the player's own knife, with direct ammo good for two swings.
 fn bayonet() -> Value {
     json!({
         "damage": 35, "range": 2, "resolution": "melee",
@@ -24,9 +24,9 @@ fn bayonet() -> Value {
             "kind": "strike", "name": "jab", "arc": 100, "swingMs": 500,
             "window": { "startMs": 50, "endMs": 100 },
         }] },
-        "resource": {
-            "kind": "cell", "capacity": 2, "costPerShot": 1,
-            "regenPerSecond": 0.01, "regenDelayMs": 60000,
+        "ammo": {
+            "resource": { "kind": "resource", "name": "bayonet_charge" },
+            "costPerShot": 1,
         },
     })
 }
@@ -56,6 +56,22 @@ fn arsenal(pistol: QuickMeleeChoice) -> Host {
     });
     // The fixture's one quick weapon is not what these tests follow.
     host.quick = None;
+    {
+        let vocab = std::sync::Arc::new(postretro_foundation::resources::ResourceVocabulary {
+            resources: vec![postretro_foundation::resources::ResourceDeclaration {
+                name: "bayonet_charge".to_string(),
+                max: postretro_foundation::NumberOrIr::Literal(2.0),
+                refill: Some(postretro_foundation::resources::ResourceRefillDeclaration {
+                    per_second: postretro_foundation::NumberOrIr::Literal(0.01),
+                    delay_ms: postretro_foundation::NumberOrIr::Literal(60000.0),
+                }),
+            }],
+        });
+        let mut registry = host.ctx.registry.borrow_mut();
+        registry.set_resource_vocabulary(vocab.clone());
+        let reserve = postretro_entities::AmmoReserve::from_vocabulary(&vocab);
+        registry.set_component(host.pawn, reserve).unwrap();
+    }
     host
 }
 
@@ -184,7 +200,14 @@ fn switching_guns_neither_skips_a_quick_weapons_recovery_nor_refills_its_cell() 
     host.wait(BAYONET_SWING);
     let left = |host: &Host| {
         let (_, bayonet) = host.quick_named("bayonet");
-        (bayonet.cooldown_remaining_ms, bayonet.cell.unwrap().charge)
+        let charge = host
+            .ctx
+            .registry
+            .borrow()
+            .get_component::<postretro_entities::AmmoReserve>(host.pawn)
+            .unwrap()
+            .available("bayonet_charge") as f32;
+        (bayonet.cooldown_remaining_ms, charge)
     };
     let before = left(&host);
     assert!((before.1 - 1.0).abs() < 1e-3, "fixture: {before:?}");

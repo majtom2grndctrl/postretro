@@ -352,7 +352,7 @@ impl ModelGlow {
                     overheated: false,
                 }),
                 charge: answer.charge,
-                cell: None,
+                ammo: None,
             };
         }
         self.readings.settle((holder, weapon), answer)
@@ -483,6 +483,8 @@ mod dev_content_tests;
 mod glow_test_fixtures;
 #[cfg(test)]
 mod limiter_tests;
+#[cfg(test)]
+mod model_glow_by_ammo_tests;
 #[cfg(test)]
 mod nested_charge_tests;
 #[cfg(test)]

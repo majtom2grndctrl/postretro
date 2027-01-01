@@ -8,6 +8,7 @@ local Variant = require("./scripts/scripted-run/variant.luau")
 local M = {}
 
 local MODELS = "models/scripted-run/"
+M.cell = Postretro.defineResource("cell")
 
 local function gun(name, components, tuning)
   local weapon = {
@@ -35,7 +36,7 @@ local lurch = { positionFromCenter = { up = 0.3 }, rotation = { roll = 45 }, ten
 M.heldGun = gun("held_gun", nil, {
   viewmodel = MODELS .. "blue-weapon.gltf",
   placement = { positionFromCenter = { right = 0.45, up = -0.3, forward = 1.2 } },
-  resource = { kind = "ammo", type = "cell", magazine = 4, reserve = 8, reloadMs = 1000 },
+  ammo = { resource = M.cell, magazine = 4, reserve = 8, reloadMs = 1000 },
   viewmodelMotion = Postretro.defineViewmodelMotion(if Variant.weaponFeel
     then {
       reloadDip = dip,
@@ -52,7 +53,7 @@ M.heldGun = gun("held_gun", nil, {
 M.clipGun = gun("clip_gun", nil, {
   viewmodel = MODELS .. "clip-weapon.gltf",
   placement = { positionFromCenter = { right = 0.15, up = -0.3, forward = 1.2 } },
-  resource = { kind = "ammo", type = "cell", magazine = 4, reserve = 8, reloadMs = 1000 },
+  ammo = { resource = M.cell, magazine = 4, reserve = 8, reloadMs = 1000 },
   clips = { view = { reload = { clip = "reload", crossfadeMs = 0 } } },
   viewmodelMotion = Postretro.defineViewmodelMotion({
     reloadDip = false, lookLag = false, fireKick = false, landingKick = false, idleDrift = false,

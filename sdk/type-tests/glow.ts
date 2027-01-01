@@ -31,7 +31,7 @@ const noDelay: WeaponGlow = glow.byHeat({
 const eased: WeaponGlow[] = (["linear", "easeIn", "easeOut", "easeInOut"] as const).map((easing) =>
   glow.byHeat({ cold: { strength: 0 }, hot: { strength: 1 }, visualHeat: { heatPerShot: 1, hotAt: 8, coolPerSecond: 1, easing } }));
 const byCharge: WeaponGlow = glow.byCharge({ idle: { strength: 0.5 }, full: { strength: 3, color: [0, 1, 1] } });
-const byCell: WeaponGlow = glow.byCell({ empty: { strength: 0 }, full: { strength: 1 } });
+const byAmmo: WeaponGlow = glow.byAmmo({ empty: { strength: 0 }, full: { strength: 1 } });
 // A charge builds on a level, or on any weapon glow but another charge.
 const full = { strength: 3 };
 const charges: WeaponGlow[] = [
@@ -39,11 +39,11 @@ const charges: WeaponGlow[] = [
   ...[steady, pulse, flicker, curve].map((idle) => glow.byCharge({ idle, full })),
   glow.byCharge({ idle: glow.byHeat({ cold: full, hot: full, overheated: flicker }), full }),
   glow.byCharge({ idle: glow.byHeat({ cold: full, hot: full, visualHeat: { heatPerShot: 10, hotAt: 100, coolPerSecond: 50 } }), full }),
-  glow.byCharge({ idle: glow.byCell({ empty: full, full }), full }),
+  glow.byCharge({ idle: glow.byAmmo({ empty: full, full }), full }),
 ];
 const mesh: Pick<MeshDescriptor, "glow"> = { glow: pulse };
 const state: AnimationStateDescriptor = { clip: "attack", glow: curve };
-const weapons: Pick<WeaponDescriptor, "glow">[] = [{ glow: tinted }, { glow: byHeat }, { glow: byVisualHeat }, { glow: noDelay }, { glow: byCharge }, { glow: byCell }];
+const weapons: Pick<WeaponDescriptor, "glow">[] = [{ glow: tinted }, { glow: byHeat }, { glow: byVisualHeat }, { glow: noDelay }, { glow: byCharge }, { glow: byAmmo }];
 const visual: ProjectileVisual = {
   body: { kind: "model", model: "models/rocket.gltf", glow: steady },
   light: { color: [1, 0.5, 0.2], intensity: 2, falloffRange: 6, followGlow: true },
@@ -58,11 +58,11 @@ const heatOnMesh: Pick<MeshDescriptor, "glow"> = { glow: glow.byHeat({ cold: { s
 // @ts-expect-error Nor can an animation state hold a weapon-state glow.
 const chargeOnState: AnimationStateDescriptor = { clip: "attack", glow: byCharge };
 // @ts-expect-error Nor can a projectile body.
-const cellOnBody: ProjectileVisual = { body: { kind: "model", model: "rocket.gltf", glow: byCell } };
+const ammoOnBody: ProjectileVisual = { body: { kind: "model", model: "rocket.gltf", glow: byAmmo } };
 // @ts-expect-error A sprite body has no glowing material.
 const glowOnSprite: ProjectileVisual = { body: { kind: "sprite", sprite: "bolt.png", glow: steady } };
 // @ts-expect-error `overheated` is a plain glow.
-glow.byHeat({ cold: { strength: 0 }, hot: { strength: 1 }, overheated: byCell });
+glow.byHeat({ cold: { strength: 0 }, hot: { strength: 1 }, overheated: byAmmo });
 // @ts-expect-error Visual heat never overheats, so `overheated` cannot sit beside it.
 glow.byHeat({ cold: { strength: 0 }, hot: { strength: 1 }, overheated: steady, visualHeat: { heatPerShot: 1, hotAt: 8, coolPerSecond: 1 } });
 // @ts-expect-error Visual heat needs its cooling rate.
@@ -74,7 +74,7 @@ glow.byHeat({ cold: { strength: 0 }, hot: { strength: 1 }, visualHeat: { heatPer
 // @ts-expect-error A mesh follows no weapon, so it holds no visual heat either.
 const visualHeatOnMesh: Pick<MeshDescriptor, "glow"> = { glow: byVisualHeat };
 // @ts-expect-error A state-driven level is only a strength and a colour.
-glow.byCell({ empty: { strength: 0, rate: 1 }, full: { strength: 1 } });
+glow.byAmmo({ empty: { strength: 0, rate: 1 }, full: { strength: 1 } });
 // @ts-expect-error `idle` cannot follow the charge a second time.
 glow.byCharge({ idle: glow.byCharge({ idle: full, full }), full });
 // @ts-expect-error `full` is one level, whatever `idle` is.
@@ -91,4 +91,4 @@ glow.steady({ strength: 1, color: [1, 1] });
 const unsampled: Glow = { kind: "pulse", min: 0, max: 1, periodMs: 100 };
 // @ts-expect-error `followGlow` replaced `flicker`.
 const oldFlicker: ProjectileLight = { color: [1, 1, 1], intensity: 1, falloffRange: 1, flicker: true };
-void [mesh, state, weapons, eased, charges, visual, entity, heatOnMesh, visualHeatOnMesh, chargeOnState, cellOnBody, glowOnSprite, unsampled, oldFlicker];
+void [mesh, state, weapons, eased, charges, visual, entity, heatOnMesh, visualHeatOnMesh, chargeOnState, ammoOnBody, glowOnSprite, unsampled, oldFlicker];

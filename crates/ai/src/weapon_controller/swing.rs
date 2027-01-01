@@ -167,6 +167,7 @@ impl AiWeapon {
     /// judged as of the run.
     pub(super) fn start_swings(
         &mut self,
+        mut carrier_reserve: Option<&mut AmmoReserve>,
         request: &SwingRequest,
         target: Option<EntityId>,
         run: Run,
@@ -182,7 +183,9 @@ impl AiWeapon {
         for moment in &request.moments {
             let start = run.tick.wrapping_sub(moment.ago_ticks);
             // Windows and charges run up to the tick before this one's.
-            if let Some(blow) = self.run_swing(start.wrapping_sub(1), run) {
+            if let Some(blow) =
+                self.run_swing(carrier_reserve.as_deref_mut(), start.wrapping_sub(1), run)
+            {
                 let own =
                     blow.attack_name == request.attack_name && blow.cooldown.entry == request.entry;
                 let last = blow.cooldown.spends_entry || !request.several_moments;
@@ -216,7 +219,15 @@ impl AiWeapon {
                 starts_cooldown: moment.pass.is_none() || cooldown_pass != moment.pass,
                 entry: request.entry,
             };
-            let Some(swing) = self.start_swing(request, *moment, press, start, ordinal, run) else {
+            let Some(swing) = self.start_swing(
+                carrier_reserve.as_deref_mut(),
+                request,
+                *moment,
+                press,
+                start,
+                ordinal,
+                run,
+            ) else {
                 continue;
             };
             (previous, same_tick) = (Some(start), ordinal);
@@ -231,8 +242,10 @@ impl AiWeapon {
 
     /// Start one swing on `tick`. `None` when the weapon refuses it; the inner
     /// `None` is a charge, whose blow comes later.
+    #[allow(clippy::too_many_arguments)]
     fn start_swing(
         &mut self,
+        mut carrier_reserve: Option<&mut AmmoReserve>,
         request: &SwingRequest,
         moment: SwingMoment,
         press: Press,
@@ -240,7 +253,8 @@ impl AiWeapon {
         ordinal: u8,
         run: Run,
     ) -> Option<Option<StartedSwing>> {
-        let checkpoint = WeaponActivationCheckpoint::capture(&self.component);
+        let checkpoint =
+            WeaponActivationCheckpoint::capture(&self.component, carrier_reserve.as_deref());
         let recovering_ms = self.component.cooldown_remaining_ms;
         self.component.cancel_activation();
         self.component.cooldown_remaining_ms = 0.0;
@@ -258,9 +272,14 @@ impl AiWeapon {
             timing: moment.span_ms.map(StrikeTiming::open_for),
             ordinal,
         };
-        let advanced = advance_npc_swing(&mut self.component, command, start);
+        let advanced = advance_npc_swing(
+            &mut self.component,
+            carrier_reserve.as_deref_mut(),
+            command,
+            start,
+        );
         if advanced.initiated.is_none() || (advanced.shot.is_none() && self.cursor().is_none()) {
-            checkpoint.restore(&mut self.component);
+            checkpoint.restore(&mut self.component, carrier_reserve);
             return None;
         }
         self.attack_name = Some(request.attack_name.clone());
@@ -278,7 +297,12 @@ impl AiWeapon {
 
     /// Run a live swing through `tick`, inside `run`. One whose NPC sat out ticks
     /// catches up on them here, and leaves its open window to one sweep.
-    pub(super) fn run_swing(&mut self, tick: u32, run: Run) -> Option<StartedSwing> {
+    pub(super) fn run_swing(
+        &mut self,
+        mut carrier_reserve: Option<&mut AmmoReserve>,
+        tick: u32,
+        run: Run,
+    ) -> Option<StartedSwing> {
         let mut started = None;
         while let Some(cursor) = self.cursor() {
             let next = self
@@ -295,8 +319,12 @@ impl AiWeapon {
             };
             let command = activation_command(next, run.actor, input, false, true);
             let recovering_ms = self.component.cooldown_remaining_ms;
-            let advanced =
-                advance_npc_swing(&mut self.component, command, NpcSwingStart::default());
+            let advanced = advance_npc_swing(
+                &mut self.component,
+                carrier_reserve.as_deref_mut(),
+                command,
+                NpcSwingStart::default(),
+            );
             if advanced.open_strike.is_some() {
                 self.swing.open = advanced.open_strike;
             }

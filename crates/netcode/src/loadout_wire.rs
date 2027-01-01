@@ -5,8 +5,9 @@
 use postretro_combat_model::CarriedState;
 use postretro_entities::EntityTypeDescriptor;
 use postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY;
-use postretro_foundation::WeaponResource;
+use postretro_foundation::NumberOrIr;
 use postretro_foundation::defense::DefenseVocabulary;
+use postretro_foundation::resources::{ResourceVocabulary, clamp_resource_max};
 use postretro_net::wire::CarriedLoadoutWire;
 use postretro_sim::scripting::builtins::data_archetype::find_descriptor;
 use postretro_sim::scripting::builtins::player_spawn::spawn_descriptor;
@@ -100,6 +101,7 @@ pub fn carried_from_wire(
 pub struct HostGear<'a> {
     descriptors: &'a [EntityTypeDescriptor],
     layers: &'a [String],
+    resources: &'a ResourceVocabulary,
     player: Option<&'a EntityTypeDescriptor>,
 }
 
@@ -111,6 +113,7 @@ impl<'a> HostGear<'a> {
     pub fn new(
         descriptors: &'a [EntityTypeDescriptor],
         defense: &'a DefenseVocabulary,
+        resources: &'a ResourceVocabulary,
         spawn_points: &[MapEntity],
     ) -> Self {
         let player = spawn_points
@@ -120,27 +123,30 @@ impl<'a> HostGear<'a> {
         Self {
             descriptors,
             layers: &defense.layers,
+            resources,
             player,
         }
     }
 
-    /// The magazine size of a weapon this mod defines: its ammo resource's
-    /// magazine, or 0 for a heat or cell weapon. `None` when the mod does not
-    /// define the weapon.
+    /// The magazine size of a weapon this mod defines: its ammo block's
+    /// magazine, or 0 for a direct-ammo, heat or resourceless weapon. `None`
+    /// when the mod does not define the weapon.
     fn weapon_magazine(&self, name: &str) -> Option<u32> {
         let weapon = find_descriptor(self.descriptors, name)?.weapon.as_ref()?;
-        Some(match weapon.resource.as_ref() {
-            Some(WeaponResource::Ammo(ammo)) => ammo.magazine,
-            _ => 0,
-        })
+        Some(
+            weapon
+                .ammo
+                .as_ref()
+                .and_then(|ammo| ammo.magazine)
+                .unwrap_or(0),
+        )
     }
 
-    fn defines_ammo(&self, ammo_type: &str) -> bool {
-        self.descriptors.iter().any(|descriptor| {
-            matches!(
-                descriptor.weapon.as_ref().and_then(|weapon| weapon.resource.as_ref()),
-                Some(WeaponResource::Ammo(ammo)) if ammo.ammo_type == ammo_type
-            )
+    fn resource_limit(&self, name: &str) -> Option<Option<u32>> {
+        let decl = self.resources.get(name)?;
+        Some(match &decl.max {
+            NumberOrIr::Literal(value) => Some(clamp_resource_max(*value)),
+            NumberOrIr::Ir(_) => None,
         })
     }
 
@@ -148,8 +154,11 @@ impl<'a> HostGear<'a> {
         self.layers.iter().any(|registered| registered == layer)
     }
 
-    fn player_health_max(&self) -> Option<f32> {
-        self.player?.health.as_ref().map(|health| health.max)
+    /// `None`: player has no health component; `Some(Some(max))`: literal `max`;
+    /// `Some(None)`: expression `health.max` evaluated at `bind_pawn_seat` (P7).
+    fn player_literal_health_max(&self) -> Option<Option<f32>> {
+        let health = self.player?.health.as_ref()?;
+        Some(health.max_expr.is_none().then_some(health.max))
     }
 
     fn initial_life_state(&self) -> Option<&str> {
@@ -176,15 +185,26 @@ pub fn check_join_loadout(
 ) -> Option<CarriedState> {
     let mut record = loadout_record_from_wire(wire);
 
-    record.reserve.retain(|ammo, _| {
-        let defined = gear.defines_ammo(ammo);
-        if !defined {
-            warnings.push(format!(
-                "dropped ammo `{ammo}`: no weapon of this mod uses that ammo type"
-            ));
-        }
-        defined
-    });
+    record
+        .reserve
+        .retain(|ammo, count| match gear.resource_limit(ammo) {
+            None => {
+                warnings.push(format!(
+                    "dropped ammo `{ammo}`: this mod registers no such resource"
+                ));
+                false
+            }
+            Some(Some(limit)) => {
+                if *count > limit {
+                    warnings.push(format!(
+                        "clamped resource `{ammo}` from {count} to its maximum {limit}"
+                    ));
+                    *count = limit;
+                }
+                true
+            }
+            Some(None) => true,
+        });
 
     for (slot, weapon) in record.wieldables.iter_mut().enumerate() {
         let Some(name) = weapon.as_deref() else {
@@ -240,14 +260,14 @@ pub fn check_join_loadout(
     }
 
     if let Some(health) = record.health {
-        match gear.player_health_max() {
-            Some(max) if health > max => {
+        match gear.player_literal_health_max() {
+            Some(Some(max)) if health > max => {
                 warnings.push(format!(
                     "clamped health from {health} to the player's maximum {max}"
                 ));
                 record.health = Some(max);
             }
-            Some(_) => {}
+            Some(Some(_) | None) => {}
             None => {
                 warnings.push(format!(
                     "dropped health {health}: this mod's player has no health"

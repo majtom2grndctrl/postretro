@@ -4,7 +4,7 @@
 // See: context/lib/entity_model.md §5 · context/lib/scripting.md §11 (Adopters)
 use super::*;
 use postretro_entities::ScriptCtx;
-use postretro_foundation::{NumberOrIr, ReloadStyle, WeaponResource, WeaponSpeedDescriptor};
+use postretro_foundation::{NumberOrIr, ReloadStyle, WeaponSpeedDescriptor};
 use postretro_scripting_core::refresh_plan::{
     apply_descriptor_refresh_plan, plan_descriptor_refresh,
 };
@@ -32,12 +32,12 @@ fn install(
             descriptor.weapon_speed = weapon_speed.clone();
         }
         if let Some(weapon) = descriptor.weapon.as_mut() {
-            let Some(WeaponResource::Ammo(ammo)) = weapon.resource.as_mut() else {
+            let Some(ammo) = weapon.ammo.as_mut() else {
                 panic!("the fixture's weapons hold ammo")
             };
-            ammo.magazine = 4;
-            ammo.reload_ms = reload_ms;
-            ammo.reload_style = reload_style;
+            ammo.magazine = Some(4);
+            ammo.reload_ms = Some(reload_ms);
+            ammo.reload_style = Some(reload_style);
         }
     }
     {

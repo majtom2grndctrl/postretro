@@ -2,7 +2,9 @@
 // See: context/lib/scripting.md §11 · context/lib/entity_model.md §5.
 
 use postretro_entities::components::brain::script_switch_animation_state;
-use postretro_entities::components::grant::{grant_ammo, grant_health, grant_layer};
+use postretro_entities::components::grant::{
+    grant_health, grant_layer, grant_resource, take_resource,
+};
 use postretro_entities::components::health::{
     HealthComponent, PendingKillCredit, set_health_absolute,
 };
@@ -50,8 +52,12 @@ pub(crate) enum ImpactEffect {
     GrantHealth {
         amount: f32,
     },
-    GrantAmmo {
-        pool: String,
+    GrantResource {
+        resource: String,
+        amount: f32,
+    },
+    TakeResource {
+        resource: String,
         amount: f32,
     },
     /// `impact.source.grantLayer(layer, amount?)`: no amount fills.
@@ -121,8 +127,11 @@ pub(crate) fn apply_effect(registry: &mut EntityRegistry, target: EntityId, effe
         ImpactEffect::GrantHealth { amount } => {
             let _ = grant_health(registry, target, *amount);
         }
-        ImpactEffect::GrantAmmo { pool, amount } => {
-            let _ = grant_ammo(registry, target, pool, *amount);
+        ImpactEffect::GrantResource { resource, amount } => {
+            let _ = grant_resource(registry, target, resource, *amount);
+        }
+        ImpactEffect::TakeResource { resource, amount } => {
+            let _ = take_resource(registry, target, resource, *amount);
         }
         ImpactEffect::GrantLayer { layer, amount } => {
             let _ = grant_layer(registry, target, layer, *amount);

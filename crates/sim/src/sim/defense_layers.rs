@@ -23,6 +23,45 @@ pub fn recharge_defense_layers(registry: &mut EntityRegistry) {
     let tick = registry.host_tick();
     let dt = postretro_foundation::TICK_DURATION.as_secs_f32();
     let source = registry.defense_parameters().cloned();
+    if let Some(source) = &source
+        && (source.has_any_dynamic_health_max() || registry.has_health_pending_settle())
+    {
+        registry.for_each_health_lent(|registry, id, health, pending| {
+            let descriptor = registry
+                .get_component::<postretro_entities::provenance::DescriptorProvenance>(id)
+                .ok()
+                .map(|p| p.canonical_name.as_str());
+            let Some(descriptor) = descriptor else {
+                return;
+            };
+            if !source.has_dynamic_health_max(descriptor)
+                && *pending == postretro_entities::components::health::HealthPendingSettle::None
+            {
+                return;
+            }
+            if *pending == postretro_entities::components::health::HealthPendingSettle::IfFull {
+                *pending = if health.current >= health.max {
+                    postretro_entities::components::health::HealthPendingSettle::Fill
+                } else {
+                    postretro_entities::components::health::HealthPendingSettle::None
+                };
+            }
+            let mut evaluated_max = health.max;
+            source.evaluate_health_max(registry, id, descriptor, &mut evaluated_max, Some(tick));
+            health.apply_evaluated_max(evaluated_max);
+            let is_unseated_player = matches!(
+                registry.has_component_kind(
+                    id,
+                    postretro_entities::registry::ComponentKind::PlayerMovement,
+                ),
+                Ok(true)
+            ) && registry.seat_for_pawn(id).is_none();
+            if !is_unseated_player {
+                let taken = std::mem::take(pending);
+                health.settle_with_pending(id, taken);
+            }
+        });
+    }
     registry.for_each_defense_layers_lent(|registry, id, component| {
         #[cfg(test)]
         VISITED.with(|count| count.set(count.get() + 1));

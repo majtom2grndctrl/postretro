@@ -7,7 +7,7 @@ use super::*;
 
 const IDLE: &str = "components.weapon.glow.idle";
 const LEVELS: &str = "cold: { strength: 0 }, hot: { strength: 0.7 }";
-const BY_CELL: &str = "glow.byCell({ empty: { strength: 0 }, full: { strength: 1 } })";
+const BY_AMMO: &str = "glow.byAmmo({ empty: { strength: 0 }, full: { strength: 1 } })";
 const PLAIN: &str = "`glow.steady`, `glow.pulse`, `glow.flicker`";
 
 /// A charging weapon with `resource` whose glow builds from `idle`.
@@ -72,11 +72,11 @@ fn a_charge_builds_on_every_other_weapon_glow_alike() {
             },
         ),
     ]);
-    let cell = format!("{CELL},");
+    let ammo = format!("{AMMO},");
     forms.push((
-        &cell,
-        BY_CELL.to_string(),
-        UnchargedGlow::ByCell {
+        &ammo,
+        BY_AMMO.to_string(),
+        UnchargedGlow::ByAmmo {
             empty: white(0.0),
             full: white(1.0),
         },
@@ -93,7 +93,7 @@ fn a_charge_builds_on_every_other_weapon_glow_alike() {
 
 #[test]
 fn a_charge_cannot_build_on_a_charge() {
-    let builders = format!("{PLAIN}, `glow.curve`, `glow.byHeat` or `glow.byCell`");
+    let builders = format!("{PLAIN}, `glow.curve`, `glow.byHeat` or `glow.byAmmo`");
     let expected = format!(
         "`@` is `glow.byCharge`, but the glow it sits in already follows the charge; use a level, or a glow built with {builders}"
     );
@@ -165,23 +165,23 @@ fn a_nested_glow_is_refused_by_its_own_rules_at_its_own_path() {
         ),
         (
             "",
-            "glow.byCell({ empty: { strength: 0 } })".to_string(),
+            "glow.byAmmo({ empty: { strength: 0 } })".to_string(),
             "`@.full` is required",
         ),
         (
             "",
             format!("glow.byHeat({{ {LEVELS} }})"),
-            "`@` is `glow.byHeat`, which needs a `heat` resource in `components.weapon.resource`, or `visualHeat` in the glow for a weapon without one",
+            "`@` is `glow.byHeat`, which needs `heat` in `components.weapon.heat`, or `visualHeat` in the glow for a weapon without one",
         ),
         (
             &heat,
             format!("glow.byHeat({{ {LEVELS}, {cooling} }})"),
-            "`@` is `glow.byHeat` with `visualHeat`, which is for a weapon without a `heat` resource; remove `visualHeat` to follow the one in `components.weapon.resource`",
+            "`@` is `glow.byHeat` with `visualHeat`, which is for a weapon without `components.weapon.heat`; remove `visualHeat` to follow `components.weapon.heat`",
         ),
         (
             &heat,
-            BY_CELL.to_string(),
-            "`@` is `glow.byCell`, which needs a `cell` resource in `components.weapon.resource`",
+            BY_AMMO.to_string(),
+            "`@` is `glow.byAmmo`, which needs `ammo` in `components.weapon.ammo`",
         ),
     ] {
         refuses(resource, &idle, expected);

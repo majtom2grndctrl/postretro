@@ -20,7 +20,7 @@ const FADE_MS: f32 = 100.0;
 /// each fading in, and the body the same without.
 fn rifle() -> MachineRig {
     let mut rifle = weapon("rifle", &Action::ALL, |weapon| {
-        weapon.resource = reloading(ReloadStyle::Magazine, 500);
+        weapon.ammo = reloading(ReloadStyle::Magazine, 500);
     });
     mirror_in_view(&mut rifle, FADE_MS);
     let rig = MachineRig::with_views(vec![rifle]);

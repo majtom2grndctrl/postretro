@@ -3,6 +3,7 @@
 import { activation, defineEntity, defineImpactEvent, defineParticles, glow } from "postretro";
 import { ballistic } from "./damage-types";
 import { combatDummyLifecycle } from "./combat-lifecycle";
+import { coopFixtureBullets } from "./resources";
 
 const BRUTE = "models/mutant/model.gltf";
 const SMG = "models/cyberpunk_weapons/smg/model.gltf";
@@ -30,7 +31,7 @@ export const coopHealthWeaponEntity = defineEntity({ canonicalName: "coop_health
     muzzleOffset: [0, 0.274, -0.567],
     clips: { body: { reload: { state: "rifle_reload" } } },
     primary: { trigger: "press", recoveryMs: 240, steps: [activation.shot()] },
-    resource: { kind: "ammo", type: "bullets.coop_fixture", magazine: 9, reserve: 27, reloadMs: 450, reloadStyle: "magazine" },
+    ammo: { resource: coopFixtureBullets, magazine: 9, reserve: 27, reloadMs: 450, reloadStyle: "magazine" },
     sounds: { fire: "weapons/pistol_fire", dryFire: "weapons/dry_fire" },
   },
 } });
@@ -42,7 +43,7 @@ export const coopHeatTestEntity = defineEntity({ canonicalName: "coop_heat_test"
     damageType: ballistic,
     muzzleOffset: [0, 0.3, -0.9],
     primary: { trigger: "hold", recoveryMs: 150, steps: [activation.shot()] },
-    resource: { kind: "heat", heatPerShot: 25, overheatAt: 100, coolPerSecond: 20, coolDelayMs: 500 },
+    heat: { perShot: 25, overheatAt: 100, coolPerSecond: 20, coolDelayMs: 500 },
     // Dim when cold, bright purple when hot, and a slow red pulse while
     // locked out. A tint only darkens, so a red one leaves the purple map's red.
     glow: glow.byHeat({

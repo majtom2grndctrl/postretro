@@ -250,10 +250,12 @@ fn queued_scene(burst: bool) -> (Scene, EntityId) {
     let (mut scene, enemy) = switch_scene(&graph, &[], 0, 0, false);
     for descriptor in &mut scene.descriptors {
         if let Some(weapon) = descriptor.weapon.as_mut() {
-            weapon.resource = Some(
-                serde_json::from_value(
-                    json!({"kind":"ammo","type":"bullets","magazine":10,"reserve":0}),
-                )
+            weapon.ammo = Some(
+                serde_json::from_value(json!({
+                    "resource": { "kind": "resource", "name": "bullets" },
+                    "magazine": 10,
+                    "reserve": 0
+                }))
                 .unwrap(),
             );
             if descriptor.canonical_name.as_deref() == Some(FIRST) {
@@ -395,8 +397,24 @@ fn npc_equipment_queue_resources_ordered_remove_readd_resets_ammo_heat_and_recov
     for heat in [false, true] {
         let (mut scene, enemy) = queued_scene(false);
         if heat {
-            scene.descriptors.iter_mut().find(|descriptor|descriptor.canonical_name.as_deref()==Some(FIRST)).unwrap().weapon.as_mut().unwrap().resource=
-                Some(serde_json::from_value(json!({"kind":"heat","heatPerShot":10,"overheatAt":100,"coolPerSecond":10,"coolDelayMs":100000})).unwrap());
+            let weapon = scene
+                .descriptors
+                .iter_mut()
+                .find(|descriptor| descriptor.canonical_name.as_deref() == Some(FIRST))
+                .unwrap()
+                .weapon
+                .as_mut()
+                .unwrap();
+            weapon.ammo = None;
+            weapon.heat = Some(
+                serde_json::from_value(json!({
+                    "perShot": 10,
+                    "overheatAt": 100,
+                    "coolPerSecond": 10,
+                    "coolDelayMs": 100000
+                }))
+                .unwrap(),
+            );
         }
         full_tick(&mut scene, vec![]);
         let first = scene.runtime.weapons.weapon_mut(enemy, FIRST).unwrap();

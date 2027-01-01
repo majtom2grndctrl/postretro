@@ -49,6 +49,7 @@ import {
   getMapEntities,
   players,
 } from "postretro";
+import { shellsBuck } from "./resources";
 
 // Half the dummies must die before the player takes the retaliation hit.
 const KILL_FRACTION = 0.5;
@@ -83,7 +84,7 @@ export function setupLevel(_ctx: unknown): {
   // The volume is a repeating dispenser in v1: it deliberately does not
   // disarm after paying the current activators.
   const ammoPickup = defineReaction(AMMO_PICKUP_REACTION, (on: TriggerEventParams) =>
-    on.activators.grantAmmo("shells.buck", 24),
+    on.activators.grantResource(shellsBuck, 24),
   );
   reactions.push(ammoPickup);
 

@@ -411,7 +411,11 @@ mod tests {
     }
 
     fn ammo(magazine: u32) -> Value {
-        json!({ "kind": "ammo", "type": "rounds", "magazine": magazine, "reserve": 0 })
+        json!({
+            "resource": { "kind": "resource", "name": "rounds" },
+            "magazine": magazine,
+            "reserve": 0,
+        })
     }
 
     // O25: a selection press this command delivers applies before the start
@@ -465,10 +469,10 @@ mod tests {
     }
 
     impl ExecutionFixture {
-        fn new(secondary: Value, resource: Value) -> Self {
+        fn new(secondary: Value, ammo: Value) -> Self {
             let descriptor: WeaponDescriptor = serde_json::from_value(json!({
                 "damage": 10, "range": 100, "resolution": "hitscan",
-                "primary": action(1), "secondary": secondary, "resource": resource,
+                "primary": action(1), "secondary": secondary, "ammo": ammo,
             }))
             .unwrap();
             let mut registry = EntityRegistry::new();
@@ -935,7 +939,7 @@ mod tests {
         let descriptor: WeaponDescriptor = serde_json::from_value(serde_json::json!({
             "damage": 10, "range": 100, "resolution": "hitscan",
             "primary": { "trigger": "press", "recoveryMs": 300, "steps": [{ "kind": "shot" }] },
-            "resource": { "kind": "ammo", "type": "rounds", "magazine": 10, "reserve": 0 },
+            "ammo": { "resource": { "kind": "resource", "name": "rounds" }, "magazine": 10, "reserve": 0 },
         }))
         .unwrap();
         let id = ActivationId {

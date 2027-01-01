@@ -435,7 +435,8 @@ fn net_wieldable_gameplay_matches(
         knockback,
         projectile,
         splash,
-        resource,
+        ammo,
+        heat,
         pellet_count,
         spread_degrees,
         bloom_per_shot_degrees,
@@ -479,35 +480,29 @@ fn net_wieldable_gameplay_matches(
                 && &installed.charge == charge
                 && &installed.emits == emits
         };
-    let resource_matches = match (
-        resource,
-        weapon.ammo.as_ref(),
-        weapon.heat.as_ref(),
-        weapon.cell.as_ref(),
-    ) {
-        (None, None, None, None) => true,
-        (Some(postretro_foundation::WeaponResource::Ammo(incoming)), Some(ammo), None, None) => {
+    let ammo_matches = match (ammo, weapon.ammo.as_ref()) {
+        (None, None) => true,
+        (Some(incoming), Some(installed)) => {
             let postretro_foundation::AmmoResource {
-                ammo_type,
+                resource: _,
                 magazine,
                 cost_per_shot,
                 // Initial grants are not installed on the weapon component.
                 reserve: _,
-                reload_ms,
-                reload_style,
+                reload_ms: _,
+                reload_style: _,
             } = incoming;
-            ammo.ammo_type == *ammo_type
-                && ammo.capacity == *magazine
-                && ammo.cost_per_shot == *cost_per_shot
-                && ammo.reload_ms == *reload_ms
-                && ammo.reload_style == *reload_style
+            installed.ammo_type == incoming.ammo_type()
+                && installed.capacity == *magazine
+                && installed.cost_per_shot == *cost_per_shot
+                && installed.reload_ms == incoming.resolved_reload_ms()
+                && installed.reload_style == incoming.resolved_reload_style()
         }
-        (Some(postretro_foundation::WeaponResource::Heat(incoming)), None, Some(heat), None) => {
-            heat.tuning == *incoming
-        }
-        (Some(postretro_foundation::WeaponResource::Cell(incoming)), None, None, Some(cell)) => {
-            cell.tuning == *incoming
-        }
+        _ => false,
+    };
+    let heat_matches = match (heat, weapon.heat.as_ref()) {
+        (None, None) => true,
+        (Some(incoming), Some(installed)) => installed.tuning == *incoming,
         _ => false,
     };
     weapon.damage == *damage
@@ -538,7 +533,8 @@ fn net_wieldable_gameplay_matches(
         && weapon.lower_ms == *lower_ms
         && weapon.raise_ms == *raise_ms
         && weapon.block_during_reload == *block_during_reload
-        && resource_matches
+        && ammo_matches
+        && heat_matches
         && activation_matches(&weapon.primary, primary)
         && match (weapon.secondary.as_deref(), secondary.as_ref()) {
             (None, None) => true,
@@ -906,7 +902,7 @@ mod tests {
         AirParams, AmmoResource, BehaviorActivityDescriptor, BehaviorGraphDescriptor,
         BehaviorGraphEnvelope, CapsuleParams, FallParams, GroundParams, MeshDescriptor, MotionVerb,
         PlayerMovementDescriptor, ReloadStyle, ResolutionMode, SlopeParams, SpeedParams, TouchMode,
-        TouchableDescriptor, WeaponDescriptor, WeaponResource,
+        TouchableDescriptor, WeaponDescriptor,
     };
     use postretro_test_log_capture::LogCapture;
     use std::collections::HashMap;
@@ -1688,7 +1684,8 @@ mod tests {
                 glow: None,
                 impact: None,
                 muzzle_offset: None,
-                resource: None,
+                ammo: None,
+                heat: None,
                 lower_ms: 0,
                 raise_ms: 0,
                 block_during_reload: None,
@@ -1730,14 +1727,14 @@ mod tests {
 
     fn ammo_weapon_descriptor(classname: &str) -> EntityTypeDescriptor {
         let mut descriptor = weapon_descriptor(classname);
-        descriptor.weapon.as_mut().unwrap().resource = Some(WeaponResource::Ammo(AmmoResource {
-            ammo_type: "bullets.light".to_string(),
-            magazine: 12,
+        descriptor.weapon.as_mut().unwrap().ammo = Some(AmmoResource {
+            resource: AmmoResource::resource_handle("bullets_light"),
+            magazine: Some(12),
             cost_per_shot: 1,
             reserve: 48,
-            reload_ms: 900,
-            reload_style: ReloadStyle::Magazine,
-        }));
+            reload_ms: Some(900),
+            reload_style: Some(ReloadStyle::Magazine),
+        });
         descriptor
     }
 
@@ -1899,14 +1896,14 @@ mod tests {
         reserve: u32,
     ) -> EntityTypeDescriptor {
         let mut descriptor = weapon_descriptor(classname);
-        descriptor.weapon.as_mut().unwrap().resource = Some(WeaponResource::Ammo(AmmoResource {
-            ammo_type: ammo_type.to_string(),
-            magazine,
+        descriptor.weapon.as_mut().unwrap().ammo = Some(AmmoResource {
+            resource: AmmoResource::resource_handle(ammo_type),
+            magazine: Some(magazine),
             cost_per_shot: 1,
             reserve,
-            reload_ms: 900,
-            reload_style: ReloadStyle::Magazine,
-        }));
+            reload_ms: Some(900),
+            reload_style: Some(ReloadStyle::Magazine),
+        });
         descriptor
     }
 
@@ -1922,9 +1919,9 @@ mod tests {
             let mut row = tuning_for_slot(slot, name, 64.0, 100.0, 0, 0).wieldables[slot]
                 .take()
                 .unwrap();
-            row.resource = find_descriptor(descriptors, name)
-                .and_then(|descriptor| descriptor.weapon.as_ref())
-                .and_then(|weapon| weapon.resource.clone());
+            let src = find_descriptor(descriptors, name).and_then(|d| d.weapon.as_ref());
+            row.ammo = src.and_then(|weapon| weapon.ammo.clone());
+            row.heat = src.and_then(|weapon| weapon.heat);
             payload.wieldables[slot] = Some(row);
         }
         payload.with_spawn_active_slot(spawn_active_slot)
@@ -1936,7 +1933,7 @@ mod tests {
         vec![
             player_with_default_weapon("player", "local_shotgun"),
             ammo_weapon_descriptor_of("local_shotgun", "shells.buck", 8, 32),
-            ammo_weapon_descriptor_of("host_pistol", "bullets.light", 12, 48),
+            ammo_weapon_descriptor_of("host_pistol", "bullets_light", 12, 48),
             ammo_weapon_descriptor_of("host_rifle", "bullets.rifle", 30, 120),
         ]
     }
@@ -2052,7 +2049,7 @@ mod tests {
             reserve,
             first.get_component::<AmmoReserve>(first_pawn).unwrap()
         );
-        assert_eq!(reserve.available("bullets.light"), 48);
+        assert_eq!(reserve.available("bullets_light"), 48);
         assert_eq!(reserve.available("bullets.rifle"), 120);
         assert_eq!(reserve.available("shells.buck"), 0, "no own-loadout ammo");
         assert_eq!(magazines(&late, late_pawn), magazines(&first, first_pawn));
@@ -2082,7 +2079,8 @@ mod tests {
             knockback: None,
             projectile: None,
             splash: None,
-            resource: None,
+            ammo: None,
+            heat: None,
             pellet_count: 1,
             spread_degrees: 0.0,
             bloom_per_shot_degrees: 0.0,
@@ -2157,7 +2155,8 @@ mod tests {
             let mut tuning = tuning_for_slot(0, "reference_pistol", 64.0, 100.0, 0, 0);
             let row = tuning.wieldables[0].as_mut().unwrap();
             row.secondary = Some(action);
-            row.resource = local.resource.clone();
+            row.ammo = local.ammo.clone();
+            row.heat = local.heat;
             row.bloom_per_shot_degrees = 1.0;
             row.bloom_max_degrees = 6.0;
             apply_net_wieldable_tuning(&[], &mut registry, weapon_id, row);
@@ -2267,10 +2266,10 @@ mod tests {
             }))
             .unwrap(),
         );
-        row.resource = ammo_weapon_descriptor("reference_pistol")
+        row.ammo = ammo_weapon_descriptor("reference_pistol")
             .weapon
             .unwrap()
-            .resource;
+            .ammo;
         let mut weapon =
             WeaponComponent::from_descriptor(&row.weapon_descriptor().validate().unwrap());
         let advance = advance_weapon_activation(
@@ -2801,7 +2800,8 @@ mod tests {
             knockback: None,
             projectile: None,
             splash: None,
-            resource: None,
+            ammo: None,
+            heat: None,
             pellet_count: 1,
             spread_degrees: 0.0,
             bloom_per_shot_degrees: 0.0,
@@ -2910,6 +2910,7 @@ mod tests {
         reg.set_component(weapon_id, live_weapon).unwrap();
 
         let mut wieldables = std::array::from_fn(|_| None);
+        let (ammo, heat) = WieldableTuningPayload::ammo_and_heat_from_weapon(&tuning_weapon);
         wieldables[0] = Some(WieldableTuningPayload {
             canonical_name: "reference_pistol".to_string(),
             placement: postretro_foundation::WeaponPlacementDescriptor::default(),
@@ -2921,7 +2922,8 @@ mod tests {
             knockback: tuning_weapon.knockback,
             projectile: tuning_weapon.projectile.clone(),
             splash: tuning_weapon.splash.clone(),
-            resource: WieldableTuningPayload::resource_from_weapon(&tuning_weapon),
+            ammo,
+            heat,
             pellet_count: tuning_weapon.pellet_count,
             spread_degrees: tuning_weapon.spread_degrees,
             bloom_per_shot_degrees: tuning_weapon.bloom_per_shot_degrees,
@@ -3410,7 +3412,7 @@ mod tests {
         assert_eq!(
             reg.get_component::<postretro_entities::AmmoReserve>(pawn)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             48
         );
         assert_eq!(

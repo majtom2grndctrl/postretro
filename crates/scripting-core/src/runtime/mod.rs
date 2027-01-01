@@ -23,7 +23,9 @@ mod types;
 mod visual_deferral;
 
 pub(crate) use engine_weapons::register_engine_weapons;
-pub(crate) use entity_checks::check_entity_defense_references;
+pub(crate) use entity_checks::{
+    check_entity_defense_references, check_manifest_resource_references,
+};
 pub use input_block::{ModInputBinding, ModInputBlock, ModInputCommand, ModInputGlyphs};
 pub use loading_screen::ModLoading;
 pub use saves_manifest::{MAX_CHARACTER_SLOTS, MAX_RUN_SLOTS, SavesManifest};
@@ -44,6 +46,9 @@ mod assist_validation_tests;
 #[cfg(all(test, debug_assertions))]
 #[path = "charge_clips_load_tests.rs"]
 mod charge_clips_load_tests;
+#[cfg(all(test, debug_assertions))]
+#[path = "item_and_resource_load_validation_tests.rs"]
+mod item_and_resource_load_validation_tests;
 #[cfg(all(test, debug_assertions))]
 #[path = "melee_docs_tests.rs"]
 mod melee_docs_tests;

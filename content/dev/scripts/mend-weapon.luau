@@ -12,6 +12,7 @@ local Combat = require("postretro/combat")
 local drones = Combat.defineFaction("drones")
 local raiders = Combat.defineFaction("raiders")
 local mend = Postretro.defineDamageType("mend", { health = 1 })
+local mendCells = Postretro.defineResource("mendCells")
 
 local mending = Postretro.defineImpactEvent("mending", {}, function(impact)
   -- A protected ally hit by a mend weapon heals by the hit's amount.
@@ -47,9 +48,8 @@ local mendPistol = Postretro.defineEntity({
         positionFromCenter = { right = 0.25, up = -0.3, forward = 0.5 },
       }),
       muzzleOffset = { 0.0, 0.225, -0.574 },
-      resource = {
-        kind = "ammo",
-        type = "cells.mend",
+      ammo = {
+        resource = mendCells,
         magazine = 12,
         reserve = 48,
         reloadMs = 500,
@@ -72,6 +72,7 @@ return Postretro.defineMod({
   id = "example.allegiance",
   version = "1",
   factions = { drones, raiders },
+  resources = { mendCells },
   damageTypes = { mend },
   events = { mending },
   reactions = { betrayal },

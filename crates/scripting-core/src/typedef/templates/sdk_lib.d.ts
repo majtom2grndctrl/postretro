@@ -464,8 +464,10 @@
     setLifeState(name: string): SubjectTokenCommand;
     /** Respawn on the next authoritative tick, preserving inventory. */
     respawn(options?: RespawnOptions): SubjectTokenCommand;
-    /** Add `amount` to this fire's activators' named ammo-reserve pool. */
-    grantAmmo(type: string, amount: number): SubjectTokenCommand;
+    /** Add `amount` of `resource` to this fire's activators, clamped to each player's limit. */
+    grantResource(resource: Resource, amount: number): SubjectTokenCommand;
+    /** Take `amount` of `resource` from this fire's activators, clamped at zero without restarting refill. */
+    takeResource(resource: Resource, amount: number): SubjectTokenCommand;
     /** Refill `layer` on this fire's activators: omit `amount` to fill to capacity, or add a finite, non-negative `amount`, clamped to capacity. A pawn without that layer warns and is skipped. */
     grantLayer(layer: DefenseLayer, amount?: number): SubjectTokenCommand;
     /** Apply `status` as `script.applyStatus`; a subject without health warns and is skipped. Host and single player only; applied at the next fixed tick when it fires outside one. */
@@ -509,8 +511,10 @@
     setLifeState(name: string): SubjectTokenCommand;
     /** Respawn on the next authoritative tick, preserving inventory. */
     respawn(options?: RespawnOptions): SubjectTokenCommand;
-    /** Add `amount` to this event's player's named ammo-reserve pool. */
-    grantAmmo(type: string, amount: number): SubjectTokenCommand;
+    /** Add `amount` of `resource` to this event's player, clamped to their limit. */
+    grantResource(resource: Resource, amount: number): SubjectTokenCommand;
+    /** Take `amount` of `resource` from this event's player, clamped at zero without restarting refill. */
+    takeResource(resource: Resource, amount: number): SubjectTokenCommand;
     /** Refill `layer` on this event's player: omit `amount` to fill to capacity, or add a finite, non-negative `amount`, clamped to capacity. A pawn without that layer warns and is skipped. */
     grantLayer(layer: DefenseLayer, amount?: number): SubjectTokenCommand;
     /** Apply `status` as `script.applyStatus`; a subject without health warns and is skipped. Host and single player only; applied at the next fixed tick when it fires outside one. */
@@ -637,8 +641,8 @@
     byHeat(options: HeatGlow): UnchargedGlow;
     /** Follow the held charge from `idle`, a level or any other weapon glow, to `full`. Legal only on `weapon.glow`, and only when a lane of the weapon or of one of its modes has `charge`. */
     byCharge(options: ChargeGlow): WeaponGlow;
-    /** Follow the weapon's cell from `empty` to `full`. Legal only on `weapon.glow`, and only with a `cell` resource. */
-    byCell(options: CellGlow): UnchargedGlow;
+    /** Follow the weapon's magazine, or its carried resource count when magazineless, from `empty` to `full`. Legal only on `weapon.glow`, and only with an `ammo` block. */
+    byAmmo(options: AmmoGlow): UnchargedGlow;
   }>;
 
   /** Builders for what a model's glowing materials do. Each returns plain data; none runs per frame. */
@@ -684,8 +688,10 @@
     readonly [sourceBrand]: true;
     /** Add health to the impact damager. A fire with no damager skips this effect. Every impact runs its policies whatever produced it. Script `applyDamage` evaluates on the host where it lands (in-tick right after its damage, otherwise at the next tick start or frame end) and has no damager, so a grant on it reaches no one. A status tick's damager is its applier, so a grant there reaches the applier. */
     grantHealth(amount: NumberValue): Effect;
-    /** Add an ammo-pool balance to the impact damager. A fire with no damager skips this effect. Script damage has no damager, so a grant on it reaches no one; a status tick's damager is its applier, so a grant there reaches the applier. */
-    grantAmmo(type: string, amount: NumberValue): Effect;
+    /** Add `amount` of `resource` to the impact damager, clamped to their limit. A fire with no damager skips this effect. */
+    grantResource(resource: Resource, amount: NumberValue): Effect;
+    /** Take `amount` of `resource` from the impact damager, clamped at zero without restarting refill. A fire with no damager skips this effect. */
+    takeResource(resource: Resource, amount: NumberValue): Effect;
     /** Refill `layer` on the impact damager: omit `amount` to fill to capacity, or add `amount`, clamped to capacity. The capacity is evaluated when the grant applies. A damager without that layer warns and skips; a fire with no damager skips this effect. */
     grantLayer(layer: DefenseLayer, amount?: NumberValue): Effect;
     /** Whether the damager is a player pawn in life state `name` at this fire. False for a damager that is not a player. An unknown name skips the policy. */
@@ -864,8 +870,10 @@
     setLifeState(name: string): GroupCommand;
     /** Respawn on the next authoritative tick, preserving inventory. */
     respawn(options?: RespawnOptions): GroupCommand;
-    /** Add `amount` to each player's named ammo-reserve pool. */
-    grantAmmo(type: string, amount: number): GroupCommand;
+    /** Add `amount` of `resource` to each player, clamped to their limit. */
+    grantResource(resource: Resource, amount: number): GroupCommand;
+    /** Take `amount` of `resource` from each player, clamped at zero without restarting refill. */
+    takeResource(resource: Resource, amount: number): GroupCommand;
     /** Refill `layer` on each player: omit `amount` to fill to capacity, or add a finite, non-negative `amount`, clamped to capacity. A player without that layer warns and is skipped. */
     grantLayer(layer: DefenseLayer, amount?: number): GroupCommand;
     /** Apply `status` as `script.applyStatus`; a subject without health warns and is skipped. Host and single player only; applied at the next fixed tick when it fires outside one. */

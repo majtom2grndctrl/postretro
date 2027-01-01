@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use postretro_combat_model::CarriedState;
 use postretro_entities::{EntityTypeDescriptor, LifeStatesDescriptor};
 use postretro_foundation::defense::DefenseVocabulary;
-use postretro_foundation::{HealthDescriptor, LifeStateProfile, WeaponDescriptor};
+use postretro_foundation::resources::{ResourceDeclaration, ResourceVocabulary};
+use postretro_foundation::{HealthDescriptor, LifeStateProfile, NumberOrIr, WeaponDescriptor};
 use postretro_net::wire::CarriedLoadoutWire;
 
 use super::*;
@@ -34,15 +35,20 @@ fn descriptor(name: &str) -> EntityTypeDescriptor {
     }
 }
 
-fn weapon(name: &str, resource: serde_json::Value) -> EntityTypeDescriptor {
-    let weapon = serde_json::from_value::<WeaponDescriptor>(serde_json::json!({
+fn weapon(name: &str, extra: serde_json::Value) -> EntityTypeDescriptor {
+    let mut base = serde_json::json!({
         "damage": 1.0, "range": 64.0, "resolution": "hitscan",
         "primary": {"trigger": "press", "recoveryMs": 100.0, "steps": [{"kind": "shot"}]},
-        "resource": resource,
-    }))
-    .unwrap()
-    .validate()
-    .unwrap();
+    });
+    if let Some(obj) = extra.as_object() {
+        for (k, v) in obj {
+            base[k] = v.clone();
+        }
+    }
+    let weapon = serde_json::from_value::<WeaponDescriptor>(base)
+        .unwrap()
+        .validate()
+        .unwrap();
     EntityTypeDescriptor {
         weapon: Some(weapon),
         equipment: None,
@@ -52,8 +58,13 @@ fn weapon(name: &str, resource: serde_json::Value) -> EntityTypeDescriptor {
 
 /// A host mod: a shotgun on shells (magazine 6), a plasma gun on heat, a
 /// `scout` pickup with no weapon, a player with 100 health starting `alive`,
-/// and one registered layer, `armor`.
-fn host_mod() -> (Vec<EntityTypeDescriptor>, DefenseVocabulary) {
+/// one registered layer (`armor`), and registered resources (`shells` max 25,
+/// `cash` max 999).
+fn host_mod() -> (
+    Vec<EntityTypeDescriptor>,
+    DefenseVocabulary,
+    ResourceVocabulary,
+) {
     let mut player = descriptor("player");
     player.health = Some(HealthDescriptor {
         max: 100.0,
@@ -74,12 +85,24 @@ fn host_mod() -> (Vec<EntityTypeDescriptor>, DefenseVocabulary) {
         player,
         weapon(
             "shotgun",
-            serde_json::json!({"kind": "ammo", "type": "shells", "magazine": 6, "reserve": 12}),
+            serde_json::json!({
+                "ammo": {
+                    "resource": { "kind": "resource", "name": "shells" },
+                    "magazine": 6,
+                    "reserve": 12,
+                }
+            }),
         ),
         weapon(
             "plasma",
-            serde_json::json!({"kind": "heat", "heatPerShot": 10.0, "overheatAt": 100.0,
-                "coolPerSecond": 5.0, "coolDelayMs": 0.0}),
+            serde_json::json!({
+                "heat": {
+                    "perShot": 10.0,
+                    "overheatAt": 100.0,
+                    "coolPerSecond": 5.0,
+                    "coolDelayMs": 0.0,
+                }
+            }),
         ),
         descriptor("scout"),
     ];
@@ -87,7 +110,21 @@ fn host_mod() -> (Vec<EntityTypeDescriptor>, DefenseVocabulary) {
         layers: vec!["armor".to_string()],
         ..DefenseVocabulary::default()
     };
-    (descriptors, defense)
+    let resources = ResourceVocabulary {
+        resources: vec![
+            ResourceDeclaration {
+                name: "shells".to_string(),
+                max: NumberOrIr::Literal(25.0),
+                refill: None,
+            },
+            ResourceDeclaration {
+                name: "cash".to_string(),
+                max: NumberOrIr::Literal(999.0),
+                refill: None,
+            },
+        ],
+    };
+    (descriptors, defense, resources)
 }
 
 fn full_carry() -> CarriedState {
@@ -103,6 +140,7 @@ fn full_carry() -> CarriedState {
     carried.magazines[0] = Some(0);
     carried.magazines[2] = Some(4);
     carried.modes[2] = Some("choke".to_string());
+    carried.reserve.set_exact("cash", 42);
     carried.reserve.set_exact("shells", 19);
     carried
 }
@@ -113,7 +151,10 @@ fn carried_loadout_crosses_the_wire_as_names_and_hundredths() {
     let wire = carried_to_wire(Some(&carried)).expect("a carry crosses");
     assert_eq!(wire.health_centi, Some(7_325));
     assert_eq!(wire.layers, vec![("armor".to_string(), 1_250)]);
-    assert_eq!(wire.reserve, vec![("shells".to_string(), 19)]);
+    assert_eq!(
+        wire.reserve,
+        vec![("cash".to_string(), 42), ("shells".to_string(), 19)]
+    );
     assert_eq!(
         wire.wieldables,
         vec![
@@ -146,8 +187,8 @@ fn carried_loadout_crosses_the_wire_as_names_and_hundredths() {
 
 #[test]
 fn join_loadout_this_mod_defines_restores_whole() {
-    let (descriptors, defense) = host_mod();
-    let gear = HostGear::new(&descriptors, &defense, &[]);
+    let (descriptors, defense, resources) = host_mod();
+    let gear = HostGear::new(&descriptors, &defense, &resources, &[]);
     let carried = full_carry();
     let wire = carried_to_wire(Some(&carried)).unwrap();
     let mut warnings = Vec::new();
@@ -160,8 +201,8 @@ fn join_loadout_this_mod_defines_restores_whole() {
 
 #[test]
 fn join_loadout_check_drops_and_clamps_what_the_host_mod_lacks() {
-    let (descriptors, defense) = host_mod();
-    let gear = HostGear::new(&descriptors, &defense, &[]);
+    let (descriptors, defense, resources) = host_mod();
+    let gear = HostGear::new(&descriptors, &defense, &resources, &[]);
     let wire = CarriedLoadoutWire {
         health_centi: Some(25_000),
         life_state: Some("downed".to_string()),
@@ -200,10 +241,11 @@ fn join_loadout_check_drops_and_clamps_what_the_host_mod_lacks() {
     expected.magazines[0] = Some(6);
     expected.magazines[4] = Some(0);
     expected.modes[0] = Some("choke".to_string());
-    expected.reserve.set_exact("shells", 30);
+    expected.reserve.set_exact("shells", 25);
     assert_eq!(checked, expected);
 
     let expected_warnings = [
+        "clamped resource `shells` from 30 to its maximum 25",
         "dropped ammo `rockets`",
         "dropped weapon `railgun` in slot 1",
         "dropped weapon `scout` in slot 2",
@@ -231,8 +273,8 @@ fn join_loadout_check_drops_and_clamps_what_the_host_mod_lacks() {
 
 #[test]
 fn join_loadout_past_capacity_drops_the_rest_and_selects_slot_zero() {
-    let (descriptors, defense) = host_mod();
-    let gear = HostGear::new(&descriptors, &defense, &[]);
+    let (descriptors, defense, resources) = host_mod();
+    let gear = HostGear::new(&descriptors, &defense, &resources, &[]);
     let capacity = postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY;
     let mut wieldables = vec![None; capacity + 1];
     wieldables[capacity] = Some("shotgun".to_string());

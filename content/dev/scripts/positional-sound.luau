@@ -7,6 +7,7 @@
 
 local UI = require("postretro/ui")
 local DamageTypes = require("./scripts/damage-types.luau")
+local Resources = require("./scripts/resources.luau")
 
 local M = {}
 
@@ -25,9 +26,8 @@ M.positionalSoundShotgunEntity = defineEntity({
       range = 64.0,
       primary = { trigger = "press", recoveryMs = 700.0, steps = { activation.shot() } },
       resolution = "hitscan",
-      resource = {
-        kind = "ammo",
-        type = "shells.buck",
+      ammo = {
+        resource = Resources.shellsBuck,
         magazine = 8,
         reserve = 32,
         reloadMs = 450,

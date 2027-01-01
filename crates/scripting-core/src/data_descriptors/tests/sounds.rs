@@ -285,12 +285,17 @@ fn fixture_ts_json(export_name: &str) -> serde_json::Value {
         std::process::id(),
     ));
     std::fs::create_dir_all(&directory).expect("create fixture directory");
-    // The fixture's weapon imports its damage type from beside it.
+    // The fixture's weapon imports its damage type and resource from beside it.
     std::fs::write(
         directory.join("damage-types.ts"),
         include_str!("../../../../../content/dev/scripts/damage-types.ts"),
     )
     .expect("write the dev damage types");
+    std::fs::write(
+        directory.join("resources.ts"),
+        include_str!("../../../../../content/dev/scripts/resources.ts"),
+    )
+    .expect("write the dev resources");
     let entry = directory.join("fixture.ts");
     std::fs::write(
         &entry,

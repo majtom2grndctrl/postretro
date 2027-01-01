@@ -35,7 +35,13 @@ pub(crate) mod defense_parameter_tests;
 pub mod defense_parameters;
 #[cfg(test)]
 mod dev_npc_lifecycle_tests;
+#[cfg(test)]
+mod dev_plasma_and_heat_parity_tests;
+#[cfg(test)]
+mod direct_ammo_weapon_tests;
 mod entity_expressions;
+#[cfg(test)]
+mod give_amount_expression_tests;
 #[cfg(test)]
 mod grant_layer_tests;
 #[cfg(test)]
@@ -44,6 +50,11 @@ mod layer_lifecycle_tests;
 mod layer_stress_tests;
 #[cfg(test)]
 mod npc_hit_tick_tests;
+#[cfg(test)]
+mod resource_limits_tests;
+pub mod resource_parameters;
+#[cfg(test)]
+mod resource_refill_tests;
 #[cfg(test)]
 mod script_impact_tick_tests;
 #[cfg(test)]
@@ -959,7 +970,7 @@ pub(crate) mod tests {
     use postretro_foundation::{
         AirParams, AmmoResource, CapsuleParams, FallParams, GroundParams, PlayerMovementComponent,
         PlayerMovementDescriptor, ReloadStyle, ResolutionMode, SlopeParams, SpeedParams,
-        WeaponDescriptor, WeaponResource,
+        WeaponDescriptor,
     };
     use postretro_net::wire::NetworkId;
     use postretro_scripting_core::reaction_dispatch::{
@@ -1109,7 +1120,8 @@ pub(crate) mod tests {
             glow: None,
             impact: None,
             muzzle_offset: None,
-            resource: None,
+            ammo: None,
+            heat: None,
             lower_ms: 0,
             raise_ms: 0,
             block_during_reload: None,
@@ -1157,14 +1169,15 @@ pub(crate) mod tests {
             glow: None,
             impact: None,
             muzzle_offset: None,
-            resource: Some(WeaponResource::Ammo(AmmoResource {
-                ammo_type: "bullets.light".to_string(),
-                magazine: capacity,
+            ammo: Some(AmmoResource {
+                resource: AmmoResource::resource_handle("bullets_light"),
+                magazine: Some(capacity),
                 cost_per_shot: 1,
                 reserve,
-                reload_ms,
-                reload_style: ReloadStyle::Magazine,
-            })),
+                reload_ms: Some(reload_ms),
+                reload_style: Some(ReloadStyle::Magazine),
+            }),
+            heat: None,
             lower_ms: 0,
             raise_ms: 0,
             block_during_reload: None,
@@ -1175,7 +1188,7 @@ pub(crate) mod tests {
         };
         let descriptor = descriptor.validate().unwrap();
         let mut ammo_reserve = AmmoReserve::new();
-        ammo_reserve.credit("bullets.light", reserve);
+        ammo_reserve.credit("bullets_light", reserve);
         (WeaponComponent::from_descriptor(&descriptor), ammo_reserve)
     }
 

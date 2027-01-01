@@ -114,6 +114,7 @@ impl LoadoutRecord {
                 .iter()
                 .map(|layer| (layer.name.clone(), layer.value))
                 .collect(),
+            warn_on_clamp: true,
         })
     }
 }

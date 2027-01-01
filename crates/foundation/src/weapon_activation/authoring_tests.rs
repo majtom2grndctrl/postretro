@@ -48,7 +48,7 @@ fn base() -> ShotScaleInputs {
         projectile_size: Some(1.5),
         knockback_speed: Some(3.0),
         splash_knockback_speed: None,
-        resource_cost: ShotResourceCost::Cell(5.0),
+        resource_cost: ShotResourceCost::Heat(5.0),
     }
 }
 #[test]
@@ -62,7 +62,7 @@ fn authored_damage_expression_changes_three_to_six_without_cost_or_visual_change
                 .apply(base())
                 .unwrap();
             assert!((values.damage - 10.0 * (1.0 + charge * (multiplier - 1.0))).abs() < 0.0001);
-            assert_eq!(values.resource_cost, ShotResourceCost::Cell(5.0));
+            assert_eq!(values.resource_cost, ShotResourceCost::Heat(5.0));
             assert_eq!(values.projectile_size, Some(1.5));
             assert_eq!(values.projectile_radius, Some(0.5));
         }

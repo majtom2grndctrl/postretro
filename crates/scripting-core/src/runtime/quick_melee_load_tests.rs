@@ -90,10 +90,27 @@ fn a_weapon_of_any_sort_names_its_own_quick_melee() {
 }
 
 #[test]
-fn a_quick_melee_that_is_no_melee_weapon_without_ammo_is_refused_by_owner_and_key() {
+fn a_quick_melee_allows_direct_ammo_and_refuses_magazine_or_non_melee_by_owner_and_key() {
     let knife = |fields| weapon_entity("knife", blade(fields));
-    let ammo = json!({
-        "resource": { "kind": "ammo", "type": "shells", "magazine": 2, "reserve": 4, "reloadMs": 100 },
+    let shells = json!({ "kind": "resource", "name": "shells" });
+    let direct_knife = knife(json!({
+        "ammo": { "resource": shells, "costPerShot": 2 },
+    }));
+    every_registration(
+        &[
+            direct_knife.clone(),
+            player(json!({ "quickMelee": direct_knife })),
+        ],
+        "direct ammo quickMelee accepted",
+        |context, outcome| {
+            let registered = outcome.unwrap_or_else(|error| panic!("{context}: {error}"));
+            let inventory = registered[1].inventory.as_ref().expect(context);
+            assert_eq!(inventory.quick_melee_weapon(), Some("knife"), "{context}");
+        },
+    );
+
+    let magazine_ammo = json!({
+        "ammo": { "resource": shells, "magazine": 2, "reserve": 4, "reloadMs": 100 },
     });
     let pistol = weapon("pistol", "hitscan", json!({}));
     let mesh_only = json!({ "canonicalName": "crate", "components": {} });
@@ -104,7 +121,11 @@ fn a_quick_melee_that_is_no_melee_weapon_without_ammo_is_refused_by_owner_and_ke
             names(&pistol),
             "must be a melee weapon",
         ),
-        (vec![knife(ammo.clone())], names(&knife(ammo)), "`ammo`"),
+        (
+            vec![knife(magazine_ammo.clone())],
+            names(&knife(magazine_ammo)),
+            "`components.weapon.ammo.magazine`",
+        ),
         (
             vec![],
             names(&knife(json!({}))),

@@ -5,7 +5,6 @@
 use postretro_entities::ScriptCtx;
 use postretro_entities::components::health::HealthComponent;
 use postretro_entities::components::weapon::WeaponComponent;
-use postretro_entities::components::weapon_resource::WeaponCell;
 use postretro_foundation::{ActivationInput, ActivationRelease, HealthDescriptor};
 use postretro_render_cpu::model_glow::WeaponGlowReading;
 use postretro_scripting_core::slot_table::SlotValue;
@@ -19,14 +18,14 @@ use super::*;
 const UNANSWERED: WeaponAnswer = WeaponAnswer {
     heat: None,
     charge: None,
-    cell: None,
+    ammo: None,
 };
 
-/// Answered, by a weapon that runs neither heat nor a cell.
+/// Answered, by a weapon that runs neither heat nor ammo.
 const NEITHER: WeaponAnswer = WeaponAnswer {
     heat: Some(None),
     charge: None,
-    cell: Some(None),
+    ammo: Some(None),
 };
 
 fn heat(fraction: f32, overheated: bool) -> WeaponAnswer {
@@ -39,9 +38,9 @@ fn heat(fraction: f32, overheated: bool) -> WeaponAnswer {
     }
 }
 
-fn cell(fraction: f32) -> WeaponAnswer {
+fn ammo(fraction: f32) -> WeaponAnswer {
     WeaponAnswer {
-        cell: Some(Some(fraction)),
+        ammo: Some(Some(fraction)),
         ..NEITHER
     }
 }
@@ -50,7 +49,7 @@ fn cell(fraction: f32) -> WeaponAnswer {
 fn a_simulating_machine_answers_for_every_holder() {
     let mut stage = Stage::new(vec![
         heat_weapon("blaster", None),
-        cell_weapon("bolter"),
+        ammo_weapon("bolter"),
         charge_weapon("lance"),
     ]);
     let (local, remote) = (stage.spawn_pawn(), stage.spawn_pawn());
@@ -59,8 +58,7 @@ fn a_simulating_machine_answers_for_every_holder() {
     stage.set_heat(hot, 25.0, false);
     let drained = stage.give(local, 1, "bolter");
     stage.edit::<WeaponComponent>(drained, |weapon| {
-        let WeaponCell { charge, .. } = weapon.cell.as_mut().unwrap();
-        *charge = 5.0;
+        weapon.magazine = 5;
     });
     let latched = stage.give(remote, 0, "blaster");
     stage.set_heat(latched, 50.0, true);
@@ -74,7 +72,7 @@ fn a_simulating_machine_answers_for_every_holder() {
     assert_eq!(states.answer(local, "blaster"), heat(0.25, false));
     assert_eq!(
         states.answer(local, "bolter"),
-        cell(0.25),
+        ammo(0.25),
         "carried, not in hand"
     );
     assert_eq!(states.answer(remote, "blaster"), heat(0.5, true));
@@ -91,9 +89,9 @@ fn a_simulating_machine_answers_for_every_holder() {
 
 #[test]
 fn a_client_answers_for_its_own_pawn_alone() {
-    let mut stage = Stage::new(vec![heat_weapon("blaster", None), cell_weapon("bolter")]);
+    let mut stage = Stage::new(vec![heat_weapon("blaster", None), ammo_weapon("bolter")]);
     let (own, other) = (stage.spawn_pawn(), stage.spawn_pawn());
-    // The client's own components never carry the host's heat or cell.
+    // The client's own components never carry the host's heat or magazine.
     stage.give(own, 0, "blaster");
     stage.give(own, 1, "bolter");
     stage.give(other, 0, "blaster");
@@ -101,15 +99,14 @@ fn a_client_answers_for_its_own_pawn_alone() {
         heat: sample(0, Some(40.0)),
         overheat_at: sample(0, Some(80.0)),
         overheated: sample(0, true),
-        cell: sample(1, Some(5.0)),
-        cell_capacity: sample(1, Some(20.0)),
+        magazine: sample(1, Some(5.0)),
         ..Default::default()
     };
     let states = WeaponStates::for_client(&stage.registry, host, None);
     let blaster = states.answer(own, "blaster");
     assert_eq!(blaster.heat, heat(0.5, true).heat);
-    assert_eq!(blaster.cell, None, "the cell samples name another slot");
-    assert_eq!(states.answer(own, "bolter").cell, cell(0.25).cell);
+    assert_eq!(blaster.ammo, None, "the ammo samples name another slot");
+    assert_eq!(states.answer(own, "bolter").ammo, ammo(0.25).ammo);
     assert_eq!(states.answer(other, "blaster"), UNANSWERED);
 
     // A sample still naming the slot switched away from answers nothing, the
@@ -140,7 +137,7 @@ fn a_client_answers_for_its_own_pawn_alone() {
 }
 
 #[test]
-fn an_unanswered_heat_or_cell_keeps_the_last_one_known() {
+fn an_unanswered_heat_or_ammo_keeps_the_last_one_known() {
     let mut stage = Stage::new(vec![]);
     let (holder, other) = (stage.spawn_pawn(), stage.spawn_pawn());
     let (blaster, bolter) = (NameId(0), NameId(1));
@@ -170,13 +167,13 @@ fn an_unanswered_heat_or_cell_keeps_the_last_one_known() {
         let kept = known.settle((holder, blaster), UNANSWERED);
         assert_eq!(kept, latched, "the latch with it, the charge not");
     }
-    // Each resource alone: a cell answered beside an unanswered heat.
+    // Each resource alone: ammo answered beside an unanswered heat.
     let drained = WeaponAnswer {
         heat: None,
-        ..cell(0.25)
+        ..ammo(0.25)
     };
     let both = known.settle((holder, blaster), drained);
-    assert_eq!((both.heat, both.cell), (latched.heat, Some(0.25)));
+    assert_eq!((both.heat, both.ammo), (latched.heat, Some(0.25)));
     assert_eq!(
         known.settle((holder, bolter), UNANSWERED),
         rest,
@@ -207,7 +204,7 @@ fn an_unanswered_heat_or_cell_keeps_the_last_one_known() {
 // row, which may drop the resource its glow follows.
 #[test]
 fn a_glow_that_follows_a_resource_its_weapon_lacks_shows_rest() {
-    let mut stage = Stage::unlimited(vec![heat_weapon("blaster", None), cell_weapon("bolter")]);
+    let mut stage = Stage::unlimited(vec![heat_weapon("blaster", None), ammo_weapon("bolter")]);
     let pawn = stage.spawn_pawn();
     let blaster = stage.give(pawn, 0, "blaster");
     let bolter = stage.give(pawn, 1, "bolter");
@@ -218,13 +215,13 @@ fn a_glow_that_follows_a_resource_its_weapon_lacks_shows_rest() {
     };
     stage.set_heat(blaster, 75.0, false);
     stage.edit::<WeaponComponent>(bolter, |weapon| {
-        weapon.cell.as_mut().unwrap().charge = 5.0;
+        weapon.magazine = 5;
     });
     assert_eq!(shown(&mut stage, 0), 0.75);
     assert_eq!(shown(&mut stage, 1), 0.25);
 
     stage.edit::<WeaponComponent>(blaster, |weapon| weapon.heat = None);
-    stage.edit::<WeaponComponent>(bolter, |weapon| weapon.cell = None);
+    stage.edit::<WeaponComponent>(bolter, |weapon| weapon.ammo = None);
     assert_eq!(shown(&mut stage, 0), 0.0, "cold");
     assert_eq!(shown(&mut stage, 1), 1.0, "full");
 }

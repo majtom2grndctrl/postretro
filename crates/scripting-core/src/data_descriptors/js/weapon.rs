@@ -14,6 +14,14 @@ pub(super) fn weapon_descriptor_from_js<'js>(
     let mut clips = None;
     let mut glows = WeaponGlows::default();
     if let Some(weapon) = raw.as_object() {
+        if has_own_string_key_js(weapon, "resource")? {
+            let raw_resource: JsValue = weapon.get("resource").map_err(js_err)?;
+            if !raw_resource.is_undefined() {
+                return Err(DescriptorError::InvalidShape {
+                    reason: "`components.weapon.resource` retired; use `components.weapon.ammo` or `components.weapon.heat`".to_string(),
+                });
+            }
+        }
         viewmodel_motion = weapon_motion_from_js(weapon)?;
         let has_viewmodel = has_viewmodel_js(weapon)?;
         clips = weapon_clips_from_js(weapon, has_viewmodel)?;

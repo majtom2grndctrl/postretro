@@ -13,7 +13,7 @@ use super::weapon_state::WeaponAnswer;
 #[derive(Clone, Copy, Debug, Default)]
 struct Known {
     heat: Option<WeaponHeatReading>,
-    cell: Option<f32>,
+    ammo: Option<f32>,
 }
 
 /// By holder and weapon name, as the lookup answers. Kept while the holder
@@ -22,9 +22,9 @@ struct Known {
 pub(super) struct KnownReadings(HashMap<(EntityId, NameId), Known>);
 
 impl KnownReadings {
-    /// What the glow reads: `answer`, with a heat or cell it leaves unanswered
-    /// taken from the last one known. Never known, it is absent, and the glow
-    /// shows rest. An unanswered charge is no held shot.
+    /// What the glow reads: `answer`, with a heat or ammo fraction it leaves
+    /// unanswered taken from the last one known. Never known, it is absent, and
+    /// the glow shows rest. An unanswered charge is no held shot.
     pub(super) fn settle(
         &mut self,
         weapon: (EntityId, NameId),
@@ -32,11 +32,11 @@ impl KnownReadings {
     ) -> WeaponGlowReading {
         let known = self.0.entry(weapon).or_default();
         known.heat = answer.heat.unwrap_or(known.heat);
-        known.cell = answer.cell.unwrap_or(known.cell);
+        known.ammo = answer.ammo.unwrap_or(known.ammo);
         WeaponGlowReading {
             heat: known.heat,
             charge: answer.charge,
-            cell: known.cell,
+            ammo: known.ammo,
         }
     }
 

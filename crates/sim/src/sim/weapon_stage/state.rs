@@ -126,13 +126,13 @@ pub(super) fn transition_wieldable_state(
                 .effective()
                 .ammo
                 .map(|ammo| (ammo.capacity, ammo.ammo_type.to_string()));
-            let transferred = if let Some((capacity, ammo_type)) = effective_ammo {
+            let transferred = if let Some((Some(capacity), ammo_type)) = effective_ammo {
                 let requested = capacity.saturating_sub(component.magazine).min(
                     reserve
                         .as_ref()
                         .map_or(0, |reserve| reserve.available(&ammo_type)),
                 );
-                let transferred = reserve.map_or(0, |reserve| reserve.take(&ammo_type, requested));
+                let transferred = reserve.map_or(0, |reserve| reserve.spend(&ammo_type, requested));
                 component.magazine = component.magazine.saturating_add(transferred);
                 transferred
             } else {
@@ -156,7 +156,7 @@ pub(super) fn transition_wieldable_state(
                 return StateTransition::Noop;
             }
 
-            let Some((capacity, ammo_type, reload_ms, reload_style)) =
+            let Some((Some(capacity), ammo_type, reload_ms, reload_style)) =
                 component.effective().ammo.map(|ammo| {
                     (
                         ammo.capacity,
@@ -175,7 +175,7 @@ pub(super) fn transition_wieldable_state(
             let Some(reserve) = reserve else {
                 return complete_reload(component, false, feedback_tick);
             };
-            let transferred = reserve.take(&ammo_type, 1);
+            let transferred = reserve.spend(&ammo_type, 1);
             if transferred == 0 {
                 return complete_reload(component, false, feedback_tick);
             }

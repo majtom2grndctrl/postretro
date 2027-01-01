@@ -34,6 +34,8 @@ mod life_state_eye;
 mod presentation_budget_measurement_tests;
 #[cfg(test)]
 mod press_camera_tests;
+#[cfg(test)]
+mod resource_count_write_gate_tests;
 mod respawn_placements;
 mod spawn_pose;
 #[cfg(test)]
@@ -7757,7 +7759,8 @@ mod tests {
             knockback: None,
             projectile: None,
             splash: None,
-            resource: None,
+            ammo: None,
+            heat: None,
             pellet_count: 1,
             spread_degrees: 0.0,
             bloom_per_shot_degrees: 0.0,
@@ -12429,12 +12432,12 @@ mod tests {
             Some(&SlotValue::Array(vec![0.0, 0.0])),
             "engine-owned screen.shake defaults to zero offset and is cloned",
         );
-        // The resource kind and the overheat latch default to `none` and
-        // false, so both are value-bearing; the heat and cell numbers are not.
+        // The weapon feed kind and the overheat latch default to `none` and
+        // false, so both are value-bearing; the heat and ammo-reserve numbers are not.
         assert_eq!(
-            snapshot.get("player.weaponResource"),
+            snapshot.get("player.weaponFeed"),
             Some(&SlotValue::Enum("none".to_string())),
-            "engine-owned player.weaponResource defaults to none and is cloned",
+            "engine-owned player.weaponFeed defaults to none and is cloned",
         );
         assert_eq!(
             snapshot.get("player.overheated"),
@@ -12469,7 +12472,7 @@ mod tests {
             "value-less slots are skipped",
         );
         assert!(
-            !snapshot.contains_key("player.cell"),
+            !snapshot.contains_key("player.ammoReserveMax"),
             "value-less weapon-resource numbers are skipped",
         );
         // The loading slots are value-bearing at their defaults (0 and "").

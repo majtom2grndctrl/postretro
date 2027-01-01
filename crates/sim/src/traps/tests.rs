@@ -11,8 +11,8 @@ use postretro_entities::components::projectile::ProjectileComponent;
 use postretro_entities::components::projectile_trap::{ProjectileTrapComponent, TrapRequest};
 use postretro_entities::{ComponentKind, EntityId, EntityRegistry, Transform};
 use postretro_foundation::{
-    ActivationTrigger, AmmoResource, CellResource, HeatResource, ResolutionMode, SplashDescriptor,
-    WeaponResource, activation_duration_ticks,
+    ActivationTrigger, AmmoResource, HeatResource, ResolutionMode, SplashDescriptor,
+    activation_duration_ticks,
 };
 use postretro_scripting_core::data_descriptors::EntityTypeDescriptor;
 use postretro_test_log_capture::LogCapture;
@@ -310,35 +310,37 @@ fn two_fires_on_one_tick_give_one_execution() {
 #[test]
 fn resource_weapons_never_run_dry_overheat_or_reload() {
     let mut ammo = bolt(20.0);
-    ammo.resource = Some(WeaponResource::Ammo(AmmoResource {
-        ammo_type: "cells".into(),
-        magazine: 2,
+    ammo.ammo = Some(AmmoResource {
+        resource: AmmoResource::resource_handle("cells"),
+        magazine: Some(2),
         cost_per_shot: 1,
         reserve: 0,
-        reload_ms: 500,
-        reload_style: postretro_foundation::ReloadStyle::Magazine,
-    }));
+        reload_ms: Some(500),
+        reload_style: Some(postretro_foundation::ReloadStyle::Magazine),
+    });
     let mut heat = bolt(20.0);
-    heat.resource = Some(WeaponResource::Heat(HeatResource {
-        heat_per_shot: 50.0,
+    heat.heat = Some(HeatResource {
+        per_shot: 50.0,
         overheat_at: 100.0,
         cool_per_second: 1.0,
         cool_delay_ms: 10_000.0,
         overheat_behavior: Default::default(),
-    }));
-    let mut cell = bolt(20.0);
-    cell.resource = Some(WeaponResource::Cell(CellResource {
-        capacity: 10.0,
-        cost_per_shot: 10.0,
-        regen_per_second: 0.001,
-        regen_delay_ms: 10_000.0,
-    }));
+    });
+    let mut direct = bolt(20.0);
+    direct.ammo = Some(AmmoResource {
+        resource: AmmoResource::resource_handle("plasma"),
+        magazine: None,
+        cost_per_shot: 10,
+        reserve: 0,
+        reload_ms: None,
+        reload_style: None,
+    });
     let mut rig = Rig::new(vec![
         entity("ammo", ammo),
         entity("heat", heat),
-        entity("cell", cell),
+        entity("direct", direct),
     ]);
-    let traps = ["ammo", "heat", "cell"].map(|name| rig.trap(name, 1000.0, 0.0));
+    let traps = ["ammo", "heat", "direct"].map(|name| rig.trap(name, 1000.0, 0.0));
     rig.install();
     let spacing = recovery_ticks(20.0);
     for _ in 0..10 {
@@ -358,7 +360,7 @@ fn resource_weapons_never_run_dry_overheat_or_reload() {
     }
     for trap in traps {
         let weapon = rig.trap_component(trap).runtime.unwrap().weapon;
-        assert!(weapon.ammo.is_none() && weapon.heat.is_none() && weapon.cell.is_none());
+        assert!(weapon.ammo.is_none() && weapon.heat.is_none());
     }
 }
 

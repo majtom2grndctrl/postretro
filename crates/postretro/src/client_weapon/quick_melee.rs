@@ -93,6 +93,7 @@ impl ClientWeaponFrame {
         alive: bool,
         fire_blocked: bool,
         projection: &ReplicatedWeaponProjection,
+        slots: Option<&postretro_entities::SlotTable>,
     ) -> PredictedQuickMelee {
         let tick = QuickMeleeTick {
             alive,
@@ -142,8 +143,15 @@ impl ClientWeaponFrame {
             .activation_cursor()
             .map(|cursor| cursor.token);
         let cooldown_before = component.cooldown_remaining_ms;
-        let mut advance =
-            advance_quick_melee(component, permission, &mut command, tick, step.dt_ms, true);
+        let mut advance = advance_quick_melee(
+            component,
+            None,
+            permission,
+            &mut command,
+            tick,
+            step.dt_ms,
+            true,
+        );
         // A cut by a gate or a switch leaves no terminal in the advance.
         if let Some(token) = was_live
             && component
@@ -171,7 +179,7 @@ impl ClientWeaponFrame {
         else {
             return PredictedQuickMelee::default();
         };
-        let projection = projection.of_quick_melee(component);
+        let projection = projection.of_quick_melee_with_slots(component, slots);
         self.settle_advance(
             component,
             PredictedWeapon {

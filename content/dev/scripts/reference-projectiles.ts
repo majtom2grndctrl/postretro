@@ -1,5 +1,6 @@
 import { activation, defineEntity, defineWeaponPlacement, glow } from "postretro";
 import { explosive, plasma } from "./damage-types";
+import { plasma as plasmaCharge, rockets } from "./resources";
 import { rocketBlast, rocketSmoke } from "./rocket-effects";
 
 const PLASMA_RIFLE_MODEL = "models/cyberpunk_weapons/rpg/model.gltf";
@@ -71,15 +72,12 @@ export const referencePlasmaBoltEntity = defineEntity({
         full: { strength: 1.33 },
       }),
       muzzleOffset: [0.0, 0.372, -0.984],
-      // The reference cell weapon: twenty bolts from a full cell, then a dry
-      // fire. Charge refills after a brief pause in fire, and keeps refilling
-      // while the rifle is holstered. There is no reserve and no reload.
-      resource: {
-        kind: "cell",
-        capacity: 100,
+      // The reference direct-ammo weapon: twenty bolts from a full plasma
+      // supply, then a dry fire. Plasma refills on the carrier after a brief
+      // pause in fire, and keeps refilling while the rifle is holstered.
+      ammo: {
+        resource: plasmaCharge,
         costPerShot: 5,
-        regenPerSecond: 25,
-        regenDelayMs: 600,
       },
       projectile: {
         speed: 40.0,
@@ -128,9 +126,8 @@ export const referenceRocketEntity = defineEntity({
       placement: rocketLauncherPlacement,
       muzzleOffset: [0.0, -0.05, -0.834],
       clips: { body: { reload: { state: "rifle_reload" } } },
-      resource: {
-        kind: "ammo",
-        type: "rockets",
+      ammo: {
+        resource: rockets,
         magazine: 4,
         reserve: 400,
         reloadMs: 2500,

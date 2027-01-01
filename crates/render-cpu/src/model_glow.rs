@@ -41,14 +41,14 @@ pub struct WeaponHeatReading {
 }
 
 /// What is known of the state a weapon's glow follows. An absent value shows
-/// the glow at rest: cold, idle or a full cell.
+/// the glow at rest: cold, idle or full ammo.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WeaponGlowReading {
     pub heat: Option<WeaponHeatReading>,
     /// The held shot's charge fraction.
     pub charge: Option<f32>,
-    /// Cell charge ÷ capacity.
-    pub cell: Option<f32>,
+    /// Magazine ÷ capacity, or carrier resource count ÷ limit when magazineless.
+    pub ammo: Option<f32>,
 }
 
 /// The level `glow` asks for at `clock`, before the limiter.
@@ -103,8 +103,8 @@ fn evaluate_uncharged(
             let fraction = fraction_or(weapon.heat.map(|heat| heat.fraction), 0.0);
             blend(*cold, *hot, visual_heat.easing.ease(fraction))
         }
-        UnchargedGlow::ByCell { empty, full } => {
-            blend(*empty, *full, fraction_or(weapon.cell, 1.0))
+        UnchargedGlow::ByAmmo { empty, full } => {
+            blend(*empty, *full, fraction_or(weapon.ammo, 1.0))
         }
     }
 }

@@ -245,6 +245,14 @@ impl ScriptRuntime {
                     };
                 }
             };
+            let next_defense_for_validation = match &result.status {
+                StagedManifestBuildStatus::Built(manifest) => manifest.defense.clone(),
+                _ => Default::default(),
+            };
+            let next_resources_for_validation = match &result.status {
+                StagedManifestBuildStatus::Built(manifest) => manifest.resources.clone(),
+                _ => Default::default(),
+            };
             // Pair expressions read per-owner store values, which only meet the
             // descriptors here: bind them against the incoming schemas before
             // any registry or store change.
@@ -256,6 +264,17 @@ impl ScriptRuntime {
             .and_then(|()| {
                 crate::ir_layer_validation::validate_entity_scoped_expressions(
                     &next_descriptors,
+                    &next_store_declarations,
+                    &ctx.slot_table.borrow(),
+                )
+            })
+            .and_then(|()| {
+                crate::ir_layer_validation::validate_resource_and_give_expressions(
+                    &next_resources_for_validation,
+                    &next_defense_for_validation,
+                    &next_descriptors,
+                    next_default_npc_life_states.as_ref(),
+                    &next_global_player_events,
                     &next_store_declarations,
                     &ctx.slot_table.borrow(),
                 )
@@ -427,6 +446,7 @@ impl ScriptRuntime {
             // registry (read) and the slot table (separate `RefCell`, write).
             follow_pawn_health_range_after_refresh(
                 &refresh_plan,
+                &next_descriptors,
                 &ctx.registry.borrow(),
                 &mut ctx.slot_table.borrow_mut(),
             );

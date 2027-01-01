@@ -14,7 +14,7 @@ use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::{AmmoReserve, EntityId};
-use postretro_foundation::{Seat, WeaponResource};
+use postretro_foundation::Seat;
 use postretro_net::wire::{
     CarriedLoadoutWire, ConnectClaim, DISPLAY_NAME_MAX_BYTES, PlayerClaimId, ServerControlMessage,
 };
@@ -54,14 +54,13 @@ fn dev_gear(relay: &Relay) -> DevGear {
     let ctx = script_ctx(&relay.app);
     let data = ctx.data_registry.borrow();
     let mut ammo_weapons = data.entities.iter().filter_map(|descriptor| {
-        match descriptor.weapon.as_ref()?.resource.as_ref()? {
-            WeaponResource::Ammo(ammo) if ammo.magazine > 0 => Some((
-                descriptor.canonical_name.clone()?,
-                ammo.ammo_type.clone(),
-                ammo.magazine,
-            )),
-            _ => None,
-        }
+        let ammo = descriptor.weapon.as_ref()?.ammo.as_ref()?;
+        let magazine = ammo.magazine.filter(|&mag| mag > 0)?;
+        Some((
+            descriptor.canonical_name.clone()?,
+            ammo.ammo_type().to_string(),
+            magazine,
+        ))
     });
     let weapons = [
         ammo_weapons.next().expect("fixture: a dev weapon on ammo"),

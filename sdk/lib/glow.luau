@@ -43,8 +43,8 @@ export type GlowBuilders = {
   byHeat: (options: HeatGlow) -> UnchargedGlow,
   --- Follow the held charge from `idle`, a level or any other weapon glow, to `full`. Legal only on `weapon.glow`, and only when a lane of the weapon or of one of its modes has `charge`.
   byCharge: (options: ChargeGlow) -> WeaponGlow,
-  --- Follow the weapon's cell from `empty` to `full`. Legal only on `weapon.glow`, and only with a `cell` resource.
-  byCell: (options: CellGlow) -> UnchargedGlow,
+  --- Follow the weapon's magazine, or its carried resource count when magazineless, from `empty` to `full`. Legal only on `weapon.glow`, and only with an `ammo` block.
+  byAmmo: (options: AmmoGlow) -> UnchargedGlow,
 }
 
 -- The builder writes these fields, so an authored one is refused rather than
@@ -106,7 +106,7 @@ return table.freeze({
   byCharge = function(options: ChargeGlow): WeaponGlow
     return build("byCharge", options)
   end,
-  byCell = function(options: CellGlow): UnchargedGlow
-    return build("byCell", options)
+  byAmmo = function(options: AmmoGlow): UnchargedGlow
+    return build("byAmmo", options)
   end,
 }) :: GlowBuilders

@@ -64,7 +64,13 @@ fn switch_scene(
         let weapon = descriptor.weapon.as_mut().unwrap();
         weapon.lower_ms = lower;
         weapon.raise_ms = raise;
-        weapon.resource = Some(serde_json::from_value(serde_json::json!({"kind":"cell","capacity":100,"costPerShot":10,"regenPerSecond":60,"regenDelayMs":0})).unwrap());
+        weapon.heat = Some(postretro_foundation::HeatResource {
+            per_shot: 10.0,
+            overheat_at: 100.0,
+            cool_per_second: 60.0,
+            cool_delay_ms: 0.0,
+            overheat_behavior: Default::default(),
+        });
     }
     let carried: Vec<String> = weapons
         .iter()
@@ -135,14 +141,14 @@ fn phase(scene: &Scene, enemy: EntityId) -> Option<NpcEquipmentSwitchPhase> {
         .switch()
         .map(|switch| switch.phase)
 }
-fn seed_resources(scene: &mut Scene, enemy: EntityId, charge: f32, recovery: f32) {
+fn seed_resources(scene: &mut Scene, enemy: EntityId, heat: f32, recovery: f32) {
     for name in [FIRST, NEXT] {
         let weapon = scene
             .runtime
             .weapons
             .weapon_mut(enemy, name)
             .expect("carried weapon installed even without any attack naming it");
-        weapon.cell.as_mut().unwrap().charge = charge;
+        weapon.heat.as_mut().unwrap().heat = heat;
         weapon.cooldown_remaining_ms = recovery;
     }
 }
@@ -152,9 +158,9 @@ fn charge(scene: &Scene, enemy: EntityId, name: &str) -> f32 {
         .weapons
         .weapon(enemy, name)
         .unwrap()
-        .cell
+        .heat
         .unwrap()
-        .charge
+        .heat
 }
 fn recovery(scene: &Scene, enemy: EntityId, name: &str) -> f32 {
     scene
@@ -644,7 +650,7 @@ fn npc_equipment_runtime_builtin_fires_while_other_hand_is_lowering() {
         scene.runtime.weapons.weapon(enemy, FIRST).unwrap().state,
         WieldableState::Lowering
     );
-    assert_eq!(charge(&scene, enemy, BUILTIN), 90.0);
+    assert_eq!(charge(&scene, enemy, BUILTIN), 10.0);
 }
 
 #[test]
@@ -652,7 +658,7 @@ fn npc_equipment_runtime_skipped_tier_advances_switch_and_passive_without_recove
     let graph = switch_graph(None, false);
     let (mut scene, enemy) = switch_scene(&graph, &[], 50, 50, false);
     scene.tick();
-    seed_resources(&mut scene, enemy, 5.0, 1000.0);
+    seed_resources(&mut scene, enemy, 95.0, 1000.0);
     assert!(scene.reg.begin_npc_equipment_switch(enemy, NEXT, None));
     for _ in 0..3 {
         tick_run(&mut scene, AiRun::Skip);
@@ -669,8 +675,8 @@ fn npc_equipment_runtime_skipped_tier_advances_switch_and_passive_without_recove
         tick_run(&mut scene, AiRun::Skip);
     }
     assert_eq!(phase(&scene, enemy), None);
-    assert!((charge(&scene, enemy, FIRST) - 11.0).abs() < 0.01);
-    assert!((charge(&scene, enemy, NEXT) - 11.0).abs() < 0.01);
+    assert!((charge(&scene, enemy, FIRST) - 89.0).abs() < 0.01);
+    assert!((charge(&scene, enemy, NEXT) - 89.0).abs() < 0.01);
     assert!((recovery(&scene, enemy, NEXT) - 950.0).abs() < 0.01);
     let before = recovery(&scene, enemy, NEXT);
     tick_run(&mut scene, AiRun::RunDormant { decide: true });
@@ -692,7 +698,7 @@ fn npc_equipment_runtime_held_down_and_delayed_down_keep_resources_raise_resets_
         .reg
         .bind_npc_life_states(enemy, Some(&life_states()), None);
     scene.tick();
-    seed_resources(&mut scene, enemy, 5.0, 1000.0);
+    seed_resources(&mut scene, enemy, 95.0, 1000.0);
     let mut health = scene
         .reg
         .get_component::<HealthComponent>(enemy)
@@ -725,15 +731,15 @@ fn npc_equipment_runtime_held_down_and_delayed_down_keep_resources_raise_resets_
             "tick {tick} after the swap: the raise completes while down and held"
         );
     }
-    assert!(charge(&scene, enemy, FIRST) > 5.0 && charge(&scene, enemy, FIRST) < 100.0);
-    assert!(charge(&scene, enemy, NEXT) > 5.0 && charge(&scene, enemy, NEXT) < 100.0);
+    assert!(charge(&scene, enemy, FIRST) > 0.0 && charge(&scene, enemy, FIRST) < 95.0);
+    assert!(charge(&scene, enemy, NEXT) > 0.0 && charge(&scene, enemy, NEXT) < 95.0);
     assert!(recovery(&scene, enemy, NEXT) < 1000.0 && recovery(&scene, enemy, NEXT) > 0.0);
     drop_from(&mut scene, enemy, holder);
     resolve_dropped(&mut scene, enemy);
     assert!(scene.reg.enter_npc_life_state(enemy, "living"));
     scene.tick();
     assert!(
-        charge(&scene, enemy, NEXT) < 100.0,
+        charge(&scene, enemy, NEXT) > 0.0,
         "revival from down does not refresh weapons"
     );
     let old_epoch = scene.reg.npc_equipment(enemy).unwrap().life_revision();
@@ -758,7 +764,7 @@ fn npc_equipment_runtime_held_down_and_delayed_down_keep_resources_raise_resets_
     for name in [FIRST, NEXT] {
         assert_eq!(
             charge(&scene, enemy, name),
-            100.0,
+            0.0,
             "settle and raise between AI calls refreshes resources"
         );
         assert_eq!(recovery(&scene, enemy, name), 0.0);
@@ -778,7 +784,7 @@ fn npc_equipment_runtime_unsettled_corpse_exit_before_sweep_keeps_switch_and_wea
             .reg
             .bind_npc_life_states(enemy, Some(&life_states()), None);
         scene.tick();
-        seed_resources(&mut scene, enemy, 5.0, 1000.0);
+        seed_resources(&mut scene, enemy, 95.0, 1000.0);
         assert!(scene.reg.begin_npc_equipment_switch(enemy, NEXT, None));
         scene.tick();
         assert_eq!(
@@ -802,8 +808,8 @@ fn npc_equipment_runtime_unsettled_corpse_exit_before_sweep_keeps_switch_and_wea
         );
         for name in [FIRST, NEXT] {
             assert!(
-                (5.0..100.0).contains(&charge(&scene, enemy, name)),
-                "exit={exit}: {name} keeps its seeded charge, not a fresh 100"
+                (0.0..95.0).contains(&charge(&scene, enemy, name)),
+                "exit={exit}: {name} keeps its seeded heat, not a fresh 0"
             );
             assert!(
                 recovery(&scene, enemy, name) > 0.0,

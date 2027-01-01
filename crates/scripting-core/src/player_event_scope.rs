@@ -96,6 +96,7 @@ pub fn reaction_uses_event_player(descriptor: &ReactionDescriptor) -> bool {
 pub fn is_per_player_slot(name: &str, slot_table: &SlotTable) -> bool {
     PlayerSlot::from_name(name).is_some()
         || crate::player_slots::defense_slot(name).is_some()
+        || crate::player_slots::resource_slot(name).is_some()
         || slot_table
             .get(name)
             .is_some_and(|record| record.schema.per_owner)

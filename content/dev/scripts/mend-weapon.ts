@@ -17,6 +17,7 @@ import {
   defineImpactEvent,
   defineMod,
   defineReaction,
+  defineResource,
   defineWeaponPlacement,
   when,
 } from "postretro";
@@ -32,6 +33,7 @@ import {
 export const drones = defineFaction("drones");
 export const raiders = defineFaction("raiders");
 export const mend = defineDamageType({ health: 1 });
+export const mendCells = defineResource();
 
 export const mending = defineImpactEvent("mending", {}, (impact) => [
   // A protected ally hit by a mend weapon heals by the hit's amount.
@@ -66,9 +68,8 @@ export const mendPistolEntity = defineEntity({
       viewmodel: "models/cyberpunk_weapons/pistol/model.gltf",
       placement: mendPistolPlacement,
       muzzleOffset: [0.0, 0.225, -0.574],
-      resource: {
-        kind: "ammo",
-        type: "cells.mend",
+      ammo: {
+        resource: mendCells,
         magazine: 12,
         reserve: 48,
         reloadMs: 500,
@@ -91,6 +92,7 @@ export default defineMod({
   id: "example.allegiance",
   version: "1",
   factions: [drones, raiders],
+  resources: [mendCells],
   damageTypes: [mend],
   events: [mending],
   reactions: [betrayal],

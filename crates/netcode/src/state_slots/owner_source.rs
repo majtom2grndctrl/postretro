@@ -45,6 +45,14 @@ pub(super) fn owner_private_source_value(
             None => Some(WireSlotValue::Unset),
         };
     }
+    if let Some(value) =
+        postretro_scripting_core::player_slots::resource_slot_value(registry, name, pawn)
+    {
+        return match value {
+            Some(value) => slot_value_to_wire(&value),
+            None => Some(WireSlotValue::Unset),
+        };
+    }
     if let Some(value) = pawn_component_slot_for_pawn(registry, name, pawn) {
         // A pawn with no source sends nothing rather than falling through to
         // the global scalar, which is the host's own value.
@@ -116,6 +124,7 @@ pub(super) struct WeaponSlotProjection {
     pub(super) wieldable_slot: Option<usize>,
     pub(super) magazine: Option<f32>,
     pub(super) reserve: Option<f32>,
+    pub(super) reserve_max: Option<f32>,
     pub(super) reload_progress: f32,
     pub(super) reload_active: bool,
     pub(super) resource: ResourceSlotProjection,
@@ -146,6 +155,10 @@ impl WeaponSlotProjection {
         };
         let magazine = number(PlayerSlot::Ammo);
         let reserve = number(PlayerSlot::AmmoReserve);
+        let reserve_max = number(PlayerSlot::AmmoReserveMax).or_else(|| {
+            let ammo = component?.ammo.as_ref()?;
+            Some(registry.resources().resolved_literal_max(&ammo.ammo_type) as f32)
+        });
         let reload_progress = number(PlayerSlot::ReloadProgress).unwrap_or(0.0);
         let reload_active = matches!(
             read(PlayerSlot::ReloadActive),
@@ -157,6 +170,7 @@ impl WeaponSlotProjection {
             wieldable_slot,
             magazine,
             reserve,
+            reserve_max,
             reload_progress,
             reload_active,
             resource: ResourceSlotProjection::of(wieldable_slot, component),
@@ -167,6 +181,7 @@ impl WeaponSlotProjection {
         let value = match name {
             MAGAZINE_SLOT => self.magazine.map(SlotValue::Number),
             RESERVE_SLOT => self.reserve.map(SlotValue::Number),
+            RESERVE_MAX_SLOT => self.reserve_max.map(SlotValue::Number),
             RELOAD_PROGRESS_SLOT => Some(SlotValue::Number(self.reload_progress)),
             RELOAD_ACTIVE_SLOT => Some(SlotValue::Boolean(self.reload_active)),
             _ => return None,
@@ -193,11 +208,13 @@ impl WeaponSlotProjection {
         }
         let value = self.slot_value(name)?;
         let sample = match name {
-            MAGAZINE_SLOT | RESERVE_SLOT => self.wieldable_slot.and_then(|slot| match value {
-                Some(value) => wieldable_slot_sample(slot, &value),
-                None if self.weapon.is_some() => Some(absent_wieldable_slot_sample(slot)),
-                None => None,
-            }),
+            MAGAZINE_SLOT | RESERVE_SLOT | RESERVE_MAX_SLOT => {
+                self.wieldable_slot.and_then(|slot| match value {
+                    Some(value) => wieldable_slot_sample(slot, &value),
+                    None if self.weapon.is_some() => Some(absent_wieldable_slot_sample(slot)),
+                    None => None,
+                })
+            }
             _ => value
                 .and_then(|value| wieldable_slot_sample(self.wieldable_slot.unwrap_or(0), &value)),
         };

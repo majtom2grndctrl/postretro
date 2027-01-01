@@ -11086,7 +11086,8 @@ fn projectile_weapon_descriptor(
             glow: None,
             impact: None,
             muzzle_offset: None,
-            resource: None,
+            ammo: None,
+            heat: None,
             lower_ms: 0,
             raise_ms: 0,
             block_during_reload: None,
@@ -11457,11 +11458,8 @@ fn projectile_weapon_attack_uses_resolved_range_and_damages_on_later_projectile_
 fn registry_exhaustion_rejects_projectile_attack_without_fire_side_effects() {
     let graph = standing_projectile_attack_graph("enemy.rifle");
     let mut descriptor = projectile_weapon_descriptor("enemy.rifle", 2.0, 13.0, 300.0);
-    descriptor.weapon.as_mut().unwrap().resource = Some(
-        serde_json::from_value(serde_json::json!({
-            "kind": "ammo", "type": "bullets", "magazine": 3, "reserve": 0
-        }))
-        .unwrap(),
+    descriptor.weapon.as_mut().unwrap().ammo = Some(
+        postretro_foundation::AmmoResource::with_magazine("bullets", 3, 0),
     );
     let descriptors = [descriptor];
     let mut registry = EntityRegistry::new();
@@ -11768,12 +11766,9 @@ fn persistent_enemy_weapon_commits_waits_and_spends_each_accepted_shot() {
             {"kind":"shot"}, {"kind":"wait", "durationMs":20}, {"kind":"shot"}]
     }))
     .unwrap();
-    weapon.resource = Some(
-        serde_json::from_value(serde_json::json!({
-            "kind": "ammo", "type": "bullets", "magazine": 2, "reserve": 0
-        }))
-        .unwrap(),
-    );
+    weapon.ammo = Some(postretro_foundation::AmmoResource::with_magazine(
+        "bullets", 2, 0,
+    ));
     let descriptors = [descriptor];
     let mut registry = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
@@ -11833,15 +11828,20 @@ fn persistent_enemy_weapon_shared_attack_aliases_release_at_full_and_regenerate_
         "steps": [{"kind":"shot", "scale":{"damage":3}}]
     }))
     .unwrap();
-    weapon.resource = Some(
-        serde_json::from_value(serde_json::json!({
-            "kind":"cell", "capacity":10, "costPerShot":2,
-            "regenPerSecond":60, "regenDelayMs":0
-        }))
-        .unwrap(),
-    );
+    weapon.ammo = Some(postretro_foundation::AmmoResource::direct("plasma", 2));
     let descriptors = [descriptor];
     let mut registry = EntityRegistry::new();
+    let vocab = std::sync::Arc::new(postretro_foundation::resources::ResourceVocabulary {
+        resources: vec![postretro_foundation::resources::ResourceDeclaration {
+            name: "plasma".to_string(),
+            max: postretro_foundation::NumberOrIr::Literal(10.0),
+            refill: Some(postretro_foundation::resources::ResourceRefillDeclaration {
+                per_second: postretro_foundation::NumberOrIr::Literal(60.0),
+                delay_ms: postretro_foundation::NumberOrIr::Literal(0.0),
+            }),
+        }],
+    });
+    registry.set_resource_vocabulary(vocab.clone());
     let mut runtime = AiRuntime::deciding_every_tick();
     spawn_player(&mut registry, Vec3::X);
     let enemy = spawn_enemy(
@@ -11852,20 +11852,36 @@ fn persistent_enemy_weapon_shared_attack_aliases_release_at_full_and_regenerate_
     );
     let first = tick_persistent_enemy_weapon(&mut registry, &mut runtime, &descriptors, 1);
     assert!(first.projectile_spawns.is_empty());
-    runtime
-        .weapons
-        .weapon_mut(enemy, "enemy.rifle")
-        .unwrap()
-        .cell
-        .as_mut()
-        .unwrap()
-        .charge = 0.0;
+    {
+        let mut reserve = registry
+            .get_component::<postretro_entities::AmmoReserve>(enemy)
+            .unwrap()
+            .clone();
+        reserve.spend("plasma", 10);
+        registry.set_component(enemy, reserve).unwrap();
+    }
     for _ in 0..2 {
+        {
+            let mut reserve = registry
+                .get_component::<postretro_entities::AmmoReserve>(enemy)
+                .unwrap()
+                .clone();
+            reserve.advance_refill((1.0_f32 / 60.0) * 1000.0);
+            registry.set_component(enemy, reserve).unwrap();
+        }
         assert!(
             tick_persistent_enemy_weapon(&mut registry, &mut runtime, &descriptors, 1)
                 .projectile_spawns
                 .is_empty()
         );
+    }
+    {
+        let mut reserve = registry
+            .get_component::<postretro_entities::AmmoReserve>(enemy)
+            .unwrap()
+            .clone();
+        reserve.advance_refill((1.0_f32 / 60.0) * 1000.0);
+        registry.set_component(enemy, reserve).unwrap();
     }
     let fired = tick_persistent_enemy_weapon(&mut registry, &mut runtime, &descriptors, 1);
     let [spawn] = fired.projectile_spawns.as_slice() else {
@@ -11876,8 +11892,11 @@ fn persistent_enemy_weapon_shared_attack_aliases_release_at_full_and_regenerate_
         .unwrap();
     assert!((projectile.damage - 30.0).abs() <= EPS);
     assert!(projectile.source_action.as_ref().unwrap().charge.is_some());
+    let reserve = registry
+        .get_component::<postretro_entities::AmmoReserve>(enemy)
+        .unwrap();
+    assert_eq!(reserve.available("plasma"), 1);
     let weapon = runtime.weapons.weapon(enemy, "enemy.rifle").unwrap();
-    assert!((weapon.cell.unwrap().charge - 1.0).abs() <= EPS);
     assert_eq!(weapon.shells_fired, 1);
     assert!(weapon.state.activation_cursor().is_none());
     assert_eq!(
@@ -11899,12 +11918,9 @@ fn persistent_enemy_weapon_replacement_cancels_waits_and_death_releases_storage(
         "steps":[{"kind":"shot"}, {"kind":"wait", "durationMs":80}, {"kind":"shot"}]
     }))
     .unwrap();
-    weapon.resource = Some(
-        serde_json::from_value(serde_json::json!({
-            "kind":"ammo", "type":"bullets", "magazine":5, "reserve":0
-        }))
-        .unwrap(),
-    );
+    weapon.ammo = Some(postretro_foundation::AmmoResource::with_magazine(
+        "bullets", 5, 0,
+    ));
     let mut descriptors = [descriptor];
     let mut registry = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
@@ -11974,12 +11990,9 @@ fn persistent_enemy_weapon_suspension_cancels_without_refund_or_reinstall() {
         "steps":[{"kind":"shot"}, {"kind":"wait", "durationMs":80}, {"kind":"shot"}]
     }))
     .unwrap();
-    weapon.resource = Some(
-        serde_json::from_value(serde_json::json!({
-            "kind":"ammo", "type":"bullets", "magazine":5, "reserve":0
-        }))
-        .unwrap(),
-    );
+    weapon.ammo = Some(postretro_foundation::AmmoResource::with_magazine(
+        "bullets", 5, 0,
+    ));
     let descriptors = [descriptor];
     let mut registry = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();

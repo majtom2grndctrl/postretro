@@ -3,10 +3,13 @@
 
 use serde::{Deserialize, Serialize};
 
-use postretro_entities::components::grant::{GrantOutcome, grant_ammo, grant_health, grant_layer};
+use postretro_entities::components::grant::{
+    GrantOutcome, grant_health, grant_layer, grant_resource, take_resource,
+};
 use postretro_entities::{EntityId, EntityRegistry};
 use postretro_foundation::AuthoredHandle;
 use postretro_foundation::defense::{DefenseVocabulary, HandleRef};
+use postretro_foundation::resources::ResourceVocabulary;
 use postretro_scripting_core::reaction_registry::{ReactionError, ReactionPrimitiveRegistry};
 
 /// Register additive resource reaction primitives.
@@ -23,13 +26,23 @@ pub(crate) fn register_grant_reactions(registry: &mut ReactionPrimitiveRegistry)
         })?;
         dispatch_health(registry, targets, &parsed)
     });
-    registry.register("grantAmmo", |registry, targets, args| {
-        let parsed: GrantAmmoArgs = serde_json::from_value(args.clone()).map_err(|error| {
-            ReactionError::InvalidArgument {
-                reason: format!("grantAmmo: failed to deserialize args: {error}"),
-            }
-        })?;
-        dispatch_ammo(registry, targets, &parsed)
+    registry.register("grantResource", |registry, targets, args| {
+        let parsed: ResourceReactionArgs =
+            serde_json::from_value(args.clone()).map_err(|error| {
+                ReactionError::InvalidArgument {
+                    reason: format!("grantResource: failed to deserialize args: {error}"),
+                }
+            })?;
+        dispatch_resource(registry, targets, &parsed, false)
+    });
+    registry.register("takeResource", |registry, targets, args| {
+        let parsed: ResourceReactionArgs =
+            serde_json::from_value(args.clone()).map_err(|error| {
+                ReactionError::InvalidArgument {
+                    reason: format!("takeResource: failed to deserialize args: {error}"),
+                }
+            })?;
+        dispatch_resource(registry, targets, &parsed, true)
     });
     registry.register("grantLayer", |registry, targets, args| {
         let parsed: GrantLayerArgs = serde_json::from_value(args.clone()).map_err(|error| {
@@ -47,10 +60,36 @@ pub(crate) struct GrantHealthArgs {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub(crate) struct GrantAmmoArgs {
-    #[serde(rename = "type")]
-    pub(crate) ammo_type: String,
-    pub(crate) amount: f32,
+#[serde(deny_unknown_fields)]
+pub struct ResourceReactionArgs {
+    pub resource: AuthoredHandle,
+    pub amount: f32,
+}
+
+/// Check `grantResource` / `takeResource` args against the committed
+/// `ResourceVocabulary`. Other primitives pass.
+pub fn validate_resource_reference_args(
+    primitive: &str,
+    args: &serde_json::Value,
+    vocabulary: &ResourceVocabulary,
+) -> Result<(), String> {
+    if !matches!(primitive, "grantResource" | "takeResource") {
+        return Ok(());
+    }
+    let parsed: ResourceReactionArgs = serde_json::from_value(args.clone())
+        .map_err(|error| format!("{primitive} args: {error}"))?;
+    if !parsed.amount.is_finite() {
+        return Err(format!("{primitive} `amount` must be a finite number"));
+    }
+    let field = format!("{primitive}.resource");
+    let handle = parsed.resource.handle(&field)?;
+    let name = handle.expect_resource()?;
+    if vocabulary.index_of(name).is_none() {
+        return Err(format!(
+            "{primitive} `{name}` is not a registered resource (`{field}`)"
+        ));
+    }
+    Ok(())
 }
 
 /// `grantLayer` args: a defense-layer handle and an optional amount. No
@@ -137,22 +176,39 @@ pub(crate) fn dispatch_health(
     Ok(())
 }
 
-/// Apply an ammo grant to every resolved reaction target.
-///
-/// Pool-key validation happens while descriptors load; this path deliberately
-/// forwards the validated key to the shared resource chokepoint unchanged.
-pub(crate) fn dispatch_ammo(
+/// Apply a resource grant or take to every resolved reaction target.
+pub(crate) fn dispatch_resource(
     registry: &mut EntityRegistry,
     targets: &[EntityId],
-    args: &GrantAmmoArgs,
+    args: &ResourceReactionArgs,
+    take: bool,
 ) -> Result<(), ReactionError> {
+    let verb = if take {
+        "takeResource"
+    } else {
+        "grantResource"
+    };
+    let field = format!("{verb}.resource");
+    let handle: HandleRef = args
+        .resource
+        .handle(&field)
+        .map_err(|reason| ReactionError::InvalidArgument { reason })?;
+    let resource = handle
+        .expect_resource()
+        .map_err(|reason| ReactionError::InvalidArgument { reason })?
+        .to_string();
     if targets.is_empty() {
-        log::debug!("[Scripting] grantAmmo: empty target set, no-op");
+        log::debug!("[Scripting] {verb}: empty target set, no-op");
         return Ok(());
     }
 
     for &target in targets {
-        match grant_ammo(registry, target, &args.ammo_type, args.amount) {
+        let outcome = if take {
+            take_resource(registry, target, &resource, args.amount)
+        } else {
+            grant_resource(registry, target, &resource, args.amount)
+        };
+        match outcome {
             GrantOutcome::Applied
             | GrantOutcome::Unchanged
             | GrantOutcome::SkippedNoComponent
@@ -165,10 +221,13 @@ pub(crate) fn dispatch_ammo(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use postretro_entities::Transform;
     use postretro_entities::components::ammo_reserve::AmmoReserve;
     use postretro_entities::components::health::HealthComponent;
-    use postretro_foundation::HealthDescriptor;
+    use postretro_foundation::resources::{ResourceDeclaration, ResourceVocabulary};
+    use postretro_foundation::{HealthDescriptor, NumberOrIr};
 
     use super::*;
 
@@ -186,12 +245,14 @@ mod tests {
     }
 
     #[test]
-    fn registrar_exposes_both_grant_primitives() {
+    fn registrar_exposes_grant_and_take_primitives() {
         let mut registry = ReactionPrimitiveRegistry::new();
         register_grant_reactions(&mut registry);
         assert!(registry.contains("grantHealth"));
-        assert!(registry.contains("grantAmmo"));
+        assert!(registry.contains("grantResource"));
+        assert!(registry.contains("takeResource"));
         assert!(registry.contains("grantLayer"));
+        assert!(!registry.contains("grantAmmo"));
     }
 
     #[test]
@@ -284,22 +345,80 @@ mod tests {
     }
 
     #[test]
-    fn ammo_grant_fans_out_and_uses_the_shared_chokepoint() {
+    fn grant_resource_args_check_the_handle_against_the_vocabulary() {
+        let vocabulary = ResourceVocabulary {
+            resources: vec![ResourceDeclaration {
+                name: "shells".to_string(),
+                max: NumberOrIr::Literal(50.0),
+                refill: None,
+            }],
+        };
+        let shells = serde_json::json!({ "kind": "resource", "name": "shells" });
+        for verb in ["grantResource", "takeResource"] {
+            assert_eq!(
+                validate_resource_reference_args(
+                    verb,
+                    &serde_json::json!({ "resource": shells, "amount": 8.0 }),
+                    &vocabulary,
+                ),
+                Ok(()),
+                "{verb}"
+            );
+        }
+        for (verb, bad, expected) in [
+            (
+                "grantResource",
+                serde_json::json!({ "resource": { "kind": "resource", "name": "plasma" }, "amount": 5.0 }),
+                "grantResource `plasma` is not a registered resource",
+            ),
+            (
+                "takeResource",
+                serde_json::json!({ "resource": { "kind": "defenseLayer", "name": "shield" }, "amount": 5.0 }),
+                "expected a resource handle, got defense layer `shield`",
+            ),
+            (
+                "grantResource",
+                serde_json::json!({ "resource": "shells", "amount": 8.0 }),
+                "`grantResource.resource`",
+            ),
+        ] {
+            let error = validate_resource_reference_args(verb, &bad, &vocabulary).unwrap_err();
+            assert!(error.contains(expected), "{error}");
+        }
+    }
+
+    #[test]
+    fn resource_grant_and_take_fan_out_and_use_the_shared_chokepoint() {
         let mut registry = EntityRegistry::new();
+        let vocab = ResourceVocabulary {
+            resources: vec![ResourceDeclaration {
+                name: "bulletsLight".to_string(),
+                max: NumberOrIr::Literal(20.0),
+                refill: None,
+            }],
+        };
+        registry.set_resource_vocabulary(Arc::new(vocab.clone()));
         let bare = registry.spawn(Transform::default());
         let recipient = registry.spawn(Transform::default());
         registry
-            .set_component(recipient, AmmoReserve::new())
+            .set_component(recipient, AmmoReserve::from_vocabulary(&vocab))
             .unwrap();
 
+        let handle: AuthoredHandle = serde_json::from_value(serde_json::json!({
+            "kind": "resource",
+            "name": "bulletsLight",
+        }))
+        .unwrap();
+
         let captured = crate::scripting::reactions::log_capture::capture(|| {
-            dispatch_ammo(
+            dispatch_resource(
                 &mut registry,
                 &[bare, recipient],
-                &GrantAmmoArgs {
-                    ammo_type: "bullets.light".to_string(),
+                &ResourceReactionArgs {
+                    resource: handle.clone(),
                     amount: 8.9,
                 },
+                false,
             )
             .unwrap();
         });
@@ -308,7 +427,7 @@ mod tests {
             registry
                 .get_component::<AmmoReserve>(recipient)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bulletsLight"),
             8
         );
         let warnings: Vec<_> = captured
@@ -319,8 +438,26 @@ mod tests {
         assert_eq!(
             warnings,
             vec![format!(
-                "[Grant] grantAmmo: entity {bare} has no AmmoReserve; skipping"
+                "[Grant] grantResource: entity {bare} has no AmmoReserve; skipping"
             )]
+        );
+
+        dispatch_resource(
+            &mut registry,
+            &[recipient],
+            &ResourceReactionArgs {
+                resource: handle,
+                amount: 100.0,
+            },
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            registry
+                .get_component::<AmmoReserve>(recipient)
+                .unwrap()
+                .available("bulletsLight"),
+            0
         );
     }
 

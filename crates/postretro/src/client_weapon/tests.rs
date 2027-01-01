@@ -19,20 +19,24 @@ use postretro_foundation::{
 };
 
 fn fixture(primary: serde_json::Value, projectile: bool) -> (EntityRegistry, EntityId, EntityId) {
-    fixture_with_resource(primary, projectile, None)
+    fixture_with_resource(primary, projectile, None, None)
 }
 fn fixture_with_resource(
     primary: serde_json::Value,
     projectile: bool,
-    resource: Option<serde_json::Value>,
+    ammo: Option<serde_json::Value>,
+    heat: Option<serde_json::Value>,
 ) -> (EntityRegistry, EntityId, EntityId) {
     let mut raw = serde_json::json!({"damage":5.0,"range":20.0,"resolution":"hitscan","primary":primary,"bloomPerShotDegrees":2.0,"bloomMaxDegrees":20.0});
     if projectile {
         raw["resolution"] = serde_json::json!("projectile");
         raw["projectile"] = serde_json::json!({"speed":4.0,"radius":0.1,"lifetimeMs":60000.0,"visual":{"body":{"kind":"sprite","sprite":"sprites/projectiles/plasma.png","size":0.2}}});
     }
-    if let Some(resource) = resource {
-        raw["resource"] = resource;
+    if let Some(ammo) = ammo {
+        raw["ammo"] = ammo;
+    }
+    if let Some(heat) = heat {
+        raw["heat"] = heat;
     }
     let descriptor: WeaponDescriptor = serde_json::from_value(raw).unwrap();
     let mut registry = EntityRegistry::new();
@@ -601,7 +605,10 @@ fn client_weapon_hidden_stale_resource_flights_still_contact_after_history_evict
     use weapon::{ClientPullPresentation, SlotSample};
     let resources = [
         (
-            serde_json::json!({"kind":"ammo","type":"bullets.test","magazine":10,"reserve":10,"reloadMs":100}),
+            Some(
+                serde_json::json!({"resource":{"kind":"resource","name":"bullets.test"},"magazine":10,"reserve":10,"reloadMs":100}),
+            ),
+            None,
             weapon::ReplicatedWeaponProjection {
                 magazine: Some(SlotSample {
                     slot: 0,
@@ -616,9 +623,12 @@ fn client_weapon_hidden_stale_resource_flights_still_contact_after_history_evict
             ClientPullPresentation::DryFire,
         ),
         (
-            serde_json::json!({"kind":"cell","capacity":100.0,"costPerShot":5.0,"regenPerSecond":10.0,"regenDelayMs":100}),
+            Some(
+                serde_json::json!({"resource":{"kind":"resource","name":"plasma"},"costPerShot":5}),
+            ),
+            None,
             weapon::ReplicatedWeaponProjection {
-                cell: Some(SlotSample {
+                reserve: Some(SlotSample {
                     slot: 0,
                     value: Some(0.0),
                 }),
@@ -627,7 +637,8 @@ fn client_weapon_hidden_stale_resource_flights_still_contact_after_history_evict
             ClientPullPresentation::DryFire,
         ),
         (
-            serde_json::json!({"kind":"heat","heatPerShot":5.0,"overheatAt":100.0,"coolPerSecond":10.0}),
+            None,
+            Some(serde_json::json!({"perShot":5.0,"overheatAt":100.0,"coolPerSecond":10.0})),
             weapon::ReplicatedWeaponProjection {
                 overheated: Some(SlotSample {
                     slot: 0,
@@ -638,12 +649,13 @@ fn client_weapon_hidden_stale_resource_flights_still_contact_after_history_evict
             ClientPullPresentation::Silent,
         ),
     ];
-    for (resource, projection, expected) in resources {
+    for (ammo, heat, projection, expected) in resources {
         for visible in [false, true] {
             let (mut registry, pawn, weapon_id) = fixture_with_resource(
                 serde_json::json!({"trigger":"press","recoveryMs":50.0,"steps":[{"kind":"shot"}]}),
                 true,
-                Some(resource.clone()),
+                ammo.clone(),
+                heat.clone(),
             );
             let target = registry.spawn(Transform {
                 position: Vec3::new(0.0, 0.0, -2.0),

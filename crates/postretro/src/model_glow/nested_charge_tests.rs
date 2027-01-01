@@ -6,7 +6,6 @@ use postretro_entities::EntityTypeDescriptor;
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::components::weapon::WeaponComponent;
-use postretro_entities::components::weapon_resource::WeaponCell;
 use postretro_foundation::UnchargedGlow;
 
 use super::glow_test_fixtures::*;
@@ -61,7 +60,7 @@ impl Scene {
         // Away for a while, and unsampled for the first frames back.
         scene.hold(1, "beacon");
         if client {
-            scene.stage.host_samples(cell_samples(1, 20.0));
+            scene.stage.host_samples(ammo_samples(1, 20.0));
         }
         scene.stage.frames(20);
         scene.hold(0, "inner");
@@ -81,21 +80,20 @@ impl Scene {
         self.stage.mount_in_hand(self.pawn, name);
     }
 
-    /// Bring the weapon's own heat, or a cell a fifth the size, to `heat`.
+    /// Bring the weapon's own heat, or a magazine a fifth the size, to `heat`.
     fn resource(&mut self, heat: f32, overheated: bool) {
         let live = self
             .stage
             .registry
             .get_component::<WeaponComponent>(self.weapon)
             .unwrap();
-        let (heats, cell) = (live.heat.is_some(), live.cell.is_some());
-        match (self.client, heats, cell) {
+        let (heats, ammo) = (live.heat.is_some(), live.ammo.is_some());
+        match (self.client, heats, ammo) {
             (true, true, _) => self.stage.host_samples(heat_samples(0, heat, overheated)),
-            (true, _, true) => self.stage.host_samples(cell_samples(0, heat / 5.0)),
+            (true, _, true) => self.stage.host_samples(ammo_samples(0, heat / 5.0)),
             (false, true, _) => self.stage.set_heat(self.weapon, heat, overheated),
             (false, _, true) => self.stage.edit::<WeaponComponent>(self.weapon, |weapon| {
-                let WeaponCell { charge, .. } = weapon.cell.as_mut().unwrap();
-                *charge = heat / 5.0;
+                weapon.magazine = (heat / 5.0) as u32;
             }),
             _ => {}
         }
@@ -131,7 +129,7 @@ fn a_glow_a_charge_builds_on_is_exactly_what_it_is_alone() {
         || heat_weapon("inner", Some(ramp(0.5, Some(1)))),
         || heat_weapon("inner", Some(ramp(0.7, None))),
         || warming("inner", RIFLE),
-        || cell_weapon("inner"),
+        || ammo_weapon("inner"),
         || weapon("inner", Some(UnchargedGlow::Plain(ramp(0.7, None)).into())),
         || {
             weapon(
@@ -174,9 +172,9 @@ fn the_overheated_glow_is_seen_through_the_charge_over_it() {
 #[test]
 fn a_nested_glow_in_the_world_shows_its_inner_rest() {
     use postretro_entities::provenance::DescriptorSpawnPath;
-    let mut stage = Stage::unlimited(vec![charging(cell_weapon("inner"), FULL)]);
+    let mut stage = Stage::unlimited(vec![charging(ammo_weapon("inner"), FULL)]);
     let dropped = stage.spawn_mesh(MeshComponent::stateless(MODEL.to_owned()));
     stage.provenance(dropped, "inner", DescriptorSpawnPath::MapPlacement);
     stage.frame();
-    assert_eq!(stage.body(dropped), 1.0, "a full cell");
+    assert_eq!(stage.body(dropped), 1.0, "a full magazine");
 }

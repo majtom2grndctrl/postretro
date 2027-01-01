@@ -29,11 +29,10 @@ const CLIENT_ORIGIN_US: u64 = 7_000_000;
 // stamp gaps. Losing their shared snapshot exercises an eight-tick interval.
 const HOST_FRAME_TICKS: [u32; 9] = [2, 1, 3, 1, 3, 1, 1, 2, 3];
 const DT: f32 = 1.0 / 60.0;
-pub(super) const NAMES: [&str; 4] = [
+pub(super) const NAMES: [&str; 3] = [
     "player.reloadProgress",
     "player.weaponCooldownMs",
     "player.heat",
-    "player.cell",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,7 +41,6 @@ pub(super) enum Scenario {
     Cooldown,
     CooldownReset,
     Heat,
-    Cell,
     HeatShots,
     HeatDelay,
     HeatJump,
@@ -57,7 +55,6 @@ impl Scenario {
         match self {
             Self::Reload | Self::Shells | Self::Cancel => 0,
             Self::Cooldown | Self::CooldownReset => 1,
-            Self::Cell => 3,
             _ => 2,
         }
     }
@@ -65,7 +62,6 @@ impl Scenario {
         match self {
             Self::Reload | Self::Shells | Self::Cancel => 0,
             Self::Cooldown | Self::CooldownReset => 1,
-            Self::Cell => 3,
             _ => 2,
         }
     }
@@ -88,13 +84,13 @@ pub(super) struct RampTrace {
 pub(super) struct IntakeTrace {
     pub(super) tick: u32,
     pub(super) now_us: u64,
-    pub(super) raw: [Option<f64>; 4],
-    pub(super) host_slots: [Option<usize>; 4],
-    pub(super) bounds: [Option<f64>; 4],
-    pub(super) ramps: [RampTrace; 4],
+    pub(super) raw: [Option<f64>; 3],
+    pub(super) host_slots: [Option<usize>; 3],
+    pub(super) bounds: [Option<f64>; 3],
+    pub(super) ramps: [RampTrace; 3],
     pub(super) records: usize,
-    pub(super) timed_record_present: [bool; 4],
-    pub(super) held_resend: [bool; 4],
+    pub(super) timed_record_present: [bool; 3],
+    pub(super) held_resend: [bool; 3],
     pub(super) only_held_resends: bool,
 }
 
@@ -112,11 +108,11 @@ pub(super) struct ClientFrame {
     pub(super) applied_ticks: Vec<u32>,
     pub(super) reload_target: f32,
     pub(super) reload_active: bool,
-    pub(super) targets: [Option<f64>; 4],
-    pub(super) raw: [Option<f64>; 4],
-    pub(super) host_slots: [Option<usize>; 4],
-    pub(super) bounds: [Option<f64>; 4],
-    pub(super) ramps: [RampTrace; 4],
+    pub(super) targets: [Option<f64>; 3],
+    pub(super) raw: [Option<f64>; 3],
+    pub(super) host_slots: [Option<usize>; 3],
+    pub(super) bounds: [Option<f64>; 3],
+    pub(super) ramps: [RampTrace; 3],
     pub(super) playback_tick: Option<f64>,
     pub(super) overheated: bool,
     pub(super) overheat_at: Option<f64>,
@@ -146,7 +142,7 @@ pub(super) struct TimedSlotHarness {
     pub(super) intakes: Vec<IntakeTrace>,
     pub(super) events: Vec<HostEvent>,
     pub(super) scenario: Scenario,
-    weapons: [EntityId; 4],
+    weapons: [EntityId; 3],
     client_weapons: Vec<(EntityId, WeaponComponent)>,
     pub(super) echo_fates: Vec<(u64, EchoOutcome)>,
     pub(super) drop_ticks: Vec<u32>,
@@ -165,7 +161,7 @@ pub(super) struct TimedSlotHarness {
     // asymmetry; the estimator must actually report a reseed after it clears.
     pub(super) stall_first_echo_until_us: Option<u64>,
     delayed_echo: Option<Vec<u8>>,
-    timed_ids: [u16; 4],
+    timed_ids: [u16; 3],
     held_baselines: std::collections::HashMap<u16, u32>,
 }
 
@@ -194,7 +190,7 @@ impl TimedSlotHarness {
             let ammo = reload.ammo.as_mut().unwrap();
             ammo.reload_style = ReloadStyle::PerShell;
             ammo.reload_ms = 1000;
-            ammo.capacity = 3;
+            ammo.capacity = Some(3);
         }
         base.registry
             .set_component(base.shell_weapon, reload)
@@ -209,44 +205,41 @@ impl TimedSlotHarness {
             .get_component::<WeaponComponent>(base.cell_weapon)
             .unwrap()
             .clone();
-        let mut cooldown_descriptor = resource_descriptor(serde_json::Value::Null, 4000.0);
-        cooldown_descriptor.resource = None;
+        let cooldown_descriptor = heat_descriptor(None, 4000.0);
         cooldown.refresh_from_descriptor(&cooldown_descriptor);
         base.registry
             .set_component(base.cell_weapon, cooldown)
             .unwrap();
-        for resource in [
-            serde_json::json!({"kind":"heat", "heatPerShot":10.0, "overheatAt":100.0,
-                "coolPerSecond":5.0, "coolDelayMs":0.0}),
-            serde_json::json!({"kind":"cell", "capacity":100.0, "costPerShot":10.0,
-                "regenPerSecond":5.0, "regenDelayMs":0.0}),
-        ] {
-            let descriptor = resource_descriptor(resource, 15.0);
-            let mut weapon = WeaponComponent::from_descriptor(&descriptor);
-            if let Some(heat) = weapon.heat.as_mut() {
-                heat.heat = 80.0;
-                if matches!(scenario, Scenario::HeatShots) {
-                    heat.tuning.overheat_at = 1000.0;
-                    heat.tuning.cool_delay_ms = 1000.0;
-                    heat.idle_ms = 1000.0;
-                }
-                if matches!(scenario, Scenario::HeatDelay) {
-                    heat.tuning.cool_delay_ms = 75.0;
-                }
-                if matches!(scenario, Scenario::Overheat) {
-                    heat.heat = 0.0;
-                    heat.tuning.heat_per_shot = 100.0;
-                    heat.tuning.cool_per_second = 100.0;
-                }
+        let descriptor = heat_descriptor(
+            Some(serde_json::json!({
+                "perShot": 10.0,
+                "overheatAt": 100.0,
+                "coolPerSecond": 5.0,
+                "coolDelayMs": 0.0,
+            })),
+            15.0,
+        );
+        let mut weapon = WeaponComponent::from_descriptor(&descriptor);
+        if let Some(heat) = weapon.heat.as_mut() {
+            heat.heat = 80.0;
+            if matches!(scenario, Scenario::HeatShots) {
+                heat.tuning.overheat_at = 1000.0;
+                heat.tuning.cool_delay_ms = 1000.0;
+                heat.idle_ms = 1000.0;
             }
-            if let Some(cell) = weapon.cell.as_mut() {
-                cell.charge = 0.0;
+            if matches!(scenario, Scenario::HeatDelay) {
+                heat.tuning.cool_delay_ms = 75.0;
             }
-            let entity = base.registry.spawn(Transform::default());
-            base.registry.set_component(entity, weapon).unwrap();
-            weapons.push(entity);
+            if matches!(scenario, Scenario::Overheat) {
+                heat.heat = 0.0;
+                heat.tuning.per_shot = 100.0;
+                heat.tuning.cool_per_second = 100.0;
+            }
         }
-        let weapons: [EntityId; 4] = weapons.try_into().unwrap();
+        let entity = base.registry.spawn(Transform::default());
+        base.registry.set_component(entity, weapon).unwrap();
+        weapons.push(entity);
+        let weapons: [EntityId; 3] = weapons.try_into().unwrap();
         let mut inventory = base
             .registry
             .get_component::<Inventory>(base.owner_pawn)
@@ -499,12 +492,12 @@ impl TimedSlotHarness {
                 .get_component::<WeaponComponent>(active_weapon)
                 .unwrap()
                 .clone();
-            let resource = if self.scenario == Scenario::HeatJump {
-                serde_json::json!({"kind":"heat", "heatPerShot":10.0, "overheatAt":40.0, "coolPerSecond":5.0, "coolDelayMs":0.0})
+            let heat = if self.scenario == Scenario::HeatJump {
+                serde_json::json!({"perShot":10.0, "overheatAt":40.0, "coolPerSecond":5.0, "coolDelayMs":0.0})
             } else {
-                serde_json::json!({"kind":"heat", "heatPerShot":10.0, "overheatAt":100.0, "coolPerSecond":2.5, "coolDelayMs":0.0})
+                serde_json::json!({"perShot":10.0, "overheatAt":100.0, "coolPerSecond":2.5, "coolDelayMs":0.0})
             };
-            weapon.refresh_from_descriptor(&resource_descriptor(resource, 15.0));
+            weapon.refresh_from_descriptor(&heat_descriptor(Some(heat), 15.0));
             registry
                 .borrow_mut()
                 .set_component(active_weapon, weapon)
@@ -748,10 +741,6 @@ impl TimedSlotHarness {
                 live.heat, installed.heat,
                 "projection changed installed client heat"
             );
-            assert_eq!(
-                live.cell, installed.cell,
-                "projection changed installed client cell"
-            );
             assert_eq!(live.cooldown_remaining_ms, installed.cooldown_remaining_ms);
             assert_eq!(live.state_remaining_ms, installed.state_remaining_ms);
         }
@@ -785,27 +774,17 @@ impl TimedSlotHarness {
         self.client_frame += 1;
     }
 
-    fn committed_host_slots(&self) -> [Option<usize>; 4] {
+    fn committed_host_slots(&self) -> [Option<usize>; 3] {
         let raw = self.base.client.weapon_projection();
         [
             raw.reload_progress.map(|s| s.slot),
             raw.cooldown.map(|s| s.slot),
             raw.heat.map(|s| s.slot),
-            raw.cell.map(|s| s.slot),
         ]
     }
 
-    fn committed_bounds(&self) -> [Option<f64>; 4] {
-        let raw = self.base.client.weapon_projection();
-        [
-            Some(1.0),
-            Some(0.0),
-            Some(0.0),
-            raw.cell_capacity
-                .filter(|capacity| raw.cell.is_some_and(|cell| cell.slot == capacity.slot))
-                .and_then(|capacity| capacity.value)
-                .map(f64::from),
-        ]
+    fn committed_bounds(&self) -> [Option<f64>; 3] {
+        [Some(1.0), Some(0.0), Some(0.0)]
     }
 
     pub(super) fn assert_queued_probe_echoes_before_frame_ticks(ticks: u32) {
@@ -844,7 +823,7 @@ impl TimedSlotHarness {
         assert_eq!(harness.sent_ticks, vec![before + ticks]);
     }
 
-    fn raw(&self) -> [Option<f64>; 4] {
+    fn raw(&self) -> [Option<f64>; 3] {
         NAMES.map(|name| {
             self.base
                 .client_table
@@ -854,7 +833,7 @@ impl TimedSlotHarness {
         })
     }
 
-    fn host_timer_values(&self) -> [[f32; 5]; 4] {
+    fn host_timer_values(&self) -> [[f32; 4]; 3] {
         self.weapons.map(|id| {
             let weapon = self
                 .base
@@ -866,12 +845,11 @@ impl TimedSlotHarness {
                 weapon.state_remaining_ms as f32,
                 weapon.state_total_ms as f32,
                 weapon.heat.map_or(-1.0, |v| v.heat),
-                weapon.cell.map_or(-1.0, |v| v.charge),
             ]
         })
     }
 
-    fn debug(&self) -> (Option<f64>, [RampTrace; 4]) {
+    fn debug(&self) -> (Option<f64>, [RampTrace; 3]) {
         let debug = self.base.client.timed_slot_debug();
         (
             debug.playback_tick,
@@ -932,15 +910,20 @@ fn slot_number(value: &SlotValue) -> Option<f64> {
     }
 }
 
-fn resource_descriptor(resource: serde_json::Value, recovery_ms: f32) -> WeaponDescriptor {
-    serde_json::from_value::<WeaponDescriptor>(serde_json::json!({
-        "damage":1.0, "range":64.0, "resolution":"hitscan",
-        "primary":{"trigger":"press", "recoveryMs":recovery_ms, "steps":[{"kind":"shot"}]},
-        "resource":resource,
-    }))
-    .unwrap()
-    .validate()
-    .unwrap()
+fn heat_descriptor(heat: Option<serde_json::Value>, recovery_ms: f32) -> WeaponDescriptor {
+    let mut json = serde_json::json!({
+        "damage": 1.0,
+        "range": 64.0,
+        "resolution": "hitscan",
+        "primary": { "trigger": "press", "recoveryMs": recovery_ms, "steps": [{ "kind": "shot" }] },
+    });
+    if let Some(heat) = heat {
+        json["heat"] = heat;
+    }
+    serde_json::from_value::<WeaponDescriptor>(json)
+        .unwrap()
+        .validate()
+        .unwrap()
 }
 
 fn idle_command(tick: u32, reload: bool) -> SimCommand {

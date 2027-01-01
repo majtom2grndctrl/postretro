@@ -87,7 +87,8 @@ pub fn resolve_traps_for_level(
             .expect("refusal admitted a weapon descriptor");
         // A trap pays nothing: with no resource every shot's cost is `None`,
         // so it never reloads, dry-fires or overheats.
-        descriptor.resource = None;
+        descriptor.ammo = None;
+        descriptor.heat = None;
         trap.runtime = Some(Box::new(TrapRuntime {
             canonical_weapon: trap.weapon_name.clone(),
             weapon: WeaponComponent::from_descriptor_with_canonical(

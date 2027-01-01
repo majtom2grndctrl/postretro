@@ -16,18 +16,17 @@ pub(crate) const SLOPE_TOLERANCE: f64 = 0.08;
 pub(crate) const HOLD_CAP_TICKS: f64 = 16.0;
 pub(crate) const TOP_SLEW_RATE: f64 = 1.25;
 const TICKS_PER_SECOND: f64 = 60.0;
-pub(crate) const NAMES: [&str; 4] = [
+pub(crate) const NAMES: [&str; 3] = [
     "player.reloadProgress",
     "player.weaponCooldownMs",
     "player.heat",
-    "player.cell",
 ];
 const RELOAD_ACTIVE: &str = "player.reloadActive";
 
 #[derive(Default)]
 pub(super) struct TimedSlotTargets {
     timeline: Option<f64>,
-    ramps: [Ramp; 4],
+    ramps: [Ramp; 3],
     /// The received-assist stream, outside `NAMES`: its slope is known in
     /// advance, so it never waits for agreeing samples as a `Ramp` does.
     received: ReceivedProgressStream,
@@ -49,7 +48,7 @@ impl TimedSlotTargets {
         &mut self,
         tick: u32,
         raw: &ReplicatedWeaponProjection,
-        excluded: [bool; 4],
+        excluded: [bool; 3],
     ) {
         let number = |s: Option<SlotSample<f32>>| {
             s.map(|s| SlotSample {
@@ -57,30 +56,17 @@ impl TimedSlotTargets {
                 value: Some(s.value),
             })
         };
-        let samples = [
-            number(raw.reload_progress),
-            number(raw.cooldown),
-            raw.heat,
-            raw.cell,
-        ];
+        let samples = [number(raw.reload_progress), number(raw.cooldown), raw.heat];
         for (index, sample) in samples.into_iter().enumerate() {
             let bound = match index {
                 0 => Some(1.0),
                 1 | 2 => Some(0.0),
-                3 => raw
-                    .cell_capacity
-                    .filter(|capacity| sample.is_some_and(|s| s.slot == capacity.slot))
-                    .and_then(|s| s.value),
                 _ => unreachable!(),
             };
             if excluded[index] {
-                // Capacity commits independently of a cell held for repair.
-                if index == 3 {
-                    self.ramps[index].constrain(bound, self.timeline);
-                }
                 continue;
             }
-            self.ramps[index].accept(tick, sample, bound, index == 0 || index == 3, self.timeline);
+            self.ramps[index].accept(tick, sample, bound, index == 0, self.timeline);
         }
     }
 
@@ -150,7 +136,7 @@ mod tests;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TimedSlotDebug {
     pub(crate) playback_tick: Option<f64>,
-    pub(crate) slots: [ramp::TimedSlotDebugRamp; 4],
+    pub(crate) slots: [ramp::TimedSlotDebugRamp; 3],
 }
 
 #[cfg(test)]

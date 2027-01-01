@@ -21,8 +21,8 @@ fn a_weapon_that_takes_a_slot_never_shows_or_keeps_the_last_ones_samples() {
         let mut stage = Stage::client(vec![
             heat_weapon("blaster", Some(steady(ALARM))),
             heat_weapon("repeater", Some(steady(ALARM))),
-            cell_weapon("bolter"),
-            cell_weapon("lancer"),
+            ammo_weapon("bolter"),
+            ammo_weapon("lancer"),
         ]);
         let pawn = stage.spawn_pawn();
         stage.give(pawn, 0, "blaster");
@@ -45,7 +45,7 @@ fn a_weapon_that_takes_a_slot_never_shows_or_keeps_the_last_ones_samples() {
         assert_eq!(shown(&mut stage), 0.0, "nor a frame later");
         // Put away before the host samples it, it stays unknown.
         hold(&mut stage, 1);
-        stage.host_samples(cell_samples(1, 5.0));
+        stage.host_samples(ammo_samples(1, 5.0));
         assert_eq!(shown(&mut stage), 0.25);
         hold(&mut stage, 0);
         assert_eq!(shown(&mut stage), 0.0, "drawn again, never sampled");
@@ -57,11 +57,11 @@ fn a_weapon_that_takes_a_slot_never_shows_or_keeps_the_last_ones_samples() {
 
         // A cell alike: unsampled, it shows full.
         hold(&mut stage, 1);
-        stage.host_samples(cell_samples(1, 5.0));
+        stage.host_samples(ammo_samples(1, 5.0));
         assert_eq!(shown(&mut stage), 0.25);
         replace(&mut stage, 1, "lancer");
         assert_eq!(shown(&mut stage), 1.0);
-        stage.host_samples(cell_samples(1, 10.0));
+        stage.host_samples(ammo_samples(1, 10.0));
         assert_eq!(shown(&mut stage), 0.5);
     }
 }

@@ -15,6 +15,7 @@ import {
 } from "postretro";
 import { armor, shield } from "./defenses";
 import { shock } from "./damage-types";
+import { shellsBuck } from "./resources";
 import { damageNumberRows } from "./combat-presentation";
 
 export const defaultNpcLifeStates = {
@@ -141,7 +142,7 @@ export const ammoOnKill = defineImpactEvent(
       {
         when: killed,
         do: [
-          impact.source.grantAmmo("shells.buck", 8),
+          impact.source.grantResource(shellsBuck, 8),
           // Same reward and policy; only the slot and this owner address decide
           // that XP is one per-player pot rather than one shared session pot.
           update(progression.xp.byPlayer(impact.source), (cur) => cur.plus(10)),

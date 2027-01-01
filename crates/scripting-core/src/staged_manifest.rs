@@ -833,6 +833,9 @@ fn manifest_from_js_value<'js>(
                 &resources,
             )
         })
+        .and_then(|()| {
+            crate::runtime::check_manifest_resource_references(&reactions, &events, &resources)
+        })
         .map_err(|error| ScriptError::InvalidArgument {
             reason: format!(
                 "mod-init: `{source_path}` default mod manifest export invalid: {error}"
@@ -1300,6 +1303,9 @@ fn run_staged_mod_init_luau(
                 &attack_budgets,
                 &resources,
             )
+        })
+        .and_then(|()| {
+            crate::runtime::check_manifest_resource_references(&reactions, &events, &resources)
         })
         .map_err(|error| ScriptError::InvalidArgument {
             reason: format!("mod-init: `{source_path}` returned mod manifest invalid: {error}"),

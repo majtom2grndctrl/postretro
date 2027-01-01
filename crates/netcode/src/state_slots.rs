@@ -74,6 +74,7 @@ const WIRE_SHAPE_WIELDABLE_SLOT_OPTIONAL_NUMBER: u8 = 3;
 const WEAPON_COOLDOWN_SLOT: &str = "player.weaponCooldownMs";
 const MAGAZINE_SLOT: &str = "player.ammo";
 const RESERVE_SLOT: &str = "player.ammoReserve";
+const RESERVE_MAX_SLOT: &str = "player.ammoReserveMax";
 const RELOAD_PROGRESS_SLOT: &str = "player.reloadProgress";
 const RELOAD_ACTIVE_SLOT: &str = "player.reloadActive";
 
@@ -102,7 +103,7 @@ impl ReplicatedWireShape {
     fn for_name(name: &str) -> Self {
         match name {
             WEAPON_COOLDOWN_SLOT | RELOAD_PROGRESS_SLOT => Self::WieldableSlotNumber,
-            MAGAZINE_SLOT | RESERVE_SLOT => Self::WieldableSlotOptionalNumber,
+            MAGAZINE_SLOT | RESERVE_SLOT | RESERVE_MAX_SLOT => Self::WieldableSlotOptionalNumber,
             RELOAD_ACTIVE_SLOT => Self::WieldableSlotBoolean,
             _ => resource_projection::wire_shape(name).unwrap_or(Self::Plain),
         }
@@ -170,6 +171,11 @@ fn record_weapon_sample(
         (RESERVE_SLOT, value) => {
             if let Some(value) = count(value) {
                 projection.reserve = Some(SlotSample { slot, value });
+            }
+        }
+        (RESERVE_MAX_SLOT, value) => {
+            if let Some(value) = count(value) {
+                projection.reserve_max = Some(SlotSample { slot, value });
             }
         }
         (RELOAD_PROGRESS_SLOT, Some(SlotValue::Number(value))) => {
@@ -937,7 +943,7 @@ pub struct ClientStateApply {
     life_state_elapsed_witness: crate::life_state_elapsed::OwnerLifeStateElapsedWitness,
     /// Ordered accepted raw batches awaiting the frame's crossing stage. Outer
     /// None excludes a refresh-held slot; Some(None) observes a genuine absence.
-    timed_slot_observations: Vec<[Option<Option<f32>>; 4]>,
+    timed_slot_observations: Vec<[Option<Option<f32>>; 3]>,
 }
 
 impl ClientStateApply {
@@ -1010,7 +1016,6 @@ impl ClientStateApply {
             instance: record.instance,
             cooldown_ms: record.cooldown_ms,
             overheated: record.overheated,
-            cell: record.cell,
         });
     }
 
@@ -1304,7 +1309,8 @@ impl ClientStateApply {
             // A defense-layer slot's `Unset` is the host's absence for a pawn
             // without that layer: it clears the slot.
             if entry.wire_shape == ReplicatedWireShape::Plain
-                && postretro_scripting_core::player_slots::defense_slot(&entry.name).is_some()
+                && (postretro_scripting_core::player_slots::defense_slot(&entry.name).is_some()
+                    || postretro_scripting_core::player_slots::resource_slot(&entry.name).is_some())
             {
                 return Ok(Some(PendingSlotWrite {
                     name: entry.name,
@@ -1645,11 +1651,10 @@ mod tests {
             vec![
                 "player.ammo",
                 "player.ammoReserve",
+                "player.ammoReserveMax",
                 "player.assistProgress",
                 "player.assistReceivedProgress",
                 "player.attackMode",
-                "player.cell",
-                "player.cellCapacity",
                 "player.health",
                 "player.heat",
                 "player.immersion",
@@ -1686,11 +1691,10 @@ mod tests {
             vec![
                 "player.ammo",
                 "player.ammoReserve",
+                "player.ammoReserveMax",
                 "player.assistProgress",
                 "player.assistReceivedProgress",
                 "player.attackMode",
-                "player.cell",
-                "player.cellCapacity",
                 "player.health",
                 "player.heat",
                 "player.immersion",
@@ -2211,7 +2215,6 @@ mod tests {
                     ammo: None,
                     magazine: 0,
                     heat: None,
-                    cell: None,
                     state: WieldableState::Idle,
                     state_remaining_ms: 0,
                     state_total_ms: 0,
@@ -2308,14 +2311,13 @@ mod tests {
                     credit_source: "weapon.test.ammo".to_string(),
                     ammo: Some(WeaponAmmoTuning {
                         ammo_type: spec.ammo_type.to_string(),
-                        capacity: 12,
+                        capacity: Some(12),
                         cost_per_shot: 1,
                         reload_ms: 500,
                         reload_style: ReloadStyle::Magazine,
                     }),
                     magazine: spec.magazine,
                     heat: None,
-                    cell: None,
                     state: if spec.state_remaining_ms > 0 {
                         WieldableState::Reloading
                     } else {

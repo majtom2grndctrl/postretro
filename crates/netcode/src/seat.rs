@@ -59,9 +59,10 @@ enum CarriedField<'a> {
     ActiveSlot(&'a mut usize),
     LifeState(&'a mut Option<String>),
     Layers(&'a mut Vec<(String, f32)>),
+    WarnOnClamp(&'a mut bool),
 }
 
-fn carried_fields(state: &mut CarriedState) -> [CarriedField<'_>; 8] {
+fn carried_fields(state: &mut CarriedState) -> [CarriedField<'_>; 9] {
     let CarriedState {
         health_current,
         life_state,
@@ -71,6 +72,7 @@ fn carried_fields(state: &mut CarriedState) -> [CarriedField<'_>; 8] {
         modes,
         active_slot,
         layers,
+        warn_on_clamp,
     } = state;
     [
         CarriedField::HealthCurrent(health_current),
@@ -81,6 +83,7 @@ fn carried_fields(state: &mut CarriedState) -> [CarriedField<'_>; 8] {
         CarriedField::ActiveSlot(active_slot),
         CarriedField::LifeState(life_state),
         CarriedField::Layers(layers),
+        CarriedField::WarnOnClamp(warn_on_clamp),
     ]
 }
 
@@ -826,6 +829,11 @@ impl SeatTable {
                         *carried_reserve = reserve.clone();
                     }
                 }
+                CarriedField::WarnOnClamp(warn_on_clamp) => {
+                    // A harvested live pawn carries across a level change,
+                    // which clamps any mid-level excess silently (AC 11).
+                    *warn_on_clamp = false;
+                }
                 CarriedField::Wieldables(carried_wieldables) => {
                     if let Some(harvested_weapons) = harvested_weapons.as_ref() {
                         for (slot, weapon) in harvested_weapons.iter().enumerate() {
@@ -1217,7 +1225,8 @@ mod tests {
             glow: None,
             impact: None,
             muzzle_offset: None,
-            resource: None,
+            ammo: None,
+            heat: None,
             lower_ms: 0,
             raise_ms: 0,
             block_during_reload: None,

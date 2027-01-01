@@ -62,7 +62,7 @@ fn host_agreed_slope(samples: &[&IntakeTrace], index: usize) -> Option<f64> {
     let triple = samples.windows(3).last()?;
     let previous = host_interval_slope(&triple[..2], index)?;
     let newest = host_interval_slope(&triple[1..], index)?;
-    let direction = if index == 0 || index == 3 { 1.0 } else { -1.0 };
+    let direction = if index == 0 { 1.0 } else { -1.0 };
     (direction * previous > 0.0
         && direction * newest > 0.0
         && (newest - previous).abs() <= TOLERANCE * newest.abs().min(previous.abs()))
@@ -103,7 +103,7 @@ pub(super) fn assert_quantitative_frames(harness: &TimedSlotHarness) -> FrameCou
     assert_playback_slew(harness);
     let index = harness.scenario.meter();
     assert_sample_agreement(harness, index);
-    let direction = if index == 0 || index == 3 { 1.0 } else { -1.0 };
+    let direction = if index == 0 { 1.0 } else { -1.0 };
     let mut counts = FrameCounts::default();
     for pair in harness.frames.windows(2) {
         let before = &pair[0];
@@ -118,7 +118,7 @@ pub(super) fn assert_quantitative_frames(harness: &TimedSlotHarness) -> FrameCou
         };
         let bound = frame.bounds[index];
         assert!(target >= -epsilon, "{} below zero: {frame:?}", NAMES[index]);
-        if index == 0 || index == 3 {
+        if index == 0 {
             assert!(
                 target <= bound.unwrap_or(span) + epsilon,
                 "{} above committed host bound: {frame:?}",
@@ -375,7 +375,6 @@ fn ramp_span(harness: &TimedSlotHarness, index: usize, frame: &ClientFrame) -> f
             first
         }
         2 => frame.overheat_at.unwrap_or(0.0),
-        3 => frame.bounds[index].unwrap_or(0.0),
         _ => unreachable!(),
     }
 }

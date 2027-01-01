@@ -453,6 +453,36 @@ impl SlotTable {
         }
     }
 
+    /// Replace the owner-private resource slots with one
+    /// `player.resource.<name>` and `player.resource.<name>.max` pair per
+    /// registered resource. Engine-owned and readonly; each pawn's value comes
+    /// from its [`crate::components::ammo_reserve::AmmoReserve`].
+    pub fn replace_player_resource_slots(&mut self, resource_names: &[String]) {
+        use postretro_foundation::resources::{PLAYER_RESOURCE_SLOT_PREFIX, RESOURCE_MAX_SUFFIX};
+        self.slots
+            .retain(|name, _| !name.starts_with(PLAYER_RESOURCE_SLOT_PREFIX));
+        for resource in resource_names {
+            let current = format!("{PLAYER_RESOURCE_SLOT_PREFIX}{resource}");
+            let max = format!("{current}{RESOURCE_MAX_SUFFIX}");
+            for name in [current, max] {
+                self.slots.insert(
+                    name,
+                    SlotRecord::new(SlotSchema {
+                        slot_type: SlotType::Number,
+                        default: None,
+                        range: None,
+                        persist: false,
+                        readonly: true,
+                        ownership: SlotOwnership::Engine,
+                        network: ReplicationScope::OwnerPrivatePlayer,
+                        per_owner: false,
+                        accumulate: None,
+                    }),
+                );
+            }
+        }
+    }
+
     /// Replace the local-only `player.status.<name>` Bool family with one slot
     /// per registered status. Local-only (never replicated, outside the
     /// state-schema fingerprint): each machine fills it from its own pawn's

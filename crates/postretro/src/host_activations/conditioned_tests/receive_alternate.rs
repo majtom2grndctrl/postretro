@@ -810,14 +810,12 @@ impl Fixture {
         (*charging, *progress)
     }
 
-    fn host_cell(&self) -> f32 {
+    fn host_plasma(&self) -> f32 {
         self.host
             .borrow()
-            .get_component::<WeaponComponent>(self.host_actors.weapon)
+            .get_component::<postretro_entities::AmmoReserve>(self.host_actors.pawn)
             .unwrap()
-            .cell
-            .unwrap()
-            .charge
+            .available("plasma") as f32
     }
 }
 
@@ -876,7 +874,7 @@ fn receive_shipped_plasma_secondary_keeps_charge_hud_and_original_release_across
             assert!(fixture.snapshots.is_empty());
             assert!(fixture.authorized.is_empty());
             assert!(fixture.receive.as_ref().unwrap().declarations.is_empty());
-            near(fixture.host_cell(), 100.0);
+            near(fixture.host_plasma(), 100.0);
             if offset == 1 || offset == 121 {
                 let applies = fixture.receive.as_ref().unwrap().local_applies;
                 let cursor = fixture.local_cursor();
@@ -953,13 +951,13 @@ fn receive_shipped_plasma_secondary_keeps_charge_hud_and_original_release_across
             assert!(fixture.snapshots.is_empty());
             assert!(fixture.authorized.is_empty());
             assert!(fixture.receive.as_ref().unwrap().declarations.is_empty());
-            near(fixture.host_cell(), 100.0);
+            near(fixture.host_plasma(), 100.0);
             near(fixture.damage(), 0.0);
             continue;
         }
         let charge = elapsed.min(timing.full_ticks) as f32 / timing.full_ticks as f32;
         let damage = 10.0 * (1.0 + 9.0 * charge);
-        let cost = 5.0 * (1.0 + 9.0 * charge);
+        let cost = (5.0_f64 * f64::from(1.0 + 9.0 * charge)).ceil() as u32;
         let size = 1.5 * (1.0 + 2.0 * charge);
         let shot_id = fixture.shot_id(start, 0);
         assert_eq!(fixture.snapshot_ticks, [release_tick]);
@@ -969,8 +967,9 @@ fn receive_shipped_plasma_secondary_keeps_charge_hud_and_original_release_across
         assert_eq!(shot.activation.shot_id, shot_id);
         near(shot.activation.charge, charge);
         near(shot.activation.values.damage, damage);
-        assert!(
-            matches!(shot.activation.values.resource_cost, postretro_foundation::ShotResourceCost::Cell(actual) if (actual - cost).abs() < 0.001)
+        assert_eq!(
+            shot.activation.values.resource_cost,
+            postretro_foundation::ShotResourceCost::Ammo(cost)
         );
         let ProjectileBodyVisual::Sprite {
             size: actual_size, ..
@@ -997,7 +996,7 @@ fn receive_shipped_plasma_secondary_keeps_charge_hud_and_original_release_across
             && verdict.accept
             && verdict.hit_accepted));
         assert!(fixture.hit_refusals.is_empty());
-        near(fixture.host_cell(), 100.0 - cost);
+        near(fixture.host_plasma(), (100 - cost) as f32);
         near(fixture.damage(), damage);
     }
 }

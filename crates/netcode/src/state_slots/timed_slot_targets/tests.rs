@@ -74,8 +74,6 @@ fn ramp(client: &mut ClientStateApply, table: &mut SlotTable) {
                 (NAMES[0], number(0, t * 0.025)),
                 (NAMES[1], number(0, 100.0 - t * 2.0)),
                 (NAMES[2], number(0, 80.0 - t)),
-                (NAMES[3], number(0, 10.0 + t)),
-                ("player.cellCapacity", number(0, 100.0)),
             ],
         );
         client.advance_timed_slot_targets(
@@ -86,7 +84,7 @@ fn ramp(client: &mut ClientStateApply, table: &mut SlotTable) {
 }
 
 #[test]
-fn accepted_host_samples_project_four_timers_without_mutating_raw_slots() {
+fn accepted_host_samples_project_three_timers_without_mutating_raw_slots() {
     let mut client = ClientStateApply::new();
     let mut table = SlotTable::new();
     ramp(&mut client, &mut table);
@@ -95,7 +93,7 @@ fn accepted_host_samples_project_four_timers_without_mutating_raw_slots() {
         .map(|(name, r)| (name.to_string(), r.value.clone()))
         .collect();
     client.advance_timed_slot_targets(Some(5.0), 1.0 / 60.0);
-    for (name, expected) in NAMES.into_iter().zip([0.125, 90.0, 75.0, 15.0]) {
+    for (name, expected) in NAMES.into_iter().zip([0.125, 90.0, 75.0]) {
         close(target(&client, &table, name).unwrap(), expected);
     }
     assert_eq!(
@@ -237,40 +235,10 @@ fn timeline_slews_through_forward_and_backward_sync_corrections_without_rewind()
 }
 
 #[test]
-fn cell_requires_capacity_naming_its_host_slot_and_bounds_are_immediate() {
+fn bounds_are_immediate() {
     let mut client = ClientStateApply::new();
     let mut table = SlotTable::new();
-    client.advance_timed_slot_targets(Some(0.0), 0.0);
-    for tick in [0, 2, 4] {
-        apply(
-            &mut client,
-            &mut table,
-            tick,
-            &[
-                (NAMES[3], number(1, 10.0 + tick as f32)),
-                ("player.cellCapacity", number(0, 50.0)),
-            ],
-        );
-        client.advance_timed_slot_targets(
-            Some(f64::from(tick)),
-            if tick == 0 { 0.0 } else { 2.0 / 60.0 },
-        );
-    }
-    client.advance_timed_slot_targets(Some(5.0), 1.0 / 60.0);
-    close(target(&client, &table, NAMES[3]).unwrap(), 14.0);
-    apply(
-        &mut client,
-        &mut table,
-        6,
-        &[
-            (NAMES[3], number(1, 16.0)),
-            ("player.cellCapacity", number(1, 18.0)),
-        ],
-    );
-    client.advance_timed_slot_targets(Some(7.0), 2.0 / 60.0);
-    assert!(target(&client, &table, NAMES[3]).unwrap() > 16.0);
-    client.advance_timed_slot_targets(Some(40.0), 33.0 / 60.0);
-    close(target(&client, &table, NAMES[3]).unwrap(), 18.0);
+    ramp(&mut client, &mut table);
     apply(
         &mut client,
         &mut table,
@@ -281,13 +249,13 @@ fn cell_requires_capacity_naming_its_host_slot_and_bounds_are_immediate() {
             (NAMES[2], number(0, 0.0)),
         ],
     );
-    for (name, bound) in NAMES[..3].iter().zip([1.0, 0.0, 0.0]) {
+    for (name, bound) in NAMES.iter().zip([1.0, 0.0, 0.0]) {
         close(target(&client, &table, name).unwrap(), bound);
     }
 }
 
 #[test]
-fn slot_round_trip_and_both_resource_absences_drop_waiting_history() {
+fn slot_round_trip_and_heat_absence_drop_waiting_history() {
     let mut client = ClientStateApply::new();
     let mut table = SlotTable::new();
     ramp(&mut client, &mut table);
@@ -302,22 +270,12 @@ fn slot_round_trip_and_both_resource_absences_drop_waiting_history() {
         &mut client,
         &mut table,
         14,
-        &[
-            (NAMES[2], WireSlotValue::Array(vec![0.0])),
-            (NAMES[3], WireSlotValue::Array(vec![0.0])),
-        ],
+        &[(NAMES[2], WireSlotValue::Array(vec![0.0]))],
     );
     assert_eq!(target(&client, &table, NAMES[2]), None);
-    assert_eq!(target(&client, &table, NAMES[3]), None);
-    apply(
-        &mut client,
-        &mut table,
-        16,
-        &[(NAMES[2], number(0, 40.0)), (NAMES[3], number(0, 20.0))],
-    );
+    apply(&mut client, &mut table, 16, &[(NAMES[2], number(0, 40.0))]);
     client.advance_timed_slot_targets(Some(17.0), 1.0 / 60.0);
     close(target(&client, &table, NAMES[2]).unwrap(), 40.0);
-    close(target(&client, &table, NAMES[3]).unwrap(), 20.0);
 }
 
 #[test]

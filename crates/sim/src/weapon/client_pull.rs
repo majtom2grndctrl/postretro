@@ -6,6 +6,7 @@
 
 use postretro_entities::components::inventory::QUICK_MELEE_SLOT;
 use postretro_entities::components::weapon::WeaponComponent;
+use postretro_entities::slot_table::{SlotTable, SlotValue};
 use postretro_foundation::ReloadStyle;
 
 /// One owner-private weapon value and the host wieldable slot it describes.
@@ -31,6 +32,8 @@ pub struct ReplicatedWeaponProjection {
     pub magazine: Option<SlotSample<Option<f32>>>,
     /// `player.ammoReserve`, with the same absence as [`Self::magazine`].
     pub reserve: Option<SlotSample<Option<f32>>>,
+    /// `player.ammoReserveMax`, with the same absence as [`Self::reserve`].
+    pub reserve_max: Option<SlotSample<Option<f32>>>,
     /// `player.reloadProgress`.
     pub reload_progress: Option<SlotSample<f32>>,
     /// `player.reloadActive`.
@@ -41,10 +44,6 @@ pub struct ReplicatedWeaponProjection {
     pub overheat_at: Option<SlotSample<Option<f32>>>,
     /// `player.overheated`; a weapon without heat reads `false`.
     pub overheated: Option<SlotSample<bool>>,
-    /// `player.cell`, absent for a slot whose weapon runs no cell.
-    pub cell: Option<SlotSample<Option<f32>>>,
-    /// `player.cellCapacity`, with the same absence as [`Self::cell`].
-    pub cell_capacity: Option<SlotSample<Option<f32>>>,
     /// The quick-melee weapon for the hand its host sees, which every snapshot
     /// carries whole and apart from the active slot's values; `None` for a hand with
     /// none.
@@ -59,17 +58,32 @@ pub struct QuickMeleeProjection {
     pub instance: u32,
     pub cooldown_ms: f32,
     pub overheated: bool,
-    pub cell: Option<f32>,
 }
 
 impl ReplicatedWeaponProjection {
     /// The projection that `weapon`, a quick-melee weapon, reads for its own pulls: its
     /// values, under its firing slot. Empty when the host last spoke of another.
     pub fn of_quick_melee(&self, weapon: &WeaponComponent) -> Self {
-        let Some(quick) = self.quick_melee_of(weapon) else {
-            return Self::default();
-        };
+        self.of_quick_melee_with_slots(weapon, None)
+    }
+
+    /// [`Self::of_quick_melee`] enriched with the carrier's replicated
+    /// `player.resource.<name>` count when `weapon` spends direct ammo, so
+    /// connected-client dry-fire prediction works regardless of which weapon is
+    /// in hand (AC 33).
+    pub fn of_quick_melee_with_slots(
+        &self,
+        weapon: &WeaponComponent,
+        slots: Option<&SlotTable>,
+    ) -> Self {
         let slot = QUICK_MELEE_SLOT;
+        let direct_reserve = carrier_direct_reserve_sample(weapon, slot, slots);
+        let Some(quick) = self.quick_melee_of(weapon) else {
+            return Self {
+                reserve: direct_reserve,
+                ..Self::default()
+            };
+        };
         Self {
             cooldown: Some(SlotSample {
                 slot,
@@ -79,12 +93,26 @@ impl ReplicatedWeaponProjection {
                 slot,
                 value: quick.overheated,
             }),
-            cell: Some(SlotSample {
-                slot,
-                value: quick.cell,
-            }),
+            reserve: direct_reserve,
             ..Self::default()
         }
+    }
+
+    /// Overlay the carrier's replicated `player.resource.<name>` count onto
+    /// `reserve` for `active_slot` when `weapon` spends direct ammo and
+    /// `slots` carries that count. Falls back to `self` when `slots` is absent
+    /// or unpopulated.
+    pub fn with_carrier_resource_from_slots(
+        &self,
+        weapon: &WeaponComponent,
+        active_slot: usize,
+        slots: Option<&SlotTable>,
+    ) -> Self {
+        let mut out = *self;
+        if let Some(sample) = carrier_direct_reserve_sample(weapon, active_slot, slots) {
+            out.reserve = Some(sample);
+        }
+        out
     }
 
     /// What the host last said of `weapon`, a quick-melee weapon, if it was the one
@@ -112,13 +140,12 @@ impl ReplicatedWeaponProjection {
         take(&mut self.cooldown, fresh.cooldown);
         take(&mut self.magazine, fresh.magazine);
         take(&mut self.reserve, fresh.reserve);
+        take(&mut self.reserve_max, fresh.reserve_max);
         take(&mut self.reload_progress, fresh.reload_progress);
         take(&mut self.reload_active, fresh.reload_active);
         take(&mut self.heat, fresh.heat);
         take(&mut self.overheat_at, fresh.overheat_at);
         take(&mut self.overheated, fresh.overheated);
-        take(&mut self.cell, fresh.cell);
-        take(&mut self.cell_capacity, fresh.cell_capacity);
     }
 
     /// The host wieldable slot every held sample names, or `None` when there
@@ -130,17 +157,41 @@ impl ReplicatedWeaponProjection {
             self.cooldown.map(|sample| sample.slot),
             self.magazine.map(|sample| sample.slot),
             self.reserve.map(|sample| sample.slot),
+            self.reserve_max.map(|sample| sample.slot),
             self.reload_progress.map(|sample| sample.slot),
             self.reload_active.map(|sample| sample.slot),
             self.heat.map(|sample| sample.slot),
             self.overheat_at.map(|sample| sample.slot),
             self.overheated.map(|sample| sample.slot),
-            self.cell.map(|sample| sample.slot),
-            self.cell_capacity.map(|sample| sample.slot),
         ];
         let mut named = slots.into_iter().flatten();
         let first = named.next()?;
         named.all(|slot| slot == first).then_some(first)
+    }
+}
+
+fn carrier_direct_reserve_sample(
+    weapon: &WeaponComponent,
+    slot: usize,
+    slots: Option<&SlotTable>,
+) -> Option<SlotSample<Option<f32>>> {
+    let ammo = weapon
+        .ammo
+        .as_ref()
+        .filter(|ammo| ammo.capacity.is_none())?;
+    let slots = slots?;
+    let slot_name = format!(
+        "{}{}",
+        postretro_foundation::resources::PLAYER_RESOURCE_SLOT_PREFIX,
+        ammo.ammo_type
+    );
+    let record = slots.get(&slot_name)?;
+    match record.value {
+        Some(SlotValue::Number(count)) if count.is_finite() => Some(SlotSample {
+            slot,
+            value: Some(count),
+        }),
+        _ => None,
     }
 }
 
@@ -197,15 +248,17 @@ pub fn client_pull_presentation(
             _ => ClientPullPresentation::Fire,
         };
     }
-    if let Some(cell) = effective.cell {
-        return match sample_for_slot(projection.cell, active_slot) {
-            Some(Some(charge)) if charge < cell.cost_per_shot => ClientPullPresentation::DryFire,
-            _ => ClientPullPresentation::Fire,
-        };
-    }
     let Some(ammo) = effective.ammo else {
         return ClientPullPresentation::Fire;
     };
+    if ammo.capacity.is_none() {
+        return match sample_for_slot(projection.reserve, active_slot) {
+            Some(Some(reserve)) if reserve < ammo.cost_per_shot as f32 => {
+                ClientPullPresentation::DryFire
+            }
+            _ => ClientPullPresentation::Fire,
+        };
+    }
     let (Some(Some(magazine)), Some(reload_active)) = (
         sample_for_slot(projection.magazine, active_slot),
         sample_for_slot(projection.reload_active, active_slot),
@@ -301,40 +354,43 @@ pub fn client_shot_presentation(
                 ClientPullPresentation::Fire
             }
         }
-        ShotResourceCost::Cell(cost) => {
-            if matches!(sample_for_slot(projection.cell, active_slot), Some(Some(charge)) if charge < cost)
-            {
-                ClientPullPresentation::DryFire
-            } else {
-                ClientPullPresentation::Fire
-            }
-        }
         ShotResourceCost::Ammo(cost) => {
-            let (Some(Some(magazine)), Some(reload_active)) = (
-                sample_for_slot(projection.magazine, active_slot),
-                sample_for_slot(projection.reload_active, active_slot),
-            ) else {
-                return ClientPullPresentation::Fire;
-            };
-            let reloading = if reload_active {
-                let Some(progress) = sample_for_slot(projection.reload_progress, active_slot)
-                else {
+            if weapon.has_direct_ammo() {
+                if matches!(
+                    sample_for_slot(projection.reserve, active_slot),
+                    Some(Some(reserve)) if reserve < cost as f32
+                ) {
+                    ClientPullPresentation::DryFire
+                } else {
+                    ClientPullPresentation::Fire
+                }
+            } else {
+                let (Some(Some(magazine)), Some(reload_active)) = (
+                    sample_for_slot(projection.magazine, active_slot),
+                    sample_for_slot(projection.reload_active, active_slot),
+                ) else {
                     return ClientPullPresentation::Fire;
                 };
-                progress < 1.0
-            } else {
-                false
-            };
-            let per_shell = weapon
-                .effective()
-                .ammo
-                .is_some_and(|ammo| ammo.reload_style == ReloadStyle::PerShell);
-            if reloading && !(per_shell && magazine >= cost as f32) {
-                ClientPullPresentation::Silent
-            } else if magazine >= cost as f32 {
-                ClientPullPresentation::Fire
-            } else {
-                ClientPullPresentation::DryFire
+                let reloading = if reload_active {
+                    let Some(progress) = sample_for_slot(projection.reload_progress, active_slot)
+                    else {
+                        return ClientPullPresentation::Fire;
+                    };
+                    progress < 1.0
+                } else {
+                    false
+                };
+                let per_shell = weapon
+                    .effective()
+                    .ammo
+                    .is_some_and(|ammo| ammo.reload_style == ReloadStyle::PerShell);
+                if reloading && !(per_shell && magazine >= cost as f32) {
+                    ClientPullPresentation::Silent
+                } else if magazine >= cost as f32 {
+                    ClientPullPresentation::Fire
+                } else {
+                    ClientPullPresentation::DryFire
+                }
             }
         }
         ShotResourceCost::None => ClientPullPresentation::Fire,
@@ -440,30 +496,33 @@ mod tests {
         }
     }
 
-    fn resource_weapon(resource: serde_json::Value) -> WeaponComponent {
+    fn heat_weapon() -> WeaponComponent {
         let descriptor: postretro_entities::data_descriptors::WeaponDescriptor =
             serde_json::from_value(serde_json::json!({
                 "damage": 10.0,
                 "range": 64.0,
                 "primary": { "trigger": "hold", "recoveryMs": 100.0, "steps": [{ "kind": "shot" }] },
-
                 "resolution": "hitscan",
-                "resource": resource,
+                "heat": { "perShot": 10.0, "overheatAt": 80.0, "coolPerSecond": 20.0 },
             }))
             .unwrap();
         WeaponComponent::from_descriptor(&descriptor)
     }
 
-    fn heat_weapon() -> WeaponComponent {
-        resource_weapon(serde_json::json!({
-            "kind": "heat", "heatPerShot": 10.0, "overheatAt": 80.0, "coolPerSecond": 20.0
-        }))
-    }
-
-    fn cell_weapon() -> WeaponComponent {
-        resource_weapon(serde_json::json!({
-            "kind": "cell", "capacity": 40.0, "costPerShot": 4.0, "regenPerSecond": 8.0
-        }))
+    fn direct_ammo_weapon() -> WeaponComponent {
+        let descriptor: postretro_entities::data_descriptors::WeaponDescriptor =
+            serde_json::from_value(serde_json::json!({
+                "damage": 10.0,
+                "range": 64.0,
+                "primary": { "trigger": "hold", "recoveryMs": 100.0, "steps": [{ "kind": "shot" }] },
+                "resolution": "hitscan",
+                "ammo": {
+                    "resource": { "kind": "resource", "name": "plasma" },
+                    "costPerShot": 4,
+                },
+            }))
+            .unwrap();
+        WeaponComponent::from_descriptor(&descriptor)
     }
 
     fn on_slot<T>(slot: usize, value: T) -> Option<SlotSample<T>> {
@@ -501,32 +560,32 @@ mod tests {
     }
 
     #[test]
-    fn client_pull_a_cell_below_cost_presents_dry_fire_only_for_its_own_slot() {
+    fn client_pull_direct_ammo_below_cost_presents_dry_fire_only_for_its_own_slot() {
         use ClientPullPresentation::{DryFire, Fire};
-        let weapon = cell_weapon();
-        let charge = |slot, value| ReplicatedWeaponProjection {
-            cell: on_slot(slot, value),
-            cell_capacity: on_slot(slot, value.map(|_| 40.0)),
+        let weapon = direct_ammo_weapon();
+        let reserve = |slot, value| ReplicatedWeaponProjection {
+            reserve: on_slot(slot, value),
+            reserve_max: on_slot(slot, value.map(|_| 40.0)),
             ..ReplicatedWeaponProjection::default()
         };
         assert_eq!(
-            client_pull_presentation(&weapon, 2, &charge(2, Some(3.9))),
+            client_pull_presentation(&weapon, 2, &reserve(2, Some(3.0))),
             DryFire
         );
         assert_eq!(
-            client_pull_presentation(&weapon, 2, &charge(2, Some(4.0))),
+            client_pull_presentation(&weapon, 2, &reserve(2, Some(4.0))),
             Fire,
-            "a charge that exactly pays the cost fires"
+            "a count that exactly pays the cost fires"
         );
         assert_eq!(
-            client_pull_presentation(&weapon, 2, &charge(1, Some(0.0))),
+            client_pull_presentation(&weapon, 2, &reserve(1, Some(0.0))),
             Fire,
-            "an empty cell that names another slot describes another weapon"
+            "an empty count that names another slot describes another weapon"
         );
         assert_eq!(
-            client_pull_presentation(&weapon, 2, &charge(2, None)),
+            client_pull_presentation(&weapon, 2, &reserve(2, None)),
             Fire,
-            "the host names this slot's weapon cell-less"
+            "the host names this slot's weapon resourceless"
         );
         assert_eq!(
             client_pull_presentation(&weapon, 2, &ReplicatedWeaponProjection::default()),
@@ -538,13 +597,13 @@ mod tests {
     #[test]
     fn client_pull_a_resource_rule_reads_only_its_own_kind() {
         use ClientPullPresentation::Fire;
-        // An empty magazine or cell never silences a heat weapon, and a latch
-        // never dry-fires a cell weapon: each rule reads its own kind's value.
+        // An empty magazine or reserve never silences a heat weapon, and a latch
+        // never dry-fires a direct-ammo weapon: each rule reads its own kind's value.
         let everything_empty = ReplicatedWeaponProjection {
             magazine: on_slot(0, Some(0.0)),
+            reserve: on_slot(0, Some(0.0)),
             reload_active: on_slot(0, false),
             overheated: on_slot(0, false),
-            cell: on_slot(0, Some(0.0)),
             ..ReplicatedWeaponProjection::default()
         };
         assert_eq!(
@@ -555,30 +614,33 @@ mod tests {
             overheated: on_slot(0, true),
             ..ReplicatedWeaponProjection::default()
         };
-        assert_eq!(client_pull_presentation(&cell_weapon(), 0, &latched), Fire);
+        assert_eq!(
+            client_pull_presentation(&direct_ammo_weapon(), 0, &latched),
+            Fire
+        );
     }
 
     #[test]
-    fn client_pull_merge_carries_heat_and_cell_samples_and_absences() {
+    fn client_pull_merge_carries_heat_and_reserve_max_samples_and_absences() {
         let mut held = ReplicatedWeaponProjection {
             heat: on_slot(0, Some(30.0)),
             overheat_at: on_slot(0, Some(80.0)),
             overheated: on_slot(0, true),
-            cell: on_slot(0, None),
-            cell_capacity: on_slot(0, None),
+            reserve: on_slot(0, None),
+            reserve_max: on_slot(0, None),
             ..ReplicatedWeaponProjection::default()
         };
         held.merge(&ReplicatedWeaponProjection {
             heat: on_slot(1, None),
             overheated: on_slot(1, false),
-            cell: on_slot(1, Some(12.0)),
+            reserve: on_slot(1, Some(12.0)),
             ..ReplicatedWeaponProjection::default()
         });
         assert_eq!(held.heat, on_slot(1, None), "a fresh absence replaces heat");
         assert_eq!(held.overheat_at, on_slot(0, Some(80.0)), "not carried");
         assert_eq!(held.overheated, on_slot(1, false));
-        assert_eq!(held.cell, on_slot(1, Some(12.0)));
-        assert_eq!(held.cell_capacity, on_slot(0, None), "not carried");
+        assert_eq!(held.reserve, on_slot(1, Some(12.0)));
+        assert_eq!(held.reserve_max, on_slot(0, None), "not carried");
     }
 
     fn predicted_due(weapon: &mut WeaponComponent, button: crate::weapon::FireButtonState) -> bool {
@@ -605,9 +667,9 @@ mod tests {
         .is_some()
     }
     #[test]
-    fn client_pull_fire_gate_never_simulates_heat_or_cell() {
-        // Connected clients read replicated heat and cell; the local fire gate
-        // neither consults nor advances them.
+    fn client_pull_fire_gate_never_simulates_heat_or_direct_ammo() {
+        // Connected clients read replicated heat and carrier resources; the
+        // local fire gate neither consults nor advances them.
         let pull = crate::weapon::FireButtonState {
             pressed: true,
             active: true,
@@ -622,13 +684,8 @@ mod tests {
         assert!(predicted_due(&mut hot, pull));
         assert_eq!(hot.heat, Some(latched), "no cooling, no latch clear");
 
-        let mut drained = cell_weapon();
-        let empty = {
-            let cell = drained.cell.as_mut().unwrap();
-            cell.charge = 0.0;
-            *cell
-        };
-        assert!(predicted_due(&mut drained, pull));
-        assert_eq!(drained.cell, Some(empty), "no regeneration");
+        let mut direct = direct_ammo_weapon();
+        assert!(predicted_due(&mut direct, pull));
+        assert_eq!(direct.magazine, 0, "no local resource simulation");
     }
 }

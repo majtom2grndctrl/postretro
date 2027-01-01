@@ -53,6 +53,12 @@ enum PlayerInput {
         layer: String,
         capacity: bool,
     },
+    /// A resource read, `player.resource.<name>[.max]`: the evaluated player's
+    /// own carried count or limit.
+    Resource {
+        resource: String,
+        max: bool,
+    },
 }
 
 impl PlayerInput {
@@ -61,7 +67,7 @@ impl PlayerInput {
             PlayerInput::Engine(slot) => slot.ir_type(),
             PlayerInput::LifeState(_) | PlayerInput::AttackMode(_) => IrType::Bool,
             PlayerInput::Owned { ir_type, .. } => *ir_type,
-            PlayerInput::Defense { .. } => IrType::Number,
+            PlayerInput::Defense { .. } | PlayerInput::Resource { .. } => IrType::Number,
         }
     }
 }
@@ -149,6 +155,17 @@ impl PlayerConditionScope {
                             layer.value
                         })
                     }),
+                PlayerInput::Resource { resource, max } => registry
+                    .get_component::<crate::components::ammo_reserve::AmmoReserve>(pawn)
+                    .ok()
+                    .and_then(|reserve| reserve.entry(resource))
+                    .map(|entry| {
+                        IrValue::Number(if *max {
+                            entry.max as f32
+                        } else {
+                            entry.count() as f32
+                        })
+                    }),
             }
         }));
     }
@@ -220,6 +237,19 @@ impl BindingScope for PlayerConditionScope {
             let index = self.bind_player_input(PlayerInput::Defense {
                 layer: layer.to_string(),
                 capacity,
+            });
+            return Some(ResolvedInput {
+                handle: PlayerConditionHandle::Player(index),
+                ir_type: IrType::Number,
+            });
+        }
+        if let Some((resource, max)) = crate::player_slots::resource_slot(name) {
+            if !self.store.declares_resource(resource) {
+                return None;
+            }
+            let index = self.bind_player_input(PlayerInput::Resource {
+                resource: resource.to_string(),
+                max,
             });
             return Some(ResolvedInput {
                 handle: PlayerConditionHandle::Player(index),

@@ -22,7 +22,7 @@ use postretro_entities::{
 use postretro_foundation::{
     ActivationInput, ActivationRelease, ActivationToken, AmmoResource, BodyClipEntry,
     BodyClipEvent, PlayerMovementComponent, ReloadStyle, ViewClipEntry, ViewClipEvent,
-    WeaponClipAction, WeaponClipSet, WeaponClips, WeaponDescriptor, WeaponResource,
+    WeaponClipAction, WeaponClipSet, WeaponClips, WeaponDescriptor,
 };
 use postretro_model::ModelHandle;
 use postretro_model::clip_events::ClipEvent;
@@ -228,15 +228,15 @@ pub(crate) fn view_entry(action: WeaponClipAction, crossfade_ms: f32) -> ViewCli
     }
 }
 
-pub(super) fn reloading(style: ReloadStyle, reload_ms: u32) -> Option<WeaponResource> {
-    Some(WeaponResource::Ammo(AmmoResource {
-        ammo_type: ROUNDS.to_owned(),
-        magazine: MAGAZINE,
+pub(super) fn reloading(style: ReloadStyle, reload_ms: u32) -> Option<AmmoResource> {
+    Some(AmmoResource {
+        resource: AmmoResource::resource_handle(ROUNDS),
+        magazine: Some(MAGAZINE),
         cost_per_shot: 1,
         reserve: 0,
-        reload_ms,
-        reload_style: style,
-    }))
+        reload_ms: Some(reload_ms),
+        reload_style: Some(style),
+    })
 }
 
 /// What the local player holds down or presses for one tick.

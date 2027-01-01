@@ -6,23 +6,24 @@ use postretro_entities::components::billboard_emitter::LAYER_OWNED_EMITTER_KEYS;
 
 fn parse_js_ammo_resource(resource: &str) -> Result<EntityTypeDescriptor, DescriptorError> {
     let src = format!(
-        r#"({{ components: {{ weapon: {{ damage: 12, range: 64, primary : {{ trigger : "press", recoveryMs : 180, steps : [{{ kind: "shot" }}] }},  resolution: "hitscan", resource: {resource} }} }} }})"#
+        r#"({{ components: {{ weapon: {{ damage: 12, range: 64, primary : {{ trigger : "press", recoveryMs : 180, steps : [{{ kind: "shot" }}] }},  resolution: "hitscan", ammo: {resource} }} }} }})"#
     );
     eval_js(&src, entity_descriptor_from_js)
 }
 
 fn parse_lua_ammo_resource(resource: &str) -> Result<EntityTypeDescriptor, DescriptorError> {
     let src = format!(
-        r#"return {{ components = {{ weapon = {{ damage = 12, range = 64, primary = {{ trigger = "press", recoveryMs = 180, steps = {{ {{ kind = "shot" }} }} }},  resolution = "hitscan", resource = {resource} }} }} }}"#
+        r#"return {{ components = {{ weapon = {{ damage = 12, range = 64, primary = {{ trigger = "press", recoveryMs = 180, steps = {{ {{ kind = "shot" }} }} }},  resolution = "hitscan", ammo = {resource} }} }} }}"#
     );
     eval_lua(&src, entity_descriptor_from_lua)
 }
 
 fn ammo_resource(descriptor: EntityTypeDescriptor) -> AmmoResource {
-    let Some(WeaponResource::Ammo(ammo)) = descriptor.weapon.unwrap().resource else {
-        panic!("expected ammo resource");
-    };
-    ammo
+    descriptor
+        .weapon
+        .unwrap()
+        .ammo
+        .expect("expected ammo resource")
 }
 
 fn parse_js_weapon_stats(stats: &str) -> Result<EntityTypeDescriptor, DescriptorError> {
@@ -342,7 +343,8 @@ fn js_weapon_descriptor_without_credit_source_parses_as_none() {
     let d = eval_js(src, |ctx, v| entity_descriptor_from_js(ctx, v).unwrap());
     let weapon = d.weapon.expect("weapon present");
     assert_eq!(weapon.credit_source, None);
-    assert_eq!(weapon.resource, None);
+    assert_eq!(weapon.ammo, None);
+    assert_eq!(weapon.heat, None);
 }
 
 #[test]
@@ -741,50 +743,52 @@ fn optional_weapon_model_paths_reject_escape_and_platform_absolute_forms_in_both
 fn paired_weapon_ammo_resource_defaults_match() {
     let js = ammo_resource(
         parse_js_ammo_resource(
-            r#"{ kind: "ammo", type: "bullets.light", magazine: 12, costPerShot: undefined, reserve: 48, reloadMs: undefined, reloadStyle: undefined }"#,
+            r#"{ resource: { kind: "resource", name: "bullets_light" }, magazine: 12, costPerShot: undefined, reserve: 48, reloadMs: undefined, reloadStyle: undefined }"#,
         )
         .unwrap(),
     );
     let lua = ammo_resource(
         parse_lua_ammo_resource(
-            r#"{ kind = "ammo", type = "bullets.light", magazine = 12, reserve = 48 }"#,
+            r#"{ resource = { kind = "resource", name = "bullets_light" }, magazine = 12, reserve = 48 }"#,
         )
         .unwrap(),
     );
     assert_eq!(js, lua);
-    assert_eq!(js.ammo_type, "bullets.light");
-    assert_eq!(js.magazine, 12);
+    assert_eq!(js.ammo_type(), "bullets_light");
+    assert_eq!(js.magazine, Some(12));
     assert_eq!(js.cost_per_shot, 1);
     assert_eq!(js.reserve, 48);
-    assert_eq!(js.reload_ms, 1000);
-    assert_eq!(js.reload_style, ReloadStyle::Magazine);
+    assert_eq!(js.reload_ms, None);
+    assert_eq!(js.reload_style, None);
+    assert_eq!(js.resolved_reload_ms(), 1000);
+    assert_eq!(js.resolved_reload_style(), ReloadStyle::Magazine);
 }
 
 #[test]
 fn paired_weapon_ammo_resource_accepts_reload_style_values_and_rejects_unknown() {
     for (js_resource, lua_resource, expected) in [
         (
-            r#"{ kind: "ammo", type: "shells", magazine: 8, reserve: 32, reloadStyle: "magazine" }"#,
-            r#"{ kind = "ammo", type = "shells", magazine = 8, reserve = 32, reloadStyle = "magazine" }"#,
+            r#"{ resource: { kind: "resource", name: "shells" }, magazine: 8, reserve: 32, reloadStyle: "magazine" }"#,
+            r#"{ resource = { kind = "resource", name = "shells" }, magazine = 8, reserve = 32, reloadStyle = "magazine" }"#,
             ReloadStyle::Magazine,
         ),
         (
-            r#"{ kind: "ammo", type: "shells", magazine: 8, reserve: 32, reloadStyle: "perShell" }"#,
-            r#"{ kind = "ammo", type = "shells", magazine = 8, reserve = 32, reloadStyle = "perShell" }"#,
+            r#"{ resource: { kind: "resource", name: "shells" }, magazine: 8, reserve: 32, reloadStyle: "perShell" }"#,
+            r#"{ resource = { kind = "resource", name = "shells" }, magazine = 8, reserve = 32, reloadStyle = "perShell" }"#,
             ReloadStyle::PerShell,
         ),
     ] {
         let js = ammo_resource(parse_js_ammo_resource(js_resource).unwrap());
         let lua = ammo_resource(parse_lua_ammo_resource(lua_resource).unwrap());
-        assert_eq!(js.reload_style, expected);
+        assert_eq!(js.resolved_reload_style(), expected);
         assert_eq!(js, lua);
     }
 
     let js_error = parse_js_ammo_resource(
-        r#"{ kind: "ammo", type: "shells", magazine: 8, reserve: 32, reloadStyle: "belt" }"#,
+        r#"{ resource: { kind: "resource", name: "shells" }, magazine: 8, reserve: 32, reloadStyle: "belt" }"#,
     );
     let lua_error = parse_lua_ammo_resource(
-        r#"{ kind = "ammo", type = "shells", magazine = 8, reserve = 32, reloadStyle = "belt" }"#,
+        r#"{ resource = { kind = "resource", name = "shells" }, magazine = 8, reserve = 32, reloadStyle = "belt" }"#,
     );
     let js_error = js_error.unwrap_err().to_string();
     let lua_error = lua_error.unwrap_err().to_string();
@@ -797,22 +801,22 @@ fn paired_weapon_ammo_resource_accepts_identifier_and_u32_boundaries() {
     let type_64 = "a".repeat(64);
     let js = ammo_resource(
         parse_js_ammo_resource(&format!(
-            r#"{{ kind: "ammo", type: "{type_64}", magazine: 4294967295, costPerShot: 4294967295, reserve: 4294967295, reloadMs: 4294967295 }}"#
+            r#"{{ resource: {{ kind: "resource", name: "{type_64}" }}, magazine: 4294967295, costPerShot: 4294967295, reserve: 4294967295, reloadMs: 4294967295 }}"#
         ))
         .unwrap(),
     );
     let lua = ammo_resource(
         parse_lua_ammo_resource(&format!(
-            r#"{{ kind = "ammo", type = "{type_64}", magazine = 4294967295, costPerShot = 4294967295, reserve = 4294967295, reloadMs = 4294967295 }}"#
+            r#"{{ resource = {{ kind = "resource", name = "{type_64}" }}, magazine = 4294967295, costPerShot = 4294967295, reserve = 4294967295, reloadMs = 4294967295 }}"#
         ))
         .unwrap(),
     );
     assert_eq!(js, lua);
-    assert_eq!(js.ammo_type.len(), 64);
-    assert_eq!(js.magazine, u32::MAX);
+    assert_eq!(js.ammo_type().len(), 64);
+    assert_eq!(js.magazine, Some(u32::MAX));
     assert_eq!(js.cost_per_shot, u32::MAX);
     assert_eq!(js.reserve, u32::MAX);
-    assert_eq!(js.reload_ms, u32::MAX);
+    assert_eq!(js.reload_ms, Some(u32::MAX));
 }
 
 #[test]
@@ -820,43 +824,43 @@ fn paired_weapon_ammo_resource_rejects_wrong_type_and_negative_u32_fields() {
     for (field, js_resource, lua_resource) in [
         (
             "magazine wrong type",
-            r#"{ kind: "ammo", type: "cells", magazine: "8", costPerShot: 1, reserve: 32, reloadMs: 1000 }"#,
-            r#"{ kind = "ammo", type = "cells", magazine = "8", costPerShot = 1, reserve = 32, reloadMs = 1000 }"#,
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: "8", costPerShot: 1, reserve: 32, reloadMs: 1000 }"#,
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = "8", costPerShot = 1, reserve = 32, reloadMs = 1000 }"#,
         ),
         (
             "costPerShot wrong type",
-            r#"{ kind: "ammo", type: "cells", magazine: 8, costPerShot: "1", reserve: 32, reloadMs: 1000 }"#,
-            r#"{ kind = "ammo", type = "cells", magazine = 8, costPerShot = "1", reserve = 32, reloadMs = 1000 }"#,
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: 8, costPerShot: "1", reserve: 32, reloadMs: 1000 }"#,
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = 8, costPerShot = "1", reserve = 32, reloadMs = 1000 }"#,
         ),
         (
             "reserve wrong type",
-            r#"{ kind: "ammo", type: "cells", magazine: 8, costPerShot: 1, reserve: "32", reloadMs: 1000 }"#,
-            r#"{ kind = "ammo", type = "cells", magazine = 8, costPerShot = 1, reserve = "32", reloadMs = 1000 }"#,
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: 8, costPerShot: 1, reserve: "32", reloadMs: 1000 }"#,
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = 8, costPerShot = 1, reserve = "32", reloadMs = 1000 }"#,
         ),
         (
             "reloadMs wrong type",
-            r#"{ kind: "ammo", type: "cells", magazine: 8, costPerShot: 1, reserve: 32, reloadMs: "1000" }"#,
-            r#"{ kind = "ammo", type = "cells", magazine = 8, costPerShot = 1, reserve = 32, reloadMs = "1000" }"#,
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: 8, costPerShot: 1, reserve: 32, reloadMs: "1000" }"#,
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = 8, costPerShot = 1, reserve = 32, reloadMs = "1000" }"#,
         ),
         (
             "magazine negative",
-            r#"{ kind: "ammo", type: "cells", magazine: -1, costPerShot: 1, reserve: 32, reloadMs: 1000 }"#,
-            r#"{ kind = "ammo", type = "cells", magazine = -1, costPerShot = 1, reserve = 32, reloadMs = 1000 }"#,
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: -1, costPerShot: 1, reserve: 32, reloadMs: 1000 }"#,
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = -1, costPerShot = 1, reserve = 32, reloadMs = 1000 }"#,
         ),
         (
             "costPerShot negative",
-            r#"{ kind: "ammo", type: "cells", magazine: 8, costPerShot: -1, reserve: 32, reloadMs: 1000 }"#,
-            r#"{ kind = "ammo", type = "cells", magazine = 8, costPerShot = -1, reserve = 32, reloadMs = 1000 }"#,
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: 8, costPerShot: -1, reserve: 32, reloadMs: 1000 }"#,
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = 8, costPerShot = -1, reserve = 32, reloadMs = 1000 }"#,
         ),
         (
             "reserve negative",
-            r#"{ kind: "ammo", type: "cells", magazine: 8, costPerShot: 1, reserve: -1, reloadMs: 1000 }"#,
-            r#"{ kind = "ammo", type = "cells", magazine = 8, costPerShot = 1, reserve = -1, reloadMs = 1000 }"#,
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: 8, costPerShot: 1, reserve: -1, reloadMs: 1000 }"#,
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = 8, costPerShot = 1, reserve = -1, reloadMs = 1000 }"#,
         ),
         (
             "reloadMs negative",
-            r#"{ kind: "ammo", type: "cells", magazine: 8, costPerShot: 1, reserve: 32, reloadMs: -1 }"#,
-            r#"{ kind = "ammo", type = "cells", magazine = 8, costPerShot = 1, reserve = 32, reloadMs = -1 }"#,
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: 8, costPerShot: 1, reserve: 32, reloadMs: -1 }"#,
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = 8, costPerShot = 1, reserve = 32, reloadMs = -1 }"#,
         ),
     ] {
         assert_ammo_pair_rejects(field, js_resource, lua_resource, "expected u32");
@@ -868,23 +872,23 @@ fn paired_weapon_ammo_resource_rejects_u32_overflow() {
     for (field, js_resource, lua_resource) in [
         (
             "magazine",
-            r#"{ kind: "ammo", type: "cells", magazine: 4294967296, costPerShot: 1, reserve: 32, reloadMs: 1000 }"#,
-            r#"{ kind = "ammo", type = "cells", magazine = 4294967296, costPerShot = 1, reserve = 32, reloadMs = 1000 }"#,
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: 4294967296, costPerShot: 1, reserve: 32, reloadMs: 1000 }"#,
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = 4294967296, costPerShot = 1, reserve = 32, reloadMs = 1000 }"#,
         ),
         (
             "costPerShot",
-            r#"{ kind: "ammo", type: "cells", magazine: 8, costPerShot: 4294967296, reserve: 32, reloadMs: 1000 }"#,
-            r#"{ kind = "ammo", type = "cells", magazine = 8, costPerShot = 4294967296, reserve = 32, reloadMs = 1000 }"#,
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: 8, costPerShot: 4294967296, reserve: 32, reloadMs: 1000 }"#,
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = 8, costPerShot = 4294967296, reserve = 32, reloadMs = 1000 }"#,
         ),
         (
             "reserve",
-            r#"{ kind: "ammo", type: "cells", magazine: 8, costPerShot: 1, reserve: 4294967296, reloadMs: 1000 }"#,
-            r#"{ kind = "ammo", type = "cells", magazine = 8, costPerShot = 1, reserve = 4294967296, reloadMs = 1000 }"#,
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: 8, costPerShot: 1, reserve: 4294967296, reloadMs: 1000 }"#,
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = 8, costPerShot = 1, reserve = 4294967296, reloadMs = 1000 }"#,
         ),
         (
             "reloadMs",
-            r#"{ kind: "ammo", type: "cells", magazine: 8, costPerShot: 1, reserve: 32, reloadMs: 4294967296 }"#,
-            r#"{ kind = "ammo", type = "cells", magazine = 8, costPerShot = 1, reserve = 32, reloadMs = 4294967296 }"#,
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: 8, costPerShot: 1, reserve: 32, reloadMs: 4294967296 }"#,
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = 8, costPerShot = 1, reserve = 32, reloadMs = 4294967296 }"#,
         ),
     ] {
         assert_ammo_pair_rejects(field, js_resource, lua_resource, "expected u32");
@@ -896,23 +900,23 @@ fn paired_weapon_ammo_resource_rejects_fractional_and_non_finite_u32_fields() {
     for (field, js_resource, lua_resource) in [
         (
             "fractional magazine",
-            r#"{ kind: "ammo", type: "cells", magazine: 1.5, costPerShot: 1, reserve: 32, reloadMs: 1000 }"#,
-            r#"{ kind = "ammo", type = "cells", magazine = 1.5, costPerShot = 1, reserve = 32, reloadMs = 1000 }"#,
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: 1.5, costPerShot: 1, reserve: 32, reloadMs: 1000 }"#,
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = 1.5, costPerShot = 1, reserve = 32, reloadMs = 1000 }"#,
         ),
         (
             "fractional costPerShot",
-            r#"{ kind: "ammo", type: "cells", magazine: 8, costPerShot: 1.5, reserve: 32, reloadMs: 1000 }"#,
-            r#"{ kind = "ammo", type = "cells", magazine = 8, costPerShot = 1.5, reserve = 32, reloadMs = 1000 }"#,
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: 8, costPerShot: 1.5, reserve: 32, reloadMs: 1000 }"#,
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = 8, costPerShot = 1.5, reserve = 32, reloadMs = 1000 }"#,
         ),
         (
             "fractional reserve",
-            r#"{ kind: "ammo", type: "cells", magazine: 8, costPerShot: 1, reserve: 1.5, reloadMs: 1000 }"#,
-            r#"{ kind = "ammo", type = "cells", magazine = 8, costPerShot = 1, reserve = 1.5, reloadMs = 1000 }"#,
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: 8, costPerShot: 1, reserve: 1.5, reloadMs: 1000 }"#,
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = 8, costPerShot = 1, reserve = 1.5, reloadMs = 1000 }"#,
         ),
         (
             "fractional reloadMs",
-            r#"{ kind: "ammo", type: "cells", magazine: 8, costPerShot: 1, reserve: 32, reloadMs: 1.5 }"#,
-            r#"{ kind = "ammo", type = "cells", magazine = 8, costPerShot = 1, reserve = 32, reloadMs = 1.5 }"#,
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: 8, costPerShot: 1, reserve: 32, reloadMs: 1.5 }"#,
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = 8, costPerShot = 1, reserve = 32, reloadMs = 1.5 }"#,
         ),
     ] {
         assert_ammo_pair_rejects(field, js_resource, lua_resource, "expected u32");
@@ -923,88 +927,89 @@ fn paired_weapon_ammo_resource_rejects_fractional_and_non_finite_u32_fields() {
     for (field, js_resource, lua_resource) in [
         (
             "magazine",
-            r#"{ kind: "ammo", type: "cells", magazine: Infinity, costPerShot: 1, reserve: 32, reloadMs: 1000 }"#,
-            r#"{ kind = "ammo", type = "cells", magazine = math.huge, costPerShot = 1, reserve = 32, reloadMs = 1000 }"#,
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: Infinity, costPerShot: 1, reserve: 32, reloadMs: 1000 }"#,
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = math.huge, costPerShot = 1, reserve = 32, reloadMs = 1000 }"#,
         ),
         (
             "costPerShot",
-            r#"{ kind: "ammo", type: "cells", magazine: 8, costPerShot: Infinity, reserve: 32, reloadMs: 1000 }"#,
-            r#"{ kind = "ammo", type = "cells", magazine = 8, costPerShot = math.huge, reserve = 32, reloadMs = 1000 }"#,
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: 8, costPerShot: Infinity, reserve: 32, reloadMs: 1000 }"#,
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = 8, costPerShot = math.huge, reserve = 32, reloadMs = 1000 }"#,
         ),
         (
             "reserve",
-            r#"{ kind: "ammo", type: "cells", magazine: 8, costPerShot: 1, reserve: -Infinity, reloadMs: 1000 }"#,
-            r#"{ kind = "ammo", type = "cells", magazine = 8, costPerShot = 1, reserve = -math.huge, reloadMs = 1000 }"#,
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: 8, costPerShot: 1, reserve: -Infinity, reloadMs: 1000 }"#,
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = 8, costPerShot = 1, reserve = -math.huge, reloadMs = 1000 }"#,
         ),
         (
             "reloadMs",
-            r#"{ kind: "ammo", type: "cells", magazine: 8, costPerShot: 1, reserve: 32, reloadMs: NaN }"#,
-            r#"{ kind = "ammo", type = "cells", magazine = 8, costPerShot = 1, reserve = 32, reloadMs = 0/0 }"#,
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: 8, costPerShot: 1, reserve: 32, reloadMs: NaN }"#,
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = 8, costPerShot = 1, reserve = 32, reloadMs = 0/0 }"#,
         ),
     ] {
         assert_ammo_pair_rejects(
             field,
             js_resource,
             lua_resource,
-            &format!("non-finite number at `resource.{field}`"),
+            &format!("non-finite number at `ammo.{field}`"),
         );
     }
 }
 
 #[test]
 fn paired_weapon_ammo_resource_rejects_invalid_kind_type_and_positive_bounds() {
-    let type_65 = "a".repeat(65);
     let cases = [
         (
+            "bare string",
+            r#"{ resource: "cells", magazine: 8, reserve: 32 }"#.to_string(),
+            r#"{ resource = "cells", magazine = 8, reserve = 32 }"#.to_string(),
+            "is a bare string",
+        ),
+        (
+            "wrong handle kind",
+            r#"{ resource: { kind: "damageType", name: "fire" }, magazine: 8, reserve: 32 }"#
+                .to_string(),
+            r#"{ resource = { kind = "damageType", name = "fire" }, magazine = 8, reserve = 32 }"#
+                .to_string(),
+            "expected a resource handle",
+        ),
+        (
             "unknown kind",
-            r#"{ kind: "mana", type: "cells", magazine: 8, reserve: 32 }"#.to_string(),
-            r#"{ kind = "mana", type = "cells", magazine = 8, reserve = 32 }"#.to_string(),
+            r#"{ resource: { kind: "mana", name: "cells" }, magazine: 8, reserve: 32 }"#.to_string(),
+            r#"{ resource = { kind = "mana", name = "cells" }, magazine = 8, reserve = 32 }"#.to_string(),
             "unknown variant",
         ),
         (
-            "empty type",
-            r#"{ kind: "ammo", type: "", magazine: 8, reserve: 32 }"#.to_string(),
-            r#"{ kind = "ammo", type = "", magazine = 8, reserve = 32 }"#.to_string(),
-            "non-empty ASCII identifier",
+            "reloadMs without magazine",
+            r#"{ resource: { kind: "resource", name: "cells" }, reloadMs: 500 }"#.to_string(),
+            r#"{ resource = { kind = "resource", name = "cells" }, reloadMs = 500 }"#.to_string(),
+            "components.weapon.ammo.reloadMs",
         ),
         (
-            "65-byte type",
-            format!(r#"{{ kind: "ammo", type: "{type_65}", magazine: 8, reserve: 32 }}"#),
-            format!(r#"{{ kind = "ammo", type = "{type_65}", magazine = 8, reserve = 32 }}"#),
-            "at most 64 bytes",
-        ),
-        (
-            "illegal type character",
-            r#"{ kind: "ammo", type: "bad ammo", magazine: 8, reserve: 32 }"#.to_string(),
-            r#"{ kind = "ammo", type = "bad ammo", magazine = 8, reserve = 32 }"#.to_string(),
-            "resource.type",
-        ),
-        (
-            "non-ASCII type",
-            r#"{ kind: "ammo", type: "célls", magazine: 8, reserve: 32 }"#.to_string(),
-            r#"{ kind = "ammo", type = "célls", magazine = 8, reserve = 32 }"#.to_string(),
-            "and be ASCII",
+            "reloadStyle without magazine",
+            r#"{ resource: { kind: "resource", name: "cells" }, reloadStyle: "perShell" }"#.to_string(),
+            r#"{ resource = { kind = "resource", name = "cells" }, reloadStyle = "perShell" }"#.to_string(),
+            "components.weapon.ammo.reloadStyle",
         ),
         (
             "zero magazine",
-            r#"{ kind: "ammo", type: "cells", magazine: 0, reserve: 32 }"#.to_string(),
-            r#"{ kind = "ammo", type = "cells", magazine = 0, reserve = 32 }"#.to_string(),
-            "resource.magazine",
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: 0, reserve: 32 }"#.to_string(),
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = 0, reserve = 32 }"#.to_string(),
+            "ammo.magazine",
         ),
         (
             "zero costPerShot",
-            r#"{ kind: "ammo", type: "cells", magazine: 8, costPerShot: 0, reserve: 32 }"#
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: 8, costPerShot: 0, reserve: 32 }"#
                 .to_string(),
-            r#"{ kind = "ammo", type = "cells", magazine = 8, costPerShot = 0, reserve = 32 }"#
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = 8, costPerShot = 0, reserve = 32 }"#
                 .to_string(),
-            "resource.costPerShot",
+            "ammo.costPerShot",
         ),
         (
             "zero reloadMs",
-            r#"{ kind: "ammo", type: "cells", magazine: 8, reserve: 32, reloadMs: 0 }"#.to_string(),
-            r#"{ kind = "ammo", type = "cells", magazine = 8, reserve = 32, reloadMs = 0 }"#
+            r#"{ resource: { kind: "resource", name: "cells" }, magazine: 8, reserve: 32, reloadMs: 0 }"#.to_string(),
+            r#"{ resource = { kind = "resource", name = "cells" }, magazine = 8, reserve = 32, reloadMs = 0 }"#
                 .to_string(),
-            "resource.reloadMs",
+            "ammo.reloadMs",
         ),
     ];
     for (label, js_resource, lua_resource, expected_error) in cases {
@@ -1014,9 +1019,9 @@ fn paired_weapon_ammo_resource_rejects_invalid_kind_type_and_positive_bounds() {
 
 #[test]
 fn js_weapon_ammo_resource_explicit_null_does_not_default() {
-    for field in ["costPerShot", "reloadMs"] {
+    for field in ["costPerShot", "reserve"] {
         let resource = format!(
-            r#"{{ kind: "ammo", type: "cells", magazine: 8, costPerShot: 1, reserve: 32, reloadMs: 1000, {field}: null }}"#
+            r#"{{ resource: {{ kind: "resource", name: "cells" }}, magazine: 8, costPerShot: 1, reserve: 32, reloadMs: 1000, {field}: null }}"#
         );
         let error = parse_js_ammo_resource(&resource).unwrap_err().to_string();
         assert!(
@@ -1188,7 +1193,8 @@ fn lua_weapon_descriptor_without_credit_source_parses_as_none() {
     let d = eval_lua(src, |v| entity_descriptor_from_lua(v).unwrap());
     let weapon = d.weapon.expect("weapon present");
     assert_eq!(weapon.credit_source, None);
-    assert_eq!(weapon.resource, None);
+    assert_eq!(weapon.ammo, None);
+    assert_eq!(weapon.heat, None);
 }
 
 #[test]

@@ -121,7 +121,7 @@ pub enum UnchargedGlow {
         hot: GlowLevel,
         visual_heat: VisualHeat,
     },
-    /// Between `empty` and `full` as the cell fills. The weapon has a cell
-    /// resource.
-    ByCell { empty: GlowLevel, full: GlowLevel },
+    /// Between `empty` and `full` as the weapon's magazine (or direct carrier
+    /// count when it has no magazine) fills. The weapon has an `ammo` block.
+    ByAmmo { empty: GlowLevel, full: GlowLevel },
 }

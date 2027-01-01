@@ -1073,6 +1073,7 @@ pub struct EntityRegistry {
     pawn_seats: HashMap<EntityId, Seat>,
     /// Derived from live Inventory slots; never a separate ownership authority.
     inventory_owners: HashMap<EntityId, (EntityId, usize)>,
+    health_pending_settle: HashMap<EntityId, crate::components::health::HealthPendingSettle>,
     /// Fires from the health chokepoint after each accepted damage call. The
     /// event payload belongs to the health component module, while the registry
     /// owns the single-threaded handoff to impact-policy consumers.
@@ -1100,6 +1101,9 @@ pub struct EntityRegistry {
     /// and until the simulation binds one.
     defense_parameters:
         Option<std::rc::Rc<dyn crate::components::defense_layers::DefenseParameterSource>>,
+    /// The host's evaluator of expression resource parameters (`max`, `refill`).
+    resource_parameters:
+        Option<std::rc::Rc<dyn crate::components::ammo_reserve::ResourceParameterSource>>,
     /// The host's evaluator of expression weapon speeds; `None` until the
     /// simulation binds one.
     weapon_speeds: Option<std::rc::Rc<dyn crate::components::weapon_speed::WeaponSpeedSource>>,
@@ -1151,6 +1155,7 @@ impl EntityRegistry {
             local_player_pawn: None,
             pawn_seats: HashMap::new(),
             inventory_owners: HashMap::new(),
+            health_pending_settle: HashMap::new(),
             impact_dispatches: Vec::new(),
             host_tick: 0,
             npc_lifecycle: Default::default(),
@@ -1162,6 +1167,7 @@ impl EntityRegistry {
                 postretro_foundation::attack_budget::AttackBudgetVocabulary::shared_default(),
             resource_vocabulary: Default::default(),
             defense_parameters: None,
+            resource_parameters: None,
             weapon_speeds: None,
             strike_timing: Default::default(),
             presentation_spawns: Vec::with_capacity(MAX_PENDING_PRESENTATION_SPAWNS),
@@ -1201,8 +1207,11 @@ impl EntityRegistry {
     pub fn bind_pawn_seat(&mut self, pawn: EntityId, seat: Seat) {
         self.pawn_seats.retain(|_, owner| *owner != seat);
         self.pawn_seats.insert(pawn, seat);
-        // Layer capacities that read the seat's per-owner values evaluate now.
+        // Maximum health, layer capacities, and resource limits that read the
+        // seat's per-owner values evaluate now (P7).
+        crate::components::health::settle_health_on_seat_bind(self, pawn);
         crate::components::defense_layers::settle_layers_on_seat_bind(self, pawn);
+        crate::components::ammo_reserve::settle_resources_on_seat_bind(self, pawn);
         // So do weapon speeds that read them.
         crate::components::weapon_speed::evaluate_weapon_speeds_now(self, pawn);
     }
@@ -1565,6 +1574,7 @@ impl EntityRegistry {
         // what keeps `clear_for_level_unload` — which despawns every live
         // entity — from leaving an entry behind for a recycled slot index.
         self.pawn_seats.remove(&id);
+        self.health_pending_settle.remove(&id);
         if self.local_player_pawn == Some(id) {
             self.local_player_pawn = None;
         }
@@ -1733,6 +1743,85 @@ impl EntityRegistry {
         self.defense_parameters = source;
     }
 
+    /// The host's evaluator of expression resource parameters, when installed.
+    pub fn resource_parameters(
+        &self,
+    ) -> Option<&std::rc::Rc<dyn crate::components::ammo_reserve::ResourceParameterSource>> {
+        self.resource_parameters.as_ref()
+    }
+
+    /// Install (or clear) the host's evaluator of expression resource parameters.
+    pub fn set_resource_parameters(
+        &mut self,
+        source: Option<std::rc::Rc<dyn crate::components::ammo_reserve::ResourceParameterSource>>,
+    ) {
+        self.resource_parameters = source;
+    }
+
+    pub fn has_health_pending_settle(&self) -> bool {
+        !self.health_pending_settle.is_empty()
+    }
+
+    pub fn health_pending_settle(
+        &self,
+        id: EntityId,
+    ) -> crate::components::health::HealthPendingSettle {
+        self.health_pending_settle
+            .get(&id)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    pub fn set_health_pending_settle(
+        &mut self,
+        id: EntityId,
+        pending: crate::components::health::HealthPendingSettle,
+    ) {
+        if pending == crate::components::health::HealthPendingSettle::None {
+            self.health_pending_settle.remove(&id);
+        } else {
+            self.health_pending_settle.insert(id, pending);
+        }
+    }
+
+    /// Disjoint mutable borrow of a weapon entity's [`WeaponComponent`] and its
+    /// carrier's [`AmmoReserve`] (when `carrier` is live and carries one),
+    /// allocation-free across distinct component columns.
+    pub fn weapon_and_carrier_reserve_mut(
+        &mut self,
+        weapon: EntityId,
+        carrier: Option<EntityId>,
+    ) -> Result<(&mut WeaponComponent, Option<&mut AmmoReserve>), RegistryError> {
+        let weapon_index = self.validate(weapon)?;
+        let carrier_index = carrier.and_then(|c| self.validate(c).ok());
+        let Ok([weapon_column, reserve_column]) = self.components.get_disjoint_mut([
+            ComponentKind::Weapon as usize,
+            ComponentKind::AmmoReserve as usize,
+        ]) else {
+            unreachable!("Weapon and AmmoReserve are distinct component columns");
+        };
+        let volumes = self.volume_index.get_mut();
+        let Some(ComponentValue::Weapon(weapon_comp)) =
+            weapon_column.get_mut(weapon_index).and_then(Option::as_mut)
+        else {
+            return Err(RegistryError::ComponentNotFound {
+                id: weapon,
+                kind: ComponentKind::Weapon,
+            });
+        };
+        volumes.mark_written(ComponentKind::Weapon, weapon_index);
+        let reserve_comp = carrier_index.and_then(|idx| {
+            match reserve_column.get_mut(idx).and_then(Option::as_mut) {
+                Some(ComponentValue::AmmoReserve(reserve)) => {
+                    volumes.mark_written(ComponentKind::AmmoReserve, idx);
+                    Some(reserve)
+                }
+                _ => None,
+            }
+        });
+        Ok((weapon_comp, reserve_comp))
+    }
+
     /// The host's evaluator of expression weapon speeds, when one is installed.
     pub fn weapon_speeds(
         &self,
@@ -1770,6 +1859,50 @@ impl EntityRegistry {
     ) {
         self.for_each_lent(ComponentKind::WeaponSpeed, |registry, id, value| {
             if let ComponentValue::WeaponSpeed(component) = value {
+                visit(registry, id, component);
+            }
+        });
+    }
+
+    /// [`Self::for_each_defense_layers_lent`] for every entity's health and its
+    /// pending lifecycle settle state.
+    pub fn for_each_health_lent(
+        &mut self,
+        mut visit: impl FnMut(
+            &EntityRegistry,
+            EntityId,
+            &mut HealthComponent,
+            &mut crate::components::health::HealthPendingSettle,
+        ),
+    ) {
+        #[cfg(any(test, feature = "test-support"))]
+        column_walks::record();
+        let kind = ComponentKind::Health as usize;
+        for index in 0..self.slots.len() {
+            let slot = &self.slots[index];
+            if !slot.live || slot.retired {
+                continue;
+            }
+            let id = EntityId::new(index as u16, slot.generation);
+            let Some(ComponentValue::Health(mut component)) =
+                self.components[kind].get_mut(index).and_then(Option::take)
+            else {
+                continue;
+            };
+            let mut pending = self.health_pending_settle(id);
+            visit(self, id, &mut component, &mut pending);
+            self.set_health_pending_settle(id, pending);
+            self.components[kind][index] = Some(ComponentValue::Health(component));
+        }
+    }
+
+    /// [`Self::for_each_defense_layers_lent`] for every carrier's resource table.
+    pub fn for_each_ammo_reserve_lent(
+        &mut self,
+        mut visit: impl FnMut(&EntityRegistry, EntityId, &mut AmmoReserve),
+    ) {
+        self.for_each_lent(ComponentKind::AmmoReserve, |registry, id, value| {
+            if let ComponentValue::AmmoReserve(component) = value {
                 visit(registry, id, component);
             }
         });

@@ -80,8 +80,10 @@ export interface PlayerGroup {
   setLifeState(name: string): GroupCommand;
   /** Respawn on the next authoritative tick, preserving inventory. */
   respawn(options?: RespawnOptions): GroupCommand;
-  /** Add `amount` to each player's named ammo-reserve pool. */
-  grantAmmo(type: string, amount: number): GroupCommand;
+  /** Add `amount` of `resource` to each player, clamped to their limit. */
+  grantResource(resource: import("postretro").Resource, amount: number): GroupCommand;
+  /** Take `amount` of `resource` from each player, clamped at zero without restarting refill. */
+  takeResource(resource: import("postretro").Resource, amount: number): GroupCommand;
   /**
    * Refill each player's `layer`: omit `amount` to fill to capacity, or add
    * a finite, non-negative `amount`, clamped to capacity. A player without
@@ -136,8 +138,10 @@ export interface ActivatorsTarget {
   setLifeState(name: string): SubjectTokenCommand;
   /** Respawn on the next authoritative tick, preserving inventory. */
   respawn(options?: RespawnOptions): SubjectTokenCommand;
-  /** Add to this fire's activators' named ammo-reserve pool. */
-  grantAmmo(type: string, amount: number): SubjectTokenCommand;
+  /** Add `amount` of `resource` to this fire's activators, clamped to each player's limit. */
+  grantResource(resource: import("postretro").Resource, amount: number): SubjectTokenCommand;
+  /** Take `amount` of `resource` from this fire's activators, clamped at zero without restarting refill. */
+  takeResource(resource: import("postretro").Resource, amount: number): SubjectTokenCommand;
   /** Refill this fire's activators' `layer`: omit `amount` to fill, or add it, clamped to capacity. */
   grantLayer(layer: import("postretro").DefenseLayer, amount?: number): SubjectTokenCommand;
   /** Apply `status` as `script.applyStatus`; a subject without health warns and is skipped. Host and single player only; applied at the next fixed tick when it fires outside one. */
@@ -163,8 +167,10 @@ export interface PlayerTarget {
   setLifeState(name: string): SubjectTokenCommand;
   /** Respawn on the next authoritative tick, preserving inventory. */
   respawn(options?: RespawnOptions): SubjectTokenCommand;
-  /** Add to this event's player's named ammo-reserve pool. */
-  grantAmmo(type: string, amount: number): SubjectTokenCommand;
+  /** Add `amount` of `resource` to this event's player, clamped to their limit. */
+  grantResource(resource: import("postretro").Resource, amount: number): SubjectTokenCommand;
+  /** Take `amount` of `resource` from this event's player, clamped at zero without restarting refill. */
+  takeResource(resource: import("postretro").Resource, amount: number): SubjectTokenCommand;
   /** Refill this event's player's `layer`: omit `amount` to fill, or add it, clamped to capacity. */
   grantLayer(layer: import("postretro").DefenseLayer, amount?: number): SubjectTokenCommand;
   /** Apply `status` as `script.applyStatus`; a subject without health warns and is skipped. Host and single player only; applied at the next fixed tick when it fires outside one. */
@@ -223,7 +229,10 @@ function playerVerbs<R>(make: CommandBuilder<R>) {
       if (options.lifeState !== undefined) args.state = options.lifeState;
       return make("respawn", args);
     },
-    grantAmmo: (type: string, amount: number): R => make("grantAmmo", { type, amount }),
+    grantResource: (resource: import("postretro").Resource, amount: number): R =>
+      make("grantResource", { resource, amount }),
+    takeResource: (resource: import("postretro").Resource, amount: number): R =>
+      make("takeResource", { resource, amount }),
     grantLayer: (layer: import("postretro").DefenseLayer, amount?: number): R =>
       make("grantLayer", amount === undefined ? { layer } : { layer, amount }),
     applyStatus: (status: import("postretro").Status): R => make("applyStatus", { status }),

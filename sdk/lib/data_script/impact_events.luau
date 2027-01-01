@@ -179,8 +179,11 @@ IMPACT_SOURCE = table.freeze({
   grantHealth = function(_self: SourceHandle, amount: NumberValue): Effect
     return sourceImpactEffect("grantHealth", { amount = numberNode(amount) })
   end,
-  grantAmmo = function(_self: SourceHandle, ammoType: string, amount: NumberValue): Effect
-    return sourceImpactEffect("grantAmmo", { type = ammoType, amount = numberNode(amount) })
+  grantResource = function(_self: SourceHandle, resource: Resource, amount: NumberValue): Effect
+    return sourceImpactEffect("grantResource", { resource = resource, amount = numberNode(amount) })
+  end,
+  takeResource = function(_self: SourceHandle, resource: Resource, amount: NumberValue): Effect
+    return sourceImpactEffect("takeResource", { resource = resource, amount = numberNode(amount) })
   end,
   grantLayer = function(_self: SourceHandle, layer: DefenseLayer, amount: NumberValue?): Effect
     local args: { [string]: any } = { layer = layer }

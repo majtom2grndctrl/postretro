@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use glam::Vec3;
 use postretro_entities::components::weapon::WeaponComponent;
-use postretro_entities::{ComponentKind, EntityId, EntityRegistry};
+use postretro_entities::{AmmoReserve, ComponentKind, EntityId, EntityRegistry};
 use postretro_foundation::{
     ActivationInput, ActivationLane, ActivationPhase, ActivationRelease, ActivationToken, ShotId,
     WeaponActivationDescriptor, WeaponDescriptor,
@@ -21,7 +21,7 @@ use crate::npc_launch::ShotLaunch;
 use crate::sim::ProjectileSource;
 use crate::weapon::execution::{
     ActivationCommand, WeaponActivationCheckpoint, advance_authoritative_weapon_resource,
-    advance_weapon_activation,
+    advance_weapon_activation_with_reserve,
 };
 use crate::weapon::{FireButtonState, ProjectileLaunch, freeze_weapon_shot};
 
@@ -137,6 +137,16 @@ struct AiWeapon {
     incarnation: u64,
 }
 
+pub(crate) fn actor_reserve_mut(
+    registry: &mut EntityRegistry,
+    actor: EntityId,
+) -> Option<&mut AmmoReserve> {
+    match registry.get_component_value_mut(actor, postretro_entities::ComponentKind::AmmoReserve) {
+        Ok(postretro_entities::ComponentValue::AmmoReserve(reserve)) => Some(reserve),
+        _ => None,
+    }
+}
+
 impl AiWeapon {
     fn new(descriptor: Arc<WeaponDescriptor>, canonical: &str, incarnation: u64) -> Self {
         Self {
@@ -159,16 +169,19 @@ impl AiWeapon {
     /// checkpointed; the next start overwrites it.
     fn dry_run_start(
         &mut self,
+        mut carrier_reserve: Option<&mut AmmoReserve>,
         tick: u32,
         actor: EntityId,
         mode: Option<u8>,
         dt_ms: f32,
     ) -> DryStart {
         self.component.applied_mode = mode;
-        let checkpoint = WeaponActivationCheckpoint::capture(&self.component);
+        let checkpoint =
+            WeaponActivationCheckpoint::capture(&self.component, carrier_reserve.as_deref());
         self.component.tick_bloom(dt_ms.max(0.0));
-        let advanced = advance_weapon_activation(
+        let advanced = advance_weapon_activation_with_reserve(
             &mut self.component,
+            carrier_reserve.as_deref_mut(),
             start_command(tick, actor),
             0.0,
             false,
@@ -182,7 +195,7 @@ impl AiWeapon {
         let shot_radius = advanced
             .shot
             .map(|attempt| attempt.values.projectile_radius.unwrap_or(0.0));
-        checkpoint.restore(&mut self.component);
+        checkpoint.restore(&mut self.component, carrier_reserve);
         DryStart {
             starts,
             shot_radius,
@@ -295,7 +308,15 @@ impl AiWeaponControllers {
                 .weapons
                 .get_mut(&requested.canonical_weapon)
                 .filter(|weapon| weapon.component.state.activation_cursor().is_none())
-                .map(|weapon| weapon.dry_run_start(self.tick, actor, requested.mode, dt_ms));
+                .map(|weapon| {
+                    weapon.dry_run_start(
+                        actor_reserve_mut(registry, actor),
+                        self.tick,
+                        actor,
+                        requested.mode,
+                        dt_ms,
+                    )
+                });
             let shot = start
                 .as_ref()
                 .and_then(|start| start.shot_radius)
@@ -366,7 +387,10 @@ impl AiWeaponControllers {
                 .and_then(|cursor| {
                     swing::full_charge_release(&weapon.component, cursor, self.tick)
                 });
-            let checkpoint = WeaponActivationCheckpoint::capture(&weapon.component);
+            let checkpoint = WeaponActivationCheckpoint::capture(
+                &weapon.component,
+                registry.get_component::<AmmoReserve>(actor).ok(),
+            );
             weapon.component.tick_bloom(dt_ms.max(0.0));
             let command = activation_command(
                 self.tick,
@@ -375,8 +399,9 @@ impl AiWeaponControllers {
                 starts.is_some(),
                 starts.is_some() || weapon.attack_name.is_some(),
             );
-            let advanced = advance_weapon_activation(
+            let advanced = advance_weapon_activation_with_reserve(
                 &mut weapon.component,
+                actor_reserve_mut(registry, actor),
                 command,
                 0.0,
                 false,
@@ -408,7 +433,8 @@ impl AiWeaponControllers {
                             // The first shot could not launch: the attack does
                             // not start, so nothing is spent, and a charge
                             // that led up to it ends with it.
-                            checkpoint.restore(&mut weapon.component);
+                            checkpoint
+                                .restore(&mut weapon.component, actor_reserve_mut(registry, actor));
                             weapon.component.cancel_activation();
                             outcome.withheld = Some(WithheldStart {
                                 attack_name,
@@ -489,7 +515,7 @@ impl AiWeaponControllers {
                 } else {
                     // Nothing launched: the same shot is retried, still first
                     // if it was.
-                    checkpoint.restore(&mut weapon.component);
+                    checkpoint.restore(&mut weapon.component, actor_reserve_mut(registry, actor));
                     weapon.first_shot_due = first_shot;
                 }
             }

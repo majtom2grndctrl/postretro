@@ -1,6 +1,8 @@
 // What one activation tick changes on a weapon, kept to undo it.
 // See: context/lib/entity_model.md §4
 
+use postretro_entities::AmmoReserve;
+use postretro_entities::components::ammo_reserve::ResourceCheckpoint;
 use postretro_entities::components::weapon::{ShownSwing, WeaponComponent};
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_foundation::ActivationToken;
@@ -20,13 +22,18 @@ pub struct WeaponActivationCheckpoint {
     cooldown_remaining_ms: f32,
     magazine: u32,
     heat: Option<postretro_entities::components::weapon_resource::WeaponHeat>,
-    cell: Option<postretro_entities::components::weapon_resource::WeaponCell>,
+    resource: Option<ResourceCheckpoint>,
     shells_fired: u32,
     bloom_accumulator_degrees: f32,
     bloom_idle_ms: f32,
 }
 impl WeaponActivationCheckpoint {
-    pub fn capture(weapon: &WeaponComponent) -> Self {
+    pub fn capture(weapon: &WeaponComponent, carrier_reserve: Option<&AmmoReserve>) -> Self {
+        let resource = weapon
+            .ammo
+            .as_ref()
+            .filter(|ammo| ammo.capacity.is_none())
+            .and_then(|ammo| carrier_reserve?.capture_checkpoint(&ammo.ammo_type));
         Self {
             state: weapon.state,
             swing: weapon.swing,
@@ -39,13 +46,13 @@ impl WeaponActivationCheckpoint {
             cooldown_remaining_ms: weapon.cooldown_remaining_ms,
             magazine: weapon.magazine,
             heat: weapon.heat,
-            cell: weapon.cell,
+            resource,
             shells_fired: weapon.shells_fired,
             bloom_accumulator_degrees: weapon.bloom_accumulator_degrees,
             bloom_idle_ms: weapon.bloom_idle_ms,
         }
     }
-    pub fn restore(self, weapon: &mut WeaponComponent) {
+    pub fn restore(self, weapon: &mut WeaponComponent, carrier_reserve: Option<&mut AmmoReserve>) {
         weapon.state = self.state;
         weapon.swing = self.swing;
         weapon.finished_strike = self.finished_strike;
@@ -57,7 +64,9 @@ impl WeaponActivationCheckpoint {
         weapon.cooldown_remaining_ms = self.cooldown_remaining_ms;
         weapon.magazine = self.magazine;
         weapon.heat = self.heat;
-        weapon.cell = self.cell;
+        if let (Some(checkpoint), Some(reserve)) = (self.resource, carrier_reserve) {
+            reserve.restore_checkpoint(checkpoint);
+        }
         weapon.shells_fired = self.shells_fired;
         weapon.bloom_accumulator_degrees = self.bloom_accumulator_degrees;
         weapon.bloom_idle_ms = self.bloom_idle_ms;

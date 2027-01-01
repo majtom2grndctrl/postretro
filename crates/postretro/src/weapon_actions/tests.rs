@@ -13,7 +13,7 @@ use crate::alloc_probe::AllocSnapshot;
 
 fn reloading_rig(actions: &[Action]) -> MachineRig {
     let rig = MachineRig::new(vec![weapon("rifle", actions, |weapon| {
-        weapon.resource = reloading(ReloadStyle::Magazine, 1500);
+        weapon.ammo = reloading(ReloadStyle::Magazine, 1500);
     })]);
     rig.edit_weapon(0, |weapon| weapon.magazine -= 3);
     rig

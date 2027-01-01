@@ -15,7 +15,7 @@ use crate::viewmodel::motion::ResolvedClips;
 /// in the view and on the body.
 fn rifle(actions: &[Action]) -> MachineRig {
     let rig = MachineRig::new(vec![weapon("rifle", actions, |weapon| {
-        weapon.resource = reloading(ReloadStyle::Magazine, 500);
+        weapon.ammo = reloading(ReloadStyle::Magazine, 500);
     })]);
     rig.edit_weapon(0, |weapon| weapon.magazine -= 3);
     rig
@@ -208,7 +208,7 @@ fn an_added_entry_shows_the_running_action() {
 #[test]
 fn what_a_mark_does_and_how_a_clip_fades_follow_the_reload() {
     let mut rifle = weapon("rifle", &[Action::Idle, Action::Reload], |weapon| {
-        weapon.resource = reloading(ReloadStyle::Magazine, 500);
+        weapon.ammo = reloading(ReloadStyle::Magazine, 500);
     });
     mirror_in_view(&mut rifle, 0.0);
     let mut rig = MachineRig::with_views(vec![rifle]);

@@ -114,6 +114,15 @@ pub fn rust_to_ts(ty_name: &str) -> String {
         "HealthDescriptor" => "HealthDescriptor".to_string(),
         "HitboxDescriptor" => "HitboxDescriptor".to_string(),
         "DefenseLayer" => "DefenseLayer".to_string(),
+        "Resource" => "Resource".to_string(),
+        "AmmoResource" => "AmmoResource".to_string(),
+        "HeatResource" => "HeatResource".to_string(),
+        "ReloadStyle" => "ReloadStyle".to_string(),
+        "OverheatBehavior" => "OverheatBehavior".to_string(),
+        "TouchableDescriptor" => "TouchableDescriptor".to_string(),
+        "TouchMode" => "TouchMode".to_string(),
+        "PickupMode" => "PickupMode".to_string(),
+        "GiveEntry" => "GiveEntry".to_string(),
         "DamageType" => "DamageType".to_string(),
         "Status" => "Status".to_string(),
         "DefenseLayerEntry" => "DefenseLayerEntry".to_string(),
@@ -238,7 +247,9 @@ pub fn rust_to_ts(ty_name: &str) -> String {
         "PoseRow" => "PoseRow".to_string(),
         "VaultPoseRow" => "VaultPoseRow".to_string(),
         "LedgeFocus" => "LedgeFocus".to_string(),
-        name @ ("Glow" | "GlowLevel" | "PresentationEasing" | "WeaponGlow") => name.to_string(),
+        name @ ("Glow" | "GlowLevel" | "AmmoGlow" | "PresentationEasing" | "WeaponGlow") => {
+            name.to_string()
+        }
         // What `glow.byCharge` builds on: a bare level, or a built glow.
         "ChargeIdle" => "GlowLevel | UnchargedGlow".to_string(),
         name @ ("ViewmodelMotionDescriptor"
@@ -385,6 +396,15 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "HealthDescriptor" => "HealthDescriptor".to_string(),
         "HitboxDescriptor" => "HitboxDescriptor".to_string(),
         "DefenseLayer" => "DefenseLayer".to_string(),
+        "Resource" => "Resource".to_string(),
+        "AmmoResource" => "AmmoResource".to_string(),
+        "HeatResource" => "HeatResource".to_string(),
+        "ReloadStyle" => "ReloadStyle".to_string(),
+        "OverheatBehavior" => "OverheatBehavior".to_string(),
+        "TouchableDescriptor" => "TouchableDescriptor".to_string(),
+        "TouchMode" => "TouchMode".to_string(),
+        "PickupMode" => "PickupMode".to_string(),
+        "GiveEntry" => "GiveEntry".to_string(),
         "DamageType" => "DamageType".to_string(),
         "Status" => "Status".to_string(),
         "DefenseLayerEntry" => "DefenseLayerEntry".to_string(),
@@ -492,7 +512,9 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "PoseRow" => "PoseRow".to_string(),
         "VaultPoseRow" => "VaultPoseRow".to_string(),
         "LedgeFocus" => "LedgeFocus".to_string(),
-        name @ ("Glow" | "GlowLevel" | "PresentationEasing" | "WeaponGlow") => name.to_string(),
+        name @ ("Glow" | "GlowLevel" | "AmmoGlow" | "PresentationEasing" | "WeaponGlow") => {
+            name.to_string()
+        }
         // Any table: Luau's checker refuses a literal level against the union
         // TypeScript takes, so the loader alone judges it.
         "ChargeIdle" => "{}".to_string(),

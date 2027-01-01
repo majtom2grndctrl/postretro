@@ -46,11 +46,12 @@ impl ReloadReading {
         Self::from_projection(projection, |slot| {
             let (inventory, weapon, component) = local_weapon_in_slot(registry, slot)?;
             let ammo_stats = component.effective().ammo?;
+            let capacity = ammo_stats.capacity?;
             Some(ProjectedWeapon {
                 weapon,
                 wielded: inventory.active_slot == slot && inventory.switch_target.is_none(),
                 style: ammo_stats.reload_style,
-                capacity: ammo_stats.capacity,
+                capacity,
             })
         })
     }

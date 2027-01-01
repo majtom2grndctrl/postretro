@@ -16,7 +16,9 @@ pub use attack_mode::{
     AttackModeDescriptor, AttackModeRoute, MAX_ATTACK_MODES, MAX_MODE_SWITCH_MS,
 };
 pub use fists::{FISTS_NAME, fists_weapon};
-pub use health::{AuthoredHandle, DefenseLayerEntry, HealthDescriptor, HitboxDescriptor};
+pub use health::{
+    AuthoredHandle, DefenseLayerEntry, HEALTH_MAX_RANGE, HealthDescriptor, HitboxDescriptor,
+};
 pub use melee_attack::ResolvedMeleeMode;
 pub use projectile_attack::ResolvedProjectileMode;
 pub use weapon_speed::{WEAPON_SPEED_RANGE, WeaponSpeedDescriptor, composed_duration_ms};
@@ -25,7 +27,7 @@ use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::data_descriptors::types::light::FalloffKind;
-use crate::data_descriptors::types::weapon_resource::{CellResource, HeatResource};
+use crate::data_descriptors::types::weapon_resource::HeatResource;
 use crate::data_descriptors::{
     DescriptorError, GlowDescriptor, KnockbackDescriptor, SplashKnockbackDescriptor,
     ViewmodelMotionDescriptor, WeaponClips, WeaponGlowDescriptor, WeaponImpactBlock,
@@ -214,39 +216,105 @@ pub enum ReloadStyle {
     PerShell,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum WeaponResource {
-    Ammo(AmmoResource),
-    Heat(HeatResource),
-    Cell(CellResource),
-}
+/// Default reload step duration when `magazine` is set and `reloadMs` is omitted.
+pub const DEFAULT_RELOAD_MS: u32 = 1000;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AmmoResource {
-    #[serde(rename = "type")]
-    pub ammo_type: String,
-    pub magazine: u32,
+    pub resource: AuthoredHandle,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub magazine: Option<u32>,
     #[serde(default = "default_cost_per_shot", rename = "costPerShot")]
     pub cost_per_shot: u32,
+    #[serde(default)]
     pub reserve: u32,
-    #[serde(default = "default_reload_ms", rename = "reloadMs")]
-    pub reload_ms: u32,
-    #[serde(default = "default_reload_style", rename = "reloadStyle")]
-    pub reload_style: ReloadStyle,
+    #[serde(default, rename = "reloadMs", skip_serializing_if = "Option::is_none")]
+    pub reload_ms: Option<u32>,
+    #[serde(
+        default,
+        rename = "reloadStyle",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reload_style: Option<ReloadStyle>,
+}
+
+impl AmmoResource {
+    /// Build a `defineResource` handle reference for `name`.
+    pub fn resource_handle(name: &str) -> AuthoredHandle {
+        AuthoredHandle::from_handle(&crate::defense::HandleRef::Resource {
+            name: name.to_string(),
+        })
+    }
+
+    /// Convenience constructor for magazine-fed weapons in Rust fixtures.
+    pub fn with_magazine(name: &str, magazine: u32, reserve: u32) -> Self {
+        Self {
+            resource: Self::resource_handle(name),
+            magazine: Some(magazine),
+            cost_per_shot: 1,
+            reserve,
+            reload_ms: None,
+            reload_style: None,
+        }
+    }
+
+    /// Convenience constructor for direct-ammo (magazineless) weapons in Rust fixtures.
+    pub fn direct(name: &str, cost_per_shot: u32) -> Self {
+        Self {
+            resource: Self::resource_handle(name),
+            magazine: None,
+            cost_per_shot,
+            reserve: 0,
+            reload_ms: None,
+            reload_style: None,
+        }
+    }
+
+    /// Validate that `resource` is a well-formed `defineResource` handle and return its name.
+    pub fn validate_resource_handle(&self) -> Result<String, DescriptorError> {
+        let handle = self
+            .resource
+            .handle("components.weapon.ammo.resource")
+            .map_err(|reason| DescriptorError::InvalidShape { reason })?;
+        let name = handle
+            .expect_resource()
+            .map_err(|error| DescriptorError::InvalidShape {
+                reason: format!("`components.weapon.ammo.resource`: {error}"),
+            })?;
+        crate::defense::validate_defense_name(name).map_err(|error| {
+            DescriptorError::InvalidShape {
+                reason: format!("`components.weapon.ammo.resource`: {error}"),
+            }
+        })?;
+        Ok(name.to_string())
+    }
+
+    /// Borrow the authored resource handle's name (`""` when malformed).
+    pub fn ammo_type(&self) -> &str {
+        self.resource
+            .0
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+    }
+
+    /// Resolved resource name when `resource` is a valid resource handle.
+    pub fn resolved_resource_name(&self) -> Option<String> {
+        self.validate_resource_handle().ok()
+    }
+
+    pub fn resolved_reload_ms(&self) -> u32 {
+        self.reload_ms.unwrap_or(DEFAULT_RELOAD_MS)
+    }
+
+    pub fn resolved_reload_style(&self) -> ReloadStyle {
+        self.reload_style.unwrap_or(ReloadStyle::Magazine)
+    }
 }
 
 const fn default_cost_per_shot() -> u32 {
     1
-}
-
-const fn default_reload_ms() -> u32 {
-    1000
-}
-
-const fn default_reload_style() -> ReloadStyle {
-    ReloadStyle::Magazine
 }
 
 /// Hard upper bound for authored weapon pellets per shell.
@@ -470,8 +538,10 @@ pub struct WeaponDescriptor {
     /// the resolved steady first-person placement at fire time.
     #[serde(default)]
     pub muzzle_offset: Option<[f32; 3]>,
-    #[serde(default)]
-    pub resource: Option<WeaponResource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ammo: Option<AmmoResource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heat: Option<HeatResource>,
     /// Lowering duration when this weapon leaves the hand, at most
     /// [`MAX_EQUIP_MS`]. A baseline: the wielder's weapon speed divides it. Zero
     /// repoints within the select tick.
@@ -671,7 +741,8 @@ mod tests {
             glow: None,
             impact: None,
             muzzle_offset: None,
-            resource: None,
+            ammo: None,
+            heat: None,
             lower_ms: 0,
             raise_ms: 0,
             block_during_reload: None,
@@ -1306,36 +1377,46 @@ mod tests {
     #[test]
     fn weapon_ammo_resource_defaults_and_validates() {
         let mut descriptor = weapon_descriptor(None);
-        descriptor.resource = Some(WeaponResource::Ammo(AmmoResource {
-            ammo_type: "shells.primary".to_string(),
-            magazine: 8,
-            cost_per_shot: 1,
-            reserve: 0,
-            reload_ms: 1000,
-            reload_style: ReloadStyle::Magazine,
-        }));
+        descriptor.ammo = Some(AmmoResource::with_magazine("shells", 8, 0));
         assert!(descriptor.validate().is_ok());
 
         let parsed: WeaponDescriptor = serde_json::from_value(serde_json::json!({
             "damage": 10.0,
             "range": 64.0,
             "primary": { "trigger": "press", "recoveryMs": 180.0, "steps": [{ "kind": "shot" }] },
-
             "resolution": "hitscan",
-            "resource": {
-                "kind": "ammo",
-                "type": "shells",
+            "ammo": {
+                "resource": { "kind": "resource", "name": "shells" },
                 "magazine": 8,
                 "reserve": 32
             }
         }))
         .unwrap();
-        let Some(WeaponResource::Ammo(ammo)) = parsed.resource else {
-            panic!("expected ammo resource");
-        };
+        let ammo = parsed.ammo.as_ref().expect("expected ammo block");
+        assert_eq!(ammo.resolved_resource_name().as_deref(), Some("shells"));
+        assert_eq!(ammo.magazine, Some(8));
         assert_eq!(ammo.cost_per_shot, 1);
-        assert_eq!(ammo.reload_ms, 1000);
-        assert_eq!(ammo.reload_style, ReloadStyle::Magazine);
+        assert_eq!(ammo.reserve, 32);
+        assert_eq!(ammo.resolved_reload_ms(), 1000);
+        assert_eq!(ammo.resolved_reload_style(), ReloadStyle::Magazine);
+
+        let direct = serde_json::from_value::<WeaponDescriptor>(serde_json::json!({
+            "damage": 10.0,
+            "range": 64.0,
+            "primary": { "trigger": "hold", "recoveryMs": 100.0, "steps": [{ "kind": "shot" }] },
+            "resolution": "hitscan",
+            "ammo": {
+                "resource": { "kind": "resource", "name": "plasma" },
+                "costPerShot": 5
+            }
+        }))
+        .unwrap()
+        .validate()
+        .unwrap();
+        let direct_ammo = direct.ammo.as_ref().unwrap();
+        assert_eq!(direct_ammo.magazine, None);
+        assert_eq!(direct_ammo.cost_per_shot, 5);
+        assert_eq!(direct_ammo.reserve, 0);
     }
 
     #[test]
@@ -1344,23 +1425,18 @@ mod tests {
             ("magazine", ReloadStyle::Magazine),
             ("perShell", ReloadStyle::PerShell),
         ] {
-            let resource: WeaponResource = serde_json::from_value(serde_json::json!({
-                "kind": "ammo",
-                "type": "shells",
+            let ammo: AmmoResource = serde_json::from_value(serde_json::json!({
+                "resource": { "kind": "resource", "name": "shells" },
                 "magazine": 8,
                 "reserve": 32,
                 "reloadStyle": value,
             }))
             .unwrap();
-            let WeaponResource::Ammo(ammo) = resource else {
-                panic!("expected ammo resource");
-            };
-            assert_eq!(ammo.reload_style, expected);
+            assert_eq!(ammo.resolved_reload_style(), expected);
         }
 
-        let error = serde_json::from_value::<WeaponResource>(serde_json::json!({
-            "kind": "ammo",
-            "type": "shells",
+        let error = serde_json::from_value::<AmmoResource>(serde_json::json!({
+            "resource": { "kind": "resource", "name": "shells" },
             "magazine": 8,
             "reserve": 32,
             "reloadStyle": "belt",
@@ -1403,14 +1479,13 @@ mod tests {
     #[test]
     fn weapon_ammo_resource_rejects_semantically_invalid_values() {
         for (field, value) in [
-            ("type", serde_json::json!("bad ammo")),
+            ("resource", serde_json::json!("shells")),
             ("magazine", serde_json::json!(0)),
             ("costPerShot", serde_json::json!(0)),
             ("reloadMs", serde_json::json!(0)),
         ] {
             let mut ammo = serde_json::json!({
-                "kind": "ammo",
-                "type": "shells",
+                "resource": { "kind": "resource", "name": "shells" },
                 "magazine": 8,
                 "costPerShot": 1,
                 "reserve": 32,
@@ -1418,46 +1493,68 @@ mod tests {
             });
             ammo[field] = value;
             let mut descriptor = weapon_descriptor(None);
-            descriptor.resource = Some(serde_json::from_value(ammo).unwrap());
+            descriptor.ammo = Some(serde_json::from_value(ammo).unwrap());
             let err = descriptor.validate().unwrap_err();
-            assert!(err.to_string().contains(field), "unexpected error: {err}");
+            assert!(
+                err.to_string()
+                    .contains(&format!("components.weapon.ammo.{field}")),
+                "unexpected error: {err}"
+            );
         }
 
-        for invalid_type in ["", "rocket/primary", "plasma.\u{00e9}"] {
+        // `reloadMs` or `reloadStyle` without `magazine` fails load naming the key path.
+        for (field, value) in [
+            ("reloadMs", serde_json::json!(500)),
+            ("reloadStyle", serde_json::json!("perShell")),
+        ] {
+            let mut ammo = serde_json::json!({
+                "resource": { "kind": "resource", "name": "plasma" },
+                "costPerShot": 5,
+            });
+            ammo[field] = value;
             let mut descriptor = weapon_descriptor(None);
-            descriptor.resource = Some(WeaponResource::Ammo(AmmoResource {
-                ammo_type: invalid_type.to_string(),
-                magazine: 8,
-                cost_per_shot: 1,
-                reserve: 32,
-                reload_ms: 1000,
-                reload_style: ReloadStyle::Magazine,
-            }));
+            descriptor.ammo = Some(serde_json::from_value(ammo).unwrap());
+            let err = descriptor.validate().unwrap_err().to_string();
+            assert!(
+                err.contains(&format!("components.weapon.ammo.{field}")),
+                "unexpected error for {field}: {err}"
+            );
+        }
+
+        // `ammo` beside `heat` fails load naming `components.weapon`.
+        let mut both = weapon_descriptor(None);
+        both.ammo = Some(AmmoResource::direct("plasma", 5));
+        both.heat = Some(HeatResource {
+            per_shot: 10.0,
+            overheat_at: 100.0,
+            cool_per_second: 40.0,
+            cool_delay_ms: 0.0,
+            overheat_behavior: crate::OverheatBehavior::Lockout,
+        });
+        let err = both.validate().unwrap_err().to_string();
+        assert!(err.contains("components.weapon"), "{err}");
+
+        for invalid_type in ["", "rocket/primary", "plasma.a", "plasma\u{00e9}"] {
+            let mut descriptor = weapon_descriptor(None);
+            descriptor.ammo = Some(AmmoResource::with_magazine(invalid_type, 8, 32));
             assert!(descriptor.validate().is_err(), "accepted {invalid_type:?}");
         }
 
         let mut descriptor = weapon_descriptor(None);
-        descriptor.resource = Some(WeaponResource::Ammo(AmmoResource {
-            ammo_type: "a".repeat(65),
-            magazine: 8,
-            cost_per_shot: 1,
-            reserve: 32,
-            reload_ms: 1000,
-            reload_style: ReloadStyle::Magazine,
-        }));
+        descriptor.ammo = Some(AmmoResource::with_magazine(&"a".repeat(65), 8, 32));
         let err = descriptor.validate().unwrap_err();
-        assert!(err.to_string().contains("64 bytes"));
+        assert!(err.to_string().contains("64 bytes"), "{err}");
     }
 
     #[test]
     fn weapon_ammo_resource_rejects_invalid_serde_shapes() {
-        for resource in [
-            serde_json::json!({"kind": "cell", "type": "cells", "magazine": 8, "reserve": 32}),
-            serde_json::json!({"kind": "ammo", "type": "cells", "magazine": -1, "reserve": 32}),
-            serde_json::json!({"kind": "ammo", "type": "cells", "magazine": 8, "reserve": -1}),
-            serde_json::json!({"kind": "ammo", "type": "cells", "magazine": "8", "reserve": 32}),
+        for ammo in [
+            serde_json::json!({"resource": {"kind": "resource", "name": "cells"}, "magazine": -1}),
+            serde_json::json!({"resource": {"kind": "resource", "name": "cells"}, "reserve": -1}),
+            serde_json::json!({"resource": {"kind": "resource", "name": "cells"}, "magazine": "8"}),
+            serde_json::json!({"resource": {"kind": "resource", "name": "cells"}, "unknownKey": 1}),
         ] {
-            assert!(serde_json::from_value::<WeaponResource>(resource).is_err());
+            assert!(serde_json::from_value::<AmmoResource>(ammo).is_err());
         }
     }
 

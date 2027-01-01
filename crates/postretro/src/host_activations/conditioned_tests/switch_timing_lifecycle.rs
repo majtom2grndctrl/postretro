@@ -63,7 +63,7 @@ fn prepare_reload(fixture: &Fixture, slot: usize) -> EntityId {
         .set_component(fixture.host_actors.pawn, reserve)
         .unwrap();
     assert_eq!(
-        postretro_entities::components::grant::grant_ammo(
+        postretro_entities::components::grant::grant_resource(
             &mut registry,
             fixture.host_actors.pawn,
             &ammo_type,

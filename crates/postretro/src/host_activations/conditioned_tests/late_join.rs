@@ -13,7 +13,7 @@ const START: u32 = 0;
 const HOST_LOADOUT: [&str; 2] = ["reference_pistol", "reference_rifle"];
 /// The client's own player loadout, which the host's never names.
 const CLIENT_OWN_WEAPON: &str = "reference_shotgun";
-const CLIENT_OWN_AMMO: &str = "shells.buck";
+const CLIENT_OWN_AMMO: &str = "shellsBuck";
 /// The host restored the rifle after a level change.
 const CARRIED_SLOT: usize = 1;
 

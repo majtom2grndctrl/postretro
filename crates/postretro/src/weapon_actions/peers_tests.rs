@@ -31,7 +31,7 @@ impl Peer {
     /// Its rifle has clips for `actions` alone.
     fn with_clips(actions: &[Action]) -> Self {
         let rig = MachineRig::new(vec![weapon("rifle", actions, |weapon| {
-            weapon.resource = reloading(ReloadStyle::Magazine, 1500);
+            weapon.ammo = reloading(ReloadStyle::Magazine, 1500);
         })]);
         let pawn = rig.spawn_pawn();
         Self {

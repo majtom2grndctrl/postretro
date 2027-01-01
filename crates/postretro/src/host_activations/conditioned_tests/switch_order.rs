@@ -402,7 +402,7 @@ fn reloading_rifle() -> WeaponDescriptor {
     serde_json::from_value::<WeaponDescriptor>(json!({
         "damage": 10, "range": 96, "resolution": "hitscan",
         "primary": { "trigger": "press", "recoveryMs": 130, "steps": [{ "kind": "shot" }] },
-        "resource": { "kind": "ammo", "type": "rounds", "magazine": 4, "reserve": 0,
+        "ammo": { "resource": { "kind": "resource", "name": "rounds" }, "magazine": 4, "reserve": 0,
             "reloadMs": 50 },
         "lowerMs": 0, "raiseMs": 0,
     }))
@@ -426,7 +426,7 @@ fn conditioned_reload_then_switch_then_fire_inside_a_stall_reloads_the_pressed_s
         )
         .expect("host pawn takes an ammo reserve");
         // Post-spawn reserve writes route through the grant chokepoint.
-        postretro_entities::components::grant::grant_ammo(
+        postretro_entities::components::grant::grant_resource(
             &mut host,
             fixture.host_actors.pawn,
             "rounds",

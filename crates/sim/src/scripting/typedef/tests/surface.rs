@@ -1045,9 +1045,14 @@ fn impact_policy_surface_uses_author_ids_and_closed_effect_union() {
             "grantHealth: (self: SourceHandle, amount: NumberValue) -> Effect,",
         ),
         (
-            "grantAmmo",
-            "grantAmmo(type: string, amount: NumberValue): Effect;",
-            "grantAmmo: (self: SourceHandle, type: string, amount: NumberValue) -> Effect,",
+            "grantResource",
+            "grantResource(resource: Resource, amount: NumberValue): Effect;",
+            "grantResource: (self: SourceHandle, resource: Resource, amount: NumberValue) -> Effect,",
+        ),
+        (
+            "takeResource",
+            "takeResource(resource: Resource, amount: NumberValue): Effect;",
+            "takeResource: (self: SourceHandle, resource: Resource, amount: NumberValue) -> Effect,",
         ),
         (
             "grantLayer",
@@ -1087,13 +1092,13 @@ fn impact_policy_surface_uses_author_ids_and_closed_effect_union() {
     }
     assert_eq!(
         ts.matches("): Effect;").count(),
-        18,
-        "TypeScript must expose exactly the eighteen closed impact-effect builders"
+        19,
+        "TypeScript must expose exactly the nineteen closed impact-effect builders"
     );
     assert_eq!(
         luau.matches("-> Effect").count(),
-        16,
-        "Luau must expose exactly the sixteen receiver-method impact-effect builders"
+        17,
+        "Luau must expose exactly the seventeen receiver-method impact-effect builders"
     );
     assert!(ts.contains("inLifeState(name: string): BoolRef;"));
     assert!(luau.contains("inLifeState: (self: TargetHandle, name: string) -> BoolRef,"));
@@ -1103,7 +1108,7 @@ fn impact_policy_surface_uses_author_ids_and_closed_effect_union() {
     for wire in [
         "grantHealth\", target: \"@impact.target",
         "grantHealth\", target: \"@impact.source",
-        "grantAmmo\", target: \"@impact.source",
+        "grantResource\" | \"takeResource\", target: \"@impact.source",
         "grantLayer\", target: \"@impact.source",
         "adjustSentiment\", target: \"@impact.target\" | \"@impact.source",
         "slot.set\", target: \"@impact.source",

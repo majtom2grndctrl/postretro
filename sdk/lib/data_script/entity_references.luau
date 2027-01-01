@@ -156,6 +156,9 @@ local function lowerDefenseLayerReferences(descriptor: EntityTypeDescriptor)
   if type(health) ~= "table" then
     return
   end
+  if health.max ~= nil then
+    health.max = loweredValue(health.max)
+  end
   local function lowerResist(resist: any)
     if type(resist) ~= "table" then
       return

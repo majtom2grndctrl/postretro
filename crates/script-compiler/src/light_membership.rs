@@ -1097,12 +1097,11 @@ pub const MIRRORED_GAME_STATE_LEAVES: &[(&str, &str, bool)] = &[
     ("player.maxHealth", "number", true),
     ("player.ammo", "number", true),
     ("player.ammoReserve", "number", true),
-    ("player.weaponResource", "enum", false),
+    ("player.ammoReserveMax", "number", true),
+    ("player.weaponFeed", "enum", false),
     ("player.heat", "number", true),
     ("player.overheatAt", "number", true),
     ("player.overheated", "boolean", true),
-    ("player.cell", "number", true),
-    ("player.cellCapacity", "number", true),
     ("player.reloadActive", "boolean", true),
     ("player.reloadProgress", "number", true),
     ("player.spread", "number", false),
@@ -2780,28 +2779,30 @@ mod tests {
     // position leaves the light step's reservation intact.
     #[test]
     fn rejected_grant_payload_reserves_no_light_in_both_hosts() {
-        let quickjs = |ammo_type: &str| {
+        let quickjs = |resource_expr: &str| {
             format!(
                 r#"
+                const shells = defineResource("shells");
                 function setupLevel() {{
                   const light = getMapEntities("light", {{ tag: "wave" }})[0];
                   return {{ reactions: [
                     defineReaction("levelLoad", {{ sequence: [
                       ...light.pulse({{ min: 0.2, max: 1.0, periodMs: 1000 }}),
-                      players().grantAmmo("{ammo_type}", 1),
+                      players().grantResource({resource_expr}, 1),
                     ] }}),
                   ] }};
                 }}
             "#
             )
         };
-        let luau = |ammo_type: &str| {
+        let luau = |resource_expr: &str| {
             format!(
                 r#"
+                local shells = defineResource("shells")
                 function setupLevel(_)
                   local light = getMapEntities("light", {{ tag = "wave" }})[1]
                   local steps = light:pulse({{ min = 0.2, max = 1.0, periodMs = 1000 }})
-                  table.insert(steps, players():grantAmmo("{ammo_type}", 1))
+                  table.insert(steps, players():grantResource({resource_expr}, 1))
                   return {{ reactions = {{ defineReaction("levelLoad", {{ sequence = steps }}) }} }}
                 end
             "#
@@ -2817,8 +2818,8 @@ mod tests {
         assert_eq!(valid_js.len(), 1, "a valid grant keeps the light reserved");
         assert_eq!(valid_js, evaluate(luau("shells"), "fixture.luau"));
 
-        let rejected_js = evaluate(quickjs("bad key!"), "fixture.ts");
-        let rejected_luau = evaluate(luau("bad key!"), "fixture.luau");
+        let rejected_js = evaluate(quickjs("\"shells\""), "fixture.ts");
+        let rejected_luau = evaluate(luau("\"shells\""), "fixture.luau");
         assert!(
             rejected_js.is_empty() && rejected_luau.is_empty(),
             "a grant payload runtime rejects keeps the pass skipping its reaction"

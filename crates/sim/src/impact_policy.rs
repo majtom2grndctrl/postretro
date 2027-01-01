@@ -14,7 +14,7 @@ use postretro_foundation::ir::{
     BakedIr, BindingScope, BoundProgram, CURRENT_IR_VERSION, IrNode, IrType, IrValue,
     ResolvedInput, ResolvedOutput, bind, eval_value,
 };
-use postretro_foundation::{ImpactEventDescriptor, effect_handle_name, validate_ascii_identifier};
+use postretro_foundation::{ImpactEventDescriptor, effect_handle_name};
 use postretro_scripting_core::data_descriptors::{
     DamagedEnemiesOverlay, PresentationOverlay, PresentationOverlaySource, PresentationTemplate,
     PresentationWorldAnchor, first_presentation_overlay_per_kind,
@@ -803,12 +803,31 @@ mod tests {
         })
     }
 
-    fn grant_ammo(pool: &str, amount: Value) -> Value {
+    fn grant_resource(pool: &str, amount: Value) -> Value {
         json!({
-            "primitive": "grantAmmo",
+            "primitive": "grantResource",
             "target": "@impact.source",
-            "args": { "type": pool, "amount": amount },
+            "args": {
+                "resource": { "kind": "resource", "name": pool },
+                "amount": amount,
+            },
         })
+    }
+
+    fn declare_resource(ctx: &ScriptCtx, name: &str) {
+        let mut vocab = (**ctx.registry.borrow().resources()).clone();
+        if vocab.index_of(name).is_none() {
+            vocab
+                .resources
+                .push(postretro_foundation::resources::ResourceDeclaration {
+                    name: name.to_string(),
+                    max: postretro_foundation::NumberOrIr::Literal(250.0),
+                    refill: None,
+                });
+            ctx.registry
+                .borrow_mut()
+                .set_resource_vocabulary(std::sync::Arc::new(vocab));
+        }
     }
 
     fn adjust_sentiment(target: &str, toward: &str, delta: Value) -> Value {
@@ -2749,6 +2768,7 @@ mod tests {
         let ctx = ScriptCtx::new();
         let target = target(&ctx, &["crate"]);
         let source = source(&ctx, true, true);
+        declare_resource(&ctx, "cells");
         {
             let mut registry = ctx.registry.borrow_mut();
             let mut health = registry
@@ -2765,7 +2785,7 @@ mod tests {
             "crate",
             vec![
                 grant_health(input("@impact.amount")),
-                grant_ammo("cells", input("@impact.amount")),
+                grant_resource("cells", input("@impact.amount")),
             ],
         )]);
 
@@ -3037,6 +3057,7 @@ mod tests {
     #[test]
     fn skipped_grant_component_warns_without_aborting_sibling_effects() {
         let ctx = ScriptCtx::new();
+        declare_resource(&ctx, "cells");
         let target = target(&ctx, &["crate"]);
         let source = source(&ctx, false, false);
         let mut runtime = ImpactPolicyRuntime::new(ctx.clone());
@@ -3045,7 +3066,7 @@ mod tests {
             "crate",
             vec![
                 grant_health(number(5.0)),
-                grant_ammo("cells", number(4.0)),
+                grant_resource("cells", number(4.0)),
                 state_write("sibling_runs", number(1.0)),
             ],
         )]);
@@ -3060,7 +3081,7 @@ mod tests {
             *level == log::Level::Warn && message.contains("[Grant] grantHealth")
         }));
         assert!(captured.iter().any(|(level, message)| {
-            *level == log::Level::Warn && message.contains("[Grant] grantAmmo")
+            *level == log::Level::Warn && message.contains("[Grant] grantResource")
         }));
     }
 
@@ -3102,7 +3123,7 @@ mod tests {
                 event(
                     "invalid-pool",
                     "crate",
-                    vec![grant_ammo("not valid", number(1.0))],
+                    vec![grant_resource("not valid", number(1.0))],
                 ),
                 event(
                     "valid-sibling",
@@ -3119,7 +3140,7 @@ mod tests {
         assert!(captured.iter().any(|(level, message)| {
             *level == log::Level::Warn
                 && message.contains("policy `postretro.dev:invalid-pool` was skipped during bind")
-                && message.contains("`grantAmmo.type` must match [A-Za-z0-9_.:-]")
+                && message.contains("grantResource `resource`:")
         }));
     }
 
@@ -3324,7 +3345,9 @@ mod tests {
 
     #[test]
     fn grant_wire_requires_an_impact_token_and_number_amount() {
-        let scope = EntityScope::impact(ScriptCtx::new());
+        let ctx = ScriptCtx::new();
+        declare_resource(&ctx, "cells");
+        let scope = EntityScope::impact(ctx);
 
         // Health is the one grant a policy may address to its target.
         for (primitive, args, target, expected) in [
@@ -3335,16 +3358,16 @@ mod tests {
                 "grantHealth must target @impact.target or @impact.source",
             ),
             (
-                "grantAmmo",
-                json!({ "type": "cells", "amount": number(1.0) }),
+                "grantResource",
+                json!({ "resource": { "kind": "resource", "name": "cells" }, "amount": number(1.0) }),
                 None,
-                "grantAmmo must target @impact.source",
+                "grantResource must target @impact.source",
             ),
             (
-                "grantAmmo",
-                json!({ "type": "cells", "amount": number(1.0) }),
+                "grantResource",
+                json!({ "resource": { "kind": "resource", "name": "cells" }, "amount": number(1.0) }),
                 Some("@impact.target"),
-                "grantAmmo must target @impact.source",
+                "grantResource must target @impact.source",
             ),
         ] {
             let mut effect = serde_json::json!({
@@ -3376,15 +3399,15 @@ mod tests {
         );
 
         let ammo_boolean = json!({
-            "primitive": "grantAmmo",
+            "primitive": "grantResource",
             "target": "@impact.source",
-            "args": { "type": "cells", "amount": { "op": "const", "value": true } },
+            "args": { "resource": { "kind": "resource", "name": "cells" }, "amount": { "op": "const", "value": true } },
         });
         assert_eq!(
             bind_effect(&ammo_boolean, &scope)
                 .err()
-                .expect("grantAmmo boolean root must reject"),
-            "grantAmmo `amount` must evaluate to a number"
+                .expect("grantResource boolean root must reject"),
+            "grantResource `amount` must evaluate to a number"
         );
     }
 
@@ -3426,7 +3449,7 @@ mod tests {
             runtime.replace_global_events(vec![event(
                 "bad-bind",
                 "crate",
-                vec![grant_ammo("not valid", number(1.0))],
+                vec![grant_resource("not valid", number(1.0))],
             )]);
             runtime.replace_level_events(vec![override_event("unknown", "crate", Vec::new())], &[]);
         });
@@ -3461,10 +3484,12 @@ mod tests {
 
     #[test]
     fn ammo_pool_identifiers_retain_colon_support() {
-        let scope = EntityScope::impact(ScriptCtx::new());
+        let ctx = ScriptCtx::new();
+        declare_resource(&ctx, "mods:cells");
+        let scope = EntityScope::impact(ctx);
         assert!(
-            bind_effect(&grant_ammo("mods:cells", number(1.0)), &scope).is_ok(),
-            "mod id validation must not narrow the shared ammo identifier grammar",
+            bind_effect(&grant_resource("mods:cells", number(1.0)), &scope).is_ok(),
+            "mod id validation must not narrow the shared resource identifier grammar",
         );
     }
 

@@ -10,14 +10,15 @@ use postretro_entities::AmmoReserve;
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::player_movement::PlayerMovementComponent;
 use postretro_entities::components::weapon::{ReloadFeedbackConsumer, WeaponComponent};
-use postretro_entities::components::weapon_resource::WeaponResourceKind;
+use postretro_entities::components::weapon_resource::WeaponFeedKind;
 use postretro_entities::ctx::ScriptCtx;
 use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::registry::{EntityId, EntityRegistry};
 use postretro_entities::slot_table::{SlotOwnership, SlotValue};
 use postretro_foundation::ActivationToken;
 use postretro_scripting_core::player_slots::{
-    PlayerSlot, ReloadRead, defense_slot, defense_slot_value, player_slot_value, weapon_slot_value,
+    PlayerSlot, ReloadRead, defense_slot, defense_slot_value, player_slot_value, resource_slot,
+    resource_slot_value, weapon_slot_value,
 };
 
 /// Read the current and maximum HP of the player pawn resolved by the local
@@ -63,64 +64,59 @@ fn hud_flag(weapon: &WeaponComponent, slot: PlayerSlot) -> bool {
     )
 }
 
-/// The sampled active weapon's HUD facts. `sampled` is `None` with no pawn or
-/// no live active weapon, and the other fields are then placeholders.
+/// The sampled active weapon's HUD facts. `has_inventory` is true when a local
+/// player pawn holds an `Inventory` (even with empty hands, where `sampled` is
+/// `None` and `player.weaponFeed` reads `"none"`).
 #[derive(Debug, Default, PartialEq)]
 struct WeaponHudValues {
+    has_inventory: bool,
     sampled: Option<EntityId>,
-    ammo: Option<(u32, u32)>,
-    resource: ResourceHud,
+    magazine: Option<u32>,
+    reserve: Option<(u32, u32)>,
+    feed: WeaponFeedHud,
     reload_progress: f32,
     reload_active: bool,
     effective_spread_degrees: f32,
     charging: Option<(ActivationToken, f32)>,
 }
 
-/// Heat and cell use the health pattern: raw value plus a companion max.
+/// Active weapon feed shape and heat readings.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
-enum ResourceHud {
+enum WeaponFeedHud {
     #[default]
     None,
-    Ammo,
+    Magazine,
+    Direct,
     Heat {
         heat: f32,
         overheat_at: f32,
         overheated: bool,
     },
-    Cell {
-        charge: f32,
-        capacity: f32,
-    },
 }
 
-impl ResourceHud {
+impl WeaponFeedHud {
     fn of(weapon: &WeaponComponent) -> Self {
         let number = |slot| hud_number(weapon, None, slot);
-        match weapon.resource_kind() {
-            WeaponResourceKind::None => Self::None,
-            WeaponResourceKind::Ammo => Self::Ammo,
-            WeaponResourceKind::Heat => number(PlayerSlot::Heat)
+        match weapon.feed_kind() {
+            WeaponFeedKind::None => Self::None,
+            WeaponFeedKind::Magazine => Self::Magazine,
+            WeaponFeedKind::Direct => Self::Direct,
+            WeaponFeedKind::Heat => number(PlayerSlot::Heat)
                 .zip(number(PlayerSlot::OverheatAt))
                 .map_or(Self::None, |(heat, overheat_at)| Self::Heat {
                     heat,
                     overheat_at,
                     overheated: hud_flag(weapon, PlayerSlot::Overheated),
                 }),
-            WeaponResourceKind::Cell => number(PlayerSlot::Cell)
-                .zip(number(PlayerSlot::CellCapacity))
-                .map_or(Self::None, |(charge, capacity)| Self::Cell {
-                    charge,
-                    capacity,
-                }),
         }
     }
 
-    fn kind(self) -> WeaponResourceKind {
+    fn kind(self) -> WeaponFeedKind {
         match self {
-            Self::None => WeaponResourceKind::None,
-            Self::Ammo => WeaponResourceKind::Ammo,
-            Self::Heat { .. } => WeaponResourceKind::Heat,
-            Self::Cell { .. } => WeaponResourceKind::Cell,
+            Self::None => WeaponFeedKind::None,
+            Self::Magazine => WeaponFeedKind::Magazine,
+            Self::Direct => WeaponFeedKind::Direct,
+            Self::Heat { .. } => WeaponFeedKind::Heat,
         }
     }
 }
@@ -133,10 +129,16 @@ fn weapon_hud_values(registry: &EntityRegistry) -> WeaponHudValues {
         return WeaponHudValues::default();
     };
     let Some(weapon_id) = inventory.active_wieldable() else {
-        return WeaponHudValues::default();
+        return WeaponHudValues {
+            has_inventory: true,
+            ..WeaponHudValues::default()
+        };
     };
     let Ok(weapon) = registry.get_component::<WeaponComponent>(weapon_id) else {
-        return WeaponHudValues::default();
+        return WeaponHudValues {
+            has_inventory: true,
+            ..WeaponHudValues::default()
+        };
     };
     let (horizontal_speed, run_speed) = registry
         .get_component::<PlayerMovementComponent>(pawn)
@@ -148,18 +150,27 @@ fn weapon_hud_values(registry: &EntityRegistry) -> WeaponHudValues {
                 movement.ground_params.speed.run,
             )
         });
-    let reserve = registry.get_component::<AmmoReserve>(pawn).ok();
+    let reserve_comp = registry.get_component::<AmmoReserve>(pawn).ok();
     let progress = hud_number(weapon, None, PlayerSlot::ReloadProgress).unwrap_or(0.0);
     let active = hud_flag(weapon, PlayerSlot::ReloadActive);
     // Integer-shaped HUD values: the lookup's `f32` round-trips them exactly
     // through 2^24 (scripting.md §5).
-    let ammo = hud_number(weapon, reserve, PlayerSlot::Ammo)
-        .zip(hud_number(weapon, reserve, PlayerSlot::AmmoReserve))
-        .map(|(magazine, reserve)| (magazine as u32, reserve as u32));
+    let magazine = hud_number(weapon, reserve_comp, PlayerSlot::Ammo).map(|m| m as u32);
+    let reserve = hud_number(weapon, reserve_comp, PlayerSlot::AmmoReserve).map(|count| {
+        let max =
+            hud_number(weapon, reserve_comp, PlayerSlot::AmmoReserveMax).unwrap_or_else(|| {
+                weapon.ammo.as_ref().map_or(250.0, |ammo| {
+                    registry.resources().resolved_literal_max(&ammo.ammo_type) as f32
+                })
+            });
+        (count as u32, max as u32)
+    });
     WeaponHudValues {
+        has_inventory: true,
         sampled: Some(weapon_id),
-        ammo,
-        resource: ResourceHud::of(weapon),
+        magazine,
+        reserve,
+        feed: WeaponFeedHud::of(weapon),
         reload_progress: progress,
         reload_active: active,
         effective_spread_degrees: weapon.effective_spread_degrees(horizontal_speed, run_speed),
@@ -320,6 +331,7 @@ impl PlayerHudStatePublisher {
         let pawn_health = pawn_health_values(registry);
         self.publish_health_values(pawn_health);
         self.publish_defense_layers(registry);
+        self.publish_resources(registry);
     }
 
     /// Publish the local-only `player.status.<name>` slots from the local
@@ -341,6 +353,25 @@ impl PlayerHudStatePublisher {
             };
             let active = pawn.is_some_and(|pawn| registry.shows_status(pawn, status));
             let value = Some(SlotValue::Boolean(active));
+            if record.value != value {
+                record.write_value(value);
+            }
+        }
+    }
+
+    /// Publish the local pawn's `player.resource.<name>` and `.max` pair for
+    /// every registered resource. Independent of which weapon is in hand.
+    fn publish_resources(&mut self, registry: &EntityRegistry) {
+        let pawn = registry.local_player_movement_pawn();
+        let mut slots = self.ctx.slot_table.borrow_mut();
+        for (name, record) in slots.iter_mut() {
+            let Some(value) = pawn.and_then(|pawn| resource_slot_value(registry, name, pawn))
+            else {
+                if resource_slot(name).is_some() && record.value.is_some() {
+                    record.write_value(None);
+                }
+                continue;
+            };
             if record.value != value {
                 record.write_value(value);
             }
@@ -392,9 +423,11 @@ impl PlayerHudStatePublisher {
         let values = weapon_hud_values(&self.ctx.registry.borrow());
         self.publish_local_weapon_state(&values);
         let WeaponHudValues {
+            has_inventory,
             sampled: sampled_weapon,
-            ammo,
-            resource,
+            magazine,
+            reserve,
+            feed,
             reload_progress,
             reload_active,
             ..
@@ -408,25 +441,35 @@ impl PlayerHudStatePublisher {
         self.publish_health_values(pawn_health);
         let registry = self.ctx.registry.clone();
         self.publish_defense_layers(&registry.borrow());
+        self.publish_resources(&registry.borrow());
         self.publish_swim_values();
         self.publish_attack_mode();
         self.publish_assist_progress();
 
-        match (sampled_weapon, ammo) {
-            (_, Some((magazine, reserve))) => {
-                self.write_hud_slot("player.ammo", SlotValue::Number(magazine as f32));
-                self.write_hud_slot("player.ammoReserve", SlotValue::Number(reserve as f32));
+        if has_inventory {
+            match magazine {
+                Some(magazine) => {
+                    self.write_hud_slot("player.ammo", SlotValue::Number(magazine as f32));
+                }
+                None if sampled_weapon.is_some() => {
+                    self.clear_hud_slot("player.ammo");
+                }
+                None => {}
             }
-            (Some(_), None) => {
-                // A live resourceless weapon is an authoritative absence, unlike a
-                // missing pawn. Clear the outgoing weapon's values at the repoint.
-                self.clear_hud_slot("player.ammo");
-                self.clear_hud_slot("player.ammoReserve");
+            match reserve {
+                Some((count, max)) => {
+                    self.write_hud_slot("player.ammoReserve", SlotValue::Number(count as f32));
+                    self.write_hud_slot("player.ammoReserveMax", SlotValue::Number(max as f32));
+                }
+                None if sampled_weapon.is_some() => {
+                    self.clear_hud_slot("player.ammoReserve");
+                    self.clear_hud_slot("player.ammoReserveMax");
+                }
+                None => {}
             }
-            (None, None) => {}
         }
         if sampled_weapon.is_some() {
-            self.publish_resource_values(resource);
+            self.publish_feed_heat_values(feed);
         }
         let reload_progress_written =
             self.write_hud_slot("player.reloadProgress", SlotValue::Number(reload_progress));
@@ -439,12 +482,11 @@ impl PlayerHudStatePublisher {
         }
     }
 
-    /// Publish the live active weapon's heat/cell slots. Like the ammo pair, a
-    /// weapon of another kind is an authoritative absence: its number slots
-    /// clear and the latch reads false.
-    fn publish_resource_values(&mut self, resource: ResourceHud) {
-        match resource {
-            ResourceHud::Heat {
+    /// Publish the live active weapon's heat slots. A weapon of another feed is
+    /// an authoritative absence: its number slots clear and the latch reads false.
+    fn publish_feed_heat_values(&mut self, feed: WeaponFeedHud) {
+        match feed {
+            WeaponFeedHud::Heat {
                 heat,
                 overheat_at,
                 overheated,
@@ -453,20 +495,10 @@ impl PlayerHudStatePublisher {
                 self.write_hud_slot("player.overheatAt", SlotValue::Number(overheat_at));
                 self.write_hud_slot("player.overheated", SlotValue::Boolean(overheated));
             }
-            ResourceHud::None | ResourceHud::Ammo | ResourceHud::Cell { .. } => {
+            WeaponFeedHud::None | WeaponFeedHud::Magazine | WeaponFeedHud::Direct => {
                 self.clear_hud_slot("player.heat");
                 self.clear_hud_slot("player.overheatAt");
                 self.write_hud_slot("player.overheated", SlotValue::Boolean(false));
-            }
-        }
-        match resource {
-            ResourceHud::Cell { charge, capacity } => {
-                self.write_hud_slot("player.cell", SlotValue::Number(charge));
-                self.write_hud_slot("player.cellCapacity", SlotValue::Number(capacity));
-            }
-            ResourceHud::None | ResourceHud::Ammo | ResourceHud::Heat { .. } => {
-                self.clear_hud_slot("player.cell");
-                self.clear_hud_slot("player.cellCapacity");
             }
         }
     }
@@ -610,14 +642,16 @@ impl PlayerHudStatePublisher {
             "player.weaponChargeProgress",
             SlotValue::Number(charging.map_or(0.0, |(_, progress)| progress)),
         );
-        // The kind follows the local active weapon, like the weapon name: the
-        // host's owner-private projection has no per-pawn source for it. With
-        // no live active weapon the prior kind stands (staleness contract).
-        if values.sampled.is_some() {
-            self.write_hud_slot(
-                "player.weaponResource",
-                SlotValue::Enum(values.resource.kind().as_str().to_string()),
-            );
+        // The feed follows the local active weapon, like the weapon name: with
+        // empty hands on a pawn carrying an inventory it reads `"none"` (AC 24),
+        // while with no pawn/inventory the prior value stands.
+        if values.has_inventory {
+            let feed = if values.sampled.is_some() {
+                values.feed.kind().as_str()
+            } else {
+                WeaponFeedKind::None.as_str()
+            };
+            self.write_hud_slot("player.weaponFeed", SlotValue::Enum(feed.to_string()));
         }
     }
 
@@ -667,7 +701,7 @@ mod tests {
     use postretro_scripting_core::data_descriptors::{
         AirParams, AmmoResource, CapsuleParams, FallParams, GroundParams, HealthDescriptor,
         PlayerMovementDescriptor, ReloadStyle, ResolutionMode, SlopeParams, SpeedParams,
-        WeaponDescriptor, WeaponResource,
+        WeaponDescriptor,
     };
 
     /// A minimal movement descriptor so a spawned entity qualifies as the pawn
@@ -718,7 +752,7 @@ mod tests {
         }
     }
 
-    fn spawn_movement_pawn(ctx: &ScriptCtx) -> EntityId {
+    pub(super) fn spawn_movement_pawn(ctx: &ScriptCtx) -> EntityId {
         let mut registry = ctx.registry.borrow_mut();
         let id = registry.spawn(Transform::default());
         registry
@@ -792,14 +826,15 @@ mod tests {
             glow: None,
             impact: None,
             muzzle_offset: None,
-            resource: Some(WeaponResource::Ammo(AmmoResource {
-                ammo_type: "bullets.light".to_string(),
-                magazine: 12,
+            ammo: Some(AmmoResource {
+                resource: AmmoResource::resource_handle("bulletsLight"),
+                magazine: Some(12),
                 cost_per_shot: 1,
                 reserve: 48,
-                reload_ms: 500,
-                reload_style: ReloadStyle::Magazine,
-            })),
+                reload_ms: Some(500),
+                reload_style: Some(ReloadStyle::Magazine),
+            }),
+            heat: None,
             lower_ms: 0,
             raise_ms: 0,
             block_during_reload: None,
@@ -814,7 +849,7 @@ mod tests {
         weapon.state_remaining_ms = 250;
         weapon.state_total_ms = 500;
         let mut reserve = AmmoReserve::new();
-        reserve.credit("bullets.light", 20);
+        reserve.credit("bulletsLight", 20);
         let mut registry = ctx.registry.borrow_mut();
         registry.set_component(pawn, reserve).unwrap();
         let id = registry.spawn(Transform::default());
@@ -1155,13 +1190,14 @@ mod tests {
     #[test]
     fn weapon_hud_values_use_movement_pawn_without_requiring_health() {
         let ctx = ScriptCtx::new();
-        let pawn = spawn_movement_pawn(&ctx);
+        let pawn = super::tests::spawn_movement_pawn(&ctx);
         let _weapon = spawn_ammo_weapon(&ctx, pawn);
 
         assert_eq!(pawn_health_values(&ctx.registry.borrow()), None);
+        let hud = weapon_hud_values(&ctx.registry.borrow());
         assert_eq!(
-            weapon_hud_values(&ctx.registry.borrow()).ammo,
-            Some((5, 20)),
+            (hud.magazine, hud.reserve.map(|(r, _)| r)),
+            (Some(5), Some(20)),
             "ammo HUD identity is independent of the Health component"
         );
     }
@@ -1171,7 +1207,7 @@ mod tests {
         use crate::scripting::primitives::store::read_store_slot;
 
         let ctx = ScriptCtx::new();
-        let pawn = spawn_movement_pawn(&ctx);
+        let pawn = super::tests::spawn_movement_pawn(&ctx);
         let weapon_id = spawn_ammo_weapon(&ctx, pawn);
         {
             let mut registry = ctx.registry.borrow_mut();
@@ -1237,7 +1273,7 @@ mod tests {
         use crate::scripting::primitives::store::read_store_slot;
 
         let ctx = ScriptCtx::new();
-        let pawn = spawn_movement_pawn(&ctx);
+        let pawn = super::tests::spawn_movement_pawn(&ctx);
         let outgoing = spawn_ammo_weapon(&ctx, pawn);
         let incoming = {
             let mut registry = ctx.registry.borrow_mut();
@@ -1308,7 +1344,7 @@ mod tests {
         use crate::scripting::primitives::store::read_store_slot;
 
         let ctx = ScriptCtx::new();
-        let pawn = spawn_movement_pawn(&ctx);
+        let pawn = super::tests::spawn_movement_pawn(&ctx);
         let modeless = spawn_ammo_weapon(&ctx, pawn);
         let descriptor: WeaponDescriptor = serde_json::from_value(serde_json::json!({
             "damage": 10.0, "range": 20.0, "resolution": "hitscan",
@@ -1392,7 +1428,7 @@ mod tests {
         use crate::scripting::primitives::store::read_store_slot;
 
         let ctx = ScriptCtx::new();
-        let pawn = spawn_movement_pawn(&ctx);
+        let pawn = super::tests::spawn_movement_pawn(&ctx);
         let first = spawn_ammo_weapon(&ctx, pawn);
         let second = {
             let mut registry = ctx.registry.borrow_mut();
@@ -1539,7 +1575,8 @@ mod tests {
                         glow: None,
                         impact: None,
                         muzzle_offset: None,
-                        resource: None,
+                        ammo: None,
+                        heat: None,
                         lower_ms: 0,
                         raise_ms: 0,
                         block_during_reload: None,
@@ -2039,17 +2076,67 @@ mod tests {
         );
     }
 
-    fn equip_resource_weapon(ctx: &ScriptCtx, pawn: EntityId, resource: serde_json::Value) {
-        let mut descriptor: WeaponDescriptor = serde_json::from_value(serde_json::json!({
+    fn equip_heat_weapon(ctx: &ScriptCtx, pawn: EntityId, heat: serde_json::Value) {
+        let descriptor: WeaponDescriptor = serde_json::from_value(serde_json::json!({
             "damage": 10.0,
             "range": 64.0,
             "primary": { "trigger": "hold", "recoveryMs": 100.0, "steps": [{ "kind": "shot" }] },
+            "resolution": "hitscan",
+            "heat": heat,
+        }))
+        .unwrap();
+        let weapon = WeaponComponent::from_descriptor(&descriptor);
+        let mut registry = ctx.registry.borrow_mut();
+        let id = registry.spawn(Transform::default());
+        registry.set_component(id, weapon).unwrap();
+        let mut inventory = Inventory::default();
+        inventory.wieldables[0] = Some(id);
+        registry.set_component(pawn, inventory).unwrap();
+    }
 
+    fn equip_direct_ammo_weapon(
+        ctx: &ScriptCtx,
+        pawn: EntityId,
+        ammo: serde_json::Value,
+        count: u32,
+        max: u32,
+    ) {
+        let descriptor: WeaponDescriptor = serde_json::from_value(serde_json::json!({
+            "damage": 10.0,
+            "range": 64.0,
+            "primary": { "trigger": "hold", "recoveryMs": 100.0, "steps": [{ "kind": "shot" }] },
+            "resolution": "hitscan",
+            "ammo": ammo,
+        }))
+        .unwrap();
+        let weapon = WeaponComponent::from_descriptor(&descriptor);
+        let vocab = postretro_foundation::resources::ResourceVocabulary {
+            resources: vec![postretro_foundation::resources::ResourceDeclaration {
+                name: "plasma".to_string(),
+                max: postretro_foundation::NumberOrIr::Literal(max as f32),
+                refill: None,
+            }],
+        };
+        let mut reserve = AmmoReserve::from_vocabulary(&vocab);
+        reserve.set_exact("plasma", count);
+        let mut registry = ctx.registry.borrow_mut();
+        registry.set_resource_vocabulary(std::sync::Arc::new(vocab));
+        registry.set_component(pawn, reserve).unwrap();
+        let id = registry.spawn(Transform::default());
+        registry.set_component(id, weapon).unwrap();
+        let mut inventory = Inventory::default();
+        inventory.wieldables[0] = Some(id);
+        registry.set_component(pawn, inventory).unwrap();
+    }
+
+    fn equip_resourceless_weapon(ctx: &ScriptCtx, pawn: EntityId) {
+        let descriptor: WeaponDescriptor = serde_json::from_value(serde_json::json!({
+            "damage": 10.0,
+            "range": 64.0,
+            "primary": { "trigger": "hold", "recoveryMs": 100.0, "steps": [{ "kind": "shot" }] },
             "resolution": "hitscan",
         }))
         .unwrap();
-        descriptor.resource =
-            (!resource.is_null()).then(|| serde_json::from_value(resource).unwrap());
         let weapon = WeaponComponent::from_descriptor(&descriptor);
         let mut registry = ctx.registry.borrow_mut();
         let id = registry.spawn(Transform::default());
@@ -2381,13 +2468,14 @@ mod tests {
 
     fn heat_resource() -> serde_json::Value {
         serde_json::json!({
-            "kind": "heat", "heatPerShot": 10.0, "overheatAt": 80.0, "coolPerSecond": 20.0
+            "perShot": 10.0, "overheatAt": 80.0, "coolPerSecond": 20.0
         })
     }
 
-    fn cell_resource() -> serde_json::Value {
+    fn direct_ammo_resource() -> serde_json::Value {
         serde_json::json!({
-            "kind": "cell", "capacity": 40.0, "costPerShot": 4.0, "regenPerSecond": 8.0
+            "resource": { "kind": "resource", "name": "plasma" },
+            "costPerShot": 4,
         })
     }
 
@@ -2409,25 +2497,25 @@ mod tests {
     }
 
     #[test]
-    fn heat_weapon_publishes_heat_max_and_latch_and_clears_cell_and_ammo() {
+    fn heat_weapon_publishes_heat_max_and_latch_and_clears_ammo() {
         let ctx = ScriptCtx::new();
-        let pawn = spawn_movement_pawn(&ctx);
+        let pawn = super::tests::spawn_movement_pawn(&ctx);
         let _ammo = spawn_ammo_weapon(&ctx, pawn);
         let mut publisher = PlayerHudStatePublisher::new(ctx.clone());
         publisher.tick(None);
         assert_eq!(
-            slot(&ctx, "player.weaponResource"),
-            Some(SlotValue::Enum("ammo".into()))
+            slot(&ctx, "player.weaponFeed"),
+            Some(SlotValue::Enum("magazine".into()))
         );
 
-        equip_resource_weapon(&ctx, pawn, cell_resource());
+        equip_direct_ammo_weapon(&ctx, pawn, direct_ammo_resource(), 40, 100);
         publisher.tick(None);
-        equip_resource_weapon(&ctx, pawn, heat_resource());
+        equip_heat_weapon(&ctx, pawn, heat_resource());
         set_live_heat(&ctx, pawn, 80.0, true);
         publisher.tick(None);
 
         assert_eq!(
-            slot(&ctx, "player.weaponResource"),
+            slot(&ctx, "player.weaponFeed"),
             Some(SlotValue::Enum("heat".into()))
         );
         assert_eq!(slot(&ctx, "player.heat"), Some(SlotValue::Number(80.0)));
@@ -2439,17 +2527,16 @@ mod tests {
             slot(&ctx, "player.overheated"),
             Some(SlotValue::Boolean(true))
         );
-        assert_eq!(slot(&ctx, "player.cell"), None);
-        assert_eq!(slot(&ctx, "player.cellCapacity"), None);
         assert_eq!(slot(&ctx, "player.ammo"), None);
         assert_eq!(slot(&ctx, "player.ammoReserve"), None);
+        assert_eq!(slot(&ctx, "player.ammoReserveMax"), None);
     }
 
     #[test]
-    fn cell_weapon_publishes_charge_and_capacity_and_clears_heat_and_latch() {
+    fn direct_ammo_weapon_publishes_reserve_and_max_and_clears_magazine_and_heat() {
         let ctx = ScriptCtx::new();
-        let pawn = spawn_movement_pawn(&ctx);
-        equip_resource_weapon(&ctx, pawn, heat_resource());
+        let pawn = super::tests::spawn_movement_pawn(&ctx);
+        equip_heat_weapon(&ctx, pawn, heat_resource());
         set_live_heat(&ctx, pawn, 40.0, true);
         let mut publisher = PlayerHudStatePublisher::new(ctx.clone());
         publisher.tick(None);
@@ -2458,17 +2545,21 @@ mod tests {
             Some(SlotValue::Boolean(true))
         );
 
-        equip_resource_weapon(&ctx, pawn, cell_resource());
+        equip_direct_ammo_weapon(&ctx, pawn, direct_ammo_resource(), 40, 100);
         publisher.tick(None);
 
         assert_eq!(
-            slot(&ctx, "player.weaponResource"),
-            Some(SlotValue::Enum("cell".into()))
+            slot(&ctx, "player.weaponFeed"),
+            Some(SlotValue::Enum("direct".into()))
         );
-        assert_eq!(slot(&ctx, "player.cell"), Some(SlotValue::Number(40.0)));
+        assert_eq!(slot(&ctx, "player.ammo"), None);
         assert_eq!(
-            slot(&ctx, "player.cellCapacity"),
+            slot(&ctx, "player.ammoReserve"),
             Some(SlotValue::Number(40.0))
+        );
+        assert_eq!(
+            slot(&ctx, "player.ammoReserveMax"),
+            Some(SlotValue::Number(100.0))
         );
         assert_eq!(slot(&ctx, "player.heat"), None);
         assert_eq!(slot(&ctx, "player.overheatAt"), None);
@@ -2479,33 +2570,28 @@ mod tests {
     }
 
     #[test]
-    fn heat_cell_slots_clear_for_ammo_and_resourceless_weapons_and_hold_without_one() {
-        for kind in ["none", "ammo"] {
+    fn heat_slots_clear_for_ammo_and_resourceless_weapons_and_empty_hands_report_none() {
+        for kind in ["none", "magazine"] {
             let ctx = ScriptCtx::new();
-            let pawn = spawn_movement_pawn(&ctx);
-            equip_resource_weapon(&ctx, pawn, cell_resource());
+            let pawn = super::tests::spawn_movement_pawn(&ctx);
+            equip_direct_ammo_weapon(&ctx, pawn, direct_ammo_resource(), 40, 100);
             let mut publisher = PlayerHudStatePublisher::new(ctx.clone());
             publisher.tick(None);
-            equip_resource_weapon(&ctx, pawn, heat_resource());
+            equip_heat_weapon(&ctx, pawn, heat_resource());
             set_live_heat(&ctx, pawn, 30.0, true);
             publisher.tick(None);
 
-            if kind == "ammo" {
+            if kind == "magazine" {
                 let _ = spawn_ammo_weapon(&ctx, pawn);
             } else {
-                equip_resource_weapon(&ctx, pawn, serde_json::Value::Null);
+                equip_resourceless_weapon(&ctx, pawn);
             }
             publisher.tick(None);
             assert_eq!(
-                slot(&ctx, "player.weaponResource"),
+                slot(&ctx, "player.weaponFeed"),
                 Some(SlotValue::Enum(kind.into()))
             );
-            for cleared in [
-                "player.heat",
-                "player.overheatAt",
-                "player.cell",
-                "player.cellCapacity",
-            ] {
+            for cleared in ["player.heat", "player.overheatAt"] {
                 assert_eq!(slot(&ctx, cleared), None, "{kind}: {cleared}");
             }
             assert_eq!(
@@ -2514,10 +2600,10 @@ mod tests {
             );
         }
 
-        // No active weapon keeps the last published values (staleness contract).
+        // Empty hands on a pawn carrying an inventory report `"none"` (AC 24).
         let ctx = ScriptCtx::new();
-        let pawn = spawn_movement_pawn(&ctx);
-        equip_resource_weapon(&ctx, pawn, cell_resource());
+        let pawn = super::tests::spawn_movement_pawn(&ctx);
+        equip_direct_ammo_weapon(&ctx, pawn, direct_ammo_resource(), 40, 100);
         let mut publisher = PlayerHudStatePublisher::new(ctx.clone());
         publisher.tick(None);
         ctx.registry
@@ -2526,30 +2612,29 @@ mod tests {
             .unwrap();
         publisher.tick(None);
         assert_eq!(
-            slot(&ctx, "player.weaponResource"),
-            Some(SlotValue::Enum("cell".into()))
+            slot(&ctx, "player.weaponFeed"),
+            Some(SlotValue::Enum("none".into()))
         );
-        assert_eq!(slot(&ctx, "player.cell"), Some(SlotValue::Number(40.0)));
     }
 
     #[test]
-    fn connected_client_publishes_its_own_resource_kind_but_never_the_values() {
+    fn connected_client_publishes_its_own_weapon_feed_but_never_the_values() {
         let ctx = ScriptCtx::new();
-        let pawn = spawn_movement_pawn(&ctx);
-        equip_resource_weapon(&ctx, pawn, cell_resource());
+        let pawn = super::tests::spawn_movement_pawn(&ctx);
+        equip_direct_ammo_weapon(&ctx, pawn, direct_ammo_resource(), 40, 100);
         let mut publisher = PlayerHudStatePublisher::new(ctx.clone());
 
         publisher.tick_for_role(true, None);
         assert_eq!(
-            slot(&ctx, "player.weaponResource"),
-            Some(SlotValue::Enum("cell".into())),
-            "the kind comes from the client's own active weapon"
+            slot(&ctx, "player.weaponFeed"),
+            Some(SlotValue::Enum("direct".into())),
+            "the feed comes from the client's own active weapon"
         );
         for replicated in [
             "player.heat",
             "player.overheatAt",
-            "player.cell",
-            "player.cellCapacity",
+            "player.ammoReserve",
+            "player.ammoReserveMax",
         ] {
             assert_eq!(
                 slot(&ctx, replicated),
@@ -2563,10 +2648,10 @@ mod tests {
             "the latch keeps its catalog default until replicated"
         );
 
-        equip_resource_weapon(&ctx, pawn, heat_resource());
+        equip_heat_weapon(&ctx, pawn, heat_resource());
         publisher.tick_for_role(true, None);
         assert_eq!(
-            slot(&ctx, "player.weaponResource"),
+            slot(&ctx, "player.weaponFeed"),
             Some(SlotValue::Enum("heat".into()))
         );
 
@@ -2576,9 +2661,9 @@ mod tests {
             .unwrap();
         publisher.tick_for_role(true, None);
         assert_eq!(
-            slot(&ctx, "player.weaponResource"),
-            Some(SlotValue::Enum("heat".into())),
-            "no active weapon keeps the last kind"
+            slot(&ctx, "player.weaponFeed"),
+            Some(SlotValue::Enum("none".into())),
+            "empty hands report none"
         );
     }
 }
@@ -2586,6 +2671,158 @@ mod tests {
 #[cfg(test)]
 #[path = "ui_proxy_life_state_tests.rs"]
 mod life_state_tests;
+
+#[cfg(test)]
+mod weapon_feed_and_resource_hud_tests {
+    use super::*;
+    use postretro_entities::components::inventory::Inventory;
+    use postretro_entities::components::weapon::WeaponComponent;
+    use postretro_entities::data_descriptors::WeaponDescriptor;
+    use postretro_entities::{AmmoReserve, Transform};
+    use postretro_foundation::ir::{
+        BakedIr, CURRENT_IR_VERSION, IrNode, IrValue, bind, eval_value_checked,
+    };
+    use postretro_foundation::resources::{ResourceDeclaration, ResourceVocabulary};
+    use postretro_foundation::{NumberOrIr, Seat};
+    use postretro_scripting_core::ir_player_scope::PlayerConditionScope;
+
+    fn set_held(ctx: &ScriptCtx, pawn: EntityId, weapon: Option<WeaponDescriptor>) {
+        let mut reg = ctx.registry.borrow_mut();
+        let mut inventory = Inventory::default();
+        if let Some(desc) = weapon {
+            let id = reg.spawn(Transform::default());
+            reg.set_component(id, WeaponComponent::from_descriptor(&desc))
+                .unwrap();
+            inventory.wieldables[0] = Some(id);
+        }
+        reg.set_component(pawn, inventory).unwrap();
+    }
+
+    #[test]
+    fn weapon_feed_variants_and_held_independent_resource_reads_in_hud_and_conditions() {
+        let ctx = ScriptCtx::new();
+        let vocab = std::sync::Arc::new(ResourceVocabulary {
+            resources: vec![
+                ResourceDeclaration {
+                    name: "shells".to_string(),
+                    max: NumberOrIr::Literal(50.0),
+                    refill: None,
+                },
+                ResourceDeclaration {
+                    name: "plasma".to_string(),
+                    max: NumberOrIr::Literal(100.0),
+                    refill: None,
+                },
+                ResourceDeclaration {
+                    name: "cash".to_string(),
+                    max: NumberOrIr::Literal(999_999.0),
+                    refill: None,
+                },
+            ],
+        });
+        ctx.slot_table.borrow_mut().replace_player_resource_slots(&[
+            "shells".to_string(),
+            "plasma".to_string(),
+            "cash".to_string(),
+        ]);
+        let pawn = super::tests::spawn_movement_pawn(&ctx);
+        {
+            let mut reg = ctx.registry.borrow_mut();
+            reg.set_resource_vocabulary(vocab.clone());
+            reg.bind_pawn_seat(pawn, Seat(0));
+            reg.mark_local_player_pawn(pawn).unwrap();
+            let mut reserve = AmmoReserve::from_vocabulary(&vocab);
+            reserve.set_exact("shells", 12);
+            reserve.set_exact("plasma", 60);
+            reserve.set_exact("cash", 420);
+            reg.set_component(pawn, reserve).unwrap();
+        }
+
+        let base = |extra: serde_json::Value| -> WeaponDescriptor {
+            let mut v = serde_json::json!({
+                "damage": 10, "range": 64, "resolution": "hitscan",
+                "primary": { "trigger": "press", "recoveryMs": 100, "steps": [{ "kind": "shot" }] }
+            });
+            for (k, val) in extra.as_object().unwrap() {
+                v[k] = val.clone();
+            }
+            serde_json::from_value(v).unwrap()
+        };
+
+        let cases = [
+            (
+                Some(base(serde_json::json!({
+                    "ammo": { "resource": { "kind": "resource", "name": "shells" }, "magazine": 8, "reserve": 16 }
+                }))),
+                "magazine",
+            ),
+            (
+                Some(base(serde_json::json!({
+                    "ammo": { "resource": { "kind": "resource", "name": "plasma" }, "costPerShot": 5 }
+                }))),
+                "direct",
+            ),
+            (
+                Some(base(serde_json::json!({
+                    "heat": { "perShot": 10, "overheatAt": 100, "coolPerSecond": 20 }
+                }))),
+                "heat",
+            ),
+            (Some(base(serde_json::json!({}))), "none"),
+            (None, "none"),
+        ];
+
+        let mut publisher = PlayerHudStatePublisher::new(ctx.clone());
+        let condition = BakedIr {
+            version: CURRENT_IR_VERSION,
+            output: None,
+            root: IrNode::Eq {
+                a: Box::new(IrNode::Input {
+                    name: "player.resource.cash".to_string(),
+                    owner: None,
+                }),
+                b: Box::new(IrNode::Const {
+                    value: IrValue::Number(420.0),
+                }),
+            },
+        };
+        let scope = PlayerConditionScope::new(ctx.clone());
+        let program = bind(&condition, &scope).unwrap();
+
+        for (weapon, expected_feed) in cases {
+            set_held(&ctx, pawn, weapon);
+            publisher.tick(None);
+            assert_eq!(
+                ctx.slot_table
+                    .borrow()
+                    .get("player.weaponFeed")
+                    .unwrap()
+                    .value,
+                Some(SlotValue::Enum(expected_feed.to_string())),
+                "expected weaponFeed={expected_feed}"
+            );
+            assert_eq!(
+                ctx.slot_table
+                    .borrow()
+                    .get("player.resource.cash")
+                    .unwrap()
+                    .value,
+                Some(SlotValue::Number(420.0)),
+                "cash.current must not depend on held weapon ({expected_feed})"
+            );
+            {
+                let reg = ctx.registry.borrow();
+                let slots = ctx.slot_table.borrow();
+                scope.seed_player(&reg, &slots, pawn, Some(Seat(0)));
+            }
+            assert_eq!(
+                eval_value_checked(&program, &scope).unwrap(),
+                IrValue::Bool(true),
+                "cash.current condition must hold regardless of held weapon ({expected_feed})"
+            );
+        }
+    }
+}
 
 #[path = "ui_proxy_assist.rs"]
 mod assist;

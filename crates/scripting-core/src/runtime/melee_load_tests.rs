@@ -55,6 +55,7 @@ pub(super) fn manifest(entities: Vec<Value>) -> Value {
     json!({
         "name": "Melee", "id": "melee", "version": "1",
         "damageTypes": [{ "kind": "damageType", "name": "steel", "matrix": { "health": 1 } }],
+        "resources": [{ "kind": "resource", "name": "shells", "max": 250 }],
         "entities": entities,
     })
 }

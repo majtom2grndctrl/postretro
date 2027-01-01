@@ -5,7 +5,7 @@
 use postretro_combat_model::TuningPayload;
 use postretro_entities::EntityTypeDescriptor;
 use postretro_entities::data_descriptors::QuickMeleeChoice;
-use postretro_foundation::{PlayerMovementDescriptor, WeaponResource};
+use postretro_foundation::PlayerMovementDescriptor;
 
 use crate::input::{BindingSources, RelevanceFacts};
 use crate::*;
@@ -29,7 +29,10 @@ pub(crate) fn registry_facts(entities: &[EntityTypeDescriptor]) -> RelevanceFact
                 .map(movement_facts)
                 .unwrap_or_default();
             if let Some(weapon) = &entity.weapon {
-                entity_facts.magazine = matches!(weapon.resource, Some(WeaponResource::Ammo(_)));
+                entity_facts.magazine = weapon
+                    .ammo
+                    .as_ref()
+                    .is_some_and(|ammo| ammo.magazine.is_some());
                 // stat-seam: descriptor read; any mode's secondary, or a route
                 // that can select, makes alt-fire relevant.
                 entity_facts.secondary = weapon.secondary.is_some()
@@ -78,7 +81,10 @@ pub(crate) fn tuning_facts(tuning: &TuningPayload) -> RelevanceFacts {
             // alt-fire and the selector commands as local content's would.
             let weapon = wieldable.weapon_descriptor();
             facts.union(RelevanceFacts {
-                magazine: matches!(wieldable.resource, Some(WeaponResource::Ammo(_))),
+                magazine: wieldable
+                    .ammo
+                    .as_ref()
+                    .is_some_and(|ammo| ammo.magazine.is_some()),
                 secondary: wieldable.secondary.is_some()
                     || wieldable.modes.iter().any(|mode| mode.secondary.is_some())
                     || weapon.alt_fire_route_can_act(),

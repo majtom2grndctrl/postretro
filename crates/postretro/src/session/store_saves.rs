@@ -41,9 +41,21 @@ pub(crate) fn apply_host_join_seed(
     // capacity and refills to the seeded one before a grant, hit or level
     // change can land.
     if let Some(pawn) = registry.pawn_for_seat(seat) {
+        use postretro_entities::components::ammo_reserve::{
+            ResourcePendingInit, settle_resources_now,
+        };
         use postretro_entities::components::defense_layers::{LayerRefill, settle_layers_now};
+        use postretro_entities::components::health::{HealthPendingSettle, settle_health_now};
+        settle_health_now(registry, pawn, |pending| {
+            if *pending == HealthPendingSettle::None {
+                *pending = HealthPendingSettle::IfFull;
+            }
+        });
         settle_layers_now(registry, pawn, |component| {
             component.mark_unmarked(LayerRefill::IfFull);
+        });
+        settle_resources_now(registry, pawn, |reserve| {
+            reserve.mark_unmarked(ResourcePendingInit::IfFull);
         });
         // Its weapon speeds may read the same seeded values.
         postretro_entities::components::weapon_speed::evaluate_weapon_speeds_now(registry, pawn);
@@ -85,7 +97,7 @@ pub(crate) fn apply_host_join_loadout(
         return;
     }
     let data = script_ctx.data_registry.borrow();
-    let gear = netcode::HostGear::new(&data.entities, &data.defense, spawn_points);
+    let gear = netcode::HostGear::new(&data.entities, &data.defense, &data.resources, spawn_points);
     let mut warnings = Vec::new();
     let checked = netcode::check_join_loadout(&loadout, &gear, &mut warnings);
     for warning in &warnings {

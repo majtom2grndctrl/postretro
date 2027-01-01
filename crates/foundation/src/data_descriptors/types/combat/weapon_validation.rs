@@ -154,27 +154,58 @@ impl WeaponDescriptor {
                 });
             }
         }
-        if let Some(WeaponResource::Ammo(ammo)) = self.resource.as_ref() {
-            validate_ascii_identifier("components.weapon.resource.type", &ammo.ammo_type)?;
-            for (field, value) in [
-                ("magazine", ammo.magazine),
-                ("costPerShot", ammo.cost_per_shot),
-                ("reloadMs", ammo.reload_ms),
-            ] {
-                if value < 1 {
-                    return Err(DescriptorError::InvalidShape {
-                        reason: format!(
-                            "`components.weapon.resource.{field}` must be >= 1, got {value}"
-                        ),
-                    });
+        if self.ammo.is_some() && self.heat.is_some() {
+            return Err(DescriptorError::InvalidShape {
+                reason: "`components.weapon` cannot declare both `ammo` and `heat`".to_string(),
+            });
+        }
+        if let Some(ammo) = self.ammo.as_ref() {
+            ammo.validate_resource_handle()?;
+            if ammo.cost_per_shot < 1 {
+                return Err(DescriptorError::InvalidShape {
+                    reason: format!(
+                        "`components.weapon.ammo.costPerShot` must be >= 1, got {}",
+                        ammo.cost_per_shot
+                    ),
+                });
+            }
+            match ammo.magazine {
+                Some(magazine) => {
+                    if magazine < 1 {
+                        return Err(DescriptorError::InvalidShape {
+                            reason: format!(
+                                "`components.weapon.ammo.magazine` must be >= 1, got {magazine}"
+                            ),
+                        });
+                    }
+                    if let Some(reload_ms) = ammo.reload_ms
+                        && reload_ms < 1
+                    {
+                        return Err(DescriptorError::InvalidShape {
+                            reason: format!(
+                                "`components.weapon.ammo.reloadMs` must be >= 1, got {reload_ms}"
+                            ),
+                        });
+                    }
+                }
+                None => {
+                    if ammo.reload_ms.is_some() {
+                        return Err(DescriptorError::InvalidShape {
+                            reason: "`components.weapon.ammo.reloadMs` requires `components.weapon.ammo.magazine`"
+                                .to_string(),
+                        });
+                    }
+                    if ammo.reload_style.is_some() {
+                        return Err(DescriptorError::InvalidShape {
+                            reason: "`components.weapon.ammo.reloadStyle` requires `components.weapon.ammo.magazine`"
+                                .to_string(),
+                        });
+                    }
                 }
             }
         }
-        if let Some(WeaponResource::Heat(heat)) = self.resource.as_ref() {
+        if let Some(heat) = self.heat.as_ref() {
             heat.validate()?;
-        }
-        if let Some(WeaponResource::Cell(cell)) = self.resource.as_ref() {
-            cell.validate()?;
         }
         super::attack_mode::validate_weapon_modes(
             &self.modes,

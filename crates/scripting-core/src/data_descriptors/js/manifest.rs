@@ -87,7 +87,7 @@ fn is_resource_grant_reaction_js<'js>(value: &JsValue<'js>) -> bool {
     };
     matches!(
         primitive.to_string().ok().as_deref(),
-        Some("grantHealth" | "grantAmmo" | "grantLayer" | "addSlot")
+        Some("grantHealth" | "grantResource" | "takeResource" | "grantLayer" | "addSlot")
     )
 }
 

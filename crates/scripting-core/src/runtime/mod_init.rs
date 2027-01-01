@@ -215,6 +215,18 @@ impl ScriptRuntime {
         .map_err(|reason| ScriptError::InvalidArgument {
             reason: format!("mod-init: {reason}"),
         })?;
+        crate::ir_layer_validation::validate_resource_and_give_expressions(
+            &manifest.resources,
+            &manifest.defense,
+            &manifest.entities,
+            manifest.default_npc_life_states.as_ref(),
+            &manifest.player_events,
+            &manifest.store_declarations,
+            &self.script_ctx.slot_table.borrow(),
+        )
+        .map_err(|reason| ScriptError::InvalidArgument {
+            reason: format!("mod-init: {reason}"),
+        })?;
 
         // Identity validation joins the same whole-attempt gate as schema
         // reconciliation. Nothing below this point mutates the live table.

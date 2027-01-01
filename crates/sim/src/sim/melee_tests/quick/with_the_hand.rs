@@ -123,8 +123,8 @@ fn a_stance_change_and_a_quick_press_on_one_tick_both_happen() {
 fn a_quick_swing_costs_the_weapon_in_hand_no_recovery_and_no_heat_decay() {
     let hot = rifle_with(|rifle| {
         rifle["primary"]["recoveryMs"] = json!(700);
-        rifle["resource"] = json!({
-            "kind": "heat", "heatPerShot": 40, "overheatAt": 100, "coolPerSecond": 20,
+        rifle["heat"] = json!({
+            "perShot": 40, "overheatAt": 100, "coolPerSecond": 20,
             "coolDelayMs": 0,
         });
     });

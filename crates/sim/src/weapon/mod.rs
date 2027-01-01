@@ -119,7 +119,8 @@ pub mod test_fixtures {
             glow: None,
             impact: None,
             muzzle_offset: None,
-            resource: None,
+            ammo: None,
+            heat: None,
             lower_ms: 0,
             raise_ms: 0,
             block_during_reload: None,
@@ -1400,7 +1401,6 @@ pub(crate) mod tests {
     use postretro_entities::registry::{ComponentKind, Transform};
     use postretro_foundation::{
         AmmoResource, ProjectileBodyVisual, ProjectileVisual, ReloadStyle, WeaponDescriptor,
-        WeaponResource,
     };
 
     const EPSILON: f32 = 1.0e-5;
@@ -1493,7 +1493,8 @@ pub(crate) mod tests {
             glow: None,
             impact: None,
             muzzle_offset: None,
-            resource: None,
+            ammo: None,
+            heat: None,
             lower_ms: 0,
             raise_ms: 0,
             block_during_reload: None,
@@ -1511,14 +1512,14 @@ pub(crate) mod tests {
         cost_per_shot: u32,
     ) -> WeaponComponent {
         let mut descriptor = weapon_descriptor(trigger, cooldown_ms);
-        descriptor.resource = Some(WeaponResource::Ammo(AmmoResource {
-            ammo_type: "bullets.light".to_string(),
-            magazine,
+        descriptor.ammo = Some(AmmoResource {
+            resource: AmmoResource::resource_handle("bullets_light"),
+            magazine: Some(magazine),
             cost_per_shot,
             reserve: 48,
-            reload_ms: 900,
-            reload_style: ReloadStyle::Magazine,
-        }));
+            reload_ms: Some(900),
+            reload_style: Some(ReloadStyle::Magazine),
+        });
         WeaponComponent::from_descriptor(&descriptor)
     }
 
@@ -1551,7 +1552,8 @@ pub(crate) mod tests {
             glow: None,
             impact: None,
             muzzle_offset: None,
-            resource: None,
+            ammo: None,
+            heat: None,
             lower_ms: 0,
             raise_ms: 0,
             block_during_reload: None,
@@ -4244,7 +4246,7 @@ mod activation_authoring_tests {
             projectile_size: Some(1.5),
             knockback_speed: None,
             splash_knockback_speed: None,
-            resource_cost: ShotResourceCost::Cell(5.0),
+            resource_cost: ShotResourceCost::Ammo(5),
         };
         let _ = compiled
             .resolve_scales(0, 1.0)
@@ -4259,7 +4261,7 @@ mod activation_authoring_tests {
             .unwrap();
         let allocations = snapshot.allocs_since();
         assert_eq!(values.damage, 60.0);
-        assert_eq!(values.resource_cost, ShotResourceCost::Cell(30.0));
+        assert_eq!(values.resource_cost, ShotResourceCost::Ammo(30));
         assert_eq!(allocations, 0);
     }
 }

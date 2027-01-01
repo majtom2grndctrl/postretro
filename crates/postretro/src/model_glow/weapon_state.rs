@@ -5,7 +5,7 @@
 use postretro_ai::AiWeaponControllers;
 use postretro_entities::components::inventory::{Inventory, QUICK_MELEE_SLOT};
 use postretro_entities::components::weapon::WeaponComponent;
-use postretro_entities::{EntityId, EntityRegistry};
+use postretro_entities::{AmmoReserve, EntityId, EntityRegistry};
 use postretro_foundation::ActivationToken;
 use postretro_render_cpu::model_glow::WeaponHeatReading;
 use postretro_sim::weapon::held_charge;
@@ -29,14 +29,14 @@ pub(crate) struct WeaponStates<'a> {
     source: Source<'a>,
 }
 
-/// What this machine can say of one weapon now. Heat and cell are `None` where
+/// What this machine can say of one weapon now. Heat and ammo are `None` where
 /// it cannot say, and `Some(None)` where the weapon does not run the resource.
 /// Charge needs no such difference: it is held or it is not.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct WeaponAnswer {
     pub(super) heat: Option<Option<WeaponHeatReading>>,
     pub(super) charge: Option<f32>,
-    pub(super) cell: Option<Option<f32>>,
+    pub(super) ammo: Option<Option<f32>>,
 }
 
 enum Source<'a> {
@@ -101,13 +101,13 @@ impl<'a> WeaponStates<'a> {
             Source::Simulation(npc_weapons) => match self.carried(holder, weapon) {
                 Some(carried) => WeaponAnswer {
                     charge: self.pawn_charge(holder, &carried),
-                    ..resources(carried.component)
+                    ..resources(self.registry, holder, carried.component)
                 },
                 None => npc_weapons
                     .weapon(holder, weapon)
                     .map(|component| WeaponAnswer {
                         charge: held_charge::held_charge(component).map(|(_, fraction)| fraction),
-                        ..resources(component)
+                        ..resources(self.registry, holder, component)
                     })
                     .unwrap_or_default(),
             },
@@ -120,7 +120,7 @@ impl<'a> WeaponStates<'a> {
                 };
                 WeaponAnswer {
                     charge: self.pawn_charge(holder, &carried),
-                    ..projected(host, carried.slot)
+                    ..projected(host, carried.slot, carried.component)
                 }
             }
         }
@@ -164,28 +164,53 @@ struct Carried<'a> {
     component: &'a WeaponComponent,
 }
 
-/// A simulated weapon's heat and cell.
-fn resources(weapon: &WeaponComponent) -> WeaponAnswer {
+/// A simulated weapon's heat and ammo fraction.
+fn resources(
+    registry: &EntityRegistry,
+    holder: EntityId,
+    weapon: &WeaponComponent,
+) -> WeaponAnswer {
+    let ammo = match weapon.effective().ammo {
+        Some(ammo_cfg) => match ammo_cfg.capacity {
+            Some(capacity) => Some(Some(if capacity > 0 {
+                weapon.magazine as f32 / capacity as f32
+            } else {
+                0.0
+            })),
+            None => match registry.get_component::<AmmoReserve>(holder).ok() {
+                Some(reserve) => {
+                    let count = reserve.available(ammo_cfg.ammo_type) as f32;
+                    let max = reserve.max_for(ammo_cfg.ammo_type).unwrap_or_else(|| {
+                        registry
+                            .resources()
+                            .resolved_literal_max(ammo_cfg.ammo_type)
+                    }) as f32;
+                    Some(Some(if max > 0.0 { count / max } else { 0.0 }))
+                }
+                None => None,
+            },
+        },
+        None => Some(None),
+    };
     WeaponAnswer {
         heat: Some(weapon.heat.as_ref().map(|heat| WeaponHeatReading {
             fraction: heat.heat / heat.effective().overheat_at,
             overheated: heat.overheated,
         })),
-        cell: Some(
-            weapon
-                .cell
-                .as_ref()
-                .map(|cell| cell.charge / cell.effective().capacity),
-        ),
+        ammo,
         charge: None,
     }
 }
 
-/// The host's heat and cell samples for the wieldable slot `slot`. Samples
+/// The host's heat and ammo samples for the wieldable slot `slot`. Samples
 /// arrive per value, not together, and trail a switch by a round trip, so one
 /// that names another slot answers nothing. Heat needs its latch too: answered
 /// without it, an overheated weapon would read as cooled for a frame.
-fn projected(host: &ReplicatedWeaponProjection, slot: usize) -> WeaponAnswer {
+fn projected(
+    host: &ReplicatedWeaponProjection,
+    slot: usize,
+    weapon: &WeaponComponent,
+) -> WeaponAnswer {
     fn at<T: Copy>(sample: Option<SlotSample<T>>, slot: usize) -> Option<T> {
         sample
             .filter(|sample| sample.slot == slot)
@@ -194,9 +219,31 @@ fn projected(host: &ReplicatedWeaponProjection, slot: usize) -> WeaponAnswer {
     let fraction = |value: Option<SlotSample<Option<f32>>>,
                     whole: Option<SlotSample<Option<f32>>>| {
         let (value, whole) = (at(value, slot)?, at(whole, slot)?);
-        Some(value.zip(whole).map(|(value, whole)| value / whole))
+        Some(value.zip(whole).map(
+            |(value, whole)| {
+                if whole > 0.0 { value / whole } else { 0.0 }
+            },
+        ))
     };
     let heat = fraction(host.heat, host.overheat_at).zip(at(host.overheated, slot));
+    let ammo = match weapon.effective().ammo {
+        Some(ammo_cfg) => match ammo_cfg.capacity {
+            Some(capacity) => at(host.magazine, slot).map(|mag| {
+                mag.map(|m| {
+                    if capacity > 0 {
+                        m / capacity as f32
+                    } else {
+                        0.0
+                    }
+                })
+            }),
+            None => fraction(host.reserve, host.reserve_max),
+        },
+        None => at(host.magazine, slot)
+            .filter(Option::is_none)
+            .or_else(|| at(host.reserve, slot).filter(Option::is_none))
+            .map(|_| None),
+    };
     WeaponAnswer {
         heat: heat.map(|(fraction, overheated)| {
             fraction.map(|fraction| WeaponHeatReading {
@@ -204,7 +251,7 @@ fn projected(host: &ReplicatedWeaponProjection, slot: usize) -> WeaponAnswer {
                 overheated,
             })
         }),
-        cell: fraction(host.cell, host.cell_capacity),
+        ammo,
         charge: None,
     }
 }

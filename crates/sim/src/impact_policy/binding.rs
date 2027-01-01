@@ -45,8 +45,12 @@ pub(super) enum BoundEffect {
         recipient: CommandRecipient,
         amount: BoundProgram<EntityScope>,
     },
-    GrantAmmo {
-        pool: String,
+    GrantResource {
+        resource: String,
+        amount: BoundProgram<EntityScope>,
+    },
+    TakeResource {
+        resource: String,
         amount: BoundProgram<EntityScope>,
     },
     GrantLayer {
@@ -253,21 +257,39 @@ pub(super) fn bind_effect(entry: &Value, scope: &EntityScope) -> Result<BoundEff
             }
             Ok(BoundEffect::GrantHealth { recipient, amount })
         }
-        "grantAmmo" => {
+        "grantResource" | "takeResource" => {
             require_impact_token(target, primitive, IMPACT_SOURCE_TOKEN)?;
-            let pool = required_string(args, "type", "grantAmmo args")?;
-            validate_ascii_identifier("grantAmmo.type", pool).map_err(|error| error.to_string())?;
+            let handle = postretro_foundation::defense::HandleRef::from_json(
+                args.get("resource")
+                    .ok_or_else(|| format!("{primitive} args is missing `resource`"))?,
+            )
+            .map_err(|error| format!("{primitive} `resource`: {error}"))?;
+            let resource = handle
+                .expect_resource()
+                .map_err(|error| format!("{primitive} `resource`: {error}"))?;
+            if !scope.declares_resource(resource) {
+                return Err(format!(
+                    "{primitive} `resource`: `{resource}` is not a registered resource"
+                ));
+            }
             let amount = bind_read(
                 args.get("amount")
-                    .ok_or_else(|| "grantAmmo args is missing `amount`".to_string())?,
+                    .ok_or_else(|| format!("{primitive} args is missing `amount`"))?,
                 scope,
             )?;
             if amount.root_type != IrType::Number {
-                return Err("grantAmmo `amount` must evaluate to a number".to_string());
+                return Err(format!("{primitive} `amount` must evaluate to a number"));
             }
-            Ok(BoundEffect::GrantAmmo {
-                pool: pool.to_string(),
-                amount,
+            Ok(if primitive == "grantResource" {
+                BoundEffect::GrantResource {
+                    resource: resource.to_string(),
+                    amount,
+                }
+            } else {
+                BoundEffect::TakeResource {
+                    resource: resource.to_string(),
+                    amount,
+                }
             })
         }
         "grantLayer" => {
@@ -500,10 +522,17 @@ pub(super) fn plan_effect(effect: &BoundEffect, scope: &EntityScope) -> PlannedE
                 amount: number(eval_value(amount, scope)),
             },
         },
-        BoundEffect::GrantAmmo { pool, amount } => PlannedEffect::Command {
+        BoundEffect::GrantResource { resource, amount } => PlannedEffect::Command {
             recipients: CommandRecipients::One(CommandRecipient::Source),
-            effect: ImpactEffect::GrantAmmo {
-                pool: pool.clone(),
+            effect: ImpactEffect::GrantResource {
+                resource: resource.clone(),
+                amount: number(eval_value(amount, scope)),
+            },
+        },
+        BoundEffect::TakeResource { resource, amount } => PlannedEffect::Command {
+            recipients: CommandRecipients::One(CommandRecipient::Source),
+            effect: ImpactEffect::TakeResource {
+                resource: resource.clone(),
                 amount: number(eval_value(amount, scope)),
             },
         },

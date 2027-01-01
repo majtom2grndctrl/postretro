@@ -231,12 +231,12 @@ fn target_ammo_and_layer_grants_still_refuse_at_bind() {
     assert!(target_grant("grantHealth", json!({ "amount": number(1.0) })).is_ok());
     assert_eq!(
         target_grant(
-            "grantAmmo",
-            json!({ "type": "cells", "amount": number(1.0) })
+            "grantResource",
+            json!({ "resource": { "kind": "resource", "name": "cells" }, "amount": number(1.0) })
         )
         .err()
-        .expect("a target ammo grant refuses"),
-        "grantAmmo must target @impact.source"
+        .expect("a target resource grant refuses"),
+        "grantResource must target @impact.source"
     );
     assert_eq!(
         target_grant(
@@ -262,16 +262,16 @@ fn target_ammo_and_layer_grants_still_refuse_at_bind() {
             "resupply",
             "drone",
             vec![json!({
-                "primitive": "grantAmmo",
+                "primitive": "grantResource",
                 "target": IMPACT_TARGET_TOKEN,
-                "args": { "type": "cells", "amount": number(5.0) },
+                "args": { "resource": { "kind": "resource", "name": "cells" }, "amount": number(5.0) },
             })],
         ),
         event("marker", "drone", vec![set_state("ran", number(1.0))]),
     ]);
     capture.assert_logged_once(
         Level::Warn,
-        "policy `resupply` was skipped during bind: grantAmmo must target @impact.source",
+        "policy `resupply` was skipped during bind: grantResource must target @impact.source",
     );
 
     strike(&ctx, drone, None, 1.0, 1.0);

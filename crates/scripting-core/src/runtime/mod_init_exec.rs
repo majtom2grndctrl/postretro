@@ -35,7 +35,7 @@ use crate::quickjs::{QuickJsSubsystem, run_script};
 use crate::store_bridge::{drain_store_declarations_js, drain_store_declarations_lua};
 
 use super::engine_weapons::register_engine_weapons;
-use super::entity_checks::check_entity_defense_references;
+use super::entity_checks::{check_entity_defense_references, check_manifest_resource_references};
 use super::types::{ModManifestResult, validate_mod_manifest_id, validate_mod_manifest_version};
 
 pub(super) fn run_mod_init_quickjs(
@@ -648,6 +648,14 @@ pub(super) fn run_mod_init_quickjs(
                 return;
             }
         };
+        if let Err(error) = check_manifest_resource_references(&reactions, &events, &resources) {
+            out = Err(ScriptError::InvalidArgument {
+                reason: format!(
+                    "mod-init: `{source_path}` default mod manifest export invalid: {error}"
+                ),
+            });
+            return;
+        }
         let store_declarations = match drain_store_declarations_js(&ctx, &obj) {
             Ok(stores) => stores,
             Err(e) => {
@@ -1111,6 +1119,11 @@ pub(super) fn run_mod_init_luau(
             reason: format!(
                 "mod-init: `{source_path}` returned mod manifest `events` invalid: {e}"
             ),
+        }
+    })?;
+    check_manifest_resource_references(&reactions, &events, &resources).map_err(|error| {
+        ScriptError::InvalidArgument {
+            reason: format!("mod-init: `{source_path}` returned mod manifest invalid: {error}"),
         }
     })?;
     let store_declarations =

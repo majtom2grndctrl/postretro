@@ -501,19 +501,19 @@ declare module "postretro" {
     /** Reload one shell per step. */
     | "perShell";
 
-  /** Finite-ammunition tuning for a weapon. Defines the authored magazine, starting reserve balance, shot cost, and reload timing contract. */
+  /** Carried-resource ammunition tuning for a weapon. Names a `defineResource` handle: with `magazine`, the weapon reloads from the carrier's count; without `magazine`, every shot spends the carrier's count directly. */
   export type AmmoResource = {
-    /** Ammo resource identifier. Must be non-empty ASCII, at most 64 bytes, and use only [A-Za-z0-9_.:-]. */
-    type: string;
-    /** Magazine capacity. Range: 1..=4,294,967,295. */
-    magazine: number;
+    /** Carried resource handle declared with `defineResource` and registered in `defineMod({ resources })`. */
+    resource: Resource;
+    /** Optional magazine capacity (1..=4,294,967,295). Omit to spend directly from the carrier's count on every shot. */
+    magazine?: number;
     /** Units consumed per shot. Range: 1..=4,294,967,295; defaults to 1. */
     costPerShot?: number;
-    /** Starting reserve balance credited at spawn. Range: 0..=4,294,967,295. */
-    reserve: number;
-    /** Duration of one reload step in milliseconds, at a reload speed of 1: the whole reload for `magazine`, one shell for `perShell`. Range: 1..=4,294,967,295; defaults to 1000. */
+    /** Starting reserve balance credited at spawn for non-refilling resources. Defaults to 0. */
+    reserve?: number;
+    /** Duration of one reload step in milliseconds, at a reload speed of 1 (requires `magazine`). Defaults to 1000. */
     reloadMs?: number;
-    /** Reload behavior. `magazine` reloads the whole magazine in one step; `perShell` reloads one shell per step. Defaults to `magazine`. */
+    /** Reload behavior (`magazine` or `perShell`; requires `magazine`). Defaults to `magazine`. */
     reloadStyle?: ReloadStyle;
   };
 
@@ -525,7 +525,7 @@ declare module "postretro" {
   /** Heat tuning for a weapon. Each shot adds heat and heat cools over time. The shot that reaches `overheatAt` still fires, then the weapon overheats: pulls are refused silently until heat cools to exactly 0. The lockout lasts `overheatAt / coolPerSecond` seconds. Heat and shared activation recovery must both permit each new execution. Heat has no reserve, no pickups and no reload. Every copy of the weapon cools every tick, held or holstered, so switching away to cool a gun works. */
   export type HeatResource = {
     /** Heat added by each shot. Must be finite, > 0 and <= `overheatAt`. */
-    heatPerShot: number;
+    perShot: number;
     /** Heat at which the weapon overheats; also the most heat it can hold. Must be finite and > 0. */
     overheatAt: number;
     /** Heat removed per second once cooling applies. Must be finite and > 0. */
@@ -535,27 +535,6 @@ declare module "postretro" {
     /** What overheating does. Defaults to `lockout`, the only value. */
     overheatBehavior?: OverheatBehavior;
   };
-
-  /** Cell tuning for a weapon: a charge each shot drains and that regenerates over time. The weapon spawns full. A shot needs at least `costPerShot` charge; below that a pull dry-fires, exactly as an empty magazine does. A cell has no reserve, no pickups and no reload. Every copy of the weapon regenerates every tick, held or holstered. */
-  export type CellResource = {
-    /** Most charge the cell holds, and its charge at spawn. Must be finite and > 0. */
-    capacity: number;
-    /** Charge drained by each shot. Must be finite, > 0 and <= `capacity`. */
-    costPerShot: number;
-    /** Charge restored per second once regeneration applies. Must be finite and >= 0; 0 makes a battery that never recharges. */
-    regenPerSecond: number;
-    /** Milliseconds after the last shot before regeneration starts. Must be finite and >= 0; defaults to 0. */
-    regenDelayMs?: number;
-  };
-
-  /** Optional resource model for a weapon. Set `kind` to one of the values below; that choice decides which other keys are allowed. Omit the weapon resource to preserve unlimited-fire behavior. Heat and charge are unitless numbers on a scale you choose; rates are per second and delays are milliseconds. */
-  export type WeaponResource =
-    /** Finite magazine-and-reserve ammunition. */
-    | ({ kind: "ammo" } & AmmoResource)
-    /** Heat that builds per shot, dissipates over time, and locks the weapon out when it overheats. */
-    | ({ kind: "heat" } & HeatResource)
-    /** A regenerating charge each shot drains. */
-    | ({ kind: "cell" } & CellResource);
 
   /** First-person weapon position in metres from screen center. `right`, `up`, and `forward` map to camera-space +X, +Y, and -Z respectively. Omitted fields default to 0 within an authored placement; omitting the containing placement leaves that resolution tier absent. */
   export type PlacementOffset = {
@@ -955,11 +934,11 @@ declare module "postretro" {
     full: GlowLevel;
   };
 
-  /** `glow.byCell` options. The weapon needs a `cell` resource. Unknown keys reject content. */
-  export type CellGlow = {
-    /** The glow with an empty cell. */
+  /** `glow.byAmmo` options. The weapon needs an `ammo` block. Unknown keys reject content. */
+  export type AmmoGlow = {
+    /** The glow with an empty magazine, or zero carried count for a weapon without a magazine. */
     empty: GlowLevel;
-    /** The glow with a full cell. Strength and colour blend between `empty` and this as the cell fills. */
+    /** The glow at a full magazine, or at the carried resource's `max` for a weapon without a magazine. Strength and colour blend between `empty` and this. */
     full: GlowLevel;
   };
 
@@ -969,8 +948,8 @@ declare module "postretro" {
     | ({ kind: "byHeat" } & HeatGlow)
     /** Follows the held charge. */
     | ({ kind: "byCharge" } & ChargeGlow)
-    /** Follows the cell. */
-    | ({ kind: "byCell" } & CellGlow);
+    /** Follows the magazine, or the carried count when magazineless. */
+    | ({ kind: "byAmmo" } & AmmoGlow);
 
   /** Any weapon glow but `glow.byCharge`, which can build on one of these. */
   export type UnchargedGlow =
@@ -984,10 +963,10 @@ declare module "postretro" {
     | ({ kind: "curve" } & CurveGlow)
     /** Follows heat. */
     | ({ kind: "byHeat" } & HeatGlow)
-    /** Follows the cell. */
-    | ({ kind: "byCell" } & CellGlow);
+    /** Follows the magazine, or the carried count when magazineless. */
+    | ({ kind: "byAmmo" } & AmmoGlow);
 
-  /** What a weapon model's glowing materials do: any `Glow`, or one that follows the weapon's heat, charge or cell. */
+  /** What a weapon model's glowing materials do: any `Glow`, or one that follows the weapon's heat, charge or ammo. */
   export type WeaponGlow = Glow | WeaponStateGlow;
 
   /** Optional charge timing, valid only with trigger `press`. Release before minMs cancels without firing or spending; full charge does not auto-fire. */
@@ -1042,7 +1021,7 @@ declare module "postretro" {
     projectileSize?: number | RuntimeValue;
     /** Direct and splash knockback-speed multiplier. Finite range: [0, 64]; defaults to 1. */
     knockbackSpeed?: number | RuntimeValue;
-    /** Ammo, heat, or cell cost multiplier per shot. Finite range: (0, 64]; defaults to 1. Positive scaled ammo cost rounds up; heat/cell retain fractional cost. */
+    /** Ammo or heat cost multiplier per shot. Finite range: (0, 64]; defaults to 1. Positive scaled ammo cost rounds up; heat retains fractional cost. */
     resourceCost?: number | RuntimeValue;
   };
 
@@ -1129,12 +1108,14 @@ declare module "postretro" {
     viewmodelMotion?: ViewmodelMotionDescriptor;
     /** Optional clips for what this weapon is doing: idle, fire, reload, draw and putAway, in the first-person view and on the wielder's body. Every entry is optional. Presentation only: each peer reads it from its own content. */
     clips?: WeaponClips;
-    /** Optional glow of the weapon model's glowing materials, held, mounted or lying in the world: any `glow` form, including `glow.byHeat`, `glow.byCharge` and `glow.byCell`, which only a weapon takes. A weapon lying in the world shows its `mesh.glow` instead when it has one. Omit it to leave the materials as authored. Presentation only; a hot reload applies it at once. */
+    /** Optional glow of the weapon model's glowing materials, held, mounted or lying in the world: any `glow` form, including `glow.byHeat`, `glow.byCharge` and `glow.byAmmo`, which only a weapon takes. A weapon lying in the world shows its `mesh.glow` instead when it has one. Omit it to leave the materials as authored. Presentation only; a hot reload applies it at once. */
     glow?: WeaponGlow;
     /** Optional model-local [x, y, z] offset in metres in the viewmodel's own frame. Omit it to spawn projectiles at the camera eye; when set, it moves the projectile spawn to the barrel while still converging on the crosshair. Author values come from the `muzzle` socket of a rigid model of the weapon: the viewmodel itself, or one with its origin and scale when the viewmodel is skinned. No clip moves it. */
     muzzleOffset?: readonly [number, number, number];
-    /** Optional weapon resource tuning. Omit to preserve unlimited-fire behavior. */
-    resource?: WeaponResource;
+    /** Optional carried-resource ammunition tuning (`resource`, optional `magazine`, `costPerShot`, `reserve`, `reloadMs`, `reloadStyle`). Mutually exclusive with `heat`. */
+    ammo?: AmmoResource;
+    /** Optional per-weapon heat tuning (`perShot`, `overheatAt`, `coolPerSecond`, `coolDelayMs`, `overheatBehavior`). Mutually exclusive with `ammo`. */
+    heat?: HeatResource;
     /** Lowering duration in milliseconds at a weapon speed of 1, at most 60000, for every wielder. Optional; defaults to 150. 0 repoints within the same tick. */
     lowerMs?: number;
     /** Raising duration in milliseconds at a weapon speed of 1, at most 60000, for every wielder. Optional; defaults to 200. 0 is ready on the next tick. */
@@ -1147,7 +1128,7 @@ declare module "postretro" {
     defaultMode?: AttackMode;
     /** Optional hold on new starts after a selection changes this weapon's mode, in whole milliseconds, beside recovery. Range: 0..=60000; defaults to 0. */
     modeSwitchMs?: number;
-    /** What the `quick_melee` command swings while a player holds this weapon, in place of the player's own `inventory.quickMelee`: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Omitted, the player's own swings. Any weapon may name one, and weapons that name the same one share its recovery, heat and cell. Not read on a weapon while it swings as quick melee, nor by an NPC. */
+    /** What the `quick_melee` command swings while a player holds this weapon, in place of the player's own `inventory.quickMelee`: a `defineEntity` value whose `resolution` is `melee` and whose `ammo` (if any) omits `magazine`, or `false` for none. Omitted, the player's own swings. Any weapon may name one, and weapons that name the same one share its recovery and heat. Not read on a weapon while it swings as quick melee, nor by an NPC. */
     quickMelee?: QuickMeleeChoice;
     /** What this weapon's shots do to the effect their target throws: `add` throws one beside it, `replace` one instead of it. Applies to contacts the weapon makes. Optional; omitted, each target throws its own. Presentation only: each peer reads it from its own content. */
     impact?: WeaponImpact;
@@ -1185,7 +1166,7 @@ declare module "postretro" {
     /** Display label surfaced to `player.action.label` and `player.trade.label`. Optional; defaults to `canonicalName`. */
     label?: string;
     /** Closed list of engine grants applied in list order when any part would change the recipient. Optional; refused beside `weapon`. */
-    gives?: ReadonlyArray<GiveAmount>;
+    gives?: ReadonlyArray<GiveEntry>;
     /** Sound cue played at the item's world position on pickup. Optional. */
     sound?: string;
   };
@@ -1200,8 +1181,8 @@ declare module "postretro" {
 
   /** Authored health component preset attached to `EntityTypeDescriptor.components.health`. `max` is the entity's hit-point ceiling. The optional `hitbox` supplies a world-aligned AABB to the shared hitscan/projectile target query; a zone-bearing skinned model can supply target shapes without it. Materializes into a Health component with `current == max` at spawn. */
   export type HealthDescriptor = {
-    /** Maximum hit points. Must be finite and >= 1.0; `current` initializes to this value at spawn. */
-    max: number;
+    /** Maximum hit points: a literal >= 1.0 or a Number expression under layer-capacity rules (clamped to >= 1.0; lowering clamps current HP without damage or death events; raising heals nothing). */
+    max: NumberValue;
     /** Optional direct-impact AABB. Present participates in the shared hitscan/projectile query; absent requires usable model hit zones for targetability. */
     hitbox?: HitboxDescriptor;
     /** Per-skeletal-zone damage multipliers, tag → factor (e.g. `{ head: 1.5 }`). A shot on a tagged zone scales the weapon's payload by this factor; an absent zone or unlisted tag applies 1.0. Each factor must be finite and >= 0. Optional; defaults to empty. */
@@ -2542,11 +2523,10 @@ declare module "postretro" {
     readonly player: {
       readonly ammo: PlayerComputedRef<number>;
       readonly ammoReserve: PlayerComputedRef<number>;
+      readonly ammoReserveMax: PlayerComputedRef<number>;
       readonly assistProgress: PlayerComputedRef<number>;
       readonly assistReceivedProgress: PlayerComputedRef<number>;
       readonly attackMode: PlayerComputedRef<number>;
-      readonly cell: PlayerComputedRef<number>;
-      readonly cellCapacity: PlayerComputedRef<number>;
       readonly health: PlayerComputedRef<number>;
       readonly heat: PlayerComputedRef<number>;
       readonly immersion: PlayerComputedRef<number>;
@@ -2570,7 +2550,7 @@ declare module "postretro" {
       readonly weaponChargeProgress: ComputedRef<number>;
       readonly weaponCharging: ComputedRef<boolean>;
       readonly weaponCooldownMs: PlayerComputedRef<number>;
-      readonly weaponResource: ComputedRef<"none" | "ammo" | "heat" | "cell">;
+      readonly weaponFeed: ComputedRef<"none" | "magazine" | "direct" | "heat">;
     };
     readonly saves: {
       readonly character: ComputedRef<number>;
@@ -3103,8 +3083,10 @@ declare module "postretro" {
     setLifeState(name: string): SubjectTokenCommand;
     /** Respawn on the next authoritative tick, preserving inventory. */
     respawn(options?: RespawnOptions): SubjectTokenCommand;
-    /** Add `amount` to this fire's activators' named ammo-reserve pool. */
-    grantAmmo(type: string, amount: number): SubjectTokenCommand;
+    /** Add `amount` of `resource` to this fire's activators, clamped to each player's limit. */
+    grantResource(resource: Resource, amount: number): SubjectTokenCommand;
+    /** Take `amount` of `resource` from this fire's activators, clamped at zero without restarting refill. */
+    takeResource(resource: Resource, amount: number): SubjectTokenCommand;
     /** Refill `layer` on this fire's activators: omit `amount` to fill to capacity, or add a finite, non-negative `amount`, clamped to capacity. A pawn without that layer warns and is skipped. */
     grantLayer(layer: DefenseLayer, amount?: number): SubjectTokenCommand;
     /** Apply `status` as `script.applyStatus`; a subject without health warns and is skipped. Host and single player only; applied at the next fixed tick when it fires outside one. */
@@ -3148,8 +3130,10 @@ declare module "postretro" {
     setLifeState(name: string): SubjectTokenCommand;
     /** Respawn on the next authoritative tick, preserving inventory. */
     respawn(options?: RespawnOptions): SubjectTokenCommand;
-    /** Add `amount` to this event's player's named ammo-reserve pool. */
-    grantAmmo(type: string, amount: number): SubjectTokenCommand;
+    /** Add `amount` of `resource` to this event's player, clamped to their limit. */
+    grantResource(resource: Resource, amount: number): SubjectTokenCommand;
+    /** Take `amount` of `resource` from this event's player, clamped at zero without restarting refill. */
+    takeResource(resource: Resource, amount: number): SubjectTokenCommand;
     /** Refill `layer` on this event's player: omit `amount` to fill to capacity, or add a finite, non-negative `amount`, clamped to capacity. A pawn without that layer warns and is skipped. */
     grantLayer(layer: DefenseLayer, amount?: number): SubjectTokenCommand;
     /** Apply `status` as `script.applyStatus`; a subject without health warns and is skipped. Host and single player only; applied at the next fixed tick when it fires outside one. */
@@ -3276,8 +3260,8 @@ declare module "postretro" {
     byHeat(options: HeatGlow): UnchargedGlow;
     /** Follow the held charge from `idle`, a level or any other weapon glow, to `full`. Legal only on `weapon.glow`, and only when a lane of the weapon or of one of its modes has `charge`. */
     byCharge(options: ChargeGlow): WeaponGlow;
-    /** Follow the weapon's cell from `empty` to `full`. Legal only on `weapon.glow`, and only with a `cell` resource. */
-    byCell(options: CellGlow): UnchargedGlow;
+    /** Follow the weapon's magazine, or its carried resource count when magazineless, from `empty` to `full`. Legal only on `weapon.glow`, and only with an `ammo` block. */
+    byAmmo(options: AmmoGlow): UnchargedGlow;
   }>;
 
   /** Builders for what a model's glowing materials do. Each returns plain data; none runs per frame. */
@@ -3323,8 +3307,10 @@ declare module "postretro" {
     readonly [sourceBrand]: true;
     /** Add health to the impact damager. A fire with no damager skips this effect. Every impact runs its policies whatever produced it. Script `applyDamage` evaluates on the host where it lands (in-tick right after its damage, otherwise at the next tick start or frame end) and has no damager, so a grant on it reaches no one. A status tick's damager is its applier, so a grant there reaches the applier. */
     grantHealth(amount: NumberValue): Effect;
-    /** Add an ammo-pool balance to the impact damager. A fire with no damager skips this effect. Script damage has no damager, so a grant on it reaches no one; a status tick's damager is its applier, so a grant there reaches the applier. */
-    grantAmmo(type: string, amount: NumberValue): Effect;
+    /** Add `amount` of `resource` to the impact damager, clamped to their limit. A fire with no damager skips this effect. */
+    grantResource(resource: Resource, amount: NumberValue): Effect;
+    /** Take `amount` of `resource` from the impact damager, clamped at zero without restarting refill. A fire with no damager skips this effect. */
+    takeResource(resource: Resource, amount: NumberValue): Effect;
     /** Refill `layer` on the impact damager: omit `amount` to fill to capacity, or add `amount`, clamped to capacity. The capacity is evaluated when the grant applies. A damager without that layer warns and skips; a fire with no damager skips this effect. */
     grantLayer(layer: DefenseLayer, amount?: NumberValue): Effect;
     /** Whether the damager is a player pawn in life state `name` at this fire. False for a damager that is not a player. An unknown name skips the policy. */
@@ -3503,8 +3489,10 @@ declare module "postretro" {
     setLifeState(name: string): GroupCommand;
     /** Respawn on the next authoritative tick, preserving inventory. */
     respawn(options?: RespawnOptions): GroupCommand;
-    /** Add `amount` to each player's named ammo-reserve pool. */
-    grantAmmo(type: string, amount: number): GroupCommand;
+    /** Add `amount` of `resource` to each player, clamped to their limit. */
+    grantResource(resource: Resource, amount: number): GroupCommand;
+    /** Take `amount` of `resource` from each player, clamped at zero without restarting refill. */
+    takeResource(resource: Resource, amount: number): GroupCommand;
     /** Refill `layer` on each player: omit `amount` to fill to capacity, or add a finite, non-negative `amount`, clamped to capacity. A player without that layer warns and is skipped. */
     grantLayer(layer: DefenseLayer, amount?: number): GroupCommand;
     /** Apply `status` as `script.applyStatus`; a subject without health warns and is skipped. Host and single player only; applied at the next fixed tick when it fires outside one. */

@@ -1,7 +1,6 @@
 // Pure-JSON payload checks for consequential player primitives and member verbs.
 // See: context/lib/scripting.md §12 (Entity addressing)
 
-use super::super::DescriptorError;
 use super::super::types::{START_ATTACK_POOL, STOP_ATTACK_POOL};
 use super::foundation::validate_ascii_identifier;
 
@@ -17,7 +16,13 @@ pub const INVALID_RESPAWN_HEALTH: i32 = 0;
 pub fn is_consequential_primitive(primitive: &str) -> bool {
     matches!(
         primitive,
-        "grantHealth" | "grantAmmo" | "grantLayer" | "addSlot" | "setLifeState" | "respawn"
+        "grantHealth"
+            | "grantResource"
+            | "takeResource"
+            | "grantLayer"
+            | "addSlot"
+            | "setLifeState"
+            | "respawn"
     )
 }
 
@@ -107,14 +112,15 @@ pub fn validate_consequential_args(
     }
     finite_f32(object.get("amount"))
         .map_err(|detail| fail(format!("`{primitive}` `args.amount` {detail}")))?;
-    if primitive == "grantAmmo" {
-        let Some(ammo_type) = object.get("type").and_then(serde_json::Value::as_str) else {
-            return Err(fail("`grantAmmo` `args.type` must be a string".to_string()));
+    if matches!(primitive, "grantResource" | "takeResource") {
+        let Some(raw_resource) = object.get("resource") else {
+            return Err(fail(format!("`{primitive}` `args.resource` is missing")));
         };
-        validate_ascii_identifier("grantAmmo.type", ammo_type).map_err(|error| match error {
-            DescriptorError::InvalidShape { reason } => fail(reason),
-            other => fail(other.to_string()),
-        })?;
+        let handle = crate::defense::HandleRef::from_json(raw_resource)
+            .map_err(|error| fail(format!("`{primitive}` `args.resource`: {error}")))?;
+        handle
+            .expect_resource()
+            .map_err(|error| fail(format!("`{primitive}` `args.resource`: {error}")))?;
     }
     Ok(())
 }

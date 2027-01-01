@@ -160,7 +160,7 @@ fn advance_trap_weapon(
         });
     }
     let executing = runtime.weapon.state.activation_cursor().is_some();
-    let checkpoint = WeaponActivationCheckpoint::capture(&runtime.weapon);
+    let checkpoint = WeaponActivationCheckpoint::capture(&runtime.weapon, None);
     let command = ActivationCommand {
         quick: Default::default(),
         tick: runtime.clock,
@@ -249,7 +249,7 @@ fn launch_trap_shot(registry: &mut EntityRegistry, due: DueShot, output: &mut Tr
             registry.get_component_value_mut(trap, ComponentKind::ProjectileTrap)
             && let Some(runtime) = component.runtime.as_mut()
         {
-            checkpoint.restore(&mut runtime.weapon);
+            checkpoint.restore(&mut runtime.weapon, None);
         }
         return;
     };

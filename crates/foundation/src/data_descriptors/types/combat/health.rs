@@ -10,37 +10,93 @@ use crate::data_descriptors::{DescriptorError, ImpactBlock, NumberOrIr};
 use crate::defense::{
     HandleRef, LAYER_CAPACITY_RANGE, LAYER_DELAY_MS_RANGE, LAYER_RATE_RANGE, MULTIPLIER_RANGE,
 };
+use crate::ir::IrNode;
+
+/// Valid evaluated range of `components.health.max`: at least `1.0`, so an
+/// expression that evaluates to zero or less clamps to `1.0` (`items.md` §1).
+pub const HEALTH_MAX_RANGE: (f32, f32) = (1.0, f32::MAX);
+
+/// Placeholder literal `max` stored on [`HealthDescriptor`] when `max` is an
+/// expression, before entity-scoped evaluation runs.
+pub const DEFAULT_EXPR_HEALTH_MAX: f32 = 100.0;
 
 /// Authored health component preset attached to an entity type descriptor.
-/// `max` is the entity's hit-point ceiling; the optional `hitbox` makes the
-/// entity a hitscan and swept-projectile target (one world-aligned AABB, fixed
-/// per archetype).
+/// `max` is the entity's hit-point ceiling (a literal `>= 1` or an expression
+/// stored in `max_expr`); the optional `hitbox` makes the entity a hitscan and
+/// swept-projectile target (one world-aligned AABB, fixed per archetype).
 /// Wire keys are camelCase. Runtime data-archetype spawn materializes this into
 /// a health component with `current == max`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(try_from = "RawHealthDescriptor", into = "RawHealthDescriptor")]
 pub struct HealthDescriptor {
     pub max: f32,
-    #[serde(default)]
+    /// Present when `components.health.max` was authored as a Number expression.
+    pub max_expr: Option<IrNode>,
     pub hitbox: Option<HitboxDescriptor>,
     /// Per-skeletal-zone damage multipliers, tag → factor (e.g. `"head" → 1.5`).
     /// A shot landing on a tagged zone scales the weapon's payload by this
     /// factor; an absent zone or an unlisted tag applies `1.0`. Each factor must
     /// be finite and `>= 0`. Defaults to empty (every zone applies `1.0`).
-    #[serde(default, rename = "zoneMultipliers")]
     pub zone_multipliers: HashMap<String, f32>,
     /// Defense layers in drain order: each drains before health on every hit.
-    #[serde(default)]
     pub layers: Vec<DefenseLayerEntry>,
     /// Health's own resistance per damage type, keyed by type name: scales
     /// that type on health only. A missing key is ×1.
-    #[serde(default)]
     pub resist: BTreeMap<String, NumberOrIr>,
     /// How the body answers a hit. `None` leaves it to the mod's body default.
     /// Each peer reads it from its own descriptor, so it is never serialized;
     /// the script readers set it after deserializing the rest.
-    #[serde(skip)]
     pub impact: Option<ImpactBlock>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RawHealthDescriptor {
+    max: NumberOrIr,
+    #[serde(default)]
+    hitbox: Option<HitboxDescriptor>,
+    #[serde(default, rename = "zoneMultipliers")]
+    zone_multipliers: HashMap<String, f32>,
+    #[serde(default)]
+    layers: Vec<DefenseLayerEntry>,
+    #[serde(default)]
+    resist: BTreeMap<String, NumberOrIr>,
+}
+
+impl From<HealthDescriptor> for RawHealthDescriptor {
+    fn from(desc: HealthDescriptor) -> Self {
+        let max = match desc.max_expr {
+            Some(node) => NumberOrIr::Ir(node),
+            None => NumberOrIr::Literal(desc.max),
+        };
+        Self {
+            max,
+            hitbox: desc.hitbox,
+            zone_multipliers: desc.zone_multipliers,
+            layers: desc.layers,
+            resist: desc.resist,
+        }
+    }
+}
+
+impl TryFrom<RawHealthDescriptor> for HealthDescriptor {
+    type Error = String;
+
+    fn try_from(raw: RawHealthDescriptor) -> Result<Self, Self::Error> {
+        let (max, max_expr) = match raw.max {
+            NumberOrIr::Literal(value) => (value, None),
+            NumberOrIr::Ir(node) => (DEFAULT_EXPR_HEALTH_MAX, Some(node)),
+        };
+        Ok(Self {
+            max,
+            max_expr,
+            hitbox: raw.hitbox,
+            zone_multipliers: raw.zone_multipliers,
+            layers: raw.layers,
+            resist: raw.resist,
+            impact: None,
+        })
+    }
 }
 
 /// A handle reference as authored, kept raw so a bad one is reported with
@@ -92,11 +148,26 @@ pub struct HitboxDescriptor {
 }
 
 impl HealthDescriptor {
+    /// Authored `max` as a [`NumberOrIr`] for parameter binding and validation.
+    pub fn authored_max(&self) -> NumberOrIr {
+        match &self.max_expr {
+            Some(node) => NumberOrIr::Ir(node.clone()),
+            None => NumberOrIr::Literal(self.max),
+        }
+    }
+
     /// Validate bounds serde cannot enforce (the `LightDescriptor::validate`
-    /// precedent): `max` finite and `>= 1`; each `halfExtents` element finite and
-    /// `> 0`; each `offset` element finite.
+    /// precedent): literal `max` finite and `>= 1` (or IR within depth/node
+    /// caps); each `halfExtents` element finite and `> 0`; each `offset`
+    /// element finite.
     pub fn validate(self) -> Result<Self, DescriptorError> {
-        if !self.max.is_finite() || self.max < 1.0 {
+        if let Some(node) = &self.max_expr {
+            crate::weapon_activation::check_activation_ir_caps(node).map_err(|error| {
+                DescriptorError::InvalidShape {
+                    reason: format!("`components.health.max` expression {error}"),
+                }
+            })?;
+        } else if !self.max.is_finite() || self.max < 1.0 {
             return Err(DescriptorError::InvalidShape {
                 reason: format!(
                     "`components.health.max` must be a finite value >= 1.0, got {}",

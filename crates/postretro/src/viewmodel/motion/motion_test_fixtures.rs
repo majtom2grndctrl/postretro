@@ -17,7 +17,7 @@ use postretro_foundation::{
     ShotId, VaultEntry, VaultParams, VaultPoseRow, VaultTrigger, ViewFeelParams,
     ViewmodelIdleDrift, ViewmodelKick, ViewmodelLookLag, ViewmodelMotionDescriptor,
     ViewmodelMotionGroup, ViewmodelMotionOffset, ViewmodelMotionPose, ViewmodelMotionRotation,
-    ViewmodelReloadDip, WeaponResource,
+    ViewmodelReloadDip,
 };
 use postretro_physics::collision::CollisionWorld;
 use postretro_physics::movement::{MovementInput, tick_with_immersion_and_armed};
@@ -189,15 +189,13 @@ impl Weapon {
             };
             weapon.primary.steps = vec![shot.clone(), wait.clone(), shot.clone(), wait, shot];
         }
-        weapon.resource = self.reload.map(|reload| {
-            WeaponResource::Ammo(AmmoResource {
-                ammo_type: ROUNDS.to_owned(),
-                magazine: MAGAZINE,
-                cost_per_shot: 1,
-                reserve: 0,
-                reload_ms: reload.ms,
-                reload_style: reload.style,
-            })
+        weapon.ammo = self.reload.map(|reload| AmmoResource {
+            resource: AmmoResource::resource_handle(ROUNDS),
+            magazine: Some(MAGAZINE),
+            cost_per_shot: 1,
+            reserve: 0,
+            reload_ms: Some(reload.ms),
+            reload_style: Some(reload.style),
         });
         entity
     }

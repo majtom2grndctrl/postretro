@@ -274,6 +274,25 @@ pub(crate) fn attach_descriptor_components(
         };
         let _ = registry.set_component(id, provenance);
     }
+
+    if descriptor
+        .health
+        .as_ref()
+        .is_some_and(|health| health.max_expr.is_some())
+    {
+        registry.set_health_pending_settle(
+            id,
+            postretro_entities::components::health::HealthPendingSettle::Fill,
+        );
+        postretro_entities::components::health::settle_health_now(registry, id, |_| {});
+    }
+
+    if descriptor.movement.is_some() {
+        let vocab = registry.resources().clone();
+        let _ =
+            registry.set_component(id, postretro_entities::AmmoReserve::from_vocabulary(&vocab));
+        postretro_entities::components::ammo_reserve::settle_resources_now(registry, id, |_| {});
+    }
 }
 
 /// The behavior draw salt a descriptor spawn knows at attach: its authored

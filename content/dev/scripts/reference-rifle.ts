@@ -1,6 +1,7 @@
 import { activation, defineEntity, defineReaction, defineStrike, defineWeaponPlacement, glow } from "postretro";
 import { rumble } from "postretro/ui";
 import { ballistic } from "./damage-types";
+import { bulletsRifle } from "./resources";
 
 const riflePlacement = defineWeaponPlacement({
   // Sit the rifle low in view, in line with the rocket launcher and plasma gun
@@ -103,9 +104,8 @@ export const referenceRifleEntity = defineEntity({
           putAway: { state: "rifle_put_away" },
         },
       },
-      resource: {
-        kind: "ammo",
-        type: "bullets.rifle",
+      ammo: {
+        resource: bulletsRifle,
         magazine: 30,
         reserve: 120,
         reloadMs: 1500,

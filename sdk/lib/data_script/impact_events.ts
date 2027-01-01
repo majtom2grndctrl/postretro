@@ -21,7 +21,7 @@ type ImpactEffectWire =
   | { primitive: "setLifeState"; target: "@impact.target"; args: { state: string; after_ms?: number } }
   | { primitive: "setState"; target: "@impact.target"; args: { name: string; value: RuntimeValue } }
   | { primitive: "grantHealth"; target: "@impact.target" | "@impact.source"; args: { amount: RuntimeValue } }
-  | { primitive: "grantAmmo"; target: "@impact.source"; args: { type: string; amount: RuntimeValue } }
+  | { primitive: "grantResource" | "takeResource"; target: "@impact.source"; args: { resource: import("postretro").Resource; amount: RuntimeValue } }
   | { primitive: "grantLayer"; target: "@impact.source"; args: { layer: import("postretro").DefenseLayer; amount?: RuntimeValue } }
   | { primitive: "setLifeState"; target: "@impact.source"; args: { state: string } }
   | { primitive: "applyStatus" | "clearStatus"; target: "@impact.target"; args: { status: import("postretro").Status } }
@@ -82,12 +82,15 @@ export interface SourceHandle {
    */
   grantHealth(amount: NumberValue): Effect;
   /**
-   * Add an ammo-pool balance to the impact damager. A fire with no damager
-   * skips this effect. Script damage has no damager, so a grant on it reaches
-   * no one; a status tick's damager is its applier, so a grant there reaches
-   * the applier.
+   * Add `amount` of `resource` to the impact damager, clamped to their limit.
+   * A fire with no damager skips this effect.
    */
-  grantAmmo(type: string, amount: NumberValue): Effect;
+  grantResource(resource: import("postretro").Resource, amount: NumberValue): Effect;
+  /**
+   * Take `amount` of `resource` from the impact damager, clamped at zero
+   * without restarting refill. A fire with no damager skips this effect.
+   */
+  takeResource(resource: import("postretro").Resource, amount: NumberValue): Effect;
   /**
    * Refill the damager's `layer`: omit `amount` to fill to capacity, or add
    * `amount`, clamped to capacity. The capacity is evaluated when the grant
@@ -279,7 +282,10 @@ const IMPACT_TARGET: TargetHandle = Object.freeze({
 
 const impactSource = {
   grantHealth: (amount: NumberValue) => sourceImpactEffect("grantHealth", { amount: numberNode(amount) }),
-  grantAmmo: (type: string, amount: NumberValue) => sourceImpactEffect("grantAmmo", { type, amount: numberNode(amount) }),
+  grantResource: (resource: import("postretro").Resource, amount: NumberValue) =>
+    sourceImpactEffect("grantResource", { resource, amount: numberNode(amount) }),
+  takeResource: (resource: import("postretro").Resource, amount: NumberValue) =>
+    sourceImpactEffect("takeResource", { resource, amount: numberNode(amount) }),
   grantLayer: (layer: import("postretro").DefenseLayer, amount?: NumberValue) =>
     sourceImpactEffect("grantLayer", amount === undefined ? { layer } : { layer, amount: numberNode(amount) }),
   inLifeState: (name: string) =>

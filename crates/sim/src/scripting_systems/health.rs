@@ -457,19 +457,29 @@ mod tests {
             }
             let mut inventory = Inventory::default();
             let resources = [
-                serde_json::Value::Null,
-                serde_json::json!({ "kind": "ammo", "type": "rounds", "magazine": 10, "reserve": 0 }),
-                serde_json::json!({ "kind": "heat", "heatPerShot": 10, "overheatAt": 100, "coolPerSecond": 5 }),
-                serde_json::json!({ "kind": "cell", "capacity": 100, "costPerShot": 10, "regenPerSecond": 5 }),
+                (serde_json::Value::Null, serde_json::Value::Null),
+                (
+                    serde_json::json!({ "resource": { "kind": "resource", "name": "rounds" }, "magazine": 10, "reserve": 0 }),
+                    serde_json::Value::Null,
+                ),
+                (
+                    serde_json::Value::Null,
+                    serde_json::json!({ "perShot": 10, "overheatAt": 100, "coolPerSecond": 5 }),
+                ),
+                (
+                    serde_json::json!({ "resource": { "kind": "resource", "name": "plasma" }, "costPerShot": 10 }),
+                    serde_json::Value::Null,
+                ),
             ];
             let mut expected = Vec::new();
-            for (slot, resource) in resources.into_iter().enumerate() {
+            for (slot, (ammo, heat)) in resources.into_iter().enumerate() {
                 let id = registry.spawn(Transform::default());
                 inventory.wieldables[slot] = Some(id);
                 let descriptor: WeaponDescriptor = serde_json::from_value(serde_json::json!({
                     "damage": 10, "range": 100, "resolution": "hitscan",
                     "primary": { "trigger": "press", "recoveryMs": 300, "steps": [{ "kind": "shot" }] },
-                    "resource": resource,
+                    "ammo": ammo,
+                    "heat": heat,
                 })).unwrap();
                 let mut weapon =
                     WeaponComponent::from_descriptor_with_canonical(&descriptor, Some("ion"));
@@ -478,10 +488,6 @@ mod tests {
                     heat.heat = 100.0;
                     heat.overheated = true;
                     heat.idle_ms = 12.0;
-                }
-                if let Some(cell) = weapon.cell.as_mut() {
-                    cell.charge = 35.0;
-                    cell.idle_ms = 12.0;
                 }
                 let charging = slot % 2 == 0;
                 let cursor = ActivationCursor {

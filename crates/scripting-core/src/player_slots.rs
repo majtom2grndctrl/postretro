@@ -26,11 +26,10 @@ pub enum PlayerSlot {
     MaxHealth,
     Ammo,
     AmmoReserve,
+    AmmoReserveMax,
     Heat,
     OverheatAt,
     Overheated,
-    Cell,
-    CellCapacity,
     ReloadActive,
     ReloadProgress,
     WeaponCooldownMs,
@@ -48,11 +47,10 @@ impl PlayerSlot {
         PlayerSlot::MaxHealth,
         PlayerSlot::Ammo,
         PlayerSlot::AmmoReserve,
+        PlayerSlot::AmmoReserveMax,
         PlayerSlot::Heat,
         PlayerSlot::OverheatAt,
         PlayerSlot::Overheated,
-        PlayerSlot::Cell,
-        PlayerSlot::CellCapacity,
         PlayerSlot::ReloadActive,
         PlayerSlot::ReloadProgress,
         PlayerSlot::WeaponCooldownMs,
@@ -71,11 +69,10 @@ impl PlayerSlot {
             PlayerSlot::MaxHealth => "player.maxHealth",
             PlayerSlot::Ammo => "player.ammo",
             PlayerSlot::AmmoReserve => "player.ammoReserve",
+            PlayerSlot::AmmoReserveMax => "player.ammoReserveMax",
             PlayerSlot::Heat => "player.heat",
             PlayerSlot::OverheatAt => "player.overheatAt",
             PlayerSlot::Overheated => "player.overheated",
-            PlayerSlot::Cell => "player.cell",
-            PlayerSlot::CellCapacity => "player.cellCapacity",
             PlayerSlot::ReloadActive => "player.reloadActive",
             PlayerSlot::ReloadProgress => "player.reloadProgress",
             PlayerSlot::WeaponCooldownMs => "player.weaponCooldownMs",
@@ -98,10 +95,9 @@ impl PlayerSlot {
             | PlayerSlot::MaxHealth
             | PlayerSlot::Ammo
             | PlayerSlot::AmmoReserve
+            | PlayerSlot::AmmoReserveMax
             | PlayerSlot::Heat
             | PlayerSlot::OverheatAt
-            | PlayerSlot::Cell
-            | PlayerSlot::CellCapacity
             | PlayerSlot::ReloadProgress
             | PlayerSlot::WeaponCooldownMs
             | PlayerSlot::Immersion
@@ -127,11 +123,10 @@ impl PlayerSlot {
             | PlayerSlot::AttackMode => false,
             PlayerSlot::Ammo
             | PlayerSlot::AmmoReserve
+            | PlayerSlot::AmmoReserveMax
             | PlayerSlot::Heat
             | PlayerSlot::OverheatAt
             | PlayerSlot::Overheated
-            | PlayerSlot::Cell
-            | PlayerSlot::CellCapacity
             | PlayerSlot::ReloadActive
             | PlayerSlot::ReloadProgress
             | PlayerSlot::WeaponCooldownMs => true,
@@ -216,6 +211,42 @@ pub fn defense_slot_value(
                     layer.capacity
                 } else {
                     layer.value
+                })
+            }),
+    )
+}
+
+/// A per-player resource slot, `player.resource.<name>` or
+/// `player.resource.<name>.max`: the resource name and whether the slot reads
+/// the limit (`max`). Resource names hold no `.`, so the split is unambiguous.
+pub fn resource_slot(name: &str) -> Option<(&str, bool)> {
+    use postretro_foundation::resources::{PLAYER_RESOURCE_SLOT_PREFIX, RESOURCE_MAX_SUFFIX};
+    let rest = name.strip_prefix(PLAYER_RESOURCE_SLOT_PREFIX)?;
+    let (resource, is_max) = match rest.strip_suffix(RESOURCE_MAX_SUFFIX) {
+        Some(resource) => (resource, true),
+        None => (rest, false),
+    };
+    (!resource.is_empty() && !resource.contains('.')).then_some((resource, is_max))
+}
+
+/// The value a resource slot holds for `pawn`: the outer option says whether
+/// `name` is one, the inner is `None` when `pawn` has no [`AmmoReserve`] or
+/// the resource is absent from it.
+pub fn resource_slot_value(
+    registry: &EntityRegistry,
+    name: &str,
+    pawn: EntityId,
+) -> Option<Option<SlotValue>> {
+    let (resource, is_max) = resource_slot(name)?;
+    let reserve = registry.get_component::<AmmoReserve>(pawn).ok();
+    Some(
+        reserve
+            .and_then(|reserve| reserve.entry(resource))
+            .map(|entry| {
+                SlotValue::Number(if is_max {
+                    entry.max as f32
+                } else {
+                    entry.count() as f32
                 })
             }),
     )
@@ -330,18 +361,25 @@ pub fn weapon_slot_value(
         PlayerSlot::Ammo => weapon
             .effective()
             .ammo
+            .filter(|ammo| ammo.capacity.is_some())
             .map(|_| SlotValue::Number(weapon.magazine as f32)),
         PlayerSlot::AmmoReserve => {
             let ammo = weapon.effective().ammo?;
             number(reserve.map_or(0, |reserve| reserve.available(ammo.ammo_type)) as f32)
+        }
+        PlayerSlot::AmmoReserveMax => {
+            let ammo = weapon.effective().ammo?;
+            let max = reserve
+                .and_then(|reserve| reserve.max_for(ammo.ammo_type))
+                .filter(|max| *max != u32::MAX)
+                .unwrap_or(postretro_foundation::resources::DEFAULT_RESOURCE_MAX);
+            number(max as f32)
         }
         PlayerSlot::Heat => number(weapon.heat.as_ref()?.heat),
         PlayerSlot::OverheatAt => number(weapon.heat.as_ref()?.effective().overheat_at),
         PlayerSlot::Overheated => Some(SlotValue::Boolean(
             weapon.heat.as_ref().is_some_and(|heat| heat.overheated),
         )),
-        PlayerSlot::Cell => number(weapon.cell.as_ref()?.charge),
-        PlayerSlot::CellCapacity => number(weapon.cell.as_ref()?.effective().capacity),
         PlayerSlot::ReloadActive | PlayerSlot::ReloadProgress => {
             let (progress, active) = match reload {
                 ReloadRead::Current => weapon.reload_state(),

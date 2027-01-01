@@ -940,17 +940,17 @@ mod tests {
         let ctx = predicate_ctx(0.0, 0.0);
         {
             let mut table = ctx.slot_table.borrow_mut();
-            for name in ["player.heat", "player.cell"] {
+            for name in ["player.heat", "player.reloadProgress"] {
                 table.get_mut(name).unwrap().value = Some(SlotValue::Number(0.25));
             }
         }
         let mut heat = above_crossing("player.heat", 0.5, 1.0, &["heat"]);
         heat.edge = Some("both".to_string());
-        let mut cell = above_crossing("player.cell", 0.5, 1.0, &["cell"]);
-        cell.edge = Some("both".to_string());
+        let mut reload = above_crossing("player.reloadProgress", 0.5, 1.0, &["reload"]);
+        reload.edge = Some("both".to_string());
         let reg = registry_with(vec![
             heat,
-            cell,
+            reload,
             predicate_crossing(both_thresholds_predicate(), &["predicate"]),
         ]);
         let mut detector = CrossingDetector::new();
@@ -960,43 +960,50 @@ mod tests {
         set(&mut table, "test.b", 1.0);
         // Holding the live mutable borrow proves sample intake never evaluates a
         // StoreScope predicate. Declaration order wins over input-slot order.
-        let fires = detector
-            .observe_threshold_samples(&[("player.cell", Some(0.75)), ("player.heat", Some(0.75))]);
+        let fires = detector.observe_threshold_samples(&[
+            ("player.reloadProgress", Some(0.75)),
+            ("player.heat", Some(0.75)),
+        ]);
         assert_eq!(
             fires
                 .iter()
                 .map(|fire| (fire.reaction.as_str(), fire.rising, fire.source_id))
                 .collect::<Vec<_>>(),
-            [("heat", true, 0), ("cell", true, 1)]
+            [("heat", true, 0), ("reload", true, 1)]
         );
         assert!(
             detector
-                .observe_threshold_samples(&[("player.heat", None), ("player.cell", None),])
+                .observe_threshold_samples(&[
+                    ("player.heat", None),
+                    ("player.reloadProgress", None),
+                ])
                 .is_empty()
         );
         assert!(
             detector
                 .observe_threshold_samples(&[
                     ("player.heat", Some(0.75)),
-                    ("player.cell", Some(0.75)),
+                    ("player.reloadProgress", Some(0.75)),
                 ])
                 .is_empty(),
             "first numeric sample after absence only arms"
         );
-        let fires = detector
-            .observe_threshold_samples(&[("player.heat", Some(0.25)), ("player.cell", Some(0.25))]);
+        let fires = detector.observe_threshold_samples(&[
+            ("player.heat", Some(0.25)),
+            ("player.reloadProgress", Some(0.25)),
+        ]);
         assert_eq!(
             fires
                 .iter()
                 .map(|fire| (fire.reaction.as_str(), fire.rising))
                 .collect::<Vec<_>>(),
-            [("heat", false), ("cell", false)]
+            [("heat", false), ("reload", false)]
         );
         drop(table);
         assert_eq!(
             detector.detect_excluding_threshold_slots(
                 &ctx.slot_table.borrow(),
-                &["player.heat", "player.cell"]
+                &["player.heat", "player.reloadProgress"]
             ),
             vec!["predicate".to_string()]
         );

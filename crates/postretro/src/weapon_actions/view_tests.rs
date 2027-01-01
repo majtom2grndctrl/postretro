@@ -41,7 +41,7 @@ const DRAW_MARKS: [&str; 4] = ["draw.start", "draw.early", "draw.late", "draw.en
 fn fading_pair(actions: &[Action]) -> MachineRig {
     let gun = |name| {
         let mut gun = weapon(name, actions, |weapon| {
-            weapon.resource = reloading(ReloadStyle::Magazine, 500);
+            weapon.ammo = reloading(ReloadStyle::Magazine, 500);
             (weapon.lower_ms, weapon.raise_ms) = (200, 200);
         });
         mirror_in_view(&mut gun, 100.0);
@@ -181,7 +181,7 @@ fn a_half_shorter_than_a_tick_pays_its_events() {
 /// Every sound the weapon makes for its own player over one reload.
 fn heard_over_a_reload(edit: impl FnOnce(&mut EntityTypeDescriptor)) -> (MachineRig, Vec<String>) {
     let mut rifle = weapon("rifle", &[Action::Reload], |weapon| {
-        weapon.resource = reloading(ReloadStyle::PerShell, 200);
+        weapon.ammo = reloading(ReloadStyle::PerShell, 200);
         weapon.sounds = Some(WeaponSounds {
             reload_start: Some("key_start".to_owned()),
             reload_shell: Some("key_shell".to_owned()),

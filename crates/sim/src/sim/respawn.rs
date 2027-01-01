@@ -151,6 +151,7 @@ pub(super) fn drain(ctx: &ScriptCtx, registry: &mut EntityRegistry) -> Vec<Arriv
             },
         );
         let _ = registry.set_presentation_transform(pawn, pose);
+        postretro_entities::components::health::evaluate_health_max_on_respawn(registry, pawn);
         if let Ok(health) = registry.get_component::<HealthComponent>(pawn) {
             let max = health.max;
             let health = match request.health {

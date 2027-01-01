@@ -250,7 +250,7 @@ impl DevBody {
     pub(crate) fn into_machine(mut self) -> MachineRig {
         self.registry.mark_local_player_pawn(self.pawn).unwrap();
         let mut reserve = AmmoReserve::new();
-        reserve.credit("bullets.rifle", 100);
+        reserve.credit("bulletsRifle", 100);
         self.registry.set_component(self.pawn, reserve).unwrap();
         *self.ctx.registry.borrow_mut() = self.registry;
         MachineRig::over(self.ctx, self.store, self.pawn)

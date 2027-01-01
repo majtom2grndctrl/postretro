@@ -371,6 +371,28 @@ pub trait DefenseParameterSource {
         component: &mut DefenseLayersComponent,
         index: usize,
     );
+
+    /// Evaluate `components.health.max` for `entity` when authored as an
+    /// expression, writing the clamped result into `max`.
+    fn evaluate_health_max(
+        &self,
+        _registry: &EntityRegistry,
+        _entity: EntityId,
+        _descriptor: &str,
+        _max: &mut f32,
+        _shared_tick: Option<u64>,
+    ) {
+    }
+
+    /// Whether `descriptor` authored `components.health.max` as an expression.
+    fn has_dynamic_health_max(&self, _descriptor: &str) -> bool {
+        false
+    }
+
+    /// Whether any descriptor authored `components.health.max` as an expression.
+    fn has_any_dynamic_health_max(&self) -> bool {
+        false
+    }
 }
 
 fn resist_for(resists: &[Resist], damage_type: &str) -> f32 {

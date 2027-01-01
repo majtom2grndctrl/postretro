@@ -5,10 +5,10 @@ use postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY;
 use postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED;
 use postretro_entities::{AmmoReserve, EntityId, EntityRegistry};
 use postretro_foundation::{
-    AttackModeDescriptor, AttackModeRoute, KnockbackDescriptor, LifeStateProfile,
-    PlayerMovementDescriptor, ProjectileDescriptor, QuickMeleeChoice, ResolutionMode,
-    SplashDescriptor, WeaponActivationDescriptor, WeaponDescriptor, WeaponPlacementDescriptor,
-    WeaponResource,
+    AmmoResource, AttackModeDescriptor, AttackModeRoute, HeatResource, KnockbackDescriptor,
+    LifeStateProfile, PlayerMovementDescriptor, ProjectileDescriptor, QuickMeleeChoice,
+    ResolutionMode, SplashDescriptor, WeaponActivationDescriptor, WeaponDescriptor,
+    WeaponPlacementDescriptor,
 };
 use serde::{Deserialize, Serialize};
 
@@ -17,7 +17,7 @@ use crate::FluidMovementTable;
 /// State retained by a session seat when its current pawn leaves a level.
 ///
 /// A missing record deliberately seeds no defaults on a fresh seat.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct CarriedState {
     pub health_current: Option<f32>,
     /// Host-local authored name, independent of reload-lowered numeric ids.
@@ -32,6 +32,23 @@ pub struct CarriedState {
     /// Each defense layer's value by layer name. The last-hit stamp is not
     /// carried, so a carried layer recharges from its first tick.
     pub layers: Vec<(String, f32)>,
+    /// True when `CarriedState` came from a restored save or joining player
+    /// (warns if counts or health clamp down to `max`), false when harvested
+    /// across a level change (clamps silently, AC 11).
+    pub warn_on_clamp: bool,
+}
+
+impl PartialEq for CarriedState {
+    fn eq(&self, other: &Self) -> bool {
+        self.health_current == other.health_current
+            && self.life_state == other.life_state
+            && self.reserve == other.reserve
+            && self.wieldables == other.wieldables
+            && self.magazines == other.magazines
+            && self.modes == other.modes
+            && self.active_slot == other.active_slot
+            && self.layers == other.layers
+    }
 }
 
 impl Default for CarriedState {
@@ -45,6 +62,7 @@ impl Default for CarriedState {
             modes: std::array::from_fn(|_| None),
             active_slot: 0,
             layers: Vec::new(),
+            warn_on_clamp: false,
         }
     }
 }
@@ -58,13 +76,21 @@ pub fn restore_carried_health(
     registry: &mut EntityRegistry,
     pawn: EntityId,
 ) {
-    let Some(health_current) = carried
-        .and_then(|state| state.health_current)
-        .filter(|health| *health > 0.0)
+    let Some((health_current, warn_on_clamp)) = carried
+        .and_then(|state| state.health_current.map(|h| (h, state.warn_on_clamp)))
+        .filter(|(health, _)| *health > 0.0)
     else {
         return;
     };
+    registry.set_health_pending_settle(
+        pawn,
+        postretro_entities::components::health::HealthPendingSettle::Restore {
+            carried: health_current,
+            warn_on_clamp,
+        },
+    );
     postretro_entities::components::health::set_health_absolute(registry, pawn, health_current);
+    postretro_entities::components::health::settle_health_now(registry, pawn, |_| {});
 }
 
 /// Restore carried layer values by name, only when carried health restores:
@@ -141,8 +167,10 @@ pub fn restore_carried_layers(
 /// an action's step may be a strike, carrying the length, window and chain the
 /// host resolved, and the payload gains `weapon_attack_speed` and the pawn's
 /// quick-melee weapons with what names each; an epoch-24 reader rejects the
-/// strike, and would swing at the authored timing whatever its stats.
-pub const TUNING_PAYLOAD_EPOCH: u32 = 25;
+/// strike, and would swing at the authored timing whatever its stats. 26: a
+/// wieldable row splits `resource` into `ammo` (handle + optional magazine) and
+/// `heat` (`perShot`), retiring `cell`.
+pub const TUNING_PAYLOAD_EPOCH: u32 = 26;
 
 /// Host-resolved values for one occupied wieldable slot.
 ///
@@ -164,7 +192,8 @@ pub struct WieldableTuningPayload {
     pub knockback: Option<KnockbackDescriptor>,
     pub projectile: Option<ProjectileDescriptor>,
     pub splash: Option<SplashDescriptor>,
-    pub resource: Option<WeaponResource>,
+    pub ammo: Option<AmmoResource>,
+    pub heat: Option<HeatResource>,
     pub pellet_count: u32,
     pub spread_degrees: f32,
     pub bloom_per_shot_degrees: f32,
@@ -200,23 +229,19 @@ pub struct WieldableTuningPayload {
 }
 
 impl WieldableTuningPayload {
-    pub fn resource_from_weapon(
+    pub fn ammo_and_heat_from_weapon(
         weapon: &postretro_entities::components::weapon::WeaponComponent,
-    ) -> Option<WeaponResource> {
-        if let Some(ammo) = &weapon.ammo {
-            Some(WeaponResource::Ammo(postretro_foundation::AmmoResource {
-                ammo_type: ammo.ammo_type.clone(),
-                magazine: ammo.capacity,
-                cost_per_shot: ammo.cost_per_shot,
-                reserve: 0,
-                reload_ms: ammo.reload_ms,
-                reload_style: ammo.reload_style,
-            }))
-        } else if let Some(heat) = &weapon.heat {
-            Some(WeaponResource::Heat(heat.tuning))
-        } else {
-            weapon.cell.map(|cell| WeaponResource::Cell(cell.tuning))
-        }
+    ) -> (Option<AmmoResource>, Option<HeatResource>) {
+        let ammo = weapon.ammo.as_ref().map(|ammo| AmmoResource {
+            resource: AmmoResource::resource_handle(&ammo.ammo_type),
+            magazine: ammo.capacity,
+            cost_per_shot: ammo.cost_per_shot,
+            reserve: 0,
+            reload_ms: ammo.capacity.map(|_| ammo.reload_ms),
+            reload_style: ammo.capacity.map(|_| ammo.reload_style),
+        });
+        let heat = weapon.heat.as_ref().map(|heat| heat.tuning);
+        (ammo, heat)
     }
     /// The modes `weapon` lists, in list order, with their interned numbers.
     /// Each mode's damage type stays behind: a client reads its own.
@@ -281,7 +306,8 @@ impl WieldableTuningPayload {
             resolution: self.resolution,
             projectile: self.projectile.clone(),
             splash: self.splash.clone(),
-            resource: self.resource.clone(),
+            ammo: self.ammo.clone(),
+            heat: self.heat,
             lower_ms: self.lower_ms,
             raise_ms: self.raise_ms,
             credit_source: None,
@@ -346,7 +372,8 @@ impl WieldableTuningPayload {
             knockback,
             projectile,
             splash,
-            resource,
+            ammo,
+            heat,
             pellet_count,
             spread_degrees,
             bloom_per_shot_degrees,
@@ -378,7 +405,8 @@ impl WieldableTuningPayload {
             && self.knockback == *knockback
             && self.projectile == *projectile
             && self.splash == *splash
-            && self.resource == *resource
+            && self.ammo == *ammo
+            && self.heat == *heat
             && self.pellet_count == *pellet_count
             && self.spread_degrees == *spread_degrees
             && self.bloom_per_shot_degrees == *bloom_per_shot_degrees

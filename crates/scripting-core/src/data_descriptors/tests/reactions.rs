@@ -1286,14 +1286,14 @@ fn grant_reactions_accept_tag_and_activator_forms_identically_in_both_vms() {
     let js = eval_js(
         r#"({ reactions: [
             { name: "health", primitive: "grantHealth", tag: "player", args: { amount: 12.5 } },
-            { name: "ammo", primitive: "grantAmmo", target: "@activators", args: { type: "bullets.light", amount: 8 } }
+            { name: "ammo", primitive: "grantResource", target: "@activators", args: { resource: { kind: "resource", name: "bulletsLight" }, amount: 8 } }
         ] })"#,
         |ctx, value| LevelManifest::from_js_value(ctx, value).unwrap(),
     );
     let lua = eval_lua(
         r#"return { reactions = {
             { name = "health", primitive = "grantHealth", tag = "player", args = { amount = 12.5 } },
-            { name = "ammo", primitive = "grantAmmo", target = "@activators", args = { type = "bullets.light", amount = 8 } },
+            { name = "ammo", primitive = "grantResource", target = "@activators", args = { resource = { kind = "resource", name = "bulletsLight" }, amount = 8 } },
         } }"#,
         |value| LevelManifest::from_lua_value(value).unwrap(),
     );
@@ -1331,18 +1331,18 @@ fn malformed_grant_reactions_reject_the_whole_manifest_identically_in_both_vms()
             "args.amount",
         ),
         (
-            r#"({ reactions: [{ name: "f64OnlyAmount", primitive: "grantAmmo", tag: "player", args: { type: "bullets.light", amount: 1e100 } }, { name: "good", primitive: "playSound" }] })"#,
-            r#"return { reactions = { { name = "f64OnlyAmount", primitive = "grantAmmo", tag = "player", args = { type = "bullets.light", amount = 1e100 } }, { name = "good", primitive = "playSound" } } }"#,
+            r#"({ reactions: [{ name: "f64OnlyAmount", primitive: "grantResource", tag: "player", args: { resource: { kind: "resource", name: "bulletsLight" }, amount: 1e100 } }, { name: "good", primitive: "playSound" }] })"#,
+            r#"return { reactions = { { name = "f64OnlyAmount", primitive = "grantResource", tag = "player", args = { resource = { kind = "resource", name = "bulletsLight" }, amount = 1e100 } }, { name = "good", primitive = "playSound" } } }"#,
             "representable as f32",
         ),
         (
-            r#"({ reactions: [{ name: "badPool", primitive: "grantAmmo", tag: "player", args: { type: "bad pool", amount: 1 } }] })"#,
-            r#"return { reactions = { { name = "badPool", primitive = "grantAmmo", tag = "player", args = { type = "bad pool", amount = 1 } } } }"#,
-            "grantAmmo.type",
+            r#"({ reactions: [{ name: "badPool", primitive: "grantResource", tag: "player", args: { resource: "bad pool", amount: 1 } }] })"#,
+            r#"return { reactions = { { name = "badPool", primitive = "grantResource", tag = "player", args = { resource = "bad pool", amount = 1 } } } }"#,
+            "grantResource.resource",
         ),
         (
-            r#"({ reactions: [{ name: "both", primitive: "grantAmmo", tag: "player", target: "@activators", args: { type: "bullets.light", amount: 1 } }] })"#,
-            r#"return { reactions = { { name = "both", primitive = "grantAmmo", tag = "player", target = "@activators", args = { type = "bullets.light", amount = 1 } } } }"#,
+            r#"({ reactions: [{ name: "both", primitive: "grantResource", tag: "player", target: "@activators", args: { resource: { kind: "resource", name: "bulletsLight" }, amount: 1 } }] })"#,
+            r#"return { reactions = { { name = "both", primitive = "grantResource", tag = "player", target = "@activators", args = { resource = { kind = "resource", name = "bulletsLight" }, amount = 1 } } } }"#,
             "both `target` and `tag`",
         ),
     ];
@@ -1834,14 +1834,14 @@ fn identical_rejection(js_source: &str, lua_source: &str) -> String {
 fn sequence_step_grant_payloads_are_validated_like_bodies_in_both_vms() {
     let cases = [
         (
-            r#"({ name: "bad", sequence: [{ kind: "player", primitive: "grantAmmo", args: { type: "bad key!", amount: 1 } }] })"#,
-            r#"return { name = "bad", sequence = { { kind = "player", primitive = "grantAmmo", args = { type = "bad key!", amount = 1 } } } }"#,
-            "reaction `bad` sequence step 0: `grantAmmo.type` must match",
+            r#"({ name: "bad", sequence: [{ kind: "player", primitive: "grantResource", args: { resource: "bad key!", amount: 1 } }] })"#,
+            r#"return { name = "bad", sequence = { { kind = "player", primitive = "grantResource", args = { resource = "bad key!", amount = 1 } } } }"#,
+            "reaction `bad` sequence step 0: `grantResource.resource`",
         ),
         (
-            r#"({ name: "bad", sequence: [{ kind: "player", primitive: "grantAmmo", args: { type: "shells", amount: 1e40 } }] })"#,
-            r#"return { name = "bad", sequence = { { kind = "player", primitive = "grantAmmo", args = { type = "shells", amount = 1e40 } } } }"#,
-            "reaction `bad` sequence step 0: `grantAmmo` `args.amount` must be a finite number representable as f32",
+            r#"({ name: "bad", sequence: [{ kind: "player", primitive: "grantResource", args: { resource: { kind: "resource", name: "shells" }, amount: 1e40 } }] })"#,
+            r#"return { name = "bad", sequence = { { kind = "player", primitive = "grantResource", args = { resource = { kind = "resource", name = "shells" }, amount = 1e40 } } } }"#,
+            "reaction `bad` sequence step 0: `grantResource` `args.amount` must be a finite number representable as f32",
         ),
         (
             r#"({ name: "bad", sequence: [{ target: "@activators", primitive: "grantHealth", args: { amount: "lots" } }] })"#,
@@ -1874,15 +1874,15 @@ fn sequence_step_grant_payloads_are_validated_like_bodies_in_both_vms() {
     let capture = postretro_test_log_capture::LogCapture::start();
     let js = eval_js(
         r#"({ reactions: [
-            { name: "badAmmo", sequence: [{ kind: "player", primitive: "grantAmmo", args: { type: "bad key!", amount: 1 } }] },
-            { name: "ok", sequence: [{ kind: "player", primitive: "grantAmmo", args: { type: "shells", amount: 8 } }] },
+            { name: "badAmmo", sequence: [{ kind: "player", primitive: "grantResource", args: { resource: "bad key!", amount: 1 } }] },
+            { name: "ok", sequence: [{ kind: "player", primitive: "grantResource", args: { resource: { kind: "resource", name: "shells" }, amount: 8 } }] },
         ] })"#,
         |ctx, value| LevelManifest::from_js_value(ctx, value).unwrap(),
     );
     let lua = eval_lua(
         r#"return { reactions = {
-            { name = "badAmmo", sequence = { { kind = "player", primitive = "grantAmmo", args = { type = "bad key!", amount = 1 } } } },
-            { name = "ok", sequence = { { kind = "player", primitive = "grantAmmo", args = { type = "shells", amount = 8 } } } },
+            { name = "badAmmo", sequence = { { kind = "player", primitive = "grantResource", args = { resource = "bad key!", amount = 1 } } } },
+            { name = "ok", sequence = { { kind = "player", primitive = "grantResource", args = { resource = { kind = "resource", name = "shells" }, amount = 8 } } } },
         } }"#,
         |value| LevelManifest::from_lua_value(value).unwrap(),
     );

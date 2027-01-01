@@ -41,12 +41,19 @@ pub(super) fn run_local_quick_melee(
         StartPermission::Refused
     };
     // In place: most ticks swing nothing, and a copy allocates.
-    let Ok(ComponentValue::Weapon(component)) =
-        registry.get_component_value_mut(quick, ComponentKind::Weapon)
+    let Ok((component, carrier_reserve)) = registry.weapon_and_carrier_reserve_mut(quick, pawn)
     else {
         return None;
     };
-    let mut advance = advance_quick_melee(component, permission, &mut command, tick, dt_ms, false);
+    let mut advance = advance_quick_melee(
+        component,
+        carrier_reserve,
+        permission,
+        &mut command,
+        tick,
+        dt_ms,
+        false,
+    );
     if advance.activation.initiated.is_some() {
         advance.hand.cut = hand.and_then(|hand| cut_hand(hand, tick.hand_timer_ends));
     }
@@ -137,6 +144,7 @@ pub(super) fn rest_remote_quick_melee(
     }
     advance_quick_melee(
         component,
+        None,
         StartPermission::Refused,
         &mut command,
         tick,
@@ -172,8 +180,14 @@ pub(super) fn advance_remote_quick_melee(
             hand_permission(Some(weapon), tick)
         })
         .fold(hand_permission(None, tick), std::cmp::Ord::min);
+    let carrier_reserve =
+        match registry.get_component_value_mut(remote.pawn, ComponentKind::AmmoReserve) {
+            Ok(ComponentValue::AmmoReserve(reserve)) => Some(reserve),
+            _ => None,
+        };
     let mut advance = advance_quick_melee(
         component,
+        carrier_reserve,
         permission,
         &mut command,
         tick,

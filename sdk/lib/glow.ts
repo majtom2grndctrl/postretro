@@ -1,7 +1,7 @@
 // Pure material-glow builders. Rust validates every value and names its path.
 // See: context/lib/scripting.md §7
 import type {
-  CellGlow,
+  AmmoGlow,
   ChargeGlow,
   CurveGlow,
   Glow,
@@ -50,8 +50,8 @@ export type GlowBuilders = Readonly<{
   byHeat(options: HeatGlow): UnchargedGlow;
   /** Follow the held charge from `idle`, a level or any other weapon glow, to `full`. Legal only on `weapon.glow`, and only when a lane of the weapon or of one of its modes has `charge`. */
   byCharge(options: ChargeGlow): WeaponGlow;
-  /** Follow the weapon's cell from `empty` to `full`. Legal only on `weapon.glow`, and only with a `cell` resource. */
-  byCell(options: CellGlow): UnchargedGlow;
+  /** Follow the weapon's magazine, or its carried resource count when magazineless, from `empty` to `full`. Legal only on `weapon.glow`, and only with an `ammo` block. */
+  byAmmo(options: AmmoGlow): UnchargedGlow;
 }>;
 
 // The builder writes these fields, so an authored one is refused rather than
@@ -92,5 +92,5 @@ export const glow: GlowBuilders = Object.freeze({
   curve: (options: CurveGlow): Glow => __buildGlow("curve", options),
   byHeat: (options: HeatGlow): UnchargedGlow => __buildGlow("byHeat", options),
   byCharge: (options: ChargeGlow): WeaponGlow => __buildGlow("byCharge", options),
-  byCell: (options: CellGlow): UnchargedGlow => __buildGlow("byCell", options),
+  byAmmo: (options: AmmoGlow): UnchargedGlow => __buildGlow("byAmmo", options),
 });

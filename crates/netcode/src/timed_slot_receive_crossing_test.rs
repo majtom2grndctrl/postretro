@@ -27,7 +27,7 @@ struct CrossingFrame {
     systems: SystemReactionRegistry,
     bindings: SystemReactionIrBindings,
     fires: Vec<CrossingFire>,
-    observations: Vec<[Option<Option<f32>>; 4]>,
+    observations: Vec<[Option<Option<f32>>; 3]>,
     /// Direction and ambient raw value at each reaction's immediate command drain.
     drained: Vec<(String, bool, f32)>,
 }

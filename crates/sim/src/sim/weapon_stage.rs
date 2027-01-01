@@ -133,7 +133,7 @@ mod tests {
     };
     use postretro_entities::components::wieldable_state::WieldableState;
     use postretro_entities::data_descriptors::{
-        AmmoResource, ReloadStyle, ResolutionMode, WeaponDescriptor, WeaponResource,
+        AmmoResource, ReloadStyle, ResolutionMode, WeaponDescriptor,
     };
     use postretro_entities::provenance::{
         DescriptorComponentKind, DescriptorMapOverride, DescriptorProvenance, DescriptorSpawnPath,
@@ -403,7 +403,8 @@ mod tests {
                 glow: None,
                 impact: None,
                 muzzle_offset: None,
-                resource: None,
+                ammo: None,
+                heat: None,
                 lower_ms: 0,
                 raise_ms: 0,
                 block_during_reload: None,
@@ -480,14 +481,15 @@ mod tests {
             glow: None,
             impact: None,
             muzzle_offset: None,
-            resource: Some(WeaponResource::Ammo(AmmoResource {
-                ammo_type: "bullets.light".to_string(),
-                magazine: 10,
+            ammo: Some(AmmoResource {
+                resource: AmmoResource::resource_handle("bullets_light"),
+                magazine: Some(10),
                 cost_per_shot: 1,
                 reserve: 8,
-                reload_ms: 100,
-                reload_style,
-            })),
+                reload_ms: Some(100),
+                reload_style: Some(reload_style),
+            }),
+            heat: None,
             lower_ms: 0,
             raise_ms: 0,
             block_during_reload: None,
@@ -1060,7 +1062,7 @@ mod tests {
             shell_registry
                 .get_component::<AmmoReserve>(shell_pawn)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             8
         );
     }
@@ -3125,7 +3127,7 @@ mod tests {
             registry
                 .get_component::<AmmoReserve>(pawn)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             20
         );
 
@@ -3161,7 +3163,7 @@ mod tests {
             registry
                 .get_component::<AmmoReserve>(pawn)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             12
         );
     }
@@ -3190,7 +3192,7 @@ mod tests {
             registry
                 .get_component::<AmmoReserve>(pawn)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             3
         );
 
@@ -3213,7 +3215,7 @@ mod tests {
             registry
                 .get_component::<AmmoReserve>(pawn)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             0
         );
     }
@@ -3524,7 +3526,7 @@ mod tests {
             registry
                 .get_component::<AmmoReserve>(pawn)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             1
         );
     }
@@ -3672,7 +3674,7 @@ mod tests {
             registry
                 .get_component::<AmmoReserve>(pawn)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             7
         );
         assert_eq!(
@@ -3744,7 +3746,7 @@ mod tests {
             registry
                 .get_component::<AmmoReserve>(pawn)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             6
         );
     }
@@ -3824,7 +3826,7 @@ mod tests {
             registry
                 .get_component::<AmmoReserve>(pawn)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             8
         );
     }
@@ -3939,7 +3941,7 @@ mod tests {
             registry
                 .get_component::<AmmoReserve>(pawn)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             8
         );
     }
@@ -4098,7 +4100,7 @@ mod tests {
             registry
                 .get_component::<AmmoReserve>(pawn)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             7
         );
     }
@@ -4144,7 +4146,7 @@ mod tests {
             registry
                 .get_component::<AmmoReserve>(pawn)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             7
         );
         let endpoint = component
@@ -4328,7 +4330,7 @@ mod tests {
             registry
                 .get_component::<AmmoReserve>(pawn)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             8
         );
     }
@@ -4586,7 +4588,7 @@ mod tests {
             registry
                 .get_component::<AmmoReserve>(pawn)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             8
         );
     }
@@ -4704,7 +4706,7 @@ mod tests {
             registry
                 .get_component::<AmmoReserve>(pawn)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             0
         );
     }
@@ -4925,7 +4927,7 @@ mod tests {
             registry
                 .get_component::<AmmoReserve>(pawn)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             8
         );
     }
@@ -5003,11 +5005,11 @@ mod tests {
             local
                 .get_component::<AmmoReserve>(local_pawn)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             remote
                 .get_component::<AmmoReserve>(remote_pawn)
                 .unwrap()
-                .available("bullets.light")
+                .available("bullets_light")
         );
     }
 
@@ -5130,14 +5132,14 @@ mod tests {
             registry
                 .get_component::<AmmoReserve>(pawn_a)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             8
         );
         assert_eq!(
             registry
                 .get_component::<AmmoReserve>(pawn_b)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             20
         );
         assert_eq!(

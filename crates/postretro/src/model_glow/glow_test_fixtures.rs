@@ -413,9 +413,9 @@ pub(super) fn heat_weapon(name: &str, overheated: Option<GlowDescriptor>) -> Ent
             .into(),
         ),
     );
-    descriptor.weapon.as_mut().unwrap().resource = Some(
+    descriptor.weapon.as_mut().unwrap().heat = Some(
         serde_json::from_value(serde_json::json!({
-            "kind": "heat", "heatPerShot": 25, "overheatAt": 100,
+            "perShot": 25, "overheatAt": 100,
             "coolPerSecond": 20, "coolDelayMs": 500
         }))
         .unwrap(),
@@ -423,22 +423,23 @@ pub(super) fn heat_weapon(name: &str, overheated: Option<GlowDescriptor>) -> Ent
     descriptor
 }
 
-/// A weapon whose cell holds 20.
-pub(super) fn cell_weapon(name: &str) -> EntityTypeDescriptor {
+/// A weapon whose magazine holds 20.
+pub(super) fn ammo_weapon(name: &str) -> EntityTypeDescriptor {
     let mut descriptor = weapon(
         name,
         Some(
-            UnchargedGlow::ByCell {
+            UnchargedGlow::ByAmmo {
                 empty: level(0.0),
                 full: level(1.0),
             }
             .into(),
         ),
     );
-    descriptor.weapon.as_mut().unwrap().resource = Some(
+    descriptor.weapon.as_mut().unwrap().ammo = Some(
         serde_json::from_value(serde_json::json!({
-            "kind": "cell", "capacity": 20, "costPerShot": 1,
-            "regenPerSecond": 5, "regenDelayMs": 500
+            "resource": { "kind": "resource", "name": "cells" },
+            "magazine": 20, "costPerShot": 1,
+            "reserve": 0, "reloadMs": 500
         }))
         .unwrap(),
     );
@@ -516,20 +517,17 @@ pub(super) fn heat_samples(slot: usize, heat: f32, overheated: bool) -> Replicat
         heat: sample(slot, Some(heat)),
         overheat_at: sample(slot, Some(100.0)),
         overheated: sample(slot, overheated),
-        cell: sample(slot, None),
-        cell_capacity: sample(slot, None),
         ..Default::default()
     }
 }
 
-/// The host's samples of a weapon with `cell` of 20 in slot `slot`.
-pub(super) fn cell_samples(slot: usize, cell: f32) -> ReplicatedWeaponProjection {
+/// The host's samples of a weapon with `rounds` of 20 in slot `slot`.
+pub(super) fn ammo_samples(slot: usize, rounds: f32) -> ReplicatedWeaponProjection {
     ReplicatedWeaponProjection {
         heat: sample(slot, None),
         overheat_at: sample(slot, None),
         overheated: sample(slot, false),
-        cell: sample(slot, Some(cell)),
-        cell_capacity: sample(slot, Some(20.0)),
+        magazine: sample(slot, Some(rounds)),
         ..Default::default()
     }
 }

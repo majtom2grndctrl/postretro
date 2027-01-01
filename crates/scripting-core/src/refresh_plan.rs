@@ -637,7 +637,8 @@ mod tests {
                 glow: None,
                 impact: None,
                 muzzle_offset: None,
-                resource: None,
+                ammo: None,
+                heat: None,
                 lower_ms: 0,
                 raise_ms: 0,
                 block_during_reload: None,
@@ -885,14 +886,27 @@ mod tests {
             HealthDescriptor, MeshDescriptor, TouchMode, TouchableDescriptor,
         };
 
-        for resource in [
-            serde_json::json!({ "kind": "ammo", "type": "rounds", "magazine": 10, "reserve": 0 }),
-            serde_json::json!({ "kind": "heat", "heatPerShot": 10, "overheatAt": 100, "coolPerSecond": 5 }),
-            serde_json::json!({ "kind": "cell", "capacity": 100, "costPerShot": 10, "regenPerSecond": 5 }),
-        ] {
+        for feed in ["ammo", "heat"] {
             let mut descriptor = weapon_descriptor("held", 10.0);
-            descriptor.weapon.as_mut().unwrap().resource =
-                serde_json::from_value(resource).unwrap();
+            if feed == "ammo" {
+                descriptor.weapon.as_mut().unwrap().ammo = Some(
+                    serde_json::from_value(serde_json::json!({
+                        "resource": { "kind": "resource", "name": "rounds" },
+                        "magazine": 10,
+                        "reserve": 0
+                    }))
+                    .unwrap(),
+                );
+            } else {
+                descriptor.weapon.as_mut().unwrap().heat = Some(
+                    serde_json::from_value(serde_json::json!({
+                        "perShot": 10,
+                        "overheatAt": 100,
+                        "coolPerSecond": 5
+                    }))
+                    .unwrap(),
+                );
+            }
             descriptor.health = Some(HealthDescriptor {
                 max: 80.0,
                 hitbox: None,
@@ -935,10 +949,6 @@ mod tests {
                 heat.idle_ms = 12.0;
                 heat.overheated = true;
             }
-            if let Some(cell) = weapon.cell.as_mut() {
-                cell.charge = 35.0;
-                cell.idle_ms = 12.0;
-            }
             registry.set_component(item, weapon.clone()).unwrap();
             let mut health = HealthComponent::from_descriptor(old[0].health.as_ref().unwrap());
             health.current = 37.0;
@@ -978,7 +988,6 @@ mod tests {
             assert!((after.damage - 25.0).abs() < f32::EPSILON);
             assert_eq!(after.magazine, weapon.magazine);
             assert_eq!(after.heat, weapon.heat);
-            assert_eq!(after.cell, weapon.cell);
             assert!(
                 (after.cooldown_remaining_ms - weapon.cooldown_remaining_ms).abs() < f32::EPSILON
             );
@@ -1065,15 +1074,27 @@ mod tests {
         };
 
         for charging in [true, false] {
-            for resource in [
-                serde_json::Value::Null,
-                serde_json::json!({ "kind": "ammo", "type": "rounds", "magazine": 10, "reserve": 0 }),
-                serde_json::json!({ "kind": "heat", "heatPerShot": 10, "overheatAt": 100, "coolPerSecond": 5 }),
-                serde_json::json!({ "kind": "cell", "capacity": 100, "costPerShot": 10, "regenPerSecond": 5 }),
-            ] {
+            for feed in ["none", "ammo", "heat"] {
                 let mut old = vec![weapon_descriptor("ion", 10.0)];
-                old[0].weapon.as_mut().unwrap().resource =
-                    serde_json::from_value(resource).unwrap();
+                if feed == "ammo" {
+                    old[0].weapon.as_mut().unwrap().ammo = Some(
+                        serde_json::from_value(serde_json::json!({
+                            "resource": { "kind": "resource", "name": "rounds" },
+                            "magazine": 10,
+                            "reserve": 0
+                        }))
+                        .unwrap(),
+                    );
+                } else if feed == "heat" {
+                    old[0].weapon.as_mut().unwrap().heat = Some(
+                        serde_json::from_value(serde_json::json!({
+                            "perShot": 10,
+                            "overheatAt": 100,
+                            "coolPerSecond": 5
+                        }))
+                        .unwrap(),
+                    );
+                }
                 let mut new = old.clone();
                 let descriptor = new[0].weapon.as_mut().unwrap();
                 descriptor.damage = 25.0;
@@ -1095,10 +1116,6 @@ mod tests {
                     heat.heat = 100.0;
                     heat.overheated = true;
                     heat.idle_ms = 12.0;
-                }
-                if let Some(cell) = weapon.cell.as_mut() {
-                    cell.charge = 35.0;
-                    cell.idle_ms = 12.0;
                 }
                 let cursor = ActivationCursor {
                     token: ActivationToken {
@@ -1162,7 +1179,6 @@ mod tests {
                 );
                 assert_eq!(refreshed.magazine, weapon.magazine);
                 assert_eq!(refreshed.heat, weapon.heat);
-                assert_eq!(refreshed.cell, weapon.cell);
                 assert_eq!(
                     refreshed
                         .activation_programs

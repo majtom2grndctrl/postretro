@@ -13,6 +13,8 @@ local closetStore = Postretro.defineStore("closetReveal", {
 
 -- Mirrors statuses.ts; the mod manifest registers the marker.
 local posed = Postretro.defineStatus("posed", { damage = 0, tickMs = 100 })
+-- Mirrors resources.ts; the mod manifest registers the resource.
+local shellsBuck = Postretro.defineResource("shellsBuck")
 
 -- Stepping off the plate heals whoever stepped off.
 local patchUp = Postretro.defineReaction("closet.patchUp", function(on)
@@ -60,7 +62,7 @@ function setupLevel(_ctx)
     map(closets, function(s) return s:fire() end),
     closet:update({ aggro = true }), -- whoever exists when this step runs
     closet:damage(5),
-    Postretro.players():grantAmmo("shells.buck", 8), -- resolved when this step runs
+    Postretro.players():grantResource(shellsBuck, 8), -- resolved when this step runs
     Postretro.wait(1500), -- past the hold, nothing cancels this
     champion:clearStatus(posed),
   })

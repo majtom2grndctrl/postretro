@@ -226,7 +226,7 @@ fn descriptor_with_damage(
         "resolution": if projectile { "projectile" } else { "hitscan" },
         "primary": action(false, shots, trigger, full_damage),
         "secondary": action(charged, shots, "press", full_damage),
-        "resource": { "kind": "ammo", "type": "rounds", "magazine": MAGAZINE, "reserve": 0 },
+        "ammo": { "resource": { "kind": "resource", "name": "rounds" }, "magazine": MAGAZINE, "reserve": 0 },
         "lowerMs": 0, "raiseMs": 0,
         "projectile": { "speed": 60, "radius": 0.125, "lifetimeMs": 5000,
             "visual": { "body": { "kind": "sprite", "sprite": "sprites/test.png", "size": 0.25 } } },
@@ -320,6 +320,29 @@ fn actors(registry: &mut EntityRegistry, descriptor: &WeaponDescriptor, host: bo
     let mut inventory = Inventory::default();
     inventory.wieldables[0] = Some(weapon);
     registry.set_component(pawn, inventory).unwrap();
+    if let Some(ammo) = descriptor
+        .ammo
+        .as_ref()
+        .filter(|ammo| ammo.magazine.is_none())
+    {
+        let vocab = postretro_foundation::resources::ResourceVocabulary {
+            resources: vec![postretro_foundation::resources::ResourceDeclaration {
+                name: ammo.ammo_type().to_string(),
+                max: postretro_foundation::NumberOrIr::Literal(ammo.reserve.max(100) as f32),
+                refill: Some(postretro_foundation::resources::ResourceRefillDeclaration {
+                    per_second: postretro_foundation::NumberOrIr::Literal(25.0),
+                    delay_ms: postretro_foundation::NumberOrIr::Literal(600.0),
+                }),
+            }],
+        };
+        registry.set_resource_vocabulary(std::sync::Arc::new(vocab.clone()));
+        registry
+            .set_component(
+                pawn,
+                postretro_entities::AmmoReserve::from_vocabulary(&vocab),
+            )
+            .unwrap();
+    }
     let target = registry.spawn(Transform {
         position: Vec3::new(0.0, 0.5, -5.0),
         ..Default::default()
@@ -2308,14 +2331,17 @@ fn conditioned_activation_stale_full_projection_refuses_damage_and_old_verdict_p
 
 /// Reference plasma rifle shape (`content/dev/scripts/reference-projectiles.ts`,
 /// `reference_plasma_bolt` primary): hold, 130 ms recovery, one shot per step,
-/// cell resource, 40 m/s bolt, 96 m range, 5 s lifetime. It switches instantly.
-fn plasma_rifle(cell_capacity: f32) -> WeaponDescriptor {
+/// direct `plasma` resource, 40 m/s bolt, 96 m range, 5 s lifetime. It switches instantly.
+fn plasma_rifle(plasma_max: u32) -> WeaponDescriptor {
     serde_json::from_value::<WeaponDescriptor>(json!({
         "damage": 10, "knockback": { "speed": 3.0, "upwardBias": 0.1 }, "range": 96,
         "resolution": "projectile",
         "primary": { "trigger": "hold", "recoveryMs": 130, "steps": [{ "kind": "shot" }] },
-        "resource": { "kind": "cell", "capacity": cell_capacity, "costPerShot": 5,
-            "regenPerSecond": 25, "regenDelayMs": 600 },
+        "ammo": {
+            "resource": { "kind": "resource", "name": "plasma" },
+            "costPerShot": 5,
+            "reserve": plasma_max,
+        },
         "lowerMs": 0, "raiseMs": 0,
         "projectile": { "speed": 40, "radius": 0.5, "lifetimeMs": 5000,
             "visual": { "body": { "kind": "sprite", "sprite": "sprites/test.png", "size": 1.5 } } },
@@ -2330,7 +2356,7 @@ fn hitscan_rifle(trigger: &str, recovery_ms: f32) -> WeaponDescriptor {
     serde_json::from_value::<WeaponDescriptor>(json!({
         "damage": 10, "range": 96, "resolution": "hitscan",
         "primary": { "trigger": trigger, "recoveryMs": recovery_ms, "steps": [{ "kind": "shot" }] },
-        "resource": { "kind": "ammo", "type": "rounds", "magazine": 100_000, "reserve": 0 },
+        "ammo": { "resource": { "kind": "resource", "name": "rounds" }, "magazine": 100_000, "reserve": 0 },
         "lowerMs": 0, "raiseMs": 0,
     }))
     .expect("hitscan rifle fixture parses")
@@ -2785,7 +2811,7 @@ fn conditioned_steady_hold_keeps_every_resourced_predicted_bolt_to_its_natural_e
         ("mandated+outage", mandated_link(), Some(TRIM_OUTAGE)),
     ] {
         // Cell large enough that drain cannot explain any refusal.
-        let (fixture, report) = run_steady_hold(link, plasma_rifle(1.0e6), true, outage);
+        let (fixture, report) = run_steady_hold(link, plasma_rifle(1_000_000), true, outage);
         failures.extend(stream_cell_failure(
             label,
             None,
@@ -2804,7 +2830,7 @@ fn conditioned_steady_hold_keeps_every_resourced_predicted_bolt_to_its_natural_e
 fn conditioned_steady_hold_host_hitch_on_clean_link_keeps_resourced_bolts() {
     let (_, report) = run_stream(
         LinkConfig::perfect(),
-        plasma_rifle(1.0e6),
+        plasma_rifle(1_000_000),
         true,
         Some((60, 12)),
         None,
@@ -2883,7 +2909,7 @@ fn conditioned_rapid_press_taps_are_never_refused_with_ample_ammo() {
 /// the stale-projection bolt, never a refused activation start.
 #[test]
 fn conditioned_steady_hold_reference_cell_drain_refuses_only_for_resource() {
-    let (_, report) = run_steady_hold(LinkConfig::perfect(), plasma_rifle(100.0), true, None);
+    let (_, report) = run_steady_hold(LinkConfig::perfect(), plasma_rifle(100), true, None);
     let summary = summarize("cell-100 clean", &report);
     assert!(
         report.predicted.len() >= fired_floor(RIFLE_RECOVERY_TICKS, 1),
@@ -2920,7 +2946,7 @@ fn burst_rifle(trigger: &str, recovery_ms: f32) -> WeaponDescriptor {
             { "kind": "shot" }, { "kind": "wait", "durationMs": 50 },
             { "kind": "shot" },
         ] },
-        "resource": { "kind": "ammo", "type": "rounds", "magazine": 100_000, "reserve": 0 },
+        "ammo": { "resource": { "kind": "resource", "name": "rounds" }, "magazine": 100_000, "reserve": 0 },
         "lowerMs": 0, "raiseMs": 0,
     }))
     .expect("burst rifle fixture parses")
@@ -2934,7 +2960,7 @@ fn rocket_launcher() -> WeaponDescriptor {
     serde_json::from_value::<WeaponDescriptor>(json!({
         "damage": 36, "range": 128, "resolution": "projectile",
         "primary": { "trigger": "press", "recoveryMs": 750, "steps": [{ "kind": "shot" }] },
-        "resource": { "kind": "ammo", "type": "rockets", "magazine": 100_000, "reserve": 0 },
+        "ammo": { "resource": { "kind": "resource", "name": "rockets" }, "magazine": 100_000, "reserve": 0 },
         "projectile": { "speed": 30, "radius": 0.25, "lifetimeMs": 4000,
             "visual": { "body": { "kind": "sprite", "sprite": "sprites/test.png", "size": 1.0 } } },
     }))
@@ -3089,7 +3115,7 @@ const STALL_AT: u32 = 120;
 
 impl StalledHold {
     fn run(stall: u32) -> Self {
-        let mut fixture = Fixture::new(LinkConfig::perfect(), plasma_rifle(1.0e6));
+        let mut fixture = Fixture::new(LinkConfig::perfect(), plasma_rifle(1_000_000));
         fixture.mirror_rejection_despawn = true;
         clear_line_of_fire(&fixture);
         let base = fixture.tick;
@@ -3277,7 +3303,7 @@ fn host_player_shots(descriptor: &WeaponDescriptor, ticks: u32) -> usize {
 // value without transit, so a clean-link client fired every ~10 ticks, not 8.
 #[test]
 fn conditioned_clean_link_hold_at_authored_rate_matches_the_host_player_shot_count() {
-    let rifle = plasma_rifle(1.0e6);
+    let rifle = plasma_rifle(1_000_000);
     let host_player = host_player_shots(&rifle, STREAM_TICKS);
     assert_eq!(
         host_player, 45,
@@ -3346,7 +3372,7 @@ fn conditioned_tick_stamping_client_cannot_exceed_the_host_cadence_bound() {
 fn conditioned_alternating_two_weapons_at_authored_rates_are_never_refused() {
     // A floor proving both weapons were exercised: each fires on most visits.
     const MIN_SHOTS_PER_WEAPON: usize = 6;
-    let plasma = plasma_rifle(1.0e6);
+    let plasma = plasma_rifle(1_000_000);
     let rifle = hitscan_rifle("hold", 200.0);
     let mut failures = Vec::new();
     for (label, link, hitch, outage) in [
@@ -4044,7 +4070,7 @@ fn long_burst_rifle() -> WeaponDescriptor {
     serde_json::from_value::<WeaponDescriptor>(json!({
         "damage": 10, "range": 96, "resolution": "hitscan",
         "primary": { "trigger": "press", "recoveryMs": 50, "steps": steps },
-        "resource": { "kind": "ammo", "type": "rounds", "magazine": 100_000, "reserve": 0 },
+        "ammo": { "resource": { "kind": "resource", "name": "rounds" }, "magazine": 100_000, "reserve": 0 },
     }))
     .expect("long burst rifle fixture parses")
     .validate()

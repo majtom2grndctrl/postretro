@@ -5,7 +5,7 @@
 use postretro_entities::data_descriptors::{
     EntityTypeDescriptor, QuickMeleeChoice, descriptor_label, fists_entity,
 };
-use postretro_foundation::{FISTS_NAME, ResolutionMode, WeaponResource};
+use postretro_foundation::{FISTS_NAME, ResolutionMode};
 
 /// Add `fists` after the mod's own entities, then hold every `quickMelee`
 /// of a player or a weapon against what the mod now registers. Every path that reads a
@@ -57,8 +57,13 @@ fn check_choice(entities: &[EntityTypeDescriptor], name: &str) -> Result<(), &'s
         Some(weapon) if weapon.resolution != ResolutionMode::Melee => {
             Err("must be a melee weapon: its `components.weapon.resolution` is not `melee`")
         }
-        Some(weapon) if matches!(weapon.resource, Some(WeaponResource::Ammo(_))) => {
-            Err("may hold no `ammo` resource, since nothing reloads it")
+        Some(weapon)
+            if weapon
+                .ammo
+                .as_ref()
+                .is_some_and(|ammo| ammo.magazine.is_some()) =>
+        {
+            Err("may hold no `components.weapon.ammo.magazine`, since nothing reloads it")
         }
         Some(_) => Ok(()),
     }

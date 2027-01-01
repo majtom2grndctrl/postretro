@@ -2,8 +2,8 @@ use postretro_combat_model::{EnvironmentTuning, TuningPayload, WieldableTuningPa
 use postretro_entities::data_descriptors::QuickMeleeChoice;
 use postretro_entities::{EntityTypeDescriptor, InventoryDescriptor};
 use postretro_foundation::{
-    ActivationTrigger, BoolOrIr, CrouchParams, DashParams, NumberOrIr, PlayerMovementDescriptor,
-    ResolutionMode, WeaponActivationDescriptor, WeaponDescriptor, WeaponResource,
+    ActivationTrigger, AmmoResource, BoolOrIr, CrouchParams, DashParams, HeatResource, NumberOrIr,
+    PlayerMovementDescriptor, ResolutionMode, WeaponActivationDescriptor, WeaponDescriptor,
 };
 use postretro_scripting_core::runtime::{ModInputBinding, ModInputBlock, ModInputCommand};
 use postretro_test_log_capture::LogCapture;
@@ -59,7 +59,11 @@ fn entity(name: &str) -> EntityTypeDescriptor {
     }
 }
 
-fn weapon(resource: Option<WeaponResource>, secondary: bool) -> WeaponDescriptor {
+fn weapon(
+    ammo: Option<AmmoResource>,
+    heat: Option<HeatResource>,
+    secondary: bool,
+) -> WeaponDescriptor {
     let mut value = serde_json::json!({
         "damage": 10, "range": 100, "resolution": "hitscan",
         "primary": { "trigger": "press", "recoveryMs": 300,
@@ -70,20 +74,23 @@ fn weapon(resource: Option<WeaponResource>, secondary: bool) -> WeaponDescriptor
     }
     let mut descriptor: WeaponDescriptor =
         serde_json::from_value(value).expect("minimal weapon descriptor parses");
-    descriptor.resource = resource;
+    descriptor.ammo = ammo;
+    descriptor.heat = heat;
     descriptor
 }
 
-fn magazine() -> WeaponResource {
+fn magazine() -> AmmoResource {
     serde_json::from_value(serde_json::json!({
-        "kind": "ammo", "type": "rounds", "magazine": 6, "reserve": 0
+        "resource": { "kind": "resource", "name": "rounds" },
+        "magazine": 6,
+        "reserve": 0,
     }))
     .expect("ammo resource parses")
 }
 
-fn heat() -> WeaponResource {
+fn heat() -> HeatResource {
     serde_json::from_value(serde_json::json!({
-        "kind": "heat", "heatPerShot": 0.1, "overheatAt": 1.0, "coolPerSecond": 0.5
+        "perShot": 0.1, "overheatAt": 1.0, "coolPerSecond": 0.5
     }))
     .expect("heat resource parses")
 }
@@ -106,12 +113,12 @@ fn reload_crouch_and_alt_fire_follow_their_descriptors() {
     assert!(facts.crouch && !facts.magazine && !facts.secondary);
 
     let mut rifle = entity("rifle");
-    rifle.weapon = Some(weapon(Some(magazine()), false));
+    rifle.weapon = Some(weapon(Some(magazine()), None, false));
     let facts = registry_facts(&[rifle]);
     assert!(facts.magazine && !facts.secondary && !facts.crouch);
 
     let mut beam = entity("beam");
-    beam.weapon = Some(weapon(Some(heat()), true));
+    beam.weapon = Some(weapon(None, Some(heat()), true));
     let facts = registry_facts(&[beam]);
     assert!(!facts.magazine && facts.secondary);
 }
@@ -119,9 +126,9 @@ fn reload_crouch_and_alt_fire_follow_their_descriptors() {
 #[test]
 fn a_one_weapon_magazine_or_secondary_survives_a_second_weapon_without() {
     let mut rifle = entity("rifle");
-    rifle.weapon = Some(weapon(Some(magazine()), true));
+    rifle.weapon = Some(weapon(Some(magazine()), None, true));
     let mut knife = entity("knife");
-    knife.weapon = Some(weapon(None, false));
+    knife.weapon = Some(weapon(None, None, false));
     let facts = registry_facts(&[rifle, knife]);
     assert!(facts.magazine && facts.secondary);
 }
@@ -161,7 +168,8 @@ fn rifle_row() -> WieldableTuningPayload {
         knockback: None,
         projectile: None,
         splash: None,
-        resource: Some(magazine()),
+        ammo: Some(magazine()),
+        heat: None,
         pellet_count: 1,
         spread_degrees: 0.0,
         bloom_per_shot_degrees: 0.0,
@@ -403,7 +411,7 @@ fn relevant_assist_session_lists_assist_and_holds_it_on_key_e() {
 fn mode_relevance_follows_host_tuning() {
     let mut modal = rifle_row();
     modal.secondary = None;
-    modal.resource = None;
+    modal.ammo = None;
     let plain = tuning_facts(&TuningPayload::new(
         None,
         std::array::from_fn(|slot| (slot == 0).then(|| modal.clone())),

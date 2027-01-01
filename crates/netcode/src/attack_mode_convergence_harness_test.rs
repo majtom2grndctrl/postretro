@@ -88,7 +88,7 @@ fn rifle(modes: &[&str], switch_ms: u32) -> WeaponDescriptor {
         "damage": 10.0, "range": 100.0, "resolution": "hitscan",
         "primary": action(50.0, 1),
         "modes": listed, "defaultMode": "semi", "modeSwitchMs": switch_ms,
-        "resource": { "kind": "ammo", "type": "rounds", "magazine": 999, "reserve": 0 },
+        "ammo": { "resource": { "kind": "resource", "name": "rounds" }, "magazine": 999, "reserve": 0 },
         "lowerMs": 0, "raiseMs": 0,
     }))
     .unwrap()

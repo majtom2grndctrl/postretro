@@ -6,6 +6,7 @@ use super::{FireButtonState, WeaponFireAuthorization};
 use postretro_combat_model::activation::{
     ActivationTermination, DueActivationShot, advance_activation, start_activation,
 };
+use postretro_entities::AmmoReserve;
 use postretro_entities::components::weapon::{ShownSwing, WeaponComponent};
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_foundation::{
@@ -206,8 +207,6 @@ pub fn shot_scale_inputs(
             ShotResourceCost::Ammo(ammo.cost_per_shot)
         } else if let Some(heat) = stats.heat {
             ShotResourceCost::Heat(heat.heat_per_shot)
-        } else if let Some(cell) = stats.cell {
-            ShotResourceCost::Cell(cell.cost_per_shot)
         } else {
             ShotResourceCost::None
         },
@@ -216,22 +215,53 @@ pub fn shot_scale_inputs(
 
 pub fn shot_resource_verdict(
     weapon: &WeaponComponent,
+    carrier_reserve: Option<&AmmoReserve>,
     cost: ShotResourceCost,
 ) -> WeaponFireAuthorization {
     if weapon.heat.is_some_and(|heat| heat.overheated) {
         return WeaponFireAuthorization::Rejected;
     }
     match cost {
-        ShotResourceCost::Ammo(cost) if weapon.magazine < cost => WeaponFireAuthorization::Empty,
-        ShotResourceCost::Cell(cost) if weapon.cell.is_none_or(|cell| cell.charge < cost) => {
-            WeaponFireAuthorization::Empty
+        ShotResourceCost::Ammo(cost) => {
+            if weapon.has_direct_ammo() {
+                let available = weapon
+                    .ammo
+                    .as_ref()
+                    .and_then(|ammo| {
+                        carrier_reserve.map(|reserve| reserve.available(&ammo.ammo_type))
+                    })
+                    .unwrap_or(0);
+                if available < cost {
+                    WeaponFireAuthorization::Empty
+                } else {
+                    WeaponFireAuthorization::Accepted
+                }
+            } else if weapon.magazine < cost {
+                WeaponFireAuthorization::Empty
+            } else {
+                WeaponFireAuthorization::Accepted
+            }
         }
         _ => WeaponFireAuthorization::Accepted,
     }
 }
-fn debit(weapon: &mut WeaponComponent, cost: ShotResourceCost) -> bool {
+fn debit(
+    weapon: &mut WeaponComponent,
+    carrier_reserve: Option<&mut AmmoReserve>,
+    cost: ShotResourceCost,
+) -> bool {
     match cost {
-        ShotResourceCost::Ammo(cost) => weapon.magazine -= cost,
+        ShotResourceCost::Ammo(cost) => {
+            if let Some(ammo) = &weapon.ammo
+                && ammo.capacity.is_none()
+            {
+                if let Some(reserve) = carrier_reserve {
+                    reserve.spend(&ammo.ammo_type, cost);
+                }
+            } else {
+                weapon.magazine = weapon.magazine.saturating_sub(cost);
+            }
+        }
         ShotResourceCost::Heat(cost) => {
             if let Some(heat) = weapon.heat.as_mut() {
                 heat.heat += cost;
@@ -241,12 +271,6 @@ fn debit(weapon: &mut WeaponComponent, cost: ShotResourceCost) -> bool {
                     heat.overheated = true;
                     return true;
                 }
-            }
-        }
-        ShotResourceCost::Cell(cost) => {
-            if let Some(cell) = weapon.cell.as_mut() {
-                cell.charge = (cell.charge - cost).max(0.0);
-                cell.idle_ms = 0.0;
             }
         }
         ShotResourceCost::None => {}
@@ -263,8 +287,22 @@ pub fn advance_weapon_activation(
     predicted: bool,
     allow_start: bool,
 ) -> WeaponActivationAdvance {
+    advance_weapon_activation_with_reserve(weapon, None, command, dt_ms, predicted, allow_start)
+}
+
+/// [`advance_weapon_activation`] with the carrier's [`AmmoReserve`] so direct
+/// ammo weapons gate and spend from the carrier's count.
+pub fn advance_weapon_activation_with_reserve(
+    weapon: &mut WeaponComponent,
+    carrier_reserve: Option<&mut AmmoReserve>,
+    command: ActivationCommand,
+    dt_ms: f32,
+    predicted: bool,
+    allow_start: bool,
+) -> WeaponActivationAdvance {
     advance_weapon_activation_with_shell_preemption(
         weapon,
+        carrier_reserve,
         command,
         dt_ms,
         predicted,
@@ -289,6 +327,7 @@ pub struct NpcSwingStart {
 /// command that starts one.
 pub fn advance_npc_swing(
     weapon: &mut WeaponComponent,
+    carrier_reserve: Option<&mut AmmoReserve>,
     command: ActivationCommand,
     start: NpcSwingStart,
 ) -> WeaponActivationAdvance {
@@ -299,7 +338,16 @@ pub fn advance_npc_swing(
         ordinal: start.ordinal,
     };
     // The controller ages every carried weapon's recovery itself.
-    advance(weapon, command, 0.0, false, gate, true, |_| {})
+    advance(
+        weapon,
+        carrier_reserve,
+        command,
+        0.0,
+        false,
+        gate,
+        true,
+        |_| {},
+    )
 }
 
 /// Base and scaled values for one due shot.
@@ -325,6 +373,7 @@ fn resolve_shot_values(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn advance_weapon_activation_with_shell_preemption(
     weapon: &mut WeaponComponent,
+    carrier_reserve: Option<&mut AmmoReserve>,
     command: ActivationCommand,
     dt_ms: f32,
     predicted: bool,
@@ -341,6 +390,7 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
     };
     advance(
         weapon,
+        carrier_reserve,
         command,
         dt_ms,
         predicted,
@@ -351,8 +401,10 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
 }
 
 /// Shell interruption and its first due shot share one evaluation and resource gate.
+#[allow(clippy::too_many_arguments)]
 fn advance(
     weapon: &mut WeaponComponent,
+    carrier_reserve: Option<&mut AmmoReserve>,
     mut command: ActivationCommand,
     dt_ms: f32,
     predicted: bool,
@@ -412,8 +464,11 @@ fn advance(
                     let (values, base) = resolve_shot_values(weapon, &program, &cursor, due);
                     accepted = values.as_ref().is_ok_and(|values| {
                         predicted
-                            || shot_resource_verdict(weapon, values.resource_cost)
-                                == WeaponFireAuthorization::Accepted
+                            || shot_resource_verdict(
+                                weapon,
+                                carrier_reserve.as_deref(),
+                                values.resource_cost,
+                            ) == WeaponFireAuthorization::Accepted
                     });
                     if accepted {
                         prepared = Some((advanced, values, base));
@@ -483,7 +538,7 @@ fn advance(
                 let verdict = if predicted {
                     WeaponFireAuthorization::Accepted
                 } else {
-                    shot_resource_verdict(weapon, values.resource_cost)
+                    shot_resource_verdict(weapon, carrier_reserve.as_deref(), values.resource_cost)
                 };
                 result.authorization = Some(verdict);
                 let recovery_ms = cursor.strike.map_or(program.recovery_ms, |strike| {
@@ -502,7 +557,8 @@ fn advance(
                     {
                         weapon.apply_bloom_shot();
                     }
-                    result.overheat = !predicted && debit(weapon, values.resource_cost);
+                    result.overheat =
+                        !predicted && debit(weapon, carrier_reserve, values.resource_cost);
                     if let Some(live) = cursor.strike
                         && let Some(strike) = program.strikes.get(usize::from(live.index))
                     {

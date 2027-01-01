@@ -713,14 +713,17 @@ fn grant_commands_bind_negative_amounts_for_the_chokepoint_to_reject() {
     assert_eq!(health.kind(), BoundTriggerCommandKind::GrantHealth);
 
     let ammo = bind_command(
-        "grantAmmo",
+        "grantResource",
         Some(BoundTarget::Activators),
-        &serde_json::json!({ "type": "bullets.light", "amount": -1.0 }),
+        &serde_json::json!({
+            "resource": { "kind": "resource", "name": "bullets_light" },
+            "amount": -1.0,
+        }),
         &slots,
         None,
     )
-    .expect("negative ammo grant must reach the chokepoint");
-    assert_eq!(ammo.kind(), BoundTriggerCommandKind::GrantAmmo);
+    .expect("negative resource grant must reach the chokepoint");
+    assert_eq!(ammo.kind(), BoundTriggerCommandKind::GrantResource);
 }
 
 #[test]
@@ -757,12 +760,15 @@ fn activator_grant_commands_mutate_only_the_current_activator() {
                 name: "grant".into(),
                 unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
-                    primitive: "grantAmmo".into(),
+                    primitive: "grantResource".into(),
                     target: Some("@activators".into()),
                     kind: None,
                     tag: None,
                     on_complete: None,
-                    args: serde_json::json!({ "type": "bullets.light", "amount": 8.0 }),
+                    args: serde_json::json!({
+                        "resource": { "kind": "resource", "name": "bullets_light" },
+                        "amount": 8.0,
+                    }),
                 }),
             },
         ],
@@ -785,7 +791,7 @@ fn activator_grant_commands_mutate_only_the_current_activator() {
         health_execution.commands,
         vec![
             BoundTriggerCommandKind::GrantHealth,
-            BoundTriggerCommandKind::GrantAmmo,
+            BoundTriggerCommandKind::GrantResource,
         ]
     );
     assert_eq!(
@@ -818,7 +824,7 @@ fn activator_grant_commands_mutate_only_the_current_activator() {
         registry
             .get_component::<AmmoReserve>(ammo_recipient)
             .unwrap()
-            .available("bullets.light"),
+            .available("bullets_light"),
         8
     );
 }
@@ -835,9 +841,12 @@ fn tag_grant_skips_missing_components_without_aborting_other_targets() {
     data.populate_level(
         vec![primitive(
             "grant",
-            "grantAmmo",
+            "grantResource",
             Some("pickup"),
-            serde_json::json!({ "type": "bullets.light", "amount": 6.0 }),
+            serde_json::json!({
+                "resource": { "kind": "resource", "name": "bullets_light" },
+                "amount": 6.0,
+            }),
             None,
         )],
         Vec::new(),
@@ -858,7 +867,7 @@ fn tag_grant_skips_missing_components_without_aborting_other_targets() {
         registry
             .get_component::<AmmoReserve>(recipient)
             .unwrap()
-            .available("bullets.light"),
+            .available("bullets_light"),
         6
     );
     let warnings: Vec<_> = captured
@@ -869,7 +878,7 @@ fn tag_grant_skips_missing_components_without_aborting_other_targets() {
     assert_eq!(
         warnings,
         vec![format!(
-            "[Grant] grantAmmo: entity {bare} has no AmmoReserve; skipping"
+            "[Grant] grantResource: entity {bare} has no AmmoReserve; skipping"
         )]
     );
 }

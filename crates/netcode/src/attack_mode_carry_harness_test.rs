@@ -74,7 +74,23 @@ impl Rig {
             Carry::JoinSeed => {
                 let wire = carried_to_wire(Some(&harvested)).unwrap();
                 let defense = DefenseVocabulary::default();
-                let gear = HostGear::new(&self.host_descriptors, &defense, &[]);
+                let mut seen = std::collections::BTreeSet::new();
+                let resources = postretro_foundation::resources::ResourceVocabulary {
+                    resources: self
+                        .host_descriptors
+                        .iter()
+                        .filter_map(|d| d.weapon.as_ref()?.ammo.as_ref()?.resolved_resource_name())
+                        .filter(|name| seen.insert(name.clone()))
+                        .map(
+                            |name| postretro_foundation::resources::ResourceDeclaration {
+                                name,
+                                max: postretro_foundation::NumberOrIr::Literal(10_000.0),
+                                refill: None,
+                            },
+                        )
+                        .collect(),
+                };
+                let gear = HostGear::new(&self.host_descriptors, &defense, &resources, &[]);
                 let mut warnings = Vec::new();
                 let checked = check_join_loadout(&wire, &gear, &mut warnings).unwrap();
                 assert!(warnings.is_empty(), "{warnings:?}");

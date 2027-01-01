@@ -1,4 +1,4 @@
-// Owner-private heat and cell slots: each owner's own active weapon lowered to
+// Owner-private heat slots: each owner's own active weapon lowered to
 // slot-correlated samples on the host, and recorded beside that slot on the client.
 // See: context/lib/networking.md §Combat authority: FIRE vs HIT
 
@@ -13,17 +13,13 @@ use crate::weapon::{ReplicatedWeaponProjection, SlotSample};
 pub(super) const HEAT_SLOT: &str = "player.heat";
 pub(super) const OVERHEAT_AT_SLOT: &str = "player.overheatAt";
 pub(super) const OVERHEATED_SLOT: &str = "player.overheated";
-pub(super) const CELL_SLOT: &str = "player.cell";
-pub(super) const CELL_CAPACITY_SLOT: &str = "player.cellCapacity";
 
-/// The wire shape of a heat or cell slot; `None` for any other name. The
-/// numbers are optional so a weapon of another kind travels as `[slot]`; the
-/// latch is a plain flag, false for any weapon without heat.
+/// The wire shape of a heat slot; `None` for any other name. The numbers are
+/// optional so a weapon of another kind travels as `[slot]`; the latch is a
+/// plain flag, false for any weapon without heat.
 pub(super) fn wire_shape(name: &str) -> Option<ReplicatedWireShape> {
     match name {
-        HEAT_SLOT | OVERHEAT_AT_SLOT | CELL_SLOT | CELL_CAPACITY_SLOT => {
-            Some(ReplicatedWireShape::WieldableSlotOptionalNumber)
-        }
+        HEAT_SLOT | OVERHEAT_AT_SLOT => Some(ReplicatedWireShape::WieldableSlotOptionalNumber),
         OVERHEATED_SLOT => Some(ReplicatedWireShape::WieldableSlotBoolean),
         _ => None,
     }
@@ -36,13 +32,7 @@ struct HeatValues {
     overheated: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct CellValues {
-    charge: f32,
-    capacity: f32,
-}
-
-/// One owner's heat and cell values, read from that pawn's own active weapon.
+/// One owner's heat values, read from that pawn's own active weapon.
 /// It mirrors what the host HUD publishes for its own pawn, and never reads
 /// the slot table, whose values are the host player's.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -51,7 +41,6 @@ pub(super) struct ResourceSlotProjection {
     /// active weapon: nothing is sent, and the client keeps its values.
     wieldable_slot: Option<usize>,
     heat: Option<HeatValues>,
-    cell: Option<CellValues>,
 }
 
 impl ResourceSlotProjection {
@@ -77,9 +66,6 @@ impl ResourceSlotProjection {
                     overheat_at,
                     overheated,
                 }),
-            cell: number(PlayerSlot::Cell)
-                .zip(number(PlayerSlot::CellCapacity))
-                .map(|(charge, capacity)| CellValues { charge, capacity }),
         }
     }
 
@@ -103,16 +89,14 @@ impl ResourceSlotProjection {
                 slot,
                 &SlotValue::Boolean(self.heat.is_some_and(|heat| heat.overheated)),
             ),
-            CELL_SLOT => number(self.cell.map(|cell| cell.charge)),
-            CELL_CAPACITY_SLOT => number(self.cell.map(|cell| cell.capacity)),
             _ => None,
         })
     }
 }
 
-/// Record a committed heat or cell value in the client's weapon projection.
+/// Record a committed heat value in the client's weapon projection.
 /// `value` is `None` for a committed absence. Returns whether `name` is a
-/// heat or cell slot.
+/// heat slot.
 pub(super) fn record_resource_sample(
     projection: &mut ReplicatedWeaponProjection,
     name: &str,
@@ -128,10 +112,6 @@ pub(super) fn record_resource_sample(
     match name {
         HEAT_SLOT => projection.heat = number_sample.or(projection.heat),
         OVERHEAT_AT_SLOT => projection.overheat_at = number_sample.or(projection.overheat_at),
-        CELL_SLOT => projection.cell = number_sample.or(projection.cell),
-        CELL_CAPACITY_SLOT => {
-            projection.cell_capacity = number_sample.or(projection.cell_capacity);
-        }
         OVERHEATED_SLOT => {
             if let Some(SlotValue::Boolean(value)) = value {
                 projection.overheated = Some(SlotSample {

@@ -33,9 +33,16 @@ const RETIRED_SPELLINGS: &[&str] = &[
 ];
 
 /// Free target-taking verbs: retired as free calls with a string or token
-/// target. The same verbs as methods (`players().grantAmmo(…)`,
-/// `on.activators.damage(…)`, `impact.source.grantAmmo(…)`) are the surface.
-const RETIRED_FREE_VERBS: &[&str] = &["damage", "grantHealth", "grantAmmo", "addSlot"];
+/// target. The same verbs as methods (`players().grantResource(…)`,
+/// `on.activators.damage(…)`, `impact.source.grantResource(…)`) are the surface.
+const RETIRED_FREE_VERBS: &[&str] = &[
+    "damage",
+    "grantHealth",
+    "grantAmmo",
+    "grantResource",
+    "takeResource",
+    "addSlot",
+];
 
 /// Directories the retired-spelling gate covers, relative to the workspace.
 const AUTHORED_ROOTS: &[&str] = &["content", "sdk", "docs", "context/lib"];
@@ -483,11 +490,11 @@ fn retired_weapon_gate_matches_whole_names_and_the_bare_enum_only() {
 fn free_verb_gate_matches_free_calls_only() {
     let source = r#"
         damage("boss", 10);
-        grantAmmo( 'players', 8);
+        grantResource( 'players', 8);
         addSlot(@activators);
-        players().grantAmmo("shells.buck", 8);
+        players().grantResource(shells, 8);
         on.activators:grantHealth("x");
-        impact.source.grantAmmo("shells", 2);
+        impact.source.grantResource(shells, 2);
         Postretro["damage"]("boss", 10);
         applyDamage("x");
         damage(5);
@@ -496,7 +503,7 @@ fn free_verb_gate_matches_free_calls_only() {
         .into_iter()
         .map(|at| source[at..].split('(').next().unwrap())
         .collect();
-    assert_eq!(hits, vec!["damage", "grantAmmo", "addSlot"]);
+    assert_eq!(hits, vec!["damage", "grantResource", "addSlot"]);
 }
 
 #[test]

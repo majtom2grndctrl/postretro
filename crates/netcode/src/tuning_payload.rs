@@ -385,7 +385,8 @@ mod tests {
             knockback: None,
             projectile: None,
             splash: None,
-            resource: None,
+            ammo: None,
+            heat: None,
             pellet_count: 1,
             spread_degrees: 0.0,
             bloom_per_shot_degrees: 1.5,
@@ -458,7 +459,8 @@ mod tests {
             knockback: None,
             projectile: None,
             splash: None,
-            resource: None,
+            ammo: None,
+            heat: None,
             pellet_count: 8,
             spread_degrees: 4.0,
             bloom_per_shot_degrees: 2.0,
@@ -1133,19 +1135,23 @@ mod tests {
 
     // Epoch 24 predates strikes and `weapon_attack_speed`: the same report.
     #[test]
-    fn payload_rejects_epoch_24_before_the_attack_speed() {
-        assert_eq!(TUNING_PAYLOAD_EPOCH, 25);
+    fn payload_rejects_epoch_24_and_25_before_resource_split() {
+        assert_eq!(TUNING_PAYLOAD_EPOCH, 26);
         let mut json: serde_json::Value =
             serde_json::from_slice(&encode_tuning_payload(&full_payload())).unwrap();
-        json["epoch"] = serde_json::json!(24);
-        json.as_object_mut().unwrap().remove("weapon_attack_speed");
-        assert!(matches!(
-            decode_tuning_payload(&serde_json::to_vec(&json).unwrap()),
-            Err(TuningPayloadError::EpochMismatch {
-                expected: TUNING_PAYLOAD_EPOCH,
-                received: 24,
-            })
-        ));
+        for stale in [24_u32, 25_u32] {
+            json["epoch"] = serde_json::json!(stale);
+            if stale == 24 {
+                json.as_object_mut().unwrap().remove("weapon_attack_speed");
+            }
+            assert!(matches!(
+                decode_tuning_payload(&serde_json::to_vec(&json).unwrap()),
+                Err(TuningPayloadError::EpochMismatch {
+                    expected: TUNING_PAYLOAD_EPOCH,
+                    received,
+                }) if received == stale
+            ));
+        }
     }
 
     // A row's modes reach the client's descriptor with the host's numbers,
@@ -1210,21 +1216,15 @@ mod tests {
     #[test]
     fn payload_carries_host_scale_bases_and_charge_expression_and_rejects_other_scope() {
         use postretro_foundation::{
-            ActivationCharge, ActivationStepDescriptor, ActivationTrigger, CellResource,
+            ActivationCharge, ActivationStepDescriptor, ActivationTrigger, AmmoResource,
             CompiledActivation, IrNode, IrValue, ShotScaleDescriptor, WeaponActivationDescriptor,
-            WeaponResource,
         };
         let mut payload = full_payload();
         let row = payload.wieldables[0].as_mut().unwrap();
         row.damage = 13.0;
         row.range = 230.0;
         row.block_during_reload = Some(true);
-        row.resource = Some(WeaponResource::Cell(CellResource {
-            capacity: 100.0,
-            cost_per_shot: 7.0,
-            regen_per_second: 2.0,
-            regen_delay_ms: 500.0,
-        }));
+        row.ammo = Some(AmmoResource::direct("plasma", 7));
         row.resolution = ResolutionMode::Projectile;
         row.projectile = Some(
             serde_json::from_value(serde_json::json!({
@@ -1271,10 +1271,7 @@ mod tests {
         assert_eq!(row.block_during_reload, Some(true));
         assert_eq!(row.projectile.as_ref().unwrap().speed, 57.0);
         assert_eq!(row.damage, 13.0);
-        assert_eq!(
-            row.resource,
-            payload.wieldables[0].as_ref().unwrap().resource
-        );
+        assert_eq!(row.ammo, payload.wieldables[0].as_ref().unwrap().ammo);
         let compiled =
             CompiledActivation::compile(row.secondary.as_ref().unwrap(), "fixture.secondary")
                 .unwrap();

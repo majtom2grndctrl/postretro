@@ -93,6 +93,17 @@ impl StoreScope {
             .is_some()
     }
 
+    /// Whether the committed vocabulary declares resource `name`: a resource
+    /// read of any other name fails its bind.
+    pub fn declares_resource(&self, name: &str) -> bool {
+        self.ctx
+            .registry
+            .borrow()
+            .resources()
+            .index_of(name)
+            .is_some()
+    }
+
     /// An engine-policy scope: writes bypass the readonly flag through the
     /// validated engine path.
     pub fn engine(ctx: ScriptCtx) -> Self {
@@ -217,6 +228,8 @@ pub enum EventPlayerHandle {
     /// source does: the read marks the fire missing and the caller warns and
     /// skips the write.
     Defense(usize),
+    /// A resource read, `player.resource.<name>[.max]`, by bound index.
+    Resource(usize),
 }
 
 /// The event player a player-event fire seeds: their engine per-player values,
@@ -228,6 +241,8 @@ struct EventPlayerSnapshot {
     engine: [Option<IrValue>; PlayerSlot::ALL.len()],
     /// The event player's layer reads.
     defense: crate::components::defense_layers::DefenseReads,
+    /// The event player's resource reads.
+    resource: crate::components::ammo_reserve::ResourceReads,
     /// Set when a read found no value; the caller skips the write.
     missing: std::cell::Cell<bool>,
 }
@@ -298,6 +313,7 @@ impl DispatchScope {
             });
         }
         snapshot.defense.seed(registry, pawn);
+        snapshot.resource.seed(registry, pawn);
         snapshot.missing.set(false);
     }
 
@@ -323,6 +339,12 @@ impl DispatchScope {
                 self.event_player
                     .as_ref()
                     .and_then(|snapshot| snapshot.defense.get(*index).map(IrValue::Number)),
+            ),
+            EventPlayerHandle::Resource(index) => (
+                IrType::Number,
+                self.event_player
+                    .as_ref()
+                    .and_then(|snapshot| snapshot.resource.get(*index).map(IrValue::Number)),
             ),
             EventPlayerHandle::Store(handle) => {
                 let seat = self
@@ -452,6 +474,18 @@ impl BindingScope for DispatchScope {
             return Some(ResolvedInput {
                 handle: DispatchInputHandle::EventPlayer(EventPlayerHandle::Defense(
                     snapshot.defense.bind(layer, capacity),
+                )),
+                ir_type: IrType::Number,
+            });
+        }
+        if let Some((resource, max)) = crate::player_slots::resource_slot(name) {
+            if !self.store.declares_resource(resource) {
+                return None;
+            }
+            let snapshot = self.event_player.as_ref()?;
+            return Some(ResolvedInput {
+                handle: DispatchInputHandle::EventPlayer(EventPlayerHandle::Resource(
+                    snapshot.resource.bind(resource, max),
                 )),
                 ir_type: IrType::Number,
             });

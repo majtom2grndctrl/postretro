@@ -6,7 +6,6 @@ use super::speed_fixture::{SpeedJoin, equip};
 use super::*;
 use postretro_entities::EntityTypeDescriptor;
 use postretro_entities::components::wieldable_state::WieldableState;
-use postretro_foundation::WeaponResource;
 
 /// 300 ms down and 200 ms up: 18 ticks and 12 at speed 1, 9 and 6 at speed 2.
 const TIMINGS: SlotTimings = [equip(300, 200); 4];
@@ -40,12 +39,12 @@ fn deep_quick_magazines(descriptors: &mut [EntityTypeDescriptor]) {
         let Some(weapon) = descriptor.weapon.as_mut() else {
             continue;
         };
-        let Some(WeaponResource::Ammo(ammo)) = weapon.resource.as_mut() else {
+        let Some(ammo) = weapon.ammo.as_mut() else {
             panic!("the fixture's weapons hold ammo")
         };
-        ammo.magazine = 500;
+        ammo.magazine = Some(500);
         ammo.reserve = 5000;
-        ammo.reload_ms = 50;
+        ammo.reload_ms = Some(50);
     }
 }
 

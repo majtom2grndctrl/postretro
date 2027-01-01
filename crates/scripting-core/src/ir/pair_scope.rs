@@ -188,6 +188,11 @@ pub(crate) fn classify_pair_read(
             "reads defense layer `{name}`; a pair expression cannot read a defense layer"
         ));
     }
+    if crate::player_slots::resource_slot(name).is_some() {
+        return Err(format!(
+            "reads resource `{name}`; a pair expression cannot read a resource"
+        ));
+    }
     let Some(role) = role else {
         return classify_unowned(roles, schema, name);
     };

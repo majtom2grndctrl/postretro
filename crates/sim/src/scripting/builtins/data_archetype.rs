@@ -49,8 +49,6 @@ use postretro_entities::registry::{ComponentKind, EntityId, EntityRegistry, Tran
 #[cfg(test)]
 use postretro_foundation::{ARCHETYPE_TOLERANCE_STATE_FIELD, FACTION_STATE_FIELD};
 use postretro_foundation::{NavAgentParams, ProjectileBodyVisual};
-#[cfg(test)]
-use postretro_scripting_core::data_descriptors::WeaponResource;
 use postretro_scripting_core::data_descriptors::{EntityTypeDescriptor, LightDescriptor};
 
 pub use super::host_replicated::ai_capsule_center_from_feet_offset;
@@ -1840,7 +1838,8 @@ mod tests {
                 glow: None,
                 impact: None,
                 muzzle_offset: None,
-                resource: None,
+                ammo: None,
+                heat: None,
                 lower_ms: 0,
                 raise_ms: 0,
                 block_during_reload: None,
@@ -1861,14 +1860,14 @@ mod tests {
 
     fn ammo_weapon_descriptor(classname: &str) -> EntityTypeDescriptor {
         let mut descriptor = weapon_descriptor(classname);
-        descriptor.weapon.as_mut().unwrap().resource = Some(WeaponResource::Ammo(AmmoResource {
-            ammo_type: "bullets.light".to_string(),
-            magazine: 12,
+        descriptor.weapon.as_mut().unwrap().ammo = Some(AmmoResource {
+            resource: AmmoResource::resource_handle("bullets_light"),
+            magazine: Some(12),
             cost_per_shot: 1,
             reserve: 48,
-            reload_ms: 900,
-            reload_style: ReloadStyle::Magazine,
-        }));
+            reload_ms: Some(900),
+            reload_style: Some(ReloadStyle::Magazine),
+        });
         descriptor
     }
 
@@ -1966,7 +1965,7 @@ mod tests {
         assert_eq!(
             reg.get_component::<AmmoReserve>(pawn)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             48,
             "two slots sharing one ammo type seed its pawn reserve once"
         );
@@ -2475,7 +2474,7 @@ mod tests {
         assert_eq!(
             reg.get_component::<AmmoReserve>(pawn)
                 .unwrap()
-                .available("bullets.light"),
+                .available("bullets_light"),
             48
         );
         assert_eq!(

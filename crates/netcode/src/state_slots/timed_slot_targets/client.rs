@@ -28,7 +28,7 @@ impl ClientStateApply {
         if !outcome.state_batch_applied {
             return;
         }
-        let mut excluded = [false; 4];
+        let mut excluded = [false; 3];
         if let Some(schema) = &self.schema {
             for request in &outcome.refresh_requests {
                 if let Some(entry) =
@@ -135,7 +135,7 @@ impl ClientStateApply {
     ) -> Vec<postretro_scripting_core::state_crossings::CrossingFire> {
         let mut fires = Vec::new();
         for observation in self.timed_slot_observations.drain(..) {
-            let mut samples = [("", None); 4];
+            let mut samples = [("", None); 3];
             let mut count = 0;
             for (name, value) in NAMES.into_iter().zip(observation) {
                 if let Some(value) = value {
@@ -155,7 +155,7 @@ impl ClientStateApply {
     }
 
     #[cfg(test)]
-    pub(crate) fn timed_slot_pending_observations(&self) -> &[[Option<Option<f32>>; 4]] {
+    pub(crate) fn timed_slot_pending_observations(&self) -> &[[Option<Option<f32>>; 3]] {
         &self.timed_slot_observations
     }
 

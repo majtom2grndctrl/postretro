@@ -13,13 +13,17 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use postretro_entities::EntityTypeDescriptor;
-use postretro_entities::data_descriptors::descriptor_label;
+use postretro_entities::data_descriptors::{
+    LifeStatesDescriptor, PlayerEventDescriptor, PlayerEventTrigger, descriptor_label,
+};
+use postretro_entities::engine_state_collections::{EngineStateFamily, OCCUPANCY_FAMILY};
 use postretro_foundation::NumberOrIr;
 
 use crate::ir::scope::{BindingScope, ResolvedInput, ResolvedOutput};
 use crate::ir::{BakedIr, BindError, CURRENT_IR_VERSION, IrNode, IrType, IrValue, bind};
 use crate::ir_pair_scope::PairSchema;
 use crate::ir_pair_validation::IncomingSchema;
+use crate::ir_scopes::StoreScope;
 use crate::slot_table::{SlotTable, StoreDeclarationSet};
 
 /// Prefix of a per-entity state read.
@@ -64,11 +68,24 @@ pub fn classify_layer_read(
     }
     if crate::player_slots::PlayerSlot::from_name(name).is_some()
         || crate::player_slots::defense_slot(name).is_some()
+        || crate::player_slots::resource_slot(name).is_some()
         || name.starts_with(crate::life_state_inputs::LIFE_STATE_INPUT_PREFIX)
     {
         return Err(format!(
             "`{name}` is an engine per-player slot, which a {noun} cannot read"
         ));
+    }
+    if crate::player_event_scope::is_local_player_slot(name) {
+        return Err(format!(
+            "`{name}` is local display state, which a {noun} cannot read"
+        ));
+    }
+    if let Some((key, field)) = OCCUPANCY_FAMILY.split_slot_name(name)
+        && EngineStateFamily::is_slot_safe_key(key)
+        && let Some(field_def) = OCCUPANCY_FAMILY.fields.iter().find(|f| f.name == field)
+        && let Some(ir_type) = StoreScope::project(&field_def.value_type.slot_type())
+    {
+        return Ok((LayerRead::Global, ir_type));
     }
     let Some((ir_type, per_owner)) = store_record(name) else {
         return Err(format!("`{name}` names no store slot"));
@@ -183,6 +200,9 @@ pub fn layer_expressions(
     health: &postretro_foundation::HealthDescriptor,
 ) -> impl Iterator<Item = (String, &IrNode)> {
     let mut out: Vec<(String, &IrNode)> = Vec::new();
+    if let Some(node) = &health.max_expr {
+        out.push(("components.health.max".to_string(), node));
+    }
     for (index, entry) in health.layers.iter().enumerate() {
         let path = format!("components.health.layers[{index}]");
         if let NumberOrIr::Ir(node) = &entry.capacity {
@@ -246,6 +266,272 @@ pub fn validate_entity_scoped_expressions(
         }
     }
     Ok(())
+}
+
+/// Validate `defineMod({ resources })` limit/refill expressions,
+/// `components.touchable.gives` amount expressions, and `ModManifest`
+/// `playerEvents` conditions against the incoming store schemas and
+/// vocabularies before commit, naming the authored key path on failure (AC 2).
+#[allow(clippy::too_many_arguments)]
+pub fn validate_resource_and_give_expressions(
+    resources: &postretro_foundation::resources::ResourceVocabulary,
+    defense: &postretro_foundation::defense::DefenseVocabulary,
+    descriptors: &[EntityTypeDescriptor],
+    default_npc_life_states: Option<&LifeStatesDescriptor>,
+    player_events: &[PlayerEventDescriptor],
+    declarations: &StoreDeclarationSet,
+    live: &SlotTable,
+) -> Result<(), String> {
+    let mut names = crate::ir_pair_validation::mod_life_state_names(descriptors);
+    if let Some(default_npc) = default_npc_life_states {
+        names.extend(default_npc.states.keys().map(String::as_str));
+    }
+    for (index, resource) in resources.resources.iter().enumerate() {
+        let base = format!("resources[{index}]");
+        if let NumberOrIr::Ir(node) = &resource.max {
+            LayerValidationScope::new(
+                "resource `max`",
+                LayerScopeEntity::Player,
+                declarations,
+                live,
+                &names,
+            )
+            .validate_expression(node)
+            .map_err(|reason| format!("`{base}.max`: {reason}"))?;
+        }
+        if let Some(refill) = &resource.refill {
+            if let NumberOrIr::Ir(node) = &refill.per_second {
+                LayerValidationScope::new(
+                    "resource `refill`",
+                    LayerScopeEntity::Player,
+                    declarations,
+                    live,
+                    &names,
+                )
+                .validate_expression(node)
+                .map_err(|reason| format!("`{base}.refill.perSecond`: {reason}"))?;
+            }
+            if let NumberOrIr::Ir(node) = &refill.delay_ms {
+                LayerValidationScope::new(
+                    "resource `refill`",
+                    LayerScopeEntity::Player,
+                    declarations,
+                    live,
+                    &names,
+                )
+                .validate_expression(node)
+                .map_err(|reason| format!("`{base}.refill.delayMs`: {reason}"))?;
+            }
+        }
+    }
+
+    let attack_modes: BTreeSet<&str> = descriptors
+        .iter()
+        .filter_map(|d| d.weapon.as_ref())
+        .flat_map(|w| w.modes.iter().map(|m| m.name.as_str()))
+        .collect();
+    let player_validator = PlayerValueValidationScope {
+        schema: IncomingSchema {
+            declarations,
+            live,
+            life_state_names: &names,
+        },
+        defense,
+        resources,
+        attack_modes: &attack_modes,
+        error: RefCell::new(None),
+    };
+    for (entity_idx, descriptor) in descriptors.iter().enumerate() {
+        let Some(touchable) = descriptor.touchable.as_ref() else {
+            continue;
+        };
+        for (give_idx, give) in touchable.gives.iter().enumerate() {
+            let amount = match give {
+                postretro_foundation::GiveDescriptor::Health { amount }
+                | postretro_foundation::GiveDescriptor::Resource { amount, .. } => amount,
+            };
+            if let NumberOrIr::Ir(node) = amount {
+                player_validator
+                    .validate_expression(node, IrType::Number)
+                    .map_err(|reason| {
+                        let label = descriptor_label(descriptor.canonical_name.as_deref());
+                        format!(
+                            "{label} `entities[{entity_idx}].components.touchable.gives[{give_idx}].amount`: {reason}"
+                        )
+                    })?;
+            }
+        }
+    }
+    for (event_idx, event) in player_events.iter().enumerate() {
+        if let PlayerEventTrigger::Edge { condition, .. } = &event.trigger {
+            player_validator
+                .validate_expression(condition, IrType::Bool)
+                .map_err(|reason| {
+                    format!(
+                        "`playerEvents[{event_idx}].condition`: {reason}",
+                        event_idx = event.authored_index.max(event_idx)
+                    )
+                })?;
+        }
+    }
+    Ok(())
+}
+
+/// Value-free load validator for per-taker/per-player expressions (`gives`
+/// amounts, and later `takeWhen`, `when`, `cost` amounts, and player-event
+/// conditions).
+struct PlayerValueValidationScope<'a> {
+    schema: IncomingSchema<'a>,
+    defense: &'a postretro_foundation::defense::DefenseVocabulary,
+    resources: &'a postretro_foundation::resources::ResourceVocabulary,
+    attack_modes: &'a BTreeSet<&'a str>,
+    error: RefCell<Option<String>>,
+}
+
+impl PlayerValueValidationScope<'_> {
+    fn validate_expression(&self, node: &IrNode, expected: IrType) -> Result<(), String> {
+        self.error.borrow_mut().take();
+        let baked = BakedIr {
+            version: CURRENT_IR_VERSION,
+            output: None,
+            root: node.clone(),
+        };
+        match bind(&baked, self) {
+            Ok(program) if program.root_type == expected => Ok(()),
+            Ok(program) => Err(format!(
+                "expression must produce {:?}, got {:?}",
+                expected, program.root_type
+            )),
+            Err(error @ BindError::UnknownInput { .. }) => Err(self
+                .error
+                .borrow_mut()
+                .take()
+                .unwrap_or_else(|| error.to_string())),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+}
+
+impl BindingScope for PlayerValueValidationScope<'_> {
+    type InputHandle = IrType;
+    type OutputHandle = IrType;
+
+    fn resolve_input(&self, name: &str) -> Option<ResolvedInput<IrType>> {
+        if let Some(mode) = name.strip_prefix(crate::attack_mode_inputs::ATTACK_MODE_INPUT_PREFIX) {
+            if self.attack_modes.contains(mode) {
+                return Some(ResolvedInput {
+                    handle: IrType::Bool,
+                    ir_type: IrType::Bool,
+                });
+            }
+            self.error
+                .borrow_mut()
+                .get_or_insert(format!("`{mode}` names no declared attack mode"));
+            return None;
+        }
+        if let Some(state) = name.strip_prefix(crate::life_state_inputs::LIFE_STATE_INPUT_PREFIX) {
+            if self.schema.life_state_id(state).is_some() {
+                return Some(ResolvedInput {
+                    handle: IrType::Bool,
+                    ir_type: IrType::Bool,
+                });
+            }
+            self.error
+                .borrow_mut()
+                .get_or_insert(format!("`{state}` names no declared life state"));
+            return None;
+        }
+        if let Some(slot) = crate::player_slots::PlayerSlot::from_name(name) {
+            let ir_type = slot.ir_type();
+            return Some(ResolvedInput {
+                handle: ir_type,
+                ir_type,
+            });
+        }
+        if let Some((layer, _)) = crate::player_slots::defense_slot(name) {
+            if self.defense.layer_index(layer).is_some() {
+                return Some(ResolvedInput {
+                    handle: IrType::Number,
+                    ir_type: IrType::Number,
+                });
+            }
+            self.error
+                .borrow_mut()
+                .get_or_insert(format!("`{layer}` names no registered defense layer"));
+            return None;
+        }
+        if let Some((resource, _)) = crate::player_slots::resource_slot(name) {
+            if self.resources.index_of(resource).is_some() {
+                return Some(ResolvedInput {
+                    handle: IrType::Number,
+                    ir_type: IrType::Number,
+                });
+            }
+            self.error
+                .borrow_mut()
+                .get_or_insert(format!("`{resource}` names no registered resource"));
+            return None;
+        }
+        if name.starts_with('@') {
+            self.error
+                .borrow_mut()
+                .get_or_insert(format!("`{name}` is not readable in a player expression"));
+            return None;
+        }
+        if crate::player_event_scope::is_local_player_slot(name) {
+            self.error.borrow_mut().get_or_insert(format!(
+                "`{name}` is local display state, which a player expression cannot read"
+            ));
+            return None;
+        }
+        if let Some((key, field)) = OCCUPANCY_FAMILY.split_slot_name(name)
+            && EngineStateFamily::is_slot_safe_key(key)
+            && let Some(field_def) = OCCUPANCY_FAMILY.fields.iter().find(|f| f.name == field)
+            && let Some(ir_type) = StoreScope::project(&field_def.value_type.slot_type())
+        {
+            return Some(ResolvedInput {
+                handle: ir_type,
+                ir_type,
+            });
+        }
+        match self.schema.store_record(name) {
+            Some((Some(ir_type), _)) => Some(ResolvedInput {
+                handle: ir_type,
+                ir_type,
+            }),
+            Some((None, _)) => {
+                self.error
+                    .borrow_mut()
+                    .get_or_insert(format!("`{name}` is neither a number nor a boolean slot"));
+                None
+            }
+            None => {
+                self.error
+                    .borrow_mut()
+                    .get_or_insert(format!("`{name}` names no store slot"));
+                None
+            }
+        }
+    }
+
+    fn resolve_owned_input(&self, name: &str, _owner: &str) -> Option<ResolvedInput<IrType>> {
+        self.error.borrow_mut().get_or_insert(format!(
+            "`{name}` is addressed with byPlayer; a player expression already reads the evaluated player"
+        ));
+        None
+    }
+
+    fn resolve_output(&self, _name: &str) -> Option<ResolvedOutput<IrType>> {
+        None
+    }
+
+    fn read(&self, handle: &IrType) -> IrValue {
+        handle.zero()
+    }
+
+    fn write(&mut self, _handle: &IrType, _value: IrValue) {
+        unreachable!("PlayerValueValidationScope is read-only")
+    }
 }
 
 #[cfg(test)]

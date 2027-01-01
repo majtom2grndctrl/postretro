@@ -1,9 +1,94 @@
 // Mod-wide entity declaration and guard-reference checks.
 // See: context/lib/scripting.md §2, §11
 
-use crate::data_descriptors::EntityTypeDescriptor;
-use postretro_foundation::{ActivationStepDescriptor, WeaponActivationDescriptor};
+use crate::data_descriptors::{
+    EntityTypeDescriptor, ImpactEventDescriptor, ReactionDescriptor, ScopedReaction,
+};
+use postretro_foundation::{ActivationStepDescriptor, AuthoredHandle, WeaponActivationDescriptor};
 use std::collections::BTreeMap;
+
+/// Check every mod-manifest reaction's and impact-event policy's `grantResource`
+/// and `takeResource` primitives against `resources`, naming the authored key
+/// path on failure (AC 2).
+pub(crate) fn check_manifest_resource_references(
+    reactions: &[ScopedReaction],
+    events: &[ImpactEventDescriptor],
+    resources: &postretro_foundation::resources::ResourceVocabulary,
+) -> Result<(), String> {
+    for (index, scoped) in reactions.iter().enumerate() {
+        match &scoped.reaction.descriptor {
+            ReactionDescriptor::Primitive(primitive) => {
+                check_primitive_resource_handle(
+                    &primitive.primitive,
+                    &primitive.args,
+                    &format!("reactions[{index}].args.resource"),
+                    resources,
+                )?;
+            }
+            ReactionDescriptor::Sequence(steps) => {
+                for (step_idx, step) in steps.iter().enumerate() {
+                    check_primitive_resource_handle(
+                        &step.primitive,
+                        &step.args,
+                        &format!("reactions[{index}].steps[{step_idx}].args.resource"),
+                        resources,
+                    )?;
+                }
+            }
+            ReactionDescriptor::Progress(_) => {}
+        }
+    }
+    for (event_idx, event) in events.iter().enumerate() {
+        for (policy_idx, entry) in event.policy.iter().enumerate() {
+            if let Some(effects) = entry.get("do").and_then(serde_json::Value::as_array) {
+                for (effect_idx, effect) in effects.iter().enumerate() {
+                    check_json_effect_resource_handle(
+                        effect,
+                        &format!(
+                            "events[{event_idx}].policy[{policy_idx}].do[{effect_idx}].args.resource"
+                        ),
+                        resources,
+                    )?;
+                }
+            } else {
+                check_json_effect_resource_handle(
+                    entry,
+                    &format!("events[{event_idx}].policy[{policy_idx}].args.resource"),
+                    resources,
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_json_effect_resource_handle(
+    effect: &serde_json::Value,
+    path: &str,
+    resources: &postretro_foundation::resources::ResourceVocabulary,
+) -> Result<(), String> {
+    let Some(primitive) = effect.get("primitive").and_then(serde_json::Value::as_str) else {
+        return Ok(());
+    };
+    let args = effect.get("args").unwrap_or(&serde_json::Value::Null);
+    check_primitive_resource_handle(primitive, args, path, resources)
+}
+
+fn check_primitive_resource_handle(
+    primitive: &str,
+    args: &serde_json::Value,
+    path: &str,
+    resources: &postretro_foundation::resources::ResourceVocabulary,
+) -> Result<(), String> {
+    if !matches!(primitive, "grantResource" | "takeResource") {
+        return Ok(());
+    }
+    let Some(raw) = args.get("resource") else {
+        return Err(format!("`{path}`: missing `resource` handle"));
+    };
+    resources.check_resource(path, &AuthoredHandle(raw.clone()))?;
+    Ok(())
+}
 
 /// Check every descriptor's layer and resist names, every weapon's, strike's
 /// and attack mode's damage type, and every attack's `draws`, against the
@@ -48,6 +133,12 @@ fn check_descriptor_references(
         }
     }
     if let Some(weapon) = &descriptor.weapon {
+        if let Some(ammo) = &weapon.ammo {
+            resources.check_resource(
+                &format!("{components}.weapon.ammo.resource"),
+                &ammo.resource,
+            )?;
+        }
         if let Some(handle) = &weapon.damage_type {
             vocabulary.check_damage_type(&format!("{components}.weapon.damageType"), handle)?;
         }

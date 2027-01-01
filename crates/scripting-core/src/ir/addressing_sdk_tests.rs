@@ -55,8 +55,8 @@ fn luau_groups_raise_naming_the_call_on_length_index_and_missing_verbs() {
             "called with `.`",
         ),
         (
-            "return Postretro.players().grantAmmo(\"shells.buck\", 8)",
-            "players().grantAmmo",
+            "local shells = Postretro.defineResource(\"shellsBuck\")\n            return Postretro.players().grantResource(shells, 8)",
+            "players().grantResource",
             "called with `.`",
         ),
     ] {
@@ -101,7 +101,7 @@ fn luau_retired_free_verbs_and_world_are_absent() {
           enemies = absent("enemies") and Postretro.enemies == nil,
           spawner = absent("spawner") and Postretro.spawner == nil,
           armTrigger = absent("armTrigger") and absent("disarmTrigger"),
-          grants = absent("grantHealth") and absent("grantAmmo") and absent("addSlot"),
+          grants = absent("grantHealth") and absent("grantAmmo") and absent("grantResource") and absent("takeResource") and absent("addSlot"),
           onTriggerEvent = absent("onTriggerEvent"),
           world = absent("world") and Postretro.world == nil,
         }
@@ -143,11 +143,12 @@ fn get_map_entities_rejects_an_unknown_kind_naming_the_call_in_both_runtimes() {
 fn group_and_subject_token_commands_lower_to_their_wire_in_both_runtimes() {
     let ts = quickjs_fixture_value(
         r#"
-        import { defineReaction, players, type TriggerEventParams } from "postretro";
+        import { defineReaction, defineResource, players, type TriggerEventParams } from "postretro";
+        const shellsBuck = defineResource("shellsBuck");
         const everyPlayer = defineReaction("everyPlayer", players().grantHealth(25));
         const thisFire = defineReaction("thisFire", (on: TriggerEventParams) => on.activators.grantHealth(25));
         const hurt = defineReaction("hurt", (on: TriggerEventParams) => on.activators.damage(5));
-        const ammo = defineReaction("ammo", (on: TriggerEventParams) => on.activators.grantAmmo("shells.buck", 8));
+        const ammo = defineReaction("ammo", (on: TriggerEventParams) => on.activators.grantResource(shellsBuck, 8));
         const disarm = defineReaction("disarm", (on: TriggerEventParams) => on.trigger.disarm());
         const rearm = defineReaction("rearm", (on: TriggerEventParams) => on.trigger.arm());
         JSON.stringify([everyPlayer, thisFire, hurt, ammo, disarm, rearm]);
@@ -156,11 +157,12 @@ fn group_and_subject_token_commands_lower_to_their_wire_in_both_runtimes() {
     let luau = luau_fixture_value(
         r#"
         local Postretro = require("postretro")
+        local shellsBuck = Postretro.defineResource("shellsBuck")
         return {
           Postretro.defineReaction("everyPlayer", Postretro.players():grantHealth(25)),
           Postretro.defineReaction("thisFire", function(on) return on.activators:grantHealth(25) end),
           Postretro.defineReaction("hurt", function(on) return on.activators:damage(5) end),
-          Postretro.defineReaction("ammo", function(on) return on.activators:grantAmmo("shells.buck", 8) end),
+          Postretro.defineReaction("ammo", function(on) return on.activators:grantResource(shellsBuck, 8) end),
           Postretro.defineReaction("disarm", function(on) return on.trigger:disarm() end),
           Postretro.defineReaction("rearm", function(on) return on.trigger:arm() end),
         }
@@ -177,7 +179,7 @@ fn group_and_subject_token_commands_lower_to_their_wire_in_both_runtimes() {
             { "name": "everyPlayer", "primitive": "grantHealth", "kind": "player", "args": { "amount": 25 } },
             { "name": "thisFire", "primitive": "grantHealth", "target": "@activators", "args": { "amount": 25 } },
             { "name": "hurt", "primitive": "applyDamage", "target": "@activators", "args": { "amount": 5 } },
-            { "name": "ammo", "primitive": "grantAmmo", "target": "@activators", "args": { "type": "shells.buck", "amount": 8 } },
+            { "name": "ammo", "primitive": "grantResource", "target": "@activators", "args": { "resource": { "kind": "resource", "name": "shellsBuck" }, "amount": 8 } },
             { "name": "disarm", "primitive": "disarmTrigger", "target": "@trigger", "args": {} },
             { "name": "rearm", "primitive": "armTrigger", "target": "@trigger", "args": {} },
         ])
@@ -191,21 +193,23 @@ fn group_and_subject_token_commands_lower_to_their_wire_in_both_runtimes() {
 fn group_commands_are_sequence_entries_and_never_carry_an_id() {
     let ts = quickjs_fixture_value(
         r#"
-        import { defineReaction, npcs, players, wait } from "postretro";
+        import { defineReaction, defineResource, npcs, players, wait } from "postretro";
+        const shellsBuck = defineResource("shellsBuck");
         const closet = npcs({ tag: "closet" });
         JSON.stringify(defineReaction("reveal", {
-          sequence: [...wait(800, { interruptible: true }), closet.update({ aggro: true }), closet.damage(5), players().grantAmmo("shells.buck", 8)],
+          sequence: [...wait(800, { interruptible: true }), closet.update({ aggro: true }), closet.damage(5), players().grantResource(shellsBuck, 8)],
         }));
         "#,
     );
     let luau = luau_fixture_value(
         r#"
         local Postretro = require("postretro")
+        local shellsBuck = Postretro.defineResource("shellsBuck")
         local closet = Postretro.npcs({ tag = "closet" })
         local steps = Postretro.wait(800, { interruptible = true })
         table.insert(steps, closet:update({ aggro = true }))
         table.insert(steps, closet:damage(5))
-        table.insert(steps, Postretro.players():grantAmmo("shells.buck", 8))
+        table.insert(steps, Postretro.players():grantResource(shellsBuck, 8))
         return Postretro.defineReaction("reveal", { sequence = steps })
         "#,
     );
@@ -241,14 +245,15 @@ fn subject_token_commands_are_sequence_entries_in_both_runtimes() {
     };
     let ts = quickjs_fixture_value(
         r#"
-        import { defineReaction, players, wait, type TriggerEventParams } from "postretro";
+        import { defineReaction, defineResource, players, wait, type TriggerEventParams } from "postretro";
+        const shellsBuck = defineResource("shellsBuck");
         JSON.stringify(defineReaction("ambush", (on: TriggerEventParams) => ({
           sequence: [
             on.activators.grantHealth(25),
             on.trigger.disarm(),
             players().damage(5),
             ...wait(800),
-            players().grantAmmo("shells.buck", 8),
+            players().grantResource(shellsBuck, 8),
           ],
         })));
         "#,
@@ -256,6 +261,7 @@ fn subject_token_commands_are_sequence_entries_in_both_runtimes() {
     let luau = luau_fixture_value(
         r#"
         local Postretro = require("postretro")
+        local shellsBuck = Postretro.defineResource("shellsBuck")
         return Postretro.defineReaction("ambush", function(on)
           local steps = {
             on.activators:grantHealth(25),
@@ -265,7 +271,7 @@ fn subject_token_commands_are_sequence_entries_in_both_runtimes() {
           for _, step in Postretro.wait(800) do
             table.insert(steps, step)
           end
-          table.insert(steps, Postretro.players():grantAmmo("shells.buck", 8))
+          table.insert(steps, Postretro.players():grantResource(shellsBuck, 8))
           return { sequence = steps }
         end)
         "#,

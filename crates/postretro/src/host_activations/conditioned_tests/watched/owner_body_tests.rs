@@ -5,7 +5,7 @@
 use super::owner_tests::phase;
 use super::*;
 use WeaponClipAction as Action;
-use postretro_foundation::{HeatResource, WeaponResource};
+use postretro_foundation::HeatResource;
 
 fn settled(cast: Cast, link: LinkConfig) -> Watched {
     let mut watched = Watched::new(cast, link);
@@ -127,20 +127,22 @@ fn a_shot_waits_for_what_the_body_holds(link: LinkConfig) {
 /// The host refuses the second of two pulls, and the client knows it will.
 #[test]
 fn a_dry_and_a_silent_pull_show_no_shot() {
-    let overheats_at_once = WeaponResource::Heat(HeatResource {
-        heat_per_shot: 10.0,
+    let overheats_at_once = HeatResource {
+        per_shot: 10.0,
         overheat_at: 10.0,
         cool_per_second: 1.0,
         cool_delay_ms: 0.0,
         overheat_behavior: Default::default(),
-    });
+    };
     for link in [delayed(75), lossy()] {
         for silent in [false, true] {
             let label = format!("silent {silent}, {link:?}");
             let mut cast = Cast::new(timed(200, 200));
             if silent {
-                let heat = overheats_at_once.clone();
-                cast.edit(0, |_, weapon| weapon.resource = Some(heat));
+                cast.edit(0, |_, weapon| {
+                    weapon.ammo = None;
+                    weapon.heat = Some(overheats_at_once);
+                });
             }
             let mut watched = settled(cast, link);
             if !silent {

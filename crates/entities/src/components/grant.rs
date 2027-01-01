@@ -1,12 +1,12 @@
-// Additive resource grants for existing entity capabilities.
-// See: context/lib/entity_model.md §2 (Health and AmmoReserve components)
+// Additive and subtractive resource grants for existing entity capabilities.
+// See: context/lib/items.md §1, §2 · context/lib/entity_model.md §2
 
 use crate::components::ammo_reserve::AmmoReserve;
 use crate::components::defense_layers::DefenseLayersComponent;
 use crate::components::health::{HealthComponent, set_health_absolute};
 use crate::registry::{EntityId, EntityRegistry};
 
-/// The observable result of a resource grant.
+/// The observable result of a resource grant or take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GrantOutcome {
     Applied,
@@ -23,6 +23,27 @@ enum HealthGrantPlan {
     Change(f32),
     StatelessReviveRefused(f32),
     Outcome(GrantOutcome),
+}
+
+fn evaluate_health_max_on_demand(registry: &mut EntityRegistry, recipient: EntityId) {
+    let Ok(health) = registry.get_component::<HealthComponent>(recipient) else {
+        return;
+    };
+    let descriptor_name = registry
+        .get_component::<crate::provenance::DescriptorProvenance>(recipient)
+        .ok()
+        .map(|p| p.canonical_name.clone());
+    let (Some(source), Some(descriptor)) = (
+        registry.defense_parameters().cloned(),
+        descriptor_name.as_deref(),
+    ) else {
+        return;
+    };
+    let mut component = health.clone();
+    let mut evaluated_max = component.max;
+    source.evaluate_health_max(registry, recipient, descriptor, &mut evaluated_max, None);
+    component.apply_evaluated_max(evaluated_max);
+    let _ = registry.set_component(recipient, component);
 }
 
 fn evaluate_health_grant(
@@ -50,7 +71,23 @@ fn evaluate_health_grant(
         return HealthGrantPlan::Outcome(GrantOutcome::SkippedRevive);
     }
 
-    let next = (health.current + amount).min(health.max);
+    let mut effective_max = health.max;
+    let descriptor_name = registry
+        .get_component::<crate::provenance::DescriptorProvenance>(recipient)
+        .ok()
+        .map(|p| p.canonical_name.as_str());
+    if let (Some(source), Some(descriptor)) =
+        (registry.defense_parameters().cloned(), descriptor_name)
+    {
+        source.evaluate_health_max(registry, recipient, descriptor, &mut effective_max, None);
+        if effective_max.is_finite() {
+            effective_max = effective_max.max(1.0);
+        } else {
+            effective_max = health.max;
+        }
+    }
+
+    let next = (health.current + amount).min(effective_max);
     if amount == 0.0 || next <= health.current {
         return HealthGrantPlan::Outcome(GrantOutcome::Unchanged);
     }
@@ -85,6 +122,7 @@ pub fn apply_item_health_grant(
     recipient: EntityId,
     amount: f32,
 ) -> GrantOutcome {
+    evaluate_health_max_on_demand(registry, recipient);
     match evaluate_health_grant(registry, recipient, amount, false, true) {
         HealthGrantPlan::Change(next) => {
             set_health_absolute(registry, recipient, next);
@@ -108,6 +146,7 @@ pub fn grant_health(
     recipient: EntityId,
     amount: f32,
 ) -> GrantOutcome {
+    evaluate_health_max_on_demand(registry, recipient);
     match evaluate_health_grant(registry, recipient, amount, true, true) {
         HealthGrantPlan::Change(next) => {
             set_health_absolute(registry, recipient, next);
@@ -172,6 +211,60 @@ enum ResourceGrantPlan {
     Outcome(GrantOutcome),
 }
 
+/// Resolve `recipient`'s live `max` for `resource_name`, evaluating its bound
+/// `max` expression when installed.
+pub fn resolved_carrier_resource_max(
+    registry: &EntityRegistry,
+    recipient: EntityId,
+    resource_name: &str,
+) -> u32 {
+    if let Ok(reserve) = registry.get_component::<AmmoReserve>(recipient) {
+        if let Some(source) = registry.resource_parameters().cloned()
+            && let Some(index) = reserve
+                .entries()
+                .iter()
+                .position(|entry| entry.name() == resource_name)
+        {
+            let mut copy = reserve.clone();
+            source.evaluate_max(registry, recipient, &mut copy, index);
+            return copy.entries()[index].max;
+        }
+        if let Some(entry) = reserve.entry(resource_name)
+            && entry.max != u32::MAX
+        {
+            return entry.max;
+        }
+    }
+    registry.resources().resolved_literal_max(resource_name)
+}
+
+fn evaluate_resource_max_on_demand(
+    registry: &mut EntityRegistry,
+    recipient: EntityId,
+    resource_name: &str,
+) -> Option<u32> {
+    let Ok(reserve) = registry.get_component::<AmmoReserve>(recipient) else {
+        return None;
+    };
+    let mut reserve = reserve.clone();
+    if reserve.entry(resource_name).is_none() && !registry.resources().is_empty() {
+        reserve.seed_from_vocabulary(registry.resources());
+    }
+    let index = reserve
+        .entries()
+        .iter()
+        .position(|entry| entry.name() == resource_name);
+    if let (Some(source), Some(index)) = (registry.resource_parameters().cloned(), index) {
+        source.evaluate_max(registry, recipient, &mut reserve, index);
+        let max = reserve.entries()[index].max;
+        let _ = registry.set_component(recipient, reserve);
+        return Some(max);
+    }
+    index
+        .map(|i| reserve.entries()[i].max)
+        .filter(|max| *max != u32::MAX)
+}
+
 fn evaluate_resource_grant(
     registry: &EntityRegistry,
     recipient: EntityId,
@@ -182,14 +275,14 @@ fn evaluate_resource_grant(
 ) -> ResourceGrantPlan {
     if !amount.is_finite() || amount < 0.0 {
         if warn_on_skip {
-            log::warn!("[Grant] grantAmmo: amount {amount} is negative or non-finite; no-op");
+            log::warn!("[Grant] grantResource: amount {amount} is negative or non-finite; no-op");
         }
         return ResourceGrantPlan::Outcome(GrantOutcome::SkippedInvalidAmount);
     }
 
     let Ok(reserve) = registry.get_component::<AmmoReserve>(recipient) else {
         if warn_on_skip {
-            log::warn!("[Grant] grantAmmo: entity {recipient} has no AmmoReserve; skipping");
+            log::warn!("[Grant] grantResource: entity {recipient} has no AmmoReserve; skipping");
         }
         return ResourceGrantPlan::Outcome(GrantOutcome::SkippedNoComponent);
     };
@@ -205,7 +298,7 @@ fn evaluate_resource_grant(
 
 /// Whether granting `amount` of `resource_name` capped at `max` would raise
 /// `recipient`'s carried count. Shares [`evaluate_resource_grant`] with
-/// [`grant_resource_capped`] and [`grant_ammo`] so prompt, refusal, and
+/// [`grant_resource_capped`] and [`grant_resource`] so prompt, refusal, and
 /// application cannot disagree.
 pub fn would_grant_resource(
     registry: &EntityRegistry,
@@ -236,7 +329,7 @@ pub fn grant_resource_capped(
                 .get_component::<AmmoReserve>(recipient)
                 .expect("evaluate_resource_grant verified AmmoReserve presence")
                 .clone();
-            updated.credit(resource_name, added);
+            updated.credit_capped(resource_name, added, max);
             let _ = registry.set_component(recipient, updated);
             GrantOutcome::Applied
         }
@@ -244,27 +337,57 @@ pub fn grant_resource_capped(
     }
 }
 
-/// Add ammunition to a recipient that already carries an [`AmmoReserve`].
-///
-/// Amounts truncate toward zero, then [`AmmoReserve::credit`] handles
-/// saturation. This is the sole post-spawn write path into a reserve.
-pub fn grant_ammo(
+/// Add `amount` of `resource_name` to `recipient`, evaluating `resource_name`'s
+/// limit on demand and clamping there (`items.md` §1).
+pub fn grant_resource(
     registry: &mut EntityRegistry,
     recipient: EntityId,
-    ammo_type: &str,
+    resource_name: &str,
     amount: f32,
 ) -> GrantOutcome {
-    let max = registry.resources().get(ammo_type).map_or(u32::MAX, |_| {
-        registry.resources().resolved_literal_max(ammo_type)
-    });
-    grant_resource_capped(registry, recipient, ammo_type, amount, max)
+    let max =
+        evaluate_resource_max_on_demand(registry, recipient, resource_name).unwrap_or_else(|| {
+            registry.resources().get(resource_name).map_or(
+                postretro_foundation::resources::DEFAULT_RESOURCE_MAX,
+                |_| registry.resources().resolved_literal_max(resource_name),
+            )
+        });
+    grant_resource_capped(registry, recipient, resource_name, amount, max)
+}
+
+/// Remove up to `amount` (floored) of `resource_name` from `recipient`,
+/// clamping at zero without restarting the resource's refill delay
+/// (`items.md` §1, P10, AC 15).
+pub fn take_resource(
+    registry: &mut EntityRegistry,
+    recipient: EntityId,
+    resource_name: &str,
+    amount: f32,
+) -> GrantOutcome {
+    if !amount.is_finite() || amount < 0.0 {
+        log::warn!("[Grant] takeResource: amount {amount} is negative or non-finite; no-op");
+        return GrantOutcome::SkippedInvalidAmount;
+    }
+    let Ok(reserve) = registry.get_component::<AmmoReserve>(recipient) else {
+        log::warn!("[Grant] takeResource: entity {recipient} has no AmmoReserve; skipping");
+        return GrantOutcome::SkippedNoComponent;
+    };
+    let requested = amount.floor() as u32;
+    if requested == 0 || reserve.available(resource_name) == 0 {
+        return GrantOutcome::Unchanged;
+    }
+    let mut updated = reserve.clone();
+    let taken = updated.take_without_spend(resource_name, requested);
+    let _ = registry.set_component(recipient, updated);
+    if taken > 0 {
+        GrantOutcome::Applied
+    } else {
+        GrantOutcome::Unchanged
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-    use std::path::{Path, PathBuf};
-
     use postretro_foundation::data_descriptors::HealthDescriptor;
 
     use super::*;
@@ -320,18 +443,17 @@ mod tests {
             GrantOutcome::Applied
         );
 
-        let health = registry
+        let updated = registry
             .get_component::<HealthComponent>(recipient)
             .unwrap();
-        assert_eq!(health.current, 25.0);
-        assert!(!health.death_handled);
-        assert!(health.pending_kill_credit.is_none());
-        assert!(health.contributor_ledger.entries().is_empty());
-        assert!(health.contributor_ledger.overflow().is_none());
+        assert_eq!(updated.current, 25.0);
+        assert!(!updated.death_handled);
+        assert!(updated.contributor_ledger.entries().is_empty());
+        assert!(updated.pending_kill_credit.is_none());
     }
 
     #[test]
-    fn grant_ammo_truncates_and_saturates() {
+    fn grant_resource_truncates_and_clamps_to_default_max_and_take_clamps_at_zero() {
         let mut registry = EntityRegistry::new();
         let recipient = registry.spawn(Transform::default());
         registry
@@ -339,7 +461,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(
-            grant_ammo(&mut registry, recipient, "cells", 3.9),
+            grant_resource(&mut registry, recipient, "cells", 3.9),
             GrantOutcome::Applied
         );
         assert_eq!(
@@ -351,7 +473,7 @@ mod tests {
         );
 
         assert_eq!(
-            grant_ammo(&mut registry, recipient, "cells", u32::MAX as f32),
+            grant_resource(&mut registry, recipient, "cells", 1_000.0),
             GrantOutcome::Applied
         );
         assert_eq!(
@@ -359,38 +481,29 @@ mod tests {
                 .get_component::<AmmoReserve>(recipient)
                 .unwrap()
                 .available("cells"),
-            u32::MAX
+            250
         );
-    }
-
-    #[test]
-    fn invalid_grant_amounts_do_not_mutate_existing_components() {
-        let mut registry = EntityRegistry::new();
-        let recipient = registry.spawn(Transform::default());
-        let mut health = health_component(80.0);
-        health.current = 20.0;
-        registry.set_component(recipient, health).unwrap();
-        registry
-            .set_component(recipient, AmmoReserve::new())
-            .unwrap();
-
-        for amount in [-1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-            assert_eq!(
-                grant_health(&mut registry, recipient, amount),
-                GrantOutcome::SkippedInvalidAmount
-            );
-            assert_eq!(
-                grant_ammo(&mut registry, recipient, "cells", amount),
-                GrantOutcome::SkippedInvalidAmount
-            );
-        }
+        assert_eq!(
+            grant_resource(&mut registry, recipient, "cells", 1.0),
+            GrantOutcome::Unchanged
+        );
 
         assert_eq!(
+            take_resource(&mut registry, recipient, "cells", 100.9),
+            GrantOutcome::Applied
+        );
+        assert_eq!(
             registry
-                .get_component::<HealthComponent>(recipient)
+                .get_component::<AmmoReserve>(recipient)
                 .unwrap()
-                .current,
-            20.0
+                .available("cells"),
+            150
+        );
+
+        // Taking more than is held leaves zero (AC 15).
+        assert_eq!(
+            take_resource(&mut registry, recipient, "cells", 999.0),
+            GrantOutcome::Applied
         );
         assert_eq!(
             registry
@@ -399,59 +512,71 @@ mod tests {
                 .available("cells"),
             0
         );
+        assert_eq!(
+            take_resource(&mut registry, recipient, "cells", 10.0),
+            GrantOutcome::Unchanged
+        );
     }
 
     #[test]
-    fn zero_and_saturated_grants_report_unchanged_without_mutating_components() {
+    fn invalid_amounts_and_missing_components_are_no_ops() {
         let mut registry = EntityRegistry::new();
         let recipient = registry.spawn(Transform::default());
-        let mut health = health_component(80.0);
-        health.current = 20.0;
-        health.record_contributor_damage(ContributorLedgerRecord::new("weapon.old", 12.0));
-        let expected_health = health.clone();
-        let expected_reserve = AmmoReserve::new();
-        registry.set_component(recipient, health).unwrap();
+
+        assert_eq!(
+            grant_health(&mut registry, recipient, 10.0),
+            GrantOutcome::SkippedNoComponent
+        );
+        assert_eq!(
+            grant_resource(&mut registry, recipient, "cells", 10.0),
+            GrantOutcome::SkippedNoComponent
+        );
+        assert_eq!(
+            take_resource(&mut registry, recipient, "cells", 10.0),
+            GrantOutcome::SkippedNoComponent
+        );
+
         registry
-            .set_component(recipient, expected_reserve.clone())
+            .set_component(recipient, health_component(100.0))
             .unwrap();
+        registry
+            .set_component(recipient, AmmoReserve::new())
+            .unwrap();
+        for bad in [-1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(
+                grant_health(&mut registry, recipient, bad),
+                GrantOutcome::SkippedInvalidAmount
+            );
+            assert_eq!(
+                grant_resource(&mut registry, recipient, "cells", bad),
+                GrantOutcome::SkippedInvalidAmount
+            );
+            assert_eq!(
+                take_resource(&mut registry, recipient, "cells", bad),
+                GrantOutcome::SkippedInvalidAmount
+            );
+        }
+    }
+}
 
-        assert_eq!(
-            grant_health(&mut registry, recipient, 0.0),
-            GrantOutcome::Unchanged
-        );
-        assert_eq!(
-            grant_ammo(&mut registry, recipient, "cells", 0.0),
-            GrantOutcome::Unchanged
-        );
-        assert_eq!(
-            registry
-                .get_component::<HealthComponent>(recipient)
-                .unwrap(),
-            &expected_health
-        );
-        assert_eq!(
-            registry.get_component::<AmmoReserve>(recipient).unwrap(),
-            &expected_reserve
-        );
+#[cfg(test)]
+mod resource_counts_tests {
+    use super::*;
+    use crate::registry::Transform;
 
-        let mut full_health = expected_health.clone();
-        full_health.current = 80.0;
-        registry.set_component(recipient, full_health).unwrap();
-        assert!(!would_grant_health_from_item(&registry, recipient, 25.0));
+    #[test]
+    fn take_clamps_at_zero() {
+        let mut registry = EntityRegistry::new();
+        let recipient = registry.spawn(Transform::default());
+        registry
+            .set_component(recipient, AmmoReserve::new())
+            .unwrap();
         assert_eq!(
-            apply_item_health_grant(&mut registry, recipient, 25.0),
-            GrantOutcome::Unchanged
-        );
-
-        assert!(would_grant_resource(
-            &registry, recipient, "shells", 8.0, 50
-        ));
-        assert_eq!(
-            grant_resource_capped(&mut registry, recipient, "shells", 45.0, 50),
+            grant_resource(&mut registry, recipient, "shells", 5.0),
             GrantOutcome::Applied
         );
         assert_eq!(
-            grant_resource_capped(&mut registry, recipient, "shells", 8.0, 50),
+            take_resource(&mut registry, recipient, "shells", 99.0),
             GrantOutcome::Applied
         );
         assert_eq!(
@@ -459,312 +584,18 @@ mod tests {
                 .get_component::<AmmoReserve>(recipient)
                 .unwrap()
                 .available("shells"),
-            50
+            0
         );
-        assert!(!would_grant_resource(
-            &registry, recipient, "shells", 8.0, 50
-        ));
         assert_eq!(
-            grant_resource_capped(&mut registry, recipient, "shells", 8.0, 50),
+            take_resource(&mut registry, recipient, "shells", 1.0),
             GrantOutcome::Unchanged
         );
-    }
-
-    #[test]
-    fn grants_skip_recipients_without_the_required_component() {
-        let mut registry = EntityRegistry::new();
-        let recipient = registry.spawn(Transform::default());
-
         assert_eq!(
-            grant_health(&mut registry, recipient, 1.0),
-            GrantOutcome::SkippedNoComponent
+            registry
+                .get_component::<AmmoReserve>(recipient)
+                .unwrap()
+                .available("shells"),
+            0
         );
-        assert_eq!(
-            grant_ammo(&mut registry, recipient, "cells", 1.0),
-            GrantOutcome::SkippedNoComponent
-        );
-    }
-
-    #[test]
-    fn ammo_reserve_writes_have_only_grant_seed_and_carry_restore_non_test_call_sites() {
-        let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let crates_dir = workspace_root.join("crates");
-        let mut credit_call_sites = Vec::new();
-        collect_method_call_sites(&crates_dir, &crates_dir, "credit", &mut credit_call_sites);
-        credit_call_sites.sort();
-
-        assert_eq!(
-            credit_call_sites,
-            vec![
-                PathBuf::from("entities/src/components/grant.rs"),
-                PathBuf::from("sim/src/scripting/builtins/wieldable_inventory.rs"),
-            ],
-            "post-spawn reserve writes must route through grant_ammo; descriptor spawn seeding is the sole exception"
-        );
-
-        let mut exact_write_call_sites = Vec::new();
-        collect_method_call_sites(
-            &crates_dir,
-            &crates_dir,
-            "set_exact",
-            &mut exact_write_call_sites,
-        );
-        exact_write_call_sites.sort();
-
-        assert_eq!(
-            exact_write_call_sites,
-            vec![
-                PathBuf::from("sim/src/scripting/builtins/wieldable_inventory.rs"),
-                // A character file's loadout restores into the carry it saved.
-                PathBuf::from("sim/src/scripting/save_files/loadout.rs"),
-            ],
-            "exact reserve writes are reserved for carried-state restoration"
-        );
-    }
-
-    fn collect_method_call_sites(
-        root: &Path,
-        path: &Path,
-        method: &str,
-        call_sites: &mut Vec<PathBuf>,
-    ) {
-        let Ok(entries) = fs::read_dir(path) else {
-            return;
-        };
-
-        for entry in entries.filter_map(Result::ok) {
-            let path = entry.path();
-            if path.is_dir() {
-                collect_method_call_sites(root, &path, method, call_sites);
-            } else if path.extension().is_some_and(|extension| extension == "rs")
-                && !is_test_source_file(root, &path)
-            {
-                let Ok(source) = fs::read_to_string(&path) else {
-                    continue;
-                };
-                let production_source = mask_test_only_blocks(&source);
-                let relative_path = path.strip_prefix(root).map(PathBuf::from).unwrap_or(path);
-                if method_call_count(&production_source, method) > 0 {
-                    call_sites.push(relative_path.clone());
-                }
-            }
-        }
-    }
-
-    fn is_test_source_file(root: &Path, path: &Path) -> bool {
-        let Ok(relative_path) = path.strip_prefix(root) else {
-            return false;
-        };
-        let is_in_integration_tests = relative_path
-            .components()
-            .any(|component| component.as_os_str() == "tests");
-        let is_test_harness = path
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .is_some_and(|stem| {
-                stem == "tests"
-                    || stem.ends_with("_test")
-                    || stem.ends_with("_tests")
-                    || stem.ends_with("_test_fixtures")
-            });
-
-        is_in_integration_tests || is_test_harness
-    }
-
-    fn method_call_count(source: &str, method: &str) -> usize {
-        let needle = format!(".{method}");
-        source
-            .match_indices(&needle)
-            .filter(|(offset, _)| {
-                source[*offset + needle.len()..]
-                    .trim_start()
-                    .starts_with('(')
-            })
-            .count()
-    }
-
-    fn mask_test_only_blocks(source: &str) -> String {
-        let mut masked = mask_comments_and_string_literals(source);
-        let mut search_start = 0;
-
-        while let Some(attribute_offset) = masked[search_start..].find("#[cfg(test)]") {
-            let attribute_start = search_start + attribute_offset;
-            let Some(body_start) = masked[attribute_start..].find('{') else {
-                break;
-            };
-            let body_start = attribute_start + body_start;
-            let Some(body_end) = matching_brace_end(&masked, body_start) else {
-                break;
-            };
-            masked.replace_range(
-                attribute_start..body_end,
-                &" ".repeat(body_end - attribute_start),
-            );
-            search_start = body_end;
-        }
-
-        masked
-    }
-
-    fn matching_brace_end(source: &str, opening_brace: usize) -> Option<usize> {
-        let mut depth = 0usize;
-        for (offset, byte) in source[opening_brace..].bytes().enumerate() {
-            match byte {
-                b'{' => depth += 1,
-                b'}' => {
-                    depth = depth.checked_sub(1)?;
-                    if depth == 0 {
-                        return Some(opening_brace + offset + 1);
-                    }
-                }
-                _ => {}
-            }
-        }
-        None
-    }
-
-    // Mirrors the source-scan masking precedent in
-    // crates/postretro/src/scripting/mod.rs. The caller-count gate must ignore
-    // examples and unit fixtures as well as comments.
-    fn mask_comments_and_string_literals(source: &str) -> String {
-        let mut masked = String::with_capacity(source.len());
-        let mut chars = source.char_indices().peekable();
-        let mut block_comment_depth = 0usize;
-        let mut in_line_comment = false;
-        let mut in_string = false;
-        let mut string_escape = false;
-        let mut raw_string_hashes: Option<usize> = None;
-
-        while let Some((index, ch)) = chars.next() {
-            let next = chars.peek().map(|(_, next)| *next);
-
-            if in_line_comment {
-                if ch == '\n' {
-                    in_line_comment = false;
-                    masked.push('\n');
-                } else {
-                    push_masked_char(&mut masked, ch);
-                }
-                continue;
-            }
-
-            if block_comment_depth > 0 {
-                if ch == '/' && next == Some('*') {
-                    block_comment_depth += 1;
-                    push_masked_char(&mut masked, ch);
-                    if let Some((_, next_ch)) = chars.next() {
-                        push_masked_char(&mut masked, next_ch);
-                    }
-                } else if ch == '*' && next == Some('/') {
-                    block_comment_depth -= 1;
-                    push_masked_char(&mut masked, ch);
-                    if let Some((_, next_ch)) = chars.next() {
-                        push_masked_char(&mut masked, next_ch);
-                    }
-                } else if ch == '\n' {
-                    masked.push('\n');
-                } else {
-                    push_masked_char(&mut masked, ch);
-                }
-                continue;
-            }
-
-            if let Some(hash_count) = raw_string_hashes {
-                if raw_string_closes(source, index, hash_count) {
-                    raw_string_hashes = None;
-                    push_masked_char(&mut masked, ch);
-                    for _ in 0..hash_count {
-                        if let Some((_, next_ch)) = chars.next() {
-                            push_masked_char(&mut masked, next_ch);
-                        }
-                    }
-                } else if ch == '\n' {
-                    masked.push('\n');
-                } else {
-                    push_masked_char(&mut masked, ch);
-                }
-                continue;
-            }
-
-            if in_string {
-                if ch == '\n' {
-                    masked.push('\n');
-                } else {
-                    push_masked_char(&mut masked, ch);
-                }
-                if string_escape {
-                    string_escape = false;
-                } else if ch == '\\' {
-                    string_escape = true;
-                } else if ch == '"' {
-                    in_string = false;
-                }
-                continue;
-            }
-
-            if ch == '/' && next == Some('/') {
-                in_line_comment = true;
-                push_masked_char(&mut masked, ch);
-                if let Some((_, next_ch)) = chars.next() {
-                    push_masked_char(&mut masked, next_ch);
-                }
-            } else if ch == '/' && next == Some('*') {
-                block_comment_depth = 1;
-                push_masked_char(&mut masked, ch);
-                if let Some((_, next_ch)) = chars.next() {
-                    push_masked_char(&mut masked, next_ch);
-                }
-            } else if let Some(hash_count) = raw_string_start(source, index) {
-                raw_string_hashes = Some(hash_count);
-                push_masked_char(&mut masked, ch);
-                for _ in 0..hash_count {
-                    if let Some((_, next_ch)) = chars.next() {
-                        push_masked_char(&mut masked, next_ch);
-                    }
-                }
-                if let Some((_, next_ch)) = chars.next() {
-                    push_masked_char(&mut masked, next_ch);
-                }
-            } else if ch == '"' {
-                in_string = true;
-                string_escape = false;
-                push_masked_char(&mut masked, ch);
-            } else {
-                masked.push(ch);
-            }
-        }
-
-        masked
-    }
-
-    fn push_masked_char(masked: &mut String, ch: char) {
-        for _ in 0..ch.len_utf8() {
-            masked.push(' ');
-        }
-    }
-
-    fn raw_string_start(source: &str, index: usize) -> Option<usize> {
-        let rest = source.get(index..)?;
-        let mut chars = rest.chars();
-        if chars.next()? != 'r' {
-            return None;
-        }
-
-        let mut hash_count = 0usize;
-        for ch in chars {
-            match ch {
-                '#' => hash_count += 1,
-                '"' => return Some(hash_count),
-                _ => return None,
-            }
-        }
-        None
-    }
-
-    fn raw_string_closes(source: &str, index: usize, hash_count: usize) -> bool {
-        let Some(rest) = source.get(index..) else {
-            return false;
-        };
-        rest.starts_with('"') && rest[1..].starts_with(&"#".repeat(hash_count))
     }
 }

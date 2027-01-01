@@ -71,15 +71,17 @@ impl AiWeaponControllers {
             if incoming_missing {
                 registry.cancel_npc_equipment_switch(actor);
             }
-            let equipment = registry.npc_equipment(actor);
-            let revision = equipment.map(|equipment| equipment.revision());
-            let life_revision = equipment.map_or(0, |equipment| equipment.life_revision());
+            let (revision, life_revision) = match registry.npc_equipment(actor) {
+                Some(equipment) => (Some(equipment.revision()), equipment.life_revision()),
+                None => (None, 0),
+            };
             let actor_weapons = self.actors.entry(actor).or_default();
             if actor_weapons.life_revision != life_revision {
                 actor_weapons.weapons.clear();
                 actor_weapons.strikes.clear();
                 actor_weapons.active = None;
                 actor_weapons.graph = None;
+                let _ = registry.remove_component::<AmmoReserve>(actor);
             }
             if actor_weapons
                 .graph
@@ -90,6 +92,7 @@ impl AiWeaponControllers {
             {
                 continue;
             }
+            let equipment = registry.npc_equipment(actor);
             let carried = |name: &str| {
                 equipment.map_or_else(
                     || program.carries_weapon(name),
@@ -160,6 +163,36 @@ impl AiWeaponControllers {
             actor_weapons.descriptor_generation = Some(generation);
             actor_weapons.equipment_revision = revision;
             actor_weapons.life_revision = life_revision;
+
+            let direct_resources: Vec<String> = actor_weapons
+                .weapons
+                .values()
+                .chain(actor_weapons.strikes.values())
+                .filter_map(|weapon| {
+                    let ammo = weapon.descriptor.ammo.as_ref()?;
+                    ammo.magazine
+                        .is_none()
+                        .then(|| ammo.resolved_resource_name())
+                        .flatten()
+                })
+                .collect();
+            if !direct_resources.is_empty()
+                || registry.has_component_kind(actor, ComponentKind::AmmoReserve) == Ok(true)
+            {
+                let mut reserve = registry
+                    .get_component::<AmmoReserve>(actor)
+                    .cloned()
+                    .unwrap_or_default();
+                let vocab = registry.resources().clone();
+                reserve
+                    .seed_npc_direct_resources(&vocab, direct_resources.iter().map(String::as_str));
+                let _ = registry.set_component(actor, reserve);
+                postretro_entities::components::ammo_reserve::settle_resources_now(
+                    registry,
+                    actor,
+                    |_| {},
+                );
+            }
         }
     }
 

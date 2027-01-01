@@ -15,48 +15,39 @@ const CLIENT_A: u64 = 1;
 const CLIENT_B: u64 = 2;
 const CLIENT_C: u64 = 3;
 
-const RESOURCE_SLOTS: [&str; 5] = [
-    HEAT_SLOT,
-    OVERHEAT_AT_SLOT,
-    OVERHEATED_SLOT,
-    CELL_SLOT,
-    CELL_CAPACITY_SLOT,
-];
+const RESOURCE_SLOTS: [&str; 3] = [HEAT_SLOT, OVERHEAT_AT_SLOT, OVERHEATED_SLOT];
 
 /// Engine-catalog slots need no mod identity ledger.
 fn identity() -> ReplicatedSlotIdentity<'static> {
     ReplicatedSlotIdentity::default()
 }
 
-fn resource_weapon(resource: serde_json::Value) -> WeaponComponent {
+fn heat_weapon(heat: f32, overheated: bool) -> WeaponComponent {
     let descriptor: WeaponDescriptor = serde_json::from_value(serde_json::json!({
         "damage": 10.0,
         "range": 64.0,
         "primary": { "trigger": "hold", "recoveryMs": 100.0, "steps": [{ "kind": "shot" }] },
-
         "resolution": "hitscan",
-        "resource": resource,
+        "heat": { "perShot": 10.0, "overheatAt": 80.0, "coolPerSecond": 20.0 },
     }))
     .unwrap();
-    WeaponComponent::from_descriptor(&descriptor)
-}
-
-fn heat_weapon(heat: f32, overheated: bool) -> WeaponComponent {
-    let mut weapon = resource_weapon(serde_json::json!({
-        "kind": "heat", "heatPerShot": 10.0, "overheatAt": 80.0, "coolPerSecond": 20.0
-    }));
+    let mut weapon = WeaponComponent::from_descriptor(&descriptor);
     let live = weapon.heat.as_mut().unwrap();
     live.heat = heat;
     live.overheated = overheated;
     weapon
 }
 
-fn cell_weapon(charge: f32) -> WeaponComponent {
-    let mut weapon = resource_weapon(serde_json::json!({
-        "kind": "cell", "capacity": 40.0, "costPerShot": 4.0, "regenPerSecond": 8.0
-    }));
-    weapon.cell.as_mut().unwrap().charge = charge;
-    weapon
+fn direct_ammo_weapon() -> WeaponComponent {
+    let descriptor: WeaponDescriptor = serde_json::from_value(serde_json::json!({
+        "damage": 10.0,
+        "range": 64.0,
+        "primary": { "trigger": "hold", "recoveryMs": 100.0, "steps": [{ "kind": "shot" }] },
+        "resolution": "hitscan",
+        "ammo": { "resource": { "kind": "resource", "name": "plasma" }, "costPerShot": 4 },
+    }))
+    .unwrap();
+    WeaponComponent::from_descriptor(&descriptor)
 }
 
 /// Spawn a pawn owned by `client` wielding `weapon` in host slot `slot`.
@@ -96,8 +87,8 @@ fn slot(table: &SlotTable, name: &str) -> Option<SlotValue> {
     table.get(name).unwrap().value.clone()
 }
 
-/// The client's heat and cell store values after one applied snapshot.
-struct Applied([(&'static str, Option<SlotValue>); 5]);
+/// The client's heat store values after one applied snapshot.
+struct Applied([(&'static str, Option<SlotValue>); 3]);
 
 fn applied_slot(applied: &Applied, name: &str) -> Option<SlotValue> {
     applied
@@ -120,7 +111,7 @@ fn absent(slot: usize) -> WireSlotValue {
 }
 
 #[test]
-fn heat_and_cell_slots_use_slot_correlated_wire_shapes_and_the_kind_stays_local() {
+fn heat_slots_use_slot_correlated_wire_shapes_and_the_feed_kind_stays_local() {
     let table = SlotTable::new();
     let schema = ReplicatedSlotSchema::build(&table, &identity());
     for name in RESOURCE_SLOTS {
@@ -141,9 +132,9 @@ fn heat_and_cell_slots_use_slot_correlated_wire_shapes_and_the_kind_stays_local(
         assert_eq!(descriptor.range, None, "{name}");
     }
     assert_eq!(
-        schema.id_for("player.weaponResource"),
+        schema.id_for("player.weaponFeed"),
         None,
-        "every role publishes its own kind; a replicated one would be the host's"
+        "every role publishes its own feed kind; a replicated one would be the host's"
     );
 
     // A peer built before these shapes, which read the values as plain slots
@@ -157,7 +148,7 @@ fn heat_and_cell_slots_use_slot_correlated_wire_shapes_and_the_kind_stays_local(
     assert_ne!(compute_fingerprint(&plain), *schema.fingerprint());
     let mut replicated_kind = SlotTable::new();
     replicated_kind
-        .get_mut("player.weaponResource")
+        .get_mut("player.weaponFeed")
         .unwrap()
         .schema
         .network = ReplicationScope::OwnerPrivatePlayer;
@@ -168,16 +159,16 @@ fn heat_and_cell_slots_use_slot_correlated_wire_shapes_and_the_kind_stays_local(
 }
 
 #[test]
-fn heat_and_cell_values_are_sourced_per_pawn_never_from_the_host_table() {
+fn heat_values_are_sourced_per_pawn_never_from_the_host_table() {
     let mut host_table = SlotTable::new();
     // The host player's own HUD values must never reach a remote owner.
-    for name in [HEAT_SLOT, OVERHEAT_AT_SLOT, CELL_SLOT, CELL_CAPACITY_SLOT] {
+    for name in [HEAT_SLOT, OVERHEAT_AT_SLOT] {
         host_table.get_mut(name).unwrap().value = Some(SlotValue::Number(999.0));
     }
     host_table.get_mut(OVERHEATED_SLOT).unwrap().value = Some(SlotValue::Boolean(true));
 
     // A holds a latched heat gun in slot 0, B an unlatched one in slot 1, and
-    // C a cell gun in slot 2.
+    // C a direct-ammo gun in slot 2.
     let mut registry = EntityRegistry::new();
     let mut owners = MovementOwners::new();
     add_owned_pawn(
@@ -194,7 +185,13 @@ fn heat_and_cell_values_are_sourced_per_pawn_never_from_the_host_table() {
         1,
         heat_weapon(50.0, false),
     );
-    add_owned_pawn(&mut registry, &mut owners, CLIENT_C, 2, cell_weapon(12.0));
+    add_owned_pawn(
+        &mut registry,
+        &mut owners,
+        CLIENT_C,
+        2,
+        direct_ammo_weapon(),
+    );
 
     let schema = ReplicatedSlotSchema::build(&host_table, &identity());
     let mut host = HostStateReplication::new();
@@ -214,34 +211,13 @@ fn heat_and_cell_values_are_sourced_per_pawn_never_from_the_host_table() {
     let expected_wire = [
         (
             CLIENT_A,
-            [
-                present(0, 30.0),
-                present(0, 80.0),
-                present(0, 1.0),
-                absent(0),
-                absent(0),
-            ],
+            [present(0, 30.0), present(0, 80.0), present(0, 1.0)],
         ),
         (
             CLIENT_B,
-            [
-                present(1, 50.0),
-                present(1, 80.0),
-                present(1, 0.0),
-                absent(1),
-                absent(1),
-            ],
+            [present(1, 50.0), present(1, 80.0), present(1, 0.0)],
         ),
-        (
-            CLIENT_C,
-            [
-                absent(2),
-                absent(2),
-                present(2, 0.0),
-                present(2, 12.0),
-                present(2, 40.0),
-            ],
-        ),
+        (CLIENT_C, [absent(2), absent(2), present(2, 0.0)]),
     ];
     for (client, expected) in expected_wire {
         let records = host.produce_for_client(client, 0).unwrap();
@@ -263,17 +239,12 @@ fn heat_and_cell_values_are_sourced_per_pawn_never_from_the_host_table() {
             "client {client}"
         );
         let projection = *apply.weapon_projection();
-        let (heat, overheat_at, overheated, cell, capacity, host_slot) = match client {
-            CLIENT_A => (Some(30.0), Some(80.0), true, None, None, 0),
-            CLIENT_B => (Some(50.0), Some(80.0), false, None, None, 1),
-            _ => (None, None, false, Some(12.0), Some(40.0), 2),
+        let (heat, overheat_at, overheated, host_slot) = match client {
+            CLIENT_A => (Some(30.0), Some(80.0), true, 0),
+            CLIENT_B => (Some(50.0), Some(80.0), false, 1),
+            _ => (None, None, false, 2),
         };
-        for (name, value) in [
-            (HEAT_SLOT, heat),
-            (OVERHEAT_AT_SLOT, overheat_at),
-            (CELL_SLOT, cell),
-            (CELL_CAPACITY_SLOT, capacity),
-        ] {
+        for (name, value) in [(HEAT_SLOT, heat), (OVERHEAT_AT_SLOT, overheat_at)] {
             assert_eq!(
                 slot(&client_table, name),
                 value.map(SlotValue::Number),
@@ -288,8 +259,6 @@ fn heat_and_cell_values_are_sourced_per_pawn_never_from_the_host_table() {
         assert_eq!(projection.heat, sample(host_slot, heat));
         assert_eq!(projection.overheat_at, sample(host_slot, overheat_at));
         assert_eq!(projection.overheated, sample(host_slot, overheated));
-        assert_eq!(projection.cell, sample(host_slot, cell));
-        assert_eq!(projection.cell_capacity, sample(host_slot, capacity));
     }
 }
 
@@ -335,11 +304,13 @@ fn a_kind_switch_clears_the_outgoing_values_on_the_client() {
         Some(SlotValue::Number(80.0))
     );
 
-    // The host switches to a cell gun in slot 1.
-    let cell_id = registry.spawn(Transform::default());
-    registry.set_component(cell_id, cell_weapon(20.0)).unwrap();
+    // The host switches to a direct-ammo gun in slot 1.
+    let direct_id = registry.spawn(Transform::default());
+    registry
+        .set_component(direct_id, direct_ammo_weapon())
+        .unwrap();
     let mut inventory = registry.get_component::<Inventory>(pawn).unwrap().clone();
-    inventory.wieldables[1] = Some(cell_id);
+    inventory.wieldables[1] = Some(direct_id);
     inventory.active_slot = 1;
     registry.set_component(pawn, inventory).unwrap();
     let (records, projection, applied) = step(&registry, 1);
@@ -359,13 +330,8 @@ fn a_kind_switch_clears_the_outgoing_values_on_the_client() {
         applied_slot(&applied, OVERHEATED_SLOT),
         Some(SlotValue::Boolean(false))
     );
-    assert_eq!(
-        applied_slot(&applied, CELL_SLOT),
-        Some(SlotValue::Number(20.0))
-    );
     assert_eq!(projection.heat, sample(1, None));
     assert_eq!(projection.overheated, sample(1, false));
-    assert_eq!(projection.cell, sample(1, Some(20.0)));
 
     // An acknowledged absence is not resent.
     let (steady, _, _) = step(&registry, 2);
@@ -412,7 +378,7 @@ fn no_live_active_weapon_sends_no_heat_or_cell_value() {
 }
 
 #[test]
-fn a_malformed_heat_or_cell_sample_rejects_the_batch() {
+fn a_malformed_heat_sample_rejects_the_batch() {
     let table = SlotTable::new();
     let schema = ReplicatedSlotSchema::build(&table, &identity());
     for (name, value) in [
@@ -420,7 +386,7 @@ fn a_malformed_heat_or_cell_sample_rejects_the_batch() {
         (OVERHEATED_SLOT, absent(0)),
         (OVERHEATED_SLOT, present(0, 0.5)),
         (HEAT_SLOT, WireSlotValue::Number(10.0)),
-        (CELL_SLOT, WireSlotValue::Array(vec![0.0, 1.0, 2.0])),
+        (OVERHEAT_AT_SLOT, WireSlotValue::Array(vec![0.0, 1.0, 2.0])),
     ] {
         let mut client_table = SlotTable::new();
         let outcome = apply_one(&schema, &mut client_table, name, value.clone());
@@ -433,9 +399,9 @@ fn a_malformed_heat_or_cell_sample_rejects_the_batch() {
     // The store enforces a numeric range by clamping rather than rejecting,
     // as it does for every correlated number slot.
     let mut client_table = SlotTable::new();
-    let outcome = apply_one(&schema, &mut client_table, CELL_SLOT, present(0, -1.0));
+    let outcome = apply_one(&schema, &mut client_table, HEAT_SLOT, present(0, -1.0));
     assert_eq!(outcome.slot_baselines.len(), 1);
-    assert_eq!(slot(&client_table, CELL_SLOT), Some(SlotValue::Number(0.0)));
+    assert_eq!(slot(&client_table, HEAT_SLOT), Some(SlotValue::Number(0.0)));
 }
 
 fn apply_one(

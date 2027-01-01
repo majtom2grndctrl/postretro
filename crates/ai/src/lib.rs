@@ -42,6 +42,8 @@ pub use weapon_controller::AiWeaponControllers;
 #[cfg(test)]
 #[path = "ai_tests.rs"]
 mod ai_tests;
+#[cfg(test)]
+mod npc_resource_spending_tests;
 
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]

@@ -4,7 +4,7 @@
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::registry::{ComponentKind, ComponentValue, EntityRegistry};
 
-/// Advance every heat and cell instance by one fixed tick: wielded, holstered
+/// Advance every heat weapon instance by one fixed tick: wielded, holstered
 /// and unowned alike, so swapping away to cool a gun is a real tactic. Runs on
 /// the authoritative path only, once per tick, before any fire gate; connected
 /// clients read the replicated values instead. `cooldown_remaining_ms` is not
@@ -21,8 +21,7 @@ pub(in crate::sim) fn tick_weapon_resources(registry: &mut EntityRegistry, tick_
 /// Idle-then-apply, the `tick_bloom` shape: the whole `dt` applies once the
 /// delay is met, with no partial-tick splitting.
 pub(crate) fn advance_weapon_resource(weapon: &mut WeaponComponent, dt_ms: f32) {
-    let stats = weapon.effective();
-    let (heat_stats, cell_stats) = (stats.heat, stats.cell);
+    let heat_stats = weapon.effective().heat;
     if let (Some(heat), Some(stats)) = (weapon.heat.as_mut(), heat_stats) {
         heat.idle_ms += dt_ms;
         // Lockout ignores the delay: the punish window is overheatAt / coolPerSecond.
@@ -31,13 +30,6 @@ pub(crate) fn advance_weapon_resource(weapon: &mut WeaponComponent, dt_ms: f32) 
             if heat.heat == 0.0 {
                 heat.overheated = false;
             }
-        }
-    }
-    if let (Some(cell), Some(stats)) = (weapon.cell.as_mut(), cell_stats) {
-        cell.idle_ms += dt_ms;
-        if cell.idle_ms >= stats.regen_delay_ms {
-            cell.charge =
-                (cell.charge + stats.regen_per_second * (dt_ms / 1000.0)).min(stats.capacity);
         }
     }
 }
@@ -65,7 +57,7 @@ mod tests {
     const DT: f32 = 0.125;
 
     /// Switches instantly: these tests time resources, not switches.
-    fn weapon(fire_mode: &str, resource: serde_json::Value) -> WeaponComponent {
+    fn weapon(fire_mode: &str, heat_block: serde_json::Value) -> WeaponComponent {
         let mut descriptor: WeaponDescriptor = serde_json::from_value(serde_json::json!({
             "damage": 1.0,
             "range": 64.0,
@@ -75,29 +67,67 @@ mod tests {
             "lowerMs": 0, "raiseMs": 0,
         }))
         .unwrap();
-        descriptor.resource =
-            (!resource.is_null()).then(|| serde_json::from_value(resource).unwrap());
+        descriptor.heat =
+            (!heat_block.is_null()).then(|| serde_json::from_value(heat_block).unwrap());
         WeaponComponent::from_descriptor(&descriptor.validate().unwrap())
     }
 
-    fn heat(heat_per_shot: f32, cool_per_second: f32, cool_delay_ms: f32) -> serde_json::Value {
+    fn direct_weapon(fire_mode: &str, resource_name: &str, cost: u32) -> WeaponComponent {
+        let descriptor: WeaponDescriptor = serde_json::from_value(serde_json::json!({
+            "damage": 1.0,
+            "range": 64.0,
+            "primary": { "trigger": if fire_mode == "auto" { "hold" } else { "press" }, "recoveryMs": 100.0, "steps": [{ "kind": "shot" }] },
+            "resolution": "hitscan",
+            "lowerMs": 0, "raiseMs": 0,
+            "ammo": {
+                "resource": { "kind": "resource", "name": resource_name },
+                "costPerShot": cost,
+            },
+        }))
+        .unwrap();
+        WeaponComponent::from_descriptor(&descriptor.validate().unwrap())
+    }
+
+    fn heat(per_shot: f32, cool_per_second: f32, cool_delay_ms: f32) -> serde_json::Value {
         serde_json::json!({
-            "kind": "heat",
-            "heatPerShot": heat_per_shot,
+            "perShot": per_shot,
             "overheatAt": 100.0,
             "coolPerSecond": cool_per_second,
             "coolDelayMs": cool_delay_ms,
         })
     }
 
-    fn cell(capacity: f32, cost: f32, regen: f32, regen_delay_ms: f32) -> serde_json::Value {
-        serde_json::json!({
-            "kind": "cell",
-            "capacity": capacity,
-            "costPerShot": cost,
-            "regenPerSecond": regen,
-            "regenDelayMs": regen_delay_ms,
-        })
+    fn seed_carrier_resource(
+        loadout: &Loadout,
+        name: &str,
+        max: u32,
+        initial: u32,
+        per_second: Option<f32>,
+        delay_ms: f32,
+    ) {
+        use postretro_entities::components::ammo_reserve::AmmoReserve;
+        use postretro_foundation::NumberOrIr;
+        use postretro_foundation::resources::{
+            ResourceDeclaration, ResourceRefillDeclaration, ResourceVocabulary,
+        };
+        let vocab = ResourceVocabulary {
+            resources: vec![ResourceDeclaration {
+                name: name.to_string(),
+                max: NumberOrIr::Literal(max as f32),
+                refill: per_second.filter(|rate| *rate > 0.0).map(|rate| {
+                    ResourceRefillDeclaration {
+                        per_second: NumberOrIr::Literal(rate),
+                        delay_ms: NumberOrIr::Literal(delay_ms),
+                    }
+                }),
+            }],
+        };
+        let mut reserve = AmmoReserve::from_vocabulary(&vocab);
+        reserve.settle(loadout.pawn);
+        reserve.set_exact(name, initial);
+        let mut reg = loadout.registry.borrow_mut();
+        reg.set_resource_vocabulary(std::sync::Arc::new(vocab));
+        reg.set_component(loadout.pawn, reserve).unwrap();
     }
 
     /// A local player pawn holding `weapons` in slots 0.., slot 0 active.
@@ -270,12 +300,14 @@ mod tests {
     }
 
     #[test]
-    fn heat_and_cell_holstered_instances_cool_and_regenerate_while_another_is_active() {
+    fn heat_holstered_instances_cool_and_carrier_refill_runs_while_another_is_active() {
+        use postretro_entities::components::ammo_reserve::AmmoReserve;
         let loadout = Loadout::new(vec![
             weapon("auto", serde_json::Value::Null),
             weapon("auto", heat(40.0, 40.0, 0.0)),
-            weapon("auto", cell(40.0, 4.0, 8.0, 0.0)),
+            direct_weapon("auto", "plasma", 4),
         ]);
+        seed_carrier_resource(&loadout, "plasma", 40, 0, Some(8.0), 0.0);
         loadout.edit(1, |weapon| {
             let heat = weapon.heat.as_mut().unwrap();
             heat.heat = 100.0;
@@ -283,7 +315,6 @@ mod tests {
             weapon.cooldown_remaining_ms = 60.0;
         });
         loadout.edit(2, |weapon| {
-            weapon.cell.as_mut().unwrap().charge = 0.0;
             weapon.cooldown_remaining_ms = 60.0;
         });
 
@@ -293,7 +324,15 @@ mod tests {
 
         assert_eq!(loadout.active_slot(), 0);
         assert_eq!(live_heat(&loadout, 1), (80.0, true));
-        assert!((loadout.weapon(2).cell.unwrap().charge - 4.0).abs() < f32::EPSILON);
+        assert_eq!(
+            loadout
+                .registry
+                .borrow()
+                .get_component::<AmmoReserve>(loadout.pawn)
+                .unwrap()
+                .available("plasma"),
+            4
+        );
         // Only the resource advances on a holstered instance; its cooldown stays frozen.
         assert!((loadout.weapon(1).cooldown_remaining_ms - 60.0).abs() < f32::EPSILON);
         assert!((loadout.weapon(2).cooldown_remaining_ms - 60.0).abs() < f32::EPSILON);
@@ -332,38 +371,65 @@ mod tests {
     }
 
     #[test]
-    fn cell_below_cost_dry_fires_and_resets_the_cooldown() {
-        let loadout = Loadout::new(vec![weapon("auto", cell(8.0, 4.0, 0.0, 0.0))]);
+    fn direct_ammo_below_cost_dry_fires_and_resets_the_cooldown() {
+        use postretro_entities::components::ammo_reserve::AmmoReserve;
+        let loadout = Loadout::new(vec![direct_weapon("auto", "plasma", 4)]);
+        seed_carrier_resource(&loadout, "plasma", 8, 8, None, 0.0);
         assert_eq!(addresses(&loadout.tick(true, None)), vec!["activate"]);
         assert_eq!(addresses(&loadout.tick(true, None)), vec!["activate"]);
-        assert!(loadout.weapon(0).cell.unwrap().charge.abs() < f32::EPSILON);
+        assert_eq!(
+            loadout
+                .registry
+                .borrow()
+                .get_component::<AmmoReserve>(loadout.pawn)
+                .unwrap()
+                .available("plasma"),
+            0
+        );
 
         assert_eq!(addresses(&loadout.tick(true, None)), vec!["dry_fire"]);
         let component = loadout.weapon(0);
         assert!(
             (component.cooldown_remaining_ms - component.primary.recovery_ms).abs() < f32::EPSILON
         );
-        assert!(component.cell.unwrap().charge.abs() < f32::EPSILON);
+        assert_eq!(
+            loadout
+                .registry
+                .borrow()
+                .get_component::<AmmoReserve>(loadout.pawn)
+                .unwrap()
+                .available("plasma"),
+            0
+        );
     }
 
     #[test]
-    fn cell_regen_waits_for_the_delay_then_refills_to_capacity() {
+    fn direct_ammo_refill_waits_for_the_delay_then_refills_to_max() {
+        use postretro_entities::components::ammo_reserve::AmmoReserve;
         // 40/s at 125 ms is 5 charge per tick; the delay is four ticks.
-        let loadout = Loadout::new(vec![weapon("semi", cell(40.0, 10.0, 40.0, 500.0))]);
+        let loadout = Loadout::new(vec![direct_weapon("semi", "plasma", 10)]);
+        seed_carrier_resource(&loadout, "plasma", 40, 40, Some(40.0), 500.0);
         let _ = loadout.tick(true, None);
-        let charge = |loadout: &Loadout| loadout.weapon(0).cell.unwrap().charge;
-        assert!((charge(&loadout) - 30.0).abs() < f32::EPSILON);
+        let charge = |loadout: &Loadout| {
+            loadout
+                .registry
+                .borrow()
+                .get_component::<AmmoReserve>(loadout.pawn)
+                .unwrap()
+                .available("plasma")
+        };
+        assert_eq!(charge(&loadout), 30);
 
         for _ in 0..3 {
             let _ = loadout.tick(false, None);
-            assert!((charge(&loadout) - 30.0).abs() < f32::EPSILON);
+            assert_eq!(charge(&loadout), 30);
         }
         let _ = loadout.tick(false, None);
-        assert!((charge(&loadout) - 35.0).abs() < f32::EPSILON);
+        assert_eq!(charge(&loadout), 35);
         for _ in 0..3 {
             let _ = loadout.tick(false, None);
         }
-        assert!((charge(&loadout) - 40.0).abs() < f32::EPSILON);
+        assert_eq!(charge(&loadout), 40);
     }
 
     #[test]
@@ -405,14 +471,23 @@ mod tests {
     }
 
     #[test]
-    fn heat_and_cell_never_advance_on_the_connected_client_wieldable_pass() {
+    fn heat_and_carrier_refill_never_advance_on_the_connected_client_wieldable_pass() {
+        use postretro_entities::components::ammo_reserve::AmmoReserve;
         let loadout = Loadout::new(vec![
             weapon("auto", heat(40.0, 40.0, 0.0)),
-            weapon("auto", cell(40.0, 4.0, 8.0, 0.0)),
+            direct_weapon("auto", "plasma", 4),
         ]);
+        seed_carrier_resource(&loadout, "plasma", 40, 10, Some(8.0), 0.0);
         loadout.edit(0, |weapon| weapon.heat.as_mut().unwrap().heat = 50.0);
-        loadout.edit(1, |weapon| weapon.cell.as_mut().unwrap().charge = 10.0);
-        let before = (loadout.weapon(0).heat, loadout.weapon(1).cell);
+        let before = (
+            loadout.weapon(0).heat,
+            loadout
+                .registry
+                .borrow()
+                .get_component::<AmmoReserve>(loadout.pawn)
+                .unwrap()
+                .available("plasma"),
+        );
 
         for select_slot in [None, Some(1), None] {
             let _ = simulate_client_wieldable_tick(
@@ -433,6 +508,17 @@ mod tests {
             );
         }
 
-        assert_eq!((loadout.weapon(0).heat, loadout.weapon(1).cell), before);
+        assert_eq!(
+            (
+                loadout.weapon(0).heat,
+                loadout
+                    .registry
+                    .borrow()
+                    .get_component::<AmmoReserve>(loadout.pawn)
+                    .unwrap()
+                    .available("plasma"),
+            ),
+            before
+        );
     }
 }

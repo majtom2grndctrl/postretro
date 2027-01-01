@@ -684,7 +684,7 @@ impl Fixture {
             .set_component(self.host_actors.pawn, reserve)
             .unwrap();
         assert_eq!(
-            postretro_entities::components::grant::grant_ammo(
+            postretro_entities::components::grant::grant_resource(
                 &mut registry,
                 self.host_actors.pawn,
                 &ammo_type,

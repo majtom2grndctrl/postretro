@@ -20,18 +20,37 @@ fn action(trigger: &str, recovery: f32, count: usize) -> Value {
     }
     json!({"trigger":trigger,"recoveryMs":recovery,"steps":steps})
 }
-fn weapon(primary: Value, secondary: Option<Value>, resource: Value) -> WeaponComponent {
-    let descriptor:WeaponDescriptor=serde_json::from_value(json!({"damage":10.0,"range":100.0,"resolution":"hitscan","primary":primary,"secondary":secondary,"resource":resource})).unwrap();
+fn weapon(
+    primary: Value,
+    secondary: Option<Value>,
+    resource: Option<(&str, Value)>,
+) -> WeaponComponent {
+    let mut raw = json!({"damage":10.0,"range":100.0,"resolution":"hitscan","primary":primary,"secondary":secondary});
+    if let Some((key, value)) = resource {
+        raw[key] = value;
+    }
+    let descriptor: WeaponDescriptor = serde_json::from_value(raw).unwrap();
     WeaponComponent::from_descriptor_with_canonical(
         &descriptor.validate().unwrap(),
         Some("execution-test"),
     )
 }
-fn ammo(capacity: u32) -> Value {
-    json!({"kind":"ammo","type":"bullets","magazine":capacity,"reserve":0,"costPerShot":1,"reloadMs":100})
+fn ammo(capacity: u32) -> Option<(&'static str, Value)> {
+    Some((
+        "ammo",
+        json!({"resource":{"kind":"resource","name":"bullets"},"magazine":capacity,"reserve":0,"costPerShot":1,"reloadMs":100}),
+    ))
 }
-fn cell() -> Value {
-    json!({"kind":"cell","capacity":20.0,"costPerShot":5.0,"regenPerSecond":10.0,"regenDelayMs":100.0})
+fn direct_ammo() -> Option<(&'static str, Value)> {
+    Some((
+        "ammo",
+        json!({"resource":{"kind":"resource","name":"plasma"},"costPerShot":5}),
+    ))
+}
+fn plasma_reserve(count: u32) -> postretro_entities::AmmoReserve {
+    let mut reserve = postretro_entities::AmmoReserve::new();
+    reserve.set_exact("plasma", count);
+    reserve
 }
 fn input(tick: u32, lane: ActivationLane) -> ActivationCommand {
     ActivationCommand {
@@ -64,7 +83,7 @@ fn next(tick: u32) -> ActivationCommand {
 }
 #[test]
 fn activation_controller_consumes_blocked_press_and_hold_names_restart() {
-    let mut press = weapon(action("press", 100.0, 1), None, Value::Null);
+    let mut press = weapon(action("press", 100.0, 1), None, None);
     press.cooldown_remaining_ms = 50.0;
     let mut command = next(0);
     command.controller_starts = true;
@@ -97,7 +116,7 @@ fn activation_controller_consumes_blocked_press_and_hold_names_restart() {
             .shot
             .is_some()
     );
-    let mut hold = weapon(action("hold", 100.0, 1), None, Value::Null);
+    let mut hold = weapon(action("hold", 100.0, 1), None, None);
     command.tick = 0;
     command.primary = FireButtonState {
         pressed: true,
@@ -194,14 +213,22 @@ fn activation_charge_explicit_release_early_cancel_and_independent_scalars() {
         let mut secondary = action("press", 400.0, 1);
         secondary["charge"] = json!({"minMs":200.0,"fullMs":1000.0});
         secondary["steps"][0]["scale"] = json!({"damage":multiplier});
-        let mut host = weapon(action("hold", 110.0, 1), Some(secondary), cell());
+        let mut host = weapon(action("hold", 110.0, 1), Some(secondary), direct_ammo());
+        let mut host_reserve = plasma_reserve(20);
         let mut predicted = host.clone();
         let command = input(0, ActivationLane::Secondary);
         let token = command.input.initiation.unwrap();
         assert!(
-            advance_weapon_activation(&mut host, command, 0.0, false, true)
-                .shot
-                .is_none()
+            advance_weapon_activation_with_reserve(
+                &mut host,
+                Some(&mut host_reserve),
+                command,
+                0.0,
+                false,
+                true
+            )
+            .shot
+            .is_none()
         );
         assert!(
             advance_predicted_weapon_tick(&mut predicted, command, false, 0.0, true)
@@ -210,9 +237,16 @@ fn activation_charge_explicit_release_early_cancel_and_independent_scalars() {
         );
         for tick in 1..60 {
             assert!(
-                advance_weapon_activation(&mut host, next(tick), 16.0, false, true)
-                    .shot
-                    .is_none()
+                advance_weapon_activation_with_reserve(
+                    &mut host,
+                    Some(&mut host_reserve),
+                    next(tick),
+                    16.0,
+                    false,
+                    true
+                )
+                .shot
+                .is_none()
             );
             advance_predicted_weapon_tick(&mut predicted, next(tick), false, 16.0, true);
         }
@@ -221,9 +255,16 @@ fn activation_charge_explicit_release_early_cancel_and_independent_scalars() {
             token,
             release_tick: 60,
         });
-        let hs = advance_weapon_activation(&mut host, release, 16.0, false, true)
-            .shot
-            .unwrap();
+        let hs = advance_weapon_activation_with_reserve(
+            &mut host,
+            Some(&mut host_reserve),
+            release,
+            16.0,
+            false,
+            true,
+        )
+        .shot
+        .unwrap();
         let ps = advance_predicted_weapon_tick(&mut predicted, release, false, 16.0, true)
             .shot
             .unwrap();
@@ -231,10 +272,9 @@ fn activation_charge_explicit_release_early_cancel_and_independent_scalars() {
         assert_eq!(hs.values.damage, 10.0 * multiplier);
         assert_eq!(
             hs.values.resource_cost,
-            postretro_foundation::ShotResourceCost::Cell(5.0)
+            postretro_foundation::ShotResourceCost::Ammo(5)
         );
-        assert_eq!(host.cell.unwrap().charge, 15.0);
-        assert_eq!(predicted.cell.unwrap().charge, 20.0);
+        assert_eq!(host_reserve.available("plasma"), 15);
     }
     let mut primary = action("press", 400.0, 1);
     primary["charge"] = json!({"minMs":200.0,"fullMs":1000.0});
@@ -253,11 +293,14 @@ fn activation_charge_explicit_release_early_cancel_and_independent_scalars() {
     assert_eq!(weapon.cooldown_remaining_ms, 0.0);
 }
 #[test]
-fn activation_heat_crossing_fires_then_cancels_and_cell_cost_keeps_fraction() {
+fn activation_heat_crossing_fires_then_cancels_and_scaled_ammo_cost_rounds_up() {
     let mut heated = weapon(
         action("press", 80.0, 3),
         None,
-        json!({"kind":"heat","heatPerShot":60.0,"overheatAt":100.0,"coolPerSecond":20.0,"coolDelayMs":100.0}),
+        Some((
+            "heat",
+            json!({"perShot":60.0,"overheatAt":100.0,"coolPerSecond":20.0,"coolDelayMs":100.0}),
+        )),
     );
     advance_weapon_activation(
         &mut heated,
@@ -278,15 +321,18 @@ fn activation_heat_crossing_fires_then_cancels_and_cell_cost_keeps_fraction() {
     );
     let mut primary = action("press", 80.0, 1);
     primary["steps"][0]["scale"] = json!({"resourceCost":0.25});
-    let mut fractional = weapon(primary, None, cell());
-    advance_weapon_activation(
-        &mut fractional,
+    let mut scaled = weapon(primary, None, direct_ammo());
+    let mut reserve = plasma_reserve(20);
+    advance_weapon_activation_with_reserve(
+        &mut scaled,
+        Some(&mut reserve),
         input(0, ActivationLane::Primary),
         0.0,
         false,
         true,
     );
-    assert_eq!(fractional.cell.unwrap().charge, 18.75);
+    // ceil(5 * 0.25) = 2 spent from carrier pool.
+    assert_eq!(reserve.available("plasma"), 18);
 }
 #[test]
 fn activation_prediction_attempts_continue_without_spending_stale_resources() {
@@ -306,7 +352,7 @@ fn activation_prediction_attempts_continue_without_spending_stale_resources() {
 }
 #[test]
 fn activation_fresh_impossible_reload_cancels_held_reload_does_not_repeat() {
-    let mut weapon = weapon(action("press", 300.0, 3), None, Value::Null);
+    let mut weapon = weapon(action("press", 300.0, 3), None, None);
     advance_predicted_weapon_tick(
         &mut weapon,
         input(0, ActivationLane::Primary),
@@ -330,7 +376,7 @@ fn activation_fresh_impossible_reload_cancels_held_reload_does_not_repeat() {
 }
 #[test]
 fn activation_immutable_shot_keeps_action_and_scaled_tuning_after_replace() {
-    let mut weapon = weapon(action("press", 100.0, 1), None, Value::Null);
+    let mut weapon = weapon(action("press", 100.0, 1), None, None);
     let result = advance_weapon_activation(
         &mut weapon,
         input(0, ActivationLane::Primary),
@@ -530,7 +576,7 @@ fn activation_projectile_damage_parity_keeps_cost_and_size_independent_and_freez
     for multiplier in [3.0, 6.0] {
         let mut primary = action("press", 300.0, 1);
         primary["steps"][0]["scale"] = json!({"damage":multiplier});
-        let descriptor:WeaponDescriptor=serde_json::from_value(json!({"damage":10,"range":100,"resolution":"projectile","primary":primary,"projectile":{"speed":20,"radius":0.1,"lifetimeMs":1000,"visual":{"body":{"kind":"sprite","sprite":"sprites/test.png","size":0.4}}},"resource":ammo(10)})).unwrap();
+        let descriptor:WeaponDescriptor=serde_json::from_value(json!({"damage":10,"range":100,"resolution":"projectile","primary":primary,"projectile":{"speed":20,"radius":0.1,"lifetimeMs":1000,"visual":{"body":{"kind":"sprite","sprite":"sprites/test.png","size":0.4}}},"ammo":{"resource":{"kind":"resource","name":"bullets"},"magazine":10,"reserve":0,"costPerShot":1,"reloadMs":100}})).unwrap();
         let mut host = WeaponComponent::from_descriptor_with_canonical(
             &descriptor.validate().unwrap(),
             Some("projectile-parity"),

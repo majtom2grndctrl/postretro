@@ -6,7 +6,6 @@ pub enum ShotResourceCost {
     None,
     Ammo(u32),
     Heat(f32),
-    Cell(f32),
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShotScaleInputs {
@@ -57,9 +56,6 @@ impl ResolvedShotScales {
             }
             ShotResourceCost::Heat(value) => {
                 ShotResourceCost::Heat(product(value, self.resource_cost, "resourceCost", false)?)
-            }
-            ShotResourceCost::Cell(value) => {
-                ShotResourceCost::Cell(product(value, self.resource_cost, "resourceCost", false)?)
             }
         };
         Ok(ScaledShotValues {

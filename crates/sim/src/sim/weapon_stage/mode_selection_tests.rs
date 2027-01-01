@@ -631,13 +631,13 @@ fn selection_applies_in_every_weapon_state() {
     cases.push(("idle", Rig::one(selector_rifle())));
     let depleted = Rig::one(weapon(json!({
         "modes": [{"name":"a"}, {"name":"b"}, {"name":"c"}],
-        "resource": {"kind":"ammo","type":"bullets","magazine":1,"costPerShot":1,"reserve":0,"reloadMs":500},
+        "ammo": {"resource":{"kind":"resource","name":"bullets"},"magazine":1,"costPerShot":1,"reserve":0,"reloadMs":500},
     })));
     depleted.edit(0, |weapon| weapon.magazine = 0);
     cases.push(("depleted", depleted));
     let overheated = Rig::one(weapon(json!({
         "modes": [{"name":"a"}, {"name":"b"}, {"name":"c"}],
-        "resource": {"kind":"heat","heatPerShot":60.0,"overheatAt":100.0,"coolPerSecond":1.0,"coolDelayMs":100.0},
+        "heat": {"perShot":60.0,"overheatAt":100.0,"coolPerSecond":1.0,"coolDelayMs":100.0},
     })));
     overheated.edit(0, |weapon| {
         if let Some(heat) = weapon.heat.as_mut() {

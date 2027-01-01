@@ -5,37 +5,6 @@ use super::{
 use crate::sim::ReloadOutcome;
 
 #[test]
-fn actual_cell_regeneration_reaches_capacity_and_every_frame_stays_clamped() {
-    let mut harness = TimedSlotHarness::scenario(144, Scenario::Cell, true);
-    harness.run_until_us(22_000_000);
-    let counts = assertions::assert_quantitative_frames(&harness);
-    assert!(
-        counts.between > 100 && counts.bound > 100,
-        "full-capacity ramp was not exercised: {counts:?}"
-    );
-    let full = harness
-        .intakes
-        .iter()
-        .find(|s| s.raw[3] == Some(100.0))
-        .expect("actual host regeneration must reach its authored capacity");
-    assert_eq!(full.ramps[3].bound, Some(100.0));
-    assert_eq!(
-        full.ramps[3].target,
-        Some(100.0),
-        "capacity sample must clamp immediately at intake"
-    );
-    for frame in &harness.frames {
-        if let Some(value) = frame.targets[3] {
-            assert!(
-                (0.0..=100.0).contains(&value),
-                "cell exceeded capacity: {frame:?}"
-            );
-        }
-    }
-    assert_eq!(harness.frames.last().unwrap().targets[3], Some(100.0));
-}
-
-#[test]
 fn real_completed_and_fall_snapshots_in_one_frame_are_both_sampled_in_order() {
     let mut harness = TimedSlotHarness::scenario(4, Scenario::Reload, false);
     harness.fixed_snapshot_delay();
@@ -541,12 +510,7 @@ fn actual_overheat_cools_to_zero_in_step_with_the_raw_latch() {
 
 #[test]
 fn outage_caps_each_real_timer_then_recovers_at_the_new_sample_projection() {
-    for scenario in [
-        Scenario::Reload,
-        Scenario::Cooldown,
-        Scenario::Heat,
-        Scenario::Cell,
-    ] {
+    for scenario in [Scenario::Reload, Scenario::Cooldown, Scenario::Heat] {
         let mut harness = TimedSlotHarness::scenario(144, scenario, true);
         harness.snapshot_outage = Some((2_000_000, 3_000_000));
         harness.run_until_us(4_000_000);
@@ -570,7 +534,7 @@ fn outage_caps_each_real_timer_then_recovers_at_the_new_sample_projection() {
         for frame in capped {
             let ramp = frame.ramps[index];
             let projected = ramp.newest_value.unwrap() + ramp.slope.unwrap() * 16.0;
-            let expected = if index == 0 || index == 3 {
+            let expected = if index == 0 {
                 projected.min(ramp.bound.unwrap())
             } else {
                 projected.max(0.0)
@@ -722,25 +686,25 @@ fn quantitative_oracle_rejects_projection_delayed_past_first_qualifying_sample()
     );
 }
 
-// Regression: target == capacity used to bypass every movement budget, allowing
-// a projected cell value near 50 to jump to 100 without a host bound sample.
+// Regression: target == bound used to bypass every movement budget, allowing
+// a projected reload value near 0.5 to jump to 1.0 without a host bound sample.
 #[test]
 fn quantitative_oracle_rejects_a_projection_jump_to_capacity_without_a_bound_sample() {
-    let mut harness = TimedSlotHarness::scenario(144, Scenario::Cell, false);
-    harness.run_until_us(10_200_000);
+    let mut harness = TimedSlotHarness::scenario(144, Scenario::Reload, false);
+    harness.run_until_us(3_300_000);
     let frame = harness
         .frames
         .iter_mut()
         .find(|frame| {
-            frame.now_us >= 10_000_000
+            frame.now_us >= 2_800_000
                 && frame.applied_ticks.is_empty()
-                && frame.raw[3].is_some_and(|value| (49.0..51.0).contains(&value))
-                && frame.ramps[3].slope.is_some()
+                && frame.raw[0].is_some_and(|value| (0.4..0.6).contains(&value))
+                && frame.ramps[0].slope.is_some()
         })
         .expect("mutant needs a live half-capacity projection between samples");
-    assert_eq!(frame.bounds[3], Some(100.0));
-    frame.targets[3] = Some(100.0);
-    frame.ramps[3].target = Some(100.0);
+    assert_eq!(frame.bounds[0], Some(1.0));
+    frame.targets[0] = Some(1.0);
+    frame.ramps[0].target = Some(1.0);
     let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         assertions::assert_quantitative_frames(&harness);
     }))

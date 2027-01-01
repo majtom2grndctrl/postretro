@@ -51,12 +51,7 @@ fn conditioned_reload_target_advances_between_samples() {
 
 #[test]
 fn conditioned_all_timed_ramps_obey_frame_bounds_using_host_sample_slopes() {
-    for scenario in [
-        Scenario::Reload,
-        Scenario::Cooldown,
-        Scenario::Heat,
-        Scenario::Cell,
-    ] {
+    for scenario in [Scenario::Reload, Scenario::Cooldown, Scenario::Heat] {
         let mut harness = TimedSlotHarness::scenario(144, scenario, true);
         harness.run_until_us(4_000_000);
         let counts = assertions::assert_quantitative_frames(&harness);
@@ -86,12 +81,7 @@ fn conditioned_all_timed_ramps_obey_frame_bounds_using_host_sample_slopes() {
 
 #[test]
 fn real_clock_reseed_and_folds_slew_without_a_meter_retreat() {
-    for scenario in [
-        Scenario::Reload,
-        Scenario::Cooldown,
-        Scenario::Heat,
-        Scenario::Cell,
-    ] {
+    for scenario in [Scenario::Reload, Scenario::Cooldown, Scenario::Heat] {
         let mut harness = TimedSlotHarness::scenario(144, scenario, true);
         // Keep the first genuine echo in flight until the reload/cooldown has
         // begun. Later real round trips use the ordinary profile and reseed.

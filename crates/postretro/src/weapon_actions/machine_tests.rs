@@ -27,7 +27,7 @@ const RELOAD_MARKS: [&str; 4] = ["reload.start", "reload.early", "reload.late", 
 /// One rifle that reloads in `ms`, `missing` rounds short.
 fn rifle(actions: &[Action], style: ReloadStyle, ms: u32, missing: u32) -> MachineRig {
     let rig = MachineRig::new(vec![weapon("rifle", actions, |weapon| {
-        weapon.resource = reloading(style, ms);
+        weapon.ammo = reloading(style, ms);
     })]);
     rig.edit_weapon(0, |weapon| weapon.magazine -= missing);
     rig
@@ -136,7 +136,7 @@ fn a_reload_that_completes_on_a_switch_press_pays_its_events_first() {
         for last_frame in [None, Some(4)] {
             let mut rig = MachineRig::new(vec![
                 weapon("rifle", &[Action::Reload, Action::PutAway], |weapon| {
-                    weapon.resource = reloading(ReloadStyle::Magazine, ms);
+                    weapon.ammo = reloading(ReloadStyle::Magazine, ms);
                     weapon.lower_ms = 200;
                 }),
                 weapon("pistol", &[], |_| {}),
@@ -222,7 +222,7 @@ fn a_shell_starts_where_the_last_ran_over_to() {
 fn a_switch_press_cuts_the_reload_without_a_step() {
     let actions = [Action::Reload, Action::PutAway, Action::Draw];
     let slow = |weapon: &mut WeaponDescriptor| {
-        weapon.resource = reloading(ReloadStyle::Magazine, 500);
+        weapon.ammo = reloading(ReloadStyle::Magazine, 500);
         weapon.lower_ms = 300;
     };
     let mut rig = MachineRig::new(vec![
@@ -538,7 +538,7 @@ fn charge_wait_dry_silent_and_quick_melee_shots_play_no_fire() {
 fn busy_pair(actions: &[Action]) -> MachineRig {
     let gun = |name| {
         weapon(name, actions, |weapon| {
-            weapon.resource = reloading(ReloadStyle::Magazine, 300);
+            weapon.ammo = reloading(ReloadStyle::Magazine, 300);
             (weapon.lower_ms, weapon.raise_ms) = (200, 200);
         })
     };

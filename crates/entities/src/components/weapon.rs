@@ -6,13 +6,11 @@ use serde::{Deserialize, Serialize};
 #[cfg(debug_assertions)]
 use std::sync::Once;
 
-use crate::components::weapon_resource::{
-    EffectiveCellStats, EffectiveHeatStats, WeaponCell, WeaponHeat, fresh_heat_cell,
-};
+use crate::components::weapon_resource::{EffectiveHeatStats, WeaponHeat, fresh_heat};
 use crate::components::wieldable_state::WieldableState;
 use crate::data_descriptors::{
     KnockbackDescriptor, ProjectileDescriptor, ReloadStyle, ResolutionMode, SplashDescriptor,
-    WeaponDescriptor, WeaponResource,
+    WeaponDescriptor,
 };
 pub use attack_modes::EffectiveMode;
 #[cfg(test)]
@@ -42,7 +40,8 @@ static WARNED_UNKNOWN_CREDIT_SOURCE: Once = Once::new();
 #[derive(Debug, Clone, PartialEq)]
 pub struct EffectiveAmmoStats<'a> {
     pub ammo_type: &'a str,
-    pub capacity: u32,
+    /// `Some(capacity)` for magazine-fed weapons; `None` for direct carrier-count weapons.
+    pub capacity: Option<u32>,
     pub cost_per_shot: u32,
     pub reload_ms: u32,
     pub reload_style: ReloadStyle,
@@ -76,13 +75,12 @@ pub struct EffectiveStats<'a> {
     pub damage_type: Option<&'a str>,
     pub ammo: Option<EffectiveAmmoStats<'a>>,
     pub heat: Option<EffectiveHeatStats>,
-    pub cell: Option<EffectiveCellStats>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WeaponAmmoTuning {
     pub ammo_type: String,
-    pub capacity: u32,
+    pub capacity: Option<u32>,
     pub cost_per_shot: u32,
     pub reload_ms: u32,
     #[serde(default = "default_reload_style")]
@@ -222,12 +220,9 @@ pub struct WeaponComponent {
     pub ammo: Option<WeaponAmmoTuning>,
     #[serde(default)]
     pub magazine: u32,
-    /// Heat tuning and live state; exclusive with `ammo` and `cell`.
+    /// Heat tuning and live state; exclusive with `ammo`.
     #[serde(default)]
     pub heat: Option<WeaponHeat>,
-    /// Cell tuning and live charge; exclusive with `ammo` and `heat`.
-    #[serde(default)]
-    pub cell: Option<WeaponCell>,
     #[serde(default)]
     pub state: WieldableState,
     #[serde(default)]
@@ -361,8 +356,8 @@ impl WeaponComponent {
         canonical_name: Option<&str>,
     ) -> Self {
         let ammo = ammo_tuning(desc);
-        let magazine = ammo.as_ref().map_or(0, |ammo| ammo.capacity);
-        let (heat, cell) = fresh_heat_cell(desc);
+        let magazine = ammo.as_ref().and_then(|ammo| ammo.capacity).unwrap_or(0);
+        let heat = fresh_heat(desc);
         let attack_modes = postretro_foundation::InstalledAttackMode::table(desc);
         Self {
             mode_switch_hold_until: None,
@@ -418,7 +413,6 @@ impl WeaponComponent {
             ammo,
             magazine,
             heat,
-            cell,
             state: WieldableState::Idle,
             state_remaining_ms: 0,
             state_total_ms: 0,
@@ -487,7 +481,6 @@ impl WeaponComponent {
                 reload_style: ammo.reload_style,
             }),
             heat: self.heat.as_ref().map(WeaponHeat::effective),
-            cell: self.cell.as_ref().map(WeaponCell::effective),
         }
     }
 
@@ -571,16 +564,15 @@ impl WeaponComponent {
 }
 
 pub(super) fn ammo_tuning(desc: &WeaponDescriptor) -> Option<WeaponAmmoTuning> {
-    match desc.resource.as_ref()? {
-        WeaponResource::Ammo(ammo) => Some(WeaponAmmoTuning {
-            ammo_type: ammo.ammo_type.clone(),
-            capacity: ammo.magazine,
-            cost_per_shot: ammo.cost_per_shot,
-            reload_ms: ammo.reload_ms,
-            reload_style: ammo.reload_style,
-        }),
-        WeaponResource::Heat(_) | WeaponResource::Cell(_) => None,
-    }
+    let ammo = desc.ammo.as_ref()?;
+    let ammo_type = ammo.resolved_resource_name()?;
+    Some(WeaponAmmoTuning {
+        ammo_type,
+        capacity: ammo.magazine,
+        cost_per_shot: ammo.cost_per_shot,
+        reload_ms: ammo.resolved_reload_ms(),
+        reload_style: ammo.resolved_reload_style(),
+    })
 }
 
 fn weapon_damage_type(desc: &WeaponDescriptor) -> Option<std::sync::Arc<str>> {
@@ -658,7 +650,8 @@ mod tests {
             glow: None,
             impact: None,
             muzzle_offset: None,
-            resource: None,
+            ammo: None,
+            heat: None,
             lower_ms: 0,
             raise_ms: 0,
             block_during_reload: None,
@@ -676,27 +669,27 @@ mod tests {
         reload_ms: u32,
     ) -> WeaponDescriptor {
         let mut descriptor = descriptor(10.0, 20.0, 100.0);
-        descriptor.resource = Some(WeaponResource::Ammo(AmmoResource {
-            ammo_type: ammo_type.to_string(),
-            magazine: capacity,
+        descriptor.ammo = Some(AmmoResource {
+            resource: AmmoResource::resource_handle(ammo_type),
+            magazine: Some(capacity),
             cost_per_shot,
             reserve: 48,
-            reload_ms,
-            reload_style: ReloadStyle::Magazine,
-        }));
+            reload_ms: Some(reload_ms),
+            reload_style: Some(ReloadStyle::Magazine),
+        });
         descriptor
     }
 
     #[test]
     fn from_descriptor_seeds_ammo_tuning_full_magazine_and_idle_reload() {
         let component =
-            WeaponComponent::from_descriptor(&ammo_descriptor("bullets.light", 12, 2, 850));
+            WeaponComponent::from_descriptor(&ammo_descriptor("bullets_light", 12, 2, 850));
 
         assert_eq!(
             component.ammo,
             Some(WeaponAmmoTuning {
-                ammo_type: "bullets.light".to_string(),
-                capacity: 12,
+                ammo_type: "bullets_light".to_string(),
+                capacity: Some(12),
                 cost_per_shot: 2,
                 reload_ms: 850,
                 reload_style: ReloadStyle::Magazine,
@@ -932,18 +925,16 @@ mod tests {
 
     #[test]
     fn effective_projects_authored_ammo_stats() {
-        let mut descriptor = ammo_descriptor("shells.heavy", 8, 1, 1200);
-        let Some(WeaponResource::Ammo(ammo)) = descriptor.resource.as_mut() else {
-            panic!("expected ammo resource");
-        };
-        ammo.reload_style = ReloadStyle::PerShell;
+        let mut descriptor = ammo_descriptor("shells_heavy", 8, 1, 1200);
+        let ammo = descriptor.ammo.as_mut().expect("expected ammo resource");
+        ammo.reload_style = Some(ReloadStyle::PerShell);
         let component = WeaponComponent::from_descriptor(&descriptor);
 
         assert_eq!(
             component.effective().ammo,
             Some(EffectiveAmmoStats {
-                ammo_type: "shells.heavy",
-                capacity: 8,
+                ammo_type: "shells_heavy",
+                capacity: Some(8),
                 cost_per_shot: 1,
                 reload_ms: 1200,
                 reload_style: ReloadStyle::PerShell,
@@ -973,7 +964,7 @@ mod tests {
             component.ammo,
             Some(WeaponAmmoTuning {
                 ammo_type: "cells".to_string(),
-                capacity: 30,
+                capacity: Some(30),
                 cost_per_shot: 3,
                 reload_ms: 1400,
                 reload_style: ReloadStyle::Magazine,
@@ -1011,7 +1002,7 @@ mod tests {
 
         let per_shell = WeaponAmmoTuning {
             ammo_type: "shells.heavy".to_string(),
-            capacity: 8,
+            capacity: Some(8),
             cost_per_shot: 1,
             reload_ms: 1200,
             reload_style: ReloadStyle::PerShell,

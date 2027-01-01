@@ -88,6 +88,9 @@ pub(super) fn run(
         postretro_sim::sim::defense_layers::recharge_defense_layers(
             &mut script_ctx.registry.borrow_mut(),
         );
+        postretro_sim::sim::resource_parameters::evaluate_resource_parameters(
+            &mut script_ctx.registry.borrow_mut(),
+        );
     }
     // Before any lane of this tick can begin a switch or a reload.
     {

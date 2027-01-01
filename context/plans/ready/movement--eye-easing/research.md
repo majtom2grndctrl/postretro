@@ -152,6 +152,22 @@ On ramp decks of 30° and 50° that drift sideways while they rise or sink, the 
 
 One run straight across a sinking 30° ramp deck threw the body 0.18 m downhill and 0.10 m down in a single tick. The shipped movement code does it too. It did not show at a walk, on a still deck, or on one drifting only sideways. The cause is not known. The ease added nothing to it.
 
+### The rows that must pass
+
+The third measure and the default ease, on the movement code at 56e804290 with `step_up` as shipped. Each crossing ran from 24 starts spread over one running stride, and every one met every bound. The eases were computed beside the movement tick, not in it. Worst figures:
+
+| Row | Bound | Worst |
+|---|---|---|
+| one 0.41 m step, at crouch, walk and run | eye 0.137 m in a tick | 0.078 m |
+| the same, 0.3 s after the body finishes | 0.01 m from rest | 0.0006 m |
+| flights of 6 and 16 rises | eye under half the body's move | 0.30 of it |
+| 3 m ramp at 30°, crossed straight, at 30°, 60° and 80° to that, and level across | ease 0.034 m, excess 0.011 m | 0.028 m, 0.006 m |
+| the same at 50° | ease 0.122 m, excess 0.041 m | 0.102 m, 0.023 m |
+| risers at 80° and 60°, 0.49 m curb with a 60° bevel | full height, eye under half the body's move | full height, 0.44 of it |
+| 0.4 m ramp at 20°, 0.4 m curb with a 45° bevel | full height | full height |
+
+The 0.44 is a walk down 60° risers. Controls missed every time, as they should: no ease on the flight, and every slope read as a ramp on the 60° risers and the 45° bevel.
+
 ### Cost
 
 Reading both faces and testing their height, against the whole movement tick, on a Windows i5-9400F. Dev build, small test maps, three quiet passes that agreed:

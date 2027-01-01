@@ -26,7 +26,7 @@ Placement: the mechanism is engine substrate, in the movement tick. The feel is 
 - **Only steps feed the step ease.** A step is grounded height gained or lost that the walkable faces under the pawn's centre do not explain, over every tick the rounded capsule takes to cross the edge. A sloped face no taller than a step counts as a step (owner, 2026-12-31): slope-following already treats it as a curb. Jumps, landings, falls, mover carry, vaults and posture changes add nothing.
 - **Small errors are accepted** (owner, 2026-12-30). At a ramp's foot and crest and a ledge's lip, the ease also takes what the capsule's round bottom rolls: 0.03 m on a 30° ramp and 0.12 m on a 50° one, for the dev player. Where a step joins two slopes of different grades, part of it may pass as slope and go uneased, up to one tick's travel times the difference of the grades.
 - **Easing adds no jolt of its own, bar a short catch-up on a ramp** (owner, 2026-12-31). Over a gutter narrower than the body, the view moves no more sharply than the body does. On a ramp taller than a step, the eye rises with the body and also closes what it still trails: the rounding from the foot, or a step or short face that led onto the ramp. Its largest move in one tick stays under twice the body's largest over the same crossing, that step or short face included.
-- **If stairs, curbs or plain ramps, met from level ground, miss their rows in the build, posture easing ships alone** (owner, 2026-12-31), without `cameraStepEase` or its wire fields. The step part returns to draft with the figures. A miss on any other ground goes to the owner with its figures, and the build carries on.
+- **Stairs, curbs and plain ramps must pass** (owner, 2026-12-31): the rows marked *must pass*. A miss in any other step row goes to the owner with its figures, and the build carries on.
 - **Each player class authors its step ease** (owner, 2026-12-24): how fast the view catches up, and how softly each step starts. Omitted, the engine default applies, so stairs are smooth in every mod. Neither value overshoots, and `softness` leaves how far the view trails to the rate alone.
 
 **Both**
@@ -75,8 +75,8 @@ Each `cameraStepEase` field is optional. `rate` and `cameraEaseRate` are finite 
 ### Automated
 
 #### Steps are smooth, at the default values
-- [ ] One 0.41 m step, up and down, at crouch, walk and run speed: the eye never moves more than a third of the step in one tick, and is within a centimetre of posture height 0.3 s after the body finishes the step. Without the ease, the same walk started where the step is sharpest moves it more than half the step in one tick.
-- [ ] A flight of 0.41 m rises on 0.81 m treads, both ways at walk and run: the eye's largest move in one tick is under half the same run's without the ease.
+- [ ] *Must pass.* One 0.41 m step, up and down, at crouch, walk and run speed: the eye never moves more than a third of the step in one tick, and is within a centimetre of posture height 0.3 s after the body finishes the step. Without the ease, the same walk started where the step is sharpest moves it more than half the step in one tick.
+- [ ] *Must pass.* A flight of 0.41 m rises on 0.81 m treads, both ways at walk and run: the eye's largest move in one tick is under half the same run's without the ease.
 - [ ] On a 45° flight and one of 0.2 m rises on 0.3 m treads, both ways at a run: the largest tick move and the greatest trail are measured and reported.
 
 #### Each class has its own feel
@@ -96,10 +96,7 @@ Each `cameraStepEase` field is optional. `rate` and `cameraEaseRate` are finite 
 - [ ] The body's size, position and hit shape on every tick of these runs match today's.
 
 #### Only steps count as steps
-
-Five rows decide whether step easing ships: the one step and the 0.81 m flight above, and here the 3 m ramp, the slanted risers with the 60° bevel, and the 0.4 m ramp with the 45° bevel. A miss in any other step row goes to the owner.
-
-- [ ] A 3 m ramp at 30° and at 50°, walked and run up, down and over its foot and crest, from starts that spread one tick's stride, straight on, at a slant and straight across: the step ease never exceeds what the capsule's round bottom explains at that angle, and the eye's largest move in one tick exceeds the same run's without the ease by no more than a third of that rounding.
+- [ ] *Must pass.* A 3 m ramp at 30° and at 50°, walked and run up, down and over its foot and crest, from starts that spread one tick's stride, straight on, at a slant and straight across: the step ease never exceeds what the capsule's round bottom explains at that angle, and the eye's largest move in one tick exceeds the same run's without the ease by no more than a third of that rounding.
 - [ ] A 30° ramp cut across by a wall at 45°, and a narrow walkway that crosses a 30° face at 45° and widens; a 0.45 m ramp, a 0.3 m landing and a 2 m ramp, at 30° and at 45°; and a 0.52 m ramp at 30°. Each both ways at walk and run, from starts that spread one tick's stride: the eye's largest move in one tick is under twice the same run's without the ease, and the eye settles at posture height after.
 - [ ] A 0.41 m step straight onto a 30° ramp taller than a step, both ways at walk and run, from starts that spread one tick's stride: the eye's largest move in one tick is under half the same run's without the ease, and the eye settles at posture height after.
 - [ ] A ledge too tall to step down, above level ground and above a slope that falls away, walked and run off from starts that spread one tick's stride: the step ease never exceeds what the round bottom rolls down over the lip, and until the body leaves the ground the eye's largest move in one tick is no more than the same run's without the ease.
@@ -107,8 +104,8 @@ Five rows decide whether step easing ships: the one step and the 0.81 m flight a
 - [ ] Stepping onto and off a lift deck, still and moving, eases the step and not the carry. A curb on a ramp, crossed uphill and downhill, eases the curb's height only.
 - [ ] A ramp deck, taller than a step, that a mover carries sideways and up: standing on it leaves the step ease at zero, and walking up and down it takes no more than the same walk on a still ramp.
 - [ ] A step between two different grades, both ways at walk and run, from starts that spread one tick's stride: the ease takes the step's height, give or take the accepted errors, and never the opposite way.
-- [ ] A flight of 0.41 m rises whose risers slant at 80°, too steep to stand on, one at 60°, which is not, and a 0.49 m curb with a 60° bevel, both ways at walk and run: the ease takes the full height, and the eye's largest move in one tick is under half the same run's without the ease.
-- [ ] A 0.4 m ramp at 20° and a 0.4 m curb with a 45° bevel, on level ground, both ways at walk and run: the ease takes the full height.
+- [ ] *Must pass.* A flight of 0.41 m rises whose risers slant at 80°, too steep to stand on, one at 60°, which is not, and a 0.49 m curb with a 60° bevel, both ways at walk and run: the ease takes the full height, and the eye's largest move in one tick is under half the same run's without the ease.
+- [ ] *Must pass.* A 0.4 m ramp at 20° and a 0.4 m curb with a 45° bevel, on level ground, both ways at walk and run: the ease takes the full height.
 - [ ] A 0.41 m curb with a 60° bevel on a 10° ramp, both ways at walk and run: the ease takes the curb's height to within 0.05 m, and the eye's largest move in one tick is under two thirds of the same run's without the ease.
 - [ ] A ramp built of three touching faces at 20°, 25° and 30°, each rising 0.3 m, both ways at walk and run: the step ease never exceeds what the capsule's round bottom explains at the steepest of them.
 - [ ] Flat ground crossed over a V-shaped gutter narrower than the body, at walk and run, from starts that spread one tick's stride: the eye's largest move in one tick is no more than the same run's without the ease.
@@ -167,7 +164,7 @@ Five rows decide whether step easing ships: the one step and the 0.81 m flight a
 - **Headroom** costs one upward sweep, only on ticks where the eye is above the capsule's top. The eye is not a body, so its sweep passes through blocking volumes (`MovingBody::Nobody`).
 - **Reload and seams.** Some carries skip a pawn of standing size: `carry_live_posture` returns early, and `LandmarkRelative` keeps a capsule only when it is not standing. A pawn still rising is already standing size, so both would drop its ease. `carry_through_swap` names every movement field, so it will not compile until the new ones are placed: kept through a seam, dropped at a player start. It runs after the arrival is applied, so the headroom check must follow it. Every seam arrival shares `LandmarkRelative`, which brings a crouched capsule's half-eased eye; only a swap may keep that eye.
 - **Strongest rival:** a drawn-only ease, with shots converging on what the crosshair hits. The host rebuilds a client's projectile from its own eye, yaw and pitch, so convergence needs its own wire data, and posture easing is already simulated.
-- **No first slice.** Scratch tests, since removed, ran the slope measure in the engine on the ground the rows name (`research.md`), so build at full scope.
+- **No first slice.** Scratch tests, since removed, ran the slope measure in the engine on the ground the rows name, and the rows marked *must pass* passed (`research.md`). Build at full scope.
 - `crates/physics/src/movement/mod.rs` is far past the split size, mostly tests; new tests go in their own file.
 
 ## Boundary inventory

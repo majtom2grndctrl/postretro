@@ -241,6 +241,7 @@ impl Case {
                             Outcome::Conflicts(left, _) => return self.fail(&format!("{left:?}")),
                         };
                         self.expect_preferred(who, &merged)?;
+                        self.expect_written(who, &trio, &merged)?;
                         if let Some(told) = &told {
                             self.expect_piles(&merged)?;
                             self.expect_listed(who.other(), told, &merged)?;
@@ -290,6 +291,18 @@ impl Case {
     /// All steps of both runs.
     fn whole(&self) -> [Vec<&Step>; 2] {
         [0, 1].map(|side| self.runs[side].iter().collect())
+    }
+
+    /// The command writes what was judged, over locks by force alone.
+    fn expect_written(&self, who: Who, trio: &Trio, merged: &Merged) -> Result<(), String> {
+        if !merged.locked.is_empty() && trio.run(who, &[]).is_ok() {
+            return self.fail("written over a lock without --force-lock");
+        }
+        match trio.run(who, &["--force-lock"]) {
+            Ok(text) if text == merged.text() => Ok(()),
+            Ok(_) => self.fail("the command leaves another map"),
+            Err(why) => self.fail(&why),
+        }
     }
 
     /// What the merge took of the side not preferred is there, and the rest

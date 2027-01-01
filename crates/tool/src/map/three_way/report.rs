@@ -356,7 +356,10 @@ impl<'t> Teller<'t> {
             Fault::Nested => {
                 "one side put it in the other group, and the other side that in it".to_string()
             }
-            Fault::Copies => "the copies of its link would no longer match".to_string(),
+            Fault::Copies => match self.subjects.link_name(subject) {
+                Some(link) => format!("the copies of `link:{link}` would no longer match"),
+                None => "the copies of its link would no longer match".to_string(),
+            },
             Fault::Replaced => "both took it out, and each put something else in".to_string(),
             Fault::AddedTwice => "both added one of this name here, and not alike".to_string(),
             Fault::Edited { missing } if missing.is_empty() => {

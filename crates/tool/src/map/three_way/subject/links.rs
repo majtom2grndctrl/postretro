@@ -17,6 +17,11 @@ impl<'i> Subjects<'i> {
         self.map(which).view.groups[group].link_id.as_deref()
     }
 
+    /// The name by which the files select the copies `subject` is one of.
+    pub(in crate::map::three_way) fn link_name(&self, subject: usize) -> Option<&'i str> {
+        (0..3).find_map(|which| self.link_id(which, &self.all[subject]))
+    }
+
     /// Give each link one number in every map. A link's id is its name only,
     /// so the groups on it say which is which.
     pub(super) fn name_links(&mut self) {

@@ -103,7 +103,9 @@ impl Trio {
                 Document::parse(std::fs::read_to_string(file).ok()?).ok()
             },
         };
-        merge(&maps, prefer, "merge").unwrap_or_else(|fault| panic!("{fault}"))
+        // As the command does, so that both mint the same ids.
+        let words = format!("merge {}", blake3::hash(self.theirs.as_bytes()));
+        merge(&maps, prefer, &words).unwrap_or_else(|fault| panic!("{fault}"))
     }
 
     #[track_caller]
@@ -111,6 +113,33 @@ impl Trio {
         match self.outcome(prefer) {
             Outcome::Merged(merged) => *merged,
             Outcome::Conflicts(conflicts, _) => panic!("{conflicts:#?}"),
+        }
+    }
+
+    /// What the command leaves with `--prefer` and the flags beside it, or why
+    /// it wrote nothing.
+    pub(super) fn run(&self, who: Who, flags: &[&str]) -> Result<String, String> {
+        let maps = [
+            ("maps/base.map", &self.base),
+            ("maps/ours.map", &self.ours),
+            ("maps/theirs.map", &self.theirs),
+        ];
+        for (file, text) in maps {
+            self.hall.write(file, text);
+        }
+        let args = [
+            "maps/base.map",
+            "maps/ours.map",
+            "maps/theirs.map",
+            "-o",
+            "maps/out.map",
+            "--prefer",
+            who.word(),
+        ];
+        let output = self.hall.run("merge", &[&args[..], flags].concat());
+        match output.code {
+            0 => Ok(self.hall.read("maps/out.map")),
+            code => Err(format!("exit {code}: {}{}", output.stdout, output.stderr)),
         }
     }
 

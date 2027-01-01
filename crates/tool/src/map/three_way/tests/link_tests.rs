@@ -31,6 +31,14 @@ fn copy(base: &str, x: i32) -> String {
     format!("group#{}", found.next().expect("a copy").0)
 }
 
+/// What selects the copies of [`row`].
+fn link(base: &str) -> String {
+    let key = "\"_tb_linked_group_id\" \"";
+    let (_, after) = base.split_once(key).expect("a link");
+    let (id, _) = after.split_once('"').expect("its end");
+    format!("link:{id}")
+}
+
 #[test]
 fn an_edit_of_one_copy_lands_in_each() {
     let base = row();
@@ -155,7 +163,8 @@ fn a_copy_of_the_old_content_refuses() {
     );
     // The copies that took the edit, and the one that did not.
     let names = [0, 64, 128].map(|x| copy(&base, x));
-    let names = names.each_ref().map(String::as_str);
+    let why = format!("the copies of `{}` would no longer match", link(&base));
+    let names = [&names[0], &names[1], &names[2], &why].map(String::as_str);
     trio.refused_over(&[&names[..], &["0,576,0"]].concat());
     trio.swapped().refused_over(&names);
 }

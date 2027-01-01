@@ -86,7 +86,7 @@ Traced from source, and run through the real `scripts-build` with a small protot
 - Two relightings make two flashes, inside WCAG 2.0's three a second. The limiter counts them; that is not a proof of conformance.
 
 ## 6. The later strides
-- Sky light was first planned as bounced light, read by probe rays and kept out of the lightmap. On 2026-12-31 the owner chose sky faces that light as area lights do: direct light with shadows, which doors block and a script may fade.
+- Sky light was first planned as bounced light, read by probe rays and kept out of the lightmap. On 2026-12-31 the owner chose sky faces that light as area lights do: direct light with shadows, which a script may fade. The cost: a shut door no longer darkens the walls behind it, since no mover changes a lightmap.
 - Bounce stays fixed, baked at the controls' start values. Rejected: one stored contribution per control, scaled live. `context/research/gi-rtx-lite/ip-check.md` rates a unit response times a live value risky (US12293451B2), and other plans that need it wait on counsel. A binary swap of absolute baked states is rated out-leaning there; it stores a whole second bake, so one control a level is the likely limit.
 - Light probes weigh themselves down past a wall by stored distance. A miss there is four cell diagonals, so a sky face stored as a miss would stop holding light back.
 - `done/reflection-probes` stores distance 0 for a miss and holds it for a sky. A sky face stored as a hit would pin the reflected sky to the brush.
@@ -153,7 +153,10 @@ Each is `(id, scenario, ordering, expected outcome)`.
 - (K16, a running level previews a sky, save a new colour then an unrelated change then the first colour again, the first two saves warn and the third does not, and baked light never moves)
 - (K17, a sky that baked is then dropped with a warning or loses one layer, bake then the edit then a warm build, a dropped sky's face is a lit wall and its light is gone, a dropped layer's part alone is gone)
 - (K18, one reaction fades a sky's light entity and a second moves its control, the fade lands then the set, the room's direct light falls and its bounce stays, the sky changes only at the set)
-- (K19, a state fade is halfway when calls for two other states land, the fade ends then the later call's fade starts, the earlier call never shows; a call for the state being left turns the fade back from halfway instead)
+- (K19, a state fade is halfway when calls for two other states land, the fade ends then the later call's fade starts, the earlier call never shows)
+- (K20, a fade is halfway and a call waits when a call lands for the state coming in, the waiting call is dropped and the fade ends where it was going)
+- (K21, two calls for states in one tick, neither has started, the later alone starts)
+- (K22, a fade is halfway with a call waiting when the level crosses a seam, swap or loading screen then `levelLoad`, the fade goes on and the call still waits unless `levelLoad` shows a state, which replaces the waiting one)
 
 ## 9. Sky faces as area lights: a trial
 2026-12-31, GTX 1660 Super PC, `prl-build` release at `3aaed860a`, cold bakes, nothing else building. The rooftop level with its five sky sides turned to glowing panels tied to `light_area`; no engine change. Seconds are the stage's own.
@@ -173,4 +176,5 @@ Each is `(id, scenario, ordering, expected outcome)`.
 - A scripted light stores 8 bytes a texel and 12 more for each light on it. A sky reaches nearly every texel. The 34 MB file squeezes to 17 under a general compressor; the section is stored raw.
 - Probe memory rises from 13 to 25 MiB with one scripted light. Its fading bounce is part of that, which S46 leaves out.
 - Fewer shadow samples (16) took the steady bake from 20 s to 17, so the samples are not most of the cost.
+- Five steady lights raised 90 texel-step warnings; one raised 23. Five scripted ones passed `MAX_ANIMATED_LIGHTS_PER_CHUNK` and cut the level into 535,116 chunks at the smallest size; one did not.
 - Not learned: how it looks, and a large open level.

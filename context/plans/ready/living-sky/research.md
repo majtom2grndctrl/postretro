@@ -180,6 +180,9 @@ Each is `(id, scenario, ordering, expected outcome)`.
 - (K24, a newer call takes a waiting one's place just before a fade ends, the host takes the call then the fade ends then the client hears of it, the client never shows the replaced state and ends on the host's)
 - (K25, a fade is halfway when a `setSky` for another state lands, its controls start at once then the fade ends then the next begins, the reflection ends on the second call's state and matches the sky where that call lists every control the first moved)
 - (K26, a fade is halfway and a call waits when a `setSky` with no picture lands, its controls move and it warns then the fade ends, the waiting call never shows)
+- (K27, a light's fade to 0 is done and a colour change follows when a player joins, the colour change's record then a fade up run on the joiner's machine alone, it rises to the authored brightness and not from 0)
+- (K28, a fade to 0 over 6 s then a `wait` of 6 s then a colour change, the wait lands on the frame the fade ends and before the light settles, the light is dark and stays dark)
+- (K29, `power.set(1)` with no period and `setSky([power.at(0)])` over 6 s in one tick, once in that order and once swapped, the first fades the sky from 1 to 0 and the second leaves it at 1, and the reflection goes to the blackout both times)
 
 ## 9. Sky faces as area lights: a trial
 2026-12-31, GTX 1660 Super PC, `prl-build` release at `3aaed860a`, cold bakes, nothing else building. The rooftop level with its five sky sides turned to glowing panels tied to `light_area`; no engine change. Seconds are the stage's own.

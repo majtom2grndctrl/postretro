@@ -158,7 +158,7 @@ Each is `(id, scenario, ordering, expected outcome)`.
 - (K20, a fade is halfway and a call waits when a call lands for the state coming in, the waiting call is dropped and the fade ends where it was going)
 - (K21, two calls for states in one tick, neither has started, the later alone starts)
 - (K22, a fade is halfway with a call waiting when the level crosses a seam, swap or loading screen then `levelLoad`, the fade goes on and the call still waits unless `levelLoad` shows a state, which replaces the waiting one)
-- (K23, a seam's `ready` event shows a state, the call is queued then the maps swap then the next level's `levelLoad` runs, the state shows in the next level where its sky names it, unless its `levelLoad` shows one, which wins)
+- (K23, a seam's `ready` event shows a state, the call is queued then the maps swap then the next level's `levelLoad` runs, the state shows in the next level where its sky names it and does nothing where it does not, unless its `levelLoad` shows one, which wins)
 - (K24, a newer call takes a waiting one's place just before a fade ends, the host takes the call then the fade ends then the client hears of it, the client never shows the replaced state and ends on the host's)
 
 ## 9. Sky faces as area lights: a trial

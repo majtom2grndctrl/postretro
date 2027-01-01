@@ -7,8 +7,8 @@ Brief · resumable · reads: `context/lib/rendering_pipeline.md` §7.2, §7.3, �
 
 | Left | Waits for | Whose |
 |---|---|---|
-| Second stride: sky light in rooms | The end of its detail review. Not started | A builder of this brief |
-| Third stride: the sky in baked reflections | The second stride, a detail review, and the Open question on its script words | A builder of this brief |
+| Second stride: sky light in rooms | The owner's sign-off and word to build. Not started | A builder of this brief |
+| Third stride: the sky in baked reflections | The second stride, and the Open question on its script words | A builder of this brief |
 | With the seam, first row: the build warning | Nothing. E25's checkpoint 2 is on `main` (PR #808): `seam_own_cells` is the list to read | A builder of this brief |
 | With the seam, the other five rows | Nothing. The swap is on `main` and runs the carry (PR #820). Match each row to its test, add what is missing, then tick it | A builder of this brief |
 | Manual | The owner's eye, a two-machine session, load time, and Mac timings with fewer layers and with skipping off | Owner |
@@ -17,7 +17,7 @@ Two first-stride rows stay open, each for a known gap:
 - *A flipped byte.* A raw-coded image has no checksum, so there it goes unseen. zstd, the default, catches it.
 - *The type tests.* Luau's checker accepts an unknown prop; only the build warns.
 
-**The later strides' plan** was reviewed and signed off with the rest on 2026-12-23, as one stride. On 2026-12-30 it took in what the first stride's builders found and three rounds of detail review against source, and the owner split it in two: light in rooms does not wait for the reflections' open question. On 2026-12-31 the owner changed how both work (Decisions). `ip-check-reflections.md` binds both. `living-sky-contract.md` lists the code each one touches.
+**The later strides' plan** was reviewed and signed off with the rest on 2026-12-23, as one stride. On 2026-12-30 it took in what the first stride's builders found and three rounds of detail review against source, and the owner split it in two: light in rooms does not wait for the reflections' open question. On 2026-12-31 the owner changed how both work (Decisions), and three reviews of that form ended with no Blockers. `ip-check-reflections.md` binds both. `living-sky-contract.md` lists the code each one touches.
 
 The sky's cost has its own brief, `living-sky--performance`.
 
@@ -90,7 +90,7 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 - **Sunlight enters through sky** (owner). A `light_sun` ray that reaches a sky face is lit, whatever stands beyond the face. Every other light treats the face as a wall. This holds for every bake that traces the sun. A sun with `_shadow_type sdf` is traced in play instead: a sky face still blocks it, and the build warns (owner).
 - **A sky face ends every other baked ray, and to a reflection it is infinitely far** (owner). A reflection capture stores the distance of a miss there, which `done/reflection-probes` reserved for a sky. A light probe stores the real distance, which is what keeps light from leaking into a room above or beside the sky (owner). The face is black to each of them, so the placeholder PNG lights nothing. Its light and its reflection arrive by the later strides' own paths, and a ray that read it too would count it twice.
 - **Second stride: a sky face is a surface light** (owner, 2026-12-31). It lights what it faces as an area light does, with soft shadows: walls, probes, characters, movers. A script may fade light that comes straight from a surface, and Quake III's tools let a sky shader light a level this way. It replaces sky light read by bounce rays, which cast no shadow and could never change.
-- **Second stride: every sky face does it unasked.** An author, or an agent without eyes, gets a lit room from the texture alone. A face gives one even colour: the sky's mean over the directions out through it, weighted by how squarely they leave. An orange horizon and a dark zenith still differ, being different faces; within one face they blend. Cutting a flat side of a sky into more faces changes no light: a light's reach comes from its size, so each face takes the reach of the whole side. A side is all of a sky's unasked faces on one plane, facing one way.
+- **Second stride: every sky face does it unasked.** An author, or an agent without eyes, gets a lit room from the texture alone. A face gives one even colour: the sky's mean over the directions out through it, weighted by how squarely they leave. An orange horizon and a dark zenith still differ, being different faces; within one face they blend. Each flat side of a sky is one light, so cutting it into more faces changes nothing: how far it reaches, how it fades and how it faces a sprite are the whole side's. A side is all of a sky's unasked faces on one plane, facing one way.
 - **Second stride: unasked light is fixed** (owner). It is baked with every control at its start value, a streak dark, and no control changes it. Its first bounce counts in full and `_bounce_fill` scales what follows, as for a lamp.
 - **Second stride: an author may take a sky face over** (owner, 2026-12-31). Sky faces on a `light_area` with no `_e` face give that light instead, and a script may fade it. `light` and `_color` left out mean the sky's own; with one set, the other stays the sky's. The face still draws the sky, on screen and in reflections, never a glowing panel.
 - **Second stride: a light has one colour,** so one over several sides of a sky gives their mean by area. An author who wants the horizon and the zenith apart makes them two lights.
@@ -416,7 +416,7 @@ end)
 
 **Second stride**
 - [ ] A white room open to a red sky turns red where it faces the sky, with a soft shadow behind a pillar. With a sky black in every colour and no layers, its light equals the first stride's.
-- [ ] Under an even sky filling everything above it, an open white floor draws at the sky's own colour, less what the area light's reach takes by hand and what its storage loses. A flat side of a sky gives the same light as one face or cut into many, under a dim sky too.
+- [ ] Under an even sky filling everything above it, an open white floor draws at the sky's own colour, less what the area light's reach takes by hand and what its storage loses. A flat side of a sky gives the same light as one face or cut into many, on a floor, a character and a smoke sprite, under a dim sky too.
 - [ ] Under a sky of two colours, a face's colour is the mean over the directions out through it, weighted by how squarely they leave.
 - [ ] A probe ray that ends on a sky face still reads black. In a room with `_bounce_fill` 0, a probe with no sight of the sky or of a wall it lights holds none of its light.
 - [ ] No sky face gives light to the far side of its brush. A dropped sky's face, the sky side of a see-through brush and a mover wearing a sky texture give none.
@@ -458,9 +458,9 @@ end)
 - [ ] Host and client show the same state, and a peer that joins during or after a fade sees what the host sees, and then what was waiting. On a client 200 ms from the host, a waiting call replaced just before the fade ends never shows (pin K24).
 - [ ] A state shown at once from `levelLoad` is in the host's first drawn frame, with the limiter on and off. A restart mid-fade, with one call waiting and another queued for the next tick, opens at the start and stays there on every peer, one running behind by the flash limiter included.
 - [ ] Through a `seamless` seam, and through one that fell back to a loading screen, a fade goes on from where it stood and a waiting call still waits. Each state the next level's sky does not name becomes its start. The next `levelLoad` has the last word (pin K22). So it has over a state shown on the crossing frame, fade or no fade, which otherwise lands in the next level (pin K23).
-- [ ] With the flash limiter on, a cut takes 250 ms, and when calls that alternate every tick stop, that peer ends on the host's state. With it off, a cut is one frame. The state on the wire is the script's in both.
+- [ ] With the flash limiter on, a cut takes 250 ms, and when calls that go round three states every tick stop, that peer ends on the host's state, and no frame on the way jumps. With it off, a cut is one frame. The state on the wire is the script's in both.
 - [ ] A state that names a control its sky does not use, or a value outside 0 to 1, is dropped with a warning that names the sky and the state. A script that shows an unknown state changes nothing and warns. A state past the limit is dropped with a warning, and the earlier ones stand.
-- [ ] For the sky a capture sees, a warm build equals a cold one after a sky's colour, one of its images, a control's start value or a state's values change alone (pin K13). An edit that changes no texel of a picture, such as one drifting speed for another, draws none again.
+- [ ] For the sky a capture sees, a warm build equals a cold one after a sky's colour, one of its images, a control's start value or a state's values change alone (pin K13). An edit to something a picture does not read, such as one drifting speed for another, draws none again.
 - [ ] Two rooms under two skies each reflect their own, before and after the names are swapped (pin K14). A sky that no longer builds reflects as the lit wall it draws, and a dropped layer goes from the reflection while the rest of that sky stays (pin K17).
 - [ ] A capture that sees two skies on the side its faces look toward warns, naming both, and reflects the one more of those rays met, whichever the level lists first. A warm build does the same as a cold one. A capture that sees a single sky through two openings does not warn, nor does a glossy wall's that meets the next room's sky behind the wall, and that wall reflects its own room's sky.
 - [ ] In a development build, a save that changes a sky's picture, a state's included, warns that baked reflections are stale.
@@ -507,7 +507,7 @@ end)
 ## Open questions
 - The script words that name a sky's states and show one — **blocks build** of the third stride alone. It is a modder-facing surface, so the owner settles it with that stride's review. Recommended: a call names one sky, since two in a level may share a state's name, and a seam carries a state only to the sky of the same name. With the words come the state rows of the Boundary inventory, and the Wire format of the pictures, the share and the state record.
 - What the third stride costs on screen — **delegated**, measured first. A water or glossy pixel reads a share and up to two more pictures. `research.md` §6 has the sizes.
-- Whether a side of a sky that spans many rooms is split for culling — **delegated**. The split must keep the whole side's reach.
+- Whether a side of a sky that spans many rooms is split for culling — **delegated**. The split must give the light the whole side gives, sprites included.
 - Whether a scripted sky's light can be stored smaller — **delegated**, measured first (`research.md` §9). Any scripted light that reaches a whole level costs as much.
 - The skip map's tile size — **delegated**; 8 texels is assumed in Wire format, and the on/off measurement settles it.
 - Whether sky faces drop their lightmap chart in the first stride — **settled**: they keep it, since a dropped sky falls back to a lit wall.

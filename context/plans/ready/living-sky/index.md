@@ -7,7 +7,7 @@ The first stride is on `main` (PR #805) and shipped in 0.5.0. A row ticked under
 
 | Left | Waits for | Whose |
 |---|---|---|
-| Second stride: sky light in rooms | The owner's word to build. Signed off 2026-12-31, its light fix added 2027-01-01. Not started | A builder of this brief |
+| Second stride: sky light in rooms | The owner's word to build. Signed off 2026-12-31, its light fades added 2027-01-01. Not started | A builder of this brief |
 | Third stride: the sky in baked reflections | The second stride | A builder of this brief |
 | With the seam, first row: the build warning | Nothing. E25's checkpoint 2 is on `main` (PR #808): `seam_own_cells` is the list to read | A builder of this brief |
 | With the seam, the other five rows | Nothing. The swap is on `main` and runs the carry (PR #820). Match each row to its test, add what is missing, then tick it | A builder of this brief |
@@ -17,7 +17,7 @@ Two first-stride rows stay open, each for a known gap:
 - *A flipped byte.* A raw-coded image has no checksum, so there it goes unseen. zstd, the default, catches it.
 - *The type tests.* Luau's checker accepts an unknown prop; only the build warns.
 
-**The later strides' plan** was reviewed and signed off with the rest on 2026-12-23, as one stride. On 2026-12-30 it took in what the first stride's builders found and three rounds of detail review against source, and the owner split it in two: light in rooms did not wait for the reflections' script words. On 2026-12-31 the owner changed how both work (Decisions), and three reviews of that form ended with no Blockers. On 2027-01-01 the owner settled the third's script words, one call, `setSky`, in place of named states, and added a fix to the second: a light that fades out can come back. `ip-check-reflections.md` binds both. `living-sky-contract.md` lists the code each one touches.
+**The later strides' plan** was reviewed and signed off with the rest on 2026-12-23, as one stride. On 2026-12-30 it took in what the first stride's builders found and three rounds of detail review against source, and the owner split it in two: light in rooms did not wait for the reflections' script words. On 2026-12-31 the owner changed how both work (Decisions), and three reviews of that form ended with no Blockers. On 2027-01-01 the owner settled the third's script words, one call, `setSky`, in place of named states, and added to the second how lights fade: one that fades out can come back, and a fade can start where the light stands. `ip-check-reflections.md` binds both. `living-sky-contract.md` lists the code each one touches.
 
 The sky's cost has its own brief, `living-sky--performance`.
 
@@ -97,9 +97,13 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 - **Second stride: a shut door darkens what is behind it as it does for a lamp.** It takes sky light off characters, props and movers. Lightmapped walls and floors stay lit (owner, 2026-12-31), since no mover changes a lightmap today, and the docs say so. Curing that is not this brief's: the roadmap's *World-surface channel* leg, under door and mover light flow, would do it for every lamp. Baked reflections show every door open too, which `drafts/mover-aware-reflection-captures.md` holds.
 - **Second stride: a script, or the light's own curve, changes a sky light's direct part. Its bounce stays as baked,** at the strength the light opens with, door shut or open. Quake 2 and Half-Life switched lights this way, and it keeps clear of the claim a lamp's fading bounce raises (`ip-check-reflections.md` S46). A blackout leaves a dim room, not a black one. One that starts dark, by `_start_inactive`, bakes no bounce, and lighting it later adds none. The docs say both.
 - **Second stride: for a sky a script fades, the docs teach two lights,** one overhead and one for the sides round the horizon. The owner likes a light per side best, and a surface holds at most four scripted lights, so a sky with five sides cannot have that. Two keep the overhead colour apart from the horizon's and leave two for lamps. One for the whole sky makes the smallest level.
-- **Second stride: a light that fades out can come back** (owner, 2027-01-01), every light, not only a sky's. A brightness curve is a share of the brightness the light was authored with, and the light stays where a finished one ended until another starts. Today a finished fade becomes the light's own strength, so one to 0 is for good: a blackout's lights could never return. An animation with no brightness curve, or clearing one, leaves a finished fade in place, so a colour change does not light a dark lamp. A new brightness curve takes the finished fade's place: a lamp faded to 0, pulsed and then cleared ends at its authored brightness.
-- **Second stride: a panel at `light 0` is the exception.** A colour change or a clear brings its authored glow back, as today. It lights nothing, so it has no brightness to hold the fade.
-- **Second stride: fades start at their `from`.** This breaks scripts that stacked one fade on another: one that fades to half and goes on from there now writes `from: 0.5`. A blackout fired twice lights the room again before it darkens it, so the docs teach a trigger that fires once.
+- **Second stride: a light that fades out can come back** (owner, 2027-01-01), every light, a panel at `light 0` included. A brightness curve is a share of the brightness the light was authored with, and the light stays where a finished one ended. Today a finished fade becomes the light's own strength, so one to 0 is for good: a blackout's lights could never return. A lamp with a flicker of its own comes back steady; a script that wants the flicker plays it again.
+- **Second stride: a fade may start where the light stands** (owner, 2027-01-01), as `control.set` does. `fade` with no `from` starts at the light's brightness at that moment. Power that returns halfway through a blackout lifts the lamps from half, and a blackout fired twice does nothing the second time. A `from` still jumps there, for scripts that want it. The docs and dev content leave it out unless the jump is the point, as in a lamp that lights from dark at level load.
+- **Second stride: an animation changes only what it carries** (owner, 2027-01-01). Brightness, colour and aim each run on their own. A colour change leaves a fade running at its own pace, and a fade leaves a colour cycle turning. Today any animation replaces the whole of the last, so a light jumps.
+- **Second stride: waiting to start is the whole light's** (`_start_inactive`, `startActive: false`). Any animation wakes it. What the step does not carry takes its own waiting curve, or the authored value if it has none. A clear leaves it dark.
+- **Second stride: a clear stops a light where it stands** (owner, 2027-01-01), as it does an `emissive_volume`. A loop stops there too, so a script that ends a pulse fades the lamp to 1 instead. One that ends a colour cycle alone sets one colour, since a clear would stop a fade too.
+- **Second stride: the docs warn of two clears.** A `wait` can end a frame before a fade of the same length, and a clear then leaves the lamp just short; a finished fade needs no clear. On a step every machine runs, such as a crossing's, a clear may stop a loop at a different brightness on each, and nothing evens them out; a fade does.
+- **Second stride: old light scripts may read differently,** and nothing bridges them. Fades no longer stack, a fade no longer ends a colour cycle, and a clear no longer brings a pulsing lamp back to full.
 - **Second stride: a mismatched sky and room is the author's to make** (owner, 2026-12-31). A script may fade one and leave the other. Nothing warns. The docs and the rooftop level fade both.
 - **Second stride: a level with animated or scripted baked lights and no static light bakes a lightmap, sky or not** (owner, 2026-12-30). Its static part is black, so those lights light walls as they do in any level. Today such a level bakes none: its walls draw flat white.
 - **Second stride: a level that shows a sky is never drawn white** (owner, 2026-12-30), even under a sky too dark to light it. A level with no sky and no baked light keeps the white.
@@ -150,6 +154,7 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 | `setSky` list (third stride) | at least one value, each 0 to 1, no control twice | step dropped whole |
 | a control in a `setSky` list that no sky in the level uses (third stride) | — | passed over; the build warns |
 | `set` value | 0 to 1 | step dropped |
+| `brightnessTo` (second stride) | 0 or more; never with `brightness`, `phase` or `startActive: false`, nor a `playCount` but 1 | step refused, as other bad light animations are |
 | `periodMs` | 0 or more; a play of 0 draws no streak | step dropped |
 
 **Shipping**
@@ -159,6 +164,7 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 - `docs/level_design.md`, `docs/map-agent-guide.md`, `docs/scripting-reference.md` and SDK doc comments change with the stride that makes them false. The Build Summary lists each sky: layers, dropped layers, controls, image bytes decoded and stored, share of tiles empty and solid, face count.
 
 **Not doing**
+- Making `sweep` turn a light. Its aim keys never reach the GPU today (`pack_animation_descriptor`), so it draws nothing. Here they only keep their place when a fade lands.
 - A room's light or a reflection that follows a sky control by itself. `setSky` changes the reflection, and a script fades the light in a step of its own (`ip-check-reflections.md` S40, S43).
 - Sky light that varies across one face, or moves with the clouds: an area light has one colour. A mapper who wants two splits the brush and ties each part to its own `light_area`.
 - Merging layers in the bake: flattening still art is the author's choice.
@@ -301,11 +307,11 @@ export function setupLevel(_ctx: unknown) {
     reactions: [
       defineReaction("blackout", [
         setSky([power.at(0)], { periodMs: 6000 }),
-        skyLights.map((light) => light.fade({ from: 1, to: 0, periodMs: 6000 })),
+        skyLights.map((light) => light.fade({ to: 0, periodMs: 6000 })),
       ]),
       defineReaction("powerBack", [
         setSky([power.at(1)], { periodMs: 6000 }),  // power starts at 1: the opening look
-        skyLights.map((light) => light.fade({ from: 0, to: 1, periodMs: 6000 })),
+        skyLights.map((light) => light.fade({ to: 1, periodMs: 6000 })),
       ]),
       // Lists both, or the puddles would show a lit city under the storm.
       defineReaction("stormInTheDark", setSky([power.at(0), storm.at(1)], { periodMs: 8000 })),
@@ -347,6 +353,7 @@ end)
 - An array of helpers is on where all of them are.
 - A control's and a sky's name is up to 64 bytes of `[A-Za-z0-9_.:-]`, as an attack mode's is.
 - `control.set(value, { periodMs? })` ramps from the current value; absent `periodMs` lands at once. `control.play({ periodMs })` runs from 0 to 1 and rests at 0. Each returns steps, as a member's verbs do.
+- `light.fade({ from?, to, periodMs })` (second stride): with no `from`, it starts where the light stands. A raw `setLightAnimation` step says the same with `brightnessTo`, one number, in place of `brightness`. It plays once. The fades of fog and `emissive_volume` still need `from`.
 - A plain string where a control belongs is a type error; untyped, its layer is dropped with a warning.
 
 ## Acceptance
@@ -476,10 +483,16 @@ end)
 - [ ] In water and on a glossy floor, a scripted sky light faded to 0 takes its direct light from the reflected walls and leaves its bounce, to within a lobe's averaging. One that flickers by its own keys does the same.
 - [ ] A script that fades that light to 0 takes its direct light from walls, characters and movers, leaves its bounce, and changes nothing in the sky on screen. With `_start_inactive` the level holds no bounce from it either. Moving a control then changes the sky and not the light (pin K18).
 - [ ] A scripted sky light with its own brightness curve bakes its bounce at the curve's value as the level opens, `_curve_phase` included. One that opens at half bakes half the bounce.
-- [ ] A light fades to 0 and, once that is done, back to 1. Walls, characters and movers are then as they were before the first fade. It holds for a sky light, a lamp panel, and an ordinary baked and a dynamic lamp, in both languages. Two fades to half leave half, not a quarter.
-- [ ] A light that faded to 0 stays dark through a colour change and through a clear. One turned red by a colour curve with a `playCount` stays red through a later fade; a `colorShift` loops, so a later fade ends it, as today. Faded to 0, pulsed and then cleared, it ends at its authored brightness. A panel at `light 0` that faded to 0 glows at its authored glow after a colour change or a clear.
-- [ ] A colour change or a clear that lands on the frame a fade to 0 ends leaves the light dark (pin K28).
-- [ ] A player who joins after a trigger's fade to 0, or after that and a trigger's colour change, sees the light dark. A later fade, from the host or run on their own machine, brings it to the host's brightness. It holds for a level's light and for a networked prop whose placement sets its strength (pin K27).
+- [ ] A light fades to 0 and, once that is done, back to 1. Walls, characters and movers are then as they were before the first fade. It holds for a sky light, a lamp panel, a panel at `light 0`, and an ordinary baked and a dynamic lamp, in both languages. Two fades from 1 to half leave half, not a quarter.
+- [ ] A `fade` with no `from` shows no jump on the frame it lands: at rest at half, halfway through another fade, and in a pulse. It ends at its `to` after its full `periodMs`. Fired again at its end, it changes nothing. In a group step each light starts from its own brightness.
+- [ ] Of two steps in one tick the later runs from where the first left the light: its `from`, where it had one (pins K30, K35). A fade with a `from`, fired again halfway, starts again at its `from`.
+- [ ] On a light that waits to start, a `fade` with no `from` rises from dark, at `levelLoad` too. A colour change wakes it at its own curve, or at its authored brightness if it has none. A clear leaves it dark (pin K33).
+- [ ] A colour change halfway through a fade to 0 takes the new colour at once. Brightness falls as it would have, to the same end at the same time (pin K31). A fade over a `colorShift` leaves the colours turning at their own pace.
+- [ ] A light that faded to 0 stays dark through a colour change and through a clear, a panel at `light 0` included. One turned red by a colour curve with a `playCount` stays red through a later fade.
+- [ ] A light faded to 0 takes no shadow slot from a lit one, while a colour cycle turns on it and after a clear.
+- [ ] A clear halfway through a fade or a pulse leaves the light at the brightness and colour of that moment, and neither changes again. Made by a trigger, it leaves a guest, and a player who joins later, at the host's.
+- [ ] A colour change or a clear that lands on the frame a fade to 0 ends leaves the light at 0, not near it (pin K28).
+- [ ] A player who joins after a trigger's fade to 0, or after that and a trigger's colour change, sees the light dark. A later fade, from the host or run on their own machine, brings it to the host's brightness. It holds for a level's light and for a networked prop whose placement sets its strength (pin K27). One who joins halfway through a fade that a colour change met sees what the host sees, then and at the end, whether a trigger or a crossing began the fade (pins K32, K34).
 - [ ] The rooftop level, with its sky on two scripted lights, overhead and horizon, builds with no surface over the four-light limit. Its size is reported beside one light's.
 - [ ] A `light_area` with both sky faces and `_e` faces warns, naming both textures. Its `_e` faces give its light and its sky faces light unasked. `_glow` on one with sky faces alone warns that it does nothing.
 
@@ -548,7 +561,6 @@ end)
 - **Charts:** a sky face needs no lightmap chart. Skipping it saves pool space and touches every pass that expects one chart a face.
 
 ## Open questions
-- What a light does when a colour change or a clear cuts a running fade short. — owner. Today it jumps to the strength it had before the fade, so a blackout cut short lights the room for good. Recommended: it takes the value the fade was going to. A looping curve cut short leaves the authored brightness.
 - What the third stride costs on screen — **delegated**, measured first. A water or glossy pixel reads a share and up to two more pictures. `research.md` §6 has the sizes.
 - Whether a side of a sky that spans many rooms is split for culling — **delegated**. The split must give the light the whole side gives, sprites included.
 - Whether a scripted sky's light can be stored smaller — **delegated**, measured first (`research.md` §9). Any scripted light that reaches a whole level costs as much.
@@ -571,6 +583,7 @@ end)
 | driven number | control and two ends | `{ "bind": "drivenNumber", "control", "from", "to" }` | `drivenBy` with `from`, `to` | same | none |
 | transition | closed enum | `"stutter"`, `"fade"`, `"cut"`; u8 0, 1, 2 | same strings | same strings | none |
 | control verbs | system reactions | `"setSkyControl"`, `"playSkyControl"` | `control.set`, `control.play` | same | none |
+| light glide (second stride) | light animation step | `"setLightAnimation"`, `brightnessTo`: a number | `light.fade` with no `from`; `LightAnimation.brightnessTo` | same | none |
 | control value (third stride) | entry of `setSky`'s list | `{ "control", "value" }` | `control.at` | same | none |
 | sky step (third stride) | system reaction | `"setSky"`, `{ "controls", "periodMs" }` | `setSky`, module `postretro/sky` | same | none |
 | surface class | class 3 | id 64, `u8` 3 | n/a | n/a | none |
@@ -598,6 +611,6 @@ end)
 
 **Snapshot envelope.** One level-scoped record of controls a script has set, mirroring the ghost-audio record: control name (`u8` byte length, ASCII), `u8` 0 set or 1 play, ramp start value, target, host start time, period. By name, since two peers' levels may list controls differently; a client ignores a name its level lacks. A play's streak map is picked from its host start time, so every peer draws the same one. Empty when none is set. Takes a `SNAPSHOT_VERSION` bump.
 
-**Light record (second stride).** `WireLightState` gains the light's authored strength, an `f32`, finite and not below 0, beside `intensity`. Takes a `SNAPSHOT_VERSION` bump.
+**Light record (second stride).** `WireLightState` gains the light's authored strength, an `f32`, finite and not below 0, beside `intensity`. In place of one animation and one start it holds up to three, for brightness, colour and aim, each with its own keys, period, phase, play count and start. `start_active` is one for the light. Every run that is under way carries its true start, one that no record held included. A glide crosses as the keys the host worked out. Takes a `SNAPSHOT_VERSION` bump.
 
 **Snapshot envelope, sky states (third stride).** One level-scoped record beside the controls', for skies a script has changed: sky name, encoded as a control's; the state left and the state coming in, each a `u8` value count, 0 for the opening look, then control name and `f32`, ascending by name; host start time and period as the controls' record stores them. A client ignores a sky its level lacks, and a state its level has no picture for leaves that reflection. A state holds at most 16 values. The record bounds its count of skies and is refused when malformed, as the controls' record is. The waiting call is never sent. Empty when none has changed. Takes a `SNAPSHOT_VERSION` bump.

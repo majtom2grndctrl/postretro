@@ -181,8 +181,14 @@ Each is `(id, scenario, ordering, expected outcome)`.
 - (K25, a fade is halfway when a `setSky` for another state lands, its controls start at once then the fade ends then the next begins, the reflection ends on the second call's state and matches the sky where that call lists every control the first moved)
 - (K26, a fade is halfway and a call waits when a `setSky` with no picture lands, its controls move and it warns then the fade ends, the waiting call never shows)
 - (K27, a light's fade to 0 is done and a colour change follows when a player joins, the colour change's record then a fade up run on the joiner's machine alone, it rises to the authored brightness and not from 0)
-- (K28, a fade to 0 over 6 s then a `wait` of 6 s then a colour change, the wait lands on the frame the fade ends and before the light settles, the light is dark and stays dark)
+- (K28, a fade to 0 over 100 ms then a `wait` of 100 ms then a clear, and again with a colour change, the clock set so that the wait lands on the frame the fade ends and before the light settles, the light is at 0 and stays there)
 - (K29, `power.set(1)` with no period and `setSky([power.at(0)])` over 6 s in one tick, once in that order and once swapped, the first fades the sky from 1 to 0 and the second leaves it at 1, and the reflection goes to the blackout both times)
+- (K30, a light at rest at 1, `fade({ to: 0 })` then `fade({ to: 0.5 })` in one tick, neither has run, it goes from 1 to 0.5)
+- (K31, a fade to 0 over 6 s is halfway when a looping `colorShift` lands, the colour starts then the fade ends then the colour goes on, the light is at half as the colour lands and dark 3 s later)
+- (K32, a trigger starts a fade to 0 and a second changes the colour halfway, a player joins after the colour change and before the fade ends, the joiner's light falls with the host's and ends dark)
+- (K33, a light waits to start with a brightness curve of its own, a colour change lands then a clear halfway through the curve, it starts that curve in the new colour and then holds; cleared while still waiting, it stays dark)
+- (K34, a crossing starts a fade to 0 over 6 s on every machine and a trigger changes the colour halfway, a player joins after the colour change and before the fade ends, the joiner's light falls with the host's and does not start again)
+- (K35, a light at rest at 0, in one tick a fade from 1 to 1 over 1 ms then `fade({ to: 0 })` over 6 s, and again with a clear second, the first falls from 1 to 0 and the second holds at 1)
 
 ## 9. Sky faces as area lights: a trial
 2026-12-31, GTX 1660 Super PC, `prl-build` release at `3aaed860a`, cold bakes, nothing else building. The rooftop level with its five sky sides turned to glowing panels tied to `light_area`; no engine change. Seconds are the stage's own.

@@ -29,7 +29,7 @@ use postretro_entities::components::billboard_emitter::{
 #[cfg(test)]
 use postretro_entities::components::health::HealthComponent;
 #[cfg(test)]
-use postretro_entities::components::inventory::{Inventory, WIELDABLE_SLOT_CAPACITY};
+use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::light::{FalloffKind, LightComponent, LightKind};
 use postretro_entities::components::mesh::BodyFrame;
 #[cfg(test)]
@@ -1885,6 +1885,7 @@ mod tests {
             inventory: Some(postretro_entities::InventoryDescriptor {
                 quick_melee: Default::default(),
                 loadout: loadout.iter().map(|name| (*name).to_string()).collect(),
+                slots: None,
             }),
             light: None,
             emitter: None,
@@ -1903,7 +1904,7 @@ mod tests {
 
     #[test]
     fn player_inventory_loadout_spawns_ordered_wieldables_up_to_capacity() {
-        let names = (0..(WIELDABLE_SLOT_CAPACITY + 1))
+        let names = (0..11)
             .map(|index| format!("weapon_{index}"))
             .collect::<Vec<_>>();
         let loadout = names.iter().map(String::as_str).collect::<Vec<_>>();
@@ -1921,12 +1922,10 @@ mod tests {
         let inventory = reg.get_component::<Inventory>(pawn).unwrap();
         assert_eq!(inventory.active_slot, 0);
         assert_eq!(inventory.switch_target, None);
-        assert!(inventory.wieldables.iter().all(Option::is_some));
-        assert_eq!(
-            reg.iter_with_kind(ComponentKind::Weapon).count(),
-            WIELDABLE_SLOT_CAPACITY
-        );
-        assert_eq!(live_count(&reg), WIELDABLE_SLOT_CAPACITY + 1);
+        assert_eq!(inventory.occupied_wieldable_count(), 10);
+        assert_eq!(inventory.max_slots, 10);
+        assert_eq!(reg.iter_with_kind(ComponentKind::Weapon).count(), 10);
+        assert_eq!(live_count(&reg), 11);
     }
 
     #[test]

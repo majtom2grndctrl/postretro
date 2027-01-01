@@ -466,7 +466,7 @@ fn deliver_host_tuning(
     .expect("valid host table");
     let payload = TuningPayload::new(
         movement,
-        std::array::from_fn(|_| None),
+        TuningPayload::empty_wieldables(),
         EnvironmentTuning {
             level_gravity: LEVEL_GRAVITY,
             fluids,

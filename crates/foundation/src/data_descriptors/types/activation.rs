@@ -201,6 +201,97 @@ impl WeaponActivationDescriptor {
         }
     }
 
+    /// Compare `self` (live, unstripped) against `stripped` (as installed in a
+    /// tuning payload after `strip_local_presentation` and `write_timings`),
+    /// allocating nothing.
+    pub fn matches_stripped(&self, stripped: &Self, program: Option<&CompiledActivation>) -> bool {
+        if self.trigger != stripped.trigger
+            || self.recovery_ms != stripped.recovery_ms
+            || self.emits != stripped.emits
+            || self.steps.len() != stripped.steps.len()
+        {
+            return false;
+        }
+        match (&self.charge, &stripped.charge) {
+            (None, None) => {}
+            (Some(a), Some(b))
+                if a.min_ms == b.min_ms
+                    && a.full_ms == b.full_ms
+                    && a.interrupted_by == b.interrupted_by => {}
+            _ => return false,
+        }
+        let mut strike_index = 0usize;
+        for (a, b) in self.steps.iter().zip(&stripped.steps) {
+            match (a, b) {
+                (
+                    ActivationStepDescriptor::Shot { scale: sa },
+                    ActivationStepDescriptor::Shot { scale: sb },
+                ) if sa == sb => {}
+                (
+                    ActivationStepDescriptor::Wait { duration_ms: da },
+                    ActivationStepDescriptor::Wait { duration_ms: db },
+                ) if da == db => {}
+                (ActivationStepDescriptor::Strike(sa), ActivationStepDescriptor::Strike(sb)) => {
+                    let compiled = program.and_then(|prog| prog.strikes.get(strike_index));
+                    strike_index += 1;
+                    let super::StrikeDescriptor {
+                        name: name_a,
+                        arc: arc_a,
+                        reach: reach_a,
+                        damage: damage_a,
+                        damage_type: dt_a,
+                        swing_ms: swing_a,
+                        window: win_a,
+                        chain: chain_a,
+                        knockback: kb_a,
+                        scale: scale_a,
+                        view: _,
+                        body: _,
+                    } = sa.as_ref();
+                    let super::StrikeDescriptor {
+                        name: name_b,
+                        arc: arc_b,
+                        reach: reach_b,
+                        damage: damage_b,
+                        damage_type: dt_b,
+                        swing_ms: swing_b,
+                        window: win_b,
+                        chain: chain_b,
+                        knockback: kb_b,
+                        scale: scale_b,
+                        view: _,
+                        body: _,
+                    } = sb.as_ref();
+                    let (swing_ms, window) = match compiled {
+                        Some(compiled) => (
+                            Some(compiled.timing.swing_ms),
+                            Some(super::StrikeSpanMs {
+                                start_ms: compiled.timing.window_ms.0,
+                                end_ms: compiled.timing.window_ms.1,
+                            }),
+                        ),
+                        None => (*swing_a, *win_a),
+                    };
+                    if name_a != name_b
+                        || arc_a != arc_b
+                        || reach_a != reach_b
+                        || damage_a != damage_b
+                        || dt_a != dt_b
+                        || chain_a != chain_b
+                        || kb_a != kb_b
+                        || scale_a != scale_b
+                        || swing_ms != *swing_b
+                        || window != *win_b
+                    {
+                        return false;
+                    }
+                }
+                _ => return false,
+            }
+        }
+        true
+    }
+
     pub fn validate(&self, path: &str) -> Result<(), DescriptorError> {
         check_duration(self.recovery_ms, true, &format!("{path}.recoveryMs"))?;
         CompiledActivation::compile(self, path)?;

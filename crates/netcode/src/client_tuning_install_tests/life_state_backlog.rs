@@ -29,7 +29,7 @@ impl Backlog {
         profile.movement.speed_scale = 0.3;
         let mut payload = TuningPayload::new(
             Some(movement.clone()),
-            std::array::from_fn(|_| None),
+            TuningPayload::empty_wieldables(),
             EnvironmentTuning {
                 level_gravity: GRAVITY,
                 fluids: Default::default(),

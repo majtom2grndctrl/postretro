@@ -1869,7 +1869,7 @@ mod tests {
             .life_state_elapsed_ticks;
         let mut payload = TuningPayload::new(
             None,
-            std::array::from_fn(|_| None),
+            TuningPayload::empty_wieldables(),
             EnvironmentTuning {
                 level_gravity: GRAVITY,
                 fluids: FluidMovementTable::default(),

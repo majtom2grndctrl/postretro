@@ -212,6 +212,7 @@ impl Host {
                 QuickMeleeChoice::Weapon("knife".to_string())
             }),
             loadout: vec!["blade".to_string(), "gun".to_string()],
+            slots: None,
         });
         let ctx = ScriptCtx::new();
         {

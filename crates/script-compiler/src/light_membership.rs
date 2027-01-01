@@ -1099,6 +1099,8 @@ pub const MIRRORED_GAME_STATE_LEAVES: &[(&str, &str, bool)] = &[
     ("player.ammoReserve", "number", true),
     ("player.ammoReserveMax", "number", true),
     ("player.weaponFeed", "enum", false),
+    ("player.weaponSlots.current", "number", true),
+    ("player.weaponSlots.max", "number", true),
     ("player.heat", "number", true),
     ("player.overheatAt", "number", true),
     ("player.overheated", "boolean", true),

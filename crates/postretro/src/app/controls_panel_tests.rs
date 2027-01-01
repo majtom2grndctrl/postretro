@@ -607,6 +607,7 @@ fn an_unbound_quick_melee_is_listed_and_accepts_a_rebind_on_each_class() {
     player.inventory = Some(postretro_entities::InventoryDescriptor {
         loadout: Vec::new(),
         quick_melee: Default::default(),
+        slots: None,
     });
     registry.borrow_mut().replace_entity_types(vec![player]);
     app.open_controls_panel();

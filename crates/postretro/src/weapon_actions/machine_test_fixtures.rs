@@ -139,6 +139,7 @@ pub(crate) fn player_descriptor(loadout: &[&str]) -> EntityTypeDescriptor {
     player.inventory = Some(InventoryDescriptor {
         quick_melee: Default::default(),
         loadout: loadout.iter().map(|&name| name.to_owned()).collect(),
+        slots: None,
     });
     let action_states = STATES.map(|(name, _)| (name.to_owned(), state(name, 0.0)));
     player.mesh = Some(MeshDescriptor {

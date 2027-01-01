@@ -599,6 +599,7 @@ mod tests {
         descriptor.inventory = Some(postretro_entities::InventoryDescriptor {
             quick_melee: Default::default(),
             loadout: loadout.iter().map(|weapon| (*weapon).to_string()).collect(),
+            slots: None,
         });
         descriptor
     }

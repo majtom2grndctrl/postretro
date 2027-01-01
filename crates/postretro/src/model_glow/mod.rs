@@ -400,9 +400,10 @@ impl ModelGlow {
             return;
         }
         for (pawn, value) in frame.registry.iter_with_kind(ComponentKind::Inventory) {
-            let ComponentValue::Inventory(Inventory { wieldables, .. }) = value else {
+            let ComponentValue::Inventory(inventory) = value else {
                 continue;
             };
+            let wieldables = &inventory.wieldables;
             for &id in wieldables.iter().flatten() {
                 let Ok(component) = frame.registry.get_component::<WeaponComponent>(id) else {
                     continue;

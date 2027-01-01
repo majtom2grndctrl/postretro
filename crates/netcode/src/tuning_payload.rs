@@ -24,6 +24,10 @@ pub(crate) enum TuningPayloadError {
     InvalidWeapon(postretro_foundation::DescriptorError),
     #[error("tuning payload has invalid quick melee: {0}")]
     InvalidQuickMelee(String),
+    #[error("tuning payload has invalid row update: {0}")]
+    InvalidRow(String),
+    #[error("tuning payload update arrived with no installed base payload")]
+    UpdateWithoutBase,
     #[error("tuning payload has invalid life states: {0}")]
     InvalidLifeStates(String),
     #[error("tuning payload has invalid status names: {0}")]
@@ -119,6 +123,31 @@ pub(crate) fn decode_tuning_payload(data: &[u8]) -> Result<TuningPayload, Tuning
             .map_err(TuningPayloadError::InvalidWeapon)?;
     }
     Ok(payload)
+}
+
+/// Decode either a full tuning payload (carries `"wieldables"`) or a partial
+/// update applied onto `previous`. Epoch is checked first in both forms.
+pub(crate) fn decode_and_apply_tuning(
+    previous: Option<&TuningPayload>,
+    data: &[u8],
+) -> Result<TuningPayload, TuningPayloadError> {
+    let received = serde_json::from_slice::<PayloadEpoch>(data)
+        .map_err(payload_json_error)?
+        .epoch;
+    if received != TUNING_PAYLOAD_EPOCH {
+        return Err(TuningPayloadError::EpochMismatch {
+            expected: TUNING_PAYLOAD_EPOCH,
+            received,
+        });
+    }
+    if partial::is_full_payload_json(data)? {
+        return decode_tuning_payload(data);
+    }
+    let Some(previous) = previous else {
+        return Err(TuningPayloadError::UpdateWithoutBase);
+    };
+    let update = partial::decode_tuning_update(data)?;
+    partial::apply_tuning_update(previous, update)
 }
 
 fn validate_life_states(payload: &TuningPayload) -> Result<(), TuningPayloadError> {
@@ -228,6 +257,7 @@ fn validate_weapon_speed(name: &'static str, speed: f32) -> Result<(), TuningPay
 mod assistable;
 #[cfg(test)]
 mod assistable_tests;
+pub(crate) mod partial;
 
 #[cfg(test)]
 mod tests {
@@ -369,8 +399,8 @@ mod tests {
         }
     }
 
-    fn weapon_slots() -> [Option<WieldableTuningPayload>; WIELDABLE_SLOT_CAPACITY] {
-        let mut slots = std::array::from_fn(|_| None);
+    fn weapon_slots() -> Box<[Option<WieldableTuningPayload>; WIELDABLE_SLOT_CAPACITY]> {
+        let mut slots = TuningPayload::empty_wieldables();
         slots[0] = Some(WieldableTuningPayload {
             canonical_name: "reference_pistol".to_string(),
             placement: WeaponPlacementDescriptor::default(),
@@ -792,7 +822,8 @@ mod tests {
 
     #[test]
     fn payload_round_trips_absent_halves() {
-        let payload = TuningPayload::new(None, std::array::from_fn(|_| None), host_environment());
+        let payload =
+            TuningPayload::new(None, TuningPayload::empty_wieldables(), host_environment());
         let decoded = decode_tuning_payload(&encode_tuning_payload(&payload)).unwrap();
         assert_eq!(decoded, payload);
     }
@@ -814,7 +845,7 @@ mod tests {
         for level_gravity in [4.0, 0.0] {
             let payload = TuningPayload::new(
                 None,
-                std::array::from_fn(|_| None),
+                TuningPayload::empty_wieldables(),
                 EnvironmentTuning {
                     level_gravity,
                     fluids: FluidMovementTable::default(),
@@ -874,7 +905,7 @@ mod tests {
         // A host with no fluids sends an empty table.
         let dry = TuningPayload::new(
             None,
-            std::array::from_fn(|_| None),
+            TuningPayload::empty_wieldables(),
             EnvironmentTuning {
                 level_gravity: HOST_LEVEL_GRAVITY,
                 fluids: FluidMovementTable::default(),

@@ -76,7 +76,7 @@ fn restore_carried_reserve(
 /// composition path for a fresh inventory; live slot fills route through
 /// [`acquire_wieldable_at`]. Descriptors hold names, while the inventory holds
 /// live entity ids and no input-selection state.
-pub(super) fn compose_wieldable_inventory(
+pub(crate) fn compose_wieldable_inventory(
     registry: &mut EntityRegistry,
     pawn: EntityId,
     pawn_descriptor: &EntityTypeDescriptor,
@@ -98,6 +98,13 @@ pub(super) fn compose_wieldable_inventory(
         return None;
     }
 
+    let mut clamp_warned = false;
+    let max_slots = crate::sim::inventory_slots::initial_max_slots(
+        registry,
+        pawn,
+        pawn_descriptor,
+        &mut clamp_warned,
+    );
     let active_weapon = if let Some(carried_loadout) = carried_loadout {
         compose_wieldable_inventory_slots(
             registry,
@@ -111,9 +118,19 @@ pub(super) fn compose_wieldable_inventory(
                 .map(|(slot, canonical_name)| (slot, canonical_name.as_deref())),
             Some(carried_loadout),
             Some(carried_loadout.active_slot),
+            max_slots,
+            clamp_warned,
         )
     } else {
         let loadout = authored_loadout.expect("handled by no-loadout return above");
+        let limit = usize::from(max_slots);
+        if loadout.len() > limit {
+            log::warn!(
+                "[Loader] {}: loadout lists {} weapons, exceeding `inventory.slots` ({limit}); keeping the first {limit}",
+                placement.diagnostic_origin(),
+                loadout.len()
+            );
+        }
         compose_wieldable_inventory_slots(
             registry,
             pawn,
@@ -121,11 +138,13 @@ pub(super) fn compose_wieldable_inventory(
             descriptors,
             loadout
                 .iter()
-                .take(WIELDABLE_SLOT_CAPACITY)
+                .take(limit)
                 .enumerate()
                 .map(|(slot, canonical_name)| (slot, Some(canonical_name.as_str()))),
             None,
             None,
+            max_slots,
+            clamp_warned,
         )
     };
     let own = OwnQuickMelee::Named(quick_melee);
@@ -165,6 +184,8 @@ pub(crate) fn compose_wieldable_inventory_from_slots(
             .map(|(slot, canonical_name)| (slot, canonical_name.as_deref())),
         carried_loadout,
         requested_active_slot.or(carried_loadout.map(|loadout| loadout.active_slot)),
+        postretro_entities::components::inventory::DEFAULT_WIELDABLE_SLOTS,
+        false,
     )
 }
 
@@ -177,8 +198,16 @@ fn compose_wieldable_inventory_slots<'a>(
     slots: impl IntoIterator<Item = (usize, Option<&'a str>)>,
     carried_loadout: Option<&CarriedState>,
     requested_active_slot: Option<usize>,
+    max_slots: u8,
+    slots_clamp_warned: bool,
 ) -> Option<EntityId> {
-    let mut inventory = Inventory::default();
+    let mut inventory = Inventory {
+        max_slots,
+        slots_clamp_warned: postretro_entities::components::inventory::DiagnosticLatch(
+            slots_clamp_warned,
+        ),
+        ..Inventory::default()
+    };
     let mut seeded_ammo_types = HashSet::new();
     let mut reserve_descriptors = Vec::new();
 
@@ -346,13 +375,17 @@ pub(crate) fn acquire_wieldable_at(
     true
 }
 
-/// Fill the lowest available inventory slot with a live wieldable instance.
+/// Fill the lowest available inventory slot with a live wieldable instance,
+/// respecting `inventory.max_slots`.
 pub(crate) fn acquire_wieldable(
     registry: &mut EntityRegistry,
     pawn: EntityId,
     item: EntityId,
 ) -> Option<usize> {
     let inventory = registry.get_component::<Inventory>(pawn).ok()?;
+    if !inventory.has_free_wieldable_slot() {
+        return None;
+    }
     let slot = inventory.wieldables.iter().position(Option::is_none)?;
     acquire_wieldable_at(registry, pawn, slot, item).then_some(slot)
 }
@@ -761,6 +794,7 @@ mod tests {
         descriptor.inventory = Some(postretro_entities::InventoryDescriptor {
             quick_melee: Default::default(),
             loadout: vec!["pistol".into(), "pistol".into()],
+            slots: None,
         });
         let weapons = [weapon_descriptor("pistol", "cells", 6, 20)];
         assert_eq!(
@@ -1064,6 +1098,7 @@ mod tests {
                 "droppable_pistol".to_string(),
                 "droppable_pistol".to_string(),
             ],
+            slots: None,
         });
         let mut weapon_descriptor = weapon_descriptor("droppable_pistol", "cells", 6, 20);
         weapon_descriptor.touchable = Some(TouchableDescriptor {

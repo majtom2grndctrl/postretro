@@ -9,7 +9,7 @@ use postretro_foundation::{LifeStateMovementProfile, LifeStateProfile, PlayerMov
 fn life_payload(revision: u8, profiles: Vec<(u8, LifeStateProfile)>) -> TuningPayload {
     let mut payload = TuningPayload::new(
         Some(player_descriptor()),
-        std::array::from_fn(|_| None),
+        TuningPayload::empty_wieldables(),
         environment(),
     );
     payload.life_state_names = vec![(0, "alive".into()), (1, "down".into()), (2, "x".into())];

@@ -326,10 +326,12 @@ export type NpcBodyComponents = {
 --- Component presets carried by `EntityTypeDescriptor.components`. A descriptor with `behavior` is an NPC everywhere: its `movement`, `lifeStates`, faction and equipment are an NPC's.
 export type EntityTypeComponents = EntityCommonComponents & { behavior: BehaviorGraphDescriptor?, movement: (PlayerMovementDescriptor | NpcMovementDescriptor)? }
 
---- Ordered weapon descriptor references composed beside a player pawn at spawn. The SDK lowers them to canonical wieldable archetype names before the manifest crosses FFI. The ten-slot engine capacity truncates longer authored lists.
+--- Ordered weapon descriptor references composed beside a player pawn at spawn. The SDK lowers them to canonical wieldable archetype names before the manifest crosses FFI. `slots` defaults to 10 (max 64) and longer authored loadouts truncate with one warning.
 export type InventoryDescriptor = {
   --- Ordered references returned by `defineEntity` for descriptors declaring a weapon block. Omission is an empty loadout.
   loadout: {WeaponEntityDescriptor}?,
+  --- Maximum carried weapons, from 1 to 64 (default 10). A literal must be a whole number in that range; an expression floors and clamps with one warning, and lowering it drops nothing.
+  slots: NumberValue?,
   --- This player's own quick melee, which the `quick_melee` command swings unless the weapon in hand names another: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Defaults to the SDK's `fists`. It takes no slot, so no switch, drop or pickup reaches it, and it always runs its default mode. The command has no engine default input: bind `quick_melee` in the mod's `input` block.
   quickMelee: QuickMeleeChoice?,
 }
@@ -2550,6 +2552,10 @@ export type GameStateRefs = {
     weaponCharging: ComputedRef<boolean>,
     weaponCooldownMs: PlayerComputedRef<number>,
     weaponFeed: ComputedRef<"none" | "magazine" | "direct" | "heat">,
+    weaponSlots: {
+      current: PlayerComputedRef<number>,
+      max: PlayerComputedRef<number>,
+    },
   },
   saves: {
     character: ComputedRef<number>,

@@ -165,7 +165,7 @@ impl Recovery {
 /// stricter. A departed weapon keeps the chain through its cooldown: the owed
 /// ticks hold its next fire to at least one recovery after its last credit, and
 /// its next unrecorded credit lies no earlier than that point.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct ActivationCadence {
     /// Latest recovery per start slot, each naming the weapon that began it.
     recoveries: [Option<Recovery>; START_SLOT_CAPACITY],
@@ -174,6 +174,16 @@ pub(crate) struct ActivationCadence {
     displaced: Option<Recovery>,
     /// The delivered start of each of the pawn's weapons.
     executions: [Option<Execution>; ActivatedWeapon::COUNT],
+}
+
+impl Default for ActivationCadence {
+    fn default() -> Self {
+        Self {
+            recoveries: [None; START_SLOT_CAPACITY],
+            displaced: None,
+            executions: [None; ActivatedWeapon::COUNT],
+        }
+    }
 }
 
 impl ActivationCadence {

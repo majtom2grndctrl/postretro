@@ -459,9 +459,9 @@ mod tests {
             ComponentKind::DeferredEffect => ComponentValue::DeferredEffect(
                 postretro_entities::DeferredEffectComponent::default(),
             ),
-            ComponentKind::Inventory => ComponentValue::Inventory(
+            ComponentKind::Inventory => ComponentValue::Inventory(Box::new(
                 postretro_entities::components::inventory::Inventory::default(),
-            ),
+            )),
             ComponentKind::Touchable => ComponentValue::Touchable(
                 postretro_entities::components::touchable::TouchableComponent {
                     mode: postretro_foundation::data_descriptors::TouchMode::Auto,

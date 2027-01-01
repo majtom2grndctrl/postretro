@@ -1,20 +1,26 @@
 // What a player carries at spawn: its loadout, and the weapon quick melee swings.
 // See: context/lib/entity_model.md §2
 
-use postretro_foundation::FISTS_NAME;
 pub use postretro_foundation::QuickMeleeChoice;
+use postretro_foundation::{FISTS_NAME, NumberOrIr};
 use serde::{Deserialize, Serialize};
+
+use crate::components::inventory::{DEFAULT_WIELDABLE_SLOTS, WIELDABLE_SLOT_CAPACITY};
 
 /// Author-side player inventory composition. SDK builders validate typed
 /// descriptor references, then lower them to canonical archetype names for
 /// this runtime descriptor.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InventoryDescriptor {
     #[serde(default)]
     pub loadout: Vec<String>,
     #[serde(default, skip_serializing_if = "QuickMeleeChoice::is_omitted")]
     pub quick_melee: QuickMeleeChoice,
+    /// Weapon slot limit (`1..=64`), as a whole literal or a Number expression.
+    /// Defaults to [`DEFAULT_WIELDABLE_SLOTS`] (`10`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slots: Option<NumberOrIr>,
 }
 
 impl InventoryDescriptor {
@@ -25,6 +31,35 @@ impl InventoryDescriptor {
             QuickMeleeChoice::Omitted => Some(FISTS_NAME),
             QuickMeleeChoice::Off => None,
             QuickMeleeChoice::Weapon(name) => Some(name),
+        }
+    }
+
+    /// Validate a literal `slots` value; expressions validate at bind time.
+    pub fn validate_slots_literal(&self) -> Result<(), String> {
+        if let Some(NumberOrIr::Literal(value)) = &self.slots
+            && (!value.is_finite()
+                || value.fract() != 0.0
+                || !(1.0..=WIELDABLE_SLOT_CAPACITY as f32).contains(value))
+        {
+            return Err(format!(
+                "`components.inventory.slots` must be a whole number from 1 to {WIELDABLE_SLOT_CAPACITY} (got {value})"
+            ));
+        }
+        Ok(())
+    }
+
+    /// Resolved literal slot limit when `slots` is omitted or a literal.
+    pub fn literal_slots(&self) -> Option<u8> {
+        match &self.slots {
+            None => Some(DEFAULT_WIELDABLE_SLOTS),
+            Some(NumberOrIr::Literal(value))
+                if value.is_finite()
+                    && value.fract() == 0.0
+                    && (1.0..=WIELDABLE_SLOT_CAPACITY as f32).contains(value) =>
+            {
+                Some(*value as u8)
+            }
+            Some(_) => None,
         }
     }
 }

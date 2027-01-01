@@ -280,8 +280,10 @@ fn fixture_entity(export_name: &str) -> (EntityTypeDescriptor, EntityTypeDescrip
 /// One export of the TypeScript fixture, bundled through `scripts-build` and
 /// lowered to JSON.
 fn fixture_ts_json(export_name: &str) -> serde_json::Value {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let directory = std::env::temp_dir().join(format!(
-        "postretro-positional-sound-{}-{export_name}",
+        "postretro-positional-sound-{}-{seq}-{export_name}",
         std::process::id(),
     ));
     std::fs::create_dir_all(&directory).expect("create fixture directory");

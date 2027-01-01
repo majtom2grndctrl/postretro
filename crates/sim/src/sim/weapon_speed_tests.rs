@@ -67,6 +67,7 @@ fn player(weapon_speed: Option<WeaponSpeedDescriptor>) -> EntityTypeDescriptor {
     descriptor.inventory = Some(InventoryDescriptor {
         quick_melee: Default::default(),
         loadout: vec!["rifle".to_string()],
+        slots: None,
     });
     descriptor
 }

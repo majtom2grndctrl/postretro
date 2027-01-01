@@ -39,6 +39,8 @@ pub enum PlayerSlot {
     AssistProgress,
     AssistReceivedProgress,
     AttackMode,
+    WeaponSlotsCurrent,
+    WeaponSlotsMax,
 }
 
 impl PlayerSlot {
@@ -60,6 +62,8 @@ impl PlayerSlot {
         PlayerSlot::AssistProgress,
         PlayerSlot::AssistReceivedProgress,
         PlayerSlot::AttackMode,
+        PlayerSlot::WeaponSlotsCurrent,
+        PlayerSlot::WeaponSlotsMax,
     ];
 
     /// The stable dotted wire name.
@@ -82,6 +86,8 @@ impl PlayerSlot {
             PlayerSlot::AssistProgress => "player.assistProgress",
             PlayerSlot::AssistReceivedProgress => "player.assistReceivedProgress",
             PlayerSlot::AttackMode => "player.attackMode",
+            PlayerSlot::WeaponSlotsCurrent => "player.weaponSlots.current",
+            PlayerSlot::WeaponSlotsMax => "player.weaponSlots.max",
         }
     }
 
@@ -104,7 +110,9 @@ impl PlayerSlot {
             | PlayerSlot::LifeStateMs
             | PlayerSlot::AssistProgress
             | PlayerSlot::AssistReceivedProgress
-            | PlayerSlot::AttackMode => IrType::Number,
+            | PlayerSlot::AttackMode
+            | PlayerSlot::WeaponSlotsCurrent
+            | PlayerSlot::WeaponSlotsMax => IrType::Number,
         }
     }
 
@@ -120,7 +128,9 @@ impl PlayerSlot {
             | PlayerSlot::LifeStateMs
             | PlayerSlot::AssistProgress
             | PlayerSlot::AssistReceivedProgress
-            | PlayerSlot::AttackMode => false,
+            | PlayerSlot::AttackMode
+            | PlayerSlot::WeaponSlotsCurrent
+            | PlayerSlot::WeaponSlotsMax => false,
             PlayerSlot::Ammo
             | PlayerSlot::AmmoReserve
             | PlayerSlot::AmmoReserveMax
@@ -331,6 +341,16 @@ pub fn player_slot_value_with(
             });
             return Some(SlotValue::Number(number as f32));
         }
+        PlayerSlot::WeaponSlotsCurrent => {
+            let inventory = registry.get_component::<Inventory>(pawn).ok()?;
+            return Some(SlotValue::Number(
+                inventory.occupied_wieldable_count() as f32
+            ));
+        }
+        PlayerSlot::WeaponSlotsMax => {
+            let inventory = registry.get_component::<Inventory>(pawn).ok()?;
+            return Some(SlotValue::Number(f32::from(inventory.max_slots)));
+        }
         _ => {}
     }
 
@@ -357,7 +377,9 @@ pub fn weapon_slot_value(
         | PlayerSlot::LifeStateMs
         | PlayerSlot::AssistProgress
         | PlayerSlot::AssistReceivedProgress
-        | PlayerSlot::AttackMode => None,
+        | PlayerSlot::AttackMode
+        | PlayerSlot::WeaponSlotsCurrent
+        | PlayerSlot::WeaponSlotsMax => None,
         PlayerSlot::Ammo => weapon
             .effective()
             .ammo

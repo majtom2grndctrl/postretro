@@ -1446,6 +1446,7 @@ mod tests {
             inventory: inventory_weapon.map(|name| InventoryDescriptor {
                 quick_melee: Default::default(),
                 loadout: vec![name.to_string()],
+                slots: None,
             }),
             light: None,
             emitter: None,

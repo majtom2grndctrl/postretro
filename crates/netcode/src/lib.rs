@@ -467,7 +467,12 @@ use crate::collision::MovingBody;
 use crate::movement::{MovementCollisionSource, MovementEvents};
 use crate::sim::SimCommand;
 use crate::weapon::{ActivationOutcome, WeaponImpact};
+#[cfg(test)]
 use tuning_payload::decode_tuning_payload;
+#[cfg(test)]
+mod tuning_partial_update_tests;
+#[cfg(test)]
+mod weapon_slot_ceiling_tests;
 
 /// Default listen port for `--host` when no port is supplied.
 pub const DEFAULT_HOST_PORT: u16 = 27015;
@@ -729,7 +734,7 @@ fn replace_client_tuning(
     // tuning value: live Inventory instances are intentionally untouched, so an
     // in-flight equip keeps its already-latched duration and state.
     let previous = tuning.take();
-    let payload = match decode_tuning_payload(bytes) {
+    let payload = match tuning_payload::decode_and_apply_tuning(previous.as_deref(), bytes) {
         Ok(payload) => payload,
         Err(error) => {
             *tuning_generation = tuning_generation.wrapping_add(1);
@@ -2157,6 +2162,76 @@ pub fn client_sample_interpolation_at(
 /// weapon speeds the ones last evaluated for the pawn: never the reload speed,
 /// because a client predicts no reload. The net crate carries the
 /// resulting JSON bytes without learning this vocabulary.
+/// Build one host-resolved wieldable row from a live weapon entity.
+pub(crate) fn build_wieldable_row(
+    registry: &EntityRegistry,
+    weapon_id: EntityId,
+    descriptors: &[EntityTypeDescriptor],
+    default_weapon_placement: Option<&WeaponPlacementDescriptor>,
+) -> Option<WieldableTuningPayload> {
+    let canonical_name = registry
+        .get_component::<DescriptorProvenance>(weapon_id)
+        .ok()?
+        .canonical_name
+        .clone();
+    let weapon = registry.get_component::<WeaponComponent>(weapon_id).ok()?;
+    let authored = descriptors
+        .iter()
+        .find(|descriptor| descriptor.canonical_name.as_deref() == Some(canonical_name.as_str()))
+        .and_then(|descriptor| descriptor.weapon.as_ref());
+    let authored_placement = authored.and_then(|weapon| weapon.placement.as_ref());
+    let (modes, mode_numbers) = WieldableTuningPayload::modes_from_weapon(weapon);
+    let (ammo, heat) = WieldableTuningPayload::ammo_and_heat_from_weapon(weapon);
+    let mut row = WieldableTuningPayload {
+        canonical_name,
+        placement: postretro_foundation::resolve_weapon_placement(
+            default_weapon_placement,
+            None,
+            authored_placement,
+            None,
+        ),
+        muzzle_offset: weapon.muzzle_offset.map(|offset| offset.to_array()),
+        range: weapon.range,
+        primary: (*weapon.primary).clone(),
+        secondary: weapon.secondary.as_deref().cloned(),
+        damage: weapon.damage,
+        knockback: weapon.knockback,
+        projectile: weapon.projectile.clone(),
+        splash: weapon.splash.clone(),
+        ammo,
+        heat,
+        pellet_count: weapon.pellet_count,
+        spread_degrees: weapon.spread_degrees,
+        bloom_per_shot_degrees: weapon.bloom_per_shot_degrees,
+        bloom_max_degrees: weapon.bloom_max_degrees,
+        bloom_decay_degrees_per_second: weapon.bloom_decay_degrees_per_second,
+        bloom_decay_delay_ms: weapon.bloom_decay_delay_ms,
+        movement_spread_degrees: weapon.movement_spread_degrees,
+        spread_vertical_bias: weapon.spread_vertical_bias,
+        resolution: weapon.resolution,
+        lower_ms: weapon.lower_ms,
+        raise_ms: weapon.raise_ms,
+        block_during_reload: weapon.block_during_reload,
+        secondary_route: weapon.secondary_route.clone(),
+        modes,
+        mode_numbers,
+        // The authored default, while the instance still lists it.
+        default_mode: authored
+            .and_then(|authored| authored.default_mode.clone())
+            .filter(|name| weapon.attack_modes.iter().any(|mode| &*mode.name == name)),
+        mode_switch_ms: weapon.mode_switch_ms,
+        quick_melee: QuickMeleeChoice::Omitted,
+        instance: weapon_id.to_raw(),
+        applied_mode: postretro_scripting_core::player_slots::applied_attack_mode_number(weapon),
+    };
+    weapon.activation_programs.write_timings(
+        &mut row.primary,
+        row.secondary.as_mut(),
+        &mut row.modes,
+    );
+    Some(row)
+}
+
 pub fn tuning_payload_for_pawn(
     registry: &EntityRegistry,
     pawn: EntityId,
@@ -2176,71 +2251,7 @@ pub fn tuning_payload_for_pawn(
         .find(|descriptor| descriptor.canonical_name.as_deref() == Some(class));
     let movement = descriptor.and_then(|descriptor| descriptor.movement.clone());
     let row_of = |weapon_id: EntityId| {
-        let canonical_name = registry
-            .get_component::<DescriptorProvenance>(weapon_id)
-            .ok()?
-            .canonical_name
-            .clone();
-        let weapon = registry.get_component::<WeaponComponent>(weapon_id).ok()?;
-        let authored = descriptors
-            .iter()
-            .find(|descriptor| {
-                descriptor.canonical_name.as_deref() == Some(canonical_name.as_str())
-            })
-            .and_then(|descriptor| descriptor.weapon.as_ref());
-        let authored_placement = authored.and_then(|weapon| weapon.placement.as_ref());
-        let (modes, mode_numbers) = WieldableTuningPayload::modes_from_weapon(weapon);
-        let (ammo, heat) = WieldableTuningPayload::ammo_and_heat_from_weapon(weapon);
-        let mut row = WieldableTuningPayload {
-            canonical_name,
-            placement: postretro_foundation::resolve_weapon_placement(
-                default_weapon_placement,
-                None,
-                authored_placement,
-                None,
-            ),
-            muzzle_offset: weapon.muzzle_offset.map(|offset| offset.to_array()),
-            range: weapon.range,
-            primary: (*weapon.primary).clone(),
-            secondary: weapon.secondary.as_deref().cloned(),
-            damage: weapon.damage,
-            knockback: weapon.knockback,
-            projectile: weapon.projectile.clone(),
-            splash: weapon.splash.clone(),
-            ammo,
-            heat,
-            pellet_count: weapon.pellet_count,
-            spread_degrees: weapon.spread_degrees,
-            bloom_per_shot_degrees: weapon.bloom_per_shot_degrees,
-            bloom_max_degrees: weapon.bloom_max_degrees,
-            bloom_decay_degrees_per_second: weapon.bloom_decay_degrees_per_second,
-            bloom_decay_delay_ms: weapon.bloom_decay_delay_ms,
-            movement_spread_degrees: weapon.movement_spread_degrees,
-            spread_vertical_bias: weapon.spread_vertical_bias,
-            resolution: weapon.resolution,
-            lower_ms: weapon.lower_ms,
-            raise_ms: weapon.raise_ms,
-            block_during_reload: weapon.block_during_reload,
-            secondary_route: weapon.secondary_route.clone(),
-            modes,
-            mode_numbers,
-            // The authored default, while the instance still lists it.
-            default_mode: authored
-                .and_then(|authored| authored.default_mode.clone())
-                .filter(|name| weapon.attack_modes.iter().any(|mode| &*mode.name == name)),
-            mode_switch_ms: weapon.mode_switch_ms,
-            quick_melee: QuickMeleeChoice::Omitted,
-            instance: weapon_id.to_raw(),
-            applied_mode: postretro_scripting_core::player_slots::applied_attack_mode_number(
-                weapon,
-            ),
-        };
-        weapon.activation_programs.write_timings(
-            &mut row.primary,
-            row.secondary.as_mut(),
-            &mut row.modes,
-        );
-        Some(row)
+        build_wieldable_row(registry, weapon_id, descriptors, default_weapon_placement)
     };
     let inventory = registry.get_component::<Inventory>(pawn).ok();
     let quick_weapons: Vec<_> = inventory
@@ -2257,20 +2268,27 @@ pub fn tuning_payload_for_pawn(
     let own_quick_melee = inventory
         .and_then(|inventory| inventory.own_quick_melee)
         .and_then(quick_name);
-    let wieldables = std::array::from_fn(|slot| {
-        let inventory = inventory?;
-        let mut row = row_of(inventory.wieldables[slot]?)?;
-        // As the live inventory holds it, not as authored: a client swings what its host
-        // swings.
-        row.quick_melee = match inventory.hand_quick_melee[slot] {
-            HandQuickMelee::Unresolved | HandQuickMelee::Pawns => QuickMeleeChoice::Omitted,
-            HandQuickMelee::Off => QuickMeleeChoice::Off,
-            HandQuickMelee::Weapon(weapon) => {
-                quick_name(weapon).map_or(QuickMeleeChoice::Off, QuickMeleeChoice::Weapon)
-            }
-        };
-        Some(row)
-    });
+    let mut wieldables = TuningPayload::empty_wieldables();
+    if let Some(inventory) = inventory {
+        for slot in 0..WIELDABLE_SLOT_CAPACITY {
+            let Some(weapon_id) = inventory.wieldables[slot] else {
+                continue;
+            };
+            let Some(mut row) = row_of(weapon_id) else {
+                continue;
+            };
+            // As the live inventory holds it, not as authored: a client swings what its host
+            // swings.
+            row.quick_melee = match inventory.hand_quick_melee[slot] {
+                HandQuickMelee::Unresolved | HandQuickMelee::Pawns => QuickMeleeChoice::Omitted,
+                HandQuickMelee::Off => QuickMeleeChoice::Off,
+                HandQuickMelee::Weapon(weapon) => {
+                    quick_name(weapon).map_or(QuickMeleeChoice::Off, QuickMeleeChoice::Weapon)
+                }
+            };
+            wieldables[slot] = Some(row);
+        }
+    }
     // The composition-time selection, not the live active slot: a switch must
     // never read as changed tuning under the whole-struct dedupe.
     let spawn_active_slot = registry
@@ -3552,7 +3570,7 @@ mod tests {
         });
         let encoded = tuning_payload::encode_tuning_payload(&TuningPayload::new(
             host_player_descriptor().movement,
-            wieldables,
+            Box::new(wieldables),
             test_environment(),
         ));
         replace_client_tuning(tuning, generation, &encoded, &mut Default::default(), None)
@@ -3695,6 +3713,7 @@ mod tests {
             postretro_entities::data_descriptors::types::inventory::InventoryDescriptor {
                 quick_melee: Default::default(),
                 loadout: vec!["new_slot_a".to_string(), "new_slot_b".to_string()],
+                slots: None,
             },
         );
         let payload = tuning_payload_for_pawn(
@@ -4257,16 +4276,16 @@ mod tests {
         let joined_pawn = registry.spawn(Transform::default());
         let late_pawn = registry.spawn(Transform::default());
         let mut last_sent = SentTuning::default();
-        let sent_gravity = |message: Option<Vec<u8>>| -> Option<f32> {
+        let mut installed: Option<TuningPayload> = None;
+        let mut sent_gravity = |message: Option<Vec<u8>>| -> Option<f32> {
             let ServerControlMessage::Tuning(bytes) = wire::decode(&message?).unwrap() else {
                 panic!("tuning sends a Tuning control message");
             };
-            Some(
-                decode_tuning_payload(&bytes)
-                    .unwrap()
-                    .environment
-                    .level_gravity,
-            )
+            let decoded =
+                tuning_payload::decode_and_apply_tuning(installed.as_ref(), &bytes).unwrap();
+            let gravity = decoded.environment.level_gravity;
+            installed = Some(decoded);
+            Some(gravity)
         };
         let payload_at = |pawn: EntityId, level_gravity: f32| {
             tuning_payload_for_pawn(
@@ -4355,7 +4374,7 @@ mod tests {
         host_movement.view_feel = None;
         let first = TuningPayload::new(
             Some(host_movement.clone()),
-            std::array::from_fn(|_| None),
+            TuningPayload::empty_wieldables(),
             test_environment(),
         );
         apply_installed_movement_tuning_to_armed_pawn(
@@ -4382,7 +4401,7 @@ mod tests {
         host_movement.ground.speed.run = 37.0;
         let retuned = TuningPayload::new(
             Some(host_movement),
-            std::array::from_fn(|_| None),
+            TuningPayload::empty_wieldables(),
             test_environment(),
         );
         apply_installed_movement_tuning_to_armed_pawn(

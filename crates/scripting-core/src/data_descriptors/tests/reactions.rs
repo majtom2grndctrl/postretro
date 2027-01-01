@@ -1338,7 +1338,7 @@ fn malformed_grant_reactions_reject_the_whole_manifest_identically_in_both_vms()
         (
             r#"({ reactions: [{ name: "badPool", primitive: "grantResource", tag: "player", args: { resource: "bad pool", amount: 1 } }] })"#,
             r#"return { reactions = { { name = "badPool", primitive = "grantResource", tag = "player", args = { resource = "bad pool", amount = 1 } } } }"#,
-            "grantResource.resource",
+            "is a bare string",
         ),
         (
             r#"({ reactions: [{ name: "both", primitive: "grantResource", tag: "player", target: "@activators", args: { resource: { kind: "resource", name: "bulletsLight" }, amount: 1 } }] })"#,
@@ -1836,7 +1836,7 @@ fn sequence_step_grant_payloads_are_validated_like_bodies_in_both_vms() {
         (
             r#"({ name: "bad", sequence: [{ kind: "player", primitive: "grantResource", args: { resource: "bad key!", amount: 1 } }] })"#,
             r#"return { name = "bad", sequence = { { kind = "player", primitive = "grantResource", args = { resource = "bad key!", amount = 1 } } } }"#,
-            "reaction `bad` sequence step 0: `grantResource.resource`",
+            "is a bare string",
         ),
         (
             r#"({ name: "bad", sequence: [{ kind: "player", primitive: "grantResource", args: { resource: { kind: "resource", name: "shells" }, amount: 1e40 } }] })"#,

@@ -7783,7 +7783,7 @@ mod tests {
         });
         let initial = postretro_combat_model::TuningPayload::new(
             None,
-            slots.clone(),
+            Box::new(slots.clone()),
             postretro_combat_model::EnvironmentTuning {
                 level_gravity: -9.81,
                 fluids: Default::default(),
@@ -7811,7 +7811,7 @@ mod tests {
         slots[0].as_mut().unwrap().muzzle_offset = Some(replacement_muzzle);
         let replacement = postretro_combat_model::TuningPayload::new(
             None,
-            slots,
+            Box::new(slots),
             postretro_combat_model::EnvironmentTuning {
                 level_gravity: -9.81,
                 fluids: Default::default(),
@@ -8073,11 +8073,12 @@ mod tests {
         let (occupied, active) = local_wieldable_occupancy(&registry);
         assert_eq!(active, Some(0));
         assert_eq!(
-            occupied,
-            [
+            &occupied[..10],
+            &[
                 true, false, true, false, false, false, false, false, false, false
             ]
         );
+        assert!(occupied[10..].iter().all(|&flag| !flag));
     }
 
     #[test]

@@ -445,6 +445,21 @@ impl PlayerHudStatePublisher {
         self.publish_swim_values();
         self.publish_attack_mode();
         self.publish_assist_progress();
+        if let Some((current, max)) = {
+            let registry = registry.borrow();
+            registry
+                .local_player_movement_pawn()
+                .and_then(|pawn| registry.get_component::<Inventory>(pawn).ok())
+                .map(|inv| {
+                    (
+                        inv.occupied_wieldable_count() as f32,
+                        f32::from(inv.max_slots),
+                    )
+                })
+        } {
+            self.write_hud_slot("player.weaponSlots.current", SlotValue::Number(current));
+            self.write_hud_slot("player.weaponSlots.max", SlotValue::Number(max));
+        }
 
         if has_inventory {
             match magazine {

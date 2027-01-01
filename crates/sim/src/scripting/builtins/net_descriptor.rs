@@ -1625,6 +1625,7 @@ mod tests {
             inventory: Some(postretro_entities::InventoryDescriptor {
                 quick_melee: Default::default(),
                 loadout: vec![default_weapon.to_string()],
+                slots: None,
             }),
             light: None,
             emitter: None,
@@ -1914,7 +1915,7 @@ mod tests {
         spawn_active_slot: usize,
     ) -> TuningPayload {
         let mut payload =
-            TuningPayload::new(None, std::array::from_fn(|_| None), test_environment());
+            TuningPayload::new(None, TuningPayload::empty_wieldables(), test_environment());
         for &(slot, name) in slots {
             let mut row = tuning_for_slot(slot, name, 64.0, 100.0, 0, 0).wieldables[slot]
                 .take()
@@ -2064,7 +2065,7 @@ mod tests {
         lower_ms: u32,
         raise_ms: u32,
     ) -> TuningPayload {
-        let mut wieldables = std::array::from_fn(|_| None);
+        let mut wieldables = TuningPayload::empty_wieldables();
         wieldables[slot] = Some(WieldableTuningPayload {
             canonical_name: canonical_name.to_string(),
             placement: postretro_foundation::WeaponPlacementDescriptor::default(),
@@ -2864,7 +2865,7 @@ mod tests {
             .expect("the first payload composes slot 0");
 
         let empty_tuning =
-            TuningPayload::new(None, std::array::from_fn(|_| None), test_environment());
+            TuningPayload::new(None, TuningPayload::empty_wieldables(), test_environment());
         assert!(materialize_net_local_wieldable_inventory_from_tuning(
             "player",
             &descriptors,
@@ -2909,7 +2910,7 @@ mod tests {
         let tuning_weapon = live_weapon.clone();
         reg.set_component(weapon_id, live_weapon).unwrap();
 
-        let mut wieldables = std::array::from_fn(|_| None);
+        let mut wieldables = TuningPayload::empty_wieldables();
         let (ammo, heat) = WieldableTuningPayload::ammo_and_heat_from_weapon(&tuning_weapon);
         wieldables[0] = Some(WieldableTuningPayload {
             canonical_name: "reference_pistol".to_string(),

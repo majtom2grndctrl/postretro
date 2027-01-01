@@ -120,6 +120,7 @@ impl LifeFixture {
         player.inventory = Some(InventoryDescriptor {
             quick_melee: Default::default(),
             loadout: vec!["conditioned-weapon".into()],
+            slots: None,
         });
         player.health = Some(HealthDescriptor {
             max: TARGET_HP,

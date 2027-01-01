@@ -332,3 +332,34 @@ fn local_display_slots_and_quick_melee_magazine_fail_load_naming_key_path() {
         "components.weapon.ammo.magazine",
     );
 }
+
+#[test]
+fn invalid_inventory_slots_fail_load_naming_key_path() {
+    for bad in [json!(0), json!(-1), json!(65), json!(2.5)] {
+        let mut m = base_manifest();
+        m["entities"].as_array_mut().unwrap().push(json!({
+            "canonicalName": "player",
+            "components": {
+                "inventory": { "slots": bad }
+            }
+        }));
+        assert_both_reject(
+            &m,
+            &format!("inventory.slots={bad}"),
+            "components.inventory.slots",
+        );
+    }
+
+    let mut bad_read = base_manifest();
+    bad_read["entities"].as_array_mut().unwrap().push(json!({
+        "canonicalName": "player",
+        "components": {
+            "inventory": { "slots": input_node("player.weaponFeed") }
+        }
+    }));
+    assert_both_reject(
+        &bad_read,
+        "inventory.slots reads player.weaponFeed",
+        "components.inventory.slots",
+    );
+}

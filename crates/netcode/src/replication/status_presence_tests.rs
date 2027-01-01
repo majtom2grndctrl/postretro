@@ -281,7 +281,7 @@ fn client_endpoint() -> NetEndpoint {
 fn tuning_with_statuses(names: &[&str]) -> Vec<u8> {
     crate::tuning_payload::encode_tuning_payload(&TuningPayload::new(
         None,
-        std::array::from_fn(|_| None),
+        TuningPayload::empty_wieldables(),
         EnvironmentTuning {
             level_gravity: -12.0,
             fluids: FluidMovementTable::default(),

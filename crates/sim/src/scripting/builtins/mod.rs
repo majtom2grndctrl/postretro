@@ -89,6 +89,34 @@ pub fn acquire_wieldable_at_for_test(
     wieldable_inventory::acquire_wieldable_at(registry, pawn, slot, item)
 }
 
+#[cfg(any(test, feature = "test-support"))]
+pub fn acquire_wieldable_for_test(
+    registry: &mut EntityRegistry,
+    pawn: EntityId,
+    item: EntityId,
+) -> Option<usize> {
+    wieldable_inventory::acquire_wieldable(registry, pawn, item)
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub fn compose_wieldable_inventory_for_test(
+    registry: &mut EntityRegistry,
+    pawn: EntityId,
+    placement: &MapEntity,
+    descriptors: &[postretro_scripting_core::data_descriptors::EntityTypeDescriptor],
+    pawn_descriptor: &postretro_scripting_core::data_descriptors::EntityTypeDescriptor,
+    carried_loadout: Option<&postretro_combat_model::CarriedState>,
+) -> Option<EntityId> {
+    wieldable_inventory::compose_wieldable_inventory(
+        registry,
+        pawn,
+        pawn_descriptor,
+        placement,
+        descriptors,
+        carried_loadout,
+    )
+}
+
 /// Warn, with its place in the map, of each placement whose emitter names an
 /// effect nothing registers.
 pub fn warn_unknown_effects(

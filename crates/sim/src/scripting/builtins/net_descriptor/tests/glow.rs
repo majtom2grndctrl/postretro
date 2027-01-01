@@ -75,7 +75,8 @@ pub(super) fn row_from(weapon: &WeaponDescriptor) -> WieldableTuningPayload {
     row.heat = weapon.heat;
     row.modes = weapon.modes.clone();
     row.mode_numbers = vec![0; weapon.modes.len()];
-    let [row, ..] = TuningPayload::new(None, payload.wieldables, test_environment()).wieldables;
+    let row =
+        TuningPayload::new(None, payload.wieldables, test_environment()).wieldables[0].clone();
     row.unwrap()
 }
 

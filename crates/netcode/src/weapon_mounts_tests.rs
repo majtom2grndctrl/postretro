@@ -167,6 +167,7 @@ pub(super) fn character(
     descriptor.inventory = Some(InventoryDescriptor {
         quick_melee: Default::default(),
         loadout: vec!["rifle".to_string(), "pistol".to_string()],
+        slots: None,
     });
     descriptor
 }

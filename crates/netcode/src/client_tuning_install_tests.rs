@@ -92,6 +92,7 @@ fn player(loadout: &[&str]) -> EntityTypeDescriptor {
         inventory: Some(postretro_entities::InventoryDescriptor {
             quick_melee: Default::default(),
             loadout: loadout.iter().map(|name| (*name).to_string()).collect(),
+            slots: None,
         }),
         light: None,
         emitter: None,
@@ -671,7 +672,7 @@ fn life_state_o14_profile_only_payload_restamps_rebuild_before_or_after_snapshot
         previous_profile.fire = false;
         let mut initial = TuningPayload::new(
             Some(player_descriptor()),
-            std::array::from_fn(|_| None),
+            TuningPayload::empty_wieldables(),
             environment(),
         );
         initial.life_state_names = vec![(0, "alive".into()), (1, "down".into())];

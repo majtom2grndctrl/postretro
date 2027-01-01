@@ -109,9 +109,10 @@ impl SnapshotReceive {
     /// Install through the client endpoint, as the app's Control drain does,
     /// after validating the host-produced rows.
     fn install_tuning(&mut self, bytes: &[u8], registry: &mut EntityRegistry) {
-        let payload: TuningPayload = serde_json::from_slice(bytes).unwrap();
-        for row in payload.wieldables.iter().flatten() {
-            row.validate().unwrap();
+        if let Ok(payload) = serde_json::from_slice::<TuningPayload>(bytes) {
+            for row in payload.wieldables.iter().flatten() {
+                row.validate().unwrap();
+            }
         }
         self.endpoint
             .install_tuning_payload(bytes, registry, &self.client_descriptors);

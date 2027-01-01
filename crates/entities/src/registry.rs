@@ -338,7 +338,9 @@ pub enum ComponentValue {
     Spawner(SpawnerComponent),
     EntityState(EntityStateComponent),
     DeferredEffect(DeferredEffectComponent),
-    Inventory(Inventory),
+    // Boxed: at 64 wieldable slots `Inventory` holds two 512-byte arrays (~1 KB),
+    // which would inflate every `ComponentValue` cell past 800 bytes.
+    Inventory(Box<Inventory>),
     Touchable(TouchableComponent),
     Projectile(ProjectileComponent),
     HitVolume(HitVolumeComponent),
@@ -770,13 +772,13 @@ impl Component for Inventory {
 
     fn from_value(value: &ComponentValue) -> Option<&Self> {
         match value {
-            ComponentValue::Inventory(inventory) => Some(inventory),
+            ComponentValue::Inventory(inventory) => Some(inventory.as_ref()),
             _ => None,
         }
     }
 
     fn into_value(self) -> ComponentValue {
-        ComponentValue::Inventory(self)
+        ComponentValue::Inventory(Box::new(self))
     }
 }
 
@@ -1107,6 +1109,9 @@ pub struct EntityRegistry {
     /// The host's evaluator of expression weapon speeds; `None` until the
     /// simulation binds one.
     weapon_speeds: Option<std::rc::Rc<dyn crate::components::weapon_speed::WeaponSpeedSource>>,
+    /// The host's evaluator of expression `inventory.slots`; `None` until the
+    /// simulation binds one.
+    inventory_slots: Option<std::rc::Rc<dyn crate::components::inventory::InventorySlotSource>>,
     strike_timing: strike_timing::HostStrikeTiming,
     /// App-side presentation producers enqueue transient spawn facts here. The
     /// registry is the sole bridge between fixed-tick producers and the
@@ -1169,6 +1174,7 @@ impl EntityRegistry {
             defense_parameters: None,
             resource_parameters: None,
             weapon_speeds: None,
+            inventory_slots: None,
             strike_timing: Default::default(),
             presentation_spawns: Vec::with_capacity(MAX_PENDING_PRESENTATION_SPAWNS),
             impacts: Default::default(),
@@ -1756,6 +1762,21 @@ impl EntityRegistry {
         source: Option<std::rc::Rc<dyn crate::components::ammo_reserve::ResourceParameterSource>>,
     ) {
         self.resource_parameters = source;
+    }
+
+    /// The host's evaluator of expression `inventory.slots`, when installed.
+    pub fn inventory_slots(
+        &self,
+    ) -> Option<&std::rc::Rc<dyn crate::components::inventory::InventorySlotSource>> {
+        self.inventory_slots.as_ref()
+    }
+
+    /// Install (or clear) the host's evaluator of expression `inventory.slots`.
+    pub fn set_inventory_slots(
+        &mut self,
+        source: Option<std::rc::Rc<dyn crate::components::inventory::InventorySlotSource>>,
+    ) {
+        self.inventory_slots = source;
     }
 
     pub fn has_health_pending_settle(&self) -> bool {

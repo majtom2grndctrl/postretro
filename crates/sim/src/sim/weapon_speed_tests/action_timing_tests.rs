@@ -125,6 +125,7 @@ impl Host {
                 .iter()
                 .map(|weapon| weapon.canonical_name.clone().unwrap())
                 .collect(),
+            slots: None,
         });
         let mut descriptors = vec![owner];
         descriptors.extend(weapons.iter().cloned());
@@ -800,6 +801,7 @@ fn an_action_in_flight_across_a_hot_reload_keeps_its_end_tick() {
         edited.inventory = Some(InventoryDescriptor {
             quick_melee: Default::default(),
             loadout: vec!["rifle".to_string(), "shotgun".to_string()],
+            slots: None,
         });
         hot_reload(&host.ctx, edited);
     };

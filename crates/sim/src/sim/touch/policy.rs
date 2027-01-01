@@ -260,13 +260,7 @@ pub(super) fn touch_facts(
     let owned_count = owned_count(registry, pawn, item);
     let free_slots = registry
         .get_component::<Inventory>(pawn)
-        .map(|inventory| {
-            inventory
-                .wieldables
-                .iter()
-                .filter(|slot| slot.is_none())
-                .count() as u32
-        })
+        .map(|inventory| inventory.free_wieldable_slots() as u32)
         .unwrap_or(0);
     let weapon = registry.get_component::<WeaponComponent>(item).ok();
     let magazine = weapon.map_or(0, |weapon| weapon.magazine);

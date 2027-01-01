@@ -144,26 +144,9 @@ fn duplicate_or_full_press_item_is_not_prompt_eligible() {
         TouchMode::Press,
         7,
     );
-    registry
-        .set_component(
-            duplicate_owner,
-            Inventory {
-                wieldables: [
-                    Some(owned),
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                ],
-                ..Inventory::default()
-            },
-        )
-        .unwrap();
+    let mut inventory = Inventory::default();
+    inventory.wieldables[0] = Some(owned);
+    registry.set_component(duplicate_owner, inventory).unwrap();
     let full_slots = std::array::from_fn(|_| {
         Some(spawn_item(
             &mut registry,
@@ -268,7 +251,10 @@ fn auto_items_resolve_in_entity_id_order_and_later_items_see_the_filled_slot() {
     let pawn = spawn_player(&mut registry, Vec3::ZERO);
     let lower_id_item = spawn_item(&mut registry, "ion", Vec3::ZERO, TouchMode::Auto, 7);
     let higher_id_item = spawn_item(&mut registry, "plasma", Vec3::ZERO, TouchMode::Auto, 4);
-    let mut inventory = Inventory::default();
+    let mut inventory = Inventory {
+        max_slots: WIELDABLE_SLOT_CAPACITY as u8,
+        ..Inventory::default()
+    };
     for slot in &mut inventory.wieldables[..WIELDABLE_SLOT_CAPACITY - 1] {
         *slot = Some(spawn_item(
             &mut registry,

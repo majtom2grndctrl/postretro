@@ -44,6 +44,9 @@ mod entity_expressions;
 mod give_amount_expression_tests;
 #[cfg(test)]
 mod grant_layer_tests;
+pub mod inventory_slots;
+#[cfg(test)]
+mod inventory_slots_tests;
 #[cfg(test)]
 mod layer_lifecycle_tests;
 #[cfg(test)]

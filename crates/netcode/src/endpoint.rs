@@ -1174,7 +1174,7 @@ mod tests {
         let payload = |level_gravity: f32, fluids: &[&str]| {
             crate::tuning_payload::encode_tuning_payload(&TuningPayload::new(
                 None,
-                std::array::from_fn(|_| None),
+                TuningPayload::empty_wieldables(),
                 EnvironmentTuning {
                     level_gravity,
                     status_names: Vec::new(),

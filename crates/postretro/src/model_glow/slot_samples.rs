@@ -22,8 +22,14 @@ type AmmoSamples = (
 /// another's slot are taken for the other's, until the host sends any that
 /// differ. That is a limit: where the new weapon's own land before its tuning,
 /// its glow shows rest until they change.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(super) struct SlotSamples([Slot; WIELDABLE_SLOT_CAPACITY]);
+
+impl Default for SlotSamples {
+    fn default() -> Self {
+        Self([Slot::default(); WIELDABLE_SLOT_CAPACITY])
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Slot {

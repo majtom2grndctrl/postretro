@@ -689,6 +689,7 @@ pub(crate) mod tests {
         inventory.inventory = Some(postretro_entities::InventoryDescriptor {
             quick_melee: Default::default(),
             loadout: vec!["fixture-weapon".to_string()],
+            slots: None,
         });
 
         let mut quick_melee = inventory.clone();

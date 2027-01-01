@@ -14,8 +14,6 @@ use thiserror::Error;
 
 use postretro_entities::ComponentKind;
 #[cfg(feature = "observability")]
-use postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY;
-#[cfg(feature = "observability")]
 use postretro_foundation::ActivationLane;
 
 #[cfg(all(feature = "observability", feature = "capture"))]
@@ -42,7 +40,7 @@ const MAX_TICKS: u32 = 72_000;
 
 /// The slots a number key names, counted from 1: the 0 key is the last.
 #[cfg(feature = "observability")]
-const SELECTABLE_SLOTS: std::ops::RangeInclusive<u32> = 1..=WIELDABLE_SLOT_CAPACITY as u32;
+const SELECTABLE_SLOTS: std::ops::RangeInclusive<u32> = 1..=10;
 
 /// A complete headless run description: which map, how many fixed ticks, the
 /// scripted per-tick commands, and how to filter the resulting state dump.

@@ -264,6 +264,12 @@ pub fn validate_entity_scoped_expressions(
                 }
             }
         }
+        if let Some(inventory) = descriptor.inventory.as_ref() {
+            inventory.validate_slots_literal()?;
+            if let Some(NumberOrIr::Ir(node)) = inventory.slots.as_ref() {
+                validate("inventory `slots`", "components.inventory.slots", node)?;
+            }
+        }
     }
     Ok(())
 }

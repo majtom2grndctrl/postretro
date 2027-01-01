@@ -94,6 +94,7 @@ impl DefenseParameters {
             .borrow_mut()
             .set_defense_parameters(Some(source));
         super::resource_parameters::ResourceParameters::install(ctx);
+        super::inventory_slots::InventorySlotParameters::install(ctx);
     }
 
     fn evaluate_resists(

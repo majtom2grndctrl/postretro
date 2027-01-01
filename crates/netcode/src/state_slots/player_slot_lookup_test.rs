@@ -36,6 +36,8 @@ struct PawnState {
     life_ticks: Option<u32>,
     /// Assist progress as helper and as target, on an assistable pawn.
     assist: Option<(f32, f32)>,
+    /// Explicit inventory occupancy and slot limit when testing `player.weaponSlots.*`.
+    inventory_slots: Option<(usize, u8)>,
 }
 
 /// A movement pawn's swim state and resolved immersion.
@@ -55,6 +57,7 @@ impl PawnState {
             swim: None,
             life_ticks: None,
             assist: None,
+            inventory_slots: None,
         }
     }
 
@@ -67,6 +70,7 @@ impl PawnState {
             swim: None,
             life_ticks: None,
             assist: None,
+            inventory_slots: None,
         }
     }
 
@@ -244,6 +248,26 @@ fn differing_states(slot: PlayerSlot) -> [PawnState; 2] {
             PawnState::wielding(modal_weapon(0)),
             PawnState::wielding(modal_weapon(1)),
         ],
+        PlayerSlot::WeaponSlotsCurrent => [
+            PawnState {
+                inventory_slots: Some((1, 10)),
+                ..PawnState::healthy(100.0, 100.0)
+            },
+            PawnState {
+                inventory_slots: Some((3, 10)),
+                ..PawnState::healthy(100.0, 100.0)
+            },
+        ],
+        PlayerSlot::WeaponSlotsMax => [
+            PawnState {
+                inventory_slots: Some((1, 6)),
+                ..PawnState::healthy(100.0, 100.0)
+            },
+            PawnState {
+                inventory_slots: Some((1, 12)),
+                ..PawnState::healthy(100.0, 100.0)
+            },
+        ],
         PlayerSlot::AssistReceivedProgress => [
             PawnState {
                 assist: Some((0.0, 0.75)),
@@ -306,7 +330,18 @@ fn spawn(registry: &mut EntityRegistry, state: PawnState) -> EntityId {
         movement.assist_received_progress = received;
         registry.set_component(pawn, movement).unwrap();
     }
-    if let Some(weapon) = state.weapon {
+    if let Some((count, max_slots)) = state.inventory_slots {
+        let mut inventory = Inventory {
+            max_slots,
+            ..Inventory::default()
+        };
+        for slot in 0..count {
+            let weapon_id = registry.spawn(Transform::default());
+            registry.set_component(weapon_id, ammo_weapon(8)).unwrap();
+            inventory.wieldables[slot] = Some(weapon_id);
+        }
+        registry.set_component(pawn, inventory).unwrap();
+    } else if let Some(weapon) = state.weapon {
         let weapon_id = registry.spawn(Transform::default());
         registry.set_component(weapon_id, weapon).unwrap();
         let mut inventory = Inventory::default();

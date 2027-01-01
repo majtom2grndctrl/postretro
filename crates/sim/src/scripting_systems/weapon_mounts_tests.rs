@@ -31,6 +31,7 @@ fn descriptors(loadout: &[&str], table: Option<Vec<MountDescriptor>>) -> Vec<Ent
     player.inventory = Some(InventoryDescriptor {
         quick_melee: Default::default(),
         loadout: loadout.iter().map(|name| name.to_string()).collect(),
+        slots: None,
     });
     vec![
         player,

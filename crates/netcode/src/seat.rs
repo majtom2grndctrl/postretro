@@ -1785,22 +1785,12 @@ mod tests {
         registry
             .set_component(launcher, provenance("rocket_launcher"))
             .unwrap();
-        let inventory = Inventory {
-            wieldables: [
-                Some(pistol),
-                None,
-                Some(launcher),
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-            ],
+        let mut inventory = Inventory {
             active_slot: 2,
             ..Inventory::default()
         };
+        inventory.wieldables[0] = Some(pistol);
+        inventory.wieldables[2] = Some(launcher);
         registry.set_component(pawn, inventory).unwrap();
         seats.bind_pawn(&mut registry, Seat(0), pawn);
 

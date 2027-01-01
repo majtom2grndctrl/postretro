@@ -1,7 +1,7 @@
 // Carried-seat and tuning-payload types shared by gameplay and netcode.
 // See: context/lib/networking.md
 
-use postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY;
+use postretro_entities::components::inventory::{WIELDABLE_SLOT_CAPACITY, fixed_slot_array};
 use postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED;
 use postretro_entities::{AmmoReserve, EntityId, EntityRegistry};
 use postretro_foundation::{
@@ -469,7 +469,8 @@ impl WieldableTuningPayload {
 pub struct TuningPayload {
     epoch: u32,
     pub movement: Option<PlayerMovementDescriptor>,
-    pub wieldables: [Option<WieldableTuningPayload>; WIELDABLE_SLOT_CAPACITY],
+    #[serde(with = "fixed_slot_array::boxed")]
+    pub wieldables: Box<[Option<WieldableTuningPayload>; WIELDABLE_SLOT_CAPACITY]>,
     /// Archetype of the pawn's own quick-melee weapon, one of `quick_weapons`; `None`
     /// for a pawn with none.
     pub quick_melee: Option<String>,
@@ -525,9 +526,20 @@ pub struct EnvironmentTuning {
 }
 
 impl TuningPayload {
+    /// Allocate an empty 64-slot wieldable row array directly on the heap so
+    /// callers never place the array on the stack.
+    pub fn empty_wieldables() -> Box<[Option<WieldableTuningPayload>; WIELDABLE_SLOT_CAPACITY]> {
+        let mut items = Vec::with_capacity(WIELDABLE_SLOT_CAPACITY);
+        items.resize_with(WIELDABLE_SLOT_CAPACITY, || None);
+        items
+            .into_boxed_slice()
+            .try_into()
+            .unwrap_or_else(|_| unreachable!("exact WIELDABLE_SLOT_CAPACITY length"))
+    }
+
     pub fn new(
         mut movement: Option<PlayerMovementDescriptor>,
-        mut wieldables: [Option<WieldableTuningPayload>; WIELDABLE_SLOT_CAPACITY],
+        mut wieldables: Box<[Option<WieldableTuningPayload>; WIELDABLE_SLOT_CAPACITY]>,
         environment: EnvironmentTuning,
     ) -> Self {
         if let Some(descriptor) = movement.as_mut() {
@@ -635,7 +647,7 @@ impl TuningPayload {
     #[doc(hidden)]
     pub fn new_for_test_preserving_view_feel(
         movement: Option<PlayerMovementDescriptor>,
-        wieldables: [Option<WieldableTuningPayload>; WIELDABLE_SLOT_CAPACITY],
+        wieldables: Box<[Option<WieldableTuningPayload>; WIELDABLE_SLOT_CAPACITY]>,
         environment: EnvironmentTuning,
     ) -> Self {
         Self {
@@ -691,7 +703,7 @@ mod tests {
         .expect("valid fixture table");
         TuningPayload::new(
             None,
-            std::array::from_fn(|_| None),
+            TuningPayload::empty_wieldables(),
             EnvironmentTuning {
                 level_gravity,
                 fluids,

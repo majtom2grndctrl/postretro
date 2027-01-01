@@ -986,7 +986,14 @@ mod tests {
             assert!(registry.get_component::<TouchableComponent>(item).is_err());
             let after = registry.get_component::<WeaponComponent>(item).unwrap();
             assert!((after.damage - 25.0).abs() < f32::EPSILON);
-            assert_eq!(after.magazine, weapon.magazine);
+            assert_eq!(
+                after.magazine,
+                if weapon.heat.is_some() {
+                    0
+                } else {
+                    weapon.magazine
+                }
+            );
             assert_eq!(after.heat, weapon.heat);
             assert!(
                 (after.cooldown_remaining_ms - weapon.cooldown_remaining_ms).abs() < f32::EPSILON
@@ -1177,7 +1184,14 @@ mod tests {
                     refreshed.cooldown_remaining_ms,
                     weapon.cooldown_remaining_ms
                 );
-                assert_eq!(refreshed.magazine, weapon.magazine);
+                assert_eq!(
+                    refreshed.magazine,
+                    if weapon.heat.is_some() {
+                        0
+                    } else {
+                        weapon.magazine
+                    }
+                );
                 assert_eq!(refreshed.heat, weapon.heat);
                 assert_eq!(
                     refreshed

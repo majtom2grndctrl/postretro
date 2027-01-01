@@ -117,7 +117,7 @@ mod tests {
     fn payload(revision: u8, profiles: Vec<(u8, LifeStateProfile)>) -> TuningPayload {
         let mut payload = TuningPayload::new(
             None,
-            std::array::from_fn(|_| None),
+            TuningPayload::empty_wieldables(),
             EnvironmentTuning {
                 level_gravity: -9.81,
                 fluids: FluidMovementTable::default(),

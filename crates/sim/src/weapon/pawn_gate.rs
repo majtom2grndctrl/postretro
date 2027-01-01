@@ -124,11 +124,17 @@ pub fn hold_release_over_gate(
 }
 
 /// Which firing slots' actions charge through a vault: one bit per slot and
-/// lane whose action's charge opts out of vault interruption. The host-remote
-/// lane holds the shooter's last-recorded set to judge, as the client did,
-/// whether a closed gate spares an execution still charging.
+/// lane whose action's charge opts out of vault interruption. Split by lane so
+/// 64 wieldable slots (`primary`/`secondary`) and all 65 quick-melee start
+/// slots (`quick`) fit without overflow. The host-remote lane holds the
+/// shooter's last-recorded set to judge, as the client did, whether a closed
+/// gate spares an execution still charging.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct VaultSparedCharges(u64);
+pub struct VaultSparedCharges {
+    primary: u64,
+    secondary: u64,
+    quick: [u64; 2],
+}
 
 impl VaultSparedCharges {
     /// The set for `pawn`'s inventory as it stands.
@@ -161,7 +167,7 @@ impl VaultSparedCharges {
                 if action_descriptor(component, mode, lane)
                     .is_some_and(|action| action.charge_survives_vault())
                 {
-                    spared.0 |= Self::bit(slot, lane);
+                    spared.set(slot, lane);
                 }
             }
         }
@@ -170,24 +176,60 @@ impl VaultSparedCharges {
 
     /// Mark `start_slot`'s `lane` action as charging through a vault.
     pub fn with(mut self, start_slot: u8, lane: ActivationLane) -> Self {
-        if usize::from(start_slot) < START_SLOT_CAPACITY {
-            self.0 |= Self::bit(usize::from(start_slot), lane);
-        }
+        self.set(usize::from(start_slot), lane);
         self
     }
 
     /// Whether the action `start_slot` holds on `lane` charges through a vault.
     pub fn spares(self, start_slot: u8, lane: ActivationLane) -> bool {
-        usize::from(start_slot) < START_SLOT_CAPACITY
-            && self.0 & Self::bit(usize::from(start_slot), lane) != 0
+        match lane {
+            ActivationLane::Primary => {
+                start_slot
+                    < postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY as u8
+                    && self.primary & (1u64 << start_slot) != 0
+            }
+            ActivationLane::Secondary => {
+                start_slot
+                    < postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY as u8
+                    && self.secondary & (1u64 << start_slot) != 0
+            }
+            ActivationLane::Quick => {
+                let Some(idx) = usize::from(start_slot).checked_sub(QUICK_MELEE_SLOT) else {
+                    return false;
+                };
+                idx < START_SLOT_CAPACITY - QUICK_MELEE_SLOT
+                    && self.quick[idx / 64] & (1u64 << (idx % 64)) != 0
+            }
+        }
     }
 
-    fn bit(slot: usize, lane: ActivationLane) -> u64 {
-        1 << (slot * ActivationLane::COUNT + lane.index())
+    fn set(&mut self, slot: usize, lane: ActivationLane) {
+        match lane {
+            ActivationLane::Primary => {
+                if slot < postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY {
+                    self.primary |= 1u64 << slot;
+                }
+            }
+            ActivationLane::Secondary => {
+                if slot < postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY {
+                    self.secondary |= 1u64 << slot;
+                }
+            }
+            ActivationLane::Quick => {
+                if let Some(idx) = slot.checked_sub(QUICK_MELEE_SLOT)
+                    && idx < START_SLOT_CAPACITY - QUICK_MELEE_SLOT
+                {
+                    self.quick[idx / 64] |= 1u64 << (idx % 64);
+                }
+            }
+        }
     }
 }
 
-const _: () = assert!(START_SLOT_CAPACITY * ActivationLane::COUNT <= u64::BITS as usize);
+const _: () = assert!(
+    postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY <= u64::BITS as usize
+);
+const _: () = assert!(START_SLOT_CAPACITY - QUICK_MELEE_SLOT <= 2 * u64::BITS as usize);
 
 /// Hold a fresh press across a blocked tick instead of letting the weapon
 /// consume it: while `blocked`, a press is remembered and hidden; on the first

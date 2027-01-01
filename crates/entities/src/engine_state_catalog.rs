@@ -704,6 +704,34 @@ const BUILTIN_ENGINE_STATE: &[EngineStateCatalogEntry<'static>] = &[
         network: ReplicationScope::None,
     },
     EngineStateCatalogEntry {
+        wire_name: "player.weaponSlots.current",
+        sdk_path: &["player", "weaponSlots", "current"],
+        value_type: EngineStateValueType::Number,
+        default: EngineStateDefault::Number(0.0),
+        range: Some(NumericRange {
+            min: 0.0,
+            max: 64.0,
+        }),
+        persist: false,
+        capability: EngineStateCapability::Readonly,
+        // Occupied wieldable slots (excluding quick melee).
+        network: ReplicationScope::OwnerPrivatePlayer,
+    },
+    EngineStateCatalogEntry {
+        wire_name: "player.weaponSlots.max",
+        sdk_path: &["player", "weaponSlots", "max"],
+        value_type: EngineStateValueType::Number,
+        default: EngineStateDefault::Number(10.0),
+        range: Some(NumericRange {
+            min: 1.0,
+            max: 64.0,
+        }),
+        persist: false,
+        capability: EngineStateCapability::Readonly,
+        // Effective wieldable slot limit (`inventory.slots`).
+        network: ReplicationScope::OwnerPrivatePlayer,
+    },
+    EngineStateCatalogEntry {
         wire_name: "player.heat",
         sdk_path: &["player", "heat"],
         value_type: EngineStateValueType::Number,
@@ -1858,6 +1886,8 @@ mod tests {
                 "player.weaponCharging",
                 "player.weaponCooldownMs",
                 "player.weaponFeed",
+                "player.weaponSlots.current",
+                "player.weaponSlots.max",
                 "saves.character",
                 "saves.run",
                 "screen.flash",
@@ -2266,6 +2296,8 @@ mod tests {
             "player.assistProgress",
             "player.assistReceivedProgress",
             "player.attackMode",
+            "player.weaponSlots.current",
+            "player.weaponSlots.max",
         ] {
             let entry = entries
                 .iter()
@@ -2321,6 +2353,8 @@ mod tests {
                 "player.assistProgress",
                 "player.assistReceivedProgress",
                 "player.attackMode",
+                "player.weaponSlots.current",
+                "player.weaponSlots.max",
             ]
             .contains(&entry.wire_name)
             {

@@ -11,9 +11,14 @@ pub(crate) fn inventory_from_json(
     mut block: Value,
 ) -> Result<InventoryDescriptor, DescriptorError> {
     lower_quick_melee(&mut block, "components.inventory")?;
-    serde_json::from_value(block).map_err(|error| DescriptorError::InvalidShape {
-        reason: format!("`components.inventory` invalid: {error}"),
-    })
+    let descriptor: InventoryDescriptor =
+        serde_json::from_value(block).map_err(|error| DescriptorError::InvalidShape {
+            reason: format!("`components.inventory` invalid: {error}"),
+        })?;
+    descriptor
+        .validate_slots_literal()
+        .map_err(|reason| DescriptorError::InvalidShape { reason })?;
+    Ok(descriptor)
 }
 
 /// Lower the `quickMelee` of the block at `path` to a name. It still holds the

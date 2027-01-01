@@ -136,7 +136,7 @@ fn a_one_weapon_magazine_or_secondary_survives_a_second_weapon_without() {
 fn tuning_with_dash() -> TuningPayload {
     TuningPayload::new(
         Some(movement(true, false)),
-        std::array::from_fn(|_| None),
+        TuningPayload::empty_wieldables(),
         EnvironmentTuning {
             level_gravity: -9.81,
             fluids: Default::default(),
@@ -202,7 +202,7 @@ fn environment() -> EnvironmentTuning {
 
 #[test]
 fn host_tuning_wieldables_carry_magazine_and_secondary() {
-    let mut slots: [Option<WieldableTuningPayload>; _] = std::array::from_fn(|_| None);
+    let mut slots = TuningPayload::empty_wieldables();
     let rifle = rifle_row();
     slots[0] = Some(rifle);
     let facts = tuning_facts(&TuningPayload::new(
@@ -414,7 +414,9 @@ fn mode_relevance_follows_host_tuning() {
     modal.ammo = None;
     let plain = tuning_facts(&TuningPayload::new(
         None,
-        std::array::from_fn(|slot| (slot == 0).then(|| modal.clone())),
+        Box::new(std::array::from_fn(|slot| {
+            (slot == 0).then(|| modal.clone())
+        })),
         environment(),
     ));
     assert_eq!(plain.attack_modes, 0);
@@ -433,7 +435,9 @@ fn mode_relevance_follows_host_tuning() {
     modal.default_mode = Some("semi".to_string());
     let facts = tuning_facts(&TuningPayload::new(
         None,
-        std::array::from_fn(|slot| (slot == 0).then(|| modal.clone())),
+        Box::new(std::array::from_fn(|slot| {
+            (slot == 0).then(|| modal.clone())
+        })),
         environment(),
     ));
     assert_eq!(facts.attack_modes, 3);
@@ -450,6 +454,7 @@ fn player_with(quick_melee: QuickMeleeChoice) -> EntityTypeDescriptor {
     player.inventory = Some(InventoryDescriptor {
         loadout: Vec::new(),
         quick_melee,
+        slots: None,
     });
     player
 }

@@ -91,7 +91,8 @@ mod tests {
 
         let before = registry.get_component::<Inventory>(a).unwrap().clone();
         assert!(matches!(
-            registry.set_component_value(b, ComponentValue::Inventory(inventory(item, 1))),
+            registry
+                .set_component_value(b, ComponentValue::Inventory(Box::new(inventory(item, 1)))),
             Err(RegistryError::InventoryOwnershipConflict { .. })
         ));
         assert_eq!(registry.get_component::<Inventory>(a).unwrap(), &before);

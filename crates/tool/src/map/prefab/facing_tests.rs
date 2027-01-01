@@ -383,3 +383,81 @@ fn many_rounded_facings_read_by_the_prefabs_own() {
     hall.write(PREFAB, &format!("{EMPTY}{}", lamps(310)));
     assert_eq!(hall.alike(MAP), ["outdated"]);
 }
+
+// Regression: an `angle` was tried with each pitch and roll, which it says
+// nothing of, so four of them passed the most forms a version is told by.
+#[test]
+fn any_number_of_plain_angles_are_told_apart() {
+    for (class, angle) in [
+        ("player_spawn", Some("87.3")),
+        ("player_spawn", Some("45")),
+        ("light_spot", Some("87.3")),
+        ("kinematic_waypoint", None),
+    ] {
+        let held: Vec<(&str, &str)> = angle.map(|angle| ("angle", angle)).into_iter().collect();
+        let row = |light: u32| {
+            let one = |at: u32| {
+                let one = prefab(class, &stated(&held), light);
+                let one = one.strip_prefix(EMPTY).expect("the header");
+                one.replace("\"0 0 0\"", &format!("\"{} 0 0\"", 64 * at))
+            };
+            format!("{EMPTY}{}", (0..12).map(one).collect::<String>())
+        };
+        let hall = moved(class, &[], &[]);
+        hall.write(PREFAB, &row(300));
+        hall.write(MAP, EMPTY);
+        for turn in ["0", "90"] {
+            let at = format!("{},0,0", if turn == "0" { 0 } else { 2048 });
+            let placed = hall.run("place", &[MAP, "lamp", "--at", &at, "--rotate", turn]);
+            assert_eq!(placed.code, 0, "{placed:?}");
+        }
+        assert!(!hall.read(MAP).contains("@a00000000"), "{class}");
+        hall.write(PREFAB, &row(310));
+        assert_eq!(hall.alike(MAP), ["outdated"; 2], "{class} {angle:?}");
+    }
+}
+
+/// As the tool that SDK 0.5.0 ships writes them, in the names of instances.
+#[test]
+fn a_prefab_of_facings_keeps_its_version_from_one_release_to_the_next() {
+    for (class, angle, pinned) in [
+        ("player_spawn", Some("87.3"), "a270c631c"),
+        ("player_spawn", Some("45"), "afa290a32"),
+        ("player_spawn", None, "a6cf96d83"),
+        ("kinematic_waypoint", None, "ae03c5012"),
+        ("kinematic_waypoint", Some("90"), "a5adfc150"),
+        ("projectile_trap", Some("-1"), "a444ef759"),
+        ("projectile_trap", Some("271.4"), "afc4f689a"),
+    ] {
+        let angle = angle.map(|angle| ("angle", angle));
+        let held = stated(&angle.into_iter().collect::<Vec<_>>());
+        let one =
+            |x: &str| format!("{{\n\"classname\" \"{class}\"\n\"origin\" \"{x} 0 0\"\n{held}}}\n");
+        let text = format!("// Format: Valve\n{EMPTY}{}{}", one("0"), one("64"));
+        assert_eq!(super::tests::version_of(&text), pinned, "{class} {held}");
+    }
+}
+
+/// Two that face a degree apart from one place, and round to one facing.
+#[test]
+fn two_rounded_facings_at_one_place_are_told_apart() {
+    let lamps = |light: u32| {
+        let lamp = |yaw: &str| {
+            let one = prefab("light_spot", &stated(&[("angles", yaw)]), light);
+            one.strip_prefix(EMPTY).expect("the header").to_string()
+        };
+        format!("{EMPTY}{}{}", lamp("0 87.3 0"), lamp("0 86.8 0"))
+    };
+    let hall = moved("light_spot", &[], &[]);
+    hall.write(PREFAB, &lamps(300));
+    hall.write(MAP, EMPTY);
+    let placed = hall.run(
+        "place",
+        &[MAP, "lamp", "--at", "64,32,16", "--rotate", "90"],
+    );
+    assert_eq!(placed.code, 0, "{placed:?}");
+    let map = hall.read(MAP).replace("0 177.3 0", "0 177 0");
+    hall.write(MAP, &map.replace("0 176.8 0", "0 177 0"));
+    hall.write(PREFAB, &lamps(310));
+    assert_eq!(hall.alike(MAP), ["outdated"]);
+}

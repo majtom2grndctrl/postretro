@@ -93,6 +93,11 @@ someone holding the previous version's bundle takes.
   once its prefab changes, and takes the fraction back. Before, it read as
   `edited` and was left alone. A turn also writes no `-0`, and adds no `angle` to
   an entity whose class has none, such as a `kinematic_waypoint`.
+- **A prefab with many plain facings is told from its older self.** The map tool
+  named instances of a prefab with four or more whole `angle` values, or as many
+  waypoints, `@a00000000`, and they read as `edited` once the prefab changed. Run
+  `bin/postretro map update-prefabs --all <map>…` once before you change such a
+  prefab, and its instances get a version that works.
 - **`face set rotation=90` writes whole axes.** It left noise such as
   `4.37e-08` in a Valve 220 face, and `merge-brushes` then took the face for
   another than its like. So with 180, 270 and `rotation+=90`.

@@ -92,12 +92,15 @@ pub(crate) fn set_rotation(axes: [DVec3; 2], old: f32, new: f32) -> [DVec3; 2] {
     )
 }
 
+/// The step of an `f32` between 256 and 512.
+const ROUNDED: f64 = 4e-5;
+
 /// How many quarter turns `degrees` is, but for what an `f32` under 360
 /// rounds away; `None` where it is no multiple of 90.
 fn quarters(degrees: f32) -> Option<u8> {
     let quarters = (f64::from(degrees) / 90.0).round();
     let apart = (f64::from(degrees) - 90.0 * quarters).abs();
-    (apart < 1e-4).then_some(quarters.rem_euclid(4.0) as u8)
+    (apart < ROUNDED).then_some(quarters.rem_euclid(4.0) as u8)
 }
 
 /// `axes` turned by `quarters` counter-clockwise about the texture normal.

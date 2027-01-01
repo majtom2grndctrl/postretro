@@ -11,6 +11,8 @@ use crate::map::document::NodeId;
 pub(crate) struct Fit {
     /// It holds what its prefab does, and matches its version.
     pub(crate) sound: bool,
+    /// It holds more that may have been rounded than a version is told by.
+    pub(crate) past_telling: bool,
     /// Each facing key a turn rounded so far that only the prefab as it
     /// stands tells which value it was, with its entity. The instance reads
     /// as edited once the prefab gives that entity another facing, and only
@@ -28,7 +30,12 @@ impl Fit {
         describe: &dyn Fn(NodeId) -> String,
     ) -> Vec<String> {
         let mut notes = Vec::new();
-        if !self.sound {
+        if self.past_telling {
+            notes.push(format!(
+                "{named} holds more that a turn may have rounded than the tool tells a version \
+                 by, so it may read as edited once the prefab changes"
+            ));
+        } else if !self.sound {
             notes.push(match dialect {
                 Some(Dialect::Standard) => format!(
                     "{named} loses a texture alignment that a Standard map cannot state off the \

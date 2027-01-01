@@ -103,6 +103,11 @@ impl Facing {
             Kind::Angle | Kind::AngleUpDown => Some([x.y.atan2(x.x).to_degrees(), 0.0, 0.0]),
         }
     }
+
+    /// Whether its key holds a yaw alone, or straight up or down.
+    pub(crate) fn is_flat(&self) -> bool {
+        matches!(self.kind, Kind::Angle | Kind::AngleUpDown)
+    }
 }
 
 /// The rotation [`Facing::angles_after`] gives the angles of.
@@ -213,7 +218,8 @@ pub(crate) fn means_nothing(class: &ClassUse<'_>, key: &str) -> bool {
             .is_some_and(|found| added(found) && !faces(found))
 }
 
-/// Whether `held` is `exact` or what TrenchBroom rounds it to.
+/// Whether `held` is `exact` or what TrenchBroom rounds it to. An `angle` it
+/// writes is never below 0: one that is points up or down.
 pub(crate) fn rounds_to(exact: &str, held: &str) -> bool {
     let numbers = |text: &str| -> Option<Vec<f64>> {
         text.split_whitespace().map(|t| t.parse().ok()).collect()
@@ -221,7 +227,9 @@ pub(crate) fn rounds_to(exact: &str, held: &str) -> bool {
     let (Some(exact), Some(held)) = (numbers(exact), numbers(held)) else {
         return exact == held;
     };
+    let up_or_down = matches!(held[..], [yaw] if yaw < 0.0);
     exact.len() == held.len()
+        && (!up_or_down || exact == held)
         && exact.iter().zip(&held).all(|(&exact, &held)| {
             let apart = (exact - held).rem_euclid(360.0);
             let whole = held.fract() == 0.0 && apart.min(360.0 - apart) <= 0.5 + NOISE;

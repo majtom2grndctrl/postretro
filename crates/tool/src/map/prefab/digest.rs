@@ -4,7 +4,7 @@
 //! Every number is rounded to a step, so that TrenchBroom's own rounding does
 //! not show. A number that lies near the edge between two steps may have
 //! fallen from the other one in the prefab, so an instance is tried both
-//! ways. Other content matches by chance at most about once in 280,000
+//! ways. Other content matches by chance at most about once in 210,000
 //! instances: 32 bits against [`MOST_FORMS`] tries for each of [`DOUBTS`] and
 //! of [`Halves`].
 //!
@@ -80,6 +80,17 @@ pub(crate) fn matches_version(
     reads: &Reads<'_>,
 ) -> bool {
     way_to(instance, version, aims, reads).is_some()
+}
+
+/// Whether `instance` holds so much that may have been rounded that no
+/// version is told by it.
+pub(super) fn is_past_telling(instance: &Content<'_>, aims: &Aims, reads: &Reads<'_>) -> bool {
+    let way = Way {
+        halves: Halves::None,
+        doubt: 0.0,
+        at: 0,
+    };
+    way.forms(instance, aims, reads).is_none()
 }
 
 /// The version of `after`, which is `before` but for the names of textures,

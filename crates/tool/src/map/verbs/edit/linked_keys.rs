@@ -1,5 +1,6 @@
 //! How a key change on a member of a linked instance reaches the other
-//! instances' copies, as TrenchBroom's linked sync leaves it: the keys each
+//! instances' copies, as TrenchBroom's linked sync leaves it but for the
+//! fraction of a facing, which that rounds away: the keys each
 //! copy keeps, a value in another instance's frame, and the note on a copy
 //! that held another value.
 //!
@@ -90,9 +91,16 @@ impl Differed<'_> {
             Some(value) => format!("it now holds {value}"),
             None => "it now has none".to_string(),
         };
+        let fraction = self.now.filter(|_| facing::is_facing_key(key));
+        let fraction = fraction.is_some_and(|now| now.contains('.'));
+        let but = if fraction {
+            ", but in whole degrees"
+        } else {
+            ""
+        };
         format!(
             "{copy}: this linked copy {was} where {had}; {now}, as TrenchBroom's next sync from \
-             {source} would leave it"
+             {source} would leave it{but}"
         )
     }
 }

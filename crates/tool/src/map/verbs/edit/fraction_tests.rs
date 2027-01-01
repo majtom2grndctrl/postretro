@@ -156,12 +156,7 @@ fn held(text: &str, key: &str) -> Vec<Option<String>> {
 /// in one at 45 degrees.
 #[test]
 fn set_gives_a_turned_copy_the_fraction_a_quarter_turn_keeps() {
-    let places = [
-        quarter(),
-        turned(45.0, DVec3::new(-512.0, 0.0, 0.0)),
-        mirror(),
-    ];
-    let places = [places[0], places[1]];
+    let places = [quarter(), turned(45.0, DVec3::new(-512.0, 0.0, 0.0))];
     let own: [&[(&str, &str)]; 3] = [&[("label", "pick"), ("_falloff_range", "256")], &[], &[]];
     let (_root, bench) = in_mod(&linked("light_spot", &places, &own), &["wall"]);
     ok(&bench.run("set", &["label:pick", "angles=0 87.3 0"]));

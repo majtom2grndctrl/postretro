@@ -1,7 +1,7 @@
 //! Which way an entity of an instance faces, in the prefab's frame.
-//! TrenchBroom's turn rounds every facing to whole degrees and the tool's
-//! keeps it, each spells it its own way and gives an entity with no facing
-//! key one, so two are held against each other as orientations, by what turns
+//! TrenchBroom's turn rounds every facing to whole degrees, where the tool's
+//! keeps it. Each spells it its own way, and may give a key to an entity that
+//! had none, so two are held against each other as orientations, by what turns
 //! would have written.
 //!
 //! See: context/lib/build_pipeline.md §Checks and prefabs
@@ -148,9 +148,9 @@ fn apart(a: DMat3, b: DMat3) -> f64 {
 }
 
 /// Which angles between whole degrees an instance's facings are taken to have
-/// had in the prefab, where a turn may have rounded them. Tried in turn: all
-/// but the last give each facing one way to read, so a prefab may hold any
-/// number of lamps.
+/// had in the prefab, where a turn may have rounded them. Tried in turn, the
+/// ones that give most facings one way to read first, so a prefab may hold
+/// any number of lamps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Halves {
     /// None: each angle was whole.
@@ -263,8 +263,8 @@ impl Aims {
     }
 
     /// What those say that `placed`, which faces as `stands` in an instance
-    /// standing in `frame`, may have been: the one that stands where it does,
-    /// or else each of its class.
+    /// standing in `frame`, may have been: those that stand where it
+    /// does, or else each of its class.
     fn of_placed(
         &self,
         placed: &Placed<'_>,
@@ -283,12 +283,13 @@ impl Aims {
         let place = placed
             .origin
             .and_then(|origin| carried_origin(&frame.inverse(), &class, origin));
-        let here = alike.iter().find(|aim| {
+        let here = |aim: &&Aim| {
             let both = aim.origin.zip(place);
             both.is_some_and(|(own, place)| own.abs_diff_eq(place, NEAR))
-        });
+        };
+        let anywhere = !alike.iter().any(here);
         let mut found: Vec<Said> = Vec::new();
-        for aim in here.map_or(alike.as_slice(), std::slice::from_ref) {
+        for aim in alike.iter().filter(|aim| anywhere || here(aim)) {
             if !found.iter().any(|known| one(known, &aim.said)) {
                 found.push(aim.said);
             }
@@ -345,7 +346,12 @@ pub(super) fn before(
     let square = squared(&back);
     let near = stands.angles_after(square.unwrap_or(back));
     let near = near.map_or_else(Vec::new, |near| {
-        each(near.map(|angle| halves.near(angle, square.is_some())))
+        let [yaw, pitch, roll] = near;
+        let ways = |angle: f64| halves.near(angle, square.is_some());
+        each(match stands.is_flat() {
+            true => [ways(yaw), vec![pitch.round()], vec![roll.round()]],
+            false => near.map(ways),
+        })
     });
     for rotation in near {
         let known = found.iter().any(|found| same_way(found, &rotation));

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::content::{Content, Misplaced, Reads};
-use super::digest::{Version, matches_version, version};
+use super::digest::{Version, is_past_telling, matches_version, version};
 use super::facing::Aims;
 use super::fit::Fit;
 use super::library::{Library, Unusable};
@@ -323,6 +323,7 @@ impl Source {
                 Fit {
                     sound: same(&content, &instance, reads)
                         && matches_version(&instance, self.version, &aims, reads),
+                    past_telling: is_past_telling(&instance, &aims, reads),
                     rounded: aims.rounded(&instance, reads),
                 }
             };

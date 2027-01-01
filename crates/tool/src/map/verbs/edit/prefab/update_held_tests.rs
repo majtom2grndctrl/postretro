@@ -6,7 +6,8 @@
 use super::place_tests::{LAMP, MAP, done, hall, lamp, value};
 use super::update_tests::{named, place, rows, update, wider};
 use super::values_tests::{PREFAB, run_all, saved_with, ways};
-use crate::map::prefab::test_mod::Mod;
+use crate::map::index::descriptor::shell_word;
+use crate::map::prefab::test_mod::{Mod, as_printed};
 use crate::map::test_maps::{entity, set_read_only};
 
 const YARD: &str = "maps/yard.map";
@@ -37,7 +38,7 @@ fn a_folder_updates_what_it_can_and_reports_the_rest() {
             let done: Vec<&str> = held.iter().map(|row| row.1.as_str()).collect();
             assert_eq!(done, ["rebuilt", "left", "left", "left"], "{ran:?}");
             assert!(held[1].2.contains("--overwrite"), "{ran:?}");
-            assert!(held[2].2.contains("prefabs/post.prefab.map"), "{ran:?}");
+            assert!(held[2].2.contains(&as_printed(POST)), "{ran:?}");
             assert!(held[3].2.contains("line 1"), "{ran:?}");
         }
     }
@@ -298,8 +299,9 @@ fn a_note_on_a_turned_reference_names_the_map() {
     let output = hall.run("update-prefabs", &["post", MAP]);
     let told = output.stdout + &output.stderr;
     assert!(told.contains("`set "), "{told}");
-    let map = hall.path(MAP).display().to_string();
+    let file = hall.path(MAP).display().to_string();
+    let map = shell_word(&file);
     for command in told.split("`set ").skip(1) {
-        assert!(command.starts_with(&map), "{told}");
+        assert!(command.starts_with(&*map), "{told}");
     }
 }

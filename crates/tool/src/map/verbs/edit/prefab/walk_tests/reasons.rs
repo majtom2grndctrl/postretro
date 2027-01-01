@@ -9,8 +9,9 @@ use super::super::update_tests::place;
 use super::super::values_tests::{commands, run_all, unholdable, ways};
 use super::inside::{ORIGIN, from_prefab_file, in_prefab_file, inside_instance};
 use super::*;
+use crate::map::index::descriptor::shell_word;
 use crate::map::prefab::Reason;
-use crate::map::prefab::test_mod::saved_at;
+use crate::map::prefab::test_mod::{as_printed, saved_at};
 use crate::map::prefab::tests::saved;
 
 const YARD: &str = "maps/yard.map";
@@ -136,8 +137,8 @@ fn no_prefab() -> Vec<Walk> {
     vec![
         none,
         close.says("did you mean `lamp`"),
-        gone.says("maps/yard.map"),
-        both.says("maps/yard.map"),
+        gone.says(as_printed(YARD)),
+        both.says(as_printed(YARD)),
     ]
 }
 
@@ -262,8 +263,8 @@ fn name_held() -> Vec<Walk> {
         .asked(|hall| assert_eq!(range(hall, LAMP), ["99"]));
     let first = || anew("group#1", "lamp", "0,0,0");
     vec![
-        walk("a held name", gone, first(), vec![taken, other()]).says("maps/yard.map"),
-        walk("its own name", own, first(), vec![saved, other()]).says("maps/hall.map"),
+        walk("a held name", gone, first(), vec![taken, other()]).says(as_printed(YARD)),
+        walk("its own name", own, first(), vec![saved, other()]).says(as_printed(MAP)),
     ]
 }
 
@@ -382,10 +383,14 @@ fn kept_apart_in_rooms(each: usize) -> Walk {
     let hall = door_rooms(each);
     let copy = named(&hall, MAP, "prefab:door").pop().expect("a door");
     let room = named(&hall, MAP, "room").pop().expect("a room");
+    // The map's own word ends in a quote where its path needs quoting.
+    let file = hall.path(MAP).display().to_string();
+    let word = shell_word(&file);
+    let end = &word[word.rfind(".map").expect("a map")..];
     // One run parts the room, and the copy from the other in it.
     let parted = match each {
-        1 => format!(".map '{room}'` first"),
-        _ => format!(".map '{copy}' '{room}'` first"),
+        1 => format!("{end} '{room}'` first"),
+        _ => format!("{end} '{copy}' '{room}'` first"),
     };
     let saved = way(&["unlink", "extract"]).done().asked(move |hall| {
         assert_eq!(named(hall, DOOR, "left_leaf").len(), 1);

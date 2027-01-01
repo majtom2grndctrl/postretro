@@ -1094,7 +1094,7 @@ Contract: `resource_management.md` §4.9. Sky faces are their own forward sweep 
 - **Skipping never changes a pixel.** The bake marks where each layer's image is empty or solid. Only a test can turn skipping off.
 - **Reflections.** The planar mirror draws the sky from its own eye, so it is exact. One motion feeds both eyes: the frame packs drift and controls once, then a record per eye. Screen-space reflections show the sky as if painted on the wall: accepted.
 - **Conventions, one per thing, in script, section and shader.** Layer 0 is farthest. `wind` and `facing` are TrenchBroom angles; `wind` is where clouds go. Image row 0 is the top. A horizon image reads left to right for someone looking out, its foot on the horizon at the anchor's height, its bottom row filling all below. An overhead image is a ground plan. An order map's 0 switches first, 254 last, 255 never; a texel finishes its transition within 1/12 of the control's travel, so all are done at 0. City glow comes from the city all round, not from one bearing.
-- **Second stride.** A baked reflection whose stored distance is a miss reads the capture by direction, with no box correction. Not built yet.
+- **Third stride, not built.** A baked reflection adds its walls and a picture of the sky. The picture is read by plain direction, with no box correction, and no light scales it.
 
 ### 7.4 Billboard Sprite Pass
 

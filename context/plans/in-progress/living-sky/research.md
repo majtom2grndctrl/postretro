@@ -86,8 +86,8 @@ Traced from source, and run through the real `scripts-build` with a small protot
 - Two relightings make two flashes, inside WCAG 2.0's three a second. The limiter counts them; that is not a proof of conformance.
 
 ## 6. The later strides
-- Sky light reaches surfaces as indirect light through the probes. The lightmap holds direct light from authored lights only.
-- Chosen: fixed light, baked at the controls' start values. Rejected: one stored contribution per control, scaled live. `context/research/gi-rtx-lite/ip-check.md` rates a unit response times a live value risky (US12293451B2), and other plans that need it wait on counsel. A binary swap of absolute baked states is rated out-leaning there; it stores a whole second bake, so one control a level is the likely limit.
+- Sky light was first planned as bounced light, read by probe rays and kept out of the lightmap. On 2026-12-31 the owner chose sky faces that light as area lights do: direct light with shadows, which doors block and a script may fade.
+- Bounce stays fixed, baked at the controls' start values. Rejected: one stored contribution per control, scaled live. `context/research/gi-rtx-lite/ip-check.md` rates a unit response times a live value risky (US12293451B2), and other plans that need it wait on counsel. A binary swap of absolute baked states is rated out-leaning there; it stores a whole second bake, so one control a level is the likely limit.
 - Light probes weigh themselves down past a wall by stored distance. A miss there is four cell diagonals, so a sky face stored as a miss would stop holding light back.
 - `done/reflection-probes` stores distance 0 for a miss and holds it for a sky. A sky face stored as a hit would pin the reflected sky to the brush.
 - Colour, images, order maps, horizon layer placement, moon, city glow and each control's start value feed the light cache key. So do a control's transition, a blink's `share`, and whether a horizon layer of 180° or less drifts at all, by its speed, a control that can move it, or the wind: one that does thins at its ends. A wider one stands still. A blink's `seconds`, and one drifting speed for another, do not.
@@ -146,9 +146,31 @@ Each is `(id, scenario, ordering, expected outcome)`.
 - (K9, a co-op client reloads while the host crosses, host swaps then the client's load restores start values then the host's record lands, the client shows the host's carried value)
 - (K10, a mod-wide reaction calls `power.set(0)` during the frames that finish a swap's commit, swap then the call then the next tick then `levelLoad`, the call lands on that tick and a `levelLoad` set on `power` wins)
 - (K11, a control that starts at 1 drives a streak on one layer and windows on another, the bake reads the sky, the windows bake lit and the streak dark)
-- (K12, `levelLoad` sets a control to 0 or a seam carries it in at 0, bake at the start value then load then the set or carry then the first drawn frame, the sky draws at 0 and the room's baked light and reflections stay at the start value)
-- (K13, a sky or a door is edited after a bake, a warm build runs over that cache, probes and every pose and the captures take the new sky from recorded rays or fresh ones and equal a cold build)
+- (K12, `levelLoad` sets a control to 0 or a seam carries it in at 0, bake at the start value then load then the set or carry then the first drawn frame, the sky draws at 0 and the room's baked light and the sky state in reflections stay at the start)
+- (K13, a sky, a door or which faces wear the sky is edited after a bake, a warm build runs over that cache, the lightmap and probes and every pose and the captures and sky pictures take the new sky and equal a cold build)
 - (K14, two rooms under two skies, bake then `materials.toml` swaps which texture names which sky then a warm build, each room takes its own sky before and after)
 - (K15, a sky with a blink is baked, bake then load then the clock runs on, the bake holds the blink as the level opens and never changes)
 - (K16, a running level previews a sky, save a new colour then an unrelated change then the first colour again, the first two saves warn and the third does not, and baked light never moves)
 - (K17, a sky that baked is then dropped with a warning or loses one layer, bake then the edit then a warm build, a dropped sky's face is a lit wall and its light is gone, a dropped layer's part alone is gone)
+- (K18, one reaction fades a sky's light entity and a second moves its control, the fade lands then the set, the room's direct light falls and its bounce stays, the sky changes only at the set)
+- (K19, a state fade is halfway when calls for two other states land, the fade ends then the later call's fade starts, the earlier call never shows; a call for the state being left turns the fade back from halfway instead)
+
+## 9. Sky faces as area lights: a trial
+2026-12-31, GTX 1660 Super PC, `prl-build` release at `3aaed860a`, cold bakes, nothing else building. The rooftop level with its five sky sides turned to glowing panels tied to `light_area`; no engine change. Seconds are the stage's own.
+
+| Bake | Level | Lightmap bake | Weight maps |
+|---|---|---|---|
+| As shipped | 2.8 MB | 1.6 s | none |
+| Steady, a light per side | 3.7 MB | 34 s | none |
+| Steady, one light | 3.3 MB | 20 s | none |
+| Scripted, a light per side | 150 MB | 1.1 s | 28 s |
+| Scripted, one light | 34 MB | 0.9 s | 10 s |
+| As shipped, twice the detail | 3.9 MB | 5.6 s | none |
+| Steady, a light per side, twice the detail | 7.8 MB | 114 s | none |
+| Scripted, a light per side, twice the detail | 560 MB | 2.3 s | 101 s |
+
+- Steady light is cheap to ship and slow to bake.
+- A scripted light stores 8 bytes a texel and 12 more for each light on it. A sky reaches nearly every texel. The 34 MB file squeezes to 17 under a general compressor; the section is stored raw.
+- Probe memory rises from 13 to 25 MiB with one scripted light. Its fading bounce is part of that, which S46 leaves out.
+- Fewer shadow samples (16) took the steady bake from 20 s to 17, so the samples are not most of the cost.
+- Not learned: how it looks, and a large open level.

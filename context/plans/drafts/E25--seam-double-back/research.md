@@ -63,7 +63,7 @@ Generation numbers only rise, and a prefetch, a queued swap and stage retirement
 - What can still be learned wrong: a player who spawns inside a seam on a first visit, leaves by the far end, and comes back in by it. Taken for home, that end would be handed on at every crossing, and both maps would then lead only to dead ends. So such a player teaches nothing until they have been outside the window.
 - The same could come of forgetting. `resumeInPlace` can put a player in a seam, or in its dead end, that the run's one checkpoint does not name. A seam that had forgotten its ends would be taught backwards by the next walk in. So the run remembers, and not the checkpoint.
 - Accepted: on a map wholly inside the window, a player who began inside a seam nobody has learned can never teach it. It keeps today's latch.
-- Accepted: a teleporter that ends in a dead end, before anyone has walked in from the rooms, lets its player teach the seam backwards. Both maps then lead to dead ends whichever way they walk, which is worse than today. Nothing tells that room from a real one reached by teleporter, and the second must teach. Only a mapper who aims a teleporter at a sealed room meets it, so the docs warn of it.
+- Accepted: a teleporter that ends in a dead end, before anyone has walked in from the rooms, lets its player teach the seam backwards. Both maps then lead to dead ends whichever way they walk, which is worse than today, until the run forgets or a map is rebuilt. Nothing tells that room from a real one reached by teleporter, and the second must teach. Only a mapper who aims a teleporter at a sealed room meets it, so the docs warn of it.
 - A seam with more than two ends counts every end but the one walked in by as the other map's. A third end that is the first map's too is a dead end on the other side, as today.
 
 ## Distance to an end
@@ -74,7 +74,7 @@ The measure must never change by more than the distance walked, or a straight wa
 - Distance to the nearest point of each portal polygon, plus that portal's own distance by the same rule, is continuous across a portal and never outruns the walker. It can stand still where portals touch at an edge. That is the safe error: a turn is noticed late, never invented.
 - One distance is not enough. From either end alone, a side room reads as walking away and then back. Half the difference between the distances to the far end and to home holds still in a side room off a hallway, moves metre for metre along the hallway, and never outruns the walker either.
 - A move that counts as no step shifts the marks by what it changed.
-- A jump counts both up and down, or hopping under an opening overhead would add up to a turn. Only the part of a fall below where the player left the ground is a drop. What they travel along the seam meanwhile is still theirs.
+- Height counts from landing to landing. Counted as it is gained, hopping under an opening overhead would add up to a turn, and one high jump would swap in mid-air, then swap back on the way down. Only the part of a fall below where the player left the ground is a drop. What they travel along the seam meanwhile is still theirs, and counts at once.
 
 ## Rivals
 
@@ -89,17 +89,6 @@ The measure must never change by more than the distance walked, or a straight wa
 | Hold a first crossing while its player walks home | Spares a swap there and back | Must tell standing from walking. An airlock player who steps back to the shut door and waits would be held for good, or released by a timer |
 
 The turn made at the swap point: a first crossing swaps on its first blind frame, at the edge of the blind stretch nearest the end the player came in by. A turn counts only after the set distance, so one begun closer than that to the edge is past it, and seen out, before the seam activates. A smaller set distance shrinks this and brings back swaps from footwork. Each needless swap costs a guest a loading screen and runs `arrive` and `onResume` again.
-
-## Proposed answers
-
-Cases the third detail review found, none a blocker. Each settles what a Decision says, so none is applied until the owner agrees. Traced from source and the brief's rules, not run.
-
-| # | Case | As drafted | Proposed |
-|---|---|---|---|
-| 1 | A mod with no `saves` block has one run that never ends. A mapper walks a seam, then moves or lengthens its hallway | The run keeps the old ends for good. Walking in from the rooms can latch, and the seam never crosses again. A seam taught backwards stays so after its cause is fixed | The run also forgets on a start from the frontend and on booting straight into a level, as it forgets every map's record. It forgets one seam's ends when either of its maps has been rebuilt. A reset at Continue still forgets none |
-| 2 | One map enters the seam by a drop. A player walks back up the wrong way from below | They stand in the first map with home overhead and only its closed room to walk to. Today stepping out and in takes them back; latched at the far end, they may never get out | The mapper's to prevent, and the docs say how: give the first map a way up, or keep the seam disarmed in the second. The engine cannot cheaply tell that home is out of reach |
-| 3 | The far end is overhead, and a jump on the spot rises more than the set distance: an air jump, low gravity, or a short seam | The Decision calls it a turn, and the row says it never is. As a turn it swaps in mid-air, and the fall back may swap again | Height gained in the air counts only once the player has landed |
-| 4 | At a use seam, the player who pressed use steps out while a wait is open. A friend who also came in by the home end has not pressed | No way in activates a use seam, so nobody is said to ask | Everyone inside who came in by the home end asks, pressed or not, as at a touch seam. So does one who stood there when the seam was armed |
 
 ## Co-op cases
 
@@ -121,7 +110,7 @@ The first row rules the left column out: it bounces with no one reversing. A mid
 - `rendering_pipeline.md` §4 (Seam windows): *B yields*, *Release*, and *Policy*, where time joins the facts a release is decided from. The IP constraint on dwell time stands: it is about capacity, and the count sets none.
 - `networking.md` ("Every player counts"), which turning back narrows for activation only. §Session-state ledger, for what the run knows of its seams.
 - Hub D11 and its table, D7's table, and the pinned ordering "Arrival inside the return seam".
-- The build rewrites `docs/level-seams.md` in both places that describe the latch, and where it says a map is loaded fresh. It also tells a mod to set `touch` and `use` false for a dead state, and warns against a teleporter into a far end's closed room.
+- The build rewrites `docs/level-seams.md` in both places that describe the latch, and where it says a map is loaded fresh. It also tells a mod to set `touch` and `use` false for a dead state, warns against a teleporter into a far end's closed room, and says how to make a seam entered by a drop safe.
 
 ## Pinned orderings
 

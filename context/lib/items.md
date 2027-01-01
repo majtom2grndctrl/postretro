@@ -76,6 +76,8 @@ A button never does the thing. It asks for a transaction or a `definePlayerReque
 
 A run save records which points were emptied and which weapons were dropped, in a section of the ledger document keyed by map. Doors, triggers and enemies are not in it: Continue loads the level fresh.
 
+**Once maps are remembered** (owner; `entity_model.md` §7f), a return and Continue both find the level as it was left. Every taken item stays gone until something fills its point, a reset matches it or its map starts over. Dropped weapons lie where they fell, unless `keep: "never"`. `keep_taken` and `keep: "run"` then mean that a take or a weapon also outlasts resets and `restartLevel`. Where the rules below differ, these win. They hold unchanged in a map with `remember: false`.
+
 - **Quitting must not repeat a take.** A save remembers each take since the level began whose item lists something a save holds (health, a layer, a resource, a weapon, a slot with `persist`) or had a price. What the item lists counts, not what the taker had room for.
 - **Any other item returns with its level,** so a plain key is there again beside its shut door. `keep_taken` holds a take for the whole run.
 - **A take is kept or lost together with every step it ran before a `wait`,** as far as a save holds them. Load warns where a persisted write or a grant comes after one.

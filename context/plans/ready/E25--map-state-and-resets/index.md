@@ -1,6 +1,6 @@
 # E25--map-state-and-resets
 
-Brief · resumable · Epic 25 · reads: `context/lib/scripting.md` §1, §2, §5, §10.4, §12 · `context/lib/boot_sequence.md` §3, §4 · `context/lib/entity_model.md` §3, §5, §7b, §7e · `context/lib/networking.md` §Session-state ledger, §Presentation state · `context/lib/items.md` §3, §6 · `context/lib/build_pipeline.md` §Source-format neutrality · builds on `in-progress/E16--item-pickups`, `done/coop--character-and-run-saves`, `done/E25--seamless-seam` · read at 550e1a54a · evidence: `research.md`
+Brief · resumable · Epic 25 · reads: `context/lib/scripting.md` §1, §2, §5, §10.4, §12 · `context/lib/boot_sequence.md` §3, §4 · `context/lib/entity_model.md` §3, §5, §7b, §7e, §7f · `context/lib/networking.md` §Session-state ledger, §Presentation state · `context/lib/items.md` §3, §6 · `context/lib/build_pipeline.md` §Source-format neutrality · builds on `in-progress/E16--item-pickups`, `done/coop--character-and-run-saves`, `done/E25--seamless-seam` · read at 3c738255e · evidence: `research.md`
 
 ## Problem
 
@@ -12,7 +12,7 @@ Terms: a map's **record** is what the engine remembers of it. A map **starts** w
 
 ## Decisions
 
-Marked (owner): decided or accepted by the owner in session, 2026-12-31 and 2027-01-01.
+Marked (owner): decided or accepted by the owner in session, 2026-12-31 and 2027-01-01. The owner approved the scripting surface below on 2027-01-01.
 
 **Remembering**
 - **The engine remembers every map by default, for the run** (owner). Leaving by a seam or `loadLevel` writes the record, as every run save does. Every route back reads it, Continue included.
@@ -319,7 +319,6 @@ A query's `kind` is `"npc"` or a kind `getMapEntities` takes. Luau spells every 
 
 ## Open questions
 
-- The scripting surface above. — owner: Dan, reviewing it — **blocks build**
 - How a guest receives a remembered wait's remaining steps. — **delegated**
 - How a guest, in play or still loading, learns of a whole reset in place. `resumed` rides a level change, and nothing loads. — **delegated**: it follows from which of Path's shapes for resetting the running map is built.
 - Whether `resetMaps`, `resetEntities` and their siblings move out of `postretro/ui`. — **delegated**: no, unless another brief moves them.

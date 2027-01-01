@@ -1,6 +1,6 @@
 # Research: E25--map-state-and-resets
 
-Read at 550e1a54a. Source reading only; nothing was run. *Inferred* marks a claim no one read in source.
+Read at 550e1a54a; no engine source, SDK or content changed between it and 3c738255e. Source reading only; nothing was run. *Inferred* marks a claim no one read in source.
 
 ## What a record holds
 
@@ -223,12 +223,19 @@ Shorter for the campfire. The line no longer says what it does.
 
 Two lessons shape the brief. Setup that runs again over a remembered map is the common bug. Quitting is a reset whether or not the designer meant it to be, so the default must be chosen.
 
-## What promotion amends
+## What the library holds
 
-- `scripting.md` §5: the map row in *Where state belongs*; Saves. §12: `levelLoad`, First sight, Teardown. §14: the non-goal *Script persistence across level unloads*, which stays true of VMs and not of listeners and waits.
-- `boot_sequence.md` §3: restore steps, the two lists; §1 Presented pose, *Movers at spawn state*.
-- `entity_model.md` §7e: What a swap keeps, Not supported. §9: Entity serialization.
+Promotion recorded the decisions, marked not yet built:
+
+- `entity_model.md` §7f: what a map remembers, resets, entity type `tags`.
+- `scripting.md` §1: events pass data to verbs; names come from the engine. §2: a pool's roll. §5: map or slot, saves, `saves.onContinue`. §12: `onStart`, `onResume`, `whenTrue`, waits.
+- `boot_sequence.md` §3: restore order. `items.md` §6: what a return and Continue find. `networking.md` §Session-state ledger: the record, a guest's slots, `resumed`. `build_pipeline.md` §Source-format neutrality: the scripting API.
+
+The build clears those marks and rewrites what still describes today:
+
+- `levelLoad` wherever it stands, in `scripting.md`, `boot_sequence.md`, `entity_model.md` and `networking.md`.
+- `scripting.md` §5: the save table. §10.4: `resetEntities` and `resetMaps` among the system reactions. §12: First sight, Teardown, the dispatch source table.
+- `boot_sequence.md` §1 Presented pose, *Movers at spawn state*. §4: the clear-on-unload table.
+- `entity_model.md` §7e: What a swap keeps, where every parked `wait` ends; Not supported. §9: Entity serialization.
 - `items.md` §3, §6: what a return and Continue refill, and `keep_taken`.
-- `networking.md` §Session-state ledger, with *A run or world save is a document with no seat records*; §Presentation state.
-- `scripting.md` §1: data-centered and event-driven, in the owner's sense (§Events carry data). §2: *Trigger-pool composition*, a roll outside an install. §10.4, §12: `resetEntities`, `resetMaps`, `whenTrue` and entity type `tags`.
-- `build_pipeline.md` §Source-format neutrality: it covers the scripting API too, so no author-facing name comes from a map format (owner, 2027-01-01).
+- `networking.md` §Session-state ledger, *A run or world save is a document with no seat records*; §Presentation state.

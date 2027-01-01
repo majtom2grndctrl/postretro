@@ -140,6 +140,8 @@ Players walk from one map into the next as if into the next room. A **seam** is 
 
   Arming keeps latches, unlike a teleporter's arm, so an occupancy reaction that arms a two-way seam as players arrive never bounces them back.
 
+  `ready/E25--seam-double-back` amends this for seamless seams. Turning back inside the seam clears the latch too, coming in by the other map's end latches, and a wait ends with **cancelled** once nobody inside asks to cross.
+
 ## Units
 
 **Brief inputs.** Each unit's brief author reads, besides the unit's own section: Goal, Direction, Cross-cutting decisions, the full Acceptance criteria, Invariants, Pinned orderings, Boundary inventory and `research.md`.
@@ -414,7 +416,7 @@ Each row is a test the named unit's brief carries.
 | U3 | Suspend during prefetch | prefetch → suspend | Prefetch cancelled; resume does not restore it |
 | U3 | Suspend between evaluation and commit | evaluation passes → **ready** → suspend → resume | Queued swap and prefetch dropped; no swap commits; resume re-drives boot to its destination (`boot_sequence.md` §5), never into B |
 | U3 | Door opened while waiting | activate → **waiting** → door opens | Swap holds until blind again |
-| U3 | Arrival inside the return seam | swap → arrival inside B→A seam | Latched (D11) before B's first trigger tick; B→A prefetch targeted on that tick and requested at the next redraw boundary; the swap cannot fire until the player leaves and re-enters |
+| U3 | Arrival inside the return seam | swap → arrival inside B→A seam | Latched (D11) before B's first trigger tick; B→A prefetch targeted on that tick and requested at the next redraw boundary; the swap cannot fire until the player leaves and re-enters, or turns back (`ready/E25--seam-double-back`) |
 | U3 | First frame after a swap | commit → B's first fixed tick | `levelLoad` reactions run as the commit ends, some frames after the swap frame; the arrival event fires on the first tick after that; their queued commands dispatch in that order |
 | U3 | Player dies inside a waiting seam | activate → **waiting** → death | The dead pawn still counts as inside: the wait holds, and a swap carries it. A respawn outside empties the seam and ends the wait with one **cancelled** |
 | U3 | Activation on a superseded seam | prefetch A→B → player enters the overlapping A→C region, C supersedes B → player enters the A→B seam | **waiting**; the next tick targets B; **ready** and swap once B is ready and settled; no D8 before the Settling timeout |

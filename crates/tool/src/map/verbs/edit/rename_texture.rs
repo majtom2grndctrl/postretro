@@ -68,7 +68,7 @@ pub(super) fn rename_texture(args: &Args, seams: &Seams<'_>) -> Result<Output, R
         let (opened, opening) = match open(&map) {
             Ok(read) => read,
             // Opening reads the map and the project above it; the maps
-            // read before it keep their lost-write warnings.
+            // read before it keep their own warnings.
             Err(refusal) => return Ok(run.output(&Outcome::Unopened(map, refusal.failure))),
         };
         let keep = |session: &mut Session<'_>| in_step.keep(at, session);
@@ -85,6 +85,8 @@ pub(super) fn rename_texture(args: &Args, seams: &Seams<'_>) -> Result<Output, R
         report.warnings = (added.loss.as_ref())
             .map(|loss| loss.messages(&added.name))
             .unwrap_or_default();
+        let stopped = seams.stops.messages(Path::new(&added.name), &added.name);
+        report.warnings.extend(stopped);
         run.files.push(report);
     }
 

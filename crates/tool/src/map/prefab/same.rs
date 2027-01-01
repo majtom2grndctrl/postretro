@@ -26,7 +26,7 @@ use crate::map::query::diff::textures::{NOT_FOUND, Size, Wraps};
 use crate::map::view::reading::parse_origin;
 
 /// On a point entity's `origin`, saved to six digits at every motion.
-const ORIGIN: f64 = 0.05;
+pub(crate) const ORIGIN: f64 = 0.05;
 
 /// On a texel, and on the texels a unit times 1000 units.
 const TEXEL: f64 = 1.0 / 128.0;
@@ -35,6 +35,17 @@ const GRADIENT: f64 = TEXEL / 1000.0;
 /// Whether `instance` holds what `prefab` holds.
 pub(crate) fn same(prefab: &Content<'_>, instance: &Content<'_>, reads: &Reads<'_>) -> bool {
     like(prefab, instance, Lack::Nothing, reads)
+}
+
+/// Whether two instances hold the same, each in its own place.
+pub(super) fn same_beside(a: &Content<'_>, b: &Content<'_>, reads: &Reads<'_>) -> bool {
+    let same = Same {
+        // From where the first stands, not from a prefab's frame.
+        frame: b.frame.after(&a.frame.inverse()).tidy(),
+        reads,
+        may_lack: Lack::Nothing,
+    };
+    same.held(&a.held, &b.held)
 }
 
 /// Whether nothing sets `instance`, which a project's own hand made, apart
@@ -142,6 +153,16 @@ pub(crate) fn same_entity(a: &Entity, b: &Entity, reads: &Reads<'_>) -> bool {
         own
     };
     own(&a) == own(&b) && Same::standing(reads).entity(&a, &b)
+}
+
+/// Whether two entities of one map face alike, however each states it.
+pub(crate) fn same_facing(a: &Entity, b: &Entity, reads: &Reads<'_>) -> bool {
+    let placed = |entity| Placed {
+        entity,
+        origin: None,
+        protected: Vec::new(),
+    };
+    facing::alike(&placed(a), &placed(b), &Motion::shift(DVec3::ZERO), reads)
 }
 
 struct Same<'r> {

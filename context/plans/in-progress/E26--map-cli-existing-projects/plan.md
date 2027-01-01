@@ -33,6 +33,10 @@ No Decision premise is false. The reproductions behind phases 1 and 2 were run a
 - `map::merge` is `merge-brushes`. It is renamed first, so that the verb `merge` can have the name.
 - No helper gives the space a locked region gains. `exact::Solid::split` can.
 - `check`'s `shared-id` tells the author to fix the ids in the map's text. It changes to name `merge`, as row 27 asks.
+- "`git rebase --apply` merges a map as text" → it does where its patch applies, and stops over the map where it does not. The guide says so.
+- "a linked group the other side copied is refused" (row 49) → so is what one side groups and links where the other changed it, since the copies would part in the same way.
+- A door that one side mirrored read as one shifted: TrenchBroom and this tool write a mirrored face's three points the other way round. Merge reads both orders.
+- The proofs planned for `tests/map_merge_git.rs` are unit tests in `verbs/merge/tests/`, over real git with its configuration isolated. They reach the same entry as the binary and need no second build.
 
 ## Delegated answers
 
@@ -50,6 +54,12 @@ Gaps in the brief, each settled inside a Decision's meaning:
 - **A `not:` term reads a name as its plain form does.** `not:key:<key>=<value>` refuses for a key no object holds; for a value none holds it writes and says that it dropped nothing, as a wildcard does, since a value is no name. A name that exists and holds nothing, such as an emptied group, writes too. A scoped term, `not:group#3/class:light`, is a filter, and refuses where the scope names nothing.
 - **The note on a facing** (row 7) is for one the tool rounded, off the quarter turns. It says what parts it: a change to that facing in the prefab.
 - **The guide's script is Python**, standard library alone, like `tools/`. The guide test runs it with `python3` or `python`, whichever answers `--version`, and fails with that said where neither does. A test that skips reads as one that passed.
+- **Whole moves, refined.** Where no motion fits, a group counts as not moved while its bounds still overlap the old ones, and as a doubt once they do not. A group that states equal placements, or holds one thing alone, and moved all the same is a doubt. Several turns that fit are told apart by the points the face lines state, else they are a doubt.
+- **`--prefer` and a thing that may have moved.** It takes one side of each object in a conflict. Where the other side took that object out and added one of its kind elsewhere, both stand, and the merge warns of the pair, as row 24 does for a crate both sides removed.
+- **`merge <map>` refuses two more cases** that row 35 does not name: a file that still holds git's conflict marks, and one that is gone from the disk. Each message names the `git checkout --ours` that brings the map back.
+- **A second `merge <map>` where the file equals `theirs` byte for byte** refuses and names the `git add`: it cannot tell a settled map from one that was checked out over.
+- **A locked region refuses under `--prefer` too.** `--force-lock` alone writes there, and flags each object.
+- **A common version without the map** counts as an empty base, so such a merge may refuse more than it must. Row 34 allows it.
 - **Asking git whether a map is stopped costs one `git ls-files -u` a repository a run**, not one a map, and any failure of git is silence.
 
 ## Shared contracts
@@ -147,12 +157,12 @@ Rows are numbered in the brief's order. Paths are under `crates/tool/src/map/`; 
 | 8 | `accept`. Row 17 | worker, beside 7 | 6 | done: `verbs/accept_tests` |
 | 9 | The paving guide, its script and its tests. Rows 51 to 53 and 57. Changelog; preflight and review of phase 3 | worker; executor integrates | 7, 8 | done: `verbs/guide_tests/paving.rs`, which runs the script from the guide's text. Left for task 18: the surface lines that name `merge`, an adopt and a folder (row 53), and the fresh agent (row 57), who then gets the finished guide. Review of phase 2, one reader: seven findings and smaller ones; of phase 3, one reader: five and smaller ones; all fixed |
 | | **Phase 4: merge** | | | |
-| 10 | Splits, behaviour kept: `map::merge` renamed, the git runner, `diff`'s pairing, `GroupIds` off `Session`, a carry with no texture size | worker | 9 | |
-| 11 | The core, over three files: loose objects, keys, layers, groups by content and place, ids, `--prefer`, the report, the save and its record; and the random harness. Rows 18, 19, 22, 23, 27, 34, 38, 45, 46, 48 and 50 | integrating executor | 10 | |
-| 12 | Linked copies and whole moves. Rows 20, 21, 43 and 49 | integrating executor | 11 | |
-| 13 | One thing replaced two ways, and pile-ups. Rows 24 to 26 | integrating executor | 12 | |
-| 14 | Locks, references and rides. Rows 28 and 44 | worker; executor integrates | 13 | |
-| 15 | An instance as one unit. Rows 39 to 42 and 47 | integrating executor | 13 | |
-| 16 | `merge <map>` over a git stop, several common versions, and the notice in each command. Rows 29 to 37 | integrating executor | 14, 15 | |
+| 10 | Splits, behaviour kept: `map::merge` renamed, the git runner, `diff`'s pairing, `GroupIds` off `Session`, a carry with no texture size | integrating executor | 9 | done: `map::merge_brushes`; `git::runner`; `diff` pairs by containers its caller gives; the carry leaves offsets unwrapped where a texture has no file. Behaviour kept: the pins of `diff`, `changes` and `merge-brushes` stand |
+| 11 | The core, over three files: loose objects, keys, layers, groups by content and place, ids, `--prefer`, the report, the save and its record; and the random harness. Rows 18, 19, 22, 23, 27, 34, 38, 45, 46, 48 and 50 | integrating executor | 10 | done: `three_way/` (`pair`, `subject`, `plan`, `keys`, `realize`, `report`), `verbs/merge/`; `three_way/tests/{group,loose}_tests`, `verbs/merge/tests/{files,writes}`, `three_way/tests/random/` |
+| 12 | Linked copies and whole moves. Rows 20, 21, 43 and 49 | integrating executor | 11 | done: `three_way/{motion,carry,copies}`; `three_way/tests/{link,motion}_tests` |
+| 13 | One thing replaced two ways, and pile-ups. Rows 24 to 26 | integrating executor | 12 | done: `three_way/{replaced,piles,things}`; `three_way/tests/replaced_tests`, `verbs/merge/tests/told` |
+| 14 | Locks, references and rides. Rows 28 and 44 | integrating executor | 13 | done: `three_way/{locks,reaches}`; `three_way/tests/{lock,reach}_tests` |
+| 15 | An instance as one unit. Rows 39 to 42 and 47 | integrating executor | 13 | done: `three_way/instance`; `three_way/tests/instance_tests`, `verbs/merge/tests/projects` |
+| 16 | `merge <map>` over a git stop, several common versions, and the notice in each command. Rows 29 to 37 | worker; executor integrates | 14, 15 | done: `git/` and its tests, `verbs/merge/versions`; `verbs/merge/tests/{git,projects}`. Limits: a shallow clone may list fewer common versions; a rename is told as git tells it; run on Linux with git 2.43 alone |
 | 17 | The harness at full width, and the stress figure. Rows 48 and 50 | integrating executor | 16 | |
 | 18 | The guide's part on merging, help, changelog, and the maps for row 55. Preflight and review of phase 4 | integrating executor | 17 | |

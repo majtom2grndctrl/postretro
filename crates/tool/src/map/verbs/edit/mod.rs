@@ -135,6 +135,7 @@ use super::input::Input;
 use super::refusal::{NOTHING_WRITTEN, Refusal, usage};
 use crate::map::document::NodeId;
 use crate::map::editor::{self, Detector};
+use crate::map::git::Stops;
 use crate::map::index::Index;
 use crate::map::lost_write;
 use crate::map::output::{Failure, Output};
@@ -146,10 +147,10 @@ pub(in crate::map::verbs) use linked::Links;
 use opening::{Map, Opening, open};
 pub(crate) use prefab::extract::Takes;
 use session::{Notes, Session};
-pub(crate) use written::record_write;
+pub(crate) use written::{record_rewrite, record_write};
 
 /// Every verb that writes a map but `merge-brushes`, for dispatch and help.
-/// `new` lives beside this module: it opens no map and edits none.
+/// `new` and `merge` live beside this module: neither edits an open map.
 pub(crate) const EDIT_VERBS: &[&str] = &[
     "new",
     "set",
@@ -168,6 +169,7 @@ pub(crate) const EDIT_VERBS: &[&str] = &[
     "place",
     "extract",
     "update-prefabs",
+    "merge",
     "protect",
     "unprotect",
     "retexture",
@@ -182,13 +184,15 @@ pub(crate) const EDIT_VERBS: &[&str] = &[
 ];
 
 /// What a run reaches outside the map: where lost-write records live, how
-/// it asks whether TrenchBroom runs, and the `prl-build` `leaks` runs when
-/// no `--prl-build` names one. Tests pass their own.
+/// it asks whether TrenchBroom runs, the `prl-build` `leaks` runs when no
+/// `--prl-build` names one, and the maps git is stopped over. Tests pass
+/// their own.
 pub(crate) struct Seams<'a> {
     pub(crate) cache: Option<PathBuf>,
     pub(crate) detector: &'a dyn Detector,
     /// `None` finds it beside this tool.
     pub(crate) prl_build: Option<PathBuf>,
+    pub(crate) stops: Stops,
 }
 
 impl Seams<'static> {
@@ -199,6 +203,7 @@ impl Seams<'static> {
             cache: lost_write::cache_root(),
             detector: &editor::System,
             prl_build: None,
+            stops: Stops::default(),
         }
     }
 }

@@ -23,6 +23,7 @@ mod game_config;
 mod geometry;
 #[cfg(test)]
 mod geometry_tests;
+mod git;
 mod index;
 mod lost_write;
 #[cfg(test)]
@@ -48,6 +49,7 @@ mod stress_measure;
 mod style;
 #[cfg(test)]
 mod test_maps;
+mod three_way;
 mod verbs;
 mod view;
 mod vm;
@@ -107,6 +109,9 @@ USAGE:
   postretro map update-prefabs <prefab> <file.map or directory>… [--overwrite]
       [--dry-run] [--force-lock] [--json]
       (--all in place of <prefab> updates every prefab)
+  postretro map merge <file.map> [--prefer ours|theirs] [--force-lock] [--json]
+  postretro map merge <base> <ours> <theirs> -o <out> [--prefer ours|theirs]
+      [--force-lock] [--json]
   postretro map retexture <file.map> <term>… <texture> [--all] [--dry-run]
       [--resolve <note>] [--force-lock] [--json]
   postretro map rename-texture <old> <new> <file.map or directory>…
@@ -177,8 +182,8 @@ names one object, or any number with --all or by one descriptor each;
   new       write an empty map, Valve 220 or Standard, for the project's
             TrenchBroom game; a path that exists refuses
   apply     run a recipe, a text file of the edits below without the map, one
-            a line, as one write; new, rename-texture, merge-brushes, extract
-            and update-prefabs run alone. A refusal on any line writes nothing,
+            a line, as one write; new, rename-texture, merge-brushes, extract,
+            update-prefabs and merge run alone. A refusal on any line writes nothing,
             and `<name> = <verb> …` names what a line adds for later lines
   set       set keys: key=value, key*=n, key+=n
   unset     remove one key
@@ -202,6 +207,9 @@ names one object, or any number with --all or by one descriptor each;
   update-prefabs  bring every instance of a prefab, in every map under the
                   paths, to what the prefab holds now; an edited one stays
                   unless --overwrite, and each left alone names its way out
+  merge     finish the merge git stopped over a map, or join three files, by
+            what the maps hold; a conflict writes nothing and lists both
+            sides, and --prefer ours or theirs settles each
   protect   mark a key as each copy's own: in a prefab, a parameter place
             takes and update-prefabs keeps
   unprotect take that mark off

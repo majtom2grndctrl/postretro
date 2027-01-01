@@ -2,8 +2,10 @@
 //!
 //! See: context/lib/testing_guide.md
 
+mod merging;
 mod paving;
 mod prefabs;
+mod surface;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -24,6 +26,7 @@ fn run(args: &[String]) -> Output {
     if let Some(verb @ ("leaks" | "check")) = args.first().map(String::as_str) {
         let seams = Seams {
             prl_build: Some(built_binary("prl-build")),
+            stops: Default::default(),
             ..Seams::system()
         };
         return super::execute_with(verb, args[1..].iter().map(OsString::from).collect(), &seams);
@@ -296,7 +299,7 @@ fn resolved(words: &[String], project: &Project, out: &Path) -> Vec<String> {
     for word in words {
         let next = if after_output {
             out.join(word).display().to_string()
-        } else if ["maps/", "scratch/", "prefabs/", "runs/"]
+        } else if ["maps/", "scratch/", "prefabs/", "runs/", "../"]
             .iter()
             .any(|folder| word.starts_with(folder))
         {
@@ -326,6 +329,7 @@ fn agent_guide_prints_doc_and_its_commands_exit_as_stated() {
         commands.len() >= 10,
         "the guide's commands are found: {commands:?}"
     );
+    merging::stop_over_the_crypt(&project);
     let map = project.mod_root().join("maps/e1m1.map");
     let mut swaps = 0;
     for (line, words, status) in &commands {

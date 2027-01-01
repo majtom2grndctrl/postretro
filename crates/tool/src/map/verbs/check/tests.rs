@@ -239,7 +239,10 @@ fn broken(rule: Rule) -> (String, Said, Vec<String>, [&'static str; 2]) {
             on_floor(&[group("3", "hall", &[]), group("3", "door", &[])]),
             quiet,
             vec!["group#3".to_string()],
-            ["\"hall\", \"door\"", "of its own"],
+            [
+                "\"hall\", \"door\"",
+                "merge <base> <ours> <theirs> -o <out>",
+            ],
         ),
         Rule::UnknownClass => (
             on_floor(&[point("gremlin", "32 32 32", &[])]),

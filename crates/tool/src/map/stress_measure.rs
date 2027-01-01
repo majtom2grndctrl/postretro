@@ -1,7 +1,8 @@
 //! Cold `find` and `show` time on a stress fixture of about 67,000
 //! brushes, tiled from `stress-env-volumes.map` into a temp folder and never
 //! committed; then cold `set` on one entity, `set --all` on a thousand, and
-//! `merge-brushes`, each on a fresh copy, against that read baseline.
+//! `merge-brushes`, each on a fresh copy, and `merge` of two sides, against
+//! that read baseline.
 //! Reported, not gated: it decides whether a persisted index is next.
 //!
 //! Run from the workspace root:
@@ -26,6 +27,7 @@ use std::time::Instant;
 use crate::map::document::Document;
 use crate::map::index::Index;
 use crate::map::select::{self, term};
+use crate::map::three_way::tests::bench::renumbered;
 use crate::map::view::ObjectId;
 
 const SOURCE: &str = "content/dev/maps/stress-env-volumes.map";
@@ -442,6 +444,49 @@ fn stress_measurement_cold_find_and_show() {
             args[0]
         );
     }
+    merge_runs(binary, folder.path(), &map, far_edge(&document));
+}
+
+/// `merge` of two sides that each changed another key of the same [`BULK`]
+/// spot lights, and again with every id of one side another, as a generator
+/// leaves them.
+fn merge_runs(binary: &Path, folder: &Path, base: &Path, far: f64) {
+    let lights = format!("bounds:-1000000,-1000000,-1000000..{far},1000000,1000000");
+    let bulk = |verb: &str, change: &str| {
+        let words = [verb, "class:light_spot", &lights, change, "--all", "--json"];
+        words.map(str::to_string)
+    };
+    let sides = [
+        ("ours", bulk("set", "light*=1.5")),
+        ("theirs", bulk("move", "0,0,8")),
+    ]
+    .map(|(name, words)| {
+        let file = folder.join(format!("{name}.map"));
+        std::fs::copy(base, &file).expect("the map copies");
+        timed(binary, folder, &file, &words);
+        file
+    });
+    let theirs = std::fs::read_to_string(&sides[1]).expect("a side");
+    let numbered = folder.join("renumbered.map");
+    let other = renumbered(&theirs, |id| if id == 0 { 0 } else { 90_000_000 - id });
+    std::fs::write(&numbered, other).expect("a side writes");
+    for (what, theirs) in [("", &sides[1]), (", one side renumbered", &numbered)] {
+        let out = folder.join("merged.map");
+        let words = [
+            sides[0].to_string_lossy().into_owned(),
+            theirs.to_string_lossy().into_owned(),
+            "-o".to_string(),
+            out.to_string_lossy().into_owned(),
+            "--json".to_string(),
+        ];
+        let words = [&["merge".to_string()][..], &words].concat();
+        let wall = median(
+            (0..RUNS)
+                .map(|_| timed(binary, folder, base, &words).0)
+                .collect(),
+        );
+        println!("merge, {BULK} spot lights changed by each side{what}: {wall:.0} ms wall");
+    }
 }
 
 /// Spot lights the bulk edit scales: a thousand, by `x` order.
@@ -469,21 +514,7 @@ fn edit_runs(document: &Document) -> Vec<(String, Vec<String>)> {
         .map(|&object| index.descriptor(object).to_string())
         .rfind(|descriptor| !descriptor.contains('~'))
         .expect("a unique spot light");
-    let mut xs: Vec<f64> = spots
-        .iter()
-        .filter_map(|&object| match object {
-            ObjectId::Entity(held) => document.entities[index.view.entities[held].source]
-                .property("origin")?
-                .split_whitespace()
-                .next()?
-                .parse()
-                .ok(),
-            _ => None,
-        })
-        .collect();
-    xs.sort_by(f64::total_cmp);
-    assert!(xs.len() >= BULK, "{} spot lights", xs.len());
-    let far = xs[BULK - 1];
+    let far = far_edge(document);
     let words = |list: &[&str]| list.iter().map(|word| word.to_string()).collect();
     vec![
         (
@@ -508,19 +539,40 @@ fn edit_runs(document: &Document) -> Vec<(String, Vec<String>)> {
     ]
 }
 
+/// The `x` of the last of the first [`BULK`] spot lights by `x`.
+fn far_edge(document: &Document) -> f64 {
+    let spots = document.entities.iter();
+    let spots = spots.filter(|entity| entity.property("classname") == Some("light_spot"));
+    let mut xs: Vec<f64> = spots
+        .filter_map(|entity| {
+            let origin = entity.property("origin")?;
+            origin.split_whitespace().next()?.parse().ok()
+        })
+        .collect();
+    xs.sort_by(f64::total_cmp);
+    assert!(xs.len() >= BULK, "{} spot lights", xs.len());
+    xs[BULK - 1]
+}
+
 /// One cold edit on a fresh copy of `map`, with a lost-write cache of its
 /// own; the copy and the record go with the folder. Wall ms and stdout.
 fn edit_run(binary: &Path, map: &Path, args: &[String]) -> (f64, String) {
     let folder = tempfile::tempdir().expect("a temp dir");
     let copy = folder.path().join("stress-copy.map");
     std::fs::copy(map, &copy).expect("the map copies");
+    timed(binary, folder.path(), &copy, args)
+}
+
+/// One cold run over `map`, its lost-write cache in `folder`. Wall ms and
+/// stdout.
+fn timed(binary: &Path, folder: &Path, map: &Path, args: &[String]) -> (f64, String) {
     let start = Instant::now();
     let output = Command::new(binary)
         .args(["map", &args[0]])
-        .arg(&copy)
+        .arg(map)
         .args(&args[1..])
         .env("RAYON_NUM_THREADS", "1")
-        .env("POSTRETRO_MAP_CACHE_DIR", folder.path().join("cache"))
+        .env("POSTRETRO_MAP_CACHE_DIR", folder.join("cache"))
         .output()
         .expect("postretro runs");
     let elapsed = start.elapsed().as_secs_f64() * 1000.0;

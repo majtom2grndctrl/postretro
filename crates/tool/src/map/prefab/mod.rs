@@ -30,6 +30,7 @@ mod state_tests;
 pub(crate) mod test_mod;
 #[cfg(test)]
 pub(crate) mod tests;
+mod unedited;
 mod unprotected;
 mod values;
 mod ways;
@@ -53,13 +54,14 @@ pub(crate) use reasons::Unfit;
 pub(crate) use rebuilt::Rebuilt;
 pub(crate) use refused::{LABEL, Refused, label_wanted, refused, refused_in};
 pub(crate) use renamed::{Behind, Rename, Renamed};
-pub(crate) use same::{same_brush, same_entity};
+pub(crate) use same::{ORIGIN, same_brush, same_entity, same_facing};
 pub(crate) use state::{
     Changes, Copy, Edit, InstanceLink, Source, State, holds_instance, instance_links,
     instance_links_with, instances,
 };
 #[cfg(test)]
 pub(crate) use tests::version_of;
+pub(crate) use unedited::{hold_alike, is_as_named};
 pub(crate) use unprotected::{Unprotected, is_plain};
 pub(crate) use values::{
     Changed, Comparison, Cut, Held, Labelled, Mend, Value, differing, is_read, mends, protecting,

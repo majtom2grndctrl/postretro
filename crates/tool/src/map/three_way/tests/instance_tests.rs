@@ -1,0 +1,363 @@
+//! An instance of a prefab as one unit: two versions of it never mix, and
+//! each value an author gave one survives or stops the merge.
+//!
+//! See: context/lib/testing_guide.md
+
+use super::bench::{Trio, edited, same, trio};
+use super::loose_tests::hall;
+use crate::map::prefab::test_mod::Mod;
+use crate::map::three_way::{Fault, Who};
+
+/// A map with two gates, and three versions of their prefab.
+pub(super) struct Gates {
+    pub(super) base: String,
+    /// As the base's gates were made, with a brush more, and with that and
+    /// another.
+    pub(super) prefabs: [String; 3],
+}
+
+const FILE: &str = "prefabs/gate.prefab.map";
+/// The brush of the second version, in the prefab's place and in the first
+/// gate's.
+const LINTEL: &str = "brush box 0,0,96..64,8,112 --texture test/grid64";
+
+impl Gates {
+    pub(super) fn new() -> Self {
+        let mod_ = Mod::new();
+        let base = edited(
+            &mod_,
+            &hall(),
+            &[
+                "g = group --name gate",
+                "b = brush box 0,512,0..64,520,96 --texture test/grid64 --into @g",
+                "add kinematic_mover @b name=west label=leaf speed=90 --into @g",
+                "add light --origin 32,500,80 light=10 _falloff_range=256 label=lamp --into @g",
+                "protect name:west name",
+                // So that what the offsets wrap by shows.
+                "face set members:gate offset=16,8 --all",
+            ],
+        );
+        mod_.write("maps/gates.map", &base);
+        let run = |verb: &str, words: &[&str]| {
+            let output = mod_.run(verb, words);
+            assert_eq!(output.code, 0, "{verb} {words:?}: {}", output.stderr);
+        };
+        let pivot = ["--name", "gate", "--pivot", "0,512,0"];
+        run(
+            "extract",
+            &[&["maps/gates.map", "group:gate"][..], &pivot].concat(),
+        );
+        run(
+            "place",
+            &[
+                "maps/gates.map",
+                "gate",
+                "--at",
+                "256,512,0",
+                "leaf.name=east",
+            ],
+        );
+        let base = mod_.read("maps/gates.map");
+        let first = mod_.read(FILE);
+        let second = edited(&mod_, &first, &[LINTEL]);
+        let third = edited(
+            &mod_,
+            &second,
+            &["brush box 0,0,112..64,8,120 --texture test/wide128x32"],
+        );
+        Self {
+            base,
+            prefabs: [first, second, third],
+        }
+    }
+
+    /// `text` after `recipe`, with its gates brought to `prefab` first.
+    #[track_caller]
+    pub(super) fn side(&self, prefab: Option<&str>, recipe: &[&str]) -> String {
+        let mod_ = Mod::new();
+        mod_.write("maps/side.map", &self.base);
+        if let Some(prefab) = prefab {
+            mod_.write(FILE, prefab);
+            let output = mod_.run("update-prefabs", &["gate", "maps/side.map"]);
+            assert_eq!(output.code, 0, "{}", output.stderr);
+        }
+        edited(&mod_, &mod_.read("maps/side.map"), recipe)
+    }
+
+    /// The same with the first gate in a room, and `more` after it.
+    fn in_a_room(self, more: &[&str]) -> Self {
+        let room = [
+            "r = group --name room",
+            "put 'group:prefab:gate@*' bounds:0,512,0..64,520,96 --into @r",
+            "brush box -64,480,-16..128,640,0 --texture test/grid64 --into @r",
+        ];
+        Self {
+            base: edited(&Mod::new(), &self.base, &[&room[..], more].concat()),
+            prefabs: self.prefabs,
+        }
+    }
+
+    pub(super) fn merge(&self, present: &str, ours: &str, theirs: &str) -> Trio {
+        let mod_ = Mod::new();
+        mod_.write(FILE, present);
+        Trio::texts(mod_, &self.base, ours, theirs)
+    }
+}
+
+impl Trio {
+    /// What each instance of the merge reads as.
+    #[track_caller]
+    fn states(&self) -> Vec<String> {
+        self.hall.write("maps/merged.map", &self.merged());
+        self.hall.alike("maps/merged.map")
+    }
+
+    /// The same with the sides in each other's place, in the same mod.
+    pub(super) fn turned_about(self) -> Self {
+        let Self {
+            hall,
+            base,
+            ours,
+            theirs,
+        } = self;
+        Self {
+            hall,
+            base,
+            ours: theirs,
+            theirs: ours,
+        }
+    }
+}
+
+pub(super) const MOVE: [&str; 2] = [
+    "rotate 'group:prefab:gate@*' bounds:0,512,0..64,520,96 90 --about 0,512,0",
+    "move 'group:prefab:gate@*' bounds:-8,512,0..0,576,96 0,256,0",
+];
+
+#[test]
+fn a_new_version_lands_where_the_other_side_moved_the_instance() {
+    let gates = Gates::new();
+    let [_, second, _] = &gates.prefabs;
+    let updated = gates.side(Some(second), &[]);
+    for values in [&[][..], &["set name:west name=north"]] {
+        let ours = gates.side(None, &[values, &MOVE].concat());
+        // An update of what already stands there.
+        let wanted = gates.side(Some(second), &[values, &MOVE].concat());
+        let trio = gates.merge(second, &ours, &updated);
+        trio.holds(&wanted);
+        assert_eq!(trio.states(), ["current", "current"]);
+        let trio = trio.turned_about();
+        assert_eq!(trio.states(), ["current", "current"]);
+    }
+    // A value on the side that updated.
+    let named = ["set name:west name=north"];
+    let trio = gates.merge(
+        second,
+        &gates.side(None, &MOVE),
+        &gates.side(Some(second), &named),
+    );
+    trio.holds(&gates.side(Some(second), &[&named[..], &MOVE].concat()));
+    assert_eq!(trio.states(), ["current", "current"]);
+}
+
+#[test]
+fn two_versions_merge_as_the_one_ours_has() {
+    let gates = Gates::new();
+    let [_, second, third] = &gates.prefabs;
+    let (ours, theirs) = (gates.side(Some(second), &[]), gates.side(Some(third), &[]));
+    let trio = gates.merge(third, &ours, &theirs);
+    same(&trio.merged(), &ours);
+    assert_eq!(trio.warned().updated.len(), 2);
+    assert_eq!(trio.states(), ["outdated", "outdated"]);
+    let output = trio
+        .hall
+        .run("update-prefabs", &["gate", "maps/merged.map"]);
+    assert_eq!(output.code, 0, "{}", output.stderr);
+    assert_eq!(trio.hall.alike("maps/merged.map"), ["current", "current"]);
+    same(&trio.hall.read("maps/merged.map"), &theirs);
+}
+
+#[test]
+fn an_instance_edited_by_hand_survives_alone_and_refuses_beside_another_change() {
+    let gates = Gates::new();
+    let [first, second, _] = &gates.prefabs;
+    let ours = gates.side(None, &["set light@32,500,80 light=99"]);
+    let apart = gates.side(None, &["set light@448,64,96 light=7"]);
+    let trio = gates.merge(first, &ours, &apart);
+    trio.holds(&gates.side(
+        None,
+        &[
+            "set light@32,500,80 light=99",
+            "set light@448,64,96 light=7",
+        ],
+    ));
+    for (theirs, states) in [
+        (gates.side(None, &MOVE), ["edited", "current"]),
+        (gates.side(Some(second), &[]), ["edited", "outdated"]),
+    ] {
+        let trio = gates.merge(first, &ours, &theirs);
+        let refused = trio.refused();
+        assert_eq!(refused.len(), 1, "{refused:#?}");
+        let edited = Fault::Edited {
+            missing: Vec::new(),
+        };
+        assert!(refused[0].faults.iter().any(|(_, fault)| *fault == edited));
+        same(&trio.preferring(Who::Theirs), &theirs);
+        // The other gate is as `theirs` left it on either side.
+        trio.hall
+            .write("maps/merged.map", &trio.preferring(Who::Ours));
+        let found = trio.hall.states("maps/merged.map");
+        let found: Vec<&str> = found.iter().map(|(own, _)| own.as_str()).collect();
+        assert_eq!(found, states);
+    }
+}
+
+#[test]
+fn a_texture_with_no_file_is_named_where_an_instance_refuses() {
+    let gates = Gates::new();
+    let [first, _, _] = &gates.prefabs;
+    let renamed = first.replace("test/grid64", "test/plate64");
+    let mod_ = Mod::new();
+    std::fs::copy(
+        mod_.path("textures/test/grid64.png"),
+        mod_.path("textures/test/plate64.png"),
+    )
+    .expect("a texture");
+    mod_.write("maps/side.map", &gates.base);
+    mod_.write(FILE, &renamed);
+    let output = mod_.run("update-prefabs", &["gate", "maps/side.map"]);
+    assert_eq!(output.code, 0, "{}", output.stderr);
+    let ours = mod_.read("maps/side.map");
+    let theirs = gates.side(None, &MOVE);
+    std::fs::rename(
+        mod_.path("textures/test/grid64.png"),
+        mod_.path("textures/test/old.png"),
+    )
+    .expect("renames");
+    let trio = Trio::texts(mod_, &gates.base, &ours, &theirs);
+    let refused = trio.refused();
+    let told = refused.iter().flat_map(|conflict| &conflict.faults);
+    let missing = Fault::Edited {
+        missing: vec!["test/grid64".to_string()],
+    };
+    assert!(
+        told.clone().any(|(_, fault)| *fault == missing),
+        "{refused:#?}"
+    );
+    std::fs::rename(
+        trio.hall.path("textures/test/old.png"),
+        trio.hall.path("textures/test/grid64.png"),
+    )
+    .expect("renames");
+    assert_eq!(trio.states(), ["current", "current"]);
+}
+
+#[test]
+fn an_update_lands_where_the_other_side_moved_the_instance_in_each_linked_room() {
+    let gates = Gates::new().in_a_room(&[
+        "far = clone @r --linked --by 0,2048,0",
+        "rotate @far 90 --about 0,2560,0",
+    ]);
+    let second = &gates.prefabs[1];
+    let trio = gates.merge(
+        second,
+        &gates.side(None, &MOVE),
+        &gates.side(Some(second), &[]),
+    );
+    trio.holds(&gates.side(Some(second), &MOVE));
+    assert_eq!(trio.states(), ["current"; 3]);
+    assert_eq!(trio.turned_about().states(), ["current"; 3]);
+}
+
+#[test]
+fn an_instance_in_a_moved_room_goes_along_updated_or_edited() {
+    let gates = Gates::new().in_a_room(&[]);
+    let [first, second, _] = &gates.prefabs;
+    let moved = [
+        "rotate group:room 90 --about 0,512,0",
+        "move group:room 0,0,256",
+    ];
+    let ours = gates.side(None, &moved);
+    let trio = gates.merge(second, &ours, &gates.side(Some(second), &[]));
+    trio.holds(&gates.side(Some(second), &moved));
+    assert_eq!(trio.states(), ["current", "current"]);
+    let edit = ["set light@32,500,80 light=99"];
+    let trio = gates.merge(first, &ours, &gates.side(None, &edit));
+    trio.holds(&gates.side(None, &[&edit[..], &moved].concat()));
+    let mut states = trio.states();
+    states.sort();
+    assert_eq!(states, ["current", "edited"]);
+}
+
+#[test]
+fn a_value_the_version_taken_has_no_place_for_refuses() {
+    let gates = Gates::new();
+    let [first, second, _] = &gates.prefabs;
+    let mod_ = Mod::new();
+    let bare = edited(&mod_, first, &["remove class:kinematic_mover"]);
+    let open = edited(&mod_, first, &["unprotect class:kinematic_mover name"]);
+    let named = ["set name:west name=north"];
+    let base = gates.side(None, &named);
+    // Only the version not taken protects the key.
+    let both = gates.side(Some(second), &named);
+    for prefab in [&bare, &open] {
+        let updated = gates.side(Some(prefab), &[]);
+        for (ours, theirs, who) in [
+            (&updated, &base, Who::Theirs),
+            (&updated, &both, Who::Theirs),
+            (&base, &updated, Who::Ours),
+        ] {
+            let refused = gates.merge(prefab, ours, theirs).refused_over(&["north"]);
+            let lost = Fault::Value(who, "name".to_string());
+            let mut told = refused.iter().flat_map(|conflict| &conflict.faults);
+            assert!(told.any(|(_, fault)| *fault == lost), "{refused:#?}");
+        }
+    }
+}
+
+#[test]
+fn an_instance_both_place_at_one_spot_is_kept_once_or_refuses() {
+    let gates = Gates::new();
+    let [first, second, _] = &gates.prefabs;
+    let place = |prefab: &str, at: &str, name: &str| {
+        let mod_ = Mod::new();
+        mod_.write("maps/side.map", &gates.base);
+        mod_.write(FILE, prefab);
+        let words = ["maps/side.map", "gate", "--at", at, name];
+        let output = mod_.run("place", &words);
+        assert_eq!(output.code, 0, "{}", output.stderr);
+        mod_.read("maps/side.map")
+    };
+    let ours = place(first, "0,2048,0", "leaf.name=north");
+    gates.merge(first, &ours, &ours).holds(&ours);
+    let apart = place(first, "512,2048,0", "leaf.name=south");
+    assert_eq!(gates.merge(first, &ours, &apart).states().len(), 4);
+    // At one spot under another name, or in another version.
+    for (other, names) in [
+        (
+            place(first, "0,2048,0", "leaf.name=south"),
+            ["north", "south"],
+        ),
+        (
+            place(second, "0,2048,0", "leaf.name=north"),
+            [
+                "brush[0,2048,0..64,2056,96]",
+                "brush[0,2048,96..64,2056,112]",
+            ],
+        ),
+    ] {
+        let trio = gates.merge(second, &ours, &other);
+        assert_eq!(trio.refused_over(&names).len(), 1);
+        assert_eq!(trio.turned_about().refused_over(&names).len(), 1);
+    }
+}
+
+#[test]
+fn an_instance_no_side_or_one_side_touched_needs_no_prefab() {
+    let gates = Gates::new();
+    let trio = trio(&gates.base, &MOVE, &["set light@448,64,96 light=7"]);
+    trio.holds(&gates.side(
+        None,
+        &[&MOVE[..], &["set light@448,64,96 light=7"]].concat(),
+    ));
+}

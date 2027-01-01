@@ -19,9 +19,9 @@ use crate::map::fgd::{Class, ClassKind, ClassUse, KeyType};
 use crate::map::merge_brushes::linked::{Motion, is_square};
 use crate::map::vm;
 
-const ANGLE: &str = "angle";
-const ANGLES: &str = "angles";
-const MANGLE: &str = "mangle";
+pub(crate) const ANGLE: &str = "angle";
+pub(crate) const ANGLES: &str = "angles";
+pub(crate) const MANGLE: &str = "mangle";
 
 /// Where `motion` puts a point entity of `class` at `origin`: as its
 /// definition box's centre, as `Entity::transform` does. `None` when the

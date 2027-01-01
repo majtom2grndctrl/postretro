@@ -376,14 +376,18 @@ impl<'a> Chain<'a> {
         );
         name_sources(index, &after, &mut entries, &self.pieces);
 
-        // The front end puts the lost-write warning first on stderr; `--json`
-        // lists it first too. Read before this write replaces the record.
-        let lost = match &seams.cache {
+        // The front end puts the lost-write warning first on stderr, then
+        // git's stop; `--json` lists them first too. Read before this write
+        // replaces the record.
+        let mut lost = match &seams.cache {
             Some(root) if how.json => lost_write::lost(root, path, first.document(), &opened.text)
                 .map(|loss| loss.messages(file))
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
+        if how.json {
+            lost.extend(seams.stops.messages(path, file));
+        }
         let write = (text != opened.text || beside.is_some()) && !how.dry_run;
         let prefab = beside.as_ref().map(|beside| Prefab {
             file: beside.file.clone(),

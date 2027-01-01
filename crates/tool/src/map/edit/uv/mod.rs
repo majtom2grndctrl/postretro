@@ -75,10 +75,16 @@ impl Attributes {
     /// The offsets that put the texel at `old` (with offsets) at the point
     /// whose coordinates without offsets are `new`: `modOffset` wraps the
     /// difference by `size`, truncating toward zero, then `correct(…, 4)`.
+    /// One of no size ([`UNKNOWN`](crate::map::query::diff::textures::UNKNOWN))
+    /// stays whole.
     fn lock_offset(&mut self, old: [f32; 2], new: [f32; 2], size: [f32; 2]) {
         for axis in 0..2 {
             let offset = old[axis] - new[axis];
-            self.offset[axis] = vm::correct(mod_offset(offset, size[axis]), 4);
+            let wrapped = match size[axis] {
+                0.0 => offset,
+                size => mod_offset(offset, size),
+            };
+            self.offset[axis] = vm::correct(wrapped, 4);
         }
     }
 }

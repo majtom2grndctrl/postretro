@@ -40,8 +40,9 @@ pub(super) fn execute(args: Vec<OsString>) -> Output {
 /// [`execute`] with the run's reach outside the map given. A write replaces
 /// the map's lost-write record, as an edit verb's does: the old record would
 /// read the brushes this merge removed as lost to an editor save. Like an
-/// edit verb, a run warns first about a lost earlier write, and a write
-/// warns when TrenchBroom may hold the map open.
+/// edit verb, a run warns first about a lost earlier write, then where git is
+/// stopped over the map, and a write warns when TrenchBroom may hold the map
+/// open.
 pub(crate) fn execute_with(args: Vec<OsString>, seams: &Seams<'_>) -> Output {
     // A caller that asked for JSON gets JSON whatever happens, bad
     // arguments included.
@@ -60,13 +61,14 @@ pub(crate) fn execute_with(args: Vec<OsString>, seams: &Seams<'_>) -> Output {
         .cache
         .as_deref()
         .and_then(|root| lost_write::lost_on_disk(root, &args.map));
+    seams.stops.forget();
     let mut output = match merge_file(&args, &file, seams, loss.as_ref()) {
         Ok(output) => output,
         Err(failure) => Output::failure(Some(&file), &failure, json),
     };
-    if let Some(loss) = &loss {
-        output.stderr.insert_str(0, &loss.warning(&file));
-    }
+    let lost = loss.map(|loss| loss.warning(&file)).unwrap_or_default();
+    let stopped = seams.stops.warning(&args.map, &file);
+    output.stderr.insert_str(0, &(lost + &stopped));
     output
 }
 
@@ -106,8 +108,9 @@ fn merge_file(
         let _ = writeln!(stderr, "postretro map: {file}: {warning}");
     }
     let mut stdout = if args.json {
-        // The lost-write lines lead, as on stderr.
+        // The lost-write lines lead, then git's stop, as on stderr.
         let mut all: Vec<String> = loss.map(|loss| loss.messages(file)).unwrap_or_default();
+        all.extend(seams.stops.messages(&args.map, file));
         all.extend(warnings);
         merged.report.json(file, write, &all)
     } else {

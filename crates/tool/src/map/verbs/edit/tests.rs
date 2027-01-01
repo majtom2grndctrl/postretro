@@ -50,6 +50,7 @@ impl Bench {
             cache: Some(self.cache.path().to_path_buf()),
             detector: &detector,
             prl_build: None,
+            stops: Default::default(),
         };
         crate::map::verbs::execute_with(verb, args, &seams)
     }
@@ -62,6 +63,7 @@ impl Bench {
             cache: Some(self.cache.path().to_path_buf()),
             detector: &detector,
             prl_build: None,
+            stops: Default::default(),
         };
         crate::map::verbs::execute_with(verb, args, &seams)
     }
@@ -75,6 +77,7 @@ impl Bench {
             cache: Some(self.cache.path().to_path_buf()),
             detector: &detector,
             prl_build: None,
+            stops: Default::default(),
         };
         crate::map::verbs::execute_with("brush", args, &seams)
     }
@@ -88,6 +91,7 @@ impl Bench {
             cache: Some(self.cache.path().to_path_buf()),
             detector: &detector,
             prl_build: None,
+            stops: Default::default(),
         };
         crate::map::verbs::execute_with("face", args, &seams)
     }
@@ -125,6 +129,7 @@ impl Bench {
             cache: Some(self.cache.path().to_path_buf()),
             detector: &detector,
             prl_build: None,
+            stops: Default::default(),
         };
         crate::map::merge_brushes::execute_with(args, &seams)
     }

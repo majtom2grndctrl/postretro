@@ -1,0 +1,395 @@
+//! One side of a merge read against the base: which of its objects is which
+//! of the base's, what it moved whole, and the side as it would stand had it
+//! moved nothing whole. There the two sides and the base compare as they are.
+//!
+//! See: context/lib/build_pipeline.md §Merge
+
+use std::collections::HashMap;
+
+use glam::DVec3;
+
+use super::carry::{Carrier, carried};
+use super::contents::Contents;
+use super::motion::{self, Moved, Parts, STILL};
+use super::pair;
+use crate::map::document::{Document, Entity};
+use crate::map::edit::facing::FACING_KEYS;
+use crate::map::index::Index;
+use crate::map::merge_brushes::linked::Motion;
+use crate::map::prefab::{ORIGIN, Reads, same_brush, same_facing};
+use crate::map::query::diff::pair::{Pairs, with_brushes, with_entities};
+use crate::map::view::{Container, ObjectId, View};
+
+pub(super) struct Framed {
+    /// The side, with each group and brush entity it moved whole back where
+    /// the base has it. Its nodes stand in the same order.
+    pub(super) document: Document,
+    /// From the base to the side.
+    pub(super) pairs: Pairs,
+    /// Per group of the side, the motion from [`Framed::document`] to where
+    /// it stands. One the base lacks goes with what holds it.
+    pub(super) groups: Vec<Motion>,
+    /// Likewise per entity.
+    pub(super) entities: Vec<Motion>,
+    /// Groups and brush entities of the base that may have moved whole, or
+    /// piece by piece.
+    pub(super) unsure: Vec<ObjectId>,
+    /// Linked copies of the base mixed up with each other.
+    pub(super) mixed: Vec<pair::Mixed>,
+}
+
+impl Framed {
+    /// The motion of what `container` holds.
+    pub(super) fn of(&self, container: Container) -> Motion {
+        around(&self.groups, container)
+    }
+}
+
+fn around(groups: &[Motion], container: Container) -> Motion {
+    match container {
+        Container::Group(group) => groups[group],
+        Container::Layer(_) => STILL,
+    }
+}
+
+/// Read `side` against `base`, of which `base_held` is the contents.
+pub(super) fn frame(
+    base: &Index<'_>,
+    side: &Index<'_>,
+    base_held: &Contents,
+    carrier: &Carrier<'_>,
+) -> Framed {
+    let side_held = Contents::of(side);
+    let pair::Containers { pairs, doubts } = pair::containers(base, side, (base_held, &side_held));
+    let (groups, unsure) = moved_groups(base, side, (base_held, &side_held), &pairs);
+    let mut document = {
+        let view = &side.view;
+        let mut motions = vec![STILL; view.document.entities.len()];
+        for (at, group) in view.groups.iter().enumerate() {
+            motions[group.source] = groups[at].inverse();
+        }
+        for entity in &view.entities {
+            motions[entity.source] = around(&groups, entity.container).inverse();
+        }
+        carried(view.document, carrier, |at| motions[at])
+    };
+    let wraps = |texture: &str| carrier.sizes.wraps(texture);
+    let reads = Reads {
+        definitions: carrier.definitions,
+        wraps: &wraps,
+    };
+    for (at, group) in pairs.groups.back.iter().enumerate() {
+        if let Some(from) = *group
+            && !groups[at].is_still()
+        {
+            let (from, to) = (&base_held.inside[from], &side_held.inside[at]);
+            snap(&base.view, &side.view, (from, to), &mut document, &reads);
+        }
+    }
+    let mut framed = Framed {
+        document,
+        pairs,
+        entities: side
+            .view
+            .entities
+            .iter()
+            .map(|entity| around(&groups, entity.container))
+            .collect(),
+        groups,
+        unsure: unsure.into_iter().map(ObjectId::Group).collect(),
+        mixed: doubts,
+    };
+    framed.pair_entities(base, side, &reads, carrier);
+    let index = Index::build(&framed.document);
+    framed.pairs = with_brushes(base, &index, framed.pairs);
+    framed
+}
+
+/// Write what both sides add to one place alike where one side then moved it
+/// whole: carried back, its numbers say the same otherwise.
+pub(super) fn write_alike(framed: &mut [Framed; 2], files: &[Index<'_>; 2], carrier: &Carrier<'_>) {
+    let wraps = |texture: &str| carrier.sizes.wraps(texture);
+    let reads = Reads {
+        definitions: carrier.definitions,
+        wraps: &wraps,
+    };
+    for at in [1, 0] {
+        let (first, second) = framed.split_at_mut(1);
+        let (moved, other) = match at {
+            0 => (&mut first[0], &second[0]),
+            _ => (&mut second[0], &first[0]),
+        };
+        let file = &files[at];
+        let to: Vec<ObjectId> = moved
+            .added(file)
+            .filter(|&object| !moved.carried(file, object).is_still())
+            .collect();
+        if to.is_empty() {
+            continue;
+        }
+        let index = Index::build(&other.document);
+        let from: Vec<ObjectId> = other.added(&index).collect();
+        snap(
+            &index.view,
+            &file.view,
+            (&from, &to),
+            &mut moved.document,
+            &reads,
+        );
+    }
+}
+
+impl Framed {
+    /// The point entities and loose brushes that the base lacks, in `index`,
+    /// which reads the side or this.
+    fn added<'f>(&'f self, index: &'f Index<'_>) -> impl Iterator<Item = ObjectId> + 'f {
+        index.view.whole_objects().filter(|&object| match object {
+            ObjectId::Entity(entity) => self.pairs.entities.back[entity].is_none(),
+            ObjectId::Brush(brush) => self.pairs.brushes.back[brush].is_none(),
+            _ => false,
+        })
+    }
+
+    /// The motion of what `object`, in no brush entity, stands in.
+    fn carried(&self, side: &Index<'_>, object: ObjectId) -> Motion {
+        match object {
+            ObjectId::Entity(entity) => self.entities[entity],
+            ObjectId::Brush(brush) => self.of(side.view.brushes[brush].container),
+            _ => STILL,
+        }
+    }
+
+    /// Pair the entities, and put back each brush entity that moved whole.
+    fn pair_entities(
+        &mut self,
+        base: &Index<'_>,
+        side: &Index<'_>,
+        reads: &Reads<'_>,
+        carrier: &Carrier<'_>,
+    ) {
+        let index = Index::build(&self.document);
+        let none = Pairs::none(base, &index);
+        let pairs = with_entities(base, &index, std::mem::replace(&mut self.pairs, none));
+        let mut back: HashMap<usize, Motion> = HashMap::new();
+        for (from, to) in pairs.entities.forward.iter().enumerate() {
+            let Some(to) = *to else {
+                continue;
+            };
+            let (old, new) = (&base.view.entities[from], &index.view.entities[to]);
+            if !old.is_brush_entity() || !new.is_brush_entity() {
+                continue;
+            }
+            let held = |index: &Index<'_>, entity: usize| {
+                let held = &index.view.entities[entity];
+                let brushes = &index.view.document.entities[held.source].brushes;
+                brushes
+                    .iter()
+                    .map(|brush| brush.reading().text.clone())
+                    .collect::<Vec<_>>()
+            };
+            let (stood, stands) = (held(base, from), held(&index, to));
+            if stood.iter().any(|brush| stands.contains(brush)) {
+                continue;
+            }
+            let parts = [(base, from), (&index, to)]
+                .map(|(index, entity)| Parts::of(index, &[ObjectId::Entity(entity)]));
+            match motion::of(&parts[0], &parts[1], None, &STILL, true) {
+                Moved::Not => {}
+                Moved::Unsure => self.unsure.push(ObjectId::Entity(from)),
+                Moved::By(motion) => {
+                    back.insert(to, motion);
+                }
+            }
+        }
+        self.pairs = pairs;
+        if back.is_empty() {
+            return;
+        }
+        let sources: HashMap<usize, Motion> = back
+            .iter()
+            .map(|(&entity, motion)| (side.view.entities[entity].source, motion.inverse()))
+            .collect();
+        let mut document = carried(&self.document, carrier, |at| {
+            sources.get(&at).copied().unwrap_or(STILL)
+        });
+        for (&entity, motion) in &back {
+            let from = self.pairs.entities.back[entity].expect("it is paired");
+            snap(
+                &base.view,
+                &side.view,
+                (&[ObjectId::Entity(from)], &[ObjectId::Entity(entity)]),
+                &mut document,
+                reads,
+            );
+            self.entities[entity] = self.entities[entity].after(motion).tidy();
+        }
+        self.document = document;
+    }
+}
+
+/// The motion of each group of `side`, and the groups of `base` in doubt.
+fn moved_groups(
+    base: &Index<'_>,
+    side: &Index<'_>,
+    (base_held, side_held): (&Contents, &Contents),
+    pairs: &Pairs,
+) -> (Vec<Motion>, Vec<usize>) {
+    let mut motions = vec![STILL; side.view.groups.len()];
+    let mut unsure = Vec::new();
+    let mut queue: Vec<usize> = (0..side.view.groups.len())
+        .filter(|&at| matches!(side.view.groups[at].parent, Container::Layer(_)))
+        .collect();
+    while let Some(at) = queue.pop() {
+        let held = &side.view.groups[at];
+        queue.extend(&held.children);
+        let around = around(&motions, held.parent);
+        motions[at] = around;
+        let Some(from) = pairs.groups.back[at] else {
+            continue;
+        };
+        let entities = [(base, from), (side, at)]
+            .map(|(index, group)| &index.view.document.entities[index.view.groups[group].source]);
+        let stated = motion::stated(entities[0], entities[1]);
+        let stands = stated.is_none_or(|motion| motion.is_still())
+            && share(&base_held.members[from], &side_held.members[at]);
+        if stands {
+            motions[at] = STILL;
+            continue;
+        }
+        let parts = [
+            Parts::of(base, &base_held.inside[from]),
+            Parts::of(side, &side_held.inside[at]),
+        ];
+        match motion::of(&parts[0], &parts[1], stated, &around, false) {
+            Moved::Not => motions[at] = STILL,
+            Moved::By(motion) => motions[at] = motion,
+            Moved::Unsure => unsure.push(from),
+        }
+    }
+    (motions, unsure)
+}
+
+/// Whether two sorted lists share an item.
+fn share(a: &[u64], b: &[u64]) -> bool {
+    let (mut a, mut b) = (a.iter().peekable(), b.iter().peekable());
+    while let (Some(x), Some(y)) = (a.peek(), b.peek()) {
+        match x.cmp(y) {
+            std::cmp::Ordering::Less => a.next(),
+            std::cmp::Ordering::Greater => b.next(),
+            std::cmp::Ordering::Equal => return true,
+        };
+    }
+    false
+}
+
+/// A brush by its document entity and its place in it, or an entity by its
+/// document index.
+struct Stands<K> {
+    at: Vec<(DVec3, K)>,
+}
+
+impl<K: Copy> Stands<K> {
+    fn of(mut at: Vec<(DVec3, K)>) -> Self {
+        at.sort_by(|(a, _), (b, _)| a.x.total_cmp(&b.x));
+        Self { at }
+    }
+
+    fn near(&self, point: DVec3) -> impl Iterator<Item = K> + '_ {
+        let first = self.at.partition_point(|(at, _)| at.x < point.x - ORIGIN);
+        self.at[first..]
+            .iter()
+            .take_while(move |(at, _)| at.x <= point.x + ORIGIN)
+            .filter(move |(at, _)| at.abs_diff_eq(point, ORIGIN))
+            .map(|&(_, held)| held)
+    }
+}
+
+/// Write what `document` holds of `objects` of the side, carried back, as the
+/// base's `objects` write it, where the two are alike but for what rounding
+/// a motion leaves.
+fn snap(
+    base: &View<'_>,
+    side: &View<'_>,
+    (from, to): (&[ObjectId], &[ObjectId]),
+    document: &mut Document,
+    reads: &Reads<'_>,
+) {
+    let brushes = |view: &View<'_>, objects: &[ObjectId]| -> Vec<(usize, usize)> {
+        let of = |object: &ObjectId| match *object {
+            ObjectId::Brush(brush) => vec![view.brushes[brush].source],
+            ObjectId::Entity(entity) => {
+                let held = view.entities[entity].brushes.clone();
+                held.map(|brush| view.brushes[brush].source).collect()
+            }
+            _ => Vec::new(),
+        };
+        objects.iter().flat_map(of).collect()
+    };
+    let corner = |document: &Document, (entity, at): (usize, usize)| {
+        document.entities[entity].brushes[at].reading().bounds.min
+    };
+    let stood = Stands::of(
+        brushes(base, from)
+            .into_iter()
+            .map(|at| (corner(base.document, at), at))
+            .collect(),
+    );
+    for at in brushes(side, to) {
+        let brush = &document.entities[at.0].brushes[at.1];
+        let like = stood
+            .near(corner(document, at))
+            .map(|(entity, held)| &base.document.entities[entity].brushes[held])
+            .find(|held| same_brush(held, brush, reads));
+        if let Some(like) = like {
+            document.entities[at.0].edit().brushes[at.1].hold(like);
+        }
+    }
+    let entities = |view: &View<'_>, objects: &[ObjectId]| -> Vec<usize> {
+        let of = |object: &ObjectId| match *object {
+            ObjectId::Entity(entity) => Some(view.entities[entity].source),
+            _ => None,
+        };
+        objects.iter().filter_map(of).collect()
+    };
+    let corner = |entity: &Entity| entity.reading().bounds.min;
+    let stood = Stands::of(
+        entities(base, from)
+            .into_iter()
+            .map(|at| (corner(&base.document.entities[at]), at))
+            .collect(),
+    );
+    for at in entities(side, to) {
+        let entity = &document.entities[at];
+        // Of several at one spot, the one that shares most of its keys.
+        let like = stood
+            .near(corner(entity))
+            .map(|held| &base.document.entities[held])
+            .filter(|held| held.classname() == entity.classname())
+            .max_by_key(|held| {
+                let keys = held.properties.iter();
+                keys.filter(|(key, value)| entity.property(key) == Some(value))
+                    .count()
+            });
+        let Some(like) = like else {
+            continue;
+        };
+        let mut keys: Vec<&str> = Vec::new();
+        if entity.brushes.is_empty() {
+            keys.push("origin");
+        }
+        if same_facing(like, entity, reads) {
+            keys.extend(FACING_KEYS);
+        }
+        let keys: Vec<&str> = keys
+            .into_iter()
+            .filter(|key| like.property(key) != entity.property(key))
+            .collect();
+        for key in keys {
+            let held = document.entities[at].edit();
+            match like.property(key) {
+                Some(value) => drop(held.set_property(key, value)),
+                None => drop(held.remove_property(key)),
+            }
+        }
+    }
+}

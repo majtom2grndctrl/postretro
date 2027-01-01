@@ -26,6 +26,10 @@ pub(crate) type Size = [u32; 2];
 
 pub(crate) const NOT_FOUND: Size = [1, 1];
 
+/// Wraps no offset: for a face carried while nothing finds its texture's file,
+/// so that it draws as it did once the file is back.
+pub(crate) const UNKNOWN: Size = [0, 0];
+
 /// What the offsets of a face wrap by, by the texture it names. The two differ
 /// where the build finds a texture that TrenchBroom does not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

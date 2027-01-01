@@ -57,6 +57,7 @@ impl Tree {
             cache: Some(self.cache.path().to_path_buf()),
             detector: &detector,
             prl_build: None,
+            stops: Default::default(),
         };
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         crate::map::verbs::execute_with("rename-texture", args, &seams)

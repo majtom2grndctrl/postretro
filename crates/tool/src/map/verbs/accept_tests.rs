@@ -229,6 +229,7 @@ fn accept_while_another(bench: &Bench, meanwhile: &mut dyn FnMut()) -> Output {
         cache: Some(bench.cache()),
         detector: &Fixed(Detection::NotRunning),
         prl_build: None,
+        stops: Default::default(),
     };
     match accept_while(&args, &seams, &mut |_| meanwhile()) {
         Ok(output) => output,

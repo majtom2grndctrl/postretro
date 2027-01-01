@@ -1,5 +1,5 @@
-//! The writes a save has dropped from the files a run reads, for `--json`:
-//! the front end says the same on stderr.
+//! The writes a save has dropped from the files a run reads, and those git is
+//! stopped over, for `--json`: the front end says the same on stderr.
 //!
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
@@ -8,19 +8,20 @@ use std::path::{Path, PathBuf};
 
 use crate::map::lost_write::lost_on_disk;
 use crate::map::prefab::{Library, named_in};
+use crate::map::verbs::edit::Seams;
 
 /// Read before the run writes, which replaces the records.
 pub(super) struct Losses<'c> {
-    /// Where the records live; `None` where nobody asks.
-    cache: Option<&'c Path>,
+    /// `None` where nobody asks.
+    seams: Option<&'c Seams<'c>>,
     /// Each file asked about so far.
     told: BTreeSet<PathBuf>,
 }
 
 impl<'c> Losses<'c> {
-    pub(super) fn new(cache: Option<&'c Path>) -> Self {
+    pub(super) fn new(seams: Option<&'c Seams<'c>>) -> Self {
         Self {
-            cache,
+            seams,
             told: BTreeSet::new(),
         }
     }
@@ -32,7 +33,7 @@ impl<'c> Losses<'c> {
     /// Those from the prefabs the map at `map`, of `text`, holds instances
     /// of, each with its file.
     pub(super) fn of_prefabs(&mut self, map: &str, text: &str) -> Vec<String> {
-        if self.cache.is_none() {
+        if self.seams.is_none() {
             return Vec::new();
         }
         let library = Library::of_map(Path::new(map));
@@ -45,15 +46,22 @@ impl<'c> Losses<'c> {
         lost
     }
 
-    /// What is lost from the file at `path`, which the caller names `shown`.
+    /// What is lost from the file at `path`, which the caller names `shown`,
+    /// and that git is stopped over it.
     fn of(&mut self, path: &Path, shown: &str) -> Vec<String> {
-        let Some(cache) = self.cache else {
+        let Some(seams) = self.seams else {
             return Vec::new();
         };
         let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         if !self.told.insert(real) {
             return Vec::new();
         }
-        lost_on_disk(cache, path).map_or_else(Vec::new, |loss| loss.messages(shown))
+        let lost = seams
+            .cache
+            .as_deref()
+            .and_then(|cache| lost_on_disk(cache, path));
+        let mut said = lost.map_or_else(Vec::new, |loss| loss.messages(shown));
+        said.extend(seams.stops.messages(path, shown));
+        said
     }
 }

@@ -64,6 +64,18 @@ impl Matches {
 }
 
 impl Pairs {
+    /// Nothing paired yet, but worldspawn with itself.
+    pub(crate) fn none(a: &Index<'_>, b: &Index<'_>) -> Self {
+        let (a, b) = (&a.view, &b.view);
+        Self {
+            entities: Matches::new(a.entities.len(), b.entities.len()),
+            groups: Matches::new(a.groups.len(), b.groups.len()),
+            layers: Matches::new(a.layers.len(), b.layers.len()),
+            brushes: Matches::new(a.brushes.len(), b.brushes.len()),
+            worldspawn: a.worldspawn.is_some() && b.worldspawn.is_some(),
+        }
+    }
+
     /// Whether container `a` pairs with container `b`.
     pub(crate) fn containers_pair(&self, a: Container, b: Container) -> bool {
         match (a, b) {
@@ -76,7 +88,7 @@ impl Pairs {
 
 /// Pair within one domain: objects sharing a key pair when the key is
 /// unique on both sides, or with `ties`, in any number in file order.
-fn by_key<K: Hash + Eq>(
+pub(crate) fn by_key<K: Hash + Eq>(
     a: &[usize],
     b: &[usize],
     key_a: impl Fn(usize) -> Option<K>,
@@ -263,16 +275,26 @@ pub(crate) fn pair(a: &Index<'_>, b: &Index<'_>) -> Pairs {
     let mut pairing = Pairing {
         a,
         b,
-        pairs: Pairs {
-            entities: Matches::new(a.view.entities.len(), b.view.entities.len()),
-            groups: Matches::new(a.view.groups.len(), b.view.groups.len()),
-            layers: Matches::new(a.view.layers.len(), b.view.layers.len()),
-            brushes: Matches::new(a.view.brushes.len(), b.view.brushes.len()),
-            worldspawn: a.view.worldspawn.is_some() && b.view.worldspawn.is_some(),
-        },
+        pairs: Pairs::none(a, b),
     };
     pair_containers(&mut pairing);
     pair_entities(&mut pairing);
+    pair_brushes(&mut pairing);
+    pairing.pairs
+}
+
+/// `pairs`, which pairs the groups and layers of two versions, with their
+/// entities paired too, by the steps of [`pair`].
+pub(crate) fn with_entities(a: &Index<'_>, b: &Index<'_>, pairs: Pairs) -> Pairs {
+    let mut pairing = Pairing { a, b, pairs };
+    pair_entities(&mut pairing);
+    pairing.pairs
+}
+
+/// [`with_entities`], for the brushes of two versions whose entities are
+/// paired.
+pub(crate) fn with_brushes(a: &Index<'_>, b: &Index<'_>, pairs: Pairs) -> Pairs {
+    let mut pairing = Pairing { a, b, pairs };
     pair_brushes(&mut pairing);
     pairing.pairs
 }

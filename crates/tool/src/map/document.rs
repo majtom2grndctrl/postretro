@@ -242,6 +242,11 @@ impl Brush {
         self.block.is(&other.block)
     }
 
+    /// Hold `other`'s faces, as it prints them.
+    pub(crate) fn hold(&mut self, other: &Self) {
+        self.block = other.block.clone();
+    }
+
     /// Whether the parser read the block and no edit changed it since.
     pub(crate) fn as_parsed(&self) -> bool {
         self.block.is_parsed()
@@ -274,6 +279,18 @@ impl Body {
 }
 
 impl Document {
+    /// A map of nothing, which no file holds: the base of a map that two
+    /// sides both added.
+    pub(crate) fn empty() -> Self {
+        Self {
+            entities: Vec::new(),
+            trailing: String::new(),
+            newline: "\n",
+            mixed_endings: false,
+            next_id: 0,
+        }
+    }
+
     /// Each entity by its node id, for an edit that pairs entities of two
     /// trees without a scan per entity.
     pub(crate) fn entities_by_id(&self) -> ById<'_> {

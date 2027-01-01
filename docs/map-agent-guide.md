@@ -2,7 +2,7 @@
 
 This guide is for agents and scripts that read and edit TrenchBroom `.map` files. `postretro map --agent-guide` prints it.
 
-The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). The read verbs write no map: `render` writes only the image you name with `-o`, and `leaks --pointfile` only the map's `.pts` file. `accept` writes no map either: it ends the warning over a [lost write](#editing). The edit verbs (`set`, `unset`, `add`, `remove`, `move`, `rotate`, `mirror`, `clone`, the container verbs `group`, `layer`, `put`, `ungroup`, `unlink`, the prefab verbs `extract`, `place`, `protect`, `unprotect`, the brush verbs `brush`, `push`, `clip`, `carve`, `intersect`, and the face verbs `retexture`, `face set`, `face align`, `face copy`) change one map in place; `rename-texture` renames a texture across many maps, `update-prefabs` rebuilds prefab instances across many maps, and `new` writes an empty map. `apply` runs a file of edits on one map as one write; see [Several edits as one](#several-edits-as-one), and [A layout a script computes](#a-layout-a-script-computes) for a script that writes one. See also [Starting a map](#starting-a-map), [Editing](#editing), [Turning, mirroring and cloning](#turning-mirroring-and-cloning), [Groups and layers](#groups-and-layers), [Prefabs](#prefabs), [Building and reshaping brushes](#building-and-reshaping-brushes) and [Retexturing and aligning faces](#retexturing-and-aligning-faces). Run `check` last, before you hand a map back; see [Before you hand a map back](#before-you-hand-a-map-back).
+The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). The read verbs write no map: `render` writes only the image you name with `-o`, and `leaks --pointfile` only the map's `.pts` file. `accept` writes no map either: it ends the warning over a [lost write](#editing). The edit verbs (`set`, `unset`, `add`, `remove`, `move`, `rotate`, `mirror`, `clone`, the container verbs `group`, `layer`, `put`, `ungroup`, `unlink`, the prefab verbs `extract`, `place`, `protect`, `unprotect`, the brush verbs `brush`, `push`, `clip`, `carve`, `intersect`, and the face verbs `retexture`, `face set`, `face align`, `face copy`) change one map in place; `rename-texture` renames a texture across many maps, `update-prefabs` rebuilds prefab instances across many maps, `merge` joins two branches' versions of a map, and `new` writes an empty map. `apply` runs a file of edits on one map as one write; see [Several edits as one](#several-edits-as-one), and [A layout a script computes](#a-layout-a-script-computes) for a script that writes one. See also [Starting a map](#starting-a-map), [Editing](#editing), [Turning, mirroring and cloning](#turning-mirroring-and-cloning), [Groups and layers](#groups-and-layers), [Prefabs](#prefabs), [Building and reshaping brushes](#building-and-reshaping-brushes), [Retexturing and aligning faces](#retexturing-and-aligning-faces) and [Merging branches](#merging-branches). Run `check` last, before you hand a map back; see [Before you hand a map back](#before-you-hand-a-map-back).
 
 No command needs a project. Every edit verb reads the project's `postretro.toml` when one lies above the map, for the project's own entity classes (**Keys**, under [Editing](#editing)) and the alignment a new face takes ([New-face alignment](#new-face-alignment)), and refuses when that file does not read. The read verbs do not read it, except `refs`, which searches the project's scripts, and `check`, which reads the project's entity classes. Both refuse a `postretro.toml` that does not read.
 
@@ -282,10 +282,11 @@ postretro map remove maps/e1m1.map 'group#212/label:booth_fill' --resolve map_no
 | `update-prefabs <prefab> <map or dir>…` | Rebuilds every outdated instance of a prefab, in place, in every map the paths reach. `--all` in place of the name takes every prefab. |
 | `protect <map> <terms…> <key>` | Marks a key on an entity as each linked copy's own. In a prefab file the key becomes a parameter. |
 | `unprotect <map> <terms…> <key>` | Takes that mark off. A linked copy takes the value a copy holds unprotected. |
+| `merge <map>` | Finishes the merge git stopped over a map. [Merging branches](#merging-branches) covers it. |
 
 [Turning, mirroring and cloning](#turning-mirroring-and-cloning) covers `rotate`, `mirror`, `clone` and `unlink`; [Groups and layers](#groups-and-layers) covers `group`, `layer`, `put` and `ungroup`; [Prefabs](#prefabs) covers `extract`, `place`, `update-prefabs`, `protect` and `unprotect`.
 
-Every edit verb takes `--dry-run`, which prints the report and writes nothing, and `--json`. `--resolve <note>` removes that `map_note` in the same write, for a note the edit answers. It removes the note once, even when the run also removes or changes it, and a note inside a linked instance goes from every instance. Anything but a `map_note` refuses. A `--resolve` or `--into` that names nothing, or several objects, refuses along with the run's other refusals. `add` puts the new entity in the default layer, or `--into` a group or layer, after its last child. `classname`, `origin` (use `move`), `locked` and `_tb_*` keys (use the container verbs) refuse in `set` and `unset`. Worldspawn, layers and faces refuse in `remove`, `move`, `rotate`, `mirror` and `clone`. A brush entity's last brush refuses in `remove`; `move` moves it. `region:<name>` in any of the five takes every entity of the region.
+Every edit verb but `merge` takes `--dry-run`, which prints the report and writes nothing. Every one takes `--json`. `--resolve <note>` removes that `map_note` in the same write, for a note the edit answers. It removes the note once, even when the run also removes or changes it, and a note inside a linked instance goes from every instance. Anything but a `map_note` refuses. A `--resolve` or `--into` that names nothing, or several objects, refuses along with the run's other refusals. `add` puts the new entity in the default layer, or `--into` a group or layer, after its last child. `classname`, `origin` (use `move`), `locked` and `_tb_*` keys (use the container verbs) refuse in `set` and `unset`. Worldspawn, layers and faces refuse in `remove`, `move`, `rotate`, `mirror` and `clone`. A brush entity's last brush refuses in `remove`; `move` moves it. `region:<name>` in any of the five takes every entity of the region.
 
 **Which objects.** The selection reads the map as it was before the edit. It must name one object, or any number with `--all` or by descriptors that each name one, each edited once. An object inside a selected group or brush entity goes with it, once. Address an object by its `name` or `label` where it has one. A `~N` descriptor follows file order: after any TrenchBroom save, and after a report that lists the object as `readdressed`, resolve it again with `find` before you use it.
 
@@ -551,7 +552,7 @@ The east door had no label and protected nothing. It now has both, and is still 
 
 The report names every value an update drops. Read those lines before you go on.
 
-**The number after `@`.** An update puts the tool's own version there, such as `@a49c5fef8`, in place of yours. A script of yours that reads the number breaks: let it read the name up to the `@`. Adopting rewrites every instance, so first merge any branch that edits them.
+**The number after `@`.** An update puts the tool's own version there, such as `@a49c5fef8`, in place of yours. A script of yours that reads the number breaks: let it read the name up to the `@`. Adopting rewrites every instance, so first [merge](#merging-branches) any branch that edits them.
 
 ## Building and reshaping brushes
 
@@ -758,7 +759,7 @@ A name binds once. One bound to a line that adds nothing refuses, and so does on
 
 **What waits for the last line.** References, protected values and lights are tested once, on the finished map, each reference against what it reached in the map before the recipe, or once a line gave it something to reach. A line may rename a door and a later one repair the trigger that names it, give a placed door a tag of its own and a later one give it to the switch, or add a light and a later one complete it. Locks, linked groups, `--grid` and every other test hold line by line.
 
-**Options.** `--dry-run` and `--json` go on `apply`; a line that carries either is malformed. Every other option belongs to its line, so `--force-lock` or `--with-refs` covers that line alone. `new`, `merge-brushes`, `rename-texture`, `extract`, `update-prefabs` and the read verbs refuse in a recipe: run them alone.
+**Options.** `--dry-run` and `--json` go on `apply`; a line that carries either is malformed. Every other option belongs to its line, so `--force-lock` or `--with-refs` covers that line alone. `new`, `merge-brushes`, `rename-texture`, `extract`, `update-prefabs`, `merge` and the read verbs refuse in a recipe: run them alone.
 
 **The report** compares the map before the first line with the map after the last, so an object one line adds and another removes is not in it. A line's own note, warning or face count starts with its number. Under `--json`, `names` gives the descriptors each name holds at the end, `face_edits` the face verbs' counts by `line`, and a failure's `error` the `line` it stopped on. A refusal names objects as the lines above it left them, though nothing was written. A refusal by one of those three tests is about the whole recipe, so its `error` has no `line`: each problem starts with the line behind it, and names objects as the map on disk holds them.
 
@@ -962,6 +963,78 @@ prl-build maps/e1m1.map --fail-on-leak
 | 1 | A seed leaks. Refused: no seed could be tested (the map holds no point entity, or every seed lies in a brush; pass `--from`), or the compiler's probe of the void lands in a brush. |
 | 2 | Bad arguments, a map that cannot be read, no `prl-build`, a map the compiler rejects (its message follows), a map saved while the compiler read it, or a report from a `prl-build` of another SDK. |
 
+## Merging branches
+
+When two branches edit one map, merge the map by what it holds. Merged as text, two new groups can come out on one id with their contents mixed, and git says nothing. Commit this line in the `.gitattributes` at the top of the repository. Add it in an editor, since a shell may save the file in an encoding git does not read:
+
+```
+*.map -merge
+```
+
+With it, git stops over each map both branches changed, in every clone, with no setup. A map one branch alone changed merges by itself. Run `merge` on each map git stopped over, then the `git add` it prints:
+
+```sh
+postretro map merge maps/crypt.map                           # exit 1
+postretro map set maps/crypt.map name:crypt_door speed=96    # exit 0
+postretro map merge maps/crypt.map --prefer ours             # exit 0
+```
+
+Here both branches gave the door another speed, so the first run refused. The author wanted the speed of the other branch, so `set` put it in the file, and the second run took the rest.
+
+| Form | What it does |
+|---|---|
+| `merge <map>` | Finishes the merge git stopped over that map: a merge, a squash, a rebase, a cherry-pick, a revert or a stash. It writes the map and leaves the `git add` to you. |
+| `merge <base> <ours> <theirs> -o <out>` | Joins three files, for a merge that is committed already. `<out>` may be one of them. The folder it lies in says which project's textures and classes count. |
+
+`merge` joins prefab files as it does maps. Run `update-prefabs` after one changed.
+
+**`ours` and `theirs`.** `ours` is the file on disk, and `theirs` is what git brings in. A rebase swaps them: there `ours` is the branch you rebase onto, and `theirs` is your own commit. So read the names in the report, which are those of the commits.
+
+**What it takes.** What one side alone changed goes into the result. Two keys of one entity merge, each from its side; a brush merges whole. A group is the same group when it holds the same things in the same place, whatever its id. What one side adds to a group, door or prefab instance that the other side moved goes along to the new place. An instance that one side updated and the other moved comes out updated, in the new place. A group or layer from `theirs` gets a new id where `ours` uses its own; ids in `ours` stay.
+
+**A conflict writes nothing.** It is one thing changed two ways, or changed on one side and removed on the other. It is also one thing that each side replaced with something else, such as one wall with a doorway cut in two places, or one floor paved twice. The refusal lists what each side did, and what else `theirs` changed that the file still lacks. Do not run `git add` then: it drops all of that. Settle it in one of these ways:
+
+- `--prefer ours` or `--prefer theirs` takes that side of every object in conflict, and still takes everything else from both. The report lists what it dropped.
+- To take some of each, put what `theirs` should win into the map with the ordinary verbs. Then run `merge` with `--prefer ours`. The report lists what you changed since git stopped.
+- Where a script lays out the objects in conflict, take either side and run the script again.
+
+Ask the author before you drop work that is theirs.
+
+**A locked region.** `merge` refuses when one side changed something in a region the other side newly locked, and `--prefer` does not settle it. `--force-lock` writes it and flags each object. Pass it only when the author asks for it.
+
+**Warnings.** `merge` writes the map and warns, listing both sides, where something may be wrong and only you can tell: two brushes from different sides overlap, two lights stand in one spot, or both sides removed a crate and one put another elsewhere. It also warns of each reference that reaches something else than it did on its own side, such as a button aimed at the old name of a door. Look at each one: `check` finds neither kind.
+
+**While git is stopped,** every command that reads the map says so. The file looks whole, but it holds `ours` alone.
+
+**What gets past the line.** Some ways to merge can pass without a stop:
+
+| What happened | What the map holds | What to do |
+|---|---|---|
+| A branch without the line merged another. Or `git rebase --apply`, `git am`, a merge of several branches at once, or a host's merge button that does not read the line. | A merge as text, where git finds no conflict in the lines. Groups may share an id. | Take the line's commit into each open branch before its next merge. Run `check` after such a merge: for a `shared-id`, mend the merge as below. |
+| `git merge -X ours` or `-X theirs`. | One side's whole map. `check` finds nothing. | Mend the merge as below. |
+| The map was staged or committed before `merge` ran. | `ours` alone. `check` finds nothing. | Before the commit, run `merge`: it names the command that brings the stop back. After it, mend the merge as below. |
+| Two branches merged each other, and one then put the map back to an older version, byte for byte. | The other branch's map: git took it without asking. | Put the map back again. |
+
+**Mend a committed merge.** Get the three versions as files, from the top of the repository. `git worktree` writes them in any shell as git holds them, where a `>` can change the encoding:
+
+```
+git worktree add --detach ../ours "<merge>^1"
+git worktree add --detach ../theirs "<merge>^2"
+git merge-base "<merge>^1" "<merge>^2"
+git worktree add --detach ../base <the commit that printed>
+postretro map merge ../base/maps/crypt.map ../ours/maps/crypt.map ../theirs/maps/crypt.map -o maps/merged.map
+```
+
+After a rebase, `theirs` is the commit as it was before, which `git reflog` lists, `base` is its parent, and `ours` is the commit it landed on. Write the result beside the map, where its textures and prefabs are found. If nobody edited the map since the merge, `maps/merged.map` is the map to keep: move it over `maps/crypt.map`. Otherwise merge once more, with the map as the bad merge left it for `<base>`, `maps/merged.map` for `<ours>` and the map of today for `<theirs>`. `git worktree remove` takes the three folders away.
+
+**Under `--json`** the report holds `file`, `written`, `ours` and `theirs` (the names), `changed`, `removed` and `added` from `ours` to the result, `settled` with what `--prefer` decided, `since_stop`, `git_add` and `warnings`. A refusal holds `conflicts`, each with `why`, `ours` and `theirs`, then `lacking` and `locked`.
+
+| Exit status | Meaning |
+|---|---|
+| 0 | Done, or nothing to change. |
+| 1 | Refused, and nothing written: a conflict; a newly locked region; git is not stopped over the map, or holds one side of it alone; the file was changed to another version whole since git stopped; two groups or layers of one side share an id; the file is read-only or changed on disk; a `postretro.toml` above the map that does not read. |
+| 2 | Bad arguments, or a version that cannot be read as a map. An empty `ours` or `theirs` is one. |
+
 ## Before you hand a map back
 
 ```sh
@@ -983,7 +1056,7 @@ Mend each error. Weigh each warning against the task: a warning can be meant, an
 | `needed-key` | error | A key the engine needs is absent or blank: `archetype` and `count` on `entity_spawner`, `model` on `prop_mesh`, `weapon` on `projectile_trap`. Or a `player_spawn` has a blank `entity_class`. |
 | `missing-texture` | error | The build finds no PNG for a texture on a brush it draws. It reads `textures/<folder>/<name>.png`, one folder deep. |
 | `fog-cap` | error | More fog volumes than the engine takes. |
-| `shared-id` | error | Groups or layers hold one `_tb_id`. |
+| `shared-id` | error | Groups or layers hold one `_tb_id`, as after a merge as text; see [Merging branches](#merging-branches). |
 | `unknown-class` | warning | No FGD declares the class. |
 | `unknown-key` | warning | The class declares no such key. |
 | `dangling-reference` | warning | A key names an object, and nothing in the map answers to it: by `name`, or by tag for `target_tag`, `ghost_tags` and `member_tag`. |

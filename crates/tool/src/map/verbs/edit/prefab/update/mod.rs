@@ -75,7 +75,7 @@ pub(in crate::map::verbs::edit) fn update_prefabs(
         warnings: Vec::new(),
     };
     // The front end warns of them on stderr.
-    let mut losses = Losses::new(seams.cache.as_deref().filter(|_| how.json));
+    let mut losses = Losses::new(how.json.then_some(seams));
     let mut planned = Vec::new();
     let mut names = BTreeSet::new();
     for map in maps_named(paths)? {

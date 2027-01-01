@@ -158,6 +158,14 @@ impl Transaction<'_> {
         Ok(old)
     }
 
+    /// Give brush `id` the faces of `other`, as it prints them.
+    pub(crate) fn hold_brush(&mut self, id: NodeId, other: &Brush) -> Result<(), Refused> {
+        let (entity, held) = self.brush_position(id).ok_or("the brush is gone")?;
+        self.doc.entities[entity].edit().brushes[held].hold(other);
+        self.require(Post::Present(id));
+        Ok(())
+    }
+
     /// Remove brush `id` from its entity.
     pub(crate) fn remove_brush(&mut self, id: NodeId) -> Result<(), Refused> {
         self.take_brush(id);

@@ -89,6 +89,14 @@ someone holding the previous version's bundle takes.
 - **Say that a revert was meant.** After you put a map back to an older version,
   `postretro map accept <map>` prints what the last edit lost and ends the
   warning about it. See "Editing" in `docs/map-agent-guide.md`.
+- **Merge two branches that edit one map.** `postretro map merge <map>` joins them
+  by what the map holds, so two new groups no longer come out on one id. Commit
+  the line `*.map -merge` in your `.gitattributes`, and git stops over each map
+  both branches changed; `merge` finishes it. A conflict writes nothing and lists
+  both sides, and `--prefer ours` or `--prefer theirs` settles it. While git is
+  stopped, each command that reads the map says so. With three files and `-o`,
+  `merge` also mends a merge that is committed. See "Merging branches" in
+  `docs/map-agent-guide.md`.
 - **Pave a region from a script.** The map guide has a short Python script that
   works out a layout from a region's size and writes it as one recipe. Resize the
   region and run it again: the slabs follow. It stops, and lists what it found,

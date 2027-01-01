@@ -12,7 +12,7 @@ const GATE: &str = "maps/gate.map";
 
 /// Run one command of the project and require its exit status.
 #[track_caller]
-fn told(project: &Project, command: &[String], status: i32) -> String {
+pub(super) fn told(project: &Project, command: &[String], status: i32) -> String {
     let output = run(&resolved(command, project, project.root.path()));
     let line = command.join(" ");
     assert_eq!(

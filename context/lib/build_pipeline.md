@@ -120,7 +120,7 @@ Two failure modes this invariant exists to prevent:
 | `linked_groups.mergeable` | Of those, the brushes merging removes: removed when requested, otherwise what the flag would remove. |
 | `linked_groups.irregular_brushes` | Brushes in groups left alone: instances differ, links nest, or the group is unresolved (linked or not). |
 | `not_solid` | Brushes in reach of this run that are not closed convex solids. |
-| `warnings` | Lost-write warnings, then the editor warning, without prefix. |
+| `warnings` | Lost-write warnings, then that git is stopped over the map, then the editor warning, without prefix. |
 | `error.kind` | `refused` (exit status 1) or `input` (exit status 2). |
 | `error.message` | The stderr message without prefix or path. |
 

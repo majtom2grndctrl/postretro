@@ -1,0 +1,312 @@
+//! What a merge makes of each object: whose it takes, and what neither side
+//! can have without the other losing something.
+//!
+//! See: context/lib/build_pipeline.md §Merge
+
+mod conflicts;
+mod settle;
+
+use std::collections::BTreeSet;
+
+use super::instance::{Instances, Library, Updated};
+use super::keys;
+use super::motion::{STILL, alike};
+use super::replaced::{self, Replaced, Ties};
+use super::subject::{Subjects, Who};
+use crate::map::view::ObjectId;
+
+pub(super) use conflicts::Conflicts;
+pub(crate) use conflicts::{Conflict, Fault};
+pub(super) use settle::whole;
+
+/// Of `theirs`, what the result takes over `ours`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct Theirs {
+    pub(super) keys: BTreeSet<String>,
+    pub(super) body: bool,
+    pub(super) home: bool,
+    pub(super) link: bool,
+    pub(super) motion: bool,
+}
+
+/// What the result makes of an object.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct Take {
+    pub(super) present: bool,
+    pub(super) theirs: Theirs,
+}
+
+/// What `who` did to an object of the base.
+pub(super) fn changed(subjects: &Subjects<'_>, who: Who, subject: usize) -> bool {
+    let held = &subjects.all[subject];
+    match (held.base(), held.of(who)) {
+        (None, None) => false,
+        (Some(_), Some(_)) => {
+            let keys = match (
+                subjects.entity(None, subject),
+                subjects.entity(Some(who), subject),
+            ) {
+                (Some(a), Some(b)) => !keys::differing(a, b).is_empty(),
+                _ => false,
+            };
+            keys || subjects.body(None, subject) != subjects.body(Some(who), subject)
+                || subjects.home(who, subject) != subjects.base_home(subject)
+                || subjects.relinked(who, subject)
+                || held.is_container()
+                    && subjects
+                        .motion(who, subject)
+                        .is_some_and(|motion| !alike(&motion, &STILL))
+        }
+        _ => true,
+    }
+}
+
+/// What the result makes of each object, before any conflict is settled.
+pub(super) struct Plan {
+    pub(super) takes: Vec<Take>,
+    pub(super) conflicts: Conflicts,
+    /// What both took out, and one alone may have moved.
+    pub(super) maybe: Vec<Replaced>,
+    pub(super) updated: Vec<Updated>,
+    ties: Ties,
+    changed: [Vec<bool>; 2],
+}
+
+/// One thing three maps say of an object: whether the result takes `theirs`,
+/// or `None` where the two sides changed it unlike.
+fn three<T: PartialEq>(base: Option<T>, ours: T, theirs: T) -> Option<bool> {
+    let held = base.as_ref();
+    if ours == theirs || held == Some(&theirs) {
+        Some(false)
+    } else if held == Some(&ours) {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+impl Plan {
+    pub(super) fn of(subjects: &Subjects<'_>, library: &Library<'_>) -> Self {
+        let count = subjects.all.len();
+        let changed = Who::BOTH.map(|who| {
+            (0..count)
+                .map(|subject| changed(subjects, who, subject))
+                .collect::<Vec<bool>>()
+        });
+        let mut conflicts = Conflicts::new(count);
+        let mut instances = Instances::of(subjects, library);
+        let (ties, maybe) = replaced::find(subjects, &instances, &mut conflicts);
+        let mut plan = Self {
+            takes: Vec::with_capacity(count),
+            conflicts,
+            maybe,
+            updated: std::mem::take(&mut instances.updated),
+            ties,
+            changed,
+        };
+        for subject in 0..count {
+            let take = plan.take(subjects, subject, &instances);
+            plan.takes.push(take);
+        }
+        instances.settle(subjects, &mut plan.takes, &mut plan.conflicts);
+        plan.join_unsure(subjects);
+        plan
+    }
+
+    pub(super) fn changed(&self, who: Who, subject: usize) -> bool {
+        self.changed[match who {
+            Who::Ours => 0,
+            Who::Theirs => 1,
+        }][subject]
+    }
+
+    fn take(&mut self, subjects: &Subjects<'_>, subject: usize, instances: &Instances) -> Take {
+        let held = subjects.all[subject];
+        let is_part = instances.holds_part(subject);
+        let (ours, theirs) = (held.of(Who::Ours), held.of(Who::Theirs));
+        let based = held.base().is_some();
+        if ours.is_none() || theirs.is_none() {
+            let there = if ours.is_some() {
+                Who::Ours
+            } else {
+                Who::Theirs
+            };
+            if !is_part
+                && based
+                && (ours.is_some() || theirs.is_some())
+                && self.changed(there, subject)
+            {
+                self.conflicts.fault(subject, Fault::Gone(there.other()));
+            }
+            return Take {
+                present: !based && (ours.is_some() || theirs.is_some()),
+                theirs: Theirs::default(),
+            };
+        }
+        let mut take = Take {
+            present: true,
+            theirs: Theirs::default(),
+        };
+        let mut apart = Vec::new();
+        if let (Some(ours), Some(theirs)) = (
+            subjects.entity(Some(Who::Ours), subject),
+            subjects.entity(Some(Who::Theirs), subject),
+        ) {
+            let merged = keys::merged(subjects.entity(None, subject), ours, theirs);
+            take.theirs.keys = merged.theirs;
+            apart.extend(merged.apart.into_iter().map(Fault::Key));
+        }
+        let mut choose = |fault: Fault, found: Option<bool>| match found {
+            Some(theirs) => theirs,
+            None => {
+                apart.push(fault);
+                false
+            }
+        };
+        let [ours, theirs] = Who::BOTH.map(Some);
+        take.theirs.body = choose(
+            Fault::Body,
+            three(
+                based.then(|| subjects.body(None, subject)),
+                subjects.body(ours, subject),
+                subjects.body(theirs, subject),
+            ),
+        );
+        take.theirs.home = choose(
+            Fault::Home,
+            three(
+                based.then(|| subjects.base_home(subject)),
+                subjects.home(Who::Ours, subject),
+                subjects.home(Who::Theirs, subject),
+            ),
+        );
+        if matches!(held.any(), ObjectId::Group(_)) && based {
+            let [ours, theirs] = Who::BOTH.map(|who| {
+                let moved = subjects.relinked(who, subject);
+                moved.then(|| subjects.link(Some(who), subject))
+            });
+            take.theirs.link = choose(Fault::Link, three(Some(None), ours, theirs));
+        }
+        if held.is_container() && based {
+            let [ours, theirs] = Who::BOTH
+                .map(|who| subjects.motion(who, subject))
+                .map(|motion| motion.unwrap_or(STILL));
+            let still = Who::BOTH.map(|who| {
+                let motion = match who {
+                    Who::Ours => &ours,
+                    Who::Theirs => &theirs,
+                };
+                alike(motion, &STILL)
+            });
+            let found = match still {
+                _ if alike(&ours, &theirs) => Some(false),
+                [true, _] => Some(true),
+                [_, true] => Some(false),
+                _ => None,
+            };
+            take.theirs.motion = choose(Fault::Moved, found);
+        }
+        let of_body = |fault: &Fault| instances.settles(subject, fault);
+        for fault in apart.into_iter().filter(|fault| !of_body(fault)) {
+            self.conflicts.fault(subject, fault);
+        }
+        take
+    }
+
+    /// Conflicts over a container of which nothing says what became of it on
+    /// one side, where the other changed it or something in it.
+    fn join_unsure(&mut self, subjects: &Subjects<'_>) {
+        for who in Who::BOTH {
+            let framed = subjects.side(who).framed;
+            let unsure = framed.unsure.iter().map(|&object| {
+                let list = vec![subjects.based(object)];
+                (list, Fault::Unsure(who))
+            });
+            let mixed = framed.mixed.iter().map(|copies| {
+                let base = copies.base.iter().map(|&at| (None, at));
+                let side = copies.side.iter().map(|&at| (Some(who), at));
+                let all = base.chain(side);
+                let all = all.filter_map(|(of, at)| subjects.subject_in(of, ObjectId::Group(at)));
+                (all.collect(), Fault::Mixed(who))
+            });
+            let doubts: Vec<(Vec<usize>, Fault)> = unsure.chain(mixed).collect();
+            for (containers, fault) in doubts {
+                let touched = self.changed_in(subjects, who.other(), &containers);
+                if touched.is_empty() {
+                    continue;
+                }
+                let own = self.changed_in(subjects, who, &containers);
+                let first = containers[0];
+                for &container in &containers {
+                    self.conflicts.fault(container, fault.clone());
+                    self.conflicts.join(first, container);
+                }
+                for at in touched.into_iter().chain(own) {
+                    self.conflicts.join(first, at);
+                }
+            }
+        }
+    }
+
+    /// Conflicts over the copies of each link in `unlike`, with what either
+    /// side changed in them. Whether any is new.
+    pub(super) fn join_copies(&mut self, subjects: &Subjects<'_>, unlike: &[Vec<usize>]) -> bool {
+        let mut new = false;
+        for copies in unlike {
+            for &copy in copies {
+                new |= self.conflicts.fault(copy, Fault::Copies);
+            }
+            let changed = Who::BOTH.map(|who| self.changed_of(subjects, who, copies));
+            for &at in copies.iter().chain(changed.iter().flatten()) {
+                self.conflicts.join(copies[0], at);
+            }
+        }
+        new
+    }
+
+    /// What `who` changed of `containers` and of all in them.
+    pub(super) fn changed_in(
+        &self,
+        subjects: &Subjects<'_>,
+        who: Who,
+        containers: &[usize],
+    ) -> Vec<usize> {
+        let held = |at: usize| {
+            containers.iter().any(|&container| {
+                at == container
+                    || subjects.is_in(who, at, container)
+                    || subjects.was_in(at, container)
+            })
+        };
+        (0..subjects.all.len())
+            .filter(|&at| self.changed(who, at) && held(at))
+            .collect()
+    }
+
+    /// What `who` changed of `containers`, and of all in them on any side or
+    /// in the result.
+    pub(super) fn changed_of(
+        &self,
+        subjects: &Subjects<'_>,
+        who: Who,
+        containers: &[usize],
+    ) -> Vec<usize> {
+        let mut found = self.changed_in(subjects, who, containers);
+        let comes_in = |&at: &usize| {
+            self.changed(who, at)
+                && self.takes[at].present
+                && std::iter::successors(self.home(subjects, at), |&home| self.home(subjects, home))
+                    .any(|home| containers.contains(&home))
+        };
+        found.extend((0..subjects.all.len()).filter(comes_in));
+        found
+    }
+
+    /// The object that holds `subject` in the result.
+    pub(super) fn home(&self, subjects: &Subjects<'_>, subject: usize) -> Option<usize> {
+        let ours = subjects.all[subject].of(Who::Ours).is_some();
+        let theirs = self.takes[subject].theirs.home || !ours;
+        let who = if theirs { Who::Theirs } else { Who::Ours };
+        subjects.home(who, subject)
+    }
+}

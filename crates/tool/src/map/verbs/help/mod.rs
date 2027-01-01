@@ -9,6 +9,7 @@ mod containers;
 mod edit;
 mod geometry;
 mod keys;
+mod merge;
 mod new;
 mod read;
 mod rigid;

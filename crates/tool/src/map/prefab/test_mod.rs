@@ -59,6 +59,7 @@ impl Mod {
             detector: &Fixed(Detection::NotRunning),
             // No test here asks the compiler anything.
             prl_build: Some(self.path("no-prl-build")),
+            stops: Default::default(),
         };
         crate::map::verbs::execute_with(verb, words.iter().map(word).collect(), &seams)
     }

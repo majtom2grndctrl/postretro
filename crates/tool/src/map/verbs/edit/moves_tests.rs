@@ -94,6 +94,7 @@ fn diff(old: &Path, new: &Path) -> serde_json::Value {
         cache: None,
         detector: &detector,
         prl_build: None,
+        stops: Default::default(),
     };
     let args = [old.as_os_str(), new.as_os_str(), "--json".as_ref()]
         .map(OsString::from)

@@ -4,10 +4,11 @@
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::path::Path;
+use std::process::Stdio;
 
 use super::diff::report::{Entry, Report};
+use crate::map::git::Repository;
 use crate::map::index::Index;
 use crate::map::view::ObjectId;
 
@@ -19,39 +20,6 @@ pub(crate) enum Committed {
     Absent,
 }
 
-/// Variables `git rev-parse --local-env-vars` lists: each one redirects which
-/// repository, object store, index or config git reads. A hook or wrapper can
-/// set them, so `git` clears all of them and finds the repository from the
-/// map's own folder.
-const GIT_LOCAL_ENV_VARS: [&str; 15] = [
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_CONFIG",
-    "GIT_CONFIG_PARAMETERS",
-    "GIT_CONFIG_COUNT",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_IMPLICIT_WORK_TREE",
-    "GIT_GRAFT_FILE",
-    "GIT_INDEX_FILE",
-    "GIT_NO_REPLACE_OBJECTS",
-    "GIT_REPLACE_REF_BASE",
-    "GIT_PREFIX",
-    "GIT_SHALLOW_FILE",
-    "GIT_COMMON_DIR",
-];
-
-/// `git` run against the repository holding `directory`, with the caller's
-/// repository variables cleared so they cannot point it elsewhere.
-fn git(directory: &Path) -> Command {
-    let mut command = Command::new("git");
-    command.arg("-C").arg(directory);
-    for name in GIT_LOCAL_ENV_VARS {
-        command.env_remove(name);
-    }
-    command
-}
-
 /// Read `map` as it stood at `revision`. Errors name what is wrong: the
 /// map is outside a work tree, or the revision does not resolve.
 pub(crate) fn committed(map: &Path, revision: &str) -> Result<Committed, String> {
@@ -59,27 +27,11 @@ pub(crate) fn committed(map: &Path, revision: &str) -> Result<Committed, String>
         return Err(format!("`{revision}` is not a revision"));
     }
     let real = std::fs::canonicalize(map).map_err(|error| error.to_string())?;
-    let folder = real.parent().unwrap_or(Path::new("/")).to_path_buf();
-    let top = git(&folder)
-        .args(["rev-parse", "--show-toplevel"])
-        .output()
-        .map_err(|error| format!("could not run git: {error}"))?;
-    if !top.status.success() {
-        return Err("the map is not inside a git work tree".to_string());
-    }
-    let root = PathBuf::from(String::from_utf8_lossy(&top.stdout).trim_end_matches(['\n', '\r']));
-    let root = std::fs::canonicalize(&root).unwrap_or(root);
-    let relative = real
-        .strip_prefix(&root)
-        .map_err(|_| "the map is not inside its git work tree".to_string())?;
-    // `<rev>:<path>` reads the path from the repository root; `/` on every
-    // platform.
-    let relative: Vec<String> = relative
-        .components()
-        .map(|part| part.as_os_str().to_string_lossy().into_owned())
-        .collect();
-    let object = format!("{revision}:{}", relative.join("/"));
-    let verified = git(&root)
+    let (repository, path) = Repository::holding(&real).map_err(|none| none.to_string())?;
+    // `<rev>:<path>` reads the path from the top of the work tree.
+    let object = format!("{revision}:{path}");
+    let verified = repository
+        .git()
         .args(["rev-parse", "--verify", "--quiet"])
         .arg(format!("{revision}^{{commit}}"))
         .output()
@@ -87,10 +39,11 @@ pub(crate) fn committed(map: &Path, revision: &str) -> Result<Committed, String>
     if !verified.status.success() {
         return Err(format!(
             "`{revision}` is not a revision of the repository at {}",
-            root.display()
+            repository.root.display()
         ));
     }
-    let present = git(&root)
+    let present = repository
+        .git()
         .args(["cat-file", "-e", "--end-of-options"])
         .arg(&object)
         // Absence is a normal answer; git's own `fatal:` text is not ours to print.
@@ -100,7 +53,8 @@ pub(crate) fn committed(map: &Path, revision: &str) -> Result<Committed, String>
     if !present.success() {
         return Ok(Committed::Absent);
     }
-    let blob = git(&root)
+    let blob = repository
+        .git()
         .args(["cat-file", "blob", "--end-of-options"])
         .arg(&object)
         .output()

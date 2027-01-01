@@ -6,7 +6,7 @@ Results of `live-experiment.md`. The code is on branch `claude/spike-cutout-shad
 
 | # | Question | Verdict |
 |---|---|---|
-| 1 | What testing holes costs | **Confirmed** on the GTX 1660 Super: about 0.011 ms more for a spot and 0.008 ms more for a point light, against a limit of 0.1 ms. Not run on the Radeon Pro 5300M |
+| 1 | What testing holes costs | **Confirmed** on the GTX 1660 Super: about 0.011 ms more for a spot and 0.008 ms more for a point light, against a limit of 0.1 ms. **Confirmed** on the Radeon Pro 5300M: about 0.03 ms more for either light, against a limit of 0.3 ms |
 | 2 | How thin a bar can be | **Confirmed**, near enough: every bar under 1.5 shadow texels broke, every bar of 3.4 or more kept a fully dark core, and one of 3.2 was slightly soft |
 | 3 | Which sides block light | **Confirmed**, with a cost the prediction missed: both sides narrow the holes of a thick or close gate |
 
@@ -61,11 +61,22 @@ One thin gate, 2 m from a point light and a 60° spot, filling the spot's view a
 
 Most of a spot's extra comes from drawing the second side, not from the hole test. By source, a gate at rest is redrawn every frame, so it costs the same. Four settings ran in one launch in balanced blocks of 240 frames. This is one gate per light; the figure for many gates in reach of several lights is still to be measured in the real build.
 
-**Conditions.** GPU at 99% use and 1920 to 1950 MHz throughout. No build, bake or other engine ran; Windows Search was running. The window drew at 2560 × 1440, not the 1920 × 1080 the prompt asks for, since no launch flag sets it. Shadow maps have a fixed size, so these passes do not depend on it.
+**Conditions, GTX 1660 Super.** GPU at 99% use and 1920 to 1950 MHz throughout. No build, bake or other engine ran; Windows Search was running. The window drew at 2560 × 1440, not the 1920 × 1080 the prompt asks for, since no launch flag sets it. Shadow maps have a fixed size, so these passes do not depend on it.
 
-### What the Mac must run
+### Radeon Pro 5300M
 
-It has no GPU timers, so it needs one Metal System Trace. Check out `claude/spike-cutout-shadows` and, from the workspace root:
+One 20 s Metal System Trace of commit 682a280bb, taken and reduced by the session that runs the Mac. GPU ms per frame, mean / median, with 880 to 960 frames for each setting. The spot is one encoder a frame, the point light six.
+
+| Light | Solid, first | Solid, second | Holes, near sides | Holes, both sides | Added by both | Solid against itself |
+|---|---|---|---|---|---|---|
+| Spot | 0.0856 / 0.0863 | 0.0847 / 0.0861 | 0.0840 / 0.0866 | 0.1167 / 0.1206 | **+0.032 / +0.034** | 0.0009 / 0.0002 |
+| Point | 0.1010 / 0.0938 | 0.1124 / 0.1026 | 0.1225 / 0.1144 | 0.1326 / 0.1222 | **+0.026 / +0.024** | 0.0114 / 0.0088 |
+
+The spot figure is clear. The point figure is only two to three times its own noise, so read it as "a few hundredths at most"; either way it is a tenth of the limit. This is one trace with no second to confirm it.
+
+**Conditions.** macOS 26.7.3, no-vsync, about 190 frames a second, engine in front throughout, no other build or engine. Clocks were low and moving (memory mostly 992 MHz, core about 290 to 770 MHz), so the absolute times read high. The settings alternate, so their differences suffer less. Window resolution was not recorded.
+
+The commands, run from the workspace root:
 
 ```bash
 cargo build --profile profiling -p postretro-engine --features dev-tools,observability,capture

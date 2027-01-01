@@ -11,6 +11,7 @@ use super::super::saved::Lost;
 use super::super::taken;
 use super::super::twins::cuts;
 use super::Plan;
+use crate::map::dialect::Dialect;
 use crate::map::index::descriptor::shell_word;
 use crate::map::prefab::{Source, listed};
 use crate::map::query::diff::content::bounds_text;
@@ -113,9 +114,10 @@ impl Plan {
         let now: Vec<(usize, usize)> = now.collect();
         let groups: Vec<usize> = now.iter().map(|&(_, now)| now).collect();
         let definitions = &session.opening.definitions;
-        let sound = source.as_rebuilt(&after, &groups, file, definitions);
+        let dialect = Dialect::of(&session.run.doc).ok();
+        let fits = source.as_rebuilt(&after, &groups, file, definitions);
         let mut notes = Vec::new();
-        for (&(was, now), sound) in now.iter().zip(sound) {
+        for (&(was, now), fit) in now.iter().zip(fits) {
             let named = session.describe(ObjectId::Group(was));
             if self.over.is_some() {
                 let text = |view: &View<'_>, group: usize| {
@@ -128,12 +130,12 @@ impl Plan {
                     false => format!("{named} spanned {was} and now spans {now}"),
                 });
             }
-            if !sound {
-                notes.push(format!(
-                    "{named} loses a texture alignment that a Standard map cannot state off the \
-                     quarter turns, so it may read as edited once the prefab changes"
-                ));
-            }
+            notes.extend(fit.notes(&named, dialect, &|node| {
+                let object = before.object_at(node);
+                object.map_or("one it gained".to_string(), |object| {
+                    session.describe(object)
+                })
+            }));
         }
         session.notes.notes.extend(notes);
     }

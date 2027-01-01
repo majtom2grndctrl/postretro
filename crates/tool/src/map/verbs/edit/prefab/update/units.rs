@@ -113,8 +113,8 @@ impl Unit {
             return false;
         }
         let file = Path::new(&opening.input.typed);
-        let sound = source.as_rebuilt(view, &behind, file, &opening.definitions);
-        sound.contains(&false)
+        let fits = source.as_rebuilt(view, &behind, file, &opening.definitions);
+        fits.iter().any(|fit| !fit.sound)
     }
 }
 

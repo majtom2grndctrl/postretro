@@ -10,6 +10,7 @@ use std::path::Path;
 use super::content::{Content, Misplaced, Reads};
 use super::digest::{Version, matches_version, version};
 use super::facing::Aims;
+use super::fit::Fit;
 use super::library::{Library, Unusable};
 use super::name::InstanceName;
 use super::refused::refused;
@@ -300,26 +301,30 @@ impl Source {
         format!("prefab:{prefab}@{}", self.version)
     }
 
-    /// Whether each of `groups` of `view`, of the map at `file`, holds what
-    /// this does and matches its version too, as a rebuild leaves an
-    /// instance. One that only holds the same, its faces stated by other
-    /// corners, would read as edited once the prefab changes.
+    /// What each of `groups` of `view`, of the map at `file`, lacks of how a
+    /// rebuild leaves an instance: holding what this does, and its version
+    /// too. One that only holds the same, its faces stated by other corners,
+    /// would read as edited once the prefab changes.
     pub(crate) fn as_rebuilt(
         &self,
         view: &View<'_>,
         groups: &[usize],
         file: &Path,
         definitions: &Definitions,
-    ) -> Vec<bool> {
+    ) -> Vec<Fit> {
         let prefab = View::of(&self.document);
         let content = Content::of_prefab(&prefab);
         reading(file, definitions, |reads| {
             let aims = Aims::of(&content, reads);
             let rebuilt = |&group: &usize| {
-                Content::of_instance(view, group).is_ok_and(|instance| {
-                    same(&content, &instance, reads)
-                        && matches_version(&instance, self.version, &aims, reads)
-                })
+                let Ok(instance) = Content::of_instance(view, group) else {
+                    return Fit::default();
+                };
+                Fit {
+                    sound: same(&content, &instance, reads)
+                        && matches_version(&instance, self.version, &aims, reads),
+                    rounded: aims.rounded(&instance, reads),
+                }
             };
             groups.iter().map(rebuilt).collect()
         })

@@ -71,16 +71,53 @@ fn apply_rotation(axes: [DVec3; 2], normal: DVec3, radians: f64) -> [DVec3; 2] {
 /// in degrees counter-clockwise about the texture normal. The difference is
 /// taken in `f32`, as TrenchBroom holds the field, and a zero difference
 /// leaves the axes untouched.
+///
+/// A multiple of 90 turns them exactly, where TrenchBroom's arithmetic
+/// leaves noise such as 4.37e-8: `merge-brushes` joins only equal surfaces,
+/// and the noise parts one from its like.
 pub(crate) fn set_rotation(axes: [DVec3; 2], old: f32, new: f32) -> [DVec3; 2] {
     let delta = new - old;
     if delta == 0.0 {
         return axes;
+    }
+    // Axes of no normal have none to turn about; the caller refuses what
+    // TrenchBroom's arithmetic makes of them.
+    if let Some(quarters) = quarters(delta).filter(|_| texture_normal(axes).is_finite()) {
+        return quarter_turned(axes, quarters);
     }
     apply_rotation(
         axes,
         texture_normal(axes),
         f64::from(vm::to_radians32(delta)),
     )
+}
+
+/// How many quarter turns `degrees` is, but for what an `f32` under 360
+/// rounds away; `None` where it is no multiple of 90.
+fn quarters(degrees: f32) -> Option<u8> {
+    let quarters = (f64::from(degrees) / 90.0).round();
+    let apart = (f64::from(degrees) - 90.0 * quarters).abs();
+    (apart < 1e-4).then_some(quarters.rem_euclid(4.0) as u8)
+}
+
+/// `axes` turned by `quarters` counter-clockwise about the texture normal.
+/// Square axes of one length trade places, so none of their digits change.
+fn quarter_turned(axes: [DVec3; 2], quarters: u8) -> [DVec3; 2] {
+    let [u, v] = axes;
+    let square = vm::dot(u, v) == 0.0 && vm::dot(u, u) == vm::dot(v, v);
+    let normal = texture_normal(axes);
+    let once = |[u, v]: [DVec3; 2]| match square {
+        true => [v, -u],
+        false => [vm::cross(normal, u), vm::cross(normal, v)],
+    };
+    let turned = match quarters {
+        0 => return axes,
+        1 => once(axes),
+        2 => [-u, -v],
+        _ => once([-u, -v]),
+    };
+    // No `-0`.
+    turned.map(|axis| axis + DVec3::ZERO)
 }
 
 /// How `UVCoordSystem::setNormal` wraps a texture onto a face whose normal

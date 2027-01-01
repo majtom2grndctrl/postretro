@@ -9,6 +9,7 @@
 use glam::{DMat3, DVec3};
 
 use super::content::{Content, Placed, Reads};
+use crate::map::document::NodeId;
 use crate::map::edit::facing::carried_origin;
 use crate::map::edit::facing::{self, Facing, means_nothing, of_angles, squared};
 use crate::map::merge::linked::Motion;
@@ -231,6 +232,36 @@ impl Aims {
         self.0.is_empty()
     }
 
+    /// The facings in `instance`, each with its entity, that no turn back
+    /// tells alone, but only these.
+    pub(super) fn rounded(
+        &self,
+        instance: &Content<'_>,
+        reads: &Reads<'_>,
+    ) -> Vec<(NodeId, &'static str)> {
+        let frame = &instance.frame;
+        if squared(&frame.rotation).is_some() {
+            return Vec::new();
+        }
+        let mut rounded = Vec::new();
+        let mut groups = vec![&instance.held];
+        while let Some(held) = groups.pop() {
+            groups.extend(&held.groups);
+            rounded.extend(held.entities.iter().filter_map(|placed| {
+                let stands = turning(placed, reads)?;
+                let own = self.of_placed(placed, &stands, frame, reads);
+                let alone = [Halves::None, Halves::Sixteenths]
+                    .into_iter()
+                    .any(|halves| {
+                        let back = before(placed, frame, halves, self, reads);
+                        back.iter().any(|back| own.iter().any(|own| one(own, back)))
+                    });
+                (!own.is_empty() && !alone).then_some((placed.entity.id, stands.key))
+            }));
+        }
+        rounded
+    }
+
     /// What those say that `placed`, which faces as `stands` in an instance
     /// standing in `frame`, may have been: the one that stands where it does,
     /// or else each of its class.
@@ -258,15 +289,19 @@ impl Aims {
         });
         let mut found: Vec<Said> = Vec::new();
         for aim in here.map_or(alike.as_slice(), std::slice::from_ref) {
-            let known = found.iter().any(|known| match (known, &aim.said) {
-                (Some((_, known)), Some((_, said))) => same_way(known, said),
-                (known, said) => known.is_none() && said.is_none(),
-            });
-            if !known {
+            if !found.iter().any(|known| one(known, &aim.said)) {
                 found.push(aim.said);
             }
         }
         found
+    }
+}
+
+/// Whether two say one facing.
+fn one(a: &Said, b: &Said) -> bool {
+    match (a, b) {
+        (Some((_, a)), Some((_, b))) => same_way(a, b),
+        (a, b) => a.is_none() && b.is_none(),
     }
 }
 

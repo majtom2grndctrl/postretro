@@ -86,6 +86,18 @@ someone holding the previous version's bundle takes.
   seam arrived at a player start instead.
 - **A camera route on Windows quits when it ends.** The engine could stay open
   after the last pose of `--camera-route`, until something moved the window.
+- **The map tool keeps the fraction of a facing it turns.** `rotate`, `mirror`,
+  `place`, `update-prefabs` and `extract` turned an `angles` of `0 87.3 0` by 90
+  to `0 177 0`, as TrenchBroom rounds it. Now they write `0 177.3 0`. An instance
+  that holds the rounded facing, from the tool or from TrenchBroom, updates again
+  once its prefab changes, and takes the fraction back. Before, it read as
+  `edited` and was left alone. A turn also writes no `-0`, and adds no `angle` to
+  an entity whose class has none, such as a `kinematic_waypoint`.
+- **`face set rotation=90` writes whole axes.** It left noise such as
+  `4.37e-08` in a Valve 220 face, and `merge-brushes` then took the face for
+  another than its like. So with 180, 270 and `rotation+=90`.
+- The note on a rebuilt instance that may read as `edited` names the facing or the
+  texture alignment behind it, and speaks of a Standard map only in one.
 - **An enemy with no `enabled_on_spawn` key logs no warning.** Leaving the key out
   was always allowed, and a crowd logged one line each. Unknown hit-zone tags are
   now one line for each kind of enemy.

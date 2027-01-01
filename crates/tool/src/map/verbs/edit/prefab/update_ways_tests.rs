@@ -402,3 +402,43 @@ fn updates_on_two_branches_part_no_group_from_its_id() {
     assert_eq!(names[0], names[1]);
     assert!(!base.contains(&names[0][0]));
 }
+
+/// An instance at 45 degrees, where a facing is rounded: the note names the
+/// facing, and only it, in a map that is no Standard one.
+#[test]
+fn a_rebuild_off_the_quarter_turns_names_the_facing_it_rounds() {
+    let hall = hall("valve");
+    let class = "\"classname\" \"light\"\n";
+    let aimed = |yaw: &str, range: &str| {
+        let spot = format!("\"classname\" \"light_spot\"\n\"angles\" \"0 {yaw} 0\"\n");
+        let lamp = lamp().replace(class, &spot);
+        lamp.replace("\"256\"", &format!("\"{range}\""))
+    };
+    let placed = "1 0 0 64 0 1 0 0 0 0 1 0 0 0 0 1";
+    let turned = "0.7071067811865476 -0.7071067811865475 0 64 0.7071067811865475 \
+                  0.7071067811865476 0 0 0 0 1 0 0 0 0 1";
+    for (yaw, held, named) in [("87.3", "0 132 0", true), ("87", "0 132 0", false)] {
+        hall.write(MAP, &map(&[worldspawn(&[])]));
+        hall.write(LAMP, &aimed(yaw, "256"));
+        place(&hall, &["lamp", "--at", "64,0,0"]);
+        let text = hall.read(MAP);
+        assert!(text.contains(placed), "{text}");
+        let text = text.replace(&format!("0 {yaw} 0"), held);
+        hall.write(MAP, &text.replace(placed, turned));
+        assert_eq!(hall.alike(MAP), ["current"], "{yaw}");
+        hall.write(LAMP, &aimed(yaw, "512"));
+        assert_eq!(hall.alike(MAP), ["outdated"], "{yaw}");
+        let told = update(&hall, &["lamp", "maps/"]);
+        assert!(!told.contains("Standard"), "{told}");
+        assert!(!told.contains("alignment"), "{told}");
+        assert_eq!(told.contains("rounded to whole degrees"), named, "{told}");
+        assert_eq!(told.contains("`angles` of "), named, "{told}");
+        // As the note says, only another facing in the prefab makes an edit
+        // of it.
+        hall.write(LAMP, &aimed(yaw, "256"));
+        assert_eq!(hall.alike(MAP), ["outdated"], "{yaw}");
+        hall.write(LAMP, &aimed("40", "512"));
+        let parted = if named { "edited" } else { "outdated" };
+        assert_eq!(hall.alike(MAP), [parted], "{yaw}");
+    }
+}

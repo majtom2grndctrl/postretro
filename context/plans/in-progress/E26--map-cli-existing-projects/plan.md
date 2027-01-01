@@ -76,7 +76,7 @@ Rows are numbered in the brief's order. Paths are under `crates/tool/src/map/`; 
 | 3 No `angle` on a waypoint | `verbs/edit/fraction_tests` | achievable as stated |
 | 4 `set` into a turned linked copy | `verbs/edit/fraction_tests` | achievable as stated |
 | 5 `extract --overwrite` of a re-aimed instance | `verbs/edit/fraction_tests` | achievable as stated |
-| 6 Exact axes from `face set` | `verbs/edit/face/set_tests`, with a `merge-brushes` run | achievable as stated |
+| 6 Exact axes from `face set` | `verbs/edit/face/quarter_tests`, with a `merge-brushes` run | achievable as stated |
 | 7 The note names a facing | `verbs/edit/prefab/update_ways_tests`, `walk_tests` | achievable as stated |
 | 8 Adoption keeps every name | `verbs/edit/prefab/adopt_tests` (new) | achievable as stated |
 | 9 Two waypoints of one door | `adopt_tests` | achievable as stated |
@@ -136,7 +136,7 @@ Rows are numbered in the brief's order. Paths are under `crates/tool/src/map/`; 
 | | **Phase 1: turns and texture axes** | | | |
 | 1 | The brief's first slice: the fractional facing through `place`, a prefab change and `update-prefabs`. Part of row 1 | integrating executor | — | done: `update_tests::an_instance_placed_on_a_quarter_turn_keeps_a_facings_fraction_through_an_update`, `facing_tests`. An exact turn back is told from an edit, so no stop |
 | 2 | Facings everywhere else: a rounded one reads by the prefab's own, both spellings of a missing key, no key where the class declares none, no `-0`. Rows 1 to 5 | integrating executor | 1 | done: `verbs/edit/fraction_tests` (rows 1, 3, 4, 5), `prefab/facing_tests` and `update_tests` (row 2). An instance TrenchBroom turned eight times about three axes now keeps updating too |
-| 3 | `face set` by multiples of 90, and the note that names what differs. Rows 6 and 7. Guide and changelog; preflight and review of phase 1 | worker; executor integrates | 2 | |
+| 3 | `face set` by multiples of 90, and the note that names what differs. Rows 6 and 7. Guide and changelog; preflight and review of phase 1 | integrating executor | 2 | built: `verbs/edit/face/quarter_tests`, `update_ways_tests::a_rebuild_off_the_quarter_turns_names_the_facing_it_rounds` |
 | | **Phase 2: adoption** | | | |
 | 4 | The kind of a version, and the wider test for outdated. Rows 10, 11 and 13 | integrating executor | 3 | |
 | 5 | `update-prefabs`: finding an entity by place or keys, values kept, a doubt that leaves the link alone, each dropped value named. Rows 8 to 13 | integrating executor | 4 | |

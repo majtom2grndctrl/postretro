@@ -17,6 +17,8 @@ mod align_tests;
 mod copy;
 #[cfg(test)]
 mod copy_tests;
+#[cfg(test)]
+mod quarter_tests;
 mod report;
 mod set;
 #[cfg(test)]

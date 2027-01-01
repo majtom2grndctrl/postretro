@@ -11,10 +11,11 @@ use postretro_level_compiler::name_scope::authored_group_name;
 use super::super::super::Opening;
 use super::super::contents::Contents;
 use super::attempt::Job;
+use crate::map::dialect::Dialect;
 use crate::map::document::{Entity, NodeId};
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
-use crate::map::prefab::{InstanceName, LABEL, State, protected_keys};
+use crate::map::prefab::{Fit, InstanceName, LABEL, State, protected_keys};
 use crate::map::query::diff::content::bounds_text;
 use crate::map::view::{Bounds, ObjectId, View};
 
@@ -34,8 +35,8 @@ pub(super) struct Told {
     restated: Vec<NodeId>,
     /// Each copy whose edit was dropped, with its bounds before and after.
     moved: Vec<(NodeId, Option<Bounds>, Option<Bounds>)>,
-    /// The copies whose faces their format could not state exactly.
-    misaligned: Vec<NodeId>,
+    /// What each copy lacks of holding all its prefab does.
+    fits: Vec<(NodeId, Fit)>,
     /// Each name a group lost, and the one it has now.
     pub(super) names: Vec<(String, Option<String>)>,
     pub(super) cuts: Vec<Cut>,
@@ -94,16 +95,12 @@ pub(super) fn of(
     }
     let file = Path::new(&last.input.typed);
     let groups: Vec<usize> = now.iter().map(|&(_, group)| group).collect();
-    let sound = job
-        .source
-        .as_rebuilt(after, &groups, file, &last.definitions)
-        .into_iter();
-    let loose = now.iter().zip(sound).filter(|(_, sound)| !sound);
-    told.misaligned = loose.map(|(&(node, _), _)| node).collect();
+    let source = job.source;
+    let fits = source.as_rebuilt(after, &groups, file, &last.definitions);
+    told.fits = now.iter().map(|&(node, _)| node).zip(fits).collect();
     if state == State::Current {
-        let restated = now.iter().map(|&(node, _)| node);
-        let restated = restated.filter(|node| !told.misaligned.contains(node));
-        told.restated = restated.collect();
+        let sound = told.fits.iter().filter(|(_, fit)| fit.sound);
+        told.restated = sound.map(|&(node, _)| node).collect();
     }
     told
 }
@@ -290,12 +287,9 @@ impl Told {
                 false => format!("{} spanned {was} and now spans {now}", shell(*node)),
             });
         }
-        for &node in &self.misaligned {
-            notes.push(format!(
-                "{} loses a texture alignment that a Standard map cannot state off the quarter \
-                 turns, so it may read as edited once the prefab changes",
-                shell(node)
-            ));
+        let dialect = Dialect::of(index.view.document).ok();
+        for (node, fit) in &self.fits {
+            notes.extend(fit.notes(&shell(*node), dialect, &shell));
         }
         notes
     }

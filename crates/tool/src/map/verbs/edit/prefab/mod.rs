@@ -4,7 +4,10 @@
 //!
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
+#[cfg(test)]
+mod adopt_tests;
 mod contents;
+mod doubts;
 pub(super) mod edited;
 #[cfg(test)]
 mod edited_tests;

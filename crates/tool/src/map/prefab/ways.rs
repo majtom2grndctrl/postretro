@@ -8,7 +8,7 @@ mod stood;
 
 use super::content::stands_square;
 use super::library::{Library, Unusable};
-use super::name::InstanceName;
+use super::name::{InstanceName, Stamp};
 use super::reasons::Reason;
 use super::refused::{LABEL, refused_in};
 use super::state::{Copy, Edit, InstanceLink, State};
@@ -90,7 +90,7 @@ impl InstanceLink {
     }
 
     fn names_present(&self, copy: &Copy) -> bool {
-        self.present.as_ref().ok() == copy.version.as_ref()
+        self.present.as_ref().ok().copied() == copy.stamp.and_then(Stamp::version)
     }
 
     fn without_prefab(
@@ -178,6 +178,7 @@ impl InstanceLink {
             Some(Edit::Content {
                 off_axes: doubts_axes,
                 no_file: doubts_file,
+                look,
             }) => {
                 let keep = self.keeping(here, &named);
                 let off_axes = " Off the quarter turns a Standard map does not keep every texture \
@@ -188,11 +189,22 @@ impl InstanceLink {
                 let doubts = [(off_axes, *doubts_axes), (no_file, *doubts_file)];
                 let doubts = doubts.iter().filter(|(_, holds)| *holds);
                 let doubt: String = doubts.map(|(says, _)| *says).collect();
-                format!(
-                    "edited: {named} holds what neither prefab `{prefab}` nor the version in its \
-                     name does. {keep}; {}.{doubt}",
-                    dropping()
-                )
+                let holds = match copy.stamp {
+                    Some(Stamp::Project) => {
+                        let look = match look.as_slice() {
+                            [] => String::new(),
+                            look => format!(": {}", named_textures(look)),
+                        };
+                        format!(
+                            "holds what prefab `{prefab}` does not{look}. Its name gives no \
+                             version this tool wrote, so nothing says what else it held"
+                        )
+                    }
+                    _ => format!(
+                        "holds what neither prefab `{prefab}` nor the version in its name does"
+                    ),
+                };
+                format!("edited: {named} {holds}. {keep}; {}.{doubt}", dropping())
             }
             Some(Edit::Renamed(name)) => format!(
                 "edited: {named} is named \"{name}\", which names no prefab, and is on a link of \
@@ -325,6 +337,19 @@ impl Edit {
             Self::OtherPrefab(_) | Self::Scaled | Self::PlaceLost => true,
         }
     }
+}
+
+/// The textures `look`, the first few by name.
+fn named_textures(look: &[String]) -> String {
+    const NAMED: usize = 5;
+    let first = look.iter().take(NAMED);
+    let first: Vec<String> = first.map(|texture| format!("`{texture}`")).collect();
+    let more = match look.len().saturating_sub(NAMED) {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    let s = if look.len() == 1 { "" } else { "s" };
+    format!("the texture{s} {}{more}", first.join(", "))
 }
 
 /// Where `group` has its pivot, for the reader to fill in where it is lost.

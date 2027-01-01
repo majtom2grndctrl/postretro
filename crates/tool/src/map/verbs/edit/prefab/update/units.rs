@@ -244,7 +244,7 @@ fn unit(
                 group,
                 state: State::Edited,
                 edit: Some(Edit::Renamed(view.groups[group].name.clone())),
-                version: None,
+                stamp: None,
             };
             copies.push((members[0].0, copy));
         }

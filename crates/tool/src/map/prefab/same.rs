@@ -9,12 +9,14 @@
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
 use std::borrow::Borrow;
+use std::collections::BTreeSet;
 
 use glam::DVec3;
 
 use super::content::{Content, Held, Placed, Reads, protected_keys};
 use super::facing;
 use super::projection::{Projection, trailing};
+use super::refused::LABEL;
 use crate::map::document::{Brush, Entity, Face, SurfaceField};
 use crate::map::edit::facing::carried_origin;
 use crate::map::edit::transform::centres;
@@ -32,9 +34,38 @@ const GRADIENT: f64 = TEXEL / 1000.0;
 
 /// Whether `instance` holds what `prefab` holds.
 pub(crate) fn same(prefab: &Content<'_>, instance: &Content<'_>, reads: &Reads<'_>) -> bool {
-    let frame = instance.frame;
-    let same = Same { frame, reads };
+    let same = Same {
+        frame: instance.frame,
+        reads,
+        unmarked: false,
+    };
     same.held(&prefab.held, &instance.held) && !holds_slid(instance, reads)
+}
+
+/// Whether nothing sets `instance`, which a project's own hand made, apart
+/// from `prefab` but missing labels, missing protection marks and values the
+/// prefab protects.
+pub(super) fn adoptable(prefab: &Content<'_>, instance: &Content<'_>, reads: &Reads<'_>) -> bool {
+    let same = Same {
+        frame: instance.frame,
+        reads,
+        unmarked: true,
+    };
+    same.held(&prefab.held, &instance.held) && !holds_slid(instance, reads)
+}
+
+/// The textures on the faces of `content`, in its entities and groups too.
+pub(super) fn textures<'d>(content: &Content<'d>) -> BTreeSet<&'d str> {
+    fn add<'d>(held: &Held<'d>, found: &mut BTreeSet<&'d str>) {
+        let owned = held.entities.iter().flat_map(|held| &held.entity.brushes);
+        let brushes = held.brushes.iter().copied().chain(owned);
+        let faces = brushes.flat_map(|brush| &brush.faces);
+        found.extend(faces.map(|face| face.surface.texture.as_str()));
+        held.groups.iter().for_each(|group| add(group, found));
+    }
+    let mut found = BTreeSet::new();
+    add(&content.held, &mut found);
+    found
 }
 
 /// Whether a face of `instance`, in the entities and the groups in it too, was
@@ -111,27 +142,73 @@ pub(crate) fn same_entity(a: &Entity, b: &Entity, reads: &Reads<'_>) -> bool {
 struct Same<'r> {
     frame: Motion,
     reads: &'r Reads<'r>,
+    /// A copy may lack the original's labels and marks, and hold values of
+    /// its own for the keys the original protects.
+    unmarked: bool,
 }
 
 impl<'r> Same<'r> {
     /// Of two things in one map.
     fn standing(reads: &'r Reads<'r>) -> Self {
         let frame = Motion::shift(DVec3::ZERO);
-        Self { frame, reads }
+        Self {
+            frame,
+            reads,
+            unmarked: false,
+        }
     }
 
     fn held(&self, original: &Held<'_>, copy: &Held<'_>) -> bool {
+        let entities = (&original.entities, &copy.entities);
+        let groups = (&original.groups, &copy.groups);
+        let group = |a: &Held<'_>, b: &Held<'_>| a.name == b.name && self.held(a, b);
         self.brushes(&original.brushes, &copy.brushes)
-            && paired(&original.entities, &copy.entities, |a, b| self.entity(a, b))
-            && paired(&original.groups, &copy.groups, |a, b| {
-                a.name == b.name && self.held(a, b)
-            })
+            && match self.unmarked {
+                // One with no label may be like two originals that are not
+                // like each other.
+                true => {
+                    matched(entities.0, entities.1, |a, b| self.unmarked(a, b))
+                        && matched(groups.0, groups.1, group)
+                }
+                false => {
+                    paired(entities.0, entities.1, |a, b| self.entity(a, b))
+                        && paired(groups.0, groups.1, group)
+                }
+            }
+    }
+
+    /// [`Same::entity`], of a copy read as if it bore the marks and the label
+    /// it lacks.
+    fn unmarked(&self, original: &Placed<'_>, copy: &Placed<'_>) -> bool {
+        let label = copy.entity.property(LABEL).unwrap_or_default();
+        let marked = Placed {
+            entity: copy.entity,
+            origin: copy.origin,
+            protected: original.protected.clone(),
+        };
+        let plain = |held: &Placed<'_>| {
+            let mut plain = held.plain();
+            plain.retain(|&(key, _)| key != LABEL);
+            plain
+                .iter()
+                .map(|&(key, value)| (key.to_string(), value.to_string()))
+                .collect::<Vec<_>>()
+        };
+        (label.trim().is_empty() || Some(label) == original.entity.property(LABEL))
+            && copy.protected.iter().all(|key| original.protects(key))
+            && plain(original) == plain(&marked)
+            && self.stands(original, &marked)
     }
 
     fn entity(&self, original: &Placed<'_>, copy: &Placed<'_>) -> bool {
         original.protected == copy.protected
             && original.plain() == copy.plain()
-            && self.origin(original, copy)
+            && self.stands(original, copy)
+    }
+
+    /// Whether two entities stand, face and are built alike.
+    fn stands(&self, original: &Placed<'_>, copy: &Placed<'_>) -> bool {
+        self.origin(original, copy)
             && facing::alike(original, copy, &self.frame, self.reads)
             && self.brushes(&original.entity.brushes, &copy.entity.brushes)
     }
@@ -246,6 +323,38 @@ fn solids<B: Borrow<Brush>>(brushes: &[B]) -> Option<Vec<Solid<'_>>> {
         .iter()
         .map(|brush| Solid::read(brush.borrow()))
         .collect()
+}
+
+/// [`paired`], where two that are like one of `b` need not be like each other.
+fn matched<A, B>(a: &[A], b: &[B], like: impl Fn(&A, &B) -> bool) -> bool {
+    /// Give `one` a place, moving those in its way.
+    fn place(
+        one: usize,
+        likes: &[Vec<usize>],
+        of: &mut [Option<usize>],
+        seen: &mut [bool],
+    ) -> bool {
+        likes[one].iter().any(|&at| {
+            if std::mem::replace(&mut seen[at], true) {
+                return false;
+            }
+            let free = of[at].is_none_or(|held| place(held, likes, of, seen));
+            if free {
+                of[at] = Some(one);
+            }
+            free
+        })
+    }
+    if a.len() != b.len() {
+        return false;
+    }
+    let likes = a.iter().map(|one| {
+        let places = (0..b.len()).filter(|&at| like(one, &b[at]));
+        places.collect::<Vec<_>>()
+    });
+    let likes: Vec<Vec<usize>> = likes.collect();
+    let mut of = vec![None; b.len()];
+    (0..a.len()).all(|one| place(one, &likes, &mut of, &mut vec![false; b.len()]))
 }
 
 /// Whether each of `a` has one of `b` to itself that is `like` it, and none

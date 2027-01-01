@@ -18,19 +18,32 @@ use crate::map::edit::lock::{Hit, shape_of};
 use crate::map::edit::ops::parse_vector;
 use crate::map::geometry::MAX_COORDINATE;
 use crate::map::merge::linked::Motion;
-use crate::map::prefab::LABEL;
+use crate::map::prefab::{InstanceName, LABEL, Stamp};
 use crate::map::protected;
 use crate::map::view::View;
 use crate::map::view::containers::GROUP_KEY;
 
-/// Which of its own values an entity keeps, where one with its label stood in
-/// its place.
-#[derive(Clone, Copy, PartialEq)]
+/// Which of its own values an entity keeps from the one it is rebuilt from:
+/// one of its label, or of none.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Keeps {
     /// Those for the keys it and the prefab both protect.
     Protected,
     /// Those for every key the prefab protects, a missing one too.
     Every,
+}
+
+impl Keeps {
+    /// What an update keeps of an instance with the group name `name`. One a
+    /// project's own hand made holds the project's values, marked or not; in
+    /// one this tool made, a key with no mark holds the old prefab's.
+    pub(super) fn of(name: &str) -> Self {
+        let stamp = InstanceName::read(name).map(|name| name.stamp);
+        match stamp {
+            Some(Stamp::Project) => Self::Every,
+            _ => Self::Protected,
+        }
+    }
 }
 
 /// Where one instance stands and what its groups are known by.
@@ -131,8 +144,8 @@ pub(super) fn fill(
     Ok(())
 }
 
-/// Give entity `id` the values of `kept` that it `keeps`, where they have one
-/// label.
+/// Give entity `id` the values of `kept` that it `keeps`, unless a label says
+/// that is another.
 fn own_values(
     run: &mut Transaction<'_>,
     id: NodeId,
@@ -140,7 +153,8 @@ fn own_values(
     keeps: Keeps,
 ) -> Result<(), String> {
     let label = run.entity(id).and_then(|entity| entity.property(LABEL));
-    if label.is_none() || label != kept.property(LABEL) {
+    let stood = kept.property(LABEL).unwrap_or_default();
+    if label.is_none() || !stood.trim().is_empty() && label != Some(stood) {
         return Ok(());
     }
     let own = protected::keys(kept);

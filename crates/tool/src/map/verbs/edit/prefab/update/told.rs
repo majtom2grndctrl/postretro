@@ -10,20 +10,23 @@ use postretro_level_compiler::name_scope::authored_group_name;
 
 use super::super::super::Opening;
 use super::super::contents::Contents;
+use super::super::instance::Keeps;
 use super::attempt::Job;
 use crate::map::dialect::Dialect;
 use crate::map::document::{Entity, NodeId};
+use crate::map::edit::facing::{is_facing_key, rounds_to};
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
 use crate::map::prefab::{Fit, InstanceName, LABEL, State, protected_keys};
 use crate::map::query::diff::content::bounds_text;
+use crate::map::view::reading::parse_origin;
 use crate::map::view::{Bounds, ObjectId, View};
 
 /// Told by node, as a map written since has other descriptors.
 #[derive(Default)]
 pub(super) struct Told {
     /// What an instance held that it no longer does.
-    lost: Vec<Value>,
+    lost: Vec<Lost>,
     /// What the prefab protects that the instance did not.
     gained: Vec<Value>,
     /// Whether what an instance lost was the prefab's to protect until now.
@@ -42,13 +45,34 @@ pub(super) struct Told {
     pub(super) cuts: Vec<Cut>,
 }
 
-/// A value of a protected key.
+/// A key the prefab protects that its instance did not.
 struct Value {
     copy: NodeId,
-    /// The label its entity is found by, or the class of one with none.
-    holder: Result<String, String>,
+    label: String,
     key: String,
+    /// What the instance holds for it now.
     value: Option<String>,
+}
+
+/// Values one entity of an instance held, lost for one reason.
+struct Lost {
+    copy: NodeId,
+    /// The label its entity had, or the class of one with none.
+    holder: Result<String, String>,
+    values: Vec<(String, Option<String>)>,
+    why: Why,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Why {
+    /// The prefab does not protect the key.
+    Unprotected,
+    /// The instance did not, and this tool made it.
+    Unmarked,
+    /// The prefab gives another label to what stands there.
+    OtherLabel,
+    /// The prefab holds nothing like the entity.
+    Gone,
 }
 
 /// A link id the update took from groups inside a unit's copies.
@@ -84,7 +108,9 @@ pub(super) fn of(
             continue;
         };
         now.push((node, new));
-        told.values(node, &entities(before, old), &entities(after, new));
+        let held = (&entities(before, old)[..], &entities(after, new)[..]);
+        told.lost(node, held, state == State::Edited);
+        told.gained(node, held, Keeps::of(&before.groups[old].name));
         told.names(before, old, after);
         told.dropped(node, before, old, after);
         if state == State::Edited {
@@ -118,38 +144,87 @@ fn label(entity: &Entity) -> Option<&str> {
     (!label.trim().is_empty()).then_some(label)
 }
 
+/// Whether `now` is `was`, but for what a turn rounds or `origin` is saved by.
+fn is_kept(key: &str, was: Option<&str>, now: Option<&str>) -> bool {
+    const ORIGIN: f64 = 0.05;
+    let (Some(was), Some(now)) = (was, now) else {
+        return was == now;
+    };
+    let near = || parse_origin(Some(was)).abs_diff_eq(parse_origin(Some(now)), ORIGIN);
+    was == now || is_facing_key(key) && rounds_to(now, was) || key == "origin" && near()
+}
+
 impl Told {
-    fn values(&mut self, copy: NodeId, old: &[&Entity], new: &[&Entity]) {
-        let of = |held: &[&Entity],
-                  other: &[&Entity],
-                  kept: &dyn Fn(&Entity, &Entity, &str) -> bool| {
-            let mut values = Vec::new();
-            for entity in held {
-                let own = label(entity);
-                let twin = own.and_then(|own| other.iter().find(|other| label(other) == Some(own)));
-                for key in protected_keys(entity) {
-                    if twin.is_some_and(|twin| kept(entity, twin, &key)) {
-                        continue;
+    /// What each entity of `old` held and its counterpart in `new` does not:
+    /// a rebuild leaves each the node it was. Of an instance that was not
+    /// edited only its protected values were its own.
+    fn lost(&mut self, copy: NodeId, (old, new): (&[&Entity], &[&Entity]), edited: bool) {
+        for entity in old {
+            let now = new.iter().find(|now| now.id == entity.id);
+            let own = protected_keys(entity);
+            let mut keys = own.clone();
+            if edited {
+                let held = entity.properties.iter().map(|(key, _)| key);
+                let held = held.filter(|key| !key.starts_with("_tb_") && *key != "classname");
+                keys.extend(held.filter(|key| !own.contains(key)).cloned());
+            }
+            let protects = now.map(|now| protected_keys(now)).unwrap_or_default();
+            let mut by_why: Vec<(Why, Vec<(String, Option<String>)>)> = Vec::new();
+            for key in keys {
+                let value = entity.property(&key);
+                if now.is_some_and(|now| is_kept(&key, value, now.property(&key))) {
+                    continue;
+                }
+                let why = match now {
+                    None => Why::Gone,
+                    Some(_) if !protects.contains(&key) => Why::Unprotected,
+                    Some(now) if label(entity).is_some() && label(entity) != label(now) => {
+                        Why::OtherLabel
                     }
-                    values.push(Value {
-                        copy,
-                        holder: match own {
-                            Some(label) => Ok(label.to_string()),
-                            None => Err(entity.classname().to_string()),
-                        },
-                        value: entity.property(&key).map(str::to_string),
-                        key,
-                    });
+                    Some(_) => Why::Unmarked,
+                };
+                let value = (key, value.map(str::to_string));
+                match by_why.iter_mut().find(|(held, _)| *held == why) {
+                    Some((_, values)) => values.push(value),
+                    None => by_why.push((why, vec![value])),
                 }
             }
-            values
-        };
-        self.lost.extend(of(old, new, &|old, new, key| {
-            old.property(key) == new.property(key)
-        }));
-        self.gained.extend(of(new, old, &|_, old, key| {
-            protected_keys(old).iter().any(|held| held == key)
-        }));
+            self.lost.extend(by_why.into_iter().map(|(why, values)| {
+                Lost {
+                    copy,
+                    holder: label(entity)
+                        .map(str::to_string)
+                        .ok_or_else(|| entity.classname().to_string()),
+                    values,
+                    why,
+                }
+            }));
+        }
+    }
+
+    /// What the prefab protects on an entity that its instance, of which an
+    /// update `keeps` so much, did not. A value it kept is no news.
+    fn gained(&mut self, copy: NodeId, (old, new): (&[&Entity], &[&Entity]), keeps: Keeps) {
+        for entity in new {
+            let Some(label) = label(entity) else {
+                continue;
+            };
+            let was = old.iter().find(|was| was.id == entity.id);
+            let own = was.map(|was| protected_keys(was)).unwrap_or_default();
+            for key in protected_keys(entity) {
+                let value = entity.property(&key);
+                let kept = was.is_some_and(|was| was.property(&key) == value);
+                if own.contains(&key) || keeps == Keeps::Every && kept {
+                    continue;
+                }
+                self.gained.push(Value {
+                    copy,
+                    label: label.to_string(),
+                    value: value.map(str::to_string),
+                    key,
+                });
+            }
+        }
     }
 
     /// The names scripts could find in the copy `old` and cannot now.
@@ -222,26 +297,39 @@ impl Told {
             true => "no longer protects",
             false => "does not protect",
         };
-        for value in &self.lost {
-            let copy = shell(value.copy);
-            let given = value.value.as_deref().unwrap_or("<none>");
-            notes.push(match &value.holder {
-                Ok(label) => format!(
-                    "{copy}: its own `{label}.{}={given}` was not kept: the prefab {protects} \
-                     that key on an entity of that label",
-                    value.key
-                ),
-                Err(class) => format!(
-                    "{copy}: its own `{}={given}` was not kept: the `{class}` that held it has \
-                     no `{LABEL}` to be found by",
-                    value.key
-                ),
-            });
+        for lost in &self.lost {
+            let told = |(key, value): &(String, Option<String>)| {
+                let given = value.as_deref().unwrap_or("<none>");
+                match &lost.holder {
+                    Ok(label) => format!("`{label}.{key}={given}`"),
+                    Err(_) => format!("`{key}={given}`"),
+                }
+            };
+            let values: Vec<String> = lost.values.iter().map(told).collect();
+            let of = match &lost.holder {
+                Ok(_) => String::new(),
+                Err(class) => format!(", of a `{class}` with no label,"),
+            };
+            let (was, that) = match lost.values.len() {
+                1 => ("was", "that key"),
+                _ => ("were", "those keys"),
+            };
+            let why = match lost.why {
+                Why::Unprotected => format!("the prefab {protects} {that} there"),
+                Why::Unmarked => {
+                    format!("the instance did not protect {that}, so the prefab's value stands")
+                }
+                Why::OtherLabel => "the prefab has nothing of that label".to_string(),
+                Why::Gone => "the prefab has nothing there to hold it".to_string(),
+            };
+            notes.push(format!(
+                "{}: its own {}{of} {was} not kept: {why}",
+                shell(lost.copy),
+                values.join(", ")
+            ));
         }
         for value in &self.gained {
-            let Ok(label) = &value.holder else {
-                continue;
-            };
+            let label = &value.label;
             let copy = named(value.copy).unwrap_or_default();
             let held = value.value.as_deref();
             let holds = held.map_or("holds none, as the prefab does".to_string(), |held| {

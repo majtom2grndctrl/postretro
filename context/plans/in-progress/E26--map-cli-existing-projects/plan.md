@@ -139,8 +139,8 @@ Rows are numbered in the brief's order. Paths are under `crates/tool/src/map/`; 
 | 2 | Facings everywhere else: a rounded one reads by the prefab's own, both spellings of a missing key, no key where the class declares none, no `-0`. Rows 1 to 5 | integrating executor | 1 | done: `verbs/edit/fraction_tests` (rows 1, 3, 4, 5), `prefab/facing_tests` and `update_tests` (row 2). An instance TrenchBroom turned eight times about three axes now keeps updating too |
 | 3 | `face set` by multiples of 90, and the note that names what differs. Rows 6 and 7. Guide and changelog; preflight and review of phase 1 | integrating executor | 2 | done: `verbs/edit/face/quarter_tests`, `update_ways_tests::a_rebuild_off_the_quarter_turns_names_the_facing_it_rounds`. Review of phase 1, one reader with the brief and the diff: one regression (many plain facings lost their version) and five smaller findings, all fixed |
 | | **Phase 2: adoption** | | | |
-| 4 | The kind of a version, and the wider test for outdated. Rows 10, 11 and 13 | integrating executor | 3 | |
-| 5 | `update-prefabs`: finding an entity by place or keys, values kept, a doubt that leaves the link alone, each dropped value named. Rows 8 to 13 | integrating executor | 4 | |
+| 4 | The kind of a version, and the wider test for outdated. Rows 10, 11 and 13 | integrating executor | 3 | done: `adopt_tests` (`beside_a_prefab_that_changed_they_are_edited`, `another_look_under_one_number_stays_as_it_is`, `what_this_tool_made_keeps_its_own_rules`) |
+| 5 | `update-prefabs`: finding an entity by place or keys, values kept, a doubt that leaves the link alone, each dropped value named. Rows 8 to 13 | integrating executor | 4 | done: `adopt_tests` (rows 8 to 13, but for `--adopt` itself), `walk_tests` over the new reason, `values_an_update_dropped_are_named` |
 | 6 | `extract --adopt`, and the messages over a missing file. Rows 8, 14 and 15. Guide and changelog; preflight and review of phase 2 | worker; executor integrates | 5 | |
 | | **Phase 3: selection, accepted writes, paving** | | | |
 | 7 | `not:`. Row 16 | worker | 6 | |

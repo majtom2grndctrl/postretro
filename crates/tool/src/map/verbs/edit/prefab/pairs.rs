@@ -37,13 +37,26 @@ pub(super) struct Pairs {
     /// The entities of the first side paired though their labels differ and
     /// neither place nor keys tell the two from others.
     pub(super) unsure: HashSet<usize>,
+    /// The entities that may stand for each other, set by set, where neither
+    /// place nor keys tell which does.
+    pub(super) unsettled: Vec<Unsettled>,
+}
+
+/// Entities of one class. None of the second side has a label: one that has
+/// is found by that alone.
+#[derive(Debug, Default)]
+pub(super) struct Unsettled {
+    pub(super) ours: Vec<usize>,
+    pub(super) theirs: Vec<usize>,
+    /// Whether they have only their class in common.
+    pub(super) by_class: bool,
 }
 
 impl<'d> Side<'_, 'd> {
-    /// The keys two copies of one entity agree on, sorted.
-    fn plain(&self, at: usize) -> Vec<(&'d str, &'d str)> {
+    /// The keys two copies of one entity agree on, sorted: none of
+    /// `protected`, which either of them protects.
+    fn plain(&self, at: usize, protected: &[String]) -> Vec<(&'d str, &'d str)> {
         let entity = self.contents.view.entity(at);
-        let protected = protected_keys(entity);
         let properties = entity.properties.iter();
         let mut plain: Vec<(&str, &str)> = properties
             .map(|(key, value)| (key.as_str(), value.as_str()))
@@ -59,10 +72,19 @@ impl<'d> Side<'_, 'd> {
     }
 
     /// [`Side::plain`] without the label.
-    fn unlabelled(&self, at: usize) -> Vec<(&'d str, &'d str)> {
-        let mut plain = self.plain(at);
+    fn unlabelled(&self, at: usize, protected: &[String]) -> Vec<(&'d str, &'d str)> {
+        let mut plain = self.plain(at, protected);
         plain.retain(|&(key, _)| key != LABEL);
         plain
+    }
+
+    fn protected(&self, at: usize) -> Vec<String> {
+        protected_keys(self.contents.view.entity(at))
+    }
+
+    fn label(&self, at: usize) -> Option<&'d str> {
+        let label = self.contents.view.entity(at).property(LABEL)?;
+        (!label.trim().is_empty()).then_some(label)
     }
 
     /// Where an entity stands: its origin, or the middle of its brushes.
@@ -112,6 +134,91 @@ fn take(
         pairs.insert(a, right.remove(at));
         false
     });
+}
+
+/// Take the pairs that either relation tells, and give their lefts.
+fn take_told(
+    left: &mut Vec<usize>,
+    right: &mut Vec<usize>,
+    pairs: &mut HashMap<usize, usize>,
+    stands: &dyn Fn(usize, usize) -> bool,
+    holds: &dyn Fn(usize, usize) -> bool,
+) -> HashSet<usize> {
+    let mut told = told_apart(left, right, stands, holds);
+    told.extend(told_apart(left, right, holds, stands));
+    let sure: HashMap<usize, usize> = told.into_iter().collect();
+    take(left, right, pairs, |a, b| sure.get(&a) == Some(&b));
+    sure.into_keys().collect()
+}
+
+/// The sets of `left` and `right` that place or keys tie together and do not
+/// tell apart. Where both name something for one, what both name counts.
+fn unsettled(
+    left: &[usize],
+    right: &[usize],
+    stands: &dyn Fn(usize, usize) -> bool,
+    holds: &dyn Fn(usize, usize) -> bool,
+) -> Vec<Unsettled> {
+    let mut sets: Vec<Unsettled> = Vec::new();
+    for &a in left {
+        let by = |is: &dyn Fn(usize, usize) -> bool| -> Vec<usize> {
+            right.iter().copied().filter(|&b| is(a, b)).collect()
+        };
+        let (placed, alike) = (by(stands), by(holds));
+        let both: Vec<usize> = placed
+            .iter()
+            .copied()
+            .filter(|b| alike.contains(b))
+            .collect();
+        let named = match both.is_empty() {
+            true => [placed, alike].concat(),
+            false => both,
+        };
+        if named.is_empty() {
+            continue;
+        }
+        let mut joined = Unsettled {
+            ours: vec![a],
+            theirs: named,
+            by_class: false,
+        };
+        let tied = |set: &Unsettled| set.theirs.iter().any(|b| joined.theirs.contains(b));
+        let (tied, apart): (Vec<_>, Vec<_>) = sets.into_iter().partition(tied);
+        for set in tied {
+            joined.ours.extend(set.ours);
+            joined.theirs.extend(set.theirs);
+        }
+        for side in [&mut joined.ours, &mut joined.theirs] {
+            side.sort_unstable();
+            side.dedup();
+        }
+        sets = apart;
+        sets.push(joined);
+    }
+    sets.sort_by_key(|set| set.ours[0]);
+    sets
+}
+
+/// Those of one class on both sides, which nothing else ties.
+fn by_class(
+    left: &[usize],
+    right: &[usize],
+    class: &dyn Fn(usize, usize) -> bool,
+) -> Vec<Unsettled> {
+    let mut sets: Vec<Unsettled> = Vec::new();
+    for &a in left {
+        let theirs: Vec<usize> = right.iter().copied().filter(|&b| class(a, b)).collect();
+        match sets.iter_mut().find(|set| set.theirs == theirs) {
+            Some(set) => set.ours.push(a),
+            None if theirs.is_empty() => {}
+            None => sets.push(Unsettled {
+                ours: vec![a],
+                theirs,
+                by_class: true,
+            }),
+        }
+    }
+    sets
 }
 
 impl Pairs {
@@ -202,10 +309,6 @@ impl Pairs {
     fn pair_entities(&mut self, prefab: &Side<'_, '_>, held: &Side<'_, '_>) {
         let entities = |side: &Side<'_, '_>| -> Vec<usize> { side.contents.entities().collect() };
         let (mut left, mut right) = (entities(prefab), entities(held));
-        let label = |side: &Side<'_, '_>, at: usize| {
-            let label = side.contents.view.entity(at).property(LABEL)?;
-            (!label.trim().is_empty()).then(|| label.to_string())
-        };
         let class = |a: usize, b: usize| {
             let (a, b) = (prefab.contents.view.entity(a), held.contents.view.entity(b));
             a.classname() == b.classname() && a.brushes.is_empty() == b.brushes.is_empty()
@@ -219,25 +322,60 @@ impl Pairs {
             );
             self.same_group(prefab, ours.container, held, theirs.container)
         };
-        let same = |a: usize, b: usize| class(a, b) && prefab.plain(a) == held.plain(b);
+        // A mark one of the two lacks is no key they differ by.
+        let protected = |a: usize, b: usize| [prefab.protected(a), held.protected(b)].concat();
+        let same = |a: usize, b: usize| {
+            let protected = protected(a, b);
+            class(a, b) && prefab.plain(a, &protected) == held.plain(b, &protected)
+        };
         // Its label is what a protected value is kept by.
         take(&mut left, &mut right, &mut found, |a, b| {
-            let own = label(prefab, a);
-            own.is_some() && own == label(held, b)
+            let own = prefab.label(a);
+            own.is_some() && own == held.label(b)
         });
         // One given another label since is still told by where it stands, or
         // by its other keys.
         let stands = |a: usize, b: usize| together(a, b) && class(a, b) && near(a, b);
         let holds = |a: usize, b: usize| {
-            together(a, b) && class(a, b) && prefab.unlabelled(a) == held.unlabelled(b)
+            let protected = protected(a, b);
+            let unlabelled = prefab.unlabelled(a, &protected);
+            together(a, b) && class(a, b) && unlabelled == held.unlabelled(b, &protected)
         };
-        let mut told = told_apart(&left, &right, &stands, &holds);
-        told.extend(told_apart(&left, &right, &holds, &stands));
-        let sure: HashMap<usize, usize> = told.into_iter().collect();
-        take(&mut left, &mut right, &mut found, |a, b| {
-            sure.get(&a) == Some(&b)
-        });
-        let unsure = left.clone();
+        // First those a label does not already part.
+        let parted = |a: usize, b: usize| prefab.label(a).is_some() && held.label(b).is_some();
+        let may_stand = |a: usize, b: usize| !parted(a, b) && stands(a, b);
+        let may_hold = |a: usize, b: usize| !parted(a, b) && holds(a, b);
+        take_told(&mut left, &mut right, &mut found, &may_stand, &may_hold);
+        let mut unsure = left.clone();
+        let blank = |right: &[usize]| -> Vec<usize> {
+            let blank = right.iter().filter(|&&b| held.label(b).is_none());
+            blank.copied().collect()
+        };
+        let mut unsettled = unsettled(&left, &blank(&right), &may_stand, &may_hold);
+        for set in &unsettled {
+            let within = |a: usize, b: usize| set.ours.contains(&a) && set.theirs.contains(&b);
+            for by in [&may_stand as &dyn Fn(usize, usize) -> bool, &may_hold] {
+                take(&mut left, &mut right, &mut found, |a, b| {
+                    within(a, b) && by(a, b)
+                });
+            }
+            take(&mut left, &mut right, &mut found, within);
+        }
+        let told = take_told(&mut left, &mut right, &mut found, &stands, &holds);
+        unsure.retain(|a| !told.contains(a));
+        let in_sets = |at: usize, side: fn(&Unsettled) -> &Vec<usize>| {
+            unsettled.iter().any(|set| side(set).contains(&at))
+        };
+        let apart: Vec<usize> = left
+            .iter()
+            .copied()
+            .filter(|&a| !in_sets(a, |set| &set.ours))
+            .collect();
+        let blanks = blank(&right)
+            .into_iter()
+            .filter(|&b| !in_sets(b, |set| &set.theirs))
+            .collect::<Vec<_>>();
+        unsettled.extend(by_class(&apart, &blanks, &class));
         take(&mut left, &mut right, &mut found, |a, b| {
             together(a, b) && near(a, b) && same(a, b)
         });
@@ -251,9 +389,10 @@ impl Pairs {
         take(&mut left, &mut right, &mut found, class);
         let unsure = unsure.into_iter().filter(|a| {
             let paired = found.get(a);
-            paired.is_some_and(|&b| label(prefab, *a) != label(held, b))
+            paired.is_some_and(|&b| prefab.label(*a) != held.label(b))
         });
         self.unsure = unsure.collect();
+        self.unsettled = unsettled;
         self.entities = found;
     }
 

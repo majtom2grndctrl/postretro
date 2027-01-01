@@ -101,6 +101,13 @@ reasons! {
         "{instance} is an instance of `{prefab}` with that pivot and turn already; `set {map} \
          {holder} <key>=<value>` changes a value it protects, and `remove {map} {instance}` takes \
          it away",
+    /// Entities of an instance that no label, place or keys tell from each
+    /// other, where a guess would decide whose value goes where. `held` says
+    /// what each holds, and `sets` labels them.
+    Unsettled { labels, instance, why, held, sets } =>
+        "nothing tells which of the prefab's {labels} each of these in {instance} is: none has a \
+         label, {why}, and a guess could give a value to the wrong one. {held}. {sets}, and the \
+         update then keeps each value; a label the prefab does not have says it is none of its own",
     /// Protected values that take references inside their instance from what
     /// they reach. `cuts` says which and from what, `keep` gives values that
     /// do not, and `both` makes the references the instance's to give too.

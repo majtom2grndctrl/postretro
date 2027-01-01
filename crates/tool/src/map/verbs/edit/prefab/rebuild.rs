@@ -9,6 +9,7 @@ use glam::DVec3;
 
 use super::super::Session;
 use super::contents::{Contents, Ids, empty};
+use super::doubts::{self, Doubt};
 use super::instance::{self, Keeps, Stand};
 use super::pairs::{Pairs, Side};
 use crate::map::document::NodeId;
@@ -82,6 +83,17 @@ pub(super) fn counterparts(
     frame: &Motion,
 ) -> HashMap<usize, usize> {
     pairs(view, prefab, group, frame).groups
+}
+
+/// What a [`rebuild`] of instance `group` would have to guess.
+pub(super) fn doubts(
+    view: &View<'_>,
+    prefab: &View<'_>,
+    group: usize,
+    frame: &Motion,
+) -> Vec<Doubt> {
+    let keeps = Keeps::of(&view.groups[group].name);
+    doubts::doubts(&pairs(view, prefab, group, frame), prefab, view, keeps)
 }
 
 fn pairs(view: &View<'_>, prefab: &View<'_>, group: usize, frame: &Motion) -> Pairs {

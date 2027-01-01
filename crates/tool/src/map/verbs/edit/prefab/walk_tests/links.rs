@@ -229,6 +229,7 @@ fn edits() -> Vec<Walk> {
         } => Some(Edit::Content {
             off_axes: true,
             no_file: false,
+            look: Vec::new(),
         }),
         Edit::Content { off_axes: true, .. } => Some(Edit::Renamed(String::new())),
         Edit::Renamed(_) => Some(Edit::OtherPrefab(String::new())),
@@ -250,6 +251,7 @@ fn edits() -> Vec<Walk> {
         Edit::Content {
             off_axes: false,
             no_file: false,
+            look: Vec::new(),
         },
         after,
     )

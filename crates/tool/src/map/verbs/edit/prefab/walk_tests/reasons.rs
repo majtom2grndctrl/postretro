@@ -46,6 +46,9 @@ fn walks(reason: &Reason) -> Vec<Walk> {
         Reason::Severs { .. } => super::severed::severs(),
         Reason::KeepsOldName { .. } => vec![keeps_old_name()],
         Reason::Stands { .. } => vec![stands()],
+        // `adopt_tests` walks it over two, each with a label of its own to
+        // choose.
+        Reason::Unsettled { .. } => vec![unsettled()],
         Reason::CutsReference { .. } => {
             holding(reason, "a scoped switch", 2);
             Vec::new()
@@ -139,6 +142,26 @@ fn no_prefab() -> Vec<Walk> {
         gone.says("maps/yard.map"),
         both.says("maps/yard.map"),
     ]
+}
+
+/// A lamp a project's own hand made, whose light was moved and keyed anew.
+fn unsettled() -> Walk {
+    let moved = || {
+        let hall = hall("valve");
+        place(&hall, &["lamp", "--at", "0,0,0", "bulb.light=450"]);
+        let text = hall.read(MAP);
+        let text = text.replace("\"label\" \"bulb\"\n", "\"_color\" \"9 9 9\"\n");
+        let text = text.replace("\"origin\" \"", "\"origin\" \"1");
+        let (own, _) = text.split_once("prefab:lamp@").expect("an instance");
+        let rest = &text[own.len() + "prefab:lamp@a00000000".len()..];
+        hall.write(MAP, &format!("{own}prefab:lamp@3{rest}"));
+        hall
+    };
+    let set = way(&["set"]).asked(|hall| {
+        assert_eq!(value(hall, MAP, "light", "light"), ["450"]);
+    });
+    let first = leaves(&["lamp", MAP, "--overwrite"]);
+    walk("a light moved and keyed anew", moved, first, vec![set]).says("`light=450`")
 }
 
 fn unread_prefab() -> Vec<Walk> {

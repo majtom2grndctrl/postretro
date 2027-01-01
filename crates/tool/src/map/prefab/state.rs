@@ -12,9 +12,9 @@ use super::digest::{Version, is_past_telling, matches_version, version};
 use super::facing::Aims;
 use super::fit::Fit;
 use super::library::{Library, Unusable};
-use super::name::InstanceName;
+use super::name::{InstanceName, Stamp};
 use super::refused::refused;
-use super::same::{holds_slid, holds_unfound, same};
+use super::same::{adoptable, holds_slid, holds_unfound, same, textures};
 use crate::map::dialect::Dialect;
 use crate::map::document::Document;
 use crate::map::fgd::Definitions;
@@ -30,7 +30,9 @@ pub(crate) enum State {
     NoUsablePrefab,
     /// It holds what the prefab holds now.
     Current,
-    /// It holds what the version in its name held.
+    /// It holds what the version in its name held; or a project's own hand
+    /// made it, and nothing but labels, marks and values the prefab protects
+    /// sets it apart from what the prefab holds now.
     Outdated,
     Edited,
 }
@@ -52,8 +54,14 @@ impl State {
 pub(crate) enum Edit {
     /// It holds something else. `off_axes` where that may be rounding alone:
     /// a Standard map loses some alignments off the quarter turns. `no_file`
-    /// where a texture in it has none, whose size is then not known.
-    Content { off_axes: bool, no_file: bool },
+    /// where a texture in it has none, whose size is then not known. `look`
+    /// gives the textures the prefab lacks, of one a project's own hand made:
+    /// it may keep several looks under one name.
+    Content {
+        off_axes: bool,
+        no_file: bool,
+        look: Vec<String>,
+    },
     /// Its name, given here, names no prefab.
     Renamed(String),
     /// Its name names another prefab than its link's, given here.
@@ -71,8 +79,8 @@ pub(crate) struct Copy {
     pub(crate) state: State,
     /// Why it is edited, when it is.
     pub(crate) edit: Option<Edit>,
-    /// The version its name gives.
-    pub(crate) version: Option<Version>,
+    /// What its name gives for a version; `None` for a name of no prefab.
+    pub(crate) stamp: Option<Stamp>,
 }
 
 /// An instance alone, or every copy on its link.
@@ -243,7 +251,7 @@ fn judged(
                 .iter()
                 .map(|&group| {
                     let name = InstanceName::read(&view.groups[group].name);
-                    let version = name.as_ref().and_then(|name| name.version);
+                    let stamp = name.as_ref().map(|name| name.stamp);
                     let (state, edit) = match prefab {
                         Err(_) => (State::NoUsablePrefab, None),
                         Ok(prefab) => prefab.judge(view, group, name, &link.prefab, reads),
@@ -252,7 +260,7 @@ fn judged(
                         group,
                         state,
                         edit,
-                        version,
+                        stamp,
                     }
                 })
                 .collect();
@@ -370,7 +378,7 @@ impl Source {
         definitions: &Definitions,
     ) -> bool {
         let name = InstanceName::read(&view.groups[group].name);
-        if name.and_then(|name| name.version) == Some(self.version) {
+        if name.and_then(|name| name.version()) == Some(self.version) {
             return true;
         }
         let prefab = View::of(&self.document);
@@ -441,8 +449,11 @@ impl<'d> Compared<'d> {
         };
         let holds = same(&self.content, &instance, reads);
         let held = |version| matches_version(&instance, version, &self.aims, reads);
-        let version = name.as_ref().and_then(|name| name.version);
-        let known = holds || version.is_some_and(held);
+        let stamp = name.as_ref().map(|name| name.stamp);
+        let by_project = stamp == Some(Stamp::Project);
+        let known = holds
+            || stamp.and_then(Stamp::version).is_some_and(held)
+            || by_project && adoptable(&self.content, &instance, reads);
         if !known && self.is_lost(&instance, view.groups[group].bounds) {
             return edited(Edit::PlaceLost);
         }
@@ -455,6 +466,15 @@ impl<'d> Compared<'d> {
                 off_axes: self.dialect == Some(Dialect::Standard)
                     && !is_square(&instance.frame.rotation),
                 no_file: holds_unfound(&instance, reads),
+                look: match by_project {
+                    true => {
+                        let own = textures(&self.content);
+                        let held = textures(&instance).into_iter();
+                        let lacks = held.filter(|texture| !own.contains(texture));
+                        lacks.map(str::to_string).collect()
+                    }
+                    false => Vec::new(),
+                },
             }),
         }
     }

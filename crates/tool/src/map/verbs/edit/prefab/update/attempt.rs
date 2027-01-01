@@ -11,7 +11,7 @@ use super::super::super::session::Notes;
 use super::super::super::{Opening, Session};
 use super::super::contents::Ids;
 use super::super::instance::{Keeps, fresh};
-use super::super::rebuild::{Rebuild, counterparts, rebuild};
+use super::super::rebuild::{Rebuild, counterparts, doubts, rebuild};
 use super::super::twins::standing;
 use super::told::{self, Told};
 use super::units::{Act, Unit};
@@ -308,6 +308,16 @@ fn copies(session: &mut Session<'_>, job: &Job<'_>) -> Result<Vec<Held>, Vec<Str
             )),
         }
     }
+    if job.act == Act::Rebuild {
+        let prefab = View::of(&job.source.document);
+        for copy in &held {
+            let named = session.describe(ObjectId::Group(copy.group));
+            let describe = |at: usize| session.describe(ObjectId::Entity(at));
+            for doubt in doubts(view, &prefab, copy.group, &copy.frame) {
+                reasons.push(doubt.reason(&named, &describe));
+            }
+        }
+    }
     if writes {
         for &(_, group) in &found {
             session.lock(ObjectId::Group(group));
@@ -355,7 +365,7 @@ fn rewritten(
         let how = Rebuild {
             node: copy.node,
             frame: copy.frame,
-            keeps: Keeps::Protected,
+            keeps: Keeps::of(&session.index.view.groups[copy.group].name),
             ids: &mut inner,
             named: Some(&named),
         };

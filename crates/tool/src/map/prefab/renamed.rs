@@ -229,13 +229,13 @@ impl Judge<'_> {
             let (before, after) = (read(map.before), read(map.after));
             if let (Some(before), Some(after)) = (before, after) {
                 if !reached.contains(&group) {
-                    if self.stays(&before, name.version) {
+                    if self.stays(&before, name.version()) {
                         continue;
                     }
-                } else if let Some(version) = self.present(&before, &after, name.version) {
+                } else if let Some(version) = self.present(&before, &after, name.version()) {
                     told.push((group, version));
                     continue;
-                } else if let Some(own) = name.version
+                } else if let Some(own) = name.version()
                     && let Some(version) = self.carried(&before, &after, own)
                 {
                     shown.entry((link, own)).or_insert(version);
@@ -243,7 +243,7 @@ impl Judge<'_> {
                     continue;
                 }
             }
-            edited.extend(name.version.map(|version| (link, group, version)));
+            edited.extend(name.version().map(|version| (link, group, version)));
         }
         // An edited one came from what its name gives, whatever it holds.
         for (link, group, own) in edited {
@@ -254,7 +254,7 @@ impl Judge<'_> {
         }
         told.retain(|&(group, version)| {
             let name = InstanceName::read(&map.before.groups[group].name);
-            name.is_none_or(|name| name.version != Some(version))
+            name.is_none_or(|name| name.version() != Some(version))
         });
         told
     }

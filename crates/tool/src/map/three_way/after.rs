@@ -21,6 +21,8 @@ pub(super) struct After<'a, 'i> {
     objects: Vec<Option<ObjectId>>,
     /// Per subject, what holds it there.
     pub(super) homes: Vec<Option<usize>>,
+    /// Per subject, the side on whose link it is there.
+    linked_as: Vec<Who>,
     /// By the nodes of `ours`, of `theirs` and of the result.
     of: [HashMap<NodeId, usize>; 3],
 }
@@ -55,6 +57,9 @@ impl<'a, 'i> After<'a, 'i> {
             index,
             objects,
             homes: (0..nodes.len()).map(|at| plan.home(subjects, at)).collect(),
+            linked_as: (0..nodes.len())
+                .map(|at| plan.linked_as(subjects, at))
+                .collect(),
             of: [in_file(Who::Ours), in_file(Who::Theirs), here],
         }
     }
@@ -91,9 +96,19 @@ impl<'a, 'i> After<'a, 'i> {
                 }
                 (ObjectId::Group(a), ObjectId::Group(b)) => {
                     file.view.groups[a].name == self.index.view.groups[b].name
+                        && self.is_linked_as(who, subject)
                 }
                 _ => true,
             }
+    }
+
+    /// Whether the result has a group on the link `who`'s file has it on.
+    fn is_linked_as(&self, who: Who, subject: usize) -> bool {
+        let subjects = self.subjects;
+        let from = self.linked_as[subject];
+        let is_relinked = Who::BOTH.map(|who| subjects.relinked(who, subject));
+        is_relinked == [false; 2]
+            || subjects.link(Some(from), subject) == subjects.link(Some(who), subject)
     }
 
     /// Where `subject` stands, in `who`'s file or in the result. A brush

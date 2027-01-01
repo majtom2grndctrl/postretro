@@ -135,6 +135,32 @@ fn a_key_of_a_door_in_a_newly_locked_region_is_told_and_a_groups_name() {
     }
 }
 
+// Regression: a group in a region one side newly locked was taken off its
+// link by the other, and the merge wrote it and said nothing.
+#[test]
+fn a_group_taken_off_its_link_in_a_newly_locked_region_is_told() {
+    let base = edited(
+        &Mod::new(),
+        &hall(),
+        &[
+            "g = group --name post",
+            "brush box 64,0,64..72,8,80 --texture test/grid64 --into @g",
+            "clone @g --linked --by 64,0,0 --count 1",
+            "r = brush box 32,0,32..96,96,128 --texture test/grid64",
+            "add map_region @r name=nook",
+        ],
+    );
+    let closed = base.replace("\"name\" \"nook\"", "\"name\" \"nook\"\n\"locked\" \"1\"");
+    let group = |x: i32| super::link_tests::named(&base, "post", x);
+    for (x, count) in [(64, 1), (128, 0)] {
+        let apart = edited(&Mod::new(), &base, &[&format!("unlink {}", group(x))]);
+        let trio = Trio::texts(Mod::new(), &base, &closed, &apart);
+        for trio in [&trio, &trio.swapped()] {
+            assert_eq!(locked(trio).len(), count, "{x}: {:#?}", locked(trio));
+        }
+    }
+}
+
 #[test]
 fn only_the_space_a_region_gains_is_new() {
     let base = regions(LOCKED, 96);

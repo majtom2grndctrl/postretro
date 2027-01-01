@@ -181,7 +181,7 @@ impl<'d> Part<'d> {
     }
 
     /// How many of its face lines `motion` takes onto one of `other`.
-    fn lines_to(&self, motion: &Motion, other: &Self) -> usize {
+    pub(super) fn lines_to(&self, motion: &Motion, other: &Self) -> usize {
         let (What::Brush { points: a, .. }, What::Brush { points: b, .. }) =
             (&self.what, &other.what)
         else {

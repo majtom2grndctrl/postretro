@@ -54,7 +54,7 @@ Gaps in the brief, each settled inside a Decision's meaning:
 - **A `not:` term reads a name as its plain form does.** `not:key:<key>=<value>` refuses for a key no object holds; for a value none holds it writes and says that it dropped nothing, as a wildcard does, since a value is no name. A name that exists and holds nothing, such as an emptied group, writes too. A scoped term, `not:group#3/class:light`, is a filter, and refuses where the scope names nothing.
 - **The note on a facing** (row 7) is for one the tool rounded, off the quarter turns. It says what parts it: a change to that facing in the prefab.
 - **The guide's script is Python**, standard library alone, like `tools/`. The guide test runs it with `python3` or `python`, whichever answers `--version`, and fails with that said where neither does. A test that skips reads as one that passed.
-- **Whole moves, refined.** A side may move a group or a door and edit parts of it too, and no key says so in a generator's file. So the parts name the motions that may have moved it, and each is weighed by how few edits it leaves to explain. The points that the face lines state settle what two explain alike. They tell a turned floor from one that stands, and a room stands where each of its brushes kept its place and most of its lines. It is a doubt where two still explain it alike: a floor of squares whose lines read the same turned and mirrored, or like parts moved by their own spacing with nothing unlike among them. Lamps alone never say that the room around them moved. A group that states equal placements, or holds one thing alone, and moved all the same is a doubt.
+- **Whole moves, refined.** A side may move a group or a door and edit parts of it too, and no key says so in a generator's file. So the parts name the motions that may have moved it, and each is weighed by how few edits it leaves to explain. The points that the face lines state settle what two explain alike. They tell a turned floor from one that stands, and a room stands where each of its brushes kept its place and most of its lines. It is a doubt where two still explain it alike: a floor of squares whose lines read the same turned and mirrored, or like parts moved by their own spacing with nothing unlike among them. So is a room none of whose brushes kept a line, where a motion explains it as well as standing still does. Lamps alone never say that the room around them moved. A group that states equal placements, or holds one thing alone, and moved all the same is a doubt.
 - **Groups in groups.** A group is told by the parts it holds itself, and by those of the groups in it only where its own say nothing. A group in one that moved is read as what it did besides.
 - **What a doubt refuses.** Only what hangs on a place. Another colour of the one lamp of its class in the group merges. Of several lamps nothing says which is which, so there it is a doubt too.
 - **Groups of one name, counted anew.** A generator that adds one shifts the ids of the rest, so an id alone names another group. Groups of one name pair by id where the side has those ids the base had, all of them and no other, and every pair found before kept its own. A group that holds just what it held, as no other does, pairs under its own id wherever it stands. Where the ids are not all there, one that still fills its old space pairs by that. What is left is a doubt, and so is a name whose ids say one thing and what stands in the groups another.
@@ -62,6 +62,7 @@ Gaps in the brief, each settled inside a Decision's meaning:
 - **`--prefer` and a thing that may have moved.** It takes one side of each object in a conflict. Where the other side took that object out and added one of its kind elsewhere, both stand, and the merge warns of the pair, as row 24 does for a crate both sides removed.
 - **`merge <map>` refuses two more cases** that row 35 does not name: a file that still holds git's conflict marks, and one that is gone from the disk. Each message names the `git checkout --ours` that brings the map back.
 - **A second `merge <map>` where the file equals `theirs` byte for byte** refuses and names the `git add`: it cannot tell a settled map from one that was checked out over.
+- **A group's link counts as in its region.** `unlink` refuses there, so a merge that takes a group off its link in a region the other side newly locked refuses too.
 - **A locked region refuses under `--prefer` too.** `--force-lock` alone writes there, and flags each object.
 - **A common version without the map** counts as an empty base, so such a merge may refuse more than it must. Row 34 allows it.
 - **Asking git whether a map is stopped costs one `git ls-files -u` a repository a run**, not one a map, and any failure of git is silence.
@@ -84,65 +85,65 @@ Speed: pairing and the pile-up test go through the index and its boxes, never al
 
 Rows are numbered in the brief's order. Paths are under `crates/tool/src/map/`; `tests/` is `crates/tool/tests/`.
 
-| AC | Proof | Status |
+| AC | Proof | Result |
 |---|---|---|
-| 1 Exact turns through `place`, `rotate`, `mirror` | `verbs/edit/prefab/update_tests`; `verbs/edit/fraction_tests` | achievable as stated |
-| 2 Rounded facing: current, outdated, edited | `prefab/facing_tests`; `verbs/edit/prefab/update_tests` | achievable as stated |
-| 3 No `angle` on a waypoint | `verbs/edit/fraction_tests` | achievable as stated |
-| 4 `set` into a turned linked copy | `verbs/edit/fraction_tests` | achievable as stated |
-| 5 `extract --overwrite` of a re-aimed instance | `verbs/edit/fraction_tests` | achievable as stated |
-| 6 Exact axes from `face set` | `verbs/edit/face/quarter_tests`, with a `merge-brushes` run | achievable as stated |
-| 7 The note names a facing | `verbs/edit/prefab/update_ways_tests`, `walk_tests` | achievable as stated |
-| 8 Adoption keeps every name | `verbs/edit/prefab/adopt_tests` (new) | achievable as stated |
-| 9 Two waypoints of one door | `adopt_tests` | achievable as stated |
-| 10 Beside a changed prefab | `adopt_tests` | achievable as stated |
-| 11 Two looks under one number | `adopt_tests`, `walk_tests` | achievable as stated |
-| 12 Doors in doubt | `adopt_tests`, `walk_tests` | achievable as stated |
-| 13 The tool's own instances (regressions) | `values_tests`, `update_tests` | achievable as stated |
-| 14 A missing file: git, then `--adopt` | `walk_tests`, which runs each command as named; `adopt_tests` | achievable as stated |
-| 15 What `--adopt` refuses | `adopt_tests` | achievable as stated |
-| 16 `not:` | `select/tests`; `verbs/edit/tests` | achievable as stated |
-| 17 `accept` | `verbs/accept_tests` (new) | achievable as stated |
-| 18 Both sides add groups | `three_way/` tests through the three-file form | achievable as stated |
-| 19 One side renumbers | `three_way/pair` tests | achievable as stated |
-| 20 A row of linked copies moved | `three_way/pair` tests | achievable as stated |
-| 21 A copy off its link; a link renamed | `three_way/pair` tests | achievable as stated |
-| 22 A `_tb_id` given to another group | `three_way/pair` tests | achievable as stated |
-| 23 Added alike, kept once | `three_way/` tests | achievable as stated |
-| 24 Additions that overlap | `three_way/replaced` tests | achievable as stated |
-| 25 One region paved twice | `three_way/replaced` tests | achievable as stated |
-| 26 One loose thing replaced two ways | `three_way/replaced` tests | achievable as stated |
-| 27 Shared ids, empty inputs, `check` | `verbs/merge_tests` (new); `verbs/check/rules_tests` | achievable as stated |
-| 28 References and rides | `three_way/reaches` tests | achievable as stated |
-| 29 Every way git stops | `tests/map_merge_git.rs` (new), real git, its config isolated | achievable as stated |
-| 30 Settle in the map, `--prefer` | `tests/map_merge_git.rs` | achievable as stated |
-| 31 Each command says git is stopped | `tests/map_merge_git.rs`, over each verb in turn | achievable as stated |
-| 32 A rebase of two commits | `tests/map_merge_git.rs` | achievable as stated |
-| 33 `core.autocrlf` | `tests/map_merge_git.rs` | achievable as stated |
-| 34 Both sides add one file | `tests/map_merge_git.rs`; `three_way/` tests | achievable as stated, read as *Delegated answers* says |
-| 35 What `merge <map>` refuses | `tests/map_merge_git.rs` | achievable as stated |
-| 36 Branches that merged each other | `tests/map_merge_git.rs` | achievable as stated |
-| 37 Two branches change one prefab | `tests/map_merge_git.rs` | achievable as stated |
-| 38 The record of the last write | `verbs/merge_tests`; the rebase in `tests/map_merge_git.rs` | achievable as stated |
-| 39 An instance updated here, moved there | `three_way/instance` tests; `tests/map_merge_git.rs` for the texture and the folder | achievable as stated |
-| 40 A prefab's texture renamed | `three_way/instance` tests | achievable as stated |
-| 41 Each side on another version | `three_way/instance` tests | achievable as stated |
-| 42 An instance edited by hand | `three_way/instance` tests | achievable as stated |
-| 43 A group or door moved, and added to | `three_way/motion` tests | achievable as stated |
-| 44 Locks | `three_way/locks` tests | achievable as stated |
-| 45 Keys of one door | `three_way/keys` tests | achievable as stated |
-| 46 Changed here, removed there | `three_way/` tests | achievable as stated |
-| 47 A value its new version has no place for | `three_way/instance` tests | achievable as stated |
-| 48 Random pairs of runs | `three_way/random_tests` (new): seeded, with its own test of places and ids, which `diff` does not report | achievable as stated |
-| 49 A copy of a linked group's old content | `three_way/pair` tests | achievable as stated |
-| 50 Equal inputs, kept bytes, swapped sides | `verbs/merge_tests`; the harness of row 48 | achievable as stated |
-| 51 The paving recipe run twice | `verbs/guide_tests/paving.rs` (new) | achievable as stated |
-| 52 When the guide's script stops | `verbs/guide_tests/paving.rs`, which runs the script from the guide's text | achievable as stated |
-| 53 The surface's lines run as written | `verbs/guide_tests`; `merge maps/keep.map` in `tests/map_merge_git.rs`, since it needs a stopped repository | achievable as stated |
-| 54 Reader: guide and changelog | owner | manual |
-| 55 Owner: TrenchBroom 2026.2 | owner, on three maps the build leaves ready | manual |
-| 56 The game project's trial | owner, in that project | manual |
-| 57 A fresh agent paves a room | a fresh agent with the bundle alone, at the end of phase 3 | manual |
+| 1 Exact turns through `place`, `rotate`, `mirror` | `verbs/edit/fraction_tests::quarter_turns_and_mirrors_keep_a_facings_fraction`; `verbs/edit/prefab/update_tests` | pass |
+| 2 Rounded facing: current, outdated, edited | `prefab/facing_tests`; `update_tests::an_update_gives_a_rounded_facing_its_fraction_back` | pass |
+| 3 No `angle` on a waypoint | `fraction_tests::a_waypoint_in_an_instance_gains_no_angle` and the three beside it | pass |
+| 4 `set` into a turned linked copy | `fraction_tests::set_gives_a_turned_copy…` | pass |
+| 5 `extract --overwrite` of a re-aimed instance | `fraction_tests::extract_overwrite_turns_a_fraction_back` | pass |
+| 6 Exact axes from `face set` | `verbs/edit/face/quarter_tests` | pass |
+| 7 The note names a facing | `verbs/edit/prefab/update_ways_tests` | pass |
+| 8 Adoption keeps every name | `verbs/edit/prefab/adopt_tests::a_projects_own_instances_update_with_every_name_kept` | pass |
+| 9 Two waypoints of one door | `adopt_tests`, in the two tests of row 8 and `a_waypoint_with_no_next_goes_on_without_one` | pass |
+| 10 Beside a changed prefab | `adopt_tests::beside_a_prefab_that_changed_they_are_edited` | pass |
+| 11 Two looks under one number | `adopt_tests::another_look_under_one_number_stays_as_it_is` | pass |
+| 12 Doors in doubt | `adopt_tests::doors_nothing_tells_apart_are_left_until_a_label_does` | pass |
+| 13 The tool's own instances (regressions) | `adopt_tests::what_this_tool_made_keeps_its_own_rules`; `update_tests` | pass |
+| 14 A missing file: git, then `--adopt` | `adopt_tests::each_command_over_a_missing_file_names_git_then_an_adopt_that_works` | pass |
+| 15 What `--adopt` refuses | `adopt_tests::what_adopt_refuses_writes_nothing` | pass |
+| 16 `not:` | `select/not_tests`; `verbs/edit/not_tests` | pass |
+| 17 `accept` | `verbs/accept_tests` | pass |
+| 18 Both sides add groups | `three_way/tests/{group,link}_tests`; `verbs/merge/tests/files` | pass |
+| 19 One side renumbers | `three_way/tests/{group,link}_tests` | pass |
+| 20 A row of linked copies moved | `link_tests::a_row_moved_along…`, `…_and_renumbered…`, `one_copy_moved_alone…` | pass |
+| 21 A copy off its link; a link renamed | `link_tests::a_copy_off_its_link…`, `a_link_under_another_id…` | pass |
+| 22 A `_tb_id` given to another group | `group_tests::an_id_given_to_another_group…` | pass |
+| 23 Added alike, kept once | `group_tests::what_both_add_alike…`; `instance_tests` | pass |
+| 24 Additions that overlap | `three_way/tests/replaced_tests`; `verbs/merge/tests/told` | pass |
+| 25 One region paved twice | `replaced_tests::a_floor_paved_twice…`; `group_tests` | pass |
+| 26 One loose thing replaced two ways | `three_way/tests/replaced_tests` | pass |
+| 27 Shared ids, empty inputs, `check` | `verbs/merge/tests/files`; `verbs/check/tests` | pass |
+| 28 References and rides | `three_way/tests/reach_tests`; `verbs/merge/tests/told` | pass |
+| 29 Every way git stops | `verbs/merge/tests/git::every_way_git_stops_over_a_group_from_each_side_ends_in_both`; `git/tests/stops` | pass |
+| 30 Settle in the map, `--prefer` | `verbs/merge/tests/git::a_conflict_settled_in_the_map…`, `a_file_changed_since_git_stopped…` | pass |
+| 31 Each command says git is stopped | `git/tests/notice`; `tests/map_git_notice.rs` | pass |
+| 32 A rebase of two commits | `verbs/merge/tests/git::a_rebase_of_two_commits…`, `a_cherry_pick_of_a_later_commit…`; `git/tests/common` | pass |
+| 33 `core.autocrlf` | `verbs/merge/tests/git::lines_ending_in_crlf_on_disk_alone…` | pass |
+| 34 Both sides add one file | `verbs/merge/tests/git::two_branches_that_each_add_the_file…` | pass, read as *Delegated answers* says |
+| 35 What `merge <map>` refuses | `git/tests/refusals`; `verbs/merge/tests/git` | pass |
+| 36 Branches that merged each other | `verbs/merge/tests/git::an_undo_of_what_two_branches_merged…` and the four beside it | pass |
+| 37 Two branches change one prefab | `verbs/merge/tests/projects::a_prefab_that_two_branches_add_to…` | pass |
+| 38 The record of the last write | `verbs/merge/tests/{writes,git}` | pass |
+| 39 An instance updated here, moved there | `three_way/tests/instance_tests`; `verbs/merge/tests/projects` | pass |
+| 40 A prefab's texture renamed | `projects::an_instance_whose_texture_has_no_file…`; `instance_tests` | pass |
+| 41 Each side on another version | `instance_tests::two_versions_merge_as_the_one_ours_has`; `projects` | pass |
+| 42 An instance edited by hand | `instance_tests::an_instance_edited_by_hand_survives_alone_and_refuses_beside_another_change` | pass |
+| 43 A group or door moved, and added to | `three_way/tests/{motion,turned,instance}_tests` | pass |
+| 44 Locks | `three_way/tests/lock_tests`; `verbs/merge/tests/writes` | pass |
+| 45 Keys of one door | `three_way/tests/loose_tests`; `verbs/merge/tests/files` | pass |
+| 46 Changed here, removed there | `three_way/tests/loose_tests` | pass |
+| 47 A value its new version has no place for | `instance_tests::a_value_the_version_taken_has_no_place_for_refuses` | pass |
+| 48 Random pairs of runs | `three_way/tests/random` | pass: 180 pairs in each run, and the long runs of task 17. A merge may hold a thing twice where both sides added it alike and one then moved it: at most 1 in 50 |
+| 49 A copy of a linked group's old content | `link_tests::a_copy_of_the_old_content_refuses` | pass |
+| 50 Equal inputs, kept bytes, swapped sides | `verbs/merge/tests/files`; `loose_tests`; `three_way/tests/random` | pass |
+| 51 The paving recipe run twice | `verbs/guide_tests/paving` | pass |
+| 52 When the guide's script stops | `verbs/guide_tests/paving`, which runs the script from the guide's text | pass |
+| 53 The surface's lines run as written | `verbs/guide_tests/surface`; `tests/map_agent_surface.rs` | pass |
+| 54 Reader: guide and changelog | owner | outstanding |
+| 55 Owner: TrenchBroom 2026.2 | owner, in TrenchBroom 2026.2, on three maps the build leaves ready | outstanding |
+| 56 The game project's trial | owner, in that project | outstanding |
+| 57 A fresh agent paves a room | a fresh agent with the bundle alone | pass: it paved a room and resized it from the guide alone |
 
 ## Tasks
 

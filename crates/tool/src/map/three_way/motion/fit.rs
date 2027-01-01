@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use super::parts::Parts;
+use super::parts::{Part, Parts};
 use crate::map::merge_brushes::linked::Motion;
 
 /// How many brushes of either file are looked at for a pushed face.
@@ -124,6 +124,23 @@ impl Fit {
     /// Whether each part is there, as it was or edited, and no other.
     pub(super) fn is_all_there(&self) -> bool {
         self.gone == 0 && self.added == 0
+    }
+
+    /// Whether the brushes may all have moved otherwise than by `motion`,
+    /// which this is the fit of: none that is there has kept a line, and one
+    /// has its like somewhere.
+    pub(super) fn is_shaken(&self, base: &Parts<'_>, side: &Parts<'_>, motion: &Motion) -> bool {
+        let is_kept = |at: usize| {
+            self.there[at].is_some_and(|held| base.at(at).lines_to(motion, side.at(held)) > 0)
+        };
+        let has_like = |at: usize| {
+            let like = |held: &Part<'_>| held.is_brush() && held.lengths() == base.at(at).lengths();
+            self.levels[at] > Level::Gone || side.all().any(like)
+        };
+        let brushes: Vec<usize> = (0..base.count())
+            .filter(|&at| base.at(at).is_brush())
+            .collect();
+        !brushes.iter().any(|&at| is_kept(at)) && brushes.iter().any(|&at| has_like(at))
     }
 
     /// How many parts are there, edited.

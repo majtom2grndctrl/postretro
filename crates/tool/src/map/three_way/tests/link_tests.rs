@@ -25,7 +25,12 @@ fn row() -> String {
 
 /// What names the copy whose low corner stands at `x` in [`row`].
 fn copy(base: &str, x: i32) -> String {
-    let at = format!("lamp {x},512,0..");
+    named(base, "lamp", x)
+}
+
+/// What names the group called `name` whose low corner stands at `x`.
+pub(super) fn named(base: &str, name: &str, x: i32) -> String {
+    let at = format!("{name} {x},");
     let numbers = numbers(base);
     let mut found = numbers.iter().filter(|(_, held)| held.starts_with(&at));
     format!("group#{}", found.next().expect("a copy").0)

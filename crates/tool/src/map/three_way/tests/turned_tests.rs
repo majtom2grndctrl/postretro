@@ -400,3 +400,31 @@ fn lamps_moved_to_the_wall_across_are_no_mirror() {
     ];
     merges(&group(&parts), &ours, &[WORK]);
 }
+
+// Regression: a lamp on the axis of a mirror, and a brush that came to stand
+// where another did, said that the room stands. No brush in it kept a line.
+#[test]
+fn a_room_of_which_no_brush_kept_a_line_does_not_stand() {
+    let on_the_axis = "add light --origin 1100,64,90 light=10 _falloff_range=256 --into @g";
+    let floor = "'brush[1024,0,0..1280,192,16]";
+    let base = group(&[FLOOR, on_the_axis]);
+    let ours = [
+        &format!("retexture {floor}' test/plate32"),
+        "mirror group:g y --about 64",
+    ];
+    is_doubt(&base, &ours, &[WORK]);
+    let base = group(&[FLOOR, LAMPS[0], LAMPS[1]]);
+    let ours = [
+        &format!("push {floor}:-x' 16"),
+        "remove light@1224,150,96",
+        "move group:g 16,0,0",
+    ];
+    is_doubt(&base, &ours, &[WORK]);
+}
+
+#[test]
+fn a_floor_moved_under_lamps_that_stayed_leaves_the_room() {
+    let base = group(&[FLOOR, LAMPS[0], LAMPS[1]]);
+    let ours = ["move 'brush[1024,0,0..1280,192,16]' 64,0,0"];
+    merges(&base, &ours, &[WORK]);
+}

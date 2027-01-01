@@ -58,7 +58,27 @@ impl<'c, 'd> Case<'c, 'd> {
         } else {
             self.gone()
         };
-        told.unwrap_or_else(|| self.stayed())
+        let told = told.unwrap_or_else(|| self.stayed());
+        match told == self.stands() && self.is_shaken() {
+            true => Moved::Unsure,
+            false => told,
+        }
+    }
+
+    /// Whether no brush says that it stands, as none kept a line, and some
+    /// motion of a brush explains all as well. Where lamps stayed that it does
+    /// not take to their places, the floor moved alone.
+    fn is_shaken(&self) -> bool {
+        // All there, and no motion that the lines tell: another tool wrote
+        // the lines anew.
+        let has_lines = self.fits.iter().any(|(fit, _)| fit.lines > 0);
+        let is_rewritten = self.still.is_all_there() && !has_lines;
+        let as_well = |(fit, motion): Found<'_>| {
+            fit.walls > 0 && fit.cost() <= self.still.cost() && self.leaves_none(motion)
+        };
+        !is_rewritten
+            && self.fits.iter().any(as_well)
+            && self.still.is_shaken(self.base, self.side, &self.around)
     }
 
     fn stands(&self) -> Moved {

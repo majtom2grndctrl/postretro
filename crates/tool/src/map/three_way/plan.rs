@@ -402,4 +402,13 @@ impl Plan {
         let who = if theirs { Who::Theirs } else { Who::Ours };
         subjects.home(who, subject)
     }
+
+    /// The side on whose link the result has a group.
+    pub(super) fn linked_as(&self, subjects: &Subjects<'_>, subject: usize) -> Who {
+        let ours = subjects.all[subject].of(Who::Ours).is_some();
+        match self.takes[subject].theirs.link || !ours {
+            true => Who::Theirs,
+            false => Who::Ours,
+        }
+    }
 }

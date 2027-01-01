@@ -52,8 +52,13 @@ fn room(room: usize, dice: &mut Dice) -> Vec<String> {
     }
     if dice.one_in(2) {
         lines.push(format!("d = {}", solid([224, 240, 0], [64, 16, 96], "")));
+        let mut leaves = "@d";
+        if dice.one_in(2) {
+            lines.push(format!("f = {}", solid([288, 240, 0], [64, 16, 96], "")));
+            leaves = "@d @f";
+        }
         lines.push(format!(
-            "add kinematic_mover @d name=door{room} speed=90 tag=d{room} --undeclared"
+            "add kinematic_mover {leaves} --all name=door{room} speed=90 tag=d{room} --undeclared"
         ));
     }
     if dice.one_in(3) {
@@ -113,7 +118,7 @@ fn renamed(line: &str, room: usize) -> String {
         Some((name, rest)) if name.len() == 1 => format!("{name}{room} = {rest}"),
         _ => line.to_string(),
     };
-    for name in ["d", "r", "y", "g", "i", "p"] {
+    for name in ["d", "f", "r", "y", "g", "i", "p"] {
         line = format!("{line} ").replace(&format!("@{name} "), &format!("@{name}{room} "));
     }
     line.trim_end().to_string()

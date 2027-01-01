@@ -4,10 +4,12 @@
 //! See: context/lib/testing_guide.md
 
 use super::bench::{
-    Trio, apart, edited, held, id_of, ids, one_after_the_other, renumbered, same, trio, words,
+    Trio, apart, edited, held, id_of, ids, numbers, one_after_the_other, renumbered, same, trio,
+    words,
 };
 use super::loose_tests::hall;
 use crate::map::prefab::test_mod::Mod;
+use crate::map::three_way::Who;
 use crate::map::view::containers::{ID_KEY, LINK_KEY};
 
 const LAMP: &str = "light=10 _falloff_range=256";
@@ -379,4 +381,99 @@ fn a_side_without_a_worldspawn_takes_none_from_the_other() {
     let theirs = base[base[..at].rfind('{').expect("a brace")..].to_string();
     let wanted = edited(&Mod::new(), &ours, &["remove 'brush[0,0,0..16,16,16]'"]);
     Trio::texts(Mod::new(), &base, &ours, &theirs).holds(&wanted);
+}
+
+/// Groups of one name, as a generator counts them: a light and a brush each.
+fn counted(groups: &[(u64, &str, i32, u32)]) -> String {
+    let mut recipe = Vec::new();
+    for (at, (_, name, x, light)) in groups.iter().enumerate() {
+        recipe.extend([
+            format!("g{at} = group --name {name}"),
+            format!(
+                "brush box {x},0,0..{},16,24 --texture test/grid64 --into @g{at}",
+                x + 16
+            ),
+            format!("add light --origin {x},32,40 light={light} _falloff_range=256 --into @g{at}"),
+        ]);
+    }
+    let text = edited(&Mod::new(), &hall(), &words(&recipe));
+    let held: Vec<u64> = numbers(&text).into_keys().collect();
+    let first = held.len() - groups.len();
+    renumbered(&text, |id| {
+        match held[first..].iter().position(|&at| at == id) {
+            Some(at) => 100 + groups[at].0,
+            None => id,
+        }
+    })
+}
+
+// Regression: as many of one name as before, so they paired by ids that a
+// group put in before them had shifted.
+#[test]
+fn groups_of_one_name_counted_from_a_new_group_refuse() {
+    let base = counted(&[
+        (2, "crate", 700, 1),
+        (3, "crate", 800, 1),
+        (4, "crate", 900, 1),
+    ]);
+    let ours = counted(&[
+        (2, "lamp", 600, 1),
+        (3, "crate", 740, 1),
+        (4, "crate", 880, 1),
+        (5, "crate", 1020, 1),
+    ]);
+    let theirs = counted(&[
+        (2, "crate", 700, 1),
+        (3, "crate", 800, 500),
+        (4, "crate", 900, 1),
+    ]);
+    let trio = Trio::texts(Mod::new(), &base, &ours, &theirs);
+    trio.refused();
+    trio.swapped().refused();
+}
+
+// Regression: an edit in one group and a new group of its name read as a
+// count gone anew, though nothing had moved.
+#[test]
+fn a_group_edited_beside_a_new_one_of_its_name_takes_the_others_edit() {
+    let one = (2, "crate", 700, 1);
+    let base = counted(&[one, (3, "crate", 800, 1)]);
+    let theirs = ["set light@800,32,40 _color=\"255 0 0\""];
+    for ours in [
+        counted(&[one, (3, "crate", 800, 500), (4, "crate", 900, 1)]),
+        counted(&[(3, "crate", 800, 500)]),
+    ] {
+        let wanted = edited(&Mod::new(), &ours, &theirs);
+        let theirs = edited(&Mod::new(), &base, &theirs);
+        Trio::texts(Mod::new(), &base, &ours, &theirs).holds(&wanted);
+    }
+}
+
+// Regression: a side taken can close a ring that neither side nor the first
+// look at the two had, and the stack ran out.
+#[test]
+fn a_ring_that_a_preference_closes_settles_too() {
+    let base = counted(&[(1, "a", 700, 1), (2, "b", 800, 1), (3, "c", 900, 1)]);
+    let sides = [
+        ["put group:a --into group:c", "put group:b --into group:a"].as_slice(),
+        &["put group:a --into group:b"],
+    ];
+    let one = trio(&base, sides[0], sides[1]);
+    let base = edited(&Mod::new(), &base, &["put group:a --into group:c"]);
+    let renamed = |text: &str, to: &str| text.replace("\"_tb_name\" \"a\"", to);
+    let out = [
+        "put group:a --into layer#default",
+        "put group:c --into group:a",
+    ];
+    let two = Trio::texts(
+        Mod::new(),
+        &base,
+        &renamed(&base, "\"_tb_name\" \"aa\""),
+        &renamed(&edited(&Mod::new(), &base, &out), "\"_tb_name\" \"bb\""),
+    );
+    for trio in [one, two] {
+        trio.refused();
+        same(&trio.preferring(Who::Ours), &trio.ours);
+        same(&trio.preferring(Who::Theirs), &trio.theirs);
+    }
 }

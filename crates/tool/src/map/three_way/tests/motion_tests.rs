@@ -316,3 +316,115 @@ fn a_turned_entity_of_no_known_class_is_taken_as_its_side_turned_it() {
     let wanted = turned.replace(angle, &format!("{angle}\"mood\" \"3\"\n"));
     Trio::texts(Mod::new(), &base, &turned, &theirs).holds(&wanted);
 }
+
+/// A door of three leaves, the middle one of another texture.
+fn leaves() -> String {
+    edited(
+        &Mod::new(),
+        &hall(),
+        &[
+            "a = brush box 0,700,0..64,708,96 --texture test/grid64",
+            "b = brush box 64,700,0..128,708,96 --texture test/wide128x32",
+            "c = brush box 128,700,0..192,708,96 --texture test/grid64",
+            "add kinematic_mover @a @b @c name=leaves --all",
+        ],
+    )
+}
+
+/// Steps to move them by, one of them their own spacing, and where the middle
+/// one then stands.
+const STEPS: [(&str, &str); 3] = [
+    ("16,0,0", "80,700,0..144,708,96"),
+    ("64,0,0", "128,700,0..192,708,96"),
+    ("0,0,8", "64,700,8..128,708,104"),
+];
+
+// Regression: a move with an edit to one leaf read as no move, so a move both
+// sides held was made twice.
+#[test]
+fn one_move_on_both_sides_is_one_though_a_side_edits_a_part_too() {
+    for (step, middle) in STEPS {
+        let base = leaves();
+        let moved = format!("move name:leaves {step}");
+        let dress = format!("retexture 'brush[{middle}]' test/plate32");
+        let theirs = [moved.as_str(), &dress];
+        trio(&base, &[&moved], &theirs).holds(&edited(&Mod::new(), &base, &theirs));
+        // A door of one brush, which the edit makes over whole.
+        let base = hall();
+        let moved = format!("move name:door {step}");
+        let theirs = [moved.as_str(), "retexture name:door test/plate32 --all"];
+        trio(&base, &[&moved], &theirs).holds(&edited(&Mod::new(), &base, &theirs));
+    }
+    let base = strip(&room());
+    let moved = "move members:room 16,0,0 --all";
+    let theirs = [moved, "set light@1116,128,96 light=3"];
+    let theirs = strip(&edited(&Mod::new(), &base, &theirs));
+    let ours = strip(&edited(&Mod::new(), &base, &[moved]));
+    Trio::texts(Mod::new(), &base, &ours, &theirs).holds(&theirs);
+}
+
+// Regression: moved and edited on one side, it left the other side's part
+// where the door had stood.
+#[test]
+fn what_one_side_adds_to_a_door_goes_along_though_the_move_came_with_an_edit() {
+    let base = leaves();
+    let knob = "brush box 20,696,40..28,700,48 --texture test/wide128x32 --into name:leaves";
+    for (step, middle) in STEPS {
+        let moved = format!("move name:leaves {step}");
+        let dress = format!("retexture 'brush[{middle}]' test/plate32");
+        let wanted = one_after_the_other(&base, &[knob], &[&moved, &dress]);
+        trio(&base, &[&moved, &dress], &[knob]).holds(&wanted);
+    }
+}
+
+/// Both ends of it went one way, by unlike steps: it was moved and pushed.
+#[test]
+fn a_door_moved_and_resized_is_a_doubt_where_the_other_side_moved_it() {
+    let ours = ["move name:door 16,0,0"];
+    let theirs = [
+        "move name:door 16,0,0",
+        "push 'brush[272,0,0..336,16,96]:+x' 8",
+    ];
+    trio(&hall(), &ours, &theirs).refused();
+    trio(&hall(), &ours, &theirs).swapped().refused();
+}
+
+// Regression: a push of one face took a door's one centre elsewhere, which
+// read as a move.
+#[test]
+fn a_door_pushed_on_one_side_takes_the_others_keys() {
+    let base = hall();
+    for push in [
+        "push 'brush[256,0,0..320,16,96]:+x' 16",
+        "push 'brush[256,0,0..320,16,96]:-x' -8",
+    ] {
+        let (ours, theirs) = ([push], ["set name:door speed=200"]);
+        trio(&base, &ours, &theirs).holds(&one_after_the_other(&base, &ours, &theirs));
+    }
+    let base = strip(&row(1, &[]));
+    let ours = ["push members:row normal:+x 16"];
+    trio(&base, &ours, &[LAMP]).holds(&one_after_the_other(&base, &ours, &[LAMP]));
+}
+
+// Regression: a lamp moved by a slab's width, over a floor made longer, read
+// as the whole floor moving.
+#[test]
+fn a_floor_made_longer_whose_lamp_moved_has_not_moved() {
+    let lamp = "add light --origin 128,32,64 light=10 _falloff_range=256 --into @g";
+    let base = strip(&row(4, &[lamp]));
+    let ours = [
+        "x = brush box 256,0,0..320,64,16 --texture test/grid64 --into group:row",
+        "clone @x --by 64,0,0",
+        "move light@128,32,64 64,0,0",
+    ];
+    trio(&base, &ours, &[LAMP]).refused();
+    // An edit that says nothing of a move lets the work in.
+    for ours in [
+        "move light@128,32,64 64,0,0",
+        "remove 'brush[0,0,0..64,64,16]'",
+        "retexture 'brush[192,0,0..256,64,16]' test/wide128x32",
+        "push 'brush[192,0,0..256,64,16]:+x' 64",
+    ] {
+        trio(&base, &[ours], &[LAMP]).holds(&one_after_the_other(&base, &[ours], &[LAMP]));
+    }
+}

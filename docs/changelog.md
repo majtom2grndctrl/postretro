@@ -100,7 +100,8 @@ someone holding the previous version's bundle takes.
 - **Pave a region from a script.** The map guide has a short Python script that
   works out a layout from a region's size and writes it as one recipe. Resize the
   region and run it again: the slabs follow. It stops, and lists what it found,
-  where someone edited the slabs. See "A layout a script computes" in
+  where someone edited the slabs. A slab you `put` outside the group keeps its
+  place. See "A layout a script computes" in
   `docs/map-agent-guide.md`.
 
 ### Changed

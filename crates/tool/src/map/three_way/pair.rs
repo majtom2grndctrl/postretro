@@ -6,7 +6,7 @@
 
 mod links;
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::Hash;
 
 use links::inside_links;
@@ -178,6 +178,15 @@ impl Pairing<'_, '_> {
             |at| shape(b, theirs, at).map(|shape| (b.groups[at].name.clone(), shape)),
             false,
         );
+        // So does where one stands that had a thing in it edited.
+        let [x, y] = free(&self.pairs);
+        self.join_by(
+            &x,
+            &y,
+            |at| Some((a.groups[at].name.clone(), bounds_of(a, at))),
+            |at| Some((b.groups[at].name.clone(), bounds_of(b, at))),
+            false,
+        );
         self.by_ids(free(&self.pairs));
         let open = |pairs: &Pairs, doubts: &[Mixed]| {
             let [x, y] = free(pairs);
@@ -192,8 +201,9 @@ impl Pairing<'_, '_> {
     }
 
     /// Pair groups by id and name, where the ids are those the base gave. A
-    /// generator that adds a group counts anew from it, so where a side has
-    /// more or fewer of one name, a group after them has to have its own yet.
+    /// generator that adds a group counts anew from it. So those of one name
+    /// have to have the ids they had, or, where a side has more or fewer of
+    /// them, a group after them has to have its own yet.
     fn by_ids(&mut self, [x, y]: [Vec<usize>; 2]) {
         let (a, b) = (self.a, self.b);
         let paired = self.pairs.groups.forward.iter().enumerate();
@@ -216,7 +226,11 @@ impl Pairing<'_, '_> {
             let Some(highest) = highest.filter(|_| !y.is_empty()) else {
                 continue;
             };
-            if kept && (x.len() == y.len() || last > highest) {
+            let ids = |view: &View<'_>, held: &[usize]| -> BTreeSet<u64> {
+                held.iter().map(|&at| view.groups[at].id).collect()
+            };
+            let as_many = x.len() == y.len();
+            if kept && (as_many && ids(a, &x) == ids(b, &y) || !as_many && last > highest) {
                 self.join_by(
                     &x,
                     &y,

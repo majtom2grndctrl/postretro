@@ -253,6 +253,53 @@ fn the_script_stops_over_an_edit_inside_the_group() {
     }
 }
 
+// Regression: the guide's way to keep an edited slab laid a second one over
+// it, without a word, unless the author changed the script too.
+#[test]
+fn a_slab_kept_as_the_guide_says_keeps_its_place() {
+    let guide = std::fs::read_to_string(guide_path()).expect("the guide");
+    const KEEP: &str = "put <map> <descriptor> --into layer#default";
+    assert!(guide.contains(KEEP));
+    // At the low end of a row, and inside one.
+    for (slab, rest) in [(SLAB, 1), ("'brush[312,104,0..360,152,4]'", 2)] {
+        let yard = Yard::paved("valve");
+        let all = yard.done("find maps/yard.map members:paving");
+        yard.done(&format!("retexture {MAP} {slab} trim/cap"));
+        yard.stops(&["stopped: group paving was edited", "What to do: "]);
+        yard.done(&KEEP.replace("<map>", MAP).replace("<descriptor>", slab));
+        yard.done(&format!("remove {MAP} members:paving --all"));
+        std::fs::remove_file(yard.path(LAST)).expect("the recipe file goes");
+        let (done, told) = yard.script();
+        assert!(done && told.contains("paving: 11 laid"), "{told}");
+        assert!(told.contains(slab.trim_matches('\'')), "{told}");
+        let laid = yard.done("find maps/yard.map members:paving");
+        let all = all.lines().filter(|line| *line != slab);
+        assert!(laid.lines().eq(all), "{laid}");
+        let row = |line: &&str| line.contains(",104,0..");
+        assert_eq!(yard.read(LAST).lines().filter(row).count(), rest);
+
+        // It stays free from then on, resized or not.
+        let before = yard.read(MAP);
+        yard.paves();
+        assert_eq!(yard.read(MAP), before);
+        yard.done(&yard.widen);
+        yard.paves();
+        assert_eq!(yard.group().1.len(), 14);
+    }
+}
+
+#[test]
+fn the_script_lists_what_else_stands_in_the_region() {
+    let yard = Yard::bare("valve");
+    yard.done("brush box maps/yard.map 300,120,0..340,160,64 --texture concrete/wall_03");
+    let (done, told) = yard.script();
+    assert!(done && told.contains("paving: 12 laid"), "{told}");
+    assert!(
+        told.contains("slab in its place: brush[300,120,0..340,160,64]"),
+        "{told}"
+    );
+}
+
 #[test]
 fn the_script_stops_where_its_recipe_or_its_group_is_missing() {
     let yard = Yard::paved("valve");

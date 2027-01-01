@@ -19,7 +19,7 @@ impl Plan {
         prefer: Option<Who>,
     ) {
         loop {
-            self.join_nested(subjects);
+            let _ = self.join_nested(subjects);
             self.join_ties(subjects);
             self.join_units();
             if let Some(who) = prefer {
@@ -29,7 +29,8 @@ impl Plan {
                     }
                 }
             }
-            if !self.join_homes(subjects) {
+            // What was taken may hold what is left in a new ring.
+            if !(self.join_homes(subjects) | self.join_nested(subjects)) {
                 return;
             }
         }
@@ -56,8 +57,9 @@ impl Plan {
     }
 
     /// Groups that one side put into each other one way and the other side
-    /// the other way round would hold each other.
-    fn join_nested(&mut self, subjects: &Subjects<'_>) {
+    /// the other way round would hold each other. Whether anything was joined.
+    fn join_nested(&mut self, subjects: &Subjects<'_>) -> bool {
+        let mut joined = false;
         let count = subjects.all.len();
         // Which walk first came by: one that meets itself went round.
         let mut walked = vec![usize::MAX; count];
@@ -72,14 +74,15 @@ impl Plan {
             };
             let mut here = start;
             loop {
-                self.conflicts.fault(here, Fault::Nested);
-                self.conflicts.join(start, here);
+                joined |= self.conflicts.fault(here, Fault::Nested);
+                joined |= self.conflicts.join(start, here);
                 here = self.home(subjects, here).expect("it goes round");
                 if here == start {
                     break;
                 }
             }
         }
+        joined
     }
 
     /// An instance comes whole from one side: its name with what it holds.

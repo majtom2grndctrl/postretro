@@ -7,6 +7,8 @@
 //!
 //! See: context/lib/build_pipeline.md §Merge
 
+mod partly;
+
 use std::collections::HashMap;
 
 use glam::DVec3;
@@ -59,6 +61,8 @@ pub(super) enum Part<'d> {
         points: Vec<[DVec3; 3]>,
         /// The mean of its corners, which a motion carries.
         centre: DVec3,
+        low: DVec3,
+        high: DVec3,
     },
     Point {
         origin: DVec3,
@@ -72,6 +76,13 @@ impl Part<'_> {
         match self {
             Self::Brush { centre, .. } => *centre,
             Self::Point { origin, .. } => *origin,
+        }
+    }
+
+    fn bounds(&self) -> (DVec3, DVec3) {
+        match self {
+            Self::Brush { low, high, .. } => (*low, *high),
+            Self::Point { origin, .. } => (*origin, *origin),
         }
     }
 
@@ -219,16 +230,21 @@ impl<'d> Parts<'d> {
             .all(|part| other.holds(part, motion))
     }
 
-    fn meets(&self, other: &Self) -> bool {
+    /// Whether, along each axis, the space one fills lies within the other's.
+    /// A push of one end or of both leaves it so, and a move does not.
+    fn nests(&self, other: &Self) -> bool {
         let span = |parts: &Self| {
-            let centres = parts.parts.iter().map(Part::centre);
-            centres.fold(
+            let bounds = parts.parts.iter().map(Part::bounds);
+            bounds.fold(
                 (DVec3::INFINITY, DVec3::NEG_INFINITY),
-                |(low, high), centre| (low.min(centre), high.max(centre)),
+                |(low, high), (part_low, part_high)| (low.min(part_low), high.max(part_high)),
             )
         };
         let ((low, high), (their_low, their_high)) = (span(self), span(other));
-        low.cmple(their_high).all() && their_low.cmple(high).all()
+        let (up, down) = (their_low - low, high - their_high);
+        let within = up.cmpge(DVec3::splat(-STANDS)) & down.cmpge(DVec3::splat(-STANDS));
+        let around = up.cmple(DVec3::splat(STANDS)) & down.cmple(DVec3::splat(STANDS));
+        (within | around).all()
     }
 }
 
@@ -248,6 +264,8 @@ fn brush_part<'d>(view: &View<'d>, brush: usize) -> Option<Part<'d>> {
         textures: sorted_textures(&brush.faces),
         points: brush.faces.iter().map(|face| face.points).collect(),
         centre: sum / count,
+        low: held.bounds.min,
+        high: held.bounds.max,
     })
 }
 
@@ -310,30 +328,39 @@ pub(super) fn of(
     if stands && stated.is_some() {
         return Moved::Not;
     }
-    match carrying(base, side) {
+    let untold = match carrying(base, side) {
         // One moved by its own spacing has parts where others stood, as one
-        // that lost a part at one end and gained one at the other has.
-        Carrying::One { motion, unique } if stands => match unique {
-            true => Moved::By(motion),
-            false => Moved::Unsure,
-        },
-        Carrying::One { motion, .. } if whole || (stated.is_none() && base.parts.len() > 1) => {
-            Moved::By(motion)
+        // that lost a part at one end and gained one at the other has. And so
+        // has a floor made longer whose one lamp moved by a tile.
+        Carrying::One { motion, unique } if stands => {
+            return match unique && partly::leaves_none(base, side, &motion) {
+                true => Moved::By(motion),
+                false => Moved::Unsure,
+            };
         }
-        Carrying::One { .. } | Carrying::Many => Moved::Unsure,
-        _ if stands => Moved::Not,
-        Carrying::Untold => Moved::Unsure,
+        Carrying::One { motion, .. } if whole || (stated.is_none() && base.parts.len() > 1) => {
+            return Moved::By(motion);
+        }
+        Carrying::One { .. } | Carrying::Many => return Moved::Unsure,
+        Carrying::Untold => true,
+        Carrying::None => false,
+    };
+    // A side that moved it may have edited parts of it too.
+    match partly::moved(base, side, stands, whole) {
+        Some(Moved::By(_)) if stated.is_some() => Moved::Unsure,
+        Some(moved) => moved,
+        None if stands => Moved::Not,
+        None if untold => Moved::Unsure,
         // Every part is another now. Where they stand tells.
-        Carrying::None if !around.is_still() => {
+        None if !around.is_still() => {
             match [around, &STILL].map(|motion| base.lands_on(side, motion)) {
                 [true, false] => Moved::By(*around),
                 [false, true] => Moved::Not,
                 _ => Moved::Unsure,
             }
         }
-        // Nothing it held is left, and what it holds stands elsewhere.
-        Carrying::None if !base.meets(side) => Moved::Unsure,
-        Carrying::None => Moved::Not,
+        None if base.nests(side) => Moved::Not,
+        None => Moved::Unsure,
     }
 }
 

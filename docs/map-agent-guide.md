@@ -765,7 +765,7 @@ A name binds once. One bound to a line that adds nothing refuses, and so does on
 
 ## A layout a script computes
 
-Paving, tiles, a fence: where each piece goes follows from the size of the space. A recipe has no loops, so let a script write it. This section paves a region, and paves it again when the region is resized. The script needs Python 3 and nothing else. Run every command here from the folder that holds `maps/` and `textures/`, and give textures of your own.
+Paving, tiles, a fence: where each piece goes follows from the size of the space. A recipe has no loops, so let a script write it. This section paves a region, and paves it again when the region is resized. The script needs Python 3 and nothing else. Run every command here from the folder that holds `maps/` and `textures/`, or from any other with the path to the map in full, and give textures of your own.
 
 Make the space, here a room with a flat region on its floor, and an empty group for the slabs. The group is yours to place: add `--into` to put it in a layer or another group.
 
@@ -778,7 +778,7 @@ postretro map group maps/yard.map --name paving                                 
 postretro map find maps/yard.map in:yard 'not:members:paving'                                      # exit 0
 ```
 
-The last command lists what stands in the way of the slabs: here, nothing. The script does not lay round it.
+The last command lists what stands in the way of the slabs: here, nothing. The script lists it too, and does not lay round it.
 
 **The recipe.** For this region the script writes this one. The first run leaves out the first line, which refuses while the group is empty.
 
@@ -796,7 +796,10 @@ face set members:paving scale=1 offset=0 --all
 - **One named group holds the layout, and nothing else.** Each run empties it and fills it again. Use `remove members:paving`, not `remove group:paving`: the group then keeps its id, its layer and its place in the file, and a run with nothing resized changes no byte.
 - **The last line sets the slabs' texture scale and offset.** Without it a new slab takes the scale most of the map's faces give its texture, and a copy carries the texture of the slab it came from. A rescale of that texture elsewhere, or a region widened at its low side, would then shift the texture on every slab.
 - **Slabs are counted from the map's origin,** not from the region's corner, so the old ones stay put when the region is resized.
+- **Every other row starts half a step along.** For a plain grid, leave `shift` out of `layout`.
+- **Only whole slabs are laid,** so a strip narrower than one can stay bare at each edge of the region.
 - **`clone --count` keeps it short.** A thousand slabs run much faster as rows than as a `brush box` each.
+- **A second texture needs its choice by place.** Take it from `x // STEP` and `y // STEP`, not from a count along the row, or a resize swaps the textures of the slabs that stand.
 
 **The script.** Save it as `scratch/pave.py`, in a folder `scratch` beside `maps`. `REGION`, `GROUP`, `TEXTURE` and the sizes are yours to change, and `layout` is the part to rewrite for another pattern. Give the group a name without spaces.
 
@@ -817,18 +820,35 @@ def places(low, high, shift=0):
     return range(first, math.floor(high) - SLAB + 1, STEP)
 
 
-def layout(low, high):
-    """The recipe lines that fill the group, for a region from low to high."""
-    lines = []
-    for number, y in enumerate(places(low[1], high[1]), 1):
+def layout(low, high, kept):
+    """The recipe lines that fill the group, for a region from low to high.
+    The place of a slab in `kept` stays free, and parts its row in two."""
+    rows = []
+    for y in places(low[1], high[1]):
+        end = None
         # Every other row starts half a step along.
-        row = places(low[0], high[0], shift=STEP // 2 * (y // STEP % 2))
-        if row:
-            box = f"{row[0]},{y},{low[2]}..{row[0] + SLAB},{y + SLAB},{high[2]}"
-            lines += [f"row{number} = brush box {box} --texture {TEXTURE} --into group:{GROUP}"]
-        if len(row) > 1:
-            lines += [f"clone @row{number} --by {STEP},0,0 --count {len(row) - 1}"]
+        for x in places(low[0], high[0], shift=STEP // 2 * (y // STEP % 2)):
+            box = f"{x},{y},{low[2]}..{x + SLAB},{y + SLAB},{high[2]}"
+            if f"brush[{box}]" in kept:
+                continue
+            if x == end:
+                rows[-1][1] += 1
+            else:
+                rows.append([box, 0])
+            end = x + STEP
+    lines = []
+    for number, (box, more) in enumerate(rows, 1):
+        lines += [f"row{number} = brush box {box} --texture {TEXTURE} --into group:{GROUP}"]
+        if more:
+            lines += [f"clone @row{number} --by {STEP},0,0 --count {more}"]
     return lines
+
+
+def stop(why):
+    sys.exit(
+        f"stopped: {why}; the map is unchanged\n"
+        "What to do: see 'A layout a script computes' in `postretro map --agent-guide`"
+    )
 
 
 def ask(verb, *words):
@@ -852,7 +872,7 @@ def stop_over_edits(map_file, last):
         found = ask("diff", copy, map_file)
         if found["changed"] or found["removed"] or found["added"]:
             subprocess.run([TOOL, "map", "diff", copy, map_file])
-            sys.exit(f"stopped: group {GROUP} was edited, as listed; the map is unchanged")
+            stop(f"group {GROUP} was edited, as listed")
     finally:
         copy.unlink()
 
@@ -860,16 +880,18 @@ def stop_over_edits(map_file, last):
 map_file = Path(sys.argv[1])
 last = map_file.with_suffix(f".{GROUP}.recipe")
 region = ask("measure", map_file, f"region:{REGION}")["a"]["bounds"]
-lines = layout(region["min"], region["max"])
-if not lines:
-    sys.exit(f"stopped: region {REGION} has no room for a whole slab; the map is unchanged")
 filled = ask("find", map_file, f"members:{GROUP}")["objects"]
 if filled and not last.exists():
-    sys.exit(f"stopped: group {GROUP} is not empty, and {last} is missing; the map is unchanged")
+    stop(f"group {GROUP} is not empty, and {last} is missing")
 if last.exists() and not filled:
-    sys.exit(f"stopped: {last} is there, and group {GROUP} is gone or empty; the map is unchanged")
+    stop(f"{last} is there, and group {GROUP} is gone or empty")
 if filled:
     stop_over_edits(map_file, last)
+others = ask("find", map_file, f"in:{REGION}", f"not:members:{GROUP}")["objects"]
+others = {found["descriptor"] for found in others}
+lines = layout(region["min"], region["max"], kept=others)
+if not lines:
+    stop(f"region {REGION} has no room for a whole slab")
 
 empty = f"remove members:{GROUP} --all\n"
 fill = "\n".join(lines) + f"\nface set members:{GROUP} scale=1 offset=0 --all\n"
@@ -880,6 +902,9 @@ for warning in ask("apply", map_file, new)["warnings"]:
 # Only a recipe that was applied becomes the last one.
 new.write_text(empty + fill, encoding="utf-8")
 new.replace(last)
+print(f"{GROUP}: {len(ask('find', map_file, f'members:{GROUP}')['objects'])} laid")
+for other in sorted(others):
+    print(f"also in region {REGION}, not laid round unless it is a slab in its place: {other}")
 ```
 
 It calls `postretro`. Where that is not on your PATH, set the environment variable `POSTRETRO` to the full path of `bin/postretro` in the bundle. On Windows the interpreter may be named `python`.
@@ -890,13 +915,13 @@ postretro map push maps/yard.map 'brush[256,64,0..512,256,4]:-x' 64             
 python3 scratch/pave.py maps/yard.map
 ```
 
-The first run lays 12 slabs. The `push` widens the region by 64, and the second run adds a slab at the low end of each row and leaves the others where they were. A run that is done prints only what the tool warns of.
+The first run lays 12 slabs. The `push` widens the region by 64, and the second run adds a slab at the low end of each row and leaves the others where they were. A run that is done prints what the tool warns of, the number of slabs, and what else stands in the region.
 
 **Over an author's edit it stops.** A new run would drop what someone changed inside the group. So the script keeps the recipe it last applied, as `maps/yard.paving.recipe`; commit it with the map. Before it writes, it runs that recipe on a copy of the map, and the copy comes out the same unless the group was edited. An edit to other objects does not stop it. Two changes outside the group do, since the recipe then lays other slabs than the map holds. After a `rename-texture` of the slabs' texture, put the new name in the script and in the recipe file. After a change to `rotation` under `[trenchbroom.face_defaults]` in `postretro.toml`, lay the slabs anew, as in the table's first row. When the script stops, the map is unchanged:
 
 | It says | What to do |
 |---|---|
-| `group paving was edited` | It lists the edit, from the script's layout to the map. To drop the edit, empty the group with `remove <map> members:paving --all`, delete the recipe file and run the script again. To keep it, have `layout` leave that place free, move what you keep out of the group with `put`, then do the same. |
+| `group paving was edited` | It lists the edit, from the script's layout to the map. To drop the edit, empty the group with `remove <map> members:paving --all`, delete the recipe file and run the script again. To keep it, first move what you keep out of the group: `put <map> <descriptor> --into layer#default`. Then do those same three things: a slab in its own place stays yours, and the script leaves that place free from then on. Anything else you keep, a slab you moved among them, the script lists and lays over: have `layout` leave those places free. |
 | `group paving is not empty, and … is missing` | Get the recipe file back from git, or, if nothing in the group is an edit to keep, empty the group. |
 | `… is there, and group paving is gone or empty` | Someone renamed, ungrouped or deleted the group. Find its slabs first: a new run would lay a second set over them. With the slabs gone, make the group again if it is missing, delete the recipe file and run the script. |
 | either of the first two, though what the group holds is the script's own layout | The last run was killed after it wrote the map and before it kept its recipe, which is still in `maps/yard.paving.new`. Rename that file to `maps/yard.paving.recipe`. If it does not start with `remove members:paving --all`, put that line first. |
@@ -905,7 +930,7 @@ The first run lays 12 slabs. The `push` widens the region by 64, and the second 
 
 An edit may be the author's work, so ask before you drop one.
 
-**The space.** `measure` gives a region's outer box, so an L-shaped one is paved as the whole rectangle: use a region for each arm, each with a group of its own. To resize a region, `push` the brush that `show <map> region:yard` names under `brushes`. A locked region refuses the slabs. Where its floor or top is not at a whole unit, add `--grid none` to the `brush box` and `clone` lines.
+**The space.** `measure` gives a region's outer box, so an L-shaped one is paved as the whole rectangle: use a region for each arm, each with a group of its own. To resize a region, `push` the brush that `show <map> region:yard` names under `brushes`. A region does not follow the walls round it: to make a room longer, `push` its floor, its ceiling and two walls, `move` the end wall, and `push` the region by as much. A locked region refuses the slabs. Where its floor or top is not at a whole unit, add `--grid none` to the `brush box` and `clone` lines.
 
 ## Skies
 

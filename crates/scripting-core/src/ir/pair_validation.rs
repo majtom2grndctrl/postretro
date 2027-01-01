@@ -21,7 +21,7 @@ use crate::ir_pair_scope::{
     ASSIST_PAIR_ROLES, PairRead, PairRoles, PairSchema, classify_pair_read,
 };
 use crate::ir_scopes::StoreScope;
-use crate::slot_table::{SlotTable, StoreDeclarationSet};
+use crate::slot_table::{SlotSchema, SlotTable, StoreDeclarationSet};
 
 /// The incoming schema: the attempt's declarations over the live table. The
 /// live table only gains namespaces, so the union is what the host binds
@@ -32,8 +32,10 @@ pub(crate) struct IncomingSchema<'a> {
     pub(crate) life_state_names: &'a BTreeSet<&'a str>,
 }
 
-impl PairSchema for IncomingSchema<'_> {
-    fn store_record(&self, name: &str) -> Option<(Option<IrType>, bool)> {
+impl IncomingSchema<'_> {
+    /// The schema `name` has once this attempt commits: the declared one, or
+    /// the live slot's where nothing declares it again.
+    pub(crate) fn slot_schema(&self, name: &str) -> Option<&SlotSchema> {
         let declared = self.declarations.iter().find_map(|declaration| {
             let slot = name
                 .strip_prefix(declaration.namespace.as_str())?
@@ -44,10 +46,16 @@ impl PairSchema for IncomingSchema<'_> {
                 .find(|(record_name, _)| record_name == slot)
                 .map(|(_, record)| record)
         });
-        let schema = match declared {
-            Some(record) => &record.schema,
-            None => &self.live.get(name)?.schema,
-        };
+        match declared {
+            Some(record) => Some(&record.schema),
+            None => Some(&self.live.get(name)?.schema),
+        }
+    }
+}
+
+impl PairSchema for IncomingSchema<'_> {
+    fn store_record(&self, name: &str) -> Option<(Option<IrType>, bool)> {
+        let schema = self.slot_schema(name)?;
         Some((StoreScope::project(&schema.slot_type), schema.per_owner))
     }
 

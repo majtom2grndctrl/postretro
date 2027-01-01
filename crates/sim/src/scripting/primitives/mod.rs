@@ -279,6 +279,11 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .variant("press", "Require an explicit use press while overlapping before touch policy can take the item.")
         .finish();
     registry
+        .register_enum("Credits")
+        .variant("taker", "The player who took it, or who paid.")
+        .variant("everyone", "Every player in the game, each by their own amount. A shared slot is raised once, by the taker's. Health never reaches a player at zero health; everything else does.")
+        .finish();
+    registry
         .register_enum("ResolutionMode")
         .variant(
             "hitscan",
@@ -573,7 +578,10 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("mode?", "TouchMode", "Touch activation mode. Optional; defaults to `auto`.")
         .field("radius?", "f32", "Touch sphere radius in metres. Optional; defaults to 1. Must be finite and > 0.")
         .field("label?", "String", "Display label surfaced to `player.action.label` and `player.trade.label`. Optional; defaults to `canonicalName`.")
-        .field("gives?", "Vec<GiveEntry>", "Closed list of engine grants applied in list order when any part would change the recipient. Optional; refused beside `weapon`.")
+        .field("gives?", "Vec<GiveEntry>", "What the item gives: `.amount(n)` of `player.health`, a resource, a defense layer or a number slot, or a weapon by itself. When any entry would change a credited player, every entry applies in list order, each up to its limit, and the item is used up; otherwise the item stays. Optional; an item with neither `gives` nor `weapon` is always taken. Refused beside `weapon`, which gives itself.")
+        .field("takeWhen?", "BoolValue", "Whether the player who would take it may, in place of the rule in `gives`: a Bool expression over that player. It never puts a weapon into full slots, and without `ifOwned` it can allow a second copy of an owned weapon. Optional.")
+        .field("ifOwned?", "Vec<AmountEntry>", "Beside `weapon` only: what a player who already owns one gets instead, by the rule in `gives`. It cannot list a weapon. Optional; without it an owned weapon stays where it is.")
+        .field("credits?", "Credits", "Who gets what `gives` lists. Optional; defaults to `taker`. `everyone` is refused beside `weapon`.")
         .field("sound?", "String", "Sound cue played at the item's world position on pickup. Optional.")
         .finish();
     registry

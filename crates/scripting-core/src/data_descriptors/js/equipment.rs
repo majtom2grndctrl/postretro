@@ -117,7 +117,7 @@ fn raw_json<'js>(
         keys.sort();
         for key in keys {
             if is_layer
-                && ["current", "capacity"].contains(&key.as_str())
+                && ["current", "capacity", "amount"].contains(&key.as_str())
                 && !enumerable.contains(&key)
             {
                 continue;

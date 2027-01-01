@@ -962,7 +962,9 @@
   /** Writable form of `PlayerComputedRef`. */
   export type PlayerRef<T> = Ref<T> & { byPlayer(owner: PlayerOwner): OwnerAddressedRef<T> };
   type StoreComputedRef<T> = ComputedRef<T> & { byPlayer(owner: PlayerOwner): OwnerAddressedComputedRef<T> };
-  type StoreRef<T> = Ref<T> & { byPlayer(owner: PlayerOwner): OwnerAddressedRef<T> };
+  /** Something the engine counts for a player. `amount(n)` makes an entry for `gives` and `ifOwned`: `n` is a literal or a Number expression over the player it is read for. */
+  export type Countable = { amount(amount: NumberValue): AmountEntry };
+  type StoreRef<T> = Ref<T> & { byPlayer(owner: PlayerOwner): OwnerAddressedRef<T> } & ([T] extends [number] ? Countable : {});
 
   /** One slot inside a `defineStore` schema. Every slot needs `default`. `type: "number"` accepts a finite numeric default plus optional inclusive `range: [min, max]`; `"boolean"` and `"string"` require matching defaults; `"enum"` requires non-empty `values` and a default in that list; `"array"` is a finite-number array. `persist: true` saves a global slot in the world file and a per-owner slot in the character; `persist: "run"` saves a global slot in the current run and is refused on a per-owner slot. On connected clients, `perOwner: true, persist: true` saves the local owner's value every ~60 seconds and on clean exit; it travels via that player's join seed. `readonly` blocks script writes. `perOwner: true` gives each player seat an independent host-side value and permits only omitted `network` or `network: "ownerPrivate"`; `network: "shared"` is for global slots. A mod-owned persisted writable or replicated slot requires a minted `<mod-root>/identity.json` entry; run `postretro mint-identity <mod>` and keep its durable key across renames. */
   export type StoreSlotSchema = (
@@ -1014,7 +1016,7 @@
   /** Reserved options for `defineDefenseLayer`; empty today, and any key rejects load. */
   export type DefenseLayerOptions = { readonly [key: string]: never };
   /** A registered defense layer kind. It crosses the manifest as `{ kind, name }`. `current` and `capacity` read the local player's layer (`player.defense.<name>` and `player.defense.<name>.capacity`); a pawn without the layer reads absent. */
-  export type DefenseLayer = {
+  export type DefenseLayer = Countable & {
     readonly kind: "defenseLayer";
     readonly name: string;
     readonly current: PlayerComputedRef<number>;
@@ -1042,17 +1044,20 @@
     readonly max?: NumberValue;
     readonly refill?: ResourceRefillOptions;
   };
-  /** Closed engine grant entry produced by `.amount(n)`. */
-  export type GiveEntry =
+  /** An engine grant, as `.amount(n)` builds it on `player.health`, a resource, a defense layer or a number store slot. A slot must be writable, have a `range`, and be `perOwner: true` or `network: "shared"`. */
+  export type AmountEntry =
     | { readonly kind: "health"; readonly amount: NumberValue }
-    | { readonly kind: "resource"; readonly resource: Resource; readonly amount: NumberValue };
+    | { readonly kind: "resource"; readonly resource: Resource; readonly amount: NumberValue }
+    | { readonly kind: "layer"; readonly layer: DefenseLayer; readonly amount: NumberValue }
+    | { readonly kind: "slot"; readonly slot: string; readonly amount: NumberValue };
+  /** One entry of a `gives` list: an `.amount(n)` grant, or a weapon's `defineEntity` value by itself, which gives a fresh one into a free slot, or the weapon's `ifOwned` list to a player who has one. */
+  export type GiveEntry = AmountEntry | WeaponEntityDescriptor;
   /** A registered carried resource. `current` and `max` read the local player's count and limit. */
-  export type Resource = {
+  export type Resource = Countable & {
     readonly kind: "resource";
     readonly name: string;
     readonly current: PlayerComputedRef<number>;
     readonly max: PlayerComputedRef<number>;
-    readonly amount: (amount: NumberValue) => GiveEntry;
   };
   /** Declare a carried resource. Omit `name` only in a TypeScript direct top-level binding declaration; scripts-build names it by its binding. Register it with `defineMod({ resources: [resource] })`. */
   export function defineResource(options?: ResourceOptions): Resource;

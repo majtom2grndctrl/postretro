@@ -1,5 +1,5 @@
 // `touchable.gives` amount expressions: per-taker evaluation, floor rounding,
-// and sub-1 or non-finite values changing nothing (AC 23).
+// and sub-1 or non-finite values changing nothing.
 // See: context/lib/items.md §1, §2
 
 use std::sync::Arc;
@@ -71,14 +71,13 @@ fn item_desc(name: &str, amount: NumberOrIr) -> EntityTypeDescriptor {
         touchable: Some(TouchableDescriptor {
             mode: TouchMode::Auto,
             radius: 1.0,
-            label: None,
             gives: vec![GiveDescriptor::Resource {
                 resource: AuthoredHandle::from_handle(&HandleRef::Resource {
                     name: "shells".to_string(),
                 }),
                 amount,
             }],
-            sound: None,
+            ..TouchableDescriptor::default()
         }),
         mesh: Some(MeshDescriptor {
             model: "box.glb".to_string(),
@@ -224,6 +223,7 @@ fn per_taker_evaluation_floor_rounding_and_sub_one_or_non_finite_no_change() {
         ],
         &Default::default(),
         &Default::default(),
+        Some(&ctx),
     );
 
     let reg = ctx.registry.borrow();

@@ -18,13 +18,6 @@ pub enum GrantOutcome {
     SkippedRevive,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum HealthGrantPlan {
-    Change(f32),
-    StatelessReviveRefused(f32),
-    Outcome(GrantOutcome),
-}
-
 fn evaluate_health_max_on_demand(registry: &mut EntityRegistry, recipient: EntityId) {
     let Ok(health) = registry.get_component::<HealthComponent>(recipient) else {
         return;
@@ -46,97 +39,8 @@ fn evaluate_health_max_on_demand(registry: &mut EntityRegistry, recipient: Entit
     let _ = registry.set_component(recipient, component);
 }
 
-fn evaluate_health_grant(
-    registry: &EntityRegistry,
-    recipient: EntityId,
-    amount: f32,
-    allow_zero_hp_revive: bool,
-    warn_on_skip: bool,
-) -> HealthGrantPlan {
-    if !amount.is_finite() || amount < 0.0 {
-        if warn_on_skip {
-            log::warn!("[Grant] grantHealth: amount {amount} is negative or non-finite; no-op");
-        }
-        return HealthGrantPlan::Outcome(GrantOutcome::SkippedInvalidAmount);
-    }
-
-    let Ok(health) = registry.get_component::<HealthComponent>(recipient) else {
-        if warn_on_skip {
-            log::warn!("[Grant] grantHealth: entity {recipient} has no HealthComponent; skipping");
-        }
-        return HealthGrantPlan::Outcome(GrantOutcome::SkippedNoComponent);
-    };
-
-    if !allow_zero_hp_revive && health.current <= 0.0 {
-        return HealthGrantPlan::Outcome(GrantOutcome::SkippedRevive);
-    }
-
-    let mut effective_max = health.max;
-    let descriptor_name = registry
-        .get_component::<crate::provenance::DescriptorProvenance>(recipient)
-        .ok()
-        .map(|p| p.canonical_name.as_str());
-    if let (Some(source), Some(descriptor)) =
-        (registry.defense_parameters().cloned(), descriptor_name)
-    {
-        source.evaluate_health_max(registry, recipient, descriptor, &mut effective_max, None);
-        if effective_max.is_finite() {
-            effective_max = effective_max.max(1.0);
-        } else {
-            effective_max = health.max;
-        }
-    }
-
-    let next = (health.current + amount).min(effective_max);
-    if amount == 0.0 || next <= health.current {
-        return HealthGrantPlan::Outcome(GrantOutcome::Unchanged);
-    }
-
-    if registry.would_refuse_stateless_revive(recipient, next) {
-        return HealthGrantPlan::StatelessReviveRefused(next);
-    }
-
-    HealthGrantPlan::Change(next)
-}
-
-/// Whether an item or transaction health give of `amount` would raise
-/// `recipient`'s health. Shares [`evaluate_health_grant`] with
-/// [`apply_item_health_grant`] and [`grant_health`] so prompt, refusal, and
-/// application cannot disagree.
-pub fn would_grant_health_from_item(
-    registry: &EntityRegistry,
-    recipient: EntityId,
-    amount: f32,
-) -> bool {
-    matches!(
-        evaluate_health_grant(registry, recipient, amount, false, false),
-        HealthGrantPlan::Change(_)
-    )
-}
-
-/// Apply an item or transaction health give of `amount`, refusing zero-HP
-/// recipients (`items.md` §2: no item or sale gives health to a player at zero
-/// health).
-pub fn apply_item_health_grant(
-    registry: &mut EntityRegistry,
-    recipient: EntityId,
-    amount: f32,
-) -> GrantOutcome {
-    evaluate_health_max_on_demand(registry, recipient);
-    match evaluate_health_grant(registry, recipient, amount, false, true) {
-        HealthGrantPlan::Change(next) => {
-            set_health_absolute(registry, recipient, next);
-            GrantOutcome::Applied
-        }
-        HealthGrantPlan::StatelessReviveRefused(next) => {
-            let _ = registry.refuses_stateless_revive(recipient, next);
-            GrantOutcome::SkippedRevive
-        }
-        HealthGrantPlan::Outcome(outcome) => outcome,
-    }
-}
-
-/// Add health to a recipient that already carries [`HealthComponent`].
+/// Add health to a recipient that already carries [`HealthComponent`], up to
+/// its maximum evaluated now.
 ///
 /// The absolute-health chokepoint owns clamping and the positive-health
 /// re-arm/attribution reset semantics, so this function deliberately performs
@@ -146,18 +50,24 @@ pub fn grant_health(
     recipient: EntityId,
     amount: f32,
 ) -> GrantOutcome {
-    evaluate_health_max_on_demand(registry, recipient);
-    match evaluate_health_grant(registry, recipient, amount, true, true) {
-        HealthGrantPlan::Change(next) => {
-            set_health_absolute(registry, recipient, next);
-            GrantOutcome::Applied
-        }
-        HealthGrantPlan::StatelessReviveRefused(next) => {
-            let _ = registry.refuses_stateless_revive(recipient, next);
-            GrantOutcome::SkippedRevive
-        }
-        HealthGrantPlan::Outcome(outcome) => outcome,
+    if !amount.is_finite() || amount < 0.0 {
+        log::warn!("[Grant] grantHealth: amount {amount} is negative or non-finite; no-op");
+        return GrantOutcome::SkippedInvalidAmount;
     }
+    evaluate_health_max_on_demand(registry, recipient);
+    let Ok(health) = registry.get_component::<HealthComponent>(recipient) else {
+        log::warn!("[Grant] grantHealth: entity {recipient} has no HealthComponent; skipping");
+        return GrantOutcome::SkippedNoComponent;
+    };
+    let next = (health.current + amount).min(health.max);
+    if amount == 0.0 || next <= health.current {
+        return GrantOutcome::Unchanged;
+    }
+    if registry.refuses_stateless_revive(recipient, next) {
+        return GrantOutcome::SkippedRevive;
+    }
+    set_health_absolute(registry, recipient, next);
+    GrantOutcome::Applied
 }
 
 /// Refill a recipient's defense layer of kind `layer`: `None` fills to
@@ -205,39 +115,6 @@ pub fn grant_layer(
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ResourceGrantPlan {
-    Change(u32),
-    Outcome(GrantOutcome),
-}
-
-/// Resolve `recipient`'s live `max` for `resource_name`, evaluating its bound
-/// `max` expression when installed.
-pub fn resolved_carrier_resource_max(
-    registry: &EntityRegistry,
-    recipient: EntityId,
-    resource_name: &str,
-) -> u32 {
-    if let Ok(reserve) = registry.get_component::<AmmoReserve>(recipient) {
-        if let Some(source) = registry.resource_parameters().cloned()
-            && let Some(index) = reserve
-                .entries()
-                .iter()
-                .position(|entry| entry.name() == resource_name)
-        {
-            let mut copy = reserve.clone();
-            source.evaluate_max(registry, recipient, &mut copy, index);
-            return copy.entries()[index].max;
-        }
-        if let Some(entry) = reserve.entry(resource_name)
-            && entry.max != u32::MAX
-        {
-            return entry.max;
-        }
-    }
-    registry.resources().resolved_literal_max(resource_name)
-}
-
 fn evaluate_resource_max_on_demand(
     registry: &mut EntityRegistry,
     recipient: EntityId,
@@ -265,76 +142,33 @@ fn evaluate_resource_max_on_demand(
         .filter(|max| *max != u32::MAX)
 }
 
-fn evaluate_resource_grant(
-    registry: &EntityRegistry,
-    recipient: EntityId,
-    resource_name: &str,
-    amount: f32,
-    max: u32,
-    warn_on_skip: bool,
-) -> ResourceGrantPlan {
-    if !amount.is_finite() || amount < 0.0 {
-        if warn_on_skip {
-            log::warn!("[Grant] grantResource: amount {amount} is negative or non-finite; no-op");
-        }
-        return ResourceGrantPlan::Outcome(GrantOutcome::SkippedInvalidAmount);
-    }
-
-    let Ok(reserve) = registry.get_component::<AmmoReserve>(recipient) else {
-        if warn_on_skip {
-            log::warn!("[Grant] grantResource: entity {recipient} has no AmmoReserve; skipping");
-        }
-        return ResourceGrantPlan::Outcome(GrantOutcome::SkippedNoComponent);
-    };
-
-    let requested = amount.floor() as u32;
-    let current = reserve.available(resource_name);
-    if requested == 0 || current >= max {
-        return ResourceGrantPlan::Outcome(GrantOutcome::Unchanged);
-    }
-    let added = requested.min(max - current);
-    ResourceGrantPlan::Change(added)
-}
-
-/// Whether granting `amount` of `resource_name` capped at `max` would raise
-/// `recipient`'s carried count. Shares [`evaluate_resource_grant`] with
-/// [`grant_resource_capped`] and [`grant_resource`] so prompt, refusal, and
-/// application cannot disagree.
-pub fn would_grant_resource(
-    registry: &EntityRegistry,
-    recipient: EntityId,
-    resource_name: &str,
-    amount: f32,
-    max: u32,
-) -> bool {
-    matches!(
-        evaluate_resource_grant(registry, recipient, resource_name, amount, max, false),
-        ResourceGrantPlan::Change(_)
-    )
-}
-
 /// Add up to `amount` (floored, clamped to `max`) of `resource_name` to a
 /// recipient carrying [`AmmoReserve`]. Never lowers a balance already above
 /// `max` (`items.md` §1).
-pub fn grant_resource_capped(
+fn grant_resource_capped(
     registry: &mut EntityRegistry,
     recipient: EntityId,
     resource_name: &str,
     amount: f32,
     max: u32,
 ) -> GrantOutcome {
-    match evaluate_resource_grant(registry, recipient, resource_name, amount, max, true) {
-        ResourceGrantPlan::Change(added) => {
-            let mut updated = registry
-                .get_component::<AmmoReserve>(recipient)
-                .expect("evaluate_resource_grant verified AmmoReserve presence")
-                .clone();
-            updated.credit_capped(resource_name, added, max);
-            let _ = registry.set_component(recipient, updated);
-            GrantOutcome::Applied
-        }
-        ResourceGrantPlan::Outcome(outcome) => outcome,
+    if !amount.is_finite() || amount < 0.0 {
+        log::warn!("[Grant] grantResource: amount {amount} is negative or non-finite; no-op");
+        return GrantOutcome::SkippedInvalidAmount;
     }
+    let Ok(reserve) = registry.get_component::<AmmoReserve>(recipient) else {
+        log::warn!("[Grant] grantResource: entity {recipient} has no AmmoReserve; skipping");
+        return GrantOutcome::SkippedNoComponent;
+    };
+    let requested = amount.floor() as u32;
+    let current = reserve.available(resource_name);
+    if requested == 0 || current >= max {
+        return GrantOutcome::Unchanged;
+    }
+    let mut updated = reserve.clone();
+    updated.credit_capped(resource_name, requested.min(max - current), max);
+    let _ = registry.set_component(recipient, updated);
+    GrantOutcome::Applied
 }
 
 /// Add `amount` of `resource_name` to `recipient`, evaluating `resource_name`'s
@@ -357,7 +191,7 @@ pub fn grant_resource(
 
 /// Remove up to `amount` (floored) of `resource_name` from `recipient`,
 /// clamping at zero without restarting the resource's refill delay
-/// (`items.md` §1, P10, AC 15).
+/// (`items.md` §1).
 pub fn take_resource(
     registry: &mut EntityRegistry,
     recipient: EntityId,
@@ -384,6 +218,30 @@ pub fn take_resource(
     } else {
         GrantOutcome::Unchanged
     }
+}
+
+/// Spend `count` of `resource_name` from `payer`, all of it or none: a
+/// purchase restarts the resource's refill delay as a shot does. Returns
+/// whether it was paid. A `count` of zero is paid and changes nothing.
+pub fn spend_resource(
+    registry: &mut EntityRegistry,
+    payer: EntityId,
+    resource_name: &str,
+    count: u32,
+) -> bool {
+    if count == 0 {
+        return true;
+    }
+    let Ok(reserve) = registry.get_component::<AmmoReserve>(payer) else {
+        return false;
+    };
+    if reserve.available(resource_name) < count {
+        return false;
+    }
+    let mut updated = reserve.clone();
+    updated.spend(resource_name, count);
+    let _ = registry.set_component(payer, updated);
+    true
 }
 
 #[cfg(test)]
@@ -500,7 +358,7 @@ mod tests {
             150
         );
 
-        // Taking more than is held leaves zero (AC 15).
+        // Taking more than is held leaves zero.
         assert_eq!(
             take_resource(&mut registry, recipient, "cells", 999.0),
             GrantOutcome::Applied

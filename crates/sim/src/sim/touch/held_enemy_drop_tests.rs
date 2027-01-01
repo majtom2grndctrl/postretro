@@ -96,6 +96,7 @@ impl Scene {
             &players(&[(local, self.pawn)]),
             &HashMap::new(),
             &HashMap::from([(local, true)]),
+            None,
         );
         !self.registry.is_inventory_owned(self.held)
     }

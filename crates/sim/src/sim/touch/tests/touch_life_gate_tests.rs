@@ -15,8 +15,10 @@ fn forbid_touch_life_state_and_undeclared_zero_hp_take_nothing_and_show_no_promp
         non_weapon_descriptor("medkit", TouchMode::Auto, 1.0, vec![health_give(25.0)]);
     let press_gun_desc = drop_descriptor("shotgun_press", TouchMode::Press, 1.0);
     let auto_gun_desc = drop_descriptor("shotgun_auto", TouchMode::Auto, 1.0);
+    let key_desc = non_weapon_descriptor("key", TouchMode::Press, 1.0, Vec::new());
     let descriptors = [
         medkit_desc.clone(),
+        key_desc.clone(),
         press_gun_desc.clone(),
         auto_gun_desc.clone(),
     ];
@@ -43,6 +45,7 @@ fn forbid_touch_life_state_and_undeclared_zero_hp_take_nothing_and_show_no_promp
         }
 
         let medkit = spawn_give_item(&mut registry, &medkit_desc, Vec3::ZERO);
+        let key = spawn_give_item(&mut registry, &key_desc, Vec3::ZERO);
         let press_gun = spawn_item(
             &mut registry,
             "shotgun_press",
@@ -114,7 +117,7 @@ fn forbid_touch_life_state_and_undeclared_zero_hp_take_nothing_and_show_no_promp
                 .all(Option::is_none),
             "forbid_by_life_state={forbid_by_life_state}: no weapon may enter inventory"
         );
-        for item in [medkit, press_gun, returned_gun] {
+        for item in [medkit, key, press_gun, returned_gun] {
             assert!(
                 registry
                     .has_component_kind(item, ComponentKind::Touchable)

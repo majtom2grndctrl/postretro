@@ -174,7 +174,8 @@ impl EntityRegistry {
         u16::MAX as usize
     }
 
-    fn is_full(&self) -> bool {
+    /// Whether every entity slot is taken, so that nothing more can spawn.
+    pub fn is_full(&self) -> bool {
         self.free_list.is_empty() && self.slots.len() >= self.slot_limit()
     }
 

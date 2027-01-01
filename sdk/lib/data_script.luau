@@ -924,7 +924,7 @@ local BY_PLAYER_OWNER_TOKENS = table.freeze({ ["@player"] = true, ["@impact.sour
 
 local function storeRef(slot: string, kind: StateRefKind, perOwner: boolean): StateRef<any>
   local ref = { slot = slot, kind = kind }
-  local methods = {
+  local methods: any = {
     byPlayer = function(_self: any, owner: PlayerOwner): OwnerAddressedRef<any>
       if not perOwner then
         error("state slot `" .. slot .. "` is global and cannot be addressed with byPlayer", 2)
@@ -945,6 +945,11 @@ local function storeRef(slot: string, kind: StateRefKind, perOwner: boolean): St
       }) :: any
     end,
   }
+  if kind == "number" then
+    methods.amount = function(_self: any, amount: any)
+      return { kind = "slot", slot = slot, amount = loweredValue(amount) }
+    end
+  end
   return table.freeze(setmetatable(ref, { __index = methods })) :: any
 end
 
@@ -1026,11 +1031,19 @@ function DataScriptSdk.defineDefenseLayer(...: any): DefenseLayer
   if type(name) ~= "string" then
     error(BINDING_NAME_SUGAR_DIAGNOSTIC, 2)
   end
+  local handle: any
   local accessors = {
     current = storeRef("player.defense." .. name, "number", true),
     capacity = storeRef("player.defense." .. name .. ".capacity", "number", true),
+    amount = function(_self: any, amount: any)
+      return {
+        kind = "layer",
+        layer = handle,
+        amount = loweredValue(amount),
+      }
+    end,
   }
-  local handle = table.freeze(setmetatable({ kind = "defenseLayer", name = name }, { __index = accessors }))
+  handle = table.freeze(setmetatable({ kind = "defenseLayer", name = name }, { __index = accessors }))
   defenseLayerDeclarations[handle] = table.freeze({ kind = "defenseLayer", name = name, options = options or {} })
   return handle :: any
 end

@@ -1,7 +1,7 @@
 // Entity descriptor reference lowering, shared by the identity builder.
 // See: context/lib/scripting.md §1 (Handles over strings).
 import { weaponName, gearName } from "./equipment";
-import { loweredValue } from "../util/expression_refs";
+import { boolNode, loweredValue } from "../util/expression_refs";
 
 // Lists and entries these builders already lowered. A defined entity's
 // `components`, `inventory` or `mesh` fed into another `defineEntity` passes
@@ -169,9 +169,34 @@ export function lowerWeaponSpeedReferences(descriptor: import("postretro").Entit
   }
 }
 
+// Weapon entries this builder made, which a later `defineEntity` passes
+// through; an authored one names its weapon by string, so it rejects.
+const loweredWeaponGives = new WeakSet<object>();
+
 /**
- * Replaces each fluent ref in `components.touchable.gives` with its IR without
- * mutating shared give arrays.
+ * Lowers a copy of a `gives` list: a weapon's `defineEntity` value becomes an
+ * entry naming it, and each fluent `amount` its IR. `path` is the list's
+ * authored key path.
+ */
+export function lowerGives(gives: unknown, path: string): unknown {
+  if (!Array.isArray(gives)) return gives;
+  return gives.map((entry: unknown, index: number) => {
+    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return entry;
+    if (loweredWeaponGives.has(entry)) return entry;
+    const fields = { ...(entry as Record<string, unknown>) };
+    if (fields.kind === undefined || fields.kind === "weapon") {
+      const lowered = Object.freeze({ kind: "weapon", weapon: weaponName(entry, `${path}[${index}]`) });
+      loweredWeaponGives.add(lowered);
+      return lowered;
+    }
+    if (fields.amount !== undefined) fields.amount = loweredValue(fields.amount);
+    return fields;
+  });
+}
+
+/**
+ * Lowers what `components.touchable` gives and its `takeWhen`, on a copy: the
+ * authored lists and a shared or spread `touchable` stay untouched.
  */
 export function lowerTouchableReferences(descriptor: import("postretro").EntityTypeDescriptor): void {
   const components = descriptor.components;
@@ -179,18 +204,18 @@ export function lowerTouchableReferences(descriptor: import("postretro").EntityT
   if (components === null || components === undefined || touchable === null || typeof touchable !== "object") {
     return;
   }
-  const gives = touchable.gives;
-  if (!Array.isArray(gives)) return;
-  const loweredGives = gives.map((entry: unknown) => {
-    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return entry;
-    const fields = { ...(entry as Record<string, unknown>) };
-    if (fields.amount !== undefined) fields.amount = loweredValue(fields.amount);
-    return fields;
-  });
-  const touchableFields = Object.getOwnPropertyDescriptors(touchable);
-  touchableFields.gives = { value: loweredGives, enumerable: true };
+  const fields = Object.getOwnPropertyDescriptors(touchable);
+  for (const key of ["gives", "ifOwned"]) {
+    if (touchable[key] === undefined) continue;
+    fields[key] = { value: lowerGives(touchable[key], `components.touchable.${key}`), enumerable: true };
+  }
+  const takeWhen = touchable.takeWhen;
+  if (takeWhen !== undefined) {
+    const value = typeof takeWhen === "boolean" ? boolNode(takeWhen) : loweredValue(takeWhen);
+    fields.takeWhen = { value, enumerable: true };
+  }
   const componentFields = Object.getOwnPropertyDescriptors(components);
-  componentFields.touchable = { value: Object.defineProperties({}, touchableFields), enumerable: true };
+  componentFields.touchable = { value: Object.defineProperties({}, fields), enumerable: true };
   (descriptor as { components: unknown }).components = Object.defineProperties({}, componentFields);
 }
 

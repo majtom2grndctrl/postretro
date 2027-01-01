@@ -446,18 +446,24 @@ impl DefenseVocabulary {
     pub fn check_health(&self, path: &str, health: &crate::HealthDescriptor) -> Result<(), String> {
         for (index, entry) in health.layers.iter().enumerate() {
             let entry_path = format!("{path}.layers[{index}]");
-            let handle = entry.layer.handle(&format!("{entry_path}.layer"))?;
-            let name = handle
-                .expect_layer()
-                .map_err(|error| format!("`{entry_path}.layer`: {error}"))?;
-            if self.layer_index(name).is_none() {
-                return Err(format!(
-                    "`{entry_path}.layer`: layer `{name}` is not registered in `defineMod({{ defenseLayers }})`"
-                ));
-            }
+            self.check_layer(&format!("{entry_path}.layer"), &entry.layer)?;
             self.check_resist_keys(&format!("{entry_path}.resist"), entry.resist.keys())?;
         }
         self.check_resist_keys(&format!("{path}.resist"), health.resist.keys())
+    }
+
+    /// Check a `layer` reference at `path`: a handle of a registered defense
+    /// layer. Returns its index.
+    pub fn check_layer(&self, path: &str, handle: &crate::AuthoredHandle) -> Result<usize, String> {
+        let handle = handle.handle(path)?;
+        let name = handle
+            .expect_layer()
+            .map_err(|error| format!("`{path}`: {error}"))?;
+        self.layer_index(name).ok_or_else(|| {
+            format!(
+                "`{path}`: layer `{name}` is not registered in `defineMod({{ defenseLayers }})`"
+            )
+        })
     }
 
     /// Check a `damageType` reference at `path`: a handle of a registered

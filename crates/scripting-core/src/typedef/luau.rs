@@ -4,11 +4,12 @@
 use std::fmt::Write as _;
 
 use super::common::{
-    luau_field_parts, remove_decl_line, remove_doc_and_decl_line, remove_range, rust_to_luau,
-    string_enum_doc,
+    GIVEN_ENGINE_SLOT, luau_field_parts, remove_decl_line, remove_doc_and_decl_line, remove_range,
+    rust_to_luau, string_enum_doc,
 };
 use crate::engine_state_catalog::{
-    EngineStateCapability, EngineStateTreeNode, EngineStateValueType, engine_state_catalog,
+    EngineStateCapability, EngineStateCatalogEntry, EngineStateTreeNode, EngineStateValueType,
+    engine_state_catalog,
 };
 use crate::primitives_registry::{RegisteredType, TaggedVariant, TypeShape};
 
@@ -159,6 +160,16 @@ pub fn state_ref_luau(
     format!("{ref_ty}<{}>", value_type.to_luau())
 }
 
+/// The type of one engine slot's ref. `player.health` can also be given.
+pub fn engine_slot_ref_luau(entry: &EngineStateCatalogEntry<'_>) -> String {
+    let ref_ty = state_ref_luau(entry.capability, entry.value_type, entry.is_per_player());
+    if entry.wire_name == GIVEN_ENGINE_SLOT {
+        format!("{ref_ty} & Countable")
+    } else {
+        ref_ty
+    }
+}
+
 /// `{ field: ComputedRef<T>, ... }` for a family member or list row.
 fn emit_luau_collection_fields(
     fields: &[postretro_entities::engine_state_collections::EngineStateField<'_>],
@@ -205,11 +216,7 @@ fn emit_luau_game_state_node(
         }
         EngineStateTreeNode::Leaf { entry_index } => {
             let entry = &catalog.entries()[*entry_index];
-            out.push_str(&state_ref_luau(
-                entry.capability,
-                entry.value_type,
-                entry.is_per_player(),
-            ));
+            out.push_str(&engine_slot_ref_luau(entry));
         }
         EngineStateTreeNode::Object(children) => {
             out.push_str("{\n");

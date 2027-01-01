@@ -638,6 +638,9 @@ function storeRef(slot: string, kind: StateRef["kind"], perOwner: boolean): Stat
     configurable: false,
     writable: false,
   });
+  if (kind === "number") {
+    hideProperty(ref, "amount", (amount: NumberValue) => ({ kind: "slot", slot, amount: loweredValue(amount) }));
+  }
   return Object.freeze(ref) as StateRef;
 }
 
@@ -692,6 +695,11 @@ export function defineDefenseLayer(
   const handle = { kind: "defenseLayer", name };
   hideProperty(handle, "current", storeRef(`player.defense.${name}`, "number", true));
   hideProperty(handle, "capacity", storeRef(`player.defense.${name}.capacity`, "number", true));
+  hideProperty(handle, "amount", (amount: NumberValue) => ({
+    kind: "layer",
+    layer: handle,
+    amount: loweredValue(amount),
+  }));
   Object.freeze(handle);
   defenseLayerDeclarations.set(handle, Object.freeze({ kind: "defenseLayer", name, options: options ?? {} }));
   return handle as unknown as import("postretro").DefenseLayer;

@@ -2,6 +2,7 @@
 -- Entity descriptor reference lowering; internal SDK part, no public builders.
 -- See: context/lib/scripting.md §1 (Handles over strings).
 local equipment = __postretroDataScriptParts.equipment
+local boolNode = __postretroExpressionRefs.boolNode
 local loweredValue = __postretroExpressionRefs.loweredValue
 
 -- Lists and entries these builders already lowered. A defined entity's
@@ -197,24 +198,54 @@ local function lowerWeaponSpeedReferences(descriptor: EntityTypeDescriptor)
   end
 end
 
+-- Weapon entries this builder made, which a later `defineEntity` passes
+-- through; an authored one names its weapon by string, so it rejects.
+local loweredWeaponGives = setmetatable({}, { __mode = "k" })
+
+-- Lower a copy of a `gives` list: a weapon's `defineEntity` value becomes an
+-- entry naming it, and each fluent `amount` its IR. `path` is the list's
+-- authored key path.
+local function lowerGives(gives: any, path: string): any
+  if type(gives) ~= "table" then
+    return gives
+  end
+  local lowered = table.clone(gives)
+  for index, entry in ipairs(gives) do
+    if type(entry) ~= "table" or hasNumericKey(entry) or loweredWeaponGives[entry] then
+      continue
+    end
+    if entry.kind == nil or entry.kind == "weapon" then
+      local weapon = equipment.weaponName(entry, path .. "[" .. tostring(index - 1) .. "]")
+      local give = table.freeze({ kind = "weapon", weapon = weapon })
+      loweredWeaponGives[give] = true
+      lowered[index] = give
+      continue
+    end
+    local copy = table.clone(entry)
+    if copy.amount ~= nil then
+      copy.amount = loweredValue(copy.amount)
+    end
+    lowered[index] = copy
+  end
+  return lowered
+end
+
+-- Lower what `components.touchable` gives and its `takeWhen`, on a copy: the
+-- authored lists and a shared or spread `touchable` stay untouched.
 local function lowerTouchableReferences(descriptor: EntityTypeDescriptor)
   local components = (descriptor :: any).components
   local touchable = if type(components) == "table" then components.touchable else nil
-  if type(touchable) ~= "table" or type(touchable.gives) ~= "table" then
+  if type(touchable) ~= "table" then
     return
   end
-  local loweredGives = table.clone(touchable.gives)
-  for index, entry in ipairs(touchable.gives) do
-    if type(entry) == "table" and not hasNumericKey(entry) then
-      local copy = table.clone(entry)
-      if copy.amount ~= nil then
-        copy.amount = loweredValue(copy.amount)
-      end
-      loweredGives[index] = copy
-    end
-  end
   local loweredTouchable = table.clone(touchable)
-  loweredTouchable.gives = loweredGives
+  for _, key in { "gives", "ifOwned" } do
+    loweredTouchable[key] = lowerGives(touchable[key], "components.touchable." .. key)
+  end
+  local takeWhen = touchable.takeWhen
+  if takeWhen ~= nil then
+    loweredTouchable.takeWhen = if type(takeWhen) == "boolean" then boolNode(takeWhen) else loweredValue(takeWhen)
+  end
   local loweredComponents = table.clone(components)
   loweredComponents.touchable = loweredTouchable;
   (descriptor :: any).components = loweredComponents
@@ -250,5 +281,6 @@ return {
   lowerAssistableReferences = lowerAssistableReferences,
   lowerDefenseLayerReferences = lowerDefenseLayerReferences,
   lowerWeaponSpeedReferences = lowerWeaponSpeedReferences,
+  lowerGives = lowerGives,
   lowerTouchableReferences = lowerTouchableReferences,
 }

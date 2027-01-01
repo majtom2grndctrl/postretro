@@ -608,18 +608,6 @@ pub trait ResourceParameterSource {
         reserve: &mut AmmoReserve,
         index: usize,
     );
-
-    /// Evaluate a `Number` expression over `pawn` in `PlayerConditionScope`
-    /// (`touchable.gives` amounts). Returns `None` when not authoritative,
-    /// missing an input for `pawn`, or non-finite.
-    fn evaluate_taker_number(
-        &self,
-        _registry: &EntityRegistry,
-        _pawn: EntityId,
-        _expr: &postretro_foundation::IrNode,
-    ) -> Option<f32> {
-        None
-    }
 }
 
 /// Evaluate `id`'s resource parameters now and settle any pending spawn/carry

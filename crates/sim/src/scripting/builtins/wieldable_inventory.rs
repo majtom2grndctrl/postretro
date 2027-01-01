@@ -339,6 +339,31 @@ fn spawn_owned_weapon<'d>(
     Some((weapon, descriptor))
 }
 
+/// Spawn a fresh weapon at `at` to hand to a player.
+pub(crate) fn spawn_given_weapon(
+    registry: &mut EntityRegistry,
+    descriptors: &[EntityTypeDescriptor],
+    canonical_name: &str,
+    at: glam::Vec3,
+) -> Option<EntityId> {
+    let placement = MapEntity {
+        map_ordinal: None,
+        classname: canonical_name.to_string(),
+        origin: at,
+        angles: glam::Vec3::ZERO,
+        key_values: Default::default(),
+        tags: vec![],
+    };
+    spawn_owned_weapon(
+        registry,
+        &placement,
+        descriptors,
+        canonical_name,
+        "the slot it was given for",
+    )
+    .map(|(weapon, _)| weapon)
+}
+
 /// Fill one named inventory slot with a live wieldable instance.
 ///
 /// This mutation deliberately owns no acquisition policy. Callers decide

@@ -6,6 +6,10 @@ use std::sync::Mutex;
 
 use crate::primitives_registry::{PrimitiveRegistry, ScriptPrimitive, VariantInfo};
 
+/// The engine slot whose ref carries `amount`, as the installers in
+/// `game_state_refs` give it.
+pub(super) const GIVEN_ENGINE_SLOT: &str = "player.health";
+
 /// Strip `module::path::` qualification from a type name, returning just the
 /// final identifier. `type_name::<Foo>()` yields fully-qualified paths and we
 /// only switch on the trailing segment. Generic parameters (e.g. `Vec<T>`) are
@@ -123,6 +127,9 @@ pub fn rust_to_ts(ty_name: &str) -> String {
         "TouchMode" => "TouchMode".to_string(),
         "PickupMode" => "PickupMode".to_string(),
         "GiveEntry" => "GiveEntry".to_string(),
+        "AmountEntry" => "AmountEntry".to_string(),
+        "Credits" => "Credits".to_string(),
+        "BoolValue" => "BoolValue".to_string(),
         "DamageType" => "DamageType".to_string(),
         "Status" => "Status".to_string(),
         "DefenseLayerEntry" => "DefenseLayerEntry".to_string(),
@@ -405,6 +412,9 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "TouchMode" => "TouchMode".to_string(),
         "PickupMode" => "PickupMode".to_string(),
         "GiveEntry" => "GiveEntry".to_string(),
+        "AmountEntry" => "AmountEntry".to_string(),
+        "Credits" => "Credits".to_string(),
+        "BoolValue" => "BoolValue".to_string(),
         "DamageType" => "DamageType".to_string(),
         "Status" => "Status".to_string(),
         "DefenseLayerEntry" => "DefenseLayerEntry".to_string(),

@@ -2,7 +2,7 @@ use glam::Vec3;
 use postretro_entities::components::inventory::{Inventory, WIELDABLE_SLOT_CAPACITY};
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::{
-    AmmoReserve, ComponentKind, DeferredEffectComponent, EntityRegistry, TouchMode, Transform,
+    ComponentKind, DeferredEffectComponent, EntityRegistry, TouchMode, Transform,
 };
 
 use super::*;
@@ -218,62 +218,7 @@ fn duplicate_or_full_press_item_is_not_prompt_eligible() {
 }
 
 #[test]
-fn policy_seam_receives_world_facts_and_can_acquire_duplicate() {
-    let _guard = facts_test_guard().lock().unwrap();
-    observed_facts().lock().unwrap().clear();
-
-    let mut registry = EntityRegistry::new();
-    let pawn = spawn_player(&mut registry, Vec3::ZERO);
-    let owned = spawn_item(
-        &mut registry,
-        "ion",
-        Vec3::new(10.0, 0.0, 0.0),
-        TouchMode::Auto,
-        3,
-    );
-    let item = spawn_item(&mut registry, "ion", Vec3::ZERO, TouchMode::Auto, 7);
-    let mut inventory = Inventory::default();
-    inventory.wieldables[0] = Some(owned);
-    registry.set_component(pawn, inventory).unwrap();
-    let mut reserve = AmmoReserve::default();
-    reserve.credit("cells", 11);
-    registry.set_component(pawn, reserve).unwrap();
-    let mut system = TouchSystem {
-        policy: record_and_acquire,
-        ..TouchSystem::default()
-    };
-
-    tick(
-        &mut system,
-        &mut registry,
-        &players(&[(PlayerId::Local(pawn), pawn)]),
-        &[(PlayerId::Local(pawn), true)],
-    );
-
-    assert_eq!(
-        registry
-            .get_component::<Inventory>(pawn)
-            .unwrap()
-            .wieldables[1],
-        Some(item)
-    );
-    assert_eq!(
-        observed_facts().lock().unwrap().as_slice(),
-        &[TouchFacts {
-            owned_count: 1,
-            free_slots: 9,
-            magazine: 7,
-            reserve: 11,
-            pressed: true,
-        }]
-    );
-}
-
-#[test]
 fn auto_items_resolve_in_entity_id_order_and_later_items_see_the_filled_slot() {
-    let _guard = facts_test_guard().lock().unwrap();
-    observed_facts().lock().unwrap().clear();
-
     let mut registry = EntityRegistry::new();
     let pawn = spawn_player(&mut registry, Vec3::ZERO);
     let lower_id_item = spawn_item(&mut registry, "ion", Vec3::ZERO, TouchMode::Auto, 7);
@@ -292,10 +237,7 @@ fn auto_items_resolve_in_entity_id_order_and_later_items_see_the_filled_slot() {
         ));
     }
     registry.set_component(pawn, inventory).unwrap();
-    let mut system = TouchSystem {
-        policy: record_and_apply_default,
-        ..TouchSystem::default()
-    };
+    let mut system = TouchSystem::default();
 
     tick(
         &mut system,
@@ -316,17 +258,7 @@ fn auto_items_resolve_in_entity_id_order_and_later_items_see_the_filled_slot() {
         registry
             .has_component_kind(higher_id_item, ComponentKind::Touchable)
             .unwrap(),
-        "the later item remains a world item after its policy declines the full inventory"
-    );
-    assert_eq!(
-        observed_facts()
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|facts| facts.free_slots)
-            .collect::<Vec<_>>(),
-        vec![1, 0],
-        "the second policy evaluation observes the mutation from the lower EntityId item"
+        "the later item remains a world item because the inventory is full by then"
     );
 }
 
@@ -447,65 +379,28 @@ fn touch_tick_applies_a_latched_press_and_clears_the_prompt() {
 
 #[test]
 fn auto_enter_applies_once_across_two_fixed_ticks_in_one_frame() {
-    let _guard = facts_test_guard().lock().unwrap();
-    observed_facts().lock().unwrap().clear();
-
     let mut registry = EntityRegistry::new();
     let pawn = spawn_player(&mut registry, Vec3::ZERO);
     let item = spawn_item(&mut registry, "ion", Vec3::ZERO, TouchMode::Auto, 7);
     let players = players(&[(PlayerId::Local(pawn), pawn)]);
-    let mut system = TouchSystem {
-        policy: record_and_acquire,
-        ..TouchSystem::default()
-    };
-
-    tick(&mut system, &mut registry, &players, &[]);
-    tick(&mut system, &mut registry, &players, &[]);
+    let mut system = TouchSystem::default();
 
     assert_eq!(
-        observed_facts().lock().unwrap().len(),
-        1,
-        "the second fixed tick sees sustained overlap, not a fresh auto touch"
+        tick(&mut system, &mut registry, &players, &[]),
+        vec![pawn],
+        "the first fixed tick takes it"
     );
+    assert!(
+        tick(&mut system, &mut registry, &players, &[]).is_empty(),
+        "the second finds nothing left to take"
+    );
+
     assert_eq!(
         registry
             .get_component::<Inventory>(pawn)
             .unwrap()
             .wieldables[0],
         Some(item)
-    );
-}
-
-#[test]
-fn no_effect_policy_evaluates_once_per_unbroken_overlap_without_refire() {
-    let _guard = facts_test_guard().lock().unwrap();
-    observed_facts().lock().unwrap().clear();
-
-    let mut registry = EntityRegistry::new();
-    let pawn = spawn_player(&mut registry, Vec3::ZERO);
-    let item = spawn_item(&mut registry, "ion", Vec3::ZERO, TouchMode::Auto, 7);
-    let players = players(&[(PlayerId::Local(pawn), pawn)]);
-    let mut system = TouchSystem {
-        policy: record_no_effect,
-        ..TouchSystem::default()
-    };
-
-    tick(&mut system, &mut registry, &players, &[]);
-    tick(&mut system, &mut registry, &players, &[]);
-
-    assert_eq!(observed_facts().lock().unwrap().len(), 2);
-    assert!(
-        registry
-            .has_component_kind(item, ComponentKind::Touchable)
-            .unwrap()
-    );
-    assert!(
-        registry
-            .get_component::<Inventory>(pawn)
-            .unwrap()
-            .wieldables
-            .iter()
-            .all(Option::is_none)
     );
 }
 

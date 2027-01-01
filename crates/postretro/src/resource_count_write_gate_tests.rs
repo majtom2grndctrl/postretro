@@ -44,6 +44,7 @@ const NAMED_CALL_SITES: &[(&str, &str)] = &[
     ),
     ("entities/src/components/grant.rs", "grant_resource_capped"),
     ("entities/src/components/grant.rs", "take_resource"),
+    ("entities/src/components/grant.rs", "spend_resource"),
     ("sim/src/weapon/execution.rs", "debit"),
     ("sim/src/weapon/checkpoint.rs", "restore"),
     (

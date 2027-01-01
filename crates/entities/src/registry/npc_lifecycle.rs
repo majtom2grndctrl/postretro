@@ -355,7 +355,7 @@ impl EntityRegistry {
         }
     }
 
-    pub fn would_refuse_stateless_revive(&self, id: EntityId, value: f32) -> bool {
+    fn would_refuse_stateless_revive(&self, id: EntityId, value: f32) -> bool {
         if self.npc_life_state_id(id).is_some()
             || !self.is_npc(id)
             || value.is_nan()

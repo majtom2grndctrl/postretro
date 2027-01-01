@@ -14,8 +14,11 @@
 // publishes it from its own pawn) does not bind here at all.
 
 use std::cell::RefCell;
+use std::sync::Arc;
 
 use postretro_foundation::Seat;
+use postretro_foundation::defense::DefenseVocabulary;
+use postretro_foundation::resources::ResourceVocabulary;
 
 use crate::attack_mode_inputs::ATTACK_MODE_INPUT_PREFIX;
 use crate::ctx::ScriptCtx;
@@ -77,6 +80,8 @@ pub struct PlayerConditionScope {
     store: StoreScope,
     /// Per-player inputs bound by any condition, deduplicated.
     inputs: RefCell<Vec<PlayerInput>>,
+    defense: Arc<DefenseVocabulary>,
+    resources: Arc<ResourceVocabulary>,
     /// The per-player inputs the condition being bound reads.
     recording: RefCell<Vec<usize>>,
     /// The seeded player's value for each input; `None` when absent.
@@ -84,9 +89,38 @@ pub struct PlayerConditionScope {
 }
 
 impl PlayerConditionScope {
+    /// Borrows `ctx`'s registry. In a tick that already holds it, call
+    /// [`Self::with_registry`].
     pub fn new(ctx: ScriptCtx) -> Self {
+        let (defense, resources) = {
+            let registry = ctx.registry.borrow();
+            (
+                registry.defense_vocabulary().clone(),
+                registry.resources().clone(),
+            )
+        };
+        Self::with_vocabularies(ctx, defense, resources)
+    }
+
+    /// A scope over `registry`, the caller's borrow of `ctx`'s. Neither
+    /// binding nor evaluation borrows it again.
+    pub fn with_registry(ctx: ScriptCtx, registry: &EntityRegistry) -> Self {
+        Self::with_vocabularies(
+            ctx,
+            registry.defense_vocabulary().clone(),
+            registry.resources().clone(),
+        )
+    }
+
+    fn with_vocabularies(
+        ctx: ScriptCtx,
+        defense: Arc<DefenseVocabulary>,
+        resources: Arc<ResourceVocabulary>,
+    ) -> Self {
         Self {
             store: StoreScope::script(ctx),
+            defense,
+            resources,
             inputs: RefCell::new(Vec::new()),
             recording: RefCell::new(Vec::new()),
             values: RefCell::new(Vec::new()),
@@ -231,9 +265,7 @@ impl BindingScope for PlayerConditionScope {
         // A plain layer read means the player being evaluated. A layer no
         // `defineMod` registers fails the bind, dropping the event.
         if let Some((layer, capacity)) = crate::player_slots::defense_slot(name) {
-            if !self.store.declares_defense_layer(layer) {
-                return None;
-            }
+            self.defense.layer_index(layer)?;
             let index = self.bind_player_input(PlayerInput::Defense {
                 layer: layer.to_string(),
                 capacity,
@@ -244,9 +276,7 @@ impl BindingScope for PlayerConditionScope {
             });
         }
         if let Some((resource, max)) = crate::player_slots::resource_slot(name) {
-            if !self.store.declares_resource(resource) {
-                return None;
-            }
+            self.resources.index_of(resource)?;
             let index = self.bind_player_input(PlayerInput::Resource {
                 resource: resource.to_string(),
                 max,

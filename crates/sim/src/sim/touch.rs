@@ -1,5 +1,5 @@
-//! Host-authoritative touch evaluation for world wieldables.
-//! See: context/lib/entity_model.md §7.
+//! Host-authoritative touch evaluation for world items.
+//! See: context/lib/entity_model.md §7 · context/lib/items.md §2
 
 mod drop;
 mod geometry;
@@ -9,42 +9,42 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use postretro_entities::components::touchable::TouchableComponent;
 use postretro_entities::{
-    ComponentKind, EntityId, EntityRegistry, EntityTypeDescriptor, TouchMode, Transform,
+    ComponentKind, EntityId, EntityRegistry, EntityTypeDescriptor, ScriptCtx, TouchMode, Transform,
 };
 
 pub(crate) use geometry::{sphere_capsule_distance_squared, sphere_overlaps_capsule};
-use policy::{
-    OverlapPair, TouchEvaluation, apply_effects, evaluate_item_effects, press_claims, touch_facts,
-};
+use policy::{OverlapPair, press_claims, take, would_take};
 
+use super::settlement::{SettlementWarnings, SettlementWorld};
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::scripting::builtins::wieldable_inventory::settle_picked_up;
 use crate::trigger_system::{AuthoritativePlayer, PlayerId, canonical_player_capsules};
 
-/// Policy inputs computed for every overlapping player/item pair.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct TouchFacts {
-    pub(crate) owned_count: u32,
-    pub(crate) free_slots: u32,
-    pub(crate) magazine: u32,
-    pub(crate) reserve: u32,
-    pub(crate) pressed: bool,
+/// Each player's pawn, capsule centre, radius and half height.
+type PlayerCapsules = BTreeMap<PlayerId, (EntityId, glam::Vec3, f32, f32)>;
+
+/// What one fixed tick's touch pass reads beside the registry.
+pub(crate) struct TouchInputs<'a> {
+    pub(crate) collision_world: &'a CombinedCollisionWorld<'a>,
+    pub(crate) descriptors: &'a [EntityTypeDescriptor],
+    pub(crate) players: &'a [AuthoritativePlayer],
+    pub(crate) use_pressed: &'a HashMap<PlayerId, bool>,
+    pub(crate) drop_pressed: &'a HashMap<PlayerId, bool>,
+    pub(crate) capabilities: &'a super::player_life::TriggerStageCapabilities,
+    /// The slots and expressions items read and give.
+    pub(crate) scripts: Option<&'a ScriptCtx>,
 }
 
-/// Closed effect vocabulary returned by an item-touch policy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TouchEffect {
-    Acquire,
-    Give,
-}
-
-/// Default policy for the first touchable-wieldable behavior.
-pub(crate) fn default_touch_policy(facts: &TouchFacts) -> Vec<TouchEffect> {
-    if facts.owned_count == 0 && facts.free_slots > 0 {
-        vec![TouchEffect::Acquire]
-    } else {
-        Vec::new()
-    }
+/// One player who overlaps an item.
+struct TouchEvaluation {
+    player: PlayerId,
+    pawn: EntityId,
+    distance_squared: f32,
+    /// The item would be taken, were this player to get it.
+    wants: bool,
+    /// They reach for it this tick. One who would not take it never contests,
+    /// and so cannot keep it from another.
+    contests: bool,
 }
 
 /// Observable touch-side changes produced by one authoritative fixed tick.
@@ -57,27 +57,15 @@ pub(crate) struct TouchTickEvents {
 /// Per-level state for deterministic item touch, touch edges, and prompts.
 ///
 /// Sorted occupancy keys make edge emission stable across equivalent input
-/// orderings. The policy remains pure; the pass mutates the registry only after
-/// reducing one item's contestants to at most one winner.
-#[derive(Debug)]
+/// orderings. The pass takes an item only after reducing its contestants to at
+/// most one winner.
+#[derive(Debug, Default)]
 pub struct TouchSystem {
     occupants: BTreeMap<EntityId, BTreeSet<PlayerId>>,
     warned_duplicate_players: HashSet<PlayerId>,
     warned_non_touchable_descriptors: HashSet<String>,
-    policy: fn(&TouchFacts) -> Vec<TouchEffect>,
+    warnings: SettlementWarnings,
     pub(crate) prompts: Vec<(PlayerId, EntityId)>,
-}
-
-impl Default for TouchSystem {
-    fn default() -> Self {
-        Self {
-            occupants: BTreeMap::new(),
-            warned_duplicate_players: HashSet::new(),
-            warned_non_touchable_descriptors: HashSet::new(),
-            policy: default_touch_policy,
-            prompts: Vec::new(),
-        }
-    }
 }
 
 impl TouchSystem {
@@ -85,12 +73,11 @@ impl TouchSystem {
         self.occupants.clear();
         self.warned_duplicate_players.clear();
         self.warned_non_touchable_descriptors.clear();
+        self.warnings.clear();
         self.prompts.clear();
     }
 
-    /// Runs after trigger dispatch and before AI on every host/single-player
-    /// fixed tick. Drop placement shares this pass so release, occupancy
-    /// seeding, and touch evaluation use one authoritative ordering.
+    /// Run a tick with every player's capabilities as they stand now.
     #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn run_authoritative_tick(
@@ -101,30 +88,40 @@ impl TouchSystem {
         players: &[AuthoritativePlayer],
         use_pressed: &HashMap<PlayerId, bool>,
         drop_pressed: &HashMap<PlayerId, bool>,
+        scripts: Option<&ScriptCtx>,
     ) -> TouchTickEvents {
         let capabilities = super::player_life::TriggerStageCapabilities::capture(registry, players);
         self.run_authoritative_tick_with_capabilities(
             registry,
+            TouchInputs {
+                collision_world,
+                descriptors,
+                players,
+                use_pressed,
+                drop_pressed,
+                capabilities: &capabilities,
+                scripts,
+            },
+        )
+    }
+
+    /// Runs after trigger dispatch and before AI on every host/single-player
+    /// fixed tick. Drop placement shares this pass so release, occupancy
+    /// seeding, and touch evaluation use one authoritative ordering.
+    pub(crate) fn run_authoritative_tick_with_capabilities(
+        &mut self,
+        registry: &mut EntityRegistry,
+        inputs: TouchInputs<'_>,
+    ) -> TouchTickEvents {
+        let TouchInputs {
             collision_world,
             descriptors,
             players,
             use_pressed,
             drop_pressed,
-            &capabilities,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn run_authoritative_tick_with_capabilities(
-        &mut self,
-        registry: &mut EntityRegistry,
-        collision_world: &CombinedCollisionWorld<'_>,
-        descriptors: &[EntityTypeDescriptor],
-        players: &[AuthoritativePlayer],
-        use_pressed: &HashMap<PlayerId, bool>,
-        drop_pressed: &HashMap<PlayerId, bool>,
-        capabilities: &super::player_life::TriggerStageCapabilities,
-    ) -> TouchTickEvents {
+            capabilities,
+            scripts,
+        } = inputs;
         self.prompts.clear();
 
         let player_capsules =
@@ -211,10 +208,16 @@ impl TouchSystem {
             overlaps.insert(*item, item_overlaps);
         }
 
-        let claims = press_claims(
+        let pawns: Vec<EntityId> = player_capsules.values().map(|&(pawn, ..)| pawn).collect();
+        let mut world = SettlementWorld {
             registry,
             descriptors,
-            self.policy,
+            scripts,
+            warnings: &mut self.warnings,
+        };
+        let claims = press_claims(
+            &mut world,
+            &pawns,
             capabilities,
             use_pressed,
             &modes,
@@ -223,68 +226,54 @@ impl TouchSystem {
         );
         let mut repointed = BTreeSet::new();
 
-        for item in item_ids {
-            let Some(mode) = modes.get(&item).copied() else {
-                continue;
-            };
-            let Some(item_overlaps) = overlaps.get(&item) else {
-                continue;
-            };
-
+        for (item, item_overlaps) in &overlaps {
+            let mode = modes[item];
             let mut evaluations = Vec::with_capacity(item_overlaps.len());
             for (&player, overlap) in item_overlaps {
-                let Some(&(pawn, _, _, _)) = player_capsules.get(&player) else {
+                let Some(&(pawn, ..)) = player_capsules.get(&player) else {
                     continue;
-                };
-                let facts = touch_facts(registry, pawn, item, player, use_pressed);
-                let effects = if capabilities.permits_seam_touch(player) {
-                    evaluate_item_effects(registry, descriptors, pawn, item, &facts, self.policy)
-                } else {
-                    Vec::new()
                 };
                 let eligible = match mode {
                     TouchMode::Auto => !overlap.drop_guarded,
-                    TouchMode::Press => claims.get(&player) == Some(&item),
+                    TouchMode::Press => claims.get(&player) == Some(item),
                 };
+                // A `press` item prompts whoever it would serve.
+                let wants = (eligible || mode == TouchMode::Press)
+                    && capabilities.permits_seam_touch(player)
+                    && would_take(&mut world, &pawns, pawn, *item);
                 evaluations.push(TouchEvaluation {
                     player,
                     pawn,
                     distance_squared: overlap.distance_squared,
-                    // A player whose policy declined the item is not a wanter
-                    // and therefore cannot block another player's acquisition.
-                    contests: eligible && !effects.is_empty(),
-                    effects,
+                    wants,
+                    contests: eligible && wants,
                 });
             }
 
-            let winner = evaluations
+            let taken = evaluations
                 .iter()
                 .filter(|evaluation| evaluation.contests)
                 .min_by(|left, right| {
                     left.distance_squared
                         .total_cmp(&right.distance_squared)
                         .then_with(|| left.player.cmp(&right.player))
-                });
-            let effects_applied = winner.is_some_and(|winner| {
-                let outcome =
-                    apply_effects(registry, descriptors, winner.pawn, item, &winner.effects);
-                if outcome.repointed_inventory {
-                    repointed.insert(winner.pawn);
-                }
-                outcome.consumed
-            });
+                })
+                .and_then(|winner| take(&mut world, &pawns, winner.pawn, *item));
 
-            // A successfully acquired item no longer exists in the world, so
-            // no player may receive a prompt for its removed affordance.
-            if !effects_applied && mode == TouchMode::Press {
-                for evaluation in &evaluations {
-                    if !evaluation.effects.is_empty() {
-                        self.prompts.push((evaluation.player, item));
-                    }
-                }
+            match taken {
+                Some(armed) => repointed.extend(armed),
+                // An item that was taken is gone, and prompts nobody.
+                None if mode == TouchMode::Press => self.prompts.extend(
+                    evaluations
+                        .iter()
+                        .filter(|evaluation| evaluation.wants)
+                        .map(|evaluation| (evaluation.player, *item)),
+                ),
+                None => {}
             }
         }
 
+        // A weapon can reach a pawn by other routes than a touch.
         settle_picked_up(registry, descriptors);
         tick_events.repointed_pawns.extend(repointed);
         tick_events.repointed_pawns.sort_unstable();

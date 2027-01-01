@@ -33,7 +33,7 @@ function lowerLayerOverrides(value: unknown, path: string): unknown {
     for (const key of Reflect.ownKeys(layer as object)) {
       if (key === "kind" || key === "name") continue;
       const descriptor = Object.getOwnPropertyDescriptor(layer, key);
-      if ((key === "current" || key === "capacity") && !descriptor?.enumerable) continue;
+      if ((key === "current" || key === "capacity" || key === "amount") && !descriptor?.enumerable) continue;
       throw new TypeError(`${path}[${index}].layer: unknown key ${String(key)}`);
     }
     const entryFields = Object.getOwnPropertyDescriptors(entry);

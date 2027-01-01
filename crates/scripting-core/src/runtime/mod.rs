@@ -8,6 +8,7 @@ mod data_script;
 mod engine_weapons;
 mod entity_checks;
 mod equipment_checks;
+mod give_checks;
 mod input_block;
 mod level_vm;
 mod loading_screen;
@@ -48,6 +49,9 @@ mod assist_validation_tests;
 #[cfg(all(test, debug_assertions))]
 #[path = "charge_clips_load_tests.rs"]
 mod charge_clips_load_tests;
+#[cfg(all(test, debug_assertions))]
+#[path = "gives_surface_tests.rs"]
+mod gives_surface_tests;
 #[cfg(all(test, debug_assertions))]
 #[path = "item_and_resource_load_validation_tests.rs"]
 mod item_and_resource_load_validation_tests;

@@ -269,8 +269,8 @@ fn npc_equipment_sdk_preserves_closed_raw_option_fields_and_nonfinite_vm_values(
 
 #[test]
 fn npc_equipment_sdk_hand_written_set_accepts_the_real_defense_layer_handle_in_both_runtimes() {
-    // TS hides the handle's `current` and `capacity` accessors as own
-    // non-enumerable keys; Luau keeps them on a metatable.
+    // TS hides the handle's accessors and `amount` as own non-enumerable keys;
+    // Luau keeps them on a metatable.
     let source = actor(
         r#"equipment: [{set: {kind: "equipment", name: "kit", layers: [{layer: armor, capacity: 40}]}}],"#,
     );

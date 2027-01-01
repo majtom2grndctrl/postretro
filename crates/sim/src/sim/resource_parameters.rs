@@ -12,12 +12,8 @@ use postretro_entities::components::ammo_reserve::{
     RESOURCE_REFILL_RATE_EVAL_RANGE, ResourceParameterSource,
 };
 use postretro_entities::registry::{ComponentKind, EntityId, EntityRegistry};
-use postretro_foundation::ir::{
-    BakedIr, CURRENT_IR_VERSION, IrNode, IrType, IrValue, bind, eval_value_checked,
-};
 use postretro_foundation::resources::{ResourceDeclaration, clamp_resource_max};
 use postretro_scripting_core::ir_layer_validation::LayerScopeEntity;
-use postretro_scripting_core::ir_player_scope::PlayerConditionScope;
 
 use super::entity_expressions::{BoundValue, EntityExpressions};
 
@@ -31,7 +27,6 @@ struct BoundResource {
 /// The host's bound resource parameters (`max`, `refill.perSecond`, `refill.delayMs`),
 /// keyed by resource name.
 pub struct ResourceParameters {
-    ctx: ScriptCtx,
     authoritative: Rc<Cell<bool>>,
     expressions: EntityExpressions,
     entries: HashMap<String, BoundResource>,
@@ -53,7 +48,6 @@ impl ResourceParameters {
             entries.insert(decl.name.clone(), bound);
         }
         Self {
-            ctx: ctx.clone(),
             authoritative: ctx.owner_slot_writes_enabled.clone(),
             expressions,
             entries,
@@ -152,40 +146,6 @@ impl ResourceParameterSource for ResourceParameters {
         self.expressions
             .evaluate_into(&bound.max, RESOURCE_MAX_EVAL_RANGE, &mut evaluated, None);
         entry.max = clamp_resource_max(evaluated);
-    }
-
-    fn evaluate_taker_number(
-        &self,
-        registry: &EntityRegistry,
-        pawn: EntityId,
-        expr: &IrNode,
-    ) -> Option<f32> {
-        if !self.authoritative.get() {
-            return None;
-        }
-        let scope = PlayerConditionScope::new(self.ctx.clone());
-        scope.begin_condition();
-        let baked = BakedIr {
-            version: CURRENT_IR_VERSION,
-            output: None,
-            root: expr.clone(),
-        };
-        let program = bind(&baked, &scope).ok()?;
-        if program.root_type != IrType::Number {
-            return None;
-        }
-        let inputs = scope.finish_condition();
-        {
-            let slot_table = self.ctx.slot_table.borrow();
-            scope.seed_player(registry, &slot_table, pawn, registry.seat_for_pawn(pawn));
-        }
-        if !scope.observes(&inputs) {
-            return None;
-        }
-        match eval_value_checked(&program, &scope) {
-            Ok(IrValue::Number(value)) if value.is_finite() => Some(value),
-            _ => None,
-        }
     }
 }
 

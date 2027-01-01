@@ -103,6 +103,15 @@ pub(crate) fn check_entity_defense_references(
     check_attack_mode_declarations(entities)?;
     for (index, descriptor) in entities.iter().enumerate() {
         check_descriptor_references(index, descriptor, vocabulary, attack_budgets, resources)
+            .and_then(|()| {
+                super::give_checks::check_touchable(
+                    &format!("entities[{index}].components"),
+                    descriptor,
+                    entities,
+                    vocabulary,
+                    resources,
+                )
+            })
             .map_err(|error| {
                 let owner = descriptor.canonical_name.as_deref().unwrap_or("<unnamed>");
                 format!("descriptor `{owner}`: {error}")
@@ -121,16 +130,6 @@ fn check_descriptor_references(
     let components = format!("entities[{index}].components");
     if let Some(health) = &descriptor.health {
         vocabulary.check_health(&format!("{components}.health"), health)?;
-    }
-    if let Some(touchable) = &descriptor.touchable {
-        for (pos, entry) in touchable.gives.iter().enumerate() {
-            if let postretro_foundation::GiveDescriptor::Resource { resource, .. } = entry {
-                resources.check_resource(
-                    &format!("{components}.touchable.gives[{pos}].resource"),
-                    resource,
-                )?;
-            }
-        }
     }
     if let Some(weapon) = &descriptor.weapon {
         if let Some(ammo) = &weapon.ammo {

@@ -58,6 +58,9 @@ mod life_state_inputs;
 #[path = "ir/player_scope.rs"]
 pub mod ir_player_scope;
 
+#[path = "ir/player_value_validation.rs"]
+mod ir_player_value_validation;
+
 #[path = "ir/pair_scope.rs"]
 pub mod ir_pair_scope;
 

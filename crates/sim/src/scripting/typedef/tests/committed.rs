@@ -1126,7 +1126,7 @@ fn game_state_refs_emit_catalog_paths_and_capabilities() {
     assert!(
         luau.contains("ammo: PlayerComputedRef<number>,")
             && luau.contains("ammoReserve: PlayerComputedRef<number>,")
-            && luau.contains("health: PlayerComputedRef<number>,")
+            && luau.contains("health: PlayerComputedRef<number> & Countable,")
             && luau.contains("maxHealth: PlayerComputedRef<number>,")
             && luau.contains("textEntry: Ref<string>,"),
         "luau GameStateRefs missing catalog path/capability refs"
@@ -1138,20 +1138,14 @@ fn game_state_refs_emit_catalog_paths_and_capabilities() {
             .sdk_path
             .last()
             .expect("catalog validation requires nonempty SDK paths");
-        let expected_ts = format!(
-            "readonly {leaf}: {};",
-            state_ref_ts(entry.capability, entry.value_type, entry.is_per_player())
-        );
+        let expected_ts = format!("readonly {leaf}: {};", engine_slot_ref_ts(entry));
         assert!(
             ts.contains(&expected_ts),
             "ts GameStateRefs missing catalog leaf `{}` as `{expected_ts}`",
             entry.sdk_path.join(".")
         );
 
-        let expected_luau = format!(
-            "{leaf}: {},",
-            state_ref_luau(entry.capability, entry.value_type, entry.is_per_player())
-        );
+        let expected_luau = format!("{leaf}: {},", engine_slot_ref_luau(entry));
         assert!(
             luau.contains(&expected_luau),
             "luau GameStateRefs missing catalog leaf `{}` as `{expected_luau}`",

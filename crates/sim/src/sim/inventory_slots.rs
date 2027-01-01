@@ -158,48 +158,64 @@ pub(crate) fn initial_max_slots(
 }
 
 /// Refresh `Inventory::max_slots` on every pawn carrying a dynamic
-/// `inventory.slots` expression. Lowering `max_slots` drops nothing (AC 31).
+/// `inventory.slots` expression. Lowering `max_slots` drops nothing.
 pub fn evaluate_inventory_slots(registry: &mut EntityRegistry) {
-    let Some(source) = registry.inventory_slots().cloned() else {
+    if !registry
+        .inventory_slots()
+        .is_some_and(|source| source.has_any_dynamic())
+    {
+        return;
+    }
+    let pawns: Vec<EntityId> = registry
+        .iter_with_kind(ComponentKind::Inventory)
+        .map(|(pawn, _)| pawn)
+        .collect();
+    let tick = registry.host_tick();
+    for pawn in pawns {
+        store_max_slots(registry, pawn, Some(tick));
+    }
+}
+
+/// How many weapons `pawn` may carry, evaluated now and stored nowhere.
+/// Silent: [`refresh_max_slots`] owns the warning.
+pub(crate) fn max_slots_now(registry: &EntityRegistry, pawn: EntityId) -> Option<u8> {
+    let in_force = registry.get_component::<Inventory>(pawn).ok()?.max_slots;
+    Some(evaluated_max_slots(registry, pawn, &mut true, None).unwrap_or(in_force))
+}
+
+/// Evaluate how many weapons `pawn` may carry now, not at the tick's start.
+pub(crate) fn refresh_max_slots(registry: &mut EntityRegistry, pawn: EntityId) {
+    store_max_slots(registry, pawn, None);
+}
+
+fn evaluated_max_slots(
+    registry: &EntityRegistry,
+    pawn: EntityId,
+    warned: &mut bool,
+    shared_tick: Option<u64>,
+) -> Option<u8> {
+    let provenance = registry.get_component::<DescriptorProvenance>(pawn).ok()?;
+    registry.inventory_slots()?.evaluate_slots(
+        registry,
+        pawn,
+        &provenance.canonical_name,
+        warned,
+        shared_tick,
+    )
+}
+
+fn store_max_slots(registry: &mut EntityRegistry, pawn: EntityId, shared_tick: Option<u64>) {
+    let Ok(inventory) = registry.get_component::<Inventory>(pawn) else {
         return;
     };
-    if !source.has_any_dynamic() {
+    let mut warned = inventory.slots_clamp_warned.0;
+    let max_slots = evaluated_max_slots(registry, pawn, &mut warned, shared_tick)
+        .unwrap_or(inventory.max_slots);
+    if max_slots == inventory.max_slots && warned == inventory.slots_clamp_warned.0 {
         return;
     }
-    let pawns: Vec<(EntityId, String)> = registry
-        .iter_with_kind(ComponentKind::Inventory)
-        .filter_map(|(pawn, _)| {
-            let name = registry
-                .get_component::<DescriptorProvenance>(pawn)
-                .ok()?
-                .canonical_name
-                .clone();
-            Some((pawn, name))
-        })
-        .collect();
-    for (pawn, name) in pawns {
-        let Ok(current) = registry.get_component::<Inventory>(pawn) else {
-            continue;
-        };
-        let prev_max = current.max_slots;
-        let prev_warned = current.slots_clamp_warned.0;
-        let mut warned = prev_warned;
-        let next = source.evaluate_slots(
-            registry,
-            pawn,
-            &name,
-            &mut warned,
-            Some(registry.host_tick()),
-        );
-        let next_max = next.unwrap_or(prev_max);
-        if next_max == prev_max && warned == prev_warned {
-            continue;
-        }
-        let Ok(mut updated) = registry.get_component::<Inventory>(pawn).cloned() else {
-            continue;
-        };
-        updated.max_slots = next_max;
-        updated.slots_clamp_warned.0 = warned;
-        let _ = registry.set_component(pawn, updated);
-    }
+    let mut updated = inventory.clone();
+    updated.max_slots = max_slots;
+    updated.slots_clamp_warned.0 = warned;
+    let _ = registry.set_component(pawn, updated);
 }

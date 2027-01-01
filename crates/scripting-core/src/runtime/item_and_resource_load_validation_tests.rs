@@ -1,6 +1,6 @@
 //! Load-time validation for carried resources, weapon `ammo`/`heat` blocks,
-//! `health.max`, and forbidden local-display reads across QuickJS and Luau
-//! (AC 2, Task 2 subset).
+//! `health.max`, what an item gives, and forbidden local-display reads across
+//! QuickJS and Luau.
 //! See: context/lib/items.md §1 · context/lib/scripting.md §2, §5, §11
 
 use postretro_entities::ScriptCtx;
@@ -362,4 +362,231 @@ fn invalid_inventory_slots_fail_load_naming_key_path() {
         "inventory.slots reads player.weaponFeed",
         "components.inventory.slots",
     );
+}
+
+/// Stores with one slot an item may give, and one of each kind it may not.
+fn with_stores(mut manifest: Value) -> Value {
+    manifest["defenseLayers"] = json!([{ "kind": "defenseLayer", "name": "armor" }]);
+    manifest["stores"] = json!([{
+        "namespace": "skills",
+        "schema": {
+            "xp": { "type": "number", "default": 0, "range": [0, 1000], "perOwner": true, "network": "ownerPrivate" },
+            "pool": { "type": "number", "default": 0, "range": [0, 1000], "network": "shared" },
+            "ready": { "type": "boolean", "default": false },
+            "unbounded": { "type": "number", "default": 0, "perOwner": true },
+            "readonly": { "type": "number", "default": 0, "range": [0, 10], "perOwner": true, "readonly": true },
+            "global": { "type": "number", "default": 0, "range": [0, 10] },
+        },
+    }]);
+    manifest
+}
+
+/// A manifest with one item, `box`, holding `touchable`.
+fn item(touchable: Value) -> Value {
+    let mut manifest = with_stores(base_manifest());
+    manifest["entities"].as_array_mut().unwrap().push(json!({
+        "canonicalName": "box",
+        "components": { "touchable": touchable }
+    }));
+    manifest
+}
+
+/// A manifest whose rifle holds `touchable`.
+fn rifle(touchable: Value) -> Value {
+    let mut manifest = with_stores(base_manifest());
+    manifest["entities"][0]["components"]["touchable"] = touchable;
+    manifest
+}
+
+fn shells() -> Value {
+    json!({ "kind": "resource", "resource": { "kind": "resource", "name": "shells" }, "amount": 4 })
+}
+
+#[track_caller]
+fn assert_both_load(manifest: &Value, label: &str) {
+    for outcome in load_both(manifest, label) {
+        outcome.unwrap_or_else(|error| panic!("{label}: {error}"));
+    }
+}
+
+#[test]
+fn every_kind_of_give_and_each_touchable_rule_loads() {
+    let armor = json!({ "kind": "defenseLayer", "name": "armor" });
+    assert_both_load(
+        &item(json!({
+            "gives": [
+                { "kind": "health", "amount": 25 },
+                shells(),
+                { "kind": "layer", "layer": armor, "amount": input_node("skills.xp") },
+                { "kind": "weapon", "weapon": "rifle" },
+                { "kind": "slot", "slot": "skills.xp", "amount": 10 },
+                { "kind": "slot", "slot": "skills.pool", "amount": input_node("player.resource.shells") },
+            ],
+            "takeWhen": { "op": "lt", "a": input_node("player.health"), "b": { "op": "const", "value": 50 } },
+            "credits": "everyone",
+        })),
+        "a full item",
+    );
+    assert_both_load(
+        &rifle(json!({
+            "ifOwned": [shells()],
+            "takeWhen": { "op": "const", "value": true },
+            "credits": "taker",
+        })),
+        "a full weapon",
+    );
+}
+
+#[test]
+fn a_slot_the_engine_cannot_give_fails_load_naming_key_path() {
+    for (slot, why) in [
+        ("skills.ready", "not a number"),
+        ("skills.unbounded", "`range`"),
+        ("skills.readonly", "readonly"),
+        ("skills.global", "shared"),
+        ("skills.missing", "no store slot"),
+        // An engine slot is the engine's to write.
+        ("player.health", "`player.health`"),
+    ] {
+        let give = json!([shells(), { "kind": "slot", "slot": slot, "amount": 1 }]);
+        for (manifest, key) in [
+            (item(json!({ "gives": give })), "gives"),
+            (rifle(json!({ "ifOwned": give })), "ifOwned"),
+        ] {
+            let path = format!("components.touchable.{key}[1].slot");
+            assert_both_reject(&manifest, slot, &path);
+            assert_both_reject(&manifest, slot, why);
+        }
+    }
+}
+
+#[test]
+fn gives_that_do_not_suit_their_item_fail_load_naming_key_path() {
+    for (label, manifest, path) in [
+        (
+            "a weapon inside ifOwned",
+            rifle(json!({ "ifOwned": [shells(), { "kind": "weapon", "weapon": "rifle" }] })),
+            "components.touchable.ifOwned[1]",
+        ),
+        (
+            "an entity that is not a weapon",
+            item(json!({ "gives": [{ "kind": "weapon", "weapon": "box" }] })),
+            "components.touchable.gives[0]",
+        ),
+        (
+            "an unregistered weapon",
+            item(json!({ "gives": [{ "kind": "weapon", "weapon": "ghost" }] })),
+            "components.touchable.gives[0]",
+        ),
+        (
+            "an unregistered layer",
+            item(json!({ "gives": [
+                { "kind": "layer", "layer": { "kind": "defenseLayer", "name": "ghost" }, "amount": 1 }
+            ] })),
+            "components.touchable.gives[0].layer",
+        ),
+        (
+            "ifOwned without weapon",
+            item(json!({ "ifOwned": [shells()] })),
+            "components.touchable.ifOwned",
+        ),
+        (
+            "gives beside weapon",
+            rifle(json!({ "gives": [shells()] })),
+            "components.touchable.gives",
+        ),
+        (
+            "credits everyone beside weapon",
+            rifle(json!({ "credits": "everyone" })),
+            "components.touchable.credits",
+        ),
+        (
+            "an unknown kind",
+            item(json!({ "gives": [shells(), { "kind": "xp", "amount": 1 }] })),
+            "gives[1]",
+        ),
+        (
+            "an unknown kind in ifOwned",
+            rifle(json!({ "ifOwned": [{ "kind": "xp", "amount": 1 }] })),
+            "ifOwned[0]",
+        ),
+        (
+            "gives that is no list",
+            item(json!({ "gives": 3 })),
+            "gives",
+        ),
+    ] {
+        assert_both_reject(&manifest, label, path);
+    }
+}
+
+#[test]
+fn bad_amounts_and_take_when_fail_load_naming_key_path() {
+    let health = |amount: Value| json!([{ "kind": "health", "amount": amount }]);
+    let compare =
+        json!({ "op": "gt", "a": input_node("player.health"), "b": { "op": "const", "value": 1 } });
+    for (amount, label) in [
+        (json!(-1), "a negative amount"),
+        (compare, "a Bool amount"),
+        (
+            input_node("player.weaponFeed"),
+            "an amount over the weapon feed",
+        ),
+        (input_node("skills.missing"), "an amount over no slot"),
+    ] {
+        assert_both_reject(
+            &item(json!({ "gives": health(amount.clone()) })),
+            label,
+            "components.touchable.gives[0].amount",
+        );
+        assert_both_reject(
+            &rifle(json!({ "ifOwned": health(amount) })),
+            label,
+            "components.touchable.ifOwned[0].amount",
+        );
+    }
+    for (take_when, label) in [
+        (json!(3), "a number"),
+        (input_node("player.health"), "a Number expression"),
+        (input_node("player.weaponFeed"), "the weapon feed"),
+        (input_node("player.action.kind"), "the action prompt"),
+        (input_node("player.trade.available"), "the trade prompt"),
+        (input_node("player.assistAvailable"), "the assist prompt"),
+    ] {
+        assert_both_reject(
+            &item(json!({ "gives": [shells()], "takeWhen": take_when })),
+            &format!("takeWhen reads {label}"),
+            "takeWhen",
+        );
+    }
+}
+
+/// JSON has no such number, so the manifests are written by hand.
+#[test]
+fn a_non_finite_literal_amount_fails_load_naming_key_path() {
+    let manifest = item(json!({ "gives": [{ "kind": "health", "amount": 77 }] }));
+    for (lua, infinity) in [(false, "Infinity"), (true, "math.huge")] {
+        let (file, source) = if lua {
+            (
+                "start-script.luau",
+                format!(
+                    "return {}",
+                    super::mod_root_test_fixtures::luau_table(&manifest)
+                ),
+            )
+        } else {
+            (
+                "start-script.js",
+                format!("globalThis.__postretroModManifest = {manifest};"),
+            )
+        };
+        assert_eq!(source.matches("77").count(), 1);
+        let root = ModRoot::with_script(file, &source.replace("77", infinity));
+        let ctx = ScriptCtx::new();
+        let error = runtime(&ctx)
+            .run_mod_init(&root.0)
+            .expect_err("a non-finite amount must reject")
+            .to_string();
+        assert!(error.contains("gives[0].amount"), "lua={lua}: {error}");
+    }
 }

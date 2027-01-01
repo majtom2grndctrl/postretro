@@ -222,12 +222,6 @@ impl Inventory {
         self.wieldables.iter().filter(|slot| slot.is_some()).count()
     }
 
-    /// Number of additional weapons this pawn may acquire under `max_slots`.
-    /// Returns `0` when an over-limit save holds more weapons than `max_slots`.
-    pub fn free_wieldable_slots(&self) -> usize {
-        usize::from(self.max_slots).saturating_sub(self.occupied_wieldable_count())
-    }
-
     /// Whether acquiring another weapon fits inside `max_slots`.
     pub fn has_free_wieldable_slot(&self) -> bool {
         self.occupied_wieldable_count() < usize::from(self.max_slots)

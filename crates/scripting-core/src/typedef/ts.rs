@@ -3,9 +3,12 @@
 
 use std::fmt::Write as _;
 
-use super::common::{is_option_type, replace_range, rust_to_ts, string_enum_doc, try_remove_range};
+use super::common::{
+    GIVEN_ENGINE_SLOT, is_option_type, replace_range, rust_to_ts, string_enum_doc, try_remove_range,
+};
 use crate::engine_state_catalog::{
-    EngineStateCapability, EngineStateTreeNode, EngineStateValueType, engine_state_catalog,
+    EngineStateCapability, EngineStateCatalogEntry, EngineStateTreeNode, EngineStateValueType,
+    engine_state_catalog,
 };
 use crate::primitives_registry::{RegisteredType, TaggedVariant, TypeShape};
 
@@ -172,6 +175,16 @@ pub fn state_ref_ts(
     format!("{ref_ty}<{}>", value_type.to_ts())
 }
 
+/// The type of one engine slot's ref. `player.health` can also be given.
+pub fn engine_slot_ref_ts(entry: &EngineStateCatalogEntry<'_>) -> String {
+    let ref_ty = state_ref_ts(entry.capability, entry.value_type, entry.is_per_player());
+    if entry.wire_name == GIVEN_ENGINE_SLOT {
+        format!("{ref_ty} & Countable")
+    } else {
+        ref_ty
+    }
+}
+
 /// `{ readonly field: ComputedRef<T>; ... }` for a family member or list row.
 fn emit_ts_collection_fields(
     fields: &[postretro_entities::engine_state_collections::EngineStateField<'_>],
@@ -213,11 +226,7 @@ fn emit_ts_game_state_node(
         }
         EngineStateTreeNode::Leaf { entry_index } => {
             let entry = &catalog.entries()[*entry_index];
-            out.push_str(&state_ref_ts(
-                entry.capability,
-                entry.value_type,
-                entry.is_per_player(),
-            ));
+            out.push_str(&engine_slot_ref_ts(entry));
         }
         EngineStateTreeNode::Object(children) => {
             out.push_str("{\n");

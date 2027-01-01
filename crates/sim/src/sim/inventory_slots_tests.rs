@@ -42,7 +42,7 @@ fn slot_record(default: f32) -> SlotRecord {
     })
 }
 
-fn empty_desc(name: &str) -> EntityTypeDescriptor {
+pub(super) fn empty_desc(name: &str) -> EntityTypeDescriptor {
     EntityTypeDescriptor {
         faction: None,
         tolerance: None,
@@ -65,7 +65,7 @@ fn empty_desc(name: &str) -> EntityTypeDescriptor {
     }
 }
 
-fn weapon_desc(name: &str) -> EntityTypeDescriptor {
+pub(super) fn weapon_desc(name: &str) -> EntityTypeDescriptor {
     let mut desc = empty_desc(name);
     desc.weapon = Some(WeaponDescriptor {
         secondary_route: None,
@@ -133,7 +133,7 @@ fn placement() -> MapEntity {
     }
 }
 
-fn provenance(name: &str) -> DescriptorProvenance {
+pub(super) fn provenance(name: &str) -> DescriptorProvenance {
     DescriptorProvenance {
         canonical_name: name.to_string(),
         owned_components: Default::default(),
@@ -142,7 +142,7 @@ fn provenance(name: &str) -> DescriptorProvenance {
     }
 }
 
-fn spawn_world_weapon(reg: &mut EntityRegistry, name: &str) -> EntityId {
+pub(super) fn spawn_world_weapon(reg: &mut EntityRegistry, name: &str) -> EntityId {
     let id = reg.spawn(Transform::default());
     let desc = weapon_desc(name);
     let weapon = WeaponComponent::from_descriptor(desc.weapon.as_ref().unwrap());
@@ -182,7 +182,7 @@ fn over_limit_save_restores_all_and_blocks_acquisition_until_below_slots() {
     let inv = reg.get_component::<Inventory>(pawn).unwrap();
     assert_eq!(inv.max_slots, 2);
     assert_eq!(inv.occupied_wieldable_count(), 3);
-    assert_eq!(inv.free_wieldable_slots(), 0);
+    assert!(!inv.has_free_wieldable_slot());
     assert_eq!(
         player_slot_value(&reg, PlayerSlot::WeaponSlotsCurrent, pawn),
         Some(SlotValue::Number(3.0))

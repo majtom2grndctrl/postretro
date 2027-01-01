@@ -353,6 +353,13 @@ export type TouchMode =
   --- Require an explicit use press while overlapping before touch policy can take the item.
   | "press"
 
+--- Valid values: `taker`, `everyone`.
+export type Credits =
+  --- The player who took it, or who paid.
+  "taker"
+  --- Every player in the game, each by their own amount. A shared slot is raised once, by the taker's. Health never reaches a player at zero health; everything else does.
+  | "everyone"
+
 --- Valid values: `hitscan`, `projectile`, `melee`.
 export type ResolutionMode =
   --- Resolve instantly against the world collision ray: surfaces that stop shots, on static geometry and on movers at their current pose.
@@ -1166,8 +1173,14 @@ export type TouchableDescriptor = {
   radius: number?,
   --- Display label surfaced to `player.action.label` and `player.trade.label`. Optional; defaults to `canonicalName`.
   label: string?,
-  --- Closed list of engine grants applied in list order when any part would change the recipient. Optional; refused beside `weapon`.
+  --- What the item gives: `.amount(n)` of `player.health`, a resource, a defense layer or a number slot, or a weapon by itself. When any entry would change a credited player, every entry applies in list order, each up to its limit, and the item is used up; otherwise the item stays. Optional; an item with neither `gives` nor `weapon` is always taken. Refused beside `weapon`, which gives itself.
   gives: {GiveEntry}?,
+  --- Whether the player who would take it may, in place of the rule in `gives`: a Bool expression over that player. It never puts a weapon into full slots, and without `ifOwned` it can allow a second copy of an owned weapon. Optional.
+  takeWhen: BoolValue?,
+  --- Beside `weapon` only: what a player who already owns one gets instead, by the rule in `gives`. It cannot list a weapon. Optional; without it an owned weapon stays where it is.
+  ifOwned: {AmountEntry}?,
+  --- Who gets what `gives` lists. Optional; defaults to `taker`. `everyone` is refused beside `weapon`.
+  credits: Credits?,
   --- Sound cue played at the item's world position on pickup. Optional.
   sound: string?,
 }
@@ -2528,7 +2541,7 @@ export type GameStateRefs = {
     assistProgress: PlayerComputedRef<number>,
     assistReceivedProgress: PlayerComputedRef<number>,
     attackMode: PlayerComputedRef<number>,
-    health: PlayerComputedRef<number>,
+    health: PlayerComputedRef<number> & Countable,
     heat: PlayerComputedRef<number>,
     immersion: PlayerComputedRef<number>,
     lifeState: ComputedRef<string>,
@@ -4020,7 +4033,11 @@ export type PlayerComputedRef<T> = ComputedRef<T> & { byPlayer: (self: PlayerCom
 --- Writable form of `PlayerComputedRef`.
 export type PlayerRef<T> = Ref<T> & { byPlayer: (self: PlayerRef<T>, owner: PlayerOwner) -> OwnerAddressedRef<T> }
 type StoreComputedRef<T> = ComputedRef<T> & { byPlayer: (self: StoreComputedRef<T>, owner: PlayerOwner) -> OwnerAddressedComputedRef<T> }
-type StoreRef<T> = Ref<T> & { byPlayer: (self: StoreRef<T>, owner: PlayerOwner) -> OwnerAddressedRef<T> }
+--- Something the engine counts for a player. `amount` makes an entry for
+--- `gives` and `ifOwned`: a literal or a Number expression over the player it is
+--- read for. On a store slot it exists for `type = "number"` only.
+export type Countable = { amount: (self: any, amount: NumberValue) -> AmountEntry }
+type StoreRef<T> = Ref<T> & { byPlayer: (self: StoreRef<T>, owner: PlayerOwner) -> OwnerAddressedRef<T> } & Countable
 
 --- One slot inside a `defineStore` schema. Every slot needs `default`.
 --- `type = "number"` accepts a finite numeric default plus optional inclusive
@@ -4119,7 +4136,7 @@ declare function defineStore(namespace: string, schema: { [string]: StoreSlotSch
 --- `current` and `capacity` read the local player's layer
 --- (`player.defense.<name>` and `player.defense.<name>.capacity`); a pawn
 --- without the layer reads absent.
-export type DefenseLayer = {
+export type DefenseLayer = Countable & {
   kind: "defenseLayer",
   name: string,
   current: PlayerComputedRef<number>,
@@ -4144,15 +4161,23 @@ export type ResourceOptions = {
   max: NumberValue?,
   refill: ResourceRefillOptions?,
 }
-export type GiveEntry =
+--- An engine grant, as `amount` builds it on `player.health`, a resource, a
+--- defense layer or a number store slot. A slot must be writable, have a
+--- `range`, and be `perOwner = true` or `network = "shared"`.
+export type AmountEntry =
   { kind: "health", amount: NumberValue }
   | { kind: "resource", resource: Resource, amount: NumberValue }
-export type Resource = {
+  | { kind: "layer", layer: DefenseLayer, amount: NumberValue }
+  | { kind: "slot", slot: string, amount: NumberValue }
+--- One entry of a `gives` list: an `amount` grant, or a weapon's `defineEntity`
+--- value by itself, which gives a fresh one into a free slot, or the weapon's
+--- `ifOwned` list to a player who has one.
+export type GiveEntry = AmountEntry | WeaponEntityDescriptor
+export type Resource = Countable & {
   kind: "resource",
   name: string,
   current: PlayerComputedRef<number>,
   max: PlayerComputedRef<number>,
-  amount: (self: Resource, amount: NumberValue) -> GiveEntry,
 }
 --- Declare a carried resource. Luau passes the name explicitly. Register it
 --- with `defineMod({ resources = { resource } })`.

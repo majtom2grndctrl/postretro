@@ -10,7 +10,7 @@ use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor};
 #[cfg(test)]
 use super::super::TriggerCommandFire;
 use super::super::hold::{HeldTick, TickStep};
-use super::super::touch::{TouchSystem, TouchTickEvents};
+use super::super::touch::{TouchInputs, TouchSystem, TouchTickEvents};
 use super::super::{RemotePawnCommand, SimCommand, TriggerTickContext, player_life, weapon_stage};
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::trigger_bindings::TriggerResidualHandle;
@@ -114,7 +114,7 @@ pub(super) fn run_triggers_and_touch_stage(
     let seam_context = trigger_context
         .as_mut()
         .and_then(|context| context.seams.take());
-    let seam_script_ctx = trigger_context
+    let script_ctx = trigger_context
         .as_ref()
         .and_then(|context| context.script_ctx.clone());
     let seam_use_edges = trigger_context.as_ref().map(|context| context.use_edges);
@@ -245,7 +245,7 @@ pub(super) fn run_triggers_and_touch_stage(
         // Arrivals spawned since the last tick fire `arrive` inside this one,
         // host-only, as teleport events fire inside theirs.
         if hold.runs(TickStep::SeamArrivals)
-            && let Some(ctx) = seam_script_ctx.as_ref()
+            && let Some(ctx) = script_ctx.as_ref()
         {
             for (index, pawn) in seams.stage.take_arrivals() {
                 let player = players
@@ -297,12 +297,15 @@ pub(super) fn run_triggers_and_touch_stage(
         let mut registry = registry.borrow_mut();
         touch_system.run_authoritative_tick_with_capabilities(
             &mut registry,
-            combined_collision,
-            descriptors,
-            &players,
-            use_pressed,
-            drop_pressed,
-            &stage_capabilities,
+            TouchInputs {
+                collision_world: combined_collision,
+                descriptors,
+                players: &players,
+                use_pressed,
+                drop_pressed,
+                capabilities: &stage_capabilities,
+                scripts: script_ctx.as_ref(),
+            },
         )
     };
 

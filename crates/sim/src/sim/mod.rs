@@ -82,6 +82,7 @@ mod mesh_bindings;
 mod npc_equipment;
 pub mod player_life;
 mod respawn;
+mod settlement;
 mod tick_start;
 pub use tick_start::{
     PendingTickStart, RespawnTurn, StartedTick, begin_tick, finish_tick_start,

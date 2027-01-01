@@ -3,13 +3,15 @@
 mod drop_state_tests;
 mod drop_world_tests;
 mod pickup_tests;
+mod touch_credits_tests;
 mod touch_life_gate_tests;
 mod touch_medkit_tests;
 mod touch_radius_tests;
 mod touch_resource_tests;
+mod touch_take_when_tests;
+mod weapon_if_owned_tests;
 
 use std::collections::{BTreeSet, HashMap};
-use std::sync::{Mutex, OnceLock};
 
 use glam::{Quat, Vec3};
 use postretro_entities::components::health::HealthComponent;
@@ -22,8 +24,8 @@ use postretro_entities::provenance::{
     DescriptorComponentKind, DescriptorMapOverride, DescriptorSpawnPath,
 };
 use postretro_entities::{
-    AmmoReserve, DescriptorProvenance, EntityId, EntityRegistry, EntityTypeDescriptor, TouchMode,
-    Transform,
+    AmmoReserve, DescriptorProvenance, EntityId, EntityRegistry, EntityTypeDescriptor, ScriptCtx,
+    TouchMode, Transform,
 };
 use postretro_foundation::defense::HandleRef;
 use postretro_foundation::resources::{ResourceDeclaration, ResourceVocabulary};
@@ -222,6 +224,7 @@ pub(super) fn tick(
             players,
             &pressed,
             &HashMap::new(),
+            None,
         )
         .repointed_pawns
 }
@@ -244,6 +247,34 @@ pub(super) fn tick_with_edges(
         players,
         &use_pressed,
         &drop_pressed,
+        None,
+    )
+}
+
+/// A tick of `ctx`'s registry, whose items read and give its slots.
+pub(super) fn tick_scripted(
+    system: &mut TouchSystem,
+    ctx: &ScriptCtx,
+    descriptors: &[EntityTypeDescriptor],
+    pawns: &[EntityId],
+    pressed: &[EntityId],
+) -> TouchTickEvents {
+    let roster: Vec<_> = pawns
+        .iter()
+        .map(|&pawn| (PlayerId::Local(pawn), pawn))
+        .collect();
+    let pressed = pressed
+        .iter()
+        .map(|&pawn| (PlayerId::Local(pawn), true))
+        .collect();
+    system.run_authoritative_tick(
+        &mut ctx.registry.borrow_mut(),
+        &CombinedCollisionWorld::static_only(&floor_world(), MovingBody::Player),
+        descriptors,
+        &players(&roster),
+        &pressed,
+        &HashMap::new(),
+        Some(ctx),
     )
 }
 
@@ -343,31 +374,6 @@ pub(super) fn held_item(registry: &mut EntityRegistry, pawn: EntityId, item: Ent
     registry.set_component(pawn, inventory).unwrap();
 }
 
-pub(super) fn observed_facts() -> &'static Mutex<Vec<TouchFacts>> {
-    static FACTS: OnceLock<Mutex<Vec<TouchFacts>>> = OnceLock::new();
-    FACTS.get_or_init(|| Mutex::new(Vec::new()))
-}
-
-pub(super) fn facts_test_guard() -> &'static Mutex<()> {
-    static GUARD: OnceLock<Mutex<()>> = OnceLock::new();
-    GUARD.get_or_init(|| Mutex::new(()))
-}
-
-pub(super) fn record_and_acquire(facts: &TouchFacts) -> Vec<TouchEffect> {
-    observed_facts().lock().unwrap().push(*facts);
-    vec![TouchEffect::Acquire]
-}
-
-pub(super) fn record_and_apply_default(facts: &TouchFacts) -> Vec<TouchEffect> {
-    observed_facts().lock().unwrap().push(*facts);
-    default_touch_policy(facts)
-}
-
-pub(super) fn record_no_effect(facts: &TouchFacts) -> Vec<TouchEffect> {
-    observed_facts().lock().unwrap().push(*facts);
-    Vec::new()
-}
-
 pub(super) fn spawn_player_with_health(
     registry: &mut EntityRegistry,
     position: Vec3,
@@ -445,7 +451,7 @@ pub(super) fn non_weapon_descriptor(
             radius,
             label: None,
             gives,
-            sound: None,
+            ..TouchableDescriptor::default()
         }),
         mesh: Some(MeshDescriptor {
             model: "test-give-item.glb".to_string(),

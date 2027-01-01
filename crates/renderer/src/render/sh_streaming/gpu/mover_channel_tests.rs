@@ -27,7 +27,7 @@ const TERM: f32 = 0.125;
 const TOLERANCE: f32 = 1.0e-3;
 
 /// One bake-only light at row 0, probe 0, closed by mover 7 at terminus 0.
-fn channel() -> MoverProbeChannelSection {
+pub(super) fn channel() -> MoverProbeChannelSection {
     MoverProbeChannelSection {
         affinity_factor: 4,
         affinity_dims: [2, 1, 1],
@@ -156,7 +156,7 @@ fn compose_at(
     (rgb, composed as usize)
 }
 
-fn state(t: f32) -> MoverTravel {
+pub(super) fn state(t: f32) -> MoverTravel {
     MoverTravel { mover_id: 7, t }
 }
 

@@ -157,7 +157,10 @@ impl World {
                     .iter()
                     .map(|step| match step {
                         PrepartitionedReactionStep::Descriptor(name, _, _) => name.clone(),
-                        PrepartitionedReactionStep::DeferredEvent(name) => format!("->{name}"),
+                        PrepartitionedReactionStep::DeferredEvent(name)
+                        | PrepartitionedReactionStep::OnComplete { event: name, .. } => {
+                            format!("->{name}")
+                        }
                     })
             })
             .collect();

@@ -150,6 +150,12 @@ fn level_change_clears_every_window_and_skips_the_install_frame() {
     assert!(!timer.commit_frame(start + Duration::from_nanos(600 * MS)));
     assert!(timer.last_window().is_none());
     assert_eq!(timer.partial_frames(), 0);
+    // The frame keeps its own stages, though no window counts it.
+    assert!(timer.committed_record().is_none());
+    let ended = timer.last_frame().expect("the frame ran to its end");
+    assert_eq!(ended.value("housekeeping"), Some(500 * MS));
+    timer.begin_frame(start);
+    assert!(timer.last_frame().is_none(), "an open frame has none yet");
 
     for _ in 0..WINDOW_FRAMES {
         counted_frame(&mut timer, &[(FrameStage::Render, 2 * MS)], 3 * MS);

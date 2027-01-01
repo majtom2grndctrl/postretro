@@ -44,7 +44,6 @@ struct TieredRegisteredTree {
 }
 
 impl TieredRegisteredTree {
-    #[cfg(test)]
     pub(super) fn get(&self, tier: ScopeTier) -> Option<&RegisteredTree> {
         match tier {
             ScopeTier::Engine => self.engine.as_ref(),
@@ -186,6 +185,14 @@ impl UiTreeRegistry {
             .values()
             .filter_map(TieredRegisteredTree::resolved)
             .map(|(tier, t)| (tier, &t.descriptor))
+    }
+
+    /// The names with a tree of `tier`'s own.
+    pub(super) fn names_in(&self, tier: ScopeTier) -> impl Iterator<Item = &str> {
+        let trees = self.trees.iter();
+        trees
+            .filter(move |(_, tree)| tree.get(tier).is_some())
+            .map(|(name, _)| name.as_str())
     }
 
     pub(super) fn resolve_pushable(&self, name: &str) -> Option<(ScopeTier, &AnchoredTree, bool)> {

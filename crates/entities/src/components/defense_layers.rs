@@ -76,7 +76,8 @@ pub struct DefenseLayersComponent {
     /// Host tick of the latest hit with a positive raw amount at a positive
     /// friendly-fire damage scale. Only the damage chokepoint sets it; spawn,
     /// respawn, carry and grants never touch it, so a layer never hit
-    /// recharges from its first tick.
+    /// recharges from its first tick. A seam's swap hands it to the pawn that
+    /// stands in for this one.
     pub last_hit_tick: Option<u64>,
 }
 

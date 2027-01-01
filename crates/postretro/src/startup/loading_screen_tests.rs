@@ -584,11 +584,21 @@ fn dev_mod_declares_per_map_screenshot_trees_plain_pool_and_images() {
     assert_eq!(plain.background, None, "the plain tree draws no imagery");
 
     // Maps without captured screenshots use the shared plain loading tree.
-    const NO_SCREENSHOT_YET: [&str; 6] = [
+    const NO_SCREENSHOT_YET: [&str; 16] = [
         "seam-pair-a",
         "seam-pair-b",
         "stress-seam-a",
         "stress-seam-b",
+        "horde-seam-a",
+        "horde-seam-b",
+        "oversized-seam-a",
+        "oversized-seam-b",
+        "airlock-seam-a",
+        "airlock-seam-b",
+        "puzzle-seam-a",
+        "puzzle-seam-b",
+        "dock-seam-a",
+        "dock-seam-b",
         "e10-enemy-death-horde",
         "slope-course",
     ];
@@ -844,17 +854,12 @@ fn every_loading_screen_end_path_goes_through_the_releasing_end() {
         (
             "commit_edge.rs",
             include_str!("commit_edge.rs"),
-            "enter_running",
+            "end_entry_screen",
         ),
         (
             "lifecycle.rs",
             include_str!("lifecycle.rs"),
             "finish_level_failure",
-        ),
-        (
-            "lifecycle_net.rs",
-            include_str!("lifecycle_net.rs"),
-            "unload_level_crossing",
         ),
         (
             "lifecycle_boot_state.rs",
@@ -873,9 +878,15 @@ fn every_loading_screen_end_path_goes_through_the_releasing_end() {
             "{file}: `{function}` ends the loading screen"
         );
     }
+    // An unload runs its table, a row of which ends it.
+    let unload = body(include_str!("lifecycle_net.rs"), "release_level");
+    assert!(unload.contains("self.clear_what_ends_with_the_level("));
+    assert!(include_str!("unload_table.rs").contains("app.end_loading_screen();"));
     // A load that replaces one still showing releases it before choosing.
     let begin = body(include_str!("loading_screen.rs"), "begin_loading_screen");
-    assert!(begin.contains("self.end_active_load();"));
+    assert!(begin.contains("self.show_loading_screen("));
+    let show = body(include_str!("loading_screen.rs"), "show_loading_screen");
+    assert!(show.contains("self.end_active_load();"));
     let end = body(include_str!("loading_screen.rs"), "end_loading_screen");
     assert!(end.contains("self.end_active_load()"));
 }

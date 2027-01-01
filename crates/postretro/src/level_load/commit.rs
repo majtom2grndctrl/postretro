@@ -4,10 +4,13 @@
 //! See: context/plans/done/level-load-pipeline/index.md (Commit holds only main-pinned work, Off the main thread, One pipeline, two commit orders)
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use postretro_level_loader::LevelWorld;
 
-use super::{LevelCollision, LevelEntry, LevelTiers, PreparedPresentation};
+use super::{
+    ArrivalCells, EntryPoints, LevelCollision, LevelTiers, PreparedPresentation, SeamLoad,
+};
 use crate::app::held_bundle_view::BundleView;
 use crate::render::{LevelSetId, ModelCacheCommit};
 use postretro_renderer::GpuCreationCounts;
@@ -25,9 +28,23 @@ pub(crate) struct CheckedLevelBundle {
     /// renderer-less commit.
     pub(crate) set: Option<LevelSetId>,
     /// What the level's entry resolves its presented pose from.
-    pub(crate) entry: LevelEntry,
+    pub(crate) entry: EntryPoints,
+    /// What a load through a seam told of itself; `None` for any other.
+    pub(crate) seam: Option<Arc<SeamLoad>>,
     /// What the bundle's held view kept: the commit takes its planar mirror.
     pub(crate) view: BundleView,
+}
+
+impl CheckedLevelBundle {
+    /// Where a swap through the seam the level was loaded for places its
+    /// players: the seam's own cells, by the list a settle lights. `None`
+    /// without a window there, which only a loading screen can commit.
+    pub(crate) fn arrival_cells(&self) -> Option<&ArrivalCells> {
+        match self.seam.as_deref()? {
+            SeamLoad::NoWindow => None,
+            SeamLoad::Windowed(load) => Some(load.arrival()),
+        }
+    }
 }
 
 /// One commit's report. The commit creates no GPU object of its own; what
@@ -60,7 +77,7 @@ pub(crate) struct LevelCommitReport {
     /// nothing); the commit's one sweep below frees its entry once nothing
     /// else references it.
     pub(crate) model_over_predictions: usize,
-    /// Sprite-collection registration: a named exception the commit keeps.
+    /// Sprites the load did not predict, each loaded synchronously.
     pub(crate) sprite_created: GpuCreationCounts,
     /// The model cache step: the set's offers entered after the publish
     /// (`inserted`), then one sweep after the model install (`freed`, every
@@ -86,6 +103,16 @@ impl LevelCommitReport {
             publish,
             add_creation_counts(self.model_miss_created, self.sprite_created),
         ))
+    }
+
+    /// Say so when the commit, all of it run, broke that contract.
+    pub(crate) fn warn_of_uncounted_creations(&self) {
+        let uncounted = self.uncounted_creations();
+        if uncounted.total() > 0 {
+            log::warn!(
+                "[Loader] the level commit created GPU objects outside its counted fallbacks: {uncounted:?}"
+            );
+        }
     }
 }
 

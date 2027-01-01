@@ -74,3 +74,13 @@ pub(crate) fn mod_trigger_event(
         }
     }
 }
+
+/// The seam event a `seamEvents` entry names, for both VMs' drains.
+pub(super) fn seam_event(spelling: &str) -> Result<SeamEvent, DescriptorError> {
+    SeamEvent::from_wire(spelling).ok_or_else(|| {
+        let known = SeamEvent::ALL.map(SeamEvent::name).join("`, `");
+        DescriptorError::InvalidShape {
+            reason: format!("unknown seam event `{spelling}`; a seam has `{known}`"),
+        }
+    })
+}

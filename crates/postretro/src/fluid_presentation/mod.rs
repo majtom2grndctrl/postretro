@@ -8,6 +8,8 @@ mod eye;
 mod planar;
 
 #[cfg(test)]
+mod eye_seam_tests;
+#[cfg(test)]
 mod tests;
 
 pub(crate) use eye::FluidEye;
@@ -246,7 +248,7 @@ impl App {
 
     /// Drop the eye's fluid presentation at level unload: no tint, muffle or
     /// fog weight outlives its level, including on the world-less frames that
-    /// follow.
+    /// follow. A seam's swap has none of those, and keeps it.
     pub(crate) fn clear_fluid_eye_presentation(&mut self) {
         self.presentation.fluid_eye = FluidEye::default();
         if let Some(renderer) = self.renderer.as_mut()

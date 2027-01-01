@@ -80,7 +80,10 @@ pub(in crate::render) fn capture(renderer: &mut Renderer, render_world: bool) ->
         .expect("capture records")
 }
 
-fn world_less(renderer: &mut Renderer, font: &mut postretro_ui::text::FontSystem) -> Vec<u8> {
+pub(in crate::render) fn world_less(
+    renderer: &mut Renderer,
+    font: &mut postretro_ui::text::FontSystem,
+) -> Vec<u8> {
     renderer
         .capture_world_less_frame(font, CLEAR, 1.0)
         .expect("world-less capture records")

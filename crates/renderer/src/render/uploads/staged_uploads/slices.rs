@@ -1,7 +1,9 @@
 // A sealed streamed batch's slices: record boundaries, the landing bound, and recording one slice.
 // See: context/lib/rendering_pipeline.md §4 (Bounded SH pool, Write stream)
 
+use super::record::record_slice_copies;
 use super::*;
+use crate::render::copy_encoders::CopyEncoders;
 
 impl StagedUploads {
     /// Seal the batch and cut it into slices of at most `bound`, on record
@@ -203,36 +205,43 @@ impl StagedUploads {
         }
     }
 
-    /// Record `slice` of a sealed batch into `encoder` through one staging
+    /// Record `slice` of a sealed batch into `encoders` through one staging
     /// buffer holding just its bytes, or none when it stages no byte (GPU
-    /// copies alone). The caller submits the encoder and recycles the buffer
-    /// after that submission.
+    /// copies alone). The caller submits what the encoders hold as one, and
+    /// recycles the buffer after that submission.
     pub(crate) fn record_slice(
         &self,
         slice: &SlicePlan,
         pool: &mut StagingPool,
         device: &GpuDevice,
-        encoder: &mut wgpu::CommandEncoder,
+        encoders: &mut CopyEncoders,
     ) -> Option<GpuBuffer> {
         let bytes = &self.bytes[slice.bytes.clone()];
         let len = bytes.len() as u64;
         if len == 0 {
-            record_copies(device, encoder, None, &self.copies[slice.copies.clone()], 0);
+            record_slice_copies(
+                device,
+                encoders,
+                None,
+                &self.copies[slice.copies.clone()],
+                0,
+            );
             return None;
         }
         let staging = pool.acquire(device, len);
+        let calls = device.calls();
         let mut mapped = gpu_call(|| {
-            staging.get_mapped_range_mut(..len).expect(
+            calls.time("get_mapped_range", || staging.get_mapped_range_mut(..len)).expect(
                 "the staging pool hands out mapped buffers of at least `len` bytes; fails only after device loss (no recovery contract)",
             )
         });
         mapped.copy_from_slice(bytes);
         gpu_call(|| drop(mapped));
-        gpu_call(|| staging.unmap());
+        gpu_call(|| calls.time("unmap", || staging.unmap()));
         let rebase = slice.bytes.start as u64;
-        record_copies(
+        record_slice_copies(
             device,
-            encoder,
+            encoders,
             Some(&staging),
             &self.copies[slice.copies.clone()],
             rebase,

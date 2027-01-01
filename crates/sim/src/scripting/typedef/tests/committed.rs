@@ -702,7 +702,7 @@ fn raw_world_query_is_hidden_and_get_map_entities_selects_member_handles() {
     );
 }
 
-/// The level seam's member handle, arrival event, subject token and step
+/// The level seam's member handle, events, subject token and step
 /// types reach both author surfaces, mirroring the teleporter's.
 #[test]
 fn seam_member_event_and_token_types_are_emitted_in_both_sdk_surfaces() {
@@ -716,8 +716,8 @@ fn seam_member_event_and_token_types_are_emitted_in_both_sdk_surfaces() {
 
     for needle in [
         "export interface SeamHandle extends SeamEntity {",
-        "on(event: \"arrive\", fire: SeamEventReaction[]): SeamEventDescriptor;",
-        "export type SeamEventDescriptor = { seam: EntityId; event: \"arrive\"; fire: string[] };",
+        "on(event: \"arrive\" | \"waiting\" | \"ready\" | \"cancelled\", fire: SeamEventReaction[]): SeamEventDescriptor;",
+        "export type SeamEventDescriptor = { seam: EntityId; event: \"arrive\" | \"waiting\" | \"ready\" | \"cancelled\"; fire: string[] };",
         "export type SeamEventParams = Readonly<{ activators: ActivatorsTarget; seam: SeamTarget }>;",
         "export type ArmSeamStep = { id: EntityId; primitive: \"armSeam\"; args: Record<string, never> };",
         "export type DisarmSeamStep = { id: EntityId; primitive: \"disarmSeam\"; args: Record<string, never> };",
@@ -730,8 +730,8 @@ fn seam_member_event_and_token_types_are_emitted_in_both_sdk_surfaces() {
     }
     for needle in [
         "export type SeamHandle = {",
-        "on: (self: SeamHandle, event: \"arrive\", fire: {Reaction<any> | string}) -> SeamEventDescriptor,",
-        "export type SeamEventDescriptor = { seam: EntityId, event: \"arrive\", fire: {string} }",
+        "on: (self: SeamHandle, event: \"arrive\" | \"waiting\" | \"ready\" | \"cancelled\", fire: {Reaction<any> | string}) -> SeamEventDescriptor,",
+        "export type SeamEventDescriptor = { seam: EntityId, event: \"arrive\" | \"waiting\" | \"ready\" | \"cancelled\", fire: {string} }",
         "export type SeamEventParams = { activators: ActivatorsTarget, seam: SeamTarget }",
         "export type ArmSeamStep = { id: EntityId, primitive: \"armSeam\", args: {} }",
         "| ArmSeamStep | DisarmSeamStep |",

@@ -2,90 +2,78 @@
 //
 // The retained descriptor is recursive; this side table is not. Every
 // envelope receives one stable vector index during `sync`, so the tick walks
-// only existing slices and fixed brain-path entries.
+// only existing slices and fixed brain-path entries. NPCs that hold one graph
+// share its programs (`graph_programs`), and those of one archetype what its
+// descriptors resolve to (`archetype_tables`); all else is one entity's own.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use postretro_entities::components::brain::ResolvedDraws;
+use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::{
     ComponentKind, ComponentValue, EntityId, EntityRegistry, EntityTypeDescriptor,
 };
 use postretro_foundation::attack_budget::AttackBudgetVocabulary;
-use postretro_foundation::{
-    AwarenessDescriptor, BakedIr, BehaviorActivityDescriptor, BehaviorGraphDescriptor,
-    BehaviorGraphEnvelope, BehaviorLayerDescriptor, BehaviorSelectorEntry, BoundProgram,
-    CURRENT_IR_VERSION, GuardedRow, IrType, bind,
-};
+use postretro_foundation::{AwarenessDescriptor, BehaviorGraphDescriptor, BoundProgram};
 
-use super::attack_turns::{ATTACK_DRAW_WARNING, live_behavior, resolve_graph_draws};
+use super::attack_turns::{ATTACK_DRAW_WARNING, live_descriptor};
 use super::brain_scope::BrainScope;
 use super::candidate_scope::CandidateScope;
 
+mod archetype_tables;
 mod attack_rows;
 pub(crate) mod equipment;
+mod graph_programs;
 mod projectile_attacks;
 mod strike_attacks;
+use archetype_tables::{ArchetypeKey, ArchetypeTableList};
+pub(crate) use archetype_tables::{ArchetypeTables, LiveContent};
 pub(crate) use attack_rows::RowLead;
-use attack_rows::row_leads;
+use equipment::EquipmentSnapshot;
+use graph_programs::GraphProgramTable;
+#[cfg(test)]
+pub(crate) use graph_programs::GraphPrograms;
+pub(crate) use graph_programs::{BoundEnvelope, BoundLayer};
 pub(crate) use projectile_attacks::ResolvedProjectileAttack;
-use projectile_attacks::resolve_projectile_attacks;
-use strike_attacks::resolve_strike_attacks;
+use strike_attacks::Stance;
 pub(crate) use strike_attacks::{ResolvedStrikeAttack, StrikeAttacks, StrikeWeapon};
 
-/// Guards for one descriptor envelope. `wildcard` and every activity's `rows`
-/// remain in their authored declaration order. `None` is a disabled edge. Each
-/// list's `leads` say, row for row, what a flinch holds.
-pub(crate) struct BoundEnvelope {
-    pub(crate) wildcard: Vec<Option<BoundProgram<BrainScope>>>,
-    pub(crate) wildcard_leads: Vec<RowLead>,
-    pub(crate) activities: Vec<BoundActivity>,
-}
-
-pub(crate) struct BoundActivity {
-    pub(crate) rows: Vec<Option<BoundProgram<BrainScope>>>,
-    pub(crate) leads: Vec<RowLead>,
-    /// Parallel to the descriptor activity's `layers` BTreeMap. Selector guards
-    /// bind here for the AI-owned `move`/`offense` names; other selectors keep
-    /// `None` slots for alignment. A nested graph stores its flattened
-    /// child-envelope index.
-    pub(crate) layers: Vec<BoundLayer>,
-}
-
-pub(crate) enum BoundLayer {
-    Selector(Vec<Option<BoundProgram<BrainScope>>>),
-    Graph(usize),
-}
-
+/// One NPC's side-table entry.
 pub(crate) struct BrainEntityPrograms {
-    graph: Arc<BehaviorGraphDescriptor>,
-    equipment: equipment::EquipmentSnapshot,
+    /// Its graph, and what that and its archetype resolve to, shared with every
+    /// NPC of the archetype.
+    tables: Arc<ArchetypeTables>,
+    equipment: EquipmentSnapshot,
     descriptor_generation: u64,
-    envelopes: Vec<BoundEnvelope>,
-    candidate_filter: Option<BoundProgram<CandidateScope>>,
-    resolved_projectile_attacks: HashMap<String, ResolvedProjectileAttack>,
-    strike_attacks: StrikeAttacks,
-    /// Each attack's resolved draws, in the graph's attack-name order.
-    attack_draws: Vec<ResolvedDraws>,
     /// The entity's clip-timed attacks were checked against its bound clips.
     clips_checked: bool,
-    /// Its tactical line in metres, from the live descriptor.
-    tactical_range_m: f32,
-    /// Its awareness rates, from the live descriptor.
-    awareness: AwarenessDescriptor,
 }
 
 impl BrainEntityPrograms {
+    pub(crate) fn new(tables: Arc<ArchetypeTables>, descriptor_generation: u64) -> Self {
+        Self {
+            equipment: EquipmentSnapshot::new(Arc::clone(&tables.weapon_names)),
+            tables,
+            descriptor_generation,
+            clips_checked: false,
+        }
+    }
+
+    fn graph(&self) -> &Arc<BehaviorGraphDescriptor> {
+        self.tables.programs.graph()
+    }
+
     pub(crate) fn installation(&self) -> (&Arc<BehaviorGraphDescriptor>, u64) {
-        (&self.graph, self.descriptor_generation)
+        (self.graph(), self.descriptor_generation)
     }
 
     pub(crate) fn envelope(&self, index: usize) -> Option<&BoundEnvelope> {
-        self.envelopes.get(index)
+        self.tables.programs.envelope(index)
     }
 
     pub(crate) fn candidate_filter(&self) -> Option<&BoundProgram<CandidateScope>> {
-        self.candidate_filter.as_ref()
+        self.tables.programs.candidate_filter()
     }
 
     /// Lookup is by the graph's authored attack name, so the fire evaluator
@@ -94,24 +82,24 @@ impl BrainEntityPrograms {
         &self,
         attack_name: &str,
     ) -> Option<&ResolvedProjectileAttack> {
-        self.resolved_projectile_attacks.get(attack_name)
+        self.tables.resolved_projectile_attacks.get(attack_name)
     }
 
     /// The tactical line in metres: the live archetype's `tacticalRange`
     /// raised to its largest attack standoff plus the margin.
     pub(crate) fn tactical_range_m(&self) -> f32 {
-        self.tactical_range_m
+        self.tables.tactical_range_m
     }
 
     /// The live archetype's awareness rates: a reload keeps every meter's
     /// value and applies its rates from the next check.
     pub(crate) fn awareness(&self) -> AwarenessDescriptor {
-        self.awareness
+        self.tables.awareness
     }
 
     /// What the attack at `attack` (its index in the graph's attacks) draws.
     pub(crate) fn attack_draws(&self, attack: u16) -> Option<ResolvedDraws> {
-        self.attack_draws.get(attack as usize).copied()
+        self.tables.attack_draws.get(attack as usize).copied()
     }
 }
 
@@ -122,6 +110,8 @@ pub(crate) struct BrainPrograms {
     attack_budgets: Arc<AttackBudgetVocabulary>,
     scope: BrainScope,
     candidate_scope: CandidateScope,
+    graphs: GraphProgramTable,
+    archetypes: ArchetypeTableList,
     entries: HashMap<EntityId, BrainEntityPrograms>,
     /// Graph replacement always restarts at the new root initial descent. An
     /// old numeric state would smuggle forbidden flat history into statecharts.
@@ -135,6 +125,8 @@ impl BrainPrograms {
             attack_budgets: AttackBudgetVocabulary::shared_default(),
             scope: BrainScope::for_validation(),
             candidate_scope: CandidateScope::for_validation(),
+            graphs: GraphProgramTable::default(),
+            archetypes: ArchetypeTableList::default(),
             entries: HashMap::new(),
             pending_reseats: HashSet::new(),
             live: HashSet::new(),
@@ -173,7 +165,7 @@ impl BrainPrograms {
         draws: ResolvedDraws,
     ) {
         let entry = self.entries.get_mut(&entity).expect("the entity is bound");
-        entry.attack_draws[attack as usize] = draws;
+        Arc::make_mut(&mut entry.tables).attack_draws[attack as usize] = draws;
     }
 
     pub(crate) fn take_reseat(&mut self, entity: EntityId) -> bool {
@@ -208,9 +200,9 @@ impl BrainPrograms {
                 continue;
             }
             entry.clips_checked = true;
-            let strikes = &entry.strike_attacks;
+            let strikes = entry.strike_attacks();
             crate::clip_clock::warn_unclipped_moments(
-                &entry.graph,
+                entry.graph(),
                 &|attack| strikes.get(attack).is_some(),
                 registry,
                 clips,
@@ -222,8 +214,9 @@ impl BrainPrograms {
     }
 
     /// Bind changed graphs, refresh descriptor-derived attacks, and release
-    /// dead entries. All growth happens here, outside the hot evaluator and
-    /// its zero-allocation probe window.
+    /// dead entries and the programs of graphs no NPC holds. All growth
+    /// happens here, outside the hot evaluator and its zero-allocation probe
+    /// window.
     ///
     /// A reload reseats no live brain, so its `graph` keeps the spawn-time
     /// attacks. Draws therefore resolve from the live descriptor the entity
@@ -243,146 +236,95 @@ impl BrainPrograms {
             // drawing it, though an earlier vocabulary already warned.
             warned.retain(|key| !key.starts_with(ATTACK_DRAW_WARNING));
         }
+        self.archetypes
+            .follow(descriptor_generation, budgets_changed);
         self.live.clear();
         for (entity, value) in registry.iter_with_kind(ComponentKind::Brain) {
             let ComponentValue::Brain(brain) = value else {
                 continue;
             };
             self.live.insert(entity);
-            let graph_unchanged = self
-                .entries
-                .get(&entity)
-                .is_some_and(|entry| Arc::ptr_eq(&entry.graph, &brain.graph));
-            if !graph_unchanged {
-                if self.entries.contains_key(&entity) {
-                    self.pending_reseats.insert(entity);
+            let (graph_changed, stale) = match self.entries.get(&entity) {
+                Some(entry) if Arc::ptr_eq(entry.graph(), &brain.graph) => {
+                    (false, entry.descriptor_generation != descriptor_generation)
                 }
-                self.entries.insert(
-                    entity,
-                    bind_graph(
-                        &self.scope,
-                        &self.candidate_scope,
-                        Arc::clone(&brain.graph),
-                        live_behavior(registry, entity, descriptors),
-                        descriptors,
-                        descriptor_generation,
-                        &self.attack_budgets,
-                        warned,
-                    ),
-                );
-                if let Some(entry) = self.entries.get_mut(&entity) {
-                    entry.configure_equipment(registry, entity, descriptors);
-                    entry.strike_attacks = resolve_strike_attacks(
-                        registry,
-                        entity,
-                        &brain.graph,
-                        descriptors,
-                        descriptor_generation,
-                        warned,
-                    );
-                    entry.tactical_range_m = tactical_range_m(
-                        registry,
-                        entity,
-                        &brain.graph,
-                        descriptors,
-                        descriptor_generation,
-                        warned,
-                    );
-                    entry.awareness = live_behavior(registry, entity, descriptors)
-                        .unwrap_or(&brain.graph)
-                        .awareness();
+                bound => {
+                    if bound.is_some() {
+                        self.pending_reseats.insert(entity);
+                    }
+                    (true, true)
                 }
-                continue;
-            }
-            let Some(entry) = self.entries.get_mut(&entity) else {
-                continue;
             };
-            let generation_changed = entry.descriptor_generation != descriptor_generation;
-            if generation_changed {
-                entry.configure_equipment(registry, entity, descriptors);
-                entry.strike_attacks = resolve_strike_attacks(
-                    registry,
-                    entity,
-                    &brain.graph,
-                    descriptors,
-                    descriptor_generation,
-                    warned,
-                );
-                entry.tactical_range_m = tactical_range_m(
-                    registry,
-                    entity,
-                    &brain.graph,
-                    descriptors,
-                    descriptor_generation,
-                    warned,
-                );
-                entry.awareness = live_behavior(registry, entity, descriptors)
-                    .unwrap_or(&brain.graph)
-                    .awareness();
-                entry.resolved_projectile_attacks = resolve_projectile_attacks(
-                    &brain.graph,
-                    live_behavior(registry, entity, descriptors),
-                    descriptors,
-                    warned,
-                );
-                entry.descriptor_generation = descriptor_generation;
+            if !stale && !budgets_changed {
+                continue;
             }
-            if generation_changed || budgets_changed {
-                entry.attack_draws = resolve_graph_draws(
-                    &brain.graph,
-                    live_behavior(registry, entity, descriptors),
-                    &self.attack_budgets,
-                    warned,
-                );
+            let programs =
+                self.graphs
+                    .get_or_bind(&self.scope, &self.candidate_scope, &brain.graph, warned);
+            let live = live_descriptor(registry, entity, descriptors);
+            let content = LiveContent {
+                descriptors,
+                descriptor_generation,
+                attack_budgets: &self.attack_budgets,
+            };
+            let key = ArchetypeKey {
+                name: archetype_name(registry, entity),
+                stance: Stance::of(registry, entity, live),
+            };
+            let tables = self
+                .archetypes
+                .get_or_resolve(&programs, key, live, content, warned);
+            match self.entries.get_mut(&entity) {
+                Some(entry) if !graph_changed => {
+                    if stale {
+                        entry.equipment = EquipmentSnapshot::new(Arc::clone(&tables.weapon_names));
+                        entry.descriptor_generation = descriptor_generation;
+                    }
+                    entry.tables = tables;
+                }
+                _ => {
+                    let entry = BrainEntityPrograms::new(tables, descriptor_generation);
+                    self.entries.insert(entity, entry);
+                }
             }
         }
         self.refresh_equipment_state(registry);
         self.entries.retain(|entity, _| self.live.contains(entity));
+        // Tables hold their graph's programs, so they go first.
+        self.archetypes.drop_unheld();
+        self.graphs.drop_unheld();
         self.pending_reseats
             .retain(|entity| self.live.contains(entity));
     }
 }
 
-#[allow(clippy::too_many_arguments)] // each derived table names its own source.
-pub(super) fn bind_graph(
-    scope: &BrainScope,
-    candidate_scope: &CandidateScope,
-    graph: Arc<BehaviorGraphDescriptor>,
-    live: Option<&BehaviorGraphDescriptor>,
-    descriptors: &[EntityTypeDescriptor],
-    descriptor_generation: u64,
-    attack_budgets: &AttackBudgetVocabulary,
+/// An entry for a graph that no descriptor backs.
+#[cfg(test)]
+pub(super) fn bind_alone(
+    programs: GraphPrograms,
     warned: &mut HashSet<String>,
 ) -> BrainEntityPrograms {
-    let mut envelopes = Vec::new();
-    bind_envelope(
-        scope,
-        &graph,
-        &graph.envelope,
-        &mut Vec::new(),
-        &mut envelopes,
+    let content = LiveContent {
+        descriptors: &[],
+        descriptor_generation: 0,
+        attack_budgets: &AttackBudgetVocabulary::default(),
+    };
+    let tables = ArchetypeTables::resolve(
+        Arc::new(programs),
+        ArchetypeKey::default(),
+        None,
+        content,
         warned,
     );
-    let candidate_filter = graph
-        .candidate_filter
-        .as_ref()
-        .and_then(|filter| bind_candidate_filter(scope, candidate_scope, filter, warned));
-    let resolved_projectile_attacks = resolve_projectile_attacks(&graph, live, descriptors, warned);
-    let attack_draws = resolve_graph_draws(&graph, live, attack_budgets, warned);
-    let equipment = equipment::EquipmentSnapshot::bind(&graph, descriptors, None);
-    BrainEntityPrograms {
-        equipment,
-        graph,
-        descriptor_generation,
-        envelopes,
-        candidate_filter,
-        resolved_projectile_attacks,
-        strike_attacks: StrikeAttacks::default(),
-        attack_draws,
-        clips_checked: false,
-        tactical_range_m: BehaviorGraphDescriptor::DEFAULT_TACTICAL_RANGE_M,
-        awareness: AwarenessDescriptor::default(),
-    }
+    BrainEntityPrograms::new(Arc::new(tables), 0)
+}
+
+/// The canonical name `entity` was materialized from.
+fn archetype_name(registry: &EntityRegistry, entity: EntityId) -> Option<&str> {
+    registry
+        .get_component::<DescriptorProvenance>(entity)
+        .ok()
+        .map(|provenance| provenance.canonical_name.as_str())
 }
 
 /// Prefix of the warn-once keys for a tactical range raised to its floor:
@@ -390,23 +332,17 @@ pub(super) fn bind_graph(
 /// committed reload warns again.
 pub(crate) const TACTICAL_RANGE_WARNING: &str = "tactical-range:";
 
-/// The entity's tactical line, from the live descriptor it was materialized
-/// from (else its spawn-time graph). A range raised to its attacks' floor
-/// warns once per archetype and generation.
+/// `behavior`'s tactical line. A range raised to its attacks' floor warns once
+/// per archetype and generation.
 fn tactical_range_m(
-    registry: &EntityRegistry,
-    entity: postretro_entities::EntityId,
-    graph: &BehaviorGraphDescriptor,
-    descriptors: &[EntityTypeDescriptor],
+    archetype: Option<&str>,
+    behavior: &BehaviorGraphDescriptor,
     descriptor_generation: u64,
     warned: &mut HashSet<String>,
 ) -> f32 {
-    let behavior = live_behavior(registry, entity, descriptors).unwrap_or(graph);
     let line = behavior.tactical_line();
     if line.raised() {
-        let archetype = registry
-            .get_component::<postretro_entities::provenance::DescriptorProvenance>(entity)
-            .map_or("<unnamed>", |provenance| provenance.canonical_name.as_str());
+        let archetype = archetype.unwrap_or("<unnamed>");
         if warned.insert(format!(
             "{TACTICAL_RANGE_WARNING}{archetype}:{descriptor_generation}"
         )) {
@@ -426,151 +362,8 @@ fn tactical_range_m(
     line.metres
 }
 
-/// Bind `envelope` and everything nested in it. `enclosing` is every activity
-/// around it, root first.
-fn bind_envelope<'g>(
-    scope: &BrainScope,
-    graph: &BehaviorGraphDescriptor,
-    envelope: &'g BehaviorGraphEnvelope,
-    enclosing: &mut Vec<&'g BehaviorActivityDescriptor>,
-    envelopes: &mut Vec<BoundEnvelope>,
-    warned: &mut HashSet<String>,
-) -> usize {
-    let index = envelopes.len();
-    let wildcard = envelope
-        .transitions
-        .get("*")
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    envelopes.push(BoundEnvelope {
-        wildcard: bind_rows(scope, wildcard, warned),
-        wildcard_leads: row_leads(graph, enclosing, envelope, wildcard),
-        activities: Vec::new(),
-    });
-
-    let mut activities = Vec::with_capacity(envelope.activities.len());
-    for (name, activity) in &envelope.activities {
-        let local = envelope
-            .transitions
-            .get(name)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        let rows = bind_rows(scope, local, warned);
-        let leads = row_leads(graph, enclosing, envelope, local);
-        let mut layers = Vec::with_capacity(activity.layers.len());
-        for (layer_name, layer) in &activity.layers {
-            match layer {
-                BehaviorLayerDescriptor::Selector(entries) => {
-                    let programs = if matches!(layer_name.as_str(), "move" | "offense") {
-                        entries
-                            .iter()
-                            .map(|entry| match entry {
-                                BehaviorSelectorEntry::Row(row) => row
-                                    .when
-                                    .as_ref()
-                                    .and_then(|when| bind_guard(scope, when, warned)),
-                                BehaviorSelectorEntry::Motion(_) => None,
-                            })
-                            .collect()
-                    } else {
-                        let mut programs = Vec::with_capacity(entries.len());
-                        programs.resize_with(entries.len(), || None);
-                        programs
-                    };
-                    layers.push(BoundLayer::Selector(programs));
-                }
-                BehaviorLayerDescriptor::Graph(child) => {
-                    enclosing.push(activity);
-                    layers.push(BoundLayer::Graph(bind_envelope(
-                        scope, graph, child, enclosing, envelopes, warned,
-                    )));
-                    enclosing.pop();
-                }
-            }
-        }
-        activities.push(BoundActivity {
-            rows,
-            leads,
-            layers,
-        });
-    }
-    envelopes[index].activities = activities;
-    index
-}
-
-fn bind_rows(
-    scope: &BrainScope,
-    rows: &[GuardedRow],
-    warned: &mut HashSet<String>,
-) -> Vec<Option<BoundProgram<BrainScope>>> {
-    rows.iter()
-        .map(|row| bind_guard(scope, &row.when, warned))
-        .collect()
-}
-
-fn bind_guard(
-    scope: &BrainScope,
-    node: &postretro_foundation::IrNode,
-    warned: &mut HashSet<String>,
-) -> Option<BoundProgram<BrainScope>> {
-    let baked = BakedIr {
-        version: CURRENT_IR_VERSION,
-        output: None,
-        root: node.clone(),
-    };
-    match bind(&baked, scope) {
-        Ok(program) if program.root_type == IrType::Bool => Some(program),
-        Ok(program) => {
-            let reason = format!("guard root is {:?}, not boolean", program.root_type);
-            if warned.insert(format!("brain-guard:{reason}")) {
-                log::warn!("[AI] behavior {reason}; the affected edge is disabled");
-            }
-            None
-        }
-        Err(error) => {
-            let reason = error.to_string();
-            if warned.insert(format!("brain-guard:{reason}")) {
-                log::warn!(
-                    "[AI] behavior guard could not be bound ({reason}); the affected edge is disabled"
-                );
-            }
-            None
-        }
-    }
-}
-
-fn bind_candidate_filter(
-    _brain_scope: &BrainScope,
-    scope: &CandidateScope,
-    filter: &postretro_foundation::IrNode,
-    warned: &mut HashSet<String>,
-) -> Option<BoundProgram<CandidateScope>> {
-    let baked = BakedIr {
-        version: CURRENT_IR_VERSION,
-        output: None,
-        root: filter.clone(),
-    };
-    match bind(&baked, scope) {
-        Ok(program) if program.root_type == IrType::Bool => Some(program),
-        Ok(program) => {
-            let reason = format!(
-                "candidate filter root is {:?}, not boolean",
-                program.root_type
-            );
-            if warned.insert(format!("candidate-filter:{reason}")) {
-                log::warn!("[AI] behavior {reason}; candidate filtering is disabled");
-            }
-            None
-        }
-        Err(error) => {
-            let reason = error.to_string();
-            if warned.insert(format!("candidate-filter:{reason}")) {
-                log::warn!("[AI] candidate filter could not be bound ({reason}); it is disabled");
-            }
-            None
-        }
-    }
-}
+#[cfg(test)]
+mod shared_graph_tests;
 
 #[cfg(test)]
 mod tests {
@@ -760,7 +553,7 @@ mod tests {
         use postretro_sim::scripting::builtins::data_archetype_test_fixtures::behavior_enemy_descriptor;
 
         let mut descriptor = behavior_enemy_descriptor("tactician");
-        let behavior = descriptor.behavior.as_mut().unwrap();
+        let behavior = Arc::make_mut(descriptor.behavior.as_mut().unwrap());
         behavior.ai.tactical_range = Some(0.5);
         let floor = behavior
             .tactical_line()
@@ -789,7 +582,9 @@ mod tests {
         );
 
         // A reload that moves the line moves it for the live NPC.
-        descriptor.behavior.as_mut().unwrap().ai.tactical_range = Some(floor + 40.0);
+        Arc::make_mut(descriptor.behavior.as_mut().unwrap())
+            .ai
+            .tactical_range = Some(floor + 40.0);
         programs.sync(&registry, std::slice::from_ref(&descriptor), 3, &mut warned);
         assert_float_eq(
             programs.get(enemy).unwrap().tactical_range_m(),
@@ -805,7 +600,7 @@ mod tests {
         use postretro_sim::scripting::builtins::data_archetype_test_fixtures::behavior_enemy_descriptor;
 
         let mut descriptor = behavior_enemy_descriptor("sniper");
-        let behavior = descriptor.behavior.as_mut().unwrap();
+        let behavior = Arc::make_mut(descriptor.behavior.as_mut().unwrap());
         behavior.ai.tactical_range = None;
         for attack in behavior.attacks.values_mut() {
             attack.standoff_distance = Some(120.0);
@@ -973,13 +768,16 @@ mod tests {
         let mut warned = HashSet::new();
 
         programs.sync(&registry, &[first], 1, &mut warned);
-        let bound_graph = Arc::clone(&programs.get(enemy).expect("brain is bound").graph);
+        let bound_graph = Arc::clone(programs.get(enemy).expect("brain is bound").graph());
 
         programs.sync(&registry, &[next], 2, &mut warned);
 
         assert!(
             Arc::ptr_eq(
-                &programs.get(enemy).expect("live brain remains bound").graph,
+                programs
+                    .get(enemy)
+                    .expect("live brain remains bound")
+                    .graph(),
                 &bound_graph,
             ),
             "descriptor refresh keeps the existing bound graph lifecycle"
@@ -1036,7 +834,7 @@ mod tests {
         assert!(
             programs
                 .get(enemy)
-                .is_some_and(|entry| entry.resolved_projectile_attacks.len() == 2)
+                .is_some_and(|entry| entry.tables.resolved_projectile_attacks.len() == 2)
         );
         programs.sync(&registry, &[hitscan.clone()], 2, &mut warned);
         programs.sync(&registry, &[hitscan], 3, &mut warned);

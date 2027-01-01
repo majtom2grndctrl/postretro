@@ -9,12 +9,11 @@ use super::*;
 use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuBuffer, GpuDevice};
 
-/// The level's filtered light sets, handed from the light upload to the shadow
-/// cache reset and the lighting bind group.
+/// The level's filtered light sets, handed from the light upload to the promoted
+/// state and the lighting bind group.
 pub(super) struct LevelLightSelection<'g> {
     pub(super) dynamic_influences: Vec<LightInfluence>,
     pub(super) animated_baked_descriptor_indices: &'g [u32],
-    pub(super) animated_baked_candidates: Vec<AnimatedBakedShadowCandidate>,
     pub(super) shadow_candidate_lights: Vec<MapLight>,
     pub(super) shadow_candidate_influences: Vec<LightInfluence>,
     pub(super) shadow_candidate_source_indices: Vec<usize>,
@@ -137,7 +136,6 @@ pub(super) fn install_level_lights<'g>(
     let selection = LevelLightSelection {
         dynamic_influences,
         animated_baked_descriptor_indices,
-        animated_baked_candidates,
         shadow_candidate_lights,
         shadow_candidate_influences,
         shadow_candidate_source_indices,

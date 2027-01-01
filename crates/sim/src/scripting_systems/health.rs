@@ -15,10 +15,11 @@ pub(crate) const PLAYER_DIED_EVENT: &str = "playerDied";
 pub use postretro_entities::components::health::is_terminally_committed_to_removal;
 pub(crate) use postretro_entities::components::health::{is_depleted, is_quiescent};
 
-/// A damage target must carry Health and have no terminal lifecycle commitment
-/// or inventory ownership. Declared player life profiles supply damageability;
-/// all other targets retain the positive-finite-health gate. Explicit script mutations use
-/// their existing health chokepoint independently of this spatial target gate.
+/// A damage target must carry Health, not be held with its level, and have no
+/// terminal lifecycle commitment or inventory ownership. Declared player life
+/// profiles supply damageability; all other targets retain the
+/// positive-finite-health gate. Explicit script mutations use their existing
+/// health chokepoint independently of this spatial target gate.
 pub fn is_damage_target_eligible(registry: &EntityRegistry, entity: EntityId) -> bool {
     registry.npc_body(entity) == postretro_entities::NpcBody::Living
         && registry
@@ -32,6 +33,7 @@ pub fn is_damage_target_eligible(registry: &EntityRegistry, entity: EntityId) ->
                 .unwrap_or(!is_depleted(health))
             })
         && !registry.is_inventory_owned(entity)
+        && !registry.is_held(entity)
         && !is_terminally_committed_to_removal(registry, entity)
 }
 
@@ -57,6 +59,7 @@ pub(crate) fn splash_damage_eligible(registry: &EntityRegistry, entity: EntityId
         return !registry.is_leaving_frame(entity)
             && !registry.npc_splash_pass(entity)
             && !registry.is_inventory_owned(entity)
+            && !registry.is_held(entity)
             && registry.get_component::<HealthComponent>(entity).is_ok();
     }
     is_damage_target_eligible(registry, entity)
@@ -109,6 +112,8 @@ impl ContributorLedgerSnapshot {
 /// NPC settlement freezes pending kill credit here. The shared death wrapper
 /// reports NPC progress; pending credit remains for removal consumers.
 ///
+/// A held entity dies on no tick of the hold.
+///
 /// Frame ordering: runs in the game-logic stage after the weapon fire tick, so
 /// damage applied this frame is resolved before render reads entity state.
 pub(crate) fn sweep_deaths(registry: &mut EntityRegistry) -> DeathReport {
@@ -119,6 +124,9 @@ pub(crate) fn sweep_deaths(registry: &mut EntityRegistry) -> DeathReport {
         let ComponentValue::Health(health) = value else {
             continue;
         };
+        if registry.is_held(id) {
+            continue;
+        }
         // `<= 0.0`, not `== 0.0`: the contextual damage chokepoint floors HP at
         // exactly `0.0`, so today HP never goes negative or non-finite.
         // The guard defends against a future direct write that could: a negative
@@ -293,7 +301,7 @@ mod tests {
             engagement_radius: None,
             move_speed: 3.5,
         };
-        attach_brain_graph(registry, id, &graph).unwrap();
+        attach_brain_graph(registry, id, std::sync::Arc::new(graph)).unwrap();
     }
 
     fn health(max: f32) -> HealthDescriptor {
@@ -436,6 +444,25 @@ mod tests {
         );
         registry.remove_component::<Inventory>(holder).unwrap();
         assert!(is_damage_target_eligible(&registry, item));
+    }
+
+    // Production change this catches: a death sweep that settles what a level
+    // holds still.
+    #[test]
+    fn a_held_entity_at_zero_health_dies_once_the_level_is_let_go() {
+        let mut registry = EntityRegistry::new();
+        let placed = spawn_health_entity(&mut registry, 100.0, 0.0, &[]);
+        let settled = |registry: &EntityRegistry| {
+            let health = registry.get_component::<HealthComponent>(placed).unwrap();
+            health.death_handled && health.pending_kill_credit.is_some()
+        };
+        registry.hold_level();
+        sweep_deaths(&mut registry);
+        assert!(!settled(&registry));
+
+        registry.release_level_hold();
+        sweep_deaths(&mut registry);
+        assert!(settled(&registry));
     }
 
     #[test]

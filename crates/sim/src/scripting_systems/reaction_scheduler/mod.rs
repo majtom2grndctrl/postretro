@@ -416,8 +416,16 @@ impl ReactionScheduler {
         self.state.borrow_mut().drop_tails();
     }
 
-    /// Fixed ticks `evaluate` has counted since this level's clock reset at
-    /// teardown or role change. A `levelLoad` tail enrolled at install with
+    /// Start the level clock over and drop no tail: a level that swapped in
+    /// counts from its `levelLoad`, some frames after its players arrived. A
+    /// tail parked meanwhile keeps the ticks it still has to wait.
+    pub fn restart_level_clock(&self) {
+        self.state.borrow_mut().reset_level_clock();
+    }
+
+    /// Fixed ticks `evaluate` has counted since this level's clock last
+    /// started: at teardown, a role change or a swap's `levelLoad`. A
+    /// `levelLoad` tail enrolled at install with
     /// `wait(T)` lands on the host at level tick `T`, so the host replicates
     /// this as the host timeline (`SnapshotMessage::level_tick`), read after
     /// the frame's ticks and landings.

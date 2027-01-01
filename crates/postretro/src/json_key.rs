@@ -1,4 +1,4 @@
-// Names the key at fault in an error of the JSON a headless run or a capture reads.
+// Names the key at fault in an error of the JSON a scripted run or a capture reads.
 // See: context/lib/rendering_pipeline.md §7.8
 
 use serde::de::Error as _;

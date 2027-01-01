@@ -88,6 +88,15 @@ pub(crate) struct CommitCase {
 }
 
 impl CommitCase {
+    /// The request of a load of it beside a running level.
+    pub(super) fn beside_load(&self, app: &App) -> InFlightLevelLoad {
+        let load = app.resolve_level_source(LevelSource::Path(self.map.clone()));
+        InFlightLevelLoad {
+            content_root: self.content_root.clone(),
+            ..load.expect("a path always resolves")
+        }
+    }
+
     /// The textured level whose lightmap streams: a baked wall texture,
     /// UV normalize, a collision mesh.
     pub(crate) fn textured() -> Self {
@@ -204,7 +213,7 @@ pub(super) fn add_model_and_entities(world: &mut LevelWorld) {
     }
 }
 
-fn trigger_record(
+pub(super) fn trigger_record(
     tag: &str,
     index: usize,
 ) -> postretro_level_format::trigger_volumes::TriggerVolumeRecord {
@@ -615,9 +624,9 @@ fn pipeline_install_matches_main_thread_oracle_on_dev_maps() {
 
 // Off the main thread 2: on a fixture with a baked texture, a model and a
 // non-default fog pixel scale, the commit frame creates no GPU object on
-// the main thread beyond its counted fallbacks: no model missed, no extent
-// or reflection tier moved, so only sprite registration (a named exception)
-// may create anything. The commit parses nothing a prediction covered.
+// the main thread beyond its counted fallbacks: no model or sprite missed, no
+// extent or reflection tier moved, so nothing creates anything. The commit
+// parses nothing a prediction covered.
 #[test]
 fn pipeline_commit_creates_no_gpu_objects() {
     let test = "pipeline_commit_creates_no_gpu_objects";
@@ -648,11 +657,7 @@ fn pipeline_commit_creates_no_gpu_objects() {
         0,
         "the commit created outside its counted fallbacks: {report:?}"
     );
-    assert_eq!(
-        created.total(),
-        report.sprite_created.total(),
-        "only sprite registration creates: {report:?}"
-    );
+    assert_eq!(created.total(), 0, "the commit creates nothing: {report:?}");
     let summary = app
         .renderer
         .as_ref()
@@ -1181,8 +1186,7 @@ fn commit_runs_no_check_and_builds_nothing_the_set_holds() {
             .unwrap_or_else(|| panic!("the commit reaches `{needle}`"))
     };
     assert!(at("self.report_geometry_install()") < at("self.unload_level()"));
-    assert!(at("self.unload_level()") < at("self.level_loads.take_active()"));
-    assert!(at("self.level_loads.take_active()") < at("StageRun::of_bundle("));
+    assert!(at("self.unload_level()") < at("self.take_held_commit()"));
     let stages = commit_stage_source();
     for forbidden in [
         "apply_player_",

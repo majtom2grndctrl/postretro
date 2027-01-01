@@ -25,6 +25,8 @@ pub(crate) use zeroing::Zeroed;
 use zeroing::Zeroing;
 
 use super::GpuDevice;
+use super::copy_encoders::CopyEncoders;
+use super::gpu_calls::CallLog;
 use super::queue_writes::QueueWrites;
 
 /// The most staged bytes one upload-thread submit carries. Every byte a job
@@ -37,10 +39,9 @@ use super::queue_writes::QueueWrites;
 pub const UPLOAD_SUBMIT_CHUNK_BYTES: u64 = 32 * 1024 * 1024;
 
 /// The most copies one upload-thread submit carries, a new layer's zeroing
-/// included. wgpu encodes them all as the encoder finishes, under a lock that
-/// presenting a frame waits for: about 4 us each on the Mac, so half a
-/// millisecond at the bound, and 1.4 ms at worst. The byte bound alone would
-/// let a level's thousands of single-row spans through in one go.
+/// included. The byte bound alone would let a level's thousands of single-row
+/// spans through in one go. [`CopyEncoders`] cuts them finer still, where
+/// wgpu encodes them under a lock that presenting a frame waits for.
 const UPLOAD_SUBMIT_COPIES: u32 = 128;
 
 /// The upload thread's byte-counting writer: submits the pending batch
@@ -55,9 +56,9 @@ const UPLOAD_SUBMIT_COPIES: u32 = 128;
 /// pending-writes lock, which every submit takes, while it allocates and
 /// copies; and any staging wgpu makes for a write or a buffer's contents is
 /// freed inside whichever submit next sees it done, often the frame's, at a
-/// cost by its size. All copy from [`StagingBlocks`] in one encoder instead,
-/// so they land in call order, and when the blocks run out this thread waits,
-/// never the frame.
+/// cost by its size. All copy from [`StagingBlocks`] through [`CopyEncoders`]
+/// instead, so they land in call order, and when the blocks run out this
+/// thread waits, never the frame.
 #[derive(Clone)]
 pub(crate) struct ChunkedWrites {
     device: GpuDevice,
@@ -82,8 +83,8 @@ type Releases = std::sync::Arc<std::sync::Mutex<Vec<(std::thread::ThreadId, usiz
 
 /// What the next submit carries.
 struct Batch {
-    encoder: Option<wgpu::CommandEncoder>,
-    /// Copies and clears in the encoder, against [`UPLOAD_SUBMIT_COPIES`].
+    encoders: CopyEncoders,
+    /// Copies and clears in the encoders, against [`UPLOAD_SUBMIT_COPIES`].
     copies: u32,
     blocks: StagingBlocks,
     zeroing: Zeroing,
@@ -126,18 +127,13 @@ impl ChunkedWrites {
         queue: wgpu::Queue,
         #[cfg(feature = "test-seams")] ledger: std::sync::Arc<UploadWriteLedger>,
     ) -> Self {
+        let calls = device.calls().clone();
         Self {
             device,
             queue,
             chunk_bytes: UPLOAD_SUBMIT_CHUNK_BYTES,
             pending: Rc::new(Cell::new(0)),
-            batch: Rc::new(RefCell::new(Batch {
-                encoder: None,
-                copies: 0,
-                blocks: StagingBlocks::new(),
-                zeroing: Zeroing::default(),
-                failure: None,
-            })),
+            batch: Rc::new(RefCell::new(Batch::new(calls))),
             #[cfg(feature = "test-seams")]
             ledger,
             #[cfg(test)]
@@ -180,22 +176,32 @@ impl ChunkedWrites {
         let _ = bytes;
     }
 
-    /// Submit every staged write and clear. An empty batch still submits: the
+    /// Submit every staged write and clear, waiting for the GPU's room first
+    /// where it zeroes (`Zeroing::wait_for_room`). An empty batch still submits: the
     /// ledger counts one a job, and wgpu frees, inside a submit, what the GPU
     /// has finished with, better here than in a frame's.
     pub(crate) fn flush(&self) {
         let (commands, zeroed) = {
             let mut batch = self.batch.borrow_mut();
+            if let Err(error) = batch.zeroing.wait_for_room(&self.device) {
+                batch.fail(error);
+            }
             batch.blocks.close();
             let copies = std::mem::take(&mut batch.copies);
             let zeroed = batch.zeroing.submitted(copies);
-            let commands = batch.encoder.take().map(wgpu::CommandEncoder::finish);
+            let commands = batch.encoders.finish(&self.device);
             (commands, zeroed)
         };
-        flush_staged_writes(&self.queue, commands);
+        flush_staged_writes(&self.device, &self.queue, commands);
         {
             let mut batch = self.batch.borrow_mut();
-            batch.blocks.submitted();
+            if zeroed > 0 {
+                let calls = self.device.calls();
+                calls.time("on_submitted_work_done", || {
+                    batch.zeroing.track(&self.queue);
+                });
+            }
+            batch.blocks.submitted(&self.device);
             // A lost device refuses the maps at once, and that fails the job.
             if let Err(error) = batch.blocks.reclaim() {
                 batch.fail(error);
@@ -220,6 +226,18 @@ impl ChunkedWrites {
     /// at its end.
     pub(super) fn take_failure(&self) -> Option<String> {
         self.batch.borrow_mut().failure.take()
+    }
+
+    /// Drop everything staged and not submitted, and all that staged it. A
+    /// flush that panicked leaves the batch part taken: a lost device's poll
+    /// did, so nothing of it can land.
+    pub(super) fn abandon(&self) {
+        *self.batch.borrow_mut() = Batch::new(self.device.calls().clone());
+        self.pending.set(0);
+        #[cfg(feature = "test-seams")]
+        self.ledger.abandoned();
+        #[cfg(test)]
+        UNSUBMITTED.with(|unsubmitted| unsubmitted.set(0));
     }
 
     /// Whether any staging block or the zero source exists, to release once
@@ -255,7 +273,9 @@ impl ChunkedWrites {
     /// Drop the zero source, for the next zeroing to make again. A failed job
     /// drops it too: one that ran out of memory left a buffer wgpu refuses.
     pub(super) fn release_zero_source(&self) {
-        self.batch.borrow_mut().zeroing.release_source();
+        let batch = &mut *self.batch.borrow_mut();
+        let calls = self.device.calls();
+        calls.time("free", || batch.zeroing.release_source());
     }
 
     /// Stage one texture write; a failure is the job's, which its end reports.
@@ -321,8 +341,8 @@ impl ChunkedWrites {
             view.slice(piece.len()..).fill(0);
         })?;
         batch
-            .encoder
-            .get_or_insert_with(|| new_encoder(&self.device))
+            .encoders
+            .with_room(&self.device, 1)
             .copy_buffer_to_buffer(staging, start, buffer, target, bytes);
         batch.copies += 1;
         self.count(bytes);
@@ -358,8 +378,8 @@ impl ChunkedWrites {
             })?;
             let (target, extent) = piece_target(texture, piece, size);
             batch
-                .encoder
-                .get_or_insert_with(|| new_encoder(&self.device))
+                .encoders
+                .with_room(&self.device, 1)
                 .copy_buffer_to_texture(
                     wgpu::TexelCopyBufferInfo {
                         buffer,
@@ -402,15 +422,19 @@ impl ChunkedWrites {
 }
 
 impl Batch {
+    fn new(calls: CallLog) -> Self {
+        Self {
+            encoders: CopyEncoders::new("Upload Thread Copies"),
+            copies: 0,
+            blocks: StagingBlocks::new(calls),
+            zeroing: Zeroing::new(),
+            failure: None,
+        }
+    }
+
     fn fail(&mut self, error: String) {
         self.failure.get_or_insert(error);
     }
-}
-
-fn new_encoder(device: &GpuDevice) -> wgpu::CommandEncoder {
-    device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("Upload Thread Copies"),
-    })
 }
 
 /// Where `piece` of a `size` write at `texture` lands, and its extent.
@@ -438,8 +462,13 @@ fn piece_target<'a>(
 }
 
 /// Submit `commands`, after anything wgpu has pending on the queue.
-fn flush_staged_writes(queue: &wgpu::Queue, commands: Option<wgpu::CommandBuffer>) {
-    queue.submit(commands);
+fn flush_staged_writes(
+    device: &GpuDevice,
+    queue: &wgpu::Queue,
+    commands: Vec<wgpu::CommandBuffer>,
+) {
+    let submit = || device.calls().time("submit", || queue.submit(commands));
+    device.callbacks().submit_beside(submit);
 }
 
 // The upload thread's writer's unsubmitted bytes, mirrored where a job's

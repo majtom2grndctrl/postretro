@@ -1,16 +1,24 @@
 // Bound rig facts and revision-cached canonical NPC equipment snapshots.
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
-use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor};
 use postretro_foundation::BehaviorGraphDescriptor;
 
+/// The weapon names an archetype resolves: which exist, which its rig builds in,
+/// and what it carries and holds until it is given canonical items.
 #[derive(Debug)]
-pub(crate) struct EquipmentSnapshot {
+pub(crate) struct WeaponNames {
     resolved: BTreeSet<String>,
     builtin: BTreeSet<String>,
     implicit: Vec<String>,
     implicit_hand: Option<String>,
+}
+
+/// One NPC's equipment as this tick's evaluation reads it.
+#[derive(Debug)]
+pub(crate) struct EquipmentSnapshot {
+    names: Arc<WeaponNames>,
     revision: Option<u64>,
     canonical: bool,
     carried: Vec<String>,
@@ -21,8 +29,8 @@ pub(crate) struct EquipmentSnapshot {
     tick: u64,
 }
 
-impl EquipmentSnapshot {
-    pub(super) fn bind(
+impl WeaponNames {
+    pub(super) fn resolve(
         graph: &BehaviorGraphDescriptor,
         descriptors: &[EntityTypeDescriptor],
         rig: Option<&EntityTypeDescriptor>,
@@ -46,7 +54,7 @@ impl EquipmentSnapshot {
             .filter(|mount| mount.muzzle_socket.is_some() && mount.attachments.is_none())
             .map(|mount| mount.item.clone())
             .collect();
-        let live = rig.and_then(|rig| rig.behavior.as_ref());
+        let live = rig.and_then(|rig| rig.behavior.as_deref());
         let implicit: Vec<String> = graph
             .attacks
             .keys()
@@ -64,6 +72,14 @@ impl EquipmentSnapshot {
             builtin,
             implicit,
             implicit_hand,
+        }
+    }
+}
+
+impl EquipmentSnapshot {
+    pub(super) fn new(names: Arc<WeaponNames>) -> Self {
+        Self {
+            names,
             revision: None,
             canonical: false,
             carried: Vec::new(),
@@ -75,7 +91,7 @@ impl EquipmentSnapshot {
         }
     }
 
-    fn refresh(&mut self, registry: &EntityRegistry, entity: EntityId) {
+    pub(super) fn refresh(&mut self, registry: &EntityRegistry, entity: EntityId) {
         self.tick = registry.host_tick();
         if let Some(equipment) = registry.npc_equipment(entity) {
             if !self.canonical || self.revision != Some(equipment.revision()) {
@@ -108,7 +124,7 @@ impl EquipmentSnapshot {
         let carried = if self.canonical {
             &self.carried
         } else {
-            &self.implicit
+            &self.names.implicit
         };
         carried.iter().any(|weapon| weapon == name)
     }
@@ -116,17 +132,17 @@ impl EquipmentSnapshot {
         if self.canonical {
             self.hand.as_deref()
         } else {
-            self.implicit_hand.as_deref()
+            self.names.implicit_hand.as_deref()
         }
     }
     pub(crate) fn wields(&self, name: &str) -> bool {
         self.carries(name)
-            && (self.builtin.contains(name) || (self.hand() == Some(name) && !self.switching))
+            && (self.names.builtin.contains(name) || (self.hand() == Some(name) && !self.switching))
     }
     pub(crate) fn can_enter_wield(&self, name: &str) -> bool {
         if !self.carries(name)
-            || !self.resolved.contains(name)
-            || self.builtin.contains(name)
+            || !self.names.resolved.contains(name)
+            || self.names.builtin.contains(name)
             || self.script_tick == Some(self.tick)
         {
             return false;
@@ -151,7 +167,7 @@ impl super::BrainEntityPrograms {
         self.equipment.carries(name)
     }
     pub(crate) fn implicit_hand(&self) -> Option<&str> {
-        self.equipment.implicit_hand.as_deref()
+        self.equipment.names.implicit_hand.as_deref()
     }
     pub(crate) fn switching(&self) -> bool {
         self.equipment.switching
@@ -160,7 +176,7 @@ impl super::BrainEntityPrograms {
         &self.equipment
     }
     pub(crate) fn is_builtin_weapon(&self, name: &str) -> bool {
-        self.equipment.builtin.contains(name)
+        self.equipment.names.builtin.contains(name)
     }
     pub(crate) fn wields_weapon(&self, name: &str) -> bool {
         self.equipment.wields(name)
@@ -170,25 +186,6 @@ impl super::BrainEntityPrograms {
     }
     pub(crate) fn keeps_wield_activity(&self, name: &str) -> bool {
         self.equipment.keeps_wield_activity(name)
-    }
-
-    pub(super) fn configure_equipment(
-        &mut self,
-        registry: &EntityRegistry,
-        entity: EntityId,
-        descriptors: &[EntityTypeDescriptor],
-    ) {
-        let rig = registry
-            .get_component::<DescriptorProvenance>(entity)
-            .ok()
-            .and_then(|source| {
-                crate::scripting::builtins::data_archetype::find_descriptor(
-                    descriptors,
-                    &source.canonical_name,
-                )
-            });
-        self.equipment = EquipmentSnapshot::bind(&self.graph, descriptors, rig);
-        self.equipment.refresh(registry, entity);
     }
 }
 

@@ -4068,6 +4068,7 @@ fn fluid_scene_inputs_are_built_at_init_and_rebuilt_only_with_the_scene_targets(
             include_str!("renderer_resources/sh_family.rs"),
             include_str!("renderer_resources/shadow_pools.rs"),
             include_str!("renderer_resources/world_geometry.rs"),
+            include_str!("renderer_resources/retired.rs"),
         ]
         .concat(),
     );

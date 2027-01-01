@@ -484,6 +484,17 @@ impl AmmoReserve {
         }
     }
 
+    /// Go on with the refill waits `left` was in, by name. Counts cross with the
+    /// seat's gear, which restarts the waits (`entity_model.md` §7e).
+    pub fn go_on_refilling(&mut self, left: &Self) {
+        for entry in &mut self.entries {
+            if let Some(left) = left.entry(&entry.name) {
+                entry.idle_ms = left.idle_ms;
+                entry.refill_fraction = left.refill_fraction;
+            }
+        }
+    }
+
     /// Rebuild in the new `defineMod({ resources })` order on hot reload,
     /// preserving each existing count and refill timer by name (P33, AC 16).
     /// A lowered `max` preserves live excess; a newly added refilling resource

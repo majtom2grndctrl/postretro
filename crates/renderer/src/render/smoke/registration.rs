@@ -28,6 +28,16 @@ pub struct LoadedSpriteArt {
     pub width: u32,
 }
 
+/// What a level set holds of a sprite collection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpriteCollectionLoad {
+    /// Nothing has asked for it.
+    Untried,
+    /// Asked for, with nothing to draw, which was logged then.
+    Missing,
+    Loaded(LoadedSpriteArt),
+}
+
 /// Filesystem inputs for loading one asset's shared sprite arrays. This stays
 /// separate from `collection_id`: the id selects a draw binding, while the
 /// asset reference selects the deduplicated texture upload.
@@ -80,11 +90,15 @@ impl SmokeRegistrar {
             return None;
         }
 
-        level
+        let uploaded = level
             .sprite_assets
             .get_or_try_upload(asset_source.asset, || {
                 SmokePass::upload_sprite_asset(device, queue, &asset_source)
-            })?;
+            });
+        if uploaded.is_none() {
+            level.missing.insert(collection_id.to_owned());
+            return None;
+        }
 
         let sprite_asset = level
             .sprite_assets
@@ -114,10 +128,7 @@ impl SmokeRegistrar {
             &self.normal_placeholder_view
         };
         let slot_mask = sprite_asset.slot_mask;
-        let art = LoadedSpriteArt {
-            frame_count: sprite_asset.diffuse_texture.depth_or_array_layers(),
-            width: sprite_asset.diffuse_texture.width(),
-        };
+        let art = sprite_asset.art();
         let params_bytes = build_draw_params(
             registration.spec_intensity,
             registration.spec_exponent,

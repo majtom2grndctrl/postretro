@@ -77,6 +77,7 @@ mod drop_placement;
 #[cfg(test)]
 mod drop_placement_tests;
 pub mod frame_timing;
+pub mod hold;
 mod mesh_bindings;
 mod npc_equipment;
 pub mod player_life;
@@ -150,7 +151,10 @@ use crate::trigger_system::{PlayerId, TriggerSystem};
 use crate::weapon;
 use crate::weapon::FireButtonState;
 pub use descriptor_health::install_descriptor_player_health_range;
-pub use mesh_bindings::{resolve_mesh_entity_bindings, resolve_mesh_entity_bindings_for_entities};
+pub use mesh_bindings::{
+    is_mesh_entity_to_bind, mesh_entities_to_bind, resolve_mesh_entity_bindings,
+    resolve_mesh_entity_bindings_for_entities,
+};
 pub use mover_blast::blast_sightline_origin;
 pub use player_locomotion::{
     CrouchTier, FALL_DELAY_TICKS, JUMP_LOOP_STATE, JumpStates, LocomotionFooting, LocomotionInput,

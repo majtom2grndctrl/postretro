@@ -8,6 +8,7 @@ use std::rc::Rc;
 use postretro_collision::EnvironmentView;
 use postretro_entities::{EntityId, EntityRegistry};
 
+use super::super::hold::{HeldTick, TickStep};
 use super::super::{
     RemotePawnCommand, TriggerTickContext, host_movement, run_movement_tick,
     sync_player_mesh_origin_offsets,
@@ -33,6 +34,7 @@ pub(super) fn run_player_movement_stage(
     presentation_camera_aim: &mut (f32, f32),
     remote_pawn_commands: &mut Cow<'_, [RemotePawnCommand]>,
     trigger_context: Option<&TriggerTickContext<'_>>,
+    hold: HeldTick,
     tick_dt: f32,
     on_impact: &mut impl FnMut(&mut EntityRegistry),
 ) -> MovementStageOutput {
@@ -103,7 +105,8 @@ pub(super) fn run_player_movement_stage(
         teleports.push((pawn, event));
     }
     let mut teleport_residuals = Vec::new();
-    if let Some(context) = trigger_context
+    if hold.runs(TickStep::TeleportEvents)
+        && let Some(context) = trigger_context
         && let (Some(bindings), Some(ctx)) = (context.teleporters, context.script_ctx.as_ref())
     {
         // Event order: remote pawns in command order, then the local pawn

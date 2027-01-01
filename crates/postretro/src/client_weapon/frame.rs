@@ -177,26 +177,16 @@ impl ClientWeaponFrame {
             },
             Some(placement),
             projection,
+            None,
         )
     }
     /// Advance the local pawn's quick-melee weapon and the one in its hand by
     /// one command, and leave in `command` what the host must hear of it.
     /// `placement`: that of the weapon in hand, or `None` to leave it alone.
     /// Returns the start the command carries, on either weapon.
+    /// `slots`: the client's replicated table, from which direct-ammo weapons (in
+    /// hand and `quickMelee`) read `player.resource.<name>`.
     pub fn predict_with_liveness(
-        &mut self,
-        registry: &mut EntityRegistry,
-        command: &mut sim::SimCommand,
-        step: PredictedStep,
-        placement: Option<WeaponPlacementDescriptor>,
-        projection: &weapon::ReplicatedWeaponProjection,
-    ) -> Option<ActivationToken> {
-        self.predict_with_liveness_and_slots(registry, command, step, placement, projection, None)
-    }
-    /// [`Self::predict_with_liveness`] enriched with the client's replicated
-    /// [`postretro_entities::SlotTable`] so direct-ammo weapons (in hand and
-    /// `quickMelee`) read `player.resource.<name>` locally.
-    pub fn predict_with_liveness_and_slots(
         &mut self,
         registry: &mut EntityRegistry,
         command: &mut sim::SimCommand,

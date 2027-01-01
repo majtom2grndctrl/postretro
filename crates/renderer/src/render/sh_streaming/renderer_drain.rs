@@ -74,13 +74,8 @@ impl Renderer {
     pub fn drain_sh_residency(
         &mut self,
         set: LevelSetId,
-        mut batch: ShDrainBatch,
+        batch: ShDrainBatch,
     ) -> Result<ShDrainOutcome, ShSetDrainError> {
-        // Frames compose the published set: its clusters wait for that.
-        let drawn = self.active_level_set() == Some(set);
-        if drawn {
-            batch.settle.clear();
-        }
         let cpu = std::rc::Rc::clone(&self.drain_cpu);
         let _scope = cpu.scope(RenderStage::ShDrain);
         let Self {
@@ -116,7 +111,6 @@ impl Renderer {
         };
         // What the drain makes lives as long as the set, published or not.
         let _lifetime = postretro_memory::lifetime(set.lifetime());
-        state.set_drawn(drawn);
         state.attach_stream(stream_thread, lane_rank);
         // A growth's generation builds on the renderer's upload thread, ahead
         // of any level load queued there.
@@ -160,26 +154,6 @@ impl Renderer {
         Ok(())
     }
 
-    /// Settle the streamed SH a frame is about to sample, after its compose
-    /// passes recorded and before it submits: `composed` says each one
-    /// encoded. Rows that never composed are then sampled by no draw of the
-    /// frame. An error fails the frame.
-    pub(in crate::render) fn finish_streamed_sh_compose(
-        &mut self,
-        composed: bool,
-    ) -> Result<(), ShResidencyDrainError> {
-        let Self { queue, full, .. } = self;
-        let Some(level) = full.as_mut().and_then(|full| full.level.as_mut()) else {
-            return Ok(());
-        };
-        let Some(state) = level.sh_streaming.as_mut() else {
-            return Ok(());
-        };
-        let references = level.sh_volume_resources.depth_tiles.references();
-        self.sh_withdrawn = state.finish_first_compose(queue, references, composed)?;
-        Ok(())
-    }
-
     /// What `set`'s streamed SH holds.
     pub fn sh_residency_snapshot(
         &self,
@@ -192,18 +166,19 @@ impl Renderer {
             .ok_or(LevelSetMiss::NotStreaming(set))
     }
 
-    /// Fail the published set's streamed indirect compose from here on, or
-    /// let it encode again, as a device that refused it would.
+    /// Fail `set`'s streamed indirect compose from here on, or let it encode
+    /// again, as a device that refused it would.
     #[cfg(any(test, feature = "test-seams"))]
-    pub fn fail_streamed_sh_compose(&mut self, failing: bool) {
-        let state = self.level_mut().sh_streaming.as_mut();
+    pub fn fail_streamed_sh_compose(&mut self, set: LevelSetId, failing: bool) {
+        let level = self.level_set_mut(set).expect("a resident set");
         let passes: &[_] = if failing {
             &[super::compose_plan::ComposePass::Indirect]
         } else {
             &[]
         };
+        let state = level.sh_streaming.as_mut();
         state
-            .expect("the published set streams SH")
+            .expect("the set streams SH")
             .fail_compose_passes(passes);
     }
 
@@ -286,8 +261,8 @@ mod tests {
     use crate::render::{PreviousLevelSet, level_world_to_geometry};
 
     #[test]
-    fn a_landed_cluster_waits_for_frames_on_the_published_set_alone() {
-        let test = "a_landed_cluster_waits_for_frames_on_the_published_set_alone";
+    fn a_landed_cluster_waits_for_frames_on_a_set_some_frame_composes() {
+        let test = "a_landed_cluster_waits_for_frames_on_a_set_some_frame_composes";
         let Some(mut renderer) = offscreen_renderer_or_skip(test, 16, 16) else {
             return;
         };
@@ -327,6 +302,11 @@ mod tests {
             let level = renderer.level_set(set).unwrap();
             let state = level.sh_streaming.as_ref().unwrap();
             assert_eq!(state.a_cluster_will_turn_sampleable(|_| true), composed);
+            // Told what lights it, a held set's frames compose it too.
+            renderer.set_held_level_light(set, 0.0, &[]).unwrap();
+            let level = renderer.level_set(set).unwrap();
+            let state = level.sh_streaming.as_ref().unwrap();
+            assert!(state.a_cluster_will_turn_sampleable(|_| true));
         }
     }
 }

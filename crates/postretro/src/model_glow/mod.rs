@@ -23,7 +23,6 @@ pub(crate) use weapon_state::WeaponStates;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::light::LightComponent;
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::components::weapon::WeaponComponent;
@@ -40,6 +39,7 @@ use postretro_render_cpu::model_glow::{
 };
 
 use crate::netcode::{ClientReplication, ReplicatedDescriptorClass};
+use crate::seam_carry::Heirs;
 use clocks::GlowClocks;
 use known_readings::KnownReadings;
 use slot_samples::SlotSamples;
@@ -65,18 +65,39 @@ enum GlowInstance {
 
 impl GlowInstance {
     /// The instance's offset into a looping curve, as a fraction of its period.
-    fn phase(self) -> f32 {
+    /// `seed_of` says by which entity an entity's is found.
+    fn phase(self, seed_of: impl Fn(EntityId) -> EntityId) -> f32 {
         let mix = |id: NameId, salt: u32| id.0.wrapping_add(1).wrapping_mul(salt);
         let seed = match self {
-            Self::Body(id) => id.to_raw(),
+            Self::Body(id) => seed_of(id).to_raw(),
             Self::Mount {
                 holder,
                 socket,
                 weapon,
-            } => holder.to_raw() ^ mix(socket, 0x9e37_79b1) ^ mix(weapon, 0x85eb_ca77),
-            Self::FirstPerson { seed, weapon } => seed.to_raw() ^ mix(weapon, 0xc2b2_ae3d),
+            } => seed_of(holder).to_raw() ^ mix(socket, 0x9e37_79b1) ^ mix(weapon, 0x85eb_ca77),
+            Self::FirstPerson { seed, weapon } => seed_of(seed).to_raw() ^ mix(weapon, 0xc2b2_ae3d),
         };
         postretro_model::sample_params::instance_phase(seed, 1.0)
+    }
+
+    /// The same glow on the entity that stands in for its own past a seam.
+    fn passed_to(self, heirs: &Heirs) -> Option<Self> {
+        Some(match self {
+            Self::Body(id) => Self::Body(heirs.of(id)?),
+            Self::Mount {
+                holder,
+                socket,
+                weapon,
+            } => Self::Mount {
+                holder: heirs.of(holder)?,
+                socket,
+                weapon,
+            },
+            Self::FirstPerson { seed, weapon } => Self::FirstPerson {
+                seed: heirs.of(seed)?,
+                weapon,
+            },
+        })
     }
 }
 
@@ -141,6 +162,37 @@ impl ModelGlow {
     /// reported.
     pub(crate) fn clear(&mut self) {
         *self = Self::default();
+    }
+
+    /// Forget the level but for what `heirs` stand in for, whose glows go on:
+    /// their heat, their clocks and what the limiter has shown of them. The next
+    /// [`Self::resolve`] presents them.
+    pub(crate) fn pass_to(&mut self, heirs: &Heirs) {
+        self.models.clear();
+        self.clocks.pass_to(heirs);
+        self.readings.pass_to(heirs);
+        self.heats.pass_to(heirs);
+        self.clamp.rename(|instance| instance.passed_to(heirs));
+    }
+
+    /// Leave `holder` a weapon warm from a shot at `now`, as if it had fired one.
+    #[cfg(test)]
+    pub(crate) fn warm_by_hand(&mut self, holder: EntityId, now: f64) {
+        let tuning = postretro_foundation::VisualHeat {
+            heat_per_shot: 1.0,
+            hot_at: 4.0,
+            cool_delay_ms: 0.0,
+            cool_per_second: 0.1,
+            easing: postretro_foundation::PresentationEasing::Linear,
+        };
+        let weapon = self.weapons.names.id("by hand");
+        self.heats.fire((holder, weapon), tuning, now);
+    }
+
+    /// Who holds a weapon that has fired.
+    #[cfg(test)]
+    pub(crate) fn warm_holders(&self) -> Vec<EntityId> {
+        self.heats.holders().collect()
     }
 
     /// The glow `entity`'s own model draws this frame.
@@ -267,7 +319,7 @@ impl ModelGlow {
         // A finite `mesh.glow` runs from the spawn, whatever state is current.
         let clock = |clocks: &mut GlowClocks| {
             let instance = GlowInstance::Body(id);
-            clocks.since_seen(instance, instance.phase())
+            clocks.since_seen(instance)
         };
         let mesh_glow = mesh
             .glow
@@ -370,7 +422,7 @@ impl ModelGlow {
         reading: WeaponGlowReading,
         model: &str,
     ) -> PresentedGlow {
-        let spawned = self.clocks.since_seen(instance, instance.phase());
+        let spawned = self.clocks.since_seen(instance);
         let latched = self
             .clocks
             .since_latched((holder, weapon), latch_shown(glow, reading));

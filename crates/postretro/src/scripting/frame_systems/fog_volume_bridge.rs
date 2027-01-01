@@ -180,6 +180,13 @@ impl FogVolumeBridge {
         }
     }
 
+    /// Whether `fog`'s animation is the one `id` already runs.
+    pub(crate) fn runs_animation(&self, id: EntityId, fog: &FogVolumeComponent) -> bool {
+        self.anim_slots
+            .get(&id)
+            .is_some_and(|slot| fog.animation.as_ref() == Some(&slot.cached_animation))
+    }
+
     /// Cache the replicated animation while retaining a local start when
     /// no host start was supplied. A new unseeded slot starts lazily in `tick`.
     pub(crate) fn seed_replicated_state(

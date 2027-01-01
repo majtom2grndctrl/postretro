@@ -3,6 +3,8 @@
 //! See: context/lib/testing_guide.md
 
 use super::*;
+use crate::runtime_movers::spawn_travel;
+use crate::startup::level_loads::HeldBundle;
 
 /// What one Running frame did.
 pub(in crate::startup::lifecycle) struct RunningFrame {
@@ -17,14 +19,14 @@ pub(in crate::startup::lifecycle) struct RunningFrame {
 }
 
 /// One Running frame's load-relevant part, in `redraw`'s order: the
-/// retirement poll (every boot state), the request drain, the beside poll
-/// the Running path runs before its input, then the frame itself: its
-/// clocks advance (the simulation's time), its extent commits, its pools are
-/// sized for the drawn cell and the fit guard weighs, its level streaming step
-/// and SH drain run in play (not settling), and it draws through the offscreen
-/// capture. `None` once the frame is not a Running frame. (The windowed
-/// `redraw` itself needs an event loop and a surface; this is its offscreen
-/// stand-in.)
+/// retirement poll (every boot state), the request drain, the stepper of a
+/// swap under way, the beside poll the Running path runs before its input,
+/// then the frame itself: its clocks advance (the simulation's time), its
+/// extent commits, its pools are sized for the drawn cell and the fit guard
+/// weighs, its level streaming step and SH drain run in play (not settling),
+/// and it draws through the offscreen capture. `None` once the frame is not a
+/// Running frame. (The windowed `redraw` itself needs an event loop and a
+/// surface; this is its offscreen stand-in.)
 pub(in crate::startup::lifecycle) fn running_frame(
     app: &mut App,
     exit: &TestExit,
@@ -62,12 +64,54 @@ pub(super) fn running_frame_mirrored(
     drawn: &VisibleCells,
     beside: Option<&VisibleCells>,
 ) -> Option<RunningFrame> {
+    let beside = beside.map_or(Beside::Unstreamed, Beside::On);
+    running_frame_with(app, exit, cells, drawn, beside)
+}
+
+/// [`running_frame_in`] `cells`, and all play does of the level beyond a seam:
+/// the frame makes the swap the last one queued or starts the load it picked, asks
+/// about its seams as its ticks would leave them, and settles a held level where the
+/// players would arrive.
+pub(super) fn running_frame_as_played(
+    app: &mut App,
+    exit: &TestExit,
+    cells: &VisibleCells,
+) -> Option<RunningFrame> {
+    running_frame_with(app, exit, cells, cells, Beside::AsPlayed)
+}
+
+/// What a frame does of the level beside the running one, past polling it.
+#[derive(Clone, Copy)]
+enum Beside<'a> {
+    Unstreamed,
+    /// It settles on these cells.
+    On(&'a VisibleCells),
+    AsPlayed,
+}
+
+fn running_frame_with(
+    app: &mut App,
+    exit: &TestExit,
+    cells: &VisibleCells,
+    drawn: &VisibleCells,
+    beside: Beside<'_>,
+) -> Option<RunningFrame> {
     app.poll_stage_retirements();
     if super::super::lifecycle_boot_state::boot_state_drains_level_requests(&app.boot_state) {
-        app.drain_level_requests();
+        if matches!(beside, Beside::AsPlayed) {
+            app.change_levels();
+        } else {
+            // A test that settles the level by hand keeps a swap it queued.
+            let swap_under_way = app.swap_under_way();
+            app.drain_level_requests();
+            app.step_level_swap(swap_under_way);
+        }
     }
     if app.boot_state != BootState::Running {
         return None;
+    }
+    if matches!(beside, Beside::AsPlayed) {
+        app.dispatch_prefetch_target();
     }
     let step = app.poll_beside_level_load(exit);
     assert_eq!(app.boot_state, BootState::Running, "the poll keeps Running");
@@ -76,11 +120,19 @@ pub(super) fn running_frame_mirrored(
         session.streaming.advance_clock(DT);
         session.scripting.scheduler.begin_frame();
     }
+    if matches!(beside, Beside::AsPlayed) {
+        let now = app.level_loads.test.evaluated_at;
+        let _ = app.evaluate_seams(now.unwrap_or_else(Instant::now));
+    }
     app.commit_render_extents();
-    app.step_seam_pools(match cells {
+    app.count_what_a_swap_drew_missing(drawn);
+    app.step_seams(match cells {
         VisibleCells::Culled(cells) => cells.first().copied().unwrap_or(0),
         VisibleCells::DrawAll => 0,
     });
+    if matches!(beside, Beside::AsPlayed) {
+        app.settle_held_prefetch();
+    }
     let cpu = postretro_stage_timing::StageFrame::default();
     let scene_time = app.presentation.script_time;
     let (Some(world), Some(session), Some(renderer)) = (
@@ -96,7 +148,7 @@ pub(super) fn running_frame_mirrored(
         cpu: &cpu,
     };
     let mirror_is_optional = app.seam_pools.at_window_size();
-    let level_frame = |set, level, cells, drawn, settling| LevelFrame {
+    let level_frame = |set, level, cells, drawn, settling, movers| LevelFrame {
         set,
         level,
         view: StreamingView {
@@ -111,12 +163,25 @@ pub(super) fn running_frame_mirrored(
             mirror_is_optional: mirror_is_optional && !settling,
         },
         settling,
+        movers,
     };
-    let mut levels = vec![level_frame(set, world, cells, drawn, false)];
-    if let Some(cells) = beside {
+    let spawned;
+    let mut levels = vec![level_frame(set, world, cells, drawn, false, &[][..])];
+    if matches!(beside, Beside::AsPlayed) {
+        levels.extend(app.level_loads.held().and_then(HeldBundle::settle_frame));
+    }
+    if let Beside::On(cells) = beside {
         let bundle = app.level_loads.held_bundle().expect("a held bundle");
         let set = bundle.set.expect("the held bundle's set is resident");
-        levels.push(level_frame(set, &bundle.world, cells, cells, true));
+        spawned = spawn_travel(bundle.collision.spawn_state.components(), &bundle.world);
+        levels.push(level_frame(
+            set,
+            &bundle.world,
+            cells,
+            cells,
+            true,
+            &spawned[..],
+        ));
     }
     let streaming = session
         .streaming
@@ -165,10 +230,6 @@ pub(super) fn running_frame_mirrored(
         crate::render::FrameScene::World(&Default::default()),
         crate::render::FirstPersonPass::Omit,
     );
-    session
-        .streaming
-        .withdraw_sampled_sh(&result.sh_withdrawn)
-        .expect("the controller takes back what the frame withdrew");
     let composed = result.compose_submitted;
     let pixels = result.frame.expect("the frame records");
     let hash = pixels.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {

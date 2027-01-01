@@ -40,9 +40,20 @@ impl EmissiveAnimClock {
         self.slots.resize_with(volume_count, || None);
     }
 
+    /// Whether volume `index`'s current animation is the run its slot holds.
+    pub(super) fn runs(&self, index: usize, volume: &EmissiveVolumeComponent) -> bool {
+        self.slots
+            .get(index)
+            .and_then(Option::as_ref)
+            .is_some_and(|slot| {
+                slot.serial == volume.animation_serial
+                    && volume.animation.as_ref() == Some(&slot.animation)
+            })
+    }
+
     /// Start volume `index`'s current animation at `start_ms`, whatever run
-    /// the slot held. Level install seeds `levelLoad` animations at script
-    /// time 0, so the first running frame samples from the curve's start.
+    /// the slot held. Level install seeds `levelLoad` animations at its frame's
+    /// script time, so that frame samples from the curve's start.
     ///
     /// The seed takes the component's install touch as seen: the start it
     /// places is the answer, so no install before it restarts the run.

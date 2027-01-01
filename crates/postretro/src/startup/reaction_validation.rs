@@ -147,9 +147,9 @@ pub(crate) fn validate_reaction_bodies_pass_a(script_ctx: &ScriptCtx) {
         };
         if let Some((primitive, value)) = audience_violation {
             let name = &data_registry.reactions[index].name;
-            log::error!(
+            data_registry.report_fault(log::Level::Error, format_args!(
                 "[Scripting] reaction `{name}`: `{primitive}` has invalid audience {value}; only presentation builders accept @activators, @trigger, @player or everyone. Dropping the reaction"
-            );
+            ));
             data_registry.reactions[index].descriptor = ReactionDescriptor::Sequence(Vec::new());
             continue;
         }
@@ -166,9 +166,9 @@ pub(crate) fn validate_reaction_bodies_pass_a(script_ctx: &ScriptCtx) {
         };
         if let Some((primitive, at)) = at_violation {
             let name = &data_registry.reactions[index].name;
-            log::error!(
+            data_registry.report_fault(log::Level::Error, format_args!(
                 "[Scripting] reaction `{name}`: `{primitive}` has `at: {at}`; `at` accepts only the emitter token (`on.emitter`). Dropping the reaction"
-            );
+            ));
             data_registry.reactions[index].descriptor = ReactionDescriptor::Sequence(Vec::new());
             continue;
         }
@@ -182,9 +182,9 @@ pub(crate) fn validate_reaction_bodies_pass_a(script_ctx: &ScriptCtx) {
         };
         if thrown_nowhere {
             let name = &data_registry.reactions[index].name;
-            log::error!(
+            data_registry.report_fault(log::Level::Error, format_args!(
                 "[Scripting] reaction `{name}`: `spawnParticles` needs `at: on.emitter`. Dropping the reaction"
-            );
+            ));
             data_registry.reactions[index].descriptor = ReactionDescriptor::Sequence(Vec::new());
             continue;
         }
@@ -202,9 +202,9 @@ pub(crate) fn validate_reaction_bodies_pass_a(script_ctx: &ScriptCtx) {
         };
         if let Some((primitive, bus)) = bus_violation {
             let name = &data_registry.reactions[index].name;
-            log::error!(
+            data_registry.report_fault(log::Level::Error, format_args!(
                 "[Scripting] reaction `{name}`: `{primitive}` plays `at: on.emitter` on bus `{bus}`; positioned sounds play only on the sfx bus. Dropping the reaction"
-            );
+            ));
             data_registry.reactions[index].descriptor = ReactionDescriptor::Sequence(Vec::new());
             continue;
         }
@@ -251,7 +251,10 @@ pub(crate) fn validate_reaction_bodies_pass_a(script_ctx: &ScriptCtx) {
         };
         if let Some(error) = defense_violation {
             let name = &data_registry.reactions[index].name;
-            log::error!("[Scripting] reaction `{name}`: {error}. Dropping the reaction");
+            data_registry.report_fault(
+                log::Level::Error,
+                format_args!("[Scripting] reaction `{name}`: {error}. Dropping the reaction"),
+            );
             data_registry.reactions[index].descriptor = ReactionDescriptor::Sequence(Vec::new());
             continue;
         }
@@ -268,9 +271,9 @@ pub(crate) fn validate_reaction_bodies_pass_a(script_ctx: &ScriptCtx) {
         if let Some(step_index) = steps.iter().position(|step| {
             matches!(step.id, SequenceTarget::Wait) && !wait_duration_is_valid(&step.args)
         }) {
-            log::error!(
+            data_registry.report_fault(log::Level::Error, format_args!(
                 "[Scripting] reaction `{name}` step {step_index}: `wait` durationMs is zero, negative, NaN, non-finite, or overflows the tick countdown; dropping the reaction (V1). The level installs and other reactions are unaffected"
-            );
+            ));
             data_registry.reactions[index].descriptor = ReactionDescriptor::Sequence(Vec::new());
             continue;
         }
@@ -301,32 +304,37 @@ pub(crate) fn validate_reaction_bodies_pass_a(script_ctx: &ScriptCtx) {
         {
             let step_index = wait_pos + 1 + offset;
             let primitive = &steps[step_index].primitive;
-            log::error!(
+            data_registry.report_fault(log::Level::Error, format_args!(
                 "[Scripting] reaction `{name}` step {step_index} (`{primitive}`): a post-`wait` step reads fire context (`@activators`/`@trigger`/`@teleporter`/`@seam`/`@player`, `byPlayer(on.player)`, a dispatch input, an audience token, or `at: on.emitter` in its raw args) that no `wait` survives; dropping the reaction (V4a)"
-            );
+            ));
             data_registry.reactions[index].descriptor = ReactionDescriptor::Sequence(Vec::new());
             continue;
         }
 
         // V6: a `fire` step naming a reaction absent from the registry drops just
         // that step and keeps the reaction (mirrors the unknown-event `warn!` in
-        // `dispatch_deferred_named_events_with_sequences`).
+        // `dispatch_deferred_named_events_with_sequences`). Over the mod's set
+        // alone the name may be the level's, so the step stays.
         let mut retained: Vec<SequenceStep> = Vec::with_capacity(steps.len());
         let mut dropped_any = false;
         for (step_index, step) in steps.iter().enumerate() {
             if matches!(step.id, SequenceTarget::Fire) {
                 match step.args.get("event").and_then(serde_json::Value::as_str) {
-                    Some(event) if known_reactions.contains(event) => retained.push(step.clone()),
+                    Some(event)
+                        if data_registry.awaits_level_set || known_reactions.contains(event) =>
+                    {
+                        retained.push(step.clone());
+                    }
                     Some(event) => {
-                        log::warn!(
+                        data_registry.report_fault(log::Level::Warn, format_args!(
                             "[Scripting] reaction `{name}` step {step_index}: `fire` names unknown reaction `{event}`; dropping the step and keeping the reaction (V6)"
-                        );
+                        ));
                         dropped_any = true;
                     }
                     None => {
-                        log::warn!(
+                        data_registry.report_fault(log::Level::Warn, format_args!(
                             "[Scripting] reaction `{name}` step {step_index}: `fire` is missing its `event` name; dropping the step and keeping the reaction (V6)"
-                        );
+                        ));
                         dropped_any = true;
                     }
                 }
@@ -545,9 +553,9 @@ pub(crate) fn validate_trigger_coupled_pass_b(
                     Some((step_index, event, requirement))
                 })
             {
-                log::error!(
+                data_registry.report_fault(log::Level::Error, format_args!(
                     "[Scripting] reaction `{name}` step {step_index}: `fire` targets reaction `{event}`, which requires trigger-fire dispatch scope ({requirement}); a `fire` control step dispatches without that scope, so the reaction is dropped (V4b)"
-                );
+                ));
                 rejects.push(index);
                 continue;
             }
@@ -570,20 +578,20 @@ pub(crate) fn validate_trigger_coupled_pass_b(
                     )
                 })
             }) {
-                log::error!(
+                data_registry.report_fault(log::Level::Error, format_args!(
                     "[Scripting] reaction `{name}` step {wait_index}: interruptible `wait` is Enter-bound to a `once` trigger whose spent latch a cancel cannot re-open; dropping the reaction (V2)"
-                );
+                ));
                 rejects.push(index);
                 continue;
             }
 
             // V3: no trigger-Enter binding at all — the interruptible flag has no
-            // cancel source.
+            // cancel source. The level's triggers bind with its own set.
             let has_enter = enter.is_some_and(|triggers| !triggers.is_empty());
-            if !has_enter {
-                log::error!(
+            if !has_enter && !data_registry.awaits_level_set {
+                data_registry.report_fault(log::Level::Error, format_args!(
                     "[Scripting] reaction `{name}` step {wait_index}: interruptible `wait` has no trigger-Enter binding and therefore no cancel source; dropping the reaction (V3)"
-                );
+                ));
                 rejects.push(index);
                 continue;
             }

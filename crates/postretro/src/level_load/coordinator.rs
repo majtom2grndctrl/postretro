@@ -21,6 +21,7 @@ use postretro_render_cpu::lightmap_family::LightmapFamilyPlan;
 use postretro_render_cpu::sh_residency::ShResidencyPlan;
 
 use super::collision::LevelCollision;
+use super::first_light::FirstLight;
 use super::model_cache::{self, ModelPart};
 use super::model_key::ModelInstallParams;
 use super::products::ModelUpload;
@@ -242,7 +243,7 @@ impl PrepShared {
             inputs.upload.take(),
             Arc::clone(progress.phase(LoadPhase::Upload)),
             #[cfg(test)]
-            inputs.hooks.after_upload_part.clone(),
+            inputs.hooks.upload_parts.clone(),
         );
         Arc::new(Self {
             inputs,
@@ -396,8 +397,10 @@ impl PrepShared {
                 self.spawn(state, PrepKind::ModelPrediction, move |shared| {
                     let handles = tasks::predict_models(&map_entities, &shared.inputs.models);
                     // The upload's part count is known now, before any model
-                    // part goes out.
-                    shared.upload.plan(handles.len());
+                    // or sprite part goes out.
+                    let sprites = &shared.inputs.sprites;
+                    shared.upload.plan(handles.len(), sprites.len());
+                    shared.upload.sprites(sprites);
                     Ok(Product::ModelsPredicted(handles))
                 });
                 if self.inputs.audio_enabled {
@@ -599,8 +602,8 @@ impl PrepShared {
         });
     }
 
-    /// `finish`, once every part that will go out has: textures and every
-    /// model (each submitted from its own task before its product was
+    /// `finish`, once every part that will go out has: textures, sprites and
+    /// every model (each submitted from its own task before its product was
     /// stored) and geometry. Never after a failure: a settled load stopped
     /// the slot.
     fn submit_finish(&self, state: &mut PrepState) {
@@ -785,6 +788,9 @@ impl PrepShared {
                 prm_cache_root: self.inputs.prm_cache_root.clone(),
             })
         };
+        let models = PreparedModels::new(models);
+        let movers = &collision.spawn_state;
+        let first_light = FirstLight::of_level(&world, movers, &self.inputs.models, &models);
         let prepared = PreparedLevel {
             world,
             gpu,
@@ -792,7 +798,8 @@ impl PrepShared {
             streaming,
             presentation: PreparedPresentation {
                 sounds,
-                models: PreparedModels::new(models),
+                models,
+                first_light,
             },
             timings: PrepTimings {
                 parse: state.parse_time,

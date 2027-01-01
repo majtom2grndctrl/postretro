@@ -27,6 +27,7 @@ use crate::render::loaded_texture::upload_prepared_textures;
 use crate::render::model_cache::{CachedModel, ModelCacheHandle, ModelCacheOffer};
 use crate::render::renderer_models;
 use crate::render::renderer_textures::{build_level_textures, placeholder_level_textures};
+use crate::render::shadow_tier::{ShadowCaches, ShadowTier};
 use crate::render::smoke::{SpriteCollectionAssetSource, SpriteCollectionRegistration};
 use crate::render::upload_thread::{self, UploadContext, UploadError};
 #[cfg(feature = "test-seams")]
@@ -77,8 +78,24 @@ impl LevelSetBuilderProbe {
         Some(LevelSetBuilder { shared })
     }
 
+    /// Bytes of shadow maps the geometry part, once queued, has yet to make:
+    /// the depth caches its lights ask for and the tier it shares does not hold
+    /// now, or a tier of its own.
+    pub(in crate::render) fn shadow_bytes_to_make(&self) -> u64 {
+        let Some(shared) = self.shared.upgrade() else {
+            return 0;
+        };
+        let caches = shared.state().shadow_caches;
+        let context = &shared.context;
+        match &context.shadow_tier {
+            Some(tier) => tier.bytes_to_make(caches),
+            None => ShadowTier::bytes_of_new(context.tiers.spot_shadow_map_resolution, caches),
+        }
+    }
+
     /// Bytes the build's models hold as the device's, not as its set's: those
-    /// it offers the shared cache, one still being made among them. `None` once every part of it has run.
+    /// it offers the shared cache, one still being made among them. `None` once
+    /// every part of it has run.
     pub(in crate::render) fn device_model_bytes(&self) -> Option<u64> {
         let shared = self.shared.upgrade()?;
         let bytes = shared.state().device_model_bytes.load(Ordering::Acquire);
@@ -185,6 +202,8 @@ impl LevelSetBuilder {
             if state.ended() {
                 // Ended (a cancel) while this part built: its product drops
                 // here instead of lingering in the ended state.
+                drop(state);
+                upload.device.calls().time("free", || drop(textures));
                 return Ok(PartDone::Skipped);
             }
             if state.textures.is_some() {
@@ -225,8 +244,6 @@ impl LevelSetBuilder {
                         fog_cell_masks: world.fog_cell_masks.as_deref(),
                     },
                 );
-                // The part's share of the level drops here, before its result
-                // is delivered.
             }),
             GeometryRest {
                 gpu_lighting_payloads,
@@ -239,8 +256,12 @@ impl LevelSetBuilder {
     }
 
     /// The geometry part over any owned level data that lends a
-    /// [`LevelGeometry`] on the upload thread (a world, or a test fixture).
-    pub(in crate::render) fn geometry_from(&self, source: GeometrySource, rest: GeometryRest) {
+    /// [`LevelGeometry`] (a world, or a test fixture).
+    pub(in crate::render) fn geometry_from(&self, mut source: GeometrySource, rest: GeometryRest) {
+        let cubes = self.shared.context.cube_array_supported;
+        let mut caches = ShadowCaches::default();
+        source(&mut |geometry, _| caches = ShadowCaches::of_level(geometry, cubes));
+        self.shared.state().shadow_caches = caches;
         self.queue_or_park(LevelBuildPart::Geometry, move |shared, upload| {
             let context = &shared.context;
             if shared.state().set.is_some() {
@@ -259,6 +280,8 @@ impl LevelSetBuilder {
                     ));
                 }
             });
+            // The part's share of the level goes before its result is delivered.
+            drop(source);
             let set = built.unwrap_or(Err(LevelBuildError::MissingGeometry))?;
             let mut state = shared.state();
             if state.ended() {
@@ -360,26 +383,31 @@ impl LevelSetBuilder {
         });
     }
 
-    /// Sprite collections into the set's smoke part, as
-    /// `register_smoke_collection` registers them.
-    pub fn smoke(&self, collections: Vec<SmokeCollectionRequest>) {
+    /// One sprite collection into the set's smoke part, as
+    /// `register_smoke_collection` registers it. Collections of one asset share
+    /// its upload.
+    pub fn smoke(&self, collection: SmokeCollectionRequest) {
         self.queue_part(Some(LevelBuildPart::Smoke), move |shared, upload| {
+            let mut level = {
+                let mut state = shared.state();
+                if state.ended() {
+                    return Ok(PartDone::Skipped);
+                }
+                std::mem::take(&mut state.smoke)
+            };
             let _particles = postretro_memory::family(Family::Particles);
-            let mut level = std::mem::take(&mut shared.state().smoke);
-            for collection in &collections {
-                shared.context.smoke.register_collection(
-                    &mut level,
-                    &upload.device,
-                    &upload.writes,
-                    &collection.collection_id,
-                    SpriteCollectionAssetSource {
-                        asset: &collection.asset,
-                        texture_roots: &collection.texture_roots,
-                        prm_cache_root: &collection.prm_cache_root,
-                    },
-                    collection.registration,
-                );
-            }
+            shared.context.smoke.register_collection(
+                &mut level,
+                &upload.device,
+                &upload.writes,
+                &collection.collection_id,
+                SpriteCollectionAssetSource {
+                    asset: &collection.asset,
+                    texture_roots: &collection.texture_roots,
+                    prm_cache_root: &collection.prm_cache_root,
+                },
+                collection.registration,
+            );
             let mut state = shared.state();
             if state.ended() {
                 return Ok(PartDone::Skipped);
@@ -417,6 +445,7 @@ impl LevelSetBuilder {
             set.install_textures(textures);
             // A cancelled load compiles nothing; the lock is not held over it.
             if shared.state().ended() {
+                upload.device.calls().time("free", || drop(set));
                 return Ok(PartDone::Skipped);
             }
             shared.context.cutout_fill.prepare(&upload.device, &set);
@@ -428,6 +457,8 @@ impl LevelSetBuilder {
             let mut state = shared.state();
             if state.ended() {
                 // A cancel landed while the set was joined: it drops here.
+                drop(state);
+                upload.device.calls().time("free", || drop(set));
                 return Ok(PartDone::Skipped);
             }
             set.samplers.absorb(&mut state.samplers);
@@ -512,6 +543,9 @@ impl LevelSetBuilder {
                 move |upload: &UploadContext| {
                     if job_shared.state().ended() {
                         return Ok(Ok(PartDone::Skipped));
+                    }
+                    if let Some(part) = part {
+                        job_shared.report(LevelBuildEvent::PartStarted(part))?;
                     }
                     let before = gpu_creation_counts();
                     let outcome = work(&job_shared, upload);

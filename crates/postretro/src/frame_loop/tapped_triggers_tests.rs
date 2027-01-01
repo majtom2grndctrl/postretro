@@ -55,7 +55,7 @@ pub(crate) fn charged_blade() -> Value {
 }
 
 /// A single-player `App` whose pawn holds `hand`, with `quick` for quick melee.
-fn armed(hand: Value, quick: Option<Value>) -> (App, EntityId, Option<EntityId>) {
+pub(super) fn armed(hand: Value, quick: Option<Value>) -> (App, EntityId, Option<EntityId>) {
     let level = crate::runtime_teleporters::app_tests::level(Vec::new());
     let mut app = crate::startup::lifecycle::tests::test_app();
     app.collision_world = crate::collision::CollisionWorld::from_level(&level).unwrap();

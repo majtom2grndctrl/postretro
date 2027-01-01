@@ -853,6 +853,7 @@ mod tests {
     fn keep_corpse_applies_to_every_spawn_from_its_placement() {
         use crate::scripting::builtins::{
             apply_data_archetype_dispatch, data_archetype_test_fixtures::placement, entity_spawner,
+            handle_in_next_slot,
         };
         use postretro_entities::{
             HealthDescriptor, LifeStatesDescriptor, NpcBody, NpcLifeStateProfile,
@@ -863,7 +864,7 @@ mod tests {
         let place_spawner = |registry: &mut EntityRegistry, key_values: &[(&str, &str)]| {
             let mut entity = placement("entity_spawner", key_values);
             entity.tags.push("story".to_string());
-            let id = entity_spawner::handle(&entity, registry).unwrap();
+            let id = handle_in_next_slot(entity_spawner::handle, &entity, registry).unwrap();
             let mut spawner = registry
                 .get_component::<SpawnerComponent>(id)
                 .unwrap()
@@ -1094,10 +1095,12 @@ mod tests {
             },
         );
         let mut descriptor = behavior_enemy_descriptor("cultist");
-        let behavior = descriptor
-            .behavior
-            .as_mut()
-            .expect("behavior enemy fixture declares a graph");
+        let behavior = Arc::make_mut(
+            descriptor
+                .behavior
+                .as_mut()
+                .expect("behavior enemy fixture declares a graph"),
+        );
         behavior.attacks.insert(
             "slam".to_string(),
             crate::scripting::builtins::data_archetype_test_fixtures::body_strike_attack(

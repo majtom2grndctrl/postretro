@@ -77,7 +77,7 @@ fn released_lanes(test: &str, resource: Resource) {
     let ledger = sets.settled_ledger();
     let work = sets.renderer.full().stream_thread.take_work();
     assert_eq!(
-        work.encoders_finished, 1,
+        work.slices_built, 1,
         "{resource:?}: the released set's queued batch is never built"
     );
     assert_eq!(

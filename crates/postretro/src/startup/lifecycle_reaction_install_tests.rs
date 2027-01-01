@@ -98,7 +98,7 @@ fn fresh_install_and_staged_reload_keep_callers_of_surviving_same_address_bodies
             script_ctx: &ctx,
             content_root: std::path::Path::new("content/dev"),
             active_level_tags: &[],
-            nav_graph: None,
+            agent_params: None,
             light_bridge: &app.presentation.light_bridge,
             fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
             emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,

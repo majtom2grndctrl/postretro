@@ -5,7 +5,7 @@ use glam::Vec3;
 
 use super::MapEntity;
 use postretro_entities::components::attack_pool::AttackPoolComponent;
-use postretro_entities::registry::{EntityId, EntityRegistry, Transform};
+use postretro_entities::registry::{EntityId, EntityRegistry, ReservedSlot, Transform};
 
 /// FGD `classname` this handler binds to.
 pub const CLASSNAME: &str = "ai_attack_pool";
@@ -21,25 +21,19 @@ fn trimmed(entity: &MapEntity, key: &str) -> String {
 /// Spawn the pool, stopped, at its origin with its `_tags`. Where it sits does
 /// not matter; triggers and scripts reach it by tag. The compiler rejects an
 /// empty `member_tag`, and an empty `budget_profile` means `default`.
-pub fn handle(entity: &MapEntity, registry: &mut EntityRegistry) -> Option<EntityId> {
+pub fn handle(entity: &MapEntity, registry: &mut EntityRegistry, slot: ReservedSlot) -> EntityId {
     let transform = Transform {
         position: entity.origin,
         rotation: entity.rotation_quat(),
         scale: Vec3::ONE,
     };
-    let id = registry.try_spawn(transform, &entity.tags).or_else(|| {
-        log::warn!(
-            "[Loader] {}: entity registry exhausted; dropping ai_attack_pool",
-            entity.diagnostic_origin()
-        );
-        None
-    })?;
+    let id = registry.spawn_reserved(slot, transform, &entity.tags);
     let component = AttackPoolComponent::new(
         trimmed(entity, "member_tag"),
         trimmed(entity, "budget_profile"),
     );
     let _ = registry.set_component(id, component);
-    Some(id)
+    id
 }
 
 #[cfg(test)]
@@ -47,6 +41,10 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
+
+    fn handle(entity: &MapEntity, registry: &mut EntityRegistry) -> Option<EntityId> {
+        super::super::handle_in_next_slot(super::handle, entity, registry)
+    }
 
     // The two authored KVPs land on a stopped pool; `_tags` addresses it.
     #[test]

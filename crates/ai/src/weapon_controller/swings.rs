@@ -9,6 +9,7 @@ use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::{EntityRegistry, Transform};
 use postretro_sim::body_line::BodyLine;
 
+use super::fresh::FreshWeapons;
 use super::swing::{Run, StartedSwing, Swing, SwingRequest};
 use super::*;
 use crate::facing::mesh_yaw;
@@ -43,15 +44,18 @@ impl ActorWeapons {
 
     /// Install the built-in weapon behind each of `program`'s strike attacks.
     /// A swing whose strike is unchanged runs on.
-    pub(super) fn sync_strikes(&mut self, program: &crate::brain_programs::BrainEntityPrograms) {
+    pub(super) fn sync_strikes(
+        &mut self,
+        program: &crate::brain_programs::BrainEntityPrograms,
+        fresh: &mut FreshWeapons,
+    ) {
         let mut previous = std::mem::take(&mut self.strikes);
         for (attack, canonical, descriptor) in program.strike_attacks().built_in() {
             let kept = previous.remove(attack).filter(|weapon| {
                 *weapon.descriptor == **descriptor
                     && *weapon.component.descriptor_identity == *canonical
             });
-            let weapon =
-                kept.unwrap_or_else(|| AiWeapon::new(Arc::clone(descriptor), &canonical, 0));
+            let weapon = kept.unwrap_or_else(|| fresh.weapon(descriptor, &canonical, 0));
             self.strikes.insert(attack.to_string(), weapon);
         }
     }

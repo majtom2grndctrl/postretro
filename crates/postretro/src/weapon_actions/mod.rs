@@ -9,6 +9,7 @@ use postretro_entities::{
 
 use crate::netcode::DEFAULT_WIELDER_CLASS;
 use crate::scripting_systems::hit_zones::HitZoneStore;
+use crate::seam_carry::Heirs;
 use crate::viewmodel::motion::FrameClock;
 
 use arms::HoldClock;
@@ -164,6 +165,23 @@ impl WeaponActions {
             |weapon, action| links.body_entry(wielder?, weapon, action),
             fired,
         )
+    }
+
+    /// Whose weapon the local tracks watch, and at which tick they are.
+    #[cfg(test)]
+    pub(crate) fn watching(&self) -> (Option<EntityId>, f64) {
+        (self.local.pawn(), self.local.latest_tick())
+    }
+
+    /// Past a seam: the local pawn's clips play on, on the body and weapons that
+    /// stand in for its own. All else goes, as in [`Self::clear_level`].
+    pub(crate) fn pass_to(&mut self, heirs: &Heirs) {
+        if !self.local.pass_to(heirs) {
+            self.clear_level();
+            return;
+        }
+        self.peers.clear();
+        self.links.pass_to_level(self.local_wielder);
     }
 
     /// Forget the level: what played, what resolved, and which warnings it gave.

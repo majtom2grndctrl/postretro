@@ -4,12 +4,11 @@
 
 #[cfg(all(feature = "observability", feature = "capture"))]
 mod capture_run;
-#[cfg(feature = "observability")]
-mod commands;
 mod document;
 #[cfg(feature = "observability")]
 mod driver;
 mod live_memory;
+mod live_transition;
 #[cfg(all(test, feature = "observability"))]
 mod melee_example_tests;
 #[cfg(all(test, feature = "observability"))]
@@ -24,6 +23,8 @@ mod strikes;
 mod tick_loop;
 #[cfg(all(test, feature = "observability"))]
 mod weapon_command_tests;
+#[cfg(all(test, feature = "observability", feature = "dev-tools"))]
+mod windowed_play_tests;
 
 #[cfg(feature = "observability")]
 pub(crate) use driver::run_headless;
@@ -36,9 +37,14 @@ pub(crate) use document::{build_output_document, build_player_summary};
 #[cfg(feature = "observe-live")]
 pub(crate) use live_memory::LiveMemorySection;
 #[cfg(feature = "observe-live")]
+pub(crate) use live_transition::{
+    HeldLevelDump, HeldPhase, HolderDump, LevelSwapDump, LiveTransitionSection, SeamWaitDump,
+    StageDump, TransitionDump,
+};
+#[cfg(feature = "observe-live")]
 pub(crate) use runspec::DumpSpec;
 #[cfg(feature = "observability")]
-pub(crate) use runspec::{AimCommand, CommandEntry, RunSpec, parse_runspec};
+pub(crate) use runspec::{RunSpec, parse_runspec};
 
 use postretro_entities::ComponentKind;
 use serde::Serialize;
@@ -511,7 +517,7 @@ mod tests {
                 source_entity: 0,
                 name: "sample".to_string(),
                 armed: true,
-                on_arrive: String::new(),
+                reactions: Default::default(),
             }),
             ComponentKind::StatusPresence => ComponentValue::StatusPresence(
                 postretro_entities::components::statuses::StatusPresenceComponent { bits: 1 },

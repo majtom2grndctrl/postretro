@@ -361,8 +361,9 @@ pub struct AiRuntime {
     /// ever blocked. `run_ai_tick_with_navigation_and_impact` prunes it against
     /// the live brains each tick.
     blocked_warned: HashSet<EntityId>,
-    /// Per-entity bound transition guards. Derived data, rebuilt from each
-    /// brain's retained graph whenever the entity is (re)seen.
+    /// Transition guards, bound once per graph and shared by the NPCs that hold
+    /// it, and what each NPC resolves for itself. Derived data, synced to the
+    /// live brains each tick.
     programs: BrainPrograms,
     /// Host-only LOS and shot-line loss grace, keyed by enemy and pruned with
     /// live brains. It stays out of components and replication because clients
@@ -572,7 +573,10 @@ where
     if let Some(clips) = clips {
         programs.warn_unclipped_moments(registry, clips, tick_dt, warned);
     }
-    weapons.sync(registry, programs, descriptors, descriptor_generation);
+    {
+        let _stage = ai_stage(cpu, SimStage::AiWeaponSetup);
+        weapons.sync(registry, programs, descriptors, descriptor_generation);
+    }
     weapons.begin_sweeps(perception::agent_height(nav_graph));
     weapons.begin_tick(registry, dt_ms, |registry, actor| {
         host.is_quiescent(registry, actor)

@@ -139,6 +139,7 @@ impl TouchSystem {
         let mut item_ids: Vec<EntityId> = registry
             .iter_with_kind(ComponentKind::Touchable)
             .map(|(id, _)| id)
+            .filter(|id| !registry.is_held(*id))
             .collect();
         item_ids.sort_unstable();
 

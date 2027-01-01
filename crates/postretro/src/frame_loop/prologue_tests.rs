@@ -71,3 +71,12 @@ fn a_loading_redraw_that_commits_nothing_ends_before_any_tick() {
     let ticks = dispatched.find("fixed_ticks::run(").expect("the tick loop");
     assert!(returns < ticks);
 }
+
+// Production change this catches: a frame with no swap under way whose request
+// drain reads the script time its ticks are still to set. A swap's own verbs
+// bring it up to the frame.
+#[test]
+fn no_frame_sets_script_time_ahead_of_its_drain() {
+    let prologue = include_str!("prologue.rs");
+    assert!(!prologue.contains("script_time"));
+}

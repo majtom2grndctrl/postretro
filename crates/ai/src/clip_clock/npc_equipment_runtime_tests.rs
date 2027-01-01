@@ -78,7 +78,7 @@ fn switch_scene(
         .collect();
     let mut owner = projectile_weapon_descriptor(CLASS, 20.0, 1.0, 100.0);
     owner.weapon = None;
-    owner.behavior = Some(graph.clone());
+    owner.behavior = Some(std::sync::Arc::new(graph.clone()));
     owner.equipment = Some(vec![
         serde_json::from_value(serde_json::json!({"set":{"name":"kit","weapons":carried}}))
             .unwrap(),

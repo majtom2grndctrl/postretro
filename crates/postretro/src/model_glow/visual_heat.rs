@@ -9,6 +9,7 @@ use postretro_entities::{EntityId, EntityRegistry};
 use postretro_foundation::VisualHeat;
 
 use super::weapon_glows::NameId;
+use crate::seam_carry::Heirs;
 
 /// A weapon's heat as its last shot left it.
 #[derive(Clone, Copy, Debug)]
@@ -60,8 +61,17 @@ impl VisualHeats {
     }
 
     #[cfg(test)]
+    pub(super) fn holders(&self) -> impl Iterator<Item = EntityId> {
+        self.0.keys().map(|&(holder, _)| holder)
+    }
+
+    #[cfg(test)]
     pub(super) fn len(&self) -> usize {
         self.0.len()
+    }
+
+    pub(super) fn pass_to(&mut self, heirs: &Heirs) {
+        self.0 = heirs.keyed(std::mem::take(&mut self.0));
     }
 
     /// Forget the holders that are gone.

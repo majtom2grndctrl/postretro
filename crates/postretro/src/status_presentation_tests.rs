@@ -490,3 +490,35 @@ fn a_status_throws_its_burst_once_for_as_long_as_it_lasts() {
     registry.set_component(enemy, burning).unwrap();
     assert_eq!(thrown_by_a_frame(&registry), (first, 1));
 }
+
+// A burn's tick sound keeps its beat on the pawn that stands in for the one it began
+// on. Whoever else burned stayed behind.
+#[test]
+fn a_burn_sounds_on_through_a_swap() {
+    let mut registry = EntityRegistry::new();
+    registry.set_defense_vocabulary(vocabulary());
+    let [own, enemy] = [0.0, 5.0].map(|x| spawn(&mut registry, x));
+    ignite(&mut registry, &[own, enemy], 1);
+    let mut presentation = StatusPresentation::default();
+    assert_eq!(
+        sounding(&frames(&mut presentation, &registry, Some(own), 3)),
+        [0_usize; 0]
+    );
+
+    let heir = spawn(&mut registry, 9.0);
+    let burning = registry.statuses_of(own);
+    for left in [own, enemy] {
+        registry.despawn(left).unwrap();
+    }
+    registry.inherit_statuses(heir, &burning);
+    presentation.pass_to(&crate::seam_carry::Heirs::new([(own, heir)]));
+
+    let sounds = frames(&mut presentation, &registry, Some(heir), 8);
+    assert_eq!(
+        sounding(&sounds),
+        [2, 7],
+        "as from the frame it caught fire"
+    );
+    let keys: Vec<u64> = sounds[2].iter().map(anchored_to).collect();
+    assert_eq!(keys, [crate::sound_events::entity_key(heir)]);
+}

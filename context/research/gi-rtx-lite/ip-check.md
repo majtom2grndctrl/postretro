@@ -235,6 +235,7 @@ Read 2026-11-03 from the granted B2 PDF (scanned page images) and USPTO ppubs fu
 - **In:** runtime basis projection of a light against baked transfer, including SH sun rotation (cl. 2, 7, 8). Do not build.
 - **Not levers:** per-frame vs event-triggered evaluation; RGB vs scalar; probe vs pixel, for claim 1 only. Claim 6 (on claim 5's dynamic-object pixel) names a per-direction update "on the light probe", then interpolation: per-probe, per-direction state reads nearer it than the same sum per pixel (`plans/drafts/reflection-probe-fluid-pass-performance/ip-check.md` §Lever A).
 - **Mover work (owner decision):** drive recomputation by mover state, never light state. Mover bounce is stored absolute at each light's fixed intensity, sums static lights only, and never covers a light that also carries a curve.
+- **Sky work (owner decision, 2026-12-31):** reflections may mix two whole baked sky pictures by a weight that runs on the clock, never on a light, curve or control. A scripted sky light fades its direct light and leaves its bounce fixed. Rules S36–S49, `plans/in-progress/living-sky/ip-check-reflections.md`.
 
 | Technique | Reading |
 |---|---|

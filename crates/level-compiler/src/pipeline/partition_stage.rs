@@ -66,6 +66,7 @@ pub(super) fn run_partitioning(
         &map_data.brush_volumes,
         see_through,
         &surface_classes.light_blocking_movers(&map_data.kinematic_movers),
+        &map_data.seams,
         cell_pitch_m,
     )?
     .with_split_hints(&map_data.streaming_split_regions);

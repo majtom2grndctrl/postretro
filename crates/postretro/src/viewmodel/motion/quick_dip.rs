@@ -6,6 +6,7 @@ use postretro_foundation::{ViewmodelMotionGroup, ViewmodelQuickMelee};
 
 use super::vault_lower::floored;
 use super::{FrameClock, QuickInView};
+use crate::seam_carry::Heirs;
 use crate::view_feel::presented_weight::{
     EaseShares, MIN_RELEASE_S, PresentedWeight, RESTART_PROGRESS_DROP, smoothstep,
 };
@@ -73,6 +74,13 @@ pub(crate) struct QuickDip {
 }
 
 impl QuickDip {
+    /// The heir of the weapon followed swings on for it.
+    pub(super) fn pass_to(&mut self, heirs: &Heirs) {
+        if let Some(followed) = self.followed.as_mut() {
+            followed.weapon = heirs.of(followed.weapon).unwrap_or(followed.weapon);
+        }
+    }
+
     /// Advance by one frame and return the weight the quick weapon asks for.
     ///
     /// A swing cut short, or a charge let go, releases: the weapon in hand can already

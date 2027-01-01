@@ -23,7 +23,7 @@ const FRAME_SECONDS: f32 = 0.034;
 
 /// A single-player engine at its frontend menu: its mod committed the relay
 /// host's id, as a matching mod's init would.
-fn single_player_at_menu(points: Vec<MapEntity>) -> ClientView {
+pub(super) fn single_player_at_menu(points: Vec<MapEntity>) -> ClientView {
     let mut view = ClientView::single_player(points).with_frontend();
     view.app
         .session
@@ -2368,7 +2368,7 @@ fn install_dev_frontend(app: &mut App) -> Vec<(String, serde_json::Value)> {
 }
 
 /// Fire the menu reaction `name`, as its button's press does, then drain.
-fn press(app: &mut App, name: &str) {
+pub(super) fn press(app: &mut App, name: &str) {
     {
         let session = app.session.as_ref().unwrap();
         let ctx = &session.scripting.script_ctx;

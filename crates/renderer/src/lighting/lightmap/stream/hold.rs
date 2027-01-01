@@ -56,6 +56,12 @@ impl LightmapStreamState {
         self.model.hold_growth(hold);
     }
 
+    /// Whether a size change waits for what its failed job made to leave the
+    /// ledger, which only a frame's end lets it do.
+    pub(crate) fn waits_on_failed_job(&self) -> bool {
+        self.growth.waits_on_failed_job()
+    }
+
     /// Whether a growth sized apart may begin, until said otherwise.
     pub(crate) fn permit_growth(&mut self, permitted: bool) {
         self.model.permit_growth(permitted);
@@ -64,5 +70,11 @@ impl LightmapStreamState {
     /// Permit the growths sized now, and none sized later.
     pub(crate) fn permit_sized_growths(&mut self) {
         self.model.permit_sized_growths();
+    }
+
+    /// The creation jobs still to fail with their generation made.
+    #[cfg(test)]
+    pub(crate) fn built_creations_to_fail(&mut self) -> &mut u32 {
+        &mut self.growth.fail_built_creations
     }
 }

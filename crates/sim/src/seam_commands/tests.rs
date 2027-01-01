@@ -22,7 +22,7 @@ fn seam(ctx: &ScriptCtx, index: u16, armed: bool) -> EntityId {
                 source_entity: u32::from(index) + 1,
                 name: format!("seam{index}"),
                 armed,
-                on_arrive: String::new(),
+                reactions: Default::default(),
             },
         )
         .unwrap();

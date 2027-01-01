@@ -137,7 +137,7 @@ fn direct_ammo_spends_carrier_count_on_host_and_client_dry_fires_and_refuses_mag
 
     let mut frame = ClientWeaponFrame::default();
     let mut cmd = quick_press_cmd(1);
-    frame.predict_with_liveness_and_slots(
+    frame.predict_with_liveness(
         &mut registry,
         &mut cmd,
         PredictedStep {
@@ -171,7 +171,7 @@ fn direct_ammo_spends_carrier_count_on_host_and_client_dry_fires_and_refuses_mag
     registry
         .set_component(blade, direct_quick_blade(5))
         .unwrap();
-    frame_ok.predict_with_liveness_and_slots(
+    frame_ok.predict_with_liveness(
         &mut registry,
         &mut cmd_ok,
         PredictedStep {

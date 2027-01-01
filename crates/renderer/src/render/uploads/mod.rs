@@ -12,6 +12,8 @@ use super::gpu_device::close_memory_epoch;
 
 #[cfg(test)]
 mod allocation_tests;
+#[cfg(feature = "dev-tools")]
+mod done_clock;
 #[cfg(test)]
 mod drift_tests;
 #[cfg(feature = "dev-tools")]
@@ -28,9 +30,13 @@ pub(crate) mod surplus_staging;
 #[cfg(test)]
 pub(crate) mod work_counters;
 #[cfg(feature = "dev-tools")]
+pub use done_clock::ClockDoubt;
+#[cfg(feature = "dev-tools")]
+pub(crate) use done_clock::{DoneClock, DoneSample};
+#[cfg(feature = "dev-tools")]
 pub use playback_timing::{PlaybackGpuSample, PlaybackGpuSpan};
 pub(crate) use staged_uploads::{SliceBound, StagedUploads};
-pub(crate) use staging_pool::{StagingCounts, StagingPool};
+pub(crate) use staging_pool::{LentStaging, StagingCounts, StagingPool};
 
 /// Which marked encoder a frame mark brackets: playback times each apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,6 +126,10 @@ pub(crate) struct UploadQueue {
     /// timing enabled it.
     #[cfg(feature = "dev-tools")]
     playback_timing: RefCell<Option<playback_timing::PlaybackTiming>>,
+    /// Stands in for the ring in a windowed run's frame record, on an adapter
+    /// without timestamps.
+    #[cfg(feature = "dev-tools")]
+    done_clock: RefCell<Option<done_clock::DoneClock>>,
 }
 
 impl UploadQueue {
@@ -130,12 +140,15 @@ impl UploadQueue {
             ledger: Arc::clone(device.ledger()),
             enabled: Cell::new(enabled),
             batch: RefCell::new(StagedUploads::default()),
-            pool: RefCell::new(StagingPool::bounded(
-                device,
-                FRAME_STAGING_MIN_BYTES,
-                FRAME_STAGING_MAX_BYTES,
-                FRAME_STAGING_MAX_BUFFERS,
-            )),
+            pool: RefCell::new(
+                StagingPool::bounded(
+                    device,
+                    FRAME_STAGING_MIN_BYTES,
+                    FRAME_STAGING_MAX_BYTES,
+                    FRAME_STAGING_MAX_BUFFERS,
+                )
+                .on_the_frame_thread(),
+            ),
             counts: Cell::new(UploadCounts::default()),
             writers: RefCell::new(Vec::with_capacity(128)),
             diagnostics: cfg!(test) || std::env::var_os("POSTRETRO_UPLOAD_TIMING").is_some(),
@@ -147,6 +160,8 @@ impl UploadQueue {
             frame_mark: RefCell::default(),
             #[cfg(feature = "dev-tools")]
             playback_timing: RefCell::new(None),
+            #[cfg(feature = "dev-tools")]
+            done_clock: RefCell::new(None),
         }
     }
 
@@ -158,6 +173,9 @@ impl UploadQueue {
     #[cfg(feature = "dev-tools")]
     pub(crate) fn set_frame_mark(&self, frame: Option<u64>) {
         self.frame_mark.borrow_mut().set(frame);
+        if let Some(clock) = self.done_clock.borrow_mut().as_mut() {
+            clock.mark(frame);
+        }
         if let Some(timing) = self.playback_timing.borrow_mut().as_mut() {
             match frame {
                 Some(frame) => timing.begin_frame(frame),
@@ -186,9 +204,26 @@ impl UploadQueue {
         self.playback_timing.borrow_mut()
     }
 
-    /// After a frame's submit: drives the playback ring's readbacks.
+    /// Starts the clock that stands in for the ring.
+    #[cfg(feature = "dev-tools")]
+    pub(crate) fn start_done_clock(&self) -> std::io::Result<()> {
+        let clock = done_clock::DoneClock::start(&self.device)?;
+        *self.done_clock.borrow_mut() = Some(clock);
+        Ok(())
+    }
+
+    #[cfg(feature = "dev-tools")]
+    pub(crate) fn done_clock(&self) -> std::cell::RefMut<'_, Option<done_clock::DoneClock>> {
+        self.done_clock.borrow_mut()
+    }
+
+    /// After a frame's submit: drives the playback ring's readbacks, or hands
+    /// the frame to the clock that stands in for it.
     #[cfg(feature = "dev-tools")]
     pub(crate) fn playback_post_submit(&self) {
+        if let Some(clock) = self.done_clock.borrow_mut().as_mut() {
+            clock.close_frame();
+        }
         if let Some(timing) = self.playback_timing.borrow_mut().as_mut() {
             timing.post_submit(&self.device);
         }
@@ -408,8 +443,18 @@ impl UploadQueue {
             Some((command, buffer)) => (Some(command), Some(buffer)),
             None => (None, None),
         };
+        #[cfg(feature = "dev-tools")]
+        if let Some(clock) = self.done_clock.borrow_mut().as_mut() {
+            clock.submitting();
+        }
         // This is the only raw renderer submission, including boot and readbacks.
-        let index = self.raw.submit(first.into_iter().chain(commands));
+        let commands = first.into_iter().chain(commands);
+        let callbacks = self.device.callbacks();
+        let index = callbacks.during(|| self.raw.submit(commands));
+        #[cfg(feature = "dev-tools")]
+        if let Some(clock) = self.done_clock.borrow_mut().as_mut() {
+            clock.submitted(&self.raw);
+        }
         if let Some(staging) = staging {
             pool.recycle(staging);
         }

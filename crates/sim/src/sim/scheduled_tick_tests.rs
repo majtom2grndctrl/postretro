@@ -29,6 +29,7 @@ struct Host {
     ai: postretro_ai::AiRuntime,
     movers: MoverTickStateTable,
     touch: TouchSystem,
+    hit_zones: HitZoneStore,
 }
 
 impl Host {
@@ -57,6 +58,7 @@ impl Host {
             ai: postretro_ai::AiRuntime::new(),
             movers: MoverTickStateTable::default(),
             touch: TouchSystem::default(),
+            hit_zones: HitZoneStore::new(),
         }
     }
 
@@ -113,14 +115,14 @@ impl Host {
             ai,
             movers,
             touch,
+            hit_zones,
         } = self;
-        let hit_zones = HitZoneStore::new();
         let mut progress = ProgressTracker::new();
         let edges = HashMap::new();
         let _ = simulate_tick_scheduled(
             registry.clone(),
             world,
-            &hit_zones,
+            hit_zones,
             None,
             postretro_collision::EnvironmentView::level_only(-9.81),
             false,
@@ -203,7 +205,7 @@ fn scheduled_tick_moves_a_hit_dormant_npc_up_by_the_stage_it_lands_in() {
     let early = host.npc(25, 5);
     let late = host.npc(27, 20);
 
-    // Each joins with one ordinary run, then steps only on its dormant phase.
+    // Each settles with one ordinary step, then steps only on its dormant phase.
     // Nothing holds them up in this empty world, so a step is a fall.
     for tick in 1..=7_u64 {
         let before = [host.height(early), host.height(late)];
@@ -265,4 +267,85 @@ fn scheduled_tick_moves_a_hit_dormant_npc_up_by_the_stage_it_lands_in() {
         Some(NpcTier::Idle),
         "held up through the move-down hold"
     );
+}
+
+// Probing feet poses the whole skeleton. A level's crowd did it on every tick
+// for bodies that stood where no player could see them.
+#[test]
+fn feet_are_probed_from_the_tick_a_player_may_see_them() {
+    let mut host = Host::new();
+    let seen = host.npc(5, 1);
+    let unseen = host.npc(25, 2);
+    let (legged, walker, store) =
+        super::determinism_tests::leg_probe_fixture(glam::Vec3::ZERO, 0.0);
+    host.hit_zones = store;
+    let mesh = legged.get_component::<MeshComponent>(walker).unwrap();
+    for npc in [seen, unseen] {
+        let mut registry = host.registry.borrow_mut();
+        registry.set_component(npc, mesh.clone()).unwrap();
+    }
+    let feet = |host: &Host, npc| {
+        let registry = host.registry.borrow();
+        let mesh = registry.get_component::<MeshComponent>(npc).unwrap();
+        mesh.pose_inputs.map_or(0, |inputs| inputs.foot_count)
+    };
+
+    host.tick(None, None);
+    assert_ne!(feet(&host, seen), 0);
+    assert_eq!(feet(&host, unseen), 0);
+
+    // It walks into sight: that tick's own frame draws it with its feet down.
+    let position = centre(&host.row, 5);
+    let mut registry = host.registry.borrow_mut();
+    let mut transform = *registry.get_component::<Transform>(unseen).unwrap();
+    transform.position = position;
+    registry.set_component(unseen, transform).unwrap();
+    drop(registry);
+    host.tick(None, None);
+    assert_ne!(feet(&host, unseen), 0);
+}
+
+// Until a swapped level is whole nobody ranks its crowd by who may see it, and
+// every tick would pose the skeleton of each body that stands still in it.
+#[test]
+fn a_held_bodys_feet_are_probed_once() {
+    let mut host = Host::new();
+    let npc = host.npc(5, 1);
+    let (legged, walker, store) =
+        super::determinism_tests::leg_probe_fixture(glam::Vec3::ZERO, 0.0);
+    host.hit_zones = store;
+    let mesh = legged.get_component::<MeshComponent>(walker).unwrap();
+    host.registry
+        .borrow_mut()
+        .set_component(npc, mesh.clone())
+        .unwrap();
+    // A mark no probe leaves.
+    const MARK: f32 = 77.0;
+    let mark = |host: &Host| {
+        let mut registry = host.registry.borrow_mut();
+        let mut mesh = registry
+            .get_component::<MeshComponent>(npc)
+            .unwrap()
+            .clone();
+        mesh.pose_inputs.as_mut().unwrap().feet[0].contact_height = MARK;
+        registry.set_component(npc, mesh).unwrap();
+    };
+    let foot = |host: &Host| {
+        let registry = host.registry.borrow();
+        let mesh = registry.get_component::<MeshComponent>(npc).unwrap();
+        let inputs = mesh.pose_inputs.unwrap();
+        (inputs.foot_count, inputs.feet[0].contact_height)
+    };
+
+    host.registry.borrow_mut().hold_level();
+    host.tick(None, None);
+    assert_ne!(foot(&host).0, 0, "its first frame draws its feet down");
+    assert_ne!(foot(&host).1, MARK);
+    mark(&host);
+    host.tick(None, None);
+    assert_eq!(foot(&host).1, MARK, "it stands still");
+
+    host.registry.borrow_mut().release_level_hold();
+    host.tick(None, None);
+    assert_ne!(foot(&host).1, MARK, "it may move again");
 }

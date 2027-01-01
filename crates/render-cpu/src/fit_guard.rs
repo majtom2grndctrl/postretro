@@ -62,6 +62,8 @@ pub struct FitFacts<'a, K> {
     pub leaving: bool,
     /// The swap to the level beside is queued: nothing releases it.
     pub swap_queued: bool,
+    /// The level beside has made nothing yet: letting it go makes no room.
+    pub beside_empty: bool,
     pub waiting: &'a [WaitingChange<K>],
 }
 
@@ -129,10 +131,18 @@ pub fn decide<K: Copy>(facts: &FitFacts<'_, K>) -> FitDecision<K> {
         && !fits(&need)
     {
         let projected_bytes = projected(&need);
-        return match facts.swap_queued {
-            true => FitDecision::Wait(FitWait::SwapQueued { projected_bytes }),
-            false => FitDecision::ReleaseBeside { projected_bytes },
-        };
+        if facts.swap_queued {
+            return FitDecision::Wait(FitWait::SwapQueued { projected_bytes });
+        }
+        // It starts as it would with one level's pools alone, whatever the
+        // target, and the level beside waits for what is left.
+        if facts.beside_empty {
+            return FitDecision::Grant {
+                key: need.key,
+                projected_bytes,
+            };
+        }
+        return FitDecision::ReleaseBeside { projected_bytes };
     }
     // One that does not fit never holds back one that does.
     match first(&mut facts.waiting.iter().filter(|change| fits(change))) {

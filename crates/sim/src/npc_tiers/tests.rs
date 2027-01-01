@@ -150,6 +150,66 @@ fn unseen_npcs_start_dormant_and_seen_ones_idle() {
     assert_eq!(h.scheduler.tiers.agent_step(seen), AgentStep::Ticks(1));
 }
 
+// The first tick of a level ran every NPC's AI at once, whatever stood in
+// sight. Then each waited for its dormant phase, up to half a second.
+#[test]
+fn a_crowd_out_of_sight_takes_its_first_runs_a_cap_at_a_time() {
+    const CROWD: usize = 4 * FIRST_RUNS_PER_TICK + 1;
+    let mut h = Harness::new();
+    let unseen: Vec<EntityId> = (0..CROWD).map(|n| h.npc(20 + n % 10, n as u64)).collect();
+    // Last in the registry, and past the cap: one in sight waits for nobody.
+    let seen: Vec<EntityId> = (0..FIRST_RUNS_PER_TICK + 1)
+        .map(|n| h.npc(5, (CROWD + n) as u64))
+        .collect();
+    let mut waiting = unseen;
+    let mut first_runs = Vec::new();
+    while !waiting.is_empty() {
+        h.choose();
+        let tiers = &h.scheduler.tiers;
+        for &npc in &seen {
+            assert_eq!(tiers.ai_run(npc), AiRun::Run);
+        }
+        let before = waiting.len();
+        waiting.retain(|&npc| {
+            let ran = tiers.ai_run(npc) == AiRun::Run;
+            let stands = if first_runs.is_empty() || ran {
+                AgentStep::Ticks(1)
+            } else {
+                AgentStep::CarryOnly
+            };
+            assert_eq!(tiers.agent_step(npc), stands, "never a catch-up step");
+            assert!(
+                ran || tiers.ai_run(npc) == AiRun::Skip,
+                "no dormant run first"
+            );
+            !ran
+        });
+        first_runs.push(before - waiting.len());
+    }
+    assert_eq!(first_runs, [vec![FIRST_RUNS_PER_TICK; 4], vec![1]].concat());
+}
+
+// One spawned or revived in play has no crowd to wait behind.
+#[test]
+fn an_npc_that_joins_out_of_sight_runs_that_tick_and_then_on_its_phase() {
+    for identity in 0..DORMANT_INTERVAL_TICKS {
+        let mut h = Harness::new();
+        for _ in 0..7 {
+            h.choose();
+        }
+        let npc = h.npc(25, identity);
+        h.choose();
+        assert_eq!(h.tier(npc), Some(NpcTier::Dormant));
+        assert_eq!(h.scheduler.tiers.ai_run(npc), AiRun::Run);
+        assert_eq!(h.scheduler.tiers.agent_step(npc), AgentStep::Ticks(1));
+        let joined = h.tick();
+        h.until_dormant_run(npc);
+        assert!(dormant_runs_on(h.tick(), identity));
+        let since = AgentStep::Ticks((h.tick() - joined) as u32);
+        assert_eq!(h.scheduler.tiers.agent_step(npc), since);
+    }
+}
+
 #[test]
 fn move_up_on_the_tick_it_becomes_perceivable_mid_step_with_one_ordinary_step() {
     let mut h = Harness::new();
@@ -501,7 +561,9 @@ fn moved_npcs_reclassify_next_tick_and_inherit_nothing() {
 #[test]
 fn always_active_archetype_keeps_unseen_npcs_idle_and_placement_wins() {
     let mut h = Harness::new();
-    h.descriptors[0].behavior.as_mut().unwrap().ai.always_active = true;
+    std::sync::Arc::make_mut(h.descriptors[0].behavior.as_mut().unwrap())
+        .ai
+        .always_active = true;
     let archetype = h.npc(25, 13);
     let forced_off = h.npc(26, 14);
     h.brain(forced_off, |brain| brain.always_active = AlwaysActive::Off);
@@ -530,7 +592,9 @@ fn always_active_reload_moves_up_at_once_and_down_after_the_hold() {
     assert_eq!(h.tier(npc), Some(NpcTier::Dormant));
 
     // A reload commits `alwaysActive: true`: the next tier choice moves it up.
-    h.descriptors[0].behavior.as_mut().unwrap().ai.always_active = true;
+    std::sync::Arc::make_mut(h.descriptors[0].behavior.as_mut().unwrap())
+        .ai
+        .always_active = true;
     h.generation += 1;
     h.choose();
     assert_eq!(h.tier(npc), Some(NpcTier::Idle));
@@ -542,7 +606,9 @@ fn always_active_reload_moves_up_at_once_and_down_after_the_hold() {
     );
 
     // Set false again: it moves down only after the hold.
-    h.descriptors[0].behavior.as_mut().unwrap().ai.always_active = false;
+    std::sync::Arc::make_mut(h.descriptors[0].behavior.as_mut().unwrap())
+        .ai
+        .always_active = false;
     h.generation += 1;
     for _ in 0..MOVE_DOWN_HOLD_TICKS - 1 {
         h.choose();

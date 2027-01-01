@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use postretro_level_format::bvh::{BvhLeaf, BvhSection};
 use postretro_level_format::geometry::{FaceMeta, GeometrySection, Vertex};
+use postretro_level_format::portal_graph::{HubCell, HubPortal, PortalGraphInput};
 
 use super::attribution::attribute;
 use super::dry_run_test_fixtures::{
@@ -12,9 +13,7 @@ use super::layouts::{cluster_ordered_layout, stored_repack_matches};
 use super::mandatory::{DistanceBound, Granularity, MandatoryContext};
 use super::portal_distance::validate_against_stored;
 use super::{ChartRect, FaceSlot, ShadowmaskFormat, ShadowmaskState, run_dry_run};
-use crate::cell_residency_bake::portal_distance::{
-    HubCell, HubPortal, Neighbors, PortalGraphInput, recompute_pairs,
-};
+use crate::cell_residency_bake::portal_distance::{Neighbors, recompute_pairs};
 use crate::chart_raster::CHART_PADDING_TEXELS;
 use crate::lightmap_bake::pack_cell_block;
 

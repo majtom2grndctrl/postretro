@@ -18,6 +18,7 @@ use super::{
 use crate::map_data::BrushVolume;
 use crate::partition::door_recognition::DoorSplitter;
 use crate::partition::region_polytope::RegionPolytope;
+use crate::partition::seam_splitter::SeamCuts;
 use crate::partition::types::{Aabb, BspChild, BspTree};
 
 /// Score credit for a plane whose slice through the current region is the
@@ -170,8 +171,8 @@ impl TierRegions {
 }
 
 /// What splits inside the occluder tier, in rank order: each brush's role,
-/// the shadow prisms, the doors, and the cell-size cap; and the occluding
-/// sections the occluder rank's score counts.
+/// the shadow prisms, the doors, the cell-size cap, and the level seams; and
+/// the occluding sections the occluder rank's score counts.
 #[derive(Clone, Copy)]
 pub(super) struct TierPlanes<'a> {
     roles: &'a [TierRole],
@@ -179,6 +180,7 @@ pub(super) struct TierPlanes<'a> {
     prisms: &'a [ShadowPrism],
     doors: &'a [DoorSplitter],
     cap: Option<&'a CellSizeCap<'a>>,
+    seams: Option<&'a SeamCuts<'a>>,
 }
 
 /// Build a two-tier BSP tree. `roles[i]` says how brush `i`'s planes split
@@ -190,9 +192,10 @@ pub(super) struct TierPlanes<'a> {
 /// end planes of each prism in `prisms` inside the regions it overlaps, then
 /// the planes of each door in `doors` inside the region holding it, then, with
 /// `cap`, the cell-size cap's grid lines in any region still wider than the
-/// cap; each region none of them spans becomes an occluder-tier leaf, and
+/// cap, then the sides of the level seams in `seams` that cut the region; each
+/// region none of them spans becomes an occluder-tier leaf, and
 /// every brush's planes split beneath it with `build_bsp_from_brushes`'
-/// scoring. Prism, door and cap planes are never solid: solidity, leaves and
+/// scoring. Prism, door, cap and seam planes are never solid: solidity, leaves and
 /// face ownership read the returned tree exactly as they read a one-tier
 /// tree.
 pub fn build_bsp_with_occluder_tier(
@@ -202,6 +205,7 @@ pub fn build_bsp_with_occluder_tier(
     prisms: &[ShadowPrism],
     doors: &[DoorSplitter],
     cap: Option<&CellSizeCap<'_>>,
+    seams: Option<&SeamCuts<'_>>,
 ) -> Result<(BspTree, OccluderTier)> {
     assert_eq!(roles.len(), brushes.len(), "one tier role per brush");
     debug_assert!(
@@ -219,6 +223,7 @@ pub fn build_bsp_with_occluder_tier(
         prisms,
         doors,
         cap,
+        seams,
     };
     let in_tree = (0..brushes.len())
         .filter(|&idx| roles[idx] != TierRole::SeeThrough)
@@ -230,9 +235,9 @@ pub fn build_bsp_with_occluder_tier(
 
 /// Build a region inside the occluder tier: split on the best occluder plane,
 /// or prism plane once no occluder plane qualifies, or door plane once
-/// neither does, or cap line once none of those does, or, when none spans
-/// the region, close it as a tier leaf and build its sub-tree on every
-/// brush's planes.
+/// neither does, or cap line once none of those does, or seam side after
+/// that, or, when none spans the region, close it as a tier leaf and build its
+/// sub-tree on every brush's planes.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_tier_region(
     tree: &mut BspTree,
@@ -248,9 +253,9 @@ pub(super) fn build_tier_region(
     parent: Option<usize>,
     depth: usize,
 ) -> Result<BspChild> {
-    // A solid region is a tier leaf as it stands, so no prism, door or cap
-    // plane splits solid; otherwise the tier continues while an occluder,
-    // prism, door or cap plane spans the region. A region no brush reaches
+    // A solid region is a tier leaf as it stands, so no prism, door, cap or
+    // seam plane splits solid; otherwise the tier continues while an occluder,
+    // prism, door, cap or seam plane spans the region. A region no brush reaches
     // has no occluder plane, but it may lie in a prism, a door may stand in
     // it, and it may still be wider than the cap.
     let splitter = if !inside.is_empty() {
@@ -408,7 +413,9 @@ impl TierRecorder {
 /// candidate. Each of those ranks takes a credit for the plane's slice through
 /// the region. Failing all three, the cap's grid line, chosen by its own rule
 /// and never scored, since the slice credit would fight its
-/// nearest-the-middle choice. `None` makes the region an occluder-tier leaf.
+/// nearest-the-middle choice. Failing that too, among the seam sides that cut
+/// the region (`SeamCuts::sides_cutting`), scored as door planes are. `None`
+/// makes the region an occluder-tier leaf.
 ///
 /// Grid first ranks ahead of everything because ranking every occluder plane
 /// first lets each one cross a whole hall before the cap cuts each slab: in
@@ -427,9 +434,11 @@ impl TierRecorder {
 /// Door planes rank after occluder and prism planes, so a door splits only
 /// what would otherwise be the occluder-tier leaf holding its doorway, and
 /// adds no boundary to any region it does not reach. Below the grid-first
-/// limit, cap lines rank last, so they split only what would otherwise be an
-/// occluder-tier leaf, and a cap line through a doorway cuts the door's
-/// portals into pieces the closed door still covers.
+/// limit, cap lines rank after every plane geometry gives, so they split only
+/// what would otherwise be an occluder-tier leaf, and a cap line through a
+/// doorway cuts the door's portals into pieces the closed door still covers.
+/// Seam sides rank last of all: a brush drawn past a door is cut at the door,
+/// and a map's other cells stay as they are without the seam.
 fn select_occluder_splitter(
     brushes: &[BrushVolume],
     candidates: &[usize],
@@ -439,6 +448,7 @@ fn select_occluder_splitter(
         prisms,
         doors,
         cap,
+        seams,
     }: TierPlanes<'_>,
     region_polytope: &RegionPolytope,
     ancestor_planes: &[(DVec3, f64)],
@@ -483,6 +493,7 @@ fn select_occluder_splitter(
     })
     .or_else(|| select_door_splitter(brushes, candidates, doors, region_polytope, ancestor_planes))
     .or_else(|| cap.and_then(|cap| cap.splitter(region_polytope, ancestor_planes)))
+    .or_else(|| select_seam_splitter(brushes, candidates, seams, region_polytope, ancestor_planes))
 }
 
 /// The grid-first rank, ahead of every other: see `select_occluder_splitter`.
@@ -557,6 +568,28 @@ fn select_door_splitter(
             ancestor_planes,
         )
     })
+}
+
+/// The best seam side that cuts a region nothing else splits.
+fn select_seam_splitter(
+    brushes: &[BrushVolume],
+    candidates: &[usize],
+    seams: Option<&SeamCuts<'_>>,
+    region_polytope: &RegionPolytope,
+    ancestor_planes: &[(DVec3, f64)],
+) -> Option<(DVec3, f64)> {
+    // Inward, so a point on a side files with the seam.
+    let planes = seams?
+        .sides_cutting(region_polytope)
+        .into_iter()
+        .map(|(normal, distance)| (-normal, -distance))
+        .collect();
+    best_plane(
+        planes,
+        |(normal, distance)| count_partition(brushes, candidates, normal, distance),
+        region_polytope,
+        ancestor_planes,
+    )
 }
 
 /// The best of `planes` that qualifies as `select_splitter` qualifies

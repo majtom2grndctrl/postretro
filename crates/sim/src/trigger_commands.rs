@@ -1,6 +1,7 @@
 //! Bound trigger commands and their fixed-tick execution.
 //! Governing context: `context/lib/development_guide.md` §4.3; `context/lib/scripting.md` §12.
 
+mod held;
 mod npc_commands;
 
 use postretro_entities::components::projectile_trap::TrapRequest;
@@ -159,7 +160,7 @@ pub(crate) enum BoundTarget {
     Activators,
     FiredTrigger,
     FiredTeleporter,
-    /// `on.seam`: the level seam a pawn arrived by.
+    /// `on.seam`: the level seam whose event fired.
     FiredSeam,
     /// `on.player`: the pawn of the player a player event fires for.
     EventPlayer,
@@ -169,12 +170,15 @@ pub(crate) enum BoundTarget {
 pub struct TriggerFireContext {
     pub fired_trigger: Option<EntityId>,
     pub fired_teleporter: Option<EntityId>,
-    /// The seam whose `arrive` event fired; `None` on every other fire.
+    /// The seam whose event fired; `None` on every other fire.
     pub fired_seam: Option<EntityId>,
     /// One authoritative player produces each fire. Keeping that identity as
     /// an option lets command dispatch borrow it instead of cloning a vector
     /// for every command in the fixed-tick path.
     pub activator: Option<EntityId>,
+    /// Everyone inside a seam whose door tells of its wait: `on.activators`
+    /// there. Empty on every other fire.
+    pub seam_players: Vec<EntityId>,
     pub occupancy: usize,
     /// The event player's pawn on a player-event fire; `None` on every
     /// trigger fire, so `on.player` never resolves under a trigger.
@@ -295,6 +299,10 @@ impl BoundTriggerCommand {
                 "[Trigger] group command on kind '{}' is host-only; skipped on this client",
                 group.kind.as_wire()
             );
+            return;
+        }
+        if self.waits(registry) {
+            self.keep(script_ctx, command_diagnostics, spawn_context, fire_context);
             return;
         }
         match self {
@@ -621,9 +629,9 @@ impl BoundTriggerCommand {
         }
     }
 
-    /// The group this command addresses, if any. Store writes carry no target.
-    fn group_target(&self) -> Option<&GroupTarget> {
-        let target = match self {
+    /// Whom this command addresses. Store writes carry no target.
+    fn target(&self) -> Option<&BoundTarget> {
+        match self {
             Self::SetLifeState { target, .. }
             | Self::Respawn { target, .. }
             | Self::Mover { target, .. }
@@ -645,10 +653,14 @@ impl BoundTriggerCommand {
             | Self::NpcEquipment { target, .. }
             | Self::Spawn { target }
             | Self::Trap { target, .. }
-            | Self::AttackPool { target, .. } => target,
-            Self::StoreSlot { .. } => return None,
-        };
-        match target {
+            | Self::AttackPool { target, .. } => Some(target),
+            Self::StoreSlot { .. } => None,
+        }
+    }
+
+    /// The group this command addresses, if any.
+    fn group_target(&self) -> Option<&GroupTarget> {
+        match self.target()? {
             BoundTarget::Group(group) => Some(group),
             _ => None,
         }
@@ -709,7 +721,10 @@ impl BoundTarget {
                     ResolvedTargets::Borrowed(&[])
                 }
             }
-            Self::Activators => ResolvedTargets::Borrowed(fire_context.activator.as_slice()),
+            Self::Activators => ResolvedTargets::Borrowed(match &fire_context.activator {
+                Some(player) => std::slice::from_ref(player),
+                None => &fire_context.seam_players,
+            }),
             Self::FiredTrigger => ResolvedTargets::Borrowed(fire_context.fired_trigger.as_slice()),
             Self::FiredTeleporter => {
                 ResolvedTargets::Borrowed(fire_context.fired_teleporter.as_slice())

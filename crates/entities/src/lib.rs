@@ -10,6 +10,7 @@ pub mod data_descriptors;
 pub mod data_registry;
 pub mod engine_state_catalog;
 pub mod engine_state_collections;
+pub mod held_commands;
 mod life_state_table;
 pub mod presentation_binding;
 pub mod presentation_correction;
@@ -33,7 +34,7 @@ pub use components::ghost_link::GhostLinkComponent;
 pub use components::kinematic_mover::{
     BlockPolicy, KinematicMoverComponent, KinematicMoverConfig, KinematicMoverMode, MoverCommand,
 };
-pub use components::seam::SeamComponent;
+pub use components::seam::{SeamComponent, SeamReactions};
 pub use components::teleporter::TeleporterComponent;
 pub use components::trigger_volume::{
     TriggerActivation, TriggerCommand, TriggerFireMode, TriggerTargetScope, TriggerVolumeComponent,
@@ -53,6 +54,7 @@ pub use data_registry::{
     PLAYER_FACTION_NAME, SAME_FACTION_DEFAULT_SENTIMENT, ScopedCrossing, ScopedReaction,
 };
 pub use engine_state_catalog::*;
+pub use held_commands::{CommandTarget, HeldCommand, HeldCommands};
 pub use postretro_foundation::{
     MAX_PENDING_PRESENTATION_SPAWNS, PoseInputs, PresentationEasing, PresentationFact,
     PresentationFacts, PresentationFade, PresentationMotion, PresentationPresenter,
@@ -75,7 +77,7 @@ pub use registry::{
     Component, ComponentKind, ComponentValue, EntityId, EntityRegistry, FogVolumeComponent,
     NpcCarriedEquipment, NpcEquipmentItems, NpcEquipmentRequest, NpcEquipmentRequestKind,
     NpcEquipmentSpawn, NpcEquipmentSwitch, NpcEquipmentSwitchPhase, NpcWeaponOperation,
-    NpcWieldPace, NpcWieldSource, RegistryError, Transform,
+    NpcWieldPace, NpcWieldSource, RegistryError, ReservedSlot, Transform,
 };
 pub use scripting::error::ScriptError;
 pub use slot_table::*;

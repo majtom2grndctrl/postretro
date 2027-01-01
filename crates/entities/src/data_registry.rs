@@ -813,6 +813,10 @@ pub struct DataRegistry {
     /// Level player events from `setupLevel()`. They belong to their level,
     /// so the retained list composes unfiltered.
     level_player_events: Vec<PlayerEventDescriptor>,
+    /// The active sets are the mod's alone, and the level's are still to join
+    /// them. A name that none of them has may be the level's, so a check that
+    /// needs the level's names or bindings leaves it to the whole set.
+    pub awaits_level_set: bool,
     /// Entity-type descriptors. Engine-global — survive level unload.
     /// Populated by the boot caller after `run_mod_init`: it drains the
     /// `entities` field of the validated mod manifest into here
@@ -1284,6 +1288,16 @@ impl DataRegistry {
         self.level_trigger_pools.clear();
         self.level_player_events.clear();
         self.level_npc_events.clear();
+        self.awaits_level_set = false;
+    }
+
+    /// Log what is wrong with a definition of the active set. Over the mod's set
+    /// alone it says nothing: that one composes again with the level's, and is
+    /// checked again then.
+    pub fn report_fault(&self, level: log::Level, fault: std::fmt::Arguments<'_>) {
+        if !self.awaits_level_set {
+            log::log!(level, "{fault}");
+        }
     }
 
     /// Returns `true` only when every registry collection is empty. After level

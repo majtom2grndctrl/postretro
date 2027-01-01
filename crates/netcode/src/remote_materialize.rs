@@ -558,10 +558,7 @@ mod tests {
         use postretro_entities::data_descriptors::MountDescriptor;
 
         let mut descriptor = behavior_enemy_descriptor("trooper");
-        descriptor
-            .behavior
-            .as_mut()
-            .unwrap()
+        std::sync::Arc::make_mut(descriptor.behavior.as_mut().unwrap())
             .attacks
             .get_mut("claw")
             .unwrap()
@@ -1342,11 +1339,11 @@ mod tests {
         let mut jab = mesh.animations["idle"].clone();
         jab.clip = "jab_quick".to_string();
         mesh.animations.insert("jab_quick".to_string(), jab);
-        descriptor.behavior = Some(
+        descriptor.behavior = Some(std::sync::Arc::new(
             crate::scripting::builtins::data_archetype_test_fixtures::repeating_release_graph(
                 "jab_quick",
             ),
-        );
+        ));
         let descriptors = vec![descriptor];
         let mut reg = EntityRegistry::new();
         let id = spawn_transform_only(&mut reg);

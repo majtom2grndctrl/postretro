@@ -42,7 +42,7 @@ pub(crate) fn start_pose_arg(args: &[String]) -> Option<StartPose> {
 
 pub(crate) const START_POSE_FLAG: &str = "--start-pose";
 
-fn parse_start_pose(value: &str) -> Option<StartPose> {
+pub(crate) fn parse_start_pose(value: &str) -> Option<StartPose> {
     let parts: Vec<f32> = value
         .split(',')
         .map(|part| part.trim().parse::<f32>().ok().filter(|v| v.is_finite()))

@@ -572,6 +572,29 @@ fn off_tick_applications_latch_to_next_tick_and_dedupe() {
     assert_eq!(instance.next_due, counted + 30);
 }
 
+// Production change this catches: an application, on a tick or between two, that
+// takes on what a level holds still.
+#[test]
+fn a_held_entity_takes_no_status_until_the_level_is_let_go() {
+    let world = World::new(burning("refresh", 500.0, None));
+    let enemy = world.enemy;
+    let a = applier(&world, "script.applyStatus");
+    let mut registry = world.registry();
+    for on_a_tick in [true, false] {
+        registry.set_status_applications_immediate(on_a_tick);
+        registry.hold_level();
+        assert!(apply(&mut registry, enemy, BURNING, a).is_none());
+        assert!(!registry.has_status(enemy, BURNING));
+        assert!(registry.statuses().pending().is_empty());
+
+        registry.release_level_hold();
+        assert!(apply(&mut registry, enemy, BURNING, a).is_some());
+        assert_eq!(registry.has_status(enemy, BURNING), on_a_tick);
+        assert_eq!(registry.statuses().pending().is_empty(), on_a_tick);
+        registry.clear_status(enemy, BURNING);
+    }
+}
+
 // P25, P26: an off-tick clear discards a latched application of that kind;
 // a latched application to a target that despawned or died is dropped; a
 // level unload discards every latched application.

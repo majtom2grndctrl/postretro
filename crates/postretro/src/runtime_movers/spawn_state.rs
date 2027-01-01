@@ -5,6 +5,7 @@ use glam::{Quat, Vec3};
 use postretro_entities::{
     BlockPolicy, EntityId, KinematicMoverComponent, KinematicMoverMode, Transform,
 };
+use postretro_level_format::kinematic_geometry::holds_shut_from_start;
 use postretro_level_loader::{KinematicGeometry, LevelWorld, LoadedKinematicMover};
 
 use super::{ENGINE_AUTO_CLOSE_MS, RuntimeMoverLoadError};
@@ -53,6 +54,28 @@ impl SpawnStateMovers {
     /// Each mover's component, in level order.
     pub(crate) fn components(&self) -> impl ExactSizeIterator<Item = &KinematicMoverComponent> {
         self.movers.iter().map(|mover| &mover.component)
+    }
+
+    /// Per portal of `portal_count`, whether a mover here seals it and holds it
+    /// shut until something starts that mover.
+    ///
+    /// Stricter than what the level's first frame draws by
+    /// ([`crate::scene_presentation::seal_blocked_portals`]): there a mover that
+    /// sets off by itself still stands shut. A player who arrives stays to see
+    /// it open.
+    pub(crate) fn portals_held_shut(&self, portal_count: usize) -> Vec<bool> {
+        let mut shut = vec![false; portal_count];
+        for mover in self.components() {
+            if !holds_shut_from_start(mover.waypoints.len(), mover.started) {
+                continue;
+            }
+            for &portal in &mover.sealed_portal_ids {
+                if let Some(shut) = shut.get_mut(portal as usize) {
+                    *shut = true;
+                }
+            }
+        }
+        shut
     }
 
     /// Publish each pose as its entity's tick state, so every reader of the

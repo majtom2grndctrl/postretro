@@ -99,6 +99,9 @@ pub fn spawn_net_slot_pawn_with_carried_loadout(
         return None;
     };
 
+    // A guest who joins while the level is held goes on from here: a held pawn
+    // would refuse the health it brings.
+    registry.carry_through_hold(id);
     restore_carried_health(carried_loadout, registry, id);
     postretro_combat_model::restore_carried_layers(carried_loadout, registry, id);
     crate::sim::player_life::restore_carried_life_state(carried_loadout, registry, id, descriptor);
@@ -1039,7 +1042,7 @@ mod tests {
             },
         );
         descriptor.emitter = Some(BillboardEmitterComponent::new("spark"));
-        descriptor.behavior = Some(BehaviorGraphDescriptor {
+        descriptor.behavior = Some(std::sync::Arc::new(BehaviorGraphDescriptor {
             ai: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
@@ -1071,7 +1074,7 @@ mod tests {
             attacks: Default::default(),
             engagement_radius: None,
             move_speed: 3.5,
-        });
+        }));
         descriptor.weapon = weapon_descriptor("unused").weapon;
         descriptor.movement = player_with_movement("unused").movement;
         descriptor.touchable = Some(TouchableDescriptor {
@@ -1351,7 +1354,7 @@ mod tests {
     #[test]
     fn remote_enemy_presentation_offsets_ai_mesh_from_capsule_center_to_feet() {
         let mut descriptor = enemy_mesh_descriptor("decraniated_mob", true);
-        descriptor.behavior = Some(BehaviorGraphDescriptor {
+        descriptor.behavior = Some(std::sync::Arc::new(BehaviorGraphDescriptor {
             ai: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
@@ -1383,7 +1386,7 @@ mod tests {
             attacks: Default::default(),
             engagement_radius: None,
             move_speed: 3.5,
-        });
+        }));
         let descriptors = vec![descriptor];
         let mut reg = EntityRegistry::new();
         let id = spawn_transform_only(&mut reg);
@@ -1796,6 +1799,43 @@ mod tests {
             (health - 29.0).abs() <= 1.0e-6,
             "expected carried health 29.0, got {health}"
         );
+    }
+
+    // Regression: a guest admitted while the level was held was still held with
+    // it when its carried health was restored, and joined at full health.
+    #[test]
+    fn a_net_slot_pawn_spawned_in_a_hold_keeps_its_carried_health_and_goes_on() {
+        use postretro_entities::components::health::HealthComponent;
+        use postretro_scripting_core::data_descriptors::HealthDescriptor;
+
+        let mut player = player_with_default_weapon("player", "shotgun");
+        player.health = Some(HealthDescriptor {
+            max: 100.0,
+            ..Default::default()
+        });
+        let mut registry = EntityRegistry::new();
+        registry.hold_level();
+
+        let carried = CarriedState {
+            health_current: Some(29.0),
+            wieldables: std::array::from_fn(|slot| (slot == 0).then(|| "shotgun".to_string())),
+            ..Default::default()
+        };
+        let pawn = spawn_net_slot_pawn_with_carried_loadout(
+            &spawn_point(&[]),
+            &[player, weapon_descriptor("shotgun")],
+            &mut registry,
+            None,
+            Some(&carried),
+        )
+        .expect("descriptor-backed net slot pawn spawns");
+
+        let health = registry.get_component::<HealthComponent>(pawn).unwrap();
+        assert!((health.current - 29.0).abs() <= 1.0e-6, "{health:?}");
+        assert!(!registry.is_held(pawn));
+        let inventory = registry.get_component::<Inventory>(pawn).unwrap();
+        let weapon = inventory.wieldables[0].expect("the carried weapon");
+        assert!(!registry.is_held(weapon));
     }
 
     /// Host and client tuning rows for slot 0 `shotgun` and slot 2 `plasma`,

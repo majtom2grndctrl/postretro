@@ -14,7 +14,7 @@ use postretro_foundation::{
 
 use super::*;
 use crate::alloc_probe::AllocSnapshot;
-use crate::brain_programs::bind_graph;
+use crate::brain_programs::{GraphPrograms, bind_alone};
 use crate::candidate_scope::CandidateScope;
 
 fn activity(
@@ -219,6 +219,7 @@ fn parsed_nested_fixture() -> BehaviorGraphDescriptor {
         postretro_scripting_core::data_descriptors::entity_descriptor_from_js(&ctx, value)
             .expect("synthetic nested behavior parses")
             .behavior
+            .map(Arc::unwrap_or_clone)
             .expect("synthetic entity carries a behavior graph")
     })
 }
@@ -226,16 +227,14 @@ fn parsed_nested_fixture() -> BehaviorGraphDescriptor {
 fn bound(graph: &BehaviorGraphDescriptor) -> (BrainEntityPrograms, BrainScope) {
     let scope = BrainScope::for_validation();
     let candidate_scope = CandidateScope::for_validation();
-    let programs = bind_graph(
+    let mut warned = HashSet::new();
+    let shared = GraphPrograms::bind(
         &scope,
         &candidate_scope,
         Arc::new(graph.clone()),
-        None,
-        &[],
-        0,
-        &postretro_foundation::attack_budget::AttackBudgetVocabulary::default(),
-        &mut HashSet::new(),
+        &mut warned,
     );
+    let programs = bind_alone(shared, &mut warned);
     (programs, scope)
 }
 

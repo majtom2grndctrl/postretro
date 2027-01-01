@@ -45,9 +45,123 @@ pub fn item_remains_on_point(registry: &EntityRegistry, active_item: Option<Enti
         .unwrap_or(true)
 }
 
-/// Resolve every placed `item_spawn` against `descriptors`, cache valid item
-/// descriptors in `spawn_context`, and materialize initial items for points
-/// with `!start_empty` when `materialize_initial` is true.
+/// What a level's `item_spawn` points resolve against, one point at a time, and
+/// the item cache they fill.
+#[derive(Default)]
+pub struct ItemSpawnResolution {
+    diagnostics: ItemSpawnInstallDiagnostics,
+    resolved: HashMap<String, EntityTypeDescriptor>,
+    warned_names: HashSet<(&'static str, String)>,
+    /// Every weapon name a spawned item may equip, read once per install.
+    known_weapons: Option<BTreeSet<String>>,
+}
+
+impl ItemSpawnResolution {
+    /// Resolve one point and, when `materialize_initial` and it does not start
+    /// empty, place its first item.
+    pub fn resolve(
+        &mut self,
+        registry: &mut EntityRegistry,
+        descriptors: &[EntityTypeDescriptor],
+        agent_params: Option<NavAgentParams>,
+        spawn_context: &SpawnContext,
+        materialize_initial: bool,
+        id: EntityId,
+    ) {
+        let Ok(mut point) = registry.get_component::<ItemSpawnComponent>(id).cloned() else {
+            return;
+        };
+        point.resolved = false;
+        point.active_item = None;
+        if let Some(descriptor) = self.item_for(descriptors, id, &point.item_name) {
+            self.resolved
+                .insert(point.item_name.clone(), descriptor.clone());
+            point.resolved = true;
+            if materialize_initial && !point.start_empty && spawn_context.runtime_spawn_authority()
+            {
+                let point_transform = *registry
+                    .get_component::<Transform>(id)
+                    .expect("item_spawn carries Transform");
+                let known_weapons = self.known_weapons.get_or_insert_with(|| {
+                    crate::scripting::builtins::npc_equipment::resolved_weapon_names(descriptors)
+                });
+                point.active_item = spawn_item_instance(
+                    registry,
+                    point_transform,
+                    descriptor,
+                    agent_params,
+                    known_weapons,
+                    DescriptorSpawnPath::MapPlacement,
+                    spawn_context,
+                    false,
+                );
+            }
+        }
+        let _ = registry.set_component(id, point);
+    }
+
+    /// The touchable descriptor `name` stands for; `None`, warned once per name,
+    /// when the point can never hand one out.
+    fn item_for<'d>(
+        &mut self,
+        descriptors: &'d [EntityTypeDescriptor],
+        id: EntityId,
+        name: &str,
+    ) -> Option<&'d EntityTypeDescriptor> {
+        let Some(descriptor) = find_descriptor(descriptors, name) else {
+            self.diagnostics.missing_item += 1;
+            if !name.is_empty() && self.warned_names.insert(("missing", name.to_string())) {
+                log::warn!(
+                    "[Loader] item_spawn {id}: unknown item `{name}`; it will yield nothing"
+                );
+            }
+            return None;
+        };
+        if descriptor_materializes_ai_enemy(descriptor) {
+            self.diagnostics.enemy_item += 1;
+            if self.warned_names.insert(("enemy", name.to_string())) {
+                log::warn!(
+                    "[Loader] item_spawn {id}: `{name}` is an AI enemy; use entity_spawner instead"
+                );
+            }
+            return None;
+        }
+        if descriptor.touchable.is_none() {
+            self.diagnostics.non_touchable_item += 1;
+            if self.warned_names.insert(("untouchable", name.to_string())) {
+                log::warn!(
+                    "[Loader] item_spawn {id}: `{name}` has no `touchable` component; it will yield nothing"
+                );
+            }
+            return None;
+        }
+        Some(descriptor)
+    }
+
+    /// Replace the session's item cache with what resolved.
+    pub fn finish(
+        self,
+        descriptors: &[EntityTypeDescriptor],
+        agent_params: Option<NavAgentParams>,
+        spawn_context: &SpawnContext,
+    ) -> ItemSpawnInstallDiagnostics {
+        spawn_context.replace_item_level_data(self.resolved, agent_params, descriptors);
+        self.diagnostics
+    }
+}
+
+/// Every placed `item_spawn`, in resolution order.
+pub fn map_item_spawns(registry: &EntityRegistry) -> Vec<EntityId> {
+    let mut points: Vec<EntityId> = registry
+        .iter_with_kind(ComponentKind::ItemSpawn)
+        .map(|(id, _)| id)
+        .collect();
+    points.sort_unstable();
+    points
+}
+
+/// The whole of the item points' resolution in one call.
+#[cfg(any(test, feature = "test-support"))]
 pub fn resolve_item_spawns_for_level(
     registry: &mut EntityRegistry,
     descriptors: &[EntityTypeDescriptor],
@@ -55,96 +169,18 @@ pub fn resolve_item_spawns_for_level(
     spawn_context: &SpawnContext,
     materialize_initial: bool,
 ) -> ItemSpawnInstallDiagnostics {
-    let mut diagnostics = ItemSpawnInstallDiagnostics::default();
-    let mut resolved_descriptors = HashMap::new();
-    let mut points: Vec<EntityId> = registry
-        .iter_with_kind(ComponentKind::ItemSpawn)
-        .map(|(id, _)| id)
-        .collect();
-    points.sort_unstable();
-
-    let known_weapons =
-        crate::scripting::builtins::npc_equipment::resolved_weapon_names(descriptors);
-    let mut warned_names = HashSet::new();
-
-    for id in points {
-        let mut point = registry
-            .get_component::<ItemSpawnComponent>(id)
-            .expect("iter_with_kind(ComponentKind::ItemSpawn) must yield ItemSpawnComponent")
-            .clone();
-        let Some(descriptor) = find_descriptor(descriptors, &point.item_name) else {
-            diagnostics.missing_item += 1;
-            if !point.item_name.is_empty()
-                && warned_names.insert(("missing", point.item_name.clone()))
-            {
-                log::warn!(
-                    "[Loader] item_spawn {id}: unknown item `{}`; it will yield nothing",
-                    point.item_name
-                );
-            }
-            point.resolved = false;
-            point.active_item = None;
-            let _ = registry.set_component(id, point);
-            continue;
-        };
-        if descriptor_materializes_ai_enemy(descriptor) {
-            diagnostics.enemy_item += 1;
-            if warned_names.insert(("enemy", point.item_name.clone())) {
-                log::warn!(
-                    "[Loader] item_spawn {id}: `{}` is an AI enemy; use entity_spawner instead",
-                    point.item_name
-                );
-            }
-            point.resolved = false;
-            point.active_item = None;
-            let _ = registry.set_component(id, point);
-            continue;
-        }
-        if descriptor.touchable.is_none() {
-            diagnostics.non_touchable_item += 1;
-            if warned_names.insert(("untouchable", point.item_name.clone())) {
-                log::warn!(
-                    "[Loader] item_spawn {id}: `{}` has no `touchable` component; it will yield nothing",
-                    point.item_name
-                );
-            }
-            point.resolved = false;
-            point.active_item = None;
-            let _ = registry.set_component(id, point);
-            continue;
-        }
-
-        let canonical_name = descriptor
-            .canonical_name
-            .as_ref()
-            .expect("find_descriptor matches only descriptors with canonical names")
-            .clone();
-        resolved_descriptors.insert(canonical_name, descriptor.clone());
-        point.resolved = true;
-        point.active_item =
-            if materialize_initial && !point.start_empty && spawn_context.runtime_spawn_authority()
-            {
-                let point_transform = *registry
-                    .get_component::<Transform>(id)
-                    .expect("item_spawn carries Transform");
-                spawn_item_instance(
-                    registry,
-                    point_transform,
-                    descriptor,
-                    agent_params,
-                    &known_weapons,
-                    DescriptorSpawnPath::MapPlacement,
-                    spawn_context,
-                    false,
-                )
-            } else {
-                None
-            };
-        let _ = registry.set_component(id, point);
+    let mut resolution = ItemSpawnResolution::default();
+    for id in map_item_spawns(registry) {
+        resolution.resolve(
+            registry,
+            descriptors,
+            agent_params,
+            spawn_context,
+            materialize_initial,
+            id,
+        );
     }
-
-    spawn_context.replace_item_level_data(resolved_descriptors, agent_params, descriptors);
-    diagnostics
+    resolution.finish(descriptors, agent_params, spawn_context)
 }
 
 /// Collect renderable mesh handles referenced by resolved `item_spawn` points

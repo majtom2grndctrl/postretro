@@ -1,6 +1,7 @@
 // Canonical dense-probe and stored-node address derivation.
 // See: context/lib/rendering_pipeline.md §4 (Cluster SH residency)
 
+use postretro_level_format::sh_held_compose::node_origin;
 use postretro_level_format::sh_reconstruct::{Level, StoredBrickRange, stored_node_prefix_sum};
 use postretro_level_loader::ShStreamBaseMetadata;
 
@@ -208,10 +209,8 @@ fn stored_node_at(
         });
     }
     Ok(Some(StoredNode {
-        // Align the brick down to the node's `1 << scale` span. `scale <= 31`
-        // was checked above, so the shift pair equals `brick / span * span`
-        // without a per-probe divide.
-        brick_origin: xyz.map(|coordinate| ((coordinate / 4) >> scale) << scale),
+        // `scale <= 31` was checked above.
+        brick_origin: node_origin(xyz.map(|coordinate| coordinate / 4), scale),
         scale,
         level,
     }))

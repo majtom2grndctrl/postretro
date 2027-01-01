@@ -638,6 +638,7 @@ fn frame(
                     &TriggerFireContext {
                         fired_teleporter: None,
                         fired_seam: None,
+                        seam_players: Vec::new(),
                         fired_trigger: Some(event.fire.trigger),
                         activator,
                         occupancy,

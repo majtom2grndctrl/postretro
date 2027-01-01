@@ -6,9 +6,8 @@ use postretro_entities::ScriptCtx;
 use postretro_sim::particle_pool::{CollisionBudget, Viewpoint};
 use postretro_stage_timing::{StageFrame, StageScope, StageSet};
 
-use super::fixed_ticks::TickOutcome;
 use super::streaming_step::StreamingStepInputs;
-use super::{FrameTimes, net_view, streaming_step};
+use super::{FrameTimes, GameFrame, net_view, streaming_step};
 use crate::App;
 use crate::cpu_timing::FrameStage;
 use crate::model_glow::FrameShots;
@@ -16,21 +15,29 @@ use crate::scene_presentation::{
     self, CollectInputs, FrameStep, FrameView, GlowInputs, PresentationCpu, PresentationWorld,
     StepSpan,
 };
+use crate::startup::level_loads::HeldBundle;
 use crate::startup::render_profile::particle_collision_casts;
 
-/// Moves the frame's scene presentation on and collects what `view` draws, with
+/// Moves the frame's scene presentation on and collects what its eye sees, with
 /// the level streaming step between its billboards and its scene draws. That
 /// step closes `prep_scope`, the frame's open render-prep stage, around its SH
-/// drain. The caller has checked that the renderer and session are installed.
+/// drain, and streams for a level held beside the running one too, for the cells
+/// it settles on. The caller has checked that the renderer and session are
+/// installed.
 pub(super) fn run<'stages>(
     app: &mut App,
-    script_ctx: &ScriptCtx,
-    view: FrameView<'_>,
-    outcome: &TickOutcome,
-    times: &FrameTimes,
+    game: &GameFrame,
     cpu_stages: &'stages StageFrame<FrameStage>,
     prep_scope: &mut Option<StageScope<'stages, FrameStage>>,
 ) -> anyhow::Result<()> {
+    let GameFrame {
+        script_ctx,
+        times,
+        outcome,
+        eye,
+        visible,
+    } = game;
+    let view = FrameView { eye, visible };
     advance_presentation_pool(app, script_ctx, view, times);
 
     let renderer = app.renderer.as_mut().expect("render prep has a renderer");
@@ -102,6 +109,11 @@ pub(super) fn run<'stages>(
             streaming_step::run_streaming_step(StreamingStepInputs {
                 streaming: &mut session.streaming,
                 level: world.level,
+                held: app
+                    .level_loads
+                    .held()
+                    .filter(|_| app.level_loads.beside_active())
+                    .and_then(HeldBundle::settle_frame),
                 mirror_is_optional: app.seam_pools.at_window_size(),
                 renderer,
                 scene,

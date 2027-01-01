@@ -13,7 +13,7 @@ use postretro_render_cpu::smoke::{load_collection_frames, load_sprite_frames};
 
 use super::array_plan::{log_sprite_frame_count_past_device_limit, plan_sprite_array};
 use super::baked::{SpriteTextureLimits, load_baked_sprite_array};
-use super::{SmokePass, SpriteCollectionAssetSource};
+use super::{LoadedSpriteArt, SmokePass, SpriteCollectionAssetSource};
 use crate::render::loaded_texture::{prm_format_to_wgpu, upload_texture_array_data};
 use crate::render::{GpuDevice, GpuTexture};
 
@@ -39,6 +39,15 @@ pub(super) struct SpriteAssetResources {
     pub(super) normal_view: Option<wgpu::TextureView>,
     /// Slots parsed from the baked file. Decoded assets are diffuse-only.
     pub(super) slot_mask: PrmSlots,
+}
+
+impl SpriteAssetResources {
+    pub(super) fn art(&self) -> LoadedSpriteArt {
+        LoadedSpriteArt {
+            frame_count: self.diffuse_texture.depth_or_array_layers(),
+            width: self.diffuse_texture.width(),
+        }
+    }
 }
 
 /// A baked slot's layers, each its chain's first `mip_level_count` levels.

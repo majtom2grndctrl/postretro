@@ -46,7 +46,7 @@ pub(crate) enum BindSite {
     Trigger,
     PlayerEvent,
     Teleport,
-    /// A level seam's `arrive` event: publishes `activators` and `seam`, no
+    /// A level seam's event: publishes `activators` and `seam`, no
     /// dispatch input, as a teleport event does.
     Seam,
 }

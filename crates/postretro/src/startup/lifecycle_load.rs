@@ -8,6 +8,7 @@
 use super::lifecycle_bundle_ready::BundlePoll;
 use super::*;
 use crate::level_load::LevelLoadFailure;
+use crate::seam_transition::PrefetchEnd;
 use crate::startup::level_loads::{ActivePhase, LoadOrder};
 use crate::startup::loading_screen::{LoadingFrame, LoadingStep};
 
@@ -94,9 +95,15 @@ impl App {
         if capture && let Some(renderer) = self.renderer.as_ref() {
             renderer.arm_load_error_capture(generation);
         }
-        let Some(stages) =
-            self.begin_level_load_stages(group, map_path, content_root, &set_build, progress)
-        else {
+        #[cfg(feature = "dev-tools")]
+        let renderer = self.renderer.as_ref();
+        #[cfg(feature = "dev-tools")]
+        let told = renderer.and_then(|renderer| renderer.mark_call("load_dispatch"));
+        let stages =
+            self.begin_level_load_stages(group, map_path, content_root, &set_build, progress);
+        #[cfg(feature = "dev-tools")]
+        drop(told);
+        let Some(stages) = stages else {
             if capture && let Some(renderer) = self.renderer.as_ref() {
                 renderer.disarm_load_error_capture();
             }
@@ -151,7 +158,10 @@ impl App {
             }
         }
         match self.next_loading_step() {
-            LoadingStep::Paint => LoadingFrame::Paint,
+            LoadingStep::Paint => {
+                self.step_loading_pools();
+                LoadingFrame::Paint
+            }
             LoadingStep::Hold if commits => {
                 self.commit_settled_load();
                 LoadingFrame::Committed
@@ -190,6 +200,8 @@ impl App {
         let Some(active) = self.level_loads.take_active() else {
             return false;
         };
+        self.seam_transition
+            .end_load(active.generation, PrefetchEnd::LevelGone);
         if active.error_capture_armed
             && let Some(renderer) = self.renderer.as_ref()
         {

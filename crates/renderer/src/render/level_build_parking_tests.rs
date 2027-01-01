@@ -3,7 +3,7 @@
 // it held when it ends early. And when a released level has left.
 // See: context/lib/rendering_pipeline.md §3 (Per-load sets), §12 (Memory Accounting)
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::time::{Duration, Instant};
 
@@ -51,8 +51,9 @@ fn parts_done(events: &Events) -> Vec<LevelBuildPart> {
     let events = events.lock().unwrap();
     events
         .iter()
-        .map(|event| match event {
-            LevelBuildEvent::PartDone(part) => *part,
+        .filter_map(|event| match event {
+            LevelBuildEvent::PartStarted(_) => None,
+            LevelBuildEvent::PartDone(part) => Some(*part),
             LevelBuildEvent::Failed => panic!("the build reported a failure"),
         })
         .collect()
@@ -95,25 +96,25 @@ fn hold_upload_thread(builder: &LevelSetBuilder) -> mpsc::Sender<()> {
     resume
 }
 
-/// A geometry part's level data: whether it is still held, and whether the
-/// part ran.
+/// A geometry part's level data: whether it is still held, and how often it
+/// was read.
 struct LevelData {
     data: Weak<()>,
-    ran: Arc<AtomicBool>,
+    reads: Arc<AtomicUsize>,
 }
 
 impl LevelData {
     fn queue(builder: &LevelSetBuilder) -> Self {
         let data = Arc::new(());
-        let ran = Arc::new(AtomicBool::new(false));
+        let reads = Arc::new(AtomicUsize::new(0));
         let level = Self {
             data: Arc::downgrade(&data),
-            ran: Arc::clone(&ran),
+            reads: Arc::clone(&reads),
         };
         builder.geometry_from(
             Box::new(move |_visit| {
                 let _data = &data;
-                ran.store(true, Ordering::Release);
+                reads.fetch_add(1, Ordering::Release);
             }),
             rest(),
         );
@@ -135,7 +136,8 @@ fn assert_leaves_nothing(
 ) {
     wait_until("the build's end", || probe.is_released());
     assert!(!level.held(), "the parked level data dropped");
-    assert!(!level.ran.load(Ordering::Acquire), "and was never built");
+    // Once, as it was queued.
+    assert_eq!(level.reads.load(Ordering::Acquire), 1, "never built");
     complete_and_wait(renderer);
     assert_eq!(renderer.device.ledger().lifetime_bytes(id.lifetime()), 0);
     assert!(renderer.level_set_has_left(id));

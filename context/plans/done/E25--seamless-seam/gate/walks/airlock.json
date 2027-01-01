@@ -1,0 +1,19 @@
+{
+  "ticks": 2280,
+  "repeat": 10,
+  "commands": [
+    { "tick": 0, "aim": { "yaw_deg": 0, "pitch_deg": 0 }, "movement": { "wish_dir": [-1, 0] } },
+    { "tick": 130, "movement": { "wish_dir": [0, 1] } },
+    { "tick": 320, "movement": { "wish_dir": [1, 0] } },
+    { "tick": 412, "movement": {} },
+    { "tick": 440, "movement": { "wish_dir": [0, 1] } },
+    { "tick": 920, "movement": {} },
+    { "tick": 1160, "aim": { "yaw_deg": 180, "pitch_deg": 0 }, "movement": { "wish_dir": [0, 1] } },
+    { "tick": 1840, "movement": { "wish_dir": [1, 0] } },
+    { "tick": 1970, "movement": { "wish_dir": [0, 1] } },
+    { "tick": 2100, "aim": { "yaw_deg": 0, "pitch_deg": 0 }, "movement": { "wish_dir": [1, 0] } },
+    { "tick": 2192, "movement": {} },
+    { "tick": 2212, "movement": { "wish_dir": [0, 1] } },
+    { "tick": 2235, "movement": {} }
+  ]
+}

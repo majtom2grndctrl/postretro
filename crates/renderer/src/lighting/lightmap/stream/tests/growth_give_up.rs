@@ -2,6 +2,7 @@
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool)
 
 use super::super::growth::GROWTH_RETRIES;
+use super::growth_spread::{CREATED, DROPPED, ask_for_growth, full_pool, lightmap_events};
 use super::*;
 
 // Each creation job fails, as a device out of memory would. The growth
@@ -31,6 +32,7 @@ fn a_growth_whose_creation_keeps_failing_is_given_up_and_the_hold_ends() {
     let mut drains = 0;
     let given_up = loop {
         stream.state.settle_plan();
+        stream.end_frame();
         let outcome = stream.drain(stream.delta(vec![], vec![], vec![]));
         drains += 1;
         assert!(drains <= GROWTH_RETRIES + 1, "the retries are bounded");
@@ -108,5 +110,37 @@ fn a_growth_whose_creation_keeps_failing_is_given_up_and_the_hold_ends() {
     assert!(!stream.state.past_device_limit(), "there is room again");
     stream.drain(stream.delta(vec![], vec![], vec![]));
     assert!(!stream.state.model().growth_abandoned(PoolKind::Lightmap));
+    stream.assert_samples_own_texels();
+}
+
+// The GPU holds what a failed creation made until its work is done. Until that
+// leaves the ledger the growth neither tries again nor is given up, so nothing
+// is made beside it: never the live, the failed and a new generation at once.
+#[test]
+fn a_failed_creation_leaves_the_ledger_before_the_retry_and_before_the_give_up() {
+    const LIVE: u32 = 4;
+    let test = "a_failed_creation_leaves_the_ledger_before_the_retry_and_before_the_give_up";
+    let Some(mut stream) = full_pool(test, LIVE) else {
+        return;
+    };
+    let tries = GROWTH_RETRIES as usize + 1;
+    *stream.state.built_creations_to_fail() = u32::MAX;
+    ask_for_growth(&mut stream, LIVE);
+    for tried in 1..=tries {
+        for _ in 0..3 {
+            stream.state.settle_plan();
+            let outcome = stream.drain(stream.delta(vec![], vec![], vec![]));
+            assert!(outcome.held, "over before try {tried} left");
+        }
+        assert_eq!(
+            lightmap_events(&stream.state.growth.ledger),
+            [CREATED, DROPPED].repeat(tried),
+            "made beside try {tried}"
+        );
+        stream.end_frame();
+        let outcome = stream.drain(stream.delta(vec![], vec![], vec![]));
+        assert_eq!(outcome.held, tried < tries, "after try {tried}");
+    }
+    assert!(stream.state.model().growth_abandoned(PoolKind::Lightmap));
     stream.assert_samples_own_texels();
 }

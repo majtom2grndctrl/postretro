@@ -5,6 +5,7 @@ mod boot;
 mod rows;
 mod save_points;
 mod store;
+mod writer;
 
 #[cfg(test)]
 pub(crate) mod test_fixtures;
@@ -14,7 +15,8 @@ mod tests;
 pub(crate) use boot::{BootInputs, load_save_slots};
 pub(crate) use rows::publish_save_rows;
 pub(crate) use save_points::{
-    SeamLevelStart, end_run_at_frontend, save_on_frontend_entry, save_on_level_start,
+    SeamLevelStart, end_run_at_frontend, owe_save_on_level_start, save_on_frontend_entry,
+    save_on_level_start, step_owed_save, write_owed_save,
 };
 #[cfg(test)]
 pub(crate) use store::boot_restore_with;
@@ -22,6 +24,7 @@ pub(crate) use store::{
     boot_restore, collect_character_record, collect_world_and_run, reload_store,
     set_seat_zero_from_selection,
 };
+use writer::{SlotKey, SlotWrite};
 
 use postretro_combat_model::CarriedState;
 use postretro_scripting_core::runtime::SavesManifest;
@@ -66,6 +69,16 @@ pub(crate) struct SaveSlots {
     /// On a connected client, the loadout its host last returned: what its
     /// character saves carry. `None` keeps the loadout it joined with.
     client_loadout: Option<postretro_sim::scripting::save_files::LoadoutRecord>,
+    /// A level start's save not written yet. Every write here writes it first.
+    owed: Option<Box<save_points::LevelStartSave>>,
+    /// The one before it, on its way to disk. While it is, no save file is read
+    /// or written but by it.
+    in_flight: Option<writer::SaveInFlight>,
+    #[cfg(test)]
+    pub(crate) writer_gate: Option<writer::WriterGate>,
+    /// No thread can be started to write on.
+    #[cfg(test)]
+    pub(crate) no_writer_thread: bool,
 }
 
 impl SaveSlots {
@@ -247,40 +260,50 @@ impl SaveSlots {
     /// Write the selected character's file. Refused, changing nothing, with
     /// no selected character or no save directory.
     pub(crate) fn save_selected_character(&mut self, record: SeatRecord) -> bool {
-        let Some(index) = self.selected_character_index() else {
-            return false;
-        };
-        let document = LedgerDocument {
-            seats: vec![record],
-            ..self.characters[index]
-                .document()
-                .cloned()
-                .unwrap_or_default()
-        };
-        let Some(path) = self.dir.as_ref().map(|dir| dir.character_path(index)) else {
-            return false;
-        };
-        write_slot(&path, &mut self.characters[index], document)
-    }
-
-    /// Write the selected run's file.
-    pub(crate) fn save_selected_run(&mut self, document: LedgerDocument) -> bool {
-        let Some(index) = self.selected_run_index() else {
-            return false;
-        };
-        let Some(path) = self.dir.as_ref().map(|dir| dir.run_path(index)) else {
-            return false;
-        };
-        write_slot(&path, &mut self.runs[index], document)
+        self.write_owed();
+        let write = self.character_write(record);
+        self.write_one(write)
     }
 
     /// Write the world file. An unreadable one is never replaced.
     pub(crate) fn save_world(&mut self, document: LedgerDocument) -> bool {
-        let Some(path) = self.dir.as_ref().map(SaveDir::world_path) else {
+        self.write_owed();
+        let write = self.world_write(document);
+        self.write_one(write)
+    }
+
+    fn write_one(&mut self, write: Option<SlotWrite>) -> bool {
+        let Some(write) = write else {
             return false;
         };
-        let world = self.world.get_or_insert(SlotFile::Empty);
-        write_slot(&path, world, document)
+        let written = write_document(&write.path, &write.document);
+        self.keep_one(write, Some(written))
+    }
+
+    /// The selected character's file with `record` in it.
+    fn character_write(&self, record: SeatRecord) -> Option<SlotWrite> {
+        let index = self.selected_character_index()?;
+        Some(SlotWrite {
+            slot: SlotKey::Character(index),
+            path: self.dir.as_ref()?.character_path(index),
+            document: LedgerDocument {
+                seats: vec![record],
+                ..self.characters[index].document()?.clone()
+            },
+        })
+    }
+
+    fn world_write(&self, document: LedgerDocument) -> Option<SlotWrite> {
+        let path = self.dir.as_ref()?.world_path();
+        if matches!(self.world, Some(SlotFile::Unreadable)) {
+            warn_unreadable(&path);
+            return None;
+        }
+        Some(SlotWrite {
+            slot: SlotKey::World,
+            path,
+            document,
+        })
     }
 
     /// Store the selection in the mod's save directory.
@@ -300,10 +323,7 @@ impl SaveSlots {
 /// previous copy.
 fn write_slot(path: &std::path::Path, slot: &mut SlotFile, document: LedgerDocument) -> bool {
     if matches!(slot, SlotFile::Unreadable) {
-        log::warn!(
-            "[State] {} cannot be read by this build; not overwriting it",
-            path.display()
-        );
+        warn_unreadable(path);
         return false;
     }
     match write_document(path, &document) {
@@ -316,6 +336,13 @@ fn write_slot(path: &std::path::Path, slot: &mut SlotFile, document: LedgerDocum
             false
         }
     }
+}
+
+fn warn_unreadable(path: &std::path::Path) {
+    log::warn!(
+        "[State] {} cannot be read by this build; not overwriting it",
+        path.display()
+    );
 }
 
 impl SaveSlots {
@@ -343,9 +370,20 @@ impl SaveSlots {
         checkpoint: RunCheckpoint,
         live: LedgerDocument,
     ) -> bool {
-        let Some(previous) = self.selected_run().cloned() else {
-            return false;
-        };
+        self.write_owed();
+        let write = self.run_progress_write(catalog_id, checkpoint, live);
+        self.write_one(write)
+    }
+
+    /// The selected run's file as [`Self::save_run_progress`] writes it.
+    fn run_progress_write(
+        &mut self,
+        catalog_id: &str,
+        checkpoint: RunCheckpoint,
+        live: LedgerDocument,
+    ) -> Option<SlotWrite> {
+        let index = self.selected_run_index()?;
+        let previous = self.selected_run()?.clone();
         let keep_checkpoint = matches!(checkpoint, RunCheckpoint::LevelStart)
             && self.take_continue_arrival(catalog_id);
         let kept = || {
@@ -371,7 +409,7 @@ impl SaveSlots {
             run.saved_at = postretro_sim::scripting::save_files::now_unix_seconds();
             run
         });
-        self.save_selected_run(LedgerDocument {
+        let document = LedgerDocument {
             level: Some(postretro_sim::scripting::save_files::LevelRecord {
                 catalog_id: catalog_id.to_owned(),
                 checkpoint,
@@ -382,11 +420,17 @@ impl SaveSlots {
             faction_sentiment: live.faction_sentiment,
             friendly_fire: live.friendly_fire,
             ..previous
+        };
+        Some(SlotWrite {
+            slot: SlotKey::Run(index),
+            path: self.dir.as_ref()?.run_path(index),
+            document,
         })
     }
 }
 
 /// What a run write does to the run's checkpoint.
+#[derive(Debug)]
 pub(crate) enum RunCheckpoint {
     /// A level start clears the checkpoint, except Continue's own arrival,
     /// which keeps it.
@@ -412,12 +456,14 @@ pub(crate) struct ContinueSeamPose {
 impl SaveSlots {
     /// Select a character slot, or `None` for none, and store the selection.
     pub(crate) fn select_character(&mut self, index: Option<usize>) {
+        self.write_owed();
         self.selection.character = index.map_or(-1, |index| index as i32);
         self.store_selection();
     }
 
     /// Select a run slot, or `None` for none, and store the selection.
     pub(crate) fn select_run(&mut self, index: Option<usize>) {
+        self.write_owed();
         self.selection.run = index.map_or(-1, |index| index as i32);
         if index.is_none() {
             // No run is selected, so none is in play, also for a mod without
@@ -449,6 +495,7 @@ impl SaveSlots {
 
     /// Write a fresh character into an empty slot.
     pub(crate) fn create_character(&mut self, index: usize, name: String) -> bool {
+        self.write_owed();
         let Some(path) = self.dir.as_ref().map(|dir| dir.character_path(index)) else {
             return false;
         };
@@ -474,6 +521,7 @@ impl SaveSlots {
 
     /// Delete a character slot's file, readable or not.
     pub(crate) fn delete_character(&mut self, index: usize) -> bool {
+        self.write_owed();
         let Some(path) = self.dir.as_ref().map(|dir| dir.character_path(index)) else {
             return false;
         };
@@ -482,6 +530,7 @@ impl SaveSlots {
 
     /// Delete a run slot's file, readable or not.
     pub(crate) fn delete_run(&mut self, index: usize) -> bool {
+        self.write_owed();
         let Some(path) = self.dir.as_ref().map(|dir| dir.run_path(index)) else {
             return false;
         };
@@ -497,6 +546,7 @@ impl SaveSlots {
         catalog_id: &str,
         live: LedgerDocument,
     ) -> bool {
+        self.write_owed();
         let Some(path) = self.dir.as_ref().map(|dir| dir.run_path(index)) else {
             return false;
         };

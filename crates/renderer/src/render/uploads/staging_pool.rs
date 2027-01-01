@@ -2,8 +2,8 @@
 // See: context/lib/rendering_pipeline.md §1, §4
 
 use super::surplus_staging::SurplusStaging;
-use crate::render::gpu_create::GpuCreate;
 use crate::render::level_work::LevelWorkGuard;
+use crate::render::mapped_staging::{FirstFill, is_mapped, new_mapped_staging};
 use crate::render::{GpuBuffer, GpuDevice};
 use postretro_memory::{Family, Lifetime};
 use std::sync::{
@@ -73,6 +73,7 @@ pub(super) fn gpu_call<T>(call: impl FnOnce() -> T) -> T {
 pub(crate) struct StagingPool {
     state: Arc<PoolState>,
     minimum: u64,
+    fill: FirstFill,
     /// The lifetime open where the pool was made: its buffers, created on
     /// later frames with no scope open, read in `staging` under it.
     lifetime: Lifetime,
@@ -111,9 +112,17 @@ impl StagingPool {
                 allocation_proof: AllocationProof::default(),
             }),
             minimum,
+            fill: FirstFill::InPieces,
             lifetime,
             _level_work: device.level_work().begin(lifetime),
         }
+    }
+
+    /// This pool, for the frame thread's own uploads and no other thread's: a
+    /// buffer it creates is ready in one call, which polls nothing.
+    pub(super) fn on_the_frame_thread(mut self) -> Self {
+        self.fill = FirstFill::AtOnceOnTheFrameThread;
+        self
     }
 
     pub(crate) fn acquire(&mut self, device: &GpuDevice, len: u64) -> GpuBuffer {
@@ -180,9 +189,10 @@ impl StagingPool {
     /// free list now. Acquires of up to `len` bytes then reuse a pooled buffer
     /// at least that large, and create only when none is free. A larger class
     /// returning to a full pool may evict warmed buffers (`return_mapped`).
-    /// For a stream's level install, where creating costs no frame: creating
-    /// a mapped buffer costs about 1.4 ms a MiB on Metal and 0.2 ms on a
-    /// GTX 1660. Stops at the pool's bounds.
+    /// For a stream's level install: creating a mapped buffer costs about
+    /// 1.4 ms a MiB on Metal and 0.2 ms on a GTX 1660, which a drain's build
+    /// would wait for. Stops at the pool's bounds, or at a buffer that could
+    /// not be made or mapped: kept, it would fail the batch that took it.
     pub(crate) fn warm(&mut self, device: &GpuDevice, len: u64, count: usize) {
         let class = staging_buffer_size_with_minimum(len, self.minimum);
         for _ in 0..count {
@@ -200,6 +210,10 @@ impl StagingPool {
             }
             let buffer = self.create(device, class);
             self.state.surplus.hold_place();
+            if !is_mapped(device, &buffer) {
+                self.state.give_up(buffer);
+                break;
+            }
             let mut free = self
                 .state
                 .free
@@ -222,16 +236,18 @@ impl StagingPool {
         #[cfg(test)]
         super::work_counters::created();
         self.state.live.fetch_add(1, Ordering::Relaxed);
-        let descriptor = wgpu::BufferDescriptor {
-            label: Some("Renderer Upload Staging"),
-            size: class,
-            usage: wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: true,
-        };
         gpu_call(|| {
             let _claim = postretro_memory::scope(Family::Staging, self.lifetime);
-            device.new_buffer(&descriptor)
+            new_mapped_staging(device, "Renderer Upload Staging", class, self.fill)
         })
+    }
+
+    /// `buffer`, acquired here, goes out in a batch that may never be submitted.
+    pub(crate) fn lend(&self, buffer: GpuBuffer) -> LentStaging {
+        LentStaging {
+            buffer: Some(buffer),
+            pool: Arc::clone(&self.state),
+        }
     }
 
     /// wgpu fires this callback after the submission reading the buffer completes.
@@ -321,6 +337,29 @@ impl StagingPool {
             self.state.created.load(Ordering::Relaxed),
             self.state.live.load(Ordering::Relaxed),
         )
+    }
+}
+
+/// A buffer out in a batch not yet submitted. One dropped with its batch never
+/// returns to the pool, and leaves its live count here.
+pub(crate) struct LentStaging {
+    /// `None` once submitted.
+    buffer: Option<GpuBuffer>,
+    pool: Arc<PoolState>,
+}
+
+impl LentStaging {
+    /// Its batch was submitted: the buffer, for [`StagingPool::recycle`].
+    pub(crate) fn submitted(mut self) -> Option<GpuBuffer> {
+        self.buffer.take()
+    }
+}
+
+impl Drop for LentStaging {
+    fn drop(&mut self) {
+        if self.buffer.is_some() {
+            self.pool.live.fetch_sub(1, Ordering::Relaxed);
+        }
     }
 }
 

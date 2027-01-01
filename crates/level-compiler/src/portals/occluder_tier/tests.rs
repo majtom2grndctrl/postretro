@@ -79,7 +79,7 @@ struct TieredBuild {
 }
 
 fn tiered_build(brushes: &[BrushVolume], roles: &[TierRole], sections: &[&[usize]]) -> TieredBuild {
-    let (tree, tier) = build_bsp_with_occluder_tier(brushes, roles, sections, &[], &[], None)
+    let (tree, tier) = build_bsp_with_occluder_tier(brushes, roles, sections, &[], &[], None, None)
         .expect("two-tier tree builds");
     let portals = generate_portals(&tree);
     let exterior = find_exterior_leaves(&tree, &portals);
@@ -150,6 +150,7 @@ fn unclassified_build_keeps_todays_tree() {
         &[],
         &[],
         &[],
+        None,
         None,
     )
     .expect("tree builds");

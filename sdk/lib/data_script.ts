@@ -99,7 +99,7 @@ export type TriggerEventParams = Readonly<{
 
 export type TeleportEventParams = Readonly<{ activators: ActivatorsTarget; teleporter: TeleporterTarget }>;
 
-/** Dispatch values published by a level seam's `arrive` event: the arriving pawn and the seam it arrived by. */
+/** Dispatch values published by a level seam's event: the seam it fired on, and the players it fired for. `arrive` carries the arriving pawn. `waiting`, `ready` and `cancelled` carry every player inside the seam, which is nobody when a wait is given up because the seam emptied. */
 export type SeamEventParams = Readonly<{ activators: ActivatorsTarget; seam: SeamTarget }>;
 
 /** Dispatch values published by a player event (`players().on`): the player it fired for. */

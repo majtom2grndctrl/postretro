@@ -1,7 +1,7 @@
 // Planar mirror light admission: its light records and reach, admission tags, held seats, counts.
 // See: context/lib/rendering_pipeline.md §7.3a (Pool rank), §4
 
-use super::renderer_light_slots::PromotionCandidateLookup;
+use super::promotion_pick::PromotionCandidateLookup;
 use super::*;
 use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuBuffer, GpuDevice};
@@ -54,8 +54,6 @@ pub(super) struct MirrorLighting {
     /// application before the frame and consumed by slot assignment, so a
     /// frame that sets none ranks no light as the mirror's.
     reach: Vec<(Vec3, Vec3)>,
-    /// Per shadow candidate, this frame: reached by the mirror alone.
-    pub(super) tags: Vec<bool>,
     /// Per shadow candidate: its slot is held as a mirror-only admission.
     /// Written after ranking, read as the next frame's incumbency rank.
     pub(super) held: Vec<bool>,
@@ -93,7 +91,6 @@ impl MirrorLighting {
             cube_level_slots: Vec::new(),
             active: false,
             reach: Vec::new(),
-            tags: Vec::new(),
             held: Vec::new(),
             occupancy: AdmissionOccupancy::default(),
             reported: None,
@@ -219,7 +216,6 @@ impl MirrorLighting {
     /// Drop every per-frame admission: no candidate, no mirror records.
     pub(super) fn clear_frame(&mut self) {
         self.active = false;
-        self.tags.clear();
         self.held.clear();
         self.occupancy.spot = ShadowPoolOccupancy::default();
         self.occupancy.cube = ShadowPoolOccupancy::default();

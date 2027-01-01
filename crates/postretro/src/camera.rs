@@ -32,7 +32,7 @@ pub const SPRINT_MULTIPLIER: f32 = 2.0;
 
 /// An authored look no camera can take. Each message opens with the JSON key at
 /// fault; the caller adds where it stands.
-#[cfg(any(feature = "observability", feature = "capture"))]
+#[cfg(any(feature = "observability", feature = "capture", feature = "dev-tools"))]
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub(crate) enum LookError {
     #[error("yaw_deg must be finite, got {value}")]
@@ -42,7 +42,7 @@ pub(crate) enum LookError {
 }
 
 /// Holds an authored yaw and pitch, in degrees, to what a camera can take.
-#[cfg(any(feature = "observability", feature = "capture"))]
+#[cfg(any(feature = "observability", feature = "capture", feature = "dev-tools"))]
 pub(crate) fn validate_look(yaw_deg: f32, pitch_deg: f32) -> Result<(), LookError> {
     if !yaw_deg.is_finite() {
         return Err(LookError::NonFiniteYaw { value: yaw_deg });

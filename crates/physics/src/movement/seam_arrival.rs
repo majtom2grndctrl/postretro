@@ -174,8 +174,8 @@ pub fn apply_seam_arrival(
     component.knockback_velocity = arrival.knockback_velocity;
     component.push_velocity = arrival.push_velocity;
     component.movement_state = match &arrival.movement_state {
-        // A fluid index names the source level's fluid table; the next tick's
-        // immersion re-enters swim where the arrival is wet. `Normal` never
+        // The next tick's immersion re-enters swim where the arrival is wet; a
+        // swap's carry keeps a swimmer swimming until then. `Normal` never
         // resizes, so a capsule that is not standing size lands in the state
         // that retries the stand-up.
         MovementState::Swim { .. } | MovementState::Normal => component.capsule_posture_state(),

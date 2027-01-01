@@ -72,6 +72,7 @@ pub(super) fn bake_in(
         prepared,
         None,
         Some(poses),
+        None,
         window,
     )
     .expect("gate fixture bake must succeed");

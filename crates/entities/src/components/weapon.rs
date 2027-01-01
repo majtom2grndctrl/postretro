@@ -21,6 +21,7 @@ pub use reload_feedback::{
 };
 
 mod attack_modes;
+mod carry;
 mod early_end;
 mod kept_press;
 mod reload_feedback;

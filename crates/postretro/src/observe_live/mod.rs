@@ -20,6 +20,8 @@ mod ingress;
 mod live_reads;
 #[cfg(test)]
 pub(crate) mod live_reads_tests;
+#[cfg(test)]
+pub(crate) mod socket_test_fixtures;
 
 pub(crate) use ingress::{run_observe_ingress_stage, service_observe_request};
 #[cfg(test)]
@@ -161,12 +163,11 @@ fn read_request_frame(reader: &mut impl Read) -> io::Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use super::socket_test_fixtures::*;
     use super::*;
     use std::io::Cursor;
-    use std::net::{Shutdown, SocketAddr};
+    use std::net::Shutdown;
     use std::time::Instant;
-
-    const TEST_WAIT: Duration = Duration::from_secs(2);
 
     struct PrefixOnlyReader {
         prefix: [u8; 4],
@@ -183,77 +184,6 @@ mod tests {
             buffer[..copied].copy_from_slice(&available[..copied]);
             self.offset += copied;
             Ok(copied)
-        }
-    }
-
-    fn hello() -> ServerHello {
-        ServerHello {
-            protocol: OBSERVE_LIVE_PROTOCOL,
-            map: String::from("spawn-map"),
-            engine: String::from("test-engine"),
-            run: String::from("test-run"),
-        }
-    }
-
-    fn connect_when_ready(port: u16) -> TcpStream {
-        let address = SocketAddr::from(([127, 0, 0, 1], port));
-        let deadline = Instant::now() + TEST_WAIT;
-        loop {
-            match TcpStream::connect_timeout(&address, Duration::from_millis(50)) {
-                Ok(stream) => return stream,
-                Err(error) if Instant::now() < deadline => {
-                    // One short connect attempt can time out while the overall
-                    // readiness budget still has time for the daemon to start.
-                    if !matches!(
-                        error.kind(),
-                        io::ErrorKind::ConnectionRefused | io::ErrorKind::TimedOut
-                    ) {
-                        panic!("connect to transport: {error}");
-                    }
-                }
-                Err(error) => panic!("transport did not begin listening: {error}"),
-            }
-        }
-    }
-
-    fn read_frame(stream: &mut TcpStream) -> io::Result<Vec<u8>> {
-        let mut prefix = [0; 4];
-        stream.read_exact(&mut prefix)?;
-        let mut body = vec![0; u32::from_le_bytes(prefix) as usize];
-        stream.read_exact(&mut body)?;
-        Ok(body)
-    }
-
-    fn send_frame(stream: &mut TcpStream, body: &[u8]) {
-        write_frame(stream, body).expect("write framed client request");
-    }
-
-    fn spawn_test_transport() -> (u16, mpsc::Receiver<ServiceRequest>, JoinHandle<()>) {
-        // Regression: releasing a reserved port before the worker rebound it let
-        // another listener steal it, causing timeouts and a poisoned suite lock.
-        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind test listener");
-        let port = listener.local_addr().expect("read test port").port();
-        let hello_bytes = serde_json::to_vec(&hello()).expect("serialize hello");
-        let (service_tx, service_rx) = mpsc::sync_channel(OBSERVE_LIVE_REQUEST_QUEUE_CAPACITY);
-        let handle = thread::spawn(move || serve_listener(listener, &hello_bytes, &service_tx));
-        (port, service_rx, handle)
-    }
-
-    fn run_ingress_when_ready(
-        service_rx: &mpsc::Receiver<ServiceRequest>,
-        mut service: impl FnMut(&[u8]) -> Vec<u8>,
-    ) -> usize {
-        let deadline = Instant::now() + TEST_WAIT;
-        loop {
-            let serviced = run_observe_ingress_stage(service_rx, &mut service);
-            if serviced != 0 {
-                return serviced;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "transport did not enqueue the request"
-            );
-            thread::yield_now();
         }
     }
 
@@ -621,22 +551,6 @@ mod tests {
                 .iter()
                 .any(|record| matches!(&record.component, ComponentValue::Health(_)))
         );
-    }
-
-    /// A transport whose thread reads `hub` for `events`, with nothing
-    /// servicing the main-thread queue: the frame loop is blocked.
-    fn spawn_events_transport(
-        hub: std::sync::Arc<postretro_telemetry::Hub>,
-    ) -> (u16, mpsc::Receiver<ServiceRequest>) {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind test listener");
-        let port = listener.local_addr().expect("read test port").port();
-        let hello_bytes = serde_json::to_vec(&hello()).expect("serialize hello");
-        let (service_tx, service_rx) = mpsc::sync_channel(OBSERVE_LIVE_REQUEST_QUEUE_CAPACITY);
-        thread::spawn(move || {
-            let _scope = postretro_telemetry::scoped::install(hub);
-            serve_listener(listener, &hello_bytes, &service_tx);
-        });
-        (port, service_rx)
     }
 
     fn events_hub() -> std::sync::Arc<postretro_telemetry::Hub> {

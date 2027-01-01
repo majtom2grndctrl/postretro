@@ -33,7 +33,7 @@ mod two_load_tests;
 
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
 use postretro_level_loader::{LevelWorld, ShDrainBatch};
-use postretro_renderer::LevelSetId;
+use postretro_renderer::{LevelSetId, MoverTravel};
 use postretro_stage_timing::StageFrame;
 use postretro_visibility::{VisibilityPath, VisibleCells};
 
@@ -161,6 +161,9 @@ pub(crate) struct LevelFrame<'a> {
     pub(crate) view: StreamingView<'a>,
     /// The load is held, undrawn, until its settle set is resident.
     pub(crate) settling: bool,
+    /// Each mover's travel where it spawned, which lights a settling load. A
+    /// drawn level's movers reach the renderer from its registry.
+    pub(crate) movers: &'a [MoverTravel],
 }
 
 impl<'a> LevelFrame<'a> {

@@ -14,6 +14,7 @@ use super::quick_view::{KnownWeapon, QuickView};
 use super::track::{
     ActionFact, ActionTrack, Arrival, FittedAction, FittedBegin, HeldCharge, Swing, WeaponKey,
 };
+use crate::seam_carry::Heirs;
 use crate::sim::{AcceptedSwitch, ReloadDelivery, ReloadOutcome, TickEvents};
 use crate::viewmodel::motion::FrameClock;
 use crate::viewmodel::motion::signals::{EquipPhase, StateTimer, WeaponInHand, weapon_in_hand};
@@ -163,6 +164,25 @@ impl LocalWeapon {
     /// Watch no pawn. The next one seen starts afresh.
     pub(super) fn reset(&mut self) {
         *self = Self::default();
+    }
+
+    /// Past a seam: whoever stands in for the pawn is watched on, and its weapons
+    /// are the ones they stand in for. False, watching no pawn, where nobody does.
+    pub(super) fn pass_to(&mut self, heirs: &Heirs) -> bool {
+        let Some(pawn) = heirs.passed(self.pawn) else {
+            self.reset();
+            return false;
+        };
+        self.pawn = Some(pawn);
+        self.quick = heirs.passed(self.quick);
+        self.hand = self.hand.and_then(|hand| {
+            Some(WeaponInHand {
+                weapon: heirs.of(hand.weapon)?,
+                switched_from: heirs.passed(hand.switched_from),
+                ..hand
+            })
+        });
+        true
     }
 
     /// Push what this tick did to `tracks`. `known` finds a weapon entity's

@@ -13,9 +13,9 @@ use super::dry_run_test_fixtures::{bc6h_formats, chart, input, multi_block_input
 use super::mandatory::{CellFootprint, Granularity, mandatory_bytes};
 use super::visible_set_tests::u_turn_input;
 use super::{ChartRect, ShadowmaskState, run_dry_run};
-use crate::cell_residency_bake::portal_distance::{HubCell, HubPortal, PortalGraphInput};
 use crate::lightmap_bake::{PackedBlock, pack_cell_block as pack_sizes};
 use postretro_level_format::lightmap_pool::{PackScratch, PerPool};
+use postretro_level_format::portal_graph::{HubCell, HubPortal, PortalGraphInput};
 
 /// The bake's packer over recovered chart rects.
 fn pack_cell_block(charts: &[ChartRect], align: u32) -> Option<PackedBlock> {

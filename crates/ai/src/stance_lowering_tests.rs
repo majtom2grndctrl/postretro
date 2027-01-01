@@ -65,7 +65,8 @@ pub(super) fn behavior_from_typescript(label: &str, source: &str) -> BehaviorGra
         .expect("mod init commits a manifest")
         .entities[0]
         .behavior
-        .clone()
+        .as_deref()
+        .cloned()
         .expect("the entity carries a behavior")
 }
 

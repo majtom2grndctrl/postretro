@@ -234,13 +234,15 @@ pub fn evaluate_resource_parameters(registry: &mut EntityRegistry) {
 }
 
 /// Advance self-refilling counts on every carrier (players and enemies alike)
-/// once per authoritative tick.
+/// once per authoritative tick. A held carrier's wait with its level.
 pub fn tick_carrier_resources(registry: &mut EntityRegistry, tick_dt: f32) {
     let dt_ms = tick_dt.max(0.0) * 1000.0;
     if dt_ms == 0.0 {
         return;
     }
-    registry.for_each_ammo_reserve_lent(|_, _, reserve| {
-        reserve.advance_refill(dt_ms);
+    registry.for_each_ammo_reserve_lent(|registry, id, reserve| {
+        if !registry.is_held(id) {
+            reserve.advance_refill(dt_ms);
+        }
     });
 }

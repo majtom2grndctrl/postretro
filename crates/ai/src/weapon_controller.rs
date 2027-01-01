@@ -25,6 +25,9 @@ use crate::weapon::execution::{
 };
 use crate::weapon::{FireButtonState, ProjectileLaunch, freeze_weapon_shot};
 
+mod fresh;
+#[cfg(test)]
+mod fresh_tests;
 mod lifecycle;
 mod swing;
 mod swings;
@@ -147,8 +150,17 @@ pub(crate) fn actor_reserve_mut(
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Weapons this test thread built from a descriptor, copies not among them.
+    static WEAPONS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl AiWeapon {
-    fn new(descriptor: Arc<WeaponDescriptor>, canonical: &str, incarnation: u64) -> Self {
+    /// One no NPC has carried yet.
+    fn new(descriptor: Arc<WeaponDescriptor>, canonical: &str) -> Self {
+        #[cfg(test)]
+        WEAPONS_BUILT.set(WEAPONS_BUILT.get() + 1);
         Self {
             component: WeaponComponent::from_descriptor_with_canonical(
                 &descriptor,
@@ -160,7 +172,7 @@ impl AiWeapon {
             entry: 0,
             first_shot_due: false,
             swing: swing::Swing::default(),
-            incarnation,
+            incarnation: 0,
         }
     }
 
@@ -553,7 +565,7 @@ impl AiWeaponControllers {
         canonical: &str,
         descriptor: &WeaponDescriptor,
     ) -> &mut WeaponComponent {
-        let weapon = AiWeapon::new(Arc::new(descriptor.clone()), canonical, 0);
+        let weapon = AiWeapon::new(Arc::new(descriptor.clone()), canonical);
         let weapons = &mut self.actors.entry(actor).or_default().weapons;
         weapons.insert(canonical.to_owned(), weapon);
         &mut weapons.get_mut(canonical).expect("just inserted").component

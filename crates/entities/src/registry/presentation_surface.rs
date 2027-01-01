@@ -358,6 +358,7 @@ mod tests {
             [
                 "entities/src/registry.rs",
                 "entities/src/registry/presentation_surface.rs",
+                "entities/src/registry/slots.rs",
             ],
             "only the registry and its presentation surface read the drawn flag"
         );

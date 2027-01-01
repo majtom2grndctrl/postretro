@@ -15,11 +15,11 @@ use super::lifecycle_commit_tests::{
 };
 use super::lifecycle_test_fixtures::{just_held, script_ctx};
 use super::*;
-use crate::level_load::LevelLoadStages;
 use crate::level_load::test_support::{retire_app_load, test_pool};
+use crate::level_load::{LevelLoadStages, LevelPrepInputs};
 
 /// `levelLoad` fires the spawner, then spawns a puff nothing on the map names.
-fn spawning_level_load(world: &mut LevelWorld) {
+pub(super) fn spawning_level_load(world: &mut LevelWorld) {
     add_model_and_entities(world);
     furnish(world);
     world.data_script = Some(data_script(serde_json::json!([spawn_the_wave(), puff()])));
@@ -29,7 +29,7 @@ fn puff() -> serde_json::Value {
     serde_json::json!({ "name": "levelLoad", "primitive": "stagePuff", "tag": "gate" })
 }
 
-fn stage_case(edit_world: fn(&mut LevelWorld)) -> CommitCase {
+pub(super) fn stage_case(edit_world: fn(&mut LevelWorld)) -> CommitCase {
     CommitCase {
         label: "commit stages",
         edit_world: Some(edit_world),
@@ -47,54 +47,6 @@ fn borrow_everything(app: &mut App) {
     let session = app.session.as_mut().expect("the session stays installed");
     session.streaming.advance_clock(1.0 / 60.0);
     assert!(app.renderer.as_mut().is_some());
-}
-
-const ALL_KINDS: [ComponentKind; ComponentKind::COUNT] = [
-    ComponentKind::Transform,
-    ComponentKind::Light,
-    ComponentKind::BillboardEmitter,
-    ComponentKind::SpriteVisual,
-    ComponentKind::FogVolume,
-    ComponentKind::PlayerMovement,
-    ComponentKind::Weapon,
-    ComponentKind::DescriptorProvenance,
-    ComponentKind::Mesh,
-    ComponentKind::Health,
-    ComponentKind::Agent,
-    ComponentKind::Brain,
-    ComponentKind::KinematicMover,
-    ComponentKind::TriggerVolume,
-    ComponentKind::AmmoReserve,
-    ComponentKind::Spawner,
-    ComponentKind::EntityState,
-    ComponentKind::DeferredEffect,
-    ComponentKind::Inventory,
-    ComponentKind::Touchable,
-    ComponentKind::Projectile,
-    ComponentKind::HitVolume,
-    ComponentKind::MapOrdinal,
-    ComponentKind::Immersion,
-    ComponentKind::Teleporter,
-    ComponentKind::ProjectileTrap,
-    ComponentKind::GhostLink,
-    ComponentKind::DefenseLayers,
-    ComponentKind::AttackPool,
-    ComponentKind::Seam,
-    ComponentKind::StatusPresence,
-    ComponentKind::EmissiveVolume,
-    ComponentKind::WeaponSpeed,
-    ComponentKind::ItemSpawn,
-];
-
-/// Every component of every entity, ids included.
-fn registry_dump(app: &App) -> Vec<(EntityId, ComponentValue)> {
-    let ctx = script_ctx(app);
-    let registry = ctx.registry.borrow();
-    ALL_KINDS
-        .into_iter()
-        .flat_map(|kind| registry.iter_with_kind(kind))
-        .map(|(id, value)| (id, value.clone()))
-        .collect()
 }
 
 /// What a level leaves behind besides its registry, as comparable text.
@@ -152,9 +104,17 @@ fn install_dump(app: &App) -> Vec<(&'static str, String)> {
 }
 
 /// `case`'s bundle, checked, and a run over it.
-fn checked_run(app: &mut App, case: &CommitCase) -> (LevelLoadStages, StageRun) {
+pub(super) fn checked_run(app: &mut App, case: &CommitCase) -> (LevelLoadStages, StageRun) {
+    checked_run_with(app, case, |_| {})
+}
+
+fn checked_run_with(
+    app: &mut App,
+    case: &CommitCase,
+    edit: impl FnOnce(&mut LevelPrepInputs),
+) -> (LevelLoadStages, StageRun) {
     let pool = test_pool();
-    let (stages, bundle) = load_case(app, &pool, case, |_| {});
+    let (stages, bundle) = load_case(app, &pool, case, edit);
     let checked = app
         .check_level_bundle(bundle)
         .unwrap_or_else(|failure| panic!("the checks pass: {failure}"));
@@ -231,10 +191,10 @@ fn stage_by_stage_equals_one_whole_run() {
     assert!(stepped.4 == whole.4, "clip table");
     assert_eq!(stepped.3.uncounted_creations().total(), 0);
     assert_eq!(whole.3.uncounted_creations().total(), 0);
-    assert!(whole.3.sprite_created.total() > 0);
+    assert_eq!(whole.3.sprite_created.total(), 0, "the load made them");
 }
 
-fn sprite_registered(app: &App, sprite: &str) -> bool {
+pub(super) fn sprite_registered(app: &App, sprite: &str) -> bool {
     app.presentation
         .particle_render
         .find_collection(sprite)
@@ -289,6 +249,33 @@ fn sprites_are_registered_before_level_load_and_its_spawns_after() {
     assert_eq!(spawned, 2, "each raider carries its light");
     // The bridge counts the lights it holds, the map's included.
     assert_eq!(app.presentation.light_bridge.light_count(), lights.len());
+}
+
+// A mod reloaded while its level loads: the commit loads what the load missed,
+// and counts it.
+#[test]
+fn a_sprite_the_load_did_not_predict_loads_at_the_commit() {
+    let test = "a_sprite_the_load_did_not_predict_loads_at_the_commit";
+    let case = stage_case(spawning_level_load);
+    let Some(mut app) = gpu_app(test, &case.content_root) else {
+        return;
+    };
+    prepare_host(&mut app);
+    let (stages, mut run) = checked_run_with(&mut app, &case, |inputs| {
+        let predicted = inputs.sprites.len();
+        inputs
+            .sprites
+            .retain(|sprite| sprite.collection_id != PUFF_SPRITE);
+        assert_eq!(inputs.sprites.len(), predicted - 1);
+    });
+    run.run_all(&mut app);
+    retire_app_load(stages, &mut app);
+    for sprite in [LAMP_SPRITE, RAIDER_SPRITE, PUFF_SPRITE] {
+        assert!(sprite_registered(&app, sprite), "{sprite}");
+    }
+    let report = run.report();
+    assert!(report.sprite_created.total() > 0, "{report:?}");
+    assert_eq!(report.uncounted_creations().total(), 0, "{report:?}");
 }
 
 fn assert_nothing_left(app: &App, dropped_at: &str) {

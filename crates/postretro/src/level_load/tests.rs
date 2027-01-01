@@ -306,7 +306,7 @@ fn prepared_level_carries_its_dispatch_snapshot_and_timings() {
     assert_eq!(gpu.device_limits, limits);
     assert_eq!(gpu.tiers, tiers);
     assert_eq!(gpu.prm_cache_root, prm_root.path());
-    let PreparedPresentation { sounds, models } = prepared.presentation;
+    let PreparedPresentation { sounds, models, .. } = prepared.presentation;
     // The test App has no audio device; the fallback inputs have audio on,
     // and the fixture's content root has no sounds.
     assert_eq!(

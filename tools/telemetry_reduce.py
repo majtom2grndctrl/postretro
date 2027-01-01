@@ -15,13 +15,18 @@ This reducer joins them per run and per load:
 * loads, keyed by run and generation: the load-phase table, geometry install,
   reveal or unload, and the bake whose output names the load's `.prl`. A
   generation missing between two seen ones was cancelled; a cancelled load
-  emits nothing.
+  emits nothing, unless it was loading ahead of a seam: that is a crossing.
 * windows, grouped by the level in their envelope: SH and lightmap miss
   buckets, CPU stage and GPU pass p50 and max, and camera-route playback
   windows (row counts, worst frame-time p99, frames over 33 ms, drain CPU max,
   late counts, pacing, and cap with how often it changed between windows). A
   null GPU mean or playback figure is absent, never zero. The 33 ms threshold
   is the engine's, not `playback_trace_reduce.py`'s `--budget-ms`.
+* crossings of seamless seams, keyed by run and the generation of the load ahead
+  of the seam: dispatch to ready, how long it was held, each wait with what held
+  it, how it ended and the swap's figures (see `telemetry_parts/crossings.py`).
+  A swapped load writes no load-phase table. A file with no crossing prints no
+  such section.
 * log record counts per level.
 
 Standard library only. Usage:
@@ -37,6 +42,11 @@ from collections import Counter, OrderedDict
 from pathlib import Path
 from typing import Iterable
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from telemetry_parts import crossings  # noqa: E402
+from telemetry_parts.common import check, check_rows, fmt_ms, is_int, is_number, table  # noqa: E402
+
 ENVELOPE_VERSION = 1
 ENVELOPE_FIELDS = ("v", "run", "seq", "t_ms", "source", "level", "kind", "payload")
 
@@ -49,7 +59,7 @@ KNOWN_KINDS = frozenset({
     "playback_memory_window",
     # What each texture throws when hit; this summary skips it.
     "texture_surfaces",
-})
+}) | crossings.KINDS
 
 # `playback_window` counts, summed across windows.
 PLAYBACK_ROW_COUNTS = ("rows", "route_rows", "measured_rows", "excluded_rows")
@@ -77,6 +87,7 @@ LIGHTMAP_MISS_BUCKETS = (
 NO_LEVEL = "no level"
 KILLED = "killed"
 REVEALED = "revealed"
+SWAPPED_IN = "swapped in"
 UNLOADED_BEFORE_REVEAL = "unloaded before reveal"
 NOT_REVEALED = "not revealed"
 CANCELLED = "cancelled"
@@ -107,30 +118,6 @@ def parse_envelope(line):
     if level is not None and not (isinstance(level, dict) and is_int(level.get("gen"))):
         raise MalformedLine("level must be null or carry an integer gen")
     return env
-
-
-def is_int(value):
-    # bool is an int subclass; it is never a count or a generation.
-    return isinstance(value, int) and not isinstance(value, bool)
-
-
-def is_number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
-def check(condition, what):
-    if not condition:
-        raise TypeError(what)
-
-
-def check_rows(rows, what, name="name", value="ms", optional_value=False):
-    """A list of objects each with a string `name` and a number `value`."""
-    check(isinstance(rows, list), f"{what} is not a list")
-    for row in rows:
-        check(isinstance(row, dict) and isinstance(row.get(name), str), f"{what} row lacks {name}")
-        number = row.get(value)
-        if not (optional_value and number is None):
-            check(is_number(number), f"{what} row {row.get(name)!r} has no numeric {value}")
 
 
 def validate_payload(kind, payload):
@@ -175,6 +162,8 @@ def validate_payload(kind, payload):
         check(pacing is None or isinstance(pacing, str), "playback_window pacing is not a string")
         cap = payload.get("cap")
         check(cap is None or isinstance(cap, dict), "playback_window cap is not an object")
+    elif kind in crossings.KINDS:
+        crossings.validate(kind, payload)
 
 
 def p50(values):
@@ -374,18 +363,19 @@ def reduce_lines(lines: Iterable[str]) -> dict:
         by_run.setdefault(env["run"], []).append((number, env))
 
     unknown_kinds = Counter()
-    runs, bakes, loads, gaps = [], [], [], []
+    runs, bakes, loads, gaps, crossed = [], [], [], [], []
     for run_id, entries in by_run.items():
         # One process writes its lines in sequence order; sort anyway so a
         # reordered file still settles producer states correctly.
         entries.sort(key=lambda entry: entry[1]["seq"])
-        run, run_bakes, run_loads, run_gaps = reduce_run(
+        run, run_bakes, run_loads, run_gaps, run_crossed = reduce_run(
             run_id, entries, unknown_kinds, malformed
         )
         runs.append(run)
         bakes.extend(run_bakes)
         loads.extend(run_loads)
         gaps.extend(run_gaps)
+        crossed.extend(run_crossed)
 
     join_bakes(loads, bakes)
     malformed.sort(key=lambda bad: bad["line"])
@@ -398,6 +388,7 @@ def reduce_lines(lines: Iterable[str]) -> dict:
         "bakes": bakes,
         "loads": loads,
         "generation_gaps": gaps,
+        "crossings": crossed,
     }
 
 
@@ -422,6 +413,7 @@ def reduce_run(run_id, entries, unknown_kinds, malformed):
     loads = OrderedDict()
     groups = OrderedDict()
     totals = WindowGroup()
+    crossed = crossings.RunCrossings(run_id)
     bake = None
     ended = False
     expected_seq = 0
@@ -484,6 +476,8 @@ def reduce_run(run_id, entries, unknown_kinds, malformed):
                 if bake is None:
                     bake = new_bake(run_id, number)
                 add_bake_event(bake, kind, payload)
+            elif kind in crossings.KINDS:
+                crossed.add(env, number)
         except (KeyError, TypeError, AttributeError, ValueError) as err:
             # A whole envelope whose payload lacks what its kind promises:
             # counted, never fatal to the rest of the file.
@@ -494,6 +488,8 @@ def reduce_run(run_id, entries, unknown_kinds, malformed):
     run["cpu"] = totals.cpu.cpu_summary()
     run["gpu"] = totals.gpu.gpu_summary()
 
+    crossed = crossed.finish()
+    ahead = {c["generation"]: c["outcome"] for c in crossed if c["generation"] is not None}
     # A window naming a generation with no load event still belongs to it.
     for key, group in groups.items():
         if key != NO_LEVEL:
@@ -503,17 +499,17 @@ def reduce_run(run_id, entries, unknown_kinds, malformed):
         load["windows"] = group.summary() if group else WindowGroup().summary()
         if load["prl"] is None and group is not None:
             load["prl"] = group.map
-        load["status"] = load_status(load)
+        load["status"] = load_status(load, ahead.get(generation))
     run["no_level_windows"] = groups[NO_LEVEL].summary() if NO_LEVEL in groups else None
 
     gaps = []
     if loads:
-        seen = sorted(loads)
+        seen = sorted({*loads, *ahead})
         missing = sorted(set(range(seen[0], seen[-1] + 1)) - set(seen))
         gaps = [{"run": run_id, "generation": g, "status": CANCELLED} for g in missing]
 
     ordered_loads = [loads[g] for g in sorted(loads)]
-    return run, ([finish_bake(bake)] if bake else []), ordered_loads, gaps
+    return run, ([finish_bake(bake)] if bake else []), ordered_loads, gaps, crossed
 
 
 def producer_entry(entry):
@@ -550,9 +546,11 @@ def new_load(run_id, generation, first_line):
     }
 
 
-def load_status(load):
+def load_status(load, crossing):
     if load["phases"] is not None:
         return REVEALED
+    if crossing == crossings.SWAPPED:
+        return SWAPPED_IN
     if load["unload_ms"] is not None:
         return UNLOADED_BEFORE_REVEAL
     # Geometry install or windows only: the run ended (or was killed) before
@@ -641,22 +639,6 @@ def join_bakes(loads, bakes):
 
 
 # ------------------------------------------------------------------- text
-
-
-def fmt_ms(value):
-    return "-" if value is None else f"{value:.2f}"
-
-
-def table(headers, rows, indent="  "):
-    cells = [[str(c) for c in row] for row in rows]
-    widths = [len(h) for h in headers]
-    for row in cells:
-        widths = [max(w, len(c)) for w, c in zip(widths, row)]
-    out = [indent + "  ".join(h.ljust(w) for h, w in zip(headers, widths)).rstrip()]
-    out.append(indent + "  ".join("-" * w for w in widths))
-    for row in cells:
-        out.append(indent + "  ".join(c.ljust(w) for c, w in zip(row, widths)).rstrip())
-    return out
 
 
 def render_phases(phases, indent="    "):
@@ -812,6 +794,11 @@ def render_text(summary: dict) -> str:
             else:
                 out.append("    no bake in this file")
             out += render_windows(load["windows"])
+
+    if summary["crossings"]:
+        out.append("")
+        out.append("Crossings")
+        out += crossings.render(summary["crossings"])
 
     if summary["generation_gaps"]:
         out.append("")

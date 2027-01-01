@@ -19,6 +19,7 @@ const FILES: &[(&str, &str)] = files![
     "fixed_ticks.rs",
     "frame_end.rs",
     "frame_tail.rs",
+    "held_steps.rs",
     "host_settle.rs",
     "host_tick.rs",
     "input_stage.rs",

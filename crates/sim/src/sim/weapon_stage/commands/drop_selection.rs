@@ -3,7 +3,48 @@
 // instance the drop takes (research O5).
 // See: context/lib/entity_model.md §Components (Attack modes)
 
+use std::borrow::Cow;
+use std::collections::HashMap;
+
 use super::*;
+use crate::trigger_system::PlayerId;
+
+/// Apply each selection pressed on a drop tick to the instance its pawn's drop
+/// takes, before the touch stage releases it. `local` is the local pawn and its
+/// selector. `Some` when this pass owns that pawn's selection for the tick, so
+/// the weapon stage gets no selector; the inner value is its cue.
+pub(in crate::sim) fn apply_selections_before_drop(
+    registry: &mut EntityRegistry,
+    local: Option<(EntityId, weapon::mode_selection::AttackModeSelectorInput)>,
+    activation: &mut weapon::execution::ActivationCommand,
+    remote_pawn_commands: &mut Cow<'_, [RemotePawnCommand]>,
+    drop_pressed: &HashMap<PlayerId, bool>,
+    tick_dt: f32,
+) -> Option<Option<WeaponEmission>> {
+    let drops = |player: PlayerId| drop_pressed.get(&player).copied().unwrap_or(false);
+    let owned = local
+        .filter(|(pawn, _)| drops(PlayerId::Local(*pawn)))
+        .and_then(|(pawn, selector)| {
+            apply_local_selection_before_drop(registry, pawn, selector, activation, tick_dt)
+        });
+    let dropping: Vec<usize> = remote_pawn_commands
+        .iter()
+        .enumerate()
+        .filter(|(_, remote)| {
+            remote.command.attack_mode_press.is_some()
+                && drops(PlayerId::Remote(remote.owner_client_id))
+        })
+        .map(|(index, _)| index)
+        .collect();
+    for index in dropping {
+        if apply_remote_selection_before_drop(registry, &remote_pawn_commands[index], tick_dt) {
+            remote_pawn_commands.to_mut()[index]
+                .command
+                .attack_mode_press = None;
+        }
+    }
+    owned
+}
 
 /// Apply the local pawn's selection to its active instance ahead of this tick's
 /// drop. `None` when the pawn wields no weapon. Otherwise this pre-pass owns
@@ -12,7 +53,7 @@ use super::*;
 /// no second selection pass over `activation`, which would read the inputs
 /// kept inert here as released and clear their latches. The inner `Some` is
 /// the selection cue when a selection applied.
-pub(in crate::sim) fn apply_local_selection_before_drop(
+fn apply_local_selection_before_drop(
     registry: &mut EntityRegistry,
     pawn: EntityId,
     selector: weapon::mode_selection::AttackModeSelectorInput,
@@ -51,7 +92,7 @@ pub(in crate::sim) fn apply_local_selection_before_drop(
 /// Apply a remote owner's delivered selection to the instance its command
 /// bound, ahead of this tick's drop. `true` when it applied: the caller strips
 /// the press so the weapon stage never applies it twice.
-pub(in crate::sim) fn apply_remote_selection_before_drop(
+fn apply_remote_selection_before_drop(
     registry: &mut EntityRegistry,
     remote: &RemotePawnCommand,
     tick_dt: f32,

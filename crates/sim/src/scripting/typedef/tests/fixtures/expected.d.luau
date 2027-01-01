@@ -2769,15 +2769,27 @@ export type SeamHandle = {
   arm: (self: SeamHandle) -> {ArmSeamStep},
   --- Disarm the seam. Applies on the host at the start of its next tick.
   disarm: (self: SeamHandle) -> {DisarmSeamStep},
-  --- Fire `fire` once per pawn arriving by this seam, host-only, inside the
-  --- first fixed tick after its spawn, and for no sibling sharing its tag.
-  --- Return the entry from `setupLevel`'s `seamEvents`.
-  on: (self: SeamHandle, event: "arrive", fire: {Reaction<any> | string}) -> SeamEventDescriptor,
+  --- Fire `fire` on one of this seam's events, host-only, and for no sibling
+  --- sharing its tag. Return the entry from `setupLevel`'s `seamEvents`.
+  ---
+  --- - `"arrive"`: once per pawn arriving by this seam, inside the first fixed
+  ---   tick after its spawn. After a crossing with no loading screen it comes
+  ---   after this level's `levelLoad`.
+  --- - `"waiting"`: a player is in this `seamless` seam and the next level
+  ---   cannot be shown yet.
+  --- - `"ready"`: that wait is over, and the players cross on the next frame.
+  ---   Only what a reaction does at once is seen here.
+  --- - `"cancelled"`: that wait was given up and this level plays on.
+  ---
+  --- A crossing that never waits fires neither `"waiting"` nor `"ready"`. One
+  --- that falls back to a loading screen, and a level change or a suspend that
+  --- ends a wait, fire no `"cancelled"`.
+  on: (self: SeamHandle, event: "arrive" | "waiting" | "ready" | "cancelled", fire: {Reaction<any> | string}) -> SeamEventDescriptor,
 }
 --- A seam member binding: the reactions named by `fire` run on the seam's
---- `arrive` event.
-export type SeamEventDescriptor = { seam: EntityId, event: "arrive", fire: {string} }
---- What a seam member's `on("arrive", ...)` accepts: a sourceless or
+--- event.
+export type SeamEventDescriptor = { seam: EntityId, event: "arrive" | "waiting" | "ready" | "cancelled", fire: {string} }
+--- What a seam member's `on` accepts: a sourceless or
 --- seam-scoped reaction, or a reaction's name.
 export type SeamEventReaction = Reaction<{}> | Reaction<SeamEventParams> | string
 
@@ -3298,14 +3310,16 @@ export type TeleporterTarget = {
   disarm: (self: TeleporterTarget) -> SubjectTokenCommand,
 }
 export type TeleportEventParams = { activators: ActivatorsTarget, teleporter: TeleporterTarget }
---- The level seam a pawn arrived by (`on.seam`). Legal only before any `wait`.
+--- The level seam the event fired on (`on.seam`). Legal only before any `wait`.
 --- Call its verbs with `:`.
 export type SeamTarget = {
   arm: (self: SeamTarget) -> SubjectTokenCommand,
   disarm: (self: SeamTarget) -> SubjectTokenCommand,
 }
---- Dispatch values published by a level seam's `arrive` event: the arriving
---- pawn and the seam it arrived by.
+--- Dispatch values published by a level seam's event: the seam it fired on, and
+--- the players it fired for. `arrive` carries the arriving pawn. `waiting`,
+--- `ready` and `cancelled` carry every player inside the seam, which is nobody
+--- when a wait is given up because the seam emptied.
 export type SeamEventParams = { activators: ActivatorsTarget, seam: SeamTarget }
 export type TriggerEventParams = { activators: ActivatorsTarget, trigger: TriggerTarget, occupancy: RuntimeRead }
 --- Opaque anchor for where the current named gameplay event happened. Legal

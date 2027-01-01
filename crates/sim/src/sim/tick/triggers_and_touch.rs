@@ -9,6 +9,7 @@ use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor};
 
 #[cfg(test)]
 use super::super::TriggerCommandFire;
+use super::super::hold::{HeldTick, TickStep};
 use super::super::touch::{TouchSystem, TouchTickEvents};
 use super::super::{RemotePawnCommand, SimCommand, TriggerTickContext, player_life, weapon_stage};
 use crate::collision::moving::CombinedCollisionWorld;
@@ -27,6 +28,7 @@ pub(super) struct TriggersAndTouchInputs<'a, 'b> {
     pub(super) use_pressed: &'a HashMap<PlayerId, bool>,
     pub(super) drop_pressed: &'a HashMap<PlayerId, bool>,
     pub(super) trigger_context: Option<TriggerTickContext<'a>>,
+    pub(super) hold: HeldTick,
     pub(super) tick_dt: f32,
 }
 
@@ -36,10 +38,10 @@ pub(super) struct TriggersAndTouchOutput {
     pub(super) trigger_residuals: Vec<(TriggerResidualHandle, EntityId, PlayerId, Vec<PlayerId>)>,
     pub(super) trigger_exit_fires: Vec<(EntityId, PlayerId)>,
     pub(super) seam_residuals: Vec<crate::seam_system::SeamArriveResidual>,
-    pub(super) local_attack_mode_selector:
-        Option<crate::weapon::mode_selection::AttackModeSelectorInput>,
     pub(super) local_activation: crate::weapon::execution::ActivationCommand,
-    pub(super) drop_tick_selection_cue: Option<crate::emission::WeaponEmission>,
+    /// `Some` when the pre-drop pass owned the local selection; the inner is its
+    /// cue.
+    pub(super) drop_tick_selection: Option<Option<crate::emission::WeaponEmission>>,
     pub(super) touch_events: TouchTickEvents,
     #[cfg(test)]
     pub(super) trigger_fires: Vec<TriggerEvent>,
@@ -62,6 +64,7 @@ pub(super) fn run_triggers_and_touch_stage(
         use_pressed,
         drop_pressed,
         mut trigger_context,
+        hold,
         tick_dt,
     } = inputs;
 
@@ -115,7 +118,7 @@ pub(super) fn run_triggers_and_touch_stage(
         .as_ref()
         .and_then(|context| context.script_ctx.clone());
     let seam_use_edges = trigger_context.as_ref().map(|context| context.use_edges);
-    if let Some(trigger_context) = trigger_context {
+    if let Some(trigger_context) = trigger_context.filter(|_| hold.runs(TickStep::Triggers)) {
         let canonical_player_pawns = &stage_capabilities.pawns;
         let alive_players = &stage_capabilities.occupants;
         let mut registry = registry.borrow_mut();
@@ -241,7 +244,9 @@ pub(super) fn run_triggers_and_touch_stage(
     if let Some(seams) = seam_context {
         // Arrivals spawned since the last tick fire `arrive` inside this one,
         // host-only, as teleport events fire inside theirs.
-        if let Some(ctx) = seam_script_ctx.as_ref() {
+        if hold.runs(TickStep::SeamArrivals)
+            && let Some(ctx) = seam_script_ctx.as_ref()
+        {
             for (index, pawn) in seams.stage.take_arrivals() {
                 let player = players
                     .iter()
@@ -270,7 +275,6 @@ pub(super) fn run_triggers_and_touch_stage(
     // takes, before the touch stage below releases it (research O5). That
     // pre-pass, when it runs, owns the tick's selection: the weapon stage gets
     // none.
-    let mut local_attack_mode_selector = Some(command.attack_mode_selector);
     let mut local_activation = crate::weapon::execution::ActivationCommand {
         tick: command.input_tick,
         pawn: 0,
@@ -281,49 +285,14 @@ pub(super) fn run_triggers_and_touch_stage(
         secondary: command.secondary_button,
         quick: command.quick_button,
     };
-    let mut drop_tick_selection_cue = None;
-    {
-        let mut registry = registry.borrow_mut();
-        if let Some(pawn) = local_player
-            && drop_pressed
-                .get(&PlayerId::Local(pawn))
-                .copied()
-                .unwrap_or(false)
-            && let Some(cue) = weapon_stage::apply_local_selection_before_drop(
-                &mut registry,
-                pawn,
-                command.attack_mode_selector,
-                &mut local_activation,
-                tick_dt,
-            )
-        {
-            drop_tick_selection_cue = cue;
-            local_attack_mode_selector = None;
-        }
-        let dropping: Vec<usize> = remote_pawn_commands
-            .iter()
-            .enumerate()
-            .filter(|(_, remote)| {
-                remote.command.attack_mode_press.is_some()
-                    && drop_pressed
-                        .get(&PlayerId::Remote(remote.owner_client_id))
-                        .copied()
-                        .unwrap_or(false)
-            })
-            .map(|(index, _)| index)
-            .collect();
-        for index in dropping {
-            if weapon_stage::apply_remote_selection_before_drop(
-                &mut registry,
-                &remote_pawn_commands[index],
-                tick_dt,
-            ) {
-                remote_pawn_commands.to_mut()[index]
-                    .command
-                    .attack_mode_press = None;
-            }
-        }
-    }
+    let drop_tick_selection = weapon_stage::apply_selections_before_drop(
+        &mut registry.borrow_mut(),
+        local_player.map(|pawn| (pawn, command.attack_mode_selector)),
+        &mut local_activation,
+        remote_pawn_commands,
+        drop_pressed,
+        tick_dt,
+    );
     let touch_events = {
         let mut registry = registry.borrow_mut();
         touch_system.run_authoritative_tick_with_capabilities(
@@ -343,9 +312,8 @@ pub(super) fn run_triggers_and_touch_stage(
         trigger_residuals,
         trigger_exit_fires,
         seam_residuals,
-        local_attack_mode_selector,
         local_activation,
-        drop_tick_selection_cue,
+        drop_tick_selection,
         touch_events,
         #[cfg(test)]
         trigger_fires,
@@ -374,6 +342,7 @@ pub(in crate::sim) fn trigger_fire_context(
         fired_teleporter: None,
         fired_seam: None,
         activator,
+        seam_players: Vec::new(),
         occupancy,
         event_player: None,
     }

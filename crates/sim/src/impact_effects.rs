@@ -314,6 +314,12 @@ fn tick_deferred_effects_inner(registry: &mut EntityRegistry, tick_dt: f32) {
 
     for index in 0..active.len() {
         let target = active[index];
+        // A held entity's effects wait at the delay they have.
+        if registry.is_held(target) {
+            active[retained] = target;
+            retained += 1;
+            continue;
+        }
         let Ok(component) = registry.deferred_effect_mut(target) else {
             continue;
         };
@@ -611,6 +617,23 @@ mod tests {
             60_000.0,
         );
         assert_number_approx_eq(health(&registry, target), 100.0);
+    }
+
+    // Production change this catches: a held entity's delay that runs down, or
+    // an effect that comes due in the hold and is lost to it.
+    #[test]
+    fn a_held_entitys_deferred_effect_waits_at_the_delay_it_has() {
+        let mut registry = EntityRegistry::new();
+        let target = health_target(&mut registry, 100.0);
+        set_health(&mut registry, target, 25.0, Some(100.0));
+        registry.hold_level();
+        tick_deferred_effects(&mut registry, 0.200);
+
+        registry.release_level_hold();
+        tick_deferred_effects(&mut registry, 0.060);
+        assert_number_approx_eq(health(&registry, target), 100.0);
+        tick_deferred_effects(&mut registry, 0.060);
+        assert_number_approx_eq(health(&registry, target), 25.0);
     }
 
     #[test]

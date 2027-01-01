@@ -5,12 +5,12 @@
 use glam::Vec3;
 use postretro_entities::{EntityRegistry, Transform};
 
-use super::AimCommand;
 use crate::camera::Camera;
 use crate::life_state_eye::look_allowed;
 use crate::runtime_teleporters::{
     TeleportIdentity, apply_local_camera_turn, local_teleport_identity,
 };
+use crate::scripted_input::AimCommand;
 use crate::sim::PostMovementCommand;
 use crate::{build_post_movement_command, follow_camera_to_local_pawn, followed_player_pawn};
 

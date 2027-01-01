@@ -7,12 +7,13 @@ use postretro_level_loader::LevelWorld;
 use postretro_sim::seam_stage::SeamStage;
 
 use super::{CheckedLevelBundle, LevelCollision};
+use crate::runtime_movers::SpawnStateMovers;
 use crate::scripting::map_entity::MapEntity;
 use crate::startup::InFlightLevelLoad;
 
 /// A level's spawns, seams and baked agent, as its install will read them.
 #[derive(Debug)]
-pub(crate) struct LevelEntry {
+pub(crate) struct EntryPoints {
     /// Every `player_spawn`, in map order: the active set is chosen from it
     /// when a pose resolves, since a checkpoint may still change.
     pub(crate) spawn_points: Vec<MapEntity>,
@@ -21,14 +22,19 @@ pub(crate) struct LevelEntry {
     /// The navmesh's agent, which floors where a pawn stands; `None` without
     /// a navmesh.
     pub(crate) agent_params: Option<NavAgentParams>,
+    /// Per portal, whether a door holds it shut from the level's start: what a
+    /// player who arrives through a seam cannot see past.
+    pub(crate) blocked_at_spawn: Vec<bool>,
 }
 
-impl LevelEntry {
-    pub(crate) fn of_level(world: &LevelWorld) -> Self {
+impl EntryPoints {
+    /// `movers` are the level's own at their spawn state.
+    pub(crate) fn of_level(world: &LevelWorld, movers: &SpawnStateMovers) -> Self {
         Self {
             spawn_points: crate::startup::lifecycle::level_spawn_points(world),
             seams: SeamStage::install(&world.seams, false),
             agent_params: world.navmesh.as_ref().map(crate::nav::section_agent_params),
+            blocked_at_spawn: movers.portals_held_shut(world.portals.len()),
         }
     }
 }
@@ -38,7 +44,7 @@ impl LevelEntry {
 pub(crate) struct BundleLevel<'a> {
     pub(crate) world: &'a LevelWorld,
     pub(crate) collision: &'a LevelCollision,
-    pub(crate) entry: &'a LevelEntry,
+    pub(crate) entry: &'a EntryPoints,
     pub(crate) load: &'a InFlightLevelLoad,
 }
 

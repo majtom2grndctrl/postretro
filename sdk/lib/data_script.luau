@@ -435,14 +435,17 @@ export type TeleporterTarget = {
 }
 export type TeleportEventParams = { activators: ActivatorsTarget, teleporter: TeleporterTarget }
 export type TeleportEventDescriptor = { teleporter: EntityId, event: "teleport", fire: {string} }
---- The level seam a pawn arrived by (`on.seam`). Legal only before any `wait`.
+--- The level seam the event fired on (`on.seam`). Legal only before any `wait`.
 export type SeamTarget = {
   arm: (self: SeamTarget) -> SubjectTokenCommand,
   disarm: (self: SeamTarget) -> SubjectTokenCommand,
 }
---- Dispatch values published by a level seam's `arrive` event.
+--- Dispatch values published by a level seam's event: the seam it fired on, and
+--- the players it fired for. `arrive` carries the arriving pawn. `waiting`,
+--- `ready` and `cancelled` carry every player inside the seam, which is nobody
+--- when a wait is given up because the seam emptied.
 export type SeamEventParams = { activators: ActivatorsTarget, seam: SeamTarget }
-export type SeamEventDescriptor = { seam: EntityId, event: "arrive", fire: {string} }
+export type SeamEventDescriptor = { seam: EntityId, event: "arrive" | "waiting" | "ready" | "cancelled", fire: {string} }
 export type TriggerEventParams = {
   activators: ActivatorsTarget,
   trigger: TriggerTarget,

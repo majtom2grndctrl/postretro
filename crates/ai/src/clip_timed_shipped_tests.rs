@@ -1005,7 +1005,7 @@ fn shipped_brute_leap_capped_below_its_distance_falls_short_and_whiffs() {
         .iter_mut()
         .find(|entity| entity.canonical_name.as_deref() == Some("reference_enemy"))
         .expect("the dev mod ships the brute");
-    let behavior = brute.behavior.as_mut().expect("the brute behaves");
+    let behavior = std::sync::Arc::make_mut(brute.behavior.as_mut().expect("the brute behaves"));
     let BehaviorLayerDescriptor::Graph(offense) = behavior
         .envelope
         .activities
@@ -1675,7 +1675,7 @@ fn capped_leap_manifest(speed: f32) -> ModManifestResult {
         .iter_mut()
         .find(|entity| entity.canonical_name.as_deref() == Some("reference_enemy"))
         .expect("the dev mod ships the brute");
-    let behavior = brute.behavior.as_mut().expect("the brute behaves");
+    let behavior = std::sync::Arc::make_mut(brute.behavior.as_mut().expect("the brute behaves"));
     let BehaviorLayerDescriptor::Graph(offense) = behavior
         .envelope
         .activities

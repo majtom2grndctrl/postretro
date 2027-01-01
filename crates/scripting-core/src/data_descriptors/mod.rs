@@ -212,9 +212,9 @@ pub use postretro_entities::data_descriptors::{
     GroupTarget, InventoryDescriptor, LifeStatesDescriptor, LocomotionDescriptor, MeshDescriptor,
     NamedReaction, PlayerEventDescriptor, PlayerEventEdge, PlayerEventSource, PlayerEventTrigger,
     PrimitiveDescriptor, ProgressDescriptor, RawAnimationState, RawMeshDescriptor,
-    ReactionDescriptor, SeamEventDescriptor, SequenceStep, SequenceTarget, TeleportEventDescriptor,
-    TriggerEventDescriptor, TriggerPoolArm, TriggerPoolDescriptor, VolumeTriggerEventDescriptor,
-    build_crossing, build_predicate_crossing,
+    ReactionDescriptor, SeamEvent, SeamEventDescriptor, SequenceStep, SequenceTarget,
+    TeleportEventDescriptor, TriggerEventDescriptor, TriggerPoolArm, TriggerPoolDescriptor,
+    VolumeTriggerEventDescriptor, build_crossing, build_predicate_crossing,
 };
 pub use postretro_foundation::data_descriptors::LightDescriptor;
 pub use postretro_foundation::data_descriptors::types::{

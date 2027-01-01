@@ -31,7 +31,9 @@ fn sample(equipment: bool) -> Sample {
         if descriptor.behavior.is_none() {
             continue;
         }
-        descriptor.behavior.as_mut().unwrap().ai.always_active = true;
+        std::sync::Arc::make_mut(descriptor.behavior.as_mut().unwrap())
+            .ai
+            .always_active = true;
         descriptor.equipment = equipment.then(|| {
             let weapons = if descriptor.canonical_name.as_deref() == Some("grunt") {
                 vec!["rifle", "pistol"]

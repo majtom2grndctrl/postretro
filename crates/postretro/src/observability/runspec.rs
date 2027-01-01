@@ -2,8 +2,6 @@
 // See: context/plans/done/agentic-observability
 
 #[cfg(feature = "observability")]
-use glam::Vec2;
-#[cfg(feature = "observability")]
 use serde::Deserializer;
 // Without the feature the section is only ever refused, whatever it holds.
 #[cfg(all(feature = "observability", not(feature = "capture")))]
@@ -13,34 +11,17 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use postretro_entities::ComponentKind;
-#[cfg(feature = "observability")]
-use postretro_foundation::ActivationLane;
 
 #[cfg(all(feature = "observability", feature = "capture"))]
 use super::capture_run::{CaptureRequest, CaptureSection, VideoTickError};
 use super::{DumpError, parse_component_kind};
 #[cfg(feature = "observability")]
-use crate::camera::{LookError, validate_look};
-#[cfg(feature = "observability")]
-pub(super) use crate::json_key::named;
-#[cfg(feature = "observability")]
-use crate::movement::MovementInput;
+use crate::scripted_input::{CommandEntry, CommandError, MAX_TICKS, validate_commands};
 
 /// Default entry cap when a runspec omits `dump.cap`. Bounds the dumped entity
 /// list so a large world cannot produce an unbounded document; the driver still
 /// learns how many entries were dropped (see [`super::document::DumpSelection`]).
 const DEFAULT_DUMP_CAP: usize = 1000;
-
-/// Upper bound on `RunSpec::ticks`. 20 minutes at 60 Hz. A headless run is a
-/// concise, targeted exercise; a longer run means the runspec needs better
-/// setup. Guardrail against fat-fingering, not a hard limit — raise
-/// deliberately with a concrete use case.
-#[cfg(feature = "observability")]
-const MAX_TICKS: u32 = 72_000;
-
-/// The slots a number key names, counted from 1: the 0 key is the last.
-#[cfg(feature = "observability")]
-const SELECTABLE_SLOTS: std::ops::RangeInclusive<u32> = 1..=10;
 
 /// A complete headless run description: which map, how many fixed ticks, the
 /// scripted per-tick commands, and how to filter the resulting state dump.
@@ -80,135 +61,6 @@ pub(super) fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     T::deserialize(deserializer).map(Some)
 }
 
-#[cfg(feature = "observability")]
-fn aim<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<AimCommand>, D::Error> {
-    named("commands[].aim", deserializer)
-}
-
-#[cfg(feature = "observability")]
-fn yaw_deg<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f32, D::Error> {
-    named("yaw_deg", deserializer)
-}
-
-#[cfg(feature = "observability")]
-fn pitch_deg<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f32, D::Error> {
-    named("pitch_deg", deserializer)
-}
-
-#[cfg(feature = "observability")]
-fn select_slot<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u32>, D::Error> {
-    named("commands[].select_slot", deserializer)
-}
-
-#[cfg(feature = "observability")]
-fn quick_melee<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
-    named("commands[].quick_melee", deserializer)
-}
-
-/// One scripted command in the sparse per-tick timeline.
-///
-/// Movement fields carry the same snake_case names as the engine's
-/// `MovementInput`; the facing is intentionally absent, as it comes from `aim`
-/// and teleporters (`player_look.rs`), mirroring how the windowed engine takes
-/// it from the camera.
-#[cfg(feature = "observability")]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct CommandEntry {
-    /// Tick this command takes effect on (0-based).
-    pub tick: u32,
-    /// Movement intent. Absent → neutral (no wish direction, no buttons).
-    #[serde(default)]
-    pub movement: MovementCommand,
-    /// Where the player looks and shoots from this tick on. Set once, on the
-    /// entry's own tick. Absent → the player keeps facing as they were (aim
-    /// carries no neutral, unlike movement).
-    #[serde(default, deserialize_with = "aim")]
-    pub aim: Option<AimCommand>,
-    /// Fire button held this entry. Absent → not firing.
-    #[serde(default)]
-    pub fire: bool,
-    /// Alt-fire button held this entry, as `fire` is. Absent → not held.
-    #[serde(default)]
-    pub alt_fire: bool,
-    /// Reload requested this entry. Absent → no reload.
-    #[serde(default)]
-    pub reload: bool,
-    /// The slot to switch to, counted from 1 as the number keys are. A press:
-    /// it applies on the entry's own tick alone, however long the entry holds.
-    #[serde(default, deserialize_with = "select_slot")]
-    pub select_slot: Option<u32>,
-    /// Quick-melee trigger held this entry, as `fire` is. Absent → not held.
-    #[serde(default, deserialize_with = "quick_melee")]
-    pub quick_melee: bool,
-}
-
-#[cfg(feature = "observability")]
-impl CommandEntry {
-    /// The trigger levels this entry holds, by lane.
-    pub fn held_triggers(&self) -> [bool; ActivationLane::COUNT] {
-        ActivationLane::ALL.map(|lane| match lane {
-            ActivationLane::Primary => self.fire,
-            ActivationLane::Secondary => self.alt_fire,
-            ActivationLane::Quick => self.quick_melee,
-        })
-    }
-
-    /// Build the engine `MovementInput` for this command, supplying the
-    /// `(pitch, yaw)` the player looks along.
-    /// Centralizes the runspec-vocabulary → engine-input mapping so the driver
-    /// never hand-assembles a `MovementInput`.
-    pub(crate) fn movement_input(&self, (facing_pitch, facing_yaw): (f32, f32)) -> MovementInput {
-        let m = &self.movement;
-        MovementInput {
-            wish_dir: Vec2::new(m.wish_dir[0], m.wish_dir[1]),
-            jump_pressed: m.jump_pressed,
-            dash_pressed: m.dash_pressed,
-            running: m.running,
-            crouch_intent: m.crouch_intent,
-            // No "use" verb in the runspec yet; headless drives no trigger stage.
-            use_pressed: false,
-            drop_pressed: false,
-            facing_yaw,
-            facing_pitch,
-        }
-    }
-
-    /// The sim's index of the slot this entry switches to, counted from 0.
-    pub(crate) fn selected_slot_index(&self) -> Option<usize> {
-        self.select_slot.map(|slot| slot as usize - 1)
-    }
-}
-
-/// Movement intent, field-for-field mirroring the engine `MovementInput` (minus
-/// the driver-derived facing). Every field defaults to neutral so a
-/// partial `movement` block reads cleanly.
-#[cfg(feature = "observability")]
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub(crate) struct MovementCommand {
-    /// `[right, forward]` wish direction; each component in `[-1.0, 1.0]`
-    /// (negative is valid: left-strafe / reverse). See
-    /// [`RunSpecError::WishDirOutOfRange`].
-    pub wish_dir: [f32; 2],
-    pub jump_pressed: bool,
-    pub dash_pressed: bool,
-    pub running: bool,
-    pub crouch_intent: bool,
-}
-
-/// Where the player looks, in a capture camera's units, signs and limits. Shots
-/// leave the player's own eye along it, so it names no origin.
-#[cfg(feature = "observability")]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct AimCommand {
-    #[serde(deserialize_with = "yaw_deg")]
-    pub yaw_deg: f32,
-    #[serde(deserialize_with = "pitch_deg")]
-    pub pitch_deg: f32,
-}
-
 /// Dump filter: which component column(s), which tag, which entity ids, and the
 /// entry cap. All fields default so a runspec may omit `dump` entirely.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -243,6 +95,10 @@ pub(crate) struct DumpSpec {
     /// `not-requested` until this is set. A wall-clock device reading has no
     /// batch meaning, so a batch runspec that requests it is rejected.
     pub memory: bool,
+    /// Live-only: what crossing a seamless seam is doing now. Every live
+    /// document carries the section, `not-requested` until this is set. A batch
+    /// run crosses no seam, so a batch runspec that requests it is rejected.
+    pub transition: bool,
 }
 
 impl Default for DumpSpec {
@@ -258,6 +114,7 @@ impl Default for DumpSpec {
             strikes: true,
             cpu_timing: false,
             memory: false,
+            transition: false,
         }
     }
 }
@@ -286,47 +143,10 @@ pub(crate) enum RunSpecError {
     #[error("invalid runspec: {0}")]
     // Not a source: a report prints the chain, and this message holds it whole.
     Parse(serde_json::Error),
-    /// `active_command_at` (`commands.rs`) selects the active entry with a
-    /// reverse scan that is only correct if `commands` is sorted strictly
-    /// ascending by tick. An out-of-order or duplicate tick silently
-    /// shadows a command instead of erroring, so it is rejected here at parse
-    /// rather than sorted or de-duplicated for the caller.
-    #[error(
-        "invalid runspec: commands must be strictly ascending by tick; \
-         commands[{index}].tick = {tick} is not greater than the previous tick {previous}"
-    )]
-    UnorderedCommandTick {
-        index: usize,
-        tick: u32,
-        previous: u32,
-    },
-    /// `wish_dir` feeds `MovementInput::wish_dir` which the movement system
-    /// normalizes; a non-finite component (e.g. from an oversized authored
-    /// value overflowing to `inf`) normalizes to NaN, propagating to a NaN
-    /// pawn position that `serde_json` silently serializes as `null`. Rejected
-    /// here instead of clamped so authoring bugs surface loudly.
-    #[error("invalid runspec: commands[{index}].movement.wish_dir must be finite, got [{x}, {y}]")]
-    NonFiniteWishDir { index: usize, x: f32, y: f32 },
-    /// `wish_dir` is analog movement input consumed by `wish_dir_from_input`
-    /// (`movement/substrate.rs`), which scales the forward/right basis vectors
-    /// by each component before normalizing — component magnitudes must stay
-    /// within `[-1.0, 1.0]` (negative is valid: reverse/left-strafe). A
-    /// finite-but-huge value like `1e20` passes the finite check but overflows
-    /// to `inf` during normalization downstream, silently becoming a no-op
-    /// movement. Rejected here so the failure is loud, not a wrong-but-exit-0 run.
-    #[error(
-        "invalid runspec: commands[{index}].movement.wish_dir components must be in [-1.0, 1.0], got [{x}, {y}]"
-    )]
-    WishDirOutOfRange { index: usize, x: f32, y: f32 },
-    /// Message opens with the angle's own key.
-    #[error("invalid runspec: commands[{index}].aim.{refusal}")]
-    Aim { index: usize, refusal: LookError },
-    #[error(
-        "invalid runspec: commands[{index}].select_slot must be between {} and {}, got {slot}",
-        SELECTABLE_SLOTS.start(),
-        SELECTABLE_SLOTS.end()
-    )]
-    SlotOutOfRange { index: usize, slot: u32 },
+    #[error("invalid runspec: {0}")]
+    Commands(#[from] CommandError),
+    #[error("invalid runspec: commands[{index}].use does nothing headless, where no trigger runs")]
+    UseWithoutTriggers { index: usize },
     /// A headless run is a concise, targeted exercise; an unbounded `ticks`
     /// buffers unbounded per-tick state and can spin for a very long time.
     /// Rejected at parse rather than allowed to run so a fat-fingered value
@@ -334,8 +154,8 @@ pub(crate) enum RunSpecError {
     #[error("invalid runspec: ticks {ticks} exceeds the cap of {cap}")]
     TicksExceedCap { ticks: u32, cap: u32 },
     /// A live-only dump section has no batch meaning (wall-clock CPU timing
-    /// over rendered frames, the device's memory ledger), and batch output
-    /// must stay byte-identical.
+    /// over rendered frames, the device's memory ledger, a crossing between
+    /// levels), and batch output must stay byte-identical.
     #[error(
         "invalid runspec: {field} is a live-only dump section (observe-live); batch runs cannot request it"
     )]
@@ -383,6 +203,11 @@ pub(crate) fn parse_runspec(json: &str) -> Result<RunSpec, RunSpecError> {
             field: "dump.memory",
         });
     }
+    if spec.dump.transition {
+        return Err(RunSpecError::LiveOnlySection {
+            field: "dump.transition",
+        });
+    }
     if spec.ticks > MAX_TICKS {
         return Err(RunSpecError::TicksExceedCap {
             ticks: spec.ticks,
@@ -390,6 +215,9 @@ pub(crate) fn parse_runspec(json: &str) -> Result<RunSpec, RunSpecError> {
         });
     }
     validate_commands(&spec.commands)?;
+    if let Some(index) = spec.commands.iter().position(|entry| entry.use_press) {
+        return Err(RunSpecError::UseWithoutTriggers { index });
+    }
     #[cfg(feature = "capture")]
     if let Some(capture) = &spec.capture {
         validate_capture_ticks(capture, spec.ticks)?;
@@ -410,51 +238,6 @@ fn validate_capture_ticks(capture: &CaptureSection, ticks: u32) -> Result<(), Ru
                 tick: frame.tick,
                 ticks,
             });
-        }
-    }
-    Ok(())
-}
-
-/// Validate the sparse command timeline: ticks must be strictly ascending (no
-/// out-of-order or duplicate entries), every `wish_dir` component must be
-/// finite and within `[-1.0, 1.0]`, every `aim` must be one a camera can take,
-/// and every `select_slot` one a number key names. See
-/// [`RunSpecError::UnorderedCommandTick`], [`RunSpecError::NonFiniteWishDir`]
-/// and [`RunSpecError::WishDirOutOfRange`] for why these are parse-time
-/// rejections rather than silent sort/clamp.
-#[cfg(feature = "observability")]
-fn validate_commands(commands: &[CommandEntry]) -> Result<(), RunSpecError> {
-    let mut previous_tick: Option<u32> = None;
-    for (index, entry) in commands.iter().enumerate() {
-        if let Some(previous) = previous_tick
-            && entry.tick <= previous
-        {
-            return Err(RunSpecError::UnorderedCommandTick {
-                index,
-                tick: entry.tick,
-                previous,
-            });
-        }
-        previous_tick = Some(entry.tick);
-
-        let [x, y] = entry.movement.wish_dir;
-        if !x.is_finite() || !y.is_finite() {
-            return Err(RunSpecError::NonFiniteWishDir { index, x, y });
-        }
-        // NaN.abs() > 1.0 is false, so the is_finite check above still catches
-        // NaN; this range check alone would let it through.
-        if x.abs() > 1.0 || y.abs() > 1.0 {
-            return Err(RunSpecError::WishDirOutOfRange { index, x, y });
-        }
-
-        if let Some(aim) = &entry.aim {
-            validate_look(aim.yaw_deg, aim.pitch_deg)
-                .map_err(|refusal| RunSpecError::Aim { index, refusal })?;
-        }
-        if let Some(slot) = entry.select_slot
-            && !SELECTABLE_SLOTS.contains(&slot)
-        {
-            return Err(RunSpecError::SlotOutOfRange { index, slot });
         }
     }
     Ok(())

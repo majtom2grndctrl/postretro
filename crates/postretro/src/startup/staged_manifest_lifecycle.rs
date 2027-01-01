@@ -225,6 +225,12 @@ impl App {
     }
 
     pub(crate) fn poll_staged_manifest_results(&mut self) {
+        // A reload rebuilds every binding of the installed level, and would arm
+        // one whose `levelLoad` has not fired over half its placements. It
+        // commits once the level is whole.
+        if self.swap_under_way().is_some() {
+            return;
+        }
         let staged = match self.session.as_mut() {
             Some(session) => session
                 .scripting

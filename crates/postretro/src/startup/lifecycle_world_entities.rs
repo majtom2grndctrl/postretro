@@ -3,24 +3,31 @@
 //! map entities.
 //! See: context/lib/boot_sequence.md §3
 
+use super::lifecycle_commit_units::StageProgress;
 use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
 use crate::scripting::builtins::player_spawn::{active_spawn_set, warn_spawn_set_fallback};
-use crate::scripting::builtins::{PLAYER_START_CLASSNAME, apply_classname_dispatch};
+use crate::scripting::builtins::{
+    PLAYER_START_CLASSNAME, suppressed_client_host_replicated_mesh_models,
+};
 use crate::scripting::map_entity::MapEntity;
+use crate::startup::commit_edge::LevelEntry;
 use postretro_level_format::assemblies::AssemblyTable;
 use postretro_level_loader::LevelWorld;
 
-pub(super) fn reset_presentation_context(handles: &WorldInstallHandles<'_>) {
+pub(super) fn reset_presentation_context(handles: &WorldInstallHandles<'_>, entry: LevelEntry) {
     let script_ctx = handles.script_ctx;
     // Before anything is placed: the map's enemies are checked against these.
     handles
         .spawn_context
         .set_npc_volumes(handles.npc_volumes.clone());
     // Install has not reset App's old clock yet. No previous-level baseline
-    // or timing may reach levelLoad or already-met progress reactions.
+    // may reach levelLoad or already-met progress reactions, nor its timing
+    // where the clock starts over.
     script_ctx.presentation_overrides.borrow_mut().clear();
-    script_ctx.presentation_script_time.set(0.0);
+    if entry.restarts_clocks() {
+        script_ctx.presentation_script_time.set(0.0);
+    }
     script_ctx
         .presentation_networked_predicate
         .set(Some(crate::netcode::is_host_replicated_descriptor_entity));
@@ -126,7 +133,8 @@ pub(super) fn spawn_movers(handles: &mut WorldInstallHandles<'_>, state: &mut Wo
 }
 
 /// Partition player-start placements out, retained for the caller, and choose
-/// the active spawn set among them.
+/// the active spawn set among them. Every other placement gets its slot here,
+/// before the first of them spawns.
 pub(super) fn partition_placements(
     handles: &WorldInstallHandles<'_>,
     state: &mut WorldInstallState,
@@ -142,9 +150,30 @@ pub(super) fn partition_placements(
     );
     state.spawn_points = active_spawn_set(&level_spawn_points, checkpoint);
     state.level_spawn_points = level_spawn_points;
-    state.map_entities = placements(handles.world, |classname| {
+    let entities = placements(handles.world, |classname| {
         classname != PLAYER_START_CLASSNAME && !is_region_companion(classname)
     });
+    let script_ctx = handles.script_ctx;
+    crate::scripting::builtins::warn_unknown_effects(
+        &entities,
+        &script_ctx.data_registry.borrow().particles,
+    );
+    state.descriptors = script_ctx.data_registry.borrow().entities.clone();
+    if handles.suppress_host_replicated {
+        state.suppressed_host_replicated_models =
+            suppressed_client_host_replicated_mesh_models(&entities, &state.descriptors);
+    }
+    let mut registry = script_ctx.registry.borrow_mut();
+    if let Some(view) = &mut state.script_view {
+        view.admit_sections(&registry);
+    }
+    state.placements.lay_out(
+        entities,
+        handles.classname_dispatch,
+        &state.descriptors,
+        handles.suppress_host_replicated,
+        &mut registry,
+    );
 }
 
 /// Every `player_spawn` of `world`, in map order: what a pose resolves over
@@ -173,31 +202,17 @@ fn placements(world: &LevelWorld, keeps: impl Fn(&str) -> bool) -> Vec<MapEntity
         .collect()
 }
 
-/// Dispatch the remaining placements through built-in handlers. The handled set
-/// feeds the data-archetype sweep.
+/// Dispatch the next placement a built-in handler claims.
 pub(super) fn dispatch_classnames(
     handles: &WorldInstallHandles<'_>,
     state: &mut WorldInstallState,
-) {
-    let script_ctx = handles.script_ctx;
-    let map_entities = &state.map_entities;
-    state.builtin_handled = {
-        let mut registry = script_ctx.registry.borrow_mut();
-        let handled =
-            apply_classname_dispatch(map_entities, handles.classname_dispatch, &mut registry);
-        if !map_entities.is_empty() {
-            log::info!(
-                "[Loader] dispatched {total} map entities; {built_in} classname(s) handled by built-in handlers",
-                built_in = handled.len(),
-                total = map_entities.len(),
-            );
-        }
-        handled
-    };
-    crate::scripting::builtins::warn_unknown_effects(
-        map_entities,
-        &script_ctx.data_registry.borrow().particles,
-    );
+) -> StageProgress {
+    state.placements.dispatch_next(
+        handles.classname_dispatch,
+        state.share,
+        state.script_view.as_mut(),
+        &mut handles.script_ctx.registry.borrow_mut(),
+    )
 }
 
 /// Hand the registry the level's map groups. Every member a script can ask for
@@ -215,6 +230,10 @@ pub(super) fn install_groups(handles: &WorldInstallHandles<'_>, state: &WorldIns
             AssemblyTable::EmissiveVolumes => handles
                 .emissive_volume_bridge
                 .entity_for_map_index(position),
+        },
+        |entity| {
+            let view = state.script_view.as_ref();
+            view.is_none_or(|view| view.holds(entity))
         },
     );
 }

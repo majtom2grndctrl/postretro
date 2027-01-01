@@ -399,3 +399,31 @@ fn a_cue_that_names_no_weapon_heats_none() {
     near(stage.mount(pawn, 0), 0.0);
     assert_eq!(stage.glow.heats.len(), 0);
 }
+
+// Past a seam another pawn holds another rifle: warm as the first was, cooling on
+// from there. Another weapon glowing in the level left behind goes.
+#[test]
+fn a_warm_rifle_cools_on_through_a_swap() {
+    let mut stages = [(); 2].map(|()| {
+        let mut stage = Stage::unlimited(vec![warming("rifle", RIFLE)]);
+        let pawn = armed_pawn(&mut stage, "rifle");
+        let other = armed_pawn(&mut stage, "rifle");
+        fire(&mut stage, pawn, "rifle", 6);
+        fire(&mut stage, other, "rifle", 3);
+        stage.frames(20);
+        (stage, pawn, other)
+    });
+    let (crossed, pawn, other) = &mut stages[1];
+    let heirs = crate::seam_carry::tests::cross(&mut crossed.registry, *pawn);
+    crossed.registry.despawn(*other).unwrap();
+    crossed.glow.pass_to(&heirs);
+    assert_ne!(heirs.of(*pawn), None);
+    for frame in 0..60 {
+        let [stayed, crossed] = stages.each_mut().map(|(stage, ..)| {
+            stage.frame();
+            first_person(stage)
+        });
+        assert!(stayed > 0.0);
+        assert_eq!(stayed, crossed, "frame {frame}");
+    }
+}

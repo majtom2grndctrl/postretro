@@ -22,6 +22,7 @@ fn facts(waiting: &[WaitingChange<u32>]) -> FitFacts<'_, u32> {
         in_flight: false,
         leaving: false,
         swap_queued: false,
+        beside_empty: false,
         waiting,
     }
 }
@@ -154,6 +155,32 @@ fn a_queued_swap_refuses_the_release_and_only_that() {
 }
 
 #[test]
+fn a_need_that_does_not_fit_starts_beside_a_level_that_holds_nothing() {
+    let decided = |changes: &[WaitingChange<u32>]| {
+        decide(&FitFacts {
+            beside_empty: true,
+            ..facts(changes)
+        })
+    };
+    let needed = [
+        waiting(1, ChangeCause::RunningNeed, 41),
+        waiting(2, ChangeCause::FirstAllocation, 1),
+    ];
+    let projected_bytes = 101;
+    let grant = FitDecision::Grant {
+        key: 1,
+        projected_bytes,
+    };
+    assert_eq!(decided(&needed), grant);
+    for cause in ChangeCause::ALL {
+        if cause != ChangeCause::RunningNeed {
+            let past = decided(&[waiting(1, cause, 41)]);
+            assert_eq!(past, FitDecision::Wait(FitWait::NoRoom), "{cause:?}");
+        }
+    }
+}
+
+#[test]
 fn a_change_that_did_not_start_lets_the_others_go_first() {
     let mut changes = [
         waiting(1, ChangeCause::Shrink, 10),
@@ -265,6 +292,7 @@ proptest! {
                 in_flight: running.is_some(),
                 leaving: retiring.is_some(),
                 swap_queued: false,
+                beside_empty: false,
                 waiting: &changes,
             });
             match decision {

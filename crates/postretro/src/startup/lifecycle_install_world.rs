@@ -2,6 +2,7 @@
 //! bind and keep what the world stages built.
 //! See: context/lib/boot_sequence.md §3
 
+use super::lifecycle_commit_units::{EntityPass, StageProgress};
 use super::lifecycle_model_sweep::{LevelModels, WindowedModelSweep};
 use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
@@ -118,6 +119,7 @@ pub(super) struct WorldInstallRole {
 
 impl App {
     pub(super) fn world_stage_host(&mut self, role: WorldInstallRole) -> WorldStageHost<'_> {
+        let agent_params = self.level_agent_params();
         let session = self
             .session
             .as_mut()
@@ -136,7 +138,7 @@ impl App {
                 spawn_context: scripting.spawn_context.clone(),
                 content_root: &self.content_root,
                 active_level_tags: &self.active_level_tags,
-                nav_graph: self.nav_graph.as_ref(),
+                agent_params,
                 light_bridge: &self.presentation.light_bridge,
                 fog_volume_bridge: &mut self.presentation.fog_volume_bridge,
                 emissive_volume_bridge: &mut self.presentation.emissive_volume_bridge,
@@ -217,14 +219,16 @@ impl App {
         );
     }
 
+    /// On a swap the tick loop has the mover table by now.
     pub(super) fn install_level_mover_navigation(&mut self, state: &mut WorldInstallState) {
         let script_ctx = self.level_script_ctx();
+        let movers = if state.movers_kept {
+            &mut self.kinematic_mover_tick_states
+        } else {
+            &mut state.mover_tick_states
+        };
         if let Some(graph) = self.nav_graph.as_mut() {
-            postretro_sim::nav::install_mover_records(
-                graph,
-                &script_ctx.registry.borrow(),
-                &mut state.mover_tick_states,
-            );
+            postretro_sim::nav::install_mover_records(graph, &script_ctx.registry.borrow(), movers);
         }
     }
 
@@ -253,17 +257,23 @@ impl App {
         );
     }
 
-    /// What the tick loop keeps of the world stages' results. The spawn points
+    /// What the first tick reads of the world stages' results. The spawn points
     /// serve the host's runtime seat-accept path: each accepted client's
     /// descriptor pawn materializes from them later.
     pub(super) fn keep_level_install_state(&mut self, state: &mut WorldInstallState) {
         self.kinematic_mover_tick_states = std::mem::take(&mut state.mover_tick_states);
+        state.movers_kept = true;
+        self.host_spawn_points = std::mem::take(&mut state.spawn_points);
+        self.level_spawn_points = std::mem::take(&mut state.level_spawn_points);
+    }
+
+    /// The tables the level's own triggers, teleporters and seams dispatch
+    /// through: until the tick loop has them, none of its reactions fires.
+    pub(super) fn keep_level_bindings(&mut self, state: &mut WorldInstallState) {
         self.trigger_bindings = std::mem::take(&mut state.trigger_bindings);
         self.teleporter_bindings = std::mem::take(&mut state.teleporter_bindings);
         self.seam_bindings = std::mem::take(&mut state.seam_bindings);
         self.trigger_pool_report = std::mem::take(&mut state.trigger_pool_report);
-        self.host_spawn_points = std::mem::take(&mut state.spawn_points);
-        self.level_spawn_points = std::mem::take(&mut state.level_spawn_points);
     }
 
     /// The boot pawn exists before the regular host snapshot cadence (and in
@@ -296,12 +306,69 @@ impl App {
         self.host_register_loaded_movers_after_install();
     }
 
-    /// Enroll descriptor lights and start install-time animations at clock zero.
-    /// The commit frame draws them at that origin.
+    /// [`Self::host_register_level`] a unit at a time: the next descriptor
+    /// entity, the movers and links with the last. `registered` counts them for
+    /// the pass's log line.
+    pub(super) fn host_register_level_unit(
+        &mut self,
+        pass: &mut EntityPass,
+        registered: &mut usize,
+    ) -> StageProgress {
+        use crate::netcode;
+
+        let script_ctx = self.level_script_ctx();
+        let Some(netcode::NetEndpoint::Host {
+            allocator,
+            replicable,
+            descriptor_entities,
+            ..
+        }) = self.level_session_mut().net_endpoint.as_mut()
+        else {
+            // No longer a host part-way: nothing is left to register.
+            *pass = EntityPass::default();
+            return StageProgress::Done;
+        };
+        let registry = script_ctx.registry.borrow();
+        let (entity, progress) = pass.next(|| {
+            netcode::host_forget_stale_descriptor_entities(
+                &registry,
+                allocator,
+                replicable,
+                descriptor_entities,
+            );
+            registry
+                .iter_with_kind(postretro_entities::ComponentKind::DescriptorProvenance)
+                .map(|(id, _)| id)
+                .collect()
+        });
+        if let Some(entity) = entity
+            && netcode::host_register_descriptor_entity(
+                &registry,
+                allocator,
+                replicable,
+                descriptor_entities,
+                &mut script_ctx.presentation_overrides.borrow_mut(),
+                entity,
+            )
+        {
+            *registered += 1;
+        }
+        if progress == StageProgress::Done {
+            netcode::log_registered_descriptor_entities(std::mem::take(registered));
+            drop(registry);
+            self.host_register_loaded_movers_after_install();
+        }
+        progress
+    }
+
+    /// Enroll descriptor lights and start install-time animations at the script
+    /// clock of this frame, which draws them at their beginning: zero behind a
+    /// loading screen, the running clock on a swap.
     pub(super) fn start_level_animations(&mut self) {
         let script_ctx = self.level_script_ctx();
         start_installed_presentation_animations(
             &script_ctx.registry.borrow(),
+            script_ctx.presentation_script_time.get(),
             &mut self.presentation.light_bridge,
             &mut self.presentation.fog_volume_bridge,
             &mut self.presentation.emissive_volume_bridge,

@@ -108,6 +108,7 @@ import {
   ammoReadout,
   beingRevivedMeterTree,
   bleedOutMeterTree,
+  dockLampReadout,
   hud,
   hudTheme,
   openSeatsReadout,
@@ -155,6 +156,7 @@ import {
 import { runCounter } from "./scripts/run-counter";
 import { hordeEnemyEntity, waves } from "./scripts/e10-enemy-death-wave-state";
 import { closetStore } from "./scripts/closet-store";
+import { dockStore } from "./scripts/dock-store";
 import { leveling } from "./scripts/leveling";
 import { a11yStrobeStore } from "./scripts/a11y-strobe-store";
 import {
@@ -228,6 +230,7 @@ export default defineMod({
     xpReadout,
     ammoReadout,
     openSeatsReadout,
+    dockLampReadout,
     playerListReadout,
     spreadReticle,
     statusReadout,
@@ -307,7 +310,7 @@ export default defineMod({
     poise,
   ],
   triggerEvents: [...factionSentimentTriggerEvents, boosterPads, burnTraps],
-  stores: [runCounter, progression, closetStore, leveling, a11yStrobeStore, swimStats, kingHill, waves],
+  stores: [runCounter, progression, closetStore, dockStore, leveling, a11yStrobeStore, swimStats, kingHill, waves],
   resources: devResources,
   // Registration lists each handle, as `stores` does; the default is one of
   // them, dealt by anything that names no type.

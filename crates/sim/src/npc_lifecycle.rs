@@ -16,6 +16,10 @@ pub(crate) fn sweep(
     progress: &mut ProgressTracker,
     mut schedule: Option<ScheduleInput<'_>>,
 ) -> Vec<String> {
+    // Every NPC is the level's, and none dies while it is held.
+    if registry.is_level_held() {
+        return Vec::new();
+    }
     let current = registry.take_npc_death_order();
     let mut corpses = registry.take_counted_corpses();
     corpses.retain(|&id| takes_slot(registry, id));
@@ -79,7 +83,10 @@ pub fn warn_unknown_event_states(ctx: &postretro_entities::ScriptCtx) {
     for event in data.npc_events.iter().chain(&data.level_npc_events) {
         let postretro_entities::NpcEventSource::EntersLifeState { state } = &event.source;
         if data.life_state_names.binary_search(state).is_err() {
-            log::warn!("[LifeState] npcEvents entersLifeState names unknown state `{state}`");
+            data.report_fault(
+                log::Level::Warn,
+                format_args!("[LifeState] npcEvents entersLifeState names unknown state `{state}`"),
+            );
         }
     }
 }

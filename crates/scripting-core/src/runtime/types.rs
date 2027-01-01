@@ -750,6 +750,8 @@ pub struct ScriptRuntimeConfig {
 pub struct ScriptRuntime {
     pub(super) quickjs: QuickJsSubsystem,
     pub(super) luau: LuauSubsystem,
+    /// Units of level VMs built, by [`Self::build_level_vm_unit`].
+    pub(super) level_vm_units: std::cell::Cell<u64>,
     /// Validated mod manifest value, populated by `run_mod_init`.
     /// `None` until `run_mod_init` succeeds; in debug builds may also remain
     /// `None` if no `start-script.{js,luau}` was found at the mod root.

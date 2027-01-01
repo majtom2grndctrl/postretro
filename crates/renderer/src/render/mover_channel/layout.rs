@@ -15,7 +15,7 @@ pub(in crate::render) use super::direct_checks::check_direct_cell;
 use super::knots::MoverKnots;
 #[cfg(test)]
 pub(in crate::render) use super::rows::NO_MOVER_ROWS;
-pub(in crate::render) use super::rows::{MoverChannelRows, MoverRows};
+pub(in crate::render) use super::rows::{GatedLightRows, MoverChannelRows, MoverRows};
 use super::state::{T_SLOT_WORDS, write_no_state};
 pub(in crate::render) use super::terms::{TermFamily, TermRow, WholeTermRows};
 use postretro_level_format::mover_probe_channel::{
@@ -162,6 +162,7 @@ pub(in crate::render) struct MoverChannelLayout {
     pub(super) cells: Vec<CellPlan>,
     pub(super) records: Vec<RecordPlan>,
     rows: MoverChannelRows,
+    gated_light_rows: GatedLightRows,
     /// Records the table leaves ungated: their delta family is absent or
     /// disabled at load (id 41 is disabled by a cleared id-40 selection,
     /// whether or not its metadata is listed). An animated-baked record is
@@ -343,7 +344,7 @@ impl MoverChannelLayout {
         let mut whole_bases = (!pooled).then(|| Vec::with_capacity(cells.len()));
         let mut static_rows = vec![Vec::new(); mover_ids.len()];
         let mut animated_rows = vec![Vec::new(); mover_ids.len()];
-        let mut promotable = Vec::new();
+        let mut gated_light_rows = GatedLightRows::default();
         let mut animated_cells = Vec::new();
         let mut entry = 0usize;
         let mut next_base = payload_word;
@@ -390,19 +391,25 @@ impl MoverChannelLayout {
                     }
                 }
                 tile_at += probes * TILE_HALVES;
-                if at < static_ends[index] && keys[at] != NO_LIGHT {
-                    promotable.push(cell.cell);
-                }
                 if at >= static_ends[index] {
                     animated_cells.push(cell.cell);
+                    gated_light_rows.animated_direct.push((keys[at], cell.cell));
+                } else if keys[at] != NO_LIGHT {
+                    gated_light_rows.static_direct.push((keys[at], cell.cell));
                 }
             }
         }
         words[cell_records_word + 2 * cells.len()] = records.len() as u32;
         words[descriptors_word..knots_word].copy_from_slice(inputs.animation_descriptor_indices);
         write_no_state(&mut words[t_word..payload_word]);
-        promotable.dedup();
         animated_cells.dedup();
+        for pairs in [
+            &mut gated_light_rows.static_direct,
+            &mut gated_light_rows.animated_direct,
+        ] {
+            pairs.sort_unstable();
+            pairs.dedup();
+        }
         Ok(Self {
             initial_words: words,
             mover_ids,
@@ -417,9 +424,9 @@ impl MoverChannelLayout {
                 static_by_mover: MoverRows::from_sets(static_rows),
                 animated_by_mover: MoverRows::from_sets(animated_rows),
                 bounce_by_mover: MoverRows::default(),
-                promotable,
                 animated: animated_cells,
             },
+            gated_light_rows,
             ungated_records,
         })
     }
@@ -450,6 +457,7 @@ impl MoverChannelLayout {
             cells: Vec::new(),
             records: Vec::new(),
             rows: MoverChannelRows::default(),
+            gated_light_rows: GatedLightRows::default(),
             ungated_records: 0,
         }
     }
@@ -478,6 +486,10 @@ impl MoverChannelLayout {
 
     pub(in crate::render) fn rows(&self) -> &MoverChannelRows {
         &self.rows
+    }
+
+    pub(in crate::render) fn gated_light_rows(&self) -> &GatedLightRows {
+        &self.gated_light_rows
     }
 
     pub(in crate::render) fn record_count(&self) -> usize {

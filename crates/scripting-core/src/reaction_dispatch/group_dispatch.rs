@@ -2,6 +2,8 @@
 // resolution, and handoff to the entity-targeted primitive handler.
 // See: context/lib/scripting.md §12 (Entity addressing)
 
+use postretro_entities::CommandTarget;
+
 use crate::ctx::ScriptCtx;
 use crate::data_descriptors::GroupTarget;
 use crate::group_resolution::{group_commands_apply_here, resolve_group};
@@ -15,7 +17,33 @@ use super::primitive_dispatch::dispatch_add_owner_slot;
 /// reactions, so a group command reaching a connected client is normal content:
 /// it applies nothing and logs at debug, the same silence a client `addSlot`
 /// keeps. Member and raw tag steps beside it are unaffected.
+///
+/// True when the command waits for a held level: none of it ran.
 pub(super) fn dispatch_group(
+    primitive: &str,
+    target: &GroupTarget,
+    args: &serde_json::Value,
+    reaction_registry: &ReactionPrimitiveRegistry,
+    script_ctx: &ScriptCtx,
+) -> bool {
+    let kind = target.kind.as_wire();
+    if !group_commands_apply_here(script_ctx) {
+        log::debug!(
+            "[Scripting] group command '{primitive}' on kind '{kind}' is host-only; skipped on this client"
+        );
+        return false;
+    }
+
+    let whom = || CommandTarget::Group(target.clone());
+    if super::held::keeps(primitive, whom, args, None, script_ctx) {
+        return true;
+    }
+    run_on_group(primitive, target, args, reaction_registry, script_ctx);
+    false
+}
+
+/// Run `primitive` over the members `target` has now.
+fn run_on_group(
     primitive: &str,
     target: &GroupTarget,
     args: &serde_json::Value,
@@ -23,13 +51,6 @@ pub(super) fn dispatch_group(
     script_ctx: &ScriptCtx,
 ) {
     let kind = target.kind.as_wire();
-    if !group_commands_apply_here(script_ctx) {
-        log::debug!(
-            "[Scripting] group command '{primitive}' on kind '{kind}' is host-only; skipped on this client"
-        );
-        return;
-    }
-
     let targets = resolve_group(&script_ctx.registry.borrow(), target);
 
     if primitive == "addSlot" {

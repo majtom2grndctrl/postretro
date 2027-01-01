@@ -191,10 +191,9 @@ impl CaptureRun {
             time_seconds: presentation.script_time as f32,
             ..CaptureFrameInputs::default()
         };
-        // A withdrawn cluster streams in again, whether or not its frame failed.
-        let (rgba, withdrawn) = if drawn.read_back {
+        let rgba = if drawn.read_back {
             let rendered = read_back_frame(&mut self.renderer, view, inputs, drawn.first_person);
-            (rendered.frame.map(Some), rendered.sh_withdrawn)
+            rendered.frame.map(Some)
         } else {
             // The GPU timing it answers is a measurement's.
             let rendered = submit_frame(
@@ -203,10 +202,8 @@ impl CaptureRun {
                 inputs,
                 FrameScene::World(view.fades),
             );
-            (rendered.frame.map(|_| None), rendered.sh_withdrawn)
-        };
-        let withdrawn = self.residency.withdraw(&withdrawn);
-        let rgba = rgba.and_then(|rgba| withdrawn.map(|()| rgba))?;
+            rendered.frame.map(|_| None)
+        }?;
         if let VisibleCells::Culled(cells) = visible.visible_cells {
             presentation.portal_walk_scratch.recycle_cells(cells);
         }

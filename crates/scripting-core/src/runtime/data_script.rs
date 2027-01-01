@@ -12,11 +12,11 @@ use rquickjs::{
 
 use crate::data_descriptors::LevelManifest;
 use crate::error::ScriptError;
-use crate::primitives_registry::ScriptPrimitive;
-use crate::quickjs::{QuickJsSubsystem, run_script};
+use crate::quickjs::run_script;
 #[cfg(debug_assertions)]
 use crate::refresh_plan::{DescriptorRefreshAction, DescriptorRefreshPlan};
 
+use super::level_vm::{BuiltVm, LevelScriptVm};
 use super::types::ScriptRuntime;
 
 impl ScriptRuntime {
@@ -35,30 +35,24 @@ impl ScriptRuntime {
     /// The context is created and dropped within this call.
     /// See: context/lib/scripting.md §2 (Data context lifecycle)
     pub fn run_data_script(&self, section: &DataScriptSection, mod_root: &Path) -> LevelManifest {
+        self.run_data_script_in(None, section, mod_root)
+    }
+
+    /// As [`Self::run_data_script`], in the VM built ahead for this level, after
+    /// whatever its build still lacks. The VM drops with this call. One built for
+    /// another language or mod root goes unused.
+    pub fn run_data_script_in(
+        &self,
+        vm: Option<LevelScriptVm>,
+        section: &DataScriptSection,
+        mod_root: &Path,
+    ) -> LevelManifest {
         // Map-member queries (`getMapEntities`) succeed only while this marker
         // is held; anywhere else they raise naming the call.
         let _level_data_context = crate::level_data_context::LevelDataContext::enter();
-        // Anything that isn't `.luau` runs through QuickJS, mirroring
-        // `run_script_file`'s policy: prl-build emits `.js` from `.ts`, so the
-        // on-disk extension is the only signal available at runtime.
-        let is_luau = Path::new(&section.source_path)
-            .extension()
-            .and_then(|s| s.to_str())
-            .map(|e| e.eq_ignore_ascii_case("luau"))
-            .unwrap_or(false);
-
-        let result = if is_luau {
-            run_data_script_luau(
-                self.luau.primitives(),
-                &section.compiled_bytes,
-                &section.source_path,
-                mod_root,
-            )
-        } else {
-            run_data_script_quickjs(&self.quickjs, &section.compiled_bytes, &section.source_path)
-        };
-
-        match result {
+        let vm = vm.filter(|vm| vm.serves(section, mod_root));
+        let vm = vm.unwrap_or_else(|| LevelScriptVm::for_script(section, mod_root));
+        match self.run_level_script(vm, section) {
             Ok(manifest) => manifest,
             Err(err) => {
                 log::warn!(
@@ -67,6 +61,26 @@ impl ScriptRuntime {
                 );
                 LevelManifest::default()
             }
+        }
+    }
+
+    pub(super) fn run_level_script(
+        &self,
+        mut vm: LevelScriptVm,
+        section: &DataScriptSection,
+    ) -> Result<LevelManifest, ScriptError> {
+        let source_path = section.source_path.as_str();
+        let source = std::str::from_utf8(&section.compiled_bytes).map_err(|e| {
+            ScriptError::InvalidArgument {
+                reason: format!("data script `{source_path}` is not valid UTF-8: {e}"),
+            }
+        })?;
+        while !vm.is_built() {
+            self.build_level_vm_unit(&mut vm);
+        }
+        match vm.into_built()? {
+            BuiltVm::QuickJs(ctx) => run_in_quickjs(&ctx, source, source_path),
+            BuiltVm::Luau(lua) => run_in_luau(&lua, source, source_path),
         }
     }
 }
@@ -142,46 +156,16 @@ pub(super) fn follow_pawn_health_range_after_refresh(
     }
 }
 
-// A short-lived data context is built fresh for each level. It uses the same
-// primitive scope as the definition context.
-
-fn run_data_script_quickjs(
-    subsys: &QuickJsSubsystem,
-    compiled_bytes: &[u8],
+fn run_in_quickjs(
+    ctx: &JsContext,
+    source: &str,
     source_path: &str,
 ) -> Result<LevelManifest, ScriptError> {
-    let source = std::str::from_utf8(compiled_bytes).map_err(|e| ScriptError::InvalidArgument {
-        reason: format!("data script `{source_path}` is not valid UTF-8: {e}"),
-    })?;
-
-    // Fresh context against the existing runtime — shares the GC heap and
-    // memory limit with the long-lived contexts. Dropped at the end of this
-    // function via RAII when `ctx` goes out of scope.
-    let ctx = JsContext::full(subsys.runtime()).map_err(|e| ScriptError::InvalidArgument {
-        reason: format!("failed to create data context: {e}"),
-    })?;
-
-    let primitives = subsys.primitives();
-
     let mut manifest_out: Result<LevelManifest, ScriptError> = Err(ScriptError::InvalidArgument {
         reason: "data script did not produce a manifest".to_string(),
     });
 
     ctx.with(|ctx| {
-        for p in primitives {
-            if let Err(e) = (p.quickjs_installer)(&ctx) {
-                manifest_out = Err(ScriptError::InvalidArgument {
-                    reason: format!("failed to install primitive `{}`: {e}", p.name),
-                });
-                return;
-            }
-        }
-
-        if let Err(e) = crate::quickjs::evaluate_prelude(&ctx) {
-            manifest_out = Err(e);
-            return;
-        }
-
         if let Err(e) = run_script::<()>(&ctx, source, source_path) {
             manifest_out = Err(e);
             return;
@@ -240,23 +224,11 @@ fn run_data_script_quickjs(
     manifest_out
 }
 
-fn run_data_script_luau(
-    primitives: &[ScriptPrimitive],
-    compiled_bytes: &[u8],
+fn run_in_luau(
+    lua: &mlua::Lua,
+    source: &str,
     source_path: &str,
-    mod_root: &Path,
 ) -> Result<LevelManifest, ScriptError> {
-    let source = std::str::from_utf8(compiled_bytes).map_err(|e| ScriptError::InvalidArgument {
-        reason: format!("data script `{source_path}` is not valid UTF-8: {e}"),
-    })?;
-
-    // Fresh `mlua::Lua`, dropped on return. Routed through `build_lua_state`
-    // so the deny-list, print redirect, SDK prelude, primitives, and
-    // mod-rooted `require` resolver match the mod-init VM. The archetype
-    // sink is intentionally not installed here — data scripts don't drive
-    // it. See: context/lib/scripting.md §2 (Luau `require` resolver)
-    let lua = crate::luau::build_lua_state(primitives, None, Some(mod_root))?;
-
     // Mirror `LuauSubsystem::run_source`'s compile+load shape so traceback
     // formatting stays consistent.
     let bytecode =
@@ -302,7 +274,7 @@ fn run_data_script_luau(
 mod tests {
     use super::*;
     use crate::primitives_registry::PrimitiveRegistry;
-    use crate::quickjs::QuickJsConfig;
+    use crate::runtime::ScriptRuntimeConfig;
 
     /// Load a level script on the stack the engine leaves it on Windows: 1 MiB,
     /// less up to half for the engine's own frames.
@@ -310,10 +282,18 @@ mod tests {
         std::thread::Builder::new()
             .stack_size(512 * 1024)
             .spawn(move || {
-                let subsystem =
-                    QuickJsSubsystem::new(&PrimitiveRegistry::new(), &QuickJsConfig::default())
-                        .expect("QuickJS subsystem initializes");
-                run_data_script_quickjs(&subsystem, source.as_bytes(), "scripts/recursive.js")
+                let runtime = ScriptRuntime::new(
+                    &PrimitiveRegistry::new(),
+                    &ScriptRuntimeConfig::default(),
+                    &crate::ctx::ScriptCtx::new(),
+                )
+                .expect("the script runtime initializes");
+                let section = DataScriptSection {
+                    compiled_bytes: source.as_bytes().to_vec(),
+                    source_path: "scripts/recursive.js".to_string(),
+                };
+                let vm = LevelScriptVm::for_script(&section, Path::new(""));
+                runtime.run_level_script(vm, &section)
             })
             .expect("start level loader test thread")
             .join()

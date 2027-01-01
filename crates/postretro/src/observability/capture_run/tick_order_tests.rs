@@ -32,13 +32,13 @@ use serde_json::json;
 use super::advance::TICK_END;
 use crate::App;
 use crate::ghost_links::app_test_fixtures::{LinkedApp, box_link};
-use crate::observability::CommandEntry;
 use crate::observability::npc_fixture::spawn_npc;
 use crate::observability::player_test_fixtures::{
     commands, player_facing, run_presented_ticks, script_ctx,
 };
 use crate::observability::tick_loop::{TICK_DT, TickInputs};
 use crate::scene_presentation::PresentationState;
+use crate::scripted_input::CommandEntry;
 
 /// Runs `ticks` ticks of `app` as a capture run does, and hands `drawn` what a
 /// capture at each tick after 0 draws from.

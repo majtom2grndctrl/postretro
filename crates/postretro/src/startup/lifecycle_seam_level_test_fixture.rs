@@ -294,6 +294,11 @@ fn cell_edges() -> Vec<u32> {
     edges
 }
 
+/// How far along the row the middle of `cell` is.
+pub(super) fn middle_of(cell: u32) -> f32 {
+    (edge(cell) + edge(cell + 1)) / 2.0
+}
+
 fn edge(cell: u32) -> f32 {
     cell_edges()[cell as usize] as f32 * BRICK_METRES
 }
@@ -434,7 +439,7 @@ fn seam(source_entity: u32, name: &str, cell: u32) -> SeamRecord {
         }],
         landmark_origin: [middle, 1.0, 0.5],
         landmark_yaw: 0.0,
-        on_arrive: String::new(),
+        reactions: Default::default(),
     }
 }
 

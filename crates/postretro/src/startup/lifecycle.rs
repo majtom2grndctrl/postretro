@@ -17,6 +17,9 @@ mod bundle_reservation_tests;
 #[cfg(test)]
 #[path = "character_loadout_wire_tests.rs"]
 mod character_loadout_wire_tests;
+#[cfg(test)]
+#[path = "held_script_vm_tests.rs"]
+mod held_script_vm_tests;
 #[path = "host_named_level.rs"]
 mod host_named_level;
 #[cfg(test)]
@@ -37,6 +40,9 @@ mod lifecycle_client_assist_tests;
 #[path = "lifecycle_commit.rs"]
 mod lifecycle_commit;
 #[cfg(test)]
+#[path = "lifecycle_commit_crowd_fixtures.rs"]
+mod lifecycle_commit_crowd_fixtures;
+#[cfg(test)]
 #[path = "lifecycle_commit_registration_tests.rs"]
 mod lifecycle_commit_registration_tests;
 #[path = "lifecycle_commit_run.rs"]
@@ -53,13 +59,36 @@ mod lifecycle_commit_stage_tests;
 #[path = "lifecycle_commit_stages.rs"]
 mod lifecycle_commit_stages;
 #[cfg(test)]
+#[path = "lifecycle_commit_swap_gpu_tests.rs"]
+mod lifecycle_commit_swap_gpu_tests;
+#[cfg(test)]
+#[path = "lifecycle_commit_swap_tests.rs"]
+mod lifecycle_commit_swap_tests;
+#[cfg(test)]
 #[path = "lifecycle_commit_tests.rs"]
 mod lifecycle_commit_tests;
+#[cfg(test)]
+#[path = "lifecycle_commit_unit_tests.rs"]
+mod lifecycle_commit_unit_tests;
+#[path = "lifecycle_commit_units.rs"]
+mod lifecycle_commit_units;
+#[path = "lifecycle_commit_watch.rs"]
+mod lifecycle_commit_watch;
+#[path = "lifecycle_convert.rs"]
+mod lifecycle_convert;
 #[cfg(test)]
 #[path = "lifecycle_environment_install_tests.rs"]
 pub(crate) mod lifecycle_environment_install_tests;
 #[path = "lifecycle_finish.rs"]
 mod lifecycle_finish;
+#[path = "lifecycle_held_script_vm.rs"]
+mod lifecycle_held_script_vm;
+#[cfg(test)]
+#[path = "lifecycle_hold_test_fixtures.rs"]
+mod lifecycle_hold_test_fixtures;
+#[cfg(test)]
+#[path = "lifecycle_hold_tests.rs"]
+mod lifecycle_hold_tests;
 #[path = "lifecycle_install.rs"]
 mod lifecycle_install;
 #[path = "lifecycle_install_presentation.rs"]
@@ -102,6 +131,8 @@ mod lifecycle_relevel_tests;
 #[cfg(test)]
 #[path = "lifecycle_request_tests.rs"]
 mod lifecycle_request_tests;
+#[path = "lifecycle_script_view.rs"]
+mod lifecycle_script_view;
 #[path = "lifecycle_spawn_residency.rs"]
 mod lifecycle_spawn_residency;
 #[path = "lifecycle_spawners.rs"]
@@ -117,6 +148,43 @@ mod lifecycle_strike_timing_tests;
 #[cfg(test)]
 #[path = "lifecycle_surface_report_tests.rs"]
 mod lifecycle_surface_report_tests;
+#[path = "lifecycle_swap.rs"]
+mod lifecycle_swap;
+#[cfg(test)]
+#[path = "lifecycle_swap_crossing_tests.rs"]
+mod lifecycle_swap_crossing_tests;
+#[path = "lifecycle_swap_doors.rs"]
+mod lifecycle_swap_doors;
+#[cfg(test)]
+#[path = "lifecycle_swap_edge_tests.rs"]
+mod lifecycle_swap_edge_tests;
+#[cfg(test)]
+#[path = "lifecycle_swap_ends_tests.rs"]
+mod lifecycle_swap_ends_tests;
+#[cfg(test)]
+#[path = "lifecycle_swap_keep_fixtures.rs"]
+mod lifecycle_swap_keep_fixtures;
+#[cfg(test)]
+#[path = "lifecycle_swap_keep_tests.rs"]
+mod lifecycle_swap_keep_tests;
+#[cfg(test)]
+#[path = "lifecycle_swap_numbers_tests.rs"]
+mod lifecycle_swap_numbers_tests;
+#[cfg(test)]
+#[path = "lifecycle_swap_record_tests.rs"]
+#[cfg(feature = "dev-tools")]
+mod lifecycle_swap_record_tests;
+#[path = "lifecycle_swap_report.rs"]
+mod lifecycle_swap_report;
+#[cfg(test)]
+#[path = "lifecycle_swap_restart_tests.rs"]
+mod lifecycle_swap_restart_tests;
+#[cfg(test)]
+#[path = "lifecycle_swap_test_fixtures.rs"]
+mod lifecycle_swap_test_fixtures;
+#[cfg(test)]
+#[path = "lifecycle_swap_tests.rs"]
+mod lifecycle_swap_tests;
 #[cfg(test)]
 #[path = "lifecycle_test_fixtures.rs"]
 pub(in crate::startup) mod lifecycle_test_fixtures;
@@ -137,6 +205,8 @@ mod lifecycle_world_handles;
 mod lifecycle_world_level_load;
 #[path = "lifecycle_world_models.rs"]
 mod lifecycle_world_models;
+#[path = "lifecycle_world_placements.rs"]
+mod lifecycle_world_placements;
 #[cfg(test)]
 #[path = "save_verbs_tests.rs"]
 mod save_verbs_tests;
@@ -144,14 +214,65 @@ mod save_verbs_tests;
 #[path = "seam_checkpoint_tests.rs"]
 mod seam_checkpoint_tests;
 #[cfg(test)]
+#[path = "seam_coop_swap_tests.rs"]
+mod seam_coop_swap_tests;
+#[cfg(test)]
 #[path = "seam_coop_tests.rs"]
 mod seam_coop_tests;
+#[cfg(test)]
+#[path = "seam_coop_walk_tests.rs"]
+mod seam_coop_walk_tests;
+#[cfg(test)]
+#[path = "seam_crossing_record_tests.rs"]
+mod seam_crossing_record_tests;
+#[cfg(test)]
+#[path = "seam_doorway_test_fixtures.rs"]
+mod seam_doorway_test_fixtures;
+#[cfg(test)]
+#[path = "seam_event_tests.rs"]
+mod seam_event_tests;
+#[cfg(test)]
+#[path = "seam_fallback_tests.rs"]
+mod seam_fallback_tests;
+#[cfg(test)]
+#[path = "seam_hallway_tests.rs"]
+mod seam_hallway_tests;
+#[cfg(test)]
+#[path = "seam_hold_tests.rs"]
+mod seam_hold_tests;
 #[cfg(test)]
 #[path = "seam_install_tests.rs"]
 mod seam_install_tests;
 #[cfg(test)]
 #[path = "seam_level_change_tests.rs"]
 mod seam_level_change_tests;
+#[cfg(all(test, feature = "observe-live"))]
+#[path = "seam_observe_tests.rs"]
+mod seam_observe_tests;
+#[cfg(test)]
+#[path = "seam_pair_party_tests.rs"]
+mod seam_pair_party_tests;
+#[cfg(test)]
+#[path = "seam_party_test_fixtures.rs"]
+mod seam_party_test_fixtures;
+#[cfg(test)]
+#[path = "seam_prefetch_test_fixtures.rs"]
+mod seam_prefetch_test_fixtures;
+#[cfg(test)]
+#[path = "seam_prefetch_tests.rs"]
+mod seam_prefetch_tests;
+#[cfg(test)]
+#[path = "seam_settle_tests.rs"]
+mod seam_settle_tests;
+#[cfg(test)]
+#[path = "seam_sight_tests.rs"]
+mod seam_sight_tests;
+#[cfg(test)]
+#[path = "seam_store_tests.rs"]
+mod seam_store_tests;
+#[cfg(test)]
+#[path = "seam_swap_tests.rs"]
+mod seam_swap_tests;
 #[cfg(test)]
 #[path = "seam_test_fixtures.rs"]
 mod seam_test_fixtures;
@@ -188,7 +309,12 @@ mod spawn_pose_stand_in_fixtures;
 #[cfg(test)]
 #[path = "spawn_pose_stand_in_tests.rs"]
 mod spawn_pose_stand_in_tests;
+#[cfg(test)]
+#[path = "swap_save_tests.rs"]
+mod swap_save_tests;
 
+#[cfg(test)]
+pub(crate) use lifecycle_commit_watch::StageClock;
 #[cfg(all(feature = "capture", feature = "observability"))]
 pub(crate) use lifecycle_install::install_level_into_renderer;
 #[cfg(feature = "observability")]
@@ -208,19 +334,24 @@ pub(crate) use lifecycle_model_sweep::{ModelClipEntry, model_clip_entry};
 #[cfg(all(feature = "capture", feature = "observability"))]
 pub(crate) use lifecycle_model_sweep::{ParsedSweepModel, upload_parsed_models};
 use lifecycle_reaction_rebuild::{
-    SubscriberRebuild, build_trigger_bindings, capture_progress_membership,
-    rebuild_reaction_subscribers,
+    SubscriberRebuild, build_trigger_bindings, rebuild_reaction_subscribers,
 };
-pub(crate) use lifecycle_spawners::{resolve_spawners_for_level, resolved_spawner_mesh_models};
+#[cfg(test)]
+pub(crate) use lifecycle_spawners::resolve_spawners_for_level;
+pub(crate) use lifecycle_spawners::resolved_spawner_mesh_models;
+pub(crate) use lifecycle_sprite_collections::{SpriteSources, level_sprite_requests};
+pub(crate) use lifecycle_swap::LevelSwap;
+#[cfg(test)]
+pub(crate) use lifecycle_swap_report::SwapReport;
 #[cfg(any(test, feature = "observability"))]
 pub(crate) use lifecycle_world_cpu::install_world_cpu;
 pub(crate) use lifecycle_world_cpu::{
     is_region_companion, start_installed_presentation_animations,
 };
 pub(crate) use lifecycle_world_entities::level_spawn_points;
-pub(crate) use lifecycle_world_handles::{
-    WorldInstallHandles, bind_installed_first_player, install_world_gravity_and_nav,
-};
+#[cfg(any(test, feature = "observability"))]
+pub(crate) use lifecycle_world_handles::install_world_gravity_and_nav;
+pub(crate) use lifecycle_world_handles::{WorldInstallHandles, bind_installed_first_player};
 
 use std::path::{Component, Path, PathBuf};
 
@@ -254,6 +385,16 @@ pub(crate) fn level_source_for_load_entry(entry: &LevelLoadEntry) -> LevelSource
         LevelSource::Catalog(id.clone())
     } else {
         LevelSource::Path(PathBuf::from(&entry.path))
+    }
+}
+
+impl InFlightLevelLoad {
+    /// The name a peer knows its level by.
+    pub(crate) fn identity(&self) -> String {
+        level_identity(
+            &level_source_for_load_entry(&self.entry),
+            &self.content_root,
+        )
     }
 }
 
@@ -301,7 +442,7 @@ impl App {
         self.level_is_installed_state() && self.level.is_some()
     }
 
-    pub(super) fn resolve_level_source(&self, source: LevelSource) -> Option<InFlightLevelLoad> {
+    pub(crate) fn resolve_level_source(&self, source: LevelSource) -> Option<InFlightLevelLoad> {
         match source {
             LevelSource::Catalog(id) => {
                 let entry = {

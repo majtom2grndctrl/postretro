@@ -10,7 +10,8 @@ use std::time::Instant;
 use super::commands::{Command, CommandSender, Leftovers, RunAhead, ThreadGone};
 use super::pending::{LaneRank, PendingCommands, RaisedBelow};
 use super::{BuildClock, BuiltBatch, StreamJob};
-use crate::render::uploads::{SliceBound, StagingCounts, StagingPool};
+use crate::render::copy_encoders::CopyEncoders;
+use crate::render::uploads::{LentStaging, SliceBound, StagingCounts, StagingPool};
 use crate::render::{GpuBuffer, GpuDevice};
 
 #[cfg(test)]
@@ -29,9 +30,10 @@ pub(crate) struct BuiltSlice {
     pub(crate) index: u32,
     /// The batch's last slice: once it is submitted, the batch has landed.
     pub(crate) last: bool,
-    /// `None` only for an empty batch's one marker slice.
-    pub(crate) commands: Option<wgpu::CommandBuffer>,
-    pub(crate) staging: Option<GpuBuffer>,
+    /// In order, for one submit. Empty only for an empty batch's one marker
+    /// slice.
+    pub(crate) commands: Vec<wgpu::CommandBuffer>,
+    pub(crate) staging: Option<LentStaging>,
     pub(crate) bytes: u64,
     pub(crate) copies: u32,
     /// On the last slice: the whole batch's build time on the stream thread.
@@ -303,10 +305,19 @@ struct LaneState {
     label: &'static str,
     out: mpsc::Sender<LaneMessage>,
     cancel: Arc<AtomicU64>,
+    rank: LaneRank,
     scratch: Vec<u8>,
     /// The kept scratch's capacity, on the lane owner's host row.
     scratch_row: postretro_memory::HostRow,
     clock: BuildClock,
+}
+
+impl LaneState {
+    /// Whether nothing waits for `ticket`'s slices any more: a reset or close
+    /// came after it was sent, or its level was left.
+    fn is_cancelled(&self, ticket: u64) -> bool {
+        ticket < self.cancel.load(Ordering::Acquire) || self.rank.is_left()
+    }
 }
 
 fn run(
@@ -316,7 +327,8 @@ fn run(
     #[cfg(test)] parks: &AtomicU64,
 ) {
     // Dropped last, so it frees what the lanes' pools give up at the end.
-    let surplus = device.surplus_staging().server();
+    let calls = device.calls();
+    let surplus = device.surplus_staging().server(calls);
     let mut lanes: HashMap<u64, LaneState> = HashMap::new();
     let mut queued = PendingCommands::default();
     loop {
@@ -337,7 +349,7 @@ fn run(
                     raised,
                 }) => {
                     scratch_row.set_reserved(0);
-                    queued.open(lane, rank, raised);
+                    queued.open(lane, rank.clone(), raised);
                     lanes.insert(
                         lane,
                         LaneState {
@@ -346,6 +358,7 @@ fn run(
                             label,
                             out,
                             cancel,
+                            rank,
                             scratch: Vec::new(),
                             scratch_row,
                             clock,
@@ -383,20 +396,20 @@ fn run(
         match command {
             Command::Open { .. } => unreachable!("a lane opens as it is taken in"),
             Command::Job { lane, ticket, job } => match lanes.get_mut(&lane) {
-                Some(state) if ticket >= state.cancel.load(Ordering::Acquire) => {
+                Some(state) if !state.is_cancelled(ticket) => {
                     build(&device, state, ticket, job);
                 }
                 _ => drop(job),
             },
             Command::Recycle { lane, staging } => match lanes.get(&lane) {
-                Some(state) => state.pool.recycle(staging),
-                None => drop(staging),
+                Some(state) => calls.time("map_async", || state.pool.recycle(staging)),
+                None => calls.time("free", || drop(staging)),
             },
-            Command::Discard { leftovers, .. } => drop(leftovers),
+            Command::Discard { leftovers, .. } => calls.time("free", || drop(leftovers)),
             Command::Close { lane, leftovers } => {
-                drop(leftovers);
+                calls.time("free", || drop(leftovers));
                 queued.close(lane);
-                drop(lanes.remove(&lane));
+                calls.time("free", || drop(lanes.remove(&lane)));
             }
             Command::Run { lane, work } => run_handed_off(&lanes, lane, work),
             #[cfg(test)]
@@ -490,8 +503,8 @@ fn build(device: &GpuDevice, state: &mut LaneState, ticket: u64, job: Box<dyn St
     if let Some(last) = slices.last_mut() {
         last.build_nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
     }
-    // A reset or close that came while it built: drop it here.
-    if ticket < state.cancel.load(Ordering::Acquire) {
+    // Cancelled while it built: drop it here.
+    if state.is_cancelled(ticket) {
         return;
     }
     for slice in slices {
@@ -522,19 +535,18 @@ fn build_slices(
     let count = plans.len();
     let mut slices = Vec::with_capacity(count.max(1));
     for (index, plan) in plans.iter().enumerate() {
-        let mut encoder =
-            device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) });
-        let staging = uploads.record_slice(plan, pool, device, &mut encoder);
-        let commands = encoder.finish();
+        let mut encoders = CopyEncoders::new(label);
+        let staging = uploads.record_slice(plan, pool, device, &mut encoders);
+        let commands = encoders.finish(device);
         #[cfg(test)]
-        crate::render::uploads::work_counters::finished();
+        crate::render::uploads::work_counters::built();
         let (bytes, copies) = uploads.slice_size(plan);
         slices.push(BuiltSlice {
             ticket,
             index: index as u32,
             last: index + 1 == count,
-            commands: Some(commands),
-            staging,
+            commands,
+            staging: staging.map(|staging| pool.lend(staging)),
             bytes,
             copies,
             build_nanos: 0,
@@ -549,7 +561,7 @@ fn build_slices(
             ticket,
             index: 0,
             last: true,
-            commands: None,
+            commands: Vec::new(),
             staging: None,
             bytes: 0,
             copies: 0,

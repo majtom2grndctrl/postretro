@@ -9,7 +9,7 @@ use glam::Vec3;
 use super::MapEntity;
 use postretro_entities::components::item_spawn::ItemSpawnComponent;
 use postretro_entities::provenance::parse_bool;
-use postretro_entities::registry::{EntityId, EntityRegistry, Transform};
+use postretro_entities::registry::{EntityId, EntityRegistry, ReservedSlot, Transform};
 
 /// FGD `classname` this handler binds to.
 pub const CLASSNAME: &str = "item_spawn";
@@ -68,19 +68,13 @@ fn start_empty_from_entity(entity: &MapEntity) -> bool {
 /// Spawn an unresolved `item_spawn` point configuration. Level install resolves
 /// `item_name` against the active descriptor table and materializes the initial
 /// item when `!start_empty`.
-pub fn handle(entity: &MapEntity, registry: &mut EntityRegistry) -> Option<EntityId> {
+pub fn handle(entity: &MapEntity, registry: &mut EntityRegistry, slot: ReservedSlot) -> EntityId {
     let transform = Transform {
         position: entity.origin,
         rotation: entity.model_rotation_quat(),
         scale: Vec3::ONE,
     };
-    let id = registry.try_spawn(transform, &entity.tags).or_else(|| {
-        log::warn!(
-            "[Loader] {}: entity registry exhausted; dropping item_spawn",
-            entity.diagnostic_origin()
-        );
-        None
-    })?;
+    let id = registry.spawn_reserved(slot, transform, &entity.tags);
     let _ = registry.set_component(
         id,
         ItemSpawnComponent {
@@ -90,7 +84,7 @@ pub fn handle(entity: &MapEntity, registry: &mut EntityRegistry) -> Option<Entit
             resolved: false,
         },
     );
-    Some(id)
+    id
 }
 
 #[cfg(test)]
@@ -98,6 +92,10 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
+
+    fn handle(entity: &MapEntity, registry: &mut EntityRegistry) -> Option<EntityId> {
+        super::super::handle_in_next_slot(super::handle, entity, registry)
+    }
 
     fn entity_with_kvps(pairs: &[(&str, &str)]) -> MapEntity {
         let key_values = pairs

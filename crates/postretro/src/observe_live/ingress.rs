@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use super::ServiceRequest;
 use super::live_reads::LiveReads;
 use crate::observability::{
-    DumpSpec, LiveMemorySection, OutOfFrame, OutputDocument, build_output_document,
-    build_player_summary, to_deterministic_json,
+    DumpSpec, LiveMemorySection, LiveTransitionSection, OutOfFrame, OutputDocument,
+    build_output_document, build_player_summary, to_deterministic_json,
 };
 
 /// A live dump can walk and serialize the registry, so each frame spends at
@@ -162,8 +162,10 @@ fn build_live_document(
     let memory = LiveMemorySection::read(spec.memory, world_document.is_some(), || {
         context.reads.memory.snapshot()
     });
+    // Also at a menu, where all of it is none: a reply never leaves the key out.
+    let transition = LiveTransitionSection::read(spec.transition, context.reads.transition);
     let Some((registry, world)) = world_document else {
-        return Ok(no_world_document(memory));
+        return Ok(no_world_document(memory, transition));
     };
 
     let mut output = build_output_document(
@@ -183,10 +185,14 @@ fn build_live_document(
         ));
     }
     output.memory = Some(memory);
+    output.transition = Some(transition);
     Ok(output)
 }
 
-fn no_world_document(memory: LiveMemorySection) -> OutputDocument {
+fn no_world_document(
+    memory: LiveMemorySection,
+    transition: LiveTransitionSection,
+) -> OutputDocument {
     OutputDocument {
         map: String::new(),
         ticks_run: 0,
@@ -200,6 +206,7 @@ fn no_world_document(memory: LiveMemorySection) -> OutputDocument {
         slots: None,
         cpu_timing: None,
         memory: Some(memory),
+        transition: Some(transition),
         out_of_frame: OutOfFrame::live(),
     }
 }
@@ -331,8 +338,9 @@ mod tests {
         )
         .expect("fixture dump builds");
         expected.out_of_frame = OutOfFrame::live();
-        // Live-only: every live document carries the memory section.
+        // Live-only: every live document carries these sections.
         expected.memory = Some(LiveMemorySection::NOT_REQUESTED);
+        expected.transition = Some(LiveTransitionSection::NOT_REQUESTED);
         assert_eq!(*dump, expected);
     }
 
@@ -437,7 +445,11 @@ mod tests {
         let ObserveResponse::Ok { dump } = decode_response(&response) else {
             panic!("valid dump request must return an OK response");
         };
-        assert_eq!(*dump, no_world_document(LiveMemorySection::NOT_REQUESTED));
+        let expected = no_world_document(
+            LiveMemorySection::NOT_REQUESTED,
+            LiveTransitionSection::NOT_REQUESTED,
+        );
+        assert_eq!(*dump, expected);
     }
 
     // Regression: an unknown component filter bypassed validation while no world existed.

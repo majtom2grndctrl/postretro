@@ -142,18 +142,17 @@ pub(super) fn render_and_present(
         },
         render::FrameScene::World(&app.presentation.fade_poses),
     );
+    #[cfg(feature = "dev-tools")]
+    app.play_input.note_surface_wait(rendered.acquire);
     // The surface request is where a vsync block lands: wait, not render.
-    if let Some(acquire) = rendered.acquire_nanos {
+    if let Some(acquire) = rendered.acquire {
         app.cpu_timer.add_wait_within(
             cpu_timing::FrameStage::Render,
             cpu_timing::WaitSource::Acquire,
-            acquire,
+            acquire.nanos,
         );
     }
-    let withdrawn = session
-        .streaming
-        .withdraw_sampled_sh(&rendered.sh_withdrawn);
-    let present_handle = rendered.frame.and_then(|frame| withdrawn.map(|()| frame))?;
+    let present_handle = rendered.frame?;
     let presented = present_handle.is_some();
     #[cfg(feature = "dev-tools")]
     app.playback.note_presented(presented);
@@ -184,9 +183,12 @@ pub(super) fn render_and_present(
                 )?;
             }
         }
-        let present_start = app.cpu_timer.gate().is_enabled().then(Instant::now);
+        let timed = cfg!(feature = "dev-tools") || app.cpu_timer.gate().is_enabled();
+        let present_start = timed.then(Instant::now);
         renderer.present(present_handle);
         if let Some(start) = present_start {
+            #[cfg(feature = "dev-tools")]
+            app.play_input.note_present(start);
             let nanos = u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX);
             app.cpu_timer.add_wait_within(
                 cpu_timing::FrameStage::Render,

@@ -174,7 +174,7 @@ impl App {
             &slot_table,
             &mut session.gameplay_input_latch.activation,
         );
-        self.client_weapon.predict_with_liveness_and_slots(
+        self.client_weapon.predict_with_liveness(
             &mut registry,
             command,
             PredictedStep {

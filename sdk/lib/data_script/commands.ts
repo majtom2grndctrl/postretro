@@ -187,7 +187,7 @@ export interface TeleporterTarget {
   disarm(): SubjectTokenCommand;
 }
 
-/** The level seam a pawn arrived by (`on.seam`). Legal only before any `wait`. */
+/** The level seam the event fired on (`on.seam`). Legal only before any `wait`. */
 export interface SeamTarget {
   readonly [seamTargetBrand]: true;
   /** Arm the seam. Applies on the host at the start of its next tick; latched pawns stay latched. */

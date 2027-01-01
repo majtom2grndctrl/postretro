@@ -67,16 +67,19 @@ pub fn filter_out_client_host_replicated_placements(
 ) -> Vec<MapEntity> {
     entities
         .iter()
-        .filter(
-            |entity| match find_descriptor(descriptors, &entity.classname) {
-                Some(descriptor) => !descriptor_is_host_replicated(descriptor),
-                // No descriptor match: retain for the normal unknown-classname
-                // diagnostics in dispatch.
-                None => true,
-            },
-        )
+        .filter(|entity| !client_suppresses_placement(entity, descriptors))
         .cloned()
         .collect()
+}
+
+/// Whether a connected client leaves `entity` to the host's snapshots. One that
+/// matches no descriptor stays, for the normal unknown-classname diagnostics in
+/// dispatch.
+pub fn client_suppresses_placement(
+    entity: &MapEntity,
+    descriptors: &[EntityTypeDescriptor],
+) -> bool {
+    find_descriptor(descriptors, &entity.classname).is_some_and(descriptor_is_host_replicated)
 }
 
 /// Collect the distinct, non-empty mesh model handles referenced by the

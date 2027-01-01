@@ -133,6 +133,7 @@ impl PartialEq for DiagnosticLatch {
 
 impl Eq for DiagnosticLatch {}
 
+mod carry;
 mod quick_melee;
 pub use quick_melee::{HandQuickMelee, QuickStartSlots, START_SLOT_CAPACITY};
 

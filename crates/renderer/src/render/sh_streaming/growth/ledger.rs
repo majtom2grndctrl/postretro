@@ -21,7 +21,7 @@ pub(in crate::render::sh_streaming) enum GenerationEvent {
     Arrived {
         id: u64,
     },
-    /// A cancelled creation dropped what it built.
+    /// A cancelled or failed creation dropped what it built.
     Dropped {
         id: u64,
         on_upload_thread: bool,

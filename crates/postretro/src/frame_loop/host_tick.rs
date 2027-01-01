@@ -37,6 +37,8 @@ pub(super) fn run(
         mut trigger_use_edges,
         mut touch_drop_edges,
     } = tick;
+    // In a held level only the players act, so what this tick spawns is theirs.
+    script_ctx.registry.borrow_mut().set_players_spawn(true);
     // Script impacts that landed before this tick (UI presses,
     // `levelLoad`, the previous tick's player events) evaluate first,
     // in landing order, before anything this tick reads health.
@@ -377,4 +379,5 @@ pub(super) fn run(
         times,
         outcome,
     );
+    script_ctx.registry.borrow_mut().set_players_spawn(false);
 }

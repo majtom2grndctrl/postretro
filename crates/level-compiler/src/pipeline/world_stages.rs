@@ -40,6 +40,7 @@ pub(super) struct VisibilityInputs<'a> {
     pub(super) tier: OccluderTier,
     pub(super) full_exterior_leaves: &'a HashSet<usize>,
     pub(super) doors: &'a [runtime_cells::collapse::DoorPlanes],
+    pub(super) seams: &'a [crate::partition::SeamBrush],
     pub(super) split_hints: &'a [MapStreamingHintRegion],
     pub(super) pitch_m: f64,
     pub(super) full_tree_portal_count: usize,
@@ -57,6 +58,7 @@ pub(super) fn run_visibility(
         tier,
         full_exterior_leaves,
         doors,
+        seams,
         split_hints,
         pitch_m,
         full_tree_portal_count,
@@ -74,6 +76,7 @@ pub(super) fn run_visibility(
         tier,
         full_exterior_leaves,
         doors,
+        seams,
         split_hints,
         pitch_m,
     );

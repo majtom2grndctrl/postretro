@@ -3,7 +3,7 @@ use crate::trigger_commands::{BoundStoreValue, BoundTarget};
 use postretro_entities::components::ammo_reserve::AmmoReserve;
 use postretro_entities::components::brain::{BrainComponent, attach_brain_graph};
 use postretro_entities::components::health::HealthComponent;
-use postretro_entities::{MoverCommand, TriggerCommand, TriggerVolumeComponent};
+use postretro_entities::{CommandTarget, MoverCommand, TriggerCommand, TriggerVolumeComponent};
 use postretro_entities::{
     NumericRange, ReplicationScope, SlotOwnership, SlotRecord, SlotSchema, SlotType, SlotValue,
     Transform, TriggerActivation, TriggerFireMode,
@@ -92,7 +92,7 @@ fn spawn_brain(registry: &mut EntityRegistry, tag: &str) -> EntityId {
         engagement_radius: None,
         move_speed: 3.5,
     };
-    attach_brain_graph(registry, entity, &graph).unwrap();
+    attach_brain_graph(registry, entity, std::sync::Arc::new(graph)).unwrap();
     entity
 }
 
@@ -667,6 +667,7 @@ fn presentation_sequence_step_with_sentinel_target_rejects_without_residual() {
             occupancy: 1,
             fired_teleporter: None,
             fired_seam: None,
+            seam_players: Vec::new(),
             event_player: None,
         },
     );
@@ -921,6 +922,7 @@ fn activator_target_damages_each_edge_presser_once_and_leaves_bystander_untouche
                 occupancy: 2,
                 fired_teleporter: None,
                 fired_seam: None,
+                seam_players: Vec::new(),
                 event_player: None,
             },
         );
@@ -1609,7 +1611,8 @@ fn bind_defers_consequential_on_complete_as_later_residual_hop() {
         .unwrap();
     assert!(matches!(
         residual.steps(),
-        [PrepartitionedReactionStep::DeferredEvent(event_name)] if event_name == "after_open"
+        [PrepartitionedReactionStep::OnComplete { event, target: CommandTarget::Tag(tag) }]
+            if event == "after_open" && tag == "door"
     ));
 }
 

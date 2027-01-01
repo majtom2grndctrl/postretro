@@ -20,11 +20,11 @@ use postretro_level_format::{SectionBlob, SectionId};
 use postretro_level_loader::LevelWorld;
 use postretro_render_cpu::fit_guard::ChangeCause;
 
+use super::super::super::lifecycle_swap_test_fixtures::pace;
 use super::*;
 use crate::level_load::PrepKind;
 use crate::lightmap_streaming::controller::BlockPhase;
 use crate::lightmap_streaming::prl_test_fixture::{FIXTURE_CELLS, StreamedLightmapPrl};
-use crate::seam_pools::Crossing;
 
 #[path = "lifecycle_seam_both_families_tests.rs"]
 mod both_families;
@@ -126,7 +126,7 @@ fn add_named_seam(world: &mut LevelWorld, name: &str) {
         brushes: Vec::new(),
         landmark_origin: [0.0; 3],
         landmark_yaw: 0.0,
-        on_arrive: String::new(),
+        reactions: Default::default(),
     });
 }
 
@@ -209,10 +209,9 @@ impl Pair {
 }
 
 /// Room to shrink the running level's pool, and then for the pools of the one
-/// beside; not for those beside it whole, nor to regrow it beside them. The
-/// staging they share takes up to a layer of it.
+/// beside; not for those beside it whole, nor to regrow it beside them.
 fn tight(pair: &Pair) -> u64 {
-    pair.held_bytes() + 4 * LAYER_BYTES + LAYER_BYTES / 2
+    pair.target_with_room_for(4 * LAYER_BYTES + LAYER_BYTES / 2)
 }
 
 #[test]
@@ -249,7 +248,8 @@ fn a_pair_that_only_fits_at_window_size_loads_swaps_and_regrows_without_a_warnin
     pair.frames(4);
 
     // Swapped, the level entered stays at its window's size in its region.
-    commit_held(&mut pair.app);
+    pace(&mut pair.app, |_| Duration::ZERO);
+    assert!(pair.app.swap_through_seam(SEAM));
     assert_eq!(pair.running(), beside);
     pair.sizes.clear();
     pair.until("the level left is gone", |pair| {
@@ -261,6 +261,7 @@ fn a_pair_that_only_fits_at_window_size_loads_swaps_and_regrows_without_a_warnin
     pair.until("its whole map's size", |pair| pair.layers() == WHOLE);
     pair.frames(4);
     assert!(!pair.app.seam_pools.at_window_size());
+    assert!(pair.app.swap_under_way().is_none());
     assert_eq!(pair.need_growths(), 0);
     assert_eq!(warnings(&capture), [""; 0]);
 }
@@ -470,7 +471,7 @@ fn a_load_through_a_seam_uploads_no_texture_or_model_before_its_price_is_known()
     };
     // Its one model stays unread, so nothing prices the load.
     let hold = Hold::default();
-    let parked = hold.clone();
+    let parked = hold.point();
     assert!(pair.begin_edited(SEAM, &entered, move |inputs| {
         let parked = parked.clone();
         inputs.hooks.before_model_parse = Some(Arc::new(move |_| parked.park()));

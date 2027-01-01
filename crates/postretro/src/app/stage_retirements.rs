@@ -1,10 +1,12 @@
-// The one list of stages still winding down: cancelled or ended level loads, and the upload threads of renderers torn down at suspend. Polled every redraw, in every boot state; nothing here waits.
-// See: context/lib/boot_sequence.md §4, §5 · context/plans/done/level-load-pipeline/index.md (Cancellation)
+// The one list of stages still winding down: cancelled or ended level loads, the upload threads of renderers torn down at suspend, and the levels swaps left behind. Polled every redraw, in every boot state; nothing here waits.
+// See: context/lib/boot_sequence.md §3, §4, §5 · context/plans/done/level-load-pipeline/index.md (Cancellation)
 
 use postretro_renderer::UploadRetirement;
 
+use super::level_retirement::{LevelRetirement, RetiredLevel};
 use crate::App;
 use crate::level_load::LoadRetirement;
+use crate::load_pool::EngineLoadPool;
 
 /// Every retiring stage the App owns. A load beside a running level retires
 /// here too, so one poll covers Loading, Running and Frontend
@@ -13,6 +15,8 @@ use crate::level_load::LoadRetirement;
 #[derive(Debug, Default)]
 pub(crate) struct StageRetirements {
     entries: Vec<Retiring>,
+    /// Memory alone: a new load may start beside it.
+    levels: Vec<LevelRetirement>,
 }
 
 #[derive(Debug)]
@@ -50,9 +54,29 @@ impl StageRetirements {
         });
     }
 
+    /// A level the players just left, which nothing reads any more.
+    pub(crate) fn push_level(&mut self, level: RetiredLevel) {
+        self.levels.push(LevelRetirement::new(level));
+    }
+
+    /// Have `pool` free each level the GPU is done with; every one, once the
+    /// device that drew them is going.
+    fn free_levels(&mut self, pool: &mut EngineLoadPool, device_gone: bool) {
+        for level in &mut self.levels {
+            level.free_on(pool, device_gone);
+        }
+    }
+
     /// Join each finished entry and keep the rest. Never waits.
     pub(crate) fn poll(&mut self) {
         self.entries.retain_mut(|entry| !entry.try_finish());
+        self.levels.retain_mut(|level| !level.try_finish());
+    }
+
+    /// How many levels left behind are not freed yet.
+    #[cfg(test)]
+    pub(crate) fn leaving_levels(&self) -> usize {
+        self.levels.len()
     }
 
     /// Nothing is still winding down: a new load's stages may start without
@@ -71,6 +95,12 @@ impl StageRetirements {
                 Retiring::Upload(_) => None,
             })
             .collect()
+    }
+
+    /// Whether a level left behind has its GPU set still to free. Test-only.
+    #[cfg(test)]
+    pub(crate) fn holds_a_level_set(&self) -> bool {
+        self.levels.iter().any(LevelRetirement::holds_a_set)
     }
 
     /// How many retiring upload threads remain. Test-only.
@@ -95,11 +125,16 @@ impl App {
         {
             self.stage_retirements.push_upload(retirement);
         }
+        // No later submit notices the frames that drew a level left behind.
+        self.stage_retirements
+            .free_levels(&mut self.load_pool, true);
     }
 
     /// Top of every redraw, in every boot state: join each retired stage that
     /// has finished and keep the rest. Never waits.
     pub(crate) fn poll_stage_retirements(&mut self) {
+        self.stage_retirements
+            .free_levels(&mut self.load_pool, false);
         self.stage_retirements.poll();
     }
 }

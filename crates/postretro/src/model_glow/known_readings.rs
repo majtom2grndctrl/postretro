@@ -9,6 +9,7 @@ use postretro_render_cpu::model_glow::{WeaponGlowReading, WeaponHeatReading};
 
 use super::weapon_glows::NameId;
 use super::weapon_state::WeaponAnswer;
+use crate::seam_carry::Heirs;
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Known {
@@ -38,6 +39,10 @@ impl KnownReadings {
             charge: answer.charge,
             ammo: known.ammo,
         }
+    }
+
+    pub(super) fn pass_to(&mut self, heirs: &Heirs) {
+        self.0 = heirs.keyed(std::mem::take(&mut self.0));
     }
 
     /// Forget the holders that are gone.

@@ -85,7 +85,17 @@ pub(super) struct ShMandatoryBound {
     pub(super) entries: Vec<ShMandatoryBoundEntry>,
     pub(super) report: ShMandatoryReport,
     /// Per seam window, in their order.
-    pub(super) windows: Vec<Vec<ShMandatoryBoundEntry>>,
+    pub(super) windows: Vec<SeamWindowDemand>,
+}
+
+/// What one seam window asks of the SH pool.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct SeamWindowDemand {
+    pub(super) bound: Vec<ShMandatoryBoundEntry>,
+    /// Ascending: what the runtime settles before a player enters the level
+    /// here. The seam's own cells' sets at the lead a pool is sized from, and
+    /// the pins.
+    pub(super) settle_clusters: Vec<u32>,
 }
 
 pub(super) struct ShMandatoryBoundInputs<'a> {
@@ -119,13 +129,13 @@ pub(super) fn resolve_sh_mandatory_bound(
         return Ok(ShMandatoryBound {
             entries: Vec::new(),
             report: ShMandatoryReport::default(),
-            windows: vec![Vec::new(); windows.len()],
+            windows: vec![SeamWindowDemand::default(); windows.len()],
         });
     };
     let started = Instant::now();
     let entries = sh_mandatory_bound(directory, cells, residency, demand)?;
     let elapsed = started.elapsed();
-    let windows = seam_window_bounds(directory, cells, residency, demand, windows)?;
+    let windows = seam_window_demand(directory, cells, residency, demand, windows)?;
     let textures = dense_slot_textures(emission, mover_direct_records);
     let report = ShMandatoryReport::price(&entries, textures, cells, elapsed)?;
     report.log();
@@ -183,31 +193,47 @@ pub(super) fn sh_mandatory_bound(
     }
 }
 
-/// Each window's bound at the level bound's leads: the same worst demand over
-/// the window's cells alone, raised to its seam's own cells' sets held at once.
+/// Each window's demand. Its bound, at the level bound's leads, is the worst
+/// over the window's cells alone, raised to its seam's own cells' sets held at once.
 /// A seam that spans cells can need that union, and no one cell's set shows it.
-pub(super) fn seam_window_bounds(
+pub(super) fn seam_window_demand(
     directory: &ClusterDirectorySection,
     cells: &CellsSection,
     residency: Option<&CellResidencySetSection>,
     demand: &ClusterStorageDemand,
     windows: &[SeamWindowCells],
-) -> anyhow::Result<Vec<Vec<ShMandatoryBoundEntry>>> {
+) -> anyhow::Result<Vec<SeamWindowDemand>> {
     if windows.is_empty() {
         return Ok(Vec::new());
     }
     match BoundSource::of(directory, cells, residency, demand)? {
-        BoundSource::NoProbes => Ok(vec![Vec::new(); windows.len()]),
-        BoundSource::WholeMap => Ok(vec![vec![whole_map_bound(demand)?]; windows.len()]),
+        BoundSource::NoProbes => Ok(vec![SeamWindowDemand::default(); windows.len()]),
+        BoundSource::WholeMap => {
+            let whole_map = SeamWindowDemand {
+                bound: vec![whole_map_bound(demand)?],
+                settle_clusters: (0..u32::try_from(directory.clusters.len())?).collect(),
+            };
+            Ok(vec![whole_map; windows.len()])
+        }
         BoundSource::CellSets(mut fits) => windows
             .iter()
-            .map(|window| -> anyhow::Result<Vec<ShMandatoryBoundEntry>> {
+            .map(|window| -> anyhow::Result<SeamWindowDemand> {
                 let mut worst = fits.worst_of(&window.window)?;
-                fits.at_each_lead(&window.seam, |lead, union| worst[lead].raise(union))?;
-                worst
+                let mut settle_clusters = Vec::new();
+                fits.at_each_lead(&window.seam, |lead, walk| {
+                    if lead == 0 {
+                        settle_clusters = walk.clusters();
+                    }
+                    worst[lead].raise(&walk.totals);
+                })?;
+                let bound = worst
                     .into_iter()
                     .map(|worst| worst.into_entry(demand))
-                    .collect()
+                    .collect::<anyhow::Result<_>>()?;
+                Ok(SeamWindowDemand {
+                    bound,
+                    settle_clusters,
+                })
             })
             .collect(),
     }
@@ -300,16 +326,16 @@ impl<'a> CellFits<'a> {
             .map(|&lead| WorstCell::new(lead, demand))
             .collect();
         for &cell in cells {
-            self.at_each_lead(&[cell], |lead, totals| worst[lead].offer(cell, totals))?;
+            self.at_each_lead(&[cell], |lead, walk| worst[lead].offer(cell, &walk.totals))?;
         }
         Ok(worst)
     }
 
-    /// Visit the demand of `cells`' sets held at once, by stored lead index.
+    /// Visit the walk over `cells`' sets held at once, by stored lead index.
     fn at_each_lead(
         &mut self,
         cells: &[u32],
-        mut visit: impl FnMut(usize, &UnionTotals),
+        mut visit: impl FnMut(usize, &UnionWalk<'_>),
     ) -> anyhow::Result<()> {
         self.walk.restart(&self.pinned);
         self.cursors.clear();
@@ -333,7 +359,7 @@ impl<'a> CellFits<'a> {
                     *cursor += 1;
                 }
             }
-            visit(index, &self.walk.totals);
+            visit(index, &self.walk);
         }
         Ok(())
     }
@@ -452,6 +478,15 @@ impl<'a> UnionWalk<'a> {
     fn restart(&mut self, base: &UnionTotals) {
         self.stamp += 1;
         self.totals.clone_from(base);
+    }
+
+    /// Every cluster of the running union, pins included, ascending.
+    fn clusters(&self) -> Vec<u32> {
+        (0..)
+            .zip(&self.cluster_stamps)
+            .filter(|&(_, &seen)| seen >= self.stamp)
+            .map(|(cluster, _)| cluster)
+            .collect()
     }
 
     fn add_cluster(&mut self, cluster: u32) {

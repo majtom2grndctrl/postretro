@@ -56,6 +56,7 @@ pub(crate) fn map_geometries(map: &str) -> MapGeometries {
         &map_data.brush_volumes,
         &see_through,
         &surface_classes.light_blocking_movers(&map_data.kinematic_movers),
+        &map_data.seams,
         pitch_m,
     )
     .expect("map partitions")

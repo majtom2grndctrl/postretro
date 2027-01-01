@@ -45,12 +45,7 @@ fn refusal(descriptors: &[EntityTypeDescriptor], name: &str) -> Result<(), &'sta
     Ok(())
 }
 
-/// Resolve every trap's weapon against this level's descriptors, once per
-/// install. A valid projectile weapon arms the trap with a private component
-/// built from a resource-free copy of its descriptor; anything else leaves it
-/// inert with one warning. `authoritative` (host or single player) also issues
-/// each `start_on_spawn` trap's `start`, the install's first trap request; a
-/// connected client issues nothing.
+/// Resolve every trap ([`resolve_trap`]).
 pub fn resolve_traps_for_level(
     registry: &mut EntityRegistry,
     descriptors: &[EntityTypeDescriptor],
@@ -62,52 +57,70 @@ pub fn resolve_traps_for_level(
         .map(|(id, _)| id)
         .collect();
     for id in traps {
-        let Ok(ComponentValue::ProjectileTrap(trap)) =
-            registry.get_component_value_mut(id, ComponentKind::ProjectileTrap)
-        else {
-            continue;
-        };
-        trap.runtime = None;
-        trap.pending = Default::default();
-        if !trap.timing_valid {
-            // Parse already warned once for the invalid timing KVP.
-            report.inert += 1;
-            continue;
+        match resolve_trap(registry, descriptors, authoritative, id) {
+            Some(true) => report.armed += 1,
+            Some(false) => report.inert += 1,
+            None => {}
         }
-        if let Err(reason) = refusal(descriptors, &trap.weapon_name) {
-            log::warn!(
-                "[Loader] projectile_trap {id}: weapon `{}` {reason}; the trap is inert",
-                trap.weapon_name
-            );
-            report.inert += 1;
-            continue;
-        }
-        let mut descriptor = find_descriptor(descriptors, &trap.weapon_name)
-            .and_then(|descriptor| descriptor.weapon.clone())
-            .expect("refusal admitted a weapon descriptor");
-        // A trap pays nothing: with no resource every shot's cost is `None`,
-        // so it never reloads, dry-fires or overheats.
-        descriptor.ammo = None;
-        descriptor.heat = None;
-        trap.runtime = Some(Box::new(TrapRuntime {
-            canonical_weapon: trap.weapon_name.clone(),
-            weapon: WeaponComponent::from_descriptor_with_canonical(
-                &descriptor,
-                Some(&trap.weapon_name),
-            ),
-            schedule: None,
-            clock: 0,
-        }));
-        if authoritative && trap.start_on_spawn {
-            fold_trap_request(
-                &mut trap.pending,
-                TrapRequest::Start {
-                    interval_ms: None,
-                    phase_ms: None,
-                },
-            );
-        }
-        report.armed += 1;
     }
     report
+}
+
+/// Resolve one trap's weapon against this level's descriptors, once per
+/// install. A valid projectile weapon arms the trap with a private component
+/// built from a resource-free copy of its descriptor; anything else leaves it
+/// inert with one warning. `authoritative` (host or single player) also issues
+/// a `start_on_spawn` trap's `start`, the install's first trap request; a
+/// connected client issues nothing. Returns whether the trap armed; `None` for
+/// an id that is no trap.
+pub fn resolve_trap(
+    registry: &mut EntityRegistry,
+    descriptors: &[EntityTypeDescriptor],
+    authoritative: bool,
+    id: EntityId,
+) -> Option<bool> {
+    let Ok(ComponentValue::ProjectileTrap(trap)) =
+        registry.get_component_value_mut(id, ComponentKind::ProjectileTrap)
+    else {
+        return None;
+    };
+    trap.runtime = None;
+    trap.pending = Default::default();
+    if !trap.timing_valid {
+        // Parse already warned once for the invalid timing KVP.
+        return Some(false);
+    }
+    if let Err(reason) = refusal(descriptors, &trap.weapon_name) {
+        log::warn!(
+            "[Loader] projectile_trap {id}: weapon `{}` {reason}; the trap is inert",
+            trap.weapon_name
+        );
+        return Some(false);
+    }
+    let mut descriptor = find_descriptor(descriptors, &trap.weapon_name)
+        .and_then(|descriptor| descriptor.weapon.clone())
+        .expect("refusal admitted a weapon descriptor");
+    // A trap pays nothing: with no resource every shot's cost is `None`,
+    // so it never reloads, dry-fires or overheats.
+    descriptor.ammo = None;
+    descriptor.heat = None;
+    trap.runtime = Some(Box::new(TrapRuntime {
+        canonical_weapon: trap.weapon_name.clone(),
+        weapon: WeaponComponent::from_descriptor_with_canonical(
+            &descriptor,
+            Some(&trap.weapon_name),
+        ),
+        schedule: None,
+        clock: 0,
+    }));
+    if authoritative && trap.start_on_spawn {
+        fold_trap_request(
+            &mut trap.pending,
+            TrapRequest::Start {
+                interval_ms: None,
+                phase_ms: None,
+            },
+        );
+    }
+    Some(true)
 }

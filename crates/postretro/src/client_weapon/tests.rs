@@ -1212,6 +1212,7 @@ fn client_weapon_owner_death_projection_clears_charge_hud_without_a_tick() {
         },
         Some(Default::default()),
         &Default::default(),
+        None,
     );
     assert!(
         frame.due.is_empty(),

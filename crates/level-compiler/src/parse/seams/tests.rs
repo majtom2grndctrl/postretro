@@ -3,7 +3,7 @@ use crate::map_format::MapFormat;
 use crate::parse::parse_map_file;
 use log::Level;
 use postretro_level_format::seams::{
-    SEAM_CLASSNAME, SEAM_SOURCE_ENTITY_KEY, SeamActivation, SeamMode, SeamRecord,
+    SEAM_CLASSNAME, SEAM_SOURCE_ENTITY_KEY, SeamActivation, SeamMode, SeamReactionNames, SeamRecord,
 };
 use postretro_test_log_capture::LogCapture;
 
@@ -118,7 +118,9 @@ fn seam_parser_resolves_authored_landmark_tags_companion_and_peels_brushes() {
     let parsed = parse(&fixture(
         "\"name\" \"pair_door\"\n\"target\" \"seam-pair-b\"\n\"activation\" \"use\"\n\
          \"mode\" \"classic\"\n\"landmark\" \"arrive\"\n\"enabled_on_spawn\" \"0\"\n\
-         \"on_arrive\" \"seam.arrived\"\n\"_tags\" \"airlock exit\"",
+         \"on_arrive\" \"seam.arrived\"\n\"on_waiting\" \"lamps.pulse\"\n\
+         \"on_ready\" \"lamps.up\"\n\"on_cancelled\" \"lamps.down\"\n\
+         \"_tags\" \"airlock exit\"",
     ))
     .unwrap();
     let record = only_seam(&parsed);
@@ -129,7 +131,13 @@ fn seam_parser_resolves_authored_landmark_tags_companion_and_peels_brushes() {
     assert_eq!(record.mode, SeamMode::Classic);
     assert!(!record.enabled_on_spawn);
     assert_eq!(record.brushes.len(), 2);
-    assert_eq!(record.on_arrive, "seam.arrived");
+    let expected = SeamReactionNames {
+        on_arrive: "seam.arrived".into(),
+        on_waiting: "lamps.pulse".into(),
+        on_ready: "lamps.up".into(),
+        on_cancelled: "lamps.down".into(),
+    };
+    assert_eq!(record.reactions, expected);
     assert_eq!(
         record.landmark_origin,
         [-128.0 * UNIT, 64.0 * UNIT, -256.0 * UNIT],
@@ -172,7 +180,7 @@ fn seam_without_landmark_uses_bounds_centre_at_yaw_zero_and_defaults() {
     assert_eq!(record.activation, SeamActivation::Touch);
     assert_eq!(record.mode, SeamMode::Classic);
     assert!(record.enabled_on_spawn);
-    assert_eq!(record.on_arrive, "");
+    assert_eq!(record.reactions, SeamReactionNames::default());
 }
 
 #[test]
@@ -182,7 +190,9 @@ fn seam_blank_optional_keys_take_their_defaults() {
         let cleared = parse(&fixture(&format!(
             "\"name\" \"door\"\n\"target\" \"next\"\n\"activation\" \"{blank}\"\n\
              \"mode\" \"{blank}\"\n\"landmark\" \"{blank}\"\n\
-             \"enabled_on_spawn\" \"{blank}\"\n\"on_arrive\" \"{blank}\"\n\"_tags\" \"{blank}\""
+             \"enabled_on_spawn\" \"{blank}\"\n\"on_arrive\" \"{blank}\"\n\
+             \"on_waiting\" \"{blank}\"\n\"on_ready\" \"{blank}\"\n\
+             \"on_cancelled\" \"{blank}\"\n\"_tags\" \"{blank}\""
         )))
         .unwrap_or_else(|e| panic!("cleared keys must fall back to defaults: {e}"));
         assert_eq!(only_seam(&cleared), only_seam(&absent));
@@ -284,6 +294,29 @@ fn seamless_seam_compiles_as_written_without_warning() {
     capture.assert_not_logged(Level::Warn, "seamless");
 }
 
+#[test]
+fn a_classic_seam_with_a_seamless_seams_reactions_warns_once_naming_them() {
+    let capture = LogCapture::start();
+    let parse_with = |mode: &str, keys: &[&str]| {
+        let mut extra = format!("\"name\" \"door\"\n\"target\" \"next\"\n\"mode\" \"{mode}\"");
+        for key in keys {
+            extra.push_str(&format!("\n\"{key}\" \"lamps.up\""));
+        }
+        parse(&fixture(&extra)).unwrap();
+    };
+    parse_with("classic", &["on_arrive", "on_waiting", "on_cancelled"]);
+    capture.assert_logged_once(
+        Level::Warn,
+        "[Compiler] entity 1 'level_seam' never runs its `on_waiting`, `on_cancelled`: seam \
+         `door` is classic",
+    );
+
+    capture.clear();
+    parse_with("classic", &["on_arrive"]);
+    parse_with("seamless", &["on_waiting", "on_ready", "on_cancelled"]);
+    capture.assert_not_logged(Level::Warn, "never runs its");
+}
+
 /// One `level_seam` property as `postretro.fgd` declares it.
 struct FgdProperty {
     key: String,
@@ -381,6 +414,9 @@ fn fgd_level_seam_defaults_equal_the_compilers() {
             "landmark",
             "enabled_on_spawn",
             "on_arrive",
+            "on_waiting",
+            "on_ready",
+            "on_cancelled",
             "_tags"
         ]
     );

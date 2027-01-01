@@ -104,6 +104,7 @@ A richer authored surface — response curves, a velocity expression like `boost
 - **One default for both kinds.** Full speed to 50°, standing still at 69°, slipping by 70°. A default enemy can follow a default player up any slope that player climbs.
 - **Only a face taller than the step height counts.** Curbs, bevels and stairs never slow a character, whatever its `climbAngle`. Height adds up across touching facets past the climb angle, so a cliff built of small ones still slows.
 - **The angle comes from the face under the capsule's centre**, never from the contact normal: a capsule on a curb's edge reports a steep one.
+- **A slope makes no step taller.** A body climbs from a ramp any step it climbs from level ground, its height counted from the ground at the riser's foot.
 - **Stairs climb without a stall** up to a 50° pitch. Treads narrower than the capsule cost speed, never progress.
 - **Slowing goes through the locomotion target**, so a player's run-up carries a little way. NPCs have no run-up (owner, 2026-12-23).
 - **Bursts do not beat the slope.** Where a climb is slowed, a dash or slide gets no higher than a running start, and steering along a wall adds no climb. Knockback and push stay unscaled.

@@ -693,6 +693,8 @@ mod slope_tests;
 #[cfg(test)]
 mod stair_tests;
 #[cfg(test)]
+mod step_from_slope_tests;
+#[cfg(test)]
 mod swim_tests;
 #[cfg(test)]
 mod vault_tests;

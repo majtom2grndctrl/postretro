@@ -5,6 +5,7 @@
 
 use super::tests::{Bench, assert_refused_unchanged, changed_lines, json, light};
 use crate::map::output::Output;
+use crate::map::prefab::test_mod::Mod;
 use crate::map::test_maps::{entity, map, plain, worldspawn};
 
 const SPARE_PREFABS: &str = "not:members:prefab:*";
@@ -294,4 +295,25 @@ fn a_directory_refuses_a_name_only_when_no_map_has_it() {
         output.stderr.contains("no region `hal` in the map"),
         "{output:?}"
     );
+}
+
+/// The lines as the brief's surface gives them, a revert between the two.
+#[test]
+fn the_surfaces_set_and_accept_lines_run_as_written() {
+    let project = Mod::new();
+    project.write("maps/keep.map", &keep());
+    let set = [
+        "maps/keep.map",
+        "class:light",
+        SPARE_PREFABS,
+        "--all",
+        "light*=0.8",
+    ];
+    ok(&project.run("set", &set));
+    let after = project.read("maps/keep.map");
+    assert_eq!(changed_lines(&keep(), &after), dimmed());
+    project.write("maps/keep.map", &keep());
+    let accepted = project.run("accept", &["maps/keep.map"]);
+    ok(&accepted);
+    assert!(accepted.stdout.contains("Accepted; "), "{accepted:?}");
 }

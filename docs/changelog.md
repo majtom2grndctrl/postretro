@@ -87,6 +87,11 @@ someone holding the previous version's bundle takes.
 - **Say that a revert was meant.** After you put a map back to an older version,
   `postretro map accept <map>` prints what the last edit lost and ends the
   warning about it. See "Editing" in `docs/map-agent-guide.md`.
+- **Pave a region from a script.** The map guide has a short Python script that
+  works out a layout from a region's size and writes it as one recipe. Resize the
+  region and run it again: the slabs follow. It stops, and lists what it found,
+  where someone edited the slabs. See "A layout a script computes" in
+  `docs/map-agent-guide.md`.
 
 ### Changed
 

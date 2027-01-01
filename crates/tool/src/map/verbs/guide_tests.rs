@@ -2,6 +2,7 @@
 //!
 //! See: context/lib/testing_guide.md
 
+mod paving;
 mod prefabs;
 
 use std::collections::BTreeMap;

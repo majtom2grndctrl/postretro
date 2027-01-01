@@ -2,7 +2,7 @@
 
 This guide is for agents and scripts that read and edit TrenchBroom `.map` files. `postretro map --agent-guide` prints it.
 
-The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). The read verbs write no map: `render` writes only the image you name with `-o`, and `leaks --pointfile` only the map's `.pts` file. `accept` writes no map either: it ends the warning over a [lost write](#editing). The edit verbs (`set`, `unset`, `add`, `remove`, `move`, `rotate`, `mirror`, `clone`, the container verbs `group`, `layer`, `put`, `ungroup`, `unlink`, the prefab verbs `extract`, `place`, `protect`, `unprotect`, the brush verbs `brush`, `push`, `clip`, `carve`, `intersect`, and the face verbs `retexture`, `face set`, `face align`, `face copy`) change one map in place; `rename-texture` renames a texture across many maps, `update-prefabs` rebuilds prefab instances across many maps, and `new` writes an empty map. `apply` runs a file of edits on one map as one write; see [Several edits as one](#several-edits-as-one). See also [Starting a map](#starting-a-map), [Editing](#editing), [Turning, mirroring and cloning](#turning-mirroring-and-cloning), [Groups and layers](#groups-and-layers), [Prefabs](#prefabs), [Building and reshaping brushes](#building-and-reshaping-brushes) and [Retexturing and aligning faces](#retexturing-and-aligning-faces). Run `check` last, before you hand a map back; see [Before you hand a map back](#before-you-hand-a-map-back).
+The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). The read verbs write no map: `render` writes only the image you name with `-o`, and `leaks --pointfile` only the map's `.pts` file. `accept` writes no map either: it ends the warning over a [lost write](#editing). The edit verbs (`set`, `unset`, `add`, `remove`, `move`, `rotate`, `mirror`, `clone`, the container verbs `group`, `layer`, `put`, `ungroup`, `unlink`, the prefab verbs `extract`, `place`, `protect`, `unprotect`, the brush verbs `brush`, `push`, `clip`, `carve`, `intersect`, and the face verbs `retexture`, `face set`, `face align`, `face copy`) change one map in place; `rename-texture` renames a texture across many maps, `update-prefabs` rebuilds prefab instances across many maps, and `new` writes an empty map. `apply` runs a file of edits on one map as one write; see [Several edits as one](#several-edits-as-one), and [A layout a script computes](#a-layout-a-script-computes) for a script that writes one. See also [Starting a map](#starting-a-map), [Editing](#editing), [Turning, mirroring and cloning](#turning-mirroring-and-cloning), [Groups and layers](#groups-and-layers), [Prefabs](#prefabs), [Building and reshaping brushes](#building-and-reshaping-brushes) and [Retexturing and aligning faces](#retexturing-and-aligning-faces). Run `check` last, before you hand a map back; see [Before you hand a map back](#before-you-hand-a-map-back).
 
 No command needs a project. Every edit verb reads the project's `postretro.toml` when one lies above the map, for the project's own entity classes (**Keys**, under [Editing](#editing)) and the alignment a new face takes ([New-face alignment](#new-face-alignment)), and refuses when that file does not read. The read verbs do not read it, except `refs`, which searches the project's scripts, and `check`, which reads the project's entity classes. Both refuse a `postretro.toml` that does not read.
 
@@ -742,7 +742,7 @@ postretro map apply maps/e1m1.map scratch/lamps.recipe --dry-run   # exit 0
 postretro map apply maps/e1m1.map scratch/lamps.recipe --json      # exit 0
 ```
 
-**A line** is the command without `postretro map` and without the map path. Words are split and quoted as a shell splits them, and a word that starts with `#` opens a comment. A recipe has no variables, loops or line continuations: write those in whatever makes the recipe. An unquoted `;`, `&`, `|`, `<`, `>` or parenthesis is malformed, and so is a `$` or backtick outside single quotes; put such text in single quotes. A malformed line exits 2 before any line runs.
+**A line** is the command without `postretro map` and without the map path. Words are split and quoted as a shell splits them, and a word that starts with `#` opens a comment. A recipe has no variables, loops or line continuations: write those in whatever makes the recipe, as [A layout a script computes](#a-layout-a-script-computes) shows. An unquoted `;`, `&`, `|`, `<`, `>` or parenthesis is malformed, and so is a `$` or backtick outside single quotes; put such text in single quotes. A malformed line exits 2 before any line runs.
 
 **Each line reads the map the line before it left**, so the file ends as the same commands run one at a time would leave it. A descriptor on a line names an object as the lines above left it: after `push` or `move`, the new one.
 
@@ -761,6 +761,143 @@ A name binds once. One bound to a line that adds nothing refuses, and so does on
 **Options.** `--dry-run` and `--json` go on `apply`; a line that carries either is malformed. Every other option belongs to its line, so `--force-lock` or `--with-refs` covers that line alone. `new`, `merge-brushes`, `rename-texture`, `extract`, `update-prefabs` and the read verbs refuse in a recipe: run them alone.
 
 **The report** compares the map before the first line with the map after the last, so an object one line adds and another removes is not in it. A line's own note, warning or face count starts with its number. Under `--json`, `names` gives the descriptors each name holds at the end, `face_edits` the face verbs' counts by `line`, and a failure's `error` the `line` it stopped on. A refusal names objects as the lines above it left them, though nothing was written. A refusal by one of those three tests is about the whole recipe, so its `error` has no `line`: each problem starts with the line behind it, and names objects as the map on disk holds them.
+
+## A layout a script computes
+
+Paving, tiles, a fence: where each piece goes follows from the size of the space. A recipe has no loops, so let a script write it. This section paves a region, and paves it again when the region is resized. The script needs Python 3 and nothing else. Run every command here from the folder that holds `maps/` and `textures/`, and give textures of your own.
+
+Make the space, here a room with a flat region on its floor, and an empty group for the slabs. The group is yours to place: add `--into` to put it in a layer or another group.
+
+```sh
+postretro map new maps/yard.map                                                                    # exit 0
+postretro map brush room maps/yard.map 0,0,0..768,512,192 --wall 16 --texture concrete/wall_03     # exit 0
+postretro map brush box maps/yard.map 256,64,0..512,256,4 --texture concrete/wall_03               # exit 0
+postretro map add maps/yard.map map_region 'brush[256,64,0..512,256,4]' name=yard                  # exit 0
+postretro map group maps/yard.map --name paving                                                    # exit 0
+postretro map find maps/yard.map in:yard 'not:members:paving'                                      # exit 0
+```
+
+The last command lists what stands in the way of the slabs: here, nothing. The script does not lay round it.
+
+**The recipe.** For this region the script writes this one. The first run leaves out the first line, which refuses while the group is empty.
+
+```text
+remove members:paving --all
+row1 = brush box 260,104,0..308,152,4 --texture concrete/floor_01 --into group:paving
+clone @row1 --by 52,0,0 --count 3
+row2 = brush box 286,156,0..334,204,4 --texture concrete/floor_01 --into group:paving
+clone @row2 --by 52,0,0 --count 3
+row3 = brush box 260,208,0..308,256,4 --texture concrete/floor_01 --into group:paving
+clone @row3 --by 52,0,0 --count 3
+face set members:paving scale=1 offset=0 --all
+```
+
+- **One named group holds the layout, and nothing else.** Each run empties it and fills it again. Use `remove members:paving`, not `remove group:paving`: the group then keeps its id, its layer and its place in the file, and a run with nothing resized changes no byte.
+- **The last line sets the slabs' texture scale and offset.** Without it a new slab takes the scale most of the map's faces give its texture, and a copy carries the texture of the slab it came from. A rescale of that texture elsewhere, or a region widened at its low side, would then shift the texture on every slab.
+- **Slabs are counted from the map's origin,** not from the region's corner, so the old ones stay put when the region is resized.
+- **`clone --count` keeps it short.** A thousand slabs run much faster as rows than as a `brush box` each.
+
+**The script.** Save it as `scratch/pave.py`, in a folder `scratch` beside `maps`. `REGION`, `GROUP`, `TEXTURE` and the sizes are yours to change, and `layout` is the part to rewrite for another pattern.
+
+```python
+# scratch/pave.py
+import json, math, os, shutil, subprocess, sys
+from pathlib import Path
+
+TOOL = os.environ.get("POSTRETRO", "postretro")
+REGION, GROUP, TEXTURE = "yard", "paving", "concrete/floor_01"
+SLAB, GAP = 48, 4
+STEP = SLAB + GAP
+
+
+def places(low, high, shift=0):
+    """Where whole slabs start between two ends, counted from the map's origin."""
+    first = math.ceil((low - shift) / STEP) * STEP + shift
+    return range(first, math.floor(high) - SLAB + 1, STEP)
+
+
+def layout(low, high):
+    """The recipe lines that fill the group, for a region from low to high."""
+    lines = []
+    for number, y in enumerate(places(low[1], high[1]), 1):
+        # Every other row starts half a step along.
+        row = places(low[0], high[0], shift=STEP // 2 * (y // STEP % 2))
+        if row:
+            box = f"{row[0]},{y},{low[2]}..{row[0] + SLAB},{y + SLAB},{high[2]}"
+            lines += [f"row{number} = brush box {box} --texture {TEXTURE} --into group:{GROUP}"]
+        if len(row) > 1:
+            lines += [f"clone @row{number} --by {STEP},0,0 --count {len(row) - 1}"]
+    return lines
+
+
+def ask(verb, *words):
+    """What `postretro map <verb>` answers. A refusal ends the script."""
+    command = [TOOL, "map", verb, *words, "--json"]
+    answer = json.loads(subprocess.run(command, capture_output=True).stdout)
+    if "error" in answer:
+        sys.exit(f"{verb}: {answer['error']['message']}")
+    return answer
+
+
+def stop_over_edits(map_file, last):
+    """Run the last recipe on a copy. It changes nothing unless the group was edited."""
+    copy = map_file.with_suffix(f".{GROUP}-check.map")  # beside the map, for its textures
+    shutil.copyfile(map_file, copy)
+    try:
+        ask("apply", copy, last)
+        found = ask("diff", copy, map_file)
+        if found["changed"] or found["removed"] or found["added"]:
+            subprocess.run([TOOL, "map", "diff", copy, map_file])
+            sys.exit(f"stopped: group {GROUP} was edited, as listed; the map is unchanged")
+    finally:
+        copy.unlink()
+
+
+map_file = Path(sys.argv[1])
+last = map_file.with_suffix(f".{GROUP}.recipe")
+region = ask("measure", map_file, f"region:{REGION}")["a"]["bounds"]
+filled = ask("find", map_file, f"members:{GROUP}")["objects"]
+if filled and not last.exists():
+    sys.exit(f"stopped: group {GROUP} is not empty, and {last} is missing; the map is unchanged")
+if last.exists() and not filled:
+    sys.exit(f"stopped: {last} is there, and group {GROUP} is gone or empty; the map is unchanged")
+if filled:
+    stop_over_edits(map_file, last)
+
+empty = f"remove members:{GROUP} --all\n"
+fill = "\n".join(layout(region["min"], region["max"]))
+fill += f"\nface set members:{GROUP} scale=1 offset=0 --all\n"
+new = last.with_suffix(".new")
+new.write_text(empty + fill if filled else fill)
+for warning in ask("apply", map_file, new)["warnings"]:
+    print(warning)
+# Only a recipe that was applied becomes the last one.
+new.write_text(empty + fill)
+new.replace(last)
+```
+
+It calls `postretro`. Where that is not on your PATH, set the environment variable `POSTRETRO` to the full path of `bin/postretro` in the bundle. On Windows the interpreter may be named `python`.
+
+```sh
+python3 scratch/pave.py maps/yard.map
+postretro map push maps/yard.map 'brush[256,64,0..512,256,4]:-x' 64                                # exit 0
+python3 scratch/pave.py maps/yard.map
+```
+
+The first run lays 12 slabs. The `push` widens the region by 64, and the second run adds a slab at the low end of each row and leaves the others where they were. A run that is done prints only what the tool warns of.
+
+**Over an author's edit it stops.** A new run would drop what someone changed inside the group. So the script keeps the recipe it last applied, as `maps/yard.paving.recipe`; commit it with the map. Before it writes, it runs that recipe on a copy of the map, and the copy comes out the same unless the group was edited. An edit anywhere else does not stop it. When it stops, the map is unchanged:
+
+| It says | What to do |
+|---|---|
+| `group paving was edited` | It lists the edit, from the script's layout to the map. To drop the edit, empty the group with `remove <map> members:paving --all`, delete the recipe file and run the script again. To keep it, have `layout` leave that place free, move what you keep out of the group with `put`, then do the same. |
+| `group paving is not empty, and … is missing` | Get the recipe file back from git, or, if nothing in the group is an edit to keep, empty the group. |
+| `… is there, and group paving is gone or empty` | Someone renamed, ungrouped or deleted the group. Find its slabs first: a new run would lay a second set over them. With the slabs gone, make the group again if it is missing, delete the recipe file and run the script. |
+| a refusal, such as `apply: …` | The tool would not run a command, and the message says why. A new recipe it refused stays in `maps/yard.paving.new`, for you to read. |
+
+An edit may be the author's work, so ask before you drop one.
+
+**The space.** `measure` gives a region's outer box, so an L-shaped one is paved as the whole rectangle: use a region for each arm, each with a group of its own. To resize a region, `push` the brush that `show <map> region:yard` names under `brushes`. A locked region refuses the slabs.
 
 ## Skies
 

@@ -180,4 +180,6 @@ Each is `(id, scenario, ordering, expected outcome)`.
 - Probe memory rises from 13 to 25 MiB with one scripted light. Its fading bounce is part of that, which S46 leaves out.
 - Fewer shadow samples (16) took the steady bake from 20 s to 17, so the samples are not most of the cost.
 - Five steady lights raised 90 texel-step warnings; one raised 23. Five scripted ones passed `MAX_ANIMATED_LIGHTS_PER_CHUNK` and cut the level into 535,116 chunks at the smallest size; one did not.
-- Not learned: how it looks, and a large open level.
+- How it looks, same day and PC: offscreen captures of the rooftop, its real sky drawn, lit by unseen panels just inside it. Their colour was the sky's mean, estimated from pictures of it. At the brightness this brief sets, shadows that were black show dim warm detail and the lit roof barely changes. One light and a light per side look alike here. Three times brighter, as the light would be without the π, still reads as night and shows more of the textures.
+- This sky lights warm from overhead: the city's glow on its clouds outweighs the blue above them.
+- Not learned: a large open level, and smoke.

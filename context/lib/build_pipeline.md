@@ -944,7 +944,7 @@ Every bake tracer shares one hit test and one box query. Each query walks the co
 
 **Sky faces.** A `light_sun` segment ends, lit, at the sky face nearest its receiver (`resource_management.md` §4.9). Nearest matters: a room built beyond the sky must not block the beam, and a wall before it must. The shared tracer owns the rule, and every segment test takes `AtSky`, read from the light, so no bake can trace a light without saying which it is.
 - *Which faces.* Those whose texture shows a sky that baked. One whose sky is missing is a wall. A sky side of a see-through brush does not count: no tracer holds that brush's faces.
-- *Every other ray* ends on the face as on a wall, and finds it black until the second stride gives it the sky's colour.
+- *Every other ray* ends on the face as on a wall, and finds it black.
 - *An sdf sun stays blocked, and the build warns.* `_shadow_type sdf` traces in play against a field that holds the face as a wall, so every bake blocks it too, bounce included.
 - *At the receiver.* A receiver within the self-intersection offset of a sky face still meets it: the crossing test covers the offset the trace skips. Without that, the top of a wall that meets the sky would bake dark.
 - *Keys.* Showing a sky changes the variant part of a face's stable id, so gaining or losing one rebakes every stage that traces. Ray seeds read the geometry part and do not move.

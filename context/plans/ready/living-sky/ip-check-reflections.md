@@ -2,10 +2,10 @@
 
 > **Engineering triage, not legal advice. 2026-12-26.** "Present", "absent" and "arguable" are engineering readings, not opinions on infringement or validity. Statuses and expiries are those shown by Google Patents or PatSnap, unconfirmed at any patent office. "Not found" never means "clear". This is not a clearance.
 
-**Technique.** A bake ray that meets a sky face stores distance 0 (a miss) and the sky's colour in that direction. At run time a miss texel is read by the plain reflected direction. A texel with a real distance keeps the box and distance correction. A pixel may read twice; a blend at the edge is undecided.
+**Technique, as first checked.** A bake ray that meets a sky face stores distance 0 (a miss) and the sky's colour in that direction. At run time a miss texel is read by the plain reflected direction. A texel with a real distance keeps the box and distance correction. A pixel may read twice; a blend at the edge is undecided. On 2026-12-31 the design changed: the sky became a picture of its own, with named states, and sky faces became area lights. §Later checks covers both, and the rules below are current.
 
 ## Bottom line
-- **Build with rules** (S15–S22). No filing found claims choosing corrected or uncorrected lookup by a stored miss. No reading calls for a different design.
+- **Build with rules** (S15–S22, S32–S49). No filing found claims choosing corrected or uncorrected lookup by a stored miss. No reading calls for a different design.
 - The idea is old in public. Arm described both lookups in one shader in 2016: walls corrected, sky by the plain vector.
 - The nearest filing is still Tencent's pending probe application. The sky read adds none of its elements.
 - **One premise is false today.** The sky's light is meant never to be scaled by a live value. The shipped shaders multiply the whole capture by the live-light ratio, so nearby flickering lights would scale the sky too. See S19.
@@ -67,27 +67,66 @@ Best first. The dates to beat are 2024-11-28 (Tencent) and 2021-07-16 (InterDigi
 
 **Gap.** No single source shows all of it: one map, a stored miss, and an uncorrected second read of that same map. Arm 2016 plus GPU Gems 3 or the 2018 forum posts cover the parts.
 
+## Later checks
+2026-12-31. Three checks by one reviewer, claims read through a summarising tool. No new classified search.
+
+| Design | Verdict | Nearest filing, and what keeps it away |
+|---|---|---|
+| One sky picture shared by captures, a baked share beside the walls | Build with rules S15–S22, S32–S38 | Tencent WO2026113651A1 and its US filing US20260398329A1 (published 2026-12-10): nothing supplements a blocked ray |
+| Named whole-sky states, changed by a timed fade | Build with rules S36, S39–S44 | US12293451B2: no baked coefficient, no control or light in a weight. Hulu US11120615B2: nothing is redrawn |
+| States that follow a control's value | Not built. One step nearer US12293451B2 | — |
+| One difference per control, a live layer recomposite, a sky redrawn in play | Not built. Owner and counsel first | US12293451B2; Hulu |
+| Sky faces as fixed area lights | Build with rules S45, S47, S48 | CN116524063B (China) needs stored spherical harmonics |
+| The same, direct light faded by a script, bounce fixed | Build with rules S46–S49 | US12293451B2 claims indirect light; this is direct |
+| The same, bounce faded too | Not built. Owner and counsel first | US12293451B2: the shape of id 27 |
+
+Also read: CN113368496B places a flat weather picture on the screen image. That is not a light or a reflection, but the sky on screen has not been checked against it.
+
+| Prior art | Date | Shows |
+|---|---|---|
+| [Square Enix, Final Fantasy XV talk](https://www.jp.square-enix.com/tech/library/pdf/s16_final.pdf), p. 23–30, 39 | 2016-07 | **Best for the shared picture.** Local captures over a shared sky, by a stored sky part |
+| Quake III Arena Shader Manual, revision 12 | 1999-12-23 | An example sky shader with `q3map_surfacelight`: a sky that gives area light |
+| Quake III `q3map` source | Copyright 1999–2005 | Any shader with a light value becomes area lights, skies included |
+| Quake 2 `qrad3` source | 1997, from general knowledge | A flagged sky face emits. Direct light is kept per style; **bounce goes to the unswitched style** |
+| Half-Life `qrad` source | 1998, from general knowledge | A sky light can carry a style; **bounce goes to the unswitched style** |
+| q3map2 source, `q3map_skylight` | Changelog 2003-12-01 | Sky light that carries a light style |
+
 ## Design rules
-Numbered on from S14.
+Numbered on from S14. S23 is in `ip-check.md`, S24–S31 in `living-sky--performance/ip-check.md`. S15, S16, S18–S20 and S22 were reworded, and S32–S49 added, on 2026-12-31, when the owner chose both designs (§Later checks).
 
 | # | Rule | Reason |
 |---|---|---|
-| S15 | The choice between the two reads comes from the probe's stored distance alone. Never from the ray's angle to the camera, roughness, or a screen-space result. | Microsoft's claims turn on ray direction. |
-| S16 | Both reads use the one capture the face is bound to. A miss never switches to another probe, a light library, the lightmap, light probes, a ray trace or screen space. | Tencent WO 17–18; InterDigital's ray-traced-or-substitute choice. |
+| S15 | The weight between walls and sky comes from the probe's baked sky share alone. Never from the ray's angle to the camera, roughness, or a screen-space result. Sharpness picks how blurred a copy is read, nothing more. | Microsoft's claims turn on ray direction. |
+| S16 | The walls' colour, the stored distance and the sky share come from the one capture the face is bound to. The sky's colour comes from the baked sky pictures assigned to that probe at build (S35–S37). Nothing else is read. A miss, a block or a shadow never brings in another probe, another sky, a light library, the lightmap, light probes, a ray trace or screen space. | Tencent WO 17–18; InterDigital's ray-traced-or-substitute choice. |
 | S17 | The capture shadow runs first and is unchanged. Its weight scales the sky read as it scales the corrected one, so a withheld fragment gains no sky. | Tencent WO 15: adding light where a blockage was found. |
-| S18 | A miss means the bake ray left the level. It is never set for a blocked, unknown or invalid texel. Docs say the reflection "reads the sky the capture stored", never "fills" or "completes". | Keeps a miss apart from WO 15–16's blocked ray. |
-| S19 | The sky is baked once. Nothing rewrites it or scales it at run time: no sky control, and no live-light ratio on the sky read. In a blend, the ratio touches the corrected share only. | US12293451B2 and WO 10–14. **Needs a shader change.** |
-| S20 | A blend's weight is the filtered share of miss texels, through a fixed curve. Never likeness of normals, roughness or lobes. | Square Enix; EA's roughness-gated reuse. |
+| S18 | A miss means the bake ray left the level through a sky face. It is never set for a blocked, unknown or invalid texel, and the sky share counts those as wall. Docs never say the reflection "fills" or "completes". | Keeps a miss apart from WO 15–16's blocked ray. |
+| S19 | Nothing draws, rewrites, tints or scales a sky picture at run time: no live-light ratio, no control value, no exposure or time of day of its own. The one change allowed is from one baked sky state to another (S39–S44). The ratio multiplies the walls' part only. The capture shadow, Fresnel, material strength and the install and distance fades weigh the whole sum alike, and are not scaling in this sense. | US12293451B2 and WO 10–14. **Needs a shader change.** |
+| S20 | The weight is the baked share of sky rays, blurred at bake by the same lobe as the colour beside it, used directly or through one fixed curve. Never likeness of normals, roughness or lobes between pixels. | Square Enix; EA's roughness-gated reuse. |
 | S21 | The box hit stays computed per fragment. No table of hits by box position and direction. The miss value is never read as transparency along a view line. | Arm's two patents. |
-| S22 | The screen-space pass never reads the stored distance or the miss. | Existing rule, `rendering_pipeline.md` §7.3a. |
+| S22 | The screen-space pass never reads the stored distance, the sky share or a sky picture. | Existing rule, `rendering_pipeline.md` §7.3a. |
+| S32 | The sky share is baked: the share of the probe's own rays that left through a sky face, blurred by the surface's lobe. Nothing at run time computes, changes or replaces it. | Keeps the weight apart from WO 16's test. |
+| S33 | Walls and sky are added at every pixel. No branch, threshold or maximum swaps one for the other. Skipping a zero share is allowed only where the pixel comes out identical. | WO 15–18 and InterDigital turn on a condition or a choice. |
+| S34 | Nothing tests whether the plain direction meets a wall, and nothing stands in when it does. The sky is stored unoccluded, so the question never arises. | WO 15. |
+| S35 | A sky picture holds sky alone: no wall, bounce, lamp, depth, position or box. It is read by direction only. | Keeps it from being WO 18's library. |
+| S36 | A sky's pictures are baked at level build: one at its controls' start values, and one for each state its author named. They ship in the level and stay loaded while it does. None is drawn, refreshed or rewritten in play. | US12293451B2 claim 1; Hulu. |
+| S37 | Which sky a probe reads is fixed at build and stored with it. All states belong to that one sky. Never picked by direction, position, camera or shadow. | WO 17–18. |
+| S38 | No part is divided by a sky or light colour at bake to be multiplied back. Sky and walls are never packed as one key colour and a ratio. | US12293451B2; Square Enix's own packing, whose patent position is unknown. |
+| S39 | Every state is a whole, finished sky. No picture holds a difference, one control's effect or one layer. | US12293451B2's coefficient. |
+| S40 | A script names the state to show. The change is a cut, or a fade that runs on the clock for a length the author fixed. At most two pictures are read, and their weights add to 1. No control value, light value, light curve or sun angle enters a weight. | US12293451B2's coefficient. |
+| S41 | The mix is worked out per pixel, every frame. It is never written to a texture or kept, and never worked out per vertex. | Hulu; Suntracker US10290148B2. |
+| S42 | States change the sky seen directly, and nothing else. The walls' picture, the sky share, light probes, lightmaps and any sky light on a surface take nothing from a state. | US12293451B2's indirect light. |
+| S43 | A sky state never sets, scales or times a lamp, and no lamp value reaches a sky weight. A script may start both. | Keeps the lamps' open question off the sky. |
+| S44 | No light is worked out at run time from a sky picture: no diffuse colour, spherical harmonics or probe values. | CN116524063B; US12293451B2 claim 7. |
+| S45 | An unasked sky light's colour is worked out once, at level build, from the authored sky at its start values. No control, state, curve or clock reaches it in play. | US12293451B2's light change. |
+| S46 | A curve, from a script or the light's own keys, scales a sky light's baked direct light only. Its bounce is baked once into the fixed probes, and it writes no id 27 entry. Scaled bounce needs the owner and counsel first. | US12293451B2's indirect light. |
+| S47 | A sky light is a polygon with a fixed place, a fixed facing and one colour. A curve changes its brightness or colour only. No sun angle, no spherical harmonics or other basis, no blend between light baked for several times or states. | US12293451B2 claims 7, 8, 16, 20; CN116524063B. |
+| S48 | A capture ray that meets a sky face stores a miss, never a light's glow. The live-light ratio scales only that light's part on walls, and its stored share counts its direct light only. | S19; otherwise the ratio scales fixed bounce. |
+| S49 | Only a script or the light's own authored curve drives a sky light. No sky picture, control or state sets it, and light layers are never summed per vertex. | S43; Suntracker. |
 
-**Nearest variants.** None is needed. A separate sky map read by direction has the better prior art, but it reads a second source, so it sits nearer WO 18. Moving the choice into the bake is impossible: it depends on the viewer.
+**Nearest variant.** The first design read one capture twice and chose by the stored miss. It could not serve a blurred texel that mixes wall and sky. A separate sky picture has the older prior art.
 
 **For the builder, not IP.**
-- The distance tap is bilinear. It reads exactly 0 only when every texel it touches is a miss. Beside an edge it returns a false far distance.
-- The plain direction can land on a wall texel even where the corrected one was a miss. Settled in the contract: the corrected read's colour stands.
-- The search already taps the distance at the box hit, so the choice may need no extra tap.
-- If the ratio skips the sky, decide whether the baked light shares still count sky light in their totals.
+- The sky's own light leaves the baked light shares: S48, and the contract's Track 9.
 
 ## For counsel
 1. Tencent's WO, CN and EP claims as they stand now. Does an uncorrected read of a texel marked "nothing seen" fall outside "parallax-corrected"? Could it count as supplementing blocked light under claim 15? Weigh Arm 2016 and GPU Gems 3.
@@ -95,6 +134,8 @@ Numbered on from S14.
 3. US10636201B2: does "physical movement of a user" cover a mouse or gamepad, and can a game frame that uses a baked probe be "reconstructed" from it? This concerns every probe here, not the sky.
 4. US8817025B1: read the claims. Expiry is shown as about 2028.
 5. Whether a classified search is worth its cost before a commercial release.
+6. CN116524063B before a release in China: does a sky light worked out once at build meet its static branch?
+7. Square Enix's 2016 talk shows the shared picture. Does it hold a patent on its own packing (S38)?
 
 ## Searches with nothing on point
 English and some Chinese keyword queries, on Google Patents until it refused and then by web search: box-projected and parallax-corrected cube maps; probes with sky, depth or distance; sky or background as infinitely far; a per-texel mask, alpha or flag choosing the lookup; local probes blended with a distant one; marching a cube map's depth. None was filtered by owner or class. Filings from the last 18 months are mostly invisible.

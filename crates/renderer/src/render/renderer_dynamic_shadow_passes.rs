@@ -49,7 +49,7 @@ impl Renderer {
         if !dynamic_cache_plan.spot().is_empty()
             && let Some(timing) = &full.frame_timing
         {
-            timing.write_encoder_start(encoder, TIMING_PAIR_DYNAMIC_SPOT_DEPTH);
+            timing.write_encoder_start(encoder, full.cutout_shadow_spike.spot_pair());
         }
         let occupied_slots = full
             .spot_shadow_pool
@@ -176,6 +176,18 @@ impl Renderer {
                         slot * stride,
                         &cone_planes,
                     );
+                    let submitted = submitted
+                        + full.cutout_shadow_spike.record(
+                            &mut pass,
+                            full.rigid_occluder_depth.pipeline(),
+                            &full.kinematic_brush,
+                            &level.kinematic,
+                            &level.gpu_textures,
+                            &full.mover_occluder_aabbs,
+                            &full.shadow_vs_bind_group,
+                            slot * stride,
+                            &cone_planes,
+                        );
                     tally_entity_occluder_submissions(
                         &mut full.spot_entity_occluders_submitted,
                         Some(&mut full.promoted_entity_occluders_submitted),
@@ -240,7 +252,10 @@ impl Renderer {
                 );
                 let view = &full.spot_shadow_pool.textures.views[slot as usize];
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("Dynamic Spot Entity Shadow Depth Pass"),
+                    label: Some(
+                        full.cutout_shadow_spike
+                            .spot_pass_label("Dynamic Spot Entity Shadow Depth Pass"),
+                    ),
                     color_attachments: &[],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view,
@@ -281,6 +296,18 @@ impl Renderer {
                         slot * stride,
                         &cone_planes,
                     );
+                    let submitted = submitted
+                        + full.cutout_shadow_spike.record(
+                            &mut pass,
+                            full.rigid_occluder_depth.pipeline(),
+                            &full.kinematic_brush,
+                            &level.kinematic,
+                            &level.gpu_textures,
+                            &full.mover_occluder_aabbs,
+                            &full.shadow_vs_bind_group,
+                            slot * stride,
+                            &cone_planes,
+                        );
                     tally_entity_occluder_submissions(
                         &mut full.spot_entity_occluders_submitted,
                         None,
@@ -292,7 +319,10 @@ impl Renderer {
 
             let view = &full.spot_shadow_pool.textures.views[slot as usize];
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Spot Shadow Depth Pass"),
+                label: Some(
+                    full.cutout_shadow_spike
+                        .spot_pass_label("Spot Shadow Depth Pass"),
+                ),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view,
@@ -361,6 +391,18 @@ impl Renderer {
                     slot * stride,
                     &cone_planes,
                 );
+                let submitted = submitted
+                    + full.cutout_shadow_spike.record(
+                        &mut pass,
+                        full.rigid_occluder_depth.pipeline(),
+                        &full.kinematic_brush,
+                        &level.kinematic,
+                        &level.gpu_textures,
+                        &full.mover_occluder_aabbs,
+                        &full.shadow_vs_bind_group,
+                        slot * stride,
+                        &cone_planes,
+                    );
                 tally_entity_occluder_submissions(
                     &mut full.spot_entity_occluders_submitted,
                     None,
@@ -371,7 +413,7 @@ impl Renderer {
         if !dynamic_cache_plan.spot().is_empty()
             && let Some(timing) = &full.frame_timing
         {
-            timing.write_encoder_end(encoder, TIMING_PAIR_DYNAMIC_SPOT_DEPTH);
+            timing.write_encoder_end(encoder, full.cutout_shadow_spike.spot_pair());
         }
     }
 
@@ -401,7 +443,7 @@ impl Renderer {
         if !dynamic_cache_plan.cube().is_empty()
             && let Some(timing) = &full.frame_timing
         {
-            timing.write_encoder_start(encoder, TIMING_PAIR_DYNAMIC_CUBE_DEPTH);
+            timing.write_encoder_start(encoder, full.cutout_shadow_spike.cube_pair());
         }
         if let Some(pool) = &full.cube_shadow_pool {
             let stride = full.shadow_vs_stride;
@@ -526,6 +568,18 @@ impl Renderer {
                             layer as u32 * stride,
                             &face_planes,
                         );
+                        let submitted = submitted
+                            + full.cutout_shadow_spike.record(
+                                &mut pass,
+                                full.rigid_occluder_depth.pipeline(),
+                                &full.kinematic_brush,
+                                &level.kinematic,
+                                &level.gpu_textures,
+                                &full.mover_occluder_aabbs,
+                                &full.cube_shadow_vs_bind_group,
+                                layer as u32 * stride,
+                                &face_planes,
+                            );
                         tally_entity_occluder_submissions(
                             &mut full.cube_entity_occluders_submitted,
                             Some(&mut full.promoted_entity_occluders_submitted),
@@ -592,7 +646,10 @@ impl Renderer {
                     );
                     let view = &pool.face_views[layer];
                     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("Dynamic Cube Entity Shadow Depth Pass"),
+                        label: Some(
+                            full.cutout_shadow_spike
+                                .cube_pass_label("Dynamic Cube Entity Shadow Depth Pass"),
+                        ),
                         color_attachments: &[],
                         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                             view,
@@ -633,6 +690,18 @@ impl Renderer {
                             layer as u32 * stride,
                             &face_planes,
                         );
+                        let submitted = submitted
+                            + full.cutout_shadow_spike.record(
+                                &mut pass,
+                                full.rigid_occluder_depth.pipeline(),
+                                &full.kinematic_brush,
+                                &level.kinematic,
+                                &level.gpu_textures,
+                                &full.mover_occluder_aabbs,
+                                &full.cube_shadow_vs_bind_group,
+                                layer as u32 * stride,
+                                &face_planes,
+                            );
                         tally_entity_occluder_submissions(
                             &mut full.cube_entity_occluders_submitted,
                             None,
@@ -644,7 +713,10 @@ impl Renderer {
 
                 let view = &pool.face_views[layer];
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("Cube Shadow Depth Pass"),
+                    label: Some(
+                        full.cutout_shadow_spike
+                            .cube_pass_label("Cube Shadow Depth Pass"),
+                    ),
                     color_attachments: &[],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view,
@@ -717,6 +789,18 @@ impl Renderer {
                         layer as u32 * stride,
                         &face_planes,
                     );
+                    let submitted = submitted
+                        + full.cutout_shadow_spike.record(
+                            &mut pass,
+                            full.rigid_occluder_depth.pipeline(),
+                            &full.kinematic_brush,
+                            &level.kinematic,
+                            &level.gpu_textures,
+                            &full.mover_occluder_aabbs,
+                            &full.cube_shadow_vs_bind_group,
+                            layer as u32 * stride,
+                            &face_planes,
+                        );
                     tally_entity_occluder_submissions(
                         &mut full.cube_entity_occluders_submitted,
                         None,
@@ -728,8 +812,9 @@ impl Renderer {
         if !dynamic_cache_plan.cube().is_empty()
             && let Some(timing) = &full.frame_timing
         {
-            timing.write_encoder_end(encoder, TIMING_PAIR_DYNAMIC_CUBE_DEPTH);
+            timing.write_encoder_end(encoder, full.cutout_shadow_spike.cube_pair());
         }
+        full.cutout_shadow_spike.end_frame();
         full.dynamic_depth_cache_diagnostics.frame.reach_walks = level.shadow_world.walks;
         full.dynamic_depth_cache_diagnostics
             .finish_frame(full.frame_timing.is_some());

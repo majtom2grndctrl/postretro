@@ -207,7 +207,10 @@ pub(crate) const TIMING_PAIR_UI: usize = 27;
 pub(crate) const TIMING_PAIR_UI_SHADOW_MASKS: usize = 28;
 pub(crate) const TIMING_PAIR_SKY: usize = 29;
 pub(crate) const TIMING_PAIR_CUTOUT_SPRITES: usize = 30;
-pub(crate) const TIMING_PAIR_COUNT: usize = 31;
+// Spike: four of each, one a `cutout_shadow_spike` arm.
+pub(crate) const TIMING_PAIR_SPIKE_SPOT_FIRST: usize = 31;
+pub(crate) const TIMING_PAIR_SPIKE_CUBE_FIRST: usize = 35;
+pub(crate) const TIMING_PAIR_COUNT: usize = 39;
 
 // Must match `Uniforms` in forward.wgsl and wireframe.wgsl (both bind the same buffer).
 // std140: vec3<f32> aligns to 16 bytes; camera_position and ambient_floor share a slot.

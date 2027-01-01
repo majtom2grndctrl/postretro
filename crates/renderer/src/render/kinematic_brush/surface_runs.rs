@@ -7,7 +7,9 @@ use std::ops::Range;
 use postretro_level_format::kinematic_geometry::{KinematicFaceMeta, face_index_ranges};
 use postretro_level_format::surface_class::{SurfaceClass, TextureSurface};
 
-use super::level_state::{KinematicLevelState, MaterialRange, MoverIndexRange, material_index};
+use super::level_state::{
+    KinematicLevelState, MaterialRange, MoverIndexRange, MoverMaterialSpan, material_index,
+};
 
 /// One face of a mover, or the indices past its last face, which draw as an
 /// opaque face of no brush.
@@ -108,6 +110,26 @@ impl ClassedFaces {
             .map(|face| (face.indices.clone(), face.material_index))
     }
 
+    /// Spike: the holed faces of each brush with no glass face, by material.
+    /// Its opaque trim is left out.
+    pub(super) fn holed_shadow_ranges(&self) -> Vec<MaterialRange> {
+        self.0
+            .chunk_by(|a, b| a.source_brush == b.source_brush)
+            .filter(|brush| {
+                brush
+                    .iter()
+                    .all(|face| face.class != SurfaceClass::Translucent)
+            })
+            .flatten()
+            .filter(|face| face.class == SurfaceClass::Cutout)
+            .map(|face| MaterialRange {
+                material_index: face.material_index,
+                index_start: face.indices.start,
+                index_count: face.indices.end - face.indices.start,
+            })
+            .collect()
+    }
+
     /// The runs that cast a dynamic shadow: every face of each brush with no
     /// see-through face. A see-through brush casts none, its opaque trim
     /// included. An opaque mover keeps one run.
@@ -146,6 +168,28 @@ impl KinematicLevelState {
         self.movers
             .get(mover_draw_index)
             .map_or(&[], |mover| &mover.shadow_runs)
+    }
+
+    /// Spike: the spans one uploaded mover's holed faces cast.
+    pub(in crate::render) fn holed_shadow_spans(
+        &self,
+        mover_draw_index: usize,
+    ) -> impl Iterator<Item = MoverMaterialSpan> + '_ {
+        self.movers
+            .get(mover_draw_index)
+            .map_or(&[][..], |mover| &mover.holed_shadow_ranges)
+            .iter()
+            .map(|range| MoverMaterialSpan {
+                material_index: range.material_index,
+                indices: range.indices(),
+                cutout: true,
+            })
+    }
+
+    /// Spike: whether mover `mover_id` has a holed face to cast.
+    pub(crate) fn casts_holed_shadow(&self, mover_id: u32) -> bool {
+        self.mover_draw_index_for_mover_id(mover_id)
+            .is_some_and(|index| self.holed_shadow_spans(index).next().is_some())
     }
 
     /// Whether mover `mover_id` draws into any light's shadow.

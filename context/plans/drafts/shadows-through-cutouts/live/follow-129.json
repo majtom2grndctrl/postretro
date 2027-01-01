@@ -1,0 +1,87 @@
+{
+  "map": "content/dev/maps/cutout-shadow-live.prl",
+  "ticks": 129,
+  "dump": {
+    "component": "transform",
+    "events": false,
+    "slots": false,
+    "strikes": false
+  },
+  "capture": {
+    "mode": "isolated",
+    "frames": [
+      {
+        "tick": 129,
+        "output": "target/cutout-shadows/follow/wall-point-2m-thick-t129.png",
+        "resolution": [
+          1200,
+          1200
+        ],
+        "camera": {
+          "position": [
+            -6.02494,
+            2.032,
+            -3.0988
+          ],
+          "yaw_deg": 0,
+          "pitch_deg": 0,
+          "fov_deg": 100.0
+        }
+      },
+      {
+        "tick": 129,
+        "output": "target/cutout-shadows/follow/wall-point-2m-thin-t129.png",
+        "resolution": [
+          1200,
+          1200
+        ],
+        "camera": {
+          "position": [
+            -8.45306,
+            2.032,
+            -3.0988
+          ],
+          "yaw_deg": 0,
+          "pitch_deg": 0,
+          "fov_deg": 100.0
+        }
+      },
+      {
+        "tick": 129,
+        "output": "target/cutout-shadows/follow/wall-spot-5m-thick-t129.png",
+        "resolution": [
+          1200,
+          1200
+        ],
+        "camera": {
+          "position": [
+            -49.62309,
+            2.032,
+            -6.096
+          ],
+          "yaw_deg": 0,
+          "pitch_deg": 0,
+          "fov_deg": 100.0
+        }
+      },
+      {
+        "tick": 129,
+        "output": "target/cutout-shadows/follow/wall-spot-5m-thin-t129.png",
+        "resolution": [
+          1200,
+          1200
+        ],
+        "camera": {
+          "position": [
+            -51.57051,
+            2.032,
+            -6.096
+          ],
+          "yaw_deg": 0,
+          "pitch_deg": 0,
+          "fov_deg": 100.0
+        }
+      }
+    ]
+  }
+}

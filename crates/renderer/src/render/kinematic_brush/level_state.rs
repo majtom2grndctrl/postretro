@@ -61,6 +61,8 @@ pub(super) struct UploadedMoverDraw {
     /// What it draws into a light's shadow: `opaque_runs` unless a brush is
     /// see-through.
     pub(super) shadow_runs: Vec<MoverIndexRange>,
+    /// Spike: the holed faces it casts, by material.
+    pub(super) holed_shadow_ranges: Vec<MaterialRange>,
 }
 
 /// A span of the shared index buffer that a pass binding no material draws in
@@ -169,6 +171,7 @@ impl KinematicLevelState {
                 opaque_runs: faces.opaque_runs(),
                 solid_runs: faces.solid_runs(),
                 shadow_runs: faces.shadow_runs(),
+                holed_shadow_ranges: faces.holed_shadow_ranges(),
             });
             let (min, max) = mover.vertices.iter().fold(
                 (glam::Vec3::INFINITY, glam::Vec3::NEG_INFINITY),

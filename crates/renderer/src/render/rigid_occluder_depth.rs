@@ -165,6 +165,11 @@ impl RigidOccluderDepthPass {
         submitted
     }
 
+    /// Spike: the solid pipeline, for holed faces drawn solid.
+    pub(crate) fn pipeline(&self) -> &wgpu::RenderPipeline {
+        &self.pipeline
+    }
+
     /// Every draw recorded since the last take: mover id and index range.
     #[cfg(test)]
     pub(crate) fn take_recorded(&self) -> Vec<(u32, std::ops::Range<u32>)> {

@@ -304,11 +304,12 @@ impl Renderer {
             return;
         };
         full.mover_receiver_aabbs.extend_from_slice(aabbs);
-        full.mover_occluder_aabbs.extend(
-            aabbs
-                .iter()
-                .filter(|mover| level.kinematic.casts_shadow(mover.mover_id)),
-        );
+        full.mover_occluder_aabbs
+            .extend(aabbs.iter().filter(|mover| {
+                level.kinematic.casts_shadow(mover.mover_id)
+                    || full.cutout_shadow_spike.casts()
+                        && level.kinematic.casts_holed_shadow(mover.mover_id)
+            }));
     }
 
     /// Replace this frame's mover travel states: one per present mover, its

@@ -344,6 +344,13 @@ pub(crate) fn build_full_renderer(
         &shadow_vs_bgl,
         kinematic_brush.instance_transform_bind_group_layout(),
     );
+    let cutout_shadow_spike = cutout_shadow_spike::CutoutShadowSpike::new(
+        device,
+        crate::lighting::spot_shadow::SHADOW_DEPTH_FORMAT,
+        &shadow_vs_bgl,
+        kinematic_brush.instance_transform_bind_group_layout(),
+        &texture_bind_group_layout,
+    );
 
     let _ui = family(Family::Ui);
     // Gameplay UI owns its quad pipeline, glyphon atlas/renderer, and white
@@ -445,6 +452,7 @@ pub(crate) fn build_full_renderer(
         glossy_overlay,
         planar_reflection,
         rigid_occluder_depth,
+        cutout_shadow_spike,
         promoted_depth_cache,
         promoted_depth_cache_missing_layer_warned: false,
         promoted_depth_cache_frame_plan: PromotedDepthCacheFramePlan::default(),

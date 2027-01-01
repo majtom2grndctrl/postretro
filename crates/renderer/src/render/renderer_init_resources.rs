@@ -530,6 +530,12 @@ fn timing_pass_labels() -> Vec<&'static str> {
     pass_labels[TIMING_PAIR_UI_SHADOW_MASKS] = "ui_shadow_masks";
     pass_labels[TIMING_PAIR_SKY] = "sky";
     pass_labels[TIMING_PAIR_CUTOUT_SPRITES] = "cutout_sprites";
+    for arm in 0..4 {
+        pass_labels[pipeline_layout::TIMING_PAIR_SPIKE_SPOT_FIRST + arm] =
+            cutout_shadow_spike::SPOT_LABELS[arm];
+        pass_labels[pipeline_layout::TIMING_PAIR_SPIKE_CUBE_FIRST + arm] =
+            cutout_shadow_spike::CUBE_LABELS[arm];
+    }
     pass_labels
 }
 

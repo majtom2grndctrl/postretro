@@ -1,0 +1,321 @@
+{
+  "map": "content/dev/maps/cutout-shadow-live-none.prl",
+  "ticks": 0,
+  "dump": {
+    "component": "transform",
+    "events": false,
+    "slots": false,
+    "strikes": false
+  },
+  "capture": {
+    "mode": "isolated",
+    "frames": [
+      {
+        "tick": 0,
+        "output": "target/cutout-shadows/none/wall-point-2m-thick-t0.png",
+        "resolution": [
+          1200,
+          1200
+        ],
+        "camera": {
+          "position": [
+            -6.02494,
+            2.032,
+            -3.0988
+          ],
+          "yaw_deg": 0,
+          "pitch_deg": 0,
+          "fov_deg": 100.0
+        }
+      },
+      {
+        "tick": 0,
+        "output": "target/cutout-shadows/none/wall-point-2m-thin-t0.png",
+        "resolution": [
+          1200,
+          1200
+        ],
+        "camera": {
+          "position": [
+            -8.45306,
+            2.032,
+            -3.0988
+          ],
+          "yaw_deg": 0,
+          "pitch_deg": 0,
+          "fov_deg": 100.0
+        }
+      },
+      {
+        "tick": 0,
+        "output": "target/cutout-shadows/none/wall-point-5m-thick-t0.png",
+        "resolution": [
+          1200,
+          1200
+        ],
+        "camera": {
+          "position": [
+            -25.54389,
+            2.032,
+            -6.096
+          ],
+          "yaw_deg": 0,
+          "pitch_deg": 0,
+          "fov_deg": 100.0
+        }
+      },
+      {
+        "tick": 0,
+        "output": "target/cutout-shadows/none/wall-point-5m-thin-t0.png",
+        "resolution": [
+          1200,
+          1200
+        ],
+        "camera": {
+          "position": [
+            -27.49131,
+            2.032,
+            -6.096
+          ],
+          "yaw_deg": 0,
+          "pitch_deg": 0,
+          "fov_deg": 100.0
+        }
+      },
+      {
+        "tick": 0,
+        "output": "target/cutout-shadows/none/wall-spot-5m-thick-t0.png",
+        "resolution": [
+          1200,
+          1200
+        ],
+        "camera": {
+          "position": [
+            -49.62309,
+            2.032,
+            -6.096
+          ],
+          "yaw_deg": 0,
+          "pitch_deg": 0,
+          "fov_deg": 100.0
+        }
+      },
+      {
+        "tick": 0,
+        "output": "target/cutout-shadows/none/wall-spot-5m-thin-t0.png",
+        "resolution": [
+          1200,
+          1200
+        ],
+        "camera": {
+          "position": [
+            -51.57051,
+            2.032,
+            -6.096
+          ],
+          "yaw_deg": 0,
+          "pitch_deg": 0,
+          "fov_deg": 100.0
+        }
+      },
+      {
+        "tick": 0,
+        "output": "target/cutout-shadows/none/wall-point-10m-thick-t0.png",
+        "resolution": [
+          1200,
+          1200
+        ],
+        "camera": {
+          "position": [
+            -81.78375,
+            2.032,
+            -11.0998
+          ],
+          "yaw_deg": 0,
+          "pitch_deg": 0,
+          "fov_deg": 100.0
+        }
+      },
+      {
+        "tick": 0,
+        "output": "target/cutout-shadows/none/wall-point-10m-thin-t0.png",
+        "resolution": [
+          1200,
+          1200
+        ],
+        "camera": {
+          "position": [
+            -83.57025,
+            2.032,
+            -11.0998
+          ],
+          "yaw_deg": 0,
+          "pitch_deg": 0,
+          "fov_deg": 100.0
+        }
+      },
+      {
+        "tick": 0,
+        "output": "target/cutout-shadows/none/wall-spot-10m-thick-t0.png",
+        "resolution": [
+          1200,
+          1200
+        ],
+        "camera": {
+          "position": [
+            -121.86495,
+            2.032,
+            -11.0998
+          ],
+          "yaw_deg": 0,
+          "pitch_deg": 0,
+          "fov_deg": 100.0
+        }
+      },
+      {
+        "tick": 0,
+        "output": "target/cutout-shadows/none/wall-spot-10m-thin-t0.png",
+        "resolution": [
+          1200,
+          1200
+        ],
+        "camera": {
+          "position": [
+            -123.65145,
+            2.032,
+            -11.0998
+          ],
+          "yaw_deg": 0,
+          "pitch_deg": 0,
+          "fov_deg": 100.0
+        }
+      },
+      {
+        "tick": 0,
+        "output": "target/cutout-shadows/none/wall-spot-20m-thick-t0.png",
+        "resolution": [
+          1200,
+          1200
+        ],
+        "camera": {
+          "position": [
+            -177.96292,
+            2.032,
+            -21.082
+          ],
+          "yaw_deg": 0,
+          "pitch_deg": 0,
+          "fov_deg": 100.0
+        }
+      },
+      {
+        "tick": 0,
+        "output": "target/cutout-shadows/none/wall-spot-20m-thin-t0.png",
+        "resolution": [
+          1200,
+          1200
+        ],
+        "camera": {
+          "position": [
+            -179.66908,
+            2.032,
+            -21.082
+          ],
+          "yaw_deg": 0,
+          "pitch_deg": 0,
+          "fov_deg": 100.0
+        }
+      },
+      {
+        "tick": 0,
+        "output": "target/cutout-shadows/none/slant-wall-t0.png",
+        "resolution": [
+          1200,
+          1200
+        ],
+        "camera": {
+          "position": [
+            -226.0346,
+            2.032,
+            -4.7244
+          ],
+          "yaw_deg": 0,
+          "pitch_deg": 0,
+          "fov_deg": 100.0
+        }
+      },
+      {
+        "tick": 0,
+        "output": "target/cutout-shadows/none/slant-face-t0.png",
+        "resolution": [
+          1200,
+          1200
+        ],
+        "camera": {
+          "position": [
+            -224.9932,
+            2.032,
+            -3.0226
+          ],
+          "yaw_deg": 0,
+          "pitch_deg": 0,
+          "fov_deg": 80.0
+        }
+      },
+      {
+        "tick": 0,
+        "output": "target/cutout-shadows/none/face-thick-t0.png",
+        "resolution": [
+          1200,
+          1200
+        ],
+        "camera": {
+          "position": [
+            -49.784,
+            2.032,
+            -5.0038
+          ],
+          "yaw_deg": 0,
+          "pitch_deg": 0,
+          "fov_deg": 80.0
+        }
+      },
+      {
+        "tick": 0,
+        "output": "target/cutout-shadows/none/cage-t0.png",
+        "resolution": [
+          1600,
+          900
+        ],
+        "camera": {
+          "position": [
+            -243.4844,
+            3.302,
+            -0.2032
+          ],
+          "yaw_deg": 45,
+          "pitch_deg": -20,
+          "fov_deg": 100.0
+        }
+      },
+      {
+        "tick": 0,
+        "output": "target/cutout-shadows/none/cage-wall-t0.png",
+        "resolution": [
+          1200,
+          1200
+        ],
+        "camera": {
+          "position": [
+            -245.3132,
+            2.032,
+            -2.4384
+          ],
+          "yaw_deg": 0,
+          "pitch_deg": 0,
+          "fov_deg": 100.0
+        }
+      }
+    ]
+  }
+}

@@ -216,6 +216,7 @@ pub(in crate::render) struct FullRenderer {
     /// built at full init at every tier.
     pub(in crate::render) planar_reflection: planar_reflection::PlanarReflectionPass,
     pub(in crate::render) rigid_occluder_depth: rigid_occluder_depth::RigidOccluderDepthPass,
+    pub(in crate::render) cutout_shadow_spike: cutout_shadow_spike::CutoutShadowSpike,
     /// The active set's promoted cache over its tier's shared textures.
     /// `None` only when the level has neither selected-static nor section-45
     /// animated-baked promotion candidates. Either source can use the same

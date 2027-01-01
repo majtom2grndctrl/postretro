@@ -11,6 +11,7 @@ mod copy_encoders;
 pub mod cpu_stages;
 pub(crate) mod cutout_depth;
 pub(crate) mod cutout_fill;
+mod cutout_shadow_spike;
 #[cfg(feature = "dev-tools")]
 mod debug_lines;
 #[cfg(feature = "dev-tools")]

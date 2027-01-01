@@ -143,9 +143,9 @@ Rows are numbered in the brief's order. Paths are under `crates/tool/src/map/`; 
 | 5 | `update-prefabs`: finding an entity by place or keys, values kept, a doubt that leaves the link alone, each dropped value named. Rows 8 to 13 | integrating executor | 4 | done: `adopt_tests` (rows 8 to 13, but for `--adopt` itself), `walk_tests` over the new reason, `values_an_update_dropped_are_named` |
 | 6 | `extract --adopt`, and the messages over a missing file. Rows 8, 14 and 15. Guide and changelog; preflight and review of phase 2 | worker; executor integrates | 5 | done: `adopt_tests` (`a_project_adopts_its_own_instances_with_every_name_kept`, `each_command_over_a_missing_file_names_git_then_an_adopt_that_works`, `an_adopt_says_how_far_the_pivot_lies`, `what_adopt_refuses_writes_nothing`), `walk_tests`, `guide_tests::prefabs::the_guides_own_gates_are_adopted_with_their_names` |
 | | **Phase 3: selection, accepted writes, paving** | | | |
-| 7 | `not:`. Row 16 | worker | 6 | |
-| 8 | `accept`. Row 17 | worker, beside 7 | 6 | |
-| 9 | The paving guide, its script and its tests. Rows 51 to 53 and 57. Changelog; preflight and review of phase 3 | integrating executor | 7, 8 | |
+| 7 | `not:`. Row 16 | worker | 6 | done: `select/not_tests`, `verbs/edit/not_tests` |
+| 8 | `accept`. Row 17 | worker, beside 7 | 6 | done: `verbs/accept_tests` |
+| 9 | The paving guide, its script and its tests. Rows 51 to 53 and 57. Changelog; preflight and review of phase 3 | worker; executor integrates | 7, 8 | done: `verbs/guide_tests/paving.rs`, which runs the script from the guide's text. Left for task 18: the surface lines that name `merge`, an adopt and a folder (row 53), and the fresh agent (row 57), who then gets the finished guide. Review of phase 2, one reader: seven findings and smaller ones; of phase 3, one reader: five and smaller ones; all fixed |
 | | **Phase 4: merge** | | | |
 | 10 | Splits, behaviour kept: `map::merge` renamed, the git runner, `diff`'s pairing, `GroupIds` off `Session`, a carry with no texture size | worker | 9 | |
 | 11 | The core, over three files: loose objects, keys, layers, groups by content and place, ids, `--prefer`, the report, the save and its record; and the random harness. Rows 18, 19, 22, 23, 27, 34, 38, 45, 46, 48 and 50 | integrating executor | 10 | |

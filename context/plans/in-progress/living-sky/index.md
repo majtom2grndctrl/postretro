@@ -7,7 +7,7 @@ Brief · resumable · reads: `context/lib/rendering_pipeline.md` §7.2, §7.3, �
 
 | Left | Waits for | Whose |
 |---|---|---|
-| Second stride: sky light in rooms | The Open question on doors, and a second detail review. Not started | A builder of this brief |
+| Second stride: sky light in rooms | A second detail review. Not started | A builder of this brief |
 | Third stride: the sky in baked reflections | The second stride, a detail review, and the Open question on its script words | A builder of this brief |
 | With the seam, first row: the build warning | Nothing. E25's checkpoint 2 is on `main` (PR #808): `seam_own_cells` is the list to read | A builder of this brief |
 | With the seam, the other five rows | Nothing. The swap is on `main` and runs the carry (PR #820). Match each row to its test, add what is missing, then tick it | A builder of this brief |
@@ -94,7 +94,7 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 - **Second stride: unasked light is fixed** (owner). It is baked with every control at its start value, a streak dark, and no control changes it. Its first bounce counts in full and `_bounce_fill` scales what follows, as for a lamp.
 - **Second stride: an author may take a sky face over** (owner, 2026-12-31). Sky faces on a `light_area` brush give that light instead, and a script may fade it. `light` and `_color` left out mean the sky's own; with one set, the other stays the sky's. The face still draws the sky, on screen and in reflections, never a glowing panel.
 - **Second stride: a light has one colour,** so one over several sides of a sky gives their mean by area. An author who wants the horizon and the zenith apart makes them two lights.
-- **Second stride: a shut door darkens what is behind it as it does for a lamp.** It takes sky light off characters, props and movers, and not off lightmapped walls and floors, which no mover changes today.
+- **Second stride: a shut door darkens what is behind it as it does for a lamp.** It takes sky light off characters, props and movers. Lightmapped walls and floors stay lit (owner, 2026-12-31), since no mover changes a lightmap today, and the docs say so. Curing that is not this brief's: the roadmap's *World-surface channel* leg, under door and mover light flow, would do it for every lamp. Baked reflections show every door open too, which `drafts/mover-aware-reflection-captures.md` holds.
 - **Second stride: a script fades a sky light's direct part, and its bounce stays** as the level opened. Quake 2 and Half-Life switched lights this way, and it keeps clear of the claim a lamp's fading bounce raises (`ip-check-reflections.md` S46). A blackout leaves a dim room, not a black one. One that starts dark, by `_start_inactive`, bakes no bounce, and lighting it later adds none. The docs say both.
 - **Second stride: one scripted light for a whole sky is what the docs teach.** A surface holds at most four scripted lights. A sky with five sides, one light each, is already over.
 - **A mismatched sky and room is the author's to make** (owner, 2026-12-31). A script may fade one and leave the other. Nothing warns. The docs and the rooftop level show them together.
@@ -503,7 +503,6 @@ end)
 - **Charts:** a sky face needs no lightmap chart. Skipping it saves pool space and touches every pass that expects one chart a face.
 
 ## Open questions
-- **Doors** — **blocks build** of the second stride; the owner's. Sky light read by bounce rays went dark on walls behind a shut door. Surface light does not: a lightmapped floor stays lit, as under any lamp. Recommended: accept it, say so in the docs, and leave door-aware lightmaps to a brief of their own, since every lamp would gain from it.
 - The script words that name a sky's states and show one — **blocks build** of the third stride alone. It is a modder-facing surface, so the owner settles it with that stride's review. Recommended: a call names one sky, since two in a level may share a state's name, and a seam carries a state only to the sky of the same name.
 - What the third stride costs on screen — **delegated**, measured first. A water or glossy pixel reads a share and up to two more pictures. By layout arithmetic a capture grows by about 20% on a glossy face and 17% on water, and a picture takes about 22 KB.
 - Whether a side of a sky that spans many rooms is split for culling — **delegated**. The split must keep the whole side's reach.

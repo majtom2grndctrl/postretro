@@ -86,7 +86,7 @@ Traced from source, and run through the real `scripts-build` with a small protot
 - Two relightings make two flashes, inside WCAG 2.0's three a second. The limiter counts them; that is not a proof of conformance.
 
 ## 6. The later strides
-- Sky light was first planned as bounced light, read by probe rays and kept out of the lightmap. On 2026-12-31 the owner chose sky faces that light as area lights do: direct light with shadows, which a script may fade. The cost: a shut door no longer darkens the walls behind it, since no mover changes a lightmap.
+- Sky light was first planned as bounced light, read by probe rays and kept out of the lightmap. On 2026-12-31 the owner chose sky faces that light as area lights do: direct light with shadows, which a script may fade. The cost: a shut door no longer darkens the walls behind it, since no mover changes a lightmap. The owner accepted that the same day; the roadmap's *World-surface channel* would cure it for every lamp.
 - Bounce stays fixed, baked at the controls' start values. Rejected: one stored contribution per control, scaled live. `context/research/gi-rtx-lite/ip-check.md` rates a unit response times a live value risky (US12293451B2), and other plans that need it wait on counsel. A binary swap of absolute baked states is rated out-leaning there; it stores a whole second bake, so one control a level is the likely limit.
 - Light probes weigh themselves down past a wall by stored distance. A miss there is four cell diagonals, so a sky face stored as a miss would stop holding light back.
 - `done/reflection-probes` stores distance 0 for a miss and holds it for a sky. A sky face stored as a hit would pin the reflected sky to the brush.

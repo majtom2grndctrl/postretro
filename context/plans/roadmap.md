@@ -457,7 +457,7 @@ Today's stack, finished, plus grafts and bake-only artefacts from the RTX-lite e
     - The bounce-bake estimate runs about 5× short on `setpiece_room_big` (18.2 s estimated, 97 s measured).
     - Not yet drafted.
   - [ ] **Scatter billboards behind movers** — billboards lit by scatter (ids 47/48) read no direct SH, so they stay lit behind a closed mover. Sequenced right after the probe channel: smoke behind a sealed door glowing breaks the same reveal. Not yet drafted.
-  - [ ] **World-surface channel** — the same blend for lightmap texels, shadowmask and id-25 animated weights, baked from the lightmap bake's own sample set per terminus, paged with lightmap cell blocks; reuses the direct-SH channel's mover-state input. Not yet drafted.
+  - [ ] **World-surface channel** — the same blend for lightmap texels, shadowmask and id-25 animated weights, baked from the lightmap bake's own sample set per terminus, paged with lightmap cell blocks; reuses the direct-SH channel's mover-state input. Sky faces become lights here with `living-sky`'s second stride, and one may reach a whole level, so size the channel with that in mind. Not yet drafted.
   - [ ] **Light → cell reach** — redefined to cover direct-SH receivers, filtered by `blocked_portals` for runtime-evaluated lights and fog. Not needed for the sprint's set-pieces. Not yet drafted.
   - [ ] **Slab shadows** — analytic convex-brush shadows for movers past the promoted-slot budget. Start when a map exceeds the budget.
   - [ ] **Animated bounce behind movers** — static-light bounce by mover state moved into the probe channel (owner, 2026-11-03). What remains is animated lights' bounce (id 27) behind a closed mover, which is the curve-driven '451 shape: waits on counsel's answer on id 27.

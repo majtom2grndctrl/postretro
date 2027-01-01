@@ -409,6 +409,15 @@ A texture's class decides whether the brush wearing it is see-through. A static 
 - **Drawing.** Cutouts cut their holes in the depth pre-pass, so forward shades them under `Equal` and every depth reader sees them. A far cutout whose relief walls would hide what is behind its holes draws them filled with one shade, so it never shimmers. Translucent faces and fluid surfaces share one sorted pass, where the unit in front draws over. Glass takes no probe reflection. Translucent `glass` takes a shallow Surface Depth; opaque `glass` stays flat (§3).
 - **Movers.** Movers take the same classes, rules and whole-brush rule, judged brush by brush: an opaque frame around a glass panel still seals, shades and stops shots by itself. A see-through mover brush seals no portal, cuts no cell, and drops out of the mover probe channel and shadow draws. It still collides, carries riders and gates navigation. A shot or blast that starts inside a mover brush is struck there only when every side of that brush stops shots. Mover brushes never bury each other's faces, so a pane built from two shows its joint.
 
+**Shadows through fences (decided, not yet built).** A fence is a brush with a cutout side and no translucent side. Until this lands, *Light passes* and *Movers* above describe it.
+
+- **A fence casts what it shows,** with no key to set (owner): bars, holes, and its solid sides solid. Static lights bake a static fence, and live shadow maps draw static and moving ones. A brush with a translucent side goes on casting nothing.
+- **Shadows cut holes from the full-size texture.** Smaller mips lose thin bars; relief and the far-hole fill follow the eye. So thin bars break up far from a light. That is the shadow map's resolution, and the engine does no work to hide it (owner). Random or hashed holes are out: they shimmer without temporal smoothing.
+- **A fence blocks a light only on the sides that face it,** baked and live alike, as the eye never sees its far sides. Each light is judged alone. Blocking on both sides would close a deep fence's holes under slanted light.
+- **A light strictly inside a fence makes it block on both sides,** under every light, so a caged lamp throws bars. Where both start decides it, once. A `light_area` never counts for its own brush. Touching static fences of one texture all over have lost the sides they share, so they count as one fence (owner). Mover brushes keep theirs and are judged singly.
+- **Fences are never walls.** The coverage proof, light burial and the distance field ignore them, and so does probe light, until a trial shows whether dimming it is worth the cost.
+- **No light threshold of their own** (owner). A moving fence casts under the lights an opaque mover casts under, and under no others.
+
 ### 4.9 Skies
 
 Built, but for the second and third strides. Controls cross a seamless seam (`entity_model.md` §7e).

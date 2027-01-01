@@ -38,6 +38,8 @@ Source layout is free-form within a line's grammar. shalrath separates items by 
 
 `crates/level-compiler/src/format/` is that boundary. One module per source format. Each translates its own vocabulary into the canonical map representation (`crates/level-compiler/src/map_data.rs`) before shared logic runs. Downstream stages — BSP, portals, geometry, BVH, bakes, pack — never branch on which format produced their input and never see source vocabulary.
 
+The scripting API keeps the same rule (owner, 2027-01-01). Scripts select by the engine's kinds and the author's tags, never by a map editor's classname, and the compiler turns no classname into a tag. A later format may have no classnames.
+
 The rule is not "avoid Quake artifacts." Quake-shaped authoring is fine and expected. The rule is that those artifacts are translated, not propagated.
 
 | Source-format concern | Canonical form |

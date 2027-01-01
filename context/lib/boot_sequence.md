@@ -226,6 +226,7 @@ A swap ends with the same entities, ids and components a loading screen leaves, 
 - **The mod's reactions stay live.** The swap frame composes the mod's own set, so its reactions, crossings and player events work from that frame's first tick. The level's set composes on top on the last frame. Neither forgets what a condition last was, but for a crossing on the player counts (`scripting.md` §12, Commands to a held level). A `wait` parked in the level left behind drops with it, as at any teardown; one parked since keeps its time.
 - **Commands to the level wait.** One that addresses what the map placed runs on the last frame, after `levelLoad` and whatever `progress` was already met.
 - **Letting go.** The last frame binds the level's set, ends the hold, gives back the slots no placement filled, fires `levelLoad`, runs the commands that waited and arms the seams, all before the frame's ticks. The first tick on or after that frame is the first the level takes, and `arrive` fires on it once for each player who came, in the seam or not (`entity_model.md` §7e).
+- **A remembered map** (decided, not yet built; `entity_model.md` §7f). A thing is restored as it is made, so no frame or query sees it at its start and then moved. Only the doors of a seam swapped through do that, by design. All else is back before `onStart` or `onResume`, which takes `levelLoad`'s place. Any reset those ask for comes next, then listeners, then the first tick. A swap keeps that order across its frames, and restores what stands in the arrival cells on the swap frame.
 
 **The stepper.** Each Running frame after the swap frame runs more units of the commit until the clock passes a cap (4 ms), so it overruns by one unit at most. The last-frame part runs whole whatever it costs, on a frame that did no other unit: that frame's tick is the level's first in full, and wakes every NPC placed.
 
@@ -356,6 +357,12 @@ Clear-on-unload contract:
 | Progress tracker, frame-end death-event carryover, active wieldable, camera pose | Rust-side primitive/classname registries |
 
 **One table.** Every item an unload clears is a row in `crates/postretro/src/startup/unload_table.rs`, beside when it clears and what a seam's swap does with it: keep, keep for a player on their feet, drop, or as behind a loading screen. The unload runs the table, so a clear outside it fails a test. The columns above are a summary. What a swap keeps is `entity_model.md` §7e.
+
+**The level left, kept ready** (decided, not yet built). A seamless swap keeps the level it leaves, as the one loaded ahead for the seam the players arrived through, so the way back reads no file and lights nothing again.
+
+- **When it goes.** Once every player has been outside the seam's window for five seconds (owner). Whatever else ends a level loaded ahead ends it at once (`rendering_pipeline.md` §4, Seam windows).
+- **Loaded data waits, never the running level.** Its entities, doors and triggers come back from its record through an ordinary commit (`entity_model.md` §7f). So a kept level and one read again from disk look and play the same.
+- **Nothing is left out in silence.** Every part of a running level says whether it is kept, put back or made again when the level goes back to waiting. One that does not say fails a check, since it would show one visit's state in the next.
 
 **Arrival harvest.** A load carrying a level seam reads each seam occupant's landmark-relative arrival before unload's first teardown step. It must run first: later steps reset the host's command queues, despawn pawns and reset the camera, which the arrival reads. A client's is read where its last tick left it, not where the host draws it (`networking.md` §Host-side remote-pawn presentation). Every unload first drops any unconsumed arrival. A backdrop's unload harvests none. A level request that ends camera-route playback is left undone, so it harvests none either (`rendering_pipeline.md` §12). The level-start save that follows reads seat 0's arrival for the seam checkpoint. An arrival belongs to its load: suspend and a failed, cancelled or superseded load clear it (`entity_model.md` §7e).
 

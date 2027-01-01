@@ -13,6 +13,7 @@ use super::keys;
 use super::motion::{STILL, alike};
 use super::replaced::{self, Replaced, Ties};
 use super::subject::{Subjects, Who};
+use crate::map::edit::facing::is_facing_key;
 use crate::map::view::ObjectId;
 use crate::map::view::containers::TB_NAME_KEY;
 
@@ -60,6 +61,24 @@ pub(super) fn changed(subjects: &Subjects<'_>, who: Who, subject: usize) -> bool
         }
         _ => true,
     }
+}
+
+/// Whether what `who` changed of it hangs on where it stands. Another colour
+/// of a lamp does not.
+fn places(subjects: &Subjects<'_>, who: Who, subject: usize) -> bool {
+    let [base, side] = [None, Some(who)].map(|of| subjects.entity(of, subject));
+    let (Some(base), Some(side)) = (base, side) else {
+        return true;
+    };
+    subjects.body(None, subject) != subjects.body(Some(who), subject)
+        || subjects.home(who, subject) != subjects.base_home(subject)
+        || subjects.relinked(who, subject)
+        || subjects
+            .motion(who, subject)
+            .is_some_and(|by| !by.is_still())
+        || keys::differing(base, side)
+            .iter()
+            .any(|key| key == "origin" || is_facing_key(key))
 }
 
 /// What the result makes of each object, before any conflict is settled.
@@ -227,18 +246,21 @@ impl Plan {
             let framed = subjects.side(who).framed;
             let unsure = framed.unsure.iter().map(|&object| {
                 let list = vec![subjects.based(object)];
-                (list, Fault::Unsure(who))
+                (list, Fault::Unsure(who), true)
             });
             let mixed = framed.mixed.iter().map(|copies| {
                 let base = copies.base.iter().map(|&at| (None, at));
                 let side = copies.side.iter().map(|&at| (Some(who), at));
                 let all = base.chain(side);
                 let all = all.filter_map(|(of, at)| subjects.subject_in(of, ObjectId::Group(at)));
-                (all.collect(), Fault::Mixed(who))
+                (all.collect(), Fault::Mixed(who), false)
             });
-            let doubts: Vec<(Vec<usize>, Fault)> = unsure.chain(mixed).collect();
-            for (containers, fault) in doubts {
-                let touched = self.changed_in(subjects, who.other(), &containers);
+            let doubts: Vec<(Vec<usize>, Fault, bool)> = unsure.chain(mixed).collect();
+            for (containers, fault, is_place) in doubts {
+                let mut touched = self.changed_in(subjects, who.other(), &containers);
+                if is_place {
+                    touched.retain(|&at| places(subjects, who.other(), at));
+                }
                 if touched.is_empty() {
                     continue;
                 }

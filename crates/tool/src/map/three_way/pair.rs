@@ -5,20 +5,18 @@
 //! See: context/lib/build_pipeline.md §Merge
 
 mod links;
+mod place;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::Hash;
 
 use links::inside_links;
+use place::{bounds_of, place, shape};
 
-use super::contents::{Contents, hashed, sorted_textures};
-use crate::map::edit::ops::TRANSFORMATION_KEY;
+use super::contents::{Contents, hashed};
 use crate::map::index::Index;
-use crate::map::index::number;
-use crate::map::merge_brushes::linked::parse_placement;
-use crate::map::query::diff::content::bounds_text;
 use crate::map::query::diff::pair::{Pairs, by_key};
-use crate::map::view::{ObjectId, View};
+use crate::map::view::View;
 
 /// How many groups may hold one object for it to tell them apart: a texture
 /// trim that stands in a hundred stacked groups tells nothing.
@@ -46,6 +44,8 @@ pub(super) fn containers(
     held: (&Contents, &Contents),
 ) -> Containers {
     let mut pairing = Pairing {
+        base,
+        side,
         a: &base.view,
         b: &side.view,
         held,
@@ -61,6 +61,8 @@ pub(super) fn containers(
 }
 
 struct Pairing<'x, 'd> {
+    base: &'x Index<'d>,
+    side: &'x Index<'d>,
     a: &'x View<'d>,
     b: &'x View<'d>,
     held: (&'x Contents, &'x Contents),
@@ -160,7 +162,9 @@ impl Pairing<'_, '_> {
                 true,
             );
         }
-        self.share_members(free(&self.pairs), true);
+        self.by_id_and_shape(&free);
+        let same = self.same_ids(free(&self.pairs));
+        self.share_members(free(&self.pairs), true, &same);
         let [x, y] = free(&self.pairs);
         self.join_by(
             &x,
@@ -174,12 +178,29 @@ impl Pairing<'_, '_> {
         self.join_by(
             &x,
             &y,
-            |at| shape(a, ours, at).map(|shape| (a.groups[at].name.clone(), shape)),
-            |at| shape(b, theirs, at).map(|shape| (b.groups[at].name.clone(), shape)),
+            |at| {
+                Some((
+                    a.groups[at].name.clone(),
+                    shape(self.base, ours, at, false)?,
+                ))
+            },
+            |at| {
+                Some((
+                    b.groups[at].name.clone(),
+                    shape(self.side, theirs, at, false)?,
+                ))
+            },
             false,
         );
-        // So does where one stands that had a thing in it edited.
+        // So does where one stands that had a thing in it edited, but where
+        // the ids are all there still.
+        let same = self.same_ids(free(&self.pairs));
         let [x, y] = free(&self.pairs);
+        let x: Vec<usize> = {
+            let x = x.into_iter();
+            x.filter(|&at| !same.contains(a.groups[at].name.as_str()))
+                .collect()
+        };
         self.join_by(
             &x,
             &y,
@@ -197,7 +218,69 @@ impl Pairing<'_, '_> {
             };
             [loose(x, |doubt| &doubt.base), loose(y, |doubt| &doubt.side)]
         };
-        self.share_members(open(&self.pairs, &self.doubts), false);
+        self.share_members(open(&self.pairs, &self.doubts), false, &HashSet::new());
+    }
+
+    /// Pair the groups that hold the same as they did, wherever they stand,
+    /// under the id they had. A row of crates moved by its spacing puts each
+    /// where the next one stood. A generator that counts anew gives the ids of
+    /// crates to others like them, so either all the ids are there still, or
+    /// no other holds the same.
+    fn by_id_and_shape(&mut self, free: &dyn Fn(&Pairs) -> [Vec<usize>; 2]) {
+        let (ours, theirs) = self.held;
+        for with_ids in [true, false] {
+            let same = self.same_ids(free(&self.pairs));
+            let [x, y] = free(&self.pairs);
+            let moved = |index: &Index<'_>, held: &Contents, at: usize| {
+                let group = &index.view.groups[at];
+                let id = with_ids.then_some(group.id);
+                let is_told = !with_ids || same.contains(&group.name);
+                let shape = shape(index, held, at, true).filter(|_| is_told)?;
+                Some((group.name.clone(), id, shape))
+            };
+            let found = by_key(
+                &x,
+                &y,
+                |at| moved(self.base, ours, at),
+                |at| moved(self.side, theirs, at),
+                false,
+            );
+            for (x, y) in found {
+                if self.a.groups[x].id == self.b.groups[y].id {
+                    self.pairs.groups.join(x, y);
+                }
+            }
+        }
+    }
+
+    /// Whether each group in a pair has the id it had.
+    fn ids_stand(&self) -> bool {
+        let paired = self.pairs.groups.forward.iter().enumerate();
+        let mut ids = paired.filter_map(|(x, y)| Some((x, (*y)?)));
+        ids.all(|(x, y)| self.a.groups[x].id == self.b.groups[y].id)
+    }
+
+    /// The names of the groups `x` and `y` of which the side has those ids
+    /// the base had, all of them and no other: such an id says which is which.
+    fn same_ids(&self, [x, y]: [Vec<usize>; 2]) -> HashSet<String> {
+        if !self.ids_stand() {
+            return HashSet::new();
+        }
+        let named = |view: &View<'_>, held: Vec<usize>| {
+            let mut named: HashMap<String, Vec<u64>> = HashMap::new();
+            for at in held {
+                let group = &view.groups[at];
+                named.entry(group.name.clone()).or_default().push(group.id);
+            }
+            named.values_mut().for_each(|ids| ids.sort_unstable());
+            named
+        };
+        let (ours, theirs) = (named(self.a, x), named(self.b, y));
+        let same = ours.into_iter().filter(|(name, ids)| {
+            let is_told = ids.windows(2).all(|pair| pair[0] != pair[1]);
+            is_told && theirs.get(name) == Some(ids)
+        });
+        same.map(|(name, _)| name).collect()
     }
 
     /// Pair groups by id and name, where the ids are those the base gave. A
@@ -210,7 +293,6 @@ impl Pairing<'_, '_> {
         let ids: Vec<[u64; 2]> = paired
             .filter_map(|(x, y)| Some([a.groups[x].id, b.groups[(*y)?].id]))
             .collect();
-        let kept = ids.iter().all(|[a, b]| a == b);
         let last = ids.iter().map(|[a, _]| *a).max().unwrap_or_default();
         let mut named: BTreeMap<&str, [Vec<usize>; 2]> = BTreeMap::new();
         for (side, view, held) in [(0, a, x), (1, b, y)] {
@@ -230,7 +312,9 @@ impl Pairing<'_, '_> {
                 held.iter().map(|&at| view.groups[at].id).collect()
             };
             let as_many = x.len() == y.len();
-            if kept && (as_many && ids(a, &x) == ids(b, &y) || !as_many && last > highest) {
+            if self.ids_stand()
+                && (as_many && ids(a, &x) == ids(b, &y) || !as_many && last > highest)
+            {
                 self.join_by(
                     &x,
                     &y,
@@ -245,8 +329,10 @@ impl Pairing<'_, '_> {
     }
 
     /// Pair groups that hold some of the same things, each the other's best,
-    /// of one name or, with half of either's, of any.
-    fn share_members(&mut self, [x, y]: [Vec<usize>; 2], named: bool) {
+    /// of one name or, with half of either's, of any. Of the names in `same`
+    /// the ids tell which is which, and where what they hold tells otherwise,
+    /// nothing does.
+    fn share_members(&mut self, [x, y]: [Vec<usize>; 2], named: bool, same: &HashSet<String>) {
         let (ours, theirs) = self.held;
         let key = |view: &View<'_>, at: usize, member: u64| match named {
             true => hashed((&view.groups[at].name, member)),
@@ -273,8 +359,26 @@ impl Pairing<'_, '_> {
         shared.retain(|&(x, y), count| {
             named || *count * 2 >= ours.members[x].len().min(theirs.members[y].len())
         });
+        let (a, b) = (self.a, self.b);
+        let mut told_apart: BTreeSet<&str> = BTreeSet::new();
         for (x, y) in best(shared) {
-            self.pairs.groups.join(x, y);
+            let (from, to) = (&a.groups[x], &b.groups[y]);
+            if from.id != to.id && same.contains(&from.name) {
+                told_apart.insert(&from.name);
+            } else {
+                self.pairs.groups.join(x, y);
+            }
+        }
+        for name in told_apart {
+            let left = |held: &[usize], view: &View<'_>, pairs: &[Option<usize>]| -> Vec<usize> {
+                let held = held.iter().copied();
+                held.filter(|&at| pairs[at].is_none() && view.groups[at].name == name)
+                    .collect()
+            };
+            self.doubts.push(Mixed {
+                base: left(&x, a, &self.pairs.groups.forward),
+                side: left(&y, b, &self.pairs.groups.back),
+            });
         }
     }
 
@@ -371,56 +475,4 @@ where
         }
     }
     found
-}
-
-/// Where a group stands: its placement, or, where it states none, the bounds
-/// of what it holds.
-fn place(view: &View<'_>, group: usize) -> String {
-    let held = &view.groups[group];
-    let entity = &view.document.entities[held.source];
-    let placement = entity
-        .property(TRANSFORMATION_KEY)
-        .and_then(parse_placement);
-    match placement {
-        Some(placement) => {
-            let numbers = placement.to_cols_array();
-            let numbers = numbers.map(|number| format!("{:.3}", number + 0.0));
-            numbers.join(" ")
-        }
-        None => bounds_of(view, group),
-    }
-}
-
-fn bounds_of(view: &View<'_>, group: usize) -> String {
-    let bounds = view.groups[group].bounds.as_ref();
-    bounds.map(bounds_text).unwrap_or_default()
-}
-
-/// What a group holds wherever it stands: each thing in it by its class or
-/// textures, and where it is from the group's low corner. `None` for one that
-/// holds nothing.
-fn shape(view: &View<'_>, held: &Contents, group: usize) -> Option<u64> {
-    let corner = view.groups[group].bounds?.min;
-    let mut parts: Vec<String> = held.inside[group]
-        .iter()
-        .map(|&object| {
-            let (what, bounds) = match object {
-                ObjectId::Brush(brush) => {
-                    let held = &view.brushes[brush];
-                    let (entity, at) = held.source;
-                    let faces = &view.document.entities[entity].brushes[at].faces;
-                    (sorted_textures(faces).join(","), held.bounds)
-                }
-                ObjectId::Entity(entity) => {
-                    let class = view.entity(entity).classname();
-                    (class.to_string(), view.entities[entity].bounds)
-                }
-                _ => return String::new(),
-            };
-            let corners = [bounds.min, bounds.max].map(|point| number::point(point - corner));
-            format!("{what} {} {}", corners[0], corners[1])
-        })
-        .collect();
-    parts.sort_unstable();
-    Some(hashed(parts))
 }

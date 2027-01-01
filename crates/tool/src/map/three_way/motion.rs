@@ -2,33 +2,25 @@
 //! the other side did in it then goes along.
 //!
 //! TrenchBroom records a group's motion in `_tb_transformation`. A map a
-//! generator wrote has none, and there the one motion that carries every
-//! member says it.
+//! generator wrote has none, and there what it holds tells: of the motions
+//! that its parts name, and of none, the one that leaves the fewest edits to
+//! explain. Where two explain it about as well, it is a doubt.
 //!
 //! See: context/lib/build_pipeline.md §Merge
 
-mod partly;
-
-use std::collections::HashMap;
+mod fit;
+mod named;
+mod parts;
 
 use glam::DVec3;
 
-use super::contents::sorted_textures;
+use fit::Fit;
+use named::{Named, named};
+pub(super) use parts::Parts;
+
 use crate::map::document::Entity;
-use crate::map::edit::facing::{ANGLE, ANGLES, MANGLE};
 use crate::map::edit::ops::TRANSFORMATION_KEY;
-use crate::map::index::Index;
-use crate::map::merge_brushes::linked::{BrushFaces, Motion, motions_between, parse_placement};
-use crate::map::query::diff::content::keys_text;
-use crate::map::view::{ObjectId, View};
-
-/// On where a part stands: what TrenchBroom rounds at a motion.
-const STANDS: f64 = 0.05;
-
-/// How many parts alike one is tried against, for a shift and for a turn,
-/// which takes longer. Past it, what moved is a doubt.
-const SHIFTS_TRIED: usize = 8192;
-const TURNS_TRIED: usize = 64;
+use crate::map::merge_brushes::linked::{Motion, parse_placement};
 
 pub(super) const STILL: Motion = Motion {
     rotation: glam::DMat3::IDENTITY,
@@ -45,228 +37,21 @@ pub(super) enum Moved {
     Unsure,
 }
 
+impl Moved {
+    /// With what holds it.
+    fn along(around: &Motion) -> Self {
+        match around.is_still() {
+            true => Self::Not,
+            false => Self::By(*around),
+        }
+    }
+}
+
 /// Whether two motions carry alike, as far as what a map writes tells.
 pub(super) fn alike(a: &Motion, b: &Motion) -> bool {
     a == b
         || a.rotation.abs_diff_eq(b.rotation, 1e-5)
             && a.translation.abs_diff_eq(b.translation, 1e-3)
-}
-
-/// One thing a container holds.
-pub(super) enum Part<'d> {
-    Brush {
-        faces: BrushFaces<'d>,
-        textures: Vec<&'d str>,
-        /// The three points each face line states.
-        points: Vec<[DVec3; 3]>,
-        /// The mean of its corners, which a motion carries.
-        centre: DVec3,
-        low: DVec3,
-        high: DVec3,
-    },
-    Point {
-        origin: DVec3,
-        /// Its class and its keys, but for those that place it.
-        keys: String,
-    },
-}
-
-impl Part<'_> {
-    fn centre(&self) -> DVec3 {
-        match self {
-            Self::Brush { centre, .. } => *centre,
-            Self::Point { origin, .. } => *origin,
-        }
-    }
-
-    fn bounds(&self) -> (DVec3, DVec3) {
-        match self {
-            Self::Brush { low, high, .. } => (*low, *high),
-            Self::Point { origin, .. } => (*origin, *origin),
-        }
-    }
-
-    /// What a motion leaves of it.
-    fn kind(&self) -> Kind<'_> {
-        match self {
-            Self::Brush { textures, .. } => Kind::Brush(textures),
-            Self::Point { keys, .. } => Kind::Point(keys),
-        }
-    }
-
-    /// Whether `self` could be `other` moved.
-    fn is_like(&self, other: &Self) -> bool {
-        self.kind() == other.kind()
-    }
-
-    /// Whether `motion` takes `self` onto `other`.
-    fn lands(&self, motion: &Motion, other: &Self) -> bool {
-        motion
-            .point(self.centre())
-            .abs_diff_eq(other.centre(), STANDS)
-            && self.is_like(other)
-            && match (self, other) {
-                (Self::Brush { faces: a, .. }, Self::Brush { faces: b, .. }) => {
-                    motion.carries_brush(a, b)
-                }
-                _ => true,
-            }
-    }
-}
-
-impl Part<'_> {
-    /// Whether `motion` takes the points that the face lines of `self` state
-    /// onto those of `other`: an editor that turns a brush carries them too.
-    fn traces(&self, motion: &Motion, other: &Self) -> bool {
-        let (Self::Brush { points: a, .. }, Self::Brush { points: b, .. }) = (self, other) else {
-            return false;
-        };
-        a.iter().all(|points| {
-            let moved = points.map(|point| motion.point(point));
-            b.iter().any(|held| match motion.mirrors() {
-                // A mirrored face states its points the other way round.
-                true => moved
-                    .iter()
-                    .all(|moved| held.iter().any(|held| held.abs_diff_eq(*moved, STANDS))),
-                false => {
-                    let mut pairs = held.iter().zip(&moved);
-                    pairs.all(|(held, moved)| held.abs_diff_eq(*moved, STANDS))
-                }
-            })
-        })
-    }
-}
-
-#[derive(PartialEq, Eq, Hash)]
-enum Kind<'p> {
-    Brush(&'p [&'p str]),
-    Point(&'p str),
-}
-
-/// The motions that carry every part of a container.
-enum Carrying {
-    None,
-    One {
-        motion: Motion,
-        /// Whether it carries a part that the side has one of its kind of.
-        unique: bool,
-    },
-    /// Several, and nothing tells which it was: a turned box of one texture.
-    Many,
-    /// Too many alike to try them all.
-    Untold,
-}
-
-/// What a container holds, found by where it stands.
-pub(super) struct Parts<'d> {
-    /// By the x of each one's centre.
-    parts: Vec<Part<'d>>,
-    /// The outermost on each axis.
-    ends: Vec<usize>,
-}
-
-impl<'d> Parts<'d> {
-    /// The parts `objects` are: entities without brushes, and brushes, those
-    /// of the brush entities among them.
-    pub(super) fn of(index: &Index<'d>, objects: &[ObjectId]) -> Self {
-        let view = &index.view;
-        let mut parts = Vec::new();
-        for &object in objects {
-            match object {
-                ObjectId::Brush(brush) => parts.extend(brush_part(view, brush)),
-                ObjectId::Entity(entity) => match view.entities[entity].origin {
-                    Some(origin) => parts.push(Part::Point {
-                        origin,
-                        keys: keys_text(index, entity, &["origin", ANGLE, ANGLES, MANGLE]),
-                    }),
-                    None => {
-                        let held = view.entities[entity].brushes.clone();
-                        parts.extend(held.filter_map(|brush| brush_part(view, brush)));
-                    }
-                },
-                _ => {}
-            }
-        }
-        parts.sort_by(|a, b| a.centre().x.total_cmp(&b.centre().x));
-        let centres: Vec<DVec3> = parts.iter().map(Part::centre).collect();
-        let along = |axis: usize| {
-            let by = |a: &usize, b: &usize| centres[*a][axis].total_cmp(&centres[*b][axis]);
-            [(0..parts.len()).min_by(by), (0..parts.len()).max_by(by)]
-        };
-        let ends = (0..3).flat_map(along).flatten().collect();
-        Self { parts, ends }
-    }
-
-    fn holds(&self, part: &Part<'_>, motion: &Motion) -> bool {
-        self.near(motion.point(part.centre()).x)
-            .any(|held| part.lands(motion, held))
-    }
-
-    /// Whether something stands where `motion` takes a part of `self`,
-    /// whatever it is.
-    fn lands_on(&self, other: &Self, motion: &Motion) -> bool {
-        self.parts.iter().any(|part| {
-            let at = motion.point(part.centre());
-            other
-                .near(at.x)
-                .any(|held| held.centre().abs_diff_eq(at, STANDS))
-        })
-    }
-
-    /// The parts about one x.
-    fn near(&self, x: f64) -> impl Iterator<Item = &Part<'d>> {
-        let first = self
-            .parts
-            .partition_point(|held| held.centre().x < x - STANDS);
-        let held = self.parts[first..].iter();
-        held.take_while(move |held| held.centre().x <= x + STANDS)
-    }
-
-    /// Whether `motion` takes every part of `self` onto one of `other`. The
-    /// outermost go first: a wrong shift of a row fails at its ends.
-    fn all_land(&self, other: &Self, motion: &Motion) -> bool {
-        let ends = self.ends.iter().map(|&at| &self.parts[at]);
-        ends.chain(&self.parts)
-            .all(|part| other.holds(part, motion))
-    }
-
-    /// Whether, along each axis, the space one fills lies within the other's.
-    /// A push of one end or of both leaves it so, and a move does not.
-    fn nests(&self, other: &Self) -> bool {
-        let span = |parts: &Self| {
-            let bounds = parts.parts.iter().map(Part::bounds);
-            bounds.fold(
-                (DVec3::INFINITY, DVec3::NEG_INFINITY),
-                |(low, high), (part_low, part_high)| (low.min(part_low), high.max(part_high)),
-            )
-        };
-        let ((low, high), (their_low, their_high)) = (span(self), span(other));
-        let (up, down) = (their_low - low, high - their_high);
-        let within = up.cmpge(DVec3::splat(-STANDS)) & down.cmpge(DVec3::splat(-STANDS));
-        let around = up.cmple(DVec3::splat(STANDS)) & down.cmple(DVec3::splat(STANDS));
-        (within | around).all()
-    }
-}
-
-fn brush_part<'d>(view: &View<'d>, brush: usize) -> Option<Part<'d>> {
-    let held = &view.brushes[brush];
-    let (entity, at) = held.source;
-    let brush = &view.document.entities[entity].brushes[at];
-    let faces = BrushFaces::read(brush)?;
-    let (sum, count) = held
-        .hull?
-        .vertices()
-        .fold((DVec3::ZERO, 0.0), |(sum, count), corner| {
-            (sum + corner, count + 1.0)
-        });
-    Some(Part::Brush {
-        faces,
-        textures: sorted_textures(&brush.faces),
-        points: brush.faces.iter().map(|face| face.points).collect(),
-        centre: sum / count,
-        low: held.bounds.min,
-        high: held.bounds.max,
-    })
 }
 
 /// The motion the placements of two versions of a group state. `None` where
@@ -306,50 +91,50 @@ pub(super) fn of(
     around: &Motion,
     whole: bool,
 ) -> Moved {
-    let stays = |part: &&Part<'_>| side.holds(part, &STILL);
     if let Some(motion) = stated.filter(|motion| !motion.is_still()) {
-        let left = base.parts.iter().filter(stays);
-        let mut left = left.filter(|part| !side.holds(part, &motion));
-        return match left.next() {
-            None => Moved::By(motion),
-            Some(_) => Moved::Unsure,
+        let mut left = base.all().filter(|part| side.holds(part, &STILL));
+        return match left.any(|part| !side.holds(part, &motion)) {
+            false => Moved::By(motion),
+            true => Moved::Unsure,
         };
     }
-    if base.parts.is_empty() || side.parts.is_empty() {
+    if base.count() == 0 || side.count() == 0 {
         return Moved::along(around);
     }
-    if base.all_land(side, &STILL) {
+    let still = Fit::of(base, side, &STILL);
+    // A pad turned about its middle looks the same. Its lines do not.
+    let is_told = still.traced == still.brushes;
+    if still.is_whole() && is_told {
         return Moved::Not;
     }
-    if !around.is_still() && base.parts.iter().any(|part| side.holds(part, around)) {
+    if !around.is_still() && base.all().any(|part| side.holds(part, around)) {
         return Moved::By(*around);
     }
-    let stands = base.parts.iter().any(|part| stays(&part));
-    if stands && stated.is_some() {
+    if still.exact > 0 && stated.is_some() {
         return Moved::Not;
     }
-    let untold = match carrying(base, side) {
-        // One moved by its own spacing has parts where others stood, as one
-        // that lost a part at one end and gained one at the other has. And so
-        // has a floor made longer whose one lamp moved by a tile.
-        Carrying::One { motion, unique } if stands => {
-            return match unique && partly::leaves_none(base, side, &motion) {
-                true => Moved::By(motion),
-                false => Moved::Unsure,
-            };
-        }
-        Carrying::One { motion, .. } if whole || (stated.is_none() && base.parts.len() > 1) => {
-            return Moved::By(motion);
-        }
-        Carrying::One { .. } | Carrying::Many => return Moved::Unsure,
-        Carrying::Untold => true,
-        Carrying::None => false,
+    let Named { motions, untold } = named(base, side);
+    let fits = motions
+        .into_iter()
+        .map(|motion| (Fit::of(base, side, &motion), motion));
+    let case = Case {
+        base,
+        side,
+        whole,
+        fits: fits.collect(),
+        still,
     };
-    // A side that moved it may have edited parts of it too.
-    match partly::moved(base, side, stands, whole) {
+    if case.still.is_whole() {
+        return case.looks_still();
+    }
+    let told = match case.still.exact > 0 {
+        true => Some(case.standing()),
+        false => case.gone(),
+    };
+    match told {
+        // Its placement says that it has not moved.
         Some(Moved::By(_)) if stated.is_some() => Moved::Unsure,
         Some(moved) => moved,
-        None if stands => Moved::Not,
         None if untold => Moved::Unsure,
         // Every part is another now. Where they stand tells.
         None if !around.is_still() => {
@@ -359,90 +144,191 @@ pub(super) fn of(
                 _ => Moved::Unsure,
             }
         }
-        None if base.nests(side) => Moved::Not,
-        None => Moved::Unsure,
+        None => case.stayed(),
     }
 }
 
-impl Moved {
-    /// With what holds it.
-    fn along(around: &Motion) -> Self {
-        match around.is_still() {
-            true => Self::Not,
-            false => Self::By(*around),
+/// A container that does not stand as it stood, and what may explain it.
+struct Case<'c, 'd> {
+    base: &'c Parts<'d>,
+    side: &'c Parts<'d>,
+    whole: bool,
+    still: Fit,
+    fits: Vec<(Fit, Motion)>,
+}
+
+type Found<'f> = &'f (Fit, Motion);
+
+impl Case<'_, '_> {
+    /// One that looks as it did, of which some lines read otherwise.
+    fn looks_still(&self) -> Moved {
+        let is_turned =
+            |(fit, _): Found<'_>| fit.is_whole() && fit.brushes > 0 && fit.traced == fit.brushes;
+        match self.fits.iter().any(is_turned) {
+            true => Moved::Unsure,
+            false => Moved::Not,
         }
     }
-}
 
-/// The one motion that carries every part of `base` onto one of `side`, a
-/// shift before a turn.
-fn carrying(base: &Parts<'_>, side: &Parts<'_>) -> Carrying {
-    let carries = |motion: &Motion| base.all_land(side, motion);
-    // The part fewest others are like has the fewest places to try.
-    let mut kinds: HashMap<Kind<'_>, usize> = HashMap::new();
-    for part in &side.parts {
-        *kinds.entry(part.kind()).or_default() += 1;
-    }
-    let like = |part: &Part<'_>| kinds.get(&part.kind()).copied().unwrap_or_default();
-    let parts = base.parts.iter().map(|part| (like(part), part));
-    let Some((count, part)) = parts.min_by_key(|&(count, _)| count) else {
-        return Carrying::None;
-    };
-    if count == 0 {
-        return Carrying::None;
-    }
-    if count > SHIFTS_TRIED {
-        return Carrying::Untold;
-    }
-    let held = || side.parts.iter().filter(|held| part.is_like(held));
-    let one = |found: &[Motion]| match found {
-        [] => Carrying::None,
-        [first, rest @ ..] if rest.iter().all(|motion| alike(motion, first)) => Carrying::One {
-            motion: *first,
-            unique: count == 1,
-        },
-        _ => Carrying::Many,
-    };
-    let shifts: Vec<Motion> = held()
-        .map(|held| Motion::shift(snapped(held.centre() - part.centre())))
-        .filter(carries)
-        .collect();
-    // A turned box may look shifted: the points its lines state tell.
-    let is_traced = |motion: &&Motion| held().any(|held| part.traces(motion, held));
-    if matches!(part, Part::Point { .. }) && !shifts.is_empty()
-        || shifts.iter().any(|shift| is_traced(&shift))
-    {
-        return one(&shifts);
-    }
-    if count > TURNS_TRIED {
-        return Carrying::Untold;
-    }
-    let mut turns: Vec<Motion> = Vec::new();
-    for held in held() {
-        let (Part::Brush { faces: a, .. }, Part::Brush { faces: b, .. }) = (part, held) else {
-            continue;
+    /// One of which the parts say nothing of a move: whether they say that it
+    /// stayed.
+    fn stayed(&self) -> Moved {
+        let (edited, strayed) = (self.still.edited(), self.still.strayed);
+        let is_there = match edited {
+            0 => strayed == 0 && self.base.nests(self.side),
+            _ => edited >= strayed,
         };
-        for motion in motions_between(a, b).map(Motion::tidy) {
-            if !turns.iter().any(|found| alike(found, &motion)) && carries(&motion) {
-                turns.push(motion);
+        match is_there {
+            true => Moved::Not,
+            false => Moved::Unsure,
+        }
+    }
+
+    /// One with a part where a part like it stood. One moved by its own
+    /// spacing has such parts, and one that lost a part at one end and gained
+    /// one at the other has them too.
+    fn standing(&self) -> Moved {
+        let edits = self.still.cost();
+        let whole: Vec<Found<'_>> = self.fits.iter().filter(|(fit, _)| fit.is_whole()).collect();
+        if whole.is_empty() {
+            if let Some(motion) = self.turned_with_edits() {
+                return Moved::By(motion);
             }
+            let is_better = |(fit, motion): Found<'_>| {
+                let most = match self.is_told(motion) {
+                    true => edits,
+                    // The lines of what stands say that it was no turn.
+                    false => edits.saturating_sub(2),
+                };
+                // A floor turned about its middle stands, with other lines.
+                let is_traced = fit.traced > self.still.traced;
+                (fit.cost() < most || is_traced) && self.leaves_none(motion)
+            };
+            return match self.fits.iter().any(is_better) {
+                true => Moved::Unsure,
+                false => Moved::Not,
+            };
+        }
+        let likely = whole.into_iter();
+        let likely: Vec<Found<'_>> = likely
+            .filter(|(_, motion)| self.leaves_none(motion) && self.is_told(motion))
+            .collect();
+        match best(&likely) {
+            Some(motion) if !motion.is_shift() || self.has_one_moved() => Moved::By(motion),
+            None if likely.is_empty() && edits < 2 => Moved::Not,
+            _ => Moved::Unsure,
         }
     }
-    if turns.len() > 1 || !shifts.is_empty() {
-        let traced: Vec<Motion> = turns.iter().filter(is_traced).copied().collect();
-        if !traced.is_empty() {
-            return one(&traced);
+
+    /// The one turn that the lines of every brush tell, where those of none say
+    /// that it stood: lamps in it were edited.
+    fn turned_with_edits(&self) -> Option<Motion> {
+        let brushes = self.base.all().filter(|part| part.is_brush()).count();
+        if self.still.traced > 0 || brushes == 0 {
+            return None;
         }
+        let fits = self.fits.iter().filter(|(fit, _)| fit.traced == brushes);
+        let fits: Vec<Found<'_>> = fits
+            .filter(|(_, motion)| self.leaves_none(motion))
+            .collect();
+        let least = fits.iter().map(|(fit, _)| fit.cost()).min()?;
+        let fits: Vec<Found<'_>> = fits
+            .into_iter()
+            .filter(|(fit, _)| fit.cost() == least)
+            .collect();
+        best(&fits)
     }
-    one(if shifts.is_empty() { &turns } else { &shifts })
+
+    /// One with no part where one like it stood. `None` where the parts say
+    /// nothing of a move.
+    fn gone(&self) -> Option<Moved> {
+        let count = self.base.count();
+        let whole: Vec<Found<'_>> = self.fits.iter().filter(|(fit, _)| fit.is_whole()).collect();
+        if !whole.is_empty() {
+            return Some(match best(&whole) {
+                Some(motion) if self.whole || count > 1 => Moved::By(motion),
+                _ => Moved::Unsure,
+            });
+        }
+        // A side that moved it may have edited parts of it too.
+        let least = self.fits.iter().map(|(fit, _)| fit.cost()).min()?;
+        let close = self.fits.iter().filter(|(fit, _)| fit.cost() == least);
+        let close: Vec<Found<'_>> = close.collect();
+        let found = best(&close);
+        let told = close.iter().find(|(_, motion)| Some(*motion) == found);
+        let (fit, _) = told.unwrap_or(&close[0]);
+        let [onto, stay] = fit.beside(&self.still);
+        if onto * 2 <= count || (onto < 2 && !self.whole) || fit.exact + fit.dressed == 0 {
+            return None;
+        }
+        // Lamps that slid say nothing of the room they are in.
+        let has_walls = self.base.all().any(|part| part.is_brush());
+        if stay > 0 || has_walls && fit.walls == 0 {
+            return (least < self.still.cost()).then_some(Moved::Unsure);
+        }
+        // The lines of the brushes have to tell the same.
+        let is_told = self
+            .fits
+            .iter()
+            .all(|(other, _)| other.traced <= fit.traced);
+        Some(match found.filter(|_| is_told) {
+            Some(motion) => Moved::By(motion),
+            None => Moved::Unsure,
+        })
+    }
+
+    /// Whether each part that stands where one like it stood is one that
+    /// `motion` took there.
+    fn leaves_none(&self, motion: &Motion) -> bool {
+        let back = motion.inverse();
+        let mut standing = self.side.all().filter(|part| self.base.holds(part, &STILL));
+        standing.all(|part| self.base.holds(part, &back))
+    }
+
+    /// Whether the lines of the brushes that stand where they stood allow
+    /// `motion`. A floor looks the same turned half round, and its lines do
+    /// not read the same. A turn that no line tells of is a lamp moved.
+    fn is_told(&self, motion: &Motion) -> bool {
+        let mut is_traced = false;
+        for part in self.base.all().filter(|part| part.is_brush()) {
+            let traced = self.side.traces(part, motion);
+            if !traced && self.side.traces(part, &STILL) {
+                return false;
+            }
+            is_traced |= traced;
+        }
+        motion.is_shift() || is_traced
+    }
+
+    /// Whether something the side has one of its kind of has left its place.
+    fn has_one_moved(&self) -> bool {
+        let mut parts = self.base.all();
+        parts.any(|part| self.side.like(part) == 1 && !self.side.holds(part, &STILL))
+    }
 }
 
-/// A shift read off corners that were computed, on the numbers a map writes.
-fn snapped(shift: DVec3) -> DVec3 {
-    let near = (shift * 1000.0).round() / 1000.0;
-    if near.abs_diff_eq(shift, 1e-6) {
-        near
-    } else {
-        shift
+/// The one of `found`, which explain as much, that the lines of the brushes
+/// tell: a turned box may look shifted. A shift goes before a turn, and a
+/// turn before a mirror, which traces more. `None` where nothing tells.
+fn best(found: &[Found<'_>]) -> Option<Motion> {
+    let most = found.iter().map(|(fit, _)| fit.traced).max()?;
+    let traced: Vec<Found<'_>> = found
+        .iter()
+        .copied()
+        .filter(|(fit, _)| fit.traced == most)
+        .collect();
+    let rank = |motion: &Motion| match (motion.is_shift(), motion.mirrors()) {
+        (true, _) => 0,
+        (_, false) => 1,
+        _ => 2,
+    };
+    let first = traced.iter().map(|(_, motion)| rank(motion)).min()?;
+    let (fit, _) = traced[0];
+    let has_lines = most > 0 || fit.brushes == 0 && first == 0;
+    let of_rank = traced.iter().filter(|(_, motion)| rank(motion) == first);
+    match (has_lines, of_rank.collect::<Vec<_>>().as_slice()) {
+        (true, [(_, motion)]) => Some(*motion),
+        (false, _) if traced.len() == 1 => Some(traced[0].1),
+        _ => None,
     }
 }

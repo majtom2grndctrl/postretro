@@ -411,7 +411,7 @@ A texture's class decides whether the brush wearing it is see-through. A static 
 
 ### 4.9 Skies
 
-Built, but for the second stride. Controls cross a seamless seam (`entity_model.md` §7e).
+Built, but for the second and third strides. Controls cross a seamless seam (`entity_model.md` §7e).
 
 A texture's `sky` key in `materials.toml` makes every static brush face wearing it a window onto a named sky. The rule is per face: a brush can wear sky on one side and brick on the rest. A mover wearing one draws the texture's own PNG and warns.
 
@@ -427,7 +427,7 @@ A texture's `sky` key in `materials.toml` makes every static brush face wearing 
 - **A drifting horizon layer thins toward its ends.** Its image slides through a window that stays put, so without this it ends in a hard upright edge. The thinning belongs to the window, is a fixed share of its width, and applies even while a control holds the speed at 0. It comes before the dither, so solid paint frays there. A tile the skip map calls solid therefore hides only in part near an end: never drop a layer for standing behind one.
 - **Patent-avoidance rules.** Clouds are flat sheets or images: no ray march, volume or runtime noise. Switch times come only from painted maps. No code finds or generates windows, floors or facades, and none switches texels at random. Order maps drive sky images only; using one on a level surface needs a new check.
 - **Sunlight enters through a sky face; every other light meets a wall** (`build_pipeline.md` §Ray traversal). A capture ray that meets one stores a miss, distance 0 (§5.2). A light probe stores the real distance, or light would leak into rooms beyond the sky.
-- **Second stride, not built: sky faces light the level as area lights.** That light is baked with every control at its start value, and no control changes it. A script may fade a sky light's direct part; its bounce stays, since baked bounce is never scaled by a live value.
+- **Second stride, not built: sky faces light the level as area lights.** Each flat side of a sky is one light in one colour. Its radiance is the sky's mean over π: a lit surface draws albedo × irradiance, so an open white floor draws at the sky's own colour. That light is baked with every control at its start value, and no control changes it. A script may fade a sky light's direct part; its bounce stays, since baked bounce is never scaled by a live value.
 
 Drawing: `rendering_pipeline.md` §7.3b. Controls: `scripting.md` §10.4, `networking.md` §Current contract.
 

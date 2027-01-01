@@ -3,11 +3,11 @@
 Brief · resumable · reads: `context/lib/rendering_pipeline.md` §7.2, §7.3, §7.3a, §7.3b, §7.8, §10, §13 · `context/lib/build_pipeline.md` §Compiler pipeline, §Ray traversal, §Build Cache, §PRL section IDs · `context/lib/resource_management.md` §3, §4.5, §4.8, §4.9, §5, §9 · `context/lib/networking.md` §Current contract, §Level identity · `context/lib/scripting.md` §1, §2, §10.4, §12 · `context/lib/player_options.md` §4 · `context/lib/testing_guide.md` §Resource bounds · `context/lib/boot_sequence.md` §2, §3, §4 · `context/lib/entity_model.md` §7e · the plans `see-through-surfaces` and `E25--seamless-seam` · `context/plans/done/reflection-probes/` · `../living-sky-contract.md` · `research.md` · `ip-check.md` · `ip-check-reflections.md` · `mockup.html` · read at b95ea158
 
 ## Status
-2026-12-31. The first stride is on `main` (PR #805) and shipped in 0.5.0. A row ticked under Acceptance passed on that pull request's record. The brief stays in `in-progress/` for what is left:
+The first stride is on `main` (PR #805) and shipped in 0.5.0. A row ticked under Acceptance passed on that pull request's record. The owner signed off the second stride on 2026-12-31, and the brief went to `ready/` for what is left. Build the second stride next, and the third only once its Open question is settled. Comments in code name this brief under `in-progress/`, where a claim puts it back.
 
 | Left | Waits for | Whose |
 |---|---|---|
-| Second stride: sky light in rooms | The owner's sign-off and word to build. Not started | A builder of this brief |
+| Second stride: sky light in rooms | The owner's word to build. Signed off 2026-12-31, not started | A builder of this brief |
 | Third stride: the sky in baked reflections | The second stride, and the Open question on its script words | A builder of this brief |
 | With the seam, first row: the build warning | Nothing. E25's checkpoint 2 is on `main` (PR #808): `seam_own_cells` is the list to read | A builder of this brief |
 | With the seam, the other five rows | Nothing. The swap is on `main` and runs the carry (PR #820). Match each row to its test, add what is missing, then tick it | A builder of this brief |
@@ -23,7 +23,7 @@ The sky's cost has its own brief, `living-sky--performance`.
 
 **Depends on** (owner): `see-through-surfaces`, first stride only: the class table, the `materials.toml` keys and the draw sweeps by class. On `main`.
 
-**Built beside `E25--seamless-seam`.** Neither waits for the other (owner, 2026-12-24). The first stride can merge with rows under Acceptance, With the seam, still open; this brief stays in `in-progress/` until they close. The swap is on `main` since PR #820.
+**Built beside `E25--seamless-seam`.** Neither waits for the other (owner, 2026-12-24). The first stride can merge with rows under Acceptance, With the seam, still open; this brief goes to `done/` only when they close. The swap is on `main` since PR #820.
 - **The build warning** reads the compiler's list of a seam's own cells, from E25's checkpoint 2. Section 63 will not do, since a seam whose window has no camera cell has no record there.
 - **The carry** runs at the swap and at a seam's fallback. E25 is done and ticked none of this brief's rows, so the sky's builder closes them.
 - **Memory.** Sky textures hold claims on the memory ledger, which E25's fit guard reads. The whole-load bytes checkpoint 2 prices also count a level's sky images, as allocated on the GPU (`LoadTerm::SkyImages`).

@@ -504,6 +504,11 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
             "Budget profiles keyed by name, each a list of overrides made with the token's `with({ limit?, refreshMs? })` (`melee.with(...)` in TypeScript, `melee:with(...)` in Luau); a token a profile leaves out keeps its declared budget. Attack pools select a profile by name, and enemies in no running pool use `default`, which is the declared budgets unless the mod declares it. Optional. A token overridden twice by one profile, a `cost`, or an unregistered token fails load.",
         )
         .field(
+            "resources?",
+            "Vec<Resource>",
+            "Carried resource declarations from `defineResource(...)`, in registration order. Optional; at most 256. Weapons, items, grants and HUD bindings reference only a listed resource; two entries with one name, a 257th resource, an entry that is not a resource handle, or an out-of-range literal `max` or `refill` fails load naming its key path.",
+        )
+        .field(
             "stores?",
             "Vec<StoreDeclaration>",
             "Engine-global state-store declarations resolved from `defineStore(...)` handles by `defineMod`. Optional; commit atomically only after manifest validation and required durable-identity validation succeed, and preserve existing values when the schema is identical.",
@@ -867,6 +872,7 @@ mod tests {
             store_declarations: StoreDeclarationSet::default(),
             defense: Default::default(),
             attack_budgets: Default::default(),
+            resources: Default::default(),
             player_events: Vec::new(),
             npc_events: Vec::new(),
         };
@@ -918,6 +924,7 @@ mod tests {
             "statuses",
             "attackTokens",
             "attackBudgets",
+            "resources",
         ];
 
         let mut registry = PrimitiveRegistry::new();

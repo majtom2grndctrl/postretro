@@ -1057,6 +1057,7 @@ mod tests {
         weapon_descriptor.touchable = Some(TouchableDescriptor {
             mode: TouchMode::Auto,
             radius: 1.0,
+            ..TouchableDescriptor::default()
         });
         weapon_descriptor.mesh = Some(MeshDescriptor {
             model: "models/pistol_world.gltf".to_string(),

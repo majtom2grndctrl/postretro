@@ -13,7 +13,9 @@ use postretro_entities::{
 };
 
 pub(crate) use geometry::{sphere_capsule_distance_squared, sphere_overlaps_capsule};
-use policy::{OverlapPair, TouchEvaluation, apply_effects, press_claims, touch_facts};
+use policy::{
+    OverlapPair, TouchEvaluation, apply_effects, evaluate_item_effects, press_claims, touch_facts,
+};
 
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::scripting::builtins::wieldable_inventory::settle_picked_up;
@@ -33,6 +35,7 @@ pub(crate) struct TouchFacts {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TouchEffect {
     Acquire,
+    Give,
 }
 
 /// Default policy for the first touchable-wieldable behavior.
@@ -162,7 +165,6 @@ impl TouchSystem {
                 continue;
             };
 
-            modes.insert(*item, touchable.mode);
             let current_overlaps: BTreeMap<PlayerId, f32> = player_capsules
                 .iter()
                 .filter_map(|(&player, &(_, center, capsule_radius, half_height))| {
@@ -180,15 +182,27 @@ impl TouchSystem {
                 })
                 .collect();
 
-            let occupants = self.occupants.entry(*item).or_default();
-            occupants.retain(|player| current_overlaps.contains_key(player));
+            if let Some(guarded) = self.occupants.get_mut(item) {
+                guarded.retain(|player| current_overlaps.contains_key(player));
+                if guarded.is_empty() {
+                    self.occupants.remove(item);
+                }
+            }
+            if current_overlaps.is_empty() {
+                continue;
+            }
+
+            modes.insert(*item, touchable.mode);
             let mut item_overlaps = BTreeMap::new();
             for (player, distance_squared) in current_overlaps {
-                let entered = occupants.insert(player);
+                let drop_guarded = self
+                    .occupants
+                    .get(item)
+                    .is_some_and(|guarded| guarded.contains(&player));
                 item_overlaps.insert(
                     player,
                     OverlapPair {
-                        entered,
+                        drop_guarded,
                         distance_squared,
                     },
                 );
@@ -196,7 +210,16 @@ impl TouchSystem {
             overlaps.insert(*item, item_overlaps);
         }
 
-        let claims = press_claims(registry, use_pressed, &modes, &overlaps, &player_capsules);
+        let claims = press_claims(
+            registry,
+            descriptors,
+            self.policy,
+            capabilities,
+            use_pressed,
+            &modes,
+            &overlaps,
+            &player_capsules,
+        );
         let mut repointed = BTreeSet::new();
 
         for item in item_ids {
@@ -213,13 +236,13 @@ impl TouchSystem {
                     continue;
                 };
                 let facts = touch_facts(registry, pawn, item, player, use_pressed);
-                let effects = if capabilities.permits_touch(player) {
-                    (self.policy)(&facts)
+                let effects = if capabilities.permits_seam_touch(player) {
+                    evaluate_item_effects(registry, descriptors, pawn, item, &facts, self.policy)
                 } else {
                     Vec::new()
                 };
-                let edge_contests = match mode {
-                    TouchMode::Auto => overlap.entered,
+                let eligible = match mode {
+                    TouchMode::Auto => !overlap.drop_guarded,
                     TouchMode::Press => claims.get(&player) == Some(&item),
                 };
                 evaluations.push(TouchEvaluation {
@@ -228,7 +251,7 @@ impl TouchSystem {
                     distance_squared: overlap.distance_squared,
                     // A player whose policy declined the item is not a wanter
                     // and therefore cannot block another player's acquisition.
-                    contests: edge_contests && !effects.is_empty(),
+                    contests: eligible && !effects.is_empty(),
                     effects,
                 });
             }
@@ -242,11 +265,12 @@ impl TouchSystem {
                         .then_with(|| left.player.cmp(&right.player))
                 });
             let effects_applied = winner.is_some_and(|winner| {
-                let applied = apply_effects(registry, winner.pawn, item, &winner.effects);
-                if applied {
+                let outcome =
+                    apply_effects(registry, descriptors, winner.pawn, item, &winner.effects);
+                if outcome.repointed_inventory {
                     repointed.insert(winner.pawn);
                 }
-                applied
+                outcome.consumed
             });
 
             // A successfully acquired item no longer exists in the world, so

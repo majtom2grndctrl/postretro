@@ -206,7 +206,7 @@ fn touchable_descriptor_has_js_luau_parity_for_defaults_and_radius_validation() 
     let lua_touchable = lua.touchable.expect("Luau touchable descriptor parses");
     assert_eq!(js_touchable, lua_touchable);
     assert_eq!(js_touchable.mode, TouchMode::Press);
-    assert!((js_touchable.radius - 40.0).abs() <= f32::EPSILON);
+    assert!((js_touchable.radius - 1.0).abs() <= f32::EPSILON);
 
     for (js_source, lua_source) in [
         (

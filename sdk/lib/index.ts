@@ -175,6 +175,7 @@ export {
   defineTriggerPool,
   defineStore,
   defineDefenseLayer,
+  defineResource,
   defineDamageType,
   defineStatus,
   defineAttackToken,

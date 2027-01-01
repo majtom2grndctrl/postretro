@@ -49,6 +49,7 @@ pub fn spawn_windup_covers_interpolation_ceiling(
 #[derive(Debug)]
 pub struct SpawnContextState {
     pub(crate) resolved_enemy_descriptors: HashMap<String, EntityTypeDescriptor>,
+    pub(crate) resolved_item_descriptors: HashMap<String, EntityTypeDescriptor>,
     pub(crate) agent_params: Option<NavAgentParams>,
     /// Weapon archetype names from the level's whole descriptor table. A
     /// spawn's equipment resolves its weapons here, and weapons never enter
@@ -79,6 +80,7 @@ impl Default for SpawnContextState {
     fn default() -> Self {
         Self {
             resolved_enemy_descriptors: HashMap::new(),
+            resolved_item_descriptors: HashMap::new(),
             agent_params: None,
             weapon_names: Default::default(),
             warned_zero_match_tags: HashSet::new(),
@@ -111,15 +113,17 @@ impl SpawnContext {
         agent_params: Option<NavAgentParams>,
         descriptors: &[EntityTypeDescriptor],
     ) {
-        let (can_materialize_runtime_spawns, npc_volumes) = {
+        let (can_materialize_runtime_spawns, npc_volumes, resolved_item_descriptors) = {
             let state = self.state.borrow();
             (
                 state.can_materialize_runtime_spawns,
                 state.npc_volumes.clone(),
+                state.resolved_item_descriptors.clone(),
             )
         };
         *self.state.borrow_mut() = SpawnContextState {
             resolved_enemy_descriptors,
+            resolved_item_descriptors,
             agent_params,
             weapon_names: Arc::new(
                 crate::scripting::builtins::npc_equipment::resolved_weapon_names(descriptors),
@@ -162,6 +166,44 @@ impl SpawnContext {
                 }
             }
         }
+        for (name, cached) in &mut state.resolved_item_descriptors {
+            if let Some(active) = descriptors
+                .iter()
+                .find(|descriptor| descriptor.canonical_name.as_deref() == Some(name))
+                && active.touchable.is_some()
+                && !descriptor_materializes_ai_enemy(active)
+            {
+                *cached = active.clone();
+            }
+        }
+    }
+
+    pub(crate) fn replace_item_level_data(
+        &self,
+        resolved_item_descriptors: HashMap<String, EntityTypeDescriptor>,
+        agent_params: Option<NavAgentParams>,
+        descriptors: &[EntityTypeDescriptor],
+    ) {
+        let mut state = self.state.borrow_mut();
+        state.resolved_item_descriptors = resolved_item_descriptors;
+        if state.agent_params.is_none() {
+            state.agent_params = agent_params;
+        }
+        state.weapon_names =
+            Arc::new(crate::scripting::builtins::npc_equipment::resolved_weapon_names(descriptors));
+    }
+
+    pub(crate) fn item_spawn_inputs(
+        &self,
+        item_name: &str,
+    ) -> Option<(
+        EntityTypeDescriptor,
+        Option<NavAgentParams>,
+        Arc<BTreeSet<String>>,
+    )> {
+        let state = self.state.borrow();
+        let descriptor = state.resolved_item_descriptors.get(item_name)?.clone();
+        Some((descriptor, state.agent_params, state.weapon_names.clone()))
     }
 
     pub fn clear(&self) {
@@ -213,7 +255,7 @@ impl SpawnContext {
         std::mem::take(&mut self.state.borrow_mut().pending_mesh_clip_resolves)
     }
 
-    fn queue_mesh_clip_resolve(&self, id: EntityId) {
+    pub(crate) fn queue_mesh_clip_resolve(&self, id: EntityId) {
         self.state.borrow_mut().pending_mesh_clip_resolves.push(id);
     }
 
@@ -246,7 +288,7 @@ impl SpawnContext {
         }
     }
 
-    fn warn_capacity_exhaustion_once(&self) {
+    pub(crate) fn warn_capacity_exhaustion_once(&self) {
         let mut state = self.state.borrow_mut();
         if !state.warned_capacity_exhaustion {
             state.warned_capacity_exhaustion = true;

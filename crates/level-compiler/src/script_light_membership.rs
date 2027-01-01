@@ -18,10 +18,13 @@ use crate::map_data::{
     FalloffModel, LightType, MapData, MapEntityRecord, MapLight, animated_light_placeholder,
 };
 
-/// Runtime classname whose built-in handler places a spawner
-/// (`postretro-sim` `scripting::builtins::entity_spawner::CLASSNAME`). The
-/// level compiler interprets no other map-entity classname as a member.
+/// Runtime classname whose built-in handler places an enemy spawner
+/// (`postretro-sim` `scripting::builtins::entity_spawner::CLASSNAME`).
 pub(crate) const ENTITY_SPAWNER_CLASSNAME: &str = "entity_spawner";
+
+/// Runtime classname whose built-in handler places an item spawn point
+/// (`postretro-sim` `scripting::builtins::item_spawn::CLASSNAME`).
+pub(crate) const ITEM_SPAWN_CLASSNAME: &str = "item_spawn";
 
 /// Runtime classname whose built-in handler places a projectile trap
 /// (`postretro-sim` `scripting::builtins::projectile_trap::CLASSNAME`).

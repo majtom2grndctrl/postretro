@@ -583,9 +583,12 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .finish();
     registry
         .register_type("TouchableDescriptor")
-        .doc("Host-authoritative touch interaction preset for a world-placeable descriptor. Maps choose the placement; this descriptor owns mode and radius tuning.")
+        .doc("Host-authoritative touch interaction preset for a world-placeable descriptor. Maps choose the placement; this descriptor owns mode, radius, prompt label, and engine grants.")
         .field("mode?", "TouchMode", "Touch activation mode. Optional; defaults to `auto`.")
-        .field("radius?", "f32", "Touch sphere radius in world units. Optional; defaults to 40. Must be finite and > 0.")
+        .field("radius?", "f32", "Touch sphere radius in metres. Optional; defaults to 1. Must be finite and > 0.")
+        .field("label?", "String", "Display label surfaced to `player.action.label` and `player.trade.label`. Optional; defaults to `canonicalName`.")
+        .field("gives?", "Vec<GiveAmount>", "Closed list of engine grants applied in list order when any part would change the recipient. Optional; refused beside `weapon`.")
+        .field("sound?", "String", "Sound cue played at the item's world position on pickup. Optional.")
         .finish();
     registry
         .register_type("HitboxDescriptor")

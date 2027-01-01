@@ -53,6 +53,8 @@ mod ghost_links_surface_tests;
 mod grant_layer_surface_tests;
 mod held_frame;
 #[cfg(test)]
+mod item_spawn_tests;
+#[cfg(test)]
 mod layer_lifecycle_surface_tests;
 #[cfg(test)]
 mod level_host;

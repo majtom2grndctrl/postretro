@@ -1670,6 +1670,7 @@ export type ModManifestInput = {
   statuses: {Status}?,
   attackTokens: {AttackToken}?,
   attackBudgets: { [string]: {AttackToken | AttackTokenRef} }?,
+  resources: {Resource}?,
 }
 
 --- Build a frozen state-store handle. Pure: calling it performs no FFI and
@@ -1700,6 +1701,27 @@ export type DamageOptions = { type: DamageType? }
 --- Declare a defense layer kind. Luau passes the name explicitly. Register it
 --- with `defineMod({ defenseLayers = { layer } })`. `options` is reserved.
 declare function defineDefenseLayer(name: string, options: {}?): DefenseLayer
+export type ResourceRefillOptions = {
+  perSecond: NumberValue,
+  delayMs: NumberValue?,
+}
+export type ResourceOptions = {
+  max: NumberValue?,
+  refill: ResourceRefillOptions?,
+}
+export type GiveEntry =
+  { kind: "health", amount: NumberValue }
+  | { kind: "resource", resource: Resource, amount: NumberValue }
+export type Resource = {
+  kind: "resource",
+  name: string,
+  current: PlayerComputedRef<number>,
+  max: PlayerComputedRef<number>,
+  amount: (self: Resource, amount: NumberValue) -> GiveEntry,
+}
+--- Declare a carried resource. Luau passes the name explicitly. Register it
+--- with `defineMod({ resources = { resource } })`.
+declare function defineResource(name: string, options: ResourceOptions?): Resource
 --- Declare a damage type by its matrix. Luau passes the name explicitly.
 --- Register it with `defineMod({ damageTypes = { type } })`. `options` is reserved.
 declare function defineDamageType(name: string, matrix: DamageTypeMatrix, options: {}?): DamageType

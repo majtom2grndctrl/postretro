@@ -156,8 +156,7 @@ impl TouchSystem {
                 let _ = registry.set_component(item, weapon);
             }
 
-            let occupants = self.occupants.entry(item).or_default();
-            occupants.clear();
+            self.occupants.remove(&item);
             for (&occupant, &(_, occupant_center, occupant_radius, occupant_half_height)) in
                 player_capsules
             {
@@ -168,7 +167,7 @@ impl TouchSystem {
                     occupant_radius,
                     occupant_half_height,
                 ) {
-                    occupants.insert(occupant);
+                    self.occupants.entry(item).or_default().insert(occupant);
                 }
             }
             events.repointed_pawns.push(pawn);

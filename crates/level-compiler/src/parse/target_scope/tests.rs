@@ -111,6 +111,7 @@ fn a_scoped_switch_builds_with_any_kind_of_target_in_or_under_its_group() {
     for (classname, extra) in [
         ("projectile_trap", &[("weapon", "dart")][..]),
         ("entity_spawner", &[("archetype", "grunt"), ("count", "1")]),
+        ("item_spawn", &[("item", "medkit")]),
         ("ai_attack_pool", &[("member_tag", "guard")]),
     ] {
         for holder in ["1", "2"] {

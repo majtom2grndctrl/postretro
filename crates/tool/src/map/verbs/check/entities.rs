@@ -39,6 +39,11 @@ const NEEDED: &[(&str, &str, &str)] = &[
         "weapon",
         "it never fires; set it to a projectile weapon's name",
     ),
+    (
+        "item_spawn",
+        "item",
+        "it yields nothing; set it to a touchable item descriptor's name",
+    ),
 ];
 
 /// Whether `key` needs no declaration on the class: the `classname`, a place,

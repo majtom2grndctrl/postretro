@@ -16,6 +16,10 @@ pub(crate) mod entity_spawner;
 #[cfg(feature = "test-support")]
 pub mod entity_spawner;
 pub mod host_replicated;
+#[cfg(not(feature = "test-support"))]
+pub(crate) mod item_spawn;
+#[cfg(feature = "test-support")]
+pub mod item_spawn;
 pub mod net_descriptor;
 pub(crate) mod npc_equipment;
 pub mod npc_mounts;
@@ -60,6 +64,8 @@ pub use host_replicated::{
     descriptor_is_host_replicated, descriptor_materializes_ai_enemy,
     filter_out_client_host_replicated_placements, suppressed_client_host_replicated_mesh_models,
 };
+#[allow(unused_imports)]
+pub use item_spawn::{CLASSNAME as ITEM_SPAWN_CLASSNAME, authored_item as item_spawn_item};
 #[allow(unused_imports)]
 pub use prop_mesh::{CLASSNAME as PROP_MESH_CLASSNAME, authored_model as prop_mesh_model};
 
@@ -164,6 +170,10 @@ pub fn register_builtins(dispatch: &mut ClassnameDispatch) {
     dispatch.register(
         entity_spawner::CLASSNAME,
         entity_spawner::handle as ClassnameHandler,
+    );
+    dispatch.register(
+        item_spawn::CLASSNAME,
+        item_spawn::handle as ClassnameHandler,
     );
     dispatch.register(
         projectile_trap::CLASSNAME,
@@ -289,9 +299,13 @@ mod tests {
             dispatch.lookup("ai_attack_pool").is_some(),
             "ai_attack_pool should be registered"
         );
+        assert!(
+            dispatch.lookup("item_spawn").is_some(),
+            "item_spawn should be registered"
+        );
         // Lock the count so adding a new built-in is a deliberate, reviewed
         // change rather than an accidental fall-through.
-        assert_eq!(dispatch.len(), 5);
+        assert_eq!(dispatch.len(), 6);
     }
 
     #[test]

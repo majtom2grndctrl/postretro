@@ -8,6 +8,7 @@ use postretro_entities::{
 };
 
 use crate::attack_pools::{AttackPoolVerb, issue_attack_pool_request};
+use crate::item_spawner::fire_item_spawn_member;
 use crate::kinematic_mover::MoverAutoCloseTimers;
 use crate::mover_commands::apply_mover_command_to_known_movers;
 use crate::spawner::{SpawnContext, spawn_from_spawner_member};
@@ -19,18 +20,20 @@ enum CommandKind {
     Mover,
     Trap,
     Spawner,
+    ItemSpawn,
     AttackPool,
 }
 
-const COMMAND_KINDS: [(CommandKind, ComponentKind); 4] = [
+const COMMAND_KINDS: [(CommandKind, ComponentKind); 5] = [
     (CommandKind::Mover, ComponentKind::KinematicMover),
     (CommandKind::Trap, ComponentKind::ProjectileTrap),
     (CommandKind::Spawner, ComponentKind::Spawner),
+    (CommandKind::ItemSpawn, ComponentKind::ItemSpawn),
     (CommandKind::AttackPool, ComponentKind::AttackPool),
 ];
 
 /// The acceptance table. Movers take their motion commands, traps `fire`,
-/// `start` and `stop`, spawners `fire` (one batch per firing), attack pools
+/// `start` and `stop`, spawners and item points `fire`, attack pools
 /// `start` and `stop`.
 fn accepts(kind: CommandKind, command: &TriggerCommand) -> bool {
     match kind {
@@ -39,7 +42,7 @@ fn accepts(kind: CommandKind, command: &TriggerCommand) -> bool {
             command,
             TriggerCommand::Fire | TriggerCommand::Start | TriggerCommand::Stop
         ),
-        CommandKind::Spawner => matches!(command, TriggerCommand::Fire),
+        CommandKind::Spawner | CommandKind::ItemSpawn => matches!(command, TriggerCommand::Fire),
         CommandKind::AttackPool => {
             matches!(command, TriggerCommand::Start | TriggerCommand::Stop)
         }
@@ -172,6 +175,15 @@ pub(crate) fn apply_direct_trigger_command(
                 };
                 for spawner in members {
                     spawn_from_spawner_member(registry, spawner, spawn_context);
+                }
+            }
+            CommandKind::ItemSpawn => {
+                let Some(spawn_context) = handles.spawn_context.as_ref() else {
+                    log::debug!("[Trigger] item_spawn `fire` without a spawn context; skipping");
+                    continue;
+                };
+                for point in members {
+                    fire_item_spawn_member(registry, point, spawn_context);
                 }
             }
             CommandKind::AttackPool => {

@@ -11,7 +11,8 @@ use crate::map_data::{MapEntityRecord, MapKinematicMover, MapTriggerVolume};
 use crate::member_groups::MemberGroups;
 use crate::name_scope::{GroupId, GroupTree};
 use crate::script_light_membership::{
-    ATTACK_POOL_CLASSNAME, ENTITY_SPAWNER_CLASSNAME, PROJECTILE_TRAP_CLASSNAME,
+    ATTACK_POOL_CLASSNAME, ENTITY_SPAWNER_CLASSNAME, ITEM_SPAWN_CLASSNAME,
+    PROJECTILE_TRAP_CLASSNAME,
 };
 
 /// What carries one tag, of all that a trigger's command can drive.
@@ -46,6 +47,7 @@ pub(super) fn resolve_target_scopes(
             [
                 PROJECTILE_TRAP_CLASSNAME,
                 ENTITY_SPAWNER_CLASSNAME,
+                ITEM_SPAWN_CLASSNAME,
                 ATTACK_POOL_CLASSNAME,
             ]
             .contains(&entity.classname.as_str())
@@ -72,7 +74,7 @@ pub(super) fn resolve_target_scopes(
             (TargetScope::Group, Some(group)) => {
                 if !reached.holders.contains(&group) {
                     anyhow::bail!(
-                        "{label} states `target_scope` `group`, but {} holds no kinematic_mover, projectile_trap, entity_spawner or ai_attack_pool tagged `{tag}`",
+                        "{label} states `target_scope` `group`, but {} holds no kinematic_mover, projectile_trap, entity_spawner, item_spawn or ai_attack_pool tagged `{tag}`",
                         tree.label(group)
                     );
                 }

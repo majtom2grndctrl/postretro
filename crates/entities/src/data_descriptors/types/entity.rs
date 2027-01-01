@@ -512,6 +512,19 @@ impl EntityTypeDescriptor {
                 ),
             });
         }
+        if self.weapon.is_some()
+            && self
+                .touchable
+                .as_ref()
+                .is_some_and(|touchable| !touchable.gives.is_empty())
+        {
+            return Err(DescriptorError::InvalidShape {
+                reason: format!(
+                    "{}: `components.touchable.gives` cannot be authored beside `components.weapon`; a weapon item gives itself (or `ifOwned` when owned)",
+                    descriptor_label(self.canonical_name.as_deref())
+                ),
+            });
+        }
         let (Some(mesh), Some(behavior)) = (self.mesh.as_ref(), self.behavior.as_ref()) else {
             return Ok(());
         };

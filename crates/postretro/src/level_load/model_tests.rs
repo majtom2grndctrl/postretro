@@ -115,6 +115,23 @@ fn rule_coverage_placements(descriptors: &[EntityTypeDescriptor]) -> Vec<MapEnti
         &[("archetype", &enemy), ("count", "1")],
         5,
     ));
+    if let Some(touchable_item) = descriptors
+        .iter()
+        .find(|descriptor| {
+            descriptor.touchable.is_some()
+                && descriptor.behavior.is_none()
+                && descriptor.mesh.is_some()
+        })
+        .and_then(|descriptor| descriptor.canonical_name.clone())
+    {
+        let idx = records.len();
+        records.push(record("item_spawn", &[("item", &touchable_item)], idx));
+        records.push(record(
+            "item_spawn",
+            &[("item", &touchable_item), ("start_empty", "1")],
+            idx + 1,
+        ));
+    }
     for descriptor in descriptors {
         if descriptor.mesh.is_some()
             && descriptor.movement.is_none()

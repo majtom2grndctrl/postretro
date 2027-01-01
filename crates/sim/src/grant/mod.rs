@@ -128,6 +128,7 @@ pub(crate) fn dispatch_health(
     for &target in targets {
         match grant_health(registry, target, args.amount) {
             GrantOutcome::Applied
+            | GrantOutcome::Unchanged
             | GrantOutcome::SkippedNoComponent
             | GrantOutcome::SkippedInvalidAmount
             | GrantOutcome::SkippedRevive => {}
@@ -153,6 +154,7 @@ pub(crate) fn dispatch_ammo(
     for &target in targets {
         match grant_ammo(registry, target, &args.ammo_type, args.amount) {
             GrantOutcome::Applied
+            | GrantOutcome::Unchanged
             | GrantOutcome::SkippedNoComponent
             | GrantOutcome::SkippedInvalidAmount
             | GrantOutcome::SkippedRevive => {}

@@ -1015,6 +1015,31 @@
   /** Declare a defense layer kind. Omit `name` only in a TypeScript direct top-level binding declaration; scripts-build names it by its binding. Register it with `defineMod({ defenseLayers: [layer] })` and attach it in `components.health.layers`. */
   export function defineDefenseLayer(options?: DefenseLayerOptions): DefenseLayer;
   export function defineDefenseLayer(name: string, options?: DefenseLayerOptions): DefenseLayer;
+  /** Self-refill rule on a carried resource (`defineResource({ refill })`). */
+  export type ResourceRefillOptions = {
+    readonly perSecond: NumberValue;
+    readonly delayMs?: NumberValue;
+  };
+  /** Options for `defineResource`: `max` defaults to 250 (1..=16,777,216); `refill` is optional. */
+  export type ResourceOptions = {
+    readonly max?: NumberValue;
+    readonly refill?: ResourceRefillOptions;
+  };
+  /** Closed engine grant entry produced by `.amount(n)`. */
+  export type GiveEntry =
+    | { readonly kind: "health"; readonly amount: NumberValue }
+    | { readonly kind: "resource"; readonly resource: Resource; readonly amount: NumberValue };
+  /** A registered carried resource. `current` and `max` read the local player's count and limit. */
+  export type Resource = {
+    readonly kind: "resource";
+    readonly name: string;
+    readonly current: PlayerComputedRef<number>;
+    readonly max: PlayerComputedRef<number>;
+    readonly amount: (amount: NumberValue) => GiveEntry;
+  };
+  /** Declare a carried resource. Omit `name` only in a TypeScript direct top-level binding declaration; scripts-build names it by its binding. Register it with `defineMod({ resources: [resource] })`. */
+  export function defineResource(options?: ResourceOptions): Resource;
+  export function defineResource(name: string, options?: ResourceOptions): Resource;
   /** Declare a damage type by its matrix. Omit `name` only in a TypeScript direct top-level binding declaration whose first argument is an object literal; scripts-build names it by its binding. Register it with `defineMod({ damageTypes: [type] })`. */
   export function defineDamageType(matrix: DamageTypeMatrix, options?: DamageTypeOptions): DamageType;
   export function defineDamageType(name: string, matrix: DamageTypeMatrix, options?: DamageTypeOptions): DamageType;

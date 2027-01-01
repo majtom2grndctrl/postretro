@@ -444,6 +444,11 @@ impl ScriptRuntime {
                 _ => Default::default(),
             };
             crate::attack_budget_vocabulary::commit_attack_budgets(ctx, next_attack_budgets);
+            let next_resources = match &result.status {
+                StagedManifestBuildStatus::Built(manifest) => manifest.resources.clone(),
+                _ => Default::default(),
+            };
+            crate::resource_vocabulary::commit_resource_vocabulary(ctx, next_resources);
             let (next_particles, next_surfaces, next_impact_defaults) = match &result.status {
                 StagedManifestBuildStatus::Built(manifest) => (
                     manifest.particles.clone(),

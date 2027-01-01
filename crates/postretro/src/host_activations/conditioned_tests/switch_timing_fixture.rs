@@ -48,6 +48,7 @@ pub(in crate::host_activations::conditioned_tests) fn switch_descriptors(
         weapon.touchable = Some(postretro_foundation::TouchableDescriptor {
             mode: postretro_foundation::TouchMode::Press,
             radius: 0.3,
+            ..postretro_foundation::TouchableDescriptor::default()
         });
         weapon
     }));

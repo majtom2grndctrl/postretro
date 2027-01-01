@@ -440,6 +440,8 @@ pub struct ModManifestResult {
     /// `attackBudgets`. Every attack's `draws` were checked against it
     /// before this result was returned.
     pub attack_budgets: postretro_foundation::attack_budget::AttackBudgetVocabulary,
+    /// The registered carried resources (`defineMod({ resources })`).
+    pub resources: postretro_foundation::resources::ResourceVocabulary,
 }
 
 /// Fail load on a fluid `status` that is not a handle of a status `defineMod`

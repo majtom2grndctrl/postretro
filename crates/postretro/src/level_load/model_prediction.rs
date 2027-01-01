@@ -11,9 +11,10 @@ use postretro_scripting_core::data_descriptors::EntityTypeDescriptor;
 use crate::scripting::builtins::data_archetype::{find_descriptor, projectile_presentation_assets};
 use crate::scripting::builtins::player_spawn::{first_player_spawn, spawn_descriptor};
 use crate::scripting::builtins::{
-    ClassnameDispatch, ENTITY_SPAWNER_CLASSNAME, PLAYER_START_CLASSNAME, PROP_MESH_CLASSNAME,
-    descriptor_materializes_ai_enemy, descriptor_mesh_models, entity_spawner_archetype,
-    filter_out_client_host_replicated_placements, movement_descriptor_mesh_models, prop_mesh_model,
+    ClassnameDispatch, ENTITY_SPAWNER_CLASSNAME, ITEM_SPAWN_CLASSNAME, PLAYER_START_CLASSNAME,
+    PROP_MESH_CLASSNAME, descriptor_materializes_ai_enemy, descriptor_mesh_models,
+    entity_spawner_archetype, filter_out_client_host_replicated_placements, item_spawn_item,
+    movement_descriptor_mesh_models, prop_mesh_model,
     suppressed_client_host_replicated_mesh_models, touchable_wieldable_world_models,
     weapon_presentation_models,
 };
@@ -117,6 +118,15 @@ pub(crate) fn predict_level_models(
                 && let Some(descriptor) = entity_spawner_archetype(entity)
                     .and_then(|archetype| find_descriptor(descriptors, archetype))
                     .filter(|descriptor| descriptor_materializes_ai_enemy(descriptor))
+            {
+                predicted.extend(descriptor_mesh_models(descriptor));
+            } else if entity.classname == ITEM_SPAWN_CLASSNAME
+                && let Some(descriptor) = item_spawn_item(entity)
+                    .and_then(|item| find_descriptor(descriptors, item))
+                    .filter(|descriptor| {
+                        descriptor.touchable.is_some()
+                            && !descriptor_materializes_ai_enemy(descriptor)
+                    })
             {
                 predicted.extend(descriptor_mesh_models(descriptor));
             }

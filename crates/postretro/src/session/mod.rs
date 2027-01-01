@@ -1074,6 +1074,7 @@ impl ScriptingCore {
             presentation_overlays,
             defense,
             attack_budgets,
+            resources,
             factions,
         ) = {
             let Some(manifest) = self.script_runtime.mod_manifest_mut() else {
@@ -1132,6 +1133,7 @@ impl ScriptingCore {
                 std::mem::take(&mut manifest.presentation_overlays),
                 manifest.defense.clone(),
                 manifest.attack_budgets.clone(),
+                manifest.resources.clone(),
                 std::mem::take(&mut manifest.factions),
             )
         };
@@ -1149,6 +1151,10 @@ impl ScriptingCore {
         postretro_scripting_core::attack_budget_vocabulary::commit_attack_budgets(
             &self.script_ctx,
             attack_budgets,
+        );
+        postretro_scripting_core::resource_vocabulary::commit_resource_vocabulary(
+            &self.script_ctx,
+            resources,
         );
         postretro_sim::sim::defense_parameters::DefenseParameters::install(&self.script_ctx);
         postretro_sim::sim::weapon_speeds::WeaponSpeeds::install(&self.script_ctx);

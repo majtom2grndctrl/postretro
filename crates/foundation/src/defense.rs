@@ -63,6 +63,9 @@ pub enum HandleRef {
     /// A status kind (`status.rs`).
     #[serde(rename = "status")]
     Status { name: String },
+    /// A carried resource (`resources.rs`).
+    #[serde(rename = "resource")]
+    Resource { name: String },
 }
 
 impl HandleRef {
@@ -71,7 +74,8 @@ impl HandleRef {
             HandleRef::DefenseLayer { name }
             | HandleRef::DamageType { name }
             | HandleRef::AttackToken { name }
-            | HandleRef::Status { name } => name,
+            | HandleRef::Status { name }
+            | HandleRef::Resource { name } => name,
         }
     }
 
@@ -82,6 +86,7 @@ impl HandleRef {
             HandleRef::DamageType { name } => format!("damage type `{name}`"),
             HandleRef::AttackToken { name } => format!("attack token `{name}`"),
             HandleRef::Status { name } => format!("status `{name}`"),
+            HandleRef::Resource { name } => format!("resource `{name}`"),
         }
     }
 
@@ -124,6 +129,17 @@ impl HandleRef {
             HandleRef::Status { name } => Ok(name),
             other => Err(format!(
                 "expected a status handle, got {}",
+                other.describe()
+            )),
+        }
+    }
+
+    /// The resource name, or a diagnostic naming what was found instead.
+    pub fn expect_resource(&self) -> Result<&str, String> {
+        match self {
+            HandleRef::Resource { name } => Ok(name),
+            other => Err(format!(
+                "expected a resource handle, got {}",
                 other.describe()
             )),
         }
@@ -478,7 +494,7 @@ impl DefenseVocabulary {
     }
 }
 
-fn list_entries<'a>(
+pub(crate) fn list_entries<'a>(
     key: &str,
     value: Option<&'a serde_json::Value>,
 ) -> Result<&'a [serde_json::Value], String> {
@@ -492,7 +508,7 @@ fn list_entries<'a>(
 /// A `defineMod` list entry: the declaration `defineMod` resolved from a
 /// handle, `{ kind, name, ... }`. A bare string or a handle of the other kind
 /// is rejected naming `path`.
-fn declaration_entry<'a>(
+pub(crate) fn declaration_entry<'a>(
     path: &str,
     entry: &'a serde_json::Value,
     expected_kind: &str,

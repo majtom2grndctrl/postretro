@@ -92,6 +92,7 @@ const ALL_KINDS: [ComponentKind; ComponentKind::COUNT] = [
     ComponentKind::StatusPresence,
     ComponentKind::EmissiveVolume,
     ComponentKind::WeaponSpeed,
+    ComponentKind::ItemSpawn,
 ];
 
 /// Snake_case name for a component kind, matching `ComponentValue`'s serde
@@ -136,6 +137,7 @@ fn component_kind_snake(kind: ComponentKind) -> &'static str {
         ComponentKind::StatusPresence => "status_presence",
         ComponentKind::EmissiveVolume => "emissive_volume",
         ComponentKind::WeaponSpeed => "weapon_speed",
+        ComponentKind::ItemSpawn => "item_spawn",
     }
 }
 
@@ -522,6 +524,14 @@ mod tests {
                     switch: 1.5,
                     reload: 1.0,
                     attack: 1.0,
+                },
+            ),
+            ComponentKind::ItemSpawn => ComponentValue::ItemSpawn(
+                postretro_entities::components::item_spawn::ItemSpawnComponent {
+                    item_name: "medkit".to_string(),
+                    start_empty: false,
+                    resolved: false,
+                    active_item: None,
                 },
             ),
             ComponentKind::Immersion => ComponentValue::Immersion(

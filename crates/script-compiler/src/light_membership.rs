@@ -727,6 +727,7 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "defineTriggerPool",
     "defineStore",
     "defineDefenseLayer",
+    "defineResource",
     "defineGear",
     "defineEquipment",
     "defineDamageType",
@@ -1208,6 +1209,14 @@ const JS_INSTALL_BY_PLAYER_TEMPLATE: &str = r#"(leaf) => {
     },
     enumerable: false,
   });
+  if (slot === "player.health") {
+    Object.defineProperty(leaf, "amount", {
+      value: function amount(value) {
+        return { kind: "health", amount: value };
+      },
+      enumerable: false,
+    });
+  }
 }"#;
 
 /// Mirrors scripting-core's `LUAU_INSTALL_BY_PLAYER`. Public only for the
@@ -1234,7 +1243,13 @@ const LUAU_INSTALL_BY_PLAYER_TEMPLATE: &str = r#"return function(leaf)
     end
     return table.freeze({ slot = slot, kind = kind, owner = wire })
   end
-  setmetatable(leaf, table.freeze({ __index = table.freeze({ byPlayer = byPlayer }) }))
+  local methods = { byPlayer = byPlayer }
+  if slot == "player.health" then
+    methods.amount = function(_self, value)
+      return { kind = "health", amount = value }
+    end
+  end
+  setmetatable(leaf, table.freeze({ __index = table.freeze(methods) }))
 end"#;
 
 /// `(field, kind)` for each field a family member or list row carries.

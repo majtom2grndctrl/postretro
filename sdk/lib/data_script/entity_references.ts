@@ -167,6 +167,31 @@ export function lowerWeaponSpeedReferences(descriptor: import("postretro").Entit
 }
 
 /**
+ * Replaces each fluent ref in `components.touchable.gives` with its IR without
+ * mutating shared give arrays.
+ */
+export function lowerTouchableReferences(descriptor: import("postretro").EntityTypeDescriptor): void {
+  const components = descriptor.components;
+  const touchable = components?.touchable as Record<string, unknown> | null | undefined;
+  if (components === null || components === undefined || touchable === null || typeof touchable !== "object") {
+    return;
+  }
+  const gives = touchable.gives;
+  if (!Array.isArray(gives)) return;
+  const loweredGives = gives.map((entry: unknown) => {
+    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return entry;
+    const fields = { ...(entry as Record<string, unknown>) };
+    if (fields.amount !== undefined) fields.amount = loweredValue(fields.amount);
+    return fields;
+  });
+  const touchableFields = Object.getOwnPropertyDescriptors(touchable);
+  touchableFields.gives = { value: loweredGives, enumerable: true };
+  const componentFields = Object.getOwnPropertyDescriptors(components);
+  componentFields.touchable = { value: Object.defineProperties({}, touchableFields), enumerable: true };
+  (descriptor as { components: unknown }).components = Object.defineProperties({}, componentFields);
+}
+
+/**
  * Validates each wield action before the bridge: closed keys, a weapon
  * `defineEntity` value and a string `at`. The handle stays for native
  * lowering, as in the Luau twin. A checked action is copied with its own

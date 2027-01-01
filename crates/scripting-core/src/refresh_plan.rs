@@ -902,6 +902,7 @@ mod tests {
             descriptor.touchable = Some(TouchableDescriptor {
                 mode: TouchMode::Auto,
                 radius: 1.0,
+                ..TouchableDescriptor::default()
             });
             descriptor.mesh = Some(MeshDescriptor {
                 model: "held.gltf".into(),

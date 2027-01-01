@@ -191,6 +191,7 @@ fn component_kind_name(k: ComponentKind) -> &'static str {
         ComponentKind::StatusPresence => "status_presence",
         ComponentKind::EmissiveVolume => "emissive_volume",
         ComponentKind::WeaponSpeed => "weapon_speed",
+        ComponentKind::ItemSpawn => "item_spawn",
     }
 }
 
@@ -290,6 +291,10 @@ impl<'js> FromJs<'js> for ComponentValue {
             "weapon_speed" => Err(rquickjs::Exception::throw_type(
                 ctx,
                 "WeaponSpeed component is engine-managed and not exposed to scripts",
+            )),
+            "item_spawn" => Err(rquickjs::Exception::throw_type(
+                ctx,
+                "ItemSpawn component is engine-managed and not exposed to scripts",
             )),
             "attack_pool" => Err(rquickjs::Exception::throw_type(
                 ctx,
@@ -453,6 +458,10 @@ impl<'js> IntoJs<'js> for ComponentValue {
                 ctx,
                 "WeaponSpeed component is engine-managed and not exposed to scripts",
             )),
+            ComponentValue::ItemSpawn(_) => Err(rquickjs::Exception::throw_type(
+                ctx,
+                "ItemSpawn component is engine-managed and not exposed to scripts",
+            )),
             ComponentValue::AttackPool(_) => Err(rquickjs::Exception::throw_type(
                 ctx,
                 "AttackPool component is engine-managed and not exposed to scripts",
@@ -556,6 +565,9 @@ impl FromLua for ComponentValue {
             )),
             "weapon_speed" => Err(mlua::Error::RuntimeError(
                 "WeaponSpeed component is engine-managed and not exposed to scripts".to_string(),
+            )),
+            "item_spawn" => Err(mlua::Error::RuntimeError(
+                "ItemSpawn component is engine-managed and not exposed to scripts".to_string(),
             )),
             "attack_pool" => Err(mlua::Error::RuntimeError(
                 "AttackPool component is engine-managed and not exposed to scripts".to_string(),
@@ -681,6 +693,9 @@ impl IntoLua for ComponentValue {
             )),
             ComponentValue::WeaponSpeed(_) => Err(mlua::Error::RuntimeError(
                 "WeaponSpeed component is engine-managed and not exposed to scripts".to_string(),
+            )),
+            ComponentValue::ItemSpawn(_) => Err(mlua::Error::RuntimeError(
+                "ItemSpawn component is engine-managed and not exposed to scripts".to_string(),
             )),
             ComponentValue::AttackPool(_) => Err(mlua::Error::RuntimeError(
                 "AttackPool component is engine-managed and not exposed to scripts".to_string(),

@@ -87,6 +87,7 @@ mod particles;
 mod player_events;
 mod presentation_overlays;
 mod reaction_args;
+mod resources;
 mod runtime_manifest;
 mod saves_manifest;
 mod shared_movement_block;
@@ -190,6 +191,7 @@ pub(crate) use movement_sounds::*;
 pub use particles::{drain_particles_js, drain_particles_lua};
 pub use player_events::{PlayerEventSite, drain_player_events_js, drain_player_events_lua};
 pub use presentation_overlays::{drain_presentation_overlays_js, drain_presentation_overlays_lua};
+pub use resources::{drain_resources_js, drain_resources_lua};
 pub use runtime_manifest::*;
 pub(crate) use shared_movement_block::*;
 pub(crate) use strict_block::{MAX_INHERITANCE_WALK, RawBlock, RawValue};
@@ -218,7 +220,7 @@ pub use postretro_foundation::data_descriptors::LightDescriptor;
 pub use postretro_foundation::data_descriptors::types::{
     arms::*, behavior::*, combat::*, fluid::*, font::*, ghost_style::*, glow::*, impact::*,
     knockback::*, manifest::*, movement::*, particles::*, shared_movement::*, slopes::*,
-    surface::*, text_shadow::*, viewmodel_motion::*, weapon_clips::*,
+    surface::*, text_shadow::*, touchable::*, viewmodel_motion::*, weapon_clips::*,
 };
 
 pub use js::audio_profile::*;

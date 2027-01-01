@@ -165,6 +165,7 @@ mod tests {
         world_item.touchable = Some(TouchableDescriptor {
             mode: TouchMode::Auto,
             radius: 1.0,
+            ..TouchableDescriptor::default()
         });
         let mut dummy = mesh_descriptor("dummy", false);
         dummy.health = Some(health.clone());

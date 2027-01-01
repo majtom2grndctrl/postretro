@@ -5,7 +5,7 @@
 import type { ComputedRef, Ref } from "./ui/widgets";
 import type { PresentationTemplate } from "./ui/presentation";
 import type { RuntimeValue } from "postretro";
-import { lowerLoadoutReferences, lowerMountReferences, lowerAssistableReferences, lowerDefenseLayerReferences, lowerWeaponSpeedReferences, validateQuickMeleeReferences, validateWieldReferences } from "./data_script/entity_references";
+import { lowerLoadoutReferences, lowerMountReferences, lowerAssistableReferences, lowerDefenseLayerReferences, lowerWeaponSpeedReferences, lowerTouchableReferences, validateQuickMeleeReferences, validateWieldReferences } from "./data_script/entity_references";
 import { numberNode, boolNode, numberRef, boolRef, loweredValue } from "./util/expression_refs";
 import type { NumberValue, BoolValue, NumberRef, BoolRef, RuntimeExpressionRefs } from "./util/expression_refs";
 export type { NumberValue, BoolValue, NumberRef, BoolRef, RuntimeExpressionRefs } from "./util/expression_refs";
@@ -400,6 +400,7 @@ export function defineEntity<T>(
   lowerAssistableReferences(descriptor);
   lowerDefenseLayerReferences(descriptor);
   lowerWeaponSpeedReferences(descriptor);
+  lowerTouchableReferences(descriptor);
   return descriptor;
 }
 
@@ -429,6 +430,9 @@ export function defineMod(
   // and the engine rejects it naming the list entry.
   if (config.defenseLayers !== undefined) {
     manifest.defenseLayers = config.defenseLayers.map((entry) => declarationOf(defenseLayerDeclarations, entry));
+  }
+  if ((config as { resources?: readonly unknown[] }).resources !== undefined) {
+    manifest.resources = ((config as { resources: readonly unknown[] }).resources).map((entry) => declarationOf(resourceDeclarations, entry));
   }
   if (config.damageTypes !== undefined) {
     manifest.damageTypes = config.damageTypes.map((entry) => declarationOf(damageTypeDeclarations, entry));
@@ -663,6 +667,7 @@ export function updateState<T extends number | boolean | string | ReadonlyArray<
 
 // Declarations a `defineMod` list resolves its handles through, as stores do.
 const defenseLayerDeclarations = new WeakMap<object, object>();
+const resourceDeclarations = new WeakMap<object, object>();
 const damageTypeDeclarations = new WeakMap<object, object>();
 const statusDeclarations = new WeakMap<object, object>();
 
@@ -690,6 +695,39 @@ export function defineDefenseLayer(
   Object.freeze(handle);
   defenseLayerDeclarations.set(handle, Object.freeze({ kind: "defenseLayer", name, options: options ?? {} }));
   return handle as unknown as import("postretro").DefenseLayer;
+}
+
+/** Declare a carried resource (`max` default 250, optional `refill: { perSecond, delayMs }`). Omit `name` only in a TypeScript direct top-level binding declaration compiled by scripts-build. Register it with `defineMod({ resources: [resource] })`. */
+export function defineResource(options?: import("postretro").ResourceOptions): import("postretro").Resource;
+export function defineResource(name: string, options?: import("postretro").ResourceOptions): import("postretro").Resource;
+export function defineResource(
+  nameOrOptions?: string | import("postretro").ResourceOptions,
+  options?: import("postretro").ResourceOptions,
+): import("postretro").Resource {
+  if (typeof nameOrOptions !== "string") throw new TypeError(BINDING_NAME_SUGAR_DIAGNOSTIC);
+  const name = nameOrOptions;
+  const handle = { kind: "resource", name };
+  hideProperty(handle, "current", storeRef(`player.resource.${name}`, "number", true));
+  hideProperty(handle, "max", storeRef(`player.resource.${name}.max`, "number", true));
+  hideProperty(handle, "amount", (amount: NumberValue) => ({
+    kind: "resource",
+    resource: handle,
+    amount: loweredValue(amount),
+  }));
+  Object.freeze(handle);
+  const rawOptions = (options ?? {}) as Record<string, unknown>;
+  const declaration: Record<string, unknown> = { ...rawOptions, kind: "resource", name };
+  if (declaration.max !== undefined) {
+    declaration.max = loweredValue(declaration.max);
+  }
+  if (declaration.refill !== null && typeof declaration.refill === "object" && !Array.isArray(declaration.refill)) {
+    const refill = { ...(declaration.refill as Record<string, unknown>) };
+    if (refill.perSecond !== undefined) refill.perSecond = loweredValue(refill.perSecond);
+    if (refill.delayMs !== undefined) refill.delayMs = loweredValue(refill.delayMs);
+    declaration.refill = refill;
+  }
+  resourceDeclarations.set(handle, Object.freeze(declaration));
+  return handle as unknown as import("postretro").Resource;
 }
 
 /** Declare a damage type by its matrix: how much one raw point takes from each pool kind, keyed by layer name or `health`. Each value is a multiplier in [0, 64] or, on a layer only, `"bypass"`; a missing pool is ×1. Omit `name` only in a TypeScript direct top-level binding declaration compiled by scripts-build. Register it with `defineMod({ damageTypes: [type] })`. `options` is reserved and must be empty. */

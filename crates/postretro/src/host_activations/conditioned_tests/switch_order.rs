@@ -239,6 +239,7 @@ pub(super) fn touchable(canonical_name: &str) -> postretro_entities::EntityTypeD
         touchable: Some(postretro_foundation::TouchableDescriptor {
             mode: postretro_foundation::TouchMode::Press,
             radius: 0.3,
+            ..postretro_foundation::TouchableDescriptor::default()
         }),
         mesh: None,
         health: None,

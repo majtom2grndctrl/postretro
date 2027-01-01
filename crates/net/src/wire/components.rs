@@ -59,6 +59,8 @@ pub const COMPONENT_KIND_EMISSIVE_VOLUME: u16 = 31;
 /// Reserved discriminant; a wielder's weapon speeds are host-only and never
 /// replicate as a component.
 pub const COMPONENT_KIND_WEAPON_SPEED: u16 = 32;
+/// Reserved discriminant; item spawn points are host-only and never replicate.
+pub const COMPONENT_KIND_ITEM_SPAWN: u16 = 33;
 
 /// Maximum key count in any replicated presentation animation channel.
 pub const MAX_WIRE_CURVE_KEYS: usize = 64;

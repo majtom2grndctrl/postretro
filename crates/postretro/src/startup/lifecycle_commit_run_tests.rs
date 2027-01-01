@@ -83,6 +83,7 @@ const ALL_KINDS: [ComponentKind; ComponentKind::COUNT] = [
     ComponentKind::StatusPresence,
     ComponentKind::EmissiveVolume,
     ComponentKind::WeaponSpeed,
+    ComponentKind::ItemSpawn,
 ];
 
 /// Every component of every entity, ids included.

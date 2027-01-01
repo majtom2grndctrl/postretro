@@ -354,6 +354,7 @@ export type PostretroModule = {
   --- Pure state-store builder returning a flattened, frozen schema-keyed handle.
   defineStore: typeof(defineStore),
   defineDefenseLayer: typeof(defineDefenseLayer),
+  defineResource: typeof(defineResource),
   defineGear: typeof(defineGear),
   defineEquipment: typeof(defineEquipment),
   defineDamageType: typeof(defineDamageType),

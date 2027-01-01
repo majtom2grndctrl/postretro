@@ -19,7 +19,7 @@ use crate::map::view::containers::GROUP_CLASS;
 pub(crate) const POOL_CLASS: &str = "ai_attack_pool";
 pub(super) const SPAWNER_CLASS: &str = "entity_spawner";
 /// What a trigger's command drives, movers aside.
-const DRIVEN_CLASSES: [&str; 3] = ["projectile_trap", SPAWNER_CLASS, POOL_CLASS];
+const DRIVEN_CLASSES: [&str; 4] = ["projectile_trap", SPAWNER_CLASS, POOL_CLASS, "item_spawn"];
 
 /// Entities by a tag they carry, in file order.
 type ByTag<'d> = HashMap<&'d str, Vec<usize>>;

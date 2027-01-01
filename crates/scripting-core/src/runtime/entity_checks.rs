@@ -13,15 +13,15 @@ pub(crate) fn check_entity_defense_references(
     entities: &[EntityTypeDescriptor],
     vocabulary: &postretro_foundation::defense::DefenseVocabulary,
     attack_budgets: &postretro_foundation::attack_budget::AttackBudgetVocabulary,
+    resources: &postretro_foundation::resources::ResourceVocabulary,
 ) -> Result<(), String> {
     check_attack_mode_declarations(entities)?;
     for (index, descriptor) in entities.iter().enumerate() {
-        check_descriptor_references(index, descriptor, vocabulary, attack_budgets).map_err(
-            |error| {
+        check_descriptor_references(index, descriptor, vocabulary, attack_budgets, resources)
+            .map_err(|error| {
                 let owner = descriptor.canonical_name.as_deref().unwrap_or("<unnamed>");
                 format!("descriptor `{owner}`: {error}")
-            },
-        )?;
+            })?;
     }
     Ok(())
 }
@@ -31,10 +31,21 @@ fn check_descriptor_references(
     descriptor: &EntityTypeDescriptor,
     vocabulary: &postretro_foundation::defense::DefenseVocabulary,
     attack_budgets: &postretro_foundation::attack_budget::AttackBudgetVocabulary,
+    resources: &postretro_foundation::resources::ResourceVocabulary,
 ) -> Result<(), String> {
     let components = format!("entities[{index}].components");
     if let Some(health) = &descriptor.health {
         vocabulary.check_health(&format!("{components}.health"), health)?;
+    }
+    if let Some(touchable) = &descriptor.touchable {
+        for (pos, entry) in touchable.gives.iter().enumerate() {
+            if let postretro_foundation::GiveDescriptor::Resource { resource, .. } = entry {
+                resources.check_resource(
+                    &format!("{components}.touchable.gives[{pos}].resource"),
+                    resource,
+                )?;
+            }
+        }
     }
     if let Some(weapon) = &descriptor.weapon {
         if let Some(handle) = &weapon.damage_type {

@@ -51,6 +51,7 @@ pub fn validate_defense_reference_args(
 }
 pub mod impact_effects;
 pub mod impact_policy;
+pub mod item_spawner;
 pub mod life_state_commands;
 pub mod mover_commands;
 pub mod nav;

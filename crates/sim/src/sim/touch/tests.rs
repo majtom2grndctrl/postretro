@@ -3,11 +3,16 @@
 mod drop_state_tests;
 mod drop_world_tests;
 mod pickup_tests;
+mod touch_life_gate_tests;
+mod touch_medkit_tests;
+mod touch_radius_tests;
+mod touch_resource_tests;
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, OnceLock};
 
 use glam::{Quat, Vec3};
+use postretro_entities::components::health::HealthComponent;
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::components::touchable::TouchableComponent;
@@ -20,10 +25,13 @@ use postretro_entities::{
     AmmoReserve, DescriptorProvenance, EntityId, EntityRegistry, EntityTypeDescriptor, TouchMode,
     Transform,
 };
+use postretro_foundation::defense::HandleRef;
+use postretro_foundation::resources::{ResourceDeclaration, ResourceVocabulary};
 use postretro_foundation::{
-    AirParams, AmmoResource, CapsuleParams, FallParams, GroundParams, PlayerMovementComponent,
-    PlayerMovementDescriptor, ReloadStyle, ResolutionMode, SlopeParams, SpeedParams,
-    TouchableDescriptor, WeaponDescriptor, WeaponResource,
+    AirParams, AmmoResource, AuthoredHandle, CapsuleParams, FallParams, GiveDescriptor,
+    GroundParams, NumberOrIr, PlayerMovementComponent, PlayerMovementDescriptor, ReloadStyle,
+    ResolutionMode, SlopeParams, SpeedParams, TouchableDescriptor, WeaponDescriptor,
+    WeaponResource,
 };
 
 use super::*;
@@ -303,7 +311,11 @@ pub(super) fn drop_descriptor(
             mode_switch_ms: 0,
         }),
         weapon_speed: None,
-        touchable: Some(TouchableDescriptor { mode, radius }),
+        touchable: Some(TouchableDescriptor {
+            mode,
+            radius,
+            ..TouchableDescriptor::default()
+        }),
         mesh: Some(MeshDescriptor {
             model: "dropped-item.glb".to_string(),
             shadow_only: false,
@@ -353,4 +365,139 @@ pub(super) fn record_and_apply_default(facts: &TouchFacts) -> Vec<TouchEffect> {
 pub(super) fn record_no_effect(facts: &TouchFacts) -> Vec<TouchEffect> {
     observed_facts().lock().unwrap().push(*facts);
     Vec::new()
+}
+
+pub(super) fn spawn_player_with_health(
+    registry: &mut EntityRegistry,
+    position: Vec3,
+    current: f32,
+    max: f32,
+) -> EntityId {
+    let pawn = spawn_player(registry, position);
+    registry
+        .set_component(
+            pawn,
+            HealthComponent {
+                max,
+                current,
+                hitbox: None,
+                death_handled: false,
+                pending_kill_credit: None,
+                zone_multipliers: Default::default(),
+                contributor_ledger: Default::default(),
+            },
+        )
+        .unwrap();
+    pawn
+}
+
+pub(super) fn health_give(amount: f32) -> GiveDescriptor {
+    GiveDescriptor::Health {
+        amount: NumberOrIr::Literal(amount),
+    }
+}
+
+pub(super) fn resource_give(name: &str, amount: f32) -> GiveDescriptor {
+    GiveDescriptor::Resource {
+        resource: AuthoredHandle::from_handle(&HandleRef::Resource {
+            name: name.to_string(),
+        }),
+        amount: NumberOrIr::Literal(amount),
+    }
+}
+
+pub(super) fn install_resource_limits(registry: &mut EntityRegistry, pairs: &[(&str, f32)]) {
+    let declarations = pairs
+        .iter()
+        .map(|&(name, max)| ResourceDeclaration {
+            name: name.to_string(),
+            max: NumberOrIr::Literal(max),
+            refill: None,
+        })
+        .collect();
+    registry.set_resource_vocabulary(std::sync::Arc::new(ResourceVocabulary {
+        resources: declarations,
+    }));
+}
+
+pub(super) fn non_weapon_descriptor(
+    canonical_name: &str,
+    mode: TouchMode,
+    radius: f32,
+    gives: Vec<GiveDescriptor>,
+) -> EntityTypeDescriptor {
+    EntityTypeDescriptor {
+        life_states: None,
+        ghost: false,
+        faction: None,
+        tolerance: None,
+        canonical_name: Some(canonical_name.to_string()),
+        inventory: None,
+        light: None,
+        emitter: None,
+        npc_movement: None,
+        movement: None,
+        weapon: None,
+        weapon_speed: None,
+        touchable: Some(TouchableDescriptor {
+            mode,
+            radius,
+            label: None,
+            gives,
+            sound: None,
+        }),
+        mesh: Some(MeshDescriptor {
+            model: "test-give-item.glb".to_string(),
+            shadow_only: false,
+            attachments: Default::default(),
+            shadow_bias_scale: 1.0,
+            animations: Default::default(),
+            default_state: None,
+            locomotion: None,
+            mounts: None,
+            glow: None,
+        }),
+        health: None,
+        behavior: None,
+        equipment: None,
+        arms: None,
+    }
+}
+
+pub(super) fn spawn_give_item(
+    registry: &mut EntityRegistry,
+    descriptor: &EntityTypeDescriptor,
+    position: Vec3,
+) -> EntityId {
+    let canonical_name = descriptor.canonical_name.as_deref().unwrap();
+    let touchable = descriptor.touchable.as_ref().unwrap();
+    let item = registry.spawn(Transform {
+        position,
+        rotation: Quat::IDENTITY,
+        scale: Vec3::ONE,
+    });
+    registry
+        .set_component(item, TouchableComponent::from_descriptor(touchable))
+        .unwrap();
+    registry
+        .set_component(
+            item,
+            DescriptorProvenance {
+                canonical_name: canonical_name.to_string(),
+                owned_components: BTreeSet::from([
+                    DescriptorComponentKind::Touchable,
+                    DescriptorComponentKind::Mesh,
+                ]),
+                map_overrides: BTreeSet::<DescriptorMapOverride>::new(),
+                spawn_path: DescriptorSpawnPath::MapPlacement,
+            },
+        )
+        .unwrap();
+    registry
+        .set_component(
+            item,
+            MeshComponent::stateless("test-give-item.glb".to_string()),
+        )
+        .unwrap();
+    item
 }

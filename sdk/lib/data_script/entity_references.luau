@@ -194,6 +194,29 @@ local function lowerWeaponSpeedReferences(descriptor: EntityTypeDescriptor)
   end
 end
 
+local function lowerTouchableReferences(descriptor: EntityTypeDescriptor)
+  local components = (descriptor :: any).components
+  local touchable = if type(components) == "table" then components.touchable else nil
+  if type(touchable) ~= "table" or type(touchable.gives) ~= "table" then
+    return
+  end
+  local loweredGives = table.clone(touchable.gives)
+  for index, entry in ipairs(touchable.gives) do
+    if type(entry) == "table" and not hasNumericKey(entry) then
+      local copy = table.clone(entry)
+      if copy.amount ~= nil then
+        copy.amount = loweredValue(copy.amount)
+      end
+      loweredGives[index] = copy
+    end
+  end
+  local loweredTouchable = table.clone(touchable)
+  loweredTouchable.gives = loweredGives
+  local loweredComponents = table.clone(components)
+  loweredComponents.touchable = loweredTouchable;
+  (descriptor :: any).components = loweredComponents
+end
+
 -- Validate each wield action before the bridge: closed keys and a weapon
 -- `defineEntity` value. The handle stays for native lowering, as in the TS
 -- twin; the native reader rejects a non-string `at`.
@@ -224,4 +247,5 @@ return {
   lowerAssistableReferences = lowerAssistableReferences,
   lowerDefenseLayerReferences = lowerDefenseLayerReferences,
   lowerWeaponSpeedReferences = lowerWeaponSpeedReferences,
+  lowerTouchableReferences = lowerTouchableReferences,
 }

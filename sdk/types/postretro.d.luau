@@ -1175,12 +1175,18 @@ export type WeaponSounds = {
   modeSelect: string?,
 }
 
---- Host-authoritative touch interaction preset for a world-placeable descriptor. Maps choose the placement; this descriptor owns mode and radius tuning.
+--- Host-authoritative touch interaction preset for a world-placeable descriptor. Maps choose the placement; this descriptor owns mode, radius, prompt label, and engine grants.
 export type TouchableDescriptor = {
   --- Touch activation mode. Optional; defaults to `auto`.
   mode: TouchMode?,
-  --- Touch sphere radius in world units. Optional; defaults to 40. Must be finite and > 0.
+  --- Touch sphere radius in metres. Optional; defaults to 1. Must be finite and > 0.
   radius: number?,
+  --- Display label surfaced to `player.action.label` and `player.trade.label`. Optional; defaults to `canonicalName`.
+  label: string?,
+  --- Closed list of engine grants applied in list order when any part would change the recipient. Optional; refused beside `weapon`.
+  gives: {GiveAmount}?,
+  --- Sound cue played at the item's world position on pickup. Optional.
+  sound: string?,
 }
 
 --- One world-aligned direct-impact AABB. Hitscan rays and swept projectiles share this target query; projectile radius expands the tested shape. `halfExtents` is the box half-size on each axis; `offset` shifts the box center: a descriptor with `behavior` measures it from the feet; anything else from the entity's transform position, which for a `movement` pawn is its capsule centre.
@@ -2371,6 +2377,8 @@ export type ModManifest = {
   attackTokens: {AttackToken}?,
   --- Budget profiles keyed by name, each a list of overrides made with the token's `with({ limit?, refreshMs? })` (`melee.with(...)` in TypeScript, `melee:with(...)` in Luau); a token a profile leaves out keeps its declared budget. Attack pools select a profile by name, and enemies in no running pool use `default`, which is the declared budgets unless the mod declares it. Optional. A token overridden twice by one profile, a `cost`, or an unregistered token fails load.
   attackBudgets: { [string]: {AttackToken | AttackTokenRef} }?,
+  --- Carried resource declarations from `defineResource(...)`, in registration order. Optional; at most 256. Weapons, items, grants and HUD bindings reference only a listed resource; two entries with one name, a 257th resource, an entry that is not a resource handle, or an out-of-range literal `max` or `refill` fails load naming its key path.
+  resources: {Resource}?,
   --- Engine-global state-store declarations resolved from `defineStore(...)` handles by `defineMod`. Optional; commit atomically only after manifest validation and required durable-identity validation succeed, and preserve existing values when the schema is identical.
   stores: {StoreDeclaration}?,
 }
@@ -4092,6 +4100,7 @@ export type ModManifestInput = {
   statuses: {Status}?,
   attackTokens: {AttackToken}?,
   attackBudgets: { [string]: {AttackToken | AttackTokenRef} }?,
+  resources: {Resource}?,
 }
 
 --- Build a frozen state-store handle. Pure: calling it performs no FFI and
@@ -4122,6 +4131,27 @@ export type DamageOptions = { type: DamageType? }
 --- Declare a defense layer kind. Luau passes the name explicitly. Register it
 --- with `defineMod({ defenseLayers = { layer } })`. `options` is reserved.
 declare function defineDefenseLayer(name: string, options: {}?): DefenseLayer
+export type ResourceRefillOptions = {
+  perSecond: NumberValue,
+  delayMs: NumberValue?,
+}
+export type ResourceOptions = {
+  max: NumberValue?,
+  refill: ResourceRefillOptions?,
+}
+export type GiveEntry =
+  { kind: "health", amount: NumberValue }
+  | { kind: "resource", resource: Resource, amount: NumberValue }
+export type Resource = {
+  kind: "resource",
+  name: string,
+  current: PlayerComputedRef<number>,
+  max: PlayerComputedRef<number>,
+  amount: (self: Resource, amount: NumberValue) -> GiveEntry,
+}
+--- Declare a carried resource. Luau passes the name explicitly. Register it
+--- with `defineMod({ resources = { resource } })`.
+declare function defineResource(name: string, options: ResourceOptions?): Resource
 --- Declare a damage type by its matrix. Luau passes the name explicitly.
 --- Register it with `defineMod({ damageTypes = { type } })`. `options` is reserved.
 declare function defineDamageType(name: string, matrix: DamageTypeMatrix, options: {}?): DamageType
@@ -5420,6 +5450,7 @@ export type PostretroModule = {
   --- Pure state-store builder returning a flattened, frozen schema-keyed handle.
   defineStore: typeof(defineStore),
   defineDefenseLayer: typeof(defineDefenseLayer),
+  defineResource: typeof(defineResource),
   defineGear: typeof(defineGear),
   defineEquipment: typeof(defineEquipment),
   defineDamageType: typeof(defineDamageType),

@@ -1259,6 +1259,7 @@ mod tests {
         descriptor.touchable = Some(TouchableDescriptor {
             mode: TouchMode::Press,
             radius: 32.0,
+            ..TouchableDescriptor::default()
         });
         let placements = vec![placement("reference_pistol", &[])];
 
@@ -2833,6 +2834,7 @@ mod tests {
         droppable.touchable = Some(TouchableDescriptor {
             mode: TouchMode::Auto,
             radius: 32.0,
+            ..TouchableDescriptor::default()
         });
         droppable.mesh = mesh_descriptor("droppable", false).mesh;
         let mesh = droppable
@@ -2859,6 +2861,7 @@ mod tests {
         non_weapon_touchable.touchable = Some(TouchableDescriptor {
             mode: TouchMode::Auto,
             radius: 32.0,
+            ..TouchableDescriptor::default()
         });
 
         assert_eq!(

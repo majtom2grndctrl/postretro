@@ -123,6 +123,7 @@ fn weapon_type(name: &str, weapon: Value) -> EntityTypeDescriptor {
     descriptor.touchable = Some(TouchableDescriptor {
         mode: TouchMode::Press,
         radius: 1.0,
+        ..TouchableDescriptor::default()
     });
     let weapon: postretro_entities::WeaponDescriptor =
         serde_json::from_value(weapon).expect("the weapon parses");

@@ -302,6 +302,10 @@ fn commit_dev_manifest(
         ctx,
         manifest.attack_budgets.clone(),
     );
+    postretro_scripting_core::resource_vocabulary::commit_resource_vocabulary(
+        ctx,
+        manifest.resources.clone(),
+    );
     {
         let mut data = ctx.data_registry.borrow_mut();
         data.default_npc_life_states = manifest.default_npc_life_states.clone();

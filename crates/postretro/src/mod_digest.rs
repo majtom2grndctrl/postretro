@@ -80,6 +80,9 @@ pub(crate) fn mod_compatibility_digest(
 /// strike and of a charge, and descriptor `arms`. Clips and first-person arms
 /// are local presentation the tuning payload never carries: each peer reads them
 /// from its own content, so peers whose clips or arms differ stay admitted.
+/// Named skip: `registry.resources` (`defineMod({ resources })`). Carried
+/// resource counts and limits are host-authoritative and project to each
+/// player through owner-private state slots, outside the mod digest.
 pub(crate) fn mod_compatibility_digest_from_registry(registry: &DataRegistry) -> [u8; 32] {
     mod_compatibility_digest(
         &registry.factions,
@@ -485,6 +488,7 @@ pub(crate) mod tests {
             store_declarations: StoreDeclarationSet::default(),
             defense: Default::default(),
             attack_budgets: Default::default(),
+            resources: Default::default(),
         }
     }
 

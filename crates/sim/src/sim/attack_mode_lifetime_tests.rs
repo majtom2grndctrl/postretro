@@ -75,6 +75,7 @@ fn rifle_type(switch_ms: u32) -> EntityTypeDescriptor {
         touchable: Some(TouchableDescriptor {
             mode: TouchMode::Press,
             radius: 1.0,
+            ..TouchableDescriptor::default()
         }),
         mesh: None,
         health: None,

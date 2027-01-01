@@ -628,10 +628,10 @@ fn drop_ignores_wall_behind_pawn_when_forward_floor_is_clear() {
     );
     assert!(sphere_fits_world(&world, position, 0.1));
     assert!(
-        system
+        !system
             .occupants
             .get(&item)
-            .is_some_and(|occupants| !occupants.contains(&PlayerId::Local(pawn))),
+            .is_some_and(|occupants| occupants.contains(&PlayerId::Local(pawn))),
         "the dropper is not seeded when the final forward pickup sphere does not overlap it"
     );
     tick_with_edges(

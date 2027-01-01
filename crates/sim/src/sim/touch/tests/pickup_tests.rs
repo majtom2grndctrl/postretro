@@ -567,12 +567,28 @@ fn acquisition_purges_queued_despawn_but_the_held_weapon_admits_later_deferred_e
 #[test]
 fn marked_item_is_skipped_and_prunes_occupancy() {
     let mut registry = EntityRegistry::new();
-    let pawn = spawn_player(&mut registry, Vec3::ZERO);
-    let item = spawn_item(&mut registry, "ion", Vec3::ZERO, TouchMode::Press, 7);
+    let pawn = spawn_player(&mut registry, Vec3::new(0.0, 2.0, 0.0));
+    let item = spawn_item(
+        &mut registry,
+        "ion",
+        Vec3::new(10.0, 2.0, 0.0),
+        TouchMode::Press,
+        7,
+    );
+    held_item(&mut registry, pawn, item);
+    let descriptors = [drop_descriptor("ion", TouchMode::Press, 1.0)];
     let players = players(&[(PlayerId::Local(pawn), pawn)]);
     let mut system = TouchSystem::default();
 
-    tick(&mut system, &mut registry, &players, &[]);
+    tick_with_edges(
+        &mut system,
+        &mut registry,
+        &floor_world(),
+        &descriptors,
+        &players,
+        &[],
+        &[(PlayerId::Local(pawn), true)],
+    );
     assert!(
         system
             .occupants
@@ -582,7 +598,15 @@ fn marked_item_is_skipped_and_prunes_occupancy() {
     );
 
     registry.mark_for_end_of_frame_removal(item).unwrap();
-    tick(&mut system, &mut registry, &players, &[]);
+    tick_with_edges(
+        &mut system,
+        &mut registry,
+        &floor_world(),
+        &descriptors,
+        &players,
+        &[],
+        &[],
+    );
 
     assert!(!system.occupants.contains_key(&item));
     assert!(system.prompts.is_empty());

@@ -679,6 +679,7 @@ export type StoreDefinition = {
 
 local DataScriptSdk = {}
 local defenseLayerDeclarations = setmetatable({}, { __mode = "k" })
+local resourceDeclarations = setmetatable({}, { __mode = "k" })
 local damageTypeDeclarations = setmetatable({}, { __mode = "k" })
 local statusDeclarations = setmetatable({}, { __mode = "k" })
 local storeDeclarations = setmetatable({}, { __mode = "k" })
@@ -703,6 +704,7 @@ local lowerMountReferences = dataScriptParts.entityReferences.lowerMountReferenc
 local lowerAssistableReferences = dataScriptParts.entityReferences.lowerAssistableReferences
 local lowerDefenseLayerReferences = dataScriptParts.entityReferences.lowerDefenseLayerReferences
 local lowerWeaponSpeedReferences = dataScriptParts.entityReferences.lowerWeaponSpeedReferences
+local lowerTouchableReferences = dataScriptParts.entityReferences.lowerTouchableReferences
 
 
 --- Identity builder for an entity type. Validates each behavior `action.wield`
@@ -717,6 +719,7 @@ function DataScriptSdk.defineEntity<T>(descriptor: T & EntityTypeDescriptor): T
   lowerAssistableReferences(descriptor)
   lowerDefenseLayerReferences(descriptor)
   lowerWeaponSpeedReferences(descriptor)
+  lowerTouchableReferences(descriptor)
   return descriptor
 end
 
@@ -732,10 +735,11 @@ end
 --- zero (hold), and an individual sentiment row may override it with `decay`.
 --- `friendlyFireDefaults` holds the `sameFaction` and `crossFaction` rows a
 --- pair without its own `friendlyFire` row takes.
-function DataScriptSdk.defineMod<T>(config: T & { stores: any?, defenseLayers: any?, damageTypes: any?, statuses: any?, attackTokens: any? }): T
+function DataScriptSdk.defineMod<T>(config: T & { stores: any?, defenseLayers: any?, resources: any?, damageTypes: any?, statuses: any?, attackTokens: any? }): T
   if
     config.stores == nil
     and config.defenseLayers == nil
+    and config.resources == nil
     and config.damageTypes == nil
     and config.statuses == nil
     and config.attackTokens == nil
@@ -760,6 +764,7 @@ function DataScriptSdk.defineMod<T>(config: T & { stores: any?, defenseLayers: a
   end
   manifest.stores = resolve(config.stores, storeDeclarations)
   manifest.defenseLayers = resolve(config.defenseLayers, defenseLayerDeclarations)
+  manifest.resources = resolve(config.resources, resourceDeclarations)
   manifest.damageTypes = resolve(config.damageTypes, damageTypeDeclarations)
   manifest.statuses = resolve(config.statuses, statusDeclarations)
   if config.attackTokens ~= nil then
@@ -1020,6 +1025,47 @@ function DataScriptSdk.defineDefenseLayer(...: any): DefenseLayer
   }
   local handle = table.freeze(setmetatable({ kind = "defenseLayer", name = name }, { __index = accessors }))
   defenseLayerDeclarations[handle] = table.freeze({ kind = "defenseLayer", name = name, options = options or {} })
+  return handle :: any
+end
+
+--- Declare a carried resource (`max` default 250, optional `refill`). Luau
+--- passes the name explicitly. Register it with
+--- `defineMod({ resources = { resource } })`.
+function DataScriptSdk.defineResource(...: any): Resource
+  local name, options = ...
+  if type(name) ~= "string" then
+    error(BINDING_NAME_SUGAR_DIAGNOSTIC, 2)
+  end
+  local handle: any
+  local accessors = {
+    current = storeRef("player.resource." .. name, "number", true),
+    max = storeRef("player.resource." .. name .. ".max", "number", true),
+    amount = function(_self: any, amount: any)
+      return {
+        kind = "resource",
+        resource = handle,
+        amount = loweredValue(amount),
+      }
+    end,
+  }
+  handle = table.freeze(setmetatable({ kind = "resource", name = name }, { __index = accessors }))
+  local declaration = if type(options) == "table" then table.clone(options) else {}
+  declaration.kind = "resource"
+  declaration.name = name
+  if declaration.max ~= nil then
+    declaration.max = loweredValue(declaration.max)
+  end
+  if type(declaration.refill) == "table" then
+    local refill = table.clone(declaration.refill)
+    if refill.perSecond ~= nil then
+      refill.perSecond = loweredValue(refill.perSecond)
+    end
+    if refill.delayMs ~= nil then
+      refill.delayMs = loweredValue(refill.delayMs)
+    end
+    declaration.refill = refill
+  end
+  resourceDeclarations[handle] = table.freeze(declaration)
   return handle :: any
 end
 

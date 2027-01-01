@@ -472,6 +472,7 @@ mod tests {
                 "defineTriggerPool",
                 "defineStore",
                 "defineDefenseLayer",
+                "defineResource",
                 "defineDamageType",
                 "defineStatus",
                 "defineAttackToken",

@@ -39,6 +39,7 @@ use crate::components::health::{HealthComponent, ImpactDispatch};
 use crate::components::hit_volume::HitVolumeComponent;
 use crate::components::immersion::ImmersionComponent;
 use crate::components::inventory::Inventory;
+use crate::components::item_spawn::ItemSpawnComponent;
 use crate::components::kinematic_mover::KinematicMoverComponent;
 use crate::components::light::LightComponent;
 use crate::components::map_ordinal::MapOrdinal;
@@ -213,6 +214,9 @@ pub enum ComponentKind {
     /// Host-owned switch and reload speeds of a wielder. Never replicated as a
     /// component.
     WeaponSpeed = 32,
+    /// Map-authored `item_spawn` point configuration and live item state.
+    /// Host-only and never replicated.
+    ItemSpawn = 33,
 }
 
 impl ComponentKind {
@@ -255,6 +259,7 @@ impl ComponentKind {
             ComponentKind::StatusPresence,
             ComponentKind::EmissiveVolume,
             ComponentKind::WeaponSpeed,
+            ComponentKind::ItemSpawn,
         ];
         VARIANTS.len()
     };
@@ -348,6 +353,7 @@ pub enum ComponentValue {
     StatusPresence(crate::components::statuses::StatusPresenceComponent),
     EmissiveVolume(EmissiveVolumeComponent),
     WeaponSpeed(WeaponSpeedComponent),
+    ItemSpawn(ItemSpawnComponent),
 }
 
 impl ComponentValue {
@@ -386,6 +392,7 @@ impl ComponentValue {
             ComponentValue::StatusPresence(_) => ComponentKind::StatusPresence,
             ComponentValue::EmissiveVolume(_) => ComponentKind::EmissiveVolume,
             ComponentValue::WeaponSpeed(_) => ComponentKind::WeaponSpeed,
+            ComponentValue::ItemSpawn(_) => ComponentKind::ItemSpawn,
         }
     }
 }
@@ -907,6 +914,19 @@ impl Component for WeaponSpeedComponent {
     }
 }
 
+impl Component for ItemSpawnComponent {
+    const KIND: ComponentKind = ComponentKind::ItemSpawn;
+    fn from_value(value: &ComponentValue) -> Option<&Self> {
+        match value {
+            ComponentValue::ItemSpawn(value) => Some(value),
+            _ => None,
+        }
+    }
+    fn into_value(self) -> ComponentValue {
+        ComponentValue::ItemSpawn(self)
+    }
+}
+
 impl Component for HitVolumeComponent {
     const KIND: ComponentKind = ComponentKind::HitVolume;
 
@@ -1074,6 +1094,8 @@ pub struct EntityRegistry {
     /// The committed attack tokens and budget profiles the AI's attack
     /// budget arbitrates under. The SDK default until a mod commits one.
     attack_budgets: std::sync::Arc<postretro_foundation::attack_budget::AttackBudgetVocabulary>,
+    /// The committed carried resource vocabulary (`defineResource`).
+    resource_vocabulary: std::sync::Arc<postretro_foundation::resources::ResourceVocabulary>,
     /// The host's expression-parameter evaluator; `None` on a connected client
     /// and until the simulation binds one.
     defense_parameters:
@@ -1138,6 +1160,7 @@ impl EntityRegistry {
             statuses: Default::default(),
             attack_budgets:
                 postretro_foundation::attack_budget::AttackBudgetVocabulary::shared_default(),
+            resource_vocabulary: Default::default(),
             defense_parameters: None,
             weapon_speeds: None,
             strike_timing: Default::default(),
@@ -1678,6 +1701,21 @@ impl EntityRegistry {
         vocabulary: std::sync::Arc<postretro_foundation::attack_budget::AttackBudgetVocabulary>,
     ) {
         self.attack_budgets = vocabulary;
+    }
+
+    /// The committed carried resource vocabulary.
+    pub fn resources(
+        &self,
+    ) -> &std::sync::Arc<postretro_foundation::resources::ResourceVocabulary> {
+        &self.resource_vocabulary
+    }
+
+    /// Install the committed carried resource vocabulary.
+    pub fn set_resource_vocabulary(
+        &mut self,
+        vocabulary: std::sync::Arc<postretro_foundation::resources::ResourceVocabulary>,
+    ) {
+        self.resource_vocabulary = vocabulary;
     }
 
     /// The host's expression-parameter evaluator, when one is installed.

@@ -382,6 +382,7 @@ fn staged_frontend_commit_replaces_active_frontend_modal() {
             store_declarations: Default::default(),
             defense: Default::default(),
             attack_budgets: Default::default(),
+            resources: Default::default(),
             dependency_paths: Vec::new(),
             default_npc_life_states: None,
             corpse_budget: None,

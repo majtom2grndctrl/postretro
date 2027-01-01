@@ -1176,12 +1176,18 @@ declare module "postretro" {
     modeSelect?: string;
   };
 
-  /** Host-authoritative touch interaction preset for a world-placeable descriptor. Maps choose the placement; this descriptor owns mode and radius tuning. */
+  /** Host-authoritative touch interaction preset for a world-placeable descriptor. Maps choose the placement; this descriptor owns mode, radius, prompt label, and engine grants. */
   export type TouchableDescriptor = {
     /** Touch activation mode. Optional; defaults to `auto`. */
     mode?: TouchMode;
-    /** Touch sphere radius in world units. Optional; defaults to 40. Must be finite and > 0. */
+    /** Touch sphere radius in metres. Optional; defaults to 1. Must be finite and > 0. */
     radius?: number;
+    /** Display label surfaced to `player.action.label` and `player.trade.label`. Optional; defaults to `canonicalName`. */
+    label?: string;
+    /** Closed list of engine grants applied in list order when any part would change the recipient. Optional; refused beside `weapon`. */
+    gives?: ReadonlyArray<GiveAmount>;
+    /** Sound cue played at the item's world position on pickup. Optional. */
+    sound?: string;
   };
 
   /** One world-aligned direct-impact AABB. Hitscan rays and swept projectiles share this target query; projectile radius expands the tested shape. `halfExtents` is the box half-size on each axis; `offset` shifts the box center: a descriptor with `behavior` measures it from the feet; anything else from the entity's transform position, which for a `movement` pawn is its capsule centre. */
@@ -2372,6 +2378,8 @@ declare module "postretro" {
     attackTokens?: ReadonlyArray<AttackToken>;
     /** Budget profiles keyed by name, each a list of overrides made with the token's `with({ limit?, refreshMs? })` (`melee.with(...)` in TypeScript, `melee:with(...)` in Luau); a token a profile leaves out keeps its declared budget. Attack pools select a profile by name, and enemies in no running pool use `default`, which is the declared budgets unless the mod declares it. Optional. A token overridden twice by one profile, a `cost`, or an unregistered token fails load. */
     attackBudgets?: { readonly [profile: string]: ReadonlyArray<AttackToken | AttackTokenRef> };
+    /** Carried resource declarations from `defineResource(...)`, in registration order. Optional; at most 256. Weapons, items, grants and HUD bindings reference only a listed resource; two entries with one name, a 257th resource, an entry that is not a resource handle, or an out-of-range literal `max` or `refill` fails load naming its key path. */
+    resources?: ReadonlyArray<Resource>;
     /** Engine-global state-store declarations resolved from `defineStore(...)` handles by `defineMod`. Optional; commit atomically only after manifest validation and required durable-identity validation succeed, and preserve existing values when the schema is identical. */
     stores?: ReadonlyArray<StoreDeclaration>;
   };
@@ -3646,6 +3654,31 @@ declare module "postretro" {
   /** Declare a defense layer kind. Omit `name` only in a TypeScript direct top-level binding declaration; scripts-build names it by its binding. Register it with `defineMod({ defenseLayers: [layer] })` and attach it in `components.health.layers`. */
   export function defineDefenseLayer(options?: DefenseLayerOptions): DefenseLayer;
   export function defineDefenseLayer(name: string, options?: DefenseLayerOptions): DefenseLayer;
+  /** Self-refill rule on a carried resource (`defineResource({ refill })`). */
+  export type ResourceRefillOptions = {
+    readonly perSecond: NumberValue;
+    readonly delayMs?: NumberValue;
+  };
+  /** Options for `defineResource`: `max` defaults to 250 (1..=16,777,216); `refill` is optional. */
+  export type ResourceOptions = {
+    readonly max?: NumberValue;
+    readonly refill?: ResourceRefillOptions;
+  };
+  /** Closed engine grant entry produced by `.amount(n)`. */
+  export type GiveEntry =
+    | { readonly kind: "health"; readonly amount: NumberValue }
+    | { readonly kind: "resource"; readonly resource: Resource; readonly amount: NumberValue };
+  /** A registered carried resource. `current` and `max` read the local player's count and limit. */
+  export type Resource = {
+    readonly kind: "resource";
+    readonly name: string;
+    readonly current: PlayerComputedRef<number>;
+    readonly max: PlayerComputedRef<number>;
+    readonly amount: (amount: NumberValue) => GiveEntry;
+  };
+  /** Declare a carried resource. Omit `name` only in a TypeScript direct top-level binding declaration; scripts-build names it by its binding. Register it with `defineMod({ resources: [resource] })`. */
+  export function defineResource(options?: ResourceOptions): Resource;
+  export function defineResource(name: string, options?: ResourceOptions): Resource;
   /** Declare a damage type by its matrix. Omit `name` only in a TypeScript direct top-level binding declaration whose first argument is an object literal; scripts-build names it by its binding. Register it with `defineMod({ damageTypes: [type] })`. */
   export function defineDamageType(matrix: DamageTypeMatrix, options?: DamageTypeOptions): DamageType;
   export function defineDamageType(name: string, matrix: DamageTypeMatrix, options?: DamageTypeOptions): DamageType;

@@ -556,6 +556,7 @@ fn world_item_descriptor(class: &str) -> EntityTypeDescriptor {
     descriptor.touchable = Some(TouchableDescriptor {
         mode: TouchMode::Auto,
         radius: 32.0,
+        ..TouchableDescriptor::default()
     });
     descriptor.mesh.as_mut().expect("fixture mesh").model = "world_item_mesh".to_string();
     descriptor

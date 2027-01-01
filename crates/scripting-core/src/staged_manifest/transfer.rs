@@ -111,6 +111,8 @@ pub struct StagedManifest {
     /// The registered attack tokens and profiles; see
     /// `ModManifestResult::attack_budgets`.
     pub attack_budgets: postretro_foundation::attack_budget::AttackBudgetVocabulary,
+    /// The registered carried resources; see `ModManifestResult::resources`.
+    pub resources: postretro_foundation::resources::ResourceVocabulary,
     /// Canonical mod-init source dependencies carried across the worker→main
     /// thread boundary. The descriptor registry write and watcher classifier
     /// update both happen on the main thread in `commit_staged_manifest_result`,

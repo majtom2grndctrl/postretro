@@ -22,6 +22,7 @@ pub mod hit_volume;
 pub mod immersion;
 mod impact_dispatch;
 pub mod inventory;
+pub mod item_spawn;
 pub mod kinematic_mover;
 pub mod light;
 pub mod mesh;

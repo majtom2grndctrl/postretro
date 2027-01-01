@@ -767,6 +767,9 @@ pub struct DataRegistry {
     /// a staged reload replaces it whole. Host-only, outside the compatibility
     /// digest.
     pub attack_budgets: std::sync::Arc<postretro_foundation::attack_budget::AttackBudgetVocabulary>,
+    /// The mod's registered carried resource declarations (`defineResource`).
+    /// Engine-global; a staged reload replaces it whole.
+    pub resources: std::sync::Arc<postretro_foundation::resources::ResourceVocabulary>,
     /// Active reactions for this level after composing matching mod-global
     /// definitions with level-local definitions. Existing dispatch reads here.
     pub reactions: Vec<NamedReaction>,

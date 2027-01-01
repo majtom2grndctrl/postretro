@@ -1081,6 +1081,7 @@ mod tests {
         descriptor.touchable = Some(TouchableDescriptor {
             mode: TouchMode::Press,
             radius: 1.0,
+            ..TouchableDescriptor::default()
         });
         let mut registry = EntityRegistry::new();
         let id = spawn_transform_only(&mut registry);
@@ -1711,6 +1712,7 @@ mod tests {
         descriptor.touchable = Some(TouchableDescriptor {
             mode: TouchMode::Auto,
             radius: 1.0,
+            ..TouchableDescriptor::default()
         });
         descriptor.mesh = Some(MeshDescriptor {
             model: format!("models/{classname}/world.gltf"),

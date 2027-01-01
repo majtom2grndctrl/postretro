@@ -250,6 +250,7 @@ mod tests {
         item.touchable = Some(TouchableDescriptor {
             mode: TouchMode::Auto,
             radius: 1.0,
+            ..TouchableDescriptor::default()
         });
         let mut mesh_health = mesh_descriptor("mesh_health", false);
         mesh_health.health = Some(health.clone());
@@ -306,6 +307,7 @@ mod tests {
         item.touchable = Some(TouchableDescriptor {
             mode: TouchMode::Auto,
             radius: 32.0,
+            ..TouchableDescriptor::default()
         });
 
         assert!(descriptor_is_host_replicated(&item));
@@ -342,6 +344,7 @@ mod tests {
         item.touchable = Some(TouchableDescriptor {
             mode: TouchMode::Auto,
             radius: 32.0,
+            ..TouchableDescriptor::default()
         });
         let descriptors = vec![
             behavior_enemy_descriptor("grunt"),
@@ -381,6 +384,7 @@ mod tests {
         item.touchable = Some(TouchableDescriptor {
             mode: TouchMode::Auto,
             radius: 32.0,
+            ..TouchableDescriptor::default()
         });
         item.mesh = mesh_descriptor("reference_pistol", false).mesh;
         item.mesh.as_mut().expect("fixture mesh").model = "models/pistol_world.gltf".to_string();

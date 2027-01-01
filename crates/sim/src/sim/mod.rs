@@ -632,6 +632,11 @@ where
     let touch_edges = HashMap::new();
     let factions = FactionRegistry::default();
     let faction_sentiment = RefCell::new(FactionSentimentState::default());
+    let descriptors = trigger_context
+        .as_ref()
+        .and_then(|context| context.script_ctx.as_ref())
+        .map(|ctx| ctx.data_registry.borrow().entities.clone())
+        .unwrap_or_default();
     simulate_tick_with_presentation_aim(
         registry,
         collision_world,
@@ -651,7 +656,7 @@ where
         tick_dt,
         &mut touch_system,
         &mut assist_state,
-        &[],
+        &descriptors,
         0,
         &factions,
         &faction_sentiment,

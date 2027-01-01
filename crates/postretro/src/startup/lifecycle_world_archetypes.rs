@@ -162,19 +162,33 @@ pub(super) fn bind_first_player(handles: &mut WorldInstallHandles<'_>, state: &W
 
 pub(super) fn resolve_spawners(handles: &WorldInstallHandles<'_>, state: &WorldInstallState) {
     let script_ctx = handles.script_ctx;
-    let spawner_diagnostics = {
+    let (spawner_diagnostics, item_spawn_diagnostics) = {
         let mut registry = script_ctx.registry.borrow_mut();
-        resolve_spawners_for_level(
+        let spawners = resolve_spawners_for_level(
             &mut registry,
             &state.descriptors,
             state.agent_params,
             &handles.spawn_context,
-        )
+        );
+        let item_spawns = postretro_sim::item_spawner::resolve_item_spawns_for_level(
+            &mut registry,
+            &state.descriptors,
+            state.agent_params,
+            &handles.spawn_context,
+            !handles.suppress_host_replicated,
+        );
+        (spawners, item_spawns)
     };
     if spawner_diagnostics.invalid_total() > 0 {
         log::warn!(
             "[Loader] {} entity_spawner placement(s) remain unresolved",
             spawner_diagnostics.invalid_total()
+        );
+    }
+    if item_spawn_diagnostics.invalid_total() > 0 {
+        log::warn!(
+            "[Loader] {} item_spawn placement(s) remain unresolved",
+            item_spawn_diagnostics.invalid_total()
         );
     }
 }
@@ -236,6 +250,15 @@ pub(super) fn collect_spawner_models(
     let script_ctx = handles.script_ctx;
     state.spawner_models = {
         let registry = script_ctx.registry.borrow();
-        resolved_spawner_mesh_models(&registry, &state.descriptors)
+        let mut models = resolved_spawner_mesh_models(&registry, &state.descriptors);
+        for model in postretro_sim::item_spawner::resolved_item_spawn_mesh_models(
+            &registry,
+            &state.descriptors,
+        ) {
+            if !models.contains(&model) {
+                models.push(model);
+            }
+        }
+        models
     };
 }

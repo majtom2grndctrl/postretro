@@ -968,6 +968,7 @@ pub(crate) fn component_kind_discriminant(kind: ComponentKind) -> u16 {
         ComponentKind::StatusPresence => postretro_net::wire::COMPONENT_KIND_STATUS_PRESENCE,
         ComponentKind::EmissiveVolume => postretro_net::wire::COMPONENT_KIND_EMISSIVE_VOLUME,
         ComponentKind::WeaponSpeed => postretro_net::wire::COMPONENT_KIND_WEAPON_SPEED,
+        ComponentKind::ItemSpawn => postretro_net::wire::COMPONENT_KIND_ITEM_SPAWN,
     }
 }
 
@@ -8142,7 +8143,8 @@ mod tests {
                 ComponentKind::Seam => Some(ComponentKind::StatusPresence),
                 ComponentKind::StatusPresence => Some(ComponentKind::EmissiveVolume),
                 ComponentKind::EmissiveVolume => Some(ComponentKind::WeaponSpeed),
-                ComponentKind::WeaponSpeed => None,
+                ComponentKind::WeaponSpeed => Some(ComponentKind::ItemSpawn),
+                ComponentKind::ItemSpawn => None,
             }
         }
 

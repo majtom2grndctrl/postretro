@@ -397,6 +397,37 @@
     ]
 ]
 
+// Item spawn point: holds a touchable item descriptor from level start or waits
+// empty for a trigger or script `fire`. A `fire` while its item remains does
+// nothing. Enemy archetypes belong on `entity_spawner`, never here.
+@PointClass base(EntitySpawn, MapLabel)
+    color(80 220 180)
+    size(-8 -8 -8, 8 8 8)
+    = item_spawn : "Item Spawn Point"
+[
+    angles(angles) : "Facing (pitch yaw roll, degrees)" : "0 0 0"
+    item(string) : "Touchable item descriptor canonical name" : ""
+    start_empty(choices) : "Wait empty until fired" : 0 =
+    [
+        0 : "No (starts filled)"
+        1 : "Yes (waits empty for fire)"
+    ]
+    respawn_ms(integer) : "Milliseconds before a taken item returns (blank inherits mod default, 0 never returns)"
+    per_player(choices) : "Let each player take the item once (unset inherits mod default)" =
+    [
+        0 : "Off (first player takes it)"
+        1 : "On (each player takes once)"
+    ]
+    keep_taken(choices) : "Keep take across level returns in the run (unset inherits mod default)" =
+    [
+        0 : "Off"
+        1 : "On"
+    ]
+    price(integer) : "Shelf price in whole units of price_resource (blank is free)"
+    price_resource(string) : "Registered resource charged by price" : ""
+    on_taken(string) : "Reaction fired when an item is taken from this point" : ""
+]
+
 // Bodiless projectile trap: fires its weapon from its origin along its facing
 // arrow. `weapon` names a projectile weapon descriptor; an unknown, hitscan or
 // charged weapon, or an invalid timing value, leaves it inert with one

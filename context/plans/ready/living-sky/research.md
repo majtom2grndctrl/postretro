@@ -99,6 +99,24 @@ Settled by the owner: controls are their own named definitions, shared by the mo
 
 Conventions the choices weigh: `defineFluid` and `defineGhostStyle` are identity functions over plain data; `defineTheme` keeps nested tokens and `getDesignTokens` returns typed references that only UI resolves; `defineStore` types its keys; ghost-link handles own verbs that return steps; UI theme colours are linear RGB.
 
+### How a script changes reflections
+Settled by the owner, 2027-01-01. The shape follows the map state plan (roadmap, *Revisited-map state and resets*): an event runs a reaction, the reaction passes plain data to a verb, and a fact anything else needs is a slot. A control is not a slot: it lasts as long as its level, moves over time, and no script reads it.
+```ts
+// Chosen: one step, given values. The build finds the lists in the level's reactions.
+setSky([power.at(0)], { periodMs: 6000 })
+
+// Rival: a state as its own definition. A type, a list on each sky and two verbs, for what a reaction already holds.
+export const blackout = defineSkyState({ controls: [power.at(0)] }); // and states: [blackout] in the sky
+blackout.show({ periodMs: 6000 }); blackout.hide({ periodMs: 6000 });
+
+// Rival: states inside the sky. Every level script imports the whole sky, and a name is a string.
+rooftop.show("blackout", { periodMs: 6000 });
+
+// Rival: reflections on a call of their own. One forgotten line, and a puddle disagrees with its sky.
+power.set(0, { periodMs: 6000 }); // and a second step for the reflection
+```
+A reflection that changed on `control.set` alone would need no new word. The patent check turned it down (`ip-check-reflections.md` §Later checks).
+
 ### What a control does
 ```ts
 // Chosen: helpers on the property. A shared layer can take one as a prop.
@@ -147,7 +165,7 @@ Each is `(id, scenario, ordering, expected outcome)`.
 - (K9, a co-op client reloads while the host crosses, host swaps then the client's load restores start values then the host's record lands, the client shows the host's carried value)
 - (K10, a mod-wide reaction calls `power.set(0)` during the frames that finish a swap's commit, swap then the call then the next tick then `levelLoad`, the call lands on that tick and a `levelLoad` set on `power` wins)
 - (K11, a control that starts at 1 drives a streak on one layer and windows on another, the bake reads the sky, the windows bake lit and the streak dark)
-- (K12, `levelLoad` sets a control to 0 or a seam carries it in at 0, bake at the start value then load then the set or carry then the first drawn frame, the sky draws at 0 and the room's baked light and the sky state in reflections stay at the start)
+- (K12, `levelLoad` sets a control to 0 or a seam carries it in at 0 from a `control.set`, bake at the start value then load then the set or carry then the first drawn frame, the sky draws at 0 and the room's baked light and the sky state in reflections stay at the start)
 - (K13, a sky, a door or which faces wear the sky is edited after a bake, a warm build runs over that cache, the lightmap and probes and every pose and the captures and sky pictures take the new sky and equal a cold build)
 - (K14, two rooms under two skies, bake then `materials.toml` swaps which texture names which sky then a warm build, each room takes its own sky before and after)
 - (K15, a sky with a blink is baked, bake then load then the clock runs on, the bake holds the blink as the level opens and never changes)
@@ -157,9 +175,11 @@ Each is `(id, scenario, ordering, expected outcome)`.
 - (K19, a state fade is halfway when calls for two other states land, the fade ends then the later call's fade starts, the earlier call never shows)
 - (K20, a fade is halfway and a call waits when a call lands for the state coming in, the waiting call is dropped and the fade ends where it was going)
 - (K21, two calls for states in one tick, neither has started, the later alone starts)
-- (K22, a fade is halfway with a call waiting when the level crosses a seam, swap or loading screen then `levelLoad`, the fade goes on and the call still waits unless `levelLoad` shows a state, which replaces the waiting one)
-- (K23, a seam's `ready` event shows a state, the call is queued then the maps swap then the next level's `levelLoad` runs, the state shows in the next level where its sky names it and does nothing where it does not, unless its `levelLoad` shows one, which wins)
+- (K22, a fade is halfway with a call waiting when the level crosses a seam, swap or loading screen then `levelLoad`, the fade goes on and the call still waits unless `levelLoad` calls `setSky`, which replaces the waiting one)
+- (K23, a seam's `ready` event calls `setSky`, the call is queued then the maps swap then the next level's `levelLoad` runs, the controls move in the next level and its reflection changes where its sky has that picture, unless its `levelLoad` calls `setSky`, which wins on the controls it lists and on the reflection)
 - (K24, a newer call takes a waiting one's place just before a fade ends, the host takes the call then the fade ends then the client hears of it, the client never shows the replaced state and ends on the host's)
+- (K25, a fade is halfway when a `setSky` for another state lands, its controls start at once then the fade ends then the next begins, the reflection ends on the second call's state and matches the sky where that call lists every control the first moved)
+- (K26, a fade is halfway and a call waits when a `setSky` with no picture lands, its controls move and it warns then the fade ends, the waiting call never shows)
 
 ## 9. Sky faces as area lights: a trial
 2026-12-31, GTX 1660 Super PC, `prl-build` release at `3aaed860a`, cold bakes, nothing else building. The rooftop level with its five sky sides turned to glowing panels tied to `light_area`; no engine change. Seconds are the stage's own.

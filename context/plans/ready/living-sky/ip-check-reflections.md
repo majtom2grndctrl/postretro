@@ -2,7 +2,7 @@
 
 > **Engineering triage, not legal advice. 2026-12-26.** "Present", "absent" and "arguable" are engineering readings, not opinions on infringement or validity. Statuses and expiries are those shown by Google Patents or PatSnap, unconfirmed at any patent office. "Not found" never means "clear". This is not a clearance.
 
-**Technique, as first checked.** A bake ray that meets a sky face stores distance 0 (a miss) and the sky's colour in that direction. At run time a miss texel is read by the plain reflected direction. A texel with a real distance keeps the box and distance correction. A pixel may read twice; a blend at the edge is undecided. On 2026-12-31 the design changed: the sky became a picture of its own, with named states, and sky faces became area lights. §Later checks covers both, and the rules below are current.
+**Technique, as first checked.** A bake ray that meets a sky face stores distance 0 (a miss) and the sky's colour in that direction. At run time a miss texel is read by the plain reflected direction. A texel with a real distance keeps the box and distance correction. A pixel may read twice; a blend at the edge is undecided. On 2026-12-31 the design changed: the sky became a picture of its own, with one for each state a script asks for, and sky faces became area lights. §Later checks covers both, and the rules below are current.
 
 ## Bottom line
 - **Build with rules** (S15–S22, S32–S49). No filing found claims choosing corrected or uncorrected lookup by a stored miss. No reading calls for a different design.
@@ -73,12 +73,14 @@ Best first. The dates to beat are 2024-11-28 (Tencent) and 2021-07-16 (InterDigi
 | Design | Verdict | Nearest filing, and what keeps it away |
 |---|---|---|
 | One sky picture shared by captures, a baked share beside the walls | Build with rules S15–S22, S32–S38 | Tencent WO2026113651A1 and its US filing US20260398329A1 (published 2026-12-10): nothing supplements a blocked ray |
-| Named whole-sky states, changed by a timed fade | Build with rules S36, S39–S44 | US12293451B2: no baked coefficient, no control or light in a weight. Hulu US11120615B2: nothing is redrawn |
+| Whole-sky states a script's call picks, changed by a timed fade | Build with rules S36, S39–S44 | US12293451B2: no baked coefficient, no control or light in a weight. Hulu US11120615B2: nothing is redrawn |
 | States that follow a control's value | Not built. One step nearer US12293451B2 | — |
 | One difference per control, a live layer recomposite, a sky redrawn in play | Not built. Owner and counsel first | US12293451B2; Hulu |
 | Sky faces as fixed area lights | Build with rules S45, S47, S48 | CN116524063B (China) needs stored spherical harmonics |
 | The same, direct light faded by a script, bounce fixed | Build with rules S46–S49 | US12293451B2 claims indirect light; this is direct |
 | The same, bounce faded too | Not built. Owner and counsel first | US12293451B2: the shape of id 27 |
+
+The states were checked as ones an author names. On 2027-01-01 the owner let the call list a state's control values instead, and reworded S36 and S40. The pictures, the explicit call and the timed fade are as checked, so no new check ran.
 
 Also read: CN113368496B places a flat weather picture on the screen image. That is not a light or a reflection, but the sky on screen has not been checked against it.
 
@@ -92,7 +94,7 @@ Also read: CN113368496B places a flat weather picture on the screen image. That 
 | q3map2 source, `q3map_skylight` | Changelog 2003-12-01 | Sky light that carries a light style |
 
 ## Design rules
-Numbered on from S14. S23 is in `ip-check.md`, S24–S31 in `living-sky--performance/ip-check.md`. S15, S16, S18–S20 and S22 were reworded, and S32–S49 added, on 2026-12-31, when the owner chose both designs (§Later checks).
+Numbered on from S14. S23 is in `ip-check.md`, S24–S31 in `living-sky--performance/ip-check.md`. S15, S16, S18–S20 and S22 were reworded, and S32–S49 added, on 2026-12-31, when the owner chose both designs (§Later checks). S36 and S40 were reworded on 2027-01-01 (owner).
 
 | # | Rule | Reason |
 |---|---|---|
@@ -108,11 +110,11 @@ Numbered on from S14. S23 is in `ip-check.md`, S24–S31 in `living-sky--perform
 | S33 | Walls and sky are added at every pixel. No branch, threshold or maximum swaps one for the other. Skipping a zero share is allowed only where the pixel comes out identical. | WO 15–18 and InterDigital turn on a condition or a choice. |
 | S34 | Nothing tests whether the plain direction meets a wall, and nothing stands in when it does. The sky is stored unoccluded, so the question never arises. | WO 15. |
 | S35 | A sky picture holds sky alone: no wall, bounce, lamp, depth, position or box. It is read by direction only. | Keeps it from being WO 18's library. |
-| S36 | A sky's pictures are baked at level build: one at its controls' start values, and one for each state its author named. They ship in the level and stay loaded while it does. None is drawn, refreshed or rewritten in play. | US12293451B2 claim 1; Hulu. |
+| S36 | A sky's pictures are baked at level build: one at its controls' start values, and one for each state, a list of control values in a level script's call. They ship in the level and stay loaded while it does. None is drawn, refreshed or rewritten in play. | US12293451B2 claim 1; Hulu. |
 | S37 | Which sky a probe reads is fixed at build and stored with it. All states belong to that one sky. Never picked by direction, position, camera or shadow. | WO 17–18. |
 | S38 | No part is divided by a sky or light colour at bake to be multiplied back. Sky and walls are never packed as one key colour and a ratio. | US12293451B2; Square Enix's own packing, whose patent position is unknown. |
 | S39 | Every state is a whole, finished sky. No picture holds a difference, one control's effect or one layer. | US12293451B2's coefficient. |
-| S40 | A script names the state to show. The change is a cut, or a fade that runs on the clock for a length the author fixed. At most two pictures are read, and their weights add to 1. No control value, light value, light curve or sun angle enters a weight. | US12293451B2's coefficient. |
+| S40 | A script's call gives the state to show, as a list of control values. Nothing else picks a state: no control's movement or present value does. The call may move those controls too, each on its own ramp. The reflection's change is a cut, or a fade that runs on the clock for a length the author fixed. At most two pictures are read, and their weights add to 1. No control value, light value, light curve or sun angle enters a weight. | US12293451B2's coefficient. |
 | S41 | The mix is worked out per pixel, every frame. It is never written to a texture or kept, and never worked out per vertex. | Hulu; Suntracker US10290148B2. |
 | S42 | States change the sky seen directly, and nothing else. The walls' picture, the sky share, light probes, lightmaps and any sky light on a surface take nothing from a state. | US12293451B2's indirect light. |
 | S43 | A sky state never sets, scales or times a lamp, and no lamp value reaches a sky weight. A script may start both. | Keeps the lamps' open question off the sky. |

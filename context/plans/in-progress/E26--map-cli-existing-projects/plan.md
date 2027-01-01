@@ -134,7 +134,7 @@ Rows are numbered in the brief's order. Paths are under `crates/tool/src/map/`; 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
 | | **Phase 1: turns and texture axes** | | | |
-| 1 | The brief's first slice: the fractional facing through `place`, a prefab change and `update-prefabs`. Part of row 1 | integrating executor | — | |
+| 1 | The brief's first slice: the fractional facing through `place`, a prefab change and `update-prefabs`. Part of row 1 | integrating executor | — | done: `update_tests::an_instance_placed_on_a_quarter_turn_keeps_a_facings_fraction_through_an_update`, `facing_tests`. An exact turn back is told from an edit, so no stop |
 | 2 | Facings everywhere else: a rounded one reads by the prefab's own, both spellings of a missing key, no key where the class declares none, no `-0`. Rows 1 to 5 | integrating executor | 1 | |
 | 3 | `face set` by multiples of 90, and the note that names what differs. Rows 6 and 7. Guide and changelog; preflight and review of phase 1 | worker; executor integrates | 2 | |
 | | **Phase 2: adoption** | | | |

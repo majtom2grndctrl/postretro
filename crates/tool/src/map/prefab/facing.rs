@@ -1,14 +1,15 @@
-//! Which way an entity of an instance faces, in the prefab's frame. A turn
-//! rounds every facing to whole degrees, spells it its own way and gives an
-//! entity with no facing key one, so two are held against each other as
-//! orientations, by what turns would have written.
+//! Which way an entity of an instance faces, in the prefab's frame.
+//! TrenchBroom's turn rounds every facing to whole degrees and the tool's
+//! keeps it, each spells it its own way and gives an entity with no facing
+//! key one, so two are held against each other as orientations, by what turns
+//! would have written.
 //!
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
 use glam::DMat3;
 
 use super::content::{Placed, Reads};
-use crate::map::edit::facing::{self, FACING_KEYS, Facing, of_angles};
+use crate::map::edit::facing::{self, FACING_KEYS, Facing, of_angles, squared};
 use crate::map::fgd::{Class, ClassUse};
 use crate::map::merge::linked::{Motion, is_square};
 
@@ -96,10 +97,15 @@ fn upright(frame: &Motion) -> bool {
     (frame.rotation.z_axis.z.abs() - 1.0).abs() < NOISE
 }
 
-/// Whether `stands` is what `stood` may read as once turned by `frame`. The
+/// Whether `stands` is what `stood` may read as once turned by `frame`: as it
+/// is where the tool turned it, in whole degrees where TrenchBroom did. The
 /// turns that made the frame may have rounded it before the last did.
 fn turns_onto(stood: &Facing, stands: &Facing, frame: &Motion) -> bool {
     let onto = |rotation: &DMat3| same_way(rotation, &stands.rotation);
+    let exact = squared(&frame.rotation).and_then(|linear| stood.angles_after(linear));
+    if exact.is_some_and(|angles| onto(&of_angles(angles))) {
+        return true;
+    }
     let rounded = written(stood, DMat3::IDENTITY);
     let before = std::iter::once(stood.rotation).chain(rounded);
     if frame.is_shift() {
@@ -160,14 +166,18 @@ pub(super) enum Halves {
 }
 
 impl Halves {
-    /// The angles to try for one that a turn back makes `angle`.
-    fn near(self, angle: f64) -> Vec<f64> {
+    /// The angles to try for one that a turn back makes `angle`, `exact` where
+    /// the tool rounds no such turn.
+    fn near(self, angle: f64, exact: bool) -> Vec<f64> {
         const SIXTEENTH: f64 = 22.5;
         let whole = angle.round();
         let odd = 2.0 * ((angle / SIXTEENTH - 1.0) / 2.0).round() + 1.0;
         let sixteenth = odd * SIXTEENTH;
         // Off the quarter turns, turning back rounds too.
         let mut near = vec![whole, whole - 1.0, whole + 1.0];
+        if exact && (angle - whole).abs() > NOISE {
+            near.insert(0, angle);
+        }
         match self {
             Self::None => {}
             Self::Sixteenths if (sixteenth - angle).abs() <= 0.5 + NOISE => near = vec![sixteenth],
@@ -212,8 +222,11 @@ pub(super) fn before(
         found.push(stands.rotation);
     }
     let back = frame.inverse().rotation;
-    let near = stands.angles_after(back);
-    let near = near.map_or_else(Vec::new, |near| each(near.map(|angle| halves.near(angle))));
+    let square = squared(&back);
+    let near = stands.angles_after(square.unwrap_or(back));
+    let near = near.map_or_else(Vec::new, |near| {
+        each(near.map(|angle| halves.near(angle, square.is_some())))
+    });
     for rotation in near {
         let known = found.iter().any(|found| same_way(found, &rotation));
         if !known && turns_onto(&stands.describing(rotation), &stands, frame) {

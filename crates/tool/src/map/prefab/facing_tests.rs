@@ -71,6 +71,11 @@ const AIMED: &[(&str, &str, &str)] = &[
     ("light_spot", "angles", "0 22.5 0"),
     ("light_spot", "angles", "-22.5 67.5 10"),
     ("light_spot", "angles", "-10.5 10.3 0"),
+    ("light_spot", "angles", "0 87.3 0"),
+    ("light_spot", "angles", "-33.25 359.9 12.7"),
+    ("light_spot", "mangle", "87.3 -12.6 0.4"),
+    ("light_spot", "angle", "87.3"),
+    ("player_spawn", "angle", "87.3"),
     ("light_spot", "mangle", "0 -90 0"),
     ("light_spot", "mangle", "-30 45 0"),
     ("light_spot", "mangle", "22.5 -45 0"),
@@ -109,9 +114,7 @@ fn an_instance_the_tool_only_turned_reads_as_it_did() {
             let keys = [(key, value)];
             let hall = moved(class, &keys, motions);
             let found = read(&hall, class, &keys);
-            // No turn back tells 10.3 degrees from 10.
-            let turned = found[0] == "current" && (found[1] == "outdated" || value.contains(".3"));
-            if !turned {
+            if found != ["current", "outdated"] {
                 let held = held(&hall, key);
                 wrong.push(format!(
                     "{class} {key} {value:?} {motions:?} {held:?}: {found:?}"

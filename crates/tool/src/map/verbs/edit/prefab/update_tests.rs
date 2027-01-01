@@ -683,3 +683,44 @@ fn groups_inside_follow_only_their_counterparts() {
         }
     }
 }
+
+// Regression: a quarter turn rounded 87.3 to 177, which read as an edit once
+// the prefab changed, so updates passed the instance by.
+#[test]
+fn an_instance_placed_on_a_quarter_turn_keeps_a_facings_fraction_through_an_update() {
+    let hall = hall("valve");
+    let aimed = |light: u32| {
+        let keys = [
+            ("classname", "light_spot"),
+            ("origin", "0 0 16"),
+            ("angles", "0 87.3 0"),
+            ("light", &light.to_string()),
+            ("_falloff_range", "256"),
+        ];
+        map(&[worldspawn(&[]), entity(1, &keys, &[])])
+    };
+    hall.write(LAMP, &aimed(300));
+    for (at, turn) in [("64,0,0", "90"), ("128,0,0", "180"), ("192,0,0", "270")] {
+        done(&hall, "place", &[MAP, "lamp", "--at", at, "--rotate", turn]);
+    }
+    let facings = |light: u32| {
+        let text = hall.read(MAP);
+        let held = |key: &str| -> Vec<String> {
+            let start = format!("\"{key}\" \"");
+            let lines = text.lines().filter_map(|line| line.strip_prefix(&start));
+            lines
+                .map(|line| line.trim_end_matches('"').to_string())
+                .collect()
+        };
+        assert_eq!(held("light"), vec![light.to_string(); 3]);
+        held("angles")
+    };
+    let turned = ["0 177.3 0", "0 267.3 0", "0 357.3 0"];
+    assert_eq!(facings(300), turned);
+    assert_eq!(hall.alike(MAP), ["current"; 3]);
+    hall.write(LAMP, &aimed(310));
+    assert_eq!(hall.alike(MAP), ["outdated"; 3]);
+    done(&hall, "update-prefabs", &["lamp", "maps/"]);
+    assert_eq!(hall.alike(MAP), ["current"; 3]);
+    assert_eq!(facings(310), turned);
+}

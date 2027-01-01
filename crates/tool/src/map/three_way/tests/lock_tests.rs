@@ -142,3 +142,51 @@ fn only_the_space_a_region_gains_is_new() {
     let trio = Trio::texts(Mod::new(), &base, &base, &inside);
     assert!(locked(&trio).is_empty());
 }
+
+/// Both sides made the slab longer, each at its own end, and it was in the
+/// region all along.
+#[test]
+fn what_stood_in_a_locked_region_is_not_carried_into_it() {
+    let base = edited(
+        &Mod::new(),
+        &regions(OPEN, 96),
+        &[
+            "a = brush box 40,80,64..88,88,80 --texture test/grid64",
+            "add kinematic_mover @a name=slab",
+        ],
+    )
+    .replace(OPEN, LOCKED);
+    let trio = trio(
+        &base,
+        &["brush box -200,80,64..-190,88,80 --texture test/grid64 --into name:slab"],
+        &["brush box 600,80,64..610,88,80 --texture test/grid64 --into name:slab"],
+    );
+    for trio in [&trio, &trio.swapped()] {
+        assert!(locked(trio).is_empty(), "{:#?}", locked(trio));
+    }
+}
+
+/// A refusal writes nothing, so it lists what a settled conflict would drop.
+#[test]
+fn a_refusal_over_a_lock_lists_what_a_preference_settled() {
+    let base = regions(OPEN, 96);
+    let ours = edited(
+        &Mod::new(),
+        &regions(LOCKED, 96),
+        &["set light@448,64,96 light=1"],
+    );
+    let theirs = edited(
+        &Mod::new(),
+        &base,
+        &["set light@448,64,96 light=2", "set light@64,64,96 light=7"],
+    );
+    let trio = Trio::texts(Mod::new(), &base, &ours, &theirs);
+    let Outcome::Merged(merged) = trio.outcome(Some(Who::Ours)) else {
+        panic!("it is settled");
+    };
+    assert!(!merged.report.locked.is_empty());
+    let lacking = &merged.report.lacking.text;
+    for lamp in ["light@448,64,96", "light@64,64,96"] {
+        assert!(lacking.contains(lamp), "{lacking}");
+    }
+}

@@ -9,8 +9,10 @@ fn each_doubt_it_writes_over_is_printed_with_both_sides() {
         "b = brush box 700,0,0..732,32,8 --texture test/grid64 --into @g",
         "add kinematic_mover @b --into @g",
     ];
-    let cases: [(&[&str], &[&str], &[&str], &[&str]); 4] = [
-        (
+    /// More of the base, each side's recipe, and the words looked for.
+    type Case<'c> = [&'c [&'c str]; 4];
+    let cases: [Case<'_>; 4] = [
+        [
             &[],
             &["add light --origin 408,8,8 light=90 _falloff_range=256"],
             &["brush box 400,0,0..416,16,16 --texture test/grid64"],
@@ -19,8 +21,8 @@ fn each_doubt_it_writes_over_is_printed_with_both_sides() {
                 "changed by theirs",
                 "now stand in one place",
             ],
-        ),
-        (
+        ],
+        [
             &["brush box 400,0,0..416,16,16 --texture test/wide128x32"],
             &[
                 "remove brush[400,0,0..416,16,16]",
@@ -33,8 +35,8 @@ fn each_doubt_it_writes_over_is_printed_with_both_sides() {
                 "ours alone added",
                 "brush[500,0,0..516,16,48]",
             ],
-        ),
-        (
+        ],
+        [
             &["add light --origin 400,0,0 name=gate light=90 _falloff_range=256 --undeclared"],
             &["set name:gate name=portal --undeclared"],
             &[
@@ -45,15 +47,15 @@ fn each_doubt_it_writes_over_is_printed_with_both_sides() {
                 "target=gate now reaches nothing",
                 "in theirs it reached name:portal",
             ],
-        ),
-        (
+        ],
+        [
             &lift,
             &["set members:lift class:kinematic_mover name=lift"],
             &["add light_dynamic --origin 716,16,40 light=5 _falloff_range=128 --into group:lift"],
             &["light_dynamic@716,16,40", "now rides name:lift"],
-        ),
+        ],
     ];
-    for (more, ours, theirs, wanted) in cases {
+    for [more, ours, theirs, wanted] in cases {
         let base = super::bench::applied(HALL, more);
         let output = merge(&from(&base, ours, theirs), &[]);
         assert_eq!(output.code, 0, "{}", output.stderr);

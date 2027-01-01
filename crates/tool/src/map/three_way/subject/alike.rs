@@ -7,6 +7,9 @@ use std::collections::BTreeSet;
 use std::collections::HashMap;
 
 use super::{Subjects, Who};
+use crate::map::index::LABEL_KEY;
+use crate::map::prefab::InstanceName;
+use crate::map::three_way::things::meets;
 use crate::map::view::ObjectId;
 
 impl Subjects<'_> {
@@ -31,7 +34,8 @@ impl Subjects<'_> {
                 // A thing like it elsewhere, which the pairing took it for.
                 let other = subject.of(seems);
                 if matches!(object, ObjectId::Group(_) | ObjectId::Layer(_))
-                    || other.is_some() && !self.reshaped(made, number)
+                    || other.is_some()
+                        && !(self.reshaped(made, number) && self.reshaped(seems, number))
                 {
                     continue;
                 }
@@ -75,6 +79,9 @@ impl Subjects<'_> {
     /// pieces, seems to have moved: that side cut it too, and what the
     /// pairing took for it is new.
     fn part_alike(&mut self, cut: Who, seems: Who, added: &HashMap<(usize, u64), Vec<ObjectId>>) {
+        // `cut` loses none of its own here.
+        let pieces = std::cell::LazyCell::new(|| self.added(cut));
+        let mut taken: Vec<(usize, ObjectId)> = Vec::new();
         for number in 0..self.all.len() {
             let subject = self.all[number];
             let (Some(ObjectId::Brush(stood)), None, Some(moved)) =
@@ -82,7 +89,8 @@ impl Subjects<'_> {
             else {
                 continue;
             };
-            let Some(hull) = self.base.index.view.brushes[stood].hull else {
+            let held = &self.base.index.view.brushes[stood];
+            let (Some(hull), bounds) = (held.hull, &held.bounds) else {
                 continue;
             };
             if !self.reshaped(seems, number) {
@@ -91,21 +99,25 @@ impl Subjects<'_> {
             let view = &self.side(cut).read.index.view;
             let is_there = |object: &ObjectId| match *object {
                 ObjectId::Brush(brush) => {
-                    let piece = view.brushes[brush].hull;
-                    piece.is_some_and(|piece| piece.overlaps(hull))
+                    let piece = &view.brushes[brush];
+                    meets(&piece.bounds, bounds)
+                        && piece.hull.is_some_and(|piece| piece.overlaps(hull))
                 }
                 _ => false,
             };
-            let pieces: Vec<ObjectId> = self.added(cut).into_iter().filter(is_there).collect();
+            let pieces: Vec<ObjectId> = pieces.iter().copied().filter(is_there).collect();
             let is_held = |&piece: &ObjectId| {
                 let key = self.holds(cut, piece);
                 let twins = key.and_then(|key| added.get(&key));
                 twins.is_some_and(|twins| !twins.is_empty())
             };
             if !pieces.is_empty() && pieces.iter().all(is_held) {
-                self.of[seems.at()].remove(&moved);
-                self.all[number].at[seems.at()] = None;
+                taken.push((number, moved));
             }
+        }
+        for (number, moved) in taken {
+            self.of[seems.at()].remove(&moved);
+            self.all[number].at[seems.at()] = None;
         }
     }
 
@@ -159,6 +171,44 @@ impl Subjects<'_> {
                     }
                 }
             }
+        }
+        self.add_parts();
+    }
+
+    /// A part that a new version of a prefab brings both copies of an
+    /// instance is one, by its label, whatever either side then set in it.
+    fn add_parts(&mut self) {
+        let parts = |who: Who| {
+            let mut found: HashMap<(usize, String), Vec<ObjectId>> = HashMap::new();
+            let view = &self.side(who).read.index.view;
+            for object in self.added(who) {
+                let ObjectId::Entity(entity) = object else {
+                    continue;
+                };
+                let Some(label) = view.entity(entity).property(LABEL_KEY) else {
+                    continue;
+                };
+                let around = view.enclosing_groups(object);
+                let instances =
+                    around.filter(|&group| InstanceName::read(&view.groups[group].name).is_some());
+                let instance = instances.last().map(ObjectId::Group);
+                if let Some(instance) = instance.and_then(|at| self.subject_in(Some(who), at)) {
+                    let parts = found.entry((instance, label.to_string())).or_default();
+                    parts.push(object);
+                }
+            }
+            found
+        };
+        let [ours, theirs] = Who::BOTH.map(parts);
+        let mut pairs: Vec<(ObjectId, ObjectId)> = Vec::new();
+        for (key, ours) in ours {
+            if let ([a], Some([b])) = (&ours[..], theirs.get(&key).map(Vec::as_slice)) {
+                pairs.push((*a, *b));
+            }
+        }
+        pairs.sort_unstable();
+        for (a, b) in pairs {
+            self.add([None, Some(a), Some(b)]);
         }
     }
 

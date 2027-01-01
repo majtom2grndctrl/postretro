@@ -16,4 +16,4 @@ pub(crate) mod tests;
 
 pub(crate) use notice::Stops;
 pub(crate) use runner::Repository;
-pub(crate) use stop::{Stop, Version, stop};
+pub(crate) use stop::{Version, stop};

@@ -14,7 +14,7 @@ use crate::map::output::Output;
 use crate::map::query::diff::entries_json;
 use crate::map::query::diff::report::Entry;
 use crate::map::three_way::{Changes, Report, Stuck, Who};
-use crate::map::verbs::json::{Fields, Json};
+use crate::map::verbs::json::{Fields, Json, strings};
 use crate::map::verbs::read::diff_text;
 use crate::map::verbs::refusal::NOTHING_WRITTEN;
 
@@ -25,6 +25,8 @@ pub(super) struct Conflicted<'c> {
     pub(super) report: &'c Report,
     pub(super) prefer: Option<Who>,
     pub(super) lost: &'c Option<Loss>,
+    /// What stderr was told before the run, which `--json` lists too.
+    pub(super) told: &'c [String],
 }
 
 /// A merge that came to one map.
@@ -39,6 +41,8 @@ pub(super) struct Written<'w> {
     pub(super) report: Option<&'w Report>,
     pub(super) since: Option<Changes>,
     pub(super) lost: &'w Option<Loss>,
+    /// As in [`Conflicted`].
+    pub(super) told: &'w [String],
     pub(super) wrote: &'w Wrote,
 }
 
@@ -92,10 +96,6 @@ fn stuck_json(stuck: &Stuck) -> Json {
         .build()
 }
 
-fn strings(list: &[String]) -> Json {
-    Json::Array(list.iter().cloned().map(Json::Str).collect())
-}
-
 fn count(count: usize, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
@@ -127,7 +127,7 @@ impl Conflicted<'_> {
                 .with("conflicts", Json::Array(conflicts))
                 .with("lacking", report.lacking.json.clone())
                 .with("locked", strings(&report.locked))
-                .with("warnings", strings(&lost));
+                .with("warnings", strings(&[self.told, &lost].concat()));
             fields.build().to_json()
         } else {
             String::new()
@@ -263,7 +263,7 @@ impl Written<'_> {
             self.since.as_ref().map(|changes| changes.json.clone()),
         );
         fields.push("git_add", self.versions.add.clone());
-        fields.push("warnings", strings(&warnings));
+        fields.push("warnings", strings(&[self.told, &warnings].concat()));
         fields.build().to_json()
     }
 

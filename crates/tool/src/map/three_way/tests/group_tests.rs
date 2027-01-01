@@ -4,7 +4,7 @@
 //! See: context/lib/testing_guide.md
 
 use super::bench::{
-    Trio, apart, edited, id_of, ids, one_after_the_other, renumbered, same, trio, words,
+    Trio, apart, edited, held, id_of, ids, one_after_the_other, renumbered, same, trio, words,
 };
 use super::loose_tests::hall;
 use crate::map::prefab::test_mod::Mod;
@@ -248,4 +248,135 @@ fn a_side_as_the_base_leaves_the_other() {
         &trio.merged(),
         &one_after_the_other(&hall(), &words(&ours), &[]),
     );
+}
+
+/// Each alone is sound, and together the two would hold each other.
+#[test]
+fn groups_put_into_each_other_refuse() {
+    let base = edited(
+        &Mod::new(),
+        &hall(),
+        &[
+            "a = group --name one",
+            "brush box 700,0,0..716,16,16 --texture test/grid64 --into @a",
+            "b = group --name two",
+            "brush box 800,0,0..816,16,16 --texture test/grid64 --into @b",
+            "c = group --name three",
+            "brush box 900,0,0..916,16,16 --texture test/grid64 --into @c",
+        ],
+    );
+    trio(
+        &base,
+        &["put group:one --into group:two"],
+        &["put group:two --into group:one"],
+    )
+    .clashes_over(&["group#5", "group#6", "put it in the other group"]);
+    // Round through a third.
+    trio(
+        &base,
+        &[
+            "put group:one --into group:two",
+            "put group:two --into group:three",
+        ],
+        &["put group:three --into group:one"],
+    )
+    .clashes_over(&["group#5", "group#6", "group#7"]);
+}
+
+/// A file may hold what is in a group before the group.
+#[test]
+fn what_stands_before_its_group_lands_in_it() {
+    let base = hall();
+    let ours = edited(
+        &Mod::new(),
+        &base,
+        &[
+            "g = group --name ours",
+            "add light --origin 700,0,0 light=1 _falloff_range=256 --into @g",
+        ],
+    );
+    let id = id_of(&ours, "ours");
+    let light = |x: i32, home: u64| {
+        format!(
+            "{{\n\"classname\" \"light\"\n\"origin\" \"{x} 0 0\"\n\"light\" \"2\"\n\
+             \"_tb_group\" \"{home}\"\n}}\n"
+        )
+    };
+    let group = |name: &str, id: u64, home: Option<u64>| {
+        let home = home.map_or(String::new(), |home| format!("\"_tb_group\" \"{home}\"\n"));
+        format!(
+            "{{\n\"classname\" \"func_group\"\n\"_tb_type\" \"_tb_group\"\n\
+             \"_tb_name\" \"{name}\"\n\"_tb_id\" \"{id}\"\n{home}}}\n"
+        )
+    };
+    let theirs = [
+        base.clone(),
+        light(800, id + 1),
+        group("inner", id + 1, Some(id)),
+        light(900, id),
+        group("outer", id, None),
+    ]
+    .concat();
+    let trio = Trio::texts(Mod::new(), &base, &ours, &theirs);
+    for trio in [&trio, &trio.swapped()] {
+        let merged = held(&trio.merged()).join("\n");
+        for wanted in [
+            "\"700 0 0\" in Default Layer/ours",
+            "\"800 0 0\" in Default Layer/outer/inner",
+            "\"900 0 0\" in Default Layer/outer",
+        ] {
+            assert!(merged.contains(wanted), "{wanted}: {merged}");
+        }
+    }
+}
+
+/// A generator counts anew from what it adds, so an id names another group.
+#[test]
+fn groups_of_one_name_that_moved_and_were_counted_anew_refuse() {
+    let pillars = |xs: &[i32], y: i32| {
+        let mut recipe = Vec::new();
+        for (at, x) in xs.iter().enumerate() {
+            let size = |z: i32| format!("{x},{y},{z}..{},{},{}", x + 32, y + 32, z + 32);
+            recipe.push(format!("g{at} = group --name pillar"));
+            for z in [0, 32] {
+                recipe.push(format!(
+                    "brush box {} --texture test/grid64 --into @g{at}",
+                    size(z)
+                ));
+            }
+        }
+        edited(&Mod::new(), &hall(), &words(&recipe))
+    };
+    let base = pillars(&[700, 900, 1100], 0);
+    let lamp = "add light --origin 1116,16,80 light=4 _falloff_range=256 --into \
+                'group[1100,0,0..1132,32,64]'";
+    let theirs = edited(&Mod::new(), &base, &[lamp]);
+    let counted = pillars(&[500, 700, 900, 1100], 64);
+    Trio::texts(Mod::new(), &base, &counted, &theirs).refused();
+    // Where no count changed, the ids hold.
+    let moved = pillars(&[700, 900, 1100], 64);
+    let merged = Trio::texts(Mod::new(), &base, &moved, &theirs).merged();
+    assert!(held(&merged).join("\n").contains("\"1116 80 80\""));
+}
+
+/// A generator's file may have no worldspawn where it has no brush.
+#[test]
+fn a_side_without_a_worldspawn_takes_none_from_the_other() {
+    let base = edited(
+        &Mod::new(),
+        "{\n\"classname\" \"worldspawn\"\n}\n",
+        &[
+            "brush box 0,0,0..16,16,16 --texture test/grid64",
+            "add light --origin 0,0,64 light=1 _falloff_range=256",
+        ],
+    );
+    let ours = edited(
+        &Mod::new(),
+        &base,
+        &["brush box 64,0,0..80,16,16 --texture test/grid64"],
+    );
+    let at = base.find("\"light\"").expect("a light");
+    let theirs = base[base[..at].rfind('{').expect("a brace")..].to_string();
+    let wanted = edited(&Mod::new(), &ours, &["remove 'brush[0,0,0..16,16,16]'"]);
+    Trio::texts(Mod::new(), &base, &ours, &theirs).holds(&wanted);
 }

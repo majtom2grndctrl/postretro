@@ -5,6 +5,7 @@
 
 use crate::map::document::Entity;
 use crate::map::document::NodeId;
+use crate::map::edit::facing::is_facing_key;
 use crate::map::edit::ids::SORT_INDEX_KEY;
 use crate::map::edit::ids::next_sort_index;
 use crate::map::edit::ops::TRANSFORMATION_KEY;
@@ -61,7 +62,7 @@ impl Writer<'_, '_> {
             }
             if let ObjectId::Group(_) = held.any() {
                 self.write_placement(subject, node)?;
-                if self.plan.takes[subject].theirs.link {
+                if self.takes_link(subject) {
                     self.write_link(subject, node)?;
                 }
             }
@@ -79,29 +80,8 @@ impl Writer<'_, '_> {
         if take.is_empty() && as_ours && self.carry(Who::Ours, subject).is_still() {
             return Vec::new();
         }
-        let sides = [
-            alike,
-            self.side(Who::Ours, subject),
-            self.side(
-                match held.of(Who::Theirs) {
-                    Some(_) => Who::Theirs,
-                    None => Who::Ours,
-                },
-                subject,
-            ),
-        ];
         let Some(there) = self.subjects.in_file(Who::Ours, subject) else {
             return Vec::new();
-        };
-        let mut read = Vec::new();
-        for from in sides {
-            let Some(entity) = self.keys_from(subject, from) else {
-                return Vec::new();
-            };
-            read.push(entity.into_owned());
-        }
-        let [alike, ours, theirs] = &read[..] else {
-            unreachable!("three were read");
         };
         // What the sides hold otherwise, as the merge compares them.
         let apart = match (
@@ -111,8 +91,35 @@ impl Writer<'_, '_> {
             (Some(a), Some(b)) => crate::map::three_way::keys::differing(a, b),
             _ => BTreeSet::new(),
         };
-        let take = &self.plan.takes[subject].theirs.keys;
-        let names: BTreeSet<&str> = [there, alike, ours, theirs]
+        let take = self.plan.takes[subject].theirs.keys.clone();
+        let of_ours = apart.iter().filter(|key| !take.contains(*key));
+        let of_ours: Vec<&str> = of_ours.map(String::as_str).collect();
+        let of_theirs: Vec<&str> = match held.of(Who::Theirs) {
+            Some(_) => take.iter().map(String::as_str).collect(),
+            None => Vec::new(),
+        };
+        let Some(alike) = self.keys_from(subject, alike).map(Cow::into_owned) else {
+            return Vec::new();
+        };
+        let mut read = |who: Who, used: &[&str]| {
+            if used.is_empty() {
+                return Some(alike.clone());
+            }
+            // A carry writes no other, and one that fails says nothing of them.
+            if !used
+                .iter()
+                .any(|key| *key == "origin" || is_facing_key(key))
+            {
+                return self.subjects.in_file(who, subject).cloned();
+            }
+            let from = self.side(who, subject);
+            self.keys_from(subject, from).map(Cow::into_owned)
+        };
+        let ours = read(Who::Ours, &of_ours);
+        let (Some(ours), Some(theirs)) = (ours, read(Who::Theirs, &of_theirs)) else {
+            return Vec::new();
+        };
+        let names: BTreeSet<&str> = [there, &alike, &ours, &theirs]
             .into_iter()
             .flat_map(|entity| &entity.properties)
             .map(|(key, _)| key.as_str())
@@ -121,9 +128,9 @@ impl Writer<'_, '_> {
         let mut changes = Vec::new();
         for key in names {
             let from = match (take.contains(key), apart.contains(key)) {
-                (true, _) => theirs,
-                (_, true) => ours,
-                _ => alike,
+                (true, _) => &theirs,
+                (_, true) => &ours,
+                _ => &alike,
             };
             let value = from.property(key);
             if value != there.property(key) {
@@ -186,7 +193,7 @@ impl Writer<'_, '_> {
             let id = self.run.entity(held)?.property(LINK_KEY)?;
             (on == link).then(|| id.to_string())
         });
-        let id = match named.or_else(|| self.linked_since(link)) {
+        let id = match named.or_else(|| self.taken_links.get(&link).cloned()) {
             Some(id) => id,
             None if !self.ids.holds(text) => text.to_string(),
             None => self.ids.link(),
@@ -197,12 +204,11 @@ impl Writer<'_, '_> {
         Ok(())
     }
 
+    /// Whether a group is on a link that `ours` does not have it on.
     fn takes_link(&self, subject: usize) -> bool {
-        self.plan.takes[subject].theirs.link || self.subjects.all[subject].of(Who::Ours).is_none()
-    }
-
-    fn linked_since(&self, link: usize) -> Option<String> {
-        self.taken_links.get(&link).cloned()
+        let link = |who: Who| self.subjects.link(Some(who), subject);
+        self.subjects.all[subject].of(Who::Ours).is_none()
+            || self.plan.takes[subject].theirs.link && link(Who::Ours) != link(Who::Theirs)
     }
 
     /// Count the ids `theirs` gave what it added that nothing in `ours`
@@ -224,7 +230,7 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// The ids of an added object, and the keys that place it in the tree.
+    /// The ids of an added object.
     pub(super) fn write_ids(&mut self, subject: usize, node: NodeId) -> Result<(), String> {
         let object = self.subjects.all[subject].any();
         if matches!(object, ObjectId::Group(_) | ObjectId::Layer(_))
@@ -246,13 +252,9 @@ impl Writer<'_, '_> {
             }
             ObjectId::Layer(_) => {
                 self.run.unset_key(node, SORT_INDEX_KEY)?;
-                let index = {
-                    // It has none itself, which would end the count.
-                    let mut others = self.run.doc.clone();
-                    let waits = |id: NodeId| self.waiting_layers.contains(&id) || id == node;
-                    others.entities.retain(|entity| !waits(entity.id));
-                    next_sort_index(&View::of(&others))
-                };
+                // It has none itself, which would end the count.
+                let waits = |id: NodeId| self.waiting_layers.contains(&id) || id == node;
+                let index = next_sort_index(&View::of(&self.run.doc), |layer| !waits(layer));
                 self.waiting_layers.remove(&node);
                 if let Some(index) = index {
                     self.run.set_key(node, SORT_INDEX_KEY, &index.to_string())?;
@@ -260,6 +262,6 @@ impl Writer<'_, '_> {
             }
             _ => {}
         }
-        self.write_home(subject, node)
+        Ok(())
     }
 }

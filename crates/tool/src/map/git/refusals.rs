@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use super::runner::{NoRepository, Repository};
+use super::runner::{NoRepository, Repository, Step};
 use super::sides::{holds, names, under_way};
 use super::stages::{self, Stages};
 use crate::map::index::descriptor::shell_word;
@@ -32,9 +32,9 @@ pub(super) struct File<'a> {
 }
 
 impl File<'_> {
-    /// `git <verb>` on the map.
-    pub(super) fn command(&self, verb: &str) -> String {
-        self.repo.command(verb, &[self.path])
+    /// `step` on the map.
+    pub(super) fn command(&self, step: Step) -> String {
+        self.repo.command(step, &[self.path])
     }
 
     fn merge(&self) -> String {
@@ -76,11 +76,17 @@ impl File<'_> {
                 format!(". For a merge that is committed, name the three versions: {BY_NAME}");
             (" and nothing was committed since", committed)
         };
+        // An older git brings back the stop of a merge alone, and does
+        // nothing over another, with exit status 0.
+        let needs = match self.repo.note("MERGE_HEAD") {
+            Some(_) => "",
+            None => " (this needs git 2.43 or newer, as it is no merge that stopped)",
+        };
         Some(format!(
             "git holds this map as settled, since it was staged. If that was before `{merge}` \
-             ran{since}, `{}` brings the stop back and keeps the file as it is; then run \
+             ran{since}, `{}` brings the stop back and keeps the file as it is{needs}; then run \
              `{merge}` again{committed}",
-            self.command("update-index --unresolve"),
+            self.command(Step::Reopen),
             merge = self.merge(),
         ))
     }
@@ -97,8 +103,8 @@ impl File<'_> {
             "one side deleted this map and the other changed it, so there are no two versions to \
              merge. Git left in the file what {has} has; {lacks} lacks it. `{}` keeps the map, \
              and `{}` deletes it",
-            self.command("add"),
-            self.command("rm")
+            self.command(Step::Add),
+            self.command(Step::Remove)
         )
     }
 
@@ -118,9 +124,10 @@ impl File<'_> {
         };
         format!(
             "each side renamed {old} otherwise: to {ours} and to {theirs}. `{}` writes the base, \
-             `ours` and `theirs` to files and prints the name of each; {then}",
-            self.repo
-                .command("checkout-index --temp --stage=all", &[old, ours, theirs])
+             `ours` and `theirs` to files in the top folder of the repository, {}, and prints the \
+             name each has there; {then}",
+            self.repo.command(Step::WriteOut, &[old, ours, theirs]),
+            self.repo.shown_root(),
         )
     }
 
@@ -129,7 +136,7 @@ impl File<'_> {
         format!(
             "git is stopped over this map, and its file is gone. `{}` puts back the version git \
              stopped with; then run `{}` again",
-            self.command("checkout --ours"),
+            self.command(Step::TakeOurs),
             self.merge()
         )
     }
@@ -140,7 +147,7 @@ impl File<'_> {
             "git merged this map as text, and the file holds its conflict marks. `{}` puts one \
              side's map back whole; then run `{}` again. The line `*.map -merge` in \
              .gitattributes, committed on each branch, keeps git from this",
-            self.command("checkout --ours"),
+            self.command(Step::TakeOurs),
             self.merge()
         )
     }
@@ -151,9 +158,9 @@ impl File<'_> {
             "the file was changed since git stopped, and now holds what {held} has, byte for \
              byte. A merge would drop what {ours} changed and not say so. `{}` puts back the \
              version git stopped with; then run `{}` again. To take the file as it stands, `{}`",
-            self.command("checkout --ours"),
+            self.command(Step::TakeOurs),
             self.merge(),
-            self.command("add")
+            self.command(Step::Add)
         )
     }
 }

@@ -11,7 +11,7 @@ use super::subject::Who;
 use crate::map::carried_lights::carried_lights;
 use crate::map::document::NodeId;
 use crate::map::fgd::Definitions;
-use crate::map::references::{Id, Reach, References};
+use crate::map::references::{CARRIER_KEY, Id, Reach, References};
 use crate::map::view::ObjectId;
 
 /// A key whose value reaches something else than it did on its own side.
@@ -86,6 +86,10 @@ pub(super) fn references(after: &After<'_, '_>, definitions: &Definitions) -> Ve
                 continue;
             }
             let reaches = now.get(&key).map(|reach| reached(None, reach));
+            if reaches.is_none() && key.3.is_some() {
+                // It stands for that mover no more, and for another as ever.
+                continue;
+            }
             let reaches = reaches.unwrap_or_default();
             let was = [0, 1].map(|side| {
                 let reach = by_key[side].get(&key)?;
@@ -115,7 +119,13 @@ fn in_file<'a>(after: &'a After<'_, '_>, who: Who, subject: usize, key: &str) ->
     after.subjects.in_file(who, subject)?.property(key)
 }
 
-pub(super) fn rides(after: &After<'_, '_>) -> Vec<Ridden> {
+/// The lights that ride another mover, but for those whose own `carrier` is
+/// among `redirected`.
+pub(super) fn rides(after: &After<'_, '_>, redirected: &[Redirected]) -> Vec<Ridden> {
+    let is_told = |light: usize| {
+        let mut told = redirected.iter();
+        told.any(|held| held.from == light && held.key == CARRIER_KEY)
+    };
     let movers = |who: Option<Who>| -> HashMap<usize, Option<usize>> {
         let index = match who {
             Some(who) => after.subjects.side(who).file,
@@ -149,6 +159,7 @@ pub(super) fn rides(after: &After<'_, '_>) -> Vec<Ridden> {
             .collect();
         if let Some(&(own, before)) = was.first()
             && was.iter().all(|&(_, was)| was != mover)
+            && !is_told(light)
         {
             found.push(Ridden {
                 light,

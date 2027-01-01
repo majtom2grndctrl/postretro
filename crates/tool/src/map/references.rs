@@ -27,7 +27,7 @@ use super::query::refs::{name, tags};
 use super::scopes::Scopes;
 use super::view::View;
 
-const CARRIER_KEY: &str = "carrier";
+pub(crate) const CARRIER_KEY: &str = "carrier";
 
 /// What a reference is known by across the edits of a run.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

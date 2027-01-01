@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 
 use crate::map::output::Failure;
 use crate::map::save::batch::Unsaved;
-use crate::map::verbs::json::{Fields, Json};
+use crate::map::verbs::json::{Fields, strings};
 
 /// A run that refused or stopped: its kind and exit status as every edit
 /// verb gives them, its message without prefix, and the maps it names.
@@ -124,8 +124,4 @@ impl Ended {
             )
         }
     }
-}
-
-pub(super) fn strings(list: &[String]) -> Json {
-    Json::Array(list.iter().cloned().map(Json::Str).collect())
 }

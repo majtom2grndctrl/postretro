@@ -188,7 +188,7 @@ impl Framed {
                     .collect::<Vec<_>>()
             };
             let (stood, stands) = (held(base, from), held(&index, to));
-            if stood.iter().any(|brush| stands.contains(brush)) {
+            if stood == stands {
                 continue;
             }
             let parts = [(base, from), (&index, to)]
@@ -250,9 +250,9 @@ fn moved_groups(
         let entities = [(base, from), (side, at)]
             .map(|(index, group)| &index.view.document.entities[index.view.groups[group].source]);
         let stated = motion::stated(entities[0], entities[1]);
-        let stands = stated.is_none_or(|motion| motion.is_still())
-            && share(&base_held.members[from], &side_held.members[at]);
-        if stands {
+        if base_held.members[from] == side_held.members[at]
+            && stated.is_none_or(|motion| motion.is_still())
+        {
             motions[at] = STILL;
             continue;
         }
@@ -267,19 +267,6 @@ fn moved_groups(
         }
     }
     (motions, unsure)
-}
-
-/// Whether two sorted lists share an item.
-fn share(a: &[u64], b: &[u64]) -> bool {
-    let (mut a, mut b) = (a.iter().peekable(), b.iter().peekable());
-    while let (Some(x), Some(y)) = (a.peek(), b.peek()) {
-        match x.cmp(y) {
-            std::cmp::Ordering::Less => a.next(),
-            std::cmp::Ordering::Greater => b.next(),
-            std::cmp::Ordering::Equal => return true,
-        };
-    }
-    false
 }
 
 /// A brush by its document entity and its place in it, or an entity by its

@@ -28,7 +28,9 @@ mod things;
 pub(crate) use instance::Updated;
 pub(crate) use locks::Locked;
 pub(crate) use piles::Pile;
-pub(crate) use plan::{Conflict, Fault};
+pub(crate) use plan::Conflict;
+#[cfg(test)]
+pub(crate) use plan::Fault;
 pub(crate) use reaches::{Redirected, Ridden};
 pub(crate) use replaced::Replaced;
 pub(crate) use report::{Changes, Report, Stuck};
@@ -50,6 +52,7 @@ use crate::map::document::Document;
 use crate::map::fgd::Definitions;
 use crate::map::index::Index;
 use crate::map::query::diff::textures::TextureSizes;
+#[cfg(test)]
 use crate::map::view::ObjectId;
 
 /// The three maps, and what reading them takes beside.
@@ -72,16 +75,19 @@ pub(crate) struct Maps<'m> {
 pub(crate) enum Outcome {
     Merged(Box<Merged>),
     /// What stands in the way, and nothing is written.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the report says them"))]
     Conflicts(Vec<Conflict>, Report),
 }
 
 pub(crate) struct Merged {
     realized: Realized,
     /// What `prefer` settled.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the report says it"))]
     pub(crate) settled: Vec<Conflict>,
     /// What it changes in a region a side locked, which only `--force-lock`
     /// writes.
     pub(crate) locked: Vec<Locked>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "the report says them"))]
     pub(crate) warnings: Warnings,
     pub(crate) report: Report,
 }
@@ -103,6 +109,7 @@ impl Merged {
     }
 
     /// The object `subject` is in `index`, which reads [`Merged::document`].
+    #[cfg(test)]
     pub(crate) fn object(&self, index: &Index<'_>, subject: usize) -> Option<ObjectId> {
         let node = self.realized.nodes[subject]?;
         let mut held = index.view.whole_objects();
@@ -199,14 +206,13 @@ fn settled(
                     continue;
                 }
                 let locked = locks::find(&after);
-                plan.maybe
-                    .extend(replaced::beside(subjects, &plan, &conflicts));
+                let redirected = reaches::references(&after, maps.definitions);
                 let warnings = Warnings {
-                    updated: std::mem::take(&mut plan.updated),
-                    replaced: std::mem::take(&mut plan.maybe),
+                    updated: plan.updated(),
+                    replaced: replaced::told(subjects, &plan, &conflicts),
                     piles: piles::find(&after),
-                    redirected: reaches::references(&after, maps.definitions),
-                    ridden: reaches::rides(&after),
+                    ridden: reaches::rides(&after, &redirected),
+                    redirected,
                 };
                 let teller = Teller::of(subjects, maps);
                 let report = teller.merged(&conflicts, &after, &locked, &warnings);
@@ -222,9 +228,7 @@ fn settled(
                 let mut new = false;
                 let mut reasons = Vec::new();
                 for Unwritable { subject, reason } in unwritable {
-                    new |= plan
-                        .conflicts
-                        .fault(subject, Fault::Unwritable(reason.clone()));
+                    new |= plan.join_unwritable(subjects, subject, &reason);
                     reasons.push(reason);
                 }
                 if !new {

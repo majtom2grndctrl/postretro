@@ -56,30 +56,46 @@ impl Target {
         Path::new(&self.name)
     }
 
-    /// What of the last write to the map neither side holds: the merge writes
-    /// over it, or it was lost before.
-    pub(super) fn lost(&self, seams: &Seams<'_>, read: &Read) -> Option<Loss> {
+    /// What of the last write to the map is gone once the run ends: neither
+    /// side holds it, nor does `result`, which may hold it put together from
+    /// both. Where nothing is written, `result` is `None` and the file stays.
+    pub(super) fn lost(
+        &self,
+        seams: &Seams<'_>,
+        read: &Read,
+        result: Option<(&Document, &str)>,
+    ) -> Option<Loss> {
         let root = seams.cache.as_deref()?;
-        let of = |side: &Document| lost_write::lost(root, self.path(), side, &side.print());
-        let (ours, theirs) = (of(&read.ours)?, of(&read.theirs)?);
-        let held = ours.objects.len();
-        let objects: Vec<_> = ours
-            .objects
-            .into_iter()
-            .filter(|object| theirs.objects.contains(object))
-            .collect();
-        let reverted = ours.reverted && theirs.reverted && objects.len() == held;
-        (!objects.is_empty()).then_some(Loss { objects, reverted })
+        let of = |map: &Document, text: &str| lost_write::lost(root, self.path(), map, text);
+        let mut loss = of(&read.ours.document, &read.ours.text)?;
+        let mut keep = |other: Loss| {
+            loss.objects.retain(|object| other.objects.contains(object));
+            loss.reverted &= other.reverted;
+        };
+        keep(of(&read.theirs.document, &read.theirs.text)?);
+        match (result, self.held()) {
+            (Some((map, text)), _) => keep(of(map, text)?),
+            (None, Some((map, text))) => keep(of(&map, text)?),
+            (None, None) => {}
+        }
+        (!loss.objects.is_empty()).then_some(loss)
     }
 
-    /// Put `result` in the file, unless it holds that already.
+    /// The map the file holds, where it holds one.
+    fn held(&self) -> Option<(Document, &str)> {
+        let text = self.opened.as_ref()?.text.as_str();
+        Some((Document::parse(text.to_string()).ok()?, text))
+    }
+
+    /// Put `result`, which prints `text`, in the file, unless it holds that
+    /// already.
     pub(super) fn write(
         &self,
         seams: &Seams<'_>,
         result: &Document,
+        text: &str,
         read: &Read,
     ) -> Result<Wrote, String> {
-        let text = result.print();
         if self.opened.as_ref().is_some_and(|held| held.text == text) {
             return Ok(Wrote {
                 written: false,
@@ -87,14 +103,13 @@ impl Target {
             });
         }
         // What the file held, for the record; where it was no map, `ours`.
-        let held = self.opened.as_ref();
-        let held = held.and_then(|held| Document::parse(held.text.clone()).ok());
+        let held = self.held().map(|(map, _)| map);
         match &self.opened {
-            Some(opened) => opened.replace_with(&text)?,
-            None => create::create(self.path(), &text).map_err(uncreated)?,
+            Some(opened) => opened.replace_with(text)?,
+            None => create::create(self.path(), text).map_err(uncreated)?,
         }
         if let Some(root) = &seams.cache {
-            let before = held.as_ref().unwrap_or(&read.ours);
+            let before = held.as_ref().unwrap_or(&read.ours.document);
             record_rewrite(root, self.path(), before, result);
         }
         Ok(Wrote {

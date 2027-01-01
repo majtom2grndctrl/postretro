@@ -146,7 +146,7 @@ pub(crate) struct Face {
 /// texture axes here, so equal surfaces on one plane draw identically.
 /// Standard does not: the compiler picks the axes from each face's own
 /// normal, so equal surfaces draw alike only where both normals pick the same
-/// axis (`merge/rule.rs`).
+/// axis (`merge_brushes/rule.rs`).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Surface {
     /// The texture name, quotes stripped.

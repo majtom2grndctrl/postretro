@@ -5,6 +5,7 @@
 
 use glam::DVec3;
 
+use super::contents::sorted_textures;
 use super::subject::{Subjects, Who};
 use crate::map::edit::facing::{ANGLE, ANGLES, MANGLE};
 use crate::map::geometry::Hull;
@@ -59,8 +60,7 @@ impl Thing<'_> {
     }
 
     pub(super) fn has_size_of(&self, other: &Self) -> bool {
-        let [(volume, span), (others, other_span)] =
-            [self.size, other.size].map(|[volume, span]| (volume, span));
+        let ([volume, span], [others, other_span]) = (self.size, other.size);
         self.solids.is_some()
             && other.solids.is_some()
             && (span - other_span).abs() < ALIKE
@@ -153,11 +153,7 @@ pub(super) fn things<'i>(
         }
         let (entity, line) = brush.source;
         let faces = &view.document.entities[entity].brushes[line].faces;
-        let mut textures: Vec<&str> = faces
-            .iter()
-            .map(|face| face.surface.texture.as_str())
-            .collect();
-        textures.sort_unstable();
+        let mut textures = sorted_textures(faces);
         textures.dedup();
         let solids: Vec<&Hull> = brush.hull.into_iter().collect();
         found.push(Thing {

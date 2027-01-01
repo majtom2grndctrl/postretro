@@ -3,13 +3,14 @@
 //!
 //! See: context/lib/build_pipeline.md §Merge
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use super::keys;
 use super::plan::Plan;
 use super::subject::{Subjects, Who};
 use crate::map::document::NodeId;
-use crate::map::index::Index;
+use crate::map::index::{Index, number};
 use crate::map::query::diff::content::brush_content;
 use crate::map::view::ObjectId;
 
@@ -95,9 +96,9 @@ impl<'a, 'i> After<'a, 'i> {
             }
     }
 
-    /// The class of `subject` and where it stands, in `who`'s file or in the
-    /// result.
-    pub(super) fn place(&self, who: Option<Who>, subject: usize) -> Option<&str> {
+    /// Where `subject` stands, in `who`'s file or in the result. A brush
+    /// entity stands where its brushes do.
+    pub(super) fn place(&self, who: Option<Who>, subject: usize) -> Option<Cow<'_, str>> {
         let (index, object) = match who {
             Some(who) => (
                 self.subjects.side(who).file,
@@ -108,12 +109,13 @@ impl<'a, 'i> After<'a, 'i> {
         let view = &index.view;
         match object {
             ObjectId::Entity(entity) => {
-                let source = view.entities[entity].source;
-                Some(&view.document.entities[source].reading().text)
+                let origin = view.entities[entity].origin?;
+                Some(Cow::Owned(number::point(origin)))
             }
             ObjectId::Brush(brush) => {
                 let (entity, at) = view.brushes[brush].source;
-                Some(&view.document.entities[entity].brushes[at].reading().text)
+                let brush = &view.document.entities[entity].brushes[at];
+                Some(Cow::Borrowed(brush.reading().text.as_str()))
             }
             _ => None,
         }

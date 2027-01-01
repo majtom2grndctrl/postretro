@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use super::runner::{command, git, path_from, top_above};
+use super::runner::{Step, command, git, path_from, top_above};
 use super::stages;
 use crate::map::index::descriptor::shell_word;
 
@@ -33,9 +33,9 @@ impl Stops {
             return Vec::new();
         };
         vec![format!(
-            "warning: git is stopped over this map, and the file may hold one side's work alone. \
-             Run `postretro map merge {}`, then `{add}`; a commit before that merge drops what \
-             the other side changed.",
+            "warning: git is stopped over this map. Run `postretro map merge {}`, then `{add}`, or \
+             that `git add` alone where the map is merged already; a commit before the merge \
+             drops what the other side changed.",
             shell_word(file)
         )]
     }
@@ -60,7 +60,7 @@ impl Stops {
             .or_insert_with(|| ask(root).unwrap_or_default());
         stopped
             .contains(&path)
-            .then(|| command(root, "add", &[&path]))
+            .then(|| command(root, Step::Add, &[&path]))
     }
 }
 

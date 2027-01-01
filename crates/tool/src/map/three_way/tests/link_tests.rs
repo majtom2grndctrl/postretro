@@ -173,3 +173,22 @@ fn a_change_of_what_the_other_side_links_refuses() {
     trio.refused_over(&["light@64,64,96", "light@64,576,96"]);
     trio.parts_over(&["light@64,64,96"]);
 }
+
+/// One side links a copy that the other makes in the same place on its own.
+#[test]
+fn a_copy_linked_by_one_side_alone_refuses() {
+    let base = edited(
+        &Mod::new(),
+        &hall(),
+        &[
+            "g = group --name room",
+            "brush box 700,0,0..716,16,16 --texture test/grid64 --into @g",
+        ],
+    );
+    trio(
+        &base,
+        &["clone group:room --by 0,200,0"],
+        &["clone group:room --by 0,200,0 --linked"],
+    )
+    .parts_over(&["group#6", "link"]);
+}

@@ -6,7 +6,7 @@
 use super::bench::{Trio, edited, same, trio};
 use super::loose_tests::hall;
 use crate::map::prefab::test_mod::Mod;
-use crate::map::three_way::{Fault, Who};
+use crate::map::three_way::{Fault, Outcome, Who};
 
 /// A map with two gates, and three versions of their prefab.
 pub(super) struct Gates {
@@ -360,4 +360,97 @@ fn an_instance_no_side_or_one_side_touched_needs_no_prefab() {
         None,
         &[&MOVE[..], &["set light@448,64,96 light=7"]].concat(),
     ));
+}
+
+/// What a version brings is one part in both copies, and what an author then
+/// set in it survives.
+#[test]
+fn a_value_in_a_part_the_new_version_brings_survives_or_refuses() {
+    let gates = Gates::new();
+    let [first, second, _] = &gates.prefabs;
+    let bell = [
+        "add mystery --origin 32,4,60 label=bell tone=low --undeclared",
+        "protect class:mystery tone",
+    ];
+    let made = |prefab: &str| edited(&Mod::new(), prefab, &bell);
+    let [newer, newest] = [made(first), made(second)];
+    let bare = gates.side(Some(&newer), &[]);
+    let rung = bare.replacen("\"tone\" \"low\"", "\"tone\" \"high\"", 1);
+    assert_ne!(rung, bare);
+    let whole = gates.side(Some(&newest), &[]);
+    // The body of the newest has the value the prefab gives, and the other a
+    // value set by hand.
+    for trio in [
+        gates.merge(&newest, &whole, &rung),
+        gates.merge(&newest, &rung, &whole),
+    ] {
+        let merged = trio.merged();
+        assert!(merged.contains("\"tone\" \"high\""), "{merged}");
+    }
+    // Two values, and neither is the prefab's.
+    let low = whole.replacen("\"tone\" \"low\"", "\"tone\" \"flat\"", 1);
+    for trio in [
+        gates.merge(&newest, &low, &rung),
+        gates.merge(&newest, &rung, &low),
+    ] {
+        trio.refused_over(&["high", "flat"]);
+    }
+}
+
+/// A conflict over the group alone takes the version's name with its body.
+#[test]
+fn a_preferred_side_gives_an_instance_its_name_with_its_body() {
+    let gates = Gates::new();
+    let [_, second, third] = &gates.prefabs;
+    let sides = [(second, "rooms"), (third, "halls")].map(|(prefab, layer)| {
+        let layer = [
+            format!("l = layer --name {layer}"),
+            "put 'group:prefab:gate@*' bounds:0,512,0..64,528,128 --into @l".to_string(),
+        ];
+        gates.side(Some(prefab), &layer.each_ref().map(String::as_str))
+    });
+    let trio = gates.merge(third, &sides[0], &sides[1]);
+    trio.refused_over(&["group#5", "another group, layer"]);
+    for (who, side) in [(Who::Ours, &sides[0]), (Who::Theirs, &sides[1])] {
+        let merged = trio.preferring(who);
+        let Outcome::Merged(told) = trio.outcome(Some(who)) else {
+            panic!("it is settled");
+        };
+        let of = match who {
+            Who::Ours => "the one of ours",
+            Who::Theirs => "the one of theirs",
+        };
+        let told = told.report.warnings.join("\n");
+        assert!(told.contains(of), "{told}");
+        let read = |text: &str| {
+            trio.hall.write("maps/read.map", text);
+            let mut states = trio.hall.alike("maps/read.map");
+            states.sort();
+            states
+        };
+        let all = read(&merged);
+        for state in read(side) {
+            assert!(all.contains(&state), "{who:?}: {state} is not in {all:#?}");
+        }
+    }
+}
+
+/// A key an editor wrote that no version knows of is an author's too.
+#[test]
+fn an_editors_own_key_in_an_updated_instance_survives() {
+    let gates = Gates::new();
+    let second = &gates.prefabs[1];
+    let named = "\"name\" \"west\"";
+    let theirs = gates
+        .base
+        .replacen(named, &format!("{named}\n\"_tb_mark\" \"7\""), 1);
+    assert_ne!(theirs, gates.base);
+    let ours = gates.side(Some(second), &[]);
+    for trio in [
+        gates.merge(second, &ours, &theirs),
+        gates.merge(second, &theirs, &ours),
+    ] {
+        let merged = trio.merged();
+        assert!(merged.contains("\"_tb_mark\" \"7\""), "{merged}");
+    }
 }

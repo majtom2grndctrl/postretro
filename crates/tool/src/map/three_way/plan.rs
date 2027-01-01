@@ -14,6 +14,7 @@ use super::motion::{STILL, alike};
 use super::replaced::{self, Replaced, Ties};
 use super::subject::{Subjects, Who};
 use crate::map::view::ObjectId;
+use crate::map::view::containers::TB_NAME_KEY;
 
 pub(super) use conflicts::Conflicts;
 pub(crate) use conflicts::{Conflict, Fault};
@@ -67,8 +68,10 @@ pub(super) struct Plan {
     pub(super) conflicts: Conflicts,
     /// What both took out, and one alone may have moved.
     pub(super) maybe: Vec<Replaced>,
-    pub(super) updated: Vec<Updated>,
+    updated: Vec<Updated>,
     ties: Ties,
+    /// Each instance whose body one side gives, with all it holds.
+    units: Vec<Vec<usize>>,
     changed: [Vec<bool>; 2],
 }
 
@@ -102,6 +105,7 @@ impl Plan {
             maybe,
             updated: std::mem::take(&mut instances.updated),
             ties,
+            units: Vec::new(),
             changed,
         };
         for subject in 0..count {
@@ -109,6 +113,7 @@ impl Plan {
             plan.takes.push(take);
         }
         instances.settle(subjects, &mut plan.takes, &mut plan.conflicts);
+        plan.units = instances.into_units();
         plan.join_unsure(subjects);
         plan
     }
@@ -125,7 +130,7 @@ impl Plan {
         let is_part = instances.holds_part(subject);
         let (ours, theirs) = (held.of(Who::Ours), held.of(Who::Theirs));
         let based = held.base().is_some();
-        if ours.is_none() || theirs.is_none() {
+        if (ours.is_none() || theirs.is_none()) && held.any() != ObjectId::Worldspawn {
             let there = if ours.is_some() {
                 Who::Ours
             } else {
@@ -186,6 +191,8 @@ impl Plan {
                 moved.then(|| subjects.link(Some(who), subject))
             });
             take.theirs.link = choose(Fault::Link, three(Some(None), ours, theirs));
+        } else if matches!(held.any(), ObjectId::Group(_)) && subjects.linked_apart(subject) {
+            choose(Fault::Link, None);
         }
         if held.is_container() && based {
             let [ours, theirs] = Who::BOTH
@@ -246,6 +253,41 @@ impl Plan {
                 }
             }
         }
+    }
+
+    /// A conflict over what cannot be written where the result has it, with
+    /// each container around it that either side moved: with one side's
+    /// motions alone it stands as that side wrote it. Whether any is new.
+    pub(super) fn join_unwritable(
+        &mut self,
+        subjects: &Subjects<'_>,
+        subject: usize,
+        reason: &str,
+    ) -> bool {
+        let fault = Fault::Unwritable(reason.to_string());
+        let mut new = self.conflicts.fault(subject, fault);
+        let around = |home: &usize| self.home(subjects, *home);
+        let around: Vec<usize> = std::iter::successors(around(&subject), around).collect();
+        for container in around {
+            let motions = Who::BOTH.map(|who| subjects.motion(who, container));
+            if motions.iter().flatten().any(|motion| !motion.is_still()) {
+                new |= self.conflicts.join(subject, container);
+            }
+        }
+        new
+    }
+
+    /// The instances both sides updated, each with the side whose version the
+    /// result has.
+    pub(super) fn updated(&self) -> Vec<Updated> {
+        let updated = self.updated.iter().cloned().map(|mut held| {
+            if self.takes[held.group].theirs.keys.contains(TB_NAME_KEY) {
+                held.body = Who::Theirs;
+            }
+            held
+        });
+        let is_there = |held: &Updated| self.takes[held.group].present;
+        updated.filter(is_there).collect()
     }
 
     /// Conflicts over the copies of each link in `unlike`, with what either

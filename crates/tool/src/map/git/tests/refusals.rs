@@ -22,14 +22,14 @@ fn has(refusal: &str, parts: &[&str]) {
     }
 }
 
-/// `git -C <root> <verb> -- <map>`, as a run from outside the repository
+/// `git -C <root> <words> <map>`, as a run from outside the repository
 /// names it, each path one shell word.
-fn named(bench: &Bench, verb: &str, files: &[&str]) -> String {
+fn named(bench: &Bench, words: &str, files: &[&str]) -> String {
     let root = std::fs::canonicalize(bench.root()).expect("a real path");
     let root = root.display().to_string();
     let root = root.trim_start_matches(r"\\?\");
     let files: String = files.iter().map(|file| format!(" '{file}'")).collect();
-    format!("`git -C '{root}' {verb} --{files}`")
+    format!("`git -C '{root}' {words}{files}`")
 }
 
 #[test]
@@ -86,8 +86,8 @@ fn a_map_one_side_deleted_is_refused_naming_who_has_it() {
         has(
             &refusal,
             &[
-                &named(&bench, "add", &[KEEP]),
-                &named(&bench, "rm", &[KEEP]),
+                &named(&bench, "add --", &[KEEP]),
+                &named(&bench, "rm --", &[KEEP]),
             ],
         );
         bench.git(&["rm", "-q", "--", KEEP]);
@@ -115,6 +115,7 @@ fn a_map_each_side_renamed_otherwise_is_refused_under_each_name() {
             &[
                 &format!("each side renamed {old} otherwise: to {hall} and to {den}"),
                 &format!("checkout-index --temp --stage=all -- {old} '{hall}' '{den}'`"),
+                &format!("in the top folder of the repository, '{}'", root.display()),
                 BY_NAME,
             ],
         );
@@ -159,8 +160,8 @@ fn a_file_changed_since_the_stop_to_another_version_whole_is_refused() {
         has(
             &refusal,
             &[
-                &named(&bench, "checkout --ours", &[KEEP]),
-                &named(&bench, "add", &[KEEP]),
+                &named(&bench, "checkout --ours --", &[KEEP]),
+                &named(&bench, "add --", &[KEEP]),
                 "postretro map merge ",
             ],
         );
@@ -192,7 +193,9 @@ fn a_map_staged_too_soon_is_refused_with_the_command_that_brings_the_stop_back()
                 &named(&bench, "update-index --unresolve", &[KEEP]),
             ],
         );
-        bench.git(&["update-index", "--unresolve", "--", KEEP]);
+        // An older git brings back the stop of a merge alone.
+        assert_eq!(refusal.contains("git 2.43"), way != Way::Merge, "{refusal}");
+        bench.git(&["update-index", "--unresolve", KEEP]);
         assert_eq!(bench.git(&["ls-files", "--unmerged"]), before, "{way:?}");
         assert_eq!(bench.read(KEEP), lit(150, 300), "the file as it was");
         assert_eq!(stopped(&bench).theirs.text, theirs, "{way:?}");
@@ -224,7 +227,11 @@ fn a_squash_whose_message_names_no_commit_of_this_map_is_refused() {
     let other = bench.git(&["rev-parse", "main~1"]);
     for message in ["squashed\n", &format!("commit {other}\n")] {
         bench.write(".git/SQUASH_MSG", message);
-        has(&refused(&bench), &["SQUASH_MSG", BY_NAME]);
+        let refusal = refused(&bench);
+        has(&refusal, &["SQUASH_MSG", BY_NAME]);
+        // The form it names writes the map, and leaves git's stop as it is.
+        let last = format!("Then run {}", named(&bench, "add --", &[KEEP]));
+        assert!(refusal.ends_with(&last), "{refusal}");
     }
 }
 
@@ -271,7 +278,7 @@ fn a_map_merged_as_text_is_refused_until_one_side_is_back_whole() {
         &[
             "conflict marks",
             "`*.map -merge`",
-            &named(&bench, "checkout --ours", &[KEEP]),
+            &named(&bench, "checkout --ours --", &[KEEP]),
         ],
     );
     bench.git(&["checkout", "--ours", "--", KEEP]);
@@ -284,7 +291,7 @@ fn a_map_gone_from_disk_is_refused_with_the_command_that_puts_it_back() {
     std::fs::remove_file(bench.path(KEEP)).expect("a map to delete");
     has(
         &refused(&bench),
-        &[&named(&bench, "checkout --ours", &[KEEP])],
+        &[&named(&bench, "checkout --ours --", &[KEEP])],
     );
     bench.git(&["checkout", "--ours", "--", KEEP]);
     stopped(&bench);

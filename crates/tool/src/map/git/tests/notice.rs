@@ -36,6 +36,8 @@ fn told(output: &Output, map: &str) -> usize {
             "{line}"
         );
         assert!(line.contains(&format!(" add -- '{KEEP}'`")), "{line}");
+        // It holds once the map is merged too, and not staged yet.
+        assert!(line.contains("alone where the map is merged already"));
     }
     said.len()
 }

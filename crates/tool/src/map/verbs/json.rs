@@ -90,6 +90,11 @@ impl<T: Into<Json>> From<Vec<T>> for Json {
     }
 }
 
+/// A list of messages or names.
+pub(crate) fn strings(list: &[String]) -> Json {
+    Json::Array(list.iter().cloned().map(Json::Str).collect())
+}
+
 impl Json {
     pub(crate) fn descriptor(text: &str) -> Self {
         Self::Descriptor(text.to_string())

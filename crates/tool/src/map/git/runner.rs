@@ -105,6 +105,11 @@ impl Repository {
         Ok((Self { root, folder }, path))
     }
 
+    /// The top of the work tree for a reader.
+    pub(super) fn shown_root(&self) -> String {
+        shell_word(&shown(&self.root)).into_owned()
+    }
+
     /// `git` at the top of the work tree.
     pub(crate) fn git(&self) -> Command {
         git(&self.root)
@@ -173,17 +178,51 @@ impl Repository {
             .collect()
     }
 
-    /// `git <verb> -- <paths>` as one runs it from the current folder, each
-    /// path given from the top of the work tree.
-    pub(super) fn command(&self, verb: &str, paths: &[&str]) -> String {
-        command(&self.root, verb, paths)
+    /// `step` on `paths` as one runs it from the current folder, each path
+    /// given from the top of the work tree.
+    pub(super) fn command(&self, step: Step, paths: &[&str]) -> String {
+        command(&self.root, step, paths)
+    }
+}
+
+/// A git command a message names for the user to run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Step {
+    Add,
+    Remove,
+    /// The `ours` git stopped with, back in the file.
+    TakeOurs,
+    /// Each version of a stop, written to a file of its own.
+    WriteOut,
+    /// A stop that a `git add` ended, back again.
+    Reopen,
+}
+
+impl Step {
+    fn words(self) -> &'static str {
+        match self {
+            Self::Add => "add --",
+            Self::Remove => "rm --",
+            Self::TakeOurs => "checkout --ours --",
+            Self::WriteOut => "checkout-index --temp --stage=all --",
+            // Before 2.43 git reads a `--` here as a path, and then writes
+            // no index.
+            Self::Reopen => "update-index --unresolve",
+        }
+    }
+
+    /// Whether git reads `path` as a pattern here, which may match other
+    /// files too.
+    fn is_pattern(self, path: &str) -> bool {
+        let takes_patterns = matches!(self, Self::Add | Self::Remove | Self::TakeOurs);
+        takes_patterns && (path.starts_with(':') || path.contains(['*', '?', '[', '\\']))
     }
 }
 
 /// [`Repository::command`] for the work tree whose top is `root`.
-pub(super) fn command(root: &Path, verb: &str, paths: &[&str]) -> String {
+pub(super) fn command(root: &Path, step: Step, paths: &[&str]) -> String {
     let current = std::env::current_dir().and_then(std::fs::canonicalize);
-    command_from(current.ok().as_deref(), root, verb, paths)
+    command_from(current.ok().as_deref(), root, step, paths)
 }
 
 /// From a folder of the same work tree a path reads from that folder, as git
@@ -191,19 +230,19 @@ pub(super) fn command(root: &Path, verb: &str, paths: &[&str]) -> String {
 pub(super) fn command_from(
     current: Option<&Path>,
     root: &Path,
-    verb: &str,
+    step: Step,
     paths: &[&str],
 ) -> String {
     let inside = current
         .filter(|current| top_above(current) == Some(root))
         .and_then(|current| path_from(root, current));
     let mut out = match inside {
-        Some(_) => format!("git {verb} --"),
-        None => format!("git -C {} {verb} --", shell_word(&shown(root))),
+        Some(_) => "git ".to_string(),
+        None => format!("git -C {} ", shell_word(&shown(root))),
     };
     let inside = inside.unwrap_or_default();
     let folders: Vec<&str> = inside.split('/').filter(|part| !part.is_empty()).collect();
-    for path in paths {
+    let from_here = |path: &&str| {
         let parts: Vec<&str> = path.split('/').collect();
         let shared = folders
             .iter()
@@ -212,8 +251,19 @@ pub(super) fn command_from(
             .count();
         let mut from = vec![".."; folders.len() - shared];
         from.extend(&parts[shared..]);
+        from.join("/")
+    };
+    let paths: Vec<String> = paths.iter().map(from_here).collect();
+    if paths.iter().any(|path| step.is_pattern(path)) {
+        out.push_str("--literal-pathspecs ");
+    }
+    out.push_str(step.words());
+    for path in paths {
+        // Without a `--` before it, git would read such a name as a flag.
+        let flag = path.starts_with('-') && !step.words().ends_with("--");
+        let path = if flag { format!("./{path}") } else { path };
         out.push(' ');
-        out.push_str(&shell_word(&from.join("/")));
+        out.push_str(&shell_word(&path));
     }
     out
 }

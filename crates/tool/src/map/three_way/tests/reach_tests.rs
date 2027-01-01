@@ -76,3 +76,34 @@ fn a_light_that_comes_to_ride_a_mover_is_told() {
     .warned();
     assert_eq!(found.ridden.len(), 1, "{found:?}");
 }
+
+/// A switch drives two lifts over one path: with one gone, the command still
+/// finds the stop through the other.
+#[test]
+fn a_command_that_lost_one_of_its_movers_is_not_told() {
+    let lift = |x: i32| {
+        [
+            format!(
+                "b{x} = brush box {x},100,0..{},116,64 --texture test/grid64",
+                x + 32
+            ),
+            format!("add kinematic_mover @b{x} name=lift{x} _tags=lifts path=stop"),
+        ]
+    };
+    let mut recipe = vec![
+        "add kinematic_waypoint --origin 700,0,0 name=stop".to_string(),
+        "s = brush box 600,0,0..616,16,16 --texture test/grid64".to_string(),
+        "add switch @s target_tag=lifts command=go_to_path_node command_arg=stop".to_string(),
+    ];
+    recipe.extend(lift(700));
+    recipe.extend(lift(900));
+    let base = edited(&Mod::new(), &hall(), &words(&recipe));
+    let trio = trio(
+        &base,
+        &["set light@64,64,96 light=7"],
+        &["remove name:lift700"],
+    );
+    for trio in [&trio, &trio.swapped()] {
+        assert!(trio.warned().redirected.is_empty(), "{:?}", trio.told());
+    }
+}

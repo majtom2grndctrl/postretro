@@ -33,7 +33,7 @@ pub(in crate::map::verbs::edit) fn layer<'a>(
                 (TB_NAME_KEY.to_string(), name),
                 (ID_KEY.to_string(), id.to_string()),
             ];
-            if let Some(index) = next_sort_index(&session.index.view) {
+            if let Some(index) = next_sort_index(&session.index.view, |_| true) {
                 properties.push((SORT_INDEX_KEY.to_string(), index.to_string()));
             }
             let entity = session.run.doc.new_entity(properties);

@@ -5,7 +5,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Existing maps and merging
 
-use super::runner::Repository;
+use super::runner::{Repository, Step};
 use super::stages::Stages;
 
 /// The three versions of a stop, each by what a reader knows it by. `ours`
@@ -126,9 +126,21 @@ impl At<'_> {
             // Git squashes several branches in turn, each over the result of
             // those before it.
             Some(_) if !on_head => Err(several_at_once()),
-            Some(_) => Err(unnamed_squash()),
+            Some(_) => Err(self.unnamed_squash()),
             None => Ok(Source::Unrecorded),
         }
+    }
+
+    fn unnamed_squash(&self) -> String {
+        format!(
+            "git's squash message, `SQUASH_MSG` in its folder, names no commit that holds the \
+             other side's version of this map, so the versions the two branches have in common are \
+             not known. Merge by name into this file: `postretro map merge <base> <ours> <theirs> \
+             -o <out>`, where <ours> and <out> are this file, <theirs> is the map of the branch \
+             squashed, and <base> is the map at the commit `git merge-base HEAD <branch>` prints. \
+             Then run `{}`",
+            self.repo.command(Step::Add, &[self.path])
+        )
     }
 
     /// The commits a rebase and a cherry-pick stopped at, and the branch the
@@ -284,12 +296,5 @@ fn several_at_once() -> String {
     "git was merging several branches at once. It does that as text, and the version it stopped \
      at is no branch's own. `git reset --merge` takes the merge back, with whatever was settled \
      in it; then merge one branch at a time"
-        .to_string()
-}
-
-fn unnamed_squash() -> String {
-    "git's squash message, `SQUASH_MSG` in its folder, names no commit that holds the other \
-     side's version of this map, so the versions the two branches have in common are not known. \
-     Merge the three versions by name: `postretro map merge <base> <ours> <theirs> -o <out>`"
         .to_string()
 }

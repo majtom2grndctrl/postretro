@@ -11,14 +11,14 @@ use crate::map::prefab::{Library, named_in};
 use crate::map::verbs::edit::Seams;
 
 /// Read before the run writes, which replaces the records.
-pub(super) struct Losses<'c> {
+pub(super) struct Notices<'c> {
     /// `None` where nobody asks.
     seams: Option<&'c Seams<'c>>,
     /// Each file asked about so far.
     told: BTreeSet<PathBuf>,
 }
 
-impl<'c> Losses<'c> {
+impl<'c> Notices<'c> {
     pub(super) fn new(seams: Option<&'c Seams<'c>>) -> Self {
         Self {
             seams,

@@ -67,8 +67,10 @@ pub(super) fn containers(view: &View<'_>, definitions: &Definitions, findings: &
                     format!(
                         "{warning}: {}. Merging two branches as text does this, and mixes what \
                          the two hold: run `postretro map merge <base> <ours> <theirs> -o <out>` \
-                         over the three versions. Otherwise give each a `_tb_id` of its own, in \
-                         the map's text",
+                         over the three versions from before that merge, then make again in \
+                         <out> what was changed since, which `postretro map diff <that merge> \
+                         <this map>` lists. Otherwise give each a `_tb_id` of its own, in the \
+                         map's text",
                         names.join(", ")
                     ),
                     Some(Fault::SharedId(id.clone())),

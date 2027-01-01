@@ -990,21 +990,21 @@ Here both branches gave the door another speed, so the first run refused. The au
 
 **`ours` and `theirs`.** `ours` is the file on disk, and `theirs` is what git brings in. A rebase swaps them: there `ours` is the branch you rebase onto, and `theirs` is your own commit. So read the names in the report, which are those of the commits.
 
-**What it takes.** What one side alone changed goes into the result. Two keys of one entity merge, each from its side; a brush merges whole. A group is the same group when it holds the same things in the same place, whatever its id. What one side adds to a group, door or prefab instance that the other side moved goes along to the new place. An instance that one side updated and the other moved comes out updated, in the new place. A group or layer from `theirs` gets a new id where `ours` uses its own; ids in `ours` stay.
+**What it takes.** What one side alone changed goes into the result. Two keys of one entity merge, each from its side; a brush merges whole. A group is the same group when it holds the same things in the same place, whatever its id. What one side adds to a group, door or prefab instance that the other side moved goes along to the new place. An instance that one side updated and the other moved comes out updated, in the new place. A group or layer from `theirs` gets a new id where `ours` uses its own; ids in `ours` stay. The versions must all be in one format, Valve or Standard.
 
 **A conflict writes nothing.** It is one thing changed two ways, or changed on one side and removed on the other. It is also one thing that each side replaced with something else, such as one wall with a doorway cut in two places, or one floor paved twice. The refusal lists what each side did, and what else `theirs` changed that the file still lacks. Do not run `git add` then: it drops all of that. Settle it in one of these ways:
 
 - `--prefer ours` or `--prefer theirs` takes that side of every object in conflict, and still takes everything else from both. The report lists what it dropped.
 - To take some of each, put what `theirs` should win into the map with the ordinary verbs. Then run `merge` with `--prefer ours`. The report lists what you changed since git stopped.
-- Where a script lays out the objects in conflict, take either side and run the script again.
+- Where a script lays out the objects in conflict, have it lay them anew. For the script in [A layout a script computes](#a-layout-a-script-computes): run `merge` with the `--prefer` of the side that resized the space, or of either where neither did. Empty the group with `remove <map> members:paving --all`, delete the recipe file, and run the script. If both sides resized the space, `push` it to the size you want before you run the script. Then `git add` the map and the recipe file. Without the two steps in the middle the script stops: the group still holds slabs of both sides, and the recipe file git's conflict marks.
 
-Ask the author before you drop work that is theirs.
+Each side may be an author's work, so ask before you drop any of it.
 
 **A locked region.** `merge` refuses when one side changed something in a region the other side newly locked, and `--prefer` does not settle it. `--force-lock` writes it and flags each object. Pass it only when the author asks for it.
 
-**Warnings.** `merge` writes the map and warns, listing both sides, where something may be wrong and only you can tell: two brushes from different sides overlap, two lights stand in one spot, or both sides removed a crate and one put another elsewhere. It also warns of each reference that reaches something else than it did on its own side, such as a button aimed at the old name of a door. Look at each one: `check` finds neither kind.
+**Warnings.** `merge` writes the map and warns, listing both sides, where something may be wrong and only you can tell: two brushes from different sides overlap, two lights stand in one spot, or both sides removed a crate and one put another elsewhere. It also warns of each reference that reaches something else than it did on its own side, such as a button aimed at the old name of a door. Look at each one. `check` finds a reference that reaches nothing and a light inside a brush. It does not find a name that now reaches another thing, nor two things in one place.
 
-**While git is stopped,** every command that reads the map says so. The file looks whole, but it holds `ours` alone.
+**While git is stopped,** every command that reads the map says so, until the `git add`. The file looks whole, but before the merge it holds `ours` alone.
 
 **What gets past the line.** Some ways to merge can pass without a stop:
 
@@ -1013,7 +1013,7 @@ Ask the author before you drop work that is theirs.
 | A branch without the line merged another. Or `git rebase --apply`, `git am`, a merge of several branches at once, or a host's merge button that does not read the line. | A merge as text, where git finds no conflict in the lines. Groups may share an id. | Take the line's commit into each open branch before its next merge. Run `check` after such a merge: for a `shared-id`, mend the merge as below. |
 | `git merge -X ours` or `-X theirs`. | One side's whole map. `check` finds nothing. | Mend the merge as below. |
 | The map was staged or committed before `merge` ran. | `ours` alone. `check` finds nothing. | Before the commit, run `merge`: it names the command that brings the stop back. After it, mend the merge as below. |
-| Two branches merged each other, and one then put the map back to an older version, byte for byte. | The other branch's map: git took it without asking. | Put the map back again. |
+| Two branches merged each other, and one then put the map back to an older version, byte for byte. | The other branch's map: git took it without asking, and the older version is gone. `check` finds nothing. | Mend the merge as below, with a `<base>` of its own. To put the map back again would drop what the other branch did since. |
 
 **Mend a committed merge.** Get the three versions as files, from the top of the repository. `git worktree` writes them in any shell as git holds them, where a `>` can change the encoding:
 
@@ -1025,15 +1025,46 @@ git worktree add --detach ../base <the commit that printed>
 postretro map merge ../base/maps/crypt.map ../ours/maps/crypt.map ../theirs/maps/crypt.map -o maps/merged.map
 ```
 
-After a rebase, `theirs` is the commit as it was before, which `git reflog` lists, `base` is its parent, and `ours` is the commit it landed on. Write the result beside the map, where its textures and prefabs are found. If nobody edited the map since the merge, `maps/merged.map` is the map to keep: move it over `maps/crypt.map`. Otherwise merge once more, with the map as the bad merge left it for `<base>`, `maps/merged.map` for `<ours>` and the map of today for `<theirs>`. `git worktree remove` takes the three folders away.
+Write the result beside the map, where its textures and prefabs are found. These take other commits:
 
-**Under `--json`** the report holds `file`, `written`, `ours` and `theirs` (the names), `changed`, `removed` and `added` from `ours` to the result, `settled` with what `--prefer` decided, `since_stop`, `git_add` and `warnings`. A refusal holds `conflicts`, each with `why`, `ours` and `theirs`, then `lacking` and `locked`.
+| What was committed | `ours` | `theirs` | `base` |
+|---|---|---|---|
+| A squash | `<squash>^` | The last commit of the branch that was squashed. If the branch is gone, git's own squash message names that commit first. Else look in `git reflog`, or on the host, in the pull request. | What `git merge-base` prints for the two. |
+| A rebase | The commit the branch was moved onto. | The last commit of the branch before the rebase, which `git reflog <branch>` lists. | What `git merge-base` prints for the two. |
+| A merge that undid a map put back | `<merge>^1` | `<merge>^2` | The commit before the one that put the map back. |
+
+If no repository has the commit for `theirs` any more, what the merge dropped of it is gone.
+
+A merge of several branches at once has a parent for each. After the first two, merge each further one into the result. For the third:
+
+```
+git worktree add --detach ../theirs3 "<merge>^3"
+git merge-base "<merge>^3" "<merge>^1" "<merge>^2"
+git worktree add --detach ../base3 <the commit that printed>
+postretro map merge ../base3/maps/crypt.map maps/merged.map ../theirs3/maps/crypt.map -o maps/merged.map
+```
+
+For the fourth, give `git merge-base` the fourth parent first, then the three before it.
+
+**Keep what came after the merge.** If nobody edited the map since, `maps/merged.map` is the map to keep: move it over `maps/crypt.map`. Otherwise get the map as the bad merge left it. After a squash or a rebase, `<merge>` is the commit that came out of it:
+
+```
+git worktree add --detach ../bad <merge>
+postretro map diff ../bad/maps/crypt.map maps/crypt.map
+```
+
+- If `check maps/crypt.map` still finds a `shared-id`, no merge can take that map. Make each change that `diff` lists again, on `maps/merged.map`. It cannot say which of the two groups on one id holds a thing that was added since, so look which one that thing belongs to, and give it `--into`.
+- Otherwise merge once more, with `../bad/maps/crypt.map` for `<base>`, `maps/merged.map` for `<ours>`, `maps/crypt.map` for `<theirs>`, and `-o maps/merged.map`.
+
+Then move `maps/merged.map` over `maps/crypt.map`. `git worktree remove` takes the folders away.
+
+**Under `--json`** the report holds `file`, `written`, `ours` and `theirs` (the names), `changed`, `removed` and `added` from `ours` to the result, `settled` with what `--prefer` decided, `since_stop`, `git_add` and `warnings`. A refusal over conflicts or a lock holds `file`, `error`, `ours` and `theirs` (the names), `conflicts`, each with `why`, `ours` and `theirs`, then `lacking`, `locked` and `warnings`. A refusal before the merge starts holds `file` and `error` alone.
 
 | Exit status | Meaning |
 |---|---|
 | 0 | Done, or nothing to change. |
-| 1 | Refused, and nothing written: a conflict; a newly locked region; git is not stopped over the map, or holds one side of it alone; the file was changed to another version whole since git stopped; two groups or layers of one side share an id; the file is read-only or changed on disk; a `postretro.toml` above the map that does not read. |
-| 2 | Bad arguments, or a version that cannot be read as a map. An empty `ours` or `theirs` is one. |
+| 1 | Refused, and nothing written: a conflict; a newly locked region; git is not stopped over the map, or holds one side of it alone; the file was changed to another version whole since git stopped; two groups or layers of one side share an id; the versions are in two map formats; the file is read-only or changed on disk; a `postretro.toml` above the map that does not read. |
+| 2 | Bad arguments, a version that cannot be read as a map, or no folder to write `<out>` in. An empty `ours` or `theirs` is no map. |
 
 ## Before you hand a map back
 

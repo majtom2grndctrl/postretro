@@ -3,7 +3,7 @@
 //!
 //! See: context/lib/testing_guide.md
 
-use super::bench::{Trio, edited, id_of, one_after_the_other, same, trio};
+use super::bench::{Trio, edited, id_of, one_after_the_other, same, trio, words};
 use super::loose_tests::hall;
 use crate::map::document::{Document, Face, SurfaceField};
 use crate::map::edit::uv::offset_fields;
@@ -56,15 +56,16 @@ fn what_the_other_side_does_in_a_moved_group_goes_along() {
     }
 }
 
+fn strip(text: &str) -> String {
+    let lines = text
+        .lines()
+        .filter(|line| !line.contains("_tb_transformation"));
+    lines.collect::<Vec<_>>().join("\n") + "\n"
+}
+
 /// The same without the key that says where a group stands.
 #[test]
 fn a_move_no_key_records_is_read_off_the_members() {
-    let strip = |text: &str| {
-        let lines = text
-            .lines()
-            .filter(|line| !line.contains("_tb_transformation"));
-        lines.collect::<Vec<_>>().join("\n") + "\n"
-    };
     let base = strip(&room());
     let hall = Mod::new();
     for ours in MOVES {
@@ -199,4 +200,119 @@ fn a_brush_carried_without_its_textures_file_draws_as_with_it() {
             assert!(slid > 0);
         }
     }
+}
+
+/// A row of slabs, each where its neighbour comes to stand, with a post.
+fn row(count: usize, with: &[&str]) -> String {
+    let slabs = (0..count).map(|at| {
+        let x = at * 64;
+        let size = format!("{x},0,0..{},64,16", x + 64);
+        format!("brush box {size} --texture test/grid64 --into @g")
+    });
+    let mut recipe = vec!["g = group --name row".to_string()];
+    recipe.extend(slabs);
+    recipe.extend(with.iter().map(|line| line.to_string()));
+    edited(&Mod::new(), &hall(), &words(&recipe))
+}
+
+const LAMP: &str = "add light --origin 30,32,40 light=5 _falloff_range=256 --into group:row";
+
+/// Moved by its own spacing, a part stands where another stood.
+#[test]
+fn a_group_moved_by_its_own_spacing_moves_whole() {
+    let post = "brush box 16,16,16..32,32,64 --texture test/wide128x32 --into @g";
+    let base = row(4, &[post]);
+    let ours = ["move group:row 64,0,0"];
+    let wanted = one_after_the_other(&base, &[LAMP], &ours);
+    let [base, ours, theirs, wanted] = [
+        base.clone(),
+        edited(&Mod::new(), &base, &ours),
+        edited(&Mod::new(), &base, &[LAMP]),
+        wanted,
+    ]
+    .map(|text| strip(&text));
+    Trio::texts(Mod::new(), &base, &ours, &theirs).holds(&wanted);
+}
+
+/// The same with nothing that tells it from a slab taken out at one end and
+/// put in at the other.
+#[test]
+fn what_may_have_moved_by_its_own_spacing_is_a_doubt() {
+    let base = strip(&row(4, &[]));
+    let moved = strip(&edited(&Mod::new(), &base, &["move group:row 64,0,0"]));
+    let theirs = edited(&Mod::new(), &base, &[LAMP]);
+    Trio::texts(Mod::new(), &base, &moved, &theirs).refused();
+    let door = edited(
+        &Mod::new(),
+        &hall(),
+        &[
+            "a = brush box 0,700,0..64,708,96 --texture test/grid64",
+            "b = brush box 64,700,0..128,708,96 --texture test/grid64",
+            "add kinematic_mover @a @b name=leaves --all",
+        ],
+    );
+    let knob = "brush box 20,696,40..28,700,48 --texture test/wide128x32 --into name:leaves";
+    trio(&door, &["move name:leaves 64,0,0"], &[knob]).refused();
+    // A part more, or one less, is no move.
+    for ours in [
+        "brush box 256,0,0..320,64,16 --texture test/grid64 --into group:row",
+        "remove 'brush[192,0,0..256,64,16]'",
+    ] {
+        trio(&base, &[ours], &[LAMP]).holds(&one_after_the_other(&base, &[ours], &[LAMP]));
+    }
+}
+
+#[test]
+fn a_group_of_many_parts_alike_moves_whole() {
+    let base = strip(&row(70, &[]));
+    let ours = ["move group:row 16,0,0"];
+    let wanted = strip(&one_after_the_other(&base, &[LAMP], &ours));
+    let moved = strip(&edited(&Mod::new(), &base, &ours));
+    let theirs = edited(&Mod::new(), &base, &[LAMP]);
+    Trio::texts(Mod::new(), &base, &moved, &theirs).holds(&wanted);
+}
+
+/// Nothing in the table is as it was, nor says it moved, and it still went
+/// with its room.
+#[test]
+fn a_group_made_over_in_one_that_moved_goes_along() {
+    let base = room();
+    let ours = [
+        "move group:room 0,16,0",
+        "retexture members:table test/wide128x32 --all",
+    ];
+    let theirs = ["add light --origin 1136,80,64 light=3 _falloff_range=256 --into group:table"];
+    let unplaced = |text: &str| {
+        let (before, table) = text.split_once("\"_tb_name\" \"table\"").expect("a table");
+        let (table, after) = table.split_once('}').expect("its end");
+        format!("{before}\"_tb_name\" \"table\"{}}}{after}", strip(table))
+    };
+    let wanted = unplaced(&one_after_the_other(&base, &theirs, &ours));
+    let ours = unplaced(&edited(&Mod::new(), &base, &ours));
+    let theirs = edited(&Mod::new(), &base, &theirs);
+    Trio::texts(Mod::new(), &base, &ours, &theirs).holds(&wanted);
+}
+
+/// An entity nobody declares turns with its group only as an editor turned
+/// it, so its text is taken, not carried. What says nothing of where it
+/// stands needs no carrying.
+#[test]
+fn a_turned_entity_of_no_known_class_is_taken_as_its_side_turned_it() {
+    let base = edited(
+        &Mod::new(),
+        &room(),
+        &["add mystery --origin 1060,40,64 angle=0 name=odd --into group:room --undeclared"],
+    );
+    let turn = ["remove name:odd", "rotate group:room 90 --about 1024,0,0"];
+    let at = base.find("\"classname\" \"mystery\"").expect("it is there");
+    let start = base[..at].rfind('{').expect("a brace");
+    let end = at + base[at..].find('}').expect("a brace");
+    let entity = base[start..=end]
+        .replace("1060 40 64", "984 36 64")
+        .replace("\"angle\" \"0\"", "\"angle\" \"90\"");
+    let turned = format!("{}{entity}\n", edited(&Mod::new(), &base, &turn));
+    let theirs = edited(&Mod::new(), &base, &["set name:odd mood=3 --undeclared"]);
+    let angle = "\"angle\" \"90\"\n";
+    let wanted = turned.replace(angle, &format!("{angle}\"mood\" \"3\"\n"));
+    Trio::texts(Mod::new(), &base, &turned, &theirs).holds(&wanted);
 }

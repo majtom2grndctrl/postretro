@@ -10,10 +10,11 @@ use super::keys;
 use super::motion::{STILL, alike};
 use super::plan::{Conflicts, Fault, Take, changed, whole};
 use super::subject::{Subjects, Who};
-use crate::map::document::Document;
+use crate::map::document::{Document, Entity};
 use crate::map::fgd::Definitions;
-use crate::map::index::Index;
+use crate::map::index::{Index, LABEL_KEY};
 use crate::map::prefab::{InstanceName, Reads, is_as_named, protected_keys};
+use crate::map::protected::PROTECTED;
 use crate::map::query::diff::textures::{Lookup, TextureSizes};
 use crate::map::view::ObjectId;
 use crate::map::view::containers::TB_NAME_KEY;
@@ -23,6 +24,8 @@ use crate::map::view::containers::TB_NAME_KEY;
 pub(crate) struct Updated {
     pub(super) group: usize,
     pub(crate) prefab: String,
+    /// The side whose version the result holds.
+    pub(crate) body: Who,
 }
 
 /// An instance whose body one side gives.
@@ -32,6 +35,9 @@ struct Unit {
     subjects: Vec<usize>,
     /// The side whose version the result holds.
     body: Who,
+    /// What the saved prefab gives each protected key, by the label of the
+    /// entity that has it.
+    given: HashMap<(String, String), Option<String>>,
 }
 
 #[derive(Default)]
@@ -123,7 +129,11 @@ impl Instances {
             }
             if ours.stamp != base.stamp && theirs.stamp != base.stamp && ours.stamp != theirs.stamp
             {
-                instances.updated.push(Updated { group, prefab });
+                instances.updated.push(Updated {
+                    group,
+                    prefab,
+                    body: Who::Ours,
+                });
             }
             instances.held.extend(&within);
             instances.units.push(Unit {
@@ -133,6 +143,7 @@ impl Instances {
                     true => Who::Theirs,
                     false => Who::Ours,
                 },
+                given: present.as_ref().map(given).unwrap_or_default(),
             });
         }
         instances
@@ -141,6 +152,11 @@ impl Instances {
     /// Whether an instance whose body comes whole holds `subject`.
     pub(super) fn holds_part(&self, subject: usize) -> bool {
         self.held.contains(&subject)
+    }
+
+    /// What each unit holds, its group first.
+    pub(super) fn into_units(self) -> Vec<Vec<usize>> {
+        self.units.into_iter().map(|unit| unit.subjects).collect()
     }
 
     /// Whether the version taken settles what `fault` says of `subject`. The
@@ -178,7 +194,7 @@ impl Instances {
                     continue;
                 }
                 takes[at] = whole(subjects, unit.body, at);
-                for (key, settled) in values(subjects, unit.body, at) {
+                for (key, settled) in values(subjects, unit, at) {
                     match (settled, unit.body) {
                         (Value::Taken, Who::Ours) => {
                             takes[at].theirs.keys.insert(key);
@@ -220,21 +236,57 @@ enum Value {
     NoPlace,
 }
 
+fn given(prefab: &Document) -> HashMap<(String, String), Option<String>> {
+    let labelled = prefab.entities.iter().filter_map(|entity| {
+        let label = entity.property(LABEL_KEY)?;
+        Some((entity, label))
+    });
+    labelled
+        .flat_map(|(entity, label)| {
+            protected_keys(entity).into_iter().map(move |key| {
+                let value = entity.property(&key).map(str::to_string);
+                ((label.to_string(), key), value)
+            })
+        })
+        .collect()
+}
+
 /// The values the side that does not give the body set in `subject`.
-fn values(subjects: &Subjects<'_>, body: Who, subject: usize) -> Vec<(String, Value)> {
+fn values(subjects: &Subjects<'_>, unit: &Unit, subject: usize) -> Vec<(String, Value)> {
+    let body = unit.body;
     let Some(other) = subjects.entity(Some(body.other()), subject) else {
         return Vec::new();
     };
     let base = subjects.entity(None, subject);
     let kept = subjects.entity(Some(body), subject);
+    let protects = |entity: &Entity, key: &String| protected_keys(entity).contains(key);
+    let label = other.property(LABEL_KEY).unwrap_or_default();
     let mut found = Vec::new();
-    for key in protected_keys(other) {
+    // No version tells of a key of an editor's own.
+    let is_own = |key: &&str| key.starts_with("_tb_") && !keys::is_tree(key) && *key != PROTECTED;
+    let own: BTreeSet<String> = match subjects.all[subject].any() {
+        ObjectId::Entity(_) => {
+            let held = base.into_iter().chain([other]);
+            let keys = held.flat_map(|held| held.properties.iter().map(|(key, _)| key.as_str()));
+            keys.filter(is_own).map(str::to_string).collect()
+        }
+        _ => BTreeSet::new(),
+    };
+    for key in protected_keys(other).into_iter().chain(own.clone()) {
         let value = other.property(&key);
-        let was = base.and_then(|base| base.property(&key));
-        if base.is_none() || value == was {
+        let was = match base.filter(|base| own.contains(&key) || protects(base, &key)) {
+            Some(base) => base.property(&key),
+            // The version brought it, with a value of its own.
+            None => {
+                let given = unit.given.get(&(label.to_string(), key.clone()));
+                given.and_then(Option::as_deref)
+            }
+        };
+        if value == was {
             continue;
         }
-        let settled = match kept.filter(|kept| protected_keys(kept).contains(&key)) {
+        let takes = |kept: &&Entity| own.contains(&key) || protects(kept, &key);
+        let settled = match kept.filter(takes) {
             None if kept.is_some_and(|kept| kept.property(&key) == value) => continue,
             None => Value::NoPlace,
             Some(kept) if kept.property(&key) == value => continue,

@@ -6,7 +6,7 @@
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
 mod attempt;
-mod lost;
+mod notices;
 mod report;
 mod told;
 mod units;
@@ -38,7 +38,7 @@ use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::verbs::walk::maps_named;
 use crate::map::view::{ObjectId, View};
 use attempt::{Did, Job, write};
-use lost::Losses;
+use notices::Notices;
 use report::{Done, FileReport, Row, Run, maps};
 use units::{Act, Unit, units};
 
@@ -75,7 +75,7 @@ pub(in crate::map::verbs::edit) fn update_prefabs(
         warnings: Vec::new(),
     };
     // The front end warns of them on stderr.
-    let mut losses = Losses::new(how.json.then_some(seams));
+    let mut notices = Notices::new(how.json.then_some(seams));
     let mut planned = Vec::new();
     let mut names = BTreeSet::new();
     for map in maps_named(paths)? {
@@ -87,8 +87,8 @@ pub(in crate::map::verbs::edit) fn update_prefabs(
             }
         };
         names.extend(Library::of_map(Path::new(&map)).names());
-        let lost = losses.of_map(&map);
-        run.lost.extend(losses.of_prefabs(&map, &opened.text));
+        let lost = notices.of_map(&map);
+        run.lost.extend(notices.of_prefabs(&map, &opened.text));
         let held = plan(opened, first, prefab, overwrite, args, &mut names);
         planned.push(Planned { lost, ..held });
     }

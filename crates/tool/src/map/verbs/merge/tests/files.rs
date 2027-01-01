@@ -335,3 +335,73 @@ fn words_that_name_no_merge_say_what_it_takes() {
         assert!(output.stderr.contains(said), "{words:?}: {}", output.stderr);
     }
 }
+
+/// A map of [`hall`] as the Standard format writes it.
+pub(super) fn standard(text: &str) -> String {
+    let face = |line: &str| match line.split_once(" [ ") {
+        Some((start, _)) => format!("{start} 0 0 0 1 1\n"),
+        None => format!("{line}\n"),
+    };
+    let lines = text.lines().filter(|line| !line.contains("mapversion"));
+    lines
+        .map(face)
+        .collect::<String>()
+        .replace("Valve", "Standard")
+}
+
+// Regression: the result held faces of both formats under one header.
+#[test]
+fn versions_in_two_formats_are_refused_naming_which_is_in_which() {
+    let sides = hall(
+        &[&["set", "name:lamp", "light=300"]],
+        &[&["set", "name:start", "angle=90"]],
+    );
+    let [base, ours, theirs] = INPUTS.map(|file| sides.read(file));
+    let in_format = |version: &str, format: &str| format!("({version}) is in format {format}");
+    // Which of the three is in the Standard format.
+    for apart in [
+        [false, false, true],
+        [false, true, false],
+        [true, false, false],
+    ] {
+        for swapped in [false, true] {
+            let texts = [&base, &ours, &theirs];
+            for (at, file) in INPUTS.iter().enumerate() {
+                let text = match apart[at] == swapped {
+                    true => texts[at].clone(),
+                    false => standard(texts[at]),
+                };
+                sides.write(file, &text);
+            }
+            let output = merge(&sides, &[]);
+            assert_eq!(output.code, 1, "{}", output.stdout);
+            assert!(!sides.path(OUT).exists());
+            let alone = apart.iter().position(|&one| one).expect("one of them");
+            let file = sides.path(INPUTS[alone]).display().to_string();
+            let format = if swapped { "Valve" } else { "Standard" };
+            for said in [&*in_format(&file, format), "are in format", "TrenchBroom"] {
+                assert!(output.stderr.contains(said), "{said}: {}", output.stderr);
+            }
+        }
+    }
+
+    // One that stands as it is stays whole, in its own format.
+    sides.write(INPUTS[0], &base);
+    sides.write(INPUTS[1], &base);
+    sides.write(INPUTS[2], &standard(&theirs));
+    let output = merge(&sides, &[]);
+    assert_eq!(output.code, 0, "{}", output.stderr);
+    assert_eq!(sides.read(OUT), standard(&theirs));
+    // All three in the other format merge.
+    for (file, text) in INPUTS.iter().zip([&base, &ours, &theirs]) {
+        sides.write(file, &standard(text));
+    }
+    let output = merge(&sides, &[]);
+    assert_eq!(output.code, 0, "{}", output.stderr);
+    let both = edited(
+        &sides,
+        &standard(&ours),
+        &[&["set", "name:start", "angle=90"]],
+    );
+    assert_eq!(sides.read(OUT), both);
+}

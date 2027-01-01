@@ -203,3 +203,23 @@ fn what_neither_side_changed_keeps_its_bytes() {
     assert!(merged.starts_with(ours.trim_end()), "{merged}");
     assert_eq!(held(&merged).len(), held(&base).len() + 1);
 }
+
+/// The one that moved it to where the other put one like it moved it all the
+/// same.
+#[test]
+fn a_move_onto_a_copy_the_other_side_made_still_moves() {
+    let base = edited(
+        &Mod::new(),
+        &hall(),
+        &["add light --origin 700,0,64 light=5 _falloff_range=256"],
+    );
+    let trio = trio(
+        &base,
+        &["move light@700,0,64 100,0,0"],
+        &["add light --origin 800,0,64 light=5 _falloff_range=256"],
+    );
+    for trio in [&trio, &trio.swapped()] {
+        let merged = held(&trio.merged()).join("\n");
+        assert!(!merged.contains("\"700 0 64\""), "{merged}");
+    }
+}

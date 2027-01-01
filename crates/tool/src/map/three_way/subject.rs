@@ -60,8 +60,8 @@ pub(super) struct Side<'i> {
 }
 
 impl Side<'_> {
-    /// From where the merge compares `container`'s contents to where they
-    /// stand.
+    /// The motion from where the merge compares what `object` holds to where
+    /// it stands.
     pub(super) fn moved(&self, object: ObjectId) -> Motion {
         match object {
             ObjectId::Group(group) => self.framed.groups[group],
@@ -285,6 +285,21 @@ impl<'i> Subjects<'i> {
         };
         let id = self.map(which).view.groups[group].link_id.as_deref()?;
         self.links[which].get(id).copied()
+    }
+
+    /// Whether more than one group of the base is on `link`.
+    pub(super) fn is_shared(&self, link: usize) -> bool {
+        self.shared[0].contains(&link)
+    }
+
+    /// Whether the two sides add a group on links that are not one, of which
+    /// either has another copy.
+    pub(super) fn linked_apart(&self, subject: usize) -> bool {
+        let links = Who::BOTH.map(|who| self.link(Some(who), subject));
+        let shared = |who: Who| {
+            links[who.at() - 1].is_some_and(|link| self.shared[who.at()].contains(&link))
+        };
+        links[0] != links[1] && Who::BOTH.into_iter().any(shared)
     }
 
     /// Whether `who` put a group on another link than the base has it on, or

@@ -15,6 +15,7 @@ use write::Target;
 
 use super::args::Args;
 use super::edit::Seams;
+use super::maps_read;
 use super::refusal::{Refusal, usage};
 use crate::map::document::Document;
 use crate::map::edit::report;
@@ -43,7 +44,6 @@ pub(super) fn merge(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         ([base, ours, theirs], Some(out)) => {
             (Target::of(out)?, Versions::of_files([base, ours, theirs])?)
         }
-        // Opened before git is asked, as the versions are.
         ([map], None) => (Target::of(map)?, Versions::of_stop(map)?),
         (files, out) => {
             return Err(usage(format!(
@@ -58,9 +58,12 @@ pub(super) fn merge(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         }
     };
     let read = versions.read(&target.name)?;
+    let stops = maps_read("merge", args).into_iter();
+    let told = stops.flat_map(|(map, shown)| seams.stops.messages(&map, &shown));
     let run = Run {
         args,
         seams,
+        told: told.collect(),
         target: &target,
         versions: &versions,
         read: &read,
@@ -72,6 +75,8 @@ pub(super) fn merge(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
 struct Run<'r> {
     args: &'r Args,
     seams: &'r Seams<'r>,
+    /// What stderr was told of the maps before the run.
+    told: Vec<String>,
     target: &'r Target,
     versions: &'r Versions,
     read: &'r Read,
@@ -80,6 +85,7 @@ struct Run<'r> {
 /// What the merge writes, and how it differs from `ours`.
 struct Joined<'r> {
     document: &'r Document,
+    text: &'r str,
     entries: Vec<Entry>,
     /// What to say of it, where the sides were merged object by object.
     report: Option<&'r Report>,
@@ -98,39 +104,46 @@ impl Run<'_> {
             old: &sizes,
             new: &sizes,
         };
-        let index = Index::build(ours);
+        let index = Index::build(&ours.document);
         // Git's own rule where one side alone changed: the other as it
         // stands, its ids included.
         let as_it_stands = match bases.as_slice() {
-            _ if ours.print() == theirs.print() => Some(ours),
-            [Some(base)] if base.print() == ours.print() => Some(theirs),
-            [Some(base)] if base.print() == theirs.print() => Some(ours),
+            _ if ours.text == theirs.text => Some(ours),
+            [Some(base)] if base.text == ours.text => Some(theirs),
+            [Some(base)] if base.text == theirs.text => Some(ours),
             _ => None,
         };
-        if let Some(document) = as_it_stands {
+        if let Some(held) = as_it_stands {
             return self.write(
                 &index,
                 &Joined {
-                    document,
-                    entries: diff::diff(&index, &Index::build(document), &sizes),
+                    document: &held.document,
+                    text: &held.text,
+                    entries: diff::diff(&index, &Index::build(&held.document), &sizes),
                     report: None,
                 },
             );
         }
+        if let Some(apart) = self.versions.formats_apart(self.read) {
+            return Err(self.refused(apart));
+        }
         let project = Project::above(map).map_err(|message| self.refused(message))?;
         let library = Library::of_map(map);
-        let others: Vec<Option<&Document>> = bases[1..].iter().map(Option::as_ref).collect();
+        let bases: Vec<Option<&Document>> = bases
+            .iter()
+            .map(|base| base.as_ref().map(|base| &base.document))
+            .collect();
         let maps = Maps {
-            base: bases[0].as_ref(),
-            others: &others,
-            ours,
-            theirs,
+            base: bases[0],
+            others: &bases[1..],
+            ours: &ours.document,
+            theirs: &theirs.document,
             definitions: &Definitions::of(project.as_ref()),
             sizes: sizes.old,
             textures: &textures_folder(map),
-            prefab: &|name| library.read(name, ours.newline).ok(),
+            prefab: &|name| library.read(name, ours.document.newline).ok(),
         };
-        let words = format!("merge {}", theirs.print());
+        let words = format!("merge {}", blake3::hash(theirs.text.as_bytes()));
         let outcome = three_way::merge(&maps, prefer, &words).map_err(|message| {
             self.refused(format!(
                 "{message}; nothing written. This is a fault in merge"
@@ -148,6 +161,7 @@ impl Run<'_> {
             &index,
             &Joined {
                 document,
+                text: merged.text(),
                 entries: report::entries(&index, &Index::build(document), &sizes),
                 report: Some(&merged.report),
             },
@@ -164,26 +178,31 @@ impl Run<'_> {
             versions: self.versions,
             report,
             prefer,
-            lost: &self.target.lost(self.seams, self.read),
+            lost: &self.target.lost(self.seams, self.read, None),
+            told: &self.told,
         };
         conflicted.output(self.args.json)
     }
 
     fn write(&self, ours: &Index<'_>, result: &Joined<'_>) -> Result<Output, Refusal> {
-        let lost = self.target.lost(self.seams, self.read);
+        let (document, text) = (result.document, result.text);
+        let lost = self
+            .target
+            .lost(self.seams, self.read, Some((document, text)));
         let wrote = self
             .target
-            .write(self.seams, result.document, self.read)
+            .write(self.seams, document, text, self.read)
             .map_err(|message| self.refused(message))?;
         let written = Written {
             file: &self.target.name,
             versions: self.versions,
             ours,
-            result: &Index::build(result.document),
+            result: &Index::build(document),
             entries: &result.entries,
             report: result.report,
             since: self.versions.since_stop(self.target.path(), self.read),
             lost: &lost,
+            told: &self.told,
             wrote: &wrote,
         };
         Ok(written.output(self.args.json))

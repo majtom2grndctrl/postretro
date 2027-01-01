@@ -9,6 +9,9 @@ use std::process::Command;
 
 use postretro_test_built_binary::built_binary;
 
+use crate::map::git::tests::bench::Bench;
+
+use super::merging::copy;
 use super::{Project, guide_commands, guide_path, resolved, run, words, write_png};
 
 const MAP: &str = "maps/yard.map";
@@ -401,5 +404,51 @@ fn the_script_names_the_variable_when_the_tool_does_not_run() {
         assert!(!done, "{told}");
         assert!(told.contains("set POSTRETRO to the full path"), "{told}");
         assert!(!told.contains("Traceback"), "{told}");
+    }
+}
+
+// Regression: the guide said to run the script again, which then stopped
+// over git's marks in its recipe file, and over slabs of both sides.
+#[test]
+fn two_layouts_in_conflict_are_laid_anew_as_the_guides_part_on_merging_says() {
+    let guide = std::fs::read_to_string(guide_path()).expect("the guide");
+    let (_, section) = guide.split_once("## Merging branches").expect("it");
+    const EMPTY: &str = "remove <map> members:paving --all";
+    assert!(section.contains(EMPTY));
+    for (side, count) in [("ours", 16), ("theirs", 15)] {
+        let yard = Yard::paved("valve");
+        let bench = Bench::new();
+        let commit = |message: &str| {
+            for file in [MAP, LAST] {
+                bench.write(file, &yard.read(file));
+            }
+            bench.commit(message);
+        };
+        commit("the base");
+        let base = [MAP, LAST].map(|file| (file, yard.read(file)));
+        bench.branch("wing", "main");
+        yard.done(&yard.widen);
+        yard.paves();
+        commit("their change");
+        bench.checkout("main");
+        for (file, text) in base {
+            yard.write(file, &text);
+        }
+        yard.done("push maps/yard.map 'brush[256,64,0..512,256,4]:+y' 64");
+        yard.paves();
+        commit("our change");
+        bench.stops(&["merge", "wing"]);
+        copy(&bench.root(), &yard.project.mod_root());
+
+        yard.done(&format!("merge {MAP} --prefer {side}"));
+        yard.stops(&["apply: "]);
+        yard.done(&EMPTY.replace("<map>", MAP));
+        std::fs::remove_file(yard.path(LAST)).expect("the recipe file goes");
+        yard.paves();
+
+        assert_eq!(yard.group().1.len(), count, "{side}");
+        let laid = yard.read(MAP);
+        yard.paves();
+        assert_eq!(yard.read(MAP), laid);
     }
 }

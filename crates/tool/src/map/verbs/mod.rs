@@ -120,8 +120,8 @@ pub(crate) fn execute_with(verb: &str, args: Vec<OsString>, seams: &edit::Seams<
 fn map_warnings(verb: &str, args: &Args, seams: &edit::Seams<'_>) -> String {
     let mut out = String::new();
     for (path, shown) in maps_read(verb, args) {
-        // `accept` reports what was lost.
-        if verb != "accept"
+        // `accept` reports what was lost, and `merge` what of it no side holds.
+        if !matches!(verb, "accept" | "merge")
             && let Some(root) = &seams.cache
             && let Some(loss) = lost_on_disk(root, &path)
         {
@@ -135,19 +135,27 @@ fn map_warnings(verb: &str, args: &Args, seams: &edit::Seams<'_>) -> String {
 /// Each map the run names, once, with the name its reports give it; for a
 /// verb that reads the prefabs of its instances, each of those too.
 fn maps_read(verb: &str, args: &Args) -> Vec<(PathBuf, String)> {
+    let mut named: Vec<&str> = args.positionals.iter().map(String::as_str).collect();
     let paths = match verb {
         // It says all this of each map itself, once per map however many
         // paths reach it; its first two words are texture names.
         "rename-texture" => return Vec::new(),
-        // Ending git's stop is what it does, and its sides say what was lost.
-        "merge" => return Vec::new(),
-        "accept" => &args.positionals[..],
-        "diff" => &args.positionals[..args.positionals.len().min(2)],
-        "update-prefabs" => &args.positionals[args.positionals.len().min(usize::from(!args.all))..],
+        // Over three files it may be what ends git's stop, which over a map
+        // alone it is always.
+        "merge" => match args.value("-o") {
+            Some(out) => {
+                named.push(out);
+                &named[..]
+            }
+            None => return Vec::new(),
+        },
+        "accept" => &named[..],
+        "diff" => &named[..named.len().min(2)],
+        "update-prefabs" => &named[named.len().min(usize::from(!args.all))..],
         _ => {
-            let words = args.positionals.len();
+            let words = named.len();
             let place = args::map_place(verb).min(words);
-            &args.positionals[place..words.min(place + 1)]
+            &named[place..words.min(place + 1)]
         }
     };
     let reads_prefabs = matches!(

@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use crate::map::dialect::Dialect;
 use crate::map::document::Document;
 use crate::map::git;
 use crate::map::index::Index;
@@ -33,15 +34,30 @@ pub(super) struct Versions {
     stopped_with: Option<String>,
     /// The command that tells git the map is merged.
     pub(super) add: Option<String>,
+    /// The command that writes the versions git holds to files.
+    write_out: Option<String>,
     /// Whether an error over a version names it as the file.
     are_files: bool,
 }
 
 /// The versions as maps.
 pub(super) struct Read {
-    pub(super) bases: Vec<Option<Document>>,
-    pub(super) ours: Document,
-    pub(super) theirs: Document,
+    pub(super) bases: Vec<Option<Held>>,
+    pub(super) ours: Held,
+    pub(super) theirs: Held,
+}
+
+/// A version's map, and what it prints.
+pub(super) struct Held {
+    pub(super) document: Document,
+    pub(super) text: String,
+}
+
+impl Held {
+    fn of(document: Document) -> Self {
+        let text = document.print();
+        Self { document, text }
+    }
 }
 
 impl Versions {
@@ -66,6 +82,7 @@ impl Versions {
             theirs: theirs?,
             stopped_with: None,
             add: None,
+            write_out: None,
             are_files: true,
         })
     }
@@ -89,6 +106,7 @@ impl Versions {
             theirs: version(stop.theirs),
             stopped_with: stop.stopped_with,
             add: Some(stop.add),
+            write_out: Some(stop.write_out),
             are_files: false,
         })
     }
@@ -113,11 +131,12 @@ impl Versions {
                 None => text.to_string(),
             };
             Document::parse(text)
+                .map(Held::of)
                 .map_err(|error| failure(side, version, Failure::Input, &error.to_string()))
         };
         let side = |side: &str, version: &Version, newline: Option<&str>| {
             let map = parse(side, version, newline)?;
-            match shared_ids(&map) {
+            match shared_ids(&map.document) {
                 Some(why) => Err(failure(side, version, Failure::Refused, &why)),
                 None => Ok(map),
             }
@@ -125,9 +144,9 @@ impl Versions {
         let ours = side("ours", &self.ours, None)?;
         // Where git or an editor stored the same lines with other ends, no
         // object differs.
-        let theirs = side("theirs", &self.theirs, Some(ours.newline))?;
+        let theirs = side("theirs", &self.theirs, Some(ours.document.newline))?;
         let bases = self.bases.iter().map(|base| match &base.text {
-            Some(_) => parse("the base", base, Some(ours.newline)).map(Some),
+            Some(_) => parse("the base", base, Some(ours.document.newline)).map(Some),
             None => Ok(None),
         });
         Ok(Read {
@@ -135,6 +154,49 @@ impl Versions {
             ours,
             theirs,
         })
+    }
+
+    /// Why no merge can be made of `read`, if its versions state their faces
+    /// in more than one format: a file states one for all of them.
+    pub(super) fn formats_apart(&self, read: &Read) -> Option<String> {
+        let sides = [
+            ("ours", &self.ours, &read.ours),
+            ("theirs", &self.theirs, &read.theirs),
+        ];
+        let bases = self.bases.iter().zip(&read.bases);
+        let bases = bases.filter_map(|(version, held)| Some(("the base", version, held.as_ref()?)));
+        // A base without a face is of either.
+        let bases = bases.filter(|(.., held)| has_faces(&held.document));
+        let stated = sides.into_iter().chain(bases);
+        let stated = stated.filter_map(|(side, version, held)| {
+            let format = Dialect::of(&held.document).ok()?;
+            Some((format, format!("{side} ({})", version.name)))
+        });
+        let (valve, standard): (Vec<_>, Vec<_>) =
+            stated.partition(|(format, _)| *format == Dialect::Valve);
+        if valve.is_empty() || standard.is_empty() {
+            return None;
+        }
+        let named = |versions: Vec<(Dialect, String)>| {
+            let verb = if versions.len() == 1 { "is" } else { "are" };
+            let format = versions[0].0.header_name();
+            let names: Vec<String> = versions.into_iter().map(|(_, name)| name).collect();
+            format!("{} {verb} in format {format}", names.join(" and "))
+        };
+        let files = match &self.write_out {
+            Some(command) => format!(
+                " `{command}` writes the versions to files, in the top folder of the repository. \
+                 Merge those by name, then stage the map."
+            ),
+            None => String::new(),
+        };
+        Some(format!(
+            "{}, and {}, and a map holds one format; nothing written. Bring them into one format \
+             first, worldspawn's keys with them, then merge again. Only the author can, since \
+             TrenchBroom converts what is pasted from one map into another.{files}",
+            named(standard),
+            named(valve)
+        ))
     }
 
     /// The three files as typed, for a merge of files.
@@ -146,10 +208,10 @@ impl Versions {
 
     /// What the file holds otherwise than the `ours` git stopped with.
     pub(super) fn since_stop(&self, map: &Path, read: &Read) -> Option<Changes> {
-        let text = with_line_ends(self.stopped_with.as_deref()?, read.ours.newline);
+        let text = with_line_ends(self.stopped_with.as_deref()?, read.ours.document.newline);
         let stopped = Document::parse(text).ok()?;
         let sizes = TextureSizes::for_map(map);
-        let (old, new) = (Index::build(&stopped), Index::build(&read.ours));
+        let (old, new) = (Index::build(&stopped), Index::build(&read.ours.document));
         let sizes = Sizes {
             old: &sizes,
             new: &sizes,
@@ -168,6 +230,11 @@ fn with_line_ends(text: &str, newline: &str) -> String {
         "\n" => text,
         newline => text.replace('\n', newline),
     }
+}
+
+fn has_faces(map: &Document) -> bool {
+    let brushes = map.entities.iter().flat_map(|entity| &entity.brushes);
+    brushes.flat_map(|brush| &brush.faces).next().is_some()
 }
 
 /// Why `map` cannot be a side of a merge, if two of its groups or layers

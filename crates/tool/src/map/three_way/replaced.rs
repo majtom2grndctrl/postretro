@@ -112,9 +112,18 @@ pub(super) fn find(
     (ties, maybe)
 }
 
+/// What the result has that may be a thing taken out, moved.
+pub(super) fn told(subjects: &Subjects<'_>, plan: &Plan, settled: &[Conflict]) -> Vec<Replaced> {
+    let maybe = plan.maybe.iter().cloned().filter_map(|mut held| {
+        held.added.retain(|&at| plan.takes[at].present);
+        (!held.added.is_empty()).then_some(held)
+    });
+    maybe.chain(beside(subjects, plan, settled)).collect()
+}
+
 /// What a settled conflict leaves as the side preferred has it, where the
 /// other took it out and added, where the result has it too, what may be it.
-pub(super) fn beside(subjects: &Subjects<'_>, plan: &Plan, settled: &[Conflict]) -> Vec<Replaced> {
+fn beside(subjects: &Subjects<'_>, plan: &Plan, settled: &[Conflict]) -> Vec<Replaced> {
     let all = &subjects.all;
     let taken: BTreeSet<usize> = settled
         .iter()
@@ -169,7 +178,7 @@ fn settled(gone: &[Thing<'_>], alike: &[Thing<'_>]) -> Vec<bool> {
                 continue;
             }
             for (gone, settled) in gone.iter().zip(&mut settled) {
-                if !*settled && is(thing, gone) || step == 0 && is(thing, gone) {
+                if (step == 0 || !*settled) && is(thing, gone) {
                     *settled = true;
                     used[at] = true;
                     // One brush may fill what several left.

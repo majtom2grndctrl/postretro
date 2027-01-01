@@ -3,9 +3,17 @@
 //! See: context/lib/testing_guide.md
 
 use std::ffi::OsString;
+#[cfg(unix)]
+use std::process::Command;
+
+#[cfg(unix)]
+use postretro_test_built_binary::built_binary;
 
 use super::bench::{HALL, applied, edited};
+use super::files::standard;
 use crate::map::editor::Detection;
+#[cfg(unix)]
+use crate::map::git::tests::bench::shell;
 use crate::map::git::tests::bench::{Bench, WAYS, Way};
 use crate::map::output::Output;
 use crate::map::prefab::test_mod::Mod;
@@ -199,13 +207,12 @@ fn groups_at_two_places_that_merge_as_text_into_a_shared_id_stop_git_and_get_ids
 #[test]
 fn a_conflict_settled_in_the_map_keeps_the_rest_and_either_side_settles_it_whole() {
     let two = |lamp: u32, glow: u32| {
-        let text = applied(
+        applied(
             &lit(lamp, 0),
             &[&format!(
                 "add light --origin 200,0,96 name=glow light={glow} _falloff_range=256 --undeclared"
             )],
-        );
-        text
+        )
     };
     let theirs = with_sconce(&two(400, 80), "sconce", 600);
     let stop = || {
@@ -592,4 +599,176 @@ fn a_map_one_side_renamed_merges_under_its_new_name() {
 
         assert_eq!(held(&bench.read(KEEP)), held(&lit(300, 90)), "{renamer}");
     }
+}
+
+/// The command a report names to stage the map, run as a shell takes it.
+#[cfg(unix)]
+#[track_caller]
+fn staged(bench: &Bench, said: &str) {
+    let (_, add) = said.split_once("that the map is merged: ").expect("it");
+    let line = add.lines().next().expect("the command");
+    shell(bench, std::path::Path::new("/"), line);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_map_in_a_submodule_merges_there() {
+    let theirs = with_sconce(HALL, "torch", 600);
+    let game = Bench::new();
+    game.save("maps/keep.map", HALL, "the base");
+    game.branch("wing", "main");
+    game.save("maps/keep.map", &theirs, "their change");
+    game.checkout("main");
+
+    let bench = Bench::new();
+    let source = game.root().display().to_string();
+    let add = ["submodule", "add", "-q", &source, "mod"];
+    bench.git(&[&["-c", "protocol.file.allow=always"][..], &add].concat());
+    bench.commit("the game");
+    for (key, value) in [("user.name", "test"), ("user.email", "test@example.com")] {
+        bench.git(&["-C", "mod", "config", key, value]);
+    }
+    let ours = with_sconce(HALL, "sconce", 400);
+    bench.write("mod/maps/keep.map", &ours);
+    bench.git(&["-C", "mod", "commit", "-q", "-a", "-m", "our change"]);
+    bench.run(&["-C", "mod", "merge", "origin/wing"]);
+
+    let output = run(&bench, "merge", "mod/maps/keep.map", &[]);
+
+    assert_eq!(output.code, 0, "{}", output.stderr);
+    assert!(output.stdout.contains("their change"), "{}", output.stdout);
+    let both = with_sconce(&ours, "torch", 600);
+    assert_eq!(held(&bench.read("mod/maps/keep.map")), held(&both));
+    let open = || bench.git(&["-C", "mod", "ls-files", "--unmerged"]);
+    assert!(!open().is_empty());
+    staged(&bench, &output.stdout);
+    assert_eq!(open(), "");
+}
+
+// Git prints such a name quoted, its letters as bytes, unless told not to.
+#[cfg(unix)]
+#[test]
+fn a_map_whose_name_has_letters_beyond_ascii_and_a_space_merges() {
+    let file = "mod/maps/größe höhle.map";
+    for way in [Way::Merge, Way::StashPop] {
+        let bench = Bench::new();
+        bench.stop(way, file, [&lit(200, 0), &lit(300, 0), &lit(200, 90)]);
+
+        let output = run(&bench, "merge", file, &[]);
+
+        assert_eq!(output.code, 0, "{}", output.stderr);
+        assert_eq!(held(&bench.read(file)), held(&lit(300, 90)));
+        staged(&bench, &output.stdout);
+        assert_eq!(bench.git(&["ls-files", "--unmerged"]), "");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_merge_run_from_a_hook_of_another_repository_reads_the_maps_own() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let bench = Bench::new();
+    let texts = [lit(200, 0), lit(300, 0), lit(200, 90)];
+    bench.stop(Way::Merge, KEEP, texts.each_ref().map(String::as_str));
+    // A linked work tree, whose hooks git gives a `GIT_DIR` too.
+    let other = Bench::new();
+    other.git(&["worktree", "add", "-q", "linked"]);
+    let hook = other.write(
+        ".git/hooks/pre-commit",
+        "#!/bin/sh\ntest -n \"$GIT_DIR\" && test -n \"$GIT_INDEX_FILE\" || exit 9\n\
+         \"$POSTRETRO\" map merge \"$MAP\"\n",
+    );
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).expect("it is set");
+    let before = bench.state();
+
+    let mut commit = Command::new("git");
+    commit
+        .arg("-C")
+        .arg(other.path("linked"))
+        .args(["commit", "--allow-empty", "-m", "work"])
+        .env("POSTRETRO", built_binary("postretro"))
+        .env(
+            "POSTRETRO_MAP_CACHE_DIR",
+            bench.root().with_file_name("cache"),
+        )
+        .env("MAP", bench.path(KEEP));
+    let output = other.isolate(&mut commit).output().expect("git runs");
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(held(&bench.read(KEEP)), held(&lit(300, 90)));
+    assert_eq!(bench.state(), before);
+}
+
+#[test]
+fn a_stop_over_two_map_formats_is_refused_with_the_command_that_writes_the_versions_out() {
+    let [base, ours, theirs] = [lit(200, 0), lit(300, 0), lit(200, 90)];
+    let theirs = standard(&theirs);
+    let bench = Bench::new();
+    bench.stop(Way::Merge, KEEP, [&base, &ours, &theirs]);
+
+    let said = refused(&bench);
+
+    for part in [
+        "\"their change\" (branch wing)) is in format Standard",
+        "are in format Valve",
+        " checkout-index --temp --stage=all -- ",
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+}
+
+/// The three versions of a stop as files beside the repository.
+fn versions(bench: &Bench, texts: [&str; 3]) -> [String; 3] {
+    let files = ["base.map", "ours.map", "theirs.map"].map(|name| {
+        let file = bench.root().with_file_name(name);
+        file.to_str().expect("a path in UTF-8").to_string()
+    });
+    for (file, text) in files.iter().zip(texts) {
+        std::fs::write(file, text).expect("a file writes");
+    }
+    files
+}
+
+#[test]
+fn a_squash_that_names_no_commit_merges_by_name_and_is_told_of_the_git_add_alone() {
+    let texts = [lit(200, 0), lit(300, 0), lit(200, 90)];
+    let texts = texts.each_ref().map(String::as_str);
+    let bench = Bench::new();
+    bench.stop(Way::Squash, KEEP, texts);
+    bench.write(".git/SQUASH_MSG", "squashed\n");
+    assert!(refused(&bench).contains("merge <base> <ours> <theirs>"));
+    let [base, _, theirs] = versions(&bench, texts);
+
+    let output = tool(
+        &bench,
+        "merge",
+        &[&base, KEEP, &theirs, "-o", KEEP, "--json"],
+    );
+
+    assert_eq!(output.code, 0, "{}", output.stderr);
+    assert_eq!(held(&bench.read(KEEP)), held(&lit(300, 90)));
+    // Once, though the map is both read and written.
+    let told = "git is stopped over this map";
+    assert_eq!(output.stderr.matches(told).count(), 1, "{}", output.stderr);
+    assert!(output.stderr.contains("`git add` alone"));
+    let json: serde_json::Value = serde_json::from_str(&output.stdout).expect("json");
+    assert_eq!(json["warnings"].to_string().matches(told).count(), 1);
+}
+
+#[test]
+fn a_merge_done_again_after_an_abort_loses_nothing() {
+    let bench = Bench::new();
+    let named = hall(&[&["set", "name:lamp", "label=sun"]]);
+    bench.stop(Way::Merge, KEEP, [&lit(200, 0), &lit(300, 0), &named]);
+    let first = merged(&bench, &["--prefer", "ours"]);
+    assert_eq!(first.stderr, "");
+    let text = bench.read(KEEP);
+    bench.git(&["merge", "--abort"]);
+    bench.stops(&["merge", "wing"]);
+
+    let again = merged(&bench, &["--prefer", "ours"]);
+
+    assert_eq!(again.stderr, "");
+    assert_eq!(bench.read(KEEP), text);
 }

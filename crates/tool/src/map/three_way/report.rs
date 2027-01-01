@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::after::After;
+use super::instance::Updated;
 use super::locks::Locked;
 use super::piles::Pile;
 use super::plan::{Conflict, Fault, changed};
@@ -235,16 +236,20 @@ impl<'t> Teller<'t> {
     ) -> Report {
         let mut report = self.conflicts(settled);
         report.locked = locked.iter().map(|held| self.locked(after, held)).collect();
+        if !locked.is_empty() {
+            // A refusal over a lock writes nothing that was settled either.
+            report.lacking = self.did[1].changes(|at| self.unlike.contains(&at));
+        }
         report.warnings = [
             warnings
                 .updated
                 .iter()
-                .map(|held| self.updated(after, held.group, &held.prefab))
+                .map(|held| self.updated(after, held))
                 .collect(),
             warnings
                 .replaced
                 .iter()
-                .map(|held| self.replaced(held))
+                .map(|held| self.replaced(after, held))
                 .collect(),
             warnings
                 .piles
@@ -286,11 +291,8 @@ impl<'t> Teller<'t> {
         }
     }
 
-    fn list(&self, after: Option<&After<'_, '_>>, subjects: &[usize]) -> String {
-        let names = subjects.iter().map(|&subject| match after {
-            Some(after) => self.now(after, subject),
-            None => self.name(subject),
-        });
+    fn list(&self, after: &After<'_, '_>, subjects: &[usize]) -> String {
+        let names = subjects.iter().map(|&subject| self.now(after, subject));
         let names: Vec<String> = names.collect();
         match names.split_last() {
             Some((last, [])) => last.clone(),
@@ -334,11 +336,26 @@ impl<'t> Teller<'t> {
                 who.word(),
                 other(who),
             ),
-            Fault::Mixed(who) => format!(
-                "nothing says which copy of its link it became in {}, and {} changed one of them",
-                who.word(),
-                other(who),
-            ),
+            Fault::Mixed(who) => {
+                let group = match self.subjects.all[subject].any() {
+                    ObjectId::Group(_) => self.subjects.link(None, subject),
+                    _ => None,
+                };
+                let copies = group.is_some_and(|link| self.subjects.is_shared(link));
+                format!(
+                    "nothing says which {} it became in {}, and {} changed one of them",
+                    if copies {
+                        "copy of its link"
+                    } else {
+                        "group of its name"
+                    },
+                    who.word(),
+                    other(who),
+                )
+            }
+            Fault::Nested => {
+                "one side put it in the other group, and the other side that in it".to_string()
+            }
             Fault::Copies => "the copies of its link would no longer match".to_string(),
             Fault::Replaced => "both took it out, and each put something else in".to_string(),
             Fault::AddedTwice => "both added one of this name here, and not alike".to_string(),
@@ -388,16 +405,17 @@ impl<'t> Teller<'t> {
         }
     }
 
-    fn updated(&self, after: &After<'_, '_>, group: usize, prefab: &str) -> String {
+    fn updated(&self, after: &After<'_, '_>, updated: &Updated) -> String {
         format!(
-            "{}: each side updated it to another version, and it has the one of ours; run \
+            "{}: each side updated it to another version, and it has the one of {}; run \
              update-prefabs {} on the merged map",
-            self.now(after, group),
-            shell_word(prefab),
+            self.now(after, updated.group),
+            updated.body.word(),
+            shell_word(&updated.prefab),
         )
     }
 
-    fn replaced(&self, replaced: &Replaced) -> String {
+    fn replaced(&self, after: &After<'_, '_>, replaced: &Replaced) -> String {
         let by = replaced.by.word();
         let removed = match replaced.stays {
             true => format!("it stays, and {by}, which removed it,"),
@@ -405,8 +423,8 @@ impl<'t> Teller<'t> {
         };
         format!(
             "{}: {removed} added {}; where that is it, moved, look whether it should stay",
-            self.name(replaced.gone),
-            self.list(None, &replaced.added),
+            self.now(after, replaced.gone),
+            self.list(after, &replaced.added),
         )
     }
 
@@ -417,7 +435,8 @@ impl<'t> Teller<'t> {
                 .filter(|&who| {
                     let held = &self.subjects.all[subject];
                     let adds = held.base().is_none() && held.of(who).is_some();
-                    adds || changed(self.subjects, who, subject)
+                    let around = self.subjects.around(who, subject);
+                    adds || changed(self.subjects, who, subject) || !around.is_still()
                 })
                 .map(Who::word)
                 .collect();
@@ -440,9 +459,9 @@ impl<'t> Teller<'t> {
             self.now(after, held.from),
             held.key,
             shell_word(&held.token),
-            self.list(Some(after), &held.now),
+            self.list(after, &held.now),
             held.own.word(),
-            self.list(Some(after), &held.was),
+            self.list(after, &held.was),
         )
     }
 
@@ -454,16 +473,16 @@ impl<'t> Teller<'t> {
         match (now.is_empty(), was.is_empty()) {
             (false, true) => format!(
                 "{light}: now rides {}; in {own} it rode nothing",
-                self.list(Some(after), &now),
+                self.list(after, &now),
             ),
             (true, _) => format!(
                 "{light}: now rides nothing; in {own} it rode {}",
-                self.list(Some(after), &was),
+                self.list(after, &was),
             ),
             (false, false) => format!(
                 "{light}: now rides {}; in {own} it rode {}",
-                self.list(Some(after), &now),
-                self.list(Some(after), &was),
+                self.list(after, &now),
+                self.list(after, &was),
             ),
         }
     }

@@ -9,7 +9,8 @@ mod notice;
 mod refusals;
 mod stops;
 
-use super::{Stop, stop};
+use super::stop;
+use super::stop::Stop;
 use crate::map::query::diff::tests::fixtures::{cube, light, map, ws};
 use bench::Bench;
 

@@ -7,6 +7,7 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
+use crate::map::document::Face;
 use crate::map::index::Index;
 use crate::map::prefab::protected_keys;
 use crate::map::query::diff::content;
@@ -28,6 +29,14 @@ pub(super) fn hashed(value: impl Hash) -> u64 {
     let mut hasher = DefaultHasher::new();
     value.hash(&mut hasher);
     hasher.finish()
+}
+
+/// The texture of each of `faces`, sorted.
+pub(super) fn sorted_textures(faces: &[Face]) -> Vec<&str> {
+    let textures = faces.iter().map(|face| face.surface.texture.as_str());
+    let mut textures: Vec<&str> = textures.collect();
+    textures.sort_unstable();
+    textures
 }
 
 impl Contents {
@@ -63,8 +72,8 @@ impl Contents {
             members: own,
             inside,
         };
-        for group in 0..view.groups.len() {
-            if matches!(view.groups[group].parent, Container::Layer(_)) {
+        for (group, held) in view.groups.iter().enumerate() {
+            if matches!(held.parent, Container::Layer(_)) {
                 contents.sum(index, group);
             }
         }

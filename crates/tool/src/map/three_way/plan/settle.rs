@@ -19,7 +19,9 @@ impl Plan {
         prefer: Option<Who>,
     ) {
         loop {
+            self.join_nested(subjects);
             self.join_ties(subjects);
+            self.join_units();
             if let Some(who) = prefer {
                 for conflict in self.conflicts.all() {
                     for subject in conflict.subjects {
@@ -45,9 +47,49 @@ impl Plan {
             .collect();
         while let Some(subject) = queue.pop() {
             let added = added_with(subjects, subject);
-            for tied in self.ties.with(subject).into_iter().chain(added) {
+            for tied in self.ties.with(subject).chain(added) {
                 if self.conflicts.join(subject, tied) {
                     queue.push(tied);
+                }
+            }
+        }
+    }
+
+    /// Groups that one side put into each other one way and the other side
+    /// the other way round would hold each other.
+    fn join_nested(&mut self, subjects: &Subjects<'_>) {
+        let count = subjects.all.len();
+        // Which walk first came by: one that meets itself went round.
+        let mut walked = vec![usize::MAX; count];
+        for first in 0..count {
+            let mut at = Some(first);
+            while let Some(here) = at.filter(|&at| walked[at] == usize::MAX) {
+                walked[here] = first;
+                at = self.home(subjects, here);
+            }
+            let Some(start) = at.filter(|&at| walked[at] == first) else {
+                continue;
+            };
+            let mut here = start;
+            loop {
+                self.conflicts.fault(here, Fault::Nested);
+                self.conflicts.join(start, here);
+                here = self.home(subjects, here).expect("it goes round");
+                if here == start {
+                    break;
+                }
+            }
+        }
+    }
+
+    /// An instance comes whole from one side: its name with what it holds.
+    fn join_units(&mut self) {
+        let held = self.conflicts.all().into_iter();
+        let held: BTreeSet<usize> = held.flat_map(|conflict| conflict.subjects).collect();
+        for unit in &self.units {
+            if unit.iter().any(|at| held.contains(at)) {
+                for &at in unit {
+                    self.conflicts.join(unit[0], at);
                 }
             }
         }

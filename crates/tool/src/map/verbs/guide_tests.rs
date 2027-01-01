@@ -292,12 +292,13 @@ fn a_guide_command_with_no_status_exits_0_and_a_usage_line_runs_nothing() {
     assert_eq!(commands, [(ls("a.map"), 0), (ls("b.map"), 1)]);
 }
 
-/// The guide's paths, resolved in `project`; `-o` writes into `out`.
+/// The guide's paths, resolved in `project`; `-o` writes into `out`, save for
+/// a map, which a later command reads.
 fn resolved(words: &[String], project: &Project, out: &Path) -> Vec<String> {
     let mut resolved = Vec::new();
     let mut after_output = false;
     for word in words {
-        let next = if after_output {
+        let next = if after_output && !word.starts_with("maps/") {
             out.join(word).display().to_string()
         } else if ["maps/", "scratch/", "prefabs/", "runs/", "../"]
             .iter()

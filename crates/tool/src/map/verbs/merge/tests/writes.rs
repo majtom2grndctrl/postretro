@@ -61,6 +61,38 @@ fn a_last_write_that_theirs_alone_holds_is_not_lost() {
     assert_eq!(read_back(&hall), "");
 }
 
+// Regression: the record was held against each side alone, so a light that
+// took a key from each read as lost while the file still held it.
+#[test]
+fn a_merge_run_again_loses_nothing_that_it_put_together_from_both_sides() {
+    let hall = hall(
+        &[
+            &["set", "name:lamp", "light=300"],
+            &["set", "name:start", "angle=45"],
+        ],
+        &[
+            &["set", "name:lamp", "label=sun"],
+            &["set", "name:start", "angle=90"],
+        ],
+    );
+    let output = merge(&hall, &["--prefer", "ours"]);
+    assert_eq!((output.code, output.stderr.as_str()), (0, ""));
+
+    let again = merge(&hall, &["--prefer", "ours"]);
+    assert!(again.stdout.contains("Nothing changed"), "{}", again.stdout);
+    assert_eq!(again.stderr, "");
+    // A refusal writes nothing, and the file holds it still.
+    let refused = merge(&hall, &[]);
+    assert_eq!(refused.code, 1);
+    assert!(!refused.stderr.contains("Lost"), "{}", refused.stderr);
+
+    // Put back from before the merge, it is lost until a merge writes it.
+    hall.write(OUT, HALL);
+    let refused = merge(&hall, &[]);
+    assert!(refused.stderr.contains("Lost changes:"));
+    assert_eq!(merge(&hall, &["--prefer", "ours"]).stderr, "");
+}
+
 #[test]
 fn a_save_of_the_map_from_before_the_merge_loses_what_the_merge_brought() {
     let hall = hall(

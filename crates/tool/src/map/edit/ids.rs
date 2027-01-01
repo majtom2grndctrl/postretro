@@ -7,7 +7,7 @@ use std::cell::OnceCell;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap};
 
-use crate::map::document::Document;
+use crate::map::document::{Document, NodeId};
 use crate::map::view::View;
 use crate::map::view::containers::{GROUP_KEY, ID_KEY, LAYER_KEY, LINK_KEY, parse_id};
 
@@ -133,13 +133,16 @@ impl<'a> Ids<'a> {
 /// The sort index of a layer after all others: one past the last, or 0 for
 /// the first. `None` when a layer has no index TrenchBroom keeps: it puts
 /// those after every layer that has one, in file order, so only a new layer
-/// without one still comes last.
-pub(crate) fn next_sort_index(view: &View<'_>) -> Option<i32> {
+/// without one still comes last. `counts` is whether a layer stands in that
+/// order yet.
+pub(crate) fn next_sort_index(view: &View<'_>, counts: impl Fn(NodeId) -> bool) -> Option<i32> {
     let mut taken = BTreeSet::new();
     for source in view.layers.iter().filter_map(|layer| layer.source) {
-        let index = view.document.entities[source]
-            .property(SORT_INDEX_KEY)
-            .and_then(parse_sort_index)?;
+        let layer = &view.document.entities[source];
+        if !counts(layer.id) {
+            continue;
+        }
+        let index = layer.property(SORT_INDEX_KEY).and_then(parse_sort_index)?;
         if !taken.insert(index) {
             return None;
         }

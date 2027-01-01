@@ -54,7 +54,8 @@ EXIT STATUS:
   1  refused, and nothing written: a conflict; a newly locked region; git is
      not stopped over the map, or holds one side of it alone; the file was
      changed to another version whole since git stopped; two groups or
-     layers of a side share a _tb_id; the file is read-only or changed on
-     disk; a postretro.toml above the map that does not read
-  2  bad arguments, or a version that cannot be read as a map, an empty
-     `ours` or `theirs` among them";
+     layers of a side share a _tb_id; the versions are in two map formats;
+     the file is read-only or changed on disk; a postretro.toml above the
+     map that does not read
+  2  bad arguments, no folder to write <out> in, or a version that cannot
+     be read as a map, an empty `ours` or `theirs` among them";

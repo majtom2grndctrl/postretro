@@ -7,11 +7,11 @@
 
 use std::fmt::Write as _;
 
-use super::super::many::{Ended, Error, strings};
+use super::super::many::{Ended, Error};
 use super::super::retexture::{Retextured, faces_text};
 use crate::map::output::{Failure, Output};
 use crate::map::save::batch::Unsaved;
-use crate::map::verbs::json::{Fields, Json};
+use crate::map::verbs::json::{Fields, Json, strings};
 
 /// One run over every map it read.
 pub(super) struct Run {

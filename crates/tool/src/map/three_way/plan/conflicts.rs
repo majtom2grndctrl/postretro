@@ -24,9 +24,11 @@ pub(crate) enum Fault {
     /// One moved it whole or moved each thing in it, and nothing says which,
     /// and the other changed something in it.
     Unsure(Who),
-    /// Copies of one link, and nothing says which became which on one side,
-    /// where the other changed one of them.
+    /// Copies of one link, or groups of one name, and nothing says which
+    /// became which on one side, where the other changed one of them.
     Mixed(Who),
+    /// One put it into the other, and the other into it.
+    Nested,
     /// Copies of one link that would hold unlike things.
     Copies,
     /// Both took it out, and did not put the same in for it.

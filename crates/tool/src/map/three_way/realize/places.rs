@@ -50,6 +50,12 @@ impl Writer<'_, '_> {
                 self.write_ids(subject, node)?;
             }
         }
+        // What holds one may stand after it in the file.
+        for &(_, subject) in &added {
+            if let Some(node) = self.nodes[subject] {
+                self.write_home(subject, node)?;
+            }
+        }
         self.order(&added);
         Ok(())
     }

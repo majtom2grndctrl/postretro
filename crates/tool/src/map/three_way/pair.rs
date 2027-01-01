@@ -6,11 +6,12 @@
 
 mod links;
 
-use links::inside_links;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::hash::Hash;
 
-use super::contents::{Contents, hashed};
+use links::inside_links;
+
+use super::contents::{Contents, hashed, sorted_textures};
 use crate::map::edit::ops::TRANSFORMATION_KEY;
 use crate::map::index::Index;
 use crate::map::index::number;
@@ -29,8 +30,8 @@ pub(super) struct Containers {
     pub(super) doubts: Vec<Mixed>,
 }
 
-/// Copies on one link that are mixed up with each other: nothing says which
-/// became which.
+/// Copies on one link, or groups of one name, that are mixed up with each
+/// other: nothing says which became which.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Mixed {
     /// Groups of the base.
@@ -168,13 +169,7 @@ impl Pairing<'_, '_> {
             |at| b.groups[at].link_id.clone(),
             false,
         );
-        let [x, y] = free(&self.pairs);
-        let named = |view: &View<'_>, at: usize| {
-            let group = &view.groups[at];
-            Some((group.id, group.name.clone()))
-        };
-        self.join_by(&x, &y, |at| named(a, at), |at| named(b, at), false);
-        self.share_members(free(&self.pairs), false);
+        // What one holds wherever it stands says more than an id.
         let [x, y] = free(&self.pairs);
         self.join_by(
             &x,
@@ -183,6 +178,56 @@ impl Pairing<'_, '_> {
             |at| shape(b, theirs, at).map(|shape| (b.groups[at].name.clone(), shape)),
             false,
         );
+        self.by_ids(free(&self.pairs));
+        let open = |pairs: &Pairs, doubts: &[Mixed]| {
+            let [x, y] = free(pairs);
+            let loose = |held: Vec<usize>, of: fn(&Mixed) -> &[usize]| -> Vec<usize> {
+                let held = held.into_iter();
+                held.filter(|at| doubts.iter().all(|doubt| !of(doubt).contains(at)))
+                    .collect()
+            };
+            [loose(x, |doubt| &doubt.base), loose(y, |doubt| &doubt.side)]
+        };
+        self.share_members(open(&self.pairs, &self.doubts), false);
+    }
+
+    /// Pair groups by id and name, where the ids are those the base gave. A
+    /// generator that adds a group counts anew from it, so where a side has
+    /// more or fewer of one name, a group after them has to have its own yet.
+    fn by_ids(&mut self, [x, y]: [Vec<usize>; 2]) {
+        let (a, b) = (self.a, self.b);
+        let paired = self.pairs.groups.forward.iter().enumerate();
+        let ids: Vec<[u64; 2]> = paired
+            .filter_map(|(x, y)| Some([a.groups[x].id, b.groups[(*y)?].id]))
+            .collect();
+        let kept = ids.iter().all(|[a, b]| a == b);
+        let last = ids.iter().map(|[a, _]| *a).max().unwrap_or_default();
+        let mut named: BTreeMap<&str, [Vec<usize>; 2]> = BTreeMap::new();
+        for (side, view, held) in [(0, a, x), (1, b, y)] {
+            for at in held {
+                let is_told = |doubt: &Mixed| [&doubt.base, &doubt.side][side].contains(&at);
+                if !self.doubts.iter().any(is_told) {
+                    named.entry(&view.groups[at].name).or_default()[side].push(at);
+                }
+            }
+        }
+        for [x, y] in named.into_values() {
+            let highest = x.iter().map(|&at| a.groups[at].id).max();
+            let Some(highest) = highest.filter(|_| !y.is_empty()) else {
+                continue;
+            };
+            if kept && (x.len() == y.len() || last > highest) {
+                self.join_by(
+                    &x,
+                    &y,
+                    |at| Some(a.groups[at].id),
+                    |at| Some(b.groups[at].id),
+                    false,
+                );
+            } else {
+                self.doubts.push(Mixed { base: x, side: y });
+            }
+        }
     }
 
     /// Pair groups that hold some of the same things, each the other's best,
@@ -350,12 +395,7 @@ fn shape(view: &View<'_>, held: &Contents, group: usize) -> Option<u64> {
                     let held = &view.brushes[brush];
                     let (entity, at) = held.source;
                     let faces = &view.document.entities[entity].brushes[at].faces;
-                    let mut textures: Vec<&str> = faces
-                        .iter()
-                        .map(|face| face.surface.texture.as_str())
-                        .collect();
-                    textures.sort_unstable();
-                    (textures.join(","), held.bounds)
+                    (sorted_textures(faces).join(","), held.bounds)
                 }
                 ObjectId::Entity(entity) => {
                     let class = view.entity(entity).classname();

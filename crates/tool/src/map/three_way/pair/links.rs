@@ -2,13 +2,12 @@
 //!
 //! See: context/lib/build_pipeline.md §Merge
 
-use super::place;
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+use super::{Mixed, Pairing, best, place};
 use crate::map::query::diff::pair::by_key;
 use crate::map::three_way::contents::hashed;
 use crate::map::view::View;
-use std::collections::{BTreeSet, HashMap, HashSet};
-
-use super::{Mixed, Pairing, best};
 
 impl Pairing<'_, '_> {
     /// The groups on a link `is` holds for.
@@ -22,13 +21,13 @@ impl Pairing<'_, '_> {
     /// side. A link's id is only its name: a generator may give it another.
     pub(super) fn links(&self) -> Vec<(String, String)> {
         type Copy<'v> = (&'v str, usize);
-        pub(super) fn copies<'v>(view: &'v View<'_>) -> Vec<Copy<'v>> {
+        fn linked<'v>(view: &'v View<'_>) -> Vec<Copy<'v>> {
             (0..view.groups.len())
                 .filter(|&at| view.groups[at].linked)
                 .filter_map(|at| Some((view.groups[at].link_id.as_deref()?, at)))
                 .collect()
         }
-        let (ours, theirs) = (copies(self.a), copies(self.b));
+        let (ours, theirs) = (linked(self.a), linked(self.b));
         let mut votes: HashMap<(&str, &str), usize> = HashMap::new();
         for stood in [true, false] {
             let key = |view: &View<'_>, at: usize| {

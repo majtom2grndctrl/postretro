@@ -7,9 +7,13 @@
 //!
 //! See: context/lib/build_pipeline.md §Merge
 
+use std::collections::HashMap;
+
 use glam::DVec3;
 
+use super::contents::sorted_textures;
 use crate::map::document::Entity;
+use crate::map::edit::facing::{ANGLE, ANGLES, MANGLE};
 use crate::map::edit::ops::TRANSFORMATION_KEY;
 use crate::map::index::Index;
 use crate::map::merge_brushes::linked::{BrushFaces, Motion, motions_between, parse_placement};
@@ -19,9 +23,10 @@ use crate::map::view::{ObjectId, View};
 /// On where a part stands: what TrenchBroom rounds at a motion.
 const STANDS: f64 = 0.05;
 
-/// How many parts alike one is tried against: past it, nothing tells them
-/// apart and a guess costs more than a doubt.
-const TRIED: usize = 64;
+/// How many parts alike one is tried against, for a shift and for a turn,
+/// which takes longer. Past it, what moved is a doubt.
+const SHIFTS_TRIED: usize = 8192;
+const TURNS_TRIED: usize = 64;
 
 pub(super) const STILL: Motion = Motion {
     rotation: glam::DMat3::IDENTITY,
@@ -70,13 +75,17 @@ impl Part<'_> {
         }
     }
 
+    /// What a motion leaves of it.
+    fn kind(&self) -> Kind<'_> {
+        match self {
+            Self::Brush { textures, .. } => Kind::Brush(textures),
+            Self::Point { keys, .. } => Kind::Point(keys),
+        }
+    }
+
     /// Whether `self` could be `other` moved.
     fn is_like(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Brush { textures: a, .. }, Self::Brush { textures: b, .. }) => a == b,
-            (Self::Point { keys: a, .. }, Self::Point { keys: b, .. }) => a == b,
-            _ => false,
-        }
+        self.kind() == other.kind()
     }
 
     /// Whether `motion` takes `self` onto `other`.
@@ -117,18 +126,32 @@ impl Part<'_> {
     }
 }
 
+#[derive(PartialEq, Eq, Hash)]
+enum Kind<'p> {
+    Brush(&'p [&'p str]),
+    Point(&'p str),
+}
+
 /// The motions that carry every part of a container.
 enum Carrying {
     None,
-    One(Motion),
+    One {
+        motion: Motion,
+        /// Whether it carries a part that the side has one of its kind of.
+        unique: bool,
+    },
     /// Several, and nothing tells which it was: a turned box of one texture.
     Many,
+    /// Too many alike to try them all.
+    Untold,
 }
 
 /// What a container holds, found by where it stands.
 pub(super) struct Parts<'d> {
     /// By the x of each one's centre.
     parts: Vec<Part<'d>>,
+    /// The outermost on each axis.
+    ends: Vec<usize>,
 }
 
 impl<'d> Parts<'d> {
@@ -143,7 +166,7 @@ impl<'d> Parts<'d> {
                 ObjectId::Entity(entity) => match view.entities[entity].origin {
                     Some(origin) => parts.push(Part::Point {
                         origin,
-                        keys: keys_text(index, entity, &["origin", "angle", "angles", "mangle"]),
+                        keys: keys_text(index, entity, &["origin", ANGLE, ANGLES, MANGLE]),
                     }),
                     None => {
                         let held = view.entities[entity].brushes.clone();
@@ -154,18 +177,46 @@ impl<'d> Parts<'d> {
             }
         }
         parts.sort_by(|a, b| a.centre().x.total_cmp(&b.centre().x));
-        Self { parts }
+        let centres: Vec<DVec3> = parts.iter().map(Part::centre).collect();
+        let along = |axis: usize| {
+            let by = |a: &usize, b: &usize| centres[*a][axis].total_cmp(&centres[*b][axis]);
+            [(0..parts.len()).min_by(by), (0..parts.len()).max_by(by)]
+        };
+        let ends = (0..3).flat_map(along).flatten().collect();
+        Self { parts, ends }
     }
 
     fn holds(&self, part: &Part<'_>, motion: &Motion) -> bool {
-        let at = motion.point(part.centre()).x;
+        self.near(motion.point(part.centre()).x)
+            .any(|held| part.lands(motion, held))
+    }
+
+    /// Whether something stands where `motion` takes a part of `self`,
+    /// whatever it is.
+    fn lands_on(&self, other: &Self, motion: &Motion) -> bool {
+        self.parts.iter().any(|part| {
+            let at = motion.point(part.centre());
+            other
+                .near(at.x)
+                .any(|held| held.centre().abs_diff_eq(at, STANDS))
+        })
+    }
+
+    /// The parts about one x.
+    fn near(&self, x: f64) -> impl Iterator<Item = &Part<'d>> {
         let first = self
             .parts
-            .partition_point(|held| held.centre().x < at - STANDS);
-        self.parts[first..]
-            .iter()
-            .take_while(|held| held.centre().x <= at + STANDS)
-            .any(|held| part.lands(motion, held))
+            .partition_point(|held| held.centre().x < x - STANDS);
+        let held = self.parts[first..].iter();
+        held.take_while(move |held| held.centre().x <= x + STANDS)
+    }
+
+    /// Whether `motion` takes every part of `self` onto one of `other`. The
+    /// outermost go first: a wrong shift of a row fails at its ends.
+    fn all_land(&self, other: &Self, motion: &Motion) -> bool {
+        let ends = self.ends.iter().map(|&at| &self.parts[at]);
+        ends.chain(&self.parts)
+            .all(|part| other.holds(part, motion))
     }
 
     fn meets(&self, other: &Self) -> bool {
@@ -192,15 +243,9 @@ fn brush_part<'d>(view: &View<'d>, brush: usize) -> Option<Part<'d>> {
         .fold((DVec3::ZERO, 0.0), |(sum, count), corner| {
             (sum + corner, count + 1.0)
         });
-    let mut textures: Vec<&str> = brush
-        .faces
-        .iter()
-        .map(|face| face.surface.texture.as_str())
-        .collect();
-    textures.sort_unstable();
     Some(Part::Brush {
         faces,
-        textures,
+        textures: sorted_textures(&brush.faces),
         points: brush.faces.iter().map(|face| face.points).collect(),
         centre: sum / count,
     })
@@ -252,43 +297,83 @@ pub(super) fn of(
             Some(_) => Moved::Unsure,
         };
     }
-    if base.parts.is_empty() || side.parts.is_empty() || base.parts.iter().any(|part| stays(&part))
-    {
+    if base.parts.is_empty() || side.parts.is_empty() {
+        return Moved::along(around);
+    }
+    if base.all_land(side, &STILL) {
         return Moved::Not;
     }
     if !around.is_still() && base.parts.iter().any(|part| side.holds(part, around)) {
         return Moved::By(*around);
     }
+    let stands = base.parts.iter().any(|part| stays(&part));
+    if stands && stated.is_some() {
+        return Moved::Not;
+    }
     match carrying(base, side) {
-        Carrying::One(motion) if whole || (stated.is_none() && base.parts.len() > 1) => {
+        // One moved by its own spacing has parts where others stood, as one
+        // that lost a part at one end and gained one at the other has.
+        Carrying::One { motion, unique } if stands => match unique {
+            true => Moved::By(motion),
+            false => Moved::Unsure,
+        },
+        Carrying::One { motion, .. } if whole || (stated.is_none() && base.parts.len() > 1) => {
             Moved::By(motion)
         }
-        Carrying::One(_) | Carrying::Many => Moved::Unsure,
+        Carrying::One { .. } | Carrying::Many => Moved::Unsure,
+        _ if stands => Moved::Not,
+        Carrying::Untold => Moved::Unsure,
+        // Every part is another now. Where they stand tells.
+        Carrying::None if !around.is_still() => {
+            match [around, &STILL].map(|motion| base.lands_on(side, motion)) {
+                [true, false] => Moved::By(*around),
+                [false, true] => Moved::Not,
+                _ => Moved::Unsure,
+            }
+        }
         // Nothing it held is left, and what it holds stands elsewhere.
         Carrying::None if !base.meets(side) => Moved::Unsure,
         Carrying::None => Moved::Not,
     }
 }
 
+impl Moved {
+    /// With what holds it.
+    fn along(around: &Motion) -> Self {
+        match around.is_still() {
+            true => Self::Not,
+            false => Self::By(*around),
+        }
+    }
+}
+
 /// The one motion that carries every part of `base` onto one of `side`, a
 /// shift before a turn.
 fn carrying(base: &Parts<'_>, side: &Parts<'_>) -> Carrying {
-    let carries = |motion: &Motion| base.parts.iter().all(|part| side.holds(part, motion));
+    let carries = |motion: &Motion| base.all_land(side, motion);
     // The part fewest others are like has the fewest places to try.
-    let like = |part: &Part<'_>| side.parts.iter().filter(|held| part.is_like(held)).count();
+    let mut kinds: HashMap<Kind<'_>, usize> = HashMap::new();
+    for part in &side.parts {
+        *kinds.entry(part.kind()).or_default() += 1;
+    }
+    let like = |part: &Part<'_>| kinds.get(&part.kind()).copied().unwrap_or_default();
     let parts = base.parts.iter().map(|part| (like(part), part));
     let Some((count, part)) = parts.min_by_key(|&(count, _)| count) else {
         return Carrying::None;
     };
-    if count == 0 || count > TRIED {
+    if count == 0 {
         return Carrying::None;
+    }
+    if count > SHIFTS_TRIED {
+        return Carrying::Untold;
     }
     let held = || side.parts.iter().filter(|held| part.is_like(held));
     let one = |found: &[Motion]| match found {
         [] => Carrying::None,
-        [first, rest @ ..] if rest.iter().all(|motion| alike(motion, first)) => {
-            Carrying::One(*first)
-        }
+        [first, rest @ ..] if rest.iter().all(|motion| alike(motion, first)) => Carrying::One {
+            motion: *first,
+            unique: count == 1,
+        },
         _ => Carrying::Many,
     };
     let shifts: Vec<Motion> = held()
@@ -301,6 +386,9 @@ fn carrying(base: &Parts<'_>, side: &Parts<'_>) -> Carrying {
         || shifts.iter().any(|shift| is_traced(&shift))
     {
         return one(&shifts);
+    }
+    if count > TURNS_TRIED {
+        return Carrying::Untold;
     }
     let mut turns: Vec<Motion> = Vec::new();
     for held in held() {

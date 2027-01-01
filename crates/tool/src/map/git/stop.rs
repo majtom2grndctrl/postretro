@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::bases::{Base, bases};
 use super::refusals::{File, outside};
-use super::runner::Repository;
+use super::runner::{Repository, Step};
 use super::sides::sides;
 use super::stages;
 use crate::map::save;
@@ -27,6 +27,8 @@ pub(crate) struct Stop {
     /// The command that stages the map, as one runs it from the current
     /// folder.
     pub(crate) add: String,
+    /// The command that writes each version git holds to a file.
+    pub(crate) write_out: String,
 }
 
 /// One side's map.
@@ -102,7 +104,8 @@ pub(crate) fn stop(map: &Path) -> Result<Stop, String> {
             name: sides.theirs,
             text: theirs_text,
         },
-        add: file.command("add"),
+        add: file.command(Step::Add),
+        write_out: file.command(Step::WriteOut),
     })
 }
 

@@ -17,6 +17,8 @@ use postretro_render_cpu::seam_window::SeamWindow;
 use postretro_render_cpu::sh_residency::WholeShPool;
 use postretro_renderer::LoadPrice;
 
+use super::ArrivalCells;
+
 /// A load through a seam, once it is read.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum SeamLoad {
@@ -30,6 +32,8 @@ pub(crate) enum SeamLoad {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WindowedLoad {
     pub(crate) window: SeamWindow,
+    /// Where a swap through the seam places its players.
+    arrival: ArrivalCells,
     /// All the level holds but its streamed pools.
     own: LevelLoadCost,
     first_pools: WindowRoleBytes,
@@ -50,9 +54,37 @@ impl WindowedLoad {
         }
     }
 
+    pub(crate) fn arrival(&self) -> &ArrivalCells {
+        &self.arrival
+    }
+
     /// Whether the price misses a model the load could not read.
     pub(crate) fn is_lower_bound(&self) -> bool {
         self.own.is_lower_bound()
+    }
+}
+
+#[cfg(test)]
+impl SeamLoad {
+    /// A load of `world` that prices nothing, through a seam in the cells
+    /// `seam`.
+    pub(crate) fn arriving_in(world: &LevelWorld, seam: &[u32]) -> Self {
+        let cells = postretro_render_cpu::seam_window::SeamWindowCells {
+            seam: seam.to_vec(),
+            ..Default::default()
+        };
+        Self::Windowed(Box::new(WindowedLoad {
+            arrival: ArrivalCells::at_seam(world, &cells),
+            window: SeamWindow {
+                cells,
+                pools: Default::default(),
+            },
+            own: LevelLoadCost::default(),
+            first_pools: WindowRoleBytes::default(),
+            streams_lightmap: false,
+            fog_pixel_scale: 1,
+            draws_fluid: false,
+        }))
     }
 }
 
@@ -90,6 +122,7 @@ pub(super) fn price_seam_load(
             &world.priced_load(LevelModels::All(&parts.handles)),
             &mut assets,
         ),
+        arrival: ArrivalCells::at_seam(world, &parts.window.cells),
         window: parts.window,
         first_pools: cost.first_pool,
         streams_lightmap,

@@ -21,6 +21,7 @@ use crate::lightmap_layer::SharedAtlas;
 #[cfg(test)]
 use crate::map_data::ShadowType;
 use crate::mover_light_gate::{GateTally, MoverPoses};
+use crate::seam_lights::SeamFaceWatch;
 use crate::shadowmask_bake;
 use crate::texel_footprint::EmbeddedEmitters;
 use crate::texel_step_detector::TEXEL_STEP_THRESHOLD;
@@ -77,6 +78,7 @@ use mover_gate::MoverGateDetector;
 pub(crate) use partition_window::PartitionWindow;
 #[cfg(test)]
 pub(crate) use partition_window::{CloseOracle, PartitionHooks, RetraceProbe};
+use pass_items::PartitionReaders;
 pub(super) use peak::log_predicted_peak;
 #[cfg(test)]
 pub(super) use peak::{predicted_close_peak, predicted_other_terms, predicted_peak};
@@ -133,6 +135,7 @@ pub(crate) fn bake_fused_prepared(
     prepared: PreparedAtlas,
     reach: Option<ReachInputs<'_>>,
     mover_poses: Option<&MoverPoses>,
+    seam_faces: Option<&SeamFaceWatch>,
 ) -> anyhow::Result<FusedLightingOutput> {
     bake_fused_with_movers(
         args,
@@ -151,11 +154,12 @@ pub(crate) fn bake_fused_prepared(
         prepared,
         reach,
         mover_poses,
+        seam_faces,
         &PartitionWindow::default(),
     )
 }
 
-/// The fused bake under `window`, without the mover light gate.
+/// The fused bake under `window`, without the mover light gate or a seam.
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn bake_fused_windowed(
@@ -193,6 +197,7 @@ pub(crate) fn bake_fused_windowed(
         prepared,
         reach,
         None,
+        None,
         window,
     )
 }
@@ -215,6 +220,7 @@ pub(crate) fn bake_fused_with_movers(
     prepared: PreparedAtlas,
     reach: Option<ReachInputs<'_>>,
     mover_poses: Option<&MoverPoses>,
+    seam_faces: Option<&SeamFaceWatch>,
     window: &PartitionWindow,
 ) -> anyhow::Result<FusedLightingOutput> {
     let layer_lights = peak::layer_lights(static_lights);
@@ -444,6 +450,11 @@ pub(crate) fn bake_fused_with_movers(
         gate.consult_memo(cache, !bypass_reads, layer_prefixes, prepared.layer_count);
     }
 
+    let readers = PartitionReaders {
+        gate: gate.as_ref(),
+        seam_faces,
+    };
+
     let mut texel_step_elapsed = Duration::ZERO;
     let mut block_inputs = Vec::new();
     let (section, texel_steps) = if let Some(cached) = cached_section {
@@ -476,7 +487,7 @@ pub(crate) fn bake_fused_with_movers(
             chart_dump.as_ref().map(|(lightmap, _)| lightmap),
             layer_memo.as_ref(),
             read_layer_memos,
-            gate.as_ref(),
+            readers,
             &mut stage_reach,
             &mut shadowmask,
             &layer_tiles,
@@ -514,7 +525,7 @@ pub(crate) fn bake_fused_with_movers(
             &embedded_emitters,
             window,
             &admission,
-            gate.as_ref(),
+            readers,
             &mut stage_reach,
             &mut shadowmask,
             &layer_tiles,

@@ -46,6 +46,7 @@ pub(crate) fn boot_restore_with(
         runtime.store_identity(),
         runtime.committed_run_scoped_slots(),
     );
+    session.saves.write_owed();
     session.saves = load_save_slots(BootInputs {
         dir: SaveDir::new(&data_dir, &mod_id),
         legacy_state: state_path(Some(&data_dir), &mod_id).expect("a data directory was given"),

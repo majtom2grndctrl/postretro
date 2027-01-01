@@ -1,29 +1,35 @@
-//! Which runtime cells an authored brush region touches, for every pass that
-//! asks: teleporter residency, seam windows, and build checks on a region.
-//! Convex SAT keeps closed contacts, so a brush that only shares a cell's face,
-//! edge or corner touches it; AABBs only reject candidates.
+//! Which runtime cells an authored brush region reaches, by one of two rules.
+//! - Touch, for a teleporter's residency: closed contacts count, so a brush that
+//!   only shares a cell's face, edge or corner touches it. A cell too many is
+//!   light held for nothing; one too few is a hole in what an arrival sees.
+//! - Overlap, for a level seam and its prefetch region: the brush must reach
+//!   into the cell. A brush that ends in a doorway's plane leaves out the room
+//!   past it, which a player there can still see.
+//!
+//! Both are convex SAT; AABBs only reject candidates.
 //! See: context/lib/build_pipeline.md §PRL section IDs (Teleporters, SeamWindows)
 
 use glam::{DQuat, DVec3};
 use postretro_level_format::cells::CellsSection;
 use postretro_level_format::environment_volumes::EnvironmentBrush;
 
+use crate::parse::FLUSH_TOLERANCE_METERS;
 use crate::partition::{Aabb, CellHull, region_polytope::RegionPolytope};
 
 /// Metres. Same tolerance as RegionPolytope.
 const CONTACT_EPSILON: f64 = 1.0e-6;
 
-/// Per region of `regions`, the playable cells any of its brushes touches,
+/// Per region of `regions`, the playable cells any of its brushes overlaps,
 /// ascending. A solid or exterior cell is never one. `hulls` holds each runtime
 /// cell's convex pieces, in cell order.
-pub(crate) fn cells_touched_by(
+pub(crate) fn cells_overlapped_by(
     regions: &[&[EnvironmentBrush]],
     cells: &CellsSection,
     hulls: &[CellHull],
 ) -> anyhow::Result<Vec<Vec<u32>>> {
     let regions: Vec<Vec<Hull>> = regions.iter().map(|brushes| brush_hulls(brushes)).collect();
     // Clipping every piece dominates on large maps, and a piece whose bounds
-    // miss every brush's cannot touch one.
+    // miss every brush's cannot overlap one.
     let cell_hulls = playable_cell_hulls(cells, hulls, |_, piece| {
         regions
             .iter()
@@ -32,7 +38,7 @@ pub(crate) fn cells_touched_by(
     })?;
     Ok(regions
         .iter()
-        .map(|region| touched_cells(region, &cell_hulls))
+        .map(|region| cells_where(region, &cell_hulls, Hull::overlaps))
         .collect())
 }
 
@@ -138,15 +144,26 @@ impl Hull {
         }
     }
 
-    fn intersects(&self, other: &Self) -> bool {
-        if (self.bounds.max + DVec3::splat(CONTACT_EPSILON))
-            .cmplt(other.bounds.min)
-            .any()
-            || (other.bounds.max + DVec3::splat(CONTACT_EPSILON))
-                .cmplt(self.bounds.min)
-                .any()
+    /// Whether the two meet at all, in a face, an edge or a corner included.
+    fn touches(&self, other: &Self) -> bool {
+        !self.clears(other, CONTACT_EPSILON)
+    }
+
+    /// Whether one reaches more than [`FLUSH_TOLERANCE_METERS`] into the other,
+    /// measured along the direction it reaches in least. Rounding never makes a
+    /// flush pair overlap, and the finest grid step always does.
+    fn overlaps(&self, other: &Self) -> bool {
+        !self.clears(other, -FLUSH_TOLERANCE_METERS)
+    }
+
+    /// Whether some direction holds the two more than `gap` apart. A negative
+    /// gap lets them reach that far into each other.
+    fn clears(&self, other: &Self, gap: f64) -> bool {
+        let gap_vector = DVec3::splat(gap);
+        if (self.bounds.max + gap_vector).cmplt(other.bounds.min).any()
+            || (other.bounds.max + gap_vector).cmplt(self.bounds.min).any()
         {
-            return false;
+            return true;
         }
         let separated = |axis: DVec3| {
             let length = axis.length();
@@ -164,15 +181,14 @@ impl Hull {
             };
             let (a0, a1) = span(&self.vertices);
             let (b0, b1) = span(&other.vertices);
-            a1 < b0 - CONTACT_EPSILON || b1 < a0 - CONTACT_EPSILON
+            a1 < b0 - gap || b1 < a0 - gap
         };
-        !self
-            .normals
+        self.normals
             .iter()
             .chain(&other.normals)
             .copied()
             .any(separated)
-            && !self
+            || self
                 .edges
                 .iter()
                 .any(|a| other.edges.iter().any(|b| separated(a.cross(*b))))
@@ -204,13 +220,22 @@ fn brush_hull(brush: &EnvironmentBrush) -> Option<Hull> {
 
 /// Cells any of whose pieces a region touches, ascending.
 pub(crate) fn touched_cells(regions: &[Hull], cells: &[Vec<Hull>]) -> Vec<u32> {
+    cells_where(regions, cells, Hull::touches)
+}
+
+/// Cells any of whose pieces `meets` some hull of the region, ascending.
+fn cells_where(
+    regions: &[Hull],
+    cells: &[Vec<Hull>],
+    meets: impl Fn(&Hull, &Hull) -> bool,
+) -> Vec<u32> {
     cells
         .iter()
         .enumerate()
         .filter(|(_, pieces)| {
             pieces
                 .iter()
-                .any(|piece| regions.iter().any(|region| region.intersects(piece)))
+                .any(|piece| regions.iter().any(|region| meets(region, piece)))
         })
         .map(|(id, _)| id as u32)
         .collect()

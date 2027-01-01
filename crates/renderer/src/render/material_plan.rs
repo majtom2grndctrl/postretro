@@ -284,6 +284,22 @@ pub(crate) fn build_material_bind_group_with_plan(
     }
 }
 
+/// [`rewrite_material_surface_depth`] for each of a level's materials.
+pub(crate) fn rewrite_level_surface_depth(
+    queue: &crate::render::uploads::UploadQueue,
+    materials: &[GpuMaterial],
+    tier: SurfaceDepthTier,
+) {
+    for material in materials {
+        rewrite_material_surface_depth(
+            queue,
+            &material.uniform_buffer,
+            material.uniform_plan,
+            tier,
+        );
+    }
+}
+
 /// Rewrite one material's uniform buffer for a new Surface Depth setting.
 ///
 /// `queue.write_buffer` resolves on the queue timeline ahead of the frames

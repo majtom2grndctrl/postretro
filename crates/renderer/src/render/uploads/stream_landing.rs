@@ -9,7 +9,7 @@
 
 use std::collections::VecDeque;
 
-use super::{MarkSite, SliceBound, UploadQueue};
+use super::{LentStaging, MarkSite, SliceBound, UploadQueue};
 use crate::render::stream_thread::{BuiltSlice, LaneMessage, StreamJob, StreamLane};
 
 /// When a drain lands what the stream thread built.
@@ -600,7 +600,7 @@ impl<N> StreamLanding<N> {
             if front.ticket.is_some() {
                 while let Some(slice) = front.slices.front() {
                     if let Some(bound) = bound
-                        && slice.commands.is_some()
+                        && !slice.commands.is_empty()
                         && real > 0
                         && (bytes + slice.bytes > bound.bytes
                             || copies + u64::from(slice.copies) > u64::from(bound.copies))
@@ -608,7 +608,7 @@ impl<N> StreamLanding<N> {
                         break 'requests;
                     }
                     let slice = front.slices.pop_front().expect("checked front");
-                    if slice.commands.is_some() {
+                    if !slice.commands.is_empty() {
                         real += 1;
                         bytes += slice.bytes;
                         copies += u64::from(slice.copies);
@@ -659,13 +659,13 @@ impl<N> StreamLanding<N> {
                 copies: slice.copies,
                 records: slice.records.clone(),
             });
-            if let Some(slice_commands) = slice.commands.take() {
+            if !slice.commands.is_empty() {
                 self.landed_slices.slices += 1;
-                commands.push(slice_commands);
+                commands.append(&mut slice.commands);
             }
             self.landed_slices.bytes += slice.bytes;
             self.landed_slices.copies += u64::from(slice.copies);
-            staging.extend(slice.staging.take());
+            staging.extend(slice.staging.take().and_then(LentStaging::submitted));
             if let Some(scratch) = slice.scratch.take() {
                 self.returned_scratch.push(scratch);
             }

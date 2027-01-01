@@ -41,6 +41,11 @@ impl SettleHold {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn started(&self) -> Instant {
+        self.started
+    }
+
     pub(crate) fn release(&self) -> Option<SettleRelease> {
         self.release
     }
@@ -85,7 +90,7 @@ impl App {
     /// The settle check and settle-set size of the load streaming into `set`,
     /// as its sessions answer them now. A level with no such load streams
     /// nothing, so it is settled.
-    pub(super) fn settle_answer(&self, set: Option<LevelSetId>) -> (SettleReport, SettleSetSize) {
+    pub(crate) fn settle_answer(&self, set: Option<LevelSetId>) -> (SettleReport, SettleSetSize) {
         let load = set
             .zip(self.session.as_ref())
             .and_then(|(set, session)| session.streaming.load(set));

@@ -376,7 +376,7 @@ fn npc_equipment_staged_checks_retained_rig_and_rejects_before_live_health_chang
                     HealthComponent::from_descriptor(before[1].health.as_ref().unwrap()),
                 )
                 .unwrap();
-            attach_brain_graph(&mut registry, actor, before[1].behavior.as_ref().unwrap()).unwrap();
+            attach_brain_graph(&mut registry, actor, before[1].behavior.clone().unwrap()).unwrap();
             registry
                 .set_component(
                     actor,
@@ -613,7 +613,7 @@ fn assert_equipment_reload_rejected(
         let mut health = HealthComponent::from_descriptor(guard.health.as_ref().unwrap());
         health.current = 61.0;
         registry.set_component(actor, health).unwrap();
-        attach_brain_graph(&mut registry, actor, guard.behavior.as_ref().unwrap()).unwrap();
+        attach_brain_graph(&mut registry, actor, guard.behavior.clone().unwrap()).unwrap();
         registry
             .set_component(
                 actor,

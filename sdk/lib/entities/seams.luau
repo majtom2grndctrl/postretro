@@ -1,5 +1,5 @@
 --!strict
--- Map level-seam handles build next-tick host-only commands and arrival event data.
+-- Map level-seam handles build next-tick host-only commands and event data.
 -- See: context/lib/entity_model.md §7e (Level Seams) · context/lib/scripting.md §12
 local SeamsSdk = {}
 function SeamsSdk.wrapSeamEntity(snapshot: SeamEntity): SeamHandle

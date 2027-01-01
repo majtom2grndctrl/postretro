@@ -76,6 +76,7 @@ impl ShResidencyController {
         self.preflight_drain_outcome(&outcome)?;
         self.pool_holds_whole_map = outcome.pool_holds_whole_map;
         self.renderer_clearing = outcome.clearing;
+        self.renderer_composing = outcome.compose_behind;
         self.renderer_sizing = outcome.pool_held;
         self.renderer_wants_victims = outcome.victims_wanted;
         self.drains += 1;

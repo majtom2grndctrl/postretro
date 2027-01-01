@@ -398,6 +398,44 @@ fn npc_body_hits_and_ai_eligibility_follow_state_even_during_timed_removal() {
     }
 }
 
+// Regression: a blast still counted a held corpse among its targets, though it
+// passed over the living NPC beside it.
+#[test]
+fn a_held_npc_is_no_blasts_target_alive_or_dead_until_the_level_is_let_go() {
+    let mut r = EntityRegistry::new();
+    let table = states(0, 1, 2);
+    let living = spawn(&mut r, Some(&table));
+    let corpse = spawn(&mut r, Some(&table));
+    write(&mut r, corpse, "dead", None);
+    r.hold_level();
+    assert!(!is_damage_target_eligible(&r, living));
+    assert!(!splash_damage_eligible(&r, living));
+    assert!(!splash_damage_eligible(&r, corpse));
+
+    r.release_level_hold();
+    assert!(is_damage_target_eligible(&r, living));
+    assert!(splash_damage_eligible(&r, living));
+    assert!(splash_damage_eligible(&r, corpse));
+}
+
+// Production change this catches: a kill of the level's counted, or its corpse
+// given a slot, while the level is held.
+#[test]
+fn a_dead_npc_counts_as_a_kill_once_the_level_is_let_go() {
+    let mut r = EntityRegistry::new();
+    let id = spawn(&mut r, None);
+    let mut progress = init_progress(&r, &[("wave", "wave-clear")]);
+    hit(&mut r, id, 10.0);
+    crate::scripting_systems::health::sweep_deaths(&mut r);
+    r.hold_level();
+    assert!(sweep(&mut r, &mut progress, None).is_empty());
+    assert_eq!(r.counted_corpse_count(), 0);
+
+    r.release_level_hold();
+    assert_eq!(sweep(&mut r, &mut progress, None), ["wave-clear"]);
+    assert_eq!(r.counted_corpse_count(), 1);
+}
+
 #[test]
 fn npc_budget_keeps_age_for_an_unswept_round_trip_but_ages_a_swept_return_newest() {
     for (leave_corpse, sweep_alive) in [(false, false), (true, false), (true, true)] {
@@ -900,7 +938,8 @@ fn npc_budget_retains_placed_and_spawned_exemptions_after_staged_descriptor_relo
             &mut r,
             None,
         );
-        let spawner = entity_spawner::handle(
+        let spawner = crate::scripting::builtins::handle_in_next_slot(
+            entity_spawner::handle,
             &placement(
                 "entity_spawner",
                 &[

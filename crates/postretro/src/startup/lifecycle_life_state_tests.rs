@@ -23,7 +23,7 @@ const STEP: Duration = Duration::from_millis(34);
 const LEVEL: &str = "life-state-lifecycle";
 const LEVEL_DIGEST: [u8; 32] = [0x41; 32];
 
-fn write_manifest(root: &std::path::Path, remove_down: bool, change_digest: bool) {
+pub(super) fn write_manifest(root: &std::path::Path, remove_down: bool, change_digest: bool) {
     let mut states = json!({"alive": {}, "dead": {}, "spectating": {"fire": false}});
     if !remove_down {
         states["down"] = json!({});

@@ -6,8 +6,9 @@
 //! See: context/lib/boot_sequence.md §1 (Presented pose) · context/lib/networking.md §Slot lifecycle
 
 use glam::Vec3;
+use postretro_combat_model::CarriedState;
 use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor, Transform};
-use postretro_foundation::{PlayerMovementComponent, Seat};
+use postretro_foundation::{CapsuleParams, NavAgentParams, PlayerMovementComponent, Seat};
 use postretro_sim::sim::player_life::SpawnedBody;
 
 use super::entry_pose::{EntryPose, FollowedBody};
@@ -16,13 +17,25 @@ use super::presented_pose::PresentedPose;
 use crate::App;
 use crate::level_load::{BundleLevel, next_install_descriptors};
 use crate::scripting::builtins::player_spawn::{
-    active_spawn_set, first_player_spawn, first_spawn_pose, spawn_descriptor,
+    active_spawn_set, first_player_spawn, first_spawn_pose, joinable_spawns, spawn_descriptor,
 };
 use crate::scripting::map_entity::MapEntity;
 use crate::seam_crossing::{SeamCrossing, SeamSpawnArrival, local_arrival};
 use crate::spawn_pose::{ResolvedSpawn, SpawnPlacements};
+use crate::startup::level_loads::SetBuild;
+
+/// A player at the start it would take in a held level.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct BundleStart {
+    /// Among the starts the commit chooses within. `None` for a level with none.
+    pub(crate) index: Option<u32>,
+    pub(crate) body: Vec3,
+    /// What it sees from.
+    pub(crate) pose: PresentedPose,
+}
 
 /// The first player as the commit will place it, before `--start-pose`.
+#[derive(Default)]
 struct BundleFirstPlayer {
     /// Its body and angles; a level's first start on a client, whose pawn the
     /// host spawns.
@@ -81,22 +94,32 @@ impl App {
     }
 
     /// The set the commit's spawns, respawns and joiners will choose within.
+    /// A load through a seam ends at the seam's own set, whatever checkpoint is
+    /// active in the level still running.
     fn bundle_spawn_points(&self, bundle: BundleLevel<'_>) -> Vec<MapEntity> {
-        let checkpoint = self
-            .session
-            .as_ref()
-            .and_then(|session| session.saves.spawn_checkpoint());
+        let checkpoint = match self.level_loads.active().map(|active| &active.set_build) {
+            Some(SetBuild::ThroughSeam(seam)) => Some(&**seam),
+            _ => self
+                .session
+                .as_ref()
+                .and_then(|session| session.saves.spawn_checkpoint()),
+        };
         active_spawn_set(&bundle.entry.spawn_points, checkpoint)
     }
 
     fn bundle_first_player(&self, bundle: BundleLevel<'_>) -> BundleFirstPlayer {
+        let started = self.bundle_started_player(bundle);
+        if self.is_connected_client() || self.bundle_is_backdrop(bundle) {
+            return started;
+        }
+        self.bundle_arrival(bundle, &started).unwrap_or(started)
+    }
+
+    /// The first player where no seam moves it.
+    fn bundle_started_player(&self, bundle: BundleLevel<'_>) -> BundleFirstPlayer {
         let spawn_points = self.bundle_spawn_points(bundle);
         let Some(session) = self.session.as_ref() else {
-            return BundleFirstPlayer {
-                first_spawn: None,
-                body: None,
-                start: None,
-            };
+            return BundleFirstPlayer::default();
         };
         let data_registry = session.scripting.script_ctx.data_registry.borrow();
         let descriptors =
@@ -105,33 +128,55 @@ impl App {
         let start = first_player_spawn(&spawn_points, descriptors)
             .filter(|_| !client)
             .map(|(index, _)| index);
-        let first_spawn =
-            first_spawn_pose(&spawn_points, start, descriptors, bundle.entry.agent_params);
         // The unload of a running level drops every carried life state.
         let carried = session
             .seat_table
             .as_ref()
             .filter(|_| !self.has_installed_level())
             .and_then(|seats| seats.carried_state(Seat(0)));
-        let body = start.zip(first_spawn).and_then(|(index, (standing, _))| {
-            let body = SpawnedBody::of(
-                spawn_descriptor(&spawn_points[index], descriptors)?,
-                carried,
-            )?;
-            Some(FollowedBody {
-                centre: body.centre(standing),
-                capsule: body.capsule,
-            })
-        });
-        let started = BundleFirstPlayer {
-            first_spawn,
-            body,
+        BundleFirstPlayer::at_start(
+            &spawn_points,
             start,
+            descriptors,
+            bundle.entry.agent_params,
+            carried,
+        )
+    }
+
+    /// Where a swap to the held level starts the first player, were it outside
+    /// the seam.
+    pub(crate) fn bundle_first_start(&self, bundle: BundleLevel<'_>) -> BundleStart {
+        self.bundle_started_player(bundle).start_in(bundle)
+    }
+
+    /// The standing capsule the held level spawns its first player with; `None`
+    /// where none spawns, or its class has no body.
+    pub(crate) fn bundle_first_capsule(&self, bundle: BundleLevel<'_>) -> Option<CapsuleParams> {
+        let body = self.bundle_started_player(bundle).body;
+        body.map(|body| body.capsule)
+    }
+
+    /// Where a swap to the held level starts a player who joined this one's:
+    /// the lowest start not `taken`, else the lowest.
+    pub(crate) fn bundle_joiner_start(
+        &self,
+        bundle: BundleLevel<'_>,
+        taken: &[u32],
+    ) -> BundleStart {
+        let spawn_points = self.bundle_spawn_points(bundle);
+        let Some(session) = self.session.as_ref() else {
+            return BundleFirstPlayer::default().start_in(bundle);
         };
-        if client || self.bundle_is_backdrop(bundle) {
-            return started;
-        }
-        self.bundle_arrival(bundle, &started).unwrap_or(started)
+        let data_registry = session.scripting.script_ctx.data_registry.borrow();
+        let descriptors =
+            next_install_descriptors(&session.scripting.script_runtime, &data_registry);
+        let joinable = joinable_spawns(&spawn_points, descriptors);
+        let free = joinable
+            .iter()
+            .find(|&&index| !taken.iter().any(|&taken| taken as usize == index));
+        let start = free.or(joinable.first()).copied();
+        let agent = bundle.entry.agent_params;
+        BundleFirstPlayer::at_start(&spawn_points, start, descriptors, agent, None).start_in(bundle)
     }
 
     /// The first player moved to its seam arrival, or `None` where it keeps
@@ -244,6 +289,54 @@ impl App {
 }
 
 impl BundleFirstPlayer {
+    /// At `start` of `spawn_points`; with none, posed as the first player of a
+    /// level whose pawn spawned nothing.
+    fn at_start(
+        spawn_points: &[MapEntity],
+        start: Option<usize>,
+        descriptors: &[EntityTypeDescriptor],
+        agent_params: Option<NavAgentParams>,
+        carried: Option<&CarriedState>,
+    ) -> Self {
+        let first_spawn = first_spawn_pose(spawn_points, start, descriptors, agent_params);
+        let body = start.zip(first_spawn).and_then(|(index, (standing, _))| {
+            let body = SpawnedBody::of(
+                spawn_descriptor(&spawn_points[index], descriptors)?,
+                carried,
+            )?;
+            Some(FollowedBody {
+                centre: body.centre(standing),
+                capsule: body.capsule,
+            })
+        });
+        Self {
+            first_spawn,
+            body,
+            start,
+        }
+    }
+
+    fn start_in(self, bundle: BundleLevel<'_>) -> BundleStart {
+        let pose = EntryPose {
+            hint: None,
+            first_spawn: self.first_spawn,
+            no_start: PresentedPose {
+                position: bundle.world.spawn_position(),
+                yaw: 0.0,
+                pitch: 0.0,
+            },
+            start_pose: None,
+            pawn: self.body.clone(),
+            menu: None,
+        }
+        .resolve();
+        BundleStart {
+            index: self.start.and_then(|index| u32::try_from(index).ok()),
+            body: self.body.map_or(pose.position, |body| body.centre),
+            pose,
+        }
+    }
+
     /// Spawn the first player in `registry` with its body, if its class has one,
     /// and nothing else of it.
     fn stand_in(

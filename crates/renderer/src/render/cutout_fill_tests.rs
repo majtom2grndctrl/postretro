@@ -270,7 +270,9 @@ fn fill_arithmetic_matches_the_cpu_mirror() {
 fn every_level_build_prepares_the_copies_and_every_pass_draws_through_them() {
     let build = squashed(include_str!("level_build/builder.rs"));
     let filed = "set.install_textures(textures);\
-                 ifshared.state().ended(){returnOk(PartDone::Skipped);}\
+                 ifshared.state().ended(){\
+                 upload.device.calls().time(\"free\",||drop(set));\
+                 returnOk(PartDone::Skipped);}\
                  shared.context.cutout_fill.prepare(&upload.device,&set);\
                  shared.context.see_through_movers.prepare(&upload.device,&set);\
                  shared.context.cutout_ghosts.prepare(&upload.device,&set);\

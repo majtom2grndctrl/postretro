@@ -83,6 +83,8 @@ pub struct ScriptCtx {
     /// Ordered host-only ghost-link changes, consumed at the next fixed tick.
     pub pending_ghost_link_commands:
         Rc<RefCell<Vec<(crate::EntityId, postretro_foundation::GhostLinkCommand)>>>,
+    /// Commands to what the level holds still, until it is let go.
+    pub held_commands: crate::HeldCommands,
     /// Written state is independent of components rewritten by bridge sampling.
     pub presentation_overrides: Rc<RefCell<crate::presentation_overrides::PresentationOverrides>>,
     /// The level-relative clock the bridges will sample in this frame.
@@ -121,6 +123,7 @@ impl ScriptCtx {
             pending_respawns: Rc::new(RefCell::new(Default::default())),
             respawn_placements: Rc::new(RefCell::new(Default::default())),
             pending_ghost_link_commands: Rc::new(RefCell::new(Vec::new())),
+            held_commands: crate::HeldCommands::default(),
             presentation_overrides: Rc::new(RefCell::new(Default::default())),
             presentation_script_time: Rc::new(Cell::new(0.0)),
             presentation_networked_predicate: Rc::new(Cell::new(None)),
@@ -158,6 +161,7 @@ pub struct WeakScriptCtx {
     respawn_placements: Weak<RefCell<crate::RespawnPlacements>>,
     pending_ghost_link_commands:
         Weak<RefCell<Vec<(crate::EntityId, postretro_foundation::GhostLinkCommand)>>>,
+    held_commands: crate::held_commands::WeakHeldCommands,
     presentation_overrides: Weak<RefCell<crate::presentation_overrides::PresentationOverrides>>,
     presentation_script_time: Weak<Cell<f64>>,
     presentation_networked_predicate: Weak<Cell<Option<PresentationNetworkedPredicate>>>,
@@ -183,6 +187,7 @@ impl ScriptCtx {
             pending_respawns: Rc::downgrade(&self.pending_respawns),
             respawn_placements: Rc::downgrade(&self.respawn_placements),
             pending_ghost_link_commands: Rc::downgrade(&self.pending_ghost_link_commands),
+            held_commands: self.held_commands.downgrade(),
             presentation_overrides: Rc::downgrade(&self.presentation_overrides),
             presentation_script_time: Rc::downgrade(&self.presentation_script_time),
             presentation_networked_predicate: Rc::downgrade(&self.presentation_networked_predicate),
@@ -211,6 +216,7 @@ impl WeakScriptCtx {
             pending_respawns: self.pending_respawns.upgrade()?,
             respawn_placements: self.respawn_placements.upgrade()?,
             pending_ghost_link_commands: self.pending_ghost_link_commands.upgrade()?,
+            held_commands: self.held_commands.upgrade()?,
             presentation_overrides: self.presentation_overrides.upgrade()?,
             presentation_script_time: self.presentation_script_time.upgrade()?,
             presentation_networked_predicate: self.presentation_networked_predicate.upgrade()?,

@@ -204,6 +204,11 @@ impl FrameTiming {
         self.time_scale
     }
 
+    /// Wall seconds of the frame begun last.
+    pub fn frame_dt(&self) -> f32 {
+        self.frame_dt
+    }
+
     /// Call at the start of each frame. Returns the number of ticks that ran
     /// and the interpolation alpha for rendering.
     pub fn begin_frame(&mut self, now: Instant) -> FrameTickResult {
@@ -309,6 +314,16 @@ impl FrameTiming {
     /// The current alpha, for presenting outside the frame's render pass.
     pub fn alpha(&self) -> f32 {
         self.current_alpha()
+    }
+
+    /// Where between the last two ticks this frame stands before it runs any of
+    /// its own: at the later one if it owes some.
+    pub fn alpha_before_ticks(&self) -> f32 {
+        if self.frame_ticks > 0 {
+            1.0
+        } else {
+            self.current_alpha()
+        }
     }
 
     /// Mark fixed tick `index` (from 0) of this frame's ticks as running. The

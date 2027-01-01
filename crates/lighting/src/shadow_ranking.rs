@@ -221,42 +221,85 @@ pub fn assign_slots_with_hysteresis(
     candidate_count: usize,
     eviction_margin: f32,
 ) -> Vec<u32> {
-    let mut table = SlotTable {
-        assignment: vec![NO_SHADOW_SLOT; candidate_count],
-        slots: vec![None; capacity],
-        promoted_count: 0,
+    let mut assignment = Vec::new();
+    SlotRanking::default().assign_into(
+        candidates,
+        incumbents,
+        capacity,
         promoted_cap,
-    };
+        candidate_count,
+        eviction_margin,
+        &mut assignment,
+    );
+    assignment
+}
 
-    // Main view first, mirror-only after. The split is by tag before any
-    // sort, so no score — NaN included — can carry a candidate across it;
-    // each phase then sorts in score order.
-    let mut ranked: Vec<SlotCandidate> = Vec::with_capacity(candidates.len());
-    ranked.extend(candidates.iter().filter(|cand| !cand.mirror_only));
-    let mirror_start = ranked.len();
-    ranked.extend(candidates.iter().filter(|cand| cand.mirror_only));
-    let (main_ranked, mirror_ranked) = ranked.split_at_mut(mirror_start);
-    main_ranked.sort_by(score_order);
-    mirror_ranked.sort_by(score_order);
+/// [`assign_slots_with_hysteresis`] for a caller that ranks every frame: it
+/// keeps the lists a ranking works in, so one no larger than an earlier one
+/// allocates nothing.
+#[derive(Default)]
+pub struct SlotRanking {
+    ranked: Vec<SlotCandidate>,
+    slots: Vec<Option<SlotOccupant>>,
+}
 
-    table.seat_incumbents(incumbents, false);
-    table.rank(main_ranked, eviction_margin, false);
-    table.seat_incumbents(incumbents, true);
-    table.rank(mirror_ranked, eviction_margin, true);
+impl SlotRanking {
+    /// Replace `assignment` with what [`assign_slots_with_hysteresis`] returns.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the wrapped function's inputs and the buffer it fills"
+    )]
+    pub fn assign_into(
+        &mut self,
+        candidates: &[SlotCandidate],
+        incumbents: &[SlotIncumbent],
+        capacity: usize,
+        promoted_cap: usize,
+        candidate_count: usize,
+        eviction_margin: f32,
+        assignment: &mut Vec<u32>,
+    ) {
+        assignment.clear();
+        assignment.resize(candidate_count, NO_SHADOW_SLOT);
+        self.slots.clear();
+        self.slots.resize(capacity, None);
+        let mut table = SlotTable {
+            assignment,
+            slots: &mut self.slots,
+            promoted_count: 0,
+            promoted_cap,
+        };
 
-    table.assignment
+        // Main view first, mirror-only after. The split is by tag before any
+        // sort, so no score — NaN included — can carry a candidate across it;
+        // each phase then sorts in score order, whose index tie-break leaves
+        // nothing for a stable sort to keep.
+        let ranked = &mut self.ranked;
+        ranked.clear();
+        ranked.extend(candidates.iter().filter(|cand| !cand.mirror_only));
+        let mirror_start = ranked.len();
+        ranked.extend(candidates.iter().filter(|cand| cand.mirror_only));
+        let (main_ranked, mirror_ranked) = ranked.split_at_mut(mirror_start);
+        main_ranked.sort_unstable_by(score_order);
+        mirror_ranked.sort_unstable_by(score_order);
+
+        table.seat_incumbents(incumbents, false);
+        table.rank(main_ranked, eviction_margin, false);
+        table.seat_incumbents(incumbents, true);
+        table.rank(mirror_ranked, eviction_margin, true);
+    }
 }
 
 /// The pool while one ranking runs: the candidate-indexed assignment, each
 /// slot's occupant, and the promoted-baked population against its cap.
-struct SlotTable {
-    assignment: Vec<u32>,
-    slots: Vec<Option<SlotOccupant>>,
+struct SlotTable<'a> {
+    assignment: &'a mut [u32],
+    slots: &'a mut [Option<SlotOccupant>],
     promoted_count: usize,
     promoted_cap: usize,
 }
 
-impl SlotTable {
+impl SlotTable<'_> {
     /// Seat one phase's prior-frame occupants. A held slot is the
     /// incumbent's until a stronger challenger of its phase displaces it —
     /// this is the hysteresis. Baked sticky-window incumbents that are no
@@ -1273,6 +1316,25 @@ mod tests {
                 candidate_count,
                 EVICTION_MARGIN,
             );
+
+            // Lists that ranked another pool leave nothing of it behind.
+            let (mut reused, mut assignment) = (SlotRanking::default(), Vec::new());
+            for (ranked, held, expected) in [
+                (&candidates, &incumbents, &with),
+                (&main, &main_incumbents, &without),
+                (&candidates, &incumbents, &with),
+            ] {
+                reused.assign_into(
+                    ranked,
+                    held,
+                    capacity,
+                    promoted_cap,
+                    candidate_count,
+                    EVICTION_MARGIN,
+                    &mut assignment,
+                );
+                prop_assert_eq!(&assignment, expected);
+            }
 
             prop_assert_eq!(&with[..main_count], &without[..main_count]);
             let main_slots: Vec<u32> = without[..main_count]

@@ -192,7 +192,7 @@ fn brute_descriptor(graph: &BehaviorGraphDescriptor) -> EntityTypeDescriptor {
         touchable: None,
         mesh: None,
         health: None,
-        behavior: Some(graph.clone()),
+        behavior: Some(std::sync::Arc::new(graph.clone())),
         equipment: None,
         arms: None,
     }

@@ -1,8 +1,8 @@
 //! Grep gate: reflection-probe residency is
 //! local presentation state. No probe residency, slot or fade state is
-//! reachable from snapshot, wire or digest code, nor from the level install
-//! code that publishes the parity digest, and one pose's world digest
-//! is the same whether the level's probes stream or load all-resident.
+//! reachable from snapshot, wire or digest code, nor from any engine code
+//! that makes, carries or publishes the parity digest, and one pose's world
+//! digest is the same whether the level's probes stream or load all-resident.
 //! See: context/lib/networking.md §What gates · context/lib/rendering_pipeline.md §4
 
 use std::path::{Path, PathBuf};
@@ -40,6 +40,7 @@ const WIRE_CRATES: &[&str] = &["net", "netcode", "sim"];
 /// network diagnostics.
 const ENGINE_WIRE_PATHS: &[&str] = &[
     "src/runtime_movers.rs",
+    "src/runtime_movers",
     "src/runtime_teleporters.rs",
     "src/runtime_teleporters",
     "src/mod_digest.rs",
@@ -47,8 +48,24 @@ const ENGINE_WIRE_PATHS: &[&str] = &[
     "src/network_diagnostics.rs",
 ];
 
-/// The one file that publishes a level's parity: its identity and world digest.
-const PARITY_FILE: &str = "src/startup/lifecycle_level_name.rs";
+/// An engine file that names either has a hand in a level's parity: its
+/// identity and content digest.
+const PARITY_NAMES: [&str; 2] = ["content_digest", "set_level_parity"];
+
+/// Where the digest is made and where it is published, and what each says.
+const PARITY_ENDS: [(&str, &str); 2] = [
+    (
+        "postretro/src/level_load/collision.rs",
+        "level_content_digest(&",
+    ),
+    (
+        "postretro/src/startup/lifecycle_level_name.rs",
+        "set_level_parity(Some(",
+    ),
+];
+
+/// This file, which holds the names it looks for.
+const GATE: &str = "postretro/src/session/probe_residency/wire_gate_tests.rs";
 
 /// The crates that hold slot pools and fades, which no wire crate may depend
 /// on.
@@ -109,12 +126,23 @@ fn no_probe_residency_slot_or_fade_state_reaches_snapshot_wire_or_digest_code() 
         let source = std::fs::read_to_string(path).expect("a source file reads");
         scanned.push((shown.clone(), source));
     }
-    let parity = std::fs::read_to_string(engine.join(PARITY_FILE)).expect("the naming file reads");
-    assert!(
-        parity.contains("set_level_parity(Some(") && parity.contains("level_content_digest"),
-        "the scanned file publishes the parity digest"
-    );
-    scanned.push((format!("postretro/{PARITY_FILE}"), parity));
+    let mut files = Vec::new();
+    rust_files(&engine.join("src"), &mut files);
+    for path in files {
+        let shown = display(&path, crates);
+        let source = std::fs::read_to_string(&path).expect("a source file reads");
+        if shown != GATE && PARITY_NAMES.iter().any(|name| source.contains(name)) {
+            scanned.push((shown, source));
+        }
+    }
+    for (file, says) in PARITY_ENDS {
+        assert!(
+            scanned
+                .iter()
+                .any(|(shown, source)| shown == file && source.contains(says)),
+            "{file} is scanned, and still has `{says}`"
+        );
+    }
     for (shown, source) in &scanned {
         for (line_number, line) in source.lines().enumerate() {
             for name in RESIDENCY_NAMES {

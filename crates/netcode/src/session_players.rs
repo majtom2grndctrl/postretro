@@ -1,6 +1,7 @@
 // Per-seat player status and the session player counts derived from it.
 // See: context/lib/scripting.md §5 (Session players)
 
+use postretro_entities::engine_state_catalog::PLAYER_COUNT_SLOTS;
 use postretro_entities::engine_state_collections::{LIST_PRESENT_FIELD, SESSION_PLAYERS_LIST};
 use postretro_entities::slot_table::{SlotTable, SlotValue};
 use postretro_entities::{EntityId, EntityRegistry};
@@ -150,14 +151,6 @@ pub fn derive_seat_statuses(
     });
     counts
 }
-
-const PLAYER_COUNT_SLOTS: [&str; 5] = [
-    "session.playerCounts.connected",
-    "session.playerCounts.loading",
-    "session.playerCounts.inPlay",
-    "session.playerCounts.down",
-    "session.playerCounts.reconnecting",
-];
 
 /// Write the counts into their shared engine slots, touching only the slots
 /// whose value changed. Engine writes bypass the slots' script readonly flag.

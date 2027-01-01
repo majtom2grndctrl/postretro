@@ -1,6 +1,7 @@
 // Controller installation, retention and tick boundaries.
 // See: context/lib/entity_model.md §7c.
 
+use super::fresh::FreshWeapons;
 use super::*;
 
 impl AiWeaponControllers {
@@ -38,6 +39,7 @@ impl AiWeaponControllers {
                 .iter_with_kind(ComponentKind::Brain)
                 .map(|(id, _)| id),
         );
+        let mut fresh = FreshWeapons::default();
         for &actor in &self.live_order {
             if registry.npc_death_has_settled(actor) {
                 if registry
@@ -124,12 +126,12 @@ impl AiWeaponControllers {
                     None => {
                         actor_weapons.weapons.insert(
                             canonical.clone(),
-                            AiWeapon::new(Arc::clone(descriptor), canonical, incarnation),
+                            fresh.weapon(descriptor, canonical, incarnation),
                         );
                     }
                 }
             }
-            actor_weapons.sync_strikes(program);
+            actor_weapons.sync_strikes(program, &mut fresh);
             actor_weapons.hand = equipment
                 .and_then(|equipment| equipment.items().wielded_weapon.clone())
                 .or_else(|| {

@@ -7,7 +7,7 @@
 use postretro_test_log_capture::LogCapture;
 
 use super::pool_resize_support::{
-    BRICK, Level, brick_layers, node_ends, split_layers, tail_resident,
+    BRICK, Frames, Level, brick_layers, node_ends, split_layers, tail_resident, tail_resident_on,
 };
 use super::shared_storage_tests::{gpu_sampled_words, read_words};
 use super::*;
@@ -359,4 +359,46 @@ fn a_whole_resize_composes_as_a_pool_that_never_changed_size() {
     }
     assert_eq!(level.shape(), brick_layers(5));
     eprintln!("[ShResize] {frame} frames composed alike across a resize; ran on GPU");
+}
+
+/// A held level whose pools change size under a compose of a row a frame:
+/// published at any point of it, its first drawn frame samples what a pool
+/// that never changed size composes.
+#[test]
+fn a_level_published_part_way_through_a_resize_draws_as_one_that_never_resized() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH held compose across a resize")
+    else {
+        return;
+    };
+    let gpu = FixtureGpu::new(&device);
+    let mut still = tail_resident_on(&gpu, &raw);
+    let mut spreads = 0;
+    for held_frames in [1, 3, 6, 10, 16, 40] {
+        let mut level = tail_resident_on(&gpu, &raw);
+        level.f.state.growth.slice_bound = (1, 1, 4096);
+        level.frames = Frames::Held(3);
+        let window = level.window(2);
+        level
+            .f
+            .state
+            .ask_pool_resize(ShPoolResize::Shrink(window))
+            .unwrap();
+        for _ in 0..held_frames {
+            level.step();
+        }
+        let between = level.f.state.gpu.as_ref().unwrap();
+        spreads += usize::from(between.retiring_capacity_bytes() > 0);
+        level.frames = Frames::Compose;
+        for frame in 0..8 {
+            (level.mask, still.mask) = if frame < 4 {
+                (LightTermMask::ALL, LightTermMask::ALL)
+            } else {
+                (dimmed(), dimmed())
+            };
+            level.step();
+            still.step();
+            level.assert_composes_as(&still, frame);
+        }
+    }
+    eprintln!("[ShResize] published over {spreads} open generations; ran on GPU");
 }

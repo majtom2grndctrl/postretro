@@ -16,6 +16,7 @@ use crate::level_load::SeamLoad;
 use crate::render::LevelSetId;
 
 use asks::AskedPools;
+pub(crate) use policy::Release;
 use policy::{EntryWindow, ResizePolicy, Want};
 use turns::{Family, Turns};
 
@@ -24,16 +25,6 @@ use turns::{Family, Turns};
 pub(crate) struct SeamPools {
     running: Option<RunningPools>,
     held: Option<HeldLoad>,
-    crossing: Crossing,
-}
-
-/// How far a crossing to the held level has come.
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct Crossing {
-    /// An activated seam waits for the held level.
-    pub(crate) wait_open: bool,
-    /// The swap to it is queued.
-    pub(crate) swap_queued: bool,
 }
 
 #[derive(Debug)]
@@ -50,7 +41,8 @@ struct RunningPools {
     quiet: [bool; Family::ALL.len()],
 }
 
-/// The load held beside the running level for one of its seams.
+/// The load held beside the running level for one of its seams, kept once it
+/// goes on behind a loading screen, until its commit.
 #[derive(Debug)]
 struct HeldLoad {
     generation: u64,
@@ -119,16 +111,6 @@ impl SeamPools {
             missing: false,
             quiet: false,
         });
-    }
-
-    // Nothing opens a wait or queues a swap to a held level yet.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn set_crossing(&mut self, crossing: Crossing) {
-        self.crossing = crossing;
-    }
-
-    pub(crate) fn swap_queued(&self) -> bool {
-        self.crossing.swap_queued
     }
 
     /// Whether any of the running level's streamed pools stand at a seam

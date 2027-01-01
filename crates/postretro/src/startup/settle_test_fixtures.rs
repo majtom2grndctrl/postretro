@@ -2,6 +2,7 @@
 // See: context/lib/boot_sequence.md §1 (Settling)
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 
 use postretro_entities::slot_table::SlotValue;
@@ -9,7 +10,7 @@ use postretro_level_loader::{LevelWorld, LoadPhase};
 use postretro_scripting_core::store_bridge::read_store_slot;
 
 use crate::App;
-use crate::level_load::{CheckedLevelBundle, LevelCollision, LevelEntry};
+use crate::level_load::{CheckedLevelBundle, EntryPoints, LevelCollision, SeamLoad};
 use crate::session::level_streaming::settle::{ResourceSettle, SettleReport, SettleSetSize};
 use crate::startup::level_loads::ActivePhase;
 use crate::startup::lifecycle::tests::test_app;
@@ -88,20 +89,28 @@ pub(crate) fn hold_level(
     app.advance_loading_screen(0.0);
     app.level_loads
         .start(load.map_path.clone(), load.content_root.clone(), counter);
-    let bundle = CheckedLevelBundle {
-        collision: LevelCollision::from_level(&world).expect("fixture collision is valid"),
-        entry: LevelEntry::of_level(&world),
+    let bundle = checked_bundle(world, None);
+    app.level_load = Some(load);
+    app.boot_state = BootState::Loading;
+    let held = app.settle_checked_bundle(bundle, started);
+    app.level_loads.active_mut().unwrap().phase = ActivePhase::Ready(Box::new(held));
+}
+
+/// `world` as the checks pass it, read through `seam`. No renderer built it: it
+/// has no set.
+pub(crate) fn checked_bundle(world: LevelWorld, seam: Option<Arc<SeamLoad>>) -> CheckedLevelBundle {
+    let collision = LevelCollision::from_level(&world).expect("fixture collision is valid");
+    CheckedLevelBundle {
+        entry: EntryPoints::of_level(&world, &collision.spawn_state),
+        collision,
+        seam,
         world,
         presentation: Default::default(),
         tiers: crate::level_load::test_support::default_tiers(),
         prm_cache_root: PathBuf::new(),
         set: None,
         view: Default::default(),
-    };
-    app.level_load = Some(load);
-    app.boot_state = BootState::Loading;
-    let held = app.settle_checked_bundle(bundle, started);
-    app.level_loads.active_mut().unwrap().phase = ActivePhase::Ready(Box::new(held));
+    }
 }
 
 /// An app holding a one-cell level since `started`.

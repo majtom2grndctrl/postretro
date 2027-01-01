@@ -13,6 +13,9 @@ use postretro_render_cpu::device_limits::DeviceLimits;
 use super::model_prediction::ModelPredictionInputs;
 use crate::App;
 use crate::options::{ReflectionQuality, ShadowQuality, SurfaceDepthQuality};
+use crate::render::SmokeCollectionRequest;
+use crate::startup::effect_sprites::sprite_texture_roots;
+use crate::startup::lifecycle::{SpriteSources, level_sprite_requests};
 
 /// The player render tiers the oracle's renderer stage applies before it
 /// installs textures, geometry and fluids. Prep's CPU products do not depend
@@ -46,6 +49,8 @@ pub(crate) struct LevelPrepInputs {
     /// The descriptors, built-in classnames and net role the model
     /// prediction reads.
     pub(crate) models: ModelPredictionInputs,
+    /// The sprites the install will register, for the set to be built with.
+    pub(crate) sprites: Vec<SmokeCollectionRequest>,
     /// The load's renderer-set builder, begun at dispatch; prep tasks hand
     /// it each GPU-bound product. `None` runs prep only (no renderer).
     pub(crate) upload: Option<super::upload::UploadBuilder>,
@@ -97,6 +102,16 @@ impl App {
         let options = &session.player_options;
         let prm_cache_root =
             crate::startup::worker::resolve_prm_root(&content_root, self.baked_root.as_deref());
+        let registry = session.scripting.script_ctx.data_registry.borrow();
+        let descriptors = next_install_descriptors(&session.scripting.script_runtime, &registry);
+        let sprites = level_sprite_requests(
+            &registry.particles,
+            descriptors,
+            &SpriteSources {
+                texture_roots: &sprite_texture_roots(&content_root, &self.core_root),
+                prm_cache_root: &prm_cache_root,
+            },
+        );
         Some(LevelPrepInputs {
             map_path,
             content_root,
@@ -110,14 +125,12 @@ impl App {
                 reflection_quality: options.reflection_quality,
             },
             audio_enabled: session.audio.is_some(),
-            models: {
-                let registry = session.scripting.script_ctx.data_registry.borrow();
-                ModelPredictionInputs::capture(
-                    next_install_descriptors(&session.scripting.script_runtime, &registry),
-                    &session.classname_dispatch,
-                    self.is_connected_client(),
-                )
-            },
+            models: ModelPredictionInputs::capture(
+                descriptors,
+                &session.classname_dispatch,
+                self.is_connected_client(),
+            ),
+            sprites,
             upload: None,
             through_seam: None,
             #[cfg(feature = "dev-tools")]

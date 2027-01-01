@@ -3,6 +3,28 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::SeamEvent;
+
+/// The reaction the map names for each event of a seam; empty means none.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeamReactions {
+    pub arrive: String,
+    pub waiting: String,
+    pub ready: String,
+    pub cancelled: String,
+}
+
+impl SeamReactions {
+    pub fn named_for(&self, event: SeamEvent) -> &str {
+        match event {
+            SeamEvent::Arrive => &self.arrive,
+            SeamEvent::Waiting => &self.waiting,
+            SeamEvent::Ready => &self.ready,
+            SeamEvent::Cancelled => &self.cancelled,
+        }
+    }
+}
+
 /// A map-authored `level_seam`. `index` is the seam's record index in the
 /// level's `Seams` section; `source_entity` is its id-29 companion index, which
 /// orders seams in map order. Host-only: never replicated.
@@ -12,7 +34,7 @@ pub struct SeamComponent {
     pub source_entity: u32,
     pub name: String,
     pub armed: bool,
-    pub on_arrive: String,
+    pub reactions: SeamReactions,
 }
 
 #[cfg(test)]
@@ -29,7 +51,11 @@ mod tests {
             source_entity: 17,
             name: "airlock".into(),
             armed: true,
-            on_arrive: "airlock.sealed".into(),
+            reactions: SeamReactions {
+                arrive: "airlock.sealed".into(),
+                waiting: "airlock.powering".into(),
+                ..Default::default()
+            },
         };
         registry.set_component(entity, seam.clone()).unwrap();
         let value = registry
@@ -44,7 +70,7 @@ mod tests {
         assert_eq!(stored.index, seam.index);
         assert_eq!(stored.source_entity, seam.source_entity);
         assert_eq!(stored.name, seam.name);
-        assert_eq!(stored.on_arrive, seam.on_arrive);
+        assert_eq!(stored.reactions, seam.reactions);
         assert!(!stored.armed);
         let serialized = serde_json::to_value(stored.clone().into_value()).unwrap();
         assert_eq!(serialized["kind"], "seam");

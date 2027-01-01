@@ -733,3 +733,36 @@ fn layer_advance_allocates_nothing() {
     assert!(dips.iter().all(|dip| *dip > 0.9), "{dips:?}");
     assert_eq!(moved, [true; 6], "every channel ran");
 }
+
+// Every channel at once, on a pawn that is another one half-way: none of them starts
+// over or ends.
+#[test]
+fn the_weapon_moves_on_through_a_swap() {
+    let mut rigs = [(); 2].map(|()| Rig::new(&[busy_weapon(); 2]));
+    let mut all_moving = false;
+    for tick in 0..90 {
+        if tick == 37 {
+            all_moving = moving(&rigs[1].motion).iter().filter(|it| **it).count() >= 4;
+            let heirs = {
+                let mut registry = rigs[1].ctx.registry.borrow_mut();
+                crate::seam_carry::tests::cross(&mut registry, rigs[1].pawn)
+            };
+            let rig = &mut rigs[1];
+            rig.pawn = heirs.of(rig.pawn).unwrap();
+            for weapon in &mut rig.weapons {
+                *weapon = heirs.of(*weapon).unwrap();
+            }
+            rig.motion.pass_to(&heirs);
+        }
+        let [stayed, crossed] = rigs.each_mut().map(|rig| {
+            busy_tick(rig, tick);
+            rig.frame(0.5);
+            rig.motion.offset()
+        });
+        assert_eq!(stayed, crossed, "tick {tick}");
+    }
+    assert!(all_moving, "it crossed with most of them under way");
+
+    rigs[0].motion.pass_to(&Default::default());
+    assert_eq!(rigs[0].motion, ViewmodelMotion::default());
+}

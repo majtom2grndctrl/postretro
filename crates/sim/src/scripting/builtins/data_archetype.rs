@@ -45,7 +45,9 @@ use postretro_entities::components::weapon::WeaponComponent;
 #[cfg(test)]
 use postretro_entities::provenance::{DescriptorComponentKind, DescriptorProvenance};
 use postretro_entities::provenance::{DescriptorMapOverride, DescriptorSpawnPath, parse_bool};
-use postretro_entities::registry::{ComponentKind, EntityId, EntityRegistry, Transform};
+use postretro_entities::registry::{
+    ComponentKind, EntityId, EntityRegistry, ReservedSlot, Transform,
+};
 #[cfg(test)]
 use postretro_foundation::{ARCHETYPE_TOLERANCE_STATE_FIELD, FACTION_STATE_FIELD};
 use postretro_foundation::{NavAgentParams, ProjectileBodyVisual};
@@ -62,11 +64,13 @@ pub(crate) use super::wieldable_inventory::compose_wieldable_inventory_from_slot
 mod materialize;
 #[cfg(test)]
 mod npc_movement_tests;
+mod sweep;
 pub(super) use materialize::keep_corpse_on_spawn;
 pub(crate) use materialize::{
     DescriptorSpawnInputs, attach_descriptor_components, descriptor_mesh_component,
     descriptor_mesh_component_with_equipment,
 };
+pub use sweep::{ArchetypeSweep, apply_data_archetype_dispatch, placed_archetype};
 
 /// Capsule fallback for a descriptor-spawned agent when the map has no navmesh
 /// (`agent_params == None`). The agent still materializes — it simply cannot
@@ -230,15 +234,6 @@ pub fn find_descriptor<'a>(
     descriptors
         .iter()
         .find(|d| d.canonical_name.as_deref() == Some(classname))
-}
-
-fn is_directly_map_placeable(descriptor: &EntityTypeDescriptor) -> bool {
-    descriptor.light.is_some()
-        || descriptor.emitter.is_some()
-        || descriptor.movement.is_some()
-        || descriptor.mesh.is_some()
-        || descriptor.health.is_some()
-        || descriptor.touchable.is_some()
 }
 
 /// Collect every movement descriptor's holder and attachment models, then its
@@ -518,6 +513,8 @@ pub fn spawn_origin_shift(
     ai_capsule_center_from_feet_offset(descriptor, agent_params)
 }
 
+/// Spawn `entity` from `descriptor` into the next free slot; `None` when the
+/// registry is exhausted.
 pub(super) fn spawn_descriptor_instance(
     registry: &mut EntityRegistry,
     descriptor: &EntityTypeDescriptor,
@@ -527,28 +524,10 @@ pub(super) fn spawn_descriptor_instance(
     agent_params: Option<NavAgentParams>,
     known_weapons: &BTreeSet<String>,
 ) -> Option<EntityId> {
-    let origin_shift = spawn_origin_shift(descriptor, agent_params);
-    let transform = Transform {
-        position: entity.origin + origin_shift,
-        rotation: descriptor_spawn_rotation(descriptor, entity, spawn_path),
-        scale: Vec3::ONE,
-    };
-
-    let id = registry.try_spawn(transform, &entity.tags)?;
-    // A player start is an authored placement, but the pawn it produces uses
-    // its own replication path rather than a client-local map binding.
-    if spawn_path == DescriptorSpawnPath::MapPlacement
-        && let Some(ordinal) = entity.map_ordinal
-    {
-        let _ = registry.set_component(
-            id,
-            postretro_entities::components::map_ordinal::MapOrdinal(ordinal),
-        );
-    }
-
-    attach_descriptor_components(
+    let slot = registry.reserve_slot()?;
+    Some(fill_descriptor_slot(
         registry,
-        id,
+        slot,
         descriptor,
         entity,
         DescriptorSpawnInputs {
@@ -559,113 +538,34 @@ pub(super) fn spawn_descriptor_instance(
             draw_salt: None,
             spawner: None,
         },
-    );
-    Some(id)
+    ))
 }
 
-/// Spawn descriptor-driven entities for every `MapEntity` whose classname
-/// matches a registered descriptor AND was not already handled by the
-/// built-in dispatch.
-///
-/// # Returns
-///
-/// The set of classnames for which at least one descriptor-spawned entity was
-/// successfully materialized (i.e. `registry.try_spawn` returned `Some`).
-/// Classnames that were skipped because they appear in `handled_by_builtin`
-/// are excluded — even if no entity actually landed via the built-in path
-/// (registry exhausted), the classname is still considered owned by built-in
-/// dispatch and is not included here. This means callers must not union this
-/// set with the built-in set to derive "all claimed classnames": the built-in
-/// set already covers the collision cases. Contrast with
-/// [`super::apply_classname_dispatch`], which includes every classname a
-/// handler was attempted for, independent of spawn success.
-///
-/// Placements whose classname is not found in either the descriptor list or
-/// `handled_by_builtin`, and is not in the structural exclusion set
-/// (`worldspawn`, `player_spawn`), log a `warn!` once per distinct classname
-/// per sweep.
-pub fn apply_data_archetype_dispatch(
-    entities: &[MapEntity],
-    descriptors: &[EntityTypeDescriptor],
-    handled_by_builtin: &HashSet<String>,
+fn fill_descriptor_slot(
     registry: &mut EntityRegistry,
-    agent_params: Option<NavAgentParams>,
-) -> HashSet<String> {
-    // Warn-once tracking for descriptor/built-in collisions and for placements
-    // referencing a classname that has no descriptor match.
-    // Scoped per sweep; current callers run exactly once per level load.
-    let mut collision_warned: HashSet<String> = HashSet::new();
-    let mut unknown_warned: HashSet<String> = HashSet::new();
-    let mut handled: HashSet<String> = HashSet::new();
-    let known_weapons = super::npc_equipment::resolved_weapon_names(descriptors);
-
-    for entity in entities {
-        let Some(descriptor) = find_descriptor(descriptors, &entity.classname) else {
-            // No descriptor match. The built-in dispatch already handled this
-            // classname (or attempted to) when it appears in `handled_by_builtin`;
-            // otherwise the classname is either an unmodeled placement or a
-            // structural marker (worldspawn, player_spawn) routed elsewhere.
-            // Warn once per distinct unknown classname per sweep.
-            let cls = entity.classname.as_str();
-            let is_structural = cls == "worldspawn" || cls == PLAYER_START_CLASSNAME;
-            if !handled_by_builtin.contains(cls)
-                && !is_structural
-                && unknown_warned.insert(cls.to_string())
-            {
-                log::warn!(
-                    "[Loader] {origin}: classname `{cls}` has no registered descriptor; placement dropped",
-                    origin = entity.diagnostic_origin(),
-                );
-            }
-            continue;
-        };
-
-        if handled_by_builtin.contains(&entity.classname) {
-            if collision_warned.insert(entity.classname.clone()) {
-                log::warn!(
-                    "[Loader] {origin}: classname `{}` is registered both as a built-in handler \
-                     and a data-script entity descriptor; built-in handler wins",
-                    entity.classname,
-                    origin = entity.diagnostic_origin(),
-                );
-            }
-            // Intentionally skips descriptor spawn even if the built-in
-            // returned None (registry exhausted) — built-in attempted is
-            // treated as built-in handled.
-            continue;
-        }
-
-        if !is_directly_map_placeable(descriptor) {
-            continue;
-        }
-
-        let Some(id) = spawn_descriptor_instance(
-            registry,
-            descriptor,
-            entity,
-            descriptor.touchable.is_some(),
-            DescriptorSpawnPath::MapPlacement,
-            agent_params,
-            &known_weapons,
-        ) else {
-            log::warn!(
-                "[Loader] {origin}: entity registry exhausted; dropping descriptor-spawned `{cls}`",
-                origin = entity.diagnostic_origin(),
-                cls = entity.classname,
-            );
-            continue;
-        };
-
-        // Mirror the per-placement KVP bag so `getEntityProperty` works
-        // uniformly across spawn paths. Always write — even an empty bag —
-        // to honor the invariant that every map-spawned entity has a
-        // `kvp_table` entry (matches the built-in dispatch path).
-        let _ = registry.set_map_kvps(id, entity.key_values.clone());
-
-        handled.insert(entity.classname.clone());
+    slot: ReservedSlot,
+    descriptor: &EntityTypeDescriptor,
+    entity: &MapEntity,
+    inputs: DescriptorSpawnInputs<'_>,
+) -> EntityId {
+    let transform = Transform {
+        position: entity.origin + spawn_origin_shift(descriptor, inputs.agent_params),
+        rotation: descriptor_spawn_rotation(descriptor, entity, inputs.spawn_path),
+        scale: Vec3::ONE,
+    };
+    let id = registry.spawn_reserved(slot, transform, &entity.tags);
+    // A player start is an authored placement, but the pawn it produces uses
+    // its own replication path rather than a client-local map binding.
+    if inputs.spawn_path == DescriptorSpawnPath::MapPlacement
+        && let Some(ordinal) = entity.map_ordinal
+    {
+        let _ = registry.set_component(
+            id,
+            postretro_entities::components::map_ordinal::MapOrdinal(ordinal),
+        );
     }
-
-    handled
+    attach_descriptor_components(registry, id, descriptor, entity, inputs);
+    id
 }
 
 /// Classname for the FGD `player_spawn` point entity. Spawn points are
@@ -683,6 +583,13 @@ pub fn player_spawn_entity_class(entity: &MapEntity) -> &str {
         .unwrap_or("player")
 }
 
+/// One materialized player pawn and the index of the `player_spawn` it took.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlayerSpawned {
+    pub pawn: EntityId,
+    pub placement: usize,
+}
+
 /// Materialize the first player at one `player_spawn`. A spawn point is a place
 /// a player can be put, never a pawn by itself: single player and a co-op host
 /// get exactly one pawn here, and the host gives each joiner a free spawn later
@@ -696,17 +603,10 @@ pub fn player_spawn_entity_class(entity: &MapEntity) -> &str {
 /// same descriptor materialization helper as the data-archetype sweep, and
 /// `components.inventory.loadout` spawns sibling wieldable instances. The
 /// placement's KVP bag is forwarded with `entity_class` stripped, and its tags
-/// pass directly to `try_spawn`.
+/// are the pawn's.
 ///
 /// Returns the first player's pawn and the spawn it took; `None` when no spawn
 /// resolved or the registry is exhausted.
-/// One materialized player pawn and the index of the `player_spawn` it took.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PlayerSpawned {
-    pub pawn: EntityId,
-    pub placement: usize,
-}
-
 pub fn spawn_from_player_starts(
     spawn_points: &[MapEntity],
     descriptors: &[EntityTypeDescriptor],
@@ -2955,7 +2855,7 @@ mod tests {
             .next()
             .expect("behavior descriptor materializes a Brain");
         let brain = reg.get_component::<BrainComponent>(id).unwrap();
-        assert_eq!(*brain.graph, authored, "the authored graph is retained");
+        assert_eq!(brain.graph, authored, "the authored graph is retained");
         assert_eq!(brain.state_name(), Some(authored.envelope.initial.as_str()));
         assert_eq!(
             brain.home_anchor,
@@ -3181,7 +3081,10 @@ mod tests {
             placement("grunt", &[("enabled_on_spawn", "not-a-bool")]),
         ];
         let mut reg = EntityRegistry::new();
+        let capture = postretro_test_log_capture::LogCapture::start();
         apply_data_archetype_dispatch(&placements, &descriptors, &HashSet::new(), &mut reg, None);
+        // The one that names none asks for the default.
+        capture.assert_logged_once(log::Level::Warn, "enabled_on_spawn");
 
         let gates: Vec<bool> = reg
             .iter_with_kind(ComponentKind::Brain)
@@ -3447,7 +3350,7 @@ mod tests {
     #[test]
     fn descriptor_mesh_starts_a_repeating_releases_loop_at_phase_zero() {
         let mut descriptor = mesh_descriptor("brute", true);
-        descriptor.behavior = Some(repeating_release_graph("attack"));
+        descriptor.behavior = Some(std::sync::Arc::new(repeating_release_graph("attack")));
         let mesh = descriptor_mesh_component(&descriptor, None).expect("the mesh materializes");
         let animation = mesh.animation.expect("animated");
         for state in ["attack", "attack_left", "attack_backward"] {

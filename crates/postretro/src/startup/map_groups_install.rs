@@ -9,11 +9,14 @@ use postretro_level_format::assemblies::{AssembliesSection, AssemblyTable};
 
 /// Read the section's members as entities. `entity_at` answers for every table
 /// but map entities, whose entities carry their record's position themselves:
-/// `None` is a record whose entity did not spawn.
+/// `None` is a record whose entity did not spawn. Of those, only the ones
+/// `spawned_by_now` answers for join: the groups are what a script asks before
+/// the later placements spawn.
 pub(super) fn install_map_groups(
     registry: &mut EntityRegistry,
     section: &AssembliesSection,
     entity_at: impl Fn(AssemblyTable, usize) -> Option<EntityId>,
+    spawned_by_now: impl Fn(EntityId) -> bool,
 ) {
     let mut groups = MapGroups::new(
         section
@@ -31,6 +34,9 @@ pub(super) fn install_map_groups(
         }
     }
     for (entity, _) in registry.iter_with_kind(ComponentKind::MapOrdinal) {
+        if !spawned_by_now(entity) {
+            continue;
+        }
         let group = registry
             .get_component::<MapOrdinal>(entity)
             .ok()

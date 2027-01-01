@@ -6,6 +6,7 @@ use std::thread::Thread;
 
 use super::staging_pool::gpu_call;
 use crate::render::GpuBuffer;
+use crate::render::gpu_calls::CallLog;
 
 /// The device's surplus staging. Freeing CPU-visible memory costs Metal 0.07
 /// to 0.1 ms a MiB, and a pool learns what it cannot keep inside a map
@@ -93,8 +94,12 @@ impl SurplusStaging {
     }
 
     /// The side that frees, for the thread [`Self::served_by`] names.
-    pub(crate) fn server(self: &Arc<Self>) -> SurplusServer {
-        SurplusServer(Arc::clone(self))
+    /// `calls` times each free.
+    pub(crate) fn server(self: &Arc<Self>, calls: &CallLog) -> SurplusServer {
+        SurplusServer {
+            surplus: Arc::clone(self),
+            calls: calls.clone(),
+        }
     }
 
     fn take_one(&self) -> Option<GpuBuffer> {
@@ -113,19 +118,22 @@ impl SurplusStaging {
 }
 
 /// The serving thread's side.
-pub(crate) struct SurplusServer(Arc<SurplusStaging>);
+pub(crate) struct SurplusServer {
+    surplus: Arc<SurplusStaging>,
+    calls: CallLog,
+}
 
 impl SurplusServer {
     /// Free every buffer waiting, outside the lock, so that no hand-over
     /// waits for a free.
     pub(crate) fn free_waiting(&self) {
-        while let Some(buffer) = self.0.take_one() {
+        while let Some(buffer) = self.surplus.take_one() {
             #[cfg(test)]
-            self.0.freed.lock().unwrap().push(Freed {
+            self.surplus.freed.lock().unwrap().push(Freed {
                 bytes: buffer.size(),
                 thread: std::thread::current().name().map(str::to_owned),
             });
-            drop(buffer);
+            self.calls.time("free", || drop(buffer));
         }
     }
 }
@@ -134,7 +142,7 @@ impl Drop for SurplusServer {
     /// The thread ends: what waits goes with it, and nothing waits after.
     fn drop(&mut self) {
         {
-            let mut waiting = self.0.lock();
+            let mut waiting = self.surplus.lock();
             // A renderer rebuild spawns its own stream thread before this one
             // ends: that one serves by then, and goes on.
             if waiting

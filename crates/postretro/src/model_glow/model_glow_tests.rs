@@ -666,3 +666,25 @@ fn a_settled_frame_allocates_nothing() {
     std::hint::black_box(Box::new(7_u64));
     assert!(control.allocs_since() >= 1, "the probe counts");
 }
+
+// Each glows by a clock its entity's id offsets, and past a seam that is another id.
+#[test]
+fn a_looping_glow_keeps_its_phase_through_a_swap() {
+    let mut stage = Stage::unlimited(vec![]);
+    let mut mesh = MeshComponent::stateless(MODEL.to_owned());
+    mesh.glow = Some(ramp(1.0, None));
+    let first = stage.spawn_mesh(mesh.clone());
+    stage.frame();
+    let mut glowing = first;
+    // Again, as a player who walks on through another seam does.
+    for _ in 0..2 {
+        let before = stage.body(glowing);
+        let heir = stage.spawn_mesh(mesh.clone());
+        stage.registry.despawn(glowing).unwrap();
+        stage.glow.pass_to(&Heirs::new([(glowing, heir)]));
+        stage.frame();
+        let moved = (stage.body(heir) - before).rem_euclid(1.0);
+        near(moved, DT as f32);
+        glowing = heir;
+    }
+}

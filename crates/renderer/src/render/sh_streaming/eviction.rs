@@ -311,7 +311,6 @@ impl ShResidencyState {
                 }
                 self.release_row_refs(RowRefTable::DirectBase, row, count)?;
             }
-            self.release_owed_row(row);
         }
         lap.charge(&mut self.eviction_split, EvictionStep::RowRefs);
         Ok(())

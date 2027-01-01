@@ -17,7 +17,7 @@ mod tests {
     use super::*;
     use crate::{load_prl, prl_load_test_fixtures::write_prl_load_fixture};
     use postretro_level_format::environment_volumes::{EnvironmentBrush, EnvironmentPlane};
-    use postretro_level_format::seams::{SeamActivation, SeamMode, SeamRecord};
+    use postretro_level_format::seams::{SeamActivation, SeamMode, SeamReactionNames, SeamRecord};
     use postretro_level_format::{SectionBlob, SectionId};
 
     fn load(
@@ -67,7 +67,11 @@ mod tests {
                 }],
                 landmark_origin: [2.0, 0.0, -1.0],
                 landmark_yaw: 1.5,
-                on_arrive: "seam.arrived".to_owned(),
+                reactions: SeamReactionNames {
+                    on_arrive: "seam.arrived".to_owned(),
+                    on_waiting: "seam.waits".to_owned(),
+                    ..Default::default()
+                },
             }],
         };
         let seams = load([blob(section.to_bytes())], "postretro_seam_present.prl").unwrap();

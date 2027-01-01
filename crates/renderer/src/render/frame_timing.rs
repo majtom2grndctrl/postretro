@@ -382,6 +382,14 @@ impl FrameTiming {
         self.telemetry_window.take()
     }
 
+    /// End the window now, whole or not: what its readbacks hold so far.
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn take_partial_window(&mut self) -> FrameTimingSnapshot {
+        let snapshot = self.window.snapshot(&self.pass_labels);
+        self.window.reset();
+        snapshot
+    }
+
     /// Successful readbacks accumulated since the last completed window.
     /// Capture uses this instead of submitted frame count because a failed or
     /// delayed map does not contribute a timing sample.

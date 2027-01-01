@@ -1,4 +1,4 @@
-// The renderer's device: a wgpu device carrying its memory ledger, surplus staging, open level work and withheld content, and the per-frame epoch close.
+// The renderer's device: a wgpu device carrying its memory ledger, surplus staging, open level work, withheld content, call log and callback runs, and the per-frame epoch close.
 // See: context/lib/rendering_pipeline.md §12 (Memory Accounting)
 
 use std::collections::BTreeSet;
@@ -7,7 +7,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use postretro_memory::Ledger;
 
+use super::gpu_callbacks::CallbackRuns;
+use super::gpu_calls::CallLog;
 use super::level_work::LevelWork;
+use super::upload_thread::panic_message;
 use super::uploads::surplus_staging::SurplusStaging;
 
 /// A `wgpu::Device` and the memory ledger every creation on it records into.
@@ -32,6 +35,14 @@ pub(crate) struct GpuDevice {
     level_work: Arc<LevelWork>,
     /// Content levels asked for and this device could not take.
     withheld: Arc<Mutex<BTreeSet<&'static str>>>,
+    calls: CallLog,
+    callbacks: CallbackRuns,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// This thread's next poll panics, as a lost device's does.
+    static POLL_PANICS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 impl GpuDevice {
@@ -43,6 +54,8 @@ impl GpuDevice {
             surplus_staging: Arc::default(),
             level_work: Arc::default(),
             withheld: Arc::default(),
+            calls: CallLog::default(),
+            callbacks: CallbackRuns::default(),
         }
     }
 
@@ -52,6 +65,51 @@ impl GpuDevice {
 
     pub(crate) fn surplus_staging(&self) -> &Arc<SurplusStaging> {
         &self.surplus_staging
+    }
+
+    /// What times a long call made off the frame thread.
+    pub(crate) fn calls(&self) -> &CallLog {
+        &self.calls
+    }
+
+    /// What every poll and submit goes through, since it may run callbacks.
+    pub(crate) fn callbacks(&self) -> &CallbackRuns {
+        &self.callbacks
+    }
+
+    #[inline]
+    #[track_caller]
+    pub(crate) fn poll(
+        &self,
+        poll_type: wgpu::PollType,
+    ) -> Result<wgpu::PollStatus, wgpu::PollError> {
+        // Named out here: a closure's caller is not the poll's.
+        let site = std::panic::Location::caller();
+        let poll = || {
+            #[cfg(test)]
+            assert!(!POLL_PANICS.take(), "injected poll panic");
+            self.device.poll(poll_type)
+        };
+        self.callbacks
+            .during(|| self.calls.time_at("poll", site, poll))
+    }
+
+    /// Take in what the GPU has finished, without waiting. A lost device is
+    /// the error, where [`Self::poll`] panics: for the frame thread, which
+    /// nothing catches.
+    pub(crate) fn poll_finished(&self) -> Result<(), String> {
+        let poll = || self.poll(wgpu::PollType::Poll);
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(poll)) {
+            Ok(Ok(_)) => Ok(()),
+            Ok(Err(error)) => Err(error.to_string()),
+            Err(payload) => Err(panic_message(payload.as_ref())),
+        }
+    }
+
+    /// The calling thread's next poll, of any device, panics.
+    #[cfg(test)]
+    pub(crate) fn panic_next_poll() {
+        POLL_PANICS.set(true);
     }
 
     pub(crate) fn level_work(&self) -> &Arc<LevelWork> {
@@ -74,6 +132,39 @@ impl GpuDevice {
         let withheld = self.withheld.lock().unwrap_or_else(PoisonError::into_inner);
         withheld.iter().copied().collect()
     }
+}
+
+/// The device's own calls, each timed through [`GpuDevice::calls`]. They stand
+/// in front of `wgpu::Device`'s, which the deref reaches, so a caller spells
+/// them the same and none goes untimed.
+macro_rules! timed_calls {
+    ($($name:ident($($arg:ident: $kind:ty),*) -> $made:ty;)*) => {
+        impl GpuDevice {
+            $(
+                #[inline]
+                #[track_caller]
+                pub(crate) fn $name(&self, $($arg: $kind),*) -> $made {
+                    self.calls.time(stringify!($name), || self.device.$name($($arg),*))
+                }
+            )*
+        }
+    };
+}
+
+timed_calls! {
+    create_shader_module(desc: wgpu::ShaderModuleDescriptor<'_>) -> wgpu::ShaderModule;
+    create_command_encoder(desc: &wgpu::CommandEncoderDescriptor<'_>) -> wgpu::CommandEncoder;
+    create_buffer(desc: &wgpu::BufferDescriptor<'_>) -> wgpu::Buffer;
+    create_texture(desc: &wgpu::TextureDescriptor<'_>) -> wgpu::Texture;
+    create_sampler(desc: &wgpu::SamplerDescriptor<'_>) -> wgpu::Sampler;
+    create_query_set(desc: &wgpu::QuerySetDescriptor<'_>) -> wgpu::QuerySet;
+    create_bind_group(desc: &wgpu::BindGroupDescriptor<'_>) -> wgpu::BindGroup;
+    create_bind_group_layout(
+        desc: &wgpu::BindGroupLayoutDescriptor<'_>
+    ) -> wgpu::BindGroupLayout;
+    create_pipeline_layout(desc: &wgpu::PipelineLayoutDescriptor<'_>) -> wgpu::PipelineLayout;
+    create_render_pipeline(desc: &wgpu::RenderPipelineDescriptor<'_>) -> wgpu::RenderPipeline;
+    create_compute_pipeline(desc: &wgpu::ComputePipelineDescriptor<'_>) -> wgpu::ComputePipeline;
 }
 
 impl Deref for GpuDevice {

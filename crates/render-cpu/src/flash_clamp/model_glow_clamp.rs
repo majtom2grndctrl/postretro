@@ -226,6 +226,12 @@ impl<K: Copy + Eq + Hash> ModelGlowClamp<K> {
         self.glows.begin_frame(frame);
     }
 
+    /// Between two frames, name each instance as `next` does. What it has shown
+    /// still counts under the new name; one `next` gives no name is forgotten.
+    pub fn rename(&mut self, next: impl Fn(K) -> Option<K>) {
+        self.glows.rename(next);
+    }
+
     /// The glow instance `key` presents this frame, from the glow it asks for
     /// and what its model is judged by. A model not loaded yet is
     /// [`EmissiveFlashSource::DARK`]: it draws nothing, and its glow rises at

@@ -52,8 +52,10 @@ pub(crate) struct CpuFrameTimer {
     /// Blocking time moved out of each top-level stage into wait.
     blocked: [u64; FrameStage::ALL.len()],
     excluded: bool,
-    /// `record` holds the frame committed last, not an older one: cleared at
-    /// each frame's open, set when its commit composes the record.
+    /// `record` holds the frame that ended last, not an older one: cleared at
+    /// each frame's open, set when its end composes the record.
+    composed: bool,
+    /// That frame counted toward the window.
     committed: bool,
     /// Set once a frame was dropped for an impossible record; see `compose`.
     warned_invalid_frame: bool,
@@ -72,6 +74,7 @@ impl CpuFrameTimer {
             wait_sources: [None; 2],
             blocked: [0; FrameStage::ALL.len()],
             excluded: false,
+            composed: false,
             committed: false,
             warned_invalid_frame: false,
         }
@@ -84,6 +87,7 @@ impl CpuFrameTimer {
     /// Opens a frame at handler entry, discarding anything a previous,
     /// uncommitted frame staged.
     pub(crate) fn begin_frame(&mut self, start: Instant) {
+        self.composed = false;
         self.committed = false;
         if !self.gate.is_enabled() {
             return;
@@ -121,7 +125,8 @@ impl CpuFrameTimer {
     }
 
     /// Keeps the current frame out of every window (no surface this frame,
-    /// the level-install frame, a reload-commit frame).
+    /// the level-install frame, a reload-commit frame). Its own stages stay
+    /// readable through [`last_frame`](Self::last_frame).
     pub(crate) fn exclude_frame(&mut self) {
         self.excluded = true;
     }
@@ -143,15 +148,14 @@ impl CpuFrameTimer {
         }
     }
 
-    /// Folds the open frame into the window. Returns `true` when it closed one.
+    /// Ends the open frame: adds up its stages, and folds them into the window
+    /// unless the frame is excluded. Returns `true` when that closed a window.
     pub(crate) fn commit_frame(&mut self, end: Instant) -> bool {
+        self.composed = false;
         self.committed = false;
         let Some(start) = self.start.take() else {
             return false;
         };
-        if self.excluded || self.window.is_none() {
-            return false;
-        }
         let total =
             u64::try_from(end.saturating_duration_since(start).as_nanos()).unwrap_or(u64::MAX);
         if let Err(reason) = self.compose(total) {
@@ -165,11 +169,12 @@ impl CpuFrameTimer {
             }
             return false;
         }
+        self.composed = true;
+        let Some(window) = self.window.as_mut().filter(|_| !self.excluded) else {
+            return false;
+        };
         self.committed = true;
-        self.window
-            .as_mut()
-            .expect("window checked above")
-            .fold(&self.record)
+        window.fold(&self.record)
     }
 
     /// Commits the frame and writes the `[CpuTiming]` line when it closed a
@@ -239,6 +244,14 @@ impl CpuFrameTimer {
     #[cfg(test)]
     pub(crate) fn last_record(&self) -> &FrameRecord {
         &self.record
+    }
+
+    /// The stages of the frame that just ended, whether or not it counts toward
+    /// a window: a swap frame, or one with no surface, has them too. `None` with
+    /// timing off, and for a frame that returned before its end.
+    #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
+    pub(crate) fn last_frame(&self) -> Option<&FrameRecord> {
+        self.composed.then_some(&self.record)
     }
 
     /// The record of the frame just committed, read after its commit and

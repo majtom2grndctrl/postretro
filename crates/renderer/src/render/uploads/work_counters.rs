@@ -1,8 +1,8 @@
 //! Test-only per-thread counts of streaming upload work, inside a streaming
 //! scope: payload bytes read, bytes staged, staging buffers created, copies
-//! and span fills recorded, encoders finished. The SH drain opens a scope on
-//! the frame thread and the stream thread one per build, so a test proves
-//! which thread did the byte work.
+//! and span fills recorded, encoders finished, slices built. The SH drain
+//! opens a scope on the frame thread and the stream thread one per build, so a
+//! test proves which thread did the byte work.
 //! See: context/lib/testing_guide.md §Resource bounds
 
 use std::cell::Cell;
@@ -18,6 +18,8 @@ pub(crate) struct StreamWork {
     /// Span-fill dispatches recorded (each also counts its list's copy).
     pub(crate) dispatches_recorded: u64,
     pub(crate) encoders_finished: u64,
+    /// Slices recorded, each in one encoder or more.
+    pub(crate) slices_built: u64,
 }
 
 thread_local! {
@@ -30,6 +32,7 @@ thread_local! {
         copies_recorded: 0,
         dispatches_recorded: 0,
         encoders_finished: 0,
+        slices_built: 0,
     }) };
 }
 
@@ -99,6 +102,10 @@ pub(crate) fn dispatched() {
 
 pub(crate) fn finished() {
     add(|work| work.encoders_finished += 1);
+}
+
+pub(crate) fn built() {
+    add(|work| work.slices_built += 1);
 }
 
 /// This thread's counts, zeroed.

@@ -16,7 +16,7 @@ use super::MapEntity;
 use postretro_entities::components::billboard_emitter::{
     BillboardEmitterComponent, LAYER_OWNED_EMITTER_KEYS, MAX_RATE_SCALE, is_rate_scale,
 };
-use postretro_entities::registry::{EntityId, EntityRegistry, Transform};
+use postretro_entities::registry::{EntityId, EntityRegistry, ReservedSlot, Transform};
 use postretro_foundation::ParticleEffectRegistry;
 
 /// FGD `classname` this handler binds to.
@@ -101,8 +101,12 @@ fn component_from_entity(entity: &MapEntity) -> BillboardEmitterComponent {
 }
 
 /// Spawn an ECS entity carrying a `BillboardEmitterComponent` configured from
-/// the map entity's KVPs. Returns `None` when the registry is exhausted.
-pub(crate) fn handle(entity: &MapEntity, registry: &mut EntityRegistry) -> Option<EntityId> {
+/// the map entity's KVPs.
+pub(crate) fn handle(
+    entity: &MapEntity,
+    registry: &mut EntityRegistry,
+    slot: ReservedSlot,
+) -> EntityId {
     let component = component_from_entity(entity);
 
     let transform = Transform {
@@ -112,22 +116,15 @@ pub(crate) fn handle(entity: &MapEntity, registry: &mut EntityRegistry) -> Optio
         rotation: entity.rotation_quat(),
         scale: Vec3::ONE,
     };
-    let id = registry.try_spawn(transform, &entity.tags).or_else(|| {
-        log::warn!(
-            "[Loader] {origin}: entity registry exhausted; dropping billboard_emitter",
-            origin = entity.diagnostic_origin(),
-        );
-        None
-    })?;
+    let id = registry.spawn_reserved(slot, transform, &entity.tags);
 
-    // `set_component` only fails on a stale id — the id was just returned by
-    // `try_spawn` so it must be live.
+    // `set_component` only fails on a stale id — this one just spawned.
     let _ = registry.set_component(id, component);
-    // Tags are attached via `try_spawn`; per-placement KVP mirroring is
+    // Tags are attached at spawn; per-placement KVP mirroring is
     // performed uniformly by `apply_classname_dispatch` after this handler
     // returns. Built-in handlers need not call `set_tags` or `set_map_kvps`
     // themselves.
-    Some(id)
+    id
 }
 
 #[cfg(test)]
@@ -139,6 +136,10 @@ mod tests {
     use postretro_foundation::ENGINE_SPARKS;
     use postretro_test_log_capture::LogCapture;
     use std::collections::HashMap;
+
+    fn handle(entity: &MapEntity, registry: &mut EntityRegistry) -> Option<EntityId> {
+        super::super::handle_in_next_slot(super::handle, entity, registry)
+    }
 
     fn entity_with_kvps(pairs: &[(&str, &str)]) -> MapEntity {
         let mut kv = HashMap::new();
@@ -272,7 +273,8 @@ mod tests {
             .expect("billboard_emitter should be registered");
 
         let mut reg = EntityRegistry::new();
-        let id = handler(&entity, &mut reg).expect("spawn should succeed");
+        let id = super::super::handle_in_next_slot(handler, &entity, &mut reg)
+            .expect("spawn should succeed");
         let stored = reg.get_component::<BillboardEmitterComponent>(id).unwrap();
         assert_eq!(stored.particles, "steam");
     }

@@ -6,11 +6,12 @@ use crate::render::GpuDevice;
 use crate::render::{GpuBuffer, GpuQuerySet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::MarkSite;
 use super::playback_ring::{GroupState, Ring, Span, decode_group};
 use crate::render::gpu_create::GpuCreate;
+use crate::render::gpu_wait::wait_for_gpu;
 
 /// Frames in flight before a marked frame finds no free slot group. Readbacks
 /// return a frame or two after submission, so eight leaves no row untimed in
@@ -270,21 +271,15 @@ impl PlaybackTiming {
         sink: &mut impl FnMut(PlaybackGpuSample),
     ) -> usize {
         self.ring.end_frame();
-        let deadline = Instant::now() + timeout;
-        loop {
+        let all_in = || {
             self.harvest();
             self.start_maps();
-            let outstanding = self.outstanding();
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if outstanding == 0 || remaining.is_zero() {
-                self.take_samples(sink);
-                return outstanding;
-            }
-            let _ = device.poll(wgpu::PollType::Wait {
-                submission_index: None,
-                timeout: Some(remaining),
-            });
-        }
+            Ok(self.outstanding() == 0)
+        };
+        // One that never comes is counted below, not told apart by its reason.
+        let _ = wait_for_gpu(device, timeout, "playback readback", all_in);
+        self.take_samples(sink);
+        self.outstanding()
     }
 
     fn outstanding(&self) -> usize {

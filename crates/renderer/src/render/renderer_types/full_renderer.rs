@@ -117,6 +117,10 @@ pub(in crate::render) struct FullRenderer {
     /// forward pass uses that frame. The scripted-light animated curves the mesh
     /// dynamic loop evaluates depend on this phase coherence.
     pub(in crate::render) mesh_dynamic_time: f32,
+    /// Group 0 of a held level's SH compose, which runs on its own clock
+    /// value (`renderer_held_compose.rs`).
+    pub(in crate::render) held_compose_uniform_buffer: GpuBuffer,
+    pub(in crate::render) held_compose_uniform_bind_group: wgpu::BindGroup,
     /// Captured alongside the group-0 uniform at the start of the render
     /// frame. Consumers must use this, never the UI-mutated live mask, so a
     /// toggle takes effect atomically on the following frame.
@@ -140,6 +144,10 @@ pub(in crate::render) struct FullRenderer {
     /// Those of `mover_receiver_aabbs` that cast a dynamic shadow: all that
     /// rigid shadow occluder recording reads.
     pub(in crate::render) mover_occluder_aabbs: Vec<rigid_occluder_depth::MoverOccluderAabb>,
+    /// The last slot pick, a drawn frame's or a held level's: its lists are
+    /// refilled by the next, never read before it.
+    pub(in crate::render) promotion_pick: promotion_pick::PromotionPick,
+    pub(in crate::render) promotion_receivers: Vec<postretro_render_data::cone_frustum::Aabb>,
     /// The latest frame's mover travel states, one per present mover of the
     /// active level; empty with no level and at every level boundary.
     pub(in crate::render) mover_travel: mover_travel::MoverTravelTable,

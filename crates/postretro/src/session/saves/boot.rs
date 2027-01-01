@@ -48,16 +48,9 @@ pub(crate) fn load_save_slots(inputs: BootInputs) -> SaveSlots {
             .map(|index| read_slot(&inputs.dir.run_path(index)))
             .collect(),
         world: Some(read_slot(&inputs.dir.world_path())),
-        selection: Selection::default(),
-        run_active: false,
-        continue_arrival: None,
-        run_load_queued: false,
-        spawn_checkpoint: None,
-        spawn_checkpoint_seam: false,
-        continue_seam_pose: None,
-        client_loadout: None,
         declared: inputs.declared,
         dir: Some(inputs.dir.clone()),
+        ..SaveSlots::default()
     };
     if inputs.declared.is_none() {
         create_implicit_slots(&mut slots, &inputs);

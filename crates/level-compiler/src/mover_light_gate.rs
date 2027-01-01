@@ -46,4 +46,4 @@ pub(crate) use segment::{BOX_SLACK_M, boxes_may_touch, segment_may_touch_box, sp
 pub(crate) use side_count::side_counts;
 pub(crate) use summary::{LIGHTMAP_FAMILY, MoverLightSummary};
 pub(crate) use tally::GateTally;
-pub(crate) use texels::{CandidateMover, gate_partition, light_candidates};
+pub(crate) use texels::{CandidateMover, for_each_lit_texel, gate_partition, light_candidates};

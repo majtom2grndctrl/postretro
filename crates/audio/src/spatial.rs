@@ -47,6 +47,8 @@ struct LiveVoice {
     /// Entity key still being followed; `None` once frozen or for a fixed point.
     tracking: Option<u64>,
     position: [f32; 3],
+    /// Carried to `position` since the last audio step, which puts it there.
+    carried: bool,
 }
 
 /// Every positional voice, pending and live, keyed by the shared `SoundHandle`
@@ -56,6 +58,38 @@ struct LiveVoice {
 pub(crate) struct SpatialVoices {
     pending: Vec<PendingVoice>,
     live: HashMap<SoundHandle, LiveVoice>,
+    /// Voices a carry left behind. The next audio step fades them.
+    left: Vec<LiveVoice>,
+}
+
+/// How a listener's jump to another world moves the world it leaves.
+pub(crate) struct WorldCarry<'a> {
+    /// Where a point of the world left lies in the next one.
+    pub(crate) moved: &'a dyn Fn([f32; 3]) -> [f32; 3],
+    /// Whether what sounds at a point of the world left goes along.
+    pub(crate) comes_along: &'a dyn Fn([f32; 3]) -> bool,
+}
+
+impl WorldCarry<'_> {
+    /// Where `point`, which sounds, goes on in the next world.
+    fn along(&self, point: [f32; 3]) -> Option<[f32; 3]> {
+        let moved = (self.moved)(point);
+        ((self.comes_along)(point) && is_finite_point(moved)).then_some(moved)
+    }
+
+    /// `anchor` in the next world, where nothing it followed exists. `None` where
+    /// it stays behind.
+    fn anchor(&self, anchor: &SoundAnchor) -> Option<SoundAnchor> {
+        match anchor {
+            SoundAnchor::Entity { point, .. } | SoundAnchor::Point(point) => {
+                self.along(*point).map(SoundAnchor::Point)
+            }
+            SoundAnchor::Contacts(points) => {
+                let along: Vec<_> = points.iter().filter_map(|&at| self.along(at)).collect();
+                (!along.is_empty()).then_some(SoundAnchor::Contacts(along))
+            }
+        }
+    }
 }
 
 impl SpatialVoices {
@@ -94,13 +128,15 @@ impl SpatialVoices {
     /// Per-frame step: move live voices to their anchors' current positions,
     /// then start pending voices against this frame's listener, each on a child
     /// track of its own bus. An admitted voice that fails to start releases its
-    /// slot on that bus.
+    /// slot on that bus. Voices carried since the last step jump first, and those
+    /// left behind fade over `left_fade`.
     pub(crate) fn update(
         &mut self,
         buses: &mut BusTree,
         listener: ListenerId,
         listener_position: [f32; 3],
         dt: f32,
+        left_fade: Tween,
         resolve: &mut dyn FnMut(u64) -> Option<[f32; 3]>,
     ) {
         let tween = Tween {
@@ -111,7 +147,14 @@ impl SpatialVoices {
             }),
             ..Tween::default()
         };
+        for mut voice in self.left.drain(..) {
+            voice.track.set_position(voice.position, at_once());
+            voice.sound.stop(left_fade);
+        }
         for voice in self.live.values_mut() {
+            if std::mem::take(&mut voice.carried) {
+                voice.track.set_position(voice.position, at_once());
+            }
             let Some(key) = voice.tracking else {
                 continue;
             };
@@ -154,6 +197,7 @@ impl SpatialVoices {
                             bus: pending.bus,
                             tracking,
                             position,
+                            carried: false,
                         },
                     );
                 }
@@ -196,6 +240,9 @@ impl SpatialVoices {
     /// on its bus. A faded track persists in kira until its fade ends, so it
     /// never outlives the fade but never cuts it either.
     pub(crate) fn stop_all(&mut self, tween: Tween, buses: &mut BusTree) {
+        for mut voice in self.left.drain(..) {
+            voice.sound.stop(tween);
+        }
         for (_, mut voice) in self.live.drain() {
             voice.sound.stop(tween);
             buses.release_voice(voice.bus);
@@ -203,6 +250,37 @@ impl SpatialVoices {
         for pending in self.pending.drain(..) {
             buses.release_voice(pending.bus);
         }
+    }
+
+    /// Take the voices to the world the listener jumps to. One that comes along
+    /// plays on at its moved point and follows nothing. Any other gives up its
+    /// slot now and fades from the next step, where it was beside the listener:
+    /// that step moves both.
+    pub(crate) fn carry(&mut self, world: &WorldCarry<'_>, buses: &mut BusTree) {
+        for (handle, mut voice) in std::mem::take(&mut self.live) {
+            if let Some(position) = world.along(voice.position) {
+                voice.position = position;
+                voice.tracking = None;
+                voice.carried = true;
+                self.live.insert(handle, voice);
+                continue;
+            }
+            buses.release_voice(voice.bus);
+            let beside = (world.moved)(voice.position);
+            if is_finite_point(beside) {
+                voice.position = beside;
+            }
+            self.left.push(voice);
+        }
+        self.pending.retain_mut(|pending| {
+            let anchor = world.anchor(&pending.anchor);
+            let comes_along = anchor.is_some();
+            match anchor {
+                Some(anchor) => pending.anchor = anchor,
+                None => buses.release_voice(pending.bus),
+            }
+            comes_along
+        });
     }
 
     /// [`stop_all`](Self::stop_all) for the voices on `bus` alone; every
@@ -226,6 +304,11 @@ impl SpatialVoices {
     }
 
     #[cfg(test)]
+    pub(crate) fn fading(&self) -> impl Iterator<Item = [f32; 3]> {
+        self.left.iter().map(|voice| voice.position)
+    }
+
+    #[cfg(test)]
     pub(crate) fn probe(&self, handle: SoundHandle) -> Option<SpatialProbe> {
         self.live.get(&handle).map(|voice| SpatialProbe {
             position: voice.position,
@@ -236,6 +319,14 @@ impl SpatialVoices {
     #[cfg(test)]
     pub(crate) fn is_pending(&self, handle: SoundHandle) -> bool {
         self.pending.iter().any(|pending| pending.handle == handle)
+    }
+}
+
+/// A jump: the step that hears it glides nothing.
+pub(crate) fn at_once() -> Tween {
+    Tween {
+        duration: Duration::ZERO,
+        ..Tween::default()
     }
 }
 

@@ -30,6 +30,7 @@ mod walk_memo_tests;
 use postretro_level_format::cell_locator::CellLocatorSection;
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
 use postretro_level_format::cells::CellsSection;
+use postretro_level_format::portal_graph::portal_graph_from_sections;
 use postretro_level_format::portals::PortalsSection;
 use postretro_level_loader::LevelWorld;
 
@@ -39,7 +40,7 @@ use crate::digest::{Digested, fold};
 use lead_map::{
     LeadSources, MAX_LEAD_METERS, build_lead_map, dilate_one_hop, meters_fixed, portal_neighbours,
 };
-use portal_distance::{Neighbors, portal_graph_from_sections, recompute_pairs};
+use portal_distance::{Neighbors, recompute_pairs};
 use postretro_level_format::coded_plane::BlockCodec;
 use postretro_level_format::teleporters::TeleportersSection;
 use pvs_sampling::{SamplingStats, sample_dense_memoized};

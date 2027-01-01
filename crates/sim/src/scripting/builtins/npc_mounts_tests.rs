@@ -47,7 +47,7 @@ fn muzzle_entry(weapon: &str, socket: &str) -> MountDescriptor {
 /// base attachments `back` and `hand_r` and the given table.
 fn npc(table: Option<Vec<MountDescriptor>>) -> EntityTypeDescriptor {
     let mut descriptor = behavior_enemy_descriptor("trooper");
-    let behavior = descriptor.behavior.as_mut().unwrap();
+    let behavior = Arc::make_mut(descriptor.behavior.as_mut().unwrap());
     let mut claw = behavior.attacks["claw"].clone();
     claw.weapon = Some("rifle".to_string());
     let mut alt = claw.clone();
@@ -432,10 +432,7 @@ fn hits_on_an_npc_are_identical_with_and_without_its_mount_table() {
     ] {
         let mut descriptor = npc(table);
         // This physical-hit fixture uses one held weapon under the no-set rule.
-        descriptor
-            .behavior
-            .as_mut()
-            .unwrap()
+        Arc::make_mut(descriptor.behavior.as_mut().unwrap())
             .attacks
             .retain(|_, attack| attack.weapon.as_deref() == Some("rifle"));
         let mesh = descriptor.mesh.as_mut().unwrap();
@@ -590,12 +587,16 @@ fn carried_fixture() -> EntityTypeDescriptor {
         )
         .unwrap(),
     ]);
-    for attack in descriptor.behavior.as_mut().unwrap().attacks.values_mut() {
+    for attack in Arc::make_mut(descriptor.behavior.as_mut().unwrap())
+        .attacks
+        .values_mut()
+    {
         *attack =
             serde_json::from_value(serde_json::json!({"weapon":attack.weapon.clone().unwrap()}))
                 .unwrap();
     }
-    descriptor.behavior = Some(descriptor.behavior.take().unwrap().validate().unwrap());
+    let graph = Arc::unwrap_or_clone(descriptor.behavior.take().unwrap());
+    descriptor.behavior = Some(Arc::new(graph.validate().unwrap()));
     descriptor.validate_across_components().unwrap();
     descriptor
 }

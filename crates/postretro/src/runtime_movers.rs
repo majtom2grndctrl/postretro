@@ -23,6 +23,7 @@ use crate::content_hash::{hash_f32, hash_len, hash_str, hash_u32, hash_vec3};
 use crate::render::{KinematicMoverInstance, MoverOccluderAabb, MoverTravel};
 
 mod blocking_volume_digest;
+mod bounds;
 mod spawn_state;
 #[cfg(test)]
 pub(crate) mod spawn_state_tests;
@@ -31,8 +32,11 @@ mod travel;
 mod travel_closet_tests;
 #[cfg(test)]
 mod travel_tests;
+use bounds::mover_local_bounds;
+pub(crate) use bounds::{bounds_at_spawn, bounds_center_under, mover_local_bounds_center};
 pub(crate) use spawn_state::SpawnStateMovers;
 use spawn_state::spawn_transform;
+pub(crate) use travel::spawn_travel;
 
 /// Find a mover's entity by its level-stable mover id.
 pub(crate) fn mover_entity(registry: &EntityRegistry, mover_id: u32) -> Option<EntityId> {
@@ -683,38 +687,6 @@ fn build_mover_collider(
             None
         }
     }
-}
-
-fn mover_local_bounds(
-    mover: &LoadedKinematicMover,
-) -> Option<postretro_render_data::cone_frustum::Aabb> {
-    if mover.indices.is_empty() {
-        return None;
-    }
-    let first = mover.vertices.first()?;
-    let mut min = Vec3::from(first.position);
-    let mut max = min;
-    for vertex in &mover.vertices[1..] {
-        let pos = Vec3::from(vertex.position);
-        min = min.min(pos);
-        max = max.max(pos);
-    }
-    if !min.is_finite() || !max.is_finite() || min.x > max.x || min.y > max.y || min.z > max.z {
-        return None;
-    }
-    Some(postretro_render_data::cone_frustum::Aabb { min, max })
-}
-
-/// A loaded mover's local bounds center, in its origin-relative frame: where
-/// it visibly is once posed, for sounds and ghost membership alike. `None` for
-/// a mover with no geometry.
-pub(crate) fn mover_local_bounds_center(mover: &LoadedKinematicMover) -> Option<Vec3> {
-    mover_local_bounds(mover).map(|bounds| (bounds.min + bounds.max) * 0.5)
-}
-
-/// A local bounds center carried to world space by a mover pose.
-pub(crate) fn bounds_center_under(local_center: Vec3, pose: Transform) -> Vec3 {
-    transform_matrix(pose).transform_point3(local_center)
 }
 
 pub(crate) fn transform_matrix(transform: Transform) -> glam::Mat4 {

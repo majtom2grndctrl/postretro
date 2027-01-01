@@ -43,7 +43,7 @@ pub(crate) struct UnloadEvent {
     pub(crate) unload_ms: f64,
 }
 
-fn ms(duration: Duration) -> f64 {
+pub(crate) fn ms(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1000.0
 }
 

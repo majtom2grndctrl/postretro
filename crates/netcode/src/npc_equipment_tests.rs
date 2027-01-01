@@ -45,9 +45,7 @@ fn descriptors() -> Vec<EntityTypeDescriptor> {
         npc.movement = None;
         npc.inventory = None;
         npc.behavior = behavior_enemy_descriptor(name).behavior;
-        npc.behavior
-            .as_mut()
-            .unwrap()
+        std::sync::Arc::make_mut(npc.behavior.as_mut().unwrap())
             .attacks
             .get_mut("claw")
             .unwrap()

@@ -20,7 +20,7 @@ use crate::mono::{MonoFoldBuilder, MonoFoldHandle};
 use crate::muffle::WorldMuffleHandle;
 use crate::orientation::orientation_from_forward_up;
 use crate::playable::Playable;
-use crate::spatial::{SpatialVoices, is_finite_point};
+use crate::spatial::{SpatialVoices, WorldCarry, at_once, is_finite_point};
 use crate::voices::{SoundHandle, VoiceTable};
 
 /// Fade applied to every positional voice when its world goes away (unload,
@@ -85,6 +85,8 @@ pub(crate) struct AudioCore<B: Backend> {
     /// The last finite listener position. A contact set resolves its nearest
     /// contact against it; a non-finite listener update leaves it unchanged.
     listener_position: [f32; 3],
+    /// The listener jumped to another world since the last audio step.
+    jumped: bool,
     /// Control for the main-track mono fold.
     mono: MonoFoldHandle,
     /// Control for the world-sound (SFX bus) low-pass.
@@ -123,6 +125,7 @@ impl<B: Backend> AudioCore<B> {
             attenuation: Attenuation::DEFAULT,
             attached: None,
             listener_position: [0.0; 3],
+            jumped: false,
             mono,
             muffle,
         })
@@ -396,14 +399,20 @@ impl<B: Backend> AudioCore<B> {
     /// goes away, so no sound outlives its level or follows an entity into the
     /// next one. Unanchored sounds (music, UI) are untouched.
     pub(crate) fn fade_out_positional(&mut self) {
-        let tween = Tween {
-            duration: POSITIONAL_UNLOAD_FADE,
-            ..Tween::default()
-        };
+        let tween = unload_fade();
         self.spatial.stop_all(tween, &mut self.buses);
         for bus in self.voices.stop_anchored(tween) {
             self.buses.release_voice(bus);
         }
+    }
+
+    /// The listener jumps to another world, `world` saying where the one it
+    /// leaves lies in it. Its own pawn's sounds play on. A positional voice that
+    /// comes along plays on at its moved point; any other fades as at an unload,
+    /// where it was beside the listener. The next audio step makes the jump.
+    pub(crate) fn carry_positional(&mut self, world: &WorldCarry<'_>) {
+        self.spatial.carry(world, &mut self.buses);
+        self.jumped = true;
     }
 
     /// Fade out every ghost voice and release its slot on the Ghost bus, as
@@ -411,11 +420,8 @@ impl<B: Backend> AudioCore<B> {
     /// every real voice plays on. A ghost voice is always positioned at a
     /// mapped point, never on the listener's pawn, so each is a spatial voice.
     pub(crate) fn fade_out_ghost_voices(&mut self) {
-        let tween = Tween {
-            duration: POSITIONAL_UNLOAD_FADE,
-            ..Tween::default()
-        };
-        self.spatial.stop_bus(BusId::Ghost, tween, &mut self.buses);
+        self.spatial
+            .stop_bus(BusId::Ghost, unload_fade(), &mut self.buses);
     }
 
     /// Per-frame audio step. Runs third in frame order (Input → Game logic →
@@ -441,16 +447,20 @@ impl<B: Backend> AudioCore<B> {
         dt: f32,
         mut resolve: impl FnMut(u64) -> Option<[f32; 3]>,
     ) {
+        let turn = if std::mem::take(&mut self.jumped) {
+            at_once()
+        } else {
+            Tween::default()
+        };
         // A non-finite pose would reach kira's panning and attenuation math and
         // poison the mix; the listener keeps its last finite pose instead.
         if is_finite_point(listener.position) {
             self.listener_position = listener.position;
-            self.listener
-                .set_position(listener.position, Tween::default());
+            self.listener.set_position(listener.position, turn);
         }
         let orientation = orientation_from_forward_up(listener.forward, listener.up);
         if orientation.iter().all(|component| component.is_finite()) {
-            self.listener.set_orientation(orientation, Tween::default());
+            self.listener.set_orientation(orientation, turn);
         }
         self.attached = listener.attached;
 
@@ -464,8 +474,16 @@ impl<B: Backend> AudioCore<B> {
             self.listener.id(),
             self.listener_position,
             dt,
+            unload_fade(),
             &mut resolve,
         );
+    }
+}
+
+fn unload_fade() -> Tween {
+    Tween {
+        duration: POSITIONAL_UNLOAD_FADE,
+        ..Tween::default()
     }
 }
 

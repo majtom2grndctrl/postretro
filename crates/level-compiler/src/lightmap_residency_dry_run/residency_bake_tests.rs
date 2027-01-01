@@ -11,6 +11,7 @@ use postretro_level_format::cell_residency_set::CellResidencySetSection;
 use postretro_level_format::cluster_directory::{
     CLUSTER_HINT_FLAG_PINNED, ClusterDirectorySection,
 };
+use postretro_level_format::portal_graph::portal_graph_from_sections;
 use postretro_level_format::{SectionId, read_container, read_section_data};
 use postretro_level_loader::LevelWorld;
 
@@ -23,9 +24,7 @@ use crate::bake_control::BakeControl;
 use crate::cell_residency_bake::lead_map::{
     LeadMap, MAX_LEAD_METERS, meters_fixed, portal_neighbours,
 };
-use crate::cell_residency_bake::portal_distance::{
-    Neighbors, portal_graph_from_sections, recompute_pairs,
-};
+use crate::cell_residency_bake::portal_distance::{Neighbors, recompute_pairs};
 use crate::cell_residency_bake::pvs_sampling::sample_pvs;
 use crate::cell_residency_bake::test_fixtures::{L_OPEN_CELLS, l_corridor_sections};
 use crate::cell_residency_bake::{camera_cells, cell_residency_set_bake_cached};

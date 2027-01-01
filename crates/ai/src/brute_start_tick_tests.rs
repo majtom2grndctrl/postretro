@@ -76,6 +76,7 @@ fn only_attack(tell: &str, attack: &str) -> ModManifestResult {
     let Some(BehaviorLayerDescriptor::Graph(offense)) = brute
         .behavior
         .as_mut()
+        .map(std::sync::Arc::make_mut)
         .and_then(|behavior| behavior.envelope.activities.get_mut("engage"))
         .and_then(|engage| engage.layers.get_mut("offense"))
     else {

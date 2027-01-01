@@ -1,6 +1,14 @@
 // Admission rank at the renderer's ranking seam: tags, incumbency and promoted seats (AC 22, O7, O15).
 // See: context/lib/rendering_pipeline.md §7.3a (Pool rank)
 
+use super::super::promotion_lifecycle::release_promoted_baked_incumbents_before_ranking;
+use super::super::promotion_pick::{
+    EVICTION_MARGIN, ShadowPoolSlotAssignmentInputs, ShadowRankingState,
+    assign_shadow_pool_slots_with_promoted_baked, baked_light_reaches_receiver,
+    build_promotion_candidate_lookup,
+};
+use super::super::promotion_pick_test_fixtures::{planned_instance, world_plan};
+use super::super::renderer_mirror_lights::AdmissionTags;
 use super::*;
 use postretro_lighting::NO_SHADOW_SLOT;
 use postretro_lighting::shadow_ranking::slot_score;
@@ -423,48 +431,6 @@ fn mirror_held_seat_carries_no_claim_once_the_mirror_reach_is_empty() {
     }
 }
 
-/// One planned world instance with unit bounds at `at`, reached by the
-/// mirror as `mirror` says.
-fn planned_instance(
-    at: Vec3,
-    mirror: postretro_render_cpu::mesh_instances::MirrorReach,
-) -> postretro_render_cpu::mesh_instances::PlannedInstance {
-    postretro_render_cpu::mesh_instances::PlannedInstance {
-        transform: glam::Mat4::from_translation(at),
-        shadow_bias_scale: 1.0,
-        palette_base: 0,
-        fade_owner: postretro_model::fade_store::FadeOwner::Entity(1),
-        palette_cache_key: postretro_render_cpu::mesh_instances::MeshPaletteCacheKey::Entity(1),
-        bounds: postretro_render_data::cone_frustum::Aabb {
-            min: Vec3::splat(-0.5),
-            max: Vec3::splat(0.5),
-        },
-        sample: postretro_model::sample_params::MeshSampleParams::stateless(0.0),
-        pose_inputs: None,
-        resample: true,
-        forward_visible: !mirror.is_only(),
-        dynamic_shadow_visible: !mirror.is_only(),
-        mirror,
-        ghost_look: None,
-        glow: None,
-        skips_near_dissolve: false,
-    }
-}
-
-fn world_plan(
-    instances: Vec<postretro_render_cpu::mesh_instances::PlannedInstance>,
-) -> postretro_render_cpu::mesh_instances::MeshFramePlan {
-    postretro_render_cpu::mesh_instances::MeshFramePlan {
-        instance_count: instances.len() as u32,
-        groups: vec![postretro_render_cpu::mesh_instances::ModelDrawGroup {
-            model: postretro_model::ModelHandle::from("grunt"),
-            instance_offset: 0,
-            instances,
-        }],
-        dropped: 0,
-    }
-}
-
 // AC 22, regression: the promoted-baked receiver gate counted world instances
 // only the planar mirror reaches, so turning planar on could promote a baked
 // light whose only receiver was mirror-only and evict a main-view admission.
@@ -483,7 +449,11 @@ fn mirror_only_instance_gives_a_promoted_light_no_shadow_receiver() {
     };
     let receiver_at = Vec3::new(3.0, 0.0, 0.0);
     let has_receiver = |plan: &postretro_render_cpu::mesh_instances::MeshFramePlan| {
-        selected_static_light_has_shadow_entity(&baked, Some(&influence), Some(plan))
+        baked_light_reaches_receiver(
+            &baked,
+            Some(&influence),
+            &mesh_receiver_bounds(Some(plan)).collect::<Vec<_>>(),
+        )
     };
     let only = world_plan(vec![planned_instance(receiver_at, MirrorReach::Only)]);
     let also_main = world_plan(vec![planned_instance(receiver_at, MirrorReach::AlsoMain)]);

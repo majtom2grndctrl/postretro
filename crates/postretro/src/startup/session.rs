@@ -18,9 +18,11 @@ use crate::camera::Camera;
 use crate::frame_timing::{FrameRateMeter, FrameTiming, InterpolableState};
 use crate::input;
 use crate::startup::app_dirs::{APP_NAME_FLAG, AppDirs, validate_app_name};
+#[cfg(any(test, feature = "dev-tools"))]
+use crate::startup::cli_flags::PLAY_INPUT_REPORT_FLAG;
 use crate::startup::cli_flags::{
     BAKED_ROOT_FLAG, CAPTURE_FLAG, CONTENT_ROOT_FLAG, CORE_ROOT_FLAG, FFMPEG_FLAG, HEADLESS_FLAG,
-    MOD_FLAG, POOL_SEED_FLAG, WINDOWED_FLAG, equals_value,
+    MOD_FLAG, PLAY_INPUT_FLAG, POOL_SEED_FLAG, WINDOWED_FLAG, equals_value,
 };
 use crate::startup::{LevelSource, StartupTimings};
 use crate::trigger_pools::{TriggerPoolSeedPolicy, entropy_seed};
@@ -273,6 +275,20 @@ pub(crate) fn build_session() -> Result<BootSession> {
     #[cfg(feature = "dev-tools")]
     let playback = crate::playback::Playback::from_args_or_exit(&args);
 
+    // An input timeline is read here too, so a bad one stops before any window.
+    // A build without it refuses the flag: played by nobody, the run never ends.
+    #[cfg(feature = "dev-tools")]
+    let play_input = crate::play_input::PlayInput::from_args_or_exit(&args);
+    #[cfg(not(feature = "dev-tools"))]
+    if play_input_arg(&args).is_some() {
+        eprintln!(
+            "[Play] `--play-input` requires the `dev-tools` feature; \
+             run it with an SDK bundle's authoring engine, `bin/postretro-engine`"
+        );
+        crate::telemetry::end_run_before_exit(1, "play-input");
+        std::process::exit(1);
+    }
+
     let map_arg = resolve_map_path(&args);
     let content_root = resolve_content_root(&args, map_arg.as_deref())?;
     let map_path = boot_map_path(&args, map_arg.as_deref(), &content_root)?;
@@ -433,6 +449,7 @@ pub(crate) fn build_session() -> Result<BootSession> {
         settle_summary: None,
         published_level_identity: None,
         committing_set: None,
+        level_swap: None,
         pending_splash_override: None,
         boot_timings,
         session_boot_config,
@@ -456,6 +473,8 @@ pub(crate) fn build_session() -> Result<BootSession> {
         level_load: None,
         level_loads: Default::default(),
         seam_pools: Default::default(),
+        eye_cells: Default::default(),
+        seam_transition: Default::default(),
         stage_retirements: Default::default(),
         load_pool: crate::load_pool::EngineLoadPool::shipped(),
         level_requests: VecDeque::new(),
@@ -471,6 +490,8 @@ pub(crate) fn build_session() -> Result<BootSession> {
         blocking_volume_outlines: Default::default(),
         #[cfg(feature = "dev-tools")]
         playback,
+        #[cfg(feature = "dev-tools")]
+        play_input,
     };
 
     Ok(BootSession { event_loop, app })
@@ -622,35 +643,38 @@ fn pool_seed_arg(args: &[String]) -> PoolSeedArg {
 /// and OUTSIDE the `observability` feature gate so a stock binary can still detect
 /// the flag and emit the "rebuild with the feature" diagnostic.
 pub(crate) fn headless_arg(args: &[String]) -> Option<Option<&str>> {
-    let mut iter = args.iter().skip(1).peekable();
-    while let Some(arg) = iter.next() {
-        if arg == HEADLESS_FLAG {
-            // A following token that is not itself a flag is the runspec path.
-            let value = iter
-                .next_if(|value| !value.starts_with("--"))
-                .map(String::as_str);
-            return Some(value);
-        }
-        if let Some(value) = equals_value(arg, HEADLESS_FLAG) {
-            return Some((!value.is_empty()).then_some(value));
-        }
-    }
-    None
+    file_arg(args, HEADLESS_FLAG)
 }
 
 /// Detect the static offscreen frame-capture flag. Like `headless_arg`, the
 /// nested `Option` distinguishes absence from a flag with no scene argument so
 /// the capture driver can issue the user-facing diagnostic.
 pub(crate) fn capture_arg(args: &[String]) -> Option<Option<&str>> {
+    file_arg(args, CAPTURE_FLAG)
+}
+
+/// The input timeline of `--play-input`, read as [`headless_arg`] reads its
+/// runspec and outside its feature gate for the same reason.
+pub(crate) fn play_input_arg(args: &[String]) -> Option<Option<&str>> {
+    file_arg(args, PLAY_INPUT_FLAG)
+}
+
+/// The frame record of `--play-input-report`, read likewise.
+#[cfg(any(test, feature = "dev-tools"))]
+pub(crate) fn play_input_report_arg(args: &[String]) -> Option<Option<&str>> {
+    file_arg(args, PLAY_INPUT_REPORT_FLAG)
+}
+
+/// The file `flag` names, as its own argument or after `=`. A following token
+/// that is itself a flag is no value.
+fn file_arg<'a>(args: &'a [String], flag: &str) -> Option<Option<&'a str>> {
     let mut iter = args.iter().skip(1).peekable();
     while let Some(arg) = iter.next() {
-        if arg == CAPTURE_FLAG {
-            let value = iter
-                .next_if(|value| !value.starts_with("--"))
-                .map(String::as_str);
-            return Some(value);
+        if arg == flag {
+            let value = iter.next_if(|value| !value.starts_with("--"));
+            return Some(value.map(String::as_str));
         }
-        if let Some(value) = equals_value(arg, CAPTURE_FLAG) {
+        if let Some(value) = equals_value(arg, flag) {
             return Some((!value.is_empty()).then_some(value));
         }
     }
@@ -2034,6 +2058,10 @@ mod tests {
                 POOL_SEED_FLAG => matches!(pool_seed_arg(&launch("7")), PoolSeedArg::Valid(7)),
                 HEADLESS_FLAG => headless_arg(&launch("r.json")) == Some(Some("r.json")),
                 CAPTURE_FLAG => capture_arg(&launch("s.json")) == Some(Some("s.json")),
+                PLAY_INPUT_FLAG => play_input_arg(&launch("p.json")) == Some(Some("p.json")),
+                PLAY_INPUT_REPORT_FLAG => {
+                    play_input_report_arg(&launch("r.jsonl")) == Some(Some("r.jsonl"))
+                }
                 START_POSE_FLAG => start_pose_arg(&launch("1,2,3,0,0")).is_some(),
                 HOST_FLAG => {
                     parse_net_config(&launch("30000")).map(|net| net.role)

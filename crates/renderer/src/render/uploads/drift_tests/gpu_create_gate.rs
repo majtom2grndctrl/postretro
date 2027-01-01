@@ -27,13 +27,13 @@ fn creation_method(name: &str) -> bool {
     )
 }
 
-/// One direct creation call: `path:line:column method`, column 0-based.
+/// One use of a name: `path:line:column method`, column 0-based.
 #[derive(Debug, PartialEq, Eq)]
-struct Bypass {
-    path: String,
+pub(super) struct Bypass {
+    pub(super) path: String,
     line: usize,
     column: usize,
-    method: String,
+    pub(super) method: String,
 }
 
 impl std::fmt::Display for Bypass {
@@ -48,6 +48,7 @@ impl std::fmt::Display for Bypass {
 
 struct Gate<'a> {
     path: &'a str,
+    wanted: fn(&str) -> bool,
     bypasses: Vec<Bypass>,
 }
 
@@ -103,7 +104,7 @@ impl<'ast> Visit<'ast> for Gate<'_> {
             return;
         }
         let method = expr.method.to_string();
-        if creation_method(&method) {
+        if (self.wanted)(&method) {
             self.report(expr.method.span(), method);
         }
         visit::visit_expr_method_call(self, expr);
@@ -115,7 +116,7 @@ impl<'ast> Visit<'ast> for Gate<'_> {
         if path.segments.len() >= 2 {
             let last = path.segments.last().unwrap();
             let method = last.ident.to_string();
-            if creation_method(&method) {
+            if (self.wanted)(&method) {
                 self.report(last.ident.span(), method);
             }
         }
@@ -134,7 +135,7 @@ impl<'ast> Visit<'ast> for Gate<'_> {
                     }
                     proc_macro2::TokenTree::Ident(ident) => {
                         let name = ident.to_string();
-                        if previous_punctuation && creation_method(&name) {
+                        if previous_punctuation && (gate.wanted)(&name) {
                             gate.report(ident.span(), name);
                         }
                         previous_punctuation = false;
@@ -151,20 +152,24 @@ impl<'ast> Visit<'ast> for Gate<'_> {
     }
 }
 
-fn bypasses(sources: &[Source]) -> Vec<Bypass> {
+/// Every method call and path outside test code whose last name is `wanted`.
+pub(super) fn uses(sources: &[Source], wanted: fn(&str) -> bool) -> Vec<Bypass> {
     let mut found = Vec::new();
     for source in sources {
         let mut gate = Gate {
             path: &source.path,
+            wanted,
             bypasses: Vec::new(),
         };
         gate.visit_file(&source.syntax);
-        found.extend(
-            gate.bypasses
-                .into_iter()
-                .filter(|bypass| source.path != CHOKEPOINT || bypass.method == STAGES_ON_THE_QUEUE),
-        );
+        found.extend(gate.bypasses);
     }
+    found
+}
+
+fn bypasses(sources: &[Source]) -> Vec<Bypass> {
+    let mut found = uses(sources, creation_method);
+    found.retain(|bypass| bypass.path != CHOKEPOINT || bypass.method == STAGES_ON_THE_QUEUE);
     found
 }
 

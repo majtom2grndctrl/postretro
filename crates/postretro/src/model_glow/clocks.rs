@@ -11,6 +11,7 @@ use postretro_render_cpu::model_glow::GlowClock;
 
 use super::GlowInstance;
 use super::weapon_glows::NameId;
+use crate::seam_carry::Heirs;
 
 #[derive(Clone, Copy, Debug)]
 struct Start {
@@ -37,6 +38,8 @@ pub(super) struct GlowClocks {
     /// By holder and weapon name, so two weapons of one name share a start.
     latches: HashMap<(EntityId, NameId), Start>,
     states: HashMap<EntityId, StateRun>,
+    /// The entity whose phase an heir draws by: the one a seam first took it from.
+    phases: HashMap<EntityId, EntityId>,
 }
 
 impl GlowClocks {
@@ -45,8 +48,24 @@ impl GlowClocks {
     }
 
     /// The clock of an instance that began on the frame it was first read.
-    pub(super) fn since_seen(&mut self, instance: GlowInstance, phase: f32) -> GlowClock {
+    pub(super) fn since_seen(&mut self, instance: GlowInstance) -> GlowClock {
+        let phase = instance.phase(|id| self.phases.get(&id).copied().unwrap_or(id));
         started(self.now, self.instances.entry(instance), phase)
+    }
+
+    /// The starts and phases of what `heirs` stand in for go on as theirs, and
+    /// the rest end. Which state a body was in stays behind with it.
+    pub(super) fn pass_to(&mut self, heirs: &Heirs) {
+        self.instances = std::mem::take(&mut self.instances)
+            .into_iter()
+            .filter_map(|(instance, start)| Some((instance.passed_to(heirs)?, start)))
+            .collect();
+        self.latches = heirs.keyed(std::mem::take(&mut self.latches));
+        self.states.clear();
+        self.phases = heirs
+            .pairs()
+            .map(|(left, heir)| (heir, self.phases.get(&left).copied().unwrap_or(left)))
+            .collect();
     }
 
     /// The clock of a holder's overheated weapon, from the frame its latch set

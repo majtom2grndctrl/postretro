@@ -144,7 +144,8 @@ pub(super) fn take_fires(world: &mut World) -> Vec<(String, EntityId)> {
                     PrepartitionedReactionStep::Descriptor(name, _, _) => {
                         (name.clone(), residual.pawn)
                     }
-                    PrepartitionedReactionStep::DeferredEvent(name) => {
+                    PrepartitionedReactionStep::DeferredEvent(name)
+                    | PrepartitionedReactionStep::OnComplete { event: name, .. } => {
                         (format!("->{name}"), residual.pawn)
                     }
                 })

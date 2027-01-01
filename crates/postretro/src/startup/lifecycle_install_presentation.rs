@@ -46,7 +46,8 @@ pub(crate) struct LevelSpriteInputs<'a> {
 
 /// Registers every sprite collection the level can draw that is not registered
 /// yet ([`lifecycle_sprite_collections::level_sprites`]), so that what spawns
-/// or is thrown during play has its art ready. Uploads stay renderer-owned.
+/// or is thrown during play has its art ready. Loads only those the level's set
+/// was built without. Uploads stay renderer-owned.
 pub(crate) fn install_level_sprites(
     renderer: &mut render::Renderer,
     particle_render: &mut crate::scripting_systems::particle_render::ParticleRenderCollector,
@@ -58,7 +59,10 @@ pub(crate) fn install_level_sprites(
         core_root,
         prm_cache_root,
     } = inputs;
-    let sprites = lifecycle_sprite_collections::level_sprites(&script_ctx.data_registry.borrow());
+    let sprites = {
+        let data = script_ctx.data_registry.borrow();
+        lifecycle_sprite_collections::level_sprites(&data.particles, &data.entities)
+    };
     let sources = lifecycle_sprite_collections::SpriteSources {
         texture_roots: &crate::startup::effect_sprites::sprite_texture_roots(
             content_root,
@@ -125,8 +129,8 @@ impl App {
     }
 
     /// The level's sprite collections ([`install_level_sprites`]), those already
-    /// registered aside. Returns the GPU objects registration created on this
-    /// thread: a named, counted exception at a load's commit.
+    /// registered aside. Returns the GPU objects this thread created for those
+    /// the load did not predict: a counted fallback at a load's commit.
     pub(super) fn install_level_sprite_collections(
         &mut self,
         prm_cache_root: &Path,

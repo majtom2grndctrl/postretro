@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §4 "Sampled-row compose"
 
 use glam::Vec3;
+use postretro_level_format::sh_held_compose::{self, AffinityRowError};
 
 use super::ShResidencyDrainError;
 use super::stored_nodes::StoredNode;
@@ -85,90 +86,31 @@ pub fn clamp_probe(value: f32, maximum: u32) -> u32 {
     value.max(0.0).min(maximum as f32) as u32
 }
 
+/// The row that composes `sampled_row`'s stored tile when a node spanning
+/// several bricks stores it.
 pub fn scaled_writer_row(
     grid: &SampleRegionGrid<'_>,
     sampled_row: u32,
 ) -> Result<Option<u32>, ShResidencyDrainError> {
-    let affinity_dims = grid.dimensions.map(|dimension| dimension.div_ceil(4));
-    let brick = affinity_coordinates(sampled_row, affinity_dims)?;
-    let first_probe = brick.map(|coordinate| coordinate * 4);
-    let last_probe = [
-        (first_probe[0] + 4).min(grid.dimensions[0]),
-        (first_probe[1] + 4).min(grid.dimensions[1]),
-        (first_probe[2] + 4).min(grid.dimensions[2]),
-    ];
-    let mut writer = None;
-    for z in first_probe[2]..last_probe[2] {
-        for y in first_probe[1]..last_probe[1] {
-            for x in first_probe[0]..last_probe[0] {
-                let dense = dense_index([x, y, z], grid.dimensions)?;
-                let Some(node) = grid.dense_nodes.get(dense as usize).copied().flatten() else {
-                    continue;
-                };
-                if node.scale == 0 {
-                    continue;
-                }
-                let row = affinity_row(node.brick_origin, grid.dimensions)?;
-                match writer {
-                    None => writer = Some(row),
-                    Some(prior) if prior == row => {}
-                    Some(_) => {
-                        return Err(ShResidencyDrainError::GpuCapacity {
-                            reason: "one affinity row resolves to multiple scaled-node writers",
-                        });
-                    }
-                }
+    let scaled_node = |dense: u32| {
+        let node = grid.dense_nodes.get(dense as usize).copied().flatten()?;
+        (node.scale > 0).then_some(node.brick_origin)
+    };
+    sh_held_compose::scaled_writer_row(grid.dimensions, sampled_row, scaled_node).map_err(|error| {
+        match error {
+            AffinityRowError::MultipleWriters => ShResidencyDrainError::GpuCapacity {
+                reason: "one affinity row resolves to multiple scaled-node writers",
+            },
+            AffinityRowError::OutsideGrid | AffinityRowError::MalformedDirectory => {
+                ShResidencyDrainError::SlotOverflow
             }
         }
-    }
-    Ok(writer)
+    })
 }
 
 pub fn affinity_row(
     brick: [u32; 3],
     grid_dimensions: [u32; 3],
 ) -> Result<u32, ShResidencyDrainError> {
-    let dims = grid_dimensions.map(|dimension| dimension.div_ceil(4));
-    if brick[0] >= dims[0] || brick[1] >= dims[1] || brick[2] >= dims[2] {
-        return Err(ShResidencyDrainError::SlotOverflow);
-    }
-    brick[0]
-        .checked_add(
-            brick[1]
-                .checked_mul(dims[0])
-                .ok_or(ShResidencyDrainError::SlotOverflow)?,
-        )
-        .and_then(|row| row.checked_add(brick[2].checked_mul(dims[0].checked_mul(dims[1])?)?))
-        .ok_or(ShResidencyDrainError::SlotOverflow)
-}
-
-fn affinity_coordinates(row: u32, dimensions: [u32; 3]) -> Result<[u32; 3], ShResidencyDrainError> {
-    let xy = dimensions[0]
-        .checked_mul(dimensions[1])
-        .ok_or(ShResidencyDrainError::SlotOverflow)?;
-    let count = xy
-        .checked_mul(dimensions[2])
-        .ok_or(ShResidencyDrainError::SlotOverflow)?;
-    if xy == 0 || row >= count {
-        return Err(ShResidencyDrainError::SlotOverflow);
-    }
-    Ok([
-        row % dimensions[0],
-        (row / dimensions[0]) % dimensions[1],
-        row / xy,
-    ])
-}
-
-fn dense_index(xyz: [u32; 3], dimensions: [u32; 3]) -> Result<u32, ShResidencyDrainError> {
-    let xy = dimensions[0]
-        .checked_mul(dimensions[1])
-        .ok_or(ShResidencyDrainError::SlotOverflow)?;
-    xyz[0]
-        .checked_add(
-            xyz[1]
-                .checked_mul(dimensions[0])
-                .ok_or(ShResidencyDrainError::SlotOverflow)?,
-        )
-        .and_then(|dense| dense.checked_add(xyz[2].checked_mul(xy)?))
-        .ok_or(ShResidencyDrainError::SlotOverflow)
+    sh_held_compose::affinity_row(brick, grid_dimensions).ok_or(ShResidencyDrainError::SlotOverflow)
 }

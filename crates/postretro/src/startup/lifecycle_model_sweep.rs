@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use postretro_model::gltf_loader;
 use postretro_model::gltf_loader::{LoadedModel, ModelLoadError};
 
+use super::lifecycle_commit_stages::StageShare;
 use crate::scripting_systems::hit_zones::{HitZoneStore, ModelLoadWarningOwner};
 use crate::scripting_systems::mesh_anim::MeshClipTables;
 
@@ -111,7 +112,7 @@ impl ModelClipEntry {
 /// `LevelModels::Parse`).
 pub(crate) trait ModelSweep {
     /// Install every handle of `models`, recording the sweep's stages into
-    /// `timings`.
+    /// `timings`. Only a load's prepared models are ever swept in shares.
     fn install_models(
         &mut self,
         models: &[String],
@@ -119,6 +120,7 @@ pub(crate) trait ModelSweep {
         clip_tables: &mut MeshClipTables,
         hit_zone_store: &mut HitZoneStore,
         timings: &mut crate::startup::StartupTimings,
+        share: StageShare,
     );
 }
 
@@ -141,6 +143,7 @@ where
         clip_tables: &mut MeshClipTables,
         hit_zone_store: &mut HitZoneStore,
         timings: &mut crate::startup::StartupTimings,
+        _share: StageShare,
     ) {
         install_parsed_models(
             models,
@@ -221,7 +224,7 @@ pub(crate) enum LevelModels {
     Parse,
     /// A level load's commit: the bundle's prepared models, whose set
     /// already holds their renderer entries.
-    Prepared(PreparedModelSweep),
+    Prepared(Box<PreparedModelSweep>),
 }
 
 impl LevelModels {
@@ -245,7 +248,7 @@ impl LevelModels {
 /// published set), and the synchronous fallback for a handle the prediction
 /// missed, with what that fallback created.
 pub(crate) struct PreparedModelSweep {
-    pub(crate) models: crate::level_load::PreparedModels,
+    unswept: UnsweptModels,
     /// The install parameters the load keyed its models by; the miss
     /// fallback keys and builds at them (their build tier is the dispatch
     /// tier, not the live one).
@@ -267,6 +270,7 @@ impl ModelSweep for WindowedModelSweep<'_> {
         clip_tables: &mut MeshClipTables,
         hit_zone_store: &mut HitZoneStore,
         timings: &mut crate::startup::StartupTimings,
+        share: StageShare,
     ) {
         let Self {
             renderer,
@@ -293,6 +297,7 @@ impl ModelSweep for WindowedModelSweep<'_> {
                 clip_tables,
                 hit_zone_store,
                 timings,
+                share,
             ),
         }
     }
@@ -305,7 +310,10 @@ impl PreparedModelSweep {
         params: crate::level_load::ModelInstallParams,
     ) -> Self {
         Self {
-            models,
+            unswept: UnsweptModels {
+                prepared: models,
+                ..Default::default()
+            },
             params,
             fallback: Default::default(),
             fallback_created: Default::default(),
@@ -320,6 +328,9 @@ impl PreparedModelSweep {
     /// model that failed to parse, so the hit-zone store reports it. Then
     /// every prepared model the sweep does not hold is released from the
     /// published set, creating nothing.
+    ///
+    /// A swap frame's `share` leaves the unlisted ones published for the sweep
+    /// after it, whose list is the level's.
     #[allow(clippy::too_many_arguments)]
     fn install(
         &mut self,
@@ -330,38 +341,63 @@ impl PreparedModelSweep {
         clip_tables: &mut MeshClipTables,
         hit_zone_store: &mut HitZoneStore,
         timings: &mut crate::startup::StartupTimings,
+        share: StageShare,
     ) {
-        let prepared = std::mem::take(&mut self.models);
-        let missed = prepared.misses(models).len();
-        let over: Vec<String> = prepared
-            .over_predictions(models)
-            .into_iter()
-            .map(str::to_string)
-            .collect();
-        let mut by_handle: std::collections::HashMap<String, crate::level_load::PreparedModel> =
-            prepared
-                .into_models()
-                .into_iter()
-                .map(|model| (model.handle.clone(), model))
-                .collect();
+        let (params, fallback) = (self.params, &mut self.fallback);
+        let created = &mut self.fallback_created;
+        self.unswept
+            .install_listed(models, clip_tables, hit_zone_store, |handle| {
+                let before = postretro_renderer::gpu_creation_counts();
+                let model = fallback.load(renderer, handle, content_root, prm_cache_root, params);
+                let loaded = postretro_renderer::gpu_creation_counts().since(before);
+                *created = crate::level_load::add_creation_counts(*created, loaded);
+                model
+            });
+        if share == StageShare::SwapFrame {
+            return;
+        }
+        // What the prediction built that nothing in this level draws (pin
+        // P26: a model only a hot reload removed after dispatch) leaves the
+        // published set now, so the commit's cache sweep after this install
+        // frees it once nothing else references it.
+        self.over_predictions
+            .release(renderer, self.unswept.take_unlisted());
+        let installed = self.unswept.installed.len();
+        if installed > 0 {
+            log::info!(
+                "[Model] installed {installed} distinct mesh model(s) for this level, {missed} missed by the prediction",
+                missed = self.fallback.misses(),
+            );
+        }
+        // Line C is a loading screen's alone.
+        if share == StageShare::Whole {
+            timings.record("model_install");
+        }
+    }
+}
+
+/// A load's prepared models no sweep has listed yet, and the handles one has.
+#[derive(Default)]
+struct UnsweptModels {
+    prepared: crate::level_load::PreparedModels,
+    installed: std::collections::HashSet<String>,
+}
+
+impl UnsweptModels {
+    /// Install each of `models` no sweep installed before. `miss` loads one the
+    /// prediction left out.
+    fn install_listed(
+        &mut self,
+        models: &[String],
+        clip_tables: &mut MeshClipTables,
+        hit_zone_store: &mut HitZoneStore,
+        mut miss: impl FnMut(&str) -> crate::level_load::PreparedModel,
+    ) {
         for handle in models {
-            let model = match by_handle.remove(handle) {
-                Some(model) => model,
-                None => {
-                    let before = postretro_renderer::gpu_creation_counts();
-                    let model = self.fallback.load(
-                        renderer,
-                        handle,
-                        content_root,
-                        prm_cache_root,
-                        self.params,
-                    );
-                    let created = postretro_renderer::gpu_creation_counts().since(before);
-                    self.fallback_created =
-                        crate::level_load::add_creation_counts(self.fallback_created, created);
-                    model
-                }
-            };
+            if !self.installed.insert(handle.clone()) {
+                continue;
+            }
+            let model = self.prepared.take(handle).unwrap_or_else(|| miss(handle));
             model.clip_entry.insert_into(clip_tables, handle);
             hit_zone_store.insert_built(
                 handle,
@@ -370,19 +406,14 @@ impl PreparedModelSweep {
                 ModelLoadWarningOwner::GameSide,
             );
         }
-        // What the prediction built that nothing in this level draws (pin
-        // P26: a model only a hot reload removed after dispatch) leaves the
-        // published set now, so the commit's cache sweep after this install
-        // frees it once nothing else references it.
-        drop(by_handle);
-        self.over_predictions.release(renderer, over);
-        if !models.is_empty() {
-            log::info!(
-                "[Model] installed {} distinct mesh model(s) for this level, {missed} missed by the prediction",
-                models.len(),
-            );
-        }
-        timings.record("model_install");
+    }
+
+    /// The over-predictions, once every sweep ran: what the set holds and none
+    /// of them listed.
+    fn take_unlisted(&mut self) -> Vec<String> {
+        let unlisted = std::mem::take(&mut self.prepared);
+        let handles = unlisted.over_predictions(&[]);
+        handles.into_iter().map(str::to_string).collect()
     }
 }
 
@@ -405,6 +436,50 @@ mod tests {
     use super::*;
     use crate::scripting_systems::mesh_anim::{MeshClipTables, ModelClipTable};
     use postretro_model::ModelHandle;
+
+    // The second sweep's list holds the first's models: each installs once, from
+    // the load, and only what neither listed is left to release.
+    #[test]
+    fn two_sweeps_take_each_prepared_model_once() {
+        const NEAR: &str = "models/pose-modifier-fixture/joint_zones.gltf";
+        const FAR: &str = "models/scripted-run/actor.gltf";
+        const UNDRAWN: &str = "models/scripted-run/slab.gltf";
+        const ABSENT: &str = "models/no-such-model.gltf";
+        const MISSED: &str = "models/scripted-run/mast.gltf";
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev");
+        let prepare = |handle: &str| {
+            let params = crate::level_load::ModelInstallParams::at_tier(
+                postretro_render_cpu::surface_depth::SurfaceDepthQuality::Off.into(),
+            );
+            crate::level_load::prep_model(handle, &root, Path::new(""), None, params).0
+        };
+        let prepared = [NEAR, UNDRAWN, ABSENT, FAR].map(prepare);
+        let mut unswept = UnsweptModels {
+            prepared: crate::level_load::PreparedModels::new(prepared.into()),
+            ..Default::default()
+        };
+        let (mut tables, mut zones) = (MeshClipTables::new(), HitZoneStore::new());
+        let mut missed = Vec::new();
+        for list in [&[NEAR][..], &[NEAR, FAR, MISSED], &[NEAR, MISSED]] {
+            let list: Vec<String> = list.iter().map(|handle| handle.to_string()).collect();
+            unswept.install_listed(&list, &mut tables, &mut zones, |handle| {
+                missed.push(handle.to_string());
+                prepare(handle)
+            });
+            for handle in list {
+                let handle = ModelHandle::from(handle);
+                assert!(tables.get(&handle).is_some(), "{handle:?}");
+                assert!(zones.get(&handle).is_some(), "{handle:?}");
+            }
+        }
+        assert_eq!(missed, [MISSED], "nothing the load prepared, and once");
+        assert_eq!(unswept.installed.len(), 3);
+        assert_eq!(
+            unswept.take_unlisted(),
+            [UNDRAWN],
+            "the unreadable one was never published"
+        );
+    }
 
     /// Every glTF under `content/dev`: a superset of what any dev map's sweep
     /// uploads (campaign-test's sweep uploads ten of these), as handles relative

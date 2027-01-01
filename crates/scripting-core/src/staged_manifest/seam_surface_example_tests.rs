@@ -1,6 +1,5 @@
-// E25 level-seam Scripting surface example in both runtimes: the brief's
-// TypeScript `setupLevel` and its Luau mirror bundle, evaluate against map
-// members, and parse into identical level manifests.
+// The level-seam examples of docs/level-seams.md in both runtimes: each bundles,
+// evaluates against map members, and parses into the same level manifest.
 // See: context/lib/entity_model.md §7e (Level Seams) · context/lib/scripting.md §12
 
 use std::fs;
@@ -9,7 +8,7 @@ use postretro_entities::EntityId;
 
 use super::tests::temp_mod_root;
 use super::*;
-use crate::data_descriptors::{LevelManifest, ReactionDescriptor, SequenceTarget};
+use crate::data_descriptors::{LevelManifest, ReactionDescriptor, SeamEvent, SequenceTarget};
 use crate::primitive_adapters::{JsonValue, WorldQueryFilterInput};
 use crate::primitives_registry::{ContextScope, PrimitiveRegistry};
 use crate::quickjs::QuickJsSubsystem;
@@ -17,26 +16,23 @@ use crate::quickjs::QuickJsSubsystem;
 const AIRLOCK_A: u32 = 40;
 const AIRLOCK_B: u32 = 41;
 const BUTTON: u32 = 50;
+const LAMPS: [u32; 2] = [60, 61];
 
-// The brief's example, verbatim, plus one line that publishes what
-// `setupLevel` returns for the test to parse.
-const SEAM_SURFACE_TS: &str = r#"
-import { defineReaction, getMapEntities } from "postretro";
-import type { SeamEventParams } from "postretro";
+/// Publishes what `setupLevel` returns, for a test to parse.
+const PUBLISH: &str = "\n(globalThis as any).__seamManifest = setupLevel();\n";
 
-export function setupLevel() {
-  const airlock = getMapEntities("seam", { tag: "airlock" });
-  const cycle = defineReaction("airlock.cycle", { sequence: airlock.flatMap((s) => s.arm()) });
-  const sealed = defineReaction("airlock.sealed", (on: SeamEventParams) => on.seam.disarm());
-  return {
-    reactions: [cycle, sealed],
-    triggerEvents: getMapEntities("trigger", { tag: "airlock_button" }).map((t) => t.on("enter", [cycle])),
-    seamEvents: airlock.map((s) => s.on("arrive", [sealed])),
-  };
+/// The one `language` block of docs/level-seams.md that holds `needle`.
+fn documented(language: &str, needle: &str) -> String {
+    let docs = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/level-seams.md");
+    let docs = fs::read_to_string(docs).expect("docs/level-seams.md reads");
+    let docs = docs.replace("\r\n", "\n");
+    let opening = format!("```{language}\n");
+    let blocks = docs.split(&opening).skip(1);
+    let blocks = blocks.map(|rest| rest.split("```").next().unwrap());
+    let found: Vec<&str> = blocks.filter(|block| block.contains(needle)).collect();
+    assert_eq!(found.len(), 1, "{language} blocks holding {needle}");
+    found[0].to_owned()
 }
-
-(globalThis as any).__seamManifest = setupLevel();
-"#;
 
 // The Luau mirror: `s:arm()`, `s:disarm()`, `s:on("arrive", { reaction })`,
 // `on.seam:disarm()`, `seamEvents` under `setupLevel`.
@@ -65,8 +61,6 @@ local function setupLevel()
     seamEvents = seamEvents,
   }
 end
-
-return setupLevel()
 "#;
 
 fn snapshot(id: u32, tag: &str) -> serde_json::Value {
@@ -77,8 +71,8 @@ fn snapshot(id: u32, tag: &str) -> serde_json::Value {
     })
 }
 
-/// A registry whose `worldQuery` answers two seams tagged `airlock` and one
-/// trigger tagged `airlock_button`, so `getMapEntities` wraps real handles.
+/// A registry whose `worldQuery` answers two seams tagged `airlock`, one trigger
+/// tagged `airlock_button` and two lights tagged `airlock_lamp`, so `getMapEntities` wraps real handles.
 fn airlock_registry() -> PrimitiveRegistry {
     let mut registry = PrimitiveRegistry::new();
     registry
@@ -91,6 +85,10 @@ fn airlock_registry() -> PrimitiveRegistry {
                         snapshot(AIRLOCK_B, "airlock"),
                     ]),
                     "trigger_volume" => serde_json::json!([snapshot(BUTTON, "airlock_button")]),
+                    "light" => serde_json::json!([
+                        snapshot(LAMPS[0], "airlock_lamp"),
+                        snapshot(LAMPS[1], "airlock_lamp"),
+                    ]),
                     _ => serde_json::json!([]),
                 }))
             },
@@ -108,10 +106,10 @@ fn bundle_typescript(source: &str) -> String {
     postretro_script_compiler::bundle_entry(&entry).expect("the seam surface example bundles")
 }
 
-#[test]
-fn seam_scripting_surface_example_parses_identically_in_both_runtimes() {
+/// What both languages' `setupLevel` returns, the same in each.
+fn manifest(typescript: &str, luau: &str) -> LevelManifest {
     let registry = airlock_registry();
-    let bundled = bundle_typescript(SEAM_SURFACE_TS);
+    let bundled = bundle_typescript(&format!("{typescript}{PUBLISH}"));
     let subsystem = QuickJsSubsystem::new(&registry, &QuickJsConfig::default()).unwrap();
     let ts = subsystem.definition_ctx().with(|ctx| {
         run_script::<()>(&ctx, &bundled, "airlock.js").expect("the level script evaluates");
@@ -121,13 +119,64 @@ fn seam_scripting_surface_example_parses_identically_in_both_runtimes() {
     let primitives: Vec<_> = registry.iter().cloned().collect();
     let lua = crate::luau::build_lua_state(&primitives, None, None).expect("luau state");
     let value: mlua::Value = lua
-        .load(SEAM_SURFACE_LUAU)
+        .load(format!("{luau}\nreturn setupLevel()\n"))
         .set_name("airlock.luau")
         .eval()
         .expect("the level script evaluates");
     let luau = LevelManifest::from_lua_value(value).expect("the level manifest parses");
-
     assert_eq!(ts, luau, "TypeScript and Luau seam manifests diverged");
+    ts
+}
+
+// Lamps that pulse while the door waits and stand at their own brightness as it
+// opens: each seam binds three events, each lamp one step to a reaction.
+#[test]
+fn the_documented_wait_events_example_parses_identically_in_both_runtimes() {
+    let example = "airlock.powering";
+    let parsed = manifest(
+        &documented("typescript", example),
+        &documented("luau", example),
+    );
+    let names: Vec<_> = parsed.reactions.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["airlock.powering", "airlock.idle"]);
+    for (reaction, once) in parsed.reactions.iter().zip([None, Some(1)]) {
+        let ReactionDescriptor::Sequence(steps) = &reaction.descriptor else {
+            panic!("{} is a sequence: {:?}", reaction.name, reaction.descriptor);
+        };
+        assert_eq!(steps.len(), LAMPS.len());
+        for (step, lamp) in steps.iter().zip(LAMPS) {
+            assert_eq!(step.id, SequenceTarget::Entity(EntityId::from_raw(lamp)));
+            assert_eq!(step.primitive, "setLightAnimation");
+            assert_eq!(step.args["playCount"].as_u64(), once);
+            let ends = step.args["brightness"].as_array().unwrap().last().cloned();
+            assert_eq!(ends.unwrap().as_f64() == Some(1.0), once.is_some());
+        }
+    }
+    let told: Vec<_> = parsed
+        .seam_events
+        .iter()
+        .map(|told| (told.seam.to_raw(), told.event, told.fire.join(",")))
+        .collect();
+    let expected: Vec<_> = [AIRLOCK_A, AIRLOCK_B]
+        .into_iter()
+        .flat_map(|seam| {
+            [
+                (SeamEvent::Waiting, "airlock.powering"),
+                (SeamEvent::Ready, "airlock.idle"),
+                (SeamEvent::Cancelled, "airlock.idle"),
+            ]
+            .map(|(event, fire)| (seam, event, fire.to_owned()))
+        })
+        .collect();
+    assert_eq!(told, expected);
+}
+
+#[test]
+fn seam_scripting_surface_example_parses_identically_in_both_runtimes() {
+    let ts = manifest(
+        &documented("typescript", "airlock.cycle"),
+        SEAM_SURFACE_LUAU,
+    );
 
     let names: Vec<_> = ts.reactions.iter().map(|r| r.name.as_str()).collect();
     assert_eq!(names, ["airlock.cycle", "airlock.sealed"]);
@@ -162,7 +211,7 @@ fn seam_scripting_surface_example_parses_identically_in_both_runtimes() {
         [EntityId::from_raw(AIRLOCK_A), EntityId::from_raw(AIRLOCK_B)]
     );
     for event in &ts.seam_events {
-        assert_eq!(event.event, "arrive");
+        assert_eq!(event.event, SeamEvent::Arrive);
         assert_eq!(event.fire, ["airlock.sealed"]);
     }
     assert!(ts.teleport_events.is_empty());

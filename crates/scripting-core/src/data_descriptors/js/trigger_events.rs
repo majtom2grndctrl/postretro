@@ -3,7 +3,7 @@
 // See: context/lib/scripting.md §12 (Per-member sources)
 
 use super::super::trigger_events::{
-    TriggerEventEntry, level_trigger_event, mod_trigger_event, trigger_event_key_shape,
+    TriggerEventEntry, level_trigger_event, mod_trigger_event, seam_event, trigger_event_key_shape,
 };
 use super::super::*;
 use postretro_entities::data_descriptors::VolumeTriggerEventDescriptor;
@@ -168,12 +168,7 @@ pub fn drain_level_seam_events_js<'js>(
                         .into(),
                 });
             }
-            let event = get_required_string_js(&item, "event")?;
-            if event != "arrive" {
-                return Err(DescriptorError::InvalidShape {
-                    reason: format!("unknown seam event `{event}`"),
-                });
-            }
+            let event = seam_event(&get_required_string_js(&item, "event")?)?;
             Ok(SeamEventDescriptor {
                 seam: EntityId::from_raw(get_required_u32_js(&item, "seam")?),
                 event,

@@ -163,6 +163,7 @@ impl TouchSystem {
         let mut item_ids: Vec<EntityId> = registry
             .iter_with_kind(ComponentKind::Touchable)
             .map(|(id, _)| id)
+            .filter(|id| !registry.is_held(*id))
             .collect();
         item_ids.sort_unstable();
 
@@ -1010,6 +1011,33 @@ mod tests {
         assert!(!deferred.overflow_reported);
         assert!(!deferred.inert);
         assert!(system.prompts.is_empty());
+    }
+
+    // Production change this catches: a player who takes an item the level holds
+    // still, or one who stood in it all along and never gets it.
+    #[test]
+    fn a_held_item_is_picked_up_once_the_level_is_let_go() {
+        let mut registry = EntityRegistry::new();
+        let pawn = spawn_player(&mut registry, Vec3::ZERO);
+        let item = spawn_item(&mut registry, "ion", Vec3::ZERO, TouchMode::Auto, 7);
+        let mut system = TouchSystem::default();
+        let players = players(&[(PlayerId::Local(pawn), pawn)]);
+        let in_hand = |registry: &EntityRegistry| {
+            registry
+                .get_component::<Inventory>(pawn)
+                .unwrap()
+                .wieldables[0]
+        };
+
+        registry.hold_level();
+        for _ in 0..2 {
+            assert!(tick(&mut system, &mut registry, &players, &[]).is_empty());
+        }
+        assert_eq!(in_hand(&registry), None);
+
+        registry.release_level_hold();
+        assert_eq!(tick(&mut system, &mut registry, &players, &[]), [pawn]);
+        assert_eq!(in_hand(&registry), Some(item));
     }
 
     #[test]

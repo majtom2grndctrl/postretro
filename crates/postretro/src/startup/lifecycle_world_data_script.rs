@@ -1,23 +1,65 @@
 //! World-install stages that run the level's data script, compose its set with
-//! the mod's, and bind its triggers.
+//! the mod's, and bind its triggers. On a swap the mod's set comes first, alone.
 //! See: context/lib/boot_sequence.md §3
 
 use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
+use crate::startup::commit_edge::LevelEntry;
 use postretro_scripting_core::data_descriptors::LevelManifest;
 use postretro_scripting_core::occupancy_references::FamilyReferences;
+use postretro_scripting_core::runtime::LevelScriptVm;
+use std::collections::BTreeSet;
 
-/// Data script runs once at level open. Errors surface as an empty manifest so
-/// the level still loads; even levels without one compose against mod-global
-/// reactions/crossings. Composed before progress/crossing subscriber rebuild;
-/// progress membership itself is captured after the placement sweeps.
-pub(super) fn run_level_data_script(handles: &mut WorldInstallHandles<'_>) {
+/// Run the level's data script over the entities a loading-screen install holds
+/// by now. A swap has spawned more, which the frames between draw.
+pub(super) fn run_level_data_script(
+    handles: &mut WorldInstallHandles<'_>,
+    state: &mut WorldInstallState,
+) {
+    let script_ctx = handles.script_ctx;
+    let (entry, vm) = (state.entry, state.script_vm.take());
+    state.manifest = match state.script_view.take() {
+        Some(mut view) => view.show(&script_ctx.registry, || {
+            read_level_script(handles, entry, vm)
+        }),
+        None => read_level_script(handles, entry, vm),
+    };
+    if state.entry == LevelEntry::SeamSwap {
+        warn_of_other_trees(handles, &state.carried.level_trees);
+    }
+}
+
+/// A level's own UI trees go with it, on the frame a player crosses. Two levels
+/// that share them show a gap until the second registers its own; two that do not
+/// change what is on screen, which gives the crossing away.
+fn warn_of_other_trees(handles: &WorldInstallHandles<'_>, left: &BTreeSet<String>) {
+    let names = handles
+        .modal_stack
+        .tree_names(postretro_ui::modal_stack::ScopeTier::Level);
+    let names: BTreeSet<_> = names.map(str::to_owned).collect();
+    if names != *left {
+        log::warn!(
+            "[UI] this level's UI trees are not those of the level before the seam ({left:?} \
+             there, {names:?} here): they change in view as a player crosses; register what \
+             both show in `defineMod`"
+        );
+    }
+}
+
+/// Data script runs once at level open, in `vm` if its load began one. Errors surface as an empty manifest so
+/// the level still loads. The families it reads and the trees it draws join the
+/// session's here; its reactions wait in the manifest for [`compose_level_set`].
+fn read_level_script(
+    handles: &mut WorldInstallHandles<'_>,
+    entry: LevelEntry,
+    vm: Option<LevelScriptVm>,
+) -> LevelManifest {
     let script_ctx = handles.script_ctx;
     let world = handles.world;
     let mut manifest = if let Some(data_script) = &world.data_script {
         handles
             .script_runtime
-            .run_data_script(data_script, handles.content_root)
+            .run_data_script_in(vm, data_script, handles.content_root)
     } else {
         LevelManifest::default()
     };
@@ -37,12 +79,17 @@ pub(super) fn run_level_data_script(handles: &mut WorldInstallHandles<'_>) {
     }
     // The level's `occupancy` references join the mod's before anything
     // binds them: the UI bind warning, crossings and accumulators below.
-    // Every family reads 0 until the first authoritative tick writes it.
-    handles.occupancy_families.install_level(
-        &level_references,
-        &occupancy_volume_tags(&script_ctx.registry.borrow()),
-        &mut script_ctx.slot_table.borrow_mut(),
-    );
+    // The first authoritative tick writes them; what they read until then is
+    // the entry's.
+    {
+        let tags = occupancy_volume_tags(&script_ctx.registry.borrow());
+        let slots = &mut script_ctx.slot_table.borrow_mut();
+        let families = &mut *handles.occupancy_families;
+        match entry {
+            LevelEntry::LoadingScreen => families.install_level(&level_references, &tags, slots),
+            LevelEntry::SeamSwap => families.swap_level_in(&level_references, &tags, slots),
+        }
+    }
     if world.data_script.is_some() {
         // Register level-scope UI trees before the data-script VM context drops
         // and before the manifest is consumed by the data registry.
@@ -55,6 +102,46 @@ pub(super) fn run_level_data_script(handles: &mut WorldInstallHandles<'_>) {
             postretro_ui::modal_stack::ScopeTier::Level,
         );
     }
+    manifest
+}
+
+/// On a swap, compose the mod's own reactions with none of the level's, so that
+/// they go on from the swap frame's first tick. What they already observed stays
+/// observed.
+pub(super) fn compose_mod_set(handles: &mut WorldInstallHandles<'_>, state: &WorldInstallState) {
+    if state.entry == LevelEntry::SeamSwap {
+        let data_registry = &handles.script_ctx.data_registry;
+        data_registry.borrow_mut().awaits_level_set = true;
+        compose_set(
+            handles,
+            LevelManifest::default(),
+            SubscriberRebuild::Swap(None),
+        );
+    }
+}
+
+/// Compose the level's reactions with the mod's. Even a level with no script
+/// has the mod's. Runs before what binds or subscribes to the set.
+pub(super) fn compose_level_set(
+    handles: &mut WorldInstallHandles<'_>,
+    state: &mut WorldInstallState,
+) {
+    let manifest = std::mem::take(&mut state.manifest);
+    let rebuild = match state.entry {
+        LevelEntry::LoadingScreen => SubscriberRebuild::LevelInstall,
+        LevelEntry::SeamSwap => SubscriberRebuild::Swap(state.slots_left.as_ref()),
+    };
+    let data_registry = &handles.script_ctx.data_registry;
+    data_registry.borrow_mut().awaits_level_set = false;
+    compose_set(handles, manifest, rebuild);
+}
+
+fn compose_set(
+    handles: &mut WorldInstallHandles<'_>,
+    mut manifest: LevelManifest,
+    rebuild: SubscriberRebuild<'_>,
+) {
+    let script_ctx = handles.script_ctx;
     handles.impact_policy_runtime.replace_level_events(
         std::mem::take(&mut manifest.events),
         handles.active_level_tags,
@@ -106,13 +193,13 @@ pub(super) fn run_level_data_script(handles: &mut WorldInstallHandles<'_>) {
     // applied. A late join then observes the host's persistent state as one real
     // crossing instead of silently arming at the already-replicated value.
     // Network baseline application begins only after world install returns.
-    // At install this drops the previous level's progress state only; see
-    // `capture_progress_membership` before the `levelLoad` fire.
+    // Progress membership is captured and subscribed after this; see
+    // `capture_progress`.
     rebuild_reaction_subscribers(
         handles.progress_tracker,
         handles.crossing_detector,
         script_ctx,
-        SubscriberRebuild::LevelInstall,
+        rebuild,
     );
     handles.slot_accumulator_bindings.rebuild(script_ctx);
 }

@@ -59,12 +59,20 @@ impl Teleporters {
             *binding = Some(entity);
         }
     }
-    /// Whether teleporter `index` is armed this tick. A teleporter with no bound
-    /// entity, or one whose component is gone, reports its authored
-    /// `enabled_on_spawn`: the state its installed component starts in, so a
-    /// fixture or tool that installs no entities still sees the map as
-    /// authored. An unknown index is disarmed.
+    /// Whether teleporter `index` takes a body this tick: none does while its
+    /// level is held.
     pub fn armed(&self, registry: &postretro_entities::EntityRegistry, index: usize) -> bool {
+        !registry.is_level_held() && self.latches(registry, index)
+    }
+    /// Whether a body set down inside teleporter `index` latches against it, so
+    /// that it does not go off under the arrival. A hold changes nothing here:
+    /// the teleporter arms when it ends.
+    ///
+    /// A teleporter with no bound entity, or one whose component is gone, answers
+    /// with its authored `enabled_on_spawn`: the state its installed component
+    /// starts in, so a fixture or tool that installs no entities still sees the
+    /// map as authored. An unknown index never does.
+    pub fn latches(&self, registry: &postretro_entities::EntityRegistry, index: usize) -> bool {
         self.entity(index)
             .and_then(|id| {
                 registry

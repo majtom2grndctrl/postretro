@@ -1,10 +1,11 @@
 //! Bundler/transpiler core for `scripts-build`: SWC-driven TS → JS pipeline.
 //! Governed by `context/lib/scripting.md`.
 //!
-//! This library exposes three entry points used by both the `scripts-build`
-//! binary and the engine's `build.rs` (which invokes `bundle_prelude` /
-//! `write_prelude` directly to avoid a process hop and the engine-wide swc
-//! dependency that would imply if these lived in the engine crate).
+//! This library exposes entry points used by both the `scripts-build` binary
+//! and the engine crates' `build.rs` (which call `write_prelude` and
+//! `write_prelude_in_pieces` directly to avoid a process hop and the
+//! engine-wide swc dependency that would imply if these lived in an engine
+//! crate).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -35,6 +36,8 @@ mod binding_name_sugar;
 use binding_name_sugar::apply_binding_name_sugar;
 
 pub mod light_membership;
+mod prelude;
+pub use prelude::{bundle_prelude, write_prelude, write_prelude_in_pieces};
 #[cfg(test)]
 mod sdk_tsconfig_tests;
 pub mod sky_document;
@@ -47,7 +50,7 @@ pub mod sky_document;
 /// `entry` if a stable absolute path matters (the bin canonicalizes; build.rs
 /// callers can choose).
 pub fn bundle_entry(entry: &Path) -> Result<String> {
-    Ok(bundle_with_dependencies(entry, false)?.js)
+    Ok(bundle_entry_with_dependencies(entry)?.js)
 }
 
 /// Bundled JavaScript plus the canonical real paths of every source file the
@@ -60,46 +63,35 @@ pub struct BundleWithDependencies {
 
 /// Bundle a user entry script and report every loaded source dependency.
 pub fn bundle_entry_with_dependencies(entry: &Path) -> Result<BundleWithDependencies> {
-    bundle_with_dependencies(entry, false)
-}
-
-/// Bundle the SDK prelude rooted at `<sdk_root>/prelude.ts`. Canonicalizes the
-/// entry so swc resolves relative imports against a stable absolute path.
-pub fn bundle_prelude(sdk_root: &Path) -> Result<String> {
-    let entry_path = sdk_root.join("prelude.ts");
-    let entry = std::fs::canonicalize(&entry_path).with_context(|| {
-        format!(
-            "failed to locate prelude entry `{}` (expected `<sdk-root>/prelude.ts`)",
-            entry_path.display(),
-        )
-    })?;
-    Ok(bundle_with_dependencies(&entry, true)?.js)
-}
-
-/// Bundle the SDK prelude and write it to `out_path`, creating the parent
-/// directory if needed.
-pub fn write_prelude(sdk_root: &Path, out_path: &Path) -> Result<()> {
-    let js = bundle_prelude(sdk_root)?;
-    if let Some(parent) = out_path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("failed to create output directory `{}`", parent.display()))?;
-    }
-    std::fs::write(out_path, js)
-        .with_context(|| format!("failed to write output `{}`", out_path.display()))
+    let BundledModule {
+        cm,
+        module,
+        mut dependencies,
+    } = bundle_module(entry, false)?;
+    let js = emit_module(&cm, &module)?;
+    dependencies.sort_by(|a, b| a.to_string_lossy().cmp(&b.to_string_lossy()));
+    dependencies.dedup();
+    Ok(BundleWithDependencies { js, dependencies })
 }
 
 // ---------------------------------------------------------------------------
 // Bundler driver
 // ---------------------------------------------------------------------------
 
-/// Bundle the entry TypeScript file and its relative imports into a single JS
-/// string suitable for QuickJS script-mode evaluation. When `prelude` is true,
+/// One script's worth of statements, and what they are emitted with.
+struct BundledModule {
+    cm: Lrc<SourceMap>,
+    module: swc_ecma_ast::Module,
+    /// Every source file loaded, as often as it was.
+    dependencies: Vec<PathBuf>,
+}
+
+/// Bundle the entry TypeScript file and its relative imports into statements
+/// suitable for QuickJS script-mode evaluation. When `prelude` is true,
 /// surviving named exports are rewritten as `globalThis.<name> = <name>` so
 /// the resulting script can be evaluated as a prelude that installs SDK
 /// vocabulary as globals.
-fn bundle_with_dependencies(entry: &Path, prelude: bool) -> Result<BundleWithDependencies> {
+fn bundle_module(entry: &Path, prelude: bool) -> Result<BundledModule> {
     let cm: Lrc<SourceMap> = Default::default();
     let globals = Globals::new();
     let dependencies = Rc::new(RefCell::new(Vec::new()));
@@ -168,12 +160,12 @@ fn bundle_with_dependencies(entry: &Path, prelude: bool) -> Result<BundleWithDep
         Ok(module)
     })?;
 
-    let js = emit_module(&cm, &module)?;
-    let mut dependencies = dependencies.borrow().clone();
-    dependencies.sort_by(|a, b| a.to_string_lossy().cmp(&b.to_string_lossy()));
-    dependencies.dedup();
-
-    Ok(BundleWithDependencies { js, dependencies })
+    let dependencies = dependencies.take();
+    Ok(BundledModule {
+        cm,
+        module,
+        dependencies,
+    })
 }
 
 fn emit_module(cm: &Lrc<SourceMap>, module: &swc_ecma_ast::Module) -> Result<String> {

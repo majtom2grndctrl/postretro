@@ -5,7 +5,7 @@
 
 use super::super::level_resource_set::LevelShadowTier;
 use super::super::renderer_types::{FullRenderer, PromotedBakedLightState};
-use super::super::shadow_tier::ShadowTier;
+use super::super::shadow_tier::{ShadowCaches, ShadowTier};
 use super::lights::LevelLightSelection;
 use super::*;
 use crate::render::gpu_create::GpuCreate;
@@ -15,10 +15,8 @@ use crate::render::{GpuBuffer, GpuDevice};
 /// shadow resolution. Shadow quality is a level-boundary setting: the build
 /// takes the tier any live set (or the active pool) still holds at its
 /// resolution, else a fresh one, so a resident level at another tier keeps
-/// sampling its own. The promoted cache textures join when the level has a
-/// promoted source (selected-static or section-45 animated candidates share
-/// the fixed-projection cache), and each dynamic cache when the level holds a
-/// dynamic light of its type; a shared tier creates each cache texture once,
+/// sampling its own. The depth caches that join are those the level's lights
+/// ask for ([`ShadowCaches`]); a shared tier creates each cache texture once,
 /// on whichever thread first needs it. Touches nothing the active set or its
 /// frames read.
 pub(super) fn level_shadow_tier(
@@ -26,18 +24,12 @@ pub(super) fn level_shadow_tier(
     tier: std::sync::Arc<ShadowTier>,
     cube_array_supported: bool,
     geometry: &LevelGeometry<'_>,
-    selection: &LevelLightSelection<'_>,
 ) -> LevelShadowTier {
-    let has_promoted_cache_source = !geometry.entity_shadow_lights.is_empty()
-        || !selection.animated_baked_candidates.is_empty();
-    let promoted = has_promoted_cache_source.then(|| tier.promoted(device, cube_array_supported));
-    let dynamic = tier.dynamic(
-        device,
-        dynamic_depth_cache::DynamicCacheAllocation::for_lights(
-            &selection.shadow_candidate_lights,
-            cube_array_supported,
-        ),
-    );
+    let caches = ShadowCaches::of_level(geometry, cube_array_supported);
+    let promoted = caches
+        .promoted
+        .then(|| tier.promoted(device, cube_array_supported));
+    let dynamic = tier.dynamic(device, caches.dynamic);
     LevelShadowTier {
         tier,
         promoted,
@@ -53,13 +45,13 @@ pub(in crate::render) fn publish_shadow_tier(full: &mut FullRenderer, shadow: &L
     full.shadow_tier = shadow.tier.clone();
     full.spot_shadow_pool = SpotShadowPool::over(shadow.tier.spot.clone());
     full.promoted_depth_cache = shadow.promoted.clone().map(PromotedDepthCache::over);
-    full.promoted_depth_cache_frame_plan = PromotedDepthCacheFramePlan::default();
     full.promoted_depth_cache_missing_layer_warned = false;
     full.promoted_depth_cache_promoted_count = 0;
     full.promoted_depth_cache_world_render_skips = 0;
     full.promoted_depth_cache_timing_open = false;
     full.dynamic_depth_cache = DynamicDepthCacheGpu::over(shadow.dynamic.clone());
-    full.dynamic_depth_cache_frame_plan = DynamicDepthCachePlan::default();
+    // The cube pool outlives its level, and seats go by the level's candidates.
+    full.clear_shadow_seats();
     full.dynamic_depth_cache_diagnostics = Default::default();
     full.promoted_entity_occluders_submitted = 0;
 }

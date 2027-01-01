@@ -72,7 +72,7 @@ fn install_reports_a_map_enemy_in_a_volume_and_its_spawners_report_theirs() {
             script_ctx: &ctx,
             content_root: std::path::Path::new("content/dev"),
             active_level_tags: &[],
-            nav_graph: None,
+            agent_params: None,
             light_bridge: &app.presentation.light_bridge,
             fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
             emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,

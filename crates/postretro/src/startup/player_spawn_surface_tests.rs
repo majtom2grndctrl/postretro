@@ -84,7 +84,7 @@ impl Installed {
                 spawn_context: session.scripting.spawn_context.clone(),
                 content_root: &content_root,
                 active_level_tags: &[],
-                nav_graph: None,
+                agent_params: None,
                 light_bridge: &app.presentation.light_bridge,
                 fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
                 emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,

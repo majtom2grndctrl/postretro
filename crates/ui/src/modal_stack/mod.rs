@@ -159,6 +159,11 @@ impl ModalStack {
         self.registry.resolve_with_tier(name)
     }
 
+    /// The names `tier` registered a tree under, in no order.
+    pub fn tree_names(&self, tier: ScopeTier) -> impl Iterator<Item = &str> {
+        self.registry.names_in(tier)
+    }
+
     /// Every registered name's resolved tree with its tier.
     pub fn resolved_trees(&self) -> impl Iterator<Item = (ScopeTier, &AnchoredTree)> {
         self.registry.resolved_trees()

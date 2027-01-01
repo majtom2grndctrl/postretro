@@ -21,6 +21,7 @@ const OUTSIDE: u32 = 8;
 fn window(region: &[u32], window: &[u32], layers: u32) -> Arc<SeamWindow> {
     Arc::new(SeamWindow {
         cells: SeamWindowCells {
+            seam: region.to_vec(),
             region: region.to_vec(),
             window: window.to_vec(),
         },
@@ -39,18 +40,15 @@ fn second_seam() -> Arc<SeamWindow> {
     window(&[4, 5], &[3, 4, 5], 3)
 }
 
+/// Whose eye, and its cell; `None` in one no player can stand in.
+type Eye = (Viewer, Option<u32>);
+
 fn local(cell: impl Into<Option<u32>>) -> Eye {
-    Eye {
-        viewer: Viewer::Local,
-        cell: cell.into(),
-    }
+    (Viewer::Local, cell.into())
 }
 
 fn remote(seat: u8, cell: impl Into<Option<u32>>) -> Eye {
-    Eye {
-        viewer: Viewer::Remote(Seat(seat.into())),
-        cell: cell.into(),
-    }
+    (Viewer::Remote(Seat(seat.into())), cell.into())
 }
 
 fn need(layers: u32) -> NeedReached {
@@ -65,7 +63,9 @@ fn need(layers: u32) -> NeedReached {
 #[derive(Default)]
 struct Script {
     policy: ResizePolicy,
+    eyes: EyeCells,
     held: Option<(Arc<SeamWindow>, EntryWindow)>,
+    superseded: bool,
     wait_open: bool,
     swap_queued: bool,
 }
@@ -88,12 +88,14 @@ impl Script {
 
     /// The App lets the level go as told.
     fn step_grown(&mut self, eyes: &[Eye], grown: NeedReached) -> Decision {
+        self.eyes.follow(eyes.iter().copied());
         let decision = self.policy.step(&Facts {
-            eyes,
+            eyes: &self.eyes,
             held: self.held.as_ref().map(|(exit, entry)| HeldLevel {
                 exit,
                 entry: *entry,
             }),
+            superseded: self.superseded,
             grown,
             wait_open: self.wait_open,
             swap_queued: self.swap_queued,
@@ -233,6 +235,11 @@ fn a_level_held_at_a_second_seam_from_the_firsts_hop_ring_starts_no_regrow() {
     let mut script = Script::default();
     script.hold(&first, EntryWindow::Known);
     script.step(&[local(REGION)]);
+    // The frame it is picked on still holds the first's.
+    script.superseded = true;
+    let picked = script.step(&[local(HOP_RING)]);
+    assert_eq!((picked.want, picked.release), (Want::AsTheyStand, None));
+    script.superseded = false;
     script.hold(&second, EntryWindow::Unread);
     let unread = script.step(&[local(OTHER_REGION)]);
     assert_eq!((unread.want, unread.release), (Want::AsTheyStand, None));

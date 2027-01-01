@@ -11,12 +11,22 @@ use crate::render::LightmapPoolResize;
 use crate::session::level_streaming::settle::ResourceSettle;
 use crate::streaming::request::StreamResource;
 
+#[path = "lifecycle_seam_fallback_tests.rs"]
+mod fallback;
+#[path = "lifecycle_seam_guest_tests.rs"]
+mod guest;
 #[path = "lifecycle_seam_level_test_fixture.rs"]
 mod level;
+#[path = "lifecycle_seam_prefetch_tests.rs"]
+mod prefetch;
+#[path = "lifecycle_seam_promotion_tests.rs"]
+mod promotion;
 #[path = "lifecycle_seam_sh_tests.rs"]
 mod sh_pools;
 #[path = "lifecycle_seam_stress_pair_tests.rs"]
 mod stress_pair;
+#[path = "lifecycle_seam_through_tests.rs"]
+mod through;
 #[path = "lifecycle_seam_turnaround_tests.rs"]
 mod turnaround;
 #[path = "lifecycle_seam_walk_test_fixture.rs"]
@@ -75,9 +85,18 @@ fn least_target(walk: &mut Walk, beside: &CommitCase) -> u64 {
     walk.frames(LONG_WAIT);
     let beside = walk.beside().expect("the load beside");
     assert_eq!(walk.pool_bytes(beside), 0, "they do not fit yet");
+    // The load makes its pools on a thread of its own, so the target may be well
+    // past what let it start by the time they are seen: what it was weighed at
+    // tells how much it needs.
+    let staging = walk.pair.staging_weighed();
     walk.raise_target_until("its pools", |walk| walk.pool_bytes(beside) > 0);
-    let target = walk.target() + CAPTURE_BYTES;
-    walk.until("the held level", |walk| held(&walk.pair.app));
+    walk.until("the held level", |walk| {
+        held(&walk.pair.app) && walk.pair.first_pools_weighed().is_some()
+    });
+    let needed = walk.pair.first_pools_weighed().unwrap() - staging;
+    assert!(needed <= walk.target(), "{needed} of {}", walk.target());
+    let target = needed + STEP + CAPTURE_BYTES;
+    walk.set_target(target);
     // With the SH still whole they would not fit there.
     assert!(sh_let_go > PAST_THE_LEAST, "{sh_let_go}");
     target
@@ -120,6 +139,12 @@ fn a_crossing_shrinks_a_family_at_a_time_and_both_levels_stay_within_the_target(
     walk.until("the level beside settled", Walk::beside_settled);
     let entry = {
         let bundle = walk.pair.app.level_loads.held_bundle().unwrap();
+        // Its players would arrive in the cell its window lists for the seam.
+        let arrival = bundle.arrival_cells().expect("it came through a seam");
+        let placed: Vec<u32> = (0..bundle.world.cells.len() as u32)
+            .filter(|&cell| arrival.hold(Some(cell)))
+            .collect();
+        assert_eq!(placed, [ENTRY_REGION]);
         SeamSizes::entered(&bundle.world, SEAM)
     };
     assert_ne!(entry.window, entry.whole);
@@ -358,30 +383,6 @@ fn an_eye_that_leaves_the_region_first_keeps_the_next_levels_pools_waiting() {
 }
 
 #[test]
-fn a_joined_players_dispatch_keeps_the_next_levels_pools_waiting_for_the_local_eye() {
-    let test = "a_joined_players_dispatch_keeps_the_next_levels_pools_waiting_for_the_local_eye";
-    let (left, entered) = (left_case(), entered_case(SEAM));
-    let Some(mut walk) = Walk::start(test, &left, REGION) else {
-        return;
-    };
-    let sizes = SeamSizes::left(walk.world(), SEAM);
-    let target = least_target(&mut walk, &entered);
-    walk.regrow_alone();
-    let capture = LogCapture::start();
-
-    walk.look_from(OUTSIDE);
-    walk.until("what the eye needs", Walk::resident);
-    joined_player_at(&mut walk.pair.app, 0.5);
-    walk.set_target(target);
-    assert!(walk.pair.begin(&entered));
-    walk.until_beside_waits_for_its_pools();
-    walk.assert_waits_beside_the_whole_map(sizes);
-    walk.look_from(REGION);
-    walk.assert_enters_at_window_size(sizes);
-    assert_eq!(warnings(&capture), NONE);
-}
-
-#[test]
 fn a_release_that_lets_a_waiting_regrow_start_keeps_the_next_levels_pools_waiting() {
     let test = "a_release_that_lets_a_waiting_regrow_start_keeps_the_next_levels_pools_waiting";
     let (left, first, second) = (left_case(), entered_case(SEAM), entered_case(SEAM));
@@ -460,7 +461,7 @@ fn a_level_alone_regrows_its_sh_only_once_the_lightmap_pool_replaced_is_gone() {
         );
         // The seam's step by itself, ahead of the frame's: an offscreen frame
         // waits for the GPU, so by its end the pool replaced has always left.
-        walk.pair.app.step_seam_pools(REGION);
+        walk.pair.app.step_seams(REGION);
         let renderer = walk.pair.renderer();
         if renderer.lightmap_pools_change(running) == Ok(true) {
             assert_eq!(renderer.asked_sh_pool_resize(running), Ok(None));

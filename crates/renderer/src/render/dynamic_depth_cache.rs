@@ -5,7 +5,7 @@ use crate::render::{GpuDevice, GpuTexture};
 use glam::Mat4;
 
 use crate::lighting::cube_shadow::{CUBE_FACE_RESOLUTION, CUBE_FACES};
-use crate::lighting::spot_shadow::SHADOW_DEPTH_FORMAT;
+use crate::lighting::spot_shadow::shadow_map_array;
 
 pub(super) const DYNAMIC_SPOT_CACHE_LAYERS: usize = 3;
 pub(super) const DYNAMIC_CUBE_CACHE_SLOTS: usize = 4;
@@ -170,30 +170,31 @@ pub(super) struct DynamicCacheTexture {
 }
 
 impl DynamicCacheTexture {
-    /// The spot cache: `DYNAMIC_SPOT_CACHE_LAYERS` layers at the tier's
+    /// The spot cache's maps: `DYNAMIC_SPOT_CACHE_LAYERS` layers at the tier's
     /// spot resolution.
-    pub fn spot(device: &GpuDevice, spot_shadow_map_resolution: u32) -> Self {
-        Self::new(
-            device,
+    pub fn spot_maps(spot_shadow_map_resolution: u32) -> wgpu::TextureDescriptor<'static> {
+        shadow_map_array(
             "Dynamic Spot World Depth Cache",
             spot_shadow_map_resolution,
             DYNAMIC_SPOT_CACHE_LAYERS,
+            wgpu::TextureUsages::COPY_SRC,
         )
     }
 
-    /// The cube cache: every face of `DYNAMIC_CUBE_CACHE_SLOTS` cube units.
-    pub fn cube(device: &GpuDevice) -> Self {
-        Self::new(
-            device,
+    /// The cube cache's: every face of `DYNAMIC_CUBE_CACHE_SLOTS` cube units.
+    pub fn cube_maps() -> wgpu::TextureDescriptor<'static> {
+        shadow_map_array(
             "Dynamic Cube World Depth Cache",
             CUBE_FACE_RESOLUTION,
             DYNAMIC_CUBE_CACHE_SLOTS * CUBE_FACES,
+            wgpu::TextureUsages::COPY_SRC,
         )
     }
 
-    fn new(device: &GpuDevice, label: &str, resolution: u32, layers: usize) -> Self {
-        let texture = cache_texture(device, label, resolution, layers);
-        let views = cache_views(&texture, layers);
+    pub fn new(device: &GpuDevice, maps: &wgpu::TextureDescriptor) -> Self {
+        let _claim = postretro_memory::family(postretro_memory::Family::Shadows);
+        let texture = device.new_texture(maps);
+        let views = cache_views(&texture, maps.size.depth_or_array_layers as usize);
         Self { texture, views }
     }
 }
@@ -249,24 +250,6 @@ impl DynamicDepthCacheGpu {
             .expect("a dynamic cube plan implies the cube cache texture");
         &cache.views[DynamicDepthCache::cube_face_layer(plan, face) as usize]
     }
-}
-
-fn cache_texture(device: &GpuDevice, label: &str, resolution: u32, layers: usize) -> GpuTexture {
-    let _claim = postretro_memory::family(postretro_memory::Family::Shadows);
-    device.new_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size: wgpu::Extent3d {
-            width: resolution,
-            height: resolution,
-            depth_or_array_layers: layers as u32,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: SHADOW_DEPTH_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    })
 }
 
 fn cache_views(texture: &wgpu::Texture, layers: usize) -> Vec<wgpu::TextureView> {

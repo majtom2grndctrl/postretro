@@ -263,6 +263,29 @@ fn rate_zero_never_recharges_and_delay_zero_starts_next_tick() {
     assert!(approx(values(&registry, shield)[0], 21.0));
 }
 
+// Production change this catches: a recharge step that visits what a level holds
+// still.
+#[test]
+fn a_held_entitys_layers_recharge_once_the_level_is_let_go() {
+    let mut registry = EntityRegistry::new();
+    let shield = spawn(
+        &mut registry,
+        100.0,
+        vec![entry("shield", 30.0, Some(0.0), Some(60.0))],
+    );
+    start_tick(&mut registry);
+    hit(&mut registry, shield, 10.0);
+    registry.hold_level();
+    for _ in 0..3 {
+        start_tick(&mut registry);
+    }
+    assert_eq!(values(&registry, shield), [20.0]);
+
+    registry.release_level_hold();
+    start_tick(&mut registry);
+    assert!(approx(values(&registry, shield)[0], 21.0));
+}
+
 #[test]
 fn omitted_recharge_fields_default_to_3000ms_and_never() {
     let layers = DefenseLayersComponent::from_descriptor(&HealthDescriptor {

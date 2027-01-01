@@ -17,6 +17,7 @@ use postretro_level_loader::{LevelWorld, PrlLoadError};
 
 use crate::level_load::LevelCollision;
 use crate::scene_presentation::PresentationState;
+use crate::scripted_input::warn_unreachable_commands;
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::scripting_systems::mesh_anim::MeshClipTables;
 use crate::scripting_systems::trigger_volume_bridge::TriggerVolumeBridge;
@@ -34,7 +35,6 @@ use postretro_scripting_core::state_crossings::CrossingDetector;
 use super::capture_run::{
     CaptureRun, RendererInstall, check_capture_encoder, check_capture_outputs, load_capture_level,
 };
-use super::commands::warn_unreachable_commands;
 use super::tick_loop::{TICK_DT, TickInputs, TickLoop, publish_player_slots};
 use super::{
     RunSpec, build_output_document, build_player_summary, parse_runspec, slot_dump,
@@ -117,7 +117,7 @@ fn run_headless_inner(
     let _ = runspec.dump.resolve_component()?;
     // A command authored at a tick the run never reaches is a silent no-op —
     // warn so an author notices the dead command rather than assuming it fired.
-    warn_unreachable_commands(&runspec.commands, runspec.ticks);
+    warn_unreachable_commands("Headless", &runspec.commands, runspec.ticks);
     #[cfg(feature = "capture")]
     if let Some(capture) = &runspec.capture {
         check_capture_outputs(capture, &map_path, Path::new(runspec_path))?;
@@ -301,7 +301,7 @@ fn run_headless_inner(
             spawn_context: session.scripting.spawn_context.clone(),
             content_root: content_root.as_path(),
             active_level_tags: &active_level_tags,
-            nav_graph: nav_graph.as_ref(),
+            agent_params: nav_graph.as_ref().map(|graph| graph.agent_params()),
             light_bridge: &presentation.light_bridge,
             fog_volume_bridge: &mut presentation.fog_volume_bridge,
             emissive_volume_bridge: &mut presentation.emissive_volume_bridge,

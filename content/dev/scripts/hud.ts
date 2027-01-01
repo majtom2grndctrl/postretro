@@ -16,6 +16,7 @@ import {
 } from "postretro/ui";
 import { progression } from "./combat-lifecycle";
 import { shield } from "./defenses";
+import { dockStore } from "./dock-store";
 import { BLEED_OUT_MS } from "./player-death";
 import { burning, corroding, scalding, wet } from "./statuses";
 
@@ -180,6 +181,24 @@ export const openSeatsReadout = defineUiTree({
   name: "hud.openSeats",
   alwaysOn: true,
   tree: Tree({ anchor: "topLeft", offset: [24.0, 24.0] }, openSeats),
+});
+
+// The count the dock seam pair's two maps share (dock-seam.ts). It shows from
+// the first crossing on.
+export const dockLampReadout = defineUiTree({
+  name: "hud.dockLamps",
+  alwaysOn: true,
+  tree: Tree(
+    { anchor: "topRight", offset: [-24.0, 24.0] },
+    Text({
+      content: "",
+      color: color.hud.text,
+      font: font.hud.status,
+      fontSize: 18.0,
+      bind: bindState(dockStore.lampStep, { format: "DOCK LAMPS {}/5" }),
+      visibleWhen: stateCompare(dockStore.lampStep, "greaterThan", 0),
+    }),
+  ),
 });
 
 // The session's players, one row per seat: who is in, who is still loading,

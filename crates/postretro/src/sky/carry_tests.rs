@@ -183,3 +183,29 @@ fn a_client_that_crossed_takes_the_hosts_carried_record_as_a_repeat() {
     receive(&mut client, &host, 1.4);
     assert!(close(client.controls[0].value_at(1.6), 0.5));
 }
+
+// A host that fell back sends its moved record; a client reloads that level, or
+// joins there.
+#[test]
+fn a_peer_that_first_hears_a_moved_record_draws_the_ramp_and_no_play() {
+    let level = level(&[("power", 1.0), ("strike", 0.0)]);
+    let calls = vec![set("power", 0.0, 4000.0), play("strike", 4000.0)];
+    let left = LeftSky {
+        controls: played(&level, calls, 100.0),
+        clock_back: 101.0,
+    };
+    let mut host = left.go_on_in(SkyControls::for_level(&level));
+    let mut client = SkyControls::for_level(&level);
+    for time in [0.5, 1.5] {
+        let record = postretro_net::wire::decode(&sent(&host)).unwrap();
+        let record = crate::netcode::sky_controls_from_wire(record);
+        client.intake_received(Some(record), Some(0.0), time);
+        let ramp = drawn(&mut client, 0, time);
+        assert!(
+            close(ramp, drawn(&mut host, 0, time)) && ramp < 0.7,
+            "{ramp}"
+        );
+        assert!(drawn(&mut host, 1, time) > 0.0, "the host's goes on");
+        assert_eq!(drawn(&mut client, 1, time), 0.0);
+    }
+}

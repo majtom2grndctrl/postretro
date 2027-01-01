@@ -32,6 +32,15 @@ const PLAYBACK_ITEMS: &[&str] = &[
     "take_playback_gpu_samples",
     "finish_playback_gpu_timing",
     "PlaybackGpu",
+    "FrameGpuClock",
+    "enable_frame_gpu_clock",
+    "FrameGpuTime",
+    "ClockDoubt",
+    "listen_to_calls",
+    "TimedCall",
+    "mark_call",
+    "CallMark",
+    "FrameCounts",
 ];
 
 /// The renderer's frame-mark and playback-ring seams.
@@ -48,6 +57,15 @@ const RENDERER_PLAYBACK_ITEMS: &[&str] = &[
     "PlaybackPoolCounters",
     "playback_drain_counters",
     "PlaybackGpu",
+    "done_clock",
+    "DoneClock",
+    "FrameGpuTime",
+    "ClockDoubt",
+    "listen_to_calls",
+    "TimedCall",
+    "CallMark",
+    "mark_freeing",
+    "renderer_frame_record",
 ];
 
 /// The shared route generator's entry points and internals.

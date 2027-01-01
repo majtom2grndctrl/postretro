@@ -106,6 +106,7 @@ impl Renderer {
                 scene,
                 FirstPersonPass::Omit,
             )?;
+            self.record_held_sh_compose(&mut encoder, self.held_frame(scene));
 
             if self.capture_gpu_timing_state == CaptureGpuTimingState::Active
                 && let Some(timing) = self.full_mut().frame_timing.as_mut()
@@ -120,9 +121,8 @@ impl Renderer {
         }
         FrameResult {
             compose_submitted,
-            sh_withdrawn: std::mem::take(&mut self.sh_withdrawn),
             frame,
-            acquire_nanos: None,
+            acquire: None,
         }
     }
 
@@ -222,6 +222,7 @@ impl Renderer {
                 scene,
                 first_person,
             )?;
+            self.record_held_sh_compose(&mut encoder, self.held_frame(scene));
 
             let capture_extent = self.render_extents().surface;
             let (width, height) = (capture_extent.width, capture_extent.height);
@@ -273,9 +274,8 @@ impl Renderer {
         }
         FrameResult {
             compose_submitted,
-            sh_withdrawn: std::mem::take(&mut self.sh_withdrawn),
             frame,
-            acquire_nanos: None,
+            acquire: None,
         }
     }
 }

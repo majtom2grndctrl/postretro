@@ -168,7 +168,8 @@ fn seam_client_inside_arrives_at_participation_entry_and_outside_takes_its_start
 #[test]
 fn seam_client_arrival_blocked_at_resolve_takes_a_start_for_good() {
     let capture = LogCapture::start();
-    let blocked = motion_onto(standing_on(&points(), 0));
+    // Beside the level's one wall: the host's pawn alone is in the way.
+    let blocked = motion_onto(standing_on(&points(), 0) - Vec3::X * 0.6);
     let (mut relay, _) = crossed(&[INSIDE], blocked.clone());
 
     let hint = relay.await_hint(INSIDE);

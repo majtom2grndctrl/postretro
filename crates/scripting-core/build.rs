@@ -10,10 +10,14 @@ fn main() {
         .expect("workspace root two levels above crates/scripting-core/")
         .join("sdk/lib");
     let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR not set");
-    let out_path = Path::new(&out_dir).join("prelude.js");
+    let out_dir = Path::new(&out_dir);
 
-    postretro_script_compiler::write_prelude(&sdk_root, &out_path)
-        .unwrap_or_else(|e| panic!("failed to generate SDK prelude: {e:#}"));
+    postretro_script_compiler::write_prelude_in_pieces(
+        &sdk_root,
+        &out_dir.join("prelude.js"),
+        &out_dir.join("prelude_pieces.rs"),
+    )
+    .unwrap_or_else(|e| panic!("failed to generate SDK prelude: {e:#}"));
 
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed={}", sdk_root.display());

@@ -106,11 +106,20 @@ pub(crate) struct PromotedBakedLightState {
     pub capture_natural_weight: Option<f32>,
 }
 
+impl PromotedBakedLightState {
+    /// Promoted ahead of the frame that seats it: a held level's prediction. A
+    /// drawn frame leaves no such state, for a light it seats nowhere resets.
+    pub(in crate::render) fn is_unseated(&self) -> bool {
+        self.weight > 0.0 && self.pool_kind.is_none()
+    }
+}
+
 /// The one CPU seam for an animated-baked promotion's runtime share. Both the
 /// forward tail encoder and binding-26's complementary compose array call this
-/// against the same raw `AnimatedBakedLights` state entry. A detached state has
-/// no shadow resource and therefore contributes no runtime share. Capped
-/// overflow is never promoted and stays fully baked in Pass B.
+/// against the same raw `AnimatedBakedLights` state entry. On a drawn frame a
+/// light with no slot has no weight; a held level's prediction has one and only
+/// composes by it. Capped overflow is never promoted and stays fully baked in
+/// Pass B.
 pub(in crate::render) fn animated_baked_promotion_weight(
     animated_baked_index: usize,
     state: Option<&PromotedBakedLightState>,
@@ -119,7 +128,6 @@ pub(in crate::render) fn animated_baked_promotion_weight(
         return 0.0;
     }
     state
-        .filter(|state| state.pool_kind.is_some())
         .map(|state| state.weight)
         .unwrap_or(0.0)
         .clamp(0.0, 1.0)

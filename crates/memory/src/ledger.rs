@@ -247,6 +247,13 @@ impl Ledger {
         before - pending.len()
     }
 
+    /// Whether a row released in `epoch` or earlier still waits on the GPU.
+    /// A row parked by a recording span has no epoch yet, and is not one.
+    pub fn is_pending_through(&self, epoch: u64) -> bool {
+        let state = self.state();
+        state.pending.iter().any(|pending| pending.epoch <= epoch)
+    }
+
     /// Requested bytes every row holds now, live and pending-free.
     pub fn held_bytes(&self) -> u64 {
         self.state().held.total()

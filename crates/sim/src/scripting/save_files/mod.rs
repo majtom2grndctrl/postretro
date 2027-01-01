@@ -92,6 +92,12 @@ pub fn stage_document(
     stage_bytes(path, &document.to_vec()?)
 }
 
+/// Write a document's bytes ([`LedgerDocument::to_vec`]) as [`write_document`]
+/// does.
+pub fn write_document_bytes(path: &Path, bytes: &[u8]) -> Result<(), SaveFileError> {
+    write_bytes_atomically(path, bytes)
+}
+
 fn write_bytes_atomically(path: &Path, bytes: &[u8]) -> Result<(), SaveFileError> {
     stage_bytes(path, bytes)?.commit()
 }

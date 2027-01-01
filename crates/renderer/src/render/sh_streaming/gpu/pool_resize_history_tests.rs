@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use super::pool_resize_support::{Level, brick_layers, play_limits, split_layers};
+use super::pool_resize_support::{Frames, Level, brick_layers, play_limits, split_layers};
 use super::*;
 use crate::render::gpu_test_harness::{GpuCtx, bc_gpu_or_skip};
 use crate::render::sh_streaming::stored_nodes::equivalence_tests::Rng;
@@ -79,6 +79,23 @@ fn wander(level: &mut Level, rng: &mut Rng, clusters: u32, layers: u32, drains: 
     seen
 }
 
+/// The first part held, a row or two composing a frame, then published with
+/// whatever that left over, and played on. Every frame's reading holds a
+/// sampled probe to its own composed tile throughout.
+fn wander_held_then_drawn(level: &mut Level, rng: &mut Rng, clusters: u32, layers: u32) -> Seen {
+    level.frames = Frames::Held(2);
+    let held = wander(level, rng, clusters, layers, 100);
+    level.frames = Frames::Compose;
+    let drawn = wander(level, rng, clusters, layers, 260);
+    Seen {
+        evicted: held.evicted + drawn.evicted,
+        resized: held.resized + drawn.resized,
+        held_open: held.held_open + drawn.held_open,
+        // Counted since the level was made.
+        ..drawn
+    }
+}
+
 fn device_idle(level: &Level) {
     level
         .device
@@ -120,7 +137,7 @@ fn random_histories_of_resizes_and_installs_keep_one_owner_a_slot() {
         level.settle(&[0, 1, 2, 3, 4, 5, 6, 7], &[2, 6, 7]);
         level.f.state.growth.slice_bound = (1 + rng.below(128), 1 << 10, 64);
         level.f.state.limits = play_limits(read_ns);
-        let shared = wander(&mut level, &mut rng, 8, 8, 260);
+        let shared = wander_held_then_drawn(&mut level, &mut rng, 8, 8);
         come_to_rest(&mut level);
 
         // Merged nodes of eight tiles beside single ones, over split layers.
@@ -133,7 +150,7 @@ fn random_histories_of_resizes_and_installs_keep_one_owner_a_slot() {
         level.settle(&[0, 1, 2, 3, 4, 5], &[1, 4, 5]);
         level.f.state.growth.slice_bound = (1 + rng.below(16), 1 << 10, 64);
         level.f.state.limits = play_limits(read_ns);
-        let merged = wander(&mut level, &mut rng, 6, 9, 260);
+        let merged = wander_held_then_drawn(&mut level, &mut rng, 6, 9);
         come_to_rest(&mut level);
         for seen in [shared, merged] {
             total.moved += seen.moved;

@@ -37,12 +37,12 @@ use crate::render::level_resource_set::{LevelResourceSet, PreviousLevelSet};
 use crate::render::level_resource_set_tests::{capture, hash, spot_light};
 use crate::render::queue_writes::QueueWrites;
 use crate::render::renderer_textures::tests::{chain, with_one_triangle, write_prm};
-use crate::render::smoke::SpriteCollectionRegistration;
+use crate::render::smoke::{SpriteCollectionLoad, SpriteCollectionRegistration};
 use crate::render::upload_thread::tests::wait_for;
 use crate::render::upload_thread::{UploadContext, UploadThread};
 use crate::render::upload_writes::UPLOAD_SUBMIT_CHUNK_BYTES;
 use crate::render::{
-    LevelGeometryShStorage, LevelInstallError, level_world_to_geometry, sh_streaming,
+    LevelGeometry, LevelGeometryShStorage, LevelInstallError, level_world_to_geometry, sh_streaming,
 };
 
 /// Poll `pending` until it reports, failing after a bound; its outcome is
@@ -86,6 +86,18 @@ pub(in crate::render) fn smoke_registration() -> SpriteCollectionRegistration {
     }
 }
 
+/// A sprite of the dev mod's, drawn as `collection_id`.
+pub(in crate::render) fn smoke_request(collection_id: &str, asset: &str) -> SmokeCollectionRequest {
+    let root = dev_root();
+    SmokeCollectionRequest {
+        collection_id: collection_id.to_owned(),
+        asset: asset.to_owned(),
+        texture_roots: vec![root.join("textures")],
+        prm_cache_root: root.join("cache"),
+        registration: smoke_registration(),
+    }
+}
+
 pub(in crate::render) fn no_extras() -> GeometryExtras<'static> {
     GeometryExtras {
         volumes: &[],
@@ -115,7 +127,9 @@ pub(in crate::render) struct LegacyFixture {
     materials: Vec<TextureMaterial>,
     pub(in crate::render) sh: postretro_level_format::sh_volume::OctahedralShVolumeSection,
     pub(in crate::render) direct: postretro_level_format::direct_sh_volume::DirectShVolumeSection,
-    lights: Vec<postretro_level_loader::MapLight>,
+    pub(in crate::render) lights: Vec<postretro_level_loader::MapLight>,
+    /// Those of `lights` selected to cast entity shadows.
+    pub(in crate::render) entity_shadow_lights: Vec<u32>,
 }
 
 pub(in crate::render) fn legacy_fixture(fill: u8) -> LegacyFixture {
@@ -141,6 +155,7 @@ pub(in crate::render) fn legacy_fixture(fill: u8) -> LegacyFixture {
         sh,
         direct,
         lights: vec![spot_light()],
+        entity_shadow_lights: Vec::new(),
     }
 }
 
@@ -195,13 +210,7 @@ impl LegacyFixture {
             let model = parsed_model();
             let materials = prepare_model_materials(&model.submeshes, &root.join("cache"));
             builder.model(MODEL, model, materials);
-            builder.smoke(vec![SmokeCollectionRequest {
-                collection_id: "proof".into(),
-                asset: "smoke_puff".into(),
-                texture_roots: vec![root.join("textures")],
-                prm_cache_root: root.join("cache"),
-                registration: smoke_registration(),
-            }]);
+            builder.smoke(smoke_request("proof", "smoke_puff"));
         }
     }
 
@@ -212,9 +221,15 @@ impl LegacyFixture {
             self.direct.clone(),
             self.lights.clone(),
         );
+        let entity_shadow_lights = self.entity_shadow_lights.clone();
         Box::new(move |visit| {
             with_one_triangle(&materials, Some(&sh), Some(&direct), &lights, |geometry| {
-                visit(geometry, no_extras())
+                let geometry = LevelGeometry {
+                    entity_shadow_lights: &entity_shadow_lights,
+                    sh_storage: LevelGeometryShStorage::Legacy,
+                    ..*geometry
+                };
+                visit(&geometry, no_extras())
             })
         })
     }
@@ -225,6 +240,35 @@ impl LegacyFixture {
         builder.finish();
         take(renderer, &mut pending).expect("the off-main build succeeds")
     }
+}
+
+// The commit asks a published set what it holds of each sprite: the art, that
+// there is none, or that nothing asked for it.
+#[test]
+fn a_set_says_what_it_was_built_with_of_each_sprite() {
+    let test = "a_set_says_what_it_was_built_with_of_each_sprite";
+    let Some(mut renderer) = offscreen_renderer_or_skip(test, 16, 16) else {
+        return;
+    };
+    let tiers = tiers_now(&renderer);
+    let (builder, mut pending) = renderer.begin_level_set_build(tiers);
+    legacy_fixture(0x5A).queue(&builder, false);
+    builder.smoke(smoke_request("one look", "smoke_puff"));
+    builder.smoke(smoke_request("another look", "smoke_puff"));
+    builder.smoke(smoke_request("absent", "no_such_sprite"));
+    builder.finish();
+    let id = take(&mut renderer, &mut pending).expect("a sprite with no art fails nothing");
+    publish_retire(&mut renderer, id);
+
+    let one = renderer.sprite_collection_load("one look");
+    assert!(
+        matches!(one, SpriteCollectionLoad::Loaded(art) if art.frame_count > 0 && art.width > 0),
+        "{one:?}"
+    );
+    assert_eq!(renderer.sprite_collection_load("another look"), one);
+    let of = |id| renderer.sprite_collection_load(id);
+    assert_eq!(of("absent"), SpriteCollectionLoad::Missing);
+    assert_eq!(of("unasked"), SpriteCollectionLoad::Untried);
 }
 
 /// The fluid pool level: two opaque quads, the base pool bound to the green
@@ -554,8 +598,8 @@ fn off_main_build_matches_the_oracle_set_on_dev_maps() {
         builder.textures(prepared, materials);
         builder.geometry_from(
             Box::new(move |visit| {
-                let world = source_world;
-                let geometry = level_world_to_geometry(&world, &source_materials);
+                let world = &source_world;
+                let geometry = level_world_to_geometry(world, &source_materials);
                 visit(
                     &geometry,
                     GeometryExtras {

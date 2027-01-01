@@ -312,12 +312,16 @@ engine, `prl-build`, or both appending to the same path. It joins the file per
 run and per load: producer states and exit reason, bake stage durations, each
 load's phase table, geometry install and matching bake, cancelled generations,
 SH and lightmap miss buckets per level, CPU stage and GPU pass p50 and max
-across timing windows, and camera-route playback window figures with their
-pacing and cap, noting when the cap changed between windows. A playback
-window counts frames over 33 ms, not `playback_trace_reduce.py`'s budget.
+across timing windows, each crossing of a seamless seam (its load, its waits and
+what held them, how it ended and what the swap cost), and camera-route playback
+window figures with their pacing and cap, noting when the cap changed between
+windows. A playback window counts frames over 33 ms, not
+`playback_trace_reduce.py`'s budget.
 Standard library only. Run with `python3 tools/telemetry_reduce.py
 <file.jsonl>`, or add `--json` for the same summary as JSON. Its tests run with
 `python3 -m unittest discover -s tools/tests -p test_telemetry_reduce.py`.
+The crossings sit in `telemetry_parts/` beside it, which has no entry point of
+its own.
 
 ### `playback_trace_reduce.py`
 
@@ -440,15 +444,25 @@ text summary each sit in their own module, and memory mode's pool block sits
 apart from its summary. The package is stdlib-only and has no entry point of
 its own.
 
-`gen_stress_map.py` imports three sibling helper modules, `stress_environment.py`
+`gen_stress_map.py` imports nine sibling helper modules: `stress_environment.py`
 (environment-volume shapes and particle emitters), `stress_zones.py` (zoned
-layout for `--preset env-volumes`) and `stress_street.py` (the street map for
-`--preset street`). All are stdlib-only and are not entry points. See
-`content/dev/maps/stress-env-volumes.README.md` for the env-volumes fixture and
-`content/dev/maps/stress-street.README.md` for the street.
+layout for `--preset env-volumes`), `stress_street.py` (the street map for
+`--preset street`), `stress_seam_pair.py` (two maps joined by a seamless seam,
+for `--preset seam-pair`), `horde_seam_pair.py` (the same with 270 NPCs
+behind an open seam, for `--preset horde-seam`), `oversized_seam_pair.py` (a
+whole lit hall as the seam, for `--preset oversized-seam`),
+`airlock_seam_pair.py` (a small airlock behind a fight, for `--preset
+airlock-seam`), `puzzle_seam_pair.py` (a hallway round a jumping puzzle, for
+`--preset puzzle-seam`) and `dock_seam_pair.py` (a platform that rides into a
+dock, for `--preset dock-seam`). All are stdlib-only and are not entry points.
+Beside the maps in `content/dev/maps/`, `stress-env-volumes.README.md`,
+`stress-street.README.md`, `stress-seam.README.md`, `horde-seam.README.md`,
+`oversized-seam.README.md`, `airlock-seam.README.md`, `puzzle-seam.README.md` and
+`dock-seam.README.md` describe the fixtures.
 
 The generator's tests run with the standard library:
-`python3 -m unittest discover -s tools/tests -p test_gen_stress_map.py`.
+`python3 -m unittest discover -s tools/tests -p test_gen_stress_map.py`, and
+`-p 'test_*_seam_pair.py'` for the six seam pairs.
 
 `gen_normal.py` imports `numpy` inside a `try`/`except`: if it's missing, the
 script still runs but falls back to a flat/neutral normal map instead of the

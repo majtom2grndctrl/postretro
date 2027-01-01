@@ -12,7 +12,7 @@ use postretro_level_format::sh_pool_size::PHYSICAL_TILE_DIMENSION;
 use postretro_level_loader::PreparedShCluster;
 
 use super::pool_readback_test_support::read_pool;
-use super::pool_resize_support::Level;
+use super::pool_resize_support::{Frames, Level};
 use super::shared_storage_tests::{gpu_compose_words, gpu_sampled_words, read_words};
 use super::*;
 use crate::render::sh_streaming::{
@@ -92,7 +92,7 @@ impl Level {
     /// What the frame just drawn read: each sampled word leads to its own
     /// probe's tile in every base atlas, each sampled row pair to its own
     /// row's tiles, and every probe of a sampleable cluster is sampled. With
-    /// no lit rows, the composed atlas shows the same tile.
+    /// no lit rows, the composed atlas of a drawn level shows the same tile.
     pub(super) fn check(&self) {
         let state = &self.f.state;
         let pools = state.gpu.as_ref().unwrap();
@@ -103,7 +103,9 @@ impl Level {
         let read = |texture: &wgpu::Texture| read_pool(&self.device, &self.queue, texture);
         let mut atlases = vec![read(&pools.base)];
         atlases.extend(pools.direct_base.as_ref().map(|base| read(base)));
-        let total = (!self.lit_rows).then(|| read(&pools.total));
+        // A held level's sampled rows may trail their storage: nothing draws it.
+        let drawn = !matches!(self.frames, Frames::Held(_));
+        let total = (drawn && !self.lit_rows).then(|| read(&pools.total));
         for (dense, (&sampled, &compose)) in sampled.iter().zip(&composed).enumerate() {
             let value = self.probe_value(dense);
             for word in [sampled, compose] {

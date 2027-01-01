@@ -99,7 +99,7 @@ pub(crate) fn filter_dynamic_lights(
 /// (`entity_occluder_eligible`), not whether the slot exists.
 ///
 /// Ranking runs downstream in `assign_shadow_pool_slots_with_promoted_baked`
-/// (renderer_light_slots.rs): it scores this candidate slice and competes the
+/// (promotion_pick.rs): it scores this candidate slice and competes the
 /// dynamic and promoted-baked lights for the pool's slots.
 #[cfg(test)]
 pub(crate) fn filter_entity_shadow_candidates(
@@ -317,18 +317,28 @@ fn sentinel_selected_static_light() -> MapLight {
 pub(crate) fn build_level_light_index_lookup(
     level_light_source_indices: &[usize],
 ) -> Vec<Option<usize>> {
+    let mut lookup = Vec::new();
+    fill_level_light_index_lookup(level_light_source_indices, &mut lookup);
+    lookup
+}
+
+/// [`build_level_light_index_lookup`] into a list the caller keeps.
+pub(crate) fn fill_level_light_index_lookup(
+    level_light_source_indices: &[usize],
+    lookup: &mut Vec<Option<usize>>,
+) {
     let len = level_light_source_indices
         .iter()
         .copied()
         .max()
         .map_or(0, |m| m + 1);
-    let mut lookup = vec![None; len];
+    lookup.clear();
+    lookup.resize(len, None);
     for (level_idx, &source_index) in level_light_source_indices.iter().enumerate() {
         if let Some(slot) = lookup.get_mut(source_index) {
             *slot = Some(level_idx);
         }
     }
-    lookup
 }
 
 /// Look up a shadow candidate's per-frame effective brightness by its source

@@ -16,9 +16,12 @@ pub struct SeamWindow {
     pub pools: PoolWindow,
 }
 
-/// The compiled cell sets a player's eye is looked up in, each ascending.
+/// The compiled cell sets at a seam, each ascending.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SeamWindowCells {
+    /// The cells the seam itself reaches into: where a player arrives through it,
+    /// so what a swap frame places and lights first.
+    pub seam: Vec<u32>,
     /// Where the level beyond the seam is wanted.
     pub region: Vec<u32>,
     /// The region and one portal hop past it.
@@ -60,6 +63,7 @@ impl SeamWindow {
         };
         Some(Self {
             cells: SeamWindowCells {
+                seam: record.seam_cells.clone(),
                 region: record.region_cells.clone(),
                 window: record.window_cells.clone(),
             },

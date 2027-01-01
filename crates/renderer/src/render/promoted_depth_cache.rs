@@ -8,7 +8,7 @@ use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuDevice, GpuTexture};
 
 use crate::lighting::cube_shadow::{CUBE_FACE_RESOLUTION, CUBE_FACES};
-use crate::lighting::spot_shadow::SHADOW_DEPTH_FORMAT;
+use crate::lighting::spot_shadow::shadow_map_array;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct CacheKey {
@@ -99,25 +99,32 @@ pub(super) struct PromotedDepthCache {
 }
 
 impl PromotedDepthTextures {
+    /// The cache's spot maps, then its cube faces.
+    pub fn maps(spot_shadow_map_resolution: u32) -> [wgpu::TextureDescriptor<'static>; 2] {
+        let sampled = wgpu::TextureUsages::TEXTURE_BINDING;
+        [
+            shadow_map_array(
+                "Promoted Spot World Depth Cache",
+                spot_shadow_map_resolution,
+                MAX_PROMOTED_SPOT,
+                sampled,
+            ),
+            shadow_map_array(
+                "Promoted Cube World Depth Cache",
+                CUBE_FACE_RESOLUTION,
+                MAX_PROMOTED_CUBE * CUBE_FACES,
+                sampled,
+            ),
+        ]
+    }
+
     pub fn new(
         device: &GpuDevice,
         cube_array_supported: bool,
         spot_shadow_map_resolution: u32,
     ) -> Self {
-        let spot_texture = device.new_texture(&wgpu::TextureDescriptor {
-            label: Some("Promoted Spot World Depth Cache"),
-            size: wgpu::Extent3d {
-                width: spot_shadow_map_resolution,
-                height: spot_shadow_map_resolution,
-                depth_or_array_layers: MAX_PROMOTED_SPOT as u32,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: SHADOW_DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
+        let [spot_texture, cube_texture] =
+            Self::maps(spot_shadow_map_resolution).map(|maps| device.new_texture(&maps));
         let spot_views = (0..MAX_PROMOTED_SPOT)
             .map(|layer| {
                 spot_texture.create_view(&wgpu::TextureViewDescriptor {
@@ -138,20 +145,6 @@ impl PromotedDepthTextures {
         });
 
         let cube_layer_count = (MAX_PROMOTED_CUBE * CUBE_FACES) as u32;
-        let cube_texture = device.new_texture(&wgpu::TextureDescriptor {
-            label: Some("Promoted Cube World Depth Cache"),
-            size: wgpu::Extent3d {
-                width: CUBE_FACE_RESOLUTION,
-                height: CUBE_FACE_RESOLUTION,
-                depth_or_array_layers: cube_layer_count,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: SHADOW_DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
         let cube_face_views = (0..cube_layer_count)
             .map(|layer| {
                 cube_texture.create_view(&wgpu::TextureViewDescriptor {

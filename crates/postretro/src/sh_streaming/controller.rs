@@ -339,6 +339,9 @@ pub(crate) struct ShResidencyController {
     /// pool a previous controller left (a replacement clear): nothing of
     /// this generation places until it lands, and the settle waits on it.
     renderer_clearing: bool,
+    /// The latest outcome's report that a held set's sampled rows are behind
+    /// their storage: the settle waits until a held frame composed them.
+    renderer_composing: bool,
     /// The latest outcome's report that the renderer holds its pool while
     /// the stream thread sizes a growth: the next hand-off carries no ready
     /// cluster.
@@ -464,6 +467,7 @@ impl ShResidencyController {
             victims_requested: false,
             pool_holds_whole_map: false,
             renderer_clearing: false,
+            renderer_composing: false,
             renderer_sizing: false,
             renderer_wants_victims: false,
             permits_in_use: 0,
@@ -551,7 +555,8 @@ impl ShResidencyController {
     /// failed target stays unsettled; the settle timeout bounds it.
     /// A replacement clear the renderer has not finished counts as one more:
     /// A settled level draws its first frame with the clear complete, even with no
-    /// settle target.
+    /// settle target. So does a held level's compose while it is behind its
+    /// storage, which that frame would otherwise catch up on.
     pub(crate) fn unsettled_targets(&self) -> Option<usize> {
         self.demand_updated.then(|| {
             self.targets
@@ -563,6 +568,7 @@ impl ShResidencyController {
                 })
                 .count()
                 + usize::from(self.renderer_clearing)
+                + usize::from(self.renderer_composing)
         })
     }
 
@@ -700,10 +706,6 @@ mod in_hand_mix_tests;
 #[cfg(test)]
 #[path = "controller_beside_tests.rs"]
 mod beside_tests;
-
-#[cfg(test)]
-#[path = "controller_first_compose_tests.rs"]
-mod first_compose_tests;
 
 #[cfg(test)]
 #[path = "controller_limit_tests.rs"]

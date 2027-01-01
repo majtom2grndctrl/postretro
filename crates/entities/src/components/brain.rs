@@ -370,11 +370,15 @@ pub struct BrainComponent {
     /// The brain's authored behavior state graph — the ONE brain representation.
     ///
     /// Retained on the component because the bound guard programs derived from
-    /// it are NOT: they live in the evaluator's side-table and are rebuilt from
-    /// this graph whenever the entity is (re)seen — at spawn and after a
-    /// deserialize.
+    /// it are NOT: they live in the evaluator's side-table, bound once per graph
+    /// and shared by every NPC that holds it. A graph binds when the first of
+    /// them is seen, and its programs go when the last one does. A deserialized
+    /// brain holds a graph of its own, which binds anew.
     ///
-    /// Behind an [`Arc`] because the AI tick clones a brain twice per enemy per
+    /// Behind an [`Arc`] for two reasons. Every NPC spawned from one
+    /// descriptor holds that descriptor's own graph, so a spawn copies nothing;
+    /// a reload commits a new descriptor, and a living NPC keeps the graph it
+    /// spawned with. And the AI tick clones a brain twice per enemy per
     /// tick (snapshot, then write-back) and a graph is a deep tree of authored
     /// states and boxed `IrNode` guards — cloning it by value put ~45–50
     /// allocations in the per-tick path. Shared, those clones are refcount
@@ -387,7 +391,8 @@ pub struct BrainComponent {
     /// so component equality and serde round-trips behave exactly as they did
     /// by value. Serde does not preserve sharing across a round-trip — each
     /// deserialized brain gets its own allocation, which is why `sync`'s
-    /// pointer test correctly rebinds after a load.
+    /// pointer test correctly rebinds after a load. A brain's own state never
+    /// lives in the graph, so NPCs that share one share nothing they change.
     pub graph: Arc<BehaviorGraphDescriptor>,
     /// [`Self::graph`]'s rate-scaled animation states, derived once for the
     /// per-tick playback-rate pass ([`Self::rate_scaled_states`]). Derived
@@ -511,10 +516,16 @@ impl AlwaysActive {
 }
 
 impl BrainComponent {
-    /// Materialize a fresh brain from an authored `components.behavior` graph.
-    /// Seeded in the graph's `initial` state with every timer at rest.
+    /// [`Self::from_shared_graph`] over a copy of `graph` this brain alone
+    /// holds.
     pub fn from_graph(graph: &BehaviorGraphDescriptor) -> Self {
-        let graph = Arc::new(graph.clone());
+        Self::from_shared_graph(Arc::new(graph.clone()))
+    }
+
+    /// Materialize a fresh brain from an authored `components.behavior` graph,
+    /// held in common with every other holder of `graph`. Seeded in the
+    /// graph's `initial` state with every timer at rest.
+    pub fn from_shared_graph(graph: Arc<BehaviorGraphDescriptor>) -> Self {
         let mut brain = Self {
             time_since_damage_ms: default_time_since_damage_ms(),
             damage_bearing: 0.0,
@@ -714,7 +725,7 @@ impl BrainComponent {
     }
 
     /// Salt this brain's behavior draws with its per-instance seed. Spawn
-    /// seats the initial path in [`Self::from_graph`] before the spawn path
+    /// seats the initial path in [`Self::from_shared_graph`] before the spawn path
     /// knows the enemy's placement, so this restarts the streams and redraws
     /// every seated level's roll and release time: the first evaluation reads
     /// this enemy's own salted draws, and seeding twice is the same as seeding
@@ -1403,13 +1414,16 @@ const fn default_patrol_direction() -> i8 {
     1
 }
 
-/// Public spawn seam for an authored `components.behavior` graph.
+/// Public spawn seam for an authored `components.behavior` graph. The brain
+/// holds `graph` itself, so every NPC of one archetype shares one. For an entity
+/// just spawned: the evaluator knows a new brain on a live NPC only by its
+/// holding another graph, so one attached again over the same graph goes unseen.
 pub fn attach_brain_graph(
     registry: &mut EntityRegistry,
     entity: EntityId,
-    graph: &BehaviorGraphDescriptor,
+    graph: Arc<BehaviorGraphDescriptor>,
 ) -> Result<(), RegistryError> {
-    registry.set_component(entity, BrainComponent::from_graph(graph))
+    registry.set_component(entity, BrainComponent::from_shared_graph(graph))
 }
 
 /// Validate the brain graph's state → animation-state mapping against the
@@ -2232,7 +2246,7 @@ mod tests {
     fn attach_brain_graph_inserts_an_authored_brain() {
         let mut reg = EntityRegistry::new();
         let id = reg.spawn(Transform::default());
-        attach_brain_graph(&mut reg, id, &authored_graph()).unwrap();
+        attach_brain_graph(&mut reg, id, Arc::new(authored_graph())).unwrap();
         let brain = reg.get_component::<BrainComponent>(id).unwrap();
         assert_eq!(brain.state_name(), Some("rest"));
     }
@@ -2241,7 +2255,7 @@ mod tests {
     fn animation_validation_walks_authored_graph_states() {
         let mut reg = EntityRegistry::new();
         let id = reg.spawn(Transform::default());
-        attach_brain_graph(&mut reg, id, &authored_graph()).unwrap();
+        attach_brain_graph(&mut reg, id, Arc::new(authored_graph())).unwrap();
 
         // The mesh declares the `charge` state's animation but not `rest`'s.
         let mut states = HashMap::new();
@@ -2285,7 +2299,7 @@ mod tests {
         // replication, on every client.
         let mut reg = EntityRegistry::new();
         let id = reg.spawn(Transform::default());
-        attach_brain_graph(&mut reg, id, &authored_graph()).unwrap();
+        attach_brain_graph(&mut reg, id, Arc::new(authored_graph())).unwrap();
 
         let mut states = HashMap::new();
         states.insert("idle".to_string(), declared_state("Idle"));
@@ -2327,7 +2341,7 @@ mod tests {
     fn spawn_validation_leaves_a_matching_mesh_default_alone() {
         let mut reg = EntityRegistry::new();
         let id = reg.spawn(Transform::default());
-        attach_brain_graph(&mut reg, id, &authored_graph()).unwrap();
+        attach_brain_graph(&mut reg, id, Arc::new(authored_graph())).unwrap();
 
         let mut states = HashMap::new();
         states.insert("idle".to_string(), declared_state("Idle"));

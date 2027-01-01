@@ -282,7 +282,7 @@ impl Walk {
     }
 
     /// No room for any change from here on.
-    fn leave_no_room(&mut self) {
+    pub(super) fn leave_no_room(&mut self) {
         let held = self.held_bytes();
         self.set_target(held);
     }

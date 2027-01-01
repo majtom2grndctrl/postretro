@@ -109,7 +109,7 @@ pub enum SubjectToken {
     /// `on.trigger`: the volume that fired.
     FiredTrigger,
     FiredTeleporter,
-    /// `on.seam`: the level seam a pawn arrived by.
+    /// `on.seam`: the level seam whose event fired.
     FiredSeam,
     /// `on.player`: the player a player event fires for.
     EventPlayer,

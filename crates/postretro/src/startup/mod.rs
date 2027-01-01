@@ -18,7 +18,7 @@ mod attack_fields_gate_tests;
 pub(crate) mod audio_profile;
 #[cfg(test)]
 mod blocking_volumes_surface_tests;
-mod bundle_pose;
+pub(crate) mod bundle_pose;
 pub(crate) mod camera_route_flags;
 #[cfg(test)]
 mod camera_route_gate_tests;
@@ -94,6 +94,8 @@ pub(crate) mod save_verbs;
 #[cfg(test)]
 mod script_impact_surface_tests;
 mod seam_level_change;
+#[cfg(test)]
+mod seam_pair_scripts_surface_tests;
 pub(crate) mod session;
 pub(crate) mod settle_decision;
 pub(crate) mod settle_hold;
@@ -117,6 +119,7 @@ pub(crate) mod teleporters_surface_tests;
 pub(crate) mod timing_events;
 #[cfg(test)]
 mod traps_surface_tests;
+mod unload_table;
 #[cfg(test)]
 mod viewmodel_motion_surface_tests;
 #[cfg(test)]
@@ -184,12 +187,15 @@ pub(crate) enum LevelRequest {
     /// backdrop load. Only the relevel-following path makes one:
     /// `follow_relevel_catalog`, including its adoption of a queued load.
     HostLevel(String),
-    /// A level seam's classic level change: the catalog level its activated
-    /// seam targets, carrying the seam's name for the arrival harvest, the
-    /// level-start save and the destination's spawn set.
+    /// A level seam's change behind a loading screen: the catalog level its
+    /// activated seam targets, carrying the seam's name for the arrival harvest,
+    /// the level-start save and the destination's spawn set.
     Seam {
         catalog_id: String,
         seam: String,
+        /// The load ahead of the seam the change goes on with. `None`, or one
+        /// that has ended by the drain, loads the level afresh.
+        held: Option<u64>,
     },
     #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
     Unload,

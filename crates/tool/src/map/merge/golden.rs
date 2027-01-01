@@ -5,6 +5,8 @@
 //! case must produce the recorded output, byte for byte. To record, run the
 //! tool's tests with `POSTRETRO_MERGE_GOLDEN_RECORD` naming a file each case
 //! is appended to, then sort it, deduplicated, into `merge-golden.tsv`.
+//! A dev map added since the move has no splice-path output: its cases pin what
+//! `merge` wrote when it was added.
 //!
 //! An input with no recorded entry is unchecked; the dev-map sweep test pins
 //! that coverage.

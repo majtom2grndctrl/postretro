@@ -7,13 +7,13 @@
 use std::path::Path;
 
 use postretro_foundation::Seat;
-use postretro_level_loader::LevelWorld;
 use postretro_net::transport::NetServer;
 
 use super::*;
 use crate::level_load::BundleLevel;
 use crate::netcode::{NetEndpoint, SeatTable};
 use crate::spawn_pose::{NamedLevel, SpawnPlacements, send_spawn_pose_hint};
+use crate::startup::commit_edge::LevelEntry;
 
 /// What the parity gate and the relevel call a level.
 struct LevelName {
@@ -23,10 +23,10 @@ struct LevelName {
 }
 
 impl LevelName {
-    fn of(source: LevelSource, content_root: &Path, world: &LevelWorld) -> Self {
+    fn of(source: LevelSource, content_root: &Path, digest: [u8; 32]) -> Self {
         Self {
             identity: level_identity(&source, content_root),
-            digest: crate::runtime_movers::level_content_digest(&world.kinematic_geometry, world),
+            digest,
             source,
         }
     }
@@ -59,7 +59,7 @@ impl App {
         self.publish_level_name(LevelName::of(
             level_source_for_load_entry(&load.entry),
             &load.content_root,
-            bundle.world,
+            bundle.collision.content_digest,
         ));
         self.send_ready_spawn_pose_hints(bundle);
         true
@@ -67,8 +67,8 @@ impl App {
 
     /// The commit's net half, for a level [`Self::name_ready_level`] did not
     /// name: a client's join seed and parity declaration, or a host's whole
-    /// naming beside a running level.
-    pub(super) fn name_installing_level(&mut self, world: &LevelWorld) {
+    /// naming beside a running level. `digest` is its collision's.
+    pub(super) fn name_installing_level(&mut self, digest: [u8; 32]) {
         // A host's frontend backdrop names no level to its clients: no parity,
         // no Relevel and so no reveal, and no spawn-pose hint. Joiners wait at
         // their own menu until the host starts a level.
@@ -96,7 +96,8 @@ impl App {
             .active_level_source
             .clone()
             .expect("active level source retained before parity installation");
-        self.publish_level_name(LevelName::of(source, &self.content_root, world));
+        let name = LevelName::of(source, &self.content_root, digest);
+        self.publish_level_name(name);
     }
 
     /// Parity first, then the relevel: a host's mints the install's one level
@@ -157,8 +158,13 @@ impl App {
     /// bundle-ready hint already names that very pose is sent nothing. A level
     /// with no `player_spawn`, and a host frontend backdrop (which names no
     /// level), send none.
-    pub(crate) fn send_install_spawn_pose_hints(&mut self) {
+    ///
+    /// Past a swap the host plays on while its clients load, so a pawn that
+    /// stands where one of them arrives takes nothing from them yet: their
+    /// promotion tests that again.
+    pub(crate) fn send_install_spawn_pose_hints(&mut self, entry: LevelEntry) {
         let hinted = self.spawn_poses.take_hinted_ready();
+        let agent_params = self.level_agent_params();
         let Some(level_identity) = self.published_level_identity.as_deref() else {
             return;
         };
@@ -176,7 +182,7 @@ impl App {
         let Some(placements) = SpawnPlacements::of_level(
             &self.host_spawn_points,
             &data_registry.entities,
-            self.nav_graph.as_ref().map(|graph| graph.agent_params()),
+            agent_params,
         ) else {
             return;
         };
@@ -188,6 +194,10 @@ impl App {
                 postretro_physics::collision::MovingBody::Player,
             ),
         );
+        let placements = match entry {
+            LevelEntry::LoadingScreen => placements,
+            LevelEntry::SeamSwap => placements.whose_pawns_move_on(),
+        };
         let level = NamedLevel {
             placements: &placements,
             level_identity,

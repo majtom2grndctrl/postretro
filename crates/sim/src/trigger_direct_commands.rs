@@ -187,43 +187,44 @@ pub(crate) fn apply_direct_trigger_command(
     }
 }
 
-/// Warn once per trigger whose non-empty `target_tag` reaches some entity but
-/// no member accepts the trigger's command. An empty or unmatched tag stays
-/// silent. Runs at level install, after every map placement materializes.
-pub fn warn_unaccepted_trigger_commands(registry: &EntityRegistry) {
-    let mut triggers: Vec<(EntityId, TriggerVolumeComponent)> = registry
+/// Every trigger, in the order their command warnings log.
+pub fn triggers_to_check(registry: &EntityRegistry) -> Vec<EntityId> {
+    let mut triggers: Vec<EntityId> = registry
         .iter_with_kind(ComponentKind::TriggerVolume)
-        .filter_map(|(id, _)| {
-            registry
-                .get_component::<TriggerVolumeComponent>(id)
-                .ok()
-                .map(|trigger| (id, trigger.clone()))
-        })
+        .map(|(id, _)| id)
         .collect();
-    triggers.sort_unstable_by_key(|(id, _)| *id);
-    for (id, trigger) in triggers {
-        let tag = trigger.target_tag.as_str();
-        if tag.is_empty() {
-            continue;
-        }
-        let reach = Reach::of(registry, id, &trigger);
-        let carried = reach
-            .carriers(registry, ComponentKind::Transform)
-            .next()
-            .is_some();
-        let accepted = COMMAND_KINDS.iter().any(|&(kind, column)| {
-            accepts(kind, &trigger.command) && !reached_members(registry, column, &reach).is_empty()
-        });
-        if carried && !accepted {
-            let (among, there) = match trigger.target_scope {
-                TriggerTargetScope::Map => ("", ""),
-                TriggerTargetScope::Group => (" in its own map group", " there"),
-            };
-            log::warn!(
-                "[Trigger] trigger {id}: command `{}` reaches no member tagged `{tag}`{among}; no brainless member carrying the tag{there} accepts it",
-                command_name(&trigger.command)
-            );
-        }
+    triggers.sort_unstable();
+    triggers
+}
+
+/// Warn when trigger `id`'s non-empty `target_tag` reaches some entity but no
+/// member accepts its command. An empty or unmatched tag stays silent. Level
+/// install checks each trigger once, after every map placement materializes.
+pub fn warn_unaccepted_trigger_command(registry: &EntityRegistry, id: EntityId) {
+    let Ok(trigger) = registry.get_component::<TriggerVolumeComponent>(id) else {
+        return;
+    };
+    let tag = trigger.target_tag.as_str();
+    if tag.is_empty() {
+        return;
+    }
+    let reach = Reach::of(registry, id, trigger);
+    let carried = reach
+        .carriers(registry, ComponentKind::Transform)
+        .next()
+        .is_some();
+    let accepted = COMMAND_KINDS.iter().any(|&(kind, column)| {
+        accepts(kind, &trigger.command) && !reached_members(registry, column, &reach).is_empty()
+    });
+    if carried && !accepted {
+        let (among, there) = match trigger.target_scope {
+            TriggerTargetScope::Map => ("", ""),
+            TriggerTargetScope::Group => (" in its own map group", " there"),
+        };
+        log::warn!(
+            "[Trigger] trigger {id}: command `{}` reaches no member tagged `{tag}`{among}; no brainless member carrying the tag{there} accepts it",
+            command_name(&trigger.command)
+        );
     }
 }
 

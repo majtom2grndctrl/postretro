@@ -54,12 +54,15 @@ struct Value {
     value: Option<String>,
 }
 
+/// Each key an entity held, or lacked, with its value.
+type Values = Vec<(String, Option<String>)>;
+
 /// Values one entity of an instance held, lost for one reason.
 struct Lost {
     copy: NodeId,
     /// The label its entity had, or the class of one with none.
     holder: Result<String, String>,
-    values: Vec<(String, Option<String>)>,
+    values: Values,
     why: Why,
 }
 
@@ -169,7 +172,7 @@ impl Told {
                 keys.extend(held.filter(|key| !own.contains(key)).cloned());
             }
             let protects = now.map(|now| protected_keys(now)).unwrap_or_default();
-            let mut by_why: Vec<(Why, Vec<(String, Option<String>)>)> = Vec::new();
+            let mut by_why: Vec<(Why, Values)> = Vec::new();
             for key in keys {
                 let value = entity.property(&key);
                 if now.is_some_and(|now| is_kept(&key, value, now.property(&key))) {

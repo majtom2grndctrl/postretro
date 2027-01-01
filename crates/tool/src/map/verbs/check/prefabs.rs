@@ -24,12 +24,7 @@ pub(super) fn instances(
     }
     let library = Library::of_map(file);
     let shown = file.display().to_string();
-    let here = prefab::Here {
-        index,
-        file: &shown,
-        library: &library,
-        definitions,
-    };
+    let here = prefab::Here::new(index, &shown, &library, definitions);
     for link in prefab::instance_links(index, file, definitions) {
         if let Some(message) = link.says(&here, None) {
             let at_fault = link.at_fault().into_iter().map(ObjectId::Group);

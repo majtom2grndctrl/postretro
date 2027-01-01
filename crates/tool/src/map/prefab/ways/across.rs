@@ -1,6 +1,7 @@
 //! What a run over many maps knows of an instance that one map does not: how
-//! many edited links its command would write, and one new prefab for all the
-//! instances of a missing one.
+//! many edited links its command would write, the one `extract --adopt` for a
+//! prefab with no file, and one new prefab for all the instances of a name none
+//! may have.
 //!
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
@@ -8,6 +9,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use super::Here;
+use super::adopt::Adopt;
 use super::stood::{Stood, protectors};
 use crate::map::document::Entity;
 use crate::map::index::descriptor::shell_word;
@@ -28,6 +30,8 @@ pub(crate) struct Across {
     /// By the prefab's name alone, which is all the command that drops them
     /// goes by: it reaches the like-named prefab of every mod of the run.
     edited: HashMap<String, usize>,
+    /// `None` where no instance will do.
+    adopts: HashMap<Of, Option<Adopt>>,
     anew: HashMap<Of, Anew>,
 }
 
@@ -48,6 +52,7 @@ impl Across {
         Self {
             paths: paths.join(" "),
             edited: HashMap::new(),
+            adopts: HashMap::new(),
             anew: HashMap::new(),
         }
     }
@@ -59,11 +64,16 @@ impl Across {
             return;
         }
         let of = of(link, here.library);
-        if matches!(link.present, Err(Unusable::Missing | Unusable::BadName))
-            && !self.anew.contains_key(&of)
-            && let Some(anew) = Anew::of(link, here, &self.names(&of.0))
-        {
-            self.anew.insert(of, anew);
+        match link.present {
+            Err(Unusable::Missing) => {
+                let adopt = || here.adopt(&link.prefab);
+                self.adopts.entry(of).or_insert_with(adopt);
+            }
+            Err(Unusable::BadName) if !self.anew.contains_key(&of) => {
+                let anew = Anew::of(link, here, &self.names(&of.0));
+                self.anew.extend(anew.map(|anew| (of, anew)));
+            }
+            _ => {}
         }
     }
 
@@ -73,11 +83,16 @@ impl Across {
         given.map(|(_, anew)| anew.name.clone()).collect()
     }
 
+    /// The run again, for `prefab` alone.
+    pub(super) fn update(&self, prefab: &str) -> String {
+        format!("update-prefabs {} {}", shell_word(prefab), self.paths)
+    }
+
     /// The command that drops the edit of `link`, and what else it drops.
     pub(super) fn dropping(&self, link: &InstanceLink) -> String {
-        let prefab = shell_word(&link.prefab);
-        let drops = format!("`update-prefabs {prefab} {} --overwrite`", self.paths);
-        match self.edited.get(&link.prefab) {
+        let prefab = &link.prefab;
+        let drops = format!("`{} --overwrite`", self.update(prefab));
+        match self.edited.get(prefab) {
             None | Some(1) => format!("{drops} drops the edit, the only one of `{prefab}` there"),
             Some(count) => {
                 format!("{drops} drops the edit of every edited link of `{prefab}` there, {count}")
@@ -85,8 +100,14 @@ impl Across {
         }
     }
 
-    /// How to put the instances of `link`, whose prefab has no file, on a new
-    /// one with the run's others; `None` where no commands do.
+    /// What makes the missing file of the prefab of `link`.
+    pub(super) fn adopt(&self, link: &InstanceLink, here: &Here<'_>) -> Option<Adopt> {
+        self.adopts.get(&of(link, here.library))?.clone()
+    }
+
+    /// How to put the instances of `link`, whose prefab can have no file under
+    /// its name, on a new one with the run's others; `None` where no commands
+    /// do.
     pub(super) fn anew(&self, link: &InstanceLink, here: &Here<'_>) -> Option<String> {
         let first = self.anew.get(&of(link, here.library))?;
         let Anew {

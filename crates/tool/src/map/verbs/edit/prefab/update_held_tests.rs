@@ -212,7 +212,7 @@ fn a_link_one_copy_of_goes_names_those_left() {
         let row = ran.iter().find(|row| row.0.contains(&lamps[0]));
         let (_, done, told) = row.expect("the link's row");
         assert_eq!(done, "left", "{ran:?}");
-        assert!(told.contains(&format!("'{}' --name", lamps[1])), "{told}");
+        assert!(told.contains(&format!("'{}' --adopt", lamps[1])), "{told}");
         assert!(!told.contains(&lamps[0]), "{told}");
     }
 }

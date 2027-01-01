@@ -124,7 +124,7 @@ fn a_bad_copy_holds_its_link_and_names_its_way_out() {
 }
 
 #[test]
-fn a_prefab_with_no_file_is_made_anew_once_for_the_run() {
+fn a_prefab_no_file_can_be_of_is_made_anew_once_for_the_run() {
     // A spot whose aim is a parameter, so a turned instance's values have to
     // be turned into the new prefab's frame.
     let spot = map(&[
@@ -146,13 +146,12 @@ fn a_prefab_with_no_file_is_made_anew_once_for_the_run() {
     let hall = hall("valve");
     hall.write("prefabs/spot.prefab.map", &spot);
     // One name that only a prefab file has, and one only an instance does.
-    hall.write("prefabs/spot_2.prefab.map", &lamp());
+    hall.write("prefabs/my_spot_2.prefab.map", &lamp());
     place(&hall, &["spot", "--at", "0,0,0", "--rotate", "90"]);
     place(&hall, &["spot", "--at", "0,512,0", "bulb.light=450"]);
-    hall.write(
-        YARD,
-        &hall.read(MAP).replace("prefab:spot@", "prefab:spot_3@"),
-    );
+    let text = hall.read(MAP);
+    hall.write(YARD, &text.replace("prefab:spot@", "prefab:my_spot_3@"));
+    hall.write(MAP, &text.replace("prefab:spot@", "prefab:my spot@"));
     let ls = |hall: &Mod| {
         let files = [MAP, YARD].into_iter();
         let held = files.flat_map(|file| {
@@ -163,22 +162,17 @@ fn a_prefab_with_no_file_is_made_anew_once_for_the_run() {
             .collect::<Vec<_>>()
     };
     let mut before = ls(&hall);
-    std::fs::remove_file(hall.path("prefabs/spot.prefab.map")).expect("removes");
 
-    let ran = rows(&hall, &["spot", "maps/"]);
+    let ran = rows(&hall, &["my spot", "maps/"]);
     assert_eq!(ran.len(), 2, "{ran:?}");
     let told: Vec<String> = ran.into_iter().map(|row| row.2).collect();
-    assert!(
-        told.iter().all(|told| told.contains("from git")),
-        "{told:?}"
-    );
     let verbs = ["extract", "place", "remove"];
     let ways = [0, 1].map(|at| named_ways(&told[at], &verbs));
     let named =
         |ways: &[Vec<String>]| -> Vec<String> { ways.iter().map(|way| way[0].clone()).collect() };
     assert_eq!(named(&ways[0]), ["extract"], "{told:?}");
     assert_eq!(named(&ways[1]), ["place", "remove"], "{told:?}");
-    assert!(ways[0][0].contains(&"spot_4".to_string()), "{told:?}");
+    assert!(ways[0][0].contains(&"my_spot_4".to_string()), "{told:?}");
     for way in ways.iter().flatten() {
         run(&hall, way);
     }
@@ -248,9 +242,19 @@ fn a_mod_reached_two_ways_is_one() {
     std::os::unix::fs::symlink(hall.path("."), &link).expect("a link");
     let yard = link.join(YARD).display().to_string();
     let ran = rows(&hall, &["lamp", MAP, &yard]);
+    assert!(ran[0].2.contains("makes it from this instance"), "{ran:?}");
+    assert!(
+        ran[1].2.contains("makes it from another instance"),
+        "{ran:?}"
+    );
+    for file in [MAP, YARD] {
+        let text = hall.read(file);
+        hall.write(file, &text.replace("prefab:lamp@", "prefab:a lamp@"));
+    }
+    let ran = rows(&hall, &["a lamp", MAP, &yard]);
     let made = |row: &&(String, String, String)| row.2.contains("makes a prefab of this instance");
     assert_eq!(ran.iter().filter(made).count(), 1, "{ran:?}");
-    assert!(ran[1].2.contains("has made prefab `lamp_2`"), "{ran:?}");
+    assert!(ran[1].2.contains("has made prefab `a_lamp_2`"), "{ran:?}");
 }
 
 #[test]

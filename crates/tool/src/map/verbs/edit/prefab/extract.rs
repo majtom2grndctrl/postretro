@@ -1,18 +1,15 @@
 //! `extract`: a group written to a prefab file, its copies made instances of
-//! it where they stand, or, with `--overwrite`, an edited instance saved
-//! over its own prefab.
+//! it where they stand; with `--overwrite`, an edited instance saved over its
+//! own prefab; with `--adopt`, the missing file of an instance's prefab.
 //!
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
-use glam::{DMat3, DVec3};
-
 use super::super::beside::Beside;
 use super::super::chain::{Chain, How};
 use super::super::containers::carry::not_a_group;
-use super::super::exact_args;
 use super::super::group_ids::GroupIds;
 use super::super::{Map, Seams, Session};
 use super::contents::Ids;
@@ -22,13 +19,13 @@ use super::saved::{Made, Saved};
 use super::twins::{Twin, cuts, standing, ties, twins};
 use crate::map::dialect::Dialect;
 use crate::map::document::{Document, NodeId};
-use crate::map::exact::ExactMotion;
 use crate::map::index::descriptor::shell_word;
 use crate::map::merge::linked::Motion;
 use crate::map::output::Output;
 use crate::map::prefab::{
-    Here, Holders, InstanceLink, Library, Reason, Source, State, instance_links_with, instances,
-    is_allowed, prefab_of_file, protected_keys, refused_in, stands_square,
+    Adopt, Here, Holders, InstanceLink, Library, Reason, Source, State, instance_around,
+    instance_links_with, instances, is_allowed, prefab_of_file, protected_keys, refused_in,
+    stands_square,
 };
 use crate::map::protected;
 use crate::map::save;
@@ -38,55 +35,13 @@ use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::containers::{LINK_KEY, TB_NAME_KEY};
 use crate::map::view::{ObjectId, View};
 
+mod adopt;
+mod asked;
 mod says;
 mod severed;
 mod unfinished;
 
-/// Which prefab the run writes.
-enum Asked {
-    New { name: String, pivot: DVec3 },
-    Overwrite,
-}
-
-impl Asked {
-    fn read(args: &Args) -> Result<Self, Refusal> {
-        let (name, pivot) = (args.value("--name"), args.value("--pivot"));
-        if args.switch("--overwrite") {
-            return match name.or(pivot) {
-                None => Ok(Self::Overwrite),
-                Some(_) => Err(usage(
-                    "extract --overwrite saves an instance over its own prefab, in that prefab's \
-                     frame, so it takes neither --name nor --pivot",
-                )),
-            };
-        }
-        let name = name.ok_or_else(|| {
-            usage(
-                "extract needs --name, which the prefab's file takes; to save an instance over \
-                 its own prefab, --overwrite instead",
-            )
-        })?;
-        let pivot = pivot.ok_or_else(|| {
-            usage("extract needs --pivot x,y,z, the point of the map `place` puts at its --at")
-        })?;
-        let pivot = exact_args::point("extract: --pivot", pivot)?;
-        let shift = ExactMotion::turning(&DMat3::IDENTITY)
-            .expect("no turn")
-            .shifted_by(pivot);
-        Ok(Self::New {
-            name: name.to_string(),
-            pivot: shift.approx().translation,
-        })
-    }
-
-    /// The options that ask the same of a copy named in its place.
-    fn options(&self) -> String {
-        match self {
-            Self::New { name, .. } => format!("--name {name} --pivot <x,y,z>"),
-            Self::Overwrite => "--overwrite".to_string(),
-        }
-    }
-}
+use asked::Asked;
 
 pub(in crate::map::verbs::edit) fn extract(
     args: &Args,
@@ -159,6 +114,8 @@ struct Plan {
     prefab: String,
     /// The prefab as read; `None` for a new one.
     over: Option<save::Opened>,
+    /// Whether the copies were its instances before.
+    were_instances: bool,
     /// The copies, the selected one first.
     twins: Vec<Twin>,
     /// Per copy, the prefab's frame onto the map.
@@ -183,20 +140,29 @@ fn plan(
     let library = Library::of_map(file);
     let named = session.describe(ObjectId::Group(group));
 
-    refuse_place(session, group, file, &map).map_err(|reason| one(reason.to_string()))?;
-    let over = match asked {
+    let mut over = None;
+    let prefab = match asked {
+        Asked::Adopt => adopt::adopted(session, group, file, &map, &library).map_err(one)?,
         Asked::New { name, .. } => {
-            refuse_name(&library, name).map_err(one)?;
-            None
+            refuse_place(session, group, file, &map).map_err(|reason| one(reason.to_string()))?;
+            refuse_name(session, &library, name).map_err(one)?;
+            name.clone()
         }
-        Asked::Overwrite => match overwritten(session, group, file, &map, &library).map_err(one)? {
-            Some(link) => Some(link),
-            None => return Ok(None),
-        },
+        Asked::Overwrite => {
+            refuse_place(session, group, file, &map).map_err(|reason| one(reason.to_string()))?;
+            let link = overwritten(session, group, file, &map, &library).map_err(one)?;
+            let Some(link) = link else {
+                return Ok(None);
+            };
+            over.insert(link).prefab.clone()
+        }
     };
     refuse_turned(session, group, asked, &map).map_err(|reason| one(reason.to_string()))?;
 
     let twins = twins(session, group).map_err(one)?;
+    if let Asked::Adopt = asked {
+        adopt::refuse_copies(session, &twins, &prefab, &map).map_err(one)?;
+    }
     refuse_names(session, group, &twins, asked, &map).map_err(|reason| one(reason.to_string()))?;
     refuse_nested(session, group).map_err(one)?;
     if !instances(&session.index.view).contains(&group) {
@@ -216,30 +182,30 @@ fn plan(
         return Ok(None);
     }
 
-    let (prefab, frames) = match (asked, &over) {
-        (Asked::New { name, pivot }, _) => {
+    let frames = match asked {
+        Asked::New { pivot, .. } => {
             let frame = Motion::shift(*pivot);
             let frames = twins.iter().map(|twin| twin.motion.after(&frame).tidy());
-            (name.clone(), frames.collect())
+            frames.collect()
         }
-        (Asked::Overwrite, Some(link)) => {
+        Asked::Overwrite | Asked::Adopt => {
             let frames = twins
                 .iter()
                 .map(|twin| standing(&session.index.view, twin.group));
             let frames: Option<Vec<Motion>> = frames.collect();
             let lost = || one(format!("{named} has a copy whose place does not read"));
-            (link.prefab.clone(), frames.ok_or_else(lost)?)
+            frames.ok_or_else(lost)?
         }
-        (Asked::Overwrite, None) => unreachable!("an instance has a link"),
     };
     let opened = over
-        .as_ref()
-        .map(|link| save::open(&library.path(&link.prefab)))
+        .is_some()
+        .then(|| save::open(&library.path(&prefab)))
         .transpose()
         .map_err(one)?;
     let plan = Plan {
         prefab,
         over: opened,
+        were_instances: !matches!(asked, Asked::New { .. }),
         protected: protected_in(session, &twins),
         twins,
         frames,
@@ -265,10 +231,10 @@ fn refuse_place(session: &Session<'_>, group: usize, file: &Path, map: &str) -> 
     }
     let view = &session.index.view;
     let instances = instances(view);
-    let around: Vec<usize> = view.enclosing_groups(ObjectId::Group(group)).collect();
-    let Some(&instance) = around.iter().find(|around| instances.contains(around)) else {
+    let Some(instance) = instance_around(view, &instances, group) else {
         return Ok(());
     };
+    let around: Vec<usize> = view.enclosing_groups(ObjectId::Group(group)).collect();
     let linked = |around: &&usize| **around == instance || session.links.is_instance(**around);
     let outer = around.iter().rev().find(linked).unwrap_or(&instance);
     Err(Reason::InsideInstance {
@@ -280,7 +246,7 @@ fn refuse_place(session: &Session<'_>, group: usize, file: &Path, map: &str) -> 
 }
 
 /// Refuse a name no new prefab may take.
-fn refuse_name(library: &Library, name: &str) -> Result<(), String> {
+fn refuse_name(session: &Session<'_>, library: &Library, name: &str) -> Result<(), String> {
     if !is_allowed(name) {
         let name = name.to_string();
         return Err(Reason::BadName { name }.to_string());
@@ -296,9 +262,18 @@ fn refuse_name(library: &Library, name: &str) -> Result<(), String> {
     let held = holders.of_prefab(name);
     let prefab = name.to_string();
     if !held.is_empty() {
-        let maps = held.join(" and ");
-        let path = file;
-        return Err(Reason::NameHeld { prefab, path, maps }.to_string());
+        let typed = session.opening.input.typed.as_str();
+        let adopt = Adopt::of(&session.index, typed, library, name).map(|adopt| {
+            let made = adopt.says("makes it from one of them");
+            format!("; where git has none, {made}")
+        });
+        let reason = Reason::NameHeld {
+            prefab,
+            path: file,
+            maps: held.join(" and "),
+            adopt: adopt.unwrap_or_default(),
+        };
+        return Err(reason.to_string());
     }
     match holders.unread.into_iter().next() {
         Some((map, why)) => Err(Reason::UnreadMap { prefab, map, why }.to_string()),
@@ -324,7 +299,13 @@ fn overwritten(
     let named = shell(group);
     let Some(link) = links.into_iter().next() else {
         let map = map.to_string();
-        return Err(Reason::NoInstance { group: named, map }.to_string());
+        let lacks = "has no prefab to save over".to_string();
+        return Err(Reason::NoInstance {
+            group: named,
+            lacks,
+            map,
+        }
+        .to_string());
     };
     let prefab = link.prefab.clone();
     if link.state == State::Current {
@@ -338,12 +319,7 @@ fn overwritten(
     }
     if link.state != State::Edited || !link.rebuilds() {
         let typed = session.opening.input.typed.as_str();
-        let here = Here {
-            index: &session.index,
-            file: typed,
-            library,
-            definitions,
-        };
+        let here = Here::new(&session.index, typed, library, definitions);
         let says = link.says(&here, None);
         return Err(says.unwrap_or_else(|| format!("{named} cannot be saved")));
     }
@@ -544,13 +520,16 @@ impl Plan {
         self.say_scripts(session, file)?;
         self.say_copies(session, file, &source);
         self.say_lost(session, &library.shown(&self.prefab), &saved.lost);
+        if self.were_instances && self.over.is_none() {
+            self.say_adopted(session, file, library);
+        }
 
         let shown = library.shown(&self.prefab);
         let if_map_fails = self.unfinished(session, file, &source, first, &shown);
         let marker = |twin: &Twin| session.index.view.node_of(ObjectId::Group(twin.group));
-        let updated = match &self.over {
-            Some(_) => self.twins.iter().filter_map(marker).collect(),
-            None => HashSet::new(),
+        let updated = match self.were_instances {
+            true => self.twins.iter().filter_map(marker).collect(),
+            false => HashSet::new(),
         };
         Ok(Beside {
             path: library.path(&self.prefab),
@@ -642,7 +621,7 @@ impl Plan {
             if let Some(link) = own_link.as_ref().filter(|_| !linked) {
                 session.run.set_key(node, LINK_KEY, link)?;
             }
-            if self.over.is_none() {
+            if !self.were_instances {
                 let run = &mut session.run;
                 let placed = run
                     .entity(node)

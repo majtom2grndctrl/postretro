@@ -368,3 +368,241 @@ fn what_this_tool_made_keeps_its_own_rules() {
     assert!(told.contains("`leaf.speed=99` was not kept"), "{told}");
     assert!(!hall.read(MAP).contains("\"99\""));
 }
+
+/// The same gates in a second map, and no prefab file: what a project that
+/// never had the tool holds.
+fn project(stamp: &str, marked: Marked) -> Mod {
+    let hall = placed();
+    let text = foreign(&hall.read(MAP), stamp, marked);
+    hall.write(MAP, &text);
+    hall.write(YARD, &text);
+    std::fs::remove_file(hall.path(GATE)).expect("removes");
+    hall
+}
+
+/// Each command `told` prints of `verbs`, with a path, in order.
+fn named_in(told: &str, verbs: &[&str]) -> Vec<Vec<String>> {
+    let mut ways = commands(told);
+    ways.retain(|way| way.len() > 1 && verbs.contains(&way[0].as_str()));
+    ways
+}
+
+/// Label the parts of the gate `own`, then `extract --adopt` it. Returns what
+/// the run said.
+fn adopt(hall: &Mod, own: &str) -> String {
+    for (key, label) in [("leaf", "leaf"), ("shut", "shut"), ("open", "open")] {
+        let part = format!("key:name={own}_{key}");
+        done(hall, "set", &[MAP, &part, &format!("label={label}")]);
+    }
+    let at = PLACES.iter().position(|place| place.2 == own);
+    let group = named(hall, "prefab:gate").remove(at.expect("a gate"));
+    done(hall, "extract", &[MAP, &group, "--adopt"])
+}
+
+const YARD: &str = "maps/yard.map";
+
+/// A map with no version, and no label: a new one goes last in its entity.
+fn plain(text: &str) -> String {
+    let lines = text.lines().filter(|line| !line.starts_with("\"label\" "));
+    let lines = lines.map(|line| match line.split_once("prefab:gate@") {
+        Some((before, _)) => format!("{before}prefab:gate\""),
+        None => line.to_string(),
+    });
+    lines.collect::<Vec<String>>().join("\n")
+}
+
+#[test]
+fn a_project_adopts_its_own_instances_with_every_name_kept() {
+    // The one the file is made from marks its keys; of the rest some do.
+    let marks: [Marked; 3] = [
+        &["leaf", "shut", "open"],
+        &["west_", "north_leaf"],
+        &["north_"],
+    ];
+    for (marked, own) in marks.into_iter().zip(["west", "west", "north"]) {
+        for stamp in ["@1", "@27", ""] {
+            let hall = project(stamp, marked);
+            let held = names(&hall);
+            let yard = hall.read(YARD);
+            let told = adopt(&hall, own);
+            assert_eq!(hall.read(YARD), yard, "{told}");
+            assert_eq!(names(&hall), held, "{told}");
+            let current = hall
+                .alike(MAP)
+                .iter()
+                .filter(|state| *state == "current")
+                .count();
+            assert_eq!(current, 1, "{told}");
+
+            let update = named_in(&told, &["update-prefabs"]);
+            assert_eq!(update.len(), 1, "{told}");
+            assert!(!update[0].contains(&"--overwrite".to_string()));
+            run_all(&hall, &update);
+            for file in [MAP, YARD] {
+                assert_eq!(hall.alike(file), ["current"; 3], "{marked:?} {stamp:?}");
+                // Where they stood, as `place` puts them.
+                if own == "west" {
+                    assert_eq!(plain(&hall.read(file)), plain(&placed().read(MAP)));
+                }
+            }
+            assert_eq!(names(&hall), held, "{marked:?} {stamp:?}");
+        }
+    }
+}
+
+/// Each command that meets the missing file, as one names `gate`, the status
+/// it gives, and the map whose instance it names: its own where it holds one.
+/// A `check` that has no compiler, as here, gives 2.
+type Meets = (&'static str, Vec<&'static str>, i32, &'static str);
+
+fn over_the_missing() -> [Meets; 4] {
+    let wall = vec![YARD, "group:wall", "--name", "gate", "--pivot", "0,0,0"];
+    [
+        ("check", vec![MAP], 2, MAP),
+        ("update-prefabs", vec!["gate", "maps/"], 0, MAP),
+        ("place", vec![YARD, "gate", "--at", "0,2048,0"], 1, MAP),
+        ("extract", wall, 1, YARD),
+    ]
+}
+
+#[test]
+fn each_command_over_a_missing_file_names_git_then_an_adopt_that_works() {
+    for (verb, words, code, own) in over_the_missing() {
+        let hall = project("@1", &["west", "north", "east"]);
+        for part in ["leaf", "shut", "open"] {
+            let named = format!("key:name=west_{part}");
+            done(&hall, "set", &[own, &named, &format!("label={part}")]);
+        }
+        done(
+            &hall,
+            "clone",
+            &[own, "group#1", "--by", "0,1024,0", "--linked"],
+        );
+        let light = ["light", "--origin", "0,2048,0", "light=300", "label=plain"];
+        done(
+            &hall,
+            "add",
+            &[&[YARD][..], &light, &["_falloff_range=64"]].concat(),
+        );
+        done(&hall, "group", &[YARD, "label:plain", "--name", "wall"]);
+        let maps = || [hall.read(MAP), hall.read(YARD)];
+        let before = maps();
+
+        let output = hall.run(verb, &words);
+        assert_eq!(output.code, code, "{verb}: {output:?}");
+        assert_eq!(maps(), before, "{verb}");
+        assert!(!hall.path(GATE).exists(), "{verb}");
+        let told = [output.stdout, output.stderr].concat();
+        let adopts = named_in(&told, &["extract"]);
+        let adopts = adopts.iter().filter(|way| way[3..] == ["--adopt"]);
+        let adopts: Vec<_> = adopts.collect();
+        assert!(!adopts.is_empty(), "{verb}: {told}");
+        let (git, adopt) = (told.find("from git"), told.find("--adopt`"));
+        assert!(git.is_some() && git < adopt, "{verb}: {told}");
+
+        let adopt: Vec<&str> = adopts[0].iter().map(String::as_str).collect();
+        let told = done(&hall, adopt[0], &adopt[1..]);
+        let paths = hall.path("maps");
+        for says in [
+            "the pivot of prefab `gate` is where the instance had it, at 0,0,0 in the map",
+            &format!("`update-prefabs gate {}` brings", paths.display()),
+            "the other instances of `gate` to it, in 2 maps",
+        ] {
+            assert!(told.contains(says), "{says}: {told}");
+        }
+        assert!(hall.path(GATE).is_file());
+        // The names of the instance and of its copy, and no other byte.
+        for ((file, was), is) in [MAP, YARD].into_iter().zip(&before).zip(maps()) {
+            let lines = was.lines().zip(is.lines());
+            let changed: Vec<_> = lines.filter(|(was, is)| was != is).collect();
+            assert_eq!(was.lines().count(), is.lines().count(), "{verb}");
+            let count = if file == own { 2 } else { 0 };
+            assert_eq!(changed.len(), count, "{verb} {file}: {changed:?}");
+            for (was, is) in changed {
+                assert_eq!(was, "\"_tb_name\" \"prefab:gate@1\"");
+                assert!(is.starts_with("\"_tb_name\" \"prefab:gate@a"), "{is}");
+            }
+        }
+        let mut states = hall.alike(own);
+        states.sort_unstable();
+        assert_eq!(states, ["current", "current", "outdated", "outdated"]);
+    }
+}
+
+#[test]
+fn an_adopt_says_how_far_the_pivot_lies() {
+    // As TrenchBroom leaves a group it made: no place of its own, so the
+    // map's origin is the pivot.
+    let hall = project("@1", &["west", "north", "east"]);
+    let text = hall.read(MAP);
+    let own = "\"_tb_transformation\" \"1 0 0 0 0 1 0 512 0 0 1 0 0 0 0 1\"\n";
+    assert!(text.contains(own), "{text}");
+    hall.write(MAP, &text.replace(own, ""));
+    let told = adopt(&hall, "east");
+    let group = named(&hall, "prefab:gate").remove(2);
+    let says = format!(
+        "at 0,0,0 in the map, 512 units outside '{group}', which spans 0,512,0..16,576,144; \
+         `place` puts that point at its --at"
+    );
+    assert!(told.contains(&says), "{says}: {told}");
+    assert!(hall.read(GATE).contains("( 0 512 0 )"));
+    assert_eq!(hall.alike(MAP)[2], "current");
+
+    // The only one there is: nothing is left to bring to it.
+    let hall = project("@1", &["west"]);
+    std::fs::remove_file(hall.path(YARD)).expect("removes");
+    for group in named(&hall, "prefab:gate").iter().skip(1).rev() {
+        done(&hall, "remove", &[MAP, group]);
+    }
+    let told = adopt(&hall, "west");
+    assert!(!told.contains("update-prefabs"), "{told}");
+    assert_eq!(hall.alike(MAP), ["current"]);
+}
+
+#[test]
+fn what_adopt_refuses_writes_nothing() {
+    let refused = |hall: &Mod, words: &[&str], code: i32| {
+        let before = (hall.read(MAP), hall.path(GATE).is_file());
+        let output = hall.run("extract", words);
+        assert_eq!(output.code, code, "{words:?}: {output:?}");
+        assert_eq!((hall.read(MAP), hall.path(GATE).is_file()), before);
+        output.stderr
+    };
+    let hall = project("@1", &["west", "north", "east"]);
+    let west = named(&hall, "prefab:gate").remove(0);
+    let adopt = [MAP, &west, "--adopt"];
+
+    // Each part with a protected key and no label, and each `set` once.
+    let told = refused(&hall, &adopt, 1);
+    let sets = named_in(&told.replace("<name>", "part"), &["set"]);
+    assert_eq!(sets.len(), 3, "{told}");
+    for (at, mut set) in sets.into_iter().enumerate() {
+        assert_eq!(set.pop().as_deref(), Some("label=part"), "{told}");
+        set.push(format!("label=part_{at}"));
+        run_all(&hall, &[set]);
+    }
+
+    for beside in [
+        &["--name", "gate"][..],
+        &["--pivot", "0,0,0"],
+        &["--name", "gate", "--pivot", "0,0,0"],
+        &["--overwrite"],
+    ] {
+        let told = refused(&hall, &[&adopt[..], beside].concat(), 2);
+        assert!(told.contains("--adopt"), "{told}");
+    }
+
+    let words = [&adopt[..], &["--dry-run"]].concat();
+    let text = hall.read(MAP);
+    let told = done(&hall, "extract", &words);
+    assert!(told.contains("the pivot of prefab `gate`"), "{told}");
+    assert_eq!(hall.read(MAP), text);
+    assert!(!hall.path("prefabs/gate.prefab.map").exists());
+
+    done(&hall, "extract", &adopt);
+    let told = refused(&hall, &adopt, 1);
+    assert!(told.contains("prefab `gate` has its file"), "{told}");
+    done(&hall, "group", &[MAP, "--name", "plain"]);
+    let told = refused(&hall, &[MAP, "group:plain", "--adopt"], 1);
+    assert!(told.contains("is no prefab instance"), "{told}");
+}

@@ -5,7 +5,8 @@
 
 use super::super::extract_tests::{NEW, PLAIN, drawn, hall_with_lamp, named, pillar};
 use super::super::place_tests::{DOOR, LAMP, MAP, done, hall, lamp, value};
-use super::super::update_tests::place;
+use super::super::update_tests::{place, wider};
+use super::super::update_ways_tests::stated;
 use super::super::values_tests::{commands, run_all, unholdable, ways};
 use super::inside::{ORIGIN, from_prefab_file, in_prefab_file, inside_instance};
 use super::*;
@@ -41,7 +42,10 @@ fn walks(reason: &Reason) -> Vec<Walk> {
         Reason::OffAxes { .. } => off_axes(),
         Reason::NamesDiffer { .. } => names_differ(),
         Reason::ReachesOut { .. } => vec![reaches_out()],
-        Reason::NoInstance { .. } => vec![no_instance()],
+        Reason::NoInstance { .. } => no_instance(),
+        Reason::HasFile { .. } => vec![has_file()],
+        Reason::Unadoptable { .. } => unadoptable(),
+        Reason::NamedApart { .. } => vec![named_apart()],
         Reason::ChangedSince { .. } => changed_since(),
         Reason::Severs { .. } => super::severed::severs(),
         Reason::KeepsOldName { .. } => vec![keeps_old_name()],
@@ -79,6 +83,16 @@ fn anew(group: &str, name: &str, pivot: &str) -> First {
     refuses(&["extract", MAP, group, "--name", name, "--pivot", pivot])
 }
 
+/// The one instance of `file`, which stands where its prefab does, as said to
+/// be at `placement`.
+fn standing(hall: &Mod, file: &str, placement: &str) {
+    let text = hall.read(file);
+    assert!(!text.contains("_tb_transformation"), "{text}");
+    let id = "\"_tb_type\" \"_tb_group\"\n";
+    let stated = format!("{id}\"_tb_transformation\" \"{placement}\"\n");
+    hall.write(file, &text.replace(id, &stated));
+}
+
 fn no_prefab() -> Vec<Walk> {
     let post = refuses(&["place", MAP, "post", "--at", "0,512,0"]);
     let make = || {
@@ -88,7 +102,9 @@ fn no_prefab() -> Vec<Walk> {
             .gap("<x,y,z>", "32,32,0")
             .asked(|hall| assert_eq!(hall.alike(MAP), ["current"; 2]))
     };
-    let none = walk("no file", || pillar("valve"), post, vec![make()]);
+    let git = |file| from_git(file, lamp());
+    let none = vec![git("prefabs/post.prefab.map"), make()];
+    let none = walk("no file", || pillar("valve"), post, none);
 
     let near = || {
         let hall = pillar("valve");
@@ -99,14 +115,30 @@ fn no_prefab() -> Vec<Walk> {
     let meant = way(&[])
         .instead(&PLACE)
         .asked(|hall| assert_eq!(hall.alike(MAP), ["current"]));
-    let close = walk("a name like it", near, typed, vec![meant, make()]);
+    let close = vec![meant, git("prefabs/lapm.prefab.map"), make()];
+    let close = walk("a name like it", near, typed, close);
 
-    // Another map holds the instance, and `check` of that names the way.
+    // Another map holds the instance, and the file is made from that.
     let gone = || {
         let hall = hall_with_lamp();
         hall.write(YARD, &hall.read(MAP));
         hall.write(MAP, &self::hall("valve").read(MAP));
         std::fs::remove_file(hall.path(LAMP)).expect("removes");
+        hall
+    };
+    let adopted = || {
+        way(&["extract"]).asked(|hall| {
+            assert_eq!([hall.alike(MAP), hall.alike(YARD)].concat(), ["current"; 2]);
+            assert_eq!(
+                holds(&hall.read(LAMP), None, ORIGIN),
+                holds(&lamp(), None, ORIGIN)
+            );
+        })
+    };
+    // One `--adopt` takes nothing from, and `check` of it names the way.
+    let stretched = move || {
+        let hall = gone();
+        standing(&hall, YARD, "2 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1");
         hall
     };
     let kept = || {
@@ -134,11 +166,19 @@ fn no_prefab() -> Vec<Walk> {
     };
     let first = refuses(&["place", MAP, "lamp", "--at", "0,512,0"]);
     let beside = refuses(&["place", YARD, "lamp", "--at", "0,512,0"]);
-    let both = walk("its own map holds one", gone, beside, vec![git(), kept()]);
-    let gone = walk("a file that is gone", gone, first, vec![git(), kept()]);
+    let back = from_git(LAMP, lamp()).asked(|hall| assert_eq!(hall.alike(YARD), ["edited"]));
+    let scaled = walk("one scaled", stretched, first.clone(), vec![back, kept()]);
+    let both = walk(
+        "its own map holds one",
+        gone,
+        beside,
+        vec![git(), adopted()],
+    );
+    let gone = walk("a file that is gone", gone, first, vec![git(), adopted()]);
     vec![
         none,
         close.says("did you mean `lamp`"),
+        scaled.says("maps/yard.map"),
         gone.says("maps/yard.map"),
         both.says("maps/yard.map"),
     ]
@@ -275,6 +315,21 @@ fn name_held() -> Vec<Walk> {
             .instead(&[&["extract", MAP, "group#1"][..], &PLAIN[2..]].concat())
             .asked(|hall| assert_eq!(hall.alike(MAP), ["current"]))
     };
+    let adopted = |file: &'static str| {
+        way(&["extract"]).done().asked(move |hall| {
+            assert_eq!(hall.alike(file), ["current"]);
+            assert_eq!(range(hall, LAMP), ["99"]);
+        })
+    };
+    // No instance that `--adopt` takes.
+    let stretched = move || {
+        let hall = own();
+        standing(&hall, MAP, "2 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1");
+        hall
+    };
+    let back = from_git(LAMP, lamp())
+        .done()
+        .asked(|hall| assert_eq!(hall.alike(MAP), ["edited"]));
     // The prefab is `lamp` again, and saving over it is `--overwrite`'s.
     let taken = from_git(LAMP, lamp()).done().asked(|hall| {
         assert_eq!(hall.alike(YARD), ["edited"]);
@@ -285,8 +340,27 @@ fn name_held() -> Vec<Walk> {
         .asked(|hall| assert_eq!(range(hall, LAMP), ["99"]));
     let first = || anew("group#1", "lamp", "0,0,0");
     vec![
-        walk("a held name", gone, first(), vec![taken, other()]).says("maps/yard.map"),
-        walk("its own name", own, first(), vec![saved, other()]).says("maps/hall.map"),
+        walk(
+            "a held name",
+            gone,
+            first(),
+            vec![taken, adopted(YARD), other()],
+        )
+        .says("maps/yard.map"),
+        walk(
+            "its own name",
+            own,
+            first(),
+            vec![saved, adopted(MAP), other()],
+        )
+        .says("maps/hall.map"),
+        walk(
+            "its own name, scaled",
+            stretched,
+            first(),
+            vec![back, other()],
+        )
+        .says("maps/hall.map"),
     ]
 }
 
@@ -466,13 +540,124 @@ fn reaches_out() -> Walk {
     )
 }
 
-fn no_instance() -> Walk {
-    let made = way(&["extract"])
-        .gap("<name>", "new")
-        .gap("<x,y,z>", "32,32,0")
+fn no_instance() -> Vec<Walk> {
+    let made = || {
+        way(&["extract"])
+            .gap("<name>", "new")
+            .gap("<x,y,z>", "32,32,0")
+            .asked(|hall| assert_eq!(hall.alike(MAP), ["current"]))
+    };
+    // Saved over it is the same; `--adopt` has nothing more to make.
+    let walks = [("--overwrite", made()), ("--adopt", made().done())].into_iter();
+    let walks = walks.map(|(flag, made)| {
+        let first = refuses(&["extract", MAP, "group#1", flag]);
+        walk(flag, || pillar("valve"), first, vec![made])
+    });
+    walks.collect()
+}
+
+const ADOPT: [&str; 4] = ["extract", MAP, "group#1", "--adopt"];
+
+fn has_file() -> Walk {
+    let behind = || {
+        let hall = hall_with_lamp();
+        hall.write(LAMP, &wider());
+        hall
+    };
+    let updated = way(&["update-prefabs"])
+        .done()
         .asked(|hall| assert_eq!(hall.alike(MAP), ["current"]));
-    let first = refuses(&["extract", MAP, "group#1", "--overwrite"]);
-    walk("a plain group", || pillar("valve"), first, vec![made])
+    walk("a file there is", behind, refuses(&ADOPT), vec![updated])
+}
+
+/// Each place no prefab can be made of an instance from, with and without
+/// another that will do.
+fn unadoptable() -> Vec<Walk> {
+    let gone = |spoil: fn(&Mod)| {
+        let hall = hall_with_lamp();
+        spoil(&hall);
+        std::fs::remove_file(hall.path(LAMP)).expect("removes");
+        hall
+    };
+    let stretch: fn(&Mod) = |hall| standing(hall, MAP, "2 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1");
+    let lose: fn(&Mod) = |hall| standing(hall, MAP, "lost");
+    let turn: fn(&Mod) = |hall| standing(hall, MAP, "0.6 -0.8 0 0 0.8 0.6 0 0 0 0 1 0 0 0 0 1");
+    let enclose: fn(&Mod) = |hall| {
+        let text = hall.read(MAP);
+        hall.write(MAP, &self::hall("valve").read(MAP));
+        place(hall, &["door", "--at", "0,0,512"]);
+        let (_, lamp) = text.split_once("// entity 1\n").expect("the lamp");
+        let id = "\"_tb_id\" \"1\"";
+        let inside = "\"_tb_id\" \"90\"\n\"_tb_group\" \"1\"";
+        let lamp = lamp.replace(id, inside);
+        let lamp = lamp.replace("\"_tb_group\" \"1\"\n}", "\"_tb_group\" \"90\"\n}");
+        hall.write(MAP, &(hall.read(MAP) + "// entity 90\n" + &lamp));
+    };
+    let spoilt = [
+        ("is scaled or sheared", stretch, "group#1"),
+        ("does not say where it stands", lose, "group#1"),
+        ("is turned off the quarter turns", turn, "group#1"),
+        ("is inside another prefab instance", enclose, "group#90"),
+    ];
+    let mut walks = Vec::new();
+    for (says, spoil, group) in spoilt {
+        let first = refuses(&["extract", MAP, group, "--adopt"]);
+        let beside = move || {
+            let hall = gone(spoil);
+            hall.write(LAMP, &lamp());
+            place(&hall, &["lamp", "--at", "0,2048,0"]);
+            std::fs::remove_file(hall.path(LAMP)).expect("removes");
+            hall
+        };
+        let other = way(&["extract"]).done().asked(|hall| {
+            let states = hall.states(MAP);
+            assert_eq!(states.last().expect("the other").0, "current");
+            assert!(hall.path(LAMP).is_file());
+        });
+        walks.push(walk(says, beside, first.clone(), vec![other]).says(says));
+        // Another map of the mod has it.
+        let apart = move || {
+            let hall = gone(spoil);
+            let yard = hall_with_lamp();
+            hall.write(YARD, &yard.read(MAP));
+            hall
+        };
+        let other = way(&["extract"])
+            .done()
+            .asked(|hall| assert_eq!(hall.alike(YARD), ["current"]));
+        walks.push(walk(says, apart, first.clone(), vec![other]).says(says));
+        let ways = match says {
+            "is inside another prefab instance" => continue,
+            "is turned off the quarter turns" => Vec::new(),
+            _ => {
+                let kept = way(&["extract"])
+                    .gap("<new name>", "new")
+                    .gap("<x,y,z>", "0,0,0")
+                    .done()
+                    .asked(|hall| assert_eq!(hall.alike(MAP), ["current"]));
+                vec![kept]
+            }
+        };
+        walks.push(walk(says, move || gone(spoil), first, ways).says(says));
+    }
+    walks
+}
+
+/// A linked copy an author gave another name.
+fn named_apart() -> Walk {
+    let apart = || {
+        let hall = hall_with_lamp();
+        let clone = [MAP, "group#1", "--by", "0,512,0", "--linked"];
+        done(&hall, "clone", &clone);
+        stated(&hall, 1, "_tb_name", |_| "hall lamp".to_string());
+        std::fs::remove_file(hall.path(LAMP)).expect("removes");
+        hall
+    };
+    let parted = way(&["unlink", "extract"]).done().asked(|hall| {
+        assert_eq!(hall.alike(MAP), ["current"]);
+        assert_eq!(named(hall, MAP, "hall lamp").len(), 1);
+    });
+    walk("a copy renamed", apart, refuses(&ADOPT), vec![parted]).says("\"hall lamp\" in ")
 }
 
 fn changed_since() -> Vec<Walk> {

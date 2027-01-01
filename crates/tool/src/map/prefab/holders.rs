@@ -4,7 +4,7 @@
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::library::{Library, shown};
 use super::name::named_in;
@@ -36,11 +36,16 @@ impl Holders {
         Ok(holders)
     }
 
-    /// Each map with an instance of `prefab`, as a message names it.
-    pub(crate) fn of_prefab(&self, prefab: &str) -> Vec<String> {
+    /// Each map with an instance of `prefab`, in path order.
+    pub(crate) fn paths(&self, prefab: &str) -> impl Iterator<Item = &Path> {
         let held = self.held.iter();
-        let held = held.filter(|(_, names)| names.iter().any(|name| name == prefab));
-        held.map(|(map, _)| shown(map)).collect()
+        let held = held.filter(move |(_, names)| names.iter().any(|name| name == prefab));
+        held.map(|(map, _)| map.as_path())
+    }
+
+    /// [`Holders::paths`], as a message names them.
+    pub(crate) fn of_prefab(&self, prefab: &str) -> Vec<String> {
+        self.paths(prefab).map(shown).collect()
     }
 
     pub(super) fn names(&self) -> BTreeSet<&str> {

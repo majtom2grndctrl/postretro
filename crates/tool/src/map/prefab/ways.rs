@@ -4,7 +4,11 @@
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
 mod across;
+mod adopt;
 mod stood;
+
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 use super::content::stands_square;
 use super::library::{Library, Unusable};
@@ -19,18 +23,46 @@ use crate::map::index::descriptor::shell_word;
 use crate::map::index::number;
 use crate::map::view::{ObjectId, View};
 pub(crate) use across::Across;
+pub(crate) use adopt::{Adopt, instance_around, place};
 use stood::Stood;
 
 /// The map an instance is told of, as the message's reader finds it.
 pub(crate) struct Here<'h> {
-    pub(crate) index: &'h Index<'h>,
+    index: &'h Index<'h>,
     /// As a command names it.
     pub(crate) file: &'h str,
-    pub(crate) library: &'h Library,
-    pub(crate) definitions: &'h Definitions,
+    library: &'h Library,
+    definitions: &'h Definitions,
+    /// What [`Here::adopt`] found, by prefab: each instance of one asks.
+    adopts: RefCell<HashMap<String, Option<Adopt>>>,
 }
 
-impl Here<'_> {
+impl<'h> Here<'h> {
+    pub(crate) fn new(
+        index: &'h Index<'h>,
+        file: &'h str,
+        library: &'h Library,
+        definitions: &'h Definitions,
+    ) -> Self {
+        Self {
+            index,
+            file,
+            library,
+            definitions,
+            adopts: RefCell::default(),
+        }
+    }
+
+    /// What makes the missing file of `prefab`; `None` where no instance of it
+    /// in the mod will do.
+    fn adopt(&self, prefab: &str) -> Option<Adopt> {
+        let mut adopts = self.adopts.borrow_mut();
+        let adopt = adopts
+            .entry(prefab.to_string())
+            .or_insert_with(|| Adopt::of(self.index, self.file, self.library, prefab));
+        adopt.clone()
+    }
+
     fn named(&self, group: usize) -> String {
         let named = self.index.shell_descriptor(ObjectId::Group(group));
         named.into_owned()
@@ -107,10 +139,17 @@ impl InstanceLink {
             anew.unwrap_or_else(|| self.started_anew(here))
         };
         let why = match unusable {
-            Unusable::Missing => format!(
-                "there is no file {path}. Get it back from git; failing that, {}",
-                anew()
-            ),
+            Unusable::Missing => {
+                let adopt = match across {
+                    Some(across) => across.adopt(self, here),
+                    None => here.adopt(prefab),
+                };
+                let made = adopt.map(|adopt| self.adopted(here, across, &adopt));
+                format!(
+                    "there is no file {path}. Get it back from git; failing that, {}",
+                    made.unwrap_or_else(anew)
+                )
+            }
             Unusable::BadName => {
                 let name = prefab.clone();
                 format!(
@@ -137,6 +176,22 @@ impl InstanceLink {
             "no usable prefab: the map builds as it is, but nothing can update an instance of \
              `{prefab}`: {why}"
         )
+    }
+
+    /// The way to the file `adopt` makes, and for this instance onto it.
+    fn adopted(&self, here: &Here<'_>, across: Option<&Across>, adopt: &Adopt) -> String {
+        let map = shell_word(here.file);
+        let is_own = |copy: &Copy| adopt.is_from(&map, &here.named(copy.group));
+        if self.copies.iter().any(is_own) {
+            return adopt.says("makes it from this instance");
+        }
+        let update = match across {
+            Some(across) => across.update(&self.prefab),
+            None => format!("update-prefabs {} {map}", self.prefab),
+        };
+        adopt.says(&format!(
+            "makes it from another instance, and `{update}` then brings this one to it"
+        ))
     }
 
     /// The way to a prefab made of this instance, with the others after it.

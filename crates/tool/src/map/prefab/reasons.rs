@@ -53,10 +53,11 @@ reasons! {
     NameTaken { prefab, path } =>
         "there is a prefab `{prefab}` already, in {path}. Give another `--name`; `extract <map> \
          <group> --overwrite` saves an instance of `{prefab}` over it",
-    /// `extract` to a name instances carry whose file is gone.
-    NameHeld { prefab, path, maps } =>
-        "{maps} holds instances of `{prefab}`, whose file {path} is gone, and their next update \
-         would shift them all to a new prefab's pivot. Get that file back from git, or give \
+    /// `extract` to a name instances carry that has no file. `adopt` is the
+    /// way to make it from one of them, or blank.
+    NameHeld { prefab, path, maps, adopt } =>
+        "{maps} holds instances of `{prefab}`, which has no file {path}, and their next update \
+         would shift them all to a new prefab's pivot. Get that file back from git{adopt}; or give \
          another `--name`",
     /// `extract` to a name that a map which does not read may hold.
     UnreadMap { prefab, map, why } =>
@@ -76,10 +77,24 @@ reasons! {
         "{inner} inside {group} is on `link:{link}` with {outside}, outside it, which could not \
          follow it once it is inside a prefab instance; `unlink {map} {inner}` first, which \
          changes nothing it holds",
-    /// `extract --overwrite` of a plain group.
-    NoInstance { group, map } =>
-        "{group} is no prefab instance, so it has no prefab to save over; `extract {map} {group} \
-         --name <name> --pivot <x,y,z>` makes one of it",
+    /// `extract --overwrite` or `--adopt` of a plain group. `lacks` says what
+    /// it has none of for that.
+    NoInstance { group, lacks, map } =>
+        "{group} is no prefab instance, so it {lacks}; `extract {map} {group} --name <name> \
+         --pivot <x,y,z>` makes one of it",
+    /// `extract --adopt` for a prefab there is.
+    HasFile { prefab, path, map } =>
+        "prefab `{prefab}` has its file, {path}, and `--adopt` only makes a missing one. \
+         `update-prefabs {prefab} {map}` brings the instances there to it, and says how to get \
+         past each it leaves alone",
+    /// `extract --adopt` where the instance stands as no prefab can be taken
+    /// from it. `way` names another that will do, or how to keep this one.
+    Unadoptable { group, why, way } =>
+        "{group} {why}, so no prefab can be made of it where it stands; {way}",
+    /// `extract --adopt` where copies give the prefab other names.
+    NamedApart { group, prefab, names, unlink, extract } =>
+        "{group} names prefab `{prefab}`, and has copies that do not: {names}. `{unlink}` first, \
+         which leaves them the names they have; then `{extract}`",
     /// `extract --overwrite` where a save would drop the prefab's change.
     ChangedSince { group, prefab, way } =>
         "the name of {group} does not give the version prefab `{prefab}` has now, so a save \

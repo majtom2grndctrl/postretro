@@ -24,8 +24,8 @@ use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
 use crate::map::merge::linked::{Motion, parse_placement};
 use crate::map::prefab::{
-    Edit, Holders, InstanceLink, InstanceName, Library, Parameter, Reason, Source, State, Unusable,
-    instance_links_with, is_allowed, listed, parameters, prefab_of_file,
+    Adopt, Edit, Holders, InstanceLink, InstanceName, Library, Parameter, Reason, Source, State,
+    Unusable, instance_links_with, is_allowed, listed, parameters, prefab_of_file,
 };
 use crate::map::select::suggest::close_matches;
 use crate::map::verbs::args::Args;
@@ -205,20 +205,25 @@ fn unused(library: &Library, prefab: &str, map: &str, unusable: Unusable) -> Rea
 
 /// How there comes to be a prefab `prefab`, which has no file.
 fn way_to_one(library: &Library, prefab: &str) -> String {
+    const GIT: &str = "back from git; where git has none,";
     // What keeps the mod's maps from being read is `extract`'s to refuse.
     let holders = Holders::of(library);
     let maps = holders.map_or_else(|_| Vec::new(), |holders| holders.of_prefab(prefab));
-    match maps.first() {
+    let Some(first) = maps.first() else {
+        return format!(
+            "Get it {GIT} `extract <map> <group> --name {prefab} --pivot <x,y,z>` makes one from a \
+             group"
+        );
+    };
+    let made = match Adopt::in_mod(library, prefab) {
+        Some(adopt) => adopt.says("makes it from one of them"),
         None => format!(
-            "`extract <map> <group> --name {prefab} --pivot <x,y,z>` makes one from a group"
-        ),
-        Some(first) => format!(
-            "Instances of it stand in {}, so get that file back from git; where git has none, \
-             `check {}` names the `extract` that keeps what they hold",
-            maps.join(" and "),
+            "`check {}` names the `extract` that keeps what they hold",
             shell_word(first)
         ),
-    }
+    };
+    let maps = maps.join(" and ");
+    format!("Instances of it stand in {maps}. Get that file {GIT} {made}")
 }
 
 /// Refuse a second instance of `prefab` at `frame`: nothing drawn tells two

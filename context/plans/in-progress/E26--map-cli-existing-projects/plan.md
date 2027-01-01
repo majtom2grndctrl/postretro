@@ -141,7 +141,7 @@ Rows are numbered in the brief's order. Paths are under `crates/tool/src/map/`; 
 | | **Phase 2: adoption** | | | |
 | 4 | The kind of a version, and the wider test for outdated. Rows 10, 11 and 13 | integrating executor | 3 | done: `adopt_tests` (`beside_a_prefab_that_changed_they_are_edited`, `another_look_under_one_number_stays_as_it_is`, `what_this_tool_made_keeps_its_own_rules`) |
 | 5 | `update-prefabs`: finding an entity by place or keys, values kept, a doubt that leaves the link alone, each dropped value named. Rows 8 to 13 | integrating executor | 4 | done: `adopt_tests` (rows 8 to 13, but for `--adopt` itself), `walk_tests` over the new reason, `values_an_update_dropped_are_named` |
-| 6 | `extract --adopt`, and the messages over a missing file. Rows 8, 14 and 15. Guide and changelog; preflight and review of phase 2 | worker; executor integrates | 5 | |
+| 6 | `extract --adopt`, and the messages over a missing file. Rows 8, 14 and 15. Guide and changelog; preflight and review of phase 2 | worker; executor integrates | 5 | done: `adopt_tests` (`a_project_adopts_its_own_instances_with_every_name_kept`, `each_command_over_a_missing_file_names_git_then_an_adopt_that_works`, `an_adopt_says_how_far_the_pivot_lies`, `what_adopt_refuses_writes_nothing`), `walk_tests`, `guide_tests::prefabs::the_guides_own_gates_are_adopted_with_their_names` |
 | | **Phase 3: selection, accepted writes, paving** | | | |
 | 7 | `not:`. Row 16 | worker | 6 | |
 | 8 | `accept`. Row 17 | worker, beside 7 | 6 | |

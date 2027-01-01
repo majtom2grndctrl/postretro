@@ -145,6 +145,39 @@ fn the_guides_gate_keeps_its_switch_beside_a_tag_of_its_own() {
 /// A lamp from an empty map to four current instances, by way of layers,
 /// linked copies, a recipe and `check`.
 #[test]
+fn the_guides_own_gates_are_adopted_with_their_names() {
+    const KEEP: &str = "maps/keep.map";
+    let project = Project::new();
+    let guide = std::fs::read_to_string(guide_path()).expect("the guide");
+    let commands = guide_commands(&guide).into_iter();
+    let of_gates = commands.filter(|(_, words, _)| words.iter().any(|word| word == KEEP));
+    for (_, command, status) in of_gates {
+        let out = told(&project, &command, status);
+        if command.iter().any(|word| word == "--adopt") {
+            assert!(out.contains("`update-prefabs gate_steel "), "{out}");
+        }
+    }
+    told(&project, &words("update-prefabs gate_steel maps/"), 0);
+    let listed = told(&project, &words(&format!("ls {KEEP} --json")), 0);
+    let listed: Value = serde_json::from_str(&listed).expect("one JSON object");
+    let groups = listed["files"][0]["groups"].as_array().expect("groups");
+    let states: Vec<_> = groups
+        .iter()
+        .map(|group| &group["instance"]["state"])
+        .collect();
+    assert_eq!(states, ["current"; 2]);
+    let names = told(
+        &project,
+        &words(&format!("get {KEEP} --all label:leaf name")),
+        0,
+    );
+    assert!(
+        names.contains("west_door") && names.contains("east_door"),
+        "{names}"
+    );
+}
+
+#[test]
 fn a_fixture_goes_from_an_empty_map_to_current_instances() {
     let project = Project::new();
     let root = project.mod_root();

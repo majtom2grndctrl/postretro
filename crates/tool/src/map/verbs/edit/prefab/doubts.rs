@@ -16,11 +16,14 @@ use crate::map::view::View;
 /// What an entity of the prefab may hold once rebuilt, by protected key.
 type Values = BTreeMap<String, Option<String>>;
 
+/// Each key an entity holds, or lacks, with its value.
+type Held = Vec<(String, Option<String>)>;
+
 /// One set of entities in doubt.
 pub(super) struct Doubt {
     /// Each entity of the instance, by view index, with the values it stands
     /// to lose or give to another.
-    holders: Vec<(usize, Vec<(String, Option<String>)>)>,
+    holders: Vec<(usize, Held)>,
     /// The labels of the prefab's that they may be.
     labels: Vec<String>,
     by_class: bool,
@@ -85,7 +88,7 @@ impl Doubt {
     pub(super) fn reason(&self, named: &str, describe: &dyn Fn(usize) -> String) -> String {
         let quoted = |label: &String| format!("`{label}`");
         let labels: Vec<String> = self.labels.iter().map(quoted).collect();
-        let told = |(at, values): &(usize, Vec<(String, Option<String>)>)| {
+        let told = |(at, values): &(usize, Held)| {
             let values: Vec<String> = values
                 .iter()
                 .map(|(key, value)| match value {

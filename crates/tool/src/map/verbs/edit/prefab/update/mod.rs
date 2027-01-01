@@ -336,15 +336,12 @@ impl Planned {
         if prefab_of_file(Path::new(file)).is_some() {
             return;
         }
-        let here = Here {
-            index: &Index::build(self.left(run).document()),
-            file,
-            library: &Library::of_map(Path::new(file)),
-            definitions: &self.first.definitions,
-        };
+        let index = Index::build(self.left(run).document());
+        let library = Library::of_map(Path::new(file));
+        let here = Here::new(&index, file, &library, &self.first.definitions);
         for (unit, did) in self.units.iter().zip(&self.did) {
             let rebuilt = !run.dry_run && matches!(did, Some(Did::Rebuilt(_)));
-            let link = unit.link_in(&here.index.view, &self.gone);
+            let link = unit.link_in(&index.view, &self.gone);
             if let Some(link) = link.filter(|_| !rebuilt) {
                 across.add(&link, &here);
             }
@@ -358,12 +355,7 @@ impl Planned {
         let file = self.first.input.typed.as_str();
         let library = Library::of_map(Path::new(file));
         let in_prefab = prefab_of_file(Path::new(file)).map(|_| refused(&index, file));
-        let here = Here {
-            index: &index,
-            file,
-            library: &library,
-            definitions: &self.first.definitions,
-        };
+        let here = Here::new(&index, file, &library, &self.first.definitions);
         let units = self.units.iter().zip(&self.did);
         let instances = units.map(|(unit, did)| {
             // One that is gone by the name it had.

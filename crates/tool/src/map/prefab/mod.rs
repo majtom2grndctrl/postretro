@@ -33,7 +33,7 @@ mod ways_tests;
 
 use crate::map::view::{Bounds, View};
 
-pub(crate) use content::{Reads, protected_keys, stands_square};
+pub(crate) use content::{Misplaced, Reads, protected_keys, stands_square};
 pub(crate) use fit::Fit;
 pub(crate) use holders::Holders;
 pub(crate) use library::{Library, Unusable, prefab_of_file, shown};
@@ -55,7 +55,7 @@ pub(crate) use tests::version_of;
 pub(crate) use values::{
     Changed, Comparison, Cut, Held, Labelled, Mend, Value, differing, is_read, mends, protecting,
 };
-pub(crate) use ways::{Across, Here};
+pub(crate) use ways::{Across, Adopt, Here, instance_around, place};
 
 /// The bounds of all `view` holds: a prefab's, measured from its pivot.
 pub(crate) fn bounds(view: &View<'_>) -> Option<Bounds> {

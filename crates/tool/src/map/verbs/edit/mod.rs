@@ -206,7 +206,8 @@ pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
         "set" | "add" => &["--dry-run", "--undeclared", "--force-lock", "--with-refs"],
         "clone" => &["--dry-run", "--force-lock", "--linked"],
         "protect" => &["--dry-run", "--undeclared", "--force-lock"],
-        "extract" | "update-prefabs" => &["--dry-run", "--force-lock", "--overwrite"],
+        "extract" => &["--dry-run", "--force-lock", "--overwrite", "--adopt"],
+        "update-prefabs" => &["--dry-run", "--force-lock", "--overwrite"],
         // Every other flag belongs to a line of the recipe.
         "apply" => &["--dry-run"],
         "rotate" | "mirror" | "retexture" | "rename-texture" | "face" | "brush" | "push"

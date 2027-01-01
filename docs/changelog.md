@@ -15,6 +15,11 @@ someone holding the previous version's bundle takes.
    `docs/level-seams.md`.
 3. **Set TrenchBroom up again.** Run `bin/postretro trenchbroom install` from your
    project. It adds the seam keys `on_waiting`, `on_ready` and `on_cancelled`.
+4. **Check scripts that read a prefab's version.** If a tool of your own named
+   groups `prefab:<name>@<number>`, the map tool takes those groups for instances
+   of a prefab. `update-prefabs` puts a version it computes from the prefab's
+   content, such as `@a49c5fef8`, in place of your number. So a script that reads a
+   number there breaks. Let it read the name up to the `@`.
 
 ### Added
 
@@ -58,6 +63,12 @@ someone holding the previous version's bundle takes.
   `--play-input-report` writes, under `cpu_stages`. The frame that changes maps
   has it too. CPU timing also has a new stage, `sim_ai_weapon_setup`: the time
   spent giving enemies their weapons.
+- **Bring your own prefab copies under the map tool.** `bin/postretro map extract
+  <map> <instance> --adopt` makes the missing prefab file from a group your own
+  tool named `prefab:<name>`, with any number or none. The pivot stays where the
+  instance has it, so no other copy moves. `update-prefabs` then brings the others
+  to the file, and each keeps its own values. See "A project's own instances" in
+  `docs/map-agent-guide.md`.
 - The Build Summary prints two more lines for each seamless seam: the lighting the
   map composes before a player can enter it there, and the time a player takes to
   cross the seam's prefetch region.
@@ -74,6 +85,19 @@ someone holding the previous version's bundle takes.
 
 - A crowd that appears all at once costs much less on its first frame. Enemies of
   one kind now share what their weapons compile to.
+- **`update-prefabs` keeps every value of an instance your own tool made.** It
+  keeps the value of each key the prefab protects, where the instance has no label
+  and protects nothing itself. Before, such an instance read as `edited`, and
+  `--overwrite` reset its door names to the prefab's.
+- **`update-prefabs` leaves an instance alone where it would have to guess.** When
+  nothing tells two entities apart and their values differ, the report lists both
+  and names the `set … label=` that settles it. `--overwrite` does not get past
+  that.
+- **`update-prefabs` names every value it drops,** whether or not the prefab
+  protects the key.
+- A message about a missing prefab file names git first, then `extract --adopt`.
+  Before, `check` and `update-prefabs` named an `extract` under a new name, which
+  left each script asking for the old one.
 
 ### Fixed
 

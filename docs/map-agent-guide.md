@@ -266,6 +266,7 @@ postretro map remove maps/e1m1.map 'group#212/label:booth_fill' --resolve map_no
 | `unlink <map> <terms…>` | Gives each selected copy of a linked group a link of its own. |
 | `extract <map> <group> --name n --pivot x,y,z` | Makes a prefab of a group. The group and its linked copies become instances of it where they stand. |
 | `extract <map> <instance> --overwrite` | Saves an edited instance over its own prefab. |
+| `extract <map> <instance> --adopt` | Makes the missing file of the prefab an instance is named for. |
 | `place <map> <prefab> --at x,y,z [--rotate 90] [label.key=value…]` | Writes an instance of a prefab, its pivot at a point, with a value of its own for each parameter given. |
 | `update-prefabs <prefab> <map or dir>…` | Rebuilds every outdated instance of a prefab, in place, in every map the paths reach. `--all` in place of the name takes every prefab. |
 | `protect <map> <terms…> <key>` | Marks a key on an entity as each linked copy's own. In a prefab file the key becomes a parameter. |
@@ -392,7 +393,7 @@ postretro map ungroup maps/e1m1.map group:door_lamps                            
 A prefab is a group kept in a file of its own, to place in any map of the mod. Make one of a fixture that several maps share, or whose copies differ in a value or two. For copies in one map that always stay alike, `clone --linked` is enough.
 
 - **The prefab** is a map file, `prefabs/<name>.prefab.map`, in the folder that holds `maps/`. `extract` makes that folder and the file. Its origin is the pivot. Read and edit it as you do any map; only `place` and `extract` refuse to work in it.
-- **An instance** is a group named `prefab:<name>@<version>` that holds a copy of all the prefab holds, so a map builds without the file. The tool writes that name: do not change it. The version is computed from the prefab's content, so a saved change makes a new version by itself.
+- **An instance** is a group named `prefab:<name>@<version>` that holds a copy of all the prefab holds, so a map builds without the file. The tool writes that name: do not change it. The version is computed from the prefab's content, so a saved change makes a new version by itself. A group your project's own tool named `prefab:<name>`, with any version or none, counts as an instance too: see [A project's own instances](#a-projects-own-instances).
 - **A parameter** is a key the prefab protects. Each instance keeps its own value for it, whatever changes in the prefab.
 
 The commands below make a prefab of a lamp, hang a second one, change the prefab in its file, then change it again from an instance, in order; each line reads the files the lines before it leave.
@@ -441,7 +442,7 @@ This lamp reaches 24 units along +x, so `--rotate 180` hangs it on a wall that f
 | `current` | It holds what the prefab holds. | Nothing. |
 | `outdated` | The prefab changed after the instance was made. | `update-prefabs <name> <maps>`. |
 | `edited` | Something inside the instance changed, or it was renamed, scaled or sheared, or its place is lost: its `_tb_transformation` is gone or no longer true. | If the edit is yours, the message names the command that saves it, and the one that drops it. If not, ask the author which they want. |
-| `no usable prefab` | The file is missing, does not read, holds what no prefab may, or is in the other map format. The map still builds. | Get a missing file back from git. For the rest, the message says what is wrong and who can mend it. |
+| `no usable prefab` | The file is missing, does not read, holds what no prefab may, or is in the other map format. The map still builds. | Get a missing file back from git; where git has none, `extract <map> <instance> --adopt` makes it from an instance. For the rest, the message says what is wrong and who can mend it. |
 
 **When to ask the author.** An edit you did not make may be their work. Ask before you run either of these on it: `extract --overwrite`, which gives the edit to every instance in every map at its next update, or `update-prefabs --overwrite`, which drops every edit to that prefab's instances in the maps you name. To keep an edit for one instance alone, `extract` it with a new `--name`. Where a message says that only the author can do something, stop there and tell them.
 
@@ -490,6 +491,50 @@ set @lamp/label:bulb light=250
 postretro map apply maps/foundry.map scratch/bay.recipe   # exit 0
 postretro map check maps/foundry.map                      # exit 0
 ```
+
+### A project's own instances
+
+A project may have copied groups between maps by a script of its own, and named them `prefab:<name>@<number>` or `prefab:<name>`. Every command takes those for instances, and `check` warns that they have no prefab file. To adopt them:
+
+1. **Give each look a name of its own.** A prefab holds one look. Where `gate` is steel in one map and wood in another, change whatever wrote the names, so that they read `prefab:gate_steel` and `prefab:gate_wood`. Change each script that asks for the old name too: `getMapGroups("gate")` finds neither.
+2. **Pick one instance of each name to make the prefab from,** and mark in it what differs between the instances. Give each entity that differs a `label` of its own in the group, then `protect` each key that does, such as a door's `name`. A key you leave out is no parameter, and an instance with another value for it reads as `edited`.
+3. **`extract --adopt` that instance.** It writes the prefab's file, with the pivot where the instance has it, so no other instance shifts. The report says how far the pivot lies from what the instance holds. For a group made in TrenchBroom it is the map's origin, which can be far off.
+4. **Run `update-prefabs` over every map.** Each instance stays where it stands and keeps its own value for every parameter, whether or not it protects the key itself.
+
+In the example a script has put two gates in one map, each door with a name of its own. This recipe stands in for it:
+
+```text
+# scratch/own_gates.recipe
+group --name prefab:gate_steel@1
+leaf = brush box 0,0,0..64,16,96 --texture trim/cap
+add kinematic_mover @leaf name=west_door path=shut start_on_spawn=0 --into group#1
+add kinematic_waypoint --origin 32,8,48 name=shut next=open --into group#1
+add kinematic_waypoint --origin 32,8,144 name=open --into group#1
+east = clone group#1 --by 0,512,0
+set @east/class:kinematic_mover name=east_door
+```
+
+```sh
+postretro map new maps/keep.map                                                  # exit 0
+postretro map apply maps/keep.map scratch/own_gates.recipe                       # exit 0
+postretro map check maps/keep.map                                                # exit 0
+postretro map set maps/keep.map 'group#1/class:kinematic_mover' label=leaf       # exit 0
+postretro map protect maps/keep.map 'group#1/class:kinematic_mover' name         # exit 0
+postretro map extract maps/keep.map 'group#1' --adopt                            # exit 0
+postretro map update-prefabs gate_steel maps/                                    # exit 0
+```
+
+The east door had no label and protected nothing. It now has both, and is still `east_door`.
+
+**What `update-prefabs` leaves alone.** Before the first update, an instance of yours reads as `outdated` where only labels, protection and the values of parameters set it apart from the prefab: it updates. Otherwise it is left, and the report gives the reason and the way on:
+
+- **It reads as `edited`.** It has another texture, a brush more or less, or another value for a key that is no parameter. If it is another look, `extract` it with a `--name` of its own. If the value is its own, `protect` that key in the prefab's file. `update-prefabs --overwrite` rebuilds it as the prefab is, still with its own parameters.
+- **Its place is not its own.** An instance stands where its `_tb_transformation` says, and one without that key stands at the map's origin. A copy that a script moved and did not give that key reads as `edited` too, and no flag updates it: the report names the `place` that puts a sound one there, with its values, and the `remove` that takes this one away.
+- **It is in doubt.** An entity with no label is matched to the prefab's by its class and place, or by its keys. Where that does not tell two of them apart and their values differ, the report lists both and names the `set … label=` that settles it. `--overwrite` does not get past this.
+
+The report names every value an update drops. Read those lines before you go on.
+
+**The number after `@`.** An update puts the tool's own version there, such as `@a49c5fef8`, in place of yours. A script of yours that reads the number breaks: let it read the name up to the `@`. Adopting rewrites every instance, so first merge any branch that edits them.
 
 ## Building and reshaping brushes
 

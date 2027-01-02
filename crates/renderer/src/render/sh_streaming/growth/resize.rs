@@ -137,6 +137,9 @@ pub(super) struct ResizeState {
     /// The change that swapped in, until its old generation drops.
     pub(super) retiring: Option<ShPoolStep>,
     pub(super) ended: Option<ShPoolResizeEnd>,
+    /// The pools came to stand at a planned size, and no drain has told the
+    /// controller yet.
+    pub(super) resized: bool,
     pub(super) reached: Reached,
 }
 
@@ -266,6 +269,12 @@ impl ShResidencyState {
     /// How the last planned resize ended, once.
     pub(in crate::render) fn take_pool_resize_end(&mut self) -> Option<ShPoolResizeEnd> {
         self.growth.resize.ended.take()
+    }
+
+    /// Whether a planned resize came to stand since the last drain told so.
+    /// It ends with the growth's work, so a drain reads it whatever is left.
+    pub(in crate::render::sh_streaming) fn take_pool_resized(&mut self) -> bool {
+        std::mem::take(&mut self.growth.resize.resized)
     }
 
     /// What the pools hold now, in a bound's units: demand, and any optional
@@ -492,6 +501,7 @@ impl ShResidencyState {
             self.growth.resize.retiring = None;
             if step.kind != ShPoolStepKind::Need {
                 self.growth.resize.ended = Some(ShPoolResizeEnd::Done);
+                self.growth.resize.resized = true;
             }
         }
     }

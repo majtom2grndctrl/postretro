@@ -80,6 +80,12 @@ impl ShResidencyController {
         self.renderer_sizing = outcome.pool_held;
         self.renderer_wants_victims = outcome.victims_wanted;
         self.drains += 1;
+        // Before this drain's own refusals, which the new size made.
+        if outcome.pool_resized {
+            for cluster_id in self.lift_suppression() {
+                self.mark_reclassify(cluster_id);
+            }
+        }
 
         // The renderer reports only actual releases; a cluster it kept stays
         // resident and is retried later. The orderings are re-keyed only once

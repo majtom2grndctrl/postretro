@@ -105,11 +105,7 @@ impl ShResidencyController {
             )?;
             // A horizon change makes optional work eligible again: the pool
             // may have room for a new view, and only the renderer can say.
-            self.mirror_made_room.clear();
-            for cluster_id in std::mem::take(&mut self.index.suppressed) {
-                self.states[cluster_id as usize].suppressed = false;
-                touched.insert(cluster_id);
-            }
+            touched.extend(self.lift_suppression());
         }
         for cluster_id in departures {
             self.set_hysteresis_start(cluster_id, Some(hysteresis_seconds));

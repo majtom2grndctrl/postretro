@@ -3,7 +3,9 @@
 // See: context/lib/ui.md §4
 
 use log::Level;
-use postretro_entities::SlotValue;
+use postretro_entities::asks::PlayerAsk;
+use postretro_entities::{PlayerKey, SlotValue};
+use postretro_foundation::asks::{Ask, PressTarget};
 use postretro_scripting_core::runtime::PressFaultPolicy::{LogAndRun, Refuse};
 use postretro_test_log_capture::LogCapture;
 use serde_json::{Value, json};
@@ -405,6 +407,45 @@ fn show_dialog_on_commit_validated_and_routes_requests_and_transactions_for_gues
             slot(&app, "game.nick"),
             Some(SlotValue::String("Ada".to_string())),
             "guest: {guest}"
+        );
+    }
+
+    // One that asks is the host's to answer: on the host it waits for the next
+    // tick, and a guest's own machine keeps none of it.
+    for ask in [Ask::transaction("buy"), Ask::request("wave")] {
+        let target = PressTarget::from(ask.clone());
+        let opens = [body(
+            "ask",
+            "showDialog",
+            json!({ "tree": "confirm", "onCommit": target }),
+        )];
+        let root = tempfile::tempdir().unwrap();
+        write_mod_with(&root, &trees, &opens, sells_and_hears());
+        for guest in [false, true] {
+            let mut app = boot(&root, Refuse).unwrap();
+            load_level(&mut app, json!({}), false);
+            let pawn = spawn_local_player(&app);
+            if guest {
+                connect_test_app_as_client(&mut app);
+            }
+            press_in(&mut app, MENU, "ask");
+            press(&mut app, "ok");
+            let waiting = script_ctx(&app).asks.borrow_mut().take();
+            let player = PlayerKey::Unseated(pawn);
+            let asked = PlayerAsk {
+                player,
+                ask: ask.clone(),
+            };
+            let expected = if guest { vec![] } else { vec![asked] };
+            assert_eq!(waiting, expected, "{ask}, guest: {guest}");
+        }
+
+        // What nobody registered stops the boot, naming the dialog.
+        write_mod(&root, &trees, &opens);
+        let error = boot(&root, Refuse).err().expect("the boot stops");
+        assert!(
+            error.contains("`onCommit` of dialog `confirm`") && error.contains(&ask.name),
+            "{error}"
         );
     }
 

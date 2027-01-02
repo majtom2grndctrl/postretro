@@ -121,6 +121,8 @@ pub struct StagedManifest {
     pub resources: postretro_foundation::resources::ResourceVocabulary,
     /// What the mod sells; see `ModManifestResult::transactions`.
     pub transactions: postretro_foundation::transactions::TransactionVocabulary,
+    /// What its menus may ask for; see `ModManifestResult::player_requests`.
+    pub player_requests: postretro_foundation::player_requests::PlayerRequestVocabulary,
     /// Canonical mod-init source dependencies carried across the worker→main
     /// thread boundary. The descriptor registry write and watcher classifier
     /// update both happen on the main thread in `commit_staged_manifest_result`,

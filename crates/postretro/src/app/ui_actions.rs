@@ -5,6 +5,7 @@
 use crate::*;
 use postretro_entities::engine_state_catalog::TEXT_ENTRY_SLOT;
 use postretro_entities::reactions::system_commands::TextEditCommand;
+use postretro_foundation::asks::PressTarget;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UiButtonAction {
@@ -28,7 +29,7 @@ pub(crate) fn classify_ui_button_action(on_press: &str) -> UiButtonAction {
 pub(crate) fn focused_button_on_press(
     rects: Option<&postretro_ui::tree::FocusRectList>,
     focused_id: Option<&str>,
-) -> Option<String> {
+) -> Option<PressTarget> {
     use postretro_ui::tree::NodeInteraction;
 
     let focused_id = focused_id?;
@@ -150,8 +151,16 @@ impl App {
                 .and_then(|session| session.ui_focus_rects.as_ref()),
             focused_id,
         );
-        if let Some(on_press) = on_press {
-            if let Some(action) = postretro_ui::actions::parse_display_mode_action(&on_press) {
+        if let Some(target) = on_press {
+            // Only a name can be one of the engine's own actions.
+            let Some(on_press) = target.reaction() else {
+                let id = focused_id.unwrap_or_default();
+                if !self.button_press_is_refused(id, &target) {
+                    self.run_press(&target);
+                }
+                return;
+            };
+            if let Some(action) = postretro_ui::actions::parse_display_mode_action(on_press) {
                 apply_display_mode(self, action);
                 return;
             }
@@ -169,7 +178,7 @@ impl App {
                 self.open_controls_panel();
                 return;
             }
-            if let Some(action) = postretro_ui::actions::parse_controls_action(&on_press) {
+            if let Some(action) = postretro_ui::actions::parse_controls_action(on_press) {
                 let owner = self
                     .session
                     .as_ref()
@@ -184,13 +193,13 @@ impl App {
                 }
                 return;
             }
-            if let Some(action) = postretro_ui::actions::parse_accessibility_field_action(&on_press)
+            if let Some(action) = postretro_ui::actions::parse_accessibility_field_action(on_press)
             {
                 self.apply_accessibility_field_action(action.op, action.field);
                 return;
             }
             let action = match self.session.as_mut() {
-                Some(session) => route_ui_button_action(&on_press, &mut session.modal_stack),
+                Some(session) => route_ui_button_action(on_press, &mut session.modal_stack),
                 None => return,
             };
             match action {
@@ -199,38 +208,50 @@ impl App {
                 UiButtonAction::ExitToDesktop => self.pending_exit_to_desktop = true,
                 UiButtonAction::QuitToMenu => self.quit_to_menu(),
                 UiButtonAction::NamedReaction => {
-                    if self.button_press_is_refused(focused_id.unwrap_or_default(), &on_press) {
+                    if self.button_press_is_refused(focused_id.unwrap_or_default(), &target) {
                         return;
                     }
-                    if let Some(session) = self.session.as_ref() {
-                        let script_ctx = &session.scripting.script_ctx;
-                        // Capture chained names (a `fire` step's target or a fired
-                        // `Primitive`'s `on_complete`) and dispatch them, rather
-                        // than discarding as before. A `wait` step enrolls its tail
-                        // ahead of the tick loop; the frame-counter stamp keeps it
-                        // from advancing in this same redraw.
-                        let chained = fire_named_event_with_sequences(
-                            &on_press,
-                            &script_ctx.data_registry.borrow(),
-                            &session.scripting.sequence_registry,
-                            &session.scripting.reaction_registry,
-                            &session.scripting.system_registry,
-                            script_ctx,
-                            Some(ui_dispatch_context(&on_press)),
-                        );
-                        if !chained.is_empty() {
-                            dispatch_deferred_named_events_with_sequences(
-                                chained,
-                                &script_ctx.data_registry.borrow(),
-                                &session.scripting.sequence_registry,
-                                &session.scripting.reaction_registry,
-                                &session.scripting.system_registry,
-                                script_ctx,
-                            );
-                        }
-                    }
+                    self.run_press(&target);
                 }
             }
+        }
+    }
+
+    /// Do what a press that may run does: fire its reaction, or ask the host.
+    fn run_press(&mut self, target: &PressTarget) {
+        let name = match target {
+            PressTarget::Reaction(name) => name,
+            PressTarget::Ask(ask) => {
+                self.raise_ask(ask.clone());
+                return;
+            }
+        };
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        let script_ctx = &session.scripting.script_ctx;
+        // Capture chained names (a `fire` step's target or a fired `Primitive`'s
+        // `on_complete`) and dispatch them. A `wait` step enrolls its tail ahead
+        // of the tick loop; the frame-counter stamp keeps it from advancing in
+        // this same redraw.
+        let chained = fire_named_event_with_sequences(
+            name,
+            &script_ctx.data_registry.borrow(),
+            &session.scripting.sequence_registry,
+            &session.scripting.reaction_registry,
+            &session.scripting.system_registry,
+            script_ctx,
+            Some(ui_dispatch_context(name)),
+        );
+        if !chained.is_empty() {
+            dispatch_deferred_named_events_with_sequences(
+                chained,
+                &script_ctx.data_registry.borrow(),
+                &session.scripting.sequence_registry,
+                &session.scripting.reaction_registry,
+                &session.scripting.system_registry,
+                script_ctx,
+            );
         }
     }
 
@@ -356,40 +377,19 @@ impl App {
                 let stack = &session.modal_stack;
                 (
                     stack.active_name().unwrap_or_default().to_string(),
-                    stack.active_on_commit().map(str::to_string),
+                    stack.active_on_commit().cloned(),
                 )
             });
         if on_commit
-            .as_deref()
+            .as_ref()
             .is_some_and(|on_commit| self.commit_is_refused(&dialog, on_commit))
             || !self.commit_text_entry_field(&dialog)
         {
             self.cancel_text_entry();
             return;
         }
-        if let Some(on_commit) = on_commit
-            && let Some(session) = self.session.as_ref()
-        {
-            let script_ctx = &session.scripting.script_ctx;
-            let chained = fire_named_event_with_sequences(
-                &on_commit,
-                &script_ctx.data_registry.borrow(),
-                &session.scripting.sequence_registry,
-                &session.scripting.reaction_registry,
-                &session.scripting.system_registry,
-                script_ctx,
-                Some(ui_dispatch_context(&on_commit)),
-            );
-            if !chained.is_empty() {
-                dispatch_deferred_named_events_with_sequences(
-                    chained,
-                    &script_ctx.data_registry.borrow(),
-                    &session.scripting.sequence_registry,
-                    &session.scripting.reaction_registry,
-                    &session.scripting.system_registry,
-                    script_ctx,
-                );
-            }
+        if let Some(on_commit) = on_commit {
+            self.run_press(&on_commit);
         }
         if let Some(session) = self.session.as_mut() {
             session.modal_stack.pop();
@@ -678,7 +678,7 @@ mod tests {
                 group: None,
                 neighbors: Default::default(),
                 interaction: Some(NodeInteraction::Button {
-                    on_press: on_press.to_string(),
+                    on_press: on_press.into(),
                     repeat_on_hold: None,
                 }),
                 selected: None,

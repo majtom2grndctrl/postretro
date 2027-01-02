@@ -224,6 +224,9 @@ impl TouchSystem {
         inputs: TouchInputs<'_>,
         world_use: impl Fn(&EntityRegistry, PlayerId, &PlayerCapsule) -> bool,
     ) {
+        if registry.is_backdrop() {
+            return;
+        }
         let capsules =
             canonical_player_capsules(registry, inputs.players, &mut self.warned_duplicate_players);
         let world_use = capsules
@@ -287,6 +290,9 @@ impl TouchSystem {
         registry: &mut EntityRegistry,
         inputs: TouchInputs<'_>,
     ) -> TouchTickEvents {
+        if registry.is_backdrop() {
+            return TouchTickEvents::default();
+        }
         let TouchInputs {
             collision_world,
             descriptors,

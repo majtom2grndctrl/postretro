@@ -130,7 +130,7 @@ fn update_options(app: &mut App, backend: &mut FakeBackend, dt: f32, now: Instan
 
 /// Snapshot the session's real slots and local cells, evaluate the visible
 /// shipped tree, and export the focus rectangles consumed by activation.
-pub(in crate::app) fn draw_data(app: &mut App) -> UiDrawData {
+pub(crate) fn draw_data(app: &mut App) -> UiDrawData {
     let session = app.session.as_mut().unwrap();
     let mut snapshot = App::build_ui_read_snapshot(
         &session.modal_stack,

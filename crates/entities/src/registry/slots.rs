@@ -302,6 +302,7 @@ impl EntityRegistry {
         if slot.retired || !slot.live || slot.generation != id.generation() {
             return Err(RegistryError::GenerationMismatch(id));
         }
+        slot.live = false;
 
         for column in &mut self.components {
             column[index] = None;
@@ -334,7 +335,6 @@ impl EntityRegistry {
         if self.local_player_pawn == Some(id) {
             self.local_player_pawn = None;
         }
-        slot.live = false;
         self.forget_in_hold(id);
         self.recycle(id.index());
         Ok(())

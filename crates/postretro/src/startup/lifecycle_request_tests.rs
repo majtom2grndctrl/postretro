@@ -386,6 +386,7 @@ fn staged_frontend_commit_replaces_active_frontend_modal() {
             attack_budgets: Default::default(),
             resources: Default::default(),
             transactions: Default::default(),
+            player_requests: Default::default(),
             dependency_paths: Vec::new(),
             default_npc_life_states: None,
             corpse_budget: None,
@@ -464,7 +465,7 @@ fn no_backdrop_frontend_button_activation_dispatches_load_command() {
             group: None,
             neighbors: FocusNeighbors::default(),
             interaction: Some(NodeInteraction::Button {
-                on_press: "startCampaign".to_string(),
+                on_press: "startCampaign".into(),
                 repeat_on_hold: None,
             }),
             selected: None,

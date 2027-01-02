@@ -2396,6 +2396,7 @@ impl App {
 impl frame_order::ReplicatedStateFrame for App {
     fn apply_received_snapshots(&mut self, frame_dt: f32) {
         self.net_poll_and_apply(frame_dt);
+        self.hear_guest_asks();
         // UI targets advance on every client frame, including frames without an
         // accepted snapshot. The store remains the host's sampled state.
         if let Some(netcode::NetEndpoint::Client {
@@ -2776,6 +2777,7 @@ impl App {
                 answer_final_character_requests(
                     &script_ctx,
                     server,
+                    command_queues,
                     join_seed_state,
                     seats,
                     &registry,
@@ -3384,6 +3386,7 @@ impl App {
     ///   when force feedback is unavailable.
     /// - `FlashScreen` → starts the App-side flash-decay state, which writes
     ///   `screen.flash` each game-logic tick.
+    /// - `Ask` → queued for the next tick, or sent to the host (`App::raise_ask`).
     /// - `PushTree` / `PopTree` → push/pop the gameplay-UI modal stack, resolving
     ///   `PushTree`'s name through the stack's registry (unknown name warns +
     ///   no-op, never a panic). The top tree's capture mode is reconciled with the
@@ -3677,6 +3680,7 @@ impl App {
                 | SystemReactionCommand::CreateCharacter { .. }
                 | SystemReactionCommand::DeleteCharacter { .. }
                 | SystemReactionCommand::Checkpoint { .. }) => self.handle_save_verb(command),
+                SystemReactionCommand::Ask(ask) => self.raise_ask(ask),
                 SystemReactionCommand::PopTree => {
                     if let Some(session) = self.session.as_mut() {
                         session.modal_stack.pop();
@@ -4396,6 +4400,7 @@ impl App {
                                 answer_final_character_requests(
                                     &script_ctx,
                                     server,
+                                    command_queues,
                                     join_seed_state,
                                     seats,
                                     &registry,
@@ -9880,7 +9885,7 @@ mod tests {
         use postretro_ui::descriptor::Widget;
 
         match widget {
-            Widget::Button(button) if button.id == id => Some(button.on_press.as_str()),
+            Widget::Button(button) if button.id == id => button.on_press.reaction(),
             Widget::VStack(container) | Widget::HStack(container) => container
                 .children
                 .iter()
@@ -9950,6 +9955,9 @@ mod tests {
         );
         focused_button_on_press(Some(rects), Some(&result.activations[0]))
             .expect("focused button exposes an onPress action")
+            .reaction()
+            .expect("the action is a name")
+            .to_string()
     }
 
     /// Install `scripts-build` beside the test binary, once per test process.
@@ -10771,7 +10779,7 @@ mod tests {
             let reaction = manifest
                 .reactions
                 .iter()
-                .find(|reaction| reaction.reaction.name == tab.on_press)
+                .find(|reaction| Some(reaction.reaction.name.as_str()) == tab.on_press.reaction())
                 .unwrap_or_else(|| panic!("{tab_id} names a registered reaction"));
             let ReactionDescriptor::Primitive(primitive) = &reaction.reaction.descriptor else {
                 panic!("{tab_id} reaction is a primitive");
@@ -10879,7 +10887,10 @@ mod tests {
         ] {
             let button = find_button(accessibility_panel, id)
                 .unwrap_or_else(|| panic!("{id} is a button in the accessibility tab"));
-            assert_eq!(button.on_press, format!("ui.accessibility.cycle.{field}"));
+            assert_eq!(
+                button.on_press,
+                format!("ui.accessibility.cycle.{field}").into()
+            );
             assert_eq!(button.label, None);
             let label_id = format!("{id}Label");
             assert_eq!(button.labelled_by.as_deref(), Some(label_id.as_str()));
@@ -10993,11 +11004,13 @@ mod tests {
             assert_eq!(button.bind.as_ref(), Some(checked));
             assert_eq!(checked.source, BindSource::Slot { slot: slot.into() });
             assert_eq!(checked.equals, Some(PredicateValue::String(value.into())));
-            assert_eq!(button.on_press, format!("frontend.{slot}.{value}"));
+            assert_eq!(button.on_press, format!("frontend.{slot}.{value}").into());
             let reaction = manifest
                 .reactions
                 .iter()
-                .find(|reaction| reaction.reaction.name == button.on_press)
+                .find(|reaction| {
+                    Some(reaction.reaction.name.as_str()) == button.on_press.reaction()
+                })
                 .unwrap_or_else(|| panic!("{id} names a registered reaction"));
             let ReactionDescriptor::Primitive(primitive) = &reaction.reaction.descriptor else {
                 panic!("{id} reaction is a primitive");
@@ -11078,7 +11091,7 @@ mod tests {
                 let id = format!("{base_id}{suffix}");
                 let button = find_button(controls[0], &id)
                     .unwrap_or_else(|| panic!("{value} display-mode group includes {id}"));
-                assert_eq!(button.on_press, action);
+                assert_eq!(button.on_press, action.into());
                 assert_eq!(button.visible_when, None);
                 assert_eq!(button.bind.as_ref(), Some(&visible_when));
                 assert_eq!(
@@ -11105,7 +11118,7 @@ mod tests {
             for (base_id, disabled, alpha) in apply_variants {
                 let id = format!("{base_id}{suffix}");
                 let button = find_button(controls[0], &id).unwrap();
-                assert_eq!(button.on_press, "ui.displayMode.apply");
+                assert_eq!(button.on_press, "ui.displayMode.apply".into());
                 assert_eq!(button.visible_when, None);
                 assert_eq!(button.bind.as_ref(), Some(&visible_when));
                 assert_eq!(
@@ -11167,7 +11180,7 @@ mod tests {
         let reaction = manifest
             .reactions
             .iter()
-            .find(|reaction| reaction.reaction.name == high.on_press)
+            .find(|reaction| Some(reaction.reaction.name.as_str()) == high.on_press.reaction())
             .expect("shadow high button names a registered reaction");
         let ReactionDescriptor::Primitive(primitive) = &reaction.reaction.descriptor else {
             panic!("shadow high reaction is a primitive");
@@ -11538,6 +11551,7 @@ mod tests {
                     attack_budgets: Default::default(),
                     resources: Default::default(),
                     transactions: Default::default(),
+                    player_requests: Default::default(),
                     dependency_paths: Vec::new(),
                 },
             )),

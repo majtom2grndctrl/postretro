@@ -62,7 +62,7 @@ fn export_button(app: &mut App, on_press: &str, from: Option<FocusRectOwner>) {
         rects: vec![rect(
             "control",
             NodeInteraction::Button {
-                on_press: on_press.to_string(),
+                on_press: on_press.into(),
                 repeat_on_hold: None,
             },
         )],

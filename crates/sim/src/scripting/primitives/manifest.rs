@@ -538,7 +538,7 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
         .field(
             "playerEvents?",
             "Vec<PlayerEventDescriptor>",
-            "Mod-global player events, each a player event built with `players().on` (Luau: `players():on`) from `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)`, `shotFired(weapon?)`, `transacted(transaction?)` or `refused(what?)`, a `fire` list and `{ levels? }`. Optional; evaluated on the host once per player per tick, and `levels` selects the map tags it installs in. Mod-global entries compose before a level's own; a repeated condition, edge and reaction, or a repeated source and reaction, binds once.",
+            "Mod-global player events, each a player event built with `players().on` (Luau: `players():on`) from `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)`, `shotFired(weapon?)`, `transacted(transaction?)`, `refused(what?)` or `requested(request, { when? })`, a `fire` list and `{ levels? }`. Optional; evaluated on the host once per player per tick, and `levels` selects the map tags it installs in. Mod-global entries compose before a level's own; a repeated condition, edge and reaction, or a repeated source and reaction, binds once.",
         )
         .field(
             "npcEvents?",
@@ -588,7 +588,12 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
         .field(
             "transactions?",
             "Vec<Transaction>",
-            "What the mod sells: transactions from `defineTransaction(...)`. Optional; at most 256. `transact`, `transacted` and `refused` reference only a listed one; two entries with one name, a 257th transaction, an entry that is not a transaction handle, one that gives nothing, or a cost no player can pay fails load naming its key path.",
+            "What the mod sells: transactions from `defineTransaction(...)`. Optional; at most 256. `transact`, `transacted`, `refused`, a button's `onPress`, a dialog's `onCommit` and `fire` reference only a listed one; two entries with one name, a 257th transaction, an entry that is not a transaction handle, one that gives nothing, or a cost no player can pay fails load naming its key path.",
+        )
+        .field(
+            "playerRequests?",
+            "Vec<PlayerRequest>",
+            "What a player may ask for from a menu besides a sale: requests from `definePlayerRequest()`. Optional; at most 256. A button's `onPress`, a dialog's `onCommit`, `fire` and `requested` reference only a listed one; two entries with one name, a 257th request, or an entry that is not a request handle fails load naming its key path.",
         )
         .field(
             "stores?",
@@ -962,6 +967,7 @@ mod tests {
             attack_budgets: Default::default(),
             resources: Default::default(),
             transactions: Default::default(),
+            player_requests: Default::default(),
             player_events: Vec::new(),
             npc_events: Vec::new(),
         };
@@ -1017,6 +1023,7 @@ mod tests {
             "attackBudgets",
             "resources",
             "transactions",
+            "playerRequests",
         ];
 
         let mut registry = PrimitiveRegistry::new();

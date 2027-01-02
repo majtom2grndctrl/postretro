@@ -452,6 +452,8 @@ pub struct ModManifestResult {
     /// transaction names, and everything that names one, was checked before this
     /// result was returned.
     pub transactions: postretro_foundation::transactions::TransactionVocabulary,
+    /// What a menu may ask for besides a sale (`defineMod({ playerRequests })`).
+    pub player_requests: postretro_foundation::player_requests::PlayerRequestVocabulary,
 }
 
 /// Fail load on a fluid `status` that is not a handle of a status `defineMod`

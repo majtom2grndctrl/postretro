@@ -1,6 +1,8 @@
 // Menus on their way to the players they open for, over the same relay.
 // See: context/lib/networking.md §Presentation events vs. replicated state
 
+use postretro_foundation::asks::Ask;
+
 use super::*;
 use crate::{ClientTimeSync, client_drive_time_sync};
 
@@ -8,7 +10,7 @@ fn dialog(audience: Option<Audience>, commit_target: Option<&str>) -> SystemReac
     SystemReactionCommand::PushTree {
         audience,
         tree: "offer".to_string(),
-        on_commit: Some("offer.taken".to_string()),
+        on_commit: Some("offer.taken".into()),
         commit_target: commit_target.map(str::to_string),
         by_event: true,
     }
@@ -71,6 +73,24 @@ fn a_menu_opens_on_exactly_the_machines_of_its_audience() {
             );
         }
     }
+}
+
+#[test]
+fn a_dialog_that_asks_on_commit_reaches_a_client_with_what_it_asks_for() {
+    let mut session = Session::new();
+    let a = session.seat(CLIENT_A);
+    let offer = SystemReactionCommand::PushTree {
+        audience: None,
+        tree: "offer".to_string(),
+        on_commit: Some(Ask::request("offer.taken").into()),
+        commit_target: None,
+        by_event: true,
+    };
+    let queue = SystemCommandQueue::new();
+    let player = FireOrigin::HostOnly(FireSubject::PlayerEvent { player: Some(a) });
+    fire_origin(&queue, player, offer.clone());
+    route_player_presentation(&queue, Some(&mut session.server), Some(&session.seats));
+    assert_eq!(client_menus(&mut session), [vec![offer], vec![]]);
 }
 
 // Alone, a menu for nobody, or for a player who is not this one, opens nowhere.

@@ -201,6 +201,7 @@ pub fn primitive_descriptor_from_js<'js>(
         &args,
         AuthoredRowBase::Zero,
     )
+    .and_then(|()| validate_press_args(reaction, "primitive", &primitive, &args))
     .map_err(|reason| DescriptorError::InvalidShape { reason })?;
 
     Ok(PrimitiveDescriptor {
@@ -305,6 +306,7 @@ pub fn sequence_steps_from_js<'js>(
         validate_consequential_args(reaction, &site, &primitive, &args)
             .map_err(|reason| DescriptorError::InvalidSequenceStep { reason })?;
         validate_save_verb_reaction_args(reaction, &site, &primitive, &args, AuthoredRowBase::Zero)
+            .and_then(|()| validate_press_args(reaction, &site, &primitive, &args))
             .map_err(|reason| DescriptorError::InvalidSequenceStep { reason })?;
         out.push(SequenceStep {
             id,

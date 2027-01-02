@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 
 use postretro_entities::EntityTypeDescriptor;
 use postretro_entities::data_descriptors::{
-    LifeStatesDescriptor, PlayerEventDescriptor, PlayerEventTrigger, descriptor_label,
+    LifeStatesDescriptor, PlayerEventDescriptor, descriptor_label,
 };
 use postretro_entities::engine_state_collections::{EngineStateFamily, OCCUPANCY_FAMILY};
 use postretro_foundation::NumberOrIr;
@@ -375,12 +375,12 @@ pub fn validate_resource_and_give_expressions(
         }
     }
     for (event_idx, event) in player_events.iter().enumerate() {
-        if let PlayerEventTrigger::Edge { condition, .. } = &event.trigger {
+        if let Some((key, condition)) = event.trigger.expression() {
             player_validator
                 .validate_expression(condition, IrType::Bool)
                 .map_err(|reason| {
                     format!(
-                        "`playerEvents[{event_idx}].condition`: {reason}",
+                        "`playerEvents[{event_idx}].{key}`: {reason}",
                         event_idx = event.authored_index.max(event_idx)
                     )
                 })?;

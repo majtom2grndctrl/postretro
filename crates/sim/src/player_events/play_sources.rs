@@ -3,7 +3,7 @@
 //! condition snapshot, so that tick's conditions see their writes.
 //! See: context/lib/scripting.md §12 (Player events)
 
-use postretro_entities::{Emitter, EntityId, ScriptCtx};
+use postretro_entities::{Emitter, EntityId, PlayerKey, ScriptCtx};
 use postretro_scripting_core::group_resolution::extend_with_player_pawns;
 
 use super::{BoundTrigger, PlayerEventResidual, PlayerEventTable, TickOccurrences};
@@ -71,7 +71,7 @@ impl PlayerEventTable {
 
         let mut dispatch_scope = dispatch_scope.borrow_mut();
         for (pawn, deed) in deeds {
-            let player = super::player_key(&script_ctx.registry.borrow(), pawn);
+            let player = PlayerKey::of(&script_ctx.registry.borrow(), pawn);
             for event in 0..self.events.len() {
                 if deed.is_of(&self.events[event].trigger) {
                     self.fire_event(

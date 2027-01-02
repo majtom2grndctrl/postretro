@@ -1,23 +1,26 @@
 // What a player's press may run: a button's `onPress` and a dialog's `onCommit`
-// run on the presser's machine alone, so neither may change the game. This walks
-// a press through every reaction it reaches and names each step that would.
+// run on the presser's machine alone, so neither may change the game; it may ask
+// the host to. This walks a press through every reaction it reaches, names each
+// step that would change the game, and collects what it asks for.
 // See: context/lib/ui.md §4
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 
-use postretro_entities::PressSource;
 use postretro_entities::reactions::system_commands::{SystemReactionClass, SystemReactionKind};
+use postretro_entities::{Firing, PressSource};
+use postretro_foundation::asks::{Ask, AskVocabulary, PressTarget};
 use postretro_foundation::defense::PLAYER_DEFENSE_SLOT_PREFIX;
 use postretro_foundation::resources::PLAYER_RESOURCE_SLOT_PREFIX;
 
-use crate::data_descriptors::{NamedReaction, ReactionDescriptor, SequenceStep, SequenceTarget};
+use crate::data_descriptors::{NamedReaction, ReactionDescriptor, SequenceTarget};
 use crate::data_registry::DataRegistry;
 use crate::reaction_dispatch::presentation_capture::REPLICATED_PRESENTATION_PRIMITIVES;
 use crate::slot_table::{ReplicationScope, SlotSchema, SlotTable, StoreDeclarationSet};
 
 use super::descriptor::{AnchoredTree, Widget};
 use super::expressions::{visit_widgets, widget_label};
+use super::misplaced_asks::misplaced_asks;
 
 /// Whether a press may write a slot the host shares with everyone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,14 +103,14 @@ pub fn live_slot_owner(live: &SlotTable, slot: &str) -> Option<SlotOwner> {
     live.get(slot).map(|record| SlotOwner::of(&record.schema))
 }
 
-/// Every button of a tree that fires a name.
+/// Every button of a tree.
 pub fn button_sources(tree_name: &str, tree: &AnchoredTree) -> Vec<PressSource> {
     let mut sources = Vec::new();
     visit_widgets(&tree.root, &mut |path, widget| {
         if let Widget::Button(button) = widget {
             sources.push(PressSource {
                 control: format!("{} of tree `{tree_name}`", widget_label(path, widget)),
-                address: button.on_press.clone(),
+                target: button.on_press.clone(),
             });
         }
     });
@@ -130,7 +133,7 @@ pub fn commit_sources<'a>(
                 text("tree").unwrap_or_default(),
                 reaction_label(reaction)
             ),
-            address: text("onCommit")?.to_string(),
+            target: PressTarget::from_json(args.get("onCommit")?).ok()?,
         })
     };
     let mut sources = Vec::new();
@@ -164,10 +167,12 @@ impl fmt::Display for StepFault {
     }
 }
 
-/// The reactions a press can reach, by name, with what it may do to a slot.
+/// The reactions a press can reach, by name, with what it may do to a slot and
+/// what it may ask for.
 pub struct PressRules<'a> {
-    bodies: HashMap<&'a str, Vec<&'a NamedReaction>>,
+    bodies: BTreeMap<&'a str, Vec<&'a NamedReaction>>,
     slot_owner: Box<dyn Fn(&str) -> Option<SlotOwner> + 'a>,
+    asks: Option<AskVocabulary<'a>>,
 }
 
 impl<'a> PressRules<'a> {
@@ -175,14 +180,25 @@ impl<'a> PressRules<'a> {
         reactions: impl IntoIterator<Item = &'a NamedReaction>,
         slot_owner: impl Fn(&str) -> Option<SlotOwner> + 'a,
     ) -> Self {
-        let mut bodies: HashMap<&str, Vec<&NamedReaction>> = HashMap::new();
+        let mut bodies: BTreeMap<&str, Vec<&NamedReaction>> = BTreeMap::new();
         for reaction in reactions {
             bodies.entry(&reaction.name).or_default().push(reaction);
         }
         Self {
             bodies,
             slot_owner: Box::new(slot_owner),
+            asks: None,
         }
+    }
+
+    /// Judge what a press asks for too: a name `asks` does not hold is a fault.
+    pub fn answering(mut self, asks: AskVocabulary<'a>) -> Self {
+        self.asks = Some(asks);
+        self
+    }
+
+    pub(super) fn reactions(&self) -> impl Iterator<Item = &'a NamedReaction> {
+        self.bodies.values().flatten().copied()
     }
 
     /// One message per source that a press would break the rules from, naming the
@@ -195,26 +211,70 @@ impl<'a> PressRules<'a> {
         sources
             .into_iter()
             .filter_map(|source| {
-                let fault = self.press_fault(&source.address, shared)?;
+                let fault = self.press_fault(&source.target, shared)?;
                 Some(format!("{}: {fault}", source.control))
             })
             .collect()
     }
 
-    /// Every step at fault that `address` reaches: through each body of a name,
-    /// `fire`, `onComplete`, and past a `wait`. `None` when the press may run.
-    /// A name nothing here answers is not a fault; it may be another's to answer.
-    pub fn press_fault(&self, address: &str, shared: SharedSlotWrites) -> Option<String> {
-        let mut faults = Vec::new();
-        let mut visited = HashSet::new();
-        let mut pending = vec![address];
+    /// Everything the presses of `sources` can ask the host for.
+    pub fn asks<'s>(&self, sources: impl IntoIterator<Item = &'s PressSource>) -> BTreeSet<Ask> {
+        let mut asks = BTreeSet::new();
+        for source in sources {
+            match &source.target {
+                PressTarget::Ask(ask) => {
+                    asks.insert(ask.clone());
+                }
+                PressTarget::Reaction(name) => {
+                    let steps = self.reached(name).into_iter().flat_map(fired_asks);
+                    asks.extend(steps.map(|(_, ask)| ask));
+                }
+            }
+        }
+        asks
+    }
+
+    /// Every reaction `address` reaches: each body of a name, and what those
+    /// reach through `fire`, `onComplete`, and past a `wait`. A name nothing here
+    /// answers reaches nothing; it may be another's to answer.
+    pub(super) fn reached<'n>(&self, address: &'n str) -> Vec<&'a NamedReaction>
+    where
+        'a: 'n,
+    {
+        let mut reached = Vec::new();
+        let mut visited: HashSet<&'n str> = HashSet::new();
+        let mut pending: Vec<&'n str> = vec![address];
         while let Some(address) = pending.pop() {
             if !visited.insert(address) {
                 continue;
             }
-            for reaction in self.bodies.get(address).into_iter().flatten() {
-                self.walk(reaction, shared, &mut faults, &mut pending);
+            for &reaction in self.bodies.get(address).into_iter().flatten() {
+                match &reaction.descriptor {
+                    // Fired by name, a `progress` does nothing.
+                    ReactionDescriptor::Progress(_) => {}
+                    ReactionDescriptor::Primitive(body) => {
+                        pending.extend(body.on_complete.as_deref());
+                    }
+                    ReactionDescriptor::Sequence(steps) => {
+                        pending.extend(steps.iter().filter_map(|step| step.fired_reaction()));
+                    }
+                }
+                reached.push(reaction);
             }
+        }
+        reached
+    }
+
+    /// Every step at fault that a press of `target` reaches, or `None` when it
+    /// may run.
+    fn press_fault(&self, target: &PressTarget, shared: SharedSlotWrites) -> Option<String> {
+        let name = match target {
+            PressTarget::Ask(ask) => return self.unregistered(ask),
+            PressTarget::Reaction(name) => name,
+        };
+        let mut faults = Vec::new();
+        for reaction in self.reached(name) {
+            self.check_body(reaction, shared, &mut faults);
         }
         (!faults.is_empty()).then(|| {
             let faults: Vec<String> = faults.iter().map(StepFault::to_string).collect();
@@ -222,40 +282,42 @@ impl<'a> PressRules<'a> {
         })
     }
 
-    fn walk<'w>(
+    fn unregistered(&self, ask: &Ask) -> Option<String> {
+        let asks = self.asks?;
+        asks.check("onPress", ask)
+            .err()
+            .map(|_| format!("asks for {ask}, which `defineMod` does not register"))
+    }
+
+    fn check_body(
         &self,
-        reaction: &'w NamedReaction,
+        reaction: &NamedReaction,
         shared: SharedSlotWrites,
         faults: &mut Vec<StepFault>,
-        pending: &mut Vec<&'w str>,
     ) {
-        let mut check = |step: String, primitive: &str, args: &serde_json::Value| {
-            if let Some(rule) = self.step_rule(primitive, args, shared) {
-                faults.push(StepFault {
-                    reaction: reaction_label(reaction),
-                    step,
-                    rule,
-                });
-            }
+        let mut fault = |step: String, rule: Option<String>| {
+            faults.extend(rule.map(|rule| StepFault {
+                reaction: reaction_label(reaction),
+                step,
+                rule,
+            }));
         };
         match &reaction.descriptor {
-            // Fired by name, a `progress` does nothing.
             ReactionDescriptor::Progress(_) => {}
-            ReactionDescriptor::Primitive(body) => {
-                check(format!("`{}`", body.primitive), &body.primitive, &body.args);
-                pending.extend(body.on_complete.as_deref());
-            }
+            ReactionDescriptor::Primitive(body) => fault(
+                format!("`{}`", body.primitive),
+                self.step_rule(&body.primitive, &body.args, shared),
+            ),
             ReactionDescriptor::Sequence(steps) => {
                 for (index, step) in steps.iter().enumerate() {
-                    match step.id {
-                        SequenceTarget::Wait => {}
-                        SequenceTarget::Fire => pending.extend(fired_name(step)),
-                        _ => check(
-                            format!("step {} (`{}`)", index + 1, step.primitive),
-                            &step.primitive,
-                            &step.args,
-                        ),
-                    }
+                    let rule = match step.id {
+                        SequenceTarget::Wait => None,
+                        SequenceTarget::Fire => {
+                            step.fired_ask().and_then(|ask| self.unregistered(&ask))
+                        }
+                        _ => self.step_rule(&step.primitive, &step.args, shared),
+                    };
+                    fault(step_label(index, &step.primitive), rule);
                 }
             }
         }
@@ -302,12 +364,22 @@ impl<'a> PressRules<'a> {
     }
 }
 
-fn fired_name(step: &SequenceStep) -> Option<&str> {
-    step.args.get("event").and_then(serde_json::Value::as_str)
+/// Each `fire` step of a body that asks the host for something, by its index.
+pub(crate) fn fired_asks(reaction: &NamedReaction) -> impl Iterator<Item = (usize, Ask)> {
+    let steps = match &reaction.descriptor {
+        ReactionDescriptor::Sequence(steps) => steps.as_slice(),
+        _ => &[],
+    };
+    let steps = steps.iter().enumerate();
+    steps.filter_map(|(index, step)| Some((index, step.fired_ask()?)))
+}
+
+pub(super) fn step_label(index: usize, primitive: &str) -> String {
+    format!("step {} (`{primitive}`)", index + 1)
 }
 
 /// A reaction the author gave no name has only the one the SDK derived.
-fn reaction_label(reaction: &NamedReaction) -> String {
+pub(super) fn reaction_label(reaction: &NamedReaction) -> String {
     if reaction.unnamed {
         "an unnamed reaction".to_string()
     } else {
@@ -320,13 +392,16 @@ pub struct IncomingPresses<'a> {
     pub trees: &'a [crate::data_descriptors::RegisteredUiTree],
     pub reactions: &'a [crate::data_registry::ScopedReaction],
     pub stores: &'a StoreDeclarationSet,
+    /// What fires its reactions with no press behind it.
+    pub firings: Vec<Firing>,
 }
 
 impl IncomingPresses<'_> {
-    /// One error over every bad button and `onCommit` of the mod, judged over all
-    /// its reactions whatever their `levels`, and, with a level loaded, over
-    /// what each press would run there. A shared slot passes: where a mod's menu
-    /// will open is not known, so the press reports that.
+    /// One error over every bad button and `onCommit` of the mod, and every
+    /// `fire` that asks for something where nobody pressed. Each is judged over
+    /// all the mod's reactions whatever their `levels`, and, with a level loaded,
+    /// over what would run there. A shared slot passes: where a mod's menu will
+    /// open is not known, so the press reports that.
     pub fn fault(&self, installed: &DataRegistry, live: &SlotTable) -> Option<String> {
         let own = || self.reactions.iter().map(|scoped| &scoped.reaction);
         let mut sources: Vec<PressSource> = self
@@ -336,47 +411,102 @@ impl IncomingPresses<'_> {
             .collect();
         sources.extend(commit_sources(own()));
         let owner = incoming_slot_owner(self.stores, live);
-        let mut faults = PressRules::new(own(), &owner).faults(&sources, SharedSlotWrites::Allowed);
+        let rules = PressRules::new(own(), &owner);
+        let mut faults = rules.faults(&sources, SharedSlotWrites::Allowed);
+        let mut misplaced = misplaced_asks(&rules, &self.firings);
 
         if let Some(composed) = installed.compose_reactions_over_level(self.reactions) {
             let rules = PressRules::new(&composed, &owner);
             faults.extend(rules.faults(&sources, SharedSlotWrites::Allowed));
-            // The level's own controls were judged as it loaded. Only what this
-            // manifest would newly break in them is its fault.
-            let level = installed.level_press_sources();
+            misplaced.extend(misplaced_asks(&rules, &self.firings));
+            // The level's own controls and events were judged as it loaded. Only
+            // what this manifest would newly break in them is its fault.
             let before = PressRules::new(&installed.reactions, |slot: &str| {
                 live_slot_owner(live, slot)
-            })
-            .faults(level, SharedSlotWrites::Refused);
-            faults.extend(
-                rules
-                    .faults(level, SharedSlotWrites::Refused)
-                    .into_iter()
-                    .filter(|fault| !before.contains(fault)),
-            );
+            });
+            let newly = |now: Vec<String>, before: Vec<String>| {
+                now.into_iter().filter(move |fault| !before.contains(fault))
+            };
+            let level = installed.level_press_sources();
+            faults.extend(newly(
+                rules.faults(level, SharedSlotWrites::Refused),
+                before.faults(level, SharedSlotWrites::Refused),
+            ));
+            let level = installed.level_firings();
+            misplaced.extend(newly(
+                misplaced_asks(&rules, level),
+                misplaced_asks(&before, level),
+            ));
         }
-        let mut seen = HashSet::new();
-        faults.retain(|fault| seen.insert(fault.clone()));
-        refusal_message(&faults)
+        refusal_message(&faults, &misplaced)
     }
 }
 
-/// The one error that names every control at fault, or `None` for none.
-pub fn refusal_message(faults: &[String]) -> Option<String> {
-    (!faults.is_empty()).then(|| {
-        format!(
-            "{} may not run what {} would: {}",
-            if faults.len() == 1 {
-                "a control".to_string()
-            } else {
-                format!("{} controls", faults.len())
-            },
-            if faults.len() == 1 {
-                "its press"
-            } else {
-                "their presses"
-            },
-            faults.join("; ")
-        )
-    })
+/// The one error that names every control and every misplaced `fire` at fault, or
+/// `None` for none.
+pub fn refusal_message(faults: &[String], misplaced: &[String]) -> Option<String> {
+    let distinct = |faults: &[String]| {
+        let mut seen = HashSet::new();
+        let mut faults = faults.to_vec();
+        faults.retain(|fault| seen.insert(fault.clone()));
+        faults
+    };
+    let (faults, misplaced) = (distinct(faults), distinct(misplaced));
+    let controls = match faults.len() {
+        0 => None,
+        1 => Some("a control may not run what its press would".to_string()),
+        count => Some(format!(
+            "{count} controls may not run what their presses would"
+        )),
+    };
+    let parts = [
+        controls.map(|controls| format!("{controls}: {}", faults.join("; "))),
+        (!misplaced.is_empty()).then(|| {
+            format!(
+                "only what a button or text entry runs may `fire` a transaction or player request: {}",
+                misplaced.join("; ")
+            )
+        }),
+    ];
+    let parts: Vec<String> = parts.into_iter().flatten().collect();
+    (!parts.is_empty()).then(|| parts.join("; "))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::data_descriptors::SequenceStep;
+
+    fn fires(name: &str, args: serde_json::Value) -> NamedReaction {
+        NamedReaction {
+            name: name.to_string(),
+            unnamed: false,
+            descriptor: ReactionDescriptor::Sequence(vec![SequenceStep {
+                id: SequenceTarget::Fire,
+                primitive: "fire".to_string(),
+                args,
+            }]),
+        }
+    }
+
+    #[test]
+    fn a_press_offers_what_it_names_and_what_its_reactions_reach() {
+        let ask = json!({ "ask": { "kind": "transaction", "name": "buy" } });
+        let secret = json!({ "ask": { "kind": "transaction", "name": "openVault" } });
+        let reactions = [
+            fires("click", json!({ "event": "then" })),
+            fires("then", ask),
+            fires("unpressed", secret),
+        ];
+        let source = |target: PressTarget| PressSource {
+            control: "button".to_string(),
+            target,
+        };
+        let sources = [source("click".into()), source(Ask::request("wave").into())];
+        let offered = PressRules::new(&reactions, |_: &str| None).asks(&sources);
+        let expected = [Ask::transaction("buy"), Ask::request("wave")];
+        assert_eq!(offered, BTreeSet::from(expected));
+    }
 }

@@ -9,7 +9,7 @@ use postretro_foundation::Seat;
 use postretro_net::transport::NetServer;
 use postretro_net::wire::{JoinSeedValue, ServerControlMessage};
 
-use crate::{HostJoinSeeds, NetEndpoint, SeatTable, carried_to_wire};
+use crate::{HostCommandQueues, HostJoinSeeds, NetEndpoint, SeatTable, carried_to_wire};
 
 /// Send every connection that has participated, held between levels
 /// included, its own seat's carried loadout, and no one else's. A seat
@@ -59,9 +59,12 @@ impl NetEndpoint {
 /// leave: harvest its seat's live pawn now, then send its per-owner values
 /// (`final_character`) and that loadout. A connection that never
 /// participated holds no character of the host's making, so it is not
-/// answered and keeps its saved one.
+/// answered and keeps its saved one. What an answered one asked for and the host
+/// has still to answer is dropped.
+#[allow(clippy::too_many_arguments)]
 pub fn answer_final_character_requests(
     server: &mut NetServer,
+    command_queues: &mut HostCommandQueues,
     join_seeds: &HostJoinSeeds,
     seats: &mut SeatTable,
     registry: &EntityRegistry,
@@ -79,6 +82,7 @@ pub fn answer_final_character_requests(
         let Some(seat) = seats.seat_for_client(client_id) else {
             continue;
         };
+        command_queues.stop_hearing(client_id);
         seats.harvest_seat(registry, seat, life_state_names);
         let loadout = carried_to_wire(seats.carried_state(seat));
         server.send_control(

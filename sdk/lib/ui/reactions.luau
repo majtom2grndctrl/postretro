@@ -304,13 +304,14 @@ end
 --- reaction (a body on its own or a step in a sequence or array body), no
 --- engine side effect. `tree` names the UI tree to show; the
 --- optional `onCommit` (omitted when nil) names a reaction fired when the
---- dialog commits, on the machine the dialog opened on. An unknown tree name
+--- dialog commits, on the machine the dialog opened on, or is the transaction
+--- or player request the commit asks the host for. An unknown tree name
 --- warns and no-ops at dispatch time.
 ---
 --- In a trigger or player event it opens for the players who set it off; the
 --- optional `audience` names others. An event opens it once: run again while it
 --- is up, it changes nothing. A button opens it for the player who pressed.
-function UiReactionsSdk.showDialog(tree: string, onCommit: string?, options: PresentationOptions?): SystemReactionStep
+function UiReactionsSdk.showDialog(tree: string, onCommit: (string | Transaction | PlayerRequest)?, options: PresentationOptions?): SystemReactionStep
   local args: { [string]: any } = { tree = tree }
   if onCommit ~= nil then
     args.onCommit = onCommit
@@ -371,15 +372,16 @@ end
 --- a sequence or array body). The keyboard is a capturing modal that edits
 --- the `ui.textEntry` slot; bind a `text` widget to `ui.textEntry` to show the
 --- live entry. The optional `onCommit` (omitted when nil) names a reaction
---- fired on commit (the on-screen `done` key or hardware Enter); `nav.cancel`
---- (Escape / B) closes without firing it. The same `ui.textEntry` slot also
+--- fired on commit (the on-screen `done` key or hardware Enter), or is the
+--- transaction or player request the commit asks the host for; `nav.cancel`
+--- (Escape / B) closes without either. The same `ui.textEntry` slot also
 --- receives the hardware-keyboard path's edits.
 ---
 --- The optional `target` is a writable String slot the entry is for, so one
 --- screen can hold several fields. The keyboard opens with `ui.textEntry` set
 --- to the target's text; committing copies `ui.textEntry` into the target and
 --- empties it, and cancelling empties it and leaves the target as it was.
-function UiReactionsSdk.openTextEntry(onCommit: string?, target: any?): SystemReactionStep
+function UiReactionsSdk.openTextEntry(onCommit: (string | Transaction | PlayerRequest)?, target: any?): SystemReactionStep
   local step = UiReactionsSdk.showDialog(UiReactionsSdk.KEYBOARD_TREE, onCommit)
   if target == nil then
     return step

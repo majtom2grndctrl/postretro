@@ -23,7 +23,7 @@ fn key(id: &str, on_press: &str, repeat_on_hold: Option<RepeatPolicy>) -> FocusR
         group: None,
         neighbors: Default::default(),
         interaction: Some(NodeInteraction::Button {
-            on_press: on_press.to_string(),
+            on_press: on_press.into(),
             repeat_on_hold,
         }),
         selected: None,

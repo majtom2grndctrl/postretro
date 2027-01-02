@@ -7,6 +7,7 @@ use std::collections::HashSet;
 
 use postretro_entities::reactions::system_commands::{SystemReactionClass, SystemReactionKind};
 use postretro_entities::{MachineRole, SlotTable, system_reaction_is_machine_local};
+use postretro_foundation::asks::Ask;
 use postretro_scripting_core::data_descriptors::{
     NamedReaction, ReactionDescriptor, SequenceTarget, SubjectToken,
 };
@@ -89,7 +90,21 @@ fn direct_violation(descriptor: &ReactionDescriptor, slot_table: &SlotTable) -> 
     if reads_occupancy(descriptor) {
         return Some("uses `on.occupancy`, which only trigger events publish".to_string());
     }
+    if let Some((step, ask)) = asks(descriptor) {
+        return Some(format!(
+            "asks for {ask} in step {step}, which only a button or text entry may do; a player event already has its player, so let it act itself"
+        ));
+    }
     machine_local_effect(descriptor, slot_table)
+}
+
+/// The first step that asks the host for something.
+fn asks(descriptor: &ReactionDescriptor) -> Option<(usize, Ask)> {
+    let ReactionDescriptor::Sequence(steps) = descriptor else {
+        return None;
+    };
+    let mut steps = steps.iter().enumerate();
+    steps.find_map(|(index, step)| Some((index, step.fired_ask()?)))
 }
 
 /// Whether a player event must refuse this system reaction: machine-local on
@@ -335,11 +350,11 @@ fn reached_violation(descriptor: &ReactionDescriptor, slot_table: &SlotTable) ->
 fn context_free_routes(descriptor: &ReactionDescriptor) -> Box<dyn Iterator<Item = String> + '_> {
     match descriptor {
         ReactionDescriptor::Primitive(primitive) => Box::new(primitive.on_complete.iter().cloned()),
-        ReactionDescriptor::Sequence(steps) => Box::new(steps.iter().filter_map(|step| {
-            matches!(step.id, SequenceTarget::Fire)
-                .then(|| step.args.get("event")?.as_str().map(str::to_string))
-                .flatten()
-        })),
+        ReactionDescriptor::Sequence(steps) => Box::new(
+            steps
+                .iter()
+                .filter_map(|step| step.fired_reaction().map(str::to_string)),
+        ),
         // A `progress` fires its target from the tracker, not this event.
         ReactionDescriptor::Progress(_) => Box::new(std::iter::empty()),
     }

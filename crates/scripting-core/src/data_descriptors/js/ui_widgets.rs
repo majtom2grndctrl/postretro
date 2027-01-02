@@ -288,7 +288,7 @@ pub fn button_widget_from_js<'js>(
         id: get_required_string_js(obj, "id")?,
         label,
         labelled_by,
-        on_press: get_required_string_js(obj, "onPress")?,
+        on_press: press_target_from_js(ctx, obj, "onPress")?,
         focus_neighbors: focus_neighbors_from_js(obj)?,
         repeat_on_hold: repeat_policy_opt_from_js(obj, "repeatOnHold")?,
         selected: predicate_opt_from_js(obj, "selected")?,

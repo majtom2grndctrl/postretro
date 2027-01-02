@@ -10,7 +10,7 @@ use postretro_entities::{
     FactionRegistry, ReplicationScope, SlotOwnership, SlotRecord, SlotSchema, SlotType, SlotValue,
     Transform,
 };
-use postretro_foundation::{Assistable, NumberOrIr, UNDECLARED_LIFE_STATE};
+use postretro_foundation::{Assistable, NumberOrIr, Seat, UNDECLARED_LIFE_STATE};
 use postretro_scripting_core::data_descriptors::{
     NamedReaction, PrimitiveDescriptor, ReactionDescriptor,
 };

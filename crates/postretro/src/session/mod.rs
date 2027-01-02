@@ -1124,6 +1124,7 @@ impl ScriptingCore {
             data_registry.dropped_wieldables = manifest.dropped_wieldables;
             data_registry.item_spawns = manifest.item_spawns;
             data_registry.transactions = std::sync::Arc::new(manifest.transactions.clone());
+            data_registry.player_requests = std::sync::Arc::new(manifest.player_requests.clone());
             data_registry.npc_events = std::mem::take(&mut manifest.npc_events);
             data_registry.rebuild_life_state_table();
             {

@@ -7,8 +7,8 @@ use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::data_descriptors::WeaponDescriptor;
 use postretro_entities::{
-    EntityId, GroupKind, ReplicationScope, SlotOwnership, SlotRecord, SlotSchema, SlotType,
-    SlotValue, Transform,
+    EntityId, GroupKind, PlayerKey, ReplicationScope, SlotOwnership, SlotRecord, SlotSchema,
+    SlotType, SlotValue, Transform,
 };
 use postretro_foundation::{IrNode, IrValue, Seat};
 use postretro_scripting_core::data_descriptors::{
@@ -17,8 +17,8 @@ use postretro_scripting_core::data_descriptors::{
 use postretro_test_log_capture::LogCapture;
 use serde_json::json;
 
+use super::PlayerEventTable;
 use super::tests::{World, input, lt, number, on_player, play_sound, player_event};
-use super::{PlayerEventTable, PlayerKey};
 use crate::mover_commands::MoverCommandDiagnostics;
 use crate::spawner::SpawnContext;
 

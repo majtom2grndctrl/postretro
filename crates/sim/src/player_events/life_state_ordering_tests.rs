@@ -14,7 +14,7 @@ use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::sim::{PostMovementCommand, TickEvents, simulate_tick};
 use postretro_entities::EntityRegistry;
 use postretro_entities::components::health::{HealthComponent, set_health_absolute};
-use postretro_foundation::PlayerMovementComponent;
+use postretro_foundation::{PlayerMovementComponent, Seat};
 use postretro_scripting_core::reaction_dispatch::ProgressTracker;
 use serde_json::json;
 

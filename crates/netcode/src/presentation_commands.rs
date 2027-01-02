@@ -12,6 +12,7 @@ use postretro_net::wire::{
     presentation_name_fits,
 };
 
+use crate::asks::{commit_from_wire, commit_to_wire};
 use crate::carried_name::carried_name;
 use crate::seat::SeatTable;
 
@@ -110,6 +111,7 @@ pub fn presentation_command_to_wire(
         | SystemReactionCommand::DeleteCharacter { .. }
         | SystemReactionCommand::Checkpoint { .. }
         | SystemReactionCommand::PopTree
+        | SystemReactionCommand::Ask(_)
         | SystemReactionCommand::SetState { .. }
         | SystemReactionCommand::SetSentiment { .. }
         | SystemReactionCommand::AdjustSentiment { .. }
@@ -320,6 +322,7 @@ fn send_to_clients(server: &mut NetServer, clients: &[u64], command: &SystemReac
             );
             return;
         }
+        let on_commit = on_commit.clone().map(commit_to_wire);
         for &client in clients {
             let _ = server.send_open_menu(client, tree.clone(), on_commit.clone());
         }
@@ -351,7 +354,7 @@ pub fn ingest_open_menus(
         queue.push(SystemReactionCommand::PushTree {
             audience: None,
             tree,
-            on_commit,
+            on_commit: on_commit.map(commit_from_wire),
             commit_target: None,
             by_event: true,
         });

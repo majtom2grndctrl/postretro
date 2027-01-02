@@ -60,9 +60,25 @@ pub enum PlayerEventTrigger {
         transaction: Option<String>,
         item: Option<String>,
     },
+    /// `requested(request, { when? })`: this player asked for it from a button
+    /// or a text entry.
+    Requested {
+        request: String,
+        /// A Bool over that player, read as the ask is handled.
+        when: Option<IrNode>,
+    },
 }
 
 impl PlayerEventTrigger {
+    /// The Bool over the player it reads, by its key in the entry.
+    pub fn expression(&self) -> Option<(&'static str, &IrNode)> {
+        match self {
+            Self::Edge { condition, .. } => Some(("condition", condition)),
+            Self::Requested { when, .. } => when.as_ref().map(|when| ("when", when)),
+            _ => None,
+        }
+    }
+
     /// The wire `edge` word.
     pub const fn as_wire(&self) -> &'static str {
         match self {
@@ -73,6 +89,7 @@ impl PlayerEventTrigger {
             Self::ShotFired { .. } => "shotFired",
             Self::Transacted { .. } => "transacted",
             Self::Refused { .. } => "refused",
+            Self::Requested { .. } => "requested",
         }
     }
 }
@@ -85,6 +102,7 @@ impl std::fmt::Display for PlayerEventTrigger {
             Self::ShotFired { weapon } => weapon.as_deref(),
             Self::Transacted { transaction } => transaction.as_deref(),
             Self::Refused { transaction, item } => transaction.as_deref().or(item.as_deref()),
+            Self::Requested { request, .. } => Some(request.as_str()),
             Self::Edge { .. } | Self::AssistReceived | Self::AssistGiven => None,
         };
         write!(formatter, "{}({})", self.as_wire(), of.unwrap_or_default())
@@ -97,7 +115,8 @@ impl std::fmt::Display for PlayerEventTrigger {
 /// which takes no condition, with `item?` beside it for `pickedUp` and
 /// `weapon?` for `shotFired`: a descriptor's canonical name. `transaction?` is
 /// beside `transacted`, and `transaction?` or `item?` beside `refused`, so that
-/// one name on both does not confuse them. `levels` scopes a `ModManifest`
+/// one name on both does not confuse them. `requested` carries `request`, its
+/// request's name, and `when?`. `levels` scopes a `ModManifest`
 /// entry; a level script's entry carrying it is skipped at parse with a
 /// warning, and its siblings install.
 #[derive(Debug, Clone, PartialEq)]

@@ -7,6 +7,7 @@ pub(crate) mod accessibility_panel;
 mod accessibility_panel_tests;
 #[cfg(test)]
 mod accessibility_surface_fixture_tests;
+mod asks;
 pub(crate) mod bindings;
 #[cfg(test)]
 mod button_reaction_validation_tests;
@@ -19,6 +20,8 @@ mod held_bundle_view_tests;
 mod input_surface_fixture_tests;
 pub(crate) mod keyboard_input;
 pub(crate) mod level_retirement;
+#[cfg(test)]
+mod misplaced_ask_tests;
 pub(crate) mod options_menu;
 pub(crate) mod press_gate;
 #[cfg(test)]

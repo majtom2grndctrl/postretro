@@ -1,8 +1,8 @@
 --!nocheck
 -- Player-event builders: the `becomes` / `ceases` edge words, the discrete
 -- `assistReceived` / `assistGiven` / `pickedUp` / `shotFired` / `transacted` /
--- `refused` sources, and the `players():on` descriptor. Pure data; effective
--- only when returned under a manifest's `playerEvents`.
+-- `refused` / `requested` sources, and the `players():on` descriptor. Pure
+-- data; effective only when returned under a manifest's `playerEvents`.
 -- Part chunk of `data_script.luau`: evaluated first, published through the
 -- temporary `__postretroDataScriptParts` bridge (`commands.luau` reads
 -- `playerEvent` from it for `players():on`), and its builders merged into the
@@ -15,6 +15,7 @@ local boolNode = __postretroExpressionRefs.boolNode
 local loweredValue = __postretroExpressionRefs.loweredValue
 local equipment = __postretroDataScriptParts.equipment
 local transactions = __postretroDataScriptParts.transactions
+local playerRequestName = __postretroDataScriptParts.playerRequests.playerRequestName
 
 -- Any fluent value (even a NumberRef from untyped code) lowers to IR, so the
 -- engine's "condition must produce Bool" check names the event instead of a
@@ -110,13 +111,28 @@ function PlayerEventsSdk.refused(what: (Transaction | EntityTypeDescriptor)?): P
   )
 end
 
+--- Fire on a player who asked for `request` from a button or a text entry;
+--- `on.player` is the asker. `when` is a condition over them that must hold,
+--- read before any reaction to the same press runs. A dead or downed player's
+--- request is heard too. Host only.
+function PlayerEventsSdk.requested(request: PlayerRequest, options: { when: BoolRef? }?): PlayerEventEdge
+  local when = if options ~= nil then options.when else nil
+  local handle = table.freeze({})
+  edges[handle] = {
+    edge = "requested",
+    request = playerRequestName(request, "requested"),
+    when = if when ~= nil then lowerCondition(when) else nil,
+  }
+  return handle
+end
+
 -- Build the `players():on` descriptor. Reaction handles lower to their
 -- dispatch names; bare names pass through.
 local function playerEvent(edge: PlayerEventEdge, fire: {any}, options: PlayerEventOptions?): PlayerEventDescriptor
   local data = if type(edge) == "table" then edges[edge] else nil
   if data == nil then
     error(
-      "players():on: `edge` must come from becomes(cond), ceases(cond), assistReceived(), assistGiven(), pickedUp(item?), shotFired(weapon?), transacted(transaction?) or refused(what?)",
+      "players():on: `edge` must come from becomes(cond), ceases(cond), assistReceived(), assistGiven(), pickedUp(item?), shotFired(weapon?), transacted(transaction?), refused(what?) or requested(request)",
       2
     )
   end
@@ -131,6 +147,8 @@ local function playerEvent(edge: PlayerEventEdge, fire: {any}, options: PlayerEv
     item = data.item,
     weapon = data.weapon,
     transaction = data.transaction,
+    request = data.request,
+    when = data.when,
     fire = names,
   }
   if options ~= nil and options.levels ~= nil then

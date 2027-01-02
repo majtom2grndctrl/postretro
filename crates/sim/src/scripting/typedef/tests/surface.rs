@@ -142,8 +142,8 @@ fn reaction_handle_authoring_types_widen_in_both_outputs() {
     // Widened reaction-reference props still appear in the Luau UI module
     // prop types. TypeScript root no longer exposes UI prop types in Task 1.
     assert!(
-        luau.contains("onPress: ReactionHandleRef | string"),
-        "luau ButtonProps.onPress must accept a handle or string"
+        luau.contains("onPress: ReactionHandleRef | Transaction | PlayerRequest | string"),
+        "luau ButtonProps.onPress must accept a reaction's handle, what a press asks for, or a string"
     );
     assert!(
         luau.contains("fire: {Reaction<any> | string}"),

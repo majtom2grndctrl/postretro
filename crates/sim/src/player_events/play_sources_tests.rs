@@ -4,6 +4,7 @@
 //! See: context/lib/scripting.md §12 (Player events)
 
 use postretro_entities::{Emitter, WeaponEmission};
+use postretro_foundation::Seat;
 use postretro_scripting_core::data_descriptors::{PlayerEventDescriptor, PlayerEventTrigger};
 use postretro_test_log_capture::LogCapture;
 use serde_json::json;

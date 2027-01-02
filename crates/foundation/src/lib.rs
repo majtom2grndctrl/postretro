@@ -16,6 +16,7 @@ pub const TICK_DURATION: std::time::Duration = std::time::Duration::from_micros(
 /// or the process overflows before QuickJS can throw.
 pub const SCRIPT_STACK_LIMIT_BYTES: usize = 256 * 1024;
 
+pub mod asks;
 pub mod attack_budget;
 pub mod behavior_draws;
 pub mod brain;
@@ -28,6 +29,7 @@ pub mod impact_particles;
 pub mod ir;
 pub mod movement;
 pub mod owner_tokens;
+pub mod player_requests;
 pub mod pose;
 pub mod presentation;
 pub mod resources;

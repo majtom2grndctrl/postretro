@@ -100,6 +100,9 @@ pub struct ScriptCtx {
     /// What players have tried to buy, until player events report it. Cleared
     /// with the level; a hot reload clears its warnings.
     pub sales: Rc<RefCell<crate::sales::Sales>>,
+    /// What players have asked for, until the next tick answers. Cleared with
+    /// the level; a hot reload clears its warnings.
+    pub asks: Rc<RefCell<crate::asks::Asks>>,
 }
 
 impl ScriptCtx {
@@ -134,6 +137,7 @@ impl ScriptCtx {
             landing: Rc::default(),
             clip_mark_skips: Rc::default(),
             sales: Rc::default(),
+            asks: Rc::default(),
         }
     }
 }
@@ -173,6 +177,7 @@ pub struct WeakScriptCtx {
     landing: Weak<crate::reactions::machine_local::LandingScope>,
     clip_mark_skips: Weak<RefCell<HashSet<(String, String)>>>,
     sales: Weak<RefCell<crate::sales::Sales>>,
+    asks: Weak<RefCell<crate::asks::Asks>>,
 }
 
 impl ScriptCtx {
@@ -200,6 +205,7 @@ impl ScriptCtx {
             landing: Rc::downgrade(&self.landing),
             clip_mark_skips: Rc::downgrade(&self.clip_mark_skips),
             sales: Rc::downgrade(&self.sales),
+            asks: Rc::downgrade(&self.asks),
         }
     }
 }
@@ -230,6 +236,7 @@ impl WeakScriptCtx {
             landing: self.landing.upgrade()?,
             clip_mark_skips: self.clip_mark_skips.upgrade()?,
             sales: self.sales.upgrade()?,
+            asks: self.asks.upgrade()?,
         })
     }
 }

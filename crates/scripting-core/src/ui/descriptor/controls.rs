@@ -2,6 +2,7 @@
 // types only they carry.
 // See: context/lib/ui.md
 
+use postretro_foundation::asks::PressTarget;
 use serde::{Deserialize, Serialize};
 
 use super::super::style_ranges::StyleRanges;
@@ -37,8 +38,8 @@ pub struct ButtonWidget {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub labelled_by: Option<String>,
     /// Activation target. Reserved `ui.*` actions are intercepted by the App;
-    /// other values resolve as named reactions.
-    pub on_press: String,
+    /// other names resolve as reactions, and a handle asks the host.
+    pub on_press: PressTarget,
     /// Directional focus-neighbor overrides (M13 Goal F, Task 3). See
     /// `TextWidget::focus_neighbors`.
     #[serde(default, skip_serializing_if = "FocusNeighbors::is_empty")]

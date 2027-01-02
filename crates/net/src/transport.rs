@@ -1094,6 +1094,7 @@ impl NetServer {
                 | Ok(crate::wire::ClientMessage::StateBaselineRefresh(_))
                 | Ok(crate::wire::ClientMessage::HitDeclaration(_))
                 | Ok(crate::wire::ClientMessage::SwitchDeclaration(_))
+                | Ok(crate::wire::ClientMessage::Ask(_))
                 | Err(_) => messages.push(frame.payload),
             }
         }
@@ -1160,7 +1161,7 @@ impl NetServer {
         &mut self,
         client_id: ClientId,
         tree: String,
-        on_commit: Option<String>,
+        on_commit: Option<wire::WireCommit>,
     ) -> bool {
         if !self.is_participating(client_id) {
             return false;

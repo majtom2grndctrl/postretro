@@ -7,6 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::{Rc, Weak};
 
+use postretro_foundation::asks::{Ask, PressTarget};
 use postretro_foundation::{Seat, ir::IrValue};
 
 use super::emitter::{Emitter, EventMoment, ThrowSite};
@@ -57,7 +58,7 @@ pub enum SystemReactionCommand {
     PushTree {
         audience: Option<Audience>,
         tree: String,
-        on_commit: Option<String>,
+        on_commit: Option<PressTarget>,
         /// A text-entry tree's field: the writable String slot that receives
         /// the entered text when the player commits. The entry edits
         /// `ui.textEntry` on both input paths; the engine seeds it from this
@@ -194,6 +195,9 @@ pub enum SystemReactionCommand {
         origin: FireOrigin,
     },
     PopTree,
+    /// A press's `fire` of a transaction or a player request: this machine's
+    /// player asks the host for it.
+    Ask(Ask),
     /// A `setState` queued for the frame-end drain. Only a queue with no
     /// [`StateWriteSink`] installed produces one; with a sink, the write lands
     /// at dispatch.
@@ -946,6 +950,7 @@ impl SystemReactionCommand {
             | Self::Vignette { .. }
             | Self::ScreenShake { .. }
             | Self::SpawnParticles { .. }
+            | Self::Ask(_)
             | Self::EndSession { .. }
             | Self::HostSession { .. }
             | Self::JoinSession { .. }
@@ -980,6 +985,7 @@ impl SystemReactionCommand {
             | Self::SpawnParticles { .. } => SystemReactionClass::Presentation,
             Self::PushTree { .. } => SystemReactionClass::OpensMenu,
             Self::PopTree
+            | Self::Ask(_)
             | Self::CellWrite { .. }
             | Self::AppendText { .. }
             | Self::BackspaceText { .. }

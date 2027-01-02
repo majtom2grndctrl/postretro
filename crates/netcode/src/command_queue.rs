@@ -435,6 +435,10 @@ pub struct HostCommandQueues {
     pub activations: crate::activation_ledger::HostActivationLedger,
     clients: HashMap<u64, ClientCommandState>,
     departed: departed_weapons::DepartedWeapons,
+    /// What clients asked for and the host has still to take, with who asked.
+    pub(crate) asks: Vec<(u64, postretro_foundation::asks::Ask)>,
+    /// Clients sent their final character, who are asked for nothing more.
+    pub(crate) leaving: HashSet<u64>,
     /// Off-by-default per-client resolution/jump diagnostics (see `netdiag`). Reset
     /// with the queue on level unload; inert unless `postretro::netdiag=debug`.
     diag: HostQueueDiag,
@@ -1141,6 +1145,8 @@ impl HostCommandQueues {
             self.departed.defer(state.cadence.retire(state.host_tick));
         }
         self.activations.remove_client(client_id);
+        self.asks.retain(|(asker, _)| *asker != client_id);
+        self.leaving.remove(&client_id);
     }
 }
 

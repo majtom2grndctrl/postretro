@@ -32,9 +32,11 @@ use bitcode::{Decode, Encode};
 
 mod action_prompt;
 pub use action_prompt::{WireActionPrompt, WirePrice};
+mod asks;
 mod assist;
 mod components;
 mod emissive;
+pub use asks::{WireAsk, WireAskKind, WireCommit};
 pub use assist::{
     WIRE_ASSIST_MAX_RADIUS, WIRE_ASSIST_MAX_REQUIRED_TICKS, WireAssistFacts, WireAssistPair,
     WireAssistPairs,
@@ -1346,7 +1348,7 @@ pub struct StateBaselineRefreshRequest {
 /// Discriminated client -> server envelope for the reliable-ordered
 /// `Channel::Input`, which multiplexes several message kinds (the input stream,
 /// replication acks, entity/state baseline-refresh requests, time-sync,
-/// client-declared hit results, and weapon-switch declarations). bitcode tags the
+/// client-declared hit results, weapon-switch declarations, and asks). bitcode tags the
 /// enum, so the server decodes one `ClientMessage` and matches on the variant
 /// rather than guessing the type of an untagged payload. New kinds are added as
 /// **appended** variants to preserve the discriminant order of existing variants.
@@ -1373,6 +1375,9 @@ pub enum ClientMessage {
     /// command of the tick it was made on so it keeps the client's order.
     /// Appended last to preserve all existing discriminants.
     SwitchDeclaration(ClientSwitchDeclaration),
+    /// The player asks the host for a transaction or a player request
+    /// (`WIRE_VERSION` 56). Appended last.
+    Ask(WireAsk),
 }
 
 /// Whether selection began a local equip transition or repairs a diverged host slot.
@@ -1461,8 +1466,8 @@ pub struct ShotVerdictsMessage {
 pub struct ServerOpenMenu {
     pub participation_epoch: u64,
     pub tree: String,
-    /// The reaction the client fires if the player commits the tree.
-    pub on_commit: Option<String>,
+    /// What the client does if the player commits the tree.
+    pub on_commit: Option<WireCommit>,
 }
 
 impl ServerOpenMenu {
@@ -1471,7 +1476,7 @@ impl ServerOpenMenu {
     #[must_use]
     pub fn is_valid(&self) -> bool {
         presentation_name_fits(&self.tree)
-            && self.on_commit.as_deref().is_none_or(presentation_name_fits)
+            && self.on_commit.as_ref().is_none_or(WireCommit::is_valid)
     }
 }
 
@@ -2036,22 +2041,45 @@ mod tests {
 
     #[test]
     fn an_open_menu_round_trips_and_refuses_a_name_over_the_bound() {
-        let menu = |tree: String, on_commit: Option<String>| ServerOpenMenu {
+        let menu = |tree: String, on_commit: Option<WireCommit>| ServerOpenMenu {
             participation_epoch: u64::MAX - 1,
             tree,
             on_commit,
         };
+        let ask = |name: String| {
+            WireCommit::Ask(WireAsk {
+                kind: WireAskKind::Transaction,
+                name,
+            })
+        };
         for message in [
             menu("shop".into(), None),
-            menu("confirm".into(), Some("buyIt".into())),
+            menu("confirm".into(), Some(WireCommit::Reaction("buyIt".into()))),
+            menu("confirm".into(), Some(ask("buyIt".into()))),
         ] {
             assert!(message.is_valid());
             assert!(round_trips(&ServerMessage::OpenMenu(message)));
         }
         let over = "a".repeat(MAX_WEAPON_CUE_NAME_BYTES + 1);
         assert!(!menu(over.clone(), None).is_valid());
-        assert!(!menu("shop".into(), Some(over)).is_valid());
+        let commit = WireCommit::Reaction(over.clone());
+        assert!(!menu("shop".into(), Some(commit)).is_valid());
+        assert!(!menu("shop".into(), Some(ask(over))).is_valid());
         assert!(!menu(" ".into(), None).is_valid());
+    }
+
+    #[test]
+    fn an_ask_round_trips_with_its_kind_and_refuses_a_name_over_the_bound() {
+        for kind in [WireAskKind::Transaction, WireAskKind::Request] {
+            let ask = |name: &str| WireAsk {
+                kind,
+                name: name.to_owned(),
+            };
+            assert!(ask("buyShells").is_valid());
+            assert!(round_trips(&ClientMessage::Ask(ask("buyShells"))));
+            assert!(!ask("").is_valid());
+            assert!(!ask(&"a".repeat(MAX_WEAPON_CUE_NAME_BYTES + 1)).is_valid());
+        }
     }
 
     #[test]

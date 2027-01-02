@@ -15,6 +15,7 @@
 // See: context/lib/ui.md · context/lib/scripting.md §7
 
 import type { CommandId, RuntimeValue } from "postretro";
+import { askHandle, type AskHandle } from "../util/ask_handles";
 import type { NumberRef } from "../util/expression_refs";
 import type { LocalizedText } from "./text";
 import type { TextShadow } from "./text_shadow";
@@ -912,7 +913,8 @@ export function Glyph(props: GlyphProps): WidgetDescriptor {
 export type ValueTextCase = { when?: WidgetCondition[]; text: LocalizedText };
 
 /**
- * Props for `Button`. `onPress` is a reaction handle or a bare name string.
+ * Props for `Button`. `onPress` is a reaction handle or a bare name string, or
+ * the transaction or player request the press asks the host for.
  * Name-XOR (M13 G2): exactly one of `label` (inline accessible name) or
  * `labelledBy` (a node id whose text names this button) is required — neither or
  * both throws, and the union narrows it at compile time. `selected`/`checked` are
@@ -923,7 +925,7 @@ export type ValueTextCase = { when?: WidgetCondition[]; text: LocalizedText };
  */
 export type ButtonProps = {
   id: string;
-  onPress: ReactionHandleRef | string;
+  onPress: ReactionHandleRef | AskHandle | string;
   repeatOnHold?: RepeatPolicyProp;
   focusNeighbors?: FocusNeighborsProp;
   selected?: WidgetCondition;
@@ -969,7 +971,8 @@ function buildValueText(value: unknown, factory: string): ValueTextCase[] | unde
 /**
  * An interactive `button`. `id` is required (activation resolves the focused
  * node id back to `onPress`). `onPress` accepts a reaction handle (the `.name`
- * is read) or a bare reaction-name string. Exactly one of `label` / `labelledBy`
+ * is read) or a bare reaction-name string. Given a transaction or a player
+ * request, the press asks the host for it. Exactly one of `label` / `labelledBy`
  * is required (the bridge enforces the same precondition). A press may not
  * change the game or write a per-player slot; a debug engine refuses to load a
  * button that would.
@@ -987,7 +990,7 @@ export function Button(props: ButtonProps): WidgetDescriptor {
     throw new Error("Button: needs an accessible name: set exactly one of `label` or `labelledBy`");
   }
 
-  const onPress = resolveReactionName(props.onPress, "Button");
+  const onPress = askHandle(props.onPress) ?? resolveReactionName(props.onPress, "Button");
   const out: WidgetDescriptor = { kind: "button", id: props.id, onPress };
   if (hasLabel) {
     requireString(p.label, "label", "Button");
@@ -1038,7 +1041,7 @@ export function resolveReactionName(value: unknown, factory: string): string {
     }
     return name;
   }
-  throw new Error(`${factory}: \`onPress\` must be a reaction handle or a reaction-name string`);
+  throw new Error(`${factory}: \`onPress\` must be a reaction, transaction or player request handle, or a reaction-name string`);
 }
 
 // --- Slider -----------------------------------------------------------------

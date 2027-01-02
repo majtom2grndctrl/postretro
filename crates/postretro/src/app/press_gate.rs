@@ -1,8 +1,10 @@
 // The gate a widget's effect passes as it happens: a press that would change the
-// game does nothing, and so does a write to a slot the host holds.
+// game, or asks for what the mod does not register, does nothing, and so does a
+// write to a slot the host holds.
 // See: context/lib/ui.md §4
 
 use postretro_entities::PressSource;
+use postretro_foundation::asks::PressTarget;
 use postretro_scripting_core::ui::press_rules::{
     PressRules, SharedSlotWrites, SlotOwner, live_slot_owner,
 };
@@ -32,7 +34,7 @@ impl App {
     }
 
     /// Whether the focused button's press may not run, having logged why.
-    pub(crate) fn button_press_is_refused(&self, id: &str, on_press: &str) -> bool {
+    pub(crate) fn button_press_is_refused(&self, id: &str, on_press: &PressTarget) -> bool {
         let owner = self
             .session
             .as_ref()
@@ -43,16 +45,16 @@ impl App {
         let whole_mod = owner.is_some_and(|owner| owner.tier == ScopeTier::Mod);
         let source = PressSource {
             control: widget_in_tree("button", id, owner),
-            address: on_press.to_string(),
+            target: on_press.clone(),
         };
         self.press_is_refused(&source, whole_mod)
     }
 
     /// Whether the top dialog's `onCommit` may not run, having logged why.
-    pub(crate) fn commit_is_refused(&self, dialog: &str, on_commit: &str) -> bool {
+    pub(crate) fn commit_is_refused(&self, dialog: &str, on_commit: &PressTarget) -> bool {
         let source = PressSource {
             control: format!("`onCommit` of dialog `{dialog}`"),
-            address: on_commit.to_string(),
+            target: on_commit.clone(),
         };
         self.press_is_refused(&source, false)
     }
@@ -65,11 +67,13 @@ impl App {
         let registry = script_ctx.data_registry.borrow();
         let slots = script_ctx.slot_table.borrow();
         let owner = |slot: &str| live_slot_owner(&slots, slot);
-        let mut faults =
-            PressRules::new(&registry.reactions, owner).faults([source], self.shared_slot_writes());
+        let mut faults = PressRules::new(&registry.reactions, owner)
+            .answering(registry.asks())
+            .faults([source], self.shared_slot_writes());
         if faults.is_empty() && whole_mod {
             let own = registry.global_reactions.iter();
             faults = PressRules::new(own.map(|scoped| &scoped.reaction), owner)
+                .answering(registry.asks())
                 .faults([source], SharedSlotWrites::Allowed);
         }
         for fault in &faults {

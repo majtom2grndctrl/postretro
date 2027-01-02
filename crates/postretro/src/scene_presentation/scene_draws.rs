@@ -59,8 +59,8 @@ pub(crate) struct SceneInputs<'a> {
 /// Mesh render — emits per-instance inputs (model handle +
 /// interpolated transform + phase seed) for skinned-mesh
 /// entities. Forward visibility comes from
-/// `mesh_pass::mesh_visible_in_cell`, tested per view (main and
-/// planar mirror); selected-static shadow casters can be
+/// `mesh_pass::mesh_visible_in_views`, asked for the main view and
+/// the planar mirror; selected-static shadow casters can be
 /// retained as non-forward instances. Like the particle
 /// collector it never touches wgpu; the renderer consumes the
 /// inputs via `set_mesh_draws`. Runs before
@@ -145,7 +145,7 @@ fn mirror_cells(planar: &PlanarRenderPreparation) -> Option<&VisibleCells> {
     planar.camera().map(|_| planar.visible())
 }
 
-/// Ghosts, as `advance` judged them, each culled at its mapped cell.
+/// Ghosts, as `advance` judged them, each culled at its mapped pose.
 fn collect_ghosts(state: &mut PresentationState, renderer: &mut Renderer, scene: SceneInputs<'_>) {
     state
         .ghost_render

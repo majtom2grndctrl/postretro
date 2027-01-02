@@ -1,5 +1,5 @@
 // Ghost render collector: each ghost's mesh group at its mapped pose and its link's look
-// through the per-ghost flash clamp once a frame, then culled at the mapped cell per view.
+// through the per-ghost flash clamp once a frame, then culled at its mapped pose per view.
 // See: context/lib/rendering_pipeline.md §7.9, §7.8 · context/lib/entity_model.md §7d
 
 use std::collections::HashMap;
@@ -21,7 +21,8 @@ use postretro_render_cpu::ghost_transparency::GhostTransparency;
 use postretro_render_cpu::mesh_instances::{
     MeshInstanceInput, MeshPaletteCacheKey, MeshPresentation, MirrorReach,
 };
-use postretro_render_cpu::mesh_pass::{locate_mesh_cell, mesh_model_visible, mesh_visible};
+use postretro_render_cpu::mesh_pass::mesh_visible_in_views;
+use postretro_render_data::cone_frustum::Aabb;
 use postretro_visibility::VisibleCells;
 
 use super::attachments::{self, HolderPose, SocketPoseResolver};
@@ -89,9 +90,8 @@ struct JudgedGhost {
     look: GhostInstanceLook,
     /// Fading at its last in-volume pose ([`GhostMember::frozen`]).
     frozen: bool,
-    /// The mapped entity position: a capsule-centred pawn's body centre, and
-    /// the model's origin for a member with no mesh origin offset.
-    centre: Vec3,
+    /// The holder model's box at its mapped transform.
+    bounds: Aabb,
 }
 
 /// One frame's read-only inputs beside the members and their looks.
@@ -118,36 +118,6 @@ pub(crate) struct GhostView<'a> {
     pub camera_pos: Vec3,
 }
 
-impl GhostView<'_> {
-    /// Whether this view draws a ghost whose holder stands at `holder`, its
-    /// body centred on `centre`.
-    ///
-    /// It culls as its real draw does until its feet are in a closed (solid or
-    /// exterior) cell. No real body stands there, but the copy a ghost is shown
-    /// in may hold a solid its own copy lacks, and no view draws a closed cell.
-    /// The ghost then draws by the cells of its body's centre and top. Both lie
-    /// on the body's own axis, so a room it only stands near never draws it,
-    /// and one wholly inside the solid stays culled. The posed bounds are no
-    /// help here: an animated model's are a cube round its feet that reaches
-    /// well past the body.
-    fn draws(&self, holder: &Mat4, centre: Vec3) -> bool {
-        if mesh_model_visible(self.world, self.visible, holder) {
-            return true;
-        }
-        let foot_cell = locate_mesh_cell(self.world, holder) as usize;
-        let feet_closed = self
-            .world
-            .cells
-            .get(foot_cell)
-            .is_some_and(|cell| cell.is_solid || cell.is_exterior);
-        let top = centre * 2.0 - holder.w_axis.truncate();
-        feet_closed
-            && [centre, top]
-                .into_iter()
-                .any(|point| mesh_visible(self.world, self.visible, point))
-    }
-}
-
 /// Game-side ghost draw collection. Owns no wgpu: it hands the renderer
 /// [`MeshPresentation::Ghost`] instances through `set_ghost_mesh_draws`.
 ///
@@ -157,8 +127,8 @@ impl GhostView<'_> {
 /// under `mapping.matrix()`), or keep the cached group while it fades; limit
 /// its presented opacity and tint on the ghost's one flash window, which
 /// opacity, tint redness and drawn brightness share. [`Self::collect`] runs
-/// once per drawn view: cull each judged group at its mapped pose against the
-/// view's visible cells ([`GhostView::draws`]), whatever the real position's
+/// once per drawn view: cull each judged group at its mapped pose as the real
+/// draw culls (`mesh_pass::mesh_visible_in_views`), whatever the real position's
 /// visibility.
 ///
 /// Palette caching: ghost instances take [`MeshPaletteCacheKey::Ghost`] keys,
@@ -230,11 +200,16 @@ impl GhostRenderCollector {
                     fades.keep(instance.fade_owner, &instance.sample);
                 }
             }
+            let holder = &group.instances[0];
+            let bounds = frame
+                .tables
+                .model_bounds(&holder.model)
+                .transformed(&holder.transform);
             self.judged.push(JudgedGhost {
                 key,
                 look: presented_look(&mut self.clamp, member),
                 frozen: member.frozen,
-                centre: member.mapped.position,
+                bounds,
             });
         }
         self.clamp.end_frame();
@@ -252,7 +227,11 @@ impl GhostRenderCollector {
                 continue;
             };
             let holder = &group.instances[0].transform;
-            if ghost.look.opacity <= 0.0 || !view.draws(holder, ghost.centre) {
+            if ghost.look.opacity <= 0.0 {
+                continue;
+            }
+            let [drawn] = mesh_visible_in_views(view.world, [view.visible], holder, &ghost.bounds);
+            if !drawn {
                 continue;
             }
             // The real draw's time-slicing policy, by the ghost's own distance.

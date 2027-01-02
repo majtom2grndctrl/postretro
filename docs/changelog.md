@@ -7,9 +7,10 @@ someone holding the previous version's bundle takes.
 
 ### Fixed
 
-- The ghost of a player or an enemy no longer vanishes while its feet are inside a
-  solid, such as a fallen slab, that only the room copy it appears in has. It shows
-  as long as its middle or its head is clear.
+- **Characters no longer blink out when only their feet are hidden.** Before, the
+  spot under a model's feet decided for the whole body, so an enemy, a player or
+  a ghost could vanish in plain view: a shoulder past a doorway, a head above a
+  ledge, or a ghost with its feet inside a fallen slab.
 - A brush side that leans a couple of degrees off square no longer stops
   `prl-build` with "inverted bounds". Before, the farther such a brush was from
   the map's origin, the more likely the build was to fail, and a build that

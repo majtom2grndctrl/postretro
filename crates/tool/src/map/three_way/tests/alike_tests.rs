@@ -93,7 +93,7 @@ fn a_lamp_taken_out_is_not_one_like_it_in_a_new_room() {
         panic!("{conflicts:#?}");
     };
     let faults: Vec<&Fault> = conflict.faults.iter().map(|(_, fault)| fault).collect();
-    assert_eq!(faults, [&Fault::Gone(Who::Ours)]);
+    assert_eq!(faults, [&Fault::Elsewhere(Who::Ours)]);
     trio.swapped().refused();
     // Put in a group where it stands, or moved in its own, it is the same.
     for step in [
@@ -182,5 +182,40 @@ fn a_copy_of_a_link_made_a_prefab_refuses() {
         );
         trio.refused_over(&["the copies of"]);
         trio.swapped().refused();
+    }
+}
+
+// Regression: a lamp grouped anew and moved read as taken out, and one like it
+// as added.
+#[test]
+fn a_lamp_grouped_anew_and_moved_is_the_same_lamp() {
+    let (crate_, lamp) = ("brush[1100,50,16..1132,82,48]", "light@1144,100,100");
+    let split = format!("h = group '{crate_}' {lamp} --name half");
+    let steps: [&[&str]; 7] = [
+        &[&split, "move @h 0,0,16"],
+        &[&split, "move @h 0,3000,0"],
+        &[
+            "group light@1144,100,100 --name lit",
+            "move group:lit 16,0,0",
+        ],
+        &[
+            "put light@1144,100,100 --into group:sconce",
+            "move light@1144,100,100 16,0,0",
+        ],
+        &["move group:room 0,640,0", "ungroup group:room"],
+        &["ungroup group:room", "move light@1144,100,100 0,16,0"],
+        // The lamp stays, and the room it was in goes.
+        &[
+            "put light@1144,100,100 --into group:sconce",
+            "move group:room 0,0,320",
+        ],
+    ];
+    let set = ["set light@1144,100,100 light=77"];
+    for steps in steps {
+        let wanted = one_after_the_other(&room(), &set, steps);
+        trio(&room(), steps, &set).holds(&wanted);
+        let removed = trio(&room(), steps, &["remove light@1144,100,100"]);
+        removed.refused();
+        removed.swapped().refused();
     }
 }

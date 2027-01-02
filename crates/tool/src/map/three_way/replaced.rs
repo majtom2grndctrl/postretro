@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::common::Decided;
 use super::instance::Instances;
 use super::plan::{Conflict, Conflicts, Fault, Plan};
+use super::strangers::is_in_instance;
 use super::subject::{Subjects, Who};
 use super::things::{Thing, group_bounds, meets, things};
 use crate::map::prefab::InstanceName;
@@ -85,16 +86,24 @@ pub(super) fn find(
     for (gone, settled) in gone.iter().zip(settled) {
         // Another instance elsewhere is no crate that moved, whatever its
         // parts look like.
-        let settled = settled || lay_in_instance(subjects, gone.subject);
+        let adds = [0, 1].map(|at| -> Vec<&Thing<'_>> {
+            let was_part = is_part(subjects, None, gone.subject);
+            let others = adds[at].iter().filter(|thing| {
+                thing.is_where(gone)
+                    || !was_part
+                    || !is_part(subjects, Some(Who::BOTH[at]), thing.subject)
+            });
+            others.collect()
+        });
         let tied = adds.each_ref().map(|adds| {
-            let tie = |thing: &&Thing<'_>| match settled {
+            let tie = |thing: &&&Thing<'_>| match settled {
                 true => thing.is_where(gone),
                 false => replaces(thing, gone),
             };
             adds.iter().filter(tie).collect::<Vec<_>>()
         });
         let of_kind = adds.each_ref().map(|adds| {
-            let alike = |thing: &&Thing<'_>| thing.is_kind_of(gone);
+            let alike = |thing: &&&Thing<'_>| thing.is_kind_of(gone);
             adds.iter().filter(alike).collect::<Vec<_>>()
         });
         let adds: BTreeSet<usize> = tied
@@ -188,14 +197,11 @@ fn beside(subjects: &Subjects<'_>, plan: &Plan, settled: &[Conflict]) -> Vec<Rep
     found
 }
 
-/// Whether an instance of the base held `gone`.
-fn lay_in_instance(subjects: &Subjects<'_>, gone: usize) -> bool {
-    let view = &subjects.base.index.view;
-    let object = subjects.all[gone].base();
-    let mut around = object
-        .into_iter()
-        .flat_map(|object| view.enclosing_groups(object));
-    around.any(|group| InstanceName::read(&view.groups[group].name).is_some())
+/// Whether an instance holds `subject` in `who`'s map, or in the base.
+fn is_part(subjects: &Subjects<'_>, who: Option<Who>, subject: usize) -> bool {
+    let held = &subjects.all[subject];
+    let object = who.map_or(held.base(), |who| held.of(who));
+    object.is_some_and(|object| is_in_instance(&subjects.read(who).index.view, object))
 }
 
 /// Which of `gone` both sides put back alike: each of `alike` settles one,

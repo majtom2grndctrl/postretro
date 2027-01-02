@@ -260,7 +260,12 @@ impl Plan {
                 let all = all.filter_map(|(of, at)| subjects.subject_in(of, ObjectId::Group(at)));
                 (all.collect(), Fault::Mixed(who), false)
             });
-            let doubts: Vec<(Vec<usize>, Fault, bool)> = unsure.chain(mixed).collect();
+            let others = framed.others.iter().map(|&entity| {
+                let list = vec![subjects.based(ObjectId::Entity(entity))];
+                (list, Fault::Elsewhere(who), false)
+            });
+            let doubts: Vec<(Vec<usize>, Fault, bool)> =
+                unsure.chain(mixed).chain(others).collect();
             for (containers, fault, is_place) in doubts {
                 let mut touched = self.changed_in(subjects, who.other(), &containers);
                 if is_place {

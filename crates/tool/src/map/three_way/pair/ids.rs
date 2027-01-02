@@ -103,6 +103,11 @@ impl Pairing<'_, '_> {
         );
     }
 
+    /// [`Pairing::ids_stand`], where some pair says so.
+    pub(super) fn ids_are_kept(&self) -> bool {
+        self.pairs.groups.forward.iter().any(Option::is_some) && self.ids_stand()
+    }
+
     /// Whether each group in a pair has the id it had.
     pub(super) fn ids_stand(&self) -> bool {
         let paired = self.pairs.groups.forward.iter().enumerate();

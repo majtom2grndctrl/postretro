@@ -192,7 +192,7 @@ impl Pairing<'_, '_> {
         self.share_members(free(&self.pairs), true, &same);
         // All instances of a prefab look alike. Where the ids are kept, one
         // under a new id is another, and not the one that is gone, moved.
-        let parted = match self.ids_stand() {
+        let parted = match self.ids_are_kept() {
             true => self.strange.clone(),
             false => Default::default(),
         };

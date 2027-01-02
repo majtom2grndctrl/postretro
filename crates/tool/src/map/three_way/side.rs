@@ -13,7 +13,7 @@ use super::contents::Contents;
 use super::motion::{self, Moved, Parts, STILL};
 use super::moved::moved_groups;
 use super::pair;
-use super::strangers::part_strangers;
+use super::strangers::{maybe_others, part_instances};
 use crate::map::document::{Document, Entity, Surface};
 use crate::map::edit::facing::FACING_KEYS;
 use crate::map::index::Index;
@@ -43,6 +43,9 @@ pub(super) struct Framed {
     pub(super) unsure: Vec<ObjectId>,
     /// Linked copies of the base mixed up with each other.
     pub(super) mixed: Vec<pair::Mixed>,
+    /// Entities of the base that the side may have moved to another group or
+    /// layer, or taken out and made one like it there.
+    pub(super) others: Vec<usize>,
 }
 
 impl Framed {
@@ -106,17 +109,19 @@ pub(super) fn frame(
         groups,
         unsure: unsure.into_iter().map(ObjectId::Group).collect(),
         mixed: doubts,
+        others: Vec::new(),
     };
     framed.pair_entities(base, side, &reads, carrier);
     let index = Index::build(&framed.document);
     framed.pairs = with_brushes(base, &index, framed.pairs);
-    part_strangers(
+    part_instances(
         base,
         &index,
         &mut framed.pairs,
         |pairs| &mut pairs.brushes,
         ObjectId::Brush,
     );
+    framed.others = maybe_others(base, side, &index, &framed.pairs);
     let redrawn = redrawn(base, &index, &framed.pairs);
     for ((entity, at), (from, held)) in redrawn {
         let like = &base.view.document.entities[from].brushes[held];
@@ -244,7 +249,7 @@ impl Framed {
         let none = Pairs::none(base, &index);
         let mut pairs = with_entities(base, &index, std::mem::replace(&mut self.pairs, none));
         pair_lone(base, &index, &mut pairs);
-        part_strangers(
+        part_instances(
             base,
             &index,
             &mut pairs,

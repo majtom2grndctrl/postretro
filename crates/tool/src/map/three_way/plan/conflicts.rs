@@ -24,6 +24,9 @@ pub(crate) enum Fault {
     /// One moved it whole or moved each thing in it, and nothing says which,
     /// and the other changed something in it.
     Unsure(Who),
+    /// A side may have moved it to another group or layer, or taken it out and
+    /// made one like it there. The other changed it.
+    Elsewhere(Who),
     /// Copies of one link, or groups of one name, and nothing says which
     /// became which on one side, where the other changed one of them.
     Mixed(Who),

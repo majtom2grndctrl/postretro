@@ -331,6 +331,11 @@ impl<'t> Teller<'t> {
                     other(who)
                 )
             }
+            Fault::Elsewhere(who) => format!(
+                "{} moved it to another group, or took it out and has one like it there, and {} changed it",
+                who.word(),
+                other(who),
+            ),
             Fault::Unsure(who) => format!(
                 "{} moved it, or what it holds, and nothing says which, and {} changed something in it",
                 who.word(),

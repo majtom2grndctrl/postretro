@@ -121,3 +121,30 @@ fn a_point_for_each_remembers_each_taker_until_it_returns_theirs() {
     playing.take_at([-32, 0]);
     assert_eq!(playing.cash(), 200, "a fire gave it back to them");
 }
+
+// One take is all such a point gives, so nobody in particular has had theirs.
+#[test]
+fn a_point_that_credited_everyone_is_empty_for_everyone_after_continue() {
+    let ending = format!(
+        r#"
+        const supply = item("supply", [cash.amount(10)], {{ credits: "everyone" }});
+        const game = saveMod({{ {KEEP} }}) as any;
+        game.entities = [...game.entities, supply];
+        export default game;
+        "#
+    );
+    let game = game_ending(&ending, &[("supply", [-32, 0], &[("per_player", "1")])]);
+    let dir = tempfile::tempdir().unwrap();
+    let mut playing = game.begin(dir.path());
+    playing.take_at([-32, 0]);
+    playing.quit_to_menu();
+    assert!(
+        playing.saved_map("arena").emptied_points[0]
+            .takers
+            .is_empty()
+    );
+    playing.resume();
+    assert!(!playing.there("supply"));
+    playing.take_at([-32, 0]);
+    assert_eq!(playing.cash(), 10);
+}

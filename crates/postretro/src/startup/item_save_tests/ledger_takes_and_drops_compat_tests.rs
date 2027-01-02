@@ -23,8 +23,8 @@ fn save_it(dir: &std::path::Path) {
     }
     stand_on(&playing.level, AWAY);
     playing.level.drop_pressed = true;
-    playing.level.frame();
-    playing.level.frame();
+    playing.frame();
+    playing.frame();
     playing.quit_to_menu();
     let saved = playing.saved_map("arena");
     assert_eq!(saved.emptied_points.len(), 4);

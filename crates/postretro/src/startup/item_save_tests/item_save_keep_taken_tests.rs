@@ -105,7 +105,7 @@ fn a_point_refilled_before_leaving_is_full_and_a_timer_starts_over_with_the_leve
     let mut playing = game.begin(dir.path());
     playing.take_at([-32, 0]);
     playing.take_at([96, 0]);
-    playing.level.run(SECOND / 2);
+    playing.run(SECOND / 2);
     fire(&playing.level, point(&playing.level, "cash_stack"));
     playing.go("hall");
     playing.go("arena");
@@ -160,10 +160,10 @@ fn a_host_finds_no_second_item_of_a_kept_point_for_each() {
         }
         assert!(playing.there("cash_stack"), "{way_back}: for anybody else");
         stand_on(&playing.level, [-32, 0]);
-        playing.level.run(5);
+        playing.run(5);
         assert_eq!(playing.cash(), 100, "{way_back}");
         stand_on(&playing.level, AWAY);
-        playing.level.frame();
+        playing.frame();
     }
     let saved = playing.saved_map("arena");
     assert_eq!(saved.emptied_points[0].takers.len(), 1);

@@ -20,15 +20,16 @@ use super::saved_game_fixture_tests::{Game, Playing};
 
 /// Each key below is heard by a reaction that raises one slot.
 const SAVE_TS: &str = r#"
-import { checkpoint, defineAttackMode, defineTransaction, transacted } from "postretro";
+import { checkpoint, saveRun } from "postretro/ui";
+import { defineAttackMode, defineTransaction, transacted } from "postretro";
 const cash = defineResource({ max: 999 });
 const xp = defineResource({ max: 999 });
 const bullets = defineResource({ max: 999 });
 const progress = defineStore("progress", {
-  run: { type: "number", default: 0, persist: "run" },
-  skill: { type: "number", default: 0, perOwner: true, persist: true, network: "ownerPrivate" },
-  world: { type: "number", default: 0, persist: true },
-  door: { type: "number", default: 0 },
+  run: { type: "number", default: 0, persist: "run", network: "shared" },
+  skill: { type: "number", default: 0, range: [0, 99], perOwner: true, persist: true, network: "ownerPrivate" },
+  world: { type: "number", default: 0, persist: true, network: "shared" },
+  door: { type: "number", default: 0, range: [0, 99], network: "shared" },
 });
 const item = (canonicalName: string, gives: unknown[], keys = {}) => defineEntity({
   canonicalName, components: { touchable: { gives, radius: 0.5, ...keys } },
@@ -57,7 +58,6 @@ const sells = (name: string, deal: never, ...then: unknown[]) =>
   defineReaction(name, (on: PlayerEventParams) => [on.player.transact(deal), ...then] as never);
 const sellShells = sells("sellShells", buyShells as never);
 const sellVigor = sells("sellVigor", raiseVigor as never);
-const sellAndSave = sells("sellAndSave", buyShells as never, checkpoint("counter"));
 
 const calm = defineAttackMode("calm", { label: "CALM" });
 const fan = defineAttackMode("fan", { label: "FAN" });
@@ -79,16 +79,17 @@ const heirloom = defineEntity({
     touchable: { mode: "auto", radius: 0.5, dropped: { keep: "run" } },
   },
 });
+const resources = [...base.resources, cash, xp, bullets];
 const saveMod = (keys: object, loadout: WeaponEntityDescriptor[] = [], more: unknown[] = []) => defineMod({
   ...base,
-  resources: [...base.resources, cash, xp, bullets],
+  resources,
   stores: [progress],
   transactions: [buyShells, raiseVigor],
   entities: [
     ...items, cashStack, runKey, cashKey, paidKey, manual, lever, cashLever, doorKey, shrine, shellDeal, vigorDeal,
     savingDeal, revolver, heirloom, ...more, body(loadout),
   ],
-  reactions: [...raises, teach, sellShells, sellVigor, sellAndSave],
+  reactions: [...raises, teach, sellShells, sellVigor],
   playerEvents: [
     players().on(pickedUp(runKey), [raises[0]]),
     players().on(pickedUp(cashKey), [raises[1]]),
@@ -98,7 +99,6 @@ const saveMod = (keys: object, loadout: WeaponEntityDescriptor[] = [], more: unk
     players().on(pickedUp(manual), [teach]),
     players().on(pickedUp(shellDeal), [sellShells]),
     players().on(pickedUp(vigorDeal), [sellVigor]),
-    players().on(pickedUp(savingDeal), [sellAndSave]),
     players().on(transacted(buyShells), [raises[0]]),
   ],
   ...keys,
@@ -157,19 +157,19 @@ impl Playing<'_> {
     /// Walk onto what stands at `at`, and off it again.
     fn take_at(&mut self, at: [i32; 2]) {
         stand_on(&self.level, at);
-        self.level.frame();
+        self.frame();
         stand_on(&self.level, AWAY);
-        self.level.frame();
+        self.frame();
     }
 
     /// Press for what is for sale ahead of `at`.
     fn buy_at(&mut self, at: [i32; 2]) {
         stand_on(&self.level, at);
-        self.level.frame();
+        self.frame();
         self.level.use_pressed = true;
-        self.level.frame();
+        self.frame();
         stand_on(&self.level, AWAY);
-        self.level.frame();
+        self.frame();
     }
 
     /// Whether the point of `item` has it.

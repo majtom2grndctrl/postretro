@@ -954,7 +954,7 @@ mod tests {
             frontend: None,
             ui_images: BTreeMap::new(),
             loading: ModLoading::default(),
-            saves: None,
+            saves: Default::default(),
             fonts: ModFontAssets::default(),
             maps: Vec::new(),
             reactions: Vec::new(),

@@ -24,7 +24,11 @@ fn die_and_rejoin(coop: &mut Coop) {
     let client = coop.party.relay.seats().client_for_seat(seat).unwrap();
     let dead = coop.friends.pop().unwrap();
     coop.party.relay.cut(client);
+    coop.until("the host sees them gone", |coop| {
+        coop.party.relay.seats().client_for_seat(seat).is_none()
+    });
     coop.outlast_the_holds();
+    assert!(!coop.party.relay.seats().seats().contains(&seat));
     let (character, saves) = (dead.character, dead.saves.clone());
     drop(dead);
     coop.join_saving(character, saves);

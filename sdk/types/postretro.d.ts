@@ -1845,13 +1845,22 @@ declare module "postretro" {
     tree: string | ReadonlyArray<string>;
   };
 
-  /** Save slots declared via `ModManifest.saves`: how many characters and runs the frontend can keep. Each count is a whole number from 1 to the engine cap of 16; a larger count is clamped to 16 with a warning, and a missing, fractional or smaller count warns and uses 1. */
+  /** What a mod saves, declared via `ModManifest.saves`: how many characters and runs the frontend can keep, and what quitting does to a run. Each count is a whole number from 1 to the engine cap of 16; a larger count is clamped to 16 with a warning, and a fractional or smaller one warns and uses 1. A block that gives neither count keeps one automatic character and run, as a mod with no block does; one that gives a single count gets 1 of the other. */
   export type SavesManifest = {
-    /** Character save slots. A character holds its per-owner `persist: true` slots, its name and its carried gear. */
-    characterSlots: number;
-    /** Run save slots. A run holds its character, the level and checkpoint it reached, its `persist: "run"` slots and faction sentiment. */
-    runSlots: number;
+    /** Character save slots. A character holds its per-owner `persist: true` slots, its name and its carried gear. Optional. */
+    characterSlots?: number;
+    /** Run save slots. A run holds its character, the level and checkpoint it reached, its `persist: "run"` slots, faction sentiment, and what was taken and dropped in its levels. Optional. */
+    runSlots?: number;
+    /** What quitting does to the run in play. Quitting means the menu, joining another game and a clean exit. Under either rule Continue arrives at the level and checkpoint last reached, and `persist: true` globals save. Optional; defaults to `keep`. Any other value rejects the manifest. */
+    onQuit?: OnQuit;
   };
+
+  /** Valid values: `keep`, `revert`. */
+  export type OnQuit =
+    /** The run saves as it stands, beside its character. */
+    | "keep"
+    /** Neither saves: Continue finds both as they were at the last level start, `checkpoint` or `saveRun`. */
+    | "revert";
 
   /** Theme token maps supplied via `ModManifest.theme`. Five category-scoped maps: colors (linear-RGBA), fonts (registered family name), font weights (whole numbers from 1 to 1000), spacing (logical px), text shadows. Each is optional; overrides merge per-token into the engine default. */
   export type ThemeTokens = {
@@ -2411,7 +2420,7 @@ declare module "postretro" {
     maps?: ReadonlyArray<ModMapEntry>;
     /** Mod-defined frontend menu declaration. Optional; omission clears the mod frontend and presents the engine fallback menu. */
     frontend?: Frontend;
-    /** Save slots the mod keeps. Optional; without it the mod gets one character slot and one run slot, created and selected automatically, with that run always active. The engine caps each count at 16. */
+    /** Save slots the mod keeps, and what quitting does to a run. Optional; without slot counts the mod gets one character and one run, created and selected automatically, with that run always active. The engine caps each count at 16. */
     saves?: SavesManifest;
     /** Engine-global reaction definitions. Optional; survive level unload and compose into active level behavior by `levels` tag selectors. */
     reactions?: ReadonlyArray<NamedReactionDescriptor>;
@@ -4941,6 +4950,8 @@ declare module "postretro/ui" {
   export function deleteCharacter(index: number): SystemReactionStep;
   /** Reach checkpoint `name`: the host or single player saves the run at it, then the character and the world file (outside an active run, the character and world file only); a connected client changes nothing. The `player_spawn`s with `checkpoint=<name>` form its arrival set for Continue, respawns and late joiners. */
   export function checkpoint(name: string): SystemReactionStep;
+  /** Save the run as it stands, then the character and the world file, without moving where the player returns: Continue still arrives at the level and checkpoint last reached. Run by the host or single player; outside a played level and on a connected client it changes nothing and warns once. */
+  export function saveRun(): SystemReactionStep;
   export function appendText(ref: Ref<string>, text: string): SystemReactionStep;
   export function backspaceText(ref: Ref<string>): SystemReactionStep;
   export function clearText(ref: Ref<string>): SystemReactionStep;

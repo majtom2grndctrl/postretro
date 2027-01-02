@@ -204,9 +204,9 @@ pub(crate) fn return_run_to_its_file(session: &mut Session) {
 /// played level's unload just harvested, which its save wrote, or the file's
 /// where quitting reverted to it or the run could not be saved. If the
 /// character's write alone failed, a level start or the exit writes it later; a
-/// verb that reloads the character takes the file's instead. With no character selected (or no
-/// saves at all) seat 0 carries nothing, so a level's pickups never reach the
-/// next level.
+/// verb that reloads the character takes the file's instead. With no character
+/// selected (or no saves at all) seat 0 carries nothing, so a level's pickups
+/// never reach the next level.
 pub(crate) fn end_run_at_frontend(session: &mut Session) {
     write_owed_save(session);
     if session.saves.run_unsaved {

@@ -3151,7 +3151,7 @@ Postretro.defineMod({ --[[ … ]] droppedWieldables = { max = 32, despawnMs = 60
 | `max` | `64` | The most dropped weapons a level keeps, a whole number from 1 to 1024. One more removes the one dropped longest ago. Weapons still at their item point do not count. |
 | `visibleTo` | `"everyone"` | Who sees the weapon, is prompted for it and can take it: `"everyone"`, or `"dropper"` for the player who dropped it alone. |
 | `despawnMs` | `0` | Milliseconds until the weapon is removed. `0` is never. Dropping it again starts over. |
-| `keep` | `"level"` | How long the weapon is remembered: `"never"`, `"level"` or `"run"`. |
+| `keep` | `"level"` | How long a save remembers the weapon: `"never"`, `"level"` until the level starts over, or `"run"` for the whole run. |
 
 `dropped` in a weapon's `touchable` block changes the rule for that weapon. It
 takes every field but `max`, and a field it leaves out keeps the game's rule:
@@ -3172,10 +3172,13 @@ touchable = { mode = "press", radius = 2, dropped = { despawnMs = 0 } },
   the 30 seconds that their place is kept run out.
 - **`keep`** says which ways back into the level find the weapon where it lay, with
   its magazine and its mode. With `"level"` Continue does. With `"run"`,
-  `restartLevel` and a return to the level do too. With `"never"` none does. A
-  weapon somebody picked up is not on the floor to be found. Under
-  `visibleTo: "dropper"`, one dropped by a player without a character is never
-  remembered.
+  `restartLevel` and a return to the level do too. With `"never"` none does. Its
+  `despawnMs` starts over each time. A weapon somebody picked up is not on the floor
+  to be found. Under `visibleTo: "dropper"`, one dropped by a player without a
+  character is never remembered. When Continue happens in a later version of your
+  mod, a weapon the mod no longer has is gone, and so are the ones dropped longest
+  ago over a lower `max`. See
+  [What a save remembers of items](#what-a-save-remembers-of-items).
 - **A weapon keeps the rule it was dropped under** when a hot reload changes the
   rule. A changed `max` applies at once.
 - **An `auto` weapon** that lands under a player is not picked up again until they

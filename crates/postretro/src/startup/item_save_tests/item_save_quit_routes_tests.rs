@@ -10,8 +10,8 @@ fn play(playing: &mut Playing<'_>) {
     playing.take_at([-32, 0]);
     stand_on(&playing.level, AWAY);
     playing.level.drop_pressed = true;
-    playing.level.frame();
-    playing.level.frame();
+    playing.frame();
+    playing.frame();
     assert_eq!(
         (playing.cash(), standing(&playing.level, "revolver")),
         (100, 1)

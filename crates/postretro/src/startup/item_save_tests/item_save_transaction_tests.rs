@@ -59,17 +59,36 @@ fn buy_shells_and_raise_vigor_stay_atomic_across_quit_checkpoint_and_crash() {
 
 // P42: the sale's own event runs before the save its reaction asks for next.
 #[test]
-fn a_checkpoint_in_the_reaction_that_sells_saves_what_the_sale_fired() {
-    let game = game(KEEP, LEVEL);
-    let dir = tempfile::tempdir().unwrap();
-    let mut playing = game.begin(dir.path());
-    playing.take_at([-32, 0]);
-    playing.take_at([160, 0]);
-    playing.level.app.dispatch_system_commands();
-    assert_eq!(playing.saved_at().1.as_deref(), Some("counter"));
-    let mut playing = playing.crash();
-    playing.resume();
-    assert_eq!(books(&playing), (50, 8, 0.0, 1.0));
+fn a_save_in_the_reaction_that_sells_saves_what_the_sale_fired() {
+    for (saves, checkpoint) in [
+        ("checkpoint(\"counter\")", Some("counter")),
+        ("saveRun()", None),
+        ("checkpoint(\"counter\"), saveRun()", Some("counter")),
+        ("saveRun(), checkpoint(\"counter\")", Some("counter")),
+    ] {
+        let ending = format!(
+            r#"
+            const sellThenSave = sells("sellThenSave", buyShells as never, {saves});
+            const game = saveMod({{ {REVERT} }}) as any;
+            game.reactions = [...game.reactions, sellThenSave];
+            game.playerEvents = [
+              ...game.playerEvents, players().on(pickedUp(savingDeal), [sellThenSave]),
+            ];
+            export default game;
+            "#
+        );
+        let game = game_ending(&ending, LEVEL);
+        let dir = tempfile::tempdir().unwrap();
+        let mut playing = game.begin(dir.path());
+        playing.take_at([-32, 0]);
+        // One frame, at whose end the saves asked for in it run.
+        stand_on(&playing.level, [160, 0]);
+        playing.frame();
+        assert_eq!(playing.saved_at().1.as_deref(), checkpoint, "{saves}");
+        let mut playing = playing.crash();
+        playing.resume();
+        assert_eq!(books(&playing), (50, 8, 0.0, 1.0), "{saves}");
+    }
 }
 
 // A quit loses what its reaction was still waiting to do, and nothing before it.
@@ -92,12 +111,10 @@ fn a_quit_during_a_takes_wait_keeps_the_take_and_the_steps_before_it() {
     let dir = tempfile::tempdir().unwrap();
     let mut playing = game.begin(dir.path());
     playing.take_at([-32, 0]);
-    playing.level.app.dispatch_system_commands();
     assert_eq!(playing.slot("progress.run"), 1.0);
     playing.quit_to_menu();
     playing.resume();
-    playing.level.run(90);
-    playing.level.app.dispatch_system_commands();
+    playing.run(90);
     assert_eq!((playing.cash(), playing.slot("progress.run")), (100, 1.0));
     assert!(!playing.there("cash_stack"));
 }

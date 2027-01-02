@@ -59,9 +59,9 @@ fn mark(playing: &Playing<'_>, rounds: u32) {
 fn drop_at(playing: &mut Playing<'_>, at: [i32; 2]) {
     stand_on(&playing.level, at);
     playing.level.drop_pressed = true;
-    playing.level.frame();
+    playing.frame();
     stand_on(&playing.level, [96, 96]);
-    playing.level.run(2);
+    playing.run(2);
 }
 
 /// Take the level's revolver, mark it and put it down.
@@ -244,7 +244,7 @@ fn a_floor_over_the_games_limit_loses_the_ones_dropped_longest_ago() {
     let mut playing = wide.begin(dir.path());
     for (index, (_, at, _)) in many.iter().enumerate() {
         playing.take_at(*at);
-        drop_at(&mut playing, [-32 + 64 * index as i32, -160]);
+        drop_at(&mut playing, [-32 + 128 * index as i32, -160]);
     }
     assert_eq!(lying(&playing).len(), 3);
     drop(playing.exit());
@@ -269,9 +269,7 @@ fn a_weapon_of_the_loadout_and_one_given_up_in_a_trade_lie_where_they_lay() {
           }},
         }});
         const oneHanded = body([revolver]);
-        (oneHanded.components as any).inventory = {{
-          loadout: [revolver], slots: 1, whenFull: "trade",
-        }};
+        Object.assign((oneHanded.components as any).inventory, {{ slots: 1, whenFull: "trade" }});
         const game = saveMod({{ {KEEP} }}) as any;
         game.entities = [...items, revolver, musket, oneHanded];
         game.playerEvents = [];
@@ -327,11 +325,11 @@ fn a_dropped_weapons_wait_starts_over_with_a_load() {
     let mut playing = game.begin(dir.path());
     playing.take_at(GUN);
     drop_at(&mut playing, AWAY);
-    playing.level.run(SECOND / 2);
+    playing.run(SECOND / 2);
     playing.quit_to_menu();
     playing.resume();
-    playing.level.run(SECOND - 5);
+    playing.run(SECOND - 5);
     assert_eq!(lying(&playing).len(), 1, "a whole second again");
-    playing.level.run(5);
+    playing.run(5);
     assert!(lying(&playing).is_empty());
 }

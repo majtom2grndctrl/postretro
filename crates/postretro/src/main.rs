@@ -11548,7 +11548,7 @@ mod tests {
                     }),
                     ui_images: Default::default(),
                     loading: Default::default(),
-                    saves: None,
+                    saves: Default::default(),
                     store_declarations: Default::default(),
                     defense: Default::default(),
                     attack_budgets: Default::default(),

@@ -17,7 +17,7 @@ use postretro_sim::scripting::save_files::{
 
 use super::item_level_fixture_tests::install;
 use super::level_host::Level;
-use super::session_membership::LeaveCause;
+use super::lifecycle::session_membership::LeaveCause;
 use super::{BootState, LevelRequest, LevelSource, LoopExit};
 use crate::netcode::SeatTable;
 use crate::session::saves::test_fixtures::{MOD_ID, PLAYER, present_frontend};
@@ -132,6 +132,18 @@ impl Playing<'_> {
             .declares_slots()
     }
 
+    /// One frame, and the system commands its reactions asked for.
+    pub(super) fn frame(&mut self) {
+        self.level.frame();
+        self.level.app.dispatch_system_commands();
+    }
+
+    pub(super) fn run(&mut self, frames: usize) {
+        for _ in 0..frames {
+            self.frame();
+        }
+    }
+
     fn verb(&mut self, verb: SystemReactionCommand) {
         self.level.app.handle_save_verb(verb);
     }
@@ -212,7 +224,7 @@ impl Playing<'_> {
         self.level.app.drain_level_requests();
         self.level.level_id = Some(id.to_owned());
         self.level.reinstall(self.game.level(id));
-        self.level.run(2);
+        self.run(2);
     }
 
     pub(super) fn checkpoint(&mut self, name: &str) {
@@ -257,7 +269,7 @@ impl Playing<'_> {
         app.active_level_source = Some(LevelSource::Catalog(id.into()));
         app.backdrop_installed = true;
         app.note_level_plays();
-        self.level.run(2);
+        self.run(2);
         assert!(self.level.app.at_frontend());
     }
 

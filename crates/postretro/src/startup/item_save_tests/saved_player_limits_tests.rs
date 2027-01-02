@@ -20,7 +20,7 @@ fn upgrades() -> Game {
     let ending = format!(
         r#"
         const own = defineStore("own", {{
-          belt: {{ type: "number", default: 0, perOwner: true, persist: true, network: "ownerPrivate" }},
+          belt: {{ type: "number", default: 0, range: [0, 9], perOwner: true, persist: true, network: "ownerPrivate" }},
         }});
         const slugs = defineResource({{ max: read(own.belt).times(10).plus(50) }});
         const spark = defineResource({{ max: 30, refill: {{ perSecond: 4, delayMs: 500 }} }});
@@ -35,12 +35,18 @@ fn upgrades() -> Game {
             }},
           }},
         }}));
-        const strong = body(rack as never);
-        (strong.components as any).health = {{ max: read(own.belt).times(20).plus(100) }};
-        (strong.components as any).inventory.slots = 64;
-        const game = saveMod({{ {KEEP} }}) as any;
-        game.resources = [...game.resources, slugs, spark];
-        game.stores = [...game.stores, own];
+        const {{ components, ...plain }} = body([...rack] as never);
+        const strong = defineEntity({{
+          ...plain,
+          components: {{
+            ...components,
+            health: {{ max: read(own.belt).times(20).plus(100) }},
+            inventory: {{ ...components!.inventory, slots: 64 }},
+          }},
+        }} as never);
+        const game = saveMod({{
+          {KEEP}, resources: [...resources, slugs, spark], stores: [progress, own],
+        }}) as any;
         game.entities = [
           ...game.entities.filter((entity: any) => entity.canonicalName !== "player"),
           beltUpgrade, slugBox, ...rack, strong,
@@ -93,7 +99,7 @@ fn raised_limits_unspent_cash_and_sixty_four_weapons_survive_a_save_and_a_level_
     playing.take_at([96, 0]);
     set_health(&playing.level, 120.0);
     playing.level.select_slot = Some(63);
-    playing.level.run(60);
+    playing.run(60);
 
     let log = LogCapture::start();
     for way_on in ["the same level", "another level", "Continue", "a crash"] {
@@ -127,8 +133,7 @@ fn a_restored_count_over_its_limit_is_lowered_with_a_warning() {
             r#"
             const slugs = defineResource({{ max: {max} }});
             const slugBox = item("slug_box", [slugs.amount(100)]);
-            const game = saveMod({{ {KEEP} }}) as any;
-            game.resources = [...game.resources, slugs];
+            const game = saveMod({{ {KEEP}, resources: [...resources, slugs] }}) as any;
             game.entities = [...game.entities, slugBox];
             export default game;
             "#

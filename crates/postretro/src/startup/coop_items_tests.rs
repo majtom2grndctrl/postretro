@@ -100,6 +100,8 @@ const PATIENCE: usize = 1500;
 
 /// The host's own number among the players; friends count up from one.
 const HOST: usize = 0;
+/// Who the host plays, and no friend does.
+const HOST_CHARACTER: [u8; 16] = [0xee; 16];
 
 /// A friend's engine, and who they are to the host.
 struct Friend {
@@ -213,6 +215,8 @@ impl Coop {
         LEVEL.set(map.compile_bytes());
         let mut app = seam_app();
         run_mod(&mut app, &source);
+        let session = app.session.as_mut().unwrap();
+        session.player_options.player_id = Some(HOST_CHARACTER);
         let party = Party::hosted_by(app, the_level);
         let mut coop = Self {
             party,

@@ -44,7 +44,7 @@ fn sample_args(kind: SystemReactionKind) -> serde_json::Value {
         ShowDialog => json!({ "tree": "dialog" }),
         OpenMenu => json!({ "tree": "menu" }),
         CloseDialog | RestartLevel | ReturnToFrontend | LeaveSession | EndSession | HostSession
-        | JoinSession => json!({}),
+        | JoinSession | SaveRun => json!({}),
         LoadLevel => json!({ "map": "next" }),
         ContinueRun | DeleteRun | SelectCharacter | CreateCharacter | DeleteCharacter => {
             json!({ "index": 3 })
@@ -360,7 +360,9 @@ fn machine_local_predicate_client_filter_and_player_event_rule_agree_on_every_ki
                         | NewRun | DeleteRun | SelectCharacter | CreateCharacter
                         | DeleteCharacter => true,
                         SetState => !replicated,
-                        ReturnToFrontend | LeaveSession | Checkpoint => role == MachineRole::Client,
+                        ReturnToFrontend | LeaveSession | Checkpoint | SaveRun => {
+                            role == MachineRole::Client
+                        }
                         LoadLevel | RestartLevel | EndSession | SetSentiment | AdjustSentiment
                         | SetFriendlyFire | SetGhostAudio | SetSkyControl | PlaySkyControl => false,
                     };
@@ -397,6 +399,7 @@ fn machine_local_predicate_client_filter_and_player_event_rule_agree_on_every_ki
                                     | CreateCharacter
                                     | DeleteCharacter
                                     | Checkpoint
+                                    | SaveRun
                             ),
                         "late-joiner convergence: {label}"
                     );

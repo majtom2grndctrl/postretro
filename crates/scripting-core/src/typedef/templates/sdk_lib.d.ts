@@ -1007,7 +1007,7 @@
   /** Writable form of `PlayerComputedRef`. */
   export type PlayerRef<T> = Ref<T> & { byPlayer(owner: PlayerOwner): OwnerAddressedRef<T> };
   type StoreComputedRef<T> = ComputedRef<T> & { byPlayer(owner: PlayerOwner): OwnerAddressedComputedRef<T> };
-  /** Something the engine counts for a player. `amount(n)` makes an entry for `gives` and `ifOwned`: `n` is a literal or a Number expression over the player it is read for. */
+  /** Something the engine counts for a player. `amount(n)` makes an entry for `gives`, `ifOwned` and a transaction's `cost`, which takes resources and number slots alone: `n` is a literal or a Number expression over the player it is read for. */
   export type Countable = { amount(amount: NumberValue): AmountEntry };
   type StoreRef<T> = Ref<T> & { byPlayer(owner: PlayerOwner): OwnerAddressedRef<T> } & ([T] extends [number] ? Countable : {});
 
@@ -1084,7 +1084,7 @@
     readonly perSecond: NumberValue;
     readonly delayMs?: NumberValue;
   };
-  /** Options for `defineResource`: `max` defaults to 250 (1..=16,777,216); `refill` is optional. */
+  /** Options for `defineResource`: `max` defaults to 250 (1..=16,777,216); `refill` is optional. An expression in either reads stores, the player's own per-owner slots among them, but no engine `player.*` slot. */
   export type ResourceOptions = {
     readonly max?: NumberValue;
     readonly refill?: ResourceRefillOptions;
@@ -1109,7 +1109,7 @@
   export function defineResource(name: string, options?: ResourceOptions): Resource;
   /** What a `defineTransaction` sells and for how much. */
   export type TransactionOptions = {
-    /** What the player pays: `.amount(n)` of resources and number slots, each once. A literal is above zero, and whole for a resource; an expression's fraction rounds up there, zero is free, and one below zero refuses the sale. A slot pays only down to the bottom of its range. Optional; defaults to free. */
+    /** What the player pays: `.amount(n)` of resources and number slots, each once. Health and a defense layer have the same entry type, and fail load here. A literal is above zero, and whole for a resource; an expression's fraction rounds up there, zero is free, and one below zero refuses the sale. A slot pays only down to the bottom of its range. Optional; defaults to free. */
     readonly cost?: ReadonlyArray<AmountEntry>;
     /** What it gives, in list order, each up to its limit: the same entries as a touchable's `gives`, and at least one. */
     readonly gives: ReadonlyArray<GiveEntry>;

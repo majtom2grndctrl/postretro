@@ -5,7 +5,7 @@
 use crate::data_descriptors::EntityTypeDescriptor;
 use postretro_foundation::defense::DefenseVocabulary;
 use postretro_foundation::resources::ResourceVocabulary;
-use postretro_foundation::{Credits, GiveDescriptor};
+use postretro_foundation::{Credits, GiveDescriptor, NumberOrIr};
 
 /// Check `descriptor`'s touchable, naming the failing key path. `components`
 /// is the authored path of the descriptor's components.
@@ -53,7 +53,8 @@ pub(super) fn check_touchable(
     Ok(())
 }
 
-/// Check that each entry of a `gives` list names something registered.
+/// Check that each entry of a `gives` list names something registered, and warn
+/// about one that could never give anything.
 pub(super) fn check_give_references(
     path: &str,
     gives: &[GiveDescriptor],
@@ -64,8 +65,16 @@ pub(super) fn check_give_references(
     for (index, entry) in gives.iter().enumerate() {
         let path = format!("{path}[{index}]");
         match entry {
-            GiveDescriptor::Resource { resource, .. } => {
+            GiveDescriptor::Resource { resource, amount } => {
                 resources.check_resource(&format!("{path}.resource"), resource)?;
+                if let NumberOrIr::Literal(amount) = amount
+                    && *amount > 0.0
+                    && *amount < 1.0
+                {
+                    log::warn!(
+                        "[Scripting] `{path}.amount` is {amount}, which gives nothing: a resource is given in whole units, rounded down"
+                    );
+                }
             }
             GiveDescriptor::Layer { layer, .. } => {
                 defense.check_layer(&format!("{path}.layer"), layer)?;

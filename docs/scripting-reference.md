@@ -952,7 +952,7 @@ defineEntity({
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `max` | `number` or a Number expression | Hit-point ceiling. A number must be finite and `>= 1.0`, or the descriptor is rejected at load. An expression, such as `read(skills.vigor).times(25).plus(100)`, is held to at least 1: when it rises nobody is healed, and when it falls health above it is cut to it, which is not damage. The component materializes with `current == max` at spawn. |
+| `max` | `number` or a Number expression | Hit-point ceiling. A number must be finite and `>= 1.0`, or the descriptor is rejected at load. An expression, such as `read(skills.vigor).times(25).plus(100)`, is held to at least 1: when it rises nobody is healed, and when it falls health above it is cut to it, which is not damage. It reads no engine `player.*` slot: see [Expression parameters](#attaching-layers-to-health). The component materializes with `current == max` at spawn. |
 | `hitbox` | `{ halfExtents, offset? }` (optional) | One world-aligned direct-impact AABB. **Present ⇒ both hitscan rays and swept projectiles can target it** through the shared hit-zone query (projectile radius expands the tested shape). **Absent ⇒ a zone-bearing skinned model can still be targeted; otherwise it cannot.** Fixed per archetype. |
 | `hitbox.halfExtents` | `[x, y, z]` | Box half-size on each axis, in meters. The engine is Y-up, so the middle component is the vertical half-height. Each element must be finite and `> 0`. |
 | `hitbox.offset` | `[x, y, z]` (optional) | Shifts the box center. Each element must be finite. A descriptor with `behavior` measures it from the feet, so lifting the box by its half-height (e.g. `offset: [0, 0.9, 0]` for a `0.9` vertical half-extent) makes it span the body. Anything else measures it from the entity's transform position. For a pawn with `components.movement` that is its movement capsule's centre, so a box spanning the standing capsule has `offset: [0, 0, 0]` and a vertical half-extent of `halfHeight + radius`. |
@@ -3546,9 +3546,9 @@ local plasma = Postretro.defineResource("plasma", { max = 100, refill = { perSec
 
 | Option | Default | Meaning |
 |---|---|---|
-| `max` | `250` | The most a player can carry: a whole number from 1 to 16,777,216, or a Number expression. There is no unlimited setting. |
-| `refill.perSecond` | none | How much comes back each second. Above `0`. |
-| `refill.delayMs` | `0` | Milliseconds after the player last spent any before the refill starts. |
+| `max` | `250` | The most a player can carry: a whole number from 1 to 16,777,216, or a Number expression. There is no unlimited setting. The expression reads stores, the player's own per-owner slots among them, but no engine `player.*` slot: see [Expression parameters](#attaching-layers-to-health). |
+| `refill.perSecond` | none | How much comes back each second. Above `0`, or a Number expression that reads what one in `max` may. |
+| `refill.delayMs` | `0` | Milliseconds after the player last spent any before the refill starts. It may be such an expression too. |
 
 A mod can have 256 resources. Each belongs to one player; for a count the whole
 party shares, use a store slot with `network: "shared"`.
@@ -3648,7 +3648,7 @@ Register items in `defineMod({ entities })` like any other entity.
 | `radius` | `1` | How far it reaches, in metres, from where it lies to the player's body. It reaches through walls. |
 | `label` | the item's `canonicalName` | What a prompt calls it: `player.action.label`. |
 | `gives` | none | What the taker gets: `.amount(n)` of `player.health`, a resource, a defense layer or a number slot, or a weapon's `defineEntity` value. Not beside `weapon`, which gives itself. |
-| `takeWhen` | none | A Bool expression over the player that decides whether they may take it, in place of the rule below. |
+| `takeWhen` | none | A Bool expression over the player that decides whether they may take it, in place of the rule below. On an item with a price it can only refuse. |
 | `ifOwned` | none | Beside `weapon` only: what a player gets who has that weapon already. Any `gives` entry but a weapon. Without it they leave it there. |
 | `credits` | `"taker"` | `"everyone"` gives to every player in the game, each up to their own limit. Not beside `weapon`. |
 | `sound` | none | Sound cue played where the item lay, for everyone in earshot. |
@@ -3658,7 +3658,8 @@ Register items in `defineMod({ entities })` like any other entity.
   the player gets every part, each up to its limit, and the item is used up.
 - **`takeWhen` replaces that rule.** False refuses a useful item, and true takes a
   useless one. It can also let a player take a second copy of a weapon they own. It
-  never makes room in full weapon slots.
+  never makes room in full weapon slots. Where the item has a
+  [price](#item-points) it can only refuse: nobody pays for what does nothing for them.
 - **An item with neither `gives` nor `weapon` is always taken.** Hang what it does
   on [`pickedUp`](#per-player-events) or on its
   [point's `taken`](#item-points).
@@ -3671,6 +3672,8 @@ Register items in `defineMod({ entities })` like any other entity.
 - **An amount may be an expression,** such as
   `player.health.amount(read(player.maxHealth).times(0.5))`. It reads the player who
   gets it.
+- **A resource comes in whole units.** Its amount is rounded down, so `shells.amount(2.5)`
+  gives 2, and a number below 1 gives nothing and warns at load.
 
 Load fails and names the field for a resource or layer the mod does not register, an
 entry in `gives` that is an entity but no weapon, a slot that breaks the rule above,
@@ -3797,7 +3800,7 @@ inventory: {
 | Field | Default | Meaning |
 |---|---|---|
 | `loadout` | none | The weapons they start with, as `defineEntity` values. One that does not fit in `slots` is left out, with a warning. |
-| `slots` | `10` | How many weapons they can carry: a whole number from 1 to 64, or a Number expression, which is rounded down and held to that range. |
+| `slots` | `10` | How many weapons they can carry: a whole number from 1 to 64, or a Number expression, which is rounded down and held to that range. It reads no engine `player.*` slot: see [Expression parameters](#attaching-layers-to-health). |
 | `whenFull` | `"leave"` | What `use` does with a `press` weapon when no slot is free. `"leave"` leaves it. `"trade"` takes it in hand and puts down the weapon they held. |
 | `quickMelee` | the SDK's fists | See [Quick melee](#quick-melee). |
 
@@ -7280,7 +7283,8 @@ local vend = Postretro.defineReaction(function(on) return on.activators:transact
 | `credits` | `"taker"` | `"everyone"` gives to every player while the one who asked pays. |
 
 - **All of the cost or none.** A player short of any part pays nothing and gets
-  nothing. An amount may be an expression, and a part of a resource rounds up.
+  nothing. An amount may be an expression. A part of a resource rounds up in
+  `cost` and down in `gives`.
 - **Nobody pays for nothing.** When no part of `gives` would change anything, the
   sale is refused. When any part would, it goes through, and the rest gives what
   it can.
@@ -8269,7 +8273,7 @@ omitted from the emitted `args` entirely when not supplied — they are never se
 | `vignette(strength, durationMs, color?, { audience? }?)` | `{ primitive: "vignette", args: { color?, strength, durationMs, audience? } }` | Writes the engine-owned `screen.vignette` slot, which rises to peak then decays back to rest. `strength` is the peak edge-darken amount; `durationMs` is the total rise-plus-decay time. Optional `color` is an `[r, g, b]` linear-RGB tint (omitted → black, a pure strength-only edge-darken). |
 | `screenShake(amplitude, durationMs, frequency?, { audience? }?)` | `{ primitive: "screenShake", args: { amplitude, durationMs, frequency?, audience? } }` | Writes the engine-owned `screen.shake` offset slot, a decaying oscillation that fades to rest. `amplitude` is the peak displacement in logical-reference px; `durationMs` is the total decay time. Optional `frequency` is the oscillation rate in Hz (omitted → the engine applies its default frequency). |
 | `showDialog(tree, onCommit?, { audience? }?)` | `{ primitive: "showDialog", args: { tree, onCommit?, audience? } }` | Opens the dialog UI `tree` for its audience; optional `onCommit` names a reaction fired on commit, on the machine the dialog opened on, or is a transaction or player request to ask for. See [Opening a menu for a player](#opening-a-menu-for-a-player). |
-| `openTextEntry(onCommit?)` | `{ primitive: "showDialog", args: { tree: "keyboard", onCommit? } }` | Opens the engine-shipped on-screen keyboard (a capturing modal editing `ui.textEntry`). A `showDialog` wrapper targeting the `keyboard` tree. See the text-entry walkthrough below. |
+| `openTextEntry(onCommit?, target?)` | `{ primitive: "showDialog", args: { tree: "keyboard", onCommit?, commitTarget? } }` | Opens the engine-shipped on-screen keyboard (a capturing modal editing `ui.textEntry`). A `showDialog` wrapper targeting the `keyboard` tree. `target` is the String slot the entry is for. See the text-entry walkthrough below. |
 | `openMenu(tree, { audience? }?)` | `{ primitive: "openMenu", args: { tree, audience? } }` | `showDialog` without the `onCommit` hook. |
 | `closeDialog()` | `{ primitive: "closeDialog", args: {} }` | Pops the top UI tree off the modal stack. |
 | `loadLevel(id)` | `{ primitive: "loadLevel", args: { map: id } }` | Queues a catalog map load by id. |
@@ -8678,7 +8682,7 @@ The engine caps each count at 16 and warns when it clamps one. A mod that gives 
 count offers a single slot of the other kind. A mod that gives neither, with or
 without a `saves` block, gets one character and one run, created and selected
 automatically, and its run lasts the whole time the game runs. An `onQuit` that is
-neither of its two values fails load.
+neither of its two values fails load, and so does any other key.
 
 **When saves happen.** The run and the character save together at every level start,
 every `checkpoint` and every `saveRun`, and when the player quits, unless the mod
@@ -10973,8 +10977,11 @@ text-edit reactions above. A player types either on the **hardware keyboard**
 — both edit the same `ui.textEntry` slot, so a field bound to it reflects either
 path.
 
-`openTextEntry(onCommit?)` is the canonical opener — it wraps
-`showDialog("keyboard", onCommit)`. Wire it to a `button`'s `onPress`. The
+`openTextEntry(onCommit?, target?)` is the canonical opener — it wraps
+`showDialog("keyboard", onCommit)`. Wire it to a `button`'s `onPress`. With a
+`target`, a writable String slot, one screen can hold several fields: the keyboard
+opens with that slot's text, a commit writes the entry into the slot before
+`onCommit` runs, and a cancel leaves the slot as it was. Both empty `ui.textEntry`. The
 keyboard is a capturing modal: while open, player controls are suppressed and the
 opener screen's focus restores on close.
 

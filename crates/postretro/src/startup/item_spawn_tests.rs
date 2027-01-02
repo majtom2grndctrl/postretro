@@ -379,8 +379,8 @@ const BAD_PRICES: [(&str, &str, &str); 7] = [
     ("-5", "shells", "`price` value `-5`"),
     ("1.5", "shells", "`price` value `1.5`"),
     ("cheap", "shells", "`price` value `cheap`"),
-    ("50", "gold", "`price_resource` `gold`"),
-    ("50", "", "`price_resource` ``"),
+    ("50", "gold", "`price_resource` `gold` of `medkit`"),
+    ("50", "", "`price` 50 of `medkit` needs a `price_resource`"),
     // By classname it is the same point.
     ("half", "shells", "`price` value `half`"),
 ];

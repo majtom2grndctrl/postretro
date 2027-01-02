@@ -95,7 +95,7 @@ impl ItemSpawnResolution {
         point.resolved = false;
         point.active_item = None;
         point.takes.clear();
-        let for_sale = can_ask(registry, id, &point.price);
+        let for_sale = can_ask(registry, id, &point);
         if let Some(descriptor) = self
             .item_for(descriptors, registry, id, &point.item_name)
             .filter(|_| for_sale)
@@ -202,17 +202,26 @@ fn point_label(registry: &EntityRegistry, id: EntityId) -> String {
     format!("item_spawn @ ({:.3}, {:.3}, {:.3})", at.x, at.y, at.z)
 }
 
-/// Whether the point `id` can hand its item out for `price`. One whose resource
-/// the mod does not register warns, and the point stays empty.
-fn can_ask(registry: &EntityRegistry, id: EntityId, price: &PointPrice) -> bool {
-    match price {
+/// Whether the point `id` can hand its item out for its price. One whose
+/// resource is blank or not registered by the mod warns, and the point stays
+/// empty.
+fn can_ask(registry: &EntityRegistry, id: EntityId, point: &ItemSpawnComponent) -> bool {
+    let item = &point.item_name;
+    match &point.price {
         PointPrice::Free => true,
         PointPrice::Unreadable => false,
+        PointPrice::Asks { amount, resource } if resource.is_empty() => {
+            log::warn!(
+                "[Loader] {}: `price` {amount} of `{item}` needs a `price_resource` to be paid in; the point stays empty",
+                point_label(registry, id)
+            );
+            false
+        }
         PointPrice::Asks { resource, .. } => {
             let registered = registry.resources().index_of(resource).is_some();
             if !registered {
                 log::warn!(
-                    "[Loader] {}: `price_resource` `{resource}` names no resource registered in `defineMod({{ resources }})`; the point stays empty",
+                    "[Loader] {}: `price_resource` `{resource}` of `{item}` names no resource registered in `defineMod({{ resources }})`; the point stays empty",
                     point_label(registry, id)
                 );
             }

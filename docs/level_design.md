@@ -990,6 +990,25 @@ the mapping. Keys, styles, ghost audio and scripting are in
 
 ---
 
+## Triggers and Switches
+
+A `trigger_volume` is an invisible brush that acts when a player walks into it, or
+when they press `use` in it with `activation` `use`. A `switch` is a solid brush a
+player presses. Both send their `command` to everything that carries their
+`target_tag`, and run the reactions named in `on_fire` and `on_exit`.
+
+| Key | Meaning |
+|---|---|
+| `fire_mode` | `once`, the default, works a single time. `multiple` works every time. |
+| `rearm_ms` | With `multiple`, milliseconds before it works again. Default `0`. |
+
+**A refused press counts.** A `once` trigger is used up by its first press, even when
+that player was short of the price and got nothing. Set `fire_mode` to `multiple` on
+a vending machine, a paid door and a shop counter. Recipes for all three are in
+[items-and-shops.md](items-and-shops.md).
+
+---
+
 ## Projectile Traps
 
 A `projectile_trap` point entity fires a projectile weapon from its origin along

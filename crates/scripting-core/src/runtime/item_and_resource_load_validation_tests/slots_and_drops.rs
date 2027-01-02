@@ -108,7 +108,7 @@ fn bad_item_point_rules_fail_load_naming_key_path() {
 }
 
 #[test]
-fn an_unknown_quit_rule_fails_load_naming_key_path() {
+fn an_unknown_quit_rule_or_saves_key_fails_load_naming_key_path() {
     let with_saves = |saves: Value| {
         let mut manifest = base_manifest();
         manifest["saves"] = saves;
@@ -119,6 +119,11 @@ fn an_unknown_quit_rule_fails_load_naming_key_path() {
         let slots = json!({ "characterSlots": 2, "runSlots": 3, "onQuit": rule });
         assert_both_load(&with_saves(slots), rule);
     }
+    assert_both_reject(
+        &with_saves(json!({ "characterSlots": 2, "runSlot": 3 })),
+        "a misspelt key",
+        "`saves.runSlot`",
+    );
     for rule in [
         json!("discard"),
         json!("Keep"),

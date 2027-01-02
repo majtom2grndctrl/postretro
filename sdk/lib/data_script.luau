@@ -170,8 +170,9 @@ export type PlayerGroup = {
 }
 
 --- What a player event fires on. Build it with `becomes(cond)`,
---- `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)` or
---- `shotFired(weapon?)`.
+--- `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)`,
+--- `shotFired(weapon?)`, `transacted(transaction?)`, `refused(what?)` or
+--- `requested(request)`.
 export type PlayerEventEdge = { __playerEventEdge: true }
 
 --- `levels` scopes a `ModManifest` entry to matching map tags; a level
@@ -179,13 +180,16 @@ export type PlayerEventEdge = { __playerEventEdge: true }
 export type PlayerEventOptions = { levels: {string}? }
 
 --- One `playerEvents` entry, as `players():on` builds it. A discrete source
---- (`assistReceived` / `assistGiven` / `pickedUp` / `shotFired`) carries no
---- condition.
+--- (`assistReceived` / `assistGiven` / `pickedUp` / `shotFired` / `transacted` /
+--- `refused` / `requested`) carries no `condition`; `requested` may carry `when`.
 export type PlayerEventDescriptor = {
-  edge: "becomes" | "ceases" | "assistReceived" | "assistGiven" | "pickedUp" | "shotFired",
+  edge: "becomes" | "ceases" | "assistReceived" | "assistGiven" | "pickedUp" | "shotFired" | "transacted" | "refused" | "requested",
   condition: RuntimeValue?,
   item: string?,
   weapon: string?,
+  transaction: string?,
+  request: string?,
+  when: RuntimeValue?,
   fire: {string},
   levels: {string}?,
 }
@@ -419,6 +423,7 @@ export type ActivatorsTarget = {
   takeResource: (self: ActivatorsTarget, resource: Resource, amount: number) -> SubjectTokenCommand,
   grantLayer: (self: ActivatorsTarget, layer: DefenseLayer, amount: number?) -> SubjectTokenCommand,
   addSlot: (self: ActivatorsTarget, slot: StateRef<number>, delta: number) -> SubjectTokenCommand,
+  transact: (self: ActivatorsTarget, transaction: Transaction) -> SubjectTokenCommand,
 }
 --- The player a player event fired for (`on.player`): a command target, and
 --- the owner `byPlayer(on.player)` reads. Legal only before any `wait`.
@@ -432,6 +437,7 @@ export type PlayerTarget = {
   takeResource: (self: PlayerTarget, resource: Resource, amount: number) -> SubjectTokenCommand,
   grantLayer: (self: PlayerTarget, layer: DefenseLayer, amount: number?) -> SubjectTokenCommand,
   addSlot: (self: PlayerTarget, slot: StateRef<number>, delta: number) -> SubjectTokenCommand,
+  transact: (self: PlayerTarget, transaction: Transaction) -> SubjectTokenCommand,
 }
 --- Dispatch values published by a player event: the player it fired for.
 export type PlayerEventParams = { player: PlayerTarget }
@@ -1091,6 +1097,9 @@ function DataScriptSdk.defineResource(...: any): Resource
   if type(name) ~= "string" then
     error(BINDING_NAME_SUGAR_DIAGNOSTIC, 2)
   end
+  if options ~= nil and type(options) ~= "table" then
+    error('defineResource("' .. name .. '"): options must be a table, such as { max = 50 }', 2)
+  end
   local handle: any
   local accessors = {
     current = storeRef("player.resource." .. name, "number", true),
@@ -1104,7 +1113,7 @@ function DataScriptSdk.defineResource(...: any): Resource
     end,
   }
   handle = table.freeze(setmetatable({ kind = "resource", name = name }, { __index = accessors }))
-  local declaration = if type(options) == "table" then table.clone(options) else {}
+  local declaration = if options ~= nil then table.clone(options) else {}
   declaration.kind = "resource"
   declaration.name = name
   if declaration.max ~= nil then

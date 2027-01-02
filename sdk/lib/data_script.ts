@@ -741,6 +741,9 @@ export function defineResource(
 ): import("postretro").Resource {
   if (typeof nameOrOptions !== "string") throw new TypeError(BINDING_NAME_SUGAR_DIAGNOSTIC);
   const name = nameOrOptions;
+  if (options !== undefined && options !== null && (typeof options !== "object" || Array.isArray(options))) {
+    throw new TypeError(`defineResource("${name}"): options must be an object, such as { max: 50 }`);
+  }
   const handle = { kind: "resource", name };
   hideProperty(handle, "current", storeRef(`player.resource.${name}`, "number", true));
   hideProperty(handle, "max", storeRef(`player.resource.${name}.max`, "number", true));

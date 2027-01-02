@@ -193,6 +193,8 @@ someone holding the previous version's bundle takes.
   trigger or a seam as well. See "The action key" in `docs/scripting-reference.md`.
 - **An `auto` item is checked all the time,** not only as a player walks up to it. One
   standing on a medkit gets it the moment they are hurt.
+- **An unknown key in `saves` stops the load,** with an error that names it. It was
+  ignored, so a misspelt `runSlots` went unseen.
 - A crowd that appears all at once costs much less on its first frame. Enemies of
   one kind now share what their weapons compile to.
 
@@ -202,6 +204,8 @@ someone holding the previous version's bundle takes.
   its trigger's `start` from then on. A mover sent back to its first waypoint now
   ends unstarted, so `start` opens it each time. See "Block policy" in
   `docs/level_design.md`.
+- **An empty list loads in Luau.** `defenseLayers = {}` and `damageTypes = {}` in
+  `defineMod` were refused, where `[]` in TypeScript loaded.
 - **A co-op guest who sets off a level seam arrives through it.** Before, the
   host read guests a few ticks late, so one who had only just stepped into the
   seam arrived at a player start instead.

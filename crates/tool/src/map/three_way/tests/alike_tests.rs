@@ -255,6 +255,184 @@ fn what_both_added_stands_once_though_one_took_out_its_like() {
     }
 }
 
+/// Rooms alike but for their names and where they stand, each `y` with a floor,
+/// a wall, a lamp and a door.
+fn rooms_alike(rooms: &[(&str, i32)]) -> String {
+    let mut steps = Vec::new();
+    for (name, y) in rooms {
+        let [low, high] = [y + 64, y + 128];
+        steps.extend([
+            format!("{name} = group --name {name}"),
+            format!(
+                "brush box 1024,{y},0..1280,{},16 --texture test/grid64 --into @{name}",
+                y + 192
+            ),
+            format!(
+                "brush box 1024,{y},16..1040,{},128 --texture test/wide128x32 --into @{name}",
+                y + 192
+            ),
+            format!(
+                "add light --origin 1144,{},100 light=9 _falloff_range=300 --into @{name}",
+                y + 100
+            ),
+            format!("d{name} = brush box 1200,{low},16..1216,{high},112 --texture test/plate64"),
+            format!("add kinematic_mover @d{name} speed=90 --into @{name}"),
+        ]);
+    }
+    let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
+    edited(&Mod::new(), &hall(), &steps)
+}
+
+/// An edit of the lamp, and one of the door, of the room at `y`.
+fn edits_at(y: i32) -> [String; 2] {
+    let door = format!("kinematic_mover[1200,{},16..1216,{},112]", y + 64, y + 128);
+    [
+        format!("set light@1144,{},100 light=77", y + 100),
+        format!("set '{door}' speed=50"),
+    ]
+}
+
+/// What `into` takes of the room at `y`.
+fn put_all(y: i32, into: &str) -> String {
+    let [low, high, top] = [y + 64, y + 128, y + 192];
+    format!(
+        "put 'brush[1024,{y},0..1280,{top},16]' 'brush[1024,{y},16..1040,{top},128]' \
+         light@1144,{},100 'kinematic_mover[1200,{low},16..1216,{high},112]' --into {into}",
+        y + 100
+    )
+}
+
+// Regression: of two rooms alike, the copy of one passed for what the other
+// held, though that stood where it had.
+#[test]
+fn what_stands_as_it_stood_is_not_in_a_room_like_its_own() {
+    let base = rooms_alike(&[("one", 0), ("two", 1000)]);
+    let layer = put_all(0, "layer:attic");
+    let cases: [&[&str]; 5] = [
+        &["ungroup group:one", "clone group:two --by 0,3000,0"],
+        &["clone group:two --by 0,640,0", "ungroup group:one"],
+        &[
+            "layer --name attic",
+            &layer,
+            "clone group:two --by 0,3000,0",
+        ],
+        &["layer --name attic", &layer, "ungroup group:two"],
+        &["ungroup group:one", "ungroup group:two"],
+    ];
+    for steps in cases {
+        for set in edits_at(0).iter().chain(&edits_at(1000)) {
+            let set = [set.as_str()];
+            let wanted = one_after_the_other(&base, steps, &set);
+            trio(&base, steps, &set).holds(&wanted);
+            trio(&base, &set, steps).holds(&wanted);
+        }
+    }
+}
+
+// Regression: the edit of a room cloned, and then grouped anew where it stood,
+// went to the clone, which has its name.
+#[test]
+fn a_room_grouped_anew_where_it_stands_is_not_its_copy() {
+    let base = rooms_alike(&[("one", 0), ("two", 1000)]);
+    let old = format!("ungroup group#{}", id_of(&base, "one"));
+    let clone = "clone group:one --by 0,3000,0";
+    let anew = put_all(0, "@n")
+        .replace("put ", "n = group ")
+        .replace(" --into @n", " --name anew");
+    let into = put_all(0, "group:two");
+    let cases: [&[&str]; 3] = [&[clone, &old], &[clone, &old, &anew], &[clone, &into]];
+    for steps in cases {
+        for set in &edits_at(0) {
+            let wanted = one_after_the_other(&base, steps, &[set]);
+            trio(&base, steps, &[set]).holds(&wanted);
+            trio(&base, &[set], steps).holds(&wanted);
+        }
+    }
+}
+
+// Two rooms alike left their groups. Where both went their own way, or one
+// went and the other was cloned about there, either may be either.
+#[test]
+fn rooms_alike_that_went_apart_are_a_doubt() {
+    let base = rooms_alike(&[("one", 0), ("two", 1000)]);
+    let apart = [
+        "move group:one 0,900,0",
+        "ungroup group:one",
+        "move group:two 5000,0,0",
+        "ungroup group:two",
+    ];
+    let cloned = [
+        "group group:one --name wing",
+        "move group:wing 5000,0,0",
+        "ungroup group:one",
+        "clone group:two --by 0,-900,0",
+    ];
+    for steps in [apart, cloned] {
+        for set in &edits_at(0) {
+            let trio = trio(&base, &steps, &[set]);
+            trio.refused();
+            trio.swapped().refused();
+        }
+    }
+    // One that turned where it stands is told, and so are two that went
+    // together.
+    let turned = [
+        "mirror group:one y --about 96",
+        "ungroup group:one",
+        "move group:two 5000,0,0",
+        "ungroup group:two",
+    ];
+    let together = [
+        "move group:one 0,1000,0",
+        "ungroup group:one",
+        "move group:two 0,1000,0",
+        "ungroup group:two",
+    ];
+    for steps in [turned, together] {
+        for set in edits_at(0).iter().chain(&edits_at(1000)) {
+            // Where one stands on the other, the edit goes first.
+            let wanted = edited(&Mod::new(), &edited(&Mod::new(), &base, &[set]), &steps);
+            trio(&base, &steps, &[set]).holds(&wanted);
+            trio(&base, &[set], &steps).holds(&wanted);
+        }
+    }
+}
+
+// Regression: a door that both added was carried back with one that moved, and
+// so stood nowhere the other had it.
+#[test]
+fn a_door_both_added_stands_once() {
+    let base = rooms_alike(&[("one", 0), ("two", 1000)]);
+    let door = [
+        "d = brush box 1100,1064,16..1116,1128,112 --texture test/plate64",
+        "add kinematic_mover @d speed=90 --into group:two",
+    ];
+    let lamp = ["add light --origin 1100,1040,100 light=9 _falloff_range=300 --into group:two"];
+    let removes = [0, 1000].map(|y| {
+        let door = format!(
+            "'kinematic_mover[1200,{},16..1216,{},112]'",
+            y + 64,
+            y + 128
+        );
+        [
+            format!("remove light@1144,{},100", y + 100),
+            format!("remove {door}"),
+        ]
+    });
+    for (at, added) in [&lamp[..], &door[..]].into_iter().enumerate() {
+        let [one, two] = [0, 1].map(|room: usize| removes[room][at].as_str());
+        let both = [added, &[one][..]].concat();
+        let wanted = edited(&Mod::new(), &base, &both);
+        trio(&base, &both, added).holds(&wanted);
+        trio(&base, added, &both).holds(&wanted);
+        // Each took out another like it.
+        let other = [added, &[two][..]].concat();
+        let wanted = edited(&Mod::new(), &base, &[&both[..], &[two][..]].concat());
+        trio(&base, &both, &other).holds(&wanted);
+        trio(&base, &other, &both).holds(&wanted);
+    }
+}
+
 // A door put elsewhere after its room moved is that door.
 #[test]
 fn a_door_put_elsewhere_from_a_room_that_moved_is_the_same_door() {

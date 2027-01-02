@@ -6,6 +6,7 @@
 
 mod ids;
 mod links;
+mod origin;
 mod place;
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
@@ -190,6 +191,14 @@ impl Pairing<'_, '_> {
         self.by_id_and_shape(&free);
         let same = self.same_ids(free(&self.pairs));
         self.share_members(free(&self.pairs), true, &same);
+        // What stands as it stood was not moved, whatever holds it now: a group
+        // of that name elsewhere, under a new id, is a copy.
+        let left = self.left_standing(&free(&self.pairs));
+        let free = |pairs: &Pairs| {
+            let [mut x, y] = free(pairs);
+            x.retain(|at| !left.contains(at));
+            [x, y]
+        };
         // All instances of a prefab look alike. Where the ids are kept, one
         // under a new id is another, and not the one that is gone, moved.
         let parted = match self.ids_are_kept() {
@@ -252,7 +261,10 @@ impl Pairing<'_, '_> {
             };
             [loose(x, |doubt| &doubt.base), loose(y, |doubt| &doubt.side)]
         };
-        self.share_members(open(&self.pairs, &self.doubts), false, &HashSet::new());
+        let [mut x, y] = open(&self.pairs, &self.doubts);
+        x.extend(left.iter().copied());
+        x.sort_unstable();
+        self.share_members([x, y], false, &HashSet::new());
     }
 
     /// Pair groups that hold some of the same things, each the other's best,

@@ -13,7 +13,7 @@ use super::contents::Contents;
 use super::motion::{self, Moved, Parts, STILL};
 use super::moved::moved_groups;
 use super::pair;
-use super::regrouped::{Went, went_along};
+use super::regrouped::{Regrouped, regrouped};
 use super::strangers::{maybe_others, part_instances};
 use crate::map::document::{Document, Entity, Surface};
 use crate::map::edit::facing::FACING_KEYS;
@@ -110,7 +110,7 @@ pub(super) fn frame(
         mixed: doubts,
         others: Vec::new(),
     };
-    let went = framed.pair_entities((base, base_held), side, new, carrier);
+    let regrouped = framed.pair_entities((base, base_held), side, new, carrier);
     let index = Index::build(&framed.document);
     framed.pairs = with_brushes(base, &index, framed.pairs);
     part_instances(
@@ -125,7 +125,7 @@ pub(super) fn frame(
             framed.pairs.brushes.part(brush);
         }
     }
-    framed.others = maybe_others(base, side, &framed.groups, &framed.pairs, &went);
+    framed.others = maybe_others(base, side, &framed.groups, &framed.pairs, regrouped);
     let redrawn = redrawn(base, &index, &framed.pairs);
     for ((entity, at), (from, held)) in redrawn {
         let like = &base.view.document.entities[from].brushes[held];
@@ -244,12 +244,12 @@ impl Framed {
         side: &Index<'_>,
         new: &HashSet<ObjectId>,
         carrier: &Carrier<'_>,
-    ) -> Vec<Went> {
+    ) -> Regrouped {
         let index = Index::build(&self.document);
         let none = Pairs::none(base, &index);
         let mut pairs = std::mem::replace(&mut self.pairs, none);
-        let went = went_along((base, base_held), &index, &pairs, new);
-        for &(from, to, _) in &went {
+        let regrouped = regrouped((base, base_held), &index, &pairs, new);
+        for &(from, to, _) in &regrouped.went {
             pairs.entities.join(from, to);
         }
         let mut pairs = with_entities(base, &index, pairs);
@@ -266,8 +266,11 @@ impl Framed {
                 pairs.entities.part(entity);
             }
         }
-        let along: HashMap<usize, Motion> =
-            went.iter().map(|&(_, to, motion)| (to, motion)).collect();
+        let along: HashMap<usize, Motion> = regrouped
+            .went
+            .iter()
+            .map(|&(_, to, motion)| (to, motion))
+            .collect();
         let mut back: HashMap<usize, Motion> = HashMap::new();
         for (from, to) in pairs.entities.forward.iter().enumerate() {
             let Some(to) = *to else {
@@ -290,7 +293,7 @@ impl Framed {
         }
         self.pairs = pairs;
         if back.is_empty() {
-            return went;
+            return regrouped;
         }
         let sources: HashMap<usize, Motion> = back
             .iter()
@@ -311,7 +314,7 @@ impl Framed {
             self.entities[entity] = self.entities[entity].after(motion).tidy();
         }
         self.document = document;
-        went
+        regrouped
     }
 }
 

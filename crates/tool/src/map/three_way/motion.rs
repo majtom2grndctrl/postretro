@@ -18,7 +18,7 @@ mod parts;
 
 use glam::DVec3;
 
-pub(super) use along::along;
+pub(super) use along::{Along, Came, Left, Took, copies};
 use case::Case;
 use fit::Fit;
 pub(super) use group::{Held, of_group};

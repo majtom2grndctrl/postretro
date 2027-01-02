@@ -233,7 +233,7 @@ impl<'a> Votes<'a> {
 }
 
 /// A motion to count by.
-fn rounded(motion: &Motion) -> [i64; 12] {
+pub(super) fn rounded(motion: &Motion) -> [i64; 12] {
     let turn = motion.rotation.to_cols_array();
     let shift = motion.translation.to_array();
     std::array::from_fn(|at| match at {

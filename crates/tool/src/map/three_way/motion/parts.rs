@@ -373,7 +373,7 @@ impl<'d> Parts<'d> {
         (within | around).all() && !is_turned
     }
 
-    fn span(&self) -> (DVec3, DVec3) {
+    pub(super) fn span(&self) -> (DVec3, DVec3) {
         self.parts.iter().fold(
             (DVec3::INFINITY, DVec3::NEG_INFINITY),
             |(low, high), part| (low.min(part.low), high.max(part.high)),

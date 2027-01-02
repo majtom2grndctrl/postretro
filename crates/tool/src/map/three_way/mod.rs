@@ -164,11 +164,10 @@ fn over<T>(
     let frame =
         |at: usize, new: &HashSet<ObjectId>| side::frame(&base, &files[at], &held, carrier, new);
     let mut framed = [0, 1].map(|at| frame(at, &HashSet::new()));
-    for at in [0, 1] {
-        let read = |at: usize| (&files[at], &framed[at]);
-        let new = strangers::added_by_both(&base, read(at), read(1 - at));
+    let new = strangers::added_by_both(&base, [0, 1].map(|at| (&files[at], &framed[at])));
+    for (at, new) in new.iter().enumerate() {
         if !new.is_empty() {
-            framed[at] = frame(at, &new);
+            framed[at] = frame(at, new);
         }
     }
     side::write_alike(&base, &mut framed, files, carrier);

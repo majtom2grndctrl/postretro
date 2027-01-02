@@ -1,6 +1,6 @@
 # E25--map-state-and-resets
 
-Brief · resumable · Epic 25 · reads: `context/lib/scripting.md` §1, §2, §5, §10.4, §12 · `context/lib/boot_sequence.md` §3, §4 · `context/lib/entity_model.md` §3, §5, §7b, §7e, §7f · `context/lib/networking.md` §Session-state ledger, §Presentation state · `context/lib/items.md` §3, §6 · `context/lib/build_pipeline.md` §Source-format neutrality · builds on `in-progress/E16--item-pickups`, `done/coop--character-and-run-saves`, `done/E25--seamless-seam` · read at 3c738255e · evidence: `research.md`
+Brief · resumable · Epic 25 · reads: `context/lib/scripting.md` §1, §2, §5, §10.4, §12 · `context/lib/boot_sequence.md` §3, §4 · `context/lib/entity_model.md` §3, §5, §7b, §7e, §7f · `context/lib/networking.md` §Session-state ledger, §Presentation state · `context/lib/items.md` §3, §6 · `context/lib/build_pipeline.md` §Source-format neutrality · builds on `in-progress/E16--item-pickups`, `done/coop--character-and-run-saves`, `done/E25--seamless-seam`, `ready/E25--seam-double-back` · read at 3c738255e · evidence: `research.md`
 
 ## Problem
 
@@ -65,14 +65,14 @@ Marked (owner): decided or accepted by the owner in session, 2026-12-31 and 2027
 
 **Item pickups**
 - **Where the two briefs differ, this one wins** (owner). Taken items and dropped weapons are as they were on return and after Continue, unless the weapon says `keep: "never"`. `research.md` §Item pickups' rules lists each.
-- **What the run itself holds outlasts everything but a new run:** a `persist: "run"` slot, a weapon with `keep: "run"` (owner), a take with `keep_taken`, and what a mod-level listener saw.
+- **What the run itself holds outlasts everything but a new run:** a `persist: "run"` slot, a weapon with `keep: "run"` (owner), a take with `keep_taken`, what a mod-level listener saw, and whose end of a seam is whose, which `ready/E25--seam-double-back` also forgets when a map is rebuilt.
 
 **Co-op**
 - **The host's record is the map's state for everyone.** A guest entering a resumed map runs `onResume`, never `onStart`, and sees the map as the host does.
 
 **Non-goals**
 - Loading a save during play, and resuming a fight exactly: roadmap *Live-state saves*.
-- Keeping both maps of a seam in memory: `ready/E25--seam-double-back`, which reads this record.
+- Keeping both maps of a seam in memory: `drafts/E25--players-apart`, which would read this record.
 - Slots that only one map can read (owner). `onStart` puts a map's own slots back when it starts over.
 - Merging `triggerEvents`, `npcEvents`, `crossings` and their siblings into one list, and shortening how each is written: a brief of its own.
 - Enemies that follow players between maps: only players cross a seam (`entity_model.md` §7e, Not supported).
@@ -246,6 +246,12 @@ A query's `kind` is `"npc"` or a kind `getMapEntities` takes. Luau spells every 
 - [ ] A key raises a slot with no `persist`. Quit, relaunch, and start the level from the frontend: the key is there, the slot is at its default, and the door works. Booting straight into a level does the same, and its neighbours start too. In a mod with no `saves` block, a `persist: "run"` slot is kept. In a mod with one, the saved run's file is byte-identical.
 - [ ] A map with `remember: false` starts on return and after Continue, and its neighbours resume. A weapon dropped there with `keep: "run"` is still found.
 - [ ] B's door of a seam is open when players leave B by another exit. Back through that seam, the swap happens as at a first visit, with the door shut. Then it opens by itself, though its slot has not changed, and a used-up trigger inside works again. It fires no `open_event` and no reward, and one that was waiting to close does so after the time it had left. A door left shut stays shut. By a loading screen or another seam, the door is open at once. One left half-way goes on to the stop it was heading for. A body or an enemy in its doorway traps nobody. A player who arrives inside that seam by a loading screen or Continue, its door shut and its trigger used up, can walk out.
+
+**Turning back in a seam** (`ready/E25--seam-double-back`)
+- [ ] There and back ten times without leaving the seam: each time the map entered is as it was left, `onResume` and `arrive` fire once, and the save names the map entered.
+- [ ] A whole reset of the running map in place leaves each player in a seam latched or not, as they were. (P12)
+- [ ] A player who continues inside the seam and turns back still activates it: in a map with `remember: false`, after a Continue that resets every map, after a whole reset from `onResume`, and resumed in place where a later checkpoint has taken the place of the seam's.
+- [ ] On a first approach a player walks in, outruns the load, quits in the seam or in the closed room behind its far end, and the mod resumes them in place. The seam still knows its ends: walking in from that room latches, and after a later crossing walking on reaches the other map's rooms. (P13)
 
 **Starting and resuming**
 - [ ] `onStart` runs once at a first visit, `restartLevel` and after a whole reset, and never when a map resumes. `onResume` is the reverse. Both find the map whole, and its first tick comes after them. Lists from `defineMod` and `setupLevel` both run, and a mod's reaction with `levels` runs only in those. (P2)

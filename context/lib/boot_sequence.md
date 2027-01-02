@@ -358,12 +358,6 @@ Clear-on-unload contract:
 
 **One table.** Every item an unload clears is a row in `crates/postretro/src/startup/unload_table.rs`, beside when it clears and what a seam's swap does with it: keep, keep for a player on their feet, drop, or as behind a loading screen. The unload runs the table, so a clear outside it fails a test. The columns above are a summary. What a swap keeps is `entity_model.md` §7e.
 
-**The level left, kept ready** (decided, not yet built). A seamless swap keeps the level it leaves, as the one loaded ahead for the seam the players arrived through, so the way back reads no file and lights nothing again.
-
-- **When it goes.** Once every player has been outside the seam's window for five seconds (owner). Whatever else ends a level loaded ahead ends it at once (`rendering_pipeline.md` §4, Seam windows).
-- **Loaded data waits, never the running level.** Its entities, doors and triggers come back from its record through an ordinary commit (`entity_model.md` §7f). So a kept level and one read again from disk look and play the same.
-- **Nothing is left out in silence.** Every part of a running level says whether it is kept, put back or made again when the level goes back to waiting. One that does not say fails a check, since it would show one visit's state in the next.
-
 **Arrival harvest.** A load carrying a level seam reads each seam occupant's landmark-relative arrival before unload's first teardown step. It must run first: later steps reset the host's command queues, despawn pawns and reset the camera, which the arrival reads. A client's is read where its last tick left it, not where the host draws it (`networking.md` §Host-side remote-pawn presentation). Every unload first drops any unconsumed arrival. A backdrop's unload harvests none. A level request that ends camera-route playback is left undone, so it harvests none either (`rendering_pipeline.md` §12). The level-start save that follows reads seat 0's arrival for the seam checkpoint. An arrival belongs to its load: suspend and a failed, cancelled or superseded load clear it (`entity_model.md` §7e).
 
 Frontend is a no-level steady state. Renderer and audio may exist, but world, collision, fog, level sounds, and per-level registries are empty. Frontend rendering uses a world-less clear and skips gameplay/HUD reads that require a level.

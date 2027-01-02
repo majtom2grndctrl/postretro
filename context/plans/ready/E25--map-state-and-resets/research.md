@@ -65,6 +65,8 @@ Item pickups keys its points by item name and authored position. The record does
 - **P9.** After a reset in place, and after `resumeInPlace`, a player already inside a trigger counts as inside: no `enter` until they leave. A player who arrives by a seam or a spawn enters as today.
 - **P10.** What an enemy's death set off but no reaction has heard yet is not lost at the leave. It runs before the record is written, or the record holds it and it runs once after `onResume`. A reset of that enemy in between drops it with the count.
 - **P11.** An enemy dies on the frame of a reset, with its entry event or its kill count not yet heard. If the reset matches it, that news is dropped with the count. If not, it is heard as it would have been without the reset.
+- **P12.** A player latched in a seam, then the running map is reset whole in place, then the seam is armed or use is pressed. They are still latched. Nothing activates until they turn back or leave.
+- **P13.** First approach, the other map not ready. A player walks in by the home end, goes out into the dead end, quits, resumes in place, and walks in by the far end. They are latched, and the seam's ends are as first learned.
 
 ## Slots and the record
 

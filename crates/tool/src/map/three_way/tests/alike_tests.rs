@@ -398,6 +398,87 @@ fn rooms_alike_that_went_apart_are_a_doubt() {
     }
 }
 
+// Regression: rooms unlike each other, out of one layer or group and each moved
+// its own way, read as places where one room may be.
+#[test]
+fn rooms_out_of_one_container_go_each_its_way() {
+    const ROOMS: i32 = 10;
+    for into in ["", " --into @suite"] {
+        let mut steps = vec!["suite = group --name suite".to_string()];
+        steps.push(format!(
+            "brush box 0,9000,0..64,9064,16 --texture test/grid64{into}"
+        ));
+        for at in 0..ROOMS {
+            let (x, wide) = (1000 * at, 1000 * at + 128 + 32 * at);
+            steps.push(format!(
+                "brush box {x},0,0..{wide},192,16 --texture test/grid64{into}"
+            ));
+            steps.push(format!(
+                "brush box {x},0,16..{},192,128 --texture test/plate32{into}",
+                x + 16
+            ));
+            steps.push(format!(
+                "add light --origin {},100,100 light=9 _falloff_range=300{into}",
+                x + 64
+            ));
+        }
+        if into.is_empty() {
+            steps.remove(0);
+        }
+        let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
+        let base = edited(&Mod::new(), &hall(), &steps);
+        let mut moves = Vec::new();
+        for at in 0..ROOMS {
+            let (x, wide) = (1000 * at, 1000 * at + 128 + 32 * at);
+            moves.push(format!(
+                "n{at} = group 'brush[{x},0,0..{wide},192,16]' 'brush[{x},0,16..{},192,128]' \
+                 light@{},100,100 --name new{at}",
+                x + 16,
+                x + 64
+            ));
+            moves.push(format!("move @n{at} 0,{},{}", 640 + 64 * at, 16 * at));
+        }
+        let moves: Vec<&str> = moves.iter().map(String::as_str).collect();
+        for at in 0..ROOMS {
+            let set = format!("set light@{},100,100 light=77", 1000 * at + 64);
+            let wanted = one_after_the_other(&base, &[&set], &moves);
+            trio(&base, &moves, &[&set]).holds(&wanted);
+            trio(&base, &[&set], &moves).holds(&wanted);
+        }
+    }
+}
+
+// Regression: a clone may take the id of a group that is gone, and then what
+// the other side added to that one went into the clone.
+#[test]
+fn a_clone_under_an_id_given_anew_is_not_the_group_that_is_gone() {
+    let other = [
+        "o = group --name room",
+        "brush box 3000,0,0..3512,256,16 --texture test/plate64 --into @o",
+        "brush box 3000,0,16..3512,24,200 --texture test/wide128x32 --into @o",
+        "add light --origin 3100,60,180 light=5 _falloff_range=256 --into @o",
+    ];
+    let base = edited(&Mod::new(), &room(), &other);
+    let all = ids(&base);
+    let last = all.iter().map(|(_, id)| *id).max().expect("a group");
+    let first = id_of(&room(), "room");
+    assert!(all.contains(&("room".to_string(), last)) && first != last);
+    let clone = format!("clone group#{first} --by 0,3000,0");
+    let add =
+        format!("add light --origin 3060,60,180 light=5 _falloff_range=256 --into group#{last}");
+    for gone in ["ungroup", "remove"] {
+        let gone = format!("{gone} group#{last}");
+        let trio = trio(&base, &[&gone, &clone], &[&add]);
+        trio.refused();
+        trio.swapped().refused();
+    }
+    let set = ["set light@3100,60,180 light=77"];
+    let steps = [format!("ungroup group#{last}"), clone];
+    let steps = [steps[0].as_str(), steps[1].as_str()];
+    let wanted = one_after_the_other(&base, &set, &steps);
+    trio(&base, &steps, &set).holds(&wanted);
+}
+
 // Regression: a door that both added was carried back with one that moved, and
 // so stood nowhere the other had it.
 #[test]

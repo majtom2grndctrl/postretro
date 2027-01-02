@@ -94,13 +94,23 @@ impl Pairing<'_, '_> {
         let name = |view: &View<'_>, lone: &HashSet<String>, at: usize| {
             Some(view.groups[at].name.clone()).filter(|name| lone.contains(name))
         };
-        self.join_by(
+        let found = by_key(
             &x,
             &y,
             |at| name(a, &ours, at),
             |at| name(b, &theirs, at),
             false,
         );
+        self.join_like(found);
+    }
+
+    /// Pair those of `found` that may be one group.
+    fn join_like(&mut self, found: Vec<(usize, usize)>) {
+        for (x, y) in found {
+            if !self.is_another(x, y) {
+                self.pairs.groups.join(x, y);
+            }
+        }
     }
 
     /// [`Pairing::ids_stand`], where some pair says so.
@@ -170,13 +180,14 @@ impl Pairing<'_, '_> {
             if self.ids_stand()
                 && (as_many && ids(a, &x) == ids(b, &y) || !as_many && last > highest)
             {
-                self.join_by(
+                let found = by_key(
                     &x,
                     &y,
                     |at| Some(a.groups[at].id),
                     |at| Some(b.groups[at].id),
                     false,
                 );
+                self.join_like(found);
             } else {
                 self.doubts.push(Mixed { base: x, side: y });
             }

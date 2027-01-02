@@ -52,6 +52,7 @@ struct Room {
 struct Claim {
     room: usize,
     along: Along,
+    comes_from: HashSet<ObjectId>,
     goes_to: HashSet<ObjectId>,
     /// How many containers may have gone by this motion.
     count: usize,
@@ -67,13 +68,6 @@ impl Claim {
     fn is_level_with(&self, other: &Claim) -> bool {
         self.rank() >= other.rank()
     }
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Told {
-    Open,
-    Settled,
-    Doubt,
 }
 
 /// Something in a side that the base does not have where it is.
@@ -237,6 +231,7 @@ impl<'x, 'd> Regrouping<'x, 'd> {
                     let is_near = left.stays_within(IN_PLACE, &along.motion);
                     all.push(Claim {
                         room: at,
+                        comes_from: along.took.iter().map(|&(from, _)| from).collect(),
                         goes_to: along.goes_to(),
                         is_near,
                         count: 0,
@@ -266,29 +261,36 @@ impl<'x, 'd> Regrouping<'x, 'd> {
                 free(object) && !claim.goes_to.contains(&object)
             })
         };
-        let mut told = vec![Told::Open; asked.len()];
+        // Of each room, what is settled, and what nothing tells. One container
+        // may have held several rooms that went each its way.
+        let mut gone: HashSet<ObjectId> = HashSet::new();
+        let mut unsure: HashSet<ObjectId> = HashSet::new();
         let mut taken: HashSet<ObjectId> = HashSet::new();
         let mut settled: Vec<(usize, Vec<Took>, Motion)> = Vec::new();
-        let mut doubts: Vec<(usize, Vec<Took>)> = Vec::new();
         for (number, claim) in all.iter().enumerate() {
             let (at, along) = (claim.room, &claim.along);
-            let is_open = |claim: &Claim| claim.goes_to.is_disjoint(&taken);
-            if told[at] != Told::Open || !is_open(claim) || is_copy(claim) {
+            let is_open = |claim: &Claim| {
+                claim.goes_to.is_disjoint(&taken) && claim.comes_from.is_disjoint(&gone)
+            };
+            if !claim.comes_from.is_disjoint(&unsure) || !is_open(claim) || is_copy(claim) {
                 continue;
             }
             // Another place where this room may be, or another room that may be
             // here. What another room has a copy of says less than a part of
             // this one.
-            let mut elsewhere = of_room[&at].iter().filter(|other| **other != number);
+            let mut elsewhere = of_room[&at].iter().filter(|other| {
+                let rival = &all[**other];
+                **other != number && !rival.comes_from.is_disjoint(&claim.comes_from)
+            });
             let here: BTreeSet<usize> = claim
                 .goes_to
                 .iter()
                 .flat_map(|object| onto[object].iter().copied())
-                .filter(|&other| all[other].room != at && told[all[other].room] != Told::Settled)
+                .filter(|&other| all[other].room != at)
                 .collect();
             let is_rival = |other: &usize| {
                 let rival = &all[*other];
-                is_open(rival) && !is_copy(rival) && rival.is_level_with(claim)
+                rival.is_level_with(claim) && is_open(rival) && !is_copy(rival)
             };
             let is_part = |other: &usize| {
                 let rival = &all[*other];
@@ -299,32 +301,32 @@ impl<'x, 'd> Regrouping<'x, 'd> {
             };
             if elsewhere.any(|other| is_rival(other) || is_part(other)) || here.iter().any(is_rival)
             {
-                told[at] = Told::Doubt;
-                doubts.push((at, along.took.clone()));
+                unsure.extend(&claim.comes_from);
                 continue;
             }
-            told[at] = Told::Settled;
             let free = self.free(asked[at]);
             let free = |object: ObjectId| free(object) && !taken.contains(&object);
             let mut took = along.took.clone();
-            took.extend(left[at].covered(along, &came, &free));
+            let covered = left[at].covered(along, &came, &free);
+            took.extend(covered.into_iter().filter(|(from, _)| !gone.contains(from)));
             let took = self.sure(asked[at], took, along.took.len());
             taken.extend(took.iter().map(|&(_, to)| to));
+            gone.extend(took.iter().map(|&(from, _)| from));
             settled.push((at, took, along.motion));
         }
         let has_settled = !settled.is_empty();
         for (at, took, motion) in settled {
             self.settle(asked[at], &took, &motion);
         }
-        for (at, took) in doubts {
-            let entities = took.iter().filter_map(|&(from, _)| match from {
-                ObjectId::Entity(entity) => Some(entity),
-                _ => None,
-            });
-            self.found.doubts.extend(entities);
-            // Nothing later tells either.
-            self.rooms.remove(&asked[at]);
+        // Nothing later tells of those either.
+        for room in self.rooms.values_mut() {
+            room.lost.retain(|object| !unsure.contains(object));
         }
+        let unsure = unsure.into_iter().filter_map(|object| match object {
+            ObjectId::Entity(entity) => Some(entity),
+            _ => None,
+        });
+        self.found.doubts.extend(unsure);
         has_settled
     }
 

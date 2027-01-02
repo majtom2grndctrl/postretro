@@ -34,10 +34,12 @@ pub struct CarriedState {
     pub layers: Vec<(String, f32)>,
     /// True when `CarriedState` came from a restored save or joining player
     /// (warns if counts or health clamp down to `max`), false when harvested
-    /// across a level change (clamps silently, AC 11).
+    /// across a level change (clamps silently).
     pub warn_on_clamp: bool,
 }
 
+// By hand, to leave out `warn_on_clamp`: where a state came from is no part of
+// what it carries.
 impl PartialEq for CarriedState {
     fn eq(&self, other: &Self) -> bool {
         self.health_current == other.health_current

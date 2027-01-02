@@ -234,7 +234,7 @@ fn step_onto_the_plate(playing: &mut Playing<'_>) {
 
 // The player pays and quits at once: no level start saves the one without the other.
 #[test]
-fn p21_a_quit_straight_after_paying_keeps_the_payment_and_the_open_door_or_undoes_both() {
+fn a_quit_straight_after_paying_keeps_the_payment_and_the_open_door_or_undoes_both() {
     for (on_quit, keeps) in [("keep", true), ("revert", false)] {
         for exits in [false, true] {
             let case = format!("{on_quit}, exits {exits}");

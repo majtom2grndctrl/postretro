@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use super::press_prompts::PressPrompts;
 use crate::scripting::primitives::store::write_store_slot;
 use postretro_entities::AmmoReserve;
+use postretro_entities::components::ammo_reserve::resource_max_in_force;
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::player_movement::PlayerMovementComponent;
 use postretro_entities::components::weapon::{ReloadFeedbackConsumer, WeaponComponent};
@@ -19,7 +20,7 @@ use postretro_entities::slot_table::{SlotOwnership, SlotValue};
 use postretro_foundation::ActivationToken;
 use postretro_scripting_core::player_slots::{
     PlayerSlot, ReloadRead, defense_slot, defense_slot_value, inside_slot, inside_slot_value,
-    player_slot_value, resource_slot, resource_slot_value, weapon_slot_value,
+    player_slot_value, resource_slot_value, weapon_slot_value,
 };
 
 /// Read the current and maximum HP of the player pawn resolved by the local
@@ -157,14 +158,10 @@ fn weapon_hud_values(registry: &EntityRegistry) -> WeaponHudValues {
     // Integer-shaped HUD values: the lookup's `f32` round-trips them exactly
     // through 2^24 (scripting.md §5).
     let magazine = hud_number(weapon, reserve_comp, PlayerSlot::Ammo).map(|m| m as u32);
-    let reserve = hud_number(weapon, reserve_comp, PlayerSlot::AmmoReserve).map(|count| {
-        let max =
-            hud_number(weapon, reserve_comp, PlayerSlot::AmmoReserveMax).unwrap_or_else(|| {
-                weapon.ammo.as_ref().map_or(250.0, |ammo| {
-                    registry.resources().resolved_literal_max(&ammo.ammo_type) as f32
-                })
-            });
-        (count as u32, max as u32)
+    let reserve = weapon.ammo.as_ref().and_then(|ammo| {
+        let count = hud_number(weapon, reserve_comp, PlayerSlot::AmmoReserve)?;
+        let max = resource_max_in_force(registry, pawn, &ammo.ammo_type);
+        Some((count as u32, max))
     });
     WeaponHudValues {
         has_inventory: true,
@@ -374,18 +371,14 @@ impl PlayerHudStatePublisher {
     fn publish_resources(&mut self, registry: &EntityRegistry) {
         let pawn = registry.local_player_movement_pawn();
         let mut slots = self.ctx.slot_table.borrow_mut();
-        for (name, record) in slots.iter_mut() {
-            let Some(value) = pawn.and_then(|pawn| resource_slot_value(registry, name, pawn))
-            else {
-                if resource_slot(name).is_some() && record.value.is_some() {
-                    record.write_value(None);
-                }
-                continue;
-            };
+        slots.for_each_player_resource_mut(|name, record| {
+            let value = pawn
+                .and_then(|pawn| resource_slot_value(registry, name, pawn))
+                .flatten();
             if record.value != value {
                 record.write_value(value);
             }
-        }
+        });
     }
 
     /// Publish the local pawn's `occupancy.<tag>.inside` for every tag with a
@@ -393,9 +386,9 @@ impl PlayerHudStatePublisher {
     fn publish_inside(&mut self, registry: &EntityRegistry) {
         let pawn = registry.local_player_movement_pawn();
         let mut slots = self.ctx.slot_table.borrow_mut();
-        for (name, record) in slots.iter_mut() {
+        slots.for_each_family_player_slot_mut(|name, record| {
             if inside_slot(name).is_none() {
-                continue;
+                return;
             }
             let value = pawn
                 .and_then(|pawn| inside_slot_value(registry, name, pawn))
@@ -403,7 +396,7 @@ impl PlayerHudStatePublisher {
             if record.value.as_ref() != Some(&value) {
                 record.write_value(Some(value));
             }
-        }
+        });
     }
 
     /// Publish the local pawn's `player.defense.<name>` pair for every
@@ -690,7 +683,7 @@ impl PlayerHudStatePublisher {
             SlotValue::Number(charging.map_or(0.0, |(_, progress)| progress)),
         );
         // The feed follows the local active weapon, like the weapon name: with
-        // empty hands on a pawn carrying an inventory it reads `"none"` (AC 24),
+        // empty hands on a pawn carrying an inventory it reads `"none"`,
         // while with no pawn/inventory the prior value stands.
         if values.has_inventory {
             let feed = if values.sampled.is_some() {
@@ -2647,7 +2640,7 @@ mod tests {
             );
         }
 
-        // Empty hands on a pawn carrying an inventory report `"none"` (AC 24).
+        // Empty hands on a pawn carrying an inventory report `"none"`.
         let ctx = ScriptCtx::new();
         let pawn = super::tests::spawn_movement_pawn(&ctx);
         equip_direct_ammo_weapon(&ctx, pawn, direct_ammo_resource(), 40, 100);

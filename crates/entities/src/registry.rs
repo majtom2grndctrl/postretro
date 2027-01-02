@@ -166,7 +166,8 @@ pub enum ComponentKind {
     KinematicMover = 12,
     /// Engine-owned trigger configuration and mutable arming state.
     TriggerVolume = 13,
-    /// Pawn-owned ammunition balances pooled by authored ammo type.
+    /// Every count a player or an enemy carries (ammo, charge, cash, keys), one
+    /// per resource.
     AmmoReserve = 14,
     /// Map-authored, fixed-tick enemy-spawn configuration. The resolved
     /// descriptor remains in the session spawn context, not this serde value.
@@ -1239,7 +1240,7 @@ impl EntityRegistry {
         self.pawn_seats.insert(pawn, seat);
         self.carry_through_hold(pawn);
         // Maximum health, layer capacities, and resource limits that read the
-        // seat's per-owner values evaluate now (P7).
+        // seat's per-owner values evaluate now.
         crate::components::health::settle_health_on_seat_bind(self, pawn);
         crate::components::defense_layers::settle_layers_on_seat_bind(self, pawn);
         crate::components::ammo_reserve::settle_resources_on_seat_bind(self, pawn);

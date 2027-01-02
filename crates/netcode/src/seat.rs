@@ -309,6 +309,7 @@ impl SeatTable {
             .collect();
         for seat in &remote {
             self.set_pawn_binding(registry, *seat, None);
+            self.pass_character_on(registry, *seat);
             self.release_seat(*seat);
         }
         remote
@@ -484,33 +485,32 @@ impl SeatTable {
         std::mem::take(&mut self.player_news)
     }
 
-    /// Give the character of `dead`, whose connection has ended, to the live
-    /// player who asserted it too: whoever crashes is often back before their
-    /// old connection times out. Returns whether there is one.
+    /// `dead`'s connection has ended. Whoever crashes is often back before it
+    /// times out, so a newer seat that asserts the same character is where they
+    /// went on, even if they have left that one too and it is held. That seat is
+    /// the character now, if `dead` was. Returns whether there is one.
     ///
     /// They play on with what they brought. So nobody may have the old seat's
     /// carry and slots back, and its claim goes.
     fn pass_character_on(&mut self, registry: &mut EntityRegistry, dead: Seat) -> bool {
-        let Some(&character) = self.characters.get(&dead) else {
+        let Some(claim) = self.connect_claims.get(&dead) else {
             return false;
         };
-        let asserts_it = |seat: &Seat| {
-            self.connect_claims
-                .get(seat)
-                .is_some_and(|claim| claim.player_id.0 == character)
-        };
-        // The latest to join is the last whose connection can be dead as well.
+        let asserted = claim.player_id.0;
+        // The latest to join is where they were last.
         let Some(heir) = self
-            .client_bindings
-            .keys()
-            .copied()
-            .filter(asserts_it)
+            .connect_claims
+            .iter()
+            .filter(|(seat, claim)| seat.0 > dead.0 && claim.player_id.0 == asserted)
+            .map(|(seat, _)| *seat)
             .max_by_key(|seat| seat.0)
         else {
             return false;
         };
-        self.characters.remove(&dead);
         self.connect_claims.remove(&dead);
+        let Some(character) = self.characters.remove(&dead) else {
+            return true;
+        };
         self.characters.insert(heir, character);
         if let Some(&pawn) = self.pawn_bindings.get(&heir) {
             registry.set_pawn_character(pawn, Some(character));
@@ -599,8 +599,8 @@ impl SeatTable {
     /// destruction and harvests immediately before it. A drop while demoted or
     /// Loading can have no lifecycle event, but still reaches this transport edge.
     ///
-    /// A seat whose character is back in another one already has nobody to wait
-    /// for: its hold is over by the end of this poll.
+    /// A seat whose player has been in a newer one since has nobody to wait for:
+    /// its hold is over by the end of this poll.
     pub fn hold_disconnected_client(
         &mut self,
         registry: &mut EntityRegistry,
@@ -956,7 +956,7 @@ impl SeatTable {
                 }
                 CarriedField::WarnOnClamp(warn_on_clamp) => {
                     // A harvested live pawn carries across a level change,
-                    // which clamps any mid-level excess silently (AC 11).
+                    // which clamps any mid-level excess silently.
                     *warn_on_clamp = false;
                 }
                 CarriedField::Wieldables(carried_wieldables) => {

@@ -25,7 +25,7 @@ return Postretro.defineMod({
     Shop.buyShells, Shop.sellShells, Shop.buyShotgun, Shop.buyFieldKit, Shop.raiseVigor, Shop.vendShells, Shop.openVault,
   },
   playerRequests = { Shop.respawnMe },
-  reactions = { Items.healed, Items.learned, Shop.buzz, Shop.respawn },
+  reactions = { Items.healed, Items.learned, Shop.buzz, Shop.askRespawn, Shop.died, Shop.respawn },
   playerEvents = playerEvents,
   events = { Shop.huntDeath },
   defaultNpcLifeStates = Shop.npcLifeStates,

@@ -70,7 +70,7 @@ export const yardKeyEntity = defineEntity({
     mesh: { model: "models/cyberpunk_weapons/melee_baton/model.gltf" },
     touchable: {
       mode: "press",
-      label: "Vault key",
+      label: "Key",
       gives: [yardStore.keys.amount(1)],
       sound: "weapons/shotgun_pump_back",
     },

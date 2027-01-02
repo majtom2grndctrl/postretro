@@ -12,6 +12,7 @@ use thiserror::Error;
 pub(crate) use timeline::{CommandTick, HeldTriggers, warn_unreachable_commands};
 
 use crate::camera::{LookError, validate_look};
+use crate::input::NUMBER_KEY_SLOTS;
 use crate::json_key::named;
 use crate::movement::MovementInput;
 
@@ -22,7 +23,7 @@ use crate::movement::MovementInput;
 pub(crate) const MAX_TICKS: u32 = 72_000;
 
 /// The slots a number key names, counted from 1: the 0 key is the last.
-const SELECTABLE_SLOTS: std::ops::RangeInclusive<u32> = 1..=10;
+const SELECTABLE_SLOTS: std::ops::RangeInclusive<u32> = 1..=NUMBER_KEY_SLOTS as u32;
 
 fn aim<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<AimCommand>, D::Error> {
     named("commands[].aim", deserializer)

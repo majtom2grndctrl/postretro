@@ -254,6 +254,24 @@ fn each_taker_waits_their_own_respawn_and_a_fire_ends_every_wait() {
 }
 
 #[test]
+fn a_respawn_ms_that_comes_later_counts_what_a_take_has_waited() {
+    let mut scene = Scene::new(WhenFull::Leave, 2);
+    with_medkit(&mut scene, Credits::Taker);
+    let pawn = scene.pawns[0];
+    hurt(&scene, pawn);
+    point(&mut scene, "medkit", PER_PLAYER);
+    assert_eq!(takers(&scene.tick(&[]).taken), [pawn]);
+    for _ in 0..7 {
+        assert!(scene.tick(&[]).taken.is_empty(), "it never returns");
+    }
+    // Ten ticks, near enough: two more.
+    scene.ctx.data_registry.borrow_mut().item_spawns.respawn_ms = 10_000.0 / 60.0;
+    assert!(scene.tick(&[]).taken.is_empty());
+    assert!(scene.tick(&[]).taken.is_empty());
+    assert_eq!(takers(&scene.tick(&[]).taken), [pawn]);
+}
+
+#[test]
 fn what_credits_everyone_is_handed_out_once_and_warns_only_where_the_point_says_per_player() {
     let log = LogCapture::start();
     for (own, game) in [(None, true), (Some(true), false)] {

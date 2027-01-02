@@ -750,11 +750,11 @@ fn seam_in_a_frontend_backdrop_never_activates_and_its_unload_writes_no_arrival(
     );
 }
 
-// Act 3 / P31: a seam clears no pushed tree. Under a pushed pause menu the
-// destination installs as a played level and the host arrives; under the
-// pushed frontend root it installs as a backdrop, its seams inert.
+// A seam leaves a player's own pause menu up, and the frontend root. Under the
+// pause menu the destination installs as a played level and the host arrives;
+// under the frontend root it installs as a backdrop, its seams inert.
 #[test]
-fn seam_activation_clears_no_pushed_tree() {
+fn seam_activation_keeps_a_pushed_pause_menu() {
     // Pause menu.
     let mut app = in_source(vec![source_door()]);
     {

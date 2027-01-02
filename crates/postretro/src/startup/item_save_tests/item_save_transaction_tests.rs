@@ -58,7 +58,7 @@ fn buy_shells_and_raise_vigor_stay_atomic_across_quit_checkpoint_and_crash() {
     }
 }
 
-// P42: the sale's own event runs before the save its reaction asks for next.
+// The sale's own event runs before the save its reaction asks for next.
 #[test]
 fn a_save_in_the_reaction_that_sells_saves_what_the_sale_fired() {
     for (saves, checkpoint) in [
@@ -139,6 +139,68 @@ fn a_sale_made_by_a_reaction_to_another_is_saved_with_what_it_fired() {
         let mut playing = playing.crash();
         playing.resume();
         assert_eq!(books(&playing), heard, "{asks}");
+    }
+}
+
+// What a reaction fires, or a command's end, runs after the sale's own events: a
+// sale it comes to waits too.
+#[test]
+fn a_sale_that_a_save_comes_to_by_another_reaction_waits_for_the_next_tick() {
+    for body in [
+        "() => [fire(give)]",
+        r#"(on: PlayerEventParams) => ({ ...on.player.addSlot(progress.skill, 0), onComplete: "give" })"#,
+    ] {
+        let ending = format!(
+            r#"
+            import {{ fire }} from "postretro";
+            const bonus = defineTransaction({{ gives: [xp.amount(1)] }});
+            const give = defineReaction("give", {{
+              primitive: "transact", tag: "vex", args: {{ transaction: bonus }},
+            }} as never);
+            const pass = defineReaction("pass", ({body}) as never);
+            const transactions = [buyShells, raiseVigor, bonus];
+            const game = saveMod({{ {KEEP}, transactions }}) as any;
+            game.reactions = [...game.reactions, give, pass];
+            game.playerEvents = [
+              ...game.playerEvents,
+              players().on(transacted(raiseVigor), [sellShells]),
+              players().on(transacted(buyShells), [pass]),
+              players().on(transacted(bonus), [raises[1]]),
+            ];
+            export default game;
+            "#
+        );
+        let game = game_ending(&ending, LEVEL);
+        let bonus = |playing: &Playing<'_>| {
+            let given = carried(&playing.level, "xp");
+            (given, playing.slot("progress.run"))
+        };
+        for asks in ["checkpoint", "level start", "menu"] {
+            let case = format!("{asks}: {body}");
+            let dir = tempfile::tempdir().unwrap();
+            let mut playing = game.begin(dir.path());
+            let pawn = playing.level.pawn;
+            let mut registry = playing.level.ctx.registry.borrow_mut();
+            registry.set_tags(pawn, vec!["vex".into()]).unwrap();
+            drop(registry);
+            playing.take_at([-32, 0]);
+            stand_on(&playing.level, [96, 0]);
+            playing.frame();
+            assert_eq!(bonus(&playing), (0, 0.0), "{case}: shells not heard of yet");
+            match asks {
+                "checkpoint" => playing.checkpoint("counter"),
+                "level start" => playing.leave_for(LevelSource::Catalog("hall".into())),
+                _ => playing.quit_to_menu(),
+            }
+            if asks == "checkpoint" {
+                assert_eq!(bonus(&playing), (0, 1.0), "{case}: not sold yet");
+                playing.run(3);
+                assert_eq!(bonus(&playing), (1, 11.0), "{case}: sold and heard once");
+            }
+            let mut playing = playing.crash();
+            playing.resume();
+            assert_eq!(bonus(&playing), (0, 1.0), "{case}");
+        }
     }
 }
 

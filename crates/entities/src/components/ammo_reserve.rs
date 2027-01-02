@@ -9,6 +9,7 @@ use postretro_foundation::resources::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::components::limits::resource_max_now;
 use crate::registry::{ComponentKind, ComponentValue, EntityId, EntityRegistry};
 
 /// Valid evaluated ranges for resource expression parameters.
@@ -283,8 +284,8 @@ impl AmmoReserve {
         self.entry(name).is_some()
     }
 
-    pub fn available(&self, ammo_type: &str) -> u32 {
-        self.entry(ammo_type).map_or(0, |entry| entry.count)
+    pub fn available(&self, name: &str) -> u32 {
+        self.entry(name).map_or(0, |entry| entry.count)
     }
 
     pub fn max_for(&self, name: &str) -> Option<u32> {
@@ -610,22 +611,17 @@ impl AmmoReserve {
     }
 
     /// Credit a reserve balance saturatingly (test fixtures and raw carry builders).
-    pub fn credit(&mut self, ammo_type: &str, amount: u32) {
-        let entry = self.entry_mut_or_insert_unconfigured(ammo_type);
+    pub fn credit(&mut self, name: &str, amount: u32) {
+        let entry = self.entry_mut_or_insert_unconfigured(name);
         entry.count = entry.count.saturating_add(amount);
     }
 
     /// Replace one entry's exact balance (raw carried-loadout container construction
     /// and test fixtures).
-    pub fn set_exact(&mut self, ammo_type: &str, amount: u32) {
-        let entry = self.entry_mut_or_insert_unconfigured(ammo_type);
+    pub fn set_exact(&mut self, name: &str, amount: u32) {
+        let entry = self.entry_mut_or_insert_unconfigured(name);
         entry.count = amount;
         entry.pending = ResourcePendingInit::None;
-    }
-
-    /// Take up to `n` units and return the amount removed (test fixtures).
-    pub fn take(&mut self, ammo_type: &str, n: u32) -> u32 {
-        self.take_without_spend(ammo_type, n)
     }
 }
 
@@ -661,6 +657,17 @@ pub fn reserve_mut(registry: &mut EntityRegistry, id: EntityId) -> Option<&mut A
         Ok(ComponentValue::AmmoReserve(reserve)) => Some(reserve),
         _ => None,
     }
+}
+
+/// `carrier`'s limit of `resource` in force: the declared literal where it has
+/// none of its own yet.
+pub fn resource_max_in_force(registry: &EntityRegistry, carrier: EntityId, resource: &str) -> u32 {
+    registry
+        .get_component::<AmmoReserve>(carrier)
+        .ok()
+        .and_then(|reserve| reserve.max_for(resource))
+        .filter(|max| *max != u32::MAX)
+        .unwrap_or_else(|| registry.resources().resolved_literal_max(resource))
 }
 
 /// Evaluate `id`'s resource parameters now and settle any pending spawn/carry
@@ -734,6 +741,21 @@ impl ResourceReads {
         }
     }
 
+    /// [`Self::seed`] with each limit as its expression reads now.
+    pub fn seed_now(&self, registry: &EntityRegistry, entity: Option<EntityId>) {
+        self.seed(registry, entity);
+        let Some(entity) = entity else {
+            return;
+        };
+        let reads = self.reads.borrow();
+        let mut values = self.values.borrow_mut();
+        for (value, (resource, is_max)) in values.iter_mut().zip(reads.iter()) {
+            if *is_max && let Some(max) = resource_max_now(registry, entity, resource) {
+                *value = Some(max as f32);
+            }
+        }
+    }
+
     pub fn get(&self, index: usize) -> Option<f32> {
         self.values.borrow().get(index).copied().flatten()
     }
@@ -757,11 +779,11 @@ mod tests {
     fn take_atomically_returns_the_amount_removed() {
         let mut reserve = AmmoReserve::new();
         reserve.credit("shells", 8);
-        assert_eq!(reserve.take("shells", 3), 3);
+        assert_eq!(reserve.take_without_spend("shells", 3), 3);
         assert_eq!(reserve.available("shells"), 5);
-        assert_eq!(reserve.take("shells", 9), 5);
+        assert_eq!(reserve.take_without_spend("shells", 9), 5);
         assert_eq!(reserve.available("shells"), 0);
-        assert_eq!(reserve.take("rockets", 1), 0);
+        assert_eq!(reserve.take_without_spend("rockets", 1), 0);
     }
 
     #[test]
@@ -809,6 +831,31 @@ mod tests {
             AmmoReserve::from_value(&value).cloned().as_ref(),
             Some(&reserve)
         );
+    }
+
+    #[test]
+    fn a_carrier_with_no_limit_of_its_own_reads_the_declared_literal() {
+        use crate::registry::Transform;
+
+        let vocabulary = ResourceVocabulary::from_manifest(Some(&serde_json::json!([
+            { "kind": "resource", "name": "shells", "max": 50 }
+        ])))
+        .unwrap();
+        let mut registry = EntityRegistry::new();
+        registry.set_resource_vocabulary(vocabulary.clone().into());
+        let carrier = registry.spawn(Transform::default());
+        assert_eq!(resource_max_in_force(&registry, carrier, "shells"), 50);
+
+        // Counted before any limit reached it, as a raw carry is built.
+        let mut reserve = AmmoReserve::new();
+        reserve.credit("shells", 3);
+        registry.set_component(carrier, reserve).unwrap();
+        assert_eq!(resource_max_in_force(&registry, carrier, "shells"), 50);
+
+        let mut reserve = AmmoReserve::from_vocabulary(&vocabulary);
+        reserve.entry_mut("shells").unwrap().max = 80;
+        registry.set_component(carrier, reserve).unwrap();
+        assert_eq!(resource_max_in_force(&registry, carrier, "shells"), 80);
     }
 
     #[test]

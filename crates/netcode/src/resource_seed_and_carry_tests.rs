@@ -1,6 +1,6 @@
 // Resource seeding & persistence: refilling resources start full (ignoring
 // loadout `reserve`), non-refilling resources use loadout `reserve`, and unspent
-// cash (which no weapon spends) survives save, level change, and join (AC 18).
+// cash (which no weapon spends) survives save, level change, and join.
 // See: context/lib/items.md §1 · context/lib/networking.md
 
 use postretro_combat_model::CarriedState;

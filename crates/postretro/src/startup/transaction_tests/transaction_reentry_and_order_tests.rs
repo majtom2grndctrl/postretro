@@ -17,7 +17,7 @@ fn gained(shop: &mut Shop, resource: &str) -> Vec<u32> {
 }
 
 #[test]
-fn p22_a_reaction_that_buys_or_tries_again_runs_once_a_tick() {
+fn a_reaction_that_buys_or_tries_again_runs_once_a_tick() {
     let mut shop = Shop::open_with(
         "penny",
         false,
@@ -55,7 +55,7 @@ fn shop_that_tries_again(reaction: &str, events: &str) -> Shop {
 }
 
 #[test]
-fn p22_each_refused_press_is_heard_and_their_tries_again_run_once_a_tick_together() {
+fn each_refused_press_is_heard_and_their_tries_again_run_once_a_tick_together() {
     let mut shop = shop_that_tries_again(
         "on.player.transact(penny)",
         "players().on(refused(penny), [again])",
@@ -76,7 +76,7 @@ fn p22_each_refused_press_is_heard_and_their_tries_again_run_once_a_tick_togethe
 }
 
 #[test]
-fn p22_two_reactions_or_two_steps_that_try_again_never_grow() {
+fn two_reactions_or_two_steps_that_try_again_never_grow() {
     let one = "on.player.transact(penny)";
     let two = "[on.player.transact(penny), on.player.transact(penny)]";
     let by_one = "players().on(refused(penny), [again])";
@@ -90,7 +90,7 @@ fn p22_two_reactions_or_two_steps_that_try_again_never_grow() {
 }
 
 #[test]
-fn p22_a_free_sale_made_again_by_two_reactions_to_it_never_grows() {
+fn a_free_sale_made_again_by_two_reactions_to_it_never_grows() {
     let mut shop = shop_that_tries_again(
         "on.player.transact(gift)",
         "players().on(transacted(gift), [again]), players().on(transacted(), [andAgain])",
@@ -104,7 +104,7 @@ fn p22_a_free_sale_made_again_by_two_reactions_to_it_never_grows() {
 }
 
 #[test]
-fn p42_a_player_event_that_sells_then_changes_level_is_heard_before_the_level_goes() {
+fn a_player_event_that_sells_then_changes_level_is_heard_before_the_level_goes() {
     let mut shop = Shop::open_with(
         "openVault",
         false,

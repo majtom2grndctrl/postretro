@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::registry::EntityId;
 
-/// Engine ceiling on pawn-owned wieldable slots. No longer tied to the ten
-/// number-row bindings; a pawn's authored limit (`inventory.slots`) defaults to
-/// [`DEFAULT_WIELDABLE_SLOTS`] and may range from `1` to this ceiling.
+/// Engine ceiling on pawn-owned wieldable slots. A pawn's authored limit
+/// (`inventory.slots`) may range from `1` to this, and defaults to
+/// [`DEFAULT_WIELDABLE_SLOTS`].
 pub const WIELDABLE_SLOT_CAPACITY: usize = 64;
 /// Default authored `inventory.slots` when omitted.
 pub const DEFAULT_WIELDABLE_SLOTS: u8 = 10;

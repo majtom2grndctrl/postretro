@@ -110,7 +110,8 @@ fn a_guest_who_drops_a_weapon_leaves_and_rejoins_finds_it_there_once() {
     }
 }
 
-const KEPT_FOR_ITS_DROPPER: &str = r#"droppedWieldables: { visibleTo: "dropper", keep: "run" }"#;
+pub(super) const KEPT_FOR_ITS_DROPPER: &str =
+    r#"droppedWieldables: { visibleTo: "dropper", keep: "run" }"#;
 
 // Kept for the run, it is still theirs alone when the level is back.
 #[test]

@@ -75,4 +75,7 @@ pub struct ItemTake {
     pub taker: Taker,
     /// Ticks since, for `respawn_ms`.
     pub waited_ticks: u32,
+    /// Its taker is gone and it is forgotten, but there was no room in the
+    /// registry to put the item back yet.
+    pub released: bool,
 }

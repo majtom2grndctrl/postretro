@@ -58,7 +58,7 @@ fn prepare_reload(fixture: &Fixture, slot: usize) -> EntityId {
         .get_component::<postretro_entities::AmmoReserve>(fixture.host_actors.pawn)
         .unwrap()
         .clone();
-    reserve.take(&ammo_type, u32::MAX);
+    reserve.take_without_spend(&ammo_type, u32::MAX);
     registry
         .set_component(fixture.host_actors.pawn, reserve)
         .unwrap();

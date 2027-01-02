@@ -2,6 +2,8 @@
 // projects for one pawn, from its components or its seat's per-owner store.
 // See: context/lib/networking.md §Game-logic-owned apply invariant · context/lib/scripting.md §5
 
+use postretro_entities::components::ammo_reserve::resource_max_in_force;
+
 use super::*;
 
 /// The current shared-slot source value: the slot table's current value, lowered to
@@ -161,10 +163,9 @@ impl WeaponSlotProjection {
         };
         let magazine = number(PlayerSlot::Ammo);
         let reserve = number(PlayerSlot::AmmoReserve);
-        let reserve_max = number(PlayerSlot::AmmoReserveMax).or_else(|| {
-            let ammo = component?.ammo.as_ref()?;
-            Some(registry.resources().resolved_literal_max(&ammo.ammo_type) as f32)
-        });
+        let reserve_max = component
+            .and_then(|weapon| weapon.ammo.as_ref())
+            .map(|ammo| resource_max_in_force(registry, pawn, &ammo.ammo_type) as f32);
         let reload_progress = number(PlayerSlot::ReloadProgress).unwrap_or(0.0);
         let reload_active = matches!(
             read(PlayerSlot::ReloadActive),

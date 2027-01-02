@@ -3,6 +3,7 @@ pub mod arms;
 pub mod attack_pool_verbs;
 pub mod behavior;
 pub mod behavior_lints;
+mod block_value;
 pub mod combat;
 pub mod dropped_wieldables;
 pub mod fluid;

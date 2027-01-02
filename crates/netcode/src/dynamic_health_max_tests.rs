@@ -1,6 +1,6 @@
 // Dynamic `health.max` expressions: raising heals nobody, lowering clamps HP
-// down to at least 1 with no damage or death events, P7 per-player restore, P17
-// unbounded replicated `player.health` range, and NPC own-state `max` (AC 14).
+// down to at least 1 with no damage or death events, per-player restore,
+// unbounded replicated `player.health` range, and NPC own-state `max`.
 // See: context/lib/items.md §1 · context/lib/networking.md
 
 use std::collections::BTreeSet;
@@ -173,7 +173,7 @@ fn make_ctx() -> ScriptCtx {
             arms: None,
         });
     }
-    // P17: dynamic health.max installs an unbounded `player.health` range at level load.
+    // A dynamic `health.max` installs an unbounded `player.health` range at level load.
     ctx.slot_table
         .borrow_mut()
         .set_engine_numeric_range(
@@ -269,7 +269,7 @@ fn vigor_expression_scales_max_clamps_down_to_at_least_one_without_damage_events
         );
     }
 
-    // P17: 150 HP replicates cleanly above the 100 HP level-start max.
+    // 150 HP replicates cleanly above the 100 HP level-start max.
     let identity = ReplicatedSlotIdentity::default();
     let mut host = HostStateReplication::new();
     host.register_client(CLIENT_A);
@@ -320,7 +320,7 @@ fn vigor_expression_scales_max_clamps_down_to_at_least_one_without_damage_events
         assert!(reg.take_impact_dispatches().is_empty());
     }
 
-    // P7: restore & respawn read the player's own vigor maximum.
+    // Restore and respawn read the player's own vigor maximum.
     ctx.slot_table
         .borrow_mut()
         .get_mut("skills.vigor")

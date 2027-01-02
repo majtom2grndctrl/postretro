@@ -6,6 +6,8 @@ use std::fmt;
 use serde::de::{DeserializeOwned, Error, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
+use super::block_value::block_value;
+
 /// The mod's `itemSpawns`.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ItemSpawns {
@@ -34,11 +36,7 @@ impl Block {
         key: &str,
         expected: &str,
     ) -> Result<T, A::Error> {
-        map.next_value::<Option<T>>()
-            .map(Option::unwrap_or_default)
-            .map_err(|error| {
-                A::Error::custom(format!("`{BLOCK}.{key}` must be {expected}: {error}"))
-            })
+        block_value(map, BLOCK, key, expected).map(Option::unwrap_or_default)
     }
 }
 

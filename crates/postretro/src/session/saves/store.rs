@@ -49,6 +49,7 @@ pub(crate) fn boot_restore_with(
         runtime.committed_run_scoped_slots(),
     );
     session.saves.write_owed();
+    let unwritten_characters = std::mem::take(&mut session.saves.unwritten_characters);
     session.saves = load_save_slots(BootInputs {
         dir: SaveDir::new(&data_dir, &mod_id),
         legacy_state: state_path(Some(&data_dir), &mod_id).expect("a data directory was given"),
@@ -56,6 +57,7 @@ pub(crate) fn boot_restore_with(
         player_id: session.player_options.player_id,
         run_keys,
     });
+    session.saves.unwritten_characters = unwritten_characters;
     set_seat_zero_from_selection(session);
     let is_client = matches!(
         session.net_endpoint.as_ref(),

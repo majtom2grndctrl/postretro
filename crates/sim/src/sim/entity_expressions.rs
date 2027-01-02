@@ -1,5 +1,5 @@
-// Expressions that set an entity's own numbers, shared by defense-layer
-// parameters and weapon speeds: each binds once per descriptor and entry, at
+// Expressions that set an entity's own numbers, shared by defense-layer and
+// resource parameters, weapon speeds and weapon slots: each binds once per descriptor and entry, at
 // install and hot reload; a literal binds to a constant and is never
 // evaluated. A fault keeps the value in force and warns once.
 // See: context/lib/scripting.md §11 (Adopters)
@@ -51,7 +51,7 @@ pub(super) struct EntityScope {
     slot_names: RefCell<Vec<String>>,
     seat: Cell<Option<Seat>>,
     /// When true (carrier resource expressions), a non-player entity without a
-    /// seat reads a per-owner slot's declared schema default (AC 20).
+    /// seat reads a per-owner slot's declared schema default.
     allow_non_player_per_owner_default: bool,
     use_per_owner_default: Cell<bool>,
     /// Index of the slot a read found no value in this evaluation: the result
@@ -287,7 +287,7 @@ impl EntityExpressions {
     }
 
     /// Enable reading a per-owner slot's declared schema default when
-    /// evaluating on a non-player entity (NPC carrier resources, AC 20).
+    /// evaluating on a non-player entity (NPC carrier resources).
     pub(super) fn with_non_player_per_owner_defaults(mut self) -> Self {
         self.scope.allow_non_player_per_owner_default = true;
         self

@@ -679,7 +679,7 @@ impl Fixture {
             .get_component::<postretro_entities::AmmoReserve>(self.host_actors.pawn)
             .unwrap()
             .clone();
-        reserve.take(&ammo_type, u32::MAX);
+        reserve.take_without_spend(&ammo_type, u32::MAX);
         registry
             .set_component(self.host_actors.pawn, reserve)
             .unwrap();

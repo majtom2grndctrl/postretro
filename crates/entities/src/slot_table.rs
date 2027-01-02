@@ -92,6 +92,15 @@ pub struct SlotRecord {
     write_generation: u64,
 }
 
+/// One value of a [`SlotRecord`] and the record's write generation, as they
+/// stood.
+#[derive(Clone, Debug)]
+pub struct SlotCheckpoint {
+    seat: Option<Seat>,
+    value: Option<SlotValue>,
+    write_generation: u64,
+}
+
 impl SlotRecord {
     pub fn new(schema: SlotSchema) -> Self {
         let value = schema.default.clone();
@@ -132,6 +141,40 @@ impl SlotRecord {
     /// Remove one durable player's authoritative value at seat release.
     pub fn clear_per_seat_value(&mut self, seat: Seat) {
         self.per_seat_values.remove(&seat);
+    }
+
+    /// One value to put back with [`Self::restore_checkpoint`]: `seat`'s own, or
+    /// without a seat the scalar one.
+    pub fn capture_checkpoint(&self, seat: Option<Seat>) -> SlotCheckpoint {
+        let value = match seat {
+            Some(seat) => self.per_seat_values.get(&seat),
+            None => self.value.as_ref(),
+        };
+        SlotCheckpoint {
+            seat,
+            value: value.cloned(),
+            write_generation: self.write_generation,
+        }
+    }
+
+    /// Put the value back as it was. Writes undone by this notify nobody, so
+    /// every value written since the checkpoint must be put back.
+    pub fn restore_checkpoint(&mut self, checkpoint: SlotCheckpoint) {
+        let SlotCheckpoint {
+            seat,
+            value,
+            write_generation,
+        } = checkpoint;
+        match (seat, value) {
+            (Some(seat), Some(value)) => {
+                self.per_seat_values.insert(seat, value);
+            }
+            (Some(seat), None) => {
+                self.per_seat_values.remove(&seat);
+            }
+            (None, value) => self.value = value,
+        }
+        self.write_generation = write_generation;
     }
 
     /// Generation of the latest accepted authoritative write.
@@ -237,9 +280,11 @@ pub struct SlotTable {
     /// Dotted names of committed mod slots declared `persist: "run"`.
     /// `SlotSchema` carries no scope, so reconcile compares this beside it.
     run_scoped: HashSet<String>,
-    /// `player.resource.<name>` by resource name, for a reader that knows the
-    /// resource and may build no string.
-    resource_slots: HashMap<String, String>,
+    /// `player.resource.<name>` and its `.max` by resource name, for a reader
+    /// that may neither build a string nor walk every slot.
+    resource_slots: HashMap<String, [String; 2]>,
+    /// The family members' slots that hold each player's own value.
+    family_player_slots: Vec<String>,
 }
 
 impl Default for SlotTable {
@@ -249,6 +294,7 @@ impl Default for SlotTable {
             namespaces: HashSet::new(),
             run_scoped: HashSet::new(),
             resource_slots: HashMap::new(),
+            family_player_slots: Vec::new(),
         };
         let catalog = engine_state_catalog().expect("built-in engine-state catalog must be valid");
         for (namespace, records) in catalog.store_declarations() {
@@ -429,7 +475,23 @@ impl SlotTable {
 
     /// The `player.resource.<name>` slot of `resource`. Allocates nothing.
     pub fn player_resource(&self, resource: &str) -> Option<&SlotRecord> {
-        self.slots.get(self.resource_slots.get(resource)?)
+        let [count, _] = self.resource_slots.get(resource)?;
+        self.slots.get(count)
+    }
+
+    /// Visit every `player.resource.*` slot, and no other. Allocates nothing.
+    pub fn for_each_player_resource_mut(&mut self, visit: impl FnMut(&str, &mut SlotRecord)) {
+        visit_named(
+            &mut self.slots,
+            self.resource_slots.values().flatten(),
+            visit,
+        );
+    }
+
+    /// As [`Self::for_each_player_resource_mut`], for the slots of engine
+    /// families that hold each player's own value.
+    pub fn for_each_family_player_slot_mut(&mut self, visit: impl FnMut(&str, &mut SlotRecord)) {
+        visit_named(&mut self.slots, &self.family_player_slots, visit);
     }
 
     /// Replace the owner-private defense-layer slots with one
@@ -473,10 +535,10 @@ impl SlotTable {
         self.resource_slots.clear();
         for resource in resource_names {
             let current = format!("{PLAYER_RESOURCE_SLOT_PREFIX}{resource}");
-            self.resource_slots
-                .insert(resource.clone(), current.clone());
             let max = format!("{current}{RESOURCE_MAX_SUFFIX}");
-            for name in [current, max] {
+            let names = [current, max];
+            self.resource_slots.insert(resource.clone(), names.clone());
+            for name in names {
                 self.slots.insert(
                     name,
                     SlotRecord::new(SlotSchema {
@@ -578,6 +640,18 @@ impl SlotTable {
                     && declaration.run_scoped.contains(slot_name)
                         == self.run_scoped.contains(&format!("{prefix}{slot_name}"))
             })
+    }
+}
+
+fn visit_named<'n>(
+    slots: &mut HashMap<String, SlotRecord>,
+    names: impl IntoIterator<Item = &'n String>,
+    mut visit: impl FnMut(&str, &mut SlotRecord),
+) {
+    for name in names {
+        if let Some(record) = slots.get_mut(name) {
+            visit(name, record);
+        }
     }
 }
 
@@ -749,6 +823,50 @@ mod tests {
 
         assert_slot_number_eq(record.per_seat_value(Seat(1)), 5.0);
         assert_slot_number_eq(record.per_seat_value(Seat(2)), 31.0);
+    }
+
+    #[test]
+    fn resource_slots_are_visited_alone_and_as_last_registered() {
+        let mut table = SlotTable::new();
+        let visited = |table: &mut SlotTable| {
+            let mut names = Vec::new();
+            table.for_each_player_resource_mut(|name, _| names.push(name.to_string()));
+            names.sort_unstable();
+            names
+        };
+        assert!(visited(&mut table).is_empty());
+        table.replace_player_resource_slots(&["shells".to_string(), "cash".to_string()]);
+        table.replace_player_resource_slots(&["cash".to_string()]);
+        assert_eq!(
+            visited(&mut table),
+            ["player.resource.cash", "player.resource.cash.max"]
+        );
+    }
+
+    #[test]
+    fn a_checkpoint_puts_back_its_own_value_and_the_generation_alone() {
+        let mut record = per_owner_number_slot(5.0);
+        record.set_per_seat_value(Seat(1), SlotValue::Number(17.0));
+        record.write_value(Some(SlotValue::Number(1.0)));
+        let before = record.clone();
+        let written = record.capture_checkpoint(Some(Seat(1)));
+        let unwritten = record.capture_checkpoint(Some(Seat(2)));
+        let scalar = record.capture_checkpoint(None);
+
+        for seat in [Seat(1), Seat(2)] {
+            record.set_per_seat_value(seat, SlotValue::Number(40.0));
+        }
+        record.write_value(Some(SlotValue::Number(2.0)));
+        for checkpoint in [written, unwritten] {
+            record.restore_checkpoint(checkpoint);
+        }
+        assert_slot_number_eq(record.value.as_ref(), 2.0);
+        assert_slot_number_eq(record.per_seat_value(Seat(1)), 17.0);
+        assert!(record.written_per_seat_value(Seat(2)).is_none());
+
+        record.restore_checkpoint(scalar);
+        assert_eq!(record, before);
+        assert_eq!(record.write_generation(), before.write_generation());
     }
 
     #[test]

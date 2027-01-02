@@ -116,7 +116,7 @@ fn with_no_level_a_request_warns_once_and_a_transaction_sells_nothing() {
 
 /// The same level played shows that only the menu over it holds its shop shut.
 #[test]
-fn p39_behind_the_frontend_menu_nothing_is_sold_heard_or_taken() {
+fn behind_the_frontend_menu_nothing_is_sold_heard_or_taken() {
     let seen = ["cash", "slugs", "snacks", "shells", "sold"];
     for backdrop in [true, false] {
         let mut app = at_the_frontend();

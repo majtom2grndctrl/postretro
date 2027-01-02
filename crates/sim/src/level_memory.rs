@@ -81,7 +81,9 @@ fn emptied_point(
     data: &DataRegistry,
     slots: &SlotTable,
 ) -> Option<EmptiedPointRecord> {
-    if point.takes.is_empty() {
+    // One whose item only waits for room to return empties nothing.
+    let takes = || point.takes.iter().filter(|take| !take.released);
+    if takes().next().is_none() {
         return None;
     }
     let descriptor = find_descriptor(&data.entities, &point.item_name)?;
@@ -92,7 +94,7 @@ fn emptied_point(
     }
     let mut takers = Vec::new();
     if hands_to_each(point, Some(descriptor), data.item_spawns) {
-        takers.extend(point.takes.iter().filter_map(|take| remembered(take.taker)));
+        takers.extend(takes().filter_map(|take| remembered(take.taker)));
         // Nobody the next level could tell from the rest.
         if takers.is_empty() {
             return None;
@@ -253,6 +255,7 @@ impl EmptiedPlaces {
         let take = |taker| ItemTake {
             taker,
             waited_ticks: 0,
+            released: false,
         };
         if hands_to_each(point, Some(descriptor), self.game) {
             // A point that handed out one item until the map or the mod changed

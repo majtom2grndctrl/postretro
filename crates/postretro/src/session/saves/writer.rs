@@ -260,14 +260,16 @@ impl SaveSlots {
         let run_saved = run_saved != Some(false);
         let has_character = character.is_some();
         let world_saved = world.is_none_or(|world| self.keep_one(world, written.world));
-        let character_saved = if run_saved {
-            character.is_none_or(|character| self.keep_one(character, written.character))
+        // A character goes to disk only beside its run, so one that was held back
+        // did not fail.
+        let character_failed = if run_saved {
+            character.is_some_and(|character| !self.keep_one(character, written.character))
         } else {
             log::warn!("[State] the run did not save {point}; keeping the character as it was");
-            world_saved
+            false
         };
         // These two lines are named by the join-save tests.
-        if !(character_saved && world_saved) || left_out {
+        if character_failed || !world_saved || left_out {
             log::warn!("[State] failed to save persistent slots; the previous saves are kept");
         } else if run_saved {
             let saves = if has_character {

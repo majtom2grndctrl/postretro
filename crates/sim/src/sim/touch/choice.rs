@@ -48,7 +48,7 @@ pub(super) struct Choosing<'a> {
     pub(super) capabilities: &'a TriggerStageCapabilities,
     pub(super) overlaps: &'a Overlaps,
     pub(super) hand_outs: &'a HandOuts,
-    pub(super) trades: &'a Trades,
+    pub(super) trades: &'a Trades<'a>,
     /// The players whose `use` a trigger or seam would answer.
     pub(super) world_use: &'a BTreeSet<PlayerId>,
 }
@@ -92,18 +92,18 @@ impl Choosing<'_> {
         player: PlayerId,
         item: EntityId,
     ) -> Option<bool> {
-        let gives_up = self.trades.slot_by_use(player);
+        let reach = self.reach(pawns, player, item);
         if self.hand_outs.price_of(item).is_some() {
-            let reach = self.reach(pawns, player, item, gives_up);
-            return Some(reach.only_trades(world, self.trades.may_by_use(player)));
+            return Some(reach.only_trades(world, |_| self.trades.may_by_use(player)));
         }
         if self.overlaps.modes.get(&item) != Some(&TouchMode::Press) {
             return None;
         }
-        let gives_up = gives_up.filter(|_| !self.world_use.contains(&player));
-        let settled = self
-            .reach(pawns, player, item, gives_up)
-            .would_take(world)?;
+        let may_trade = self.trades.may_by_use(player) && !self.world_use.contains(&player);
+        let gives_up = (may_trade && reach.lacks_only_a_slot(world))
+            .then(|| self.trades.slot(world.registry, player))
+            .flatten();
+        let settled = Reach { gives_up, ..reach }.would_take(world)?;
         Some(settled.given_up.is_some())
     }
 
@@ -115,34 +115,34 @@ impl Choosing<'_> {
         player: PlayerId,
         item: EntityId,
     ) -> Option<bool> {
-        let reach = self.reach(pawns, player, item, self.trades.slot(player));
+        let reach = self.reach(pawns, player, item);
         if self.hand_outs.price_of(item).is_some() {
-            return reach
-                .is_weapon(world)
-                .then(|| reach.only_trades(world, false));
+            return reach.is_weapon(world).then(|| {
+                reach.only_trades(world, |registry| {
+                    self.trades.slot(registry, player).is_some()
+                })
+            });
         }
         // An `auto` weapon comes by itself while a slot is free.
         if self.overlaps.modes.get(&item) != Some(&TouchMode::Press) && !self.trades.is_full(player)
         {
             return None;
         }
-        let settled = reach.would_hand_over(world)?;
+        let gives_up = (self.trades.is_full(player) && reach.lacks_only_a_slot(world))
+            .then(|| self.trades.slot(world.registry, player))
+            .flatten();
+        let settled = Reach { gives_up, ..reach }.would_hand_over(world)?;
         Some(settled.given_up.is_some())
     }
 
-    fn reach<'s>(
-        &'s self,
-        players: &'s [EntityId],
-        player: PlayerId,
-        item: EntityId,
-        gives_up: Option<usize>,
-    ) -> Reach<'s> {
+    /// `player` reaching for `item` with no weapon to give up for it.
+    fn reach<'s>(&'s self, players: &'s [EntityId], player: PlayerId, item: EntityId) -> Reach<'s> {
         Reach {
             players,
             pawn: self.capsules[&player].0,
             item,
             cost: self.hand_outs.cost_of(item),
-            gives_up,
+            gives_up: None,
         }
     }
 

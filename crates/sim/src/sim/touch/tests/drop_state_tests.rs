@@ -233,7 +233,7 @@ fn drop_resets_live_weapon_state_preserves_reserve_and_seeds_auto_occupancy() {
     assert!(!weapon.reload_press_consumed);
     assert!(!weapon.primary_press_held_over_gate);
     assert!(!weapon.secondary_press_held_over_gate);
-    // A mode switch hold and a selector latch end with the holder (O18).
+    // A mode switch hold and a selector latch end with the holder.
     assert_eq!(weapon.mode_switch_hold_until, None);
     assert!(!weapon.primary_held_past_selection);
     assert!(!weapon.secondary_held_past_selection);

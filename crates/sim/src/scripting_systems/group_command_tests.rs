@@ -41,7 +41,7 @@ const START_HEALTH: f32 = 50.0;
 const XP_SLOT: &str = "currency.xp";
 
 /// A `ScriptCtx` wired like `session/mod.rs`: the production entity-targeted
-/// handlers (`applyDamage`, `grantHealth`, `grantAmmo`, `updateNpcState`), a
+/// handlers (`applyDamage`, `grantHealth`, `grantResource`, `updateNpcState`), a
 /// live scheduler with `wait`/`fire`, and a `note` member step whose ordered
 /// log observes authored order against group steps.
 struct Fixture {

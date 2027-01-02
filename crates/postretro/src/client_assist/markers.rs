@@ -17,7 +17,8 @@ use crate::sim::assist::{AssistCandidate, AssistHelper, AssistState, assist_cand
 const KIND: OverlayKind = OverlayKind::AssistableTeammates;
 
 /// Per-frame buffers of the markers and the reach check, reused so the
-/// candidate lists and pair table keep their allocations across frames. Each marked pawn still clones its template handle.
+/// candidate lists and pair table keep their allocations across frames. Each
+/// marked pawn still clones its template handle.
 #[derive(Debug, Default)]
 pub(crate) struct MarkerScratch {
     pub(super) pawns: Vec<(EntityId, netcode::RemoteAssistFacts)>,

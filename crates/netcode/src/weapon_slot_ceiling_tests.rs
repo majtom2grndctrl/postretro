@@ -1,4 +1,4 @@
-// Weapon slot ceiling (AC 27 local, save, vault-charge, and tuning slice):
+// Weapon slot ceiling, locally, in a save, across a vault and in tuning:
 // default `slots = 10` blocks an 11th weapon; `slots = 64` reaches slot 63 by
 // cycling, spares vault charge on slot 63 and quick slot 128, survives
 // `LoadoutRecord` save/restore, and round-trips through `TuningPayload`.

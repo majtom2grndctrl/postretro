@@ -138,9 +138,30 @@ impl SaveSlots {
     }
 
     /// `seat` is released: forget what its player took and dropped, on every
-    /// level. A save read back in this process would bring it back with the run,
-    /// so the saves forget it too.
+    /// level.
     pub(crate) fn forget_seat(&mut self, seat: Seat) {
+        if let Playing::Arriving(entered_with) = &mut self.live_run.playing {
+            entered_with.forget_seat(seat);
+        }
+        for maps in self.remembered_maps() {
+            forget_seat(maps, seat);
+        }
+    }
+
+    /// The player known by `seat` is `character`: what they took and dropped is
+    /// the character's, on every level.
+    pub(crate) fn recognize_seat(&mut self, seat: Seat, character: [u8; 16]) {
+        if let Playing::Arriving(entered_with) = &mut self.live_run.playing {
+            entered_with.recognize_seat(seat, character);
+        }
+        for map in self.remembered_maps().flatten() {
+            map.recognize_seat(seat, character);
+        }
+    }
+
+    /// The levels as the run remembers them, and as every save does: one read back
+    /// in this process brings back with the run whom it knows by their seat.
+    fn remembered_maps(&mut self) -> impl Iterator<Item = &mut Vec<MapRecord>> {
         let saved = self.runs.iter_mut().filter_map(|slot| match slot {
             SlotFile::Occupied(document) => Some(&mut **document),
             SlotFile::Empty | SlotFile::Unreadable => None,
@@ -151,13 +172,8 @@ impl SaveSlots {
             .into_iter()
             .flatten()
             .filter_map(SaveWrites::run_mut);
-        forget_seat(&mut self.live_run.maps, seat);
-        if let Playing::Arriving(entered_with) = &mut self.live_run.playing {
-            entered_with.forget_seat(seat);
-        }
-        for document in saved.chain(unwritten) {
-            forget_seat(&mut document.maps, seat);
-        }
+        let documents = saved.chain(unwritten).map(|document| &mut document.maps);
+        std::iter::once(&mut self.live_run.maps).chain(documents)
     }
 }
 

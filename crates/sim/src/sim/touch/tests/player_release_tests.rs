@@ -2,7 +2,7 @@
 //! and weapons, and nothing of anybody else's.
 
 use glam::Vec3;
-use postretro_entities::components::item_spawn::{ItemPointKeys, ItemSpawnComponent};
+use postretro_entities::components::item_spawn::{ItemPointKeys, ItemSpawnComponent, PointPrice};
 use postretro_entities::data_descriptors::WhenFull;
 use postretro_entities::{
     EntityId, NumericRange, ReplicationScope, SlotOwnership, SlotRecord, SlotSchema, SlotType,
@@ -15,6 +15,7 @@ use postretro_foundation::{
 use super::dropped_scene::{REACH, Scene};
 use super::non_weapon_descriptor;
 use crate::item_spawner::{item_remains_on_point, resolve_item_spawns_for_level};
+use crate::level_memory::read_level;
 
 const HERE: Vec3 = Vec3::new(0.0, 1.0, 0.5);
 const RUNNER: Taker = Taker::Character([7; 16]);
@@ -169,6 +170,72 @@ fn the_only_key_stands_there_again_once_its_slots_went_with_whoever_took_it() {
             assert_eq!(stands, back, "{when}");
         }
     }
+}
+
+// The release is told once, and a registry without room for the key lost it.
+#[test]
+fn a_key_released_into_a_full_registry_returns_once_there_is_room() {
+    let mut scene = pair();
+    with_key(&mut scene, false);
+    let keys = ItemPointKeys {
+        per_player: Some(false),
+        ..EACH
+    };
+    let point = taken_by_both(&mut scene, "key", keys);
+    // With a price, a save remembers that it is gone.
+    {
+        let mut registry = scene.ctx.registry.borrow_mut();
+        let mut priced = registry
+            .get_component::<ItemSpawnComponent>(point)
+            .unwrap()
+            .clone();
+        priced.price = PointPrice::Asks {
+            amount: 5,
+            resource: "cash".into(),
+        };
+        registry.set_component(point, priced).unwrap();
+    }
+    let stands = |scene: &Scene| {
+        let registry = scene.ctx.registry.borrow();
+        let point = registry.get_component::<ItemSpawnComponent>(point).unwrap();
+        item_remains_on_point(&registry, point.active_item)
+    };
+    let gone_in_a_save = |scene: &Scene| {
+        let map = read_level(
+            "arena".into(),
+            &scene.ctx.registry.borrow(),
+            &scene.system,
+            &scene.ctx.data_registry.borrow(),
+            &scene.ctx.slot_table.borrow(),
+        );
+        !map.emptied_points.is_empty()
+    };
+    scene.ctx.data_registry.borrow_mut().entities = scene.descriptors.clone();
+    assert!(gone_in_a_save(&scene), "fixture: a take is remembered");
+
+    fill_registry(&scene, true);
+    let took = takers(&scene, point);
+    assert_eq!(took.len(), 1, "the first has it");
+    forget(&mut scene, took[0]);
+    scene.tick(&[]);
+    assert!(!stands(&scene), "fixture: no room for it");
+    assert!(
+        !gone_in_a_save(&scene),
+        "the next level puts it there again"
+    );
+
+    fill_registry(&scene, false);
+    scene.tick(&[]);
+    assert!(stands(&scene));
+    assert!(takers(&scene, point).is_empty());
+}
+
+/// Leave the registry no room for another entity, or all it has.
+fn fill_registry(scene: &Scene, full: bool) {
+    let mut registry = scene.ctx.registry.borrow_mut();
+    let limit = if full { 0 } else { usize::from(u16::MAX) };
+    registry.set_test_capacity_limit(limit);
+    assert_eq!(registry.is_full(), full);
 }
 
 #[test]

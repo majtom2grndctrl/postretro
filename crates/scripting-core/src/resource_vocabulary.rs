@@ -164,14 +164,14 @@ mod resource_hot_reload_tests {
         assert_eq!(
             player_res.available("shells"),
             42,
-            "P33: lowered max keeps live excess"
+            "a lowered max keeps live excess"
         );
         assert_eq!(player_res.max_for("shells"), Some(20));
         assert_eq!(player_res.available("cash"), 300);
         assert_eq!(
             player_res.available("battery"),
             40,
-            "P33: added refilling resource starts full"
+            "an added refilling resource starts full"
         );
         assert!(!player_res.has_entry("retired"));
         assert_eq!(

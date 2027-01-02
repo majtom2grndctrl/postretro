@@ -47,6 +47,12 @@ pub(super) enum Kept {
     Other,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Places looked for, for the per-tick cost tests.
+    pub(super) static PLACES_SOUGHT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// What the player of this capsule would put down. Their quick-melee weapon is
 /// no slot's, so it is never this one.
 pub(super) fn find_put_down(
@@ -55,6 +61,8 @@ pub(super) fn find_put_down(
     descriptors: &[EntityTypeDescriptor],
     &(pawn, center, capsule_radius, capsule_half_height): &PlayerCapsule,
 ) -> Result<PutDown, Kept> {
+    #[cfg(test)]
+    PLACES_SOUGHT.with(|count| count.set(count.get() + 1));
     // Letting go repoints the active slot, so it takes the switch gate. An
     // undeclared pawn keeps its existing drop behavior.
     if !super::super::player_life::permits(registry, pawn, Capability::SwitchWeapon) {

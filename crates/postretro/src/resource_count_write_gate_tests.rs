@@ -37,7 +37,6 @@ const NAMED_CALL_SITES: &[(&str, &str)] = &[
     ),
     ("entities/src/components/ammo_reserve.rs", "credit"),
     ("entities/src/components/ammo_reserve.rs", "set_exact"),
-    ("entities/src/components/ammo_reserve.rs", "take"),
     (
         "entities/src/components/ammo_reserve.rs",
         "settle_resources_now",
@@ -157,16 +156,7 @@ fn writes_resource_count(relative: &str, line: &str) -> bool {
     ]
     .iter()
     .any(|needle| code.contains(needle));
-    // Exclude unrelated `Option::take()` and single-argument `Iterator::take(n)`:
-    // `AmmoReserve::take(&mut self, name, n)` always takes a comma-separated pair.
-    let calls_reserve_take = code.match_indices(".take(").any(|(at, _)| {
-        let after = &code[at + ".take(".len()..];
-        after
-            .split(')')
-            .next()
-            .is_some_and(|args| args.contains(','))
-    });
-    assigns_count || calls_mutator || calls_reserve_take
+    assigns_count || calls_mutator
 }
 
 fn enclosing_fn(lines: &[&str], line: usize) -> Option<String> {
@@ -263,7 +253,7 @@ fn the_write_gate_flags_a_stray_writer() {
     ));
     assert!(writes_resource_count(
         "sim/src/foo.rs",
-        "    reserve.take(\"shells\", 2);"
+        "    reserve.take_without_spend(\"shells\", 2);"
     ));
     assert!(!writes_resource_count(
         "sim/src/foo.rs",

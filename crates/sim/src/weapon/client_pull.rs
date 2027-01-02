@@ -70,7 +70,7 @@ impl ReplicatedWeaponProjection {
     /// [`Self::of_quick_melee`] enriched with the carrier's replicated
     /// `player.resource.<name>` count when `weapon` spends direct ammo, so
     /// connected-client dry-fire prediction works regardless of which weapon is
-    /// in hand (AC 33).
+    /// in hand.
     pub fn of_quick_melee_with_slots(
         &self,
         weapon: &WeaponComponent,

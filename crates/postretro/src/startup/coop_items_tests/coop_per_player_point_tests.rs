@@ -1,6 +1,7 @@
 //! Points that hand one to each player: who still sees the item, who may have
 //! it again, and what a player who leaves is remembered by.
 
+use super::coop_dropped_weapon_tests::{KEPT_FOR_ITS_DROPPER, drop_here};
 use super::*;
 
 const AT: Spot = [160, 0];
@@ -128,6 +129,37 @@ fn a_player_who_was_back_before_the_host_missed_them_has_taken_what_they_took() 
     assert_eq!(coop.takes("shell_box"), 1);
 }
 
+// The new seat is held already as the old connection is found dead. It alone is
+// theirs to come back to, and their own machine saves nothing of the old one.
+#[test]
+fn a_player_who_had_left_again_before_the_host_missed_them_comes_back_as_they_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut coop = one_each(&[("shell_box", AT)], &[], &[]);
+    let who = coop.join_saving(Some(1), Some(dir.path().to_path_buf()));
+    coop.give(who, "cash", 50);
+    let old = coop.crash_and_rejoin(who);
+    let seat = coop.seat(who);
+    coop.give(who, "cash", 7);
+    visit(&mut coop, who, AT);
+    coop.leave_with_their_character(who);
+    coop.find_dead(old);
+
+    let holds = |coop: &Coop| ["cash", "shells"].map(|name| coop.carries(who, name).0);
+    coop.rejoin(who);
+    coop.frames(ROUND_TRIP);
+    assert_eq!(coop.seat(who), seat);
+    assert_eq!(holds(&coop), [7, 8]);
+    assert_eq!(coop.who_sees("shell_box", AT), [HOST]);
+
+    coop.leave_with_their_character(who);
+    coop.outlast_the_holds();
+    coop.rejoin(who);
+    coop.frames(ROUND_TRIP);
+    assert_ne!(coop.seat(who), seat);
+    assert_eq!(holds(&coop), [7, 8], "as their own machine saved it");
+    assert_eq!(coop.who_sees("shell_box", AT), [HOST]);
+}
+
 #[test]
 fn the_only_key_is_there_for_the_others_once_the_seat_that_held_it_is_gone() {
     let mut coop = one_each(&[("red_key", AT)], &[("per_player", "0")], &[Some(1)]);
@@ -244,6 +276,25 @@ fn whoever_took_from_a_kept_point_finds_nothing_there_on_their_return() {
         visit(&mut coop, who, AT);
         assert_eq!(coop.carries(who, "shells").0, 8, "player {who} has one");
     }
+}
+
+// The host finds them out a level later, when only the run still knows what they
+// did in this one.
+#[test]
+fn a_player_known_again_a_level_later_finds_what_they_did_before_it_was_theirs() {
+    let mut map = room();
+    let keys = [("per_player", "1"), ("keep_taken", "1")];
+    add_point(&mut map, "shell_box", ALSO, &keys);
+    let source = mod_of("{ loadout: [pistol], slots: 2 }", KEPT_FOR_ITS_DROPPER);
+    let mut coop = Coop::with(source, map, &[Some(1)]);
+    let old = coop.crash_and_rejoin(1);
+    visit(&mut coop, 1, ALSO);
+    let lies = drop_here(&mut coop, 1);
+    coop.go_to(DESTINATION);
+    coop.find_dead(old);
+    coop.go_to(SOURCE);
+    assert_eq!(coop.who_sees("shell_box", ALSO), [HOST]);
+    assert_eq!(coop.who_sees("pistol", lies), [1]);
 }
 
 #[test]

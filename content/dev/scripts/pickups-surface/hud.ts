@@ -7,7 +7,7 @@ import {
 } from "postretro/ui";
 import { cash, shells } from "./items";
 import {
-  buyFieldKit, buyShells, buyShotgun, raiseVigor, respawnMe, sellShells, shellsPrice, vigorPrice,
+  askRespawn, buyFieldKit, buyShells, buyShotgun, raiseVigor, sellShells, shellsPrice, vigorPrice,
 } from "./shop";
 
 const { player } = getGameState();
@@ -91,7 +91,7 @@ export const deathScreen = defineUiTree({
   tree: Tree(
     { anchor: "center", offset: [0, 0], captureMode: "capture", initialFocus: "respawn" },
     VStack({ gap: 8, focus: { policy: "linear" } }, [
-      Button({ id: "respawn", label: "Respawn", onPress: respawnMe }),
+      Button({ id: "respawn", label: "Respawn", onPress: askRespawn }),
     ]),
   ),
 });

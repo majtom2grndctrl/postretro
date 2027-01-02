@@ -115,7 +115,7 @@ pub use super::impact_dispatch::{
 };
 
 /// Pending spawn / carry / join-seed initialization for [`HealthComponent`]
-/// when `health.max` is an expression (P7).
+/// when `health.max` is an expression.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum HealthPendingSettle {
     #[default]
@@ -200,7 +200,7 @@ impl HealthComponent {
 
     /// Apply a newly evaluated `max` (`>= 1.0`): a rise heals nobody, and a
     /// drop lowers `current` to `self.max` directly without dealing damage or
-    /// firing death events (`items.md` §1, AC 14).
+    /// firing death events (`items.md` §1).
     pub fn apply_evaluated_max(&mut self, new_max: f32) {
         let clamped_max = if new_max.is_finite() {
             new_max.max(1.0)
@@ -258,7 +258,7 @@ impl HealthComponent {
 }
 
 /// Evaluate `id`'s `health.max` expression now and settle any pending spawn/carry
-/// initialization (P7).
+/// initialization.
 pub fn settle_health_now(
     registry: &mut EntityRegistry,
     id: EntityId,
@@ -312,7 +312,7 @@ pub fn settle_health_now(
 }
 
 /// A seat just bound `pawn`: evaluate `health.max` with the seat's per-owner
-/// store values now (P7).
+/// store values now.
 pub fn settle_health_on_seat_bind(registry: &mut EntityRegistry, pawn: EntityId) {
     settle_health_now(registry, pawn, |pending| {
         if *pending == HealthPendingSettle::None {
@@ -322,7 +322,7 @@ pub fn settle_health_on_seat_bind(registry: &mut EntityRegistry, pawn: EntityId)
 }
 
 /// Evaluate `pawn`'s `health.max` expression right before respawn chooses its
-/// restored HP (AC 14, P7).
+/// restored HP.
 pub fn evaluate_health_max_on_respawn(registry: &mut EntityRegistry, pawn: EntityId) {
     settle_health_now(registry, pawn, |pending| {
         *pending = HealthPendingSettle::None;

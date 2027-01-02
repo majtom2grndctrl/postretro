@@ -65,69 +65,77 @@ impl Pairing<'_, '_> {
         if !is_apart {
             return false;
         }
-        let [was, is] = [
-            Kinds::of(a, &ours.inside[x]),
-            Kinds::of(b, &theirs.inside[y]),
-        ];
-        let alike = |was: &[String], is: &[String]| {
-            let mut left: HashMap<&str, usize> = HashMap::new();
-            for kind in is {
-                *left.entry(kind).or_default() += 1;
-            }
-            let found = was.iter().filter(|kind| {
-                let left = left.get_mut(kind.as_str()).filter(|left| **left > 0);
-                left.map(|left| *left -= 1).is_some()
-            });
-            2 * found.count() > was.len().min(is.len())
-        };
-        // Any room has a lamp, and two may share a wall. All brushes may have
-        // been turned, or all repainted.
-        match was.sizes.is_empty() || is.sizes.is_empty() {
-            true => !alike(&was.classes, &is.classes),
-            false => !alike(&was.sizes, &is.sizes) && !alike(&was.textures, &is.textures),
+        let held = (&ours.inside[x], &theirs.inside[y]);
+        // Any room has a lamp, so those tell only where there is nothing else.
+        let (mut was, mut is) = (brushes(a, held.0), brushes(b, held.1));
+        if was.is_empty() || is.is_empty() {
+            (was, is) = (classes(a, held.0), classes(b, held.1));
         }
+        2 * alike(&was, &is) <= was.len().min(is.len())
     }
 }
 
-/// What a group holds, by what a move does not change.
-struct Kinds {
-    /// The class of each entity.
-    classes: Vec<String>,
-    /// How far each brush goes along each axis, the shortest first.
-    sizes: Vec<String>,
-    /// The textures of each brush.
-    textures: Vec<String>,
+/// What of a thing a move does not change: of a brush its size and its
+/// textures, of an entity its class.
+type Kind = [String; 2];
+
+fn brushes(view: &View<'_>, held: &[ObjectId]) -> Vec<Kind> {
+    let brushes = held.iter().filter_map(|object| match *object {
+        ObjectId::Brush(brush) => Some(&view.brushes[brush]),
+        _ => None,
+    });
+    let kinds = brushes.map(|brush| {
+        // A quarter turn swaps the axes.
+        let mut size = (brush.bounds.max - brush.bounds.min).to_array();
+        size.sort_unstable_by(f64::total_cmp);
+        let (entity, at) = brush.source;
+        let faces = &view.document.entities[entity].brushes[at].faces;
+        [
+            size.map(|side| format!("{side:.1}")).join(" "),
+            sorted_textures(faces).join(" "),
+        ]
+    });
+    kinds.collect()
 }
 
-impl Kinds {
-    fn of(view: &View<'_>, held: &[ObjectId]) -> Self {
-        let mut kinds = Self {
-            classes: Vec::new(),
-            sizes: Vec::new(),
-            textures: Vec::new(),
-        };
-        for &object in held {
-            match object {
-                ObjectId::Entity(entity) => {
-                    let class = view.entity(entity).classname();
-                    kinds.classes.push(class.to_string());
-                }
-                ObjectId::Brush(brush) => {
-                    let held = &view.brushes[brush];
-                    let mut size = (held.bounds.max - held.bounds.min).to_array();
-                    size.sort_unstable_by(f64::total_cmp);
-                    kinds
-                        .sizes
-                        .push(size.map(|side| format!("{side:.1}")).join(" "));
-                    let (entity, at) = held.source;
-                    let faces = &view.document.entities[entity].brushes[at].faces;
-                    kinds.textures.push(sorted_textures(faces).join(" "));
-                }
-                _ => {}
-            }
+fn classes(view: &View<'_>, held: &[ObjectId]) -> Vec<Kind> {
+    let classes = held.iter().filter_map(|object| match *object {
+        ObjectId::Entity(entity) => Some(view.entity(entity).classname()),
+        _ => None,
+    });
+    classes
+        .map(|class| [class.to_string(), class.to_string()])
+        .collect()
+}
+
+/// How many of `was` have one each in `is` that is as large, or has the same
+/// textures: a brush that moved may also be reshaped or repainted.
+fn alike(was: &[Kind], is: &[Kind]) -> usize {
+    let mut was: Vec<&Kind> = was.iter().collect();
+    let mut is: Vec<&Kind> = is.iter().collect();
+    let all = was.len();
+    for parts in [0..2, 0..1, 1..2] {
+        let mut there: HashMap<&[String], usize> = HashMap::new();
+        for kind in &is {
+            *there.entry(&kind[parts.clone()]).or_default() += 1;
         }
-        kinds
+        let mut found: HashMap<&[String], usize> = HashMap::new();
+        was.retain(|kind| {
+            let key = &kind[parts.clone()];
+            let left = there.get_mut(key).filter(|left| **left > 0);
+            let is_found = left.map(|left| *left -= 1).is_some();
+            if is_found {
+                *found.entry(key).or_default() += 1;
+            }
+            !is_found
+        });
+        is.retain(|kind| {
+            let taken = found.get_mut(&kind[parts.clone()]);
+            let taken = taken.filter(|taken| **taken > 0);
+            taken.map(|taken| *taken -= 1).is_none()
+        });
     }
+    all - was.len()
 }
 
 /// Whether `container` is, or is in, a group of that name.

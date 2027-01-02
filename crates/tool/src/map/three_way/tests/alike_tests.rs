@@ -479,6 +479,41 @@ fn a_clone_under_an_id_given_anew_is_not_the_group_that_is_gone() {
     trio(&base, &steps, &set).holds(&wanted);
 }
 
+// Regression: a brush reshaped and another repainted left nothing alike, so the
+// group read as another under its id.
+#[test]
+fn a_group_reworked_and_moved_is_the_group_it_was() {
+    let steps = [
+        "b = group --name booth",
+        "brush box 3000,0,0..3256,192,16 --texture test/grid64 --into @b",
+        "brush box 3000,0,16..3016,192,128 --texture test/wide128x32 --into @b",
+        "add light --origin 3100,60,100 light=5 _falloff_range=256 --into @b",
+    ];
+    let base = edited(&Mod::new(), &hall(), &steps);
+    let floor = "brush[3000,0,0..3256,192,16]";
+    let wall = "brush[3000,0,16..3016,192,128]";
+    let rework = [
+        format!("push '{floor}:+x' 8"),
+        format!("retexture '{wall}' test/plate32"),
+        "move group:booth 0,3000,0".to_string(),
+    ];
+    let empty = [
+        format!("remove '{floor}' '{wall}'"),
+        "move group:booth 0,3000,0".to_string(),
+    ];
+    let add = "add light --origin 3060,60,60 light=7 _falloff_range=256 --into group:booth";
+    let set = "set light@3100,60,100 light=77";
+    // Of a group left with a lamp alone nothing says that it moved as a whole.
+    for (steps, edits) in [(&rework[..], &[add, set][..]), (&empty[..], &[set][..])] {
+        let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
+        for edit in edits {
+            let wanted = one_after_the_other(&base, &[edit], &steps);
+            trio(&base, &steps, &[edit]).holds(&wanted);
+            trio(&base, &[edit], &steps).holds(&wanted);
+        }
+    }
+}
+
 // Regression: a door that both added was carried back with one that moved, and
 // so stood nowhere the other had it.
 #[test]

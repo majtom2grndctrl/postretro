@@ -538,10 +538,14 @@ impl App {
                         manifest.ui_trees.iter().map(|registered| &registered.tree),
                         &session.scripting.script_ctx.slot_table.borrow(),
                     );
-                    session.modal_stack.register_script_trees(
-                        std::mem::take(&mut manifest.ui_trees),
-                        postretro_ui::modal_stack::ScopeTier::Mod,
-                    );
+                    let ui_trees =
+                        postretro_scripting_core::ui::expressions::retain_trees_with_bound_expressions(
+                            std::mem::take(&mut manifest.ui_trees),
+                            &session.scripting.script_ctx,
+                        );
+                    session
+                        .modal_stack
+                        .register_script_trees(ui_trees, postretro_ui::modal_stack::ScopeTier::Mod);
 
                     committed_frontend = Some(manifest.frontend.take());
                     committed_loading = Some((

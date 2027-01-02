@@ -14,7 +14,18 @@ where
     })
 }
 
-pub fn install_ui_theme_token_validator(lua: &mlua::Lua) {
+/// The globals the prelude installs before it loads the widget modules.
+pub fn install_widget_sdk_globals(lua: &mlua::Lua) {
+    let expression_refs: mlua::Table = lua
+        .load(include_str!(
+            "../../../../../sdk/lib/util/expression_refs.luau"
+        ))
+        .eval()
+        .expect("expression_refs.luau must evaluate to a module table");
+    lua.globals()
+        .set("__postretroExpressionRefs", expression_refs)
+        .expect("install the expression helper");
+
     const THEME_SRC: &str = include_str!("../../../../../sdk/lib/ui/theme.luau");
     let theme: mlua::Table = lua
         .load(THEME_SRC)

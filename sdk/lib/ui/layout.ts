@@ -11,6 +11,7 @@
 // byte-identically against the descriptor round-trip fixtures.
 // See: context/lib/ui.md · context/lib/scripting.md §7
 
+import type { RuntimeValue } from "postretro";
 import {
   type WidgetDescriptor,
   type WidgetSpacing,
@@ -18,12 +19,14 @@ import {
   type WidgetColor,
   type WidgetRole,
   type Predicate,
+  type WidgetCondition,
   type BorderProp,
   type FocusNeighborsProp,
   type RepeatPolicyProp,
   validateBorder,
 } from "./widgets";
 import { __unwrapThemeToken } from "./theme";
+import { expressionNode } from "./expressions";
 import { buildPredicateCompare } from "./predicate_compare";
 
 // --- Focus policy (container-only) ------------------------------------------
@@ -57,7 +60,7 @@ type ContainerCommonProps = {
   id?: string;
   focusNeighbors?: FocusNeighborsProp;
   focus?: FocusPolicyProp;
-  visibleWhen?: Predicate;
+  visibleWhen?: WidgetCondition;
   role?: WidgetRole;
 };
 
@@ -234,8 +237,10 @@ function applyRole(out: WidgetDescriptor, role: unknown, factory: string): void 
   out.role = role;
 }
 
-function buildPredicate(value: unknown, field: string, factory: string): Predicate | undefined {
+function buildPredicate(value: unknown, field: string, factory: string): Predicate | RuntimeValue | undefined {
   if (value === undefined) return undefined;
+  const node = expressionNode(value);
+  if (node !== undefined) return node;
   if (value === null || typeof value !== "object") {
     throw new Error(`${factory}: \`${field}\` must be an object`);
   }

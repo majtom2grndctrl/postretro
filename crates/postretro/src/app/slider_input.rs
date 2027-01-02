@@ -60,15 +60,36 @@ impl App {
     /// writes. A step moves the slot's value then, on the slider's grid within
     /// `[min, max]`, so a same-frame external write is never lost to a value read
     /// before it. A drag's value replaces it, and writes nothing when the slot
-    /// already holds it.
+    /// already holds it. A slot that is the host's to write keeps its value, with
+    /// one error for each step or whole drag.
     pub(crate) fn apply_pending_slider_writes(
         &mut self,
         script_ctx: &postretro_entities::ScriptCtx,
     ) {
-        let Some(session) = self.session.as_mut() else {
-            return;
+        let pending = match self.session.as_mut() {
+            Some(session) => std::mem::take(&mut session.pending_slider_writes),
+            None => return,
         };
-        for pending in session.pending_slider_writes.drain(..) {
+        for pending in pending {
+            let refusal = self.widget_write_refusal(pending.slot());
+            let Some(session) = self.session.as_mut() else {
+                return;
+            };
+            if let Some(rule) = refusal {
+                let (id, owner, report) = match &pending {
+                    SliderWrite::Step(step) => (&step.id, &step.owner, true),
+                    SliderWrite::Set(set) => (
+                        &set.id,
+                        &set.owner,
+                        session.ui_focus.note_slider_drag_refused(set.drag),
+                    ),
+                };
+                if report {
+                    let slider = super::press_gate::widget_in_tree("slider", id, owner.as_ref());
+                    log::error!("[UI] {slider} did nothing: it {rule}");
+                }
+                continue;
+            }
             match pending {
                 SliderWrite::Step(pending) => {
                     let SliderStep {

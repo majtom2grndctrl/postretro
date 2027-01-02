@@ -9,7 +9,7 @@ use super::super::UiWheelScroll;
 use super::super::descriptor::Widget;
 use super::draw::{intersect_rects, project_rect};
 use super::node_context::NodeContext;
-use super::widget_meta::{is_interactive, widget_children, widget_id};
+use super::widget_meta::is_interactive;
 
 /// Logical-reference pixels one wheel line scrolls a container.
 pub const WHEEL_LINE_SCROLL: f32 = 40.0;
@@ -110,14 +110,14 @@ impl ScrollViews {
     ) {
         if inside
             && is_interactive(widget)
-            && let Some(id) = widget_id(widget)
+            && let Some(id) = widget.id()
         {
-            self.targets.push((id.clone(), node));
+            self.targets.push((id.to_string(), node));
         }
         let scrolls = scroll_max_height(widget).is_some();
         if scrolls {
-            let key = match widget_id(widget) {
-                Some(id) => ScrollKey::Id(id.clone()),
+            let key = match widget.id() {
+                Some(id) => ScrollKey::Id(id.to_string()),
                 None => ScrollKey::Path(path.clone()),
             };
             self.states.push(ScrollState {
@@ -127,7 +127,8 @@ impl ScrollViews {
                 key,
             });
         }
-        if let Some(children) = widget_children(widget) {
+        let children = widget.children();
+        if !children.is_empty() {
             let taffy_children = taffy.children(node).expect("node children resolve");
             for (index, (child_widget, child_node)) in
                 children.iter().zip(taffy_children).enumerate()

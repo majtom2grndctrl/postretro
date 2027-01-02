@@ -31,6 +31,8 @@ struct SliderDrag {
 pub struct SliderSet {
     /// Which drag set it, so a refused write warns once per drag.
     pub drag: u64,
+    /// The slider's own id, for diagnostics.
+    pub id: String,
     pub slot: String,
     /// The tree that exported the slider when the drag started.
     pub owner: Option<FocusRectOwner>,
@@ -93,6 +95,7 @@ impl SliderDrag {
         }
         writes.push(SliderWrite::Set(SliderSet {
             drag: self.drag,
+            id: self.id.clone(),
             slot: self.slot.clone(),
             owner: self.owner.clone(),
             value,

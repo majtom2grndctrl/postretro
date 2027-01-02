@@ -334,10 +334,7 @@ fn build_slider(
         decimal_places: None,
         tween: slider.bind.tween.clone(),
     };
-    let bind_scope = match &bind.source {
-        BindSource::Local { .. } => scope.map(str::to_string),
-        BindSource::Slot { .. } | BindSource::Fact { .. } => None,
-    };
+    let bind_scope = bind.source.scoped(scope).map(str::to_string);
     let number_presentation = slider
         .value_display
         .as_ref()
@@ -445,10 +442,7 @@ fn build_bar(
     theme: &UiTheme,
     scope: Option<&str>,
 ) -> NodeId {
-    let bind_scope = match &bar.bind.source {
-        BindSource::Local { .. } => scope.map(str::to_string),
-        BindSource::Slot { .. } | BindSource::Fact { .. } => None,
-    };
+    let bind_scope = bar.bind.source.scoped(scope).map(str::to_string);
     let style = Style {
         size: Size {
             width: length(bar.width.unwrap_or(DEFAULT_BAR_SIZE[0])),
@@ -531,10 +525,7 @@ fn build_ring_scalar(value: &ScalarValue, scope: Option<&str>) -> RingScalar {
     match value {
         ScalarValue::Literal(value) => RingScalar::Literal(*value),
         ScalarValue::Bound(source) => RingScalar::Bound {
-            bind_scope: match &source.source {
-                BindSource::Local { .. } => scope.map(str::to_string),
-                BindSource::Slot { .. } | BindSource::Fact { .. } => None,
-            },
+            bind_scope: source.source.scoped(scope).map(str::to_string),
             source: source.clone(),
             last_resolved: None,
             tween: None,

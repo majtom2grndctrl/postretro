@@ -86,6 +86,7 @@ mod player_revive_surface_tests;
 #[cfg(test)]
 mod player_spawn_surface_tests;
 pub(crate) mod presented_pose;
+mod press_validation;
 pub(crate) mod reaction_validation;
 pub(crate) mod render_profile;
 #[cfg(test)]

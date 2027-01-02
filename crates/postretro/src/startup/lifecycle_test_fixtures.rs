@@ -129,6 +129,9 @@ pub(crate) fn test_app() -> App {
                 ),
                 refused_verb_warnings: Default::default(),
             },
+            ui_expressions: postretro_scripting_core::ui::expressions::UiExpressionEvaluator::new(
+                script_ctx.clone(),
+            ),
             presentation_cells: scripting_systems::presentation_cells::PresentationCellStore::new(),
             presentation_pool: crate::presentation_pool::PresentationPool::default(),
             client_overlay_facts: crate::netcode::ClientOverlayFactState::default(),
@@ -253,6 +256,7 @@ pub(crate) fn test_app() -> App {
         backdrop_installed: false,
         pending_entry: None,
         text_entry_field: None,
+        refused_text_entry: None,
         join_facts: Default::default(),
         in_app_host_port: crate::netcode::DEFAULT_HOST_PORT,
         client_left_in_control_drain: false,
@@ -616,6 +620,17 @@ pub(crate) fn install_capture_world(
     app: &mut App,
     world: &postretro_level_loader::LevelWorld,
 ) -> Option<(Vec3, Vec3)> {
+    install_capture_world_as(app, world, &[], false)
+}
+
+/// [`install_capture_world`] under a catalog entry's tags, as the level behind
+/// the frontend when `backdrop` is set.
+pub(crate) fn install_capture_world_as(
+    app: &mut App,
+    world: &postretro_level_loader::LevelWorld,
+    active_level_tags: &[String],
+    backdrop: bool,
+) -> Option<(Vec3, Vec3)> {
     let ctx = script_ctx(app);
     let content_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev");
     let session = app.session.as_mut().unwrap();
@@ -632,7 +647,7 @@ pub(crate) fn install_capture_world(
         mover_auto_close_ms: crate::runtime_movers::ENGINE_AUTO_CLOSE_MS,
         spawn_context: Default::default(),
         content_root: &content_root,
-        active_level_tags: &[],
+        active_level_tags,
         agent_params: None,
         light_bridge: &app.presentation.light_bridge,
         fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
@@ -655,7 +670,7 @@ pub(crate) fn install_capture_world(
         trigger_pool_policy: crate::trigger_pools::TriggerPoolSeedPolicy::ArmAll,
         suppress_host_replicated: false,
         suppress_boot_pawn: true,
-        frontend_backdrop: false,
+        frontend_backdrop: backdrop,
         seat_table: None,
         spawn_checkpoint: None,
         spawn_checkpoint_seam: false,

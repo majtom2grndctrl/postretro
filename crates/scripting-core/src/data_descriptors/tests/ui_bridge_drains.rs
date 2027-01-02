@@ -345,7 +345,7 @@ fn js_bridge_capture_envelope_and_interactive_widgets_round_trip() {
 fn luau_bridge_preserves_slider_value_display_mapping() {
     const WIDGETS_SRC: &str = include_str!("../../../../../sdk/lib/ui/widgets.luau");
     let lua = mlua::Lua::new();
-    install_ui_theme_token_validator(&lua);
+    install_widget_sdk_globals(&lua);
     let widgets: mlua::Table = lua.load(WIDGETS_SRC).eval().expect("widgets module");
     lua.globals().set("W", widgets).unwrap();
     let value: mlua::Value = lua
@@ -377,7 +377,7 @@ fn luau_bridge_preserves_slider_value_display_mapping() {
 fn luau_image_factory_carries_sizes_and_rejects_non_positive_ones() {
     const WIDGETS_SRC: &str = include_str!("../../../../../sdk/lib/ui/widgets.luau");
     let lua = mlua::Lua::new();
-    install_ui_theme_token_validator(&lua);
+    install_widget_sdk_globals(&lua);
     let widgets: mlua::Table = lua.load(WIDGETS_SRC).eval().expect("widgets module");
     lua.globals().set("W", widgets).unwrap();
     let value: mlua::Value = lua
@@ -535,7 +535,7 @@ fn luau_factories_through_bridge_round_trip_byte_identically() {
     const TREE_SRC: &str = include_str!("../../../../../sdk/lib/ui/tree.luau");
 
     let lua = mlua::Lua::new();
-    install_ui_theme_token_validator(&lua);
+    install_widget_sdk_globals(&lua);
     let widgets: mlua::Table = lua.load(WIDGETS_SRC).eval().unwrap();
     let layout: mlua::Table = lua.load(LAYOUT_SRC).eval().unwrap();
     let tree_mod: mlua::Table = lua.load(TREE_SRC).eval().unwrap();
@@ -589,7 +589,7 @@ fn luau_modder_component_is_a_plain_function_nesting_inside_an_sdk_container() {
     const TREE_SRC: &str = include_str!("../../../../../sdk/lib/ui/tree.luau");
 
     let lua = mlua::Lua::new();
-    install_ui_theme_token_validator(&lua);
+    install_widget_sdk_globals(&lua);
     let widgets: mlua::Table = lua.load(WIDGETS_SRC).eval().unwrap();
     let layout: mlua::Table = lua.load(LAYOUT_SRC).eval().unwrap();
     let tree_mod: mlua::Table = lua.load(TREE_SRC).eval().unwrap();
@@ -657,7 +657,7 @@ fn luau_empty_container_parses_as_explicit_children_array() {
     const LAYOUT_SRC: &str = include_str!("../../../../../sdk/lib/ui/layout.luau");
     const TREE_SRC: &str = include_str!("../../../../../sdk/lib/ui/tree.luau");
     let lua = mlua::Lua::new();
-    install_ui_theme_token_validator(&lua);
+    install_widget_sdk_globals(&lua);
     let layout: mlua::Table = lua.load(LAYOUT_SRC).eval().unwrap();
     let tree_mod: mlua::Table = lua.load(TREE_SRC).eval().unwrap();
     lua.globals().set("L", layout).unwrap();
@@ -717,7 +717,7 @@ fn js_and_luau_bridges_agree_on_one_tree() {
     const WIDGETS_SRC: &str = include_str!("../../../../../sdk/lib/ui/widgets.luau");
     const TREE_SRC: &str = include_str!("../../../../../sdk/lib/ui/tree.luau");
     let lua = mlua::Lua::new();
-    install_ui_theme_token_validator(&lua);
+    install_widget_sdk_globals(&lua);
     let widgets: mlua::Table = lua.load(WIDGETS_SRC).eval().unwrap();
     let tree_mod: mlua::Table = lua.load(TREE_SRC).eval().unwrap();
     lua.globals().set("W", widgets).unwrap();
@@ -908,7 +908,7 @@ fn luau_factory_local_bind_yields_bind_source_local() {
     const TREE_SRC: &str = include_str!("../../../../../sdk/lib/ui/tree.luau");
 
     let lua = mlua::Lua::new();
-    install_ui_theme_token_validator(&lua);
+    install_widget_sdk_globals(&lua);
     let widgets: mlua::Table = lua.load(WIDGETS_SRC).eval().unwrap();
     let tree_mod: mlua::Table = lua.load(TREE_SRC).eval().unwrap();
     lua.globals().set("W", widgets).unwrap();
@@ -1036,7 +1036,7 @@ fn restore_on_return_is_a_tree_prop_in_both_sdks_and_an_explicit_false_survives(
     const WIDGETS_SRC: &str = include_str!("../../../../../sdk/lib/ui/widgets.luau");
     const TREE_SRC: &str = include_str!("../../../../../sdk/lib/ui/tree.luau");
     let lua = mlua::Lua::new();
-    install_ui_theme_token_validator(&lua);
+    install_widget_sdk_globals(&lua);
     let widgets: mlua::Table = lua.load(WIDGETS_SRC).eval().unwrap();
     let tree_mod: mlua::Table = lua.load(TREE_SRC).eval().unwrap();
     lua.globals().set("W", widgets).unwrap();
@@ -1096,7 +1096,7 @@ fn scroll_drains_on_vstack_and_grid_and_an_hstack_scroll_is_diagnosed_and_ignore
     const LAYOUT_SRC: &str = include_str!("../../../../../sdk/lib/ui/layout.luau");
     const TREE_SRC: &str = include_str!("../../../../../sdk/lib/ui/tree.luau");
     let lua = mlua::Lua::new();
-    install_ui_theme_token_validator(&lua);
+    install_widget_sdk_globals(&lua);
     let layout: mlua::Table = lua.load(LAYOUT_SRC).eval().unwrap();
     let tree_mod: mlua::Table = lua.load(TREE_SRC).eval().unwrap();
     lua.globals().set("L", layout).unwrap();

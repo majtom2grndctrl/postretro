@@ -129,3 +129,45 @@ fn headless_summary_reads_the_installed_inventory_pawn_via_local_movement_identi
     assert_eq!(summary.position, [3.0, 2.0, 1.0]);
     assert!((summary.facing_yaw - 0.25).abs() < f32::EPSILON);
 }
+
+#[cfg(debug_assertions)]
+#[test]
+fn a_button_that_changes_the_game_stops_a_headless_run() {
+    assert!(crate::tests::install_scripts_build_next_to_current_exe());
+    let root = tempfile::tempdir().expect("temporary directory");
+    std::fs::create_dir(root.path().join("maps")).expect("maps directory");
+    let map = root.path().join("maps/hall.prl");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../content/dev/maps/test-fixtures/sh-streaming-hinted-door.prl");
+    std::fs::copy(fixture, &map).expect("the fixture level copies");
+    let spec = root.path().join("run.json");
+    std::fs::write(
+        &spec,
+        serde_json::json!({ "map": map, "ticks": 1 }).to_string(),
+    )
+    .expect("runspec writes");
+    std::fs::write(
+        root.path().join("start-script.js"),
+        r#"globalThis.__postretroModManifest = {
+             name: "M", id: "m", version: "1",
+             uiTrees: [{ name: "menu", tree: { anchor: "center", offset: [0, 0],
+               root: { kind: "button", id: "ghost", label: "G", onPress: "haunt" } } }],
+             reactions: [{ name: "haunt", primitive: "setGhostAudio", args: { volume: 0.2 } }],
+           };"#,
+    )
+    .expect("start script writes");
+
+    let error = run_headless_inner(
+        spec.to_str(),
+        TriggerPoolSeedPolicy::ArmAll,
+        &postretro_ui::CoreRoot::working_directory(),
+        None,
+        None,
+    )
+    .expect_err("the run stops");
+    let error = format!("{error:#}");
+    assert!(
+        error.contains("button `ghost`") && error.contains("`setGhostAudio` of reaction `haunt`"),
+        "{error}"
+    );
+}

@@ -97,10 +97,14 @@ fn read_level_script(
             manifest.ui_trees.iter().map(|registered| &registered.tree),
             &script_ctx.slot_table.borrow(),
         );
-        handles.modal_stack.register_script_trees(
-            std::mem::take(&mut manifest.ui_trees),
-            postretro_ui::modal_stack::ScopeTier::Level,
-        );
+        let ui_trees =
+            postretro_scripting_core::ui::expressions::retain_trees_with_bound_expressions(
+                std::mem::take(&mut manifest.ui_trees),
+                script_ctx,
+            );
+        handles
+            .modal_stack
+            .register_script_trees(ui_trees, postretro_ui::modal_stack::ScopeTier::Level);
     }
     manifest
 }
@@ -134,6 +138,11 @@ pub(super) fn compose_level_set(
     let data_registry = &handles.script_ctx.data_registry;
     data_registry.borrow_mut().awaits_level_set = false;
     compose_set(handles, manifest, rebuild);
+    crate::startup::press_validation::report_level_press_faults(
+        handles.script_ctx,
+        handles.modal_stack,
+        handles.frontend_backdrop,
+    );
 }
 
 fn compose_set(

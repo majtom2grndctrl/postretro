@@ -207,6 +207,7 @@ fn leaving_a_level_keeps_only_slider_writes_to_player_options() {
         let write = |slot: &str| {
             SliderWrite::Set(SliderSet {
                 drag: 1,
+                id: "scale".to_string(),
                 slot: slot.to_string(),
                 owner: None,
                 value: 0.5,

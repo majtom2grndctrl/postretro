@@ -75,7 +75,7 @@ pub(super) fn publish_ui(app: &mut App, script_ctx: &ScriptCtx, times: &FrameTim
         Some(assist_projection),
     );
     ui_snapshot.wheel = app.ui_wheel.take();
-    crate::app::glyph_art::resolve_snapshot_glyphs(&mut ui_snapshot, session);
+    crate::app::ui_snapshot::complete_ui_snapshot(&mut ui_snapshot, session);
     renderer.set_ui_snapshot(ui_snapshot);
     let limiter_frame = App::next_limiter_frame(&mut app.last_resolve_at, now);
     renderer.set_limiter_frame(limiter_frame);

@@ -9,6 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 use super::super::style_ranges::StyleRanges;
 use super::accessibility::Role;
 use super::controls::{ButtonWidget, SliderBind, SliderWidget};
+use super::expression::UiExpression;
 use super::focus::{FocusNeighbors, FocusPolicy};
 use super::image::ImageWidget;
 use super::text_shadow::TextShadowValue;
@@ -59,6 +60,73 @@ pub enum Widget {
     /// it on the player's device, else that input's label, else nothing. The
     /// engine resolves it each frame into an image or text before layout.
     Glyph(GlyphWidget),
+}
+
+impl Widget {
+    /// The wire tag, for diagnostics.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Widget::Text(_) => "text",
+            Widget::Panel(_) => "panel",
+            Widget::Image(_) => "image",
+            Widget::VStack(_) => "vstack",
+            Widget::HStack(_) => "hstack",
+            Widget::Grid(_) => "grid",
+            Widget::Spacer(_) => "spacer",
+            Widget::Button(_) => "button",
+            Widget::Slider(_) => "slider",
+            Widget::Bar(_) => "bar",
+            Widget::Ring(_) => "ring",
+            Widget::Announce(_) => "announce",
+            Widget::Glyph(_) => "glyph",
+        }
+    }
+
+    /// The authored id, or `None` for a passive widget without one. A button and
+    /// a slider always carry one.
+    pub fn id(&self) -> Option<&str> {
+        match self {
+            Widget::Text(w) => w.id.as_deref(),
+            Widget::Panel(w) => w.id.as_deref(),
+            Widget::Image(w) => w.id.as_deref(),
+            Widget::Spacer(w) => w.id.as_deref(),
+            Widget::VStack(w) | Widget::HStack(w) => w.id.as_deref(),
+            Widget::Grid(w) => w.id.as_deref(),
+            Widget::Button(w) => Some(&w.id),
+            Widget::Slider(w) => Some(&w.id),
+            Widget::Bar(w) => w.id.as_deref(),
+            Widget::Ring(w) => w.id.as_deref(),
+            Widget::Glyph(w) => w.id.as_deref(),
+            Widget::Announce(_) => None,
+        }
+    }
+
+    /// A container's children in order; empty for every leaf kind.
+    pub fn children(&self) -> &[Widget] {
+        match self {
+            Widget::VStack(w) | Widget::HStack(w) => &w.children,
+            Widget::Grid(w) => &w.children,
+            _ => &[],
+        }
+    }
+
+    /// The `visibleWhen` every kind can author; `None` is always visible.
+    pub fn visible_when(&self) -> Option<&Predicate> {
+        match self {
+            Widget::Text(w) => w.visible_when.as_ref(),
+            Widget::Panel(w) => w.visible_when.as_ref(),
+            Widget::Image(w) => w.visible_when.as_ref(),
+            Widget::Spacer(w) => w.visible_when.as_ref(),
+            Widget::VStack(w) | Widget::HStack(w) => w.visible_when.as_ref(),
+            Widget::Grid(w) => w.visible_when.as_ref(),
+            Widget::Button(w) => w.visible_when.as_ref(),
+            Widget::Slider(w) => w.visible_when.as_ref(),
+            Widget::Bar(w) => w.visible_when.as_ref(),
+            Widget::Ring(w) => w.visible_when.as_ref(),
+            Widget::Glyph(w) => w.visible_when.as_ref(),
+            Widget::Announce(w) => w.visible_when.as_ref(),
+        }
+    }
 }
 
 /// Leaf text run. `content` is the literal string; `font_size` is logical px;
@@ -725,7 +793,10 @@ fn validate_ring_color(field: &str, value: &ColorValue) -> Result<(), String> {
 
 fn validate_ring_source(field: &str, value: &ScalarValue) -> Result<(), String> {
     if let ScalarValue::Bound(bound) = value {
-        if matches!(bound.source, BindSource::Fact { .. }) {
+        if matches!(
+            bound.source,
+            BindSource::Fact { .. } | BindSource::Expression(_)
+        ) {
             return Err(format!(
                 "`ring.{field}` supports only `slot` or `local` bindings"
             ));
@@ -765,12 +836,14 @@ pub struct BarExitFade {
 
 /// Denominator for a `bar` fill fraction. A literal number keeps the original
 /// wire shape; a state reference uses the same dotted slot object shape as
-/// widget binds (`{ "slot": "player.maxHealth" }`).
+/// widget binds (`{ "slot": "player.maxHealth" }`); an expression is its bare
+/// IR node.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum BarMax {
     Literal(f32),
     State(BarMaxStateRef),
+    Expression(UiExpression),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

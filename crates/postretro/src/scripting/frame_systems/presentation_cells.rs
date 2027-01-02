@@ -150,10 +150,8 @@ fn collect_local_states<'a>(widget: &'a Widget, out: &mut HashMap<String, &'a Lo
     if let Some(local_state) = widget_local_state(widget) {
         out.entry(local_state.scope.clone()).or_insert(local_state);
     }
-    if let Some(children) = widget_children(widget) {
-        for child in children {
-            collect_local_states(child, out);
-        }
+    for child in widget.children() {
+        collect_local_states(child, out);
     }
 }
 
@@ -163,15 +161,6 @@ fn collect_local_states<'a>(widget: &'a Widget, out: &mut HashMap<String, &'a Lo
 fn widget_local_state(widget: &Widget) -> Option<&LocalState> {
     match widget {
         Widget::VStack(c) | Widget::HStack(c) => c.local_state.as_ref(),
-        _ => None,
-    }
-}
-
-/// The child widgets of a container kind, for the recursive scope walk.
-fn widget_children(widget: &Widget) -> Option<&[Widget]> {
-    match widget {
-        Widget::VStack(c) | Widget::HStack(c) => Some(&c.children),
-        Widget::Grid(g) => Some(&g.children),
         _ => None,
     }
 }

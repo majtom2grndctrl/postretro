@@ -2,7 +2,7 @@
 
 > **Read this when:** working on what a player picks up, carries, spends, buys or drops: item descriptors, item points, limited counts, weapon slots, shops, menus that ask for something, or what a save keeps of a level.
 > **Key invariant:** the engine owns every count and every take; authors declare them and choose the policy. A player or a button asks, and the host decides.
-> **Status:** decided, not yet built, except where a line says otherwise. Shipped today: weapons in the world with `touchable`, auto and press pickup, drop, health, ammo and layer grants, and a ten-slot inventory.
+> **Status:** decided, not yet built, except where a line says otherwise. Shipped today: weapons in the world with `touchable`, auto and press pickup, drop, health, ammo and layer grants, a ten-slot inventory, and what a button may run or write (§5, `ui.md` §4).
 > **Related:** [Entity Model](./entity_model.md) §2 (weapons, components) · [Scripting](./scripting.md) §5 (state, saves), §11 (expressions), §12 (events) · [Networking](./networking.md) (tuning, ledger) · [UI](./ui.md) §4 · [Input](./input.md) §2 · [Build Pipeline](./build_pipeline.md) §Custom FGD
 
 ---

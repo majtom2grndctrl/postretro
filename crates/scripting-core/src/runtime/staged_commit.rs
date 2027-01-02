@@ -342,6 +342,19 @@ impl ScriptRuntime {
                     next_default_npc_life_states.as_ref(),
                 )
                 .map_err(|error| error.to_string())
+            })
+            .and_then(|()| {
+                let StagedManifestBuildStatus::Built(manifest) = &result.status else {
+                    return Ok(());
+                };
+                let presses = crate::ui::press_rules::IncomingPresses {
+                    trees: &manifest.ui_trees,
+                    reactions: &manifest.reactions,
+                    stores: &manifest.store_declarations,
+                };
+                self.cfg
+                    .press_faults
+                    .judge(presses.fault(&ctx.data_registry.borrow(), &ctx.slot_table.borrow()))
             }) {
                 log::error!(
                     "[Scripting] staged mod-init generation {} rejected before commit: {reason}",

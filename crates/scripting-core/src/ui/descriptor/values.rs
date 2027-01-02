@@ -9,6 +9,7 @@ use std::fmt;
 use postretro_foundation::FontWeight;
 use serde::{Deserialize, Deserializer, Serialize, de};
 
+use super::expression::UiExpression;
 use super::predicate_compare::PredicateCompare;
 
 /// A color slot on a widget: either a literal linear-RGBA value or a named theme
@@ -225,6 +226,9 @@ pub enum Easing {
 /// is resolved at tree-build time against the nearest declaring ancestor, never
 /// authored on the bind itself (so the bind stays scope-agnostic and the same
 /// descriptor round-trips byte-identically).
+///
+/// `Expression` is the bare IR node, told apart by its `op` key. A condition, a
+/// `Text` bind and a `Bar` bind take one; no other bind does.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum BindSource {
@@ -234,6 +238,8 @@ pub enum BindSource {
     Local { local: String },
     /// Producer-stamped scalar read by name during passive presentation layout.
     Fact { fact: String },
+    /// A value computed from slots (`runtime.*` or `read(slot)`).
+    Expression(UiExpression),
 }
 
 impl BindSource {
@@ -243,7 +249,20 @@ impl BindSource {
     pub fn slot(&self) -> Option<&str> {
         match self {
             BindSource::Slot { slot } => Some(slot),
-            BindSource::Local { .. } | BindSource::Fact { .. } => None,
+            BindSource::Local { .. } | BindSource::Fact { .. } | BindSource::Expression(_) => None,
+        }
+    }
+
+    /// The `localState` scope this source resolves in, given the nearest
+    /// enclosing one: only a `{ local }` source reads a cell.
+    pub fn scoped<'a>(&self, scope: Option<&'a str>) -> Option<&'a str> {
+        scope.filter(|_| matches!(self, BindSource::Local { .. }))
+    }
+
+    pub fn expression(&self) -> Option<&UiExpression> {
+        match self {
+            BindSource::Expression(expression) => Some(expression),
+            _ => None,
         }
     }
 }

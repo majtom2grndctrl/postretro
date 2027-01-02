@@ -11,8 +11,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::data_descriptors::{
     ComposedPlayerEvent, CrossingDescriptor, EntityTypeDescriptor, NamedReaction,
-    PlayerEventDescriptor, PlayerEventSource, SeamEventDescriptor, TeleportEventDescriptor,
-    TriggerEventDescriptor, TriggerPoolDescriptor, VolumeTriggerEventDescriptor,
+    PlayerEventDescriptor, PlayerEventSource, PressSource, SeamEventDescriptor,
+    TeleportEventDescriptor, TriggerEventDescriptor, TriggerPoolDescriptor,
+    VolumeTriggerEventDescriptor,
 };
 use postretro_foundation::{
     FluidRegistry, GhostStyleRegistry, ImpactDefaults, ModMapEntry, ParticleEffectRegistry,
@@ -813,6 +814,12 @@ pub struct DataRegistry {
     /// Level player events from `setupLevel()`. They belong to their level,
     /// so the retained list composes unfiltered.
     level_player_events: Vec<PlayerEventDescriptor>,
+    /// The level script's own buttons and dialog commits. Retained so a staged
+    /// reload is checked against what they would then run.
+    level_press_sources: Vec<PressSource>,
+    /// The catalog tags the active sets were last composed for. `None` with no
+    /// level installed.
+    active_tags: Option<Vec<String>>,
     /// The active sets are the mod's alone, and the level's are still to join
     /// them. A name that none of them has may be the level's, so a check that
     /// needs the level's names or bindings leaves it to the whole set.
@@ -921,6 +928,44 @@ impl DataRegistry {
         self.level_player_events.extend(player_events);
     }
 
+    /// Replace the retained presses of the level script's own controls.
+    pub fn set_level_press_sources(&mut self, sources: Vec<PressSource>) {
+        self.level_press_sources = sources;
+    }
+
+    pub fn level_press_sources(&self) -> &[PressSource] {
+        &self.level_press_sources
+    }
+
+    /// The level script's own reactions, as it declared them.
+    pub fn level_reactions(&self) -> &[NamedReaction] {
+        &self.level_reactions
+    }
+
+    /// The reactions that would be active in the installed level with `globals`
+    /// for the mod's. `None` with no level installed.
+    pub fn compose_reactions_over_level(
+        &self,
+        globals: &[ScopedReaction],
+    ) -> Option<Vec<NamedReaction>> {
+        let tags = self.active_tags.as_ref()?;
+        Some(self.composed_reactions(globals, tags))
+    }
+
+    fn composed_reactions(
+        &self,
+        globals: &[ScopedReaction],
+        tags: &[String],
+    ) -> Vec<NamedReaction> {
+        unnamed_reactions::collapse(
+            globals
+                .iter()
+                .filter(|reaction| Self::levels_match(&reaction.levels, tags))
+                .map(|reaction| &reaction.reaction)
+                .chain(&self.level_reactions),
+        )
+    }
+
     /// Append level-local crossing definitions retained for recomposition.
     pub fn set_level_crossings(&mut self, crossings: Vec<CrossingDescriptor>) {
         self.level_crossings.extend(crossings);
@@ -938,13 +983,8 @@ impl DataRegistry {
     /// Equal unnamed reactions collapse to one here, in the active set alone:
     /// the retained lists stay whole for the next recomposition.
     pub fn recompose_active_sets(&mut self, tags: &[String]) {
-        let reactions = unnamed_reactions::collapse(
-            self.global_reactions
-                .iter()
-                .filter(|reaction| Self::levels_match(&reaction.levels, tags))
-                .map(|reaction| &reaction.reaction)
-                .chain(&self.level_reactions),
-        );
+        self.active_tags = Some(tags.to_vec());
+        let reactions = self.composed_reactions(&self.global_reactions, tags);
         Self::warn_duplicate_reaction_names(&reactions);
 
         let mut crossings: Vec<CrossingDescriptor> = self
@@ -1288,6 +1328,8 @@ impl DataRegistry {
         self.level_trigger_pools.clear();
         self.level_player_events.clear();
         self.level_npc_events.clear();
+        self.level_press_sources.clear();
+        self.active_tags = None;
         self.awaits_level_set = false;
     }
 

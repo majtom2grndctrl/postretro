@@ -199,6 +199,9 @@ impl App {
                 UiButtonAction::ExitToDesktop => self.pending_exit_to_desktop = true,
                 UiButtonAction::QuitToMenu => self.quit_to_menu(),
                 UiButtonAction::NamedReaction => {
+                    if self.button_press_is_refused(focused_id.unwrap_or_default(), &on_press) {
+                        return;
+                    }
                     if let Some(session) = self.session.as_ref() {
                         let script_ctx = &session.scripting.script_ctx;
                         // Capture chained names (a `fire` step's target or a fired
@@ -278,7 +281,8 @@ impl App {
         // intent order. They land before commit/cancel acts, so a committing
         // reaction observes the slot as last edited. With no sink installed they
         // queue for the frame-end drain.
-        for edit in &resolution.edits {
+        let refused = !resolution.edits.is_empty() && self.text_entry_edit_is_refused(&target);
+        for edit in resolution.edits.iter().filter(|_| !refused) {
             let edit = match edit {
                 input::TextEntryEdit::Append(text) => {
                     postretro_entities::reactions::system_commands::TextEditCommand::Append(
@@ -341,12 +345,28 @@ impl App {
     /// A tree opened for a field (`openTextEntry`'s target) first moves the
     /// entry into that field and empties `ui.textEntry`, so `on_commit` reads
     /// the field.
+    ///
+    /// A commit whose reaction would change the game, or whose field is a slot
+    /// the host holds, closes the tree and does nothing else.
     pub(crate) fn commit_text_entry(&mut self) {
-        self.commit_text_entry_field();
-        let on_commit = self
+        let (dialog, on_commit) = self
             .session
             .as_ref()
-            .and_then(|session| session.modal_stack.active_on_commit().map(str::to_string));
+            .map_or_else(Default::default, |session| {
+                let stack = &session.modal_stack;
+                (
+                    stack.active_name().unwrap_or_default().to_string(),
+                    stack.active_on_commit().map(str::to_string),
+                )
+            });
+        if on_commit
+            .as_deref()
+            .is_some_and(|on_commit| self.commit_is_refused(&dialog, on_commit))
+            || !self.commit_text_entry_field(&dialog)
+        {
+            self.cancel_text_entry();
+            return;
+        }
         if let Some(on_commit) = on_commit
             && let Some(session) = self.session.as_ref()
         {
@@ -454,15 +474,21 @@ impl App {
 
     /// On commit, the entered text moves into the field's slot and leaves
     /// `ui.textEntry`, through the readonly gate a reaction's text edit takes.
-    fn commit_text_entry_field(&mut self) {
+    /// False, with nothing written, when the slot is the host's to write.
+    fn commit_text_entry_field(&mut self, dialog: &str) -> bool {
         let Some(field) = self.take_text_entry_field() else {
-            return;
+            return true;
         };
         let Some(slot) = field.slot else {
             // The target was consumed: discard what was typed.
             self.edit_text_slot(TEXT_ENTRY_SLOT, TextEditCommand::Clear);
-            return;
+            return true;
         };
+        if let Some(rule) = self.widget_write_refusal(&slot) {
+            log::error!("[UI] the text field of dialog `{dialog}` did nothing: it {rule}");
+            self.edit_text_slot(TEXT_ENTRY_SLOT, TextEditCommand::Clear);
+            return false;
+        }
         let entered = self.session.as_ref().map_or_else(String::new, |session| {
             match session
                 .scripting
@@ -481,6 +507,27 @@ impl App {
             self.edit_text_slot(&slot, TextEditCommand::Append(entered));
         }
         self.edit_text_slot(TEXT_ENTRY_SLOT, TextEditCommand::Clear);
+        true
+    }
+
+    /// Whether typing into the open tree's own `textEntryTarget` may not reach
+    /// it, logging why once for each time the tree opens.
+    fn text_entry_edit_is_refused(&mut self, slot: &str) -> bool {
+        let Some(rule) = self.widget_write_refusal(slot) else {
+            return false;
+        };
+        let Some(stack) = self.session.as_ref().map(|session| &session.modal_stack) else {
+            return true;
+        };
+        let (instance, dialog) = (stack.active_instance(), stack.active_name());
+        if instance != self.refused_text_entry {
+            log::error!(
+                "[UI] the text field of dialog `{}` did nothing: it {rule}",
+                dialog.unwrap_or_default()
+            );
+            self.refused_text_entry = instance;
+        }
+        true
     }
 
     /// The open field, if the top tree is the push that opened it. A field

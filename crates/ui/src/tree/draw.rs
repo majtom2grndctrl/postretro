@@ -723,6 +723,7 @@ pub fn bind_target_name(source: &BindSource) -> &str {
         BindSource::Slot { slot } => slot,
         BindSource::Local { local } => local,
         BindSource::Fact { fact } => fact,
+        BindSource::Expression(_) => "an expression",
     }
 }
 
@@ -787,13 +788,18 @@ pub fn bar_slot_value(
     }
 }
 
+fn slot_number(slot_values: &HashMap<String, SlotValue>, slot: &str) -> f32 {
+    match slot_values.get(slot) {
+        Some(SlotValue::Number(value)) => *value,
+        _ => 0.0,
+    }
+}
+
 pub fn bar_max_value(max: &BarMax, slot_values: &HashMap<String, SlotValue>) -> f32 {
     match max {
         BarMax::Literal(value) => *value,
-        BarMax::State(reference) => match slot_values.get(&reference.slot) {
-            Some(SlotValue::Number(value)) => *value,
-            _ => 0.0,
-        },
+        BarMax::State(reference) => slot_number(slot_values, &reference.slot),
+        BarMax::Expression(expression) => slot_number(slot_values, expression.result_key()),
     }
 }
 

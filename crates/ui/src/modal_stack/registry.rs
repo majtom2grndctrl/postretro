@@ -187,6 +187,21 @@ impl UiTreeRegistry {
             .map(|(tier, t)| (tier, &t.descriptor))
     }
 
+    /// The trees a name resolves to in `tier`, with that name, in name order. One
+    /// another tier shadows is not among them.
+    pub(super) fn resolved_in(&self, tier: ScopeTier) -> Vec<(&str, &AnchoredTree)> {
+        let mut trees: Vec<_> = self
+            .trees
+            .iter()
+            .filter_map(|(name, entry)| {
+                let (resolved, tree) = entry.resolved()?;
+                (resolved == tier).then_some((name.as_str(), &tree.descriptor))
+            })
+            .collect();
+        trees.sort_by_key(|(name, _)| *name);
+        trees
+    }
+
     /// The names with a tree of `tier`'s own.
     pub(super) fn names_in(&self, tier: ScopeTier) -> impl Iterator<Item = &str> {
         let trees = self.trees.iter();

@@ -35,8 +35,8 @@ pub use types::{
     Frontend, MenuCamera, ModAttenuation, ModAttenuationCurve, ModAudioProfile, ModBloomProfile,
     ModBloomResolution, ModGhostAudio, ModGhostTransparency, ModManifestResult, ModMapEntry,
     ModMoverDefaults, ModParticleProfile, ModReflectionProfile, ModReflectionStyle,
-    ModRenderProfile, ModSpecularProfile, ModSpecularStyle, ReloadSummary, ScriptRuntime,
-    ScriptRuntimeConfig, StagedManifestCommitOutcome,
+    ModRenderProfile, ModSpecularProfile, ModSpecularStyle, PressFaultPolicy, ReloadSummary,
+    ScriptRuntime, ScriptRuntimeConfig, StagedManifestCommitOutcome,
 };
 pub(crate) use types::{
     check_fluid_status_references, validate_mod_manifest_id, validate_mod_manifest_version,
@@ -72,6 +72,9 @@ mod strike_attack_load_tests;
 #[cfg(all(test, debug_assertions))]
 #[path = "strike_field_load_tests.rs"]
 mod strike_field_load_tests;
+#[cfg(all(test, debug_assertions))]
+#[path = "ui_expression_validation_tests.rs"]
+mod ui_expression_validation_tests;
 #[cfg(all(test, debug_assertions))]
 #[path = "weapon_speed_load_tests.rs"]
 mod weapon_speed_load_tests;

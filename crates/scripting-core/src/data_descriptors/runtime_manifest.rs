@@ -112,6 +112,13 @@ fn validate_widget_sources(widget: &Widget, path: &str, allow_facts: bool) -> Re
             BindSource::Slot { slot } => ("slot", slot),
             BindSource::Local { local } => ("local", local),
             BindSource::Fact { fact } => ("fact", fact),
+            // A template draws from its stamped facts alone; no slot reaches it.
+            BindSource::Expression(_) if allow_facts => {
+                return Err(format!(
+                    "{path}.{field} uses an expression, which reads slots; a presentation template has none"
+                ));
+            }
+            BindSource::Expression(_) => return Ok(()),
         };
         if name.is_empty() {
             return Err(format!("{path}.{field}.{kind} must be nonempty"));
@@ -123,8 +130,22 @@ fn validate_widget_sources(widget: &Widget, path: &str, allow_facts: bool) -> Re
         }
         Ok(())
     };
+    // A panel's color and a slider's write both need the slot itself.
+    let plain_source = |bind: &BindSource, field: &str| match bind {
+        BindSource::Expression(_) => Err(format!(
+            "{path}.{field} must be a slot or local reference, not an expression"
+        )),
+        _ => source(bind, field),
+    };
     let one_predicate = |predicate: &Predicate, field: &str| {
         source(&predicate.source, field)?;
+        if matches!(predicate.source, BindSource::Expression(_))
+            && (predicate.equals.is_some() || predicate.compare.is_some())
+        {
+            return Err(format!(
+                "{path}.{field}: an expression carries its own test, so `equals` and `compare` do not apply"
+            ));
+        }
         match &predicate.compare {
             Some(compare) => crate::ui::descriptor::validate_predicate_compare(
                 predicate.source.slot(),
@@ -152,7 +173,7 @@ fn validate_widget_sources(widget: &Widget, path: &str, allow_facts: bool) -> Re
         }
         Widget::Panel(panel) => {
             if let Some(bind) = &panel.bind {
-                source(&bind.source, "bind")?;
+                plain_source(&bind.source, "bind")?;
             }
             predicate(&panel.visible_when, "visibleWhen")
         }
@@ -185,7 +206,7 @@ fn validate_widget_sources(widget: &Widget, path: &str, allow_facts: bool) -> Re
             predicate(&button.visible_when, "visibleWhen")
         }
         Widget::Slider(slider) => {
-            source(&slider.bind.source, "bind")?;
+            plain_source(&slider.bind.source, "bind")?;
             predicate(&slider.visible_when, "visibleWhen")
         }
         Widget::Bar(bar) => {
@@ -239,6 +260,11 @@ fn validate_presentation_widget(widget: &Widget, path: &str) -> Result<(), Strin
                     return Err(format!("{path}.max.slot must be nonempty"));
                 }
                 BarMax::State(_) => {}
+                BarMax::Expression(_) => {
+                    return Err(format!(
+                        "{path}.max uses an expression, which reads slots; a presentation template has none"
+                    ));
+                }
             }
             validate_color(&bar.fill, &format!("{path}.fill"))?;
             validate_color(&bar.background, &format!("{path}.background"))?;

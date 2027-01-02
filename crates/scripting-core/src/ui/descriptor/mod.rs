@@ -7,6 +7,7 @@
 mod accessibility;
 mod controls;
 mod envelope;
+mod expression;
 mod focus;
 mod image;
 mod image_refs;
@@ -23,6 +24,7 @@ pub use accessibility::Role;
 pub use accessibility::implicit_role;
 pub use controls::{ButtonWidget, SliderBind, SliderValueDisplay, SliderWidget, ValueTextCase};
 pub use envelope::{AnchoredTree, CaptureMode, TreeBackground};
+pub use expression::{Disabled, UiExpression};
 pub use focus::{FocusKind, FocusNeighbors, FocusPolicy, RepeatPolicy};
 pub use image::ImageWidget;
 pub use postretro_foundation::{FontStyle, FontWeight, TextShadow};

@@ -72,6 +72,7 @@
 - **Animated lightmap compact atlas / block table / section 25 paging / lightmap-family memory meter** → `rendering_pipeline.md` §7.1 (Animated lightmap compose), §7.8 (Lightmap-family byte meter) · format: `build_pipeline.md` §PRL section IDs
 - **Emissive strength / `materials.toml` / `emissive_volume` / scripted glow / neon prefix retirement** → `resource_management.md` §4.5 · `build_pipeline.md` §Custom FGD, §Compiler pipeline step 9, §PRL section IDs · `scripting.md` §10.2a · forward volume table: `rendering_pipeline.md` §7.3 · flash clamp: `rendering_pipeline.md` §7.8 (Photosensitivity limiter) · co-op: `networking.md` §Presentation state
 - **Photosensitivity / flash limiter / strobe safety** → `rendering_pipeline.md` §7.8 (Photosensitivity limiter)
+- **Widget expressions / `disabled` from a Bool expression / what a button or `onCommit` may run / shared-slot writes from a button, slider or text entry** → `ui.md` §3, §4
 - **Screen reader / assistive technology / accessibility snapshot / hidden-window adapter boot** → `ui.md` §4.2 · `boot_sequence.md` §Window visibility
 - **Theme variants / high contrast / text scale / contrast diagnostic / focus visuals** → `ui.md` §1, §2
 - **Captions / subtitles / sound-direction cues / mono audio / bus volume options** → `audio.md` §1 (Mixer bus tree), §5

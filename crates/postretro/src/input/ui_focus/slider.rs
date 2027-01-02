@@ -3,7 +3,7 @@
 // See: context/lib/ui.md §4
 
 use crate::input::ui_nav::NavIntent;
-use postretro_ui::tree::{FocusRectList, FocusRectOwner, NodeInteraction};
+use postretro_ui::tree::{FocusRect, FocusRectList, FocusRectOwner, NodeInteraction};
 
 use super::UiFocusEngine;
 use super::slider_drag::SliderSet;
@@ -32,6 +32,8 @@ impl SliderWrite {
 /// before it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SliderStep {
+    /// The slider's own id, for diagnostics.
+    pub id: String,
     pub slot: String,
     /// The tree that exported the slider.
     pub owner: Option<FocusRectOwner>,
@@ -124,17 +126,16 @@ impl UiFocusEngine {
         key: &str,
         rects: &'a FocusRectList,
         nav: NavIntent,
-    ) -> Option<&'a NodeInteraction> {
+    ) -> Option<&'a FocusRect> {
         let focused = self.focused_id(key)?;
         let rect = rects.rects.iter().find(|r| r.id == focused)?;
-        let interaction = rect.interaction.as_ref()?;
-        let NodeInteraction::Slider { captures_nav, .. } = interaction else {
+        let Some(NodeInteraction::Slider { captures_nav, .. }) = &rect.interaction else {
             return None;
         };
         captures_nav
             .iter()
             .any(|name| name == nav.wire_name())
-            .then_some(interaction)
+            .then_some(rect)
     }
 }
 
@@ -148,19 +149,14 @@ fn step_sign(dir: Dir) -> i32 {
 /// Queue `steps` for `slider`, netting them into an unbroken run on its slot:
 /// opposite presses in one tick cancel, whatever the value's distance from a
 /// bound.
-fn push_step(
-    slider: &NodeInteraction,
-    rects: &FocusRectList,
-    steps: i32,
-    writes: &mut Vec<SliderWrite>,
-) {
-    let NodeInteraction::Slider {
+fn push_step(slider: &FocusRect, rects: &FocusRectList, steps: i32, writes: &mut Vec<SliderWrite>) {
+    let Some(NodeInteraction::Slider {
         slot,
         min,
         max,
         step,
         ..
-    } = slider
+    }) = &slider.interaction
     else {
         return;
     };
@@ -175,6 +171,7 @@ fn push_step(
         return;
     }
     writes.push(SliderWrite::Step(SliderStep {
+        id: slider.id.clone(),
         slot: slot.clone(),
         owner: rects.owner.clone(),
         steps,

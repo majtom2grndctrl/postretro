@@ -350,7 +350,30 @@ fn scalar_value_from_js_value<'js>(
     }))
 }
 
-/// Read a bind source in `slot`, `local`, `fact` precedence order.
+/// Read an expression prop: the bare IR node, with any flat siblings ignored.
+pub fn ui_expression_from_js<'js>(
+    obj: &Object<'js>,
+    field: &str,
+) -> Result<UiExpression, DescriptorError> {
+    let json = conv::js_to_json(obj.ctx(), obj.clone().into_value()).map_err(js_err)?;
+    Ok(ir_node_from_json(json, field)?.into())
+}
+
+/// Read a control's `disabled`: a boolean, or an expression. Absent is `false`.
+pub fn disabled_from_js<'js>(obj: &Object<'js>) -> Result<Disabled, DescriptorError> {
+    let Some(raw) = optional_value_js(obj, "disabled")? else {
+        return Ok(Disabled::default());
+    };
+    if let Some(fixed) = raw.as_bool() {
+        return Ok(Disabled::Fixed(fixed));
+    }
+    let expression = Object::from_value(raw).map_err(|_| DescriptorError::InvalidShape {
+        reason: "`disabled` must be a boolean or a boolean expression".to_string(),
+    })?;
+    ui_expression_from_js(&expression, "disabled").map(Disabled::When)
+}
+
+/// Read a bind source in `slot`, `local`, `fact`, expression precedence order.
 pub fn bind_source_from_js<'js>(bind_obj: &Object<'js>) -> Result<BindSource, DescriptorError> {
     if let Some(slot) = get_optional_string_js(bind_obj, "slot")? {
         return Ok(BindSource::Slot { slot });
@@ -361,8 +384,12 @@ pub fn bind_source_from_js<'js>(bind_obj: &Object<'js>) -> Result<BindSource, De
     if let Some(fact) = get_optional_string_js(bind_obj, "fact")? {
         return Ok(BindSource::Fact { fact });
     }
+    if bind_obj.contains_key("op").map_err(js_err)? {
+        return ui_expression_from_js(bind_obj, "bind").map(BindSource::Expression);
+    }
     Err(DescriptorError::InvalidShape {
-        reason: "a widget `bind` must carry `slot`, `local`, or `fact`".to_string(),
+        reason: "a widget `bind` must carry `slot`, `local`, or `fact`, or be an expression"
+            .to_string(),
     })
 }
 
@@ -381,8 +408,12 @@ pub fn bar_max_from_js<'js>(obj: &Object<'js>) -> Result<BarMax, DescriptorError
         return finite_bar_max_literal(f);
     }
     let reference = Object::from_value(raw).map_err(|_| DescriptorError::InvalidShape {
-        reason: "`bar.max` must be a number or a `{ slot }` state reference".to_string(),
+        reason: "`bar.max` must be a number, a `{ slot }` state reference, or an expression"
+            .to_string(),
     })?;
+    if reference.contains_key("op").map_err(js_err)? {
+        return ui_expression_from_js(&reference, "bar.max").map(BarMax::Expression);
+    }
     let slot = get_optional_string_js(&reference, "slot")?.ok_or_else(|| {
         DescriptorError::InvalidShape {
             reason: "`bar.max` state reference must carry `slot`".to_string(),

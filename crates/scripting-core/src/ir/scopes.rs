@@ -7,6 +7,7 @@
 // script-gated split in `primitives::store`.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 
 use crate::attack_mode_inputs::{
     ATTACK_MODE_INPUT_PREFIX, LOCAL_ATTACK_MODE_SLOT, resolve_attack_mode_number,
@@ -63,6 +64,18 @@ impl StoreHandle {
 
     pub(crate) fn ir_type(&self) -> IrType {
         self.ir_type
+    }
+
+    /// This handle's value in a snapshot of slot values, `None` where the
+    /// snapshot holds none.
+    pub(crate) fn sample(&self, slots: &HashMap<String, SlotValue>) -> Option<IrValue> {
+        if let Some((slot, expected)) = &self.equals {
+            return match slots.get(*slot)? {
+                SlotValue::String(current) => Some(IrValue::Bool(current == expected)),
+                _ => None,
+            };
+        }
+        StoreScope::project_slot_value(self.ir_type, slots.get(&self.name))
     }
 }
 

@@ -228,6 +228,21 @@ impl ScriptRuntime {
             reason: format!("mod-init: {reason}"),
         })?;
 
+        let presses = crate::ui::press_rules::IncomingPresses {
+            trees: &manifest.ui_trees,
+            reactions: &manifest.reactions,
+            stores: &manifest.store_declarations,
+        };
+        self.cfg
+            .press_faults
+            .judge(presses.fault(
+                &self.script_ctx.data_registry.borrow(),
+                &self.script_ctx.slot_table.borrow(),
+            ))
+            .map_err(|reason| ScriptError::InvalidArgument {
+                reason: format!("mod-init: {reason}"),
+            })?;
+
         // Identity validation joins the same whole-attempt gate as schema
         // reconciliation. Nothing below this point mutates the live table.
         let validated_identity = if self.cfg.skip_identity_enforcement {

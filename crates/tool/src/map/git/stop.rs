@@ -1,7 +1,7 @@
 //! One map git stopped over, read whole: the versions to merge, what each is
 //! called, and the command that stages the result.
 //!
-//! See: context/lib/build_pipeline.md §Existing maps and merging
+//! See: context/lib/build_pipeline.md §Merge
 
 use std::path::{Path, PathBuf};
 

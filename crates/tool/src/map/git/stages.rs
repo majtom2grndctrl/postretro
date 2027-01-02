@@ -1,7 +1,7 @@
 //! What git's index holds of a stopped merge: each path's versions, by the
 //! stage git gives them.
 //!
-//! See: context/lib/build_pipeline.md §Existing maps and merging
+//! See: context/lib/build_pipeline.md §Merge
 
 use std::collections::BTreeMap;
 

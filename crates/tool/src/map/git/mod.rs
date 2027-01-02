@@ -2,7 +2,7 @@
 //! stopped over a map. Reads only: nothing here writes the index, the work
 //! tree or the repository, and a command that would is named, never run.
 //!
-//! See: context/lib/build_pipeline.md §Existing maps and merging
+//! See: context/lib/build_pipeline.md §Merge
 
 mod bases;
 mod notice;

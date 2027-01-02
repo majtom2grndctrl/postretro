@@ -1,7 +1,7 @@
 //! The notice that git is still stopped over a map: the file there reads as
 //! a sound map, and a commit would drop what the other side changed.
 //!
-//! See: context/lib/build_pipeline.md §Existing maps and merging
+//! See: context/lib/build_pipeline.md §Merge
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

@@ -3,7 +3,7 @@
 //! stop; so each is believed only where its commit holds the very version the
 //! index does.
 //!
-//! See: context/lib/build_pipeline.md §Existing maps and merging
+//! See: context/lib/build_pipeline.md §Merge
 
 use super::runner::{Repository, Step};
 use super::stages::Stages;

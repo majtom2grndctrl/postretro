@@ -1,7 +1,7 @@
 # E26--map-cli-existing-projects — plan of record
 
 mode: resumable
-status: approved
+status: done, 2027-01-02, but for the owner's rows 54 to 56
 read at: 4507caba
 
 The map tool's source is as the brief read it at c561de2f. Only the golden list of `merge-brushes` changed.
@@ -105,6 +105,8 @@ The first round was seven readers, a lens each. Every later one was one fresh re
 | 13 | 3 faults older than round 10: what both sides added stood twice where one also took out its like, as in a merge run again; of several lamps or doors alike in a room that turned and left its group, the edit reached another; a room that shared a floor with one taken out passed for it. 1 needless refusal from round 12 and 1 older | fixed, by pairing what one motion took from one container to another (`regrouped`, `motion/along`). Left: a clone put exactly where its turned original stood |
 | 14 | 2 faults of round 13's fix: of two rooms alike, one ungrouped and the other cloned, the edit of one reached the other; and minutes for a map where many rooms were regrouped and moved. 3 older ones: a door that both added doubled; a lamp both added doubled where each took out another; the edit of a room cloned and then grouped anew where it stood reached the clone | fixed, and the matching rewritten: what stands first, then all rooms against each other. About 3,800 random merges of rooms alike then gave no new fault. Left, and it refuses: both sides took a lamp out of one room and put it into another, and one then moved that room |
 | 15 | 2 needless refusals of round 14's fix: rooms unlike each other, out of one layer and each moved its own way, and more than eight of them. 1 older silent wrong merge: a clone took the id of a group that was gone, and what the other side added to that one went into the clone | fixed. Random merges of rooms alike, of rooms unlike, and in both map formats then gave no new fault, but for refusals where several rooms alike were taken apart at once |
+
+Left over from the random runs, and older than round 13: both sides added the same lamp, then one nudged another lamp like it, which the other took out. The lamp taken out stays.
 
 Since round 4 nearly all of them turn on telling a whole move from edits, on maps whose groups state no place, or a place by another pivot.
 
@@ -221,5 +223,7 @@ The gate at fe509a3e, in the cloud container, on Linux:
 - Workspace tests without the renderer: 24,786 passed, 0 failed.
 - Renderer tests, one thread: 2,419 passed, 0 failed, 38 ignored.
 - Release checks, plain and with `dev-tools,observability,observe-live,capture`: pass.
+
+After ten commits of `main` were merged in (a34a0d73), which change movement, mesh drawing and prefab tests: format, clippy and the crate graph pass, and so do all tests of the tool, `postretro-physics` and `postretro-render-cpu` (4,114 passed, 0 failed). The rest of the workspace was not run again.
 
 Not run: `xtask sdk-check`, anything on Windows or macOS, git other than 2.43, and the maps in TrenchBroom.

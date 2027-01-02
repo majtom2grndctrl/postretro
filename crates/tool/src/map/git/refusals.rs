@@ -1,6 +1,6 @@
 //! Why a map cannot be merged out of git, and what to do instead.
 //!
-//! See: context/lib/build_pipeline.md §Existing maps and merging
+//! See: context/lib/build_pipeline.md §Merge
 
 use std::collections::BTreeMap;
 use std::path::Path;

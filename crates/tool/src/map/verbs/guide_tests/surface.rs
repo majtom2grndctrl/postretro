@@ -2,7 +2,7 @@
 //! normative, run as written. `tests/map_agent_surface.rs` runs the one over
 //! three files beside the working directory.
 //!
-//! See: context/lib/build_pipeline.md §Existing maps and merging
+//! See: context/lib/build_pipeline.md §Merge
 
 use serde_json::Value;
 

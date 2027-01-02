@@ -1,6 +1,6 @@
 //! The common versions a merge is judged against.
 //!
-//! See: context/lib/build_pipeline.md §Existing maps and merging
+//! See: context/lib/build_pipeline.md §Merge
 
 use super::runner::Repository;
 use super::sides::{Sides, titled};

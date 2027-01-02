@@ -140,7 +140,7 @@ Players walk from one map into the next as if into the next room. A **seam** is 
 
   Arming keeps latches, unlike a teleporter's arm, so an occupancy reaction that arms a two-way seam as players arrive never bounces them back.
 
-  `ready/E25--seam-double-back` amends this for seamless seams. Turning back inside the seam clears the latch too, coming in by the other map's end latches, and a wait ends with **cancelled** once nobody inside asks to cross.
+  `ready/E25--seam-double-back` amends this for seamless seams. Turning back inside the seam clears the latch too, coming in by the other map's end latches, and a wait ends with **cancelled** once nobody inside asks to cross. After a swap, the seam the players arrived by loads ahead of others in range.
 
 ## Units
 

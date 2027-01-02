@@ -13,7 +13,8 @@ Terms: each end of a seam belongs to one of its two maps. In the running map, th
 Marked (owner): decided by the owner in session, 2026-12-31 to 2027-01-02.
 
 **Going back**
-- **Going back is a crossing like any other.** It saves, sends `arrive`, and takes a co-op guest behind a loading screen until U4. The map behind loads again from the swap on, as today.
+- **Going back is a crossing like any other.** It saves, sends `arrive`, and takes a co-op guest behind a loading screen until U4.
+- **After a swap the map behind loads first** (owner), ahead of any other seam's in range. It starts once a player's eye is in the region of the seam they arrived by, and keeps its turn while one is. A wait open in another seam still goes ahead of it. Today the first seam in map order wins, so the way back could start loading only at the turn.
 - **It finds the map fresh, as every return does today** (owner). Enemies stand again and `levelLoad` runs again. `ready/E25--map-state-and-resets` changes that for every way back at once.
 
 **Turning back**
@@ -26,6 +27,8 @@ Marked (owner): decided by the owner in session, 2026-12-31 to 2027-01-02.
 - **Coming in by the far end latches, as an arrival does.** Such a player is walking to the running map's own rooms. Today they are carried to the other map's dead end.
 - **A seam entered by a drop is the mapper's to make safe.** A player who walks back in from below can stand in the first map with home overhead, and only its closed room to walk to. The engine cannot cheaply tell that home is out of reach. The docs say to give that map a way up, or keep the seam disarmed in the second.
 - **The seam learns whose end is whose from play; authors set nothing.** The first player to walk in from outside marks their end as the running map's, and every other end as the other map's. A player who began inside the seam, or teleported in, marks nothing until they have been outside its window: they may have come from the dead end. A crossing hands on what the seam knows. Walking on after it then leads home, even in maps whose rooms loop round or that are reached only by teleporter.
+- **An end that reaches no `player_spawn` is never taken for home where another end reaches one** (owner). Reaching means along open space, doors counted open, without going through the seam. A player who walks in by such an end teaches nothing, and a seam that has learned nothing treats them as today. Otherwise a teleporter into the dead end could teach the seam backwards, and both maps would lead only to dead ends for the rest of the run.
+- **Where no end reaches one, or several do, play alone teaches.** A teleporter into the dead end can then still teach it backwards. That breaks hub I7, and is accepted: nothing in the map tells that room from a real one, so the docs warn of it.
 - **The run remembers whose end is whose, for every seam it has learned,** and saves it for the run, not for either map. It forgets them all on a new run, a start from the frontend, and booting straight into a level, as a mod with no `saves` block has one run that never ends. It forgets a seam when either of its maps has been rebuilt. No `restartLevel` forgets any, and no Continue forgets what its save held. Continue can start a player inside the seam, and one that forgot would leave them today's latch and the dead end.
 - **The far end is a place the crossing hands on, with or without an opening there.** So turning back works where each map walls off the other's end. Where a seam's single way in is also its far end, as in a lift cabin, the way home is the way back, and today's latch stays.
 - **A seam that does not know keeps today's latch,** as for a player who begins inside one nobody has learned. On a map that lies wholly inside the window, that player can never teach it, which is accepted.
@@ -80,13 +83,15 @@ Marked (owner): decided by the owner in session, 2026-12-31 to 2027-01-02.
 - [ ] A pair whose rooms join both ends, and a map reached only by teleporter: walking on after a crossing never swaps, and turning back does.
 - [ ] A player who crosses, quits or crashes inside the seam before any other save, and continues, then turns back: the seam activates, and the other map loads ahead as on a first approach. (P9)
 - [ ] After a new run, a start from the frontend, and booting straight into a level, a seam knows nothing, with no `saves` block too. After either map is rebuilt with its rooms at the other end, walking in teaches the seam afresh, and seams between other maps keep theirs. After a `restartLevel` it still knows, and after a Continue it knows what that save held, whichever checkpoint it names.
-- [ ] A player spawned inside on a first visit, or teleported in: today's latch. They step out into the dead end, walk back in and cross: the seam has learned nothing and hands on nothing, and both maps' rooms can be reached. Once they have been outside the window, walking in teaches it.
+- [ ] A player spawned inside on a first visit, or teleported in: today's latch. They step out into the dead end, walk back in and cross: the seam has learned nothing and hands on nothing, and both maps' rooms can be reached. Once they have been outside the window, walking in from the rooms teaches it.
+- [ ] A teleporter drops a player into the closed room behind the far end, outside the window, before anyone has walked in, and they walk in. With a `player_spawn` in the map's own rooms, past a shut door included: the seam activates as today, has learned nothing and hands on nothing, and the next walk in from the rooms teaches it right. With a start reached from both ends, or from neither: walking in teaches it. (P13)
 
 **Not ready**
 - [ ] Turned back before the other map is ready: one **waiting**, then a swap at the first blind evaluation after it is.
 - [ ] The player reaches the dead end first and steps out of the seam: one **cancelled**, no swap, no loading screen.
 - [ ] A reload fails during the wait, or stays unready for the timeout: the loading screen, one warning, and arrival in the other map.
 - [ ] The load had failed before they turned back, or this map has no window for the seam: no wait and no loading screen. Walking in from the home end crosses behind one, and so does a press on a use seam once turned back.
+- [ ] In a map with two seams in range, whichever comes first in map order: after a swap the map behind the seam they arrived by loads first. Once no eye is in that seam's region, or while a wait is open in the other, the other's loads. So it does on a first approach to the other. The same after a swap that only a guest was inside for, from when the guest is in.
 - [ ] They turn at once where the maps changed: nobody is stuck and no loading screen. In again, and turning back at least the set distance past that place, they cross at once.
 
 **Co-op, on the host**
@@ -108,7 +113,7 @@ Marked (owner): decided by the owner in session, 2026-12-31 to 2027-01-02.
 - [ ] Measure and report, on the Mac and the PC, for every dev pair: time from a swap until the map just left can be crossed to, split into loading, lighting and the script VM. Hypothesis: under 1.5 s on the airlock, puzzle, dock and horde pairs, 2 to 3 s on the stress pair, over 5 s on the oversized one, and none near the ten seconds at which a door wait falls back.
 - [ ] On the doorless pairs, for turns made at several distances past the swap: whether the player sees the dead end. Hypothesis: with the map behind ready, never past the set distance.
 - [ ] Two-machine co-op playtest with injected latency, early in the build: walk opposite ways after a crossing, turn back together, and turn back while the guest is still loading.
-- [ ] `docs/level-seams.md` and the dev pairs' READMEs describe the new behaviour, and a reader can follow them. The first says what to do about a seam entered by a drop, a teleporter into a far end's closed room, a declared dead state, and a first map that starts with its airlock shut and its seam disarmed. Going back finds both as they started, so its `on_arrive` must open the way out. It also says that what `levelLoad` or a kill pays into a saved slot is paid again at each return.
+- [ ] `docs/level-seams.md` and the dev pairs' READMEs describe the new behaviour, and a reader can follow them. The first says what to do about a seam entered by a drop, a teleporter into a far end's closed room where the map's own rooms hold no start, a declared dead state, and a first map that starts with its airlock shut and its seam disarmed. Going back finds both as they started, so its `on_arrive` must open the way out. It also says that what `levelLoad` or a kill pays into a saved slot is paid again at each return.
 
 ## Path
 
@@ -117,8 +122,10 @@ Marked (owner): decided by the owner in session, 2026-12-31 to 2027-01-02.
 - Heading: `HubGraph::meters_from` already runs over each seam at load. `research.md` §Distance to an end says why centroid distances alone would read a straight walk as a turn, and gives a measure that does not. `PlayerMovementComponent` keeps knockback and push velocity apart from the player's own, but for a vertical push out of water, which joins it. A shove by another body is in neither, and is known only inside the movement tick. An airborne flag cannot tell a jump from a drop.
 - An end crosses as a place in the landmark's frame, beside `SeamCrossing`'s arrivals. The next map takes the opening there, or measures to the place itself where it has none. `arrive` and `SeamCrossing::empty` show crossings with nobody in the seam; those hand on nothing.
 - `DivergenceReason` tells a guest still loading from one held out by different content, and not from one that cannot load the map. What the run knows of its seams can be a named section of its ledger document, and the level content digest that co-op compares can tell a rebuilt map.
+- Which ends reach a start: `arrival_cells.rs` already builds the portal graph at load, and portals ignore doors. The reachability walk is new and unproven, so try it on every dev seam map first.
+- The load order is `pick_target`, which a swap starts afresh, with no seam current.
 - `commit_queued_swap` treats any refusal as a failed load, and that bars the seam until the next level change. A swap back asked for too early must not end there.
-- Strongest rival: work out the home end from the map, as the end whose rooms reach a `player_spawn` (`research.md` §Rivals). It fails where both ends or neither do.
+- Strongest rival: work out the home end from the map, as the end whose rooms reach a `player_spawn` (`research.md` §Rivals). It fails where both ends or neither do, so here it only refuses a wrong end.
 - First slice: the bent-hallway fixture with one player, heading read from its own geometry.
 - `a_seam_pair_walk_that_falls_turns_back_and_dies_goes_on` walks today's behaviour and changes with it.
 

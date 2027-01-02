@@ -20,7 +20,7 @@ The run covers one player and a map that is ready. It says nothing about the rel
 ## The way back today
 
 1. The swap frame releases the map left. Its memory goes a few frames later, once the GPU is done with it.
-2. The same frame picks the seam the players stand in, and the next one starts its load, usually while the swap's later frames still run.
+2. The same frame picks the first seam in map order with a player's eye in its region, and the next one starts its load, usually while the swap's later frames still run.
 3. The file is read, prepared and uploaded. Pools wait for the fit guard, which waits for the retiring ones.
 4. Once held, the level script's VM builds at 0.75 ms a frame, with none on a swap's frames.
 5. A crossing then needs the lighting settled for where the players would arrive.
@@ -35,7 +35,8 @@ Measured by U3 (`done/E25--seamless-seam/plan.md`, Mac 5300M), worst time from s
 - What can still be learned wrong: a player who spawns inside a seam on a first visit, leaves by the far end, and comes back in by it. Taken for home, that end would be handed on at every crossing, and both maps would then lead only to dead ends. So such a player teaches nothing until they have been outside the window.
 - The same could come of forgetting. Once map state is built, `resumeInPlace` can put a player in a seam, or in its dead end, that the run's one checkpoint does not name. A seam that had forgotten its ends would be taught backwards by the next walk in. So the run remembers from the start, and not the checkpoint.
 - Accepted: on a map wholly inside the window, a player who began inside a seam nobody has learned can never teach it. It keeps today's latch.
-- Accepted: a teleporter that ends in a dead end, before anyone has walked in from the rooms, lets its player teach the seam backwards. Both maps then lead to dead ends whichever way they walk, which is worse than today, until the run forgets or a map is rebuilt. Nothing tells that room from a real one reached by teleporter, and the second must teach. Only a mapper who aims a teleporter at a sealed room meets it, so the docs warn of it.
+- A teleporter that ends in a dead end, before anyone has walked in from the rooms, could let its player teach the seam backwards. Both maps then lead to dead ends whichever way they walk, which is worse than today, until the run forgets or a map is rebuilt. Where the map's own rooms hold a `player_spawn` and the dead end does not, the map itself says which is which, and the end that reaches none is refused.
+- Accepted: where no end reaches a start, or several do, nothing tells that room from a real one reached by teleporter, and the second must teach. Only a mapper who aims a teleporter at a sealed room meets it, so the docs warn of it.
 - A seam with more than two ends counts every end but the one walked in by as the other map's. A third end that is the first map's too is a dead end on the other side, as today.
 
 ## Distance to an end
@@ -55,7 +56,7 @@ The measure must never change by more than the distance walked, or a straight wa
 | Heading clears the latch, and the map loads again (chosen) | No timer; one rule for both directions; small | A quick turn waits for the load: short on the playable pairs, over five seconds on the largest |
 | The same, with the map left kept in memory | The way back does not wait on a disk | The largest change: a running level becomes a held one. Set aside until players can be apart (`drafts/E25--players-apart`) |
 | Keep the map running as it stands, entities and all | Exact; nothing restored | A second world to hold still, and a second behaviour beside the record, which a reload or a restart must use anyway |
-| Take the home end from the map: the one whose rooms reach a `player_spawn` without the seam | Known before anyone walks in, so nobody can teach it wrong | Says nothing where both ends or neither reach one, as in looped maps and maps reached only by teleporter. Taking either end there bounces (*Whose end is whose*) |
+| Take the home end from the map: the one whose rooms reach a `player_spawn` without the seam | Known before anyone walks in, so nobody can teach it wrong | Says nothing where both ends or neither reach one, as in looped maps and maps reached only by teleporter. Taking either end there bounces (*Whose end is whose*). Used only to refuse a wrong end |
 | Swap a first crossing only once the player is the set distance into the blind stretch | An early turn still counts while nobody sees out | Every first crossing comes later, and a player at speed has less room left to swap in. A door-sealed or short stretch needs an exception |
 | Swap only past the seam's middle | No heading | Fails where the blind stretch is off centre, and for a fast player whose blind stretch ends before the middle |
 | Clear the latch on a timer, or once out of the blind stretch | Smallest | Bounces a player who stands or fights near the bend |
@@ -98,3 +99,4 @@ Captured at promotion and marked not yet built. The build drops the marks and br
 | P10 | Two players, a frame of several ticks | All turned back on an early tick → one heads home, or steps out, on a later tick of that frame → the evaluation | No swap, and no wait opens |
 | P11 | One player walked in from the home end, another elsewhere or latched | Walked in → the seam is armed, or use is pressed, or a queued swap is dropped and offered again, or the hold after a swap ends | Activates, as today; the other's heading is not asked |
 | P12 | Two players after a crossing, one in the home rooms and one inside, latched and heading home | First steps in over the home end → a wait opens → steps out before a blind evaluation → the evaluation | One **cancelled**; no swap |
+| P13 | Map whose rooms hold a start, seam not learned | Teleported into the dead end, outside the window → walks in by the far end → crosses → later walks in from the rooms | The first walk in teaches nothing and hands on nothing; the second teaches the ends right |

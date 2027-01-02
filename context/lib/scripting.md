@@ -238,7 +238,7 @@ Declarations establish slot schemas and defaults before saved values restore. Sa
 | Run | its character, the level and checkpoint last reached, `persist: "run"` globals, faction sentiment, live friendly-fire rows, each map's taken items and dropped weapons (`items.md` §6) | `runSlots` |
 | World | `persist: true` globals: progress no run resets | one per mod |
 
-A mod's `saves` block may declare `characterSlots` and `runSlots`, each capped at 16, and `onQuit`. With neither count the mod gets one character and one run, created and selected at boot; that run never ends. A per-owner slot cannot declare `persist: "run"`. A single-file save from before saves existed migrates once into that shape, world file last, so an interrupted migration retries. The menu reads the `saves.characters` and `saves.runs` lists and the selected indices `saves.character` and `saves.run` (-1 for none).
+A mod's `saves` block may declare `characterSlots` and `runSlots`, each capped at 16, and `onQuit`; any other key fails load. With neither count the mod gets one character and one run, created and selected at boot; that run never ends. A per-owner slot cannot declare `persist: "run"`. A single-file save from before saves existed migrates once into that shape, world file last, so an interrupted migration retries. The menu reads the `saves.characters` and `saves.runs` lists and the selected indices `saves.character` and `saves.run` (-1 for none).
 
 A run is active from Continue or `newRun` until the frontend is entered by any path. `loadLevel` starts no run. The host or single player saves at:
 

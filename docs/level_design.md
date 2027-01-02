@@ -1077,7 +1077,7 @@ of shells, a shotgun. An `item_spawn` point entity names one and hands it out.
 | `per_player` | `1` lets every player take the item once; it stays for the others. `0` gives it to whoever comes first. Blank takes the mod's rule. |
 | `keep_taken` | `1` remembers a take for the whole run: the item is still gone after `restartLevel` and when players return to the level. `0` brings it back. Blank takes the mod's rule. |
 | `on_taken` | Name of a reaction to run each time the item is taken. |
-| `price` | What the item costs: a whole number, at least 1. Blank is free. |
+| `price` | What the item costs: a whole number, at least 1. Blank is free, and the load warns when `price_resource` is set beside it. |
 | `price_resource` | Name of the resource the price is in, such as `cash`. A `price` needs one. |
 | `_tags` | Tags a trigger or script addresses it by. Each item it makes carries them too. |
 | `angles` | Facing of the item. |

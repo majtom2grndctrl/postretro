@@ -5,7 +5,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use super::{SELECTION, apply, containers, geometry, keys, new, rigid, texture, update};
+use super::{SELECTION, apply, containers, geometry, keys, merge, new, rigid, texture, update};
 
 /// One verb's own text: its usage, what it does, and the options only it
 /// takes.
@@ -39,7 +39,8 @@ EXIT STATUS:
   0  done, or nothing to change
   1  refused, and nothing written: nothing matches; the selection names
      more than one object without --all, other than by descriptors that
-     each name one; a key, value or object the edit
+     each name one; a not: names a class, key, region or the like that
+     the map lacks; a key, value or object the edit
      cannot take, for any object; a locked region; a map reference
      that a rename or removal would take from what it reached; a light the
      compiler would refuse; a linked group that cannot be edited alike; a
@@ -64,6 +65,7 @@ lands in every instance of its link, each in its own frame.";
 pub(super) fn verb(name: &str) -> Option<String> {
     match name {
         "apply" => return Some(apply::APPLY.to_string()),
+        "merge" => return Some(merge::MERGE.to_string()),
         "new" => return Some(new::NEW.to_string()),
         "rename-texture" => return Some(texture::RENAME_TEXTURE.to_string()),
         "update-prefabs" => return Some(update::UPDATE_PREFABS.to_string()),

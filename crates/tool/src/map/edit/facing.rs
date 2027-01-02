@@ -4,17 +4,24 @@
 //! where that puts its `origin`. An entity a motion turns, and a linked copy
 //! carried into a rotated or mirrored instance, take both this way.
 //!
+//! Two departures. TrenchBroom rounds each facing it turns to whole degrees,
+//! which loses an author's 87.3; where the motion takes each axis onto an
+//! axis, a facing keeps its fraction here. And it gives an `angle` to a point
+//! entity whose class declares no facing key, which nothing reads; one is
+//! turned here where it stands, never added.
+//!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 use glam::{DMat3, DVec3};
 
-use crate::map::fgd::{ClassKind, ClassUse, KeyType};
-use crate::map::merge::linked::Motion;
+use crate::map::edit::decimal::Decimal;
+use crate::map::fgd::{Class, ClassKind, ClassUse, KeyType};
+use crate::map::merge_brushes::linked::{Motion, is_square};
 use crate::map::vm;
 
-const ANGLE: &str = "angle";
-const ANGLES: &str = "angles";
-const MANGLE: &str = "mangle";
+pub(crate) const ANGLE: &str = "angle";
+pub(crate) const ANGLES: &str = "angles";
+pub(crate) const MANGLE: &str = "mangle";
 
 /// Where `motion` puts a point entity of `class` at `origin`: as its
 /// definition box's centre, as `Entity::transform` does. `None` when the
@@ -95,6 +102,11 @@ impl Facing {
             Kind::Angle if x.truncate().length() < FLAT => None,
             Kind::Angle | Kind::AngleUpDown => Some([x.y.atan2(x.x).to_degrees(), 0.0, 0.0]),
         }
+    }
+
+    /// Whether its key holds a yaw alone, or straight up or down.
+    pub(crate) fn is_flat(&self) -> bool {
+        matches!(self.kind, Kind::Angle | Kind::AngleUpDown)
     }
 }
 
@@ -195,13 +207,52 @@ pub(crate) fn facing(
     }))
 }
 
+/// Whether `key` is the `angle` TrenchBroom adds on a turn to a point entity
+/// of `class`, which declares no facing key: it says nothing, there or not.
+pub(crate) fn means_nothing(class: &ClassUse<'_>, key: &str) -> bool {
+    let faces = |class: &Class| FACING_KEYS.iter().any(|key| class.key(key).is_some());
+    let added = |found: &Class| found.kind != ClassKind::Solid && !is_light(class.name);
+    key == ANGLE
+        && class
+            .found
+            .is_some_and(|found| added(found) && !faces(found))
+}
+
+/// Whether `held` is `exact` or what TrenchBroom rounds it to. An `angle` it
+/// writes is never below 0: one that is points up or down.
+pub(crate) fn rounds_to(exact: &str, held: &str) -> bool {
+    let numbers = |text: &str| -> Option<Vec<f64>> {
+        text.split_whitespace().map(|t| t.parse().ok()).collect()
+    };
+    let (Some(exact), Some(held)) = (numbers(exact), numbers(held)) else {
+        return exact == held;
+    };
+    let up_or_down = matches!(held[..], [yaw] if yaw < 0.0);
+    exact.len() == held.len()
+        && (!up_or_down || exact == held)
+        && exact.iter().zip(&held).all(|(&exact, &held)| {
+            let apart = (exact - held).rem_euclid(360.0);
+            let whole = held.fract() == 0.0 && apart.min(360.0 - apart) <= 0.5 + NOISE;
+            exact == held || whole && exact.fract() != 0.0
+        })
+}
+
+/// `linear` with each axis exactly on the axis it goes to; `None` where one
+/// goes to none.
+pub(crate) fn squared(linear: &DMat3) -> Option<DMat3> {
+    is_square(linear).then(|| {
+        let [x, y, z] = [linear.x_axis, linear.y_axis, linear.z_axis].map(DVec3::round);
+        DMat3::from_cols(x, y, z)
+    })
+}
+
 /// The key `turned` would write on an entity of `class` holding
-/// `properties`, and the value TrenchBroom writes there after `linear`;
-/// `None` when the transform leaves every facing key alone. `Err` when the
-/// rule cannot be pinned for the class: one no FGD declares, or one whose
-/// model is a Quake `.mdl`; or when a light's `angle`, which holds a yaw
-/// only, would point straight up or down; or when the value it would turn is
-/// not finite.
+/// `properties`, and the value it writes there after `linear`: TrenchBroom's
+/// but for the fraction a [`squared`] one keeps. `None` when the transform
+/// leaves every facing key alone. `Err` when the rule cannot be pinned for
+/// the class: one no FGD declares, or one whose model is a Quake `.mdl`; or
+/// when a light's `angle`, which holds a yaw only, would point straight up or
+/// down; or when the value it would turn is not finite.
 pub(crate) fn turned(
     class: &ClassUse<'_>,
     properties: &[(String, String)],
@@ -211,36 +262,148 @@ pub(crate) fn turned(
         return Ok(None);
     }
     let classname = class.name;
-    let Some(Facing {
-        key,
-        kind,
-        rotation,
-        ..
-    }) = facing(class, properties)?
-    else {
+    let Some(facing) = facing(class, properties)? else {
         return Ok(None);
     };
-    let x = (linear * rotation * DVec3::X).normalize();
+    let Facing { key, kind, .. } = facing;
+    if means_nothing(class, key) && !properties.iter().any(|(held, _)| held == key) {
+        return Ok(None);
+    }
+    let square = squared(&linear);
+    let linear = square.unwrap_or(linear);
+    let x = (linear * facing.rotation * DVec3::X).normalize();
     let written = match kind {
         Kind::AngleUpDown if x.z > UP_OR_DOWN => "-1".to_string(),
         Kind::AngleUpDown if x.z < -UP_OR_DOWN => "-2".to_string(),
-        Kind::Angle | Kind::AngleUpDown => angle(x).ok_or_else(|| {
-            format!(
-                "`{key}` holds a yaw only, and in this instance's frame class `{classname}` would \
-                 face straight up or down"
-            )
-        })?,
-        Kind::EulerPositivePitchDown | Kind::Mangle => {
-            let [yaw, pitch, roll] = yaw_pitch_roll(linear * rotation);
-            let whole = |value: f64| format!("{}", value.round());
-            let triple = match kind {
-                Kind::EulerPositivePitchDown => [whole(pitch), whole_yaw(yaw), whole(roll)],
-                _ => [whole_yaw(yaw), whole(-pitch), whole(roll)],
+        Kind::Angle | Kind::AngleUpDown => {
+            let yaw = match square {
+                Some(_) => facing.angles_after(linear).map(|angles| {
+                    let held = held_angles(&facing, properties);
+                    kept(held, linear, angles)[0].clone()
+                }),
+                None => angle(x),
             };
-            triple.join(" ")
+            yaw.ok_or_else(|| {
+                format!(
+                    "`{key}` holds a yaw only, and in this instance's frame class `{classname}` \
+                     would face straight up or down"
+                )
+            })?
+        }
+        Kind::EulerPositivePitchDown | Kind::Mangle => {
+            let angles = yaw_pitch_roll(linear * facing.rotation);
+            let [yaw, pitch, roll] = match square {
+                Some(_) => kept(held_angles(&facing, properties), linear, angles),
+                None => {
+                    let [yaw, pitch, roll] = angles;
+                    [whole_yaw(yaw), whole(pitch), whole(roll)]
+                }
+            };
+            match kind {
+                Kind::EulerPositivePitchDown => [pitch, yaw, roll].join(" "),
+                _ => [yaw, negated(&pitch), roll].join(" "),
+            }
         }
     };
     Ok(Some((key.to_string(), written)))
+}
+
+/// The yaw, pitch and roll `facing` holds, as the decimals written. `None`
+/// where one is no plain decimal.
+fn held_angles(facing: &Facing, properties: &[(String, String)]) -> Option<[Decimal; 3]> {
+    const NONE: Decimal = Decimal::whole(0);
+    let held = properties.iter().find(|(name, _)| name == facing.key);
+    let Some((_, value)) = held.filter(|_| facing.reads) else {
+        return Some([NONE; 3]);
+    };
+    let numbers: Vec<Decimal> = value
+        .split_whitespace()
+        .map(Decimal::parse)
+        .collect::<Option<_>>()?;
+    match (facing.kind, numbers.as_slice()) {
+        (Kind::Angle | Kind::AngleUpDown, &[yaw]) => Some([yaw, NONE, NONE]),
+        (Kind::EulerPositivePitchDown, &[pitch, yaw, roll]) => Some([yaw, pitch, roll]),
+        (Kind::Mangle, &[yaw, pitch, roll]) => Some([yaw, pitch.negated()?, roll]),
+        _ => None,
+    }
+}
+
+/// The yaw, pitch and roll that `held` turned by `linear`, a [`squared`]
+/// motion, is written as: `angles`, which TrenchBroom would round, by the
+/// decimals of `held` where they say the same.
+fn kept(held: Option<[Decimal; 3]>, linear: DMat3, angles: [f64; 3]) -> [String; 3] {
+    let exact = held.and_then(|held| turned_upright(held, linear));
+    let text = |at: usize| {
+        let angle = angles[at];
+        let least = |angle: f64| match at {
+            0 => vm::normalize_degrees(angle),
+            _ => angle,
+        };
+        let same = exact.and_then(|exact| {
+            let turns = ((least(angle) - exact[at].to_f64()) / 360.0).round();
+            let near = exact[at].add(Decimal::whole(360 * turns as i128))?;
+            ((near.to_f64() - least(angle)).abs() < NOISE).then_some(near)
+        });
+        let text = same.map_or_else(|| tidied(least(angle)), |exact| exact.to_string());
+        // Noise may put a yaw of none a hair under a whole turn.
+        match text.as_str() {
+            "360" if at == 0 => "0".to_string(),
+            _ => text,
+        }
+    };
+    [text(0), text(1), text(2)]
+}
+
+/// `held`, a yaw, pitch and roll, turned by `linear` where that keeps the
+/// vertical upright: a quarter turn about it adds to the yaw, and a mirror
+/// turns angles about. `None` for any other.
+fn turned_upright(held: [Decimal; 3], linear: DMat3) -> Option<[Decimal; 3]> {
+    let [mut yaw, mut pitch, mut roll] = held;
+    if linear.z_axis.z.abs() != 1.0 {
+        return None;
+    }
+    let mut mirrored = linear.determinant() < 0.0;
+    if linear.z_axis.z < 0.0 {
+        pitch = pitch.negated()?;
+        roll = roll.negated()?.add(Decimal::whole(180))?;
+        mirrored = !mirrored;
+    }
+    if mirrored {
+        yaw = yaw.negated()?;
+        roll = roll.negated()?;
+    }
+    let quarter = match linear.x_axis.to_array() {
+        [1.0, ..] => 0,
+        [_, 1.0, _] => 90,
+        [-1.0, ..] => 180,
+        _ => 270,
+    };
+    Some([yaw.add(Decimal::whole(quarter))?, pitch, roll])
+}
+
+/// What float noise may put between two values of one angle, in degrees.
+const NOISE: f64 = 1e-6;
+
+/// `angle` without the noise of a turn.
+fn tidied(angle: f64) -> String {
+    const STEPS: f64 = 1e5;
+    let steps = (angle * STEPS).round();
+    format!("{}", steps / STEPS + 0.0)
+}
+
+/// A pitch or roll rounded to a whole degree, as TrenchBroom does, but never
+/// `-0`.
+fn whole(angle: f64) -> String {
+    format!("{}", angle.round() + 0.0)
+}
+
+/// The number `text` holds, its sign turned about.
+fn negated(text: &str) -> String {
+    match text.strip_prefix('-') {
+        Some(rest) => rest.to_string(),
+        None if text == "0" => text.to_string(),
+        None => format!("-{text}"),
+    }
 }
 
 /// `entityRotation`: the rotation a facing value describes. `None` for one

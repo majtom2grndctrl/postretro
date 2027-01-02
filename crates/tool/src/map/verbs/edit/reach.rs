@@ -17,7 +17,7 @@ use crate::map::edit::lock::shape_of;
 use crate::map::edit::ops::parse_vector;
 use crate::map::exact::{Point, Q};
 use crate::map::geometry::MAX_COORDINATE;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::view::ObjectId;
 
 fn is_past(point: DVec3) -> bool {

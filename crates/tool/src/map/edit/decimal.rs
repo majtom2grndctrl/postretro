@@ -67,6 +67,22 @@ impl Decimal {
         (product.scale <= MAX_SCALE).then_some(product)
     }
 
+    pub(crate) const fn whole(value: i128) -> Self {
+        Self {
+            digits: value,
+            scale: 0,
+        }
+    }
+
+    pub(crate) fn negated(self) -> Option<Self> {
+        let digits = self.digits.checked_neg()?;
+        Some(Self { digits, ..self })
+    }
+
+    pub(crate) fn to_f64(self) -> f64 {
+        self.to_string().parse().unwrap_or(f64::NAN)
+    }
+
     /// Trailing fraction zeros dropped.
     fn normalized(mut self) -> Self {
         while self.scale > 0 && self.digits % 10 == 0 {

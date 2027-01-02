@@ -7,7 +7,7 @@ use glam::{DVec2, DVec3};
 
 use crate::map::document::{Face, SurfaceField};
 use crate::map::edit::uv::{self, Alignment, drawn_scale};
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 
 /// Texture coordinates as a function of the point in the prefab's frame:
 /// `gradient · point + at_origin`, in texels.

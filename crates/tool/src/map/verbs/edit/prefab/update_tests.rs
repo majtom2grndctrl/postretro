@@ -683,3 +683,84 @@ fn groups_inside_follow_only_their_counterparts() {
         }
     }
 }
+
+// Regression: a quarter turn rounded 87.3 to 177, which read as an edit once
+// the prefab changed, so updates passed the instance by.
+#[test]
+fn an_instance_placed_on_a_quarter_turn_keeps_a_facings_fraction_through_an_update() {
+    let hall = hall("valve");
+    let aimed = |light: u32| {
+        let keys = [
+            ("classname", "light_spot"),
+            ("origin", "0 0 16"),
+            ("angles", "0 87.3 0"),
+            ("light", &light.to_string()),
+            ("_falloff_range", "256"),
+        ];
+        map(&[worldspawn(&[]), entity(1, &keys, &[])])
+    };
+    hall.write(LAMP, &aimed(300));
+    for (at, turn) in [("64,0,0", "90"), ("128,0,0", "180"), ("192,0,0", "270")] {
+        done(&hall, "place", &[MAP, "lamp", "--at", at, "--rotate", turn]);
+    }
+    let facings = |light: u32| {
+        let text = hall.read(MAP);
+        let held = |key: &str| -> Vec<String> {
+            let start = format!("\"{key}\" \"");
+            let lines = text.lines().filter_map(|line| line.strip_prefix(&start));
+            lines
+                .map(|line| line.trim_end_matches('"').to_string())
+                .collect()
+        };
+        assert_eq!(held("light"), vec![light.to_string(); 3]);
+        held("angles")
+    };
+    let turned = ["0 177.3 0", "0 267.3 0", "0 357.3 0"];
+    assert_eq!(facings(300), turned);
+    assert_eq!(hall.alike(MAP), ["current"; 3]);
+    let placed = hall.read(MAP);
+    for _ in 0..4 {
+        done(&hall, "rotate", &[MAP, "group#1", "90"]);
+    }
+    assert_eq!(hall.read(MAP), placed);
+    hall.write(LAMP, &aimed(310));
+    assert_eq!(hall.alike(MAP), ["outdated"; 3]);
+    done(&hall, "update-prefabs", &["lamp", "maps/"]);
+    assert_eq!(hall.alike(MAP), ["current"; 3]);
+    assert_eq!(facings(310), turned);
+}
+
+/// An instance whose facing TrenchBroom rounded still updates to a prefab
+/// with a brush more, and takes the fraction back. Only another facing in the
+/// prefab, or one aimed by hand, makes an edit of it.
+#[test]
+fn an_update_gives_a_rounded_facing_its_fraction_back() {
+    let hall = hall("valve");
+    let class = "\"classname\" \"light\"\n";
+    let spot = "\"classname\" \"light_spot\"\n\"angles\" \"0 87.3 0\"\n";
+    let aimed = lamp().replace(class, spot);
+    hall.write(LAMP, &aimed);
+    place(&hall, &["lamp", "--at", "64,0,0", "--rotate", "90"]);
+    let map = hall.read(MAP);
+    assert!(map.contains("0 177.3 0"), "{map}");
+    let rounded = map.replace("0 177.3 0", "0 177 0");
+    let by_hand = ["0 176 0", "0 178 0"].map(|aim| map.replace("0 177.3 0", aim));
+    let reads = |state: &str| {
+        for aimed in &by_hand {
+            hall.write(MAP, aimed);
+            assert_eq!(hall.alike(MAP), ["edited"]);
+        }
+        hall.write(MAP, &rounded);
+        assert_eq!(hall.alike(MAP), [state]);
+    };
+    reads("current");
+    let shade = ["box", LAMP, "0,0,24..16,16,32", "--texture", "test/grid64"];
+    done(&hall, "brush", &shade);
+    reads("outdated");
+    update(&hall, &["lamp", "maps/"]);
+    assert_eq!(hall.alike(MAP), ["current"]);
+    assert_eq!(value(&hall, MAP, "light_spot", "angles"), ["0 177.3 0"]);
+    assert_eq!(hall.read(MAP).matches("test/grid64").count(), 6);
+    hall.write(LAMP, &aimed.replace("0 87.3 0", "0 33.3 0"));
+    reads("edited");
+}

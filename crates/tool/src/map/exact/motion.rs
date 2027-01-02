@@ -9,7 +9,7 @@ use num_bigint::BigInt;
 use num_traits::Zero;
 
 use super::{Plane, Point, Q, Solid};
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 
 /// How far a matrix entry may sit from the whole number it is read as: a
 /// quarter turn TrenchBroom composed holds `6e-17` for 0. The caller proves

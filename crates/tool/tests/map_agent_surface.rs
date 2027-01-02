@@ -1,6 +1,8 @@
 //! The entity-edit stride's Agent surface: each command runs, in order, on
-//! a committed fixture and exits 0, and the map they leave compiles. A
-//! process test, since it runs the built `postretro` and `prl-build`.
+//! a committed fixture and exits 0, and the map they leave compiles. Beside it
+//! the one line of a project with maps of its own whose paths all stand in the
+//! working directory. Process tests, since they run the built `postretro` and
+//! `prl-build`, and since the working directory is the process's own.
 //!
 //! See: context/lib/testing_guide.md
 
@@ -126,4 +128,45 @@ fn agent_surface_commands_run_and_map_compiles() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(maps.join("e1m1.prl").is_file(), "prl-build wrote the level");
+}
+
+/// A map of two lights, each of the brightness given.
+fn lights(first: u32, second: u32) -> String {
+    let light = |x: u32, value: u32| {
+        format!("{{\n\"classname\" \"light\"\n\"origin\" \"{x} 0 64\"\n\"light\" \"{value}\"\n}}\n")
+    };
+    let world = "{\n\"classname\" \"worldspawn\"\n\"mapversion\" \"220\"\n}\n";
+    format!(
+        "// Game: Generic\n// Format: Valve\n{world}{}{}",
+        light(0, first),
+        light(128, second)
+    )
+}
+
+#[test]
+fn the_merge_of_three_files_beside_the_working_directory_runs_as_written() {
+    let folder = tempfile::tempdir().expect("a temp dir");
+    let inputs = [
+        ("base.map", lights(200, 300)),
+        ("ours.map", lights(250, 300)),
+        ("theirs.map", lights(200, 90)),
+    ];
+    for (file, text) in &inputs {
+        std::fs::write(folder.path().join(file), text).expect("a map writes");
+    }
+    let line = "postretro map merge base.map ours.map theirs.map -o merged.map";
+
+    let output = Command::new(postretro())
+        .args(line.split(' ').skip(1))
+        .current_dir(folder.path())
+        .env("POSTRETRO_MAP_CACHE_DIR", folder.path().join("cache"))
+        .output()
+        .expect("postretro runs");
+
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let read = |file: &str| std::fs::read_to_string(folder.path().join(file)).expect("a map");
+    assert_eq!(read("merged.map"), lights(250, 90));
+    for (file, text) in &inputs {
+        assert_eq!(read(file), *text, "{file}");
+    }
 }

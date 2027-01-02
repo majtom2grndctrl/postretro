@@ -13,7 +13,7 @@ use crate::map::output::Failure;
 use crate::map::select::advice::{Advice, advice};
 use crate::map::select::bound::Fault;
 use crate::map::select::term::Word;
-use crate::map::select::{self, Suggestion};
+use crate::map::select::{self, Idle, Suggestion};
 use crate::map::view::ObjectId;
 
 /// A selection's words; one the grammar cannot read and no map prints as
@@ -74,6 +74,9 @@ pub(super) struct Found {
     suggestions: Vec<Suggestion>,
     /// For a selection that finds nothing, the terms that would.
     advice: Vec<Advice>,
+    /// What to say of each `not:` term that left nothing out. A verb that
+    /// prints no other suggestion prints these where `find` prints its own.
+    pub(super) idle: Vec<String>,
 }
 
 impl Found {
@@ -105,10 +108,14 @@ impl Found {
         missing
             .map(|word| format!("nothing matches `{word}`, so the selection holds nothing"))
             .chain(self.hints())
+            .chain(self.idle.iter().cloned())
             .collect()
     }
 }
 
+/// The objects `words` select in every map read. A `not:` that names one
+/// thing no map holds refuses, whatever the verb: the rest of the selection
+/// would take what it was to spare.
 pub(super) fn find_all(
     input: &Input,
     indices: &[Index<'_>],
@@ -116,6 +123,7 @@ pub(super) fn find_all(
 ) -> Result<Found, Refusal> {
     let mut objects = Vec::new();
     let mut suggestions: Option<Vec<Suggestion>> = None;
+    let mut idle: Option<Vec<Idle>> = None;
     // Per word: the maps that read it as a descriptor, the objects it names
     // in them all, and those of them the filters keep.
     let mut descriptors = vec![(0, 0, 0); words.len()];
@@ -150,6 +158,39 @@ pub(super) fn find_all(
                 })
                 .collect(),
         });
+        // So does a `not:` that leaves nothing out, and it missed only when
+        // it did in every map.
+        idle = Some(match idle {
+            None => selection.idle,
+            Some(kept) => kept
+                .into_iter()
+                .filter_map(|kept| {
+                    let mut others = selection.idle.iter();
+                    let other = others.find(|other| other.term == kept.term)?;
+                    Some(if other.missed { kept } else { other.clone() })
+                })
+                .collect(),
+        });
+    }
+    let (missed, idle): (Vec<Idle>, Vec<Idle>) = idle
+        .unwrap_or_default()
+        .into_iter()
+        .partition(|idle| idle.missed);
+    let told = |idle: &[Idle], leaves: &str| -> Vec<String> {
+        idle.iter()
+            .map(|idle| {
+                format!(
+                    "`{}` {leaves} nothing out: {}",
+                    words[idle.term].text, idle.why
+                )
+            })
+            .collect()
+    };
+    if !missed.is_empty() {
+        return Err(Refusal::failure(
+            Some(input.typed.clone()),
+            Failure::Refused(told(&missed, "would leave").join("; ")),
+        ));
     }
     let missing: Vec<String> = words
         .iter()
@@ -162,6 +203,7 @@ pub(super) fn find_all(
         one_by_one: named_in_each && descriptors.iter().all(|(_, _, kept)| *kept <= 1),
         suggestions: suggestions.unwrap_or_default(),
         advice: Vec::new(),
+        idle: told(&idle, "leaves"),
         missing,
     };
     if !found.missing.is_empty() {

@@ -8,12 +8,12 @@ use std::collections::HashMap;
 use crate::map::document::{Brush, Entity, NodeId};
 use crate::map::edit::Transaction;
 use crate::map::fgd::Definitions;
-use crate::map::merge::linked::Motion;
-use crate::map::prefab::{Reads, same_brush, same_entity};
+use crate::map::merge_brushes::linked::Motion;
+use crate::map::prefab::{Contents, Pairs, Reads, same_brush, same_entity};
 use crate::map::protected::PROTECTED;
 use crate::map::query::diff::textures::TextureSizes;
+use crate::map::view::Container;
 use crate::map::view::containers::{GROUP_KEY, ID_KEY, LAYER_KEY, LINK_KEY};
-use crate::map::view::{Container, ObjectId, Owner, View};
 
 /// The `_tb_id` and the link id a group takes.
 pub(super) type Ids = (u64, String);
@@ -27,63 +27,29 @@ pub(super) struct Kept {
     pub(super) brushes: HashMap<NodeId, Brush>,
 }
 
-/// All that lies in one group, or in a prefab file, the worldspawn and the
-/// layers aside.
-#[derive(Clone, Copy)]
-pub(super) struct Contents<'s, 'd> {
-    pub(super) view: &'s View<'d>,
-    /// `None` for all a prefab file holds.
-    pub(super) group: Option<usize>,
-}
-
-impl Contents<'_, '_> {
-    pub(super) fn holds(&self, object: ObjectId) -> bool {
-        let mut around = self.view.enclosing_groups(object);
-        self.group
-            .is_none_or(|group| around.any(|held| held == group))
-    }
-
-    /// The group inside that `container` is; `None` for what lies directly in
-    /// the contents.
-    pub(super) fn inner(&self, container: Container) -> Option<usize> {
-        match container {
-            Container::Group(group) if Some(group) != self.group => Some(group),
-            _ => None,
+impl Pairs {
+    /// What `held` holds, by the node of `source` that takes its place.
+    pub(super) fn kept(&self, source: &Contents<'_, '_>, held: &Contents<'_, '_>) -> Kept {
+        let (ours, theirs) = (source.view, held.view);
+        let mut kept = Kept::default();
+        let entities = self.entities.iter();
+        let entities =
+            entities.map(|(&a, &b)| (ours.entities[a].source, theirs.entities[b].source));
+        let groups = self.groups.iter();
+        let groups = groups.map(|(&a, &b)| (ours.groups[a].source, theirs.groups[b].source));
+        for (own, stood) in entities.chain(groups) {
+            let own = ours.document.entities[own].id;
+            kept.entities
+                .insert(own, theirs.document.entities[stood].clone());
         }
-    }
-
-    pub(super) fn groups(&self) -> impl Iterator<Item = usize> + '_ {
-        let groups = 0..self.view.groups.len();
-        groups.filter(|&group| self.holds(ObjectId::Group(group)))
-    }
-
-    pub(super) fn entities(&self) -> impl Iterator<Item = usize> + '_ {
-        let entities = 0..self.view.entities.len();
-        entities.filter(|&entity| self.holds(ObjectId::Entity(entity)))
-    }
-
-    /// The brushes of no entity but the group, a layer or worldspawn.
-    pub(super) fn loose(&self) -> impl Iterator<Item = usize> + '_ {
-        let brushes = 0..self.view.brushes.len();
-        brushes.filter(|&brush| {
-            let held = &self.view.brushes[brush];
-            held.owner == Owner::World
-                && self.inner(held.container).is_none()
-                && self.holds(ObjectId::Brush(brush))
-        })
-    }
-
-    /// The nodes to take out to leave the group, or the file, empty.
-    pub(super) fn nodes(&self) -> (Vec<NodeId>, Vec<NodeId>) {
-        let document = self.view.document;
-        let entities = self.entities().map(|at| self.view.entities[at].source);
-        let groups = self.groups().map(|at| self.view.groups[at].source);
-        let entities = entities.chain(groups).map(|at| document.entities[at].id);
-        let brushes = self.loose().map(|at| {
-            let (entity, held) = self.view.brushes[at].source;
-            document.entities[entity].brushes[held].id
-        });
-        (entities.collect(), brushes.collect())
+        for (&own, &stood) in &self.brushes {
+            let (entity, held) = ours.brushes[own].source;
+            let own = ours.document.entities[entity].brushes[held].id;
+            let (entity, held) = theirs.brushes[stood].source;
+            let stood = &theirs.document.entities[entity].brushes[held];
+            kept.brushes.insert(own, stood.clone());
+        }
+        kept
     }
 }
 

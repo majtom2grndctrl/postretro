@@ -15,7 +15,7 @@ use super::pivot::Measured;
 use super::rigid::{Parts, Verb, carry, expand};
 use super::{Map, Session, pivot, reach};
 use crate::map::exact::{ExactMotion, Point, Q};
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::ObjectId;

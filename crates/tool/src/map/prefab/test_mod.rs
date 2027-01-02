@@ -22,7 +22,11 @@ pub(crate) struct Mod {
 impl Mod {
     pub(crate) fn new() -> Self {
         let root = tempfile::tempdir().expect("a temp dir");
-        for (texture, width, height) in [("grid64", 64, 64), ("wide128x32", 128, 32)] {
+        for (texture, width, height) in [
+            ("grid64", 64, 64),
+            ("wide128x32", 128, 32),
+            ("plate32", 32, 32),
+        ] {
             let file = root.path().join(format!("textures/test/{texture}.png"));
             write_png(&file, width, height);
         }
@@ -61,6 +65,7 @@ impl Mod {
             detector: &Fixed(Detection::NotRunning),
             // No test here asks the compiler anything.
             prl_build: Some(self.path("no-prl-build")),
+            stops: Default::default(),
         };
         crate::map::verbs::execute_with(verb, words.iter().map(word).collect(), &seams)
     }

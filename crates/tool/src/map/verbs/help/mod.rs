@@ -9,6 +9,7 @@ mod containers;
 mod edit;
 mod geometry;
 mod keys;
+mod merge;
 mod new;
 mod read;
 mod rigid;
@@ -31,6 +32,8 @@ SELECTION:
     group:<name glob>  layer:<name glob>  link:<id>   the groups or layers
     members:<name glob>   what a matching group or layer holds, at any depth
     <group descriptor>/<term>   the term's objects inside that group
+    not:<filter>   leaves out what the filter matches; write it beside a
+    term that selects. A plain name in it that the map lacks refuses
   in: and bounds: match no group or layer, unless group:, layer:, link:,
   kind:group or kind:layer stands beside them: then one that holds a
   matching object matches.

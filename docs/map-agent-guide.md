@@ -2,7 +2,7 @@
 
 This guide is for agents and scripts that read and edit TrenchBroom `.map` files. `postretro map --agent-guide` prints it.
 
-The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). The read verbs write no map: `render` writes only the image you name with `-o`, and `leaks --pointfile` only the map's `.pts` file. The edit verbs (`set`, `unset`, `add`, `remove`, `move`, `rotate`, `mirror`, `clone`, the container verbs `group`, `layer`, `put`, `ungroup`, `unlink`, the prefab verbs `extract`, `place`, `protect`, `unprotect`, the brush verbs `brush`, `push`, `clip`, `carve`, `intersect`, and the face verbs `retexture`, `face set`, `face align`, `face copy`) change one map in place; `rename-texture` renames a texture across many maps, `update-prefabs` rebuilds prefab instances across many maps, and `new` writes an empty map. `apply` runs a file of edits on one map as one write; see [Several edits as one](#several-edits-as-one). See also [Starting a map](#starting-a-map), [Editing](#editing), [Turning, mirroring and cloning](#turning-mirroring-and-cloning), [Groups and layers](#groups-and-layers), [Prefabs](#prefabs), [Building and reshaping brushes](#building-and-reshaping-brushes) and [Retexturing and aligning faces](#retexturing-and-aligning-faces). Run `check` last, before you hand a map back; see [Before you hand a map back](#before-you-hand-a-map-back).
+The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). The read verbs write no map: `render` writes only the image you name with `-o`, and `leaks --pointfile` only the map's `.pts` file. `accept` writes no map either: it ends the warning over a [lost write](#editing). The edit verbs (`set`, `unset`, `add`, `remove`, `move`, `rotate`, `mirror`, `clone`, the container verbs `group`, `layer`, `put`, `ungroup`, `unlink`, the prefab verbs `extract`, `place`, `protect`, `unprotect`, the brush verbs `brush`, `push`, `clip`, `carve`, `intersect`, and the face verbs `retexture`, `face set`, `face align`, `face copy`) change one map in place; `rename-texture` renames a texture across many maps, `update-prefabs` rebuilds prefab instances across many maps, `merge` joins two branches' versions of a map, and `new` writes an empty map. `apply` runs a file of edits on one map as one write; see [Several edits as one](#several-edits-as-one), and [A layout a script computes](#a-layout-a-script-computes) for a script that writes one. See also [Starting a map](#starting-a-map), [Editing](#editing), [Turning, mirroring and cloning](#turning-mirroring-and-cloning), [Groups and layers](#groups-and-layers), [Prefabs](#prefabs), [Building and reshaping brushes](#building-and-reshaping-brushes), [Retexturing and aligning faces](#retexturing-and-aligning-faces) and [Merging branches](#merging-branches). Run `check` last, before you hand a map back; see [Before you hand a map back](#before-you-hand-a-map-back).
 
 No command needs a project. Every edit verb reads the project's `postretro.toml` when one lies above the map, for the project's own entity classes (**Keys**, under [Editing](#editing)) and the alignment a new face takes ([New-face alignment](#new-face-alignment)), and refuses when that file does not read. The read verbs do not read it, except `refs`, which searches the project's scripts, and `check`, which reads the project's entity classes. Both refuse a `postretro.toml` that does not read.
 
@@ -42,10 +42,10 @@ Every verb takes `--help`, which prints text help and exits 0, even beside `--js
 | Exit status | Meaning |
 |---|---|
 | 0 | Done. `find` with no match is still 0, with an empty result. |
-| 1 | `leaks` found a leak; see [Leaks](#leaks). `check` found an error; see [Before you hand a map back](#before-you-hand-a-map-back). Refused: `show`, `get`, a `measure` operand or a `render` selection matched nothing, held a descriptor that names nothing, or matched several objects where one is needed; `get` found the key missing (with `--all`, on any match); in any selection, a path step or group scope named several groups, or an `in:` named several regions; `render --marks` would draw more than 64 marks. A refusal over several objects lists them, except the mark ceiling, which counts them by class. |
+| 1 | `leaks` found a leak; see [Leaks](#leaks). `check` found an error; see [Before you hand a map back](#before-you-hand-a-map-back). Refused: `show`, `get`, a `measure` operand or a `render` selection matched nothing, held a descriptor that names nothing, or matched several objects where one is needed; `get` found the key missing (with `--all`, on any match); in any selection, a path step or group scope named several groups, or an `in:` named several regions, or a `not:` named something the map lacks; `render --marks` would draw more than 64 marks. A refusal over several objects lists them, except the mark ceiling, which counts them by class. |
 | 2 | Bad arguments, a malformed term, or a file that cannot be read as a map. |
 
-Messages go to stderr, each prefixed `postretro map:`. A name that matches nothing (a key, class, texture, region, label, name, group, layer or link) comes with close matches; a value holding `/` is also compared by its part after the last `/`, so `texture:wall` suggests `concrete/wall`. `find` and `textures` print close matches on stderr, or under `--json` in `suggestions`; a refusal adds them to its message. `label:` takes no wildcard: a `label:` term holding `*` or `?` that no label equals matches nothing, and the message names the form that does match many, as `'key:label=hall_*'` for `label:hall_*`.
+Messages go to stderr, each prefixed `postretro map:`. A name that matches nothing (a key, class, texture, region, label, name, group, layer or link) comes with close matches; a value holding `/` is also compared by its part after the last `/`, so `texture:wall` suggests `concrete/wall`. `find` and `textures` print close matches on stderr, or under `--json` in `suggestions`; a refusal adds them to its message. `show`, `get`, `measure` and `render` print there the note on a `not:` that leaves nothing out. `label:` takes no wildcard: a `label:` term holding `*` or `?` that no label equals matches nothing, and the message names the form that does match many, as `'key:label=hall_*'` for `label:hall_*`.
 
 ## Verbs
 
@@ -65,6 +65,7 @@ Messages go to stderr, each prefixed `postretro map:`. A name that matches nothi
 | `render <map> [terms…] <view> -o <file>` | An orthographic image of part of a map. |
 | `leaks <map> [--from x,y,z]… [--pointfile]` | Each point entity, or `--from` point, the void outside the map reaches, with its path out. |
 | `check <map or dir>` | What is wrong with a map, before you hand it back; see [Before you hand a map back](#before-you-hand-a-map-back). |
+| `accept <map or dir>…` | What the last edit lost to a save or a revert; it then ends the warning. See **Lost writes**, under [Editing](#editing). |
 
 A verb that takes a directory reads every `*.map` under it, skipping TrenchBroom's `autosave/` folders, in path order. Each result carries its `file`: the path you typed, then the rest in your system's separators. On Windows a directory typed with `/` therefore gives a path such as `maps/keep\hall.map`; it opens as it stands, but quote it in a shell and compare it as a path, not as text. `diff`, `changes`, `measure`, `render` and `leaks` read one map; a directory exits 2.
 
@@ -111,10 +112,20 @@ A selection is one or more terms, each one shell word. A descriptor names object
 | `in:<region name or descriptor>` | objects whose solid overlaps the region with positive volume; the value is read as a region name first, then as a descriptor |
 | `bounds:x,y,z..x,y,z` | objects whose solid overlaps the box with positive volume; a point entity inside it or on its face. A flat box matches point entities only. |
 | `<group descriptor>/<term>` | the term's objects inside that group |
+| `not:<filter>` | everything but what the filter matches; write it beside a term that selects |
 
 Globs take `*` (any run) and `?` (one character), case-sensitive, against the whole value. A descriptor takes no glob: `label:hall_1` names one exact label, and `'key:label=hall_*'` selects every label that starts `hall_`. A term's value may not be empty: `label:`, `name:`, `region:`, `in:` and the rest alone are malformed, exit 2. Faces are selected only by a face descriptor, `kind:face` or `normal:`.
 
 **Groups and what they hold.** `group:booth` is the booth group, to clone, move or remove whole. `members:booth` is what stands in it, so `members:booth normal:+z` is every top face there. `/` follows a descriptor only, as in `'group#212/normal:+z'`. So `group:booth class:light` matches nothing, since a group is no light, and the message names `members:booth`; for `'group#212' class:light` it names `'group#212/class:light'`. Alone, `in:` and `bounds:` match no group or layer, so `remove in:hall` takes the members in the hall, never a group that reaches outside it. Beside `group:`, `layer:`, `link:`, `kind:group` or `kind:layer` they match one that holds a matching object: `group:booth in:arrival_hall` is every booth with something in the hall, one that reaches outside it included.
+
+**Leaving out.** `not:` before any filter in the table, a scoped one such as `'not:group#212/class:light'` included, leaves out what it matches. To turn down the loose lights and spare those a prefab holds:
+
+```sh
+postretro map set maps/e1m1.map class:light 'not:members:prefab:*' --all 'light*=0.8' --dry-run   # exit 0
+postretro map find maps/e1m1.map kind:entity not:in:arrival_hall                                  # exit 0
+```
+
+It tests only the objects the other terms select. So `group:room 'not:members:prefab:*'` still moves the instances the room holds, since they go with the room. A plain name the map lacks refuses, with close names: a mistyped `not:in:hal` would otherwise edit the hall you meant to spare. A wildcard that matches no name, or a `key:` value no object holds, leaves nothing out; the edit is written and a note says so. So does a filter that tests another kind of object than the selection takes: `not:group:booth` spares the group and not the lights in it, so write `not:members:booth`, and `class:` and `key:` test entities, not their brushes. `not:` takes no descriptor: for `label:lamp`, write `not:key:label=lamp`. `not:` terms alone select nothing and exit 2. A `not:` narrows what you select, not where an edit lands: an edit to one linked copy still reaches the copies a `not:` left out, as [Editing](#editing) says under **Linked groups**.
 
 **Faces by direction.** A face selection by region or bounds takes every side of each brush in it. `normal:` keeps one: `in:arrival_hall normal:+z` is the top of each brush in the hall, and no side. Use it to `push` or `retexture` floors, or with `-z` ceilings, alone.
 
@@ -266,14 +277,16 @@ postretro map remove maps/e1m1.map 'group#212/label:booth_fill' --resolve map_no
 | `unlink <map> <terms…>` | Gives each selected copy of a linked group a link of its own. |
 | `extract <map> <group> --name n --pivot x,y,z` | Makes a prefab of a group. The group and its linked copies become instances of it where they stand. |
 | `extract <map> <instance> --overwrite` | Saves an edited instance over its own prefab. |
+| `extract <map> <instance> --adopt` | Makes the missing file of the prefab an instance is named for. |
 | `place <map> <prefab> --at x,y,z [--rotate 90] [label.key=value…]` | Writes an instance of a prefab, its pivot at a point, with a value of its own for each parameter given. |
 | `update-prefabs <prefab> <map or dir>…` | Rebuilds every outdated instance of a prefab, in place, in every map the paths reach. `--all` in place of the name takes every prefab. |
 | `protect <map> <terms…> <key>` | Marks a key on an entity as each linked copy's own. In a prefab file the key becomes a parameter. |
 | `unprotect <map> <terms…> <key>` | Takes that mark off. A linked copy takes the value a copy holds unprotected. |
+| `merge <map>` | Finishes the merge git stopped over a map. [Merging branches](#merging-branches) covers it. |
 
 [Turning, mirroring and cloning](#turning-mirroring-and-cloning) covers `rotate`, `mirror`, `clone` and `unlink`; [Groups and layers](#groups-and-layers) covers `group`, `layer`, `put` and `ungroup`; [Prefabs](#prefabs) covers `extract`, `place`, `update-prefabs`, `protect` and `unprotect`.
 
-Every edit verb takes `--dry-run`, which prints the report and writes nothing, and `--json`. `--resolve <note>` removes that `map_note` in the same write, for a note the edit answers. It removes the note once, even when the run also removes or changes it, and a note inside a linked instance goes from every instance. Anything but a `map_note` refuses. A `--resolve` or `--into` that names nothing, or several objects, refuses along with the run's other refusals. `add` puts the new entity in the default layer, or `--into` a group or layer, after its last child. `classname`, `origin` (use `move`), `locked` and `_tb_*` keys (use the container verbs) refuse in `set` and `unset`. Worldspawn, layers and faces refuse in `remove`, `move`, `rotate`, `mirror` and `clone`. A brush entity's last brush refuses in `remove`; `move` moves it. `region:<name>` in any of the five takes every entity of the region.
+Every edit verb but `merge` takes `--dry-run`, which prints the report and writes nothing. Every one takes `--json`. `--resolve <note>` removes that `map_note` in the same write, for a note the edit answers. It removes the note once, even when the run also removes or changes it, and a note inside a linked instance goes from every instance. Anything but a `map_note` refuses. A `--resolve` or `--into` that names nothing, or several objects, refuses along with the run's other refusals. `add` puts the new entity in the default layer, or `--into` a group or layer, after its last child. `classname`, `origin` (use `move`), `locked` and `_tb_*` keys (use the container verbs) refuse in `set` and `unset`. Worldspawn, layers and faces refuse in `remove`, `move`, `rotate`, `mirror` and `clone`. A brush entity's last brush refuses in `remove`; `move` moves it. `region:<name>` in any of the five takes every entity of the region.
 
 **Which objects.** The selection reads the map as it was before the edit. It must name one object, or any number with `--all` or by descriptors that each name one, each edited once. An object inside a selected group or brush entity goes with it, once. Address an object by its `name` or `label` where it has one. A `~N` descriptor follows file order: after any TrenchBroom save, and after a report that lists the object as `readdressed`, resolve it again with `find` before you use it.
 
@@ -304,12 +317,18 @@ A dynamic light rides a moving door or lift: the one named `kinematic_mover` dir
 
 **The report.** Every object the edit changed prints with its old and new descriptor and what changed, in `diff`'s words; `added` and `removed` list the rest. An untouched object whose `~N` descriptor the write shifted prints as `readdressed`: use its new descriptor. Under `--json` the report holds `file`, `written`, `dry_run`, `changed`, `removed`, `added`, `new_faces`, `notes` and `warnings`, and the face verbs add their counts (see [Retexturing and aligning faces](#retexturing-and-aligning-faces)); a warning about a write a TrenchBroom save lost appears in `warnings` too. Warnings also go to stderr.
 
-**Lost writes.** The next `postretro map` command on the map warns when a later save dropped part of an edit, naming each object lost. The warning repeats until an edit or `merge-brushes` writes the map again.
+**Lost writes.** The next `postretro map` command on the map warns when a later save dropped part of an edit, naming each object lost. The warning repeats until an edit or `merge-brushes` writes the map again, or until you `accept` the loss:
+
+```sh
+postretro map accept maps/e1m1.map   # exit 0
+```
+
+`accept` prints what was lost and drops the record of that write, so the next command is silent. Run it after a revert you meant, such as a `git checkout` of the map. Do not run it over a loss you cannot explain: redo the edit if it is still wanted, or ask the author. Where nothing is lost it keeps the record, and a later revert still warns. If the map keeps changing while `accept` runs, it keeps the record too and exits 1: run it again. When the warning names a prefab's file, give `accept` that file.
 
 | Exit status | Meaning |
 |---|---|
 | 0 | Done, or nothing to change. |
-| 1 | Refused, and nothing written: nothing matches; the selection names more than one object without `--all`, other than by descriptors that each name one; a descriptor names nothing; a key, value or object the edit cannot take, on any object; a locked region; a map reference that a rename or removal would take from what it reached; a light the compiler would refuse; a linked group that cannot be edited alike; a vertex taken off the grid; a copy that exactly duplicates another object; the file changed on disk or is read-only; a `postretro.toml` above the map that does not read. |
+| 1 | Refused, and nothing written: nothing matches; the selection names more than one object without `--all`, other than by descriptors that each name one; a descriptor names nothing, or a `not:` names something the map lacks; a key, value or object the edit cannot take, on any object; a locked region; a map reference that a rename or removal would take from what it reached; a light the compiler would refuse; a linked group that cannot be edited alike; a vertex taken off the grid; a copy that exactly duplicates another object; the file changed on disk or is read-only; a `postretro.toml` above the map that does not read. |
 | 2 | Bad arguments, a malformed term, or a map that cannot be read. |
 
 ## Turning, mirroring and cloning
@@ -351,7 +370,7 @@ With `--grid none`, `rotate` takes the centre unsnapped, and `mirror` snaps to 0
 
 **The map's edge.** The tool reads no solid past 524288 on any axis, so `rotate`, `mirror` and `clone` refuse a result there, unless the object stood past it already; `clone` names the first copy that would pass it. One `clone` makes at most 100000 copies of its selection.
 
-**Facing.** An entity's `angle`, `angles` or `mangle` turns and flips with it, as TrenchBroom writes it, and so do those of a group's members at any depth. A brush entity's turns only when all of its brushes go. A class whose facing rule is unknown, such as one no FGD declares, refuses and is named; so does a value that is not finite.
+**Facing.** An entity's `angle`, `angles` or `mangle` turns and flips with it, and so do those of a group's members at any depth. An `angle` of 87.3 turned by 90 is 177.3, where TrenchBroom rounds what it turns to a whole degree. An entity gains no facing key its class does not declare. A brush entity's turns only when all of its brushes go. A class whose facing rule is unknown, such as one no FGD declares, refuses and is named; so does a value that is not finite.
 
 **What a copy holds.** A copy goes into the group, layer or worldspawn that holds its source, with every key of the source; a point entity's `origin` takes the step. A cloned brush of a brush entity brings a copy of its entity, holding the brushes you selected from it. Each copied group gets the ids TrenchBroom's Duplicate gives it: a new `_tb_id`, and a new link id when no other group shares its link, so the copy does not follow its source, and the report says so. With `--linked` it keeps the source's link id (see **Linked groups**, below). A `label` two entities now hold warns. A `name` two hold warns only where a reference would then find both (see **References**, under [Editing](#editing)): what a copied group names inside itself stays inside each copy. A copied `map_region` with a name joins the region of that name, so `in:<name>` covers both places; `set` its `name` to part them. A `map_note` that `--resolve` removes in the same run is not copied.
 
@@ -392,7 +411,7 @@ postretro map ungroup maps/e1m1.map group:door_lamps                            
 A prefab is a group kept in a file of its own, to place in any map of the mod. Make one of a fixture that several maps share, or whose copies differ in a value or two. For copies in one map that always stay alike, `clone --linked` is enough.
 
 - **The prefab** is a map file, `prefabs/<name>.prefab.map`, in the folder that holds `maps/`. `extract` makes that folder and the file. Its origin is the pivot. Read and edit it as you do any map; only `place` and `extract` refuse to work in it.
-- **An instance** is a group named `prefab:<name>@<version>` that holds a copy of all the prefab holds, so a map builds without the file. The tool writes that name: do not change it. The version is computed from the prefab's content, so a saved change makes a new version by itself.
+- **An instance** is a group named `prefab:<name>@<version>` that holds a copy of all the prefab holds, so a map builds without the file. The tool writes that name: do not change it. The version is computed from the prefab's content, so a saved change makes a new version by itself. A group your project's own tool named `prefab:<name>`, with any version or none, counts as an instance too: see [A project's own instances](#a-projects-own-instances).
 - **A parameter** is a key the prefab protects. Each instance keeps its own value for it, whatever changes in the prefab.
 
 The commands below make a prefab of a lamp, hang a second one, change the prefab in its file, then change it again from an instance, in order; each line reads the files the lines before it leave.
@@ -441,7 +460,7 @@ This lamp reaches 24 units along +x, so `--rotate 180` hangs it on a wall that f
 | `current` | It holds what the prefab holds. | Nothing. |
 | `outdated` | The prefab changed after the instance was made. | `update-prefabs <name> <maps>`. |
 | `edited` | Something inside the instance changed, or it was renamed, scaled or sheared, or its place is lost: its `_tb_transformation` is gone or no longer true. | If the edit is yours, the message names the command that saves it, and the one that drops it. If not, ask the author which they want. |
-| `no usable prefab` | The file is missing, does not read, holds what no prefab may, or is in the other map format. The map still builds. | Get a missing file back from git. For the rest, the message says what is wrong and who can mend it. |
+| `no usable prefab` | The file is missing, does not read, holds what no prefab may, or is in the other map format. The map still builds. | Get a missing file back from git; where git has none, `extract <map> <instance> --adopt` makes it from an instance. For the rest, the message says what is wrong and who can mend it. |
 
 **When to ask the author.** An edit you did not make may be their work. Ask before you run either of these on it: `extract --overwrite`, which gives the edit to every instance in every map at its next update, or `update-prefabs --overwrite`, which drops every edit to that prefab's instances in the maps you name. To keep an edit for one instance alone, `extract` it with a new `--name`. Where a message says that only the author can do something, stop there and tell them.
 
@@ -475,7 +494,7 @@ postretro map place maps/gate.map gate --at 512,8,0 'door._tags=door door_east' 
 
 The first `place` refuses: the switch says `door`, and nothing in the new gate would answer. The second keeps the old tag beside the new one, so the switch still opens its own door and a script finds `door_east`. [References](#editing) gives the other way out.
 
-**In TrenchBroom.** The author opens `prefabs/wall_lamp.prefab.map` as any map, changes it round its origin and saves it. Then you run `update-prefabs`, with the maps closed there, and the author reopens them. They may move an instance or turn it to any angle, and it still updates, though in a Standard map one off the quarter turns can read as `edited`. `extract` takes only an instance on a quarter turn.
+**In TrenchBroom.** The author opens `prefabs/wall_lamp.prefab.map` as any map, changes it round its origin and saves it. Then you run `update-prefabs`, with the maps closed there, and the author reopens them. They may move an instance or turn it to any angle, and it still updates, though in a Standard map one off the quarter turns can read as `edited`. TrenchBroom rounds the facings in an instance it turns to whole degrees. That is no edit, unless the prefab then changes the same facing; the next update puts the fraction back. `extract` takes only an instance on a quarter turn.
 
 **In a recipe.** `place`, `protect` and `unprotect` work as lines. `extract` and `update-prefabs` write other files too, so run them alone. [Several edits as one](#several-edits-as-one) covers the rest.
 
@@ -490,6 +509,50 @@ set @lamp/label:bulb light=250
 postretro map apply maps/foundry.map scratch/bay.recipe   # exit 0
 postretro map check maps/foundry.map                      # exit 0
 ```
+
+### A project's own instances
+
+A project may have copied groups between maps by a script of its own, and named them `prefab:<name>@<number>` or `prefab:<name>`. Every command takes those for instances, and `check` warns that they have no prefab file. To adopt them:
+
+1. **Give each look a name of its own.** A prefab holds one look. Where `gate` is steel in one map and wood in another, change whatever wrote the names, so that they read `prefab:gate_steel` and `prefab:gate_wood`. Change each script that asks for the old name too: `getMapGroups("gate")` finds neither.
+2. **Pick one instance of each name to make the prefab from,** and mark in it what differs between the instances. Give each entity that differs a `label` of its own in the group, then `protect` each key that does, such as a door's `name`. A key you leave out is no parameter, and an instance with another value for it reads as `edited`.
+3. **`extract --adopt` that instance.** It writes the prefab's file, with the pivot where the instance has it, so no other instance shifts. The report says how far the pivot lies from what the instance holds. For a group made in TrenchBroom it is the map's origin, which can be far off. It also names each key that the map's other instances differ in and the new prefab does not protect. `protect` those in the prefab's file before the next step.
+4. **Run `update-prefabs` over every map.** Each instance stays where it stands and keeps its own value for every parameter, whether or not it protects the key itself.
+
+In the example a script has put two gates in one map, each door with a name of its own. This recipe stands in for it:
+
+```text
+# scratch/own_gates.recipe
+group --name prefab:gate_steel@1
+leaf = brush box 0,0,0..64,16,96 --texture trim/cap
+add kinematic_mover @leaf name=west_door path=shut start_on_spawn=0 --into group#1
+add kinematic_waypoint --origin 32,8,48 name=shut next=open --into group#1
+add kinematic_waypoint --origin 32,8,144 name=open --into group#1
+east = clone group#1 --by 0,512,0
+set @east/class:kinematic_mover name=east_door
+```
+
+```sh
+postretro map new maps/keep.map                                                  # exit 0
+postretro map apply maps/keep.map scratch/own_gates.recipe                       # exit 0
+postretro map check maps/keep.map                                                # exit 0
+postretro map set maps/keep.map 'group#1/class:kinematic_mover' label=leaf       # exit 0
+postretro map protect maps/keep.map 'group#1/class:kinematic_mover' name         # exit 0
+postretro map extract maps/keep.map 'group#1' --adopt                            # exit 0
+postretro map update-prefabs gate_steel maps/                                    # exit 0
+```
+
+The east door had no label and protected nothing. It now has both, and is still `east_door`.
+
+**What `update-prefabs` leaves alone.** Before the first update, an instance of yours reads as `outdated` where only labels, protection and the values of parameters set it apart from the prefab: it updates. Otherwise it is left, and the report gives the reason and the way on:
+
+- **It reads as `edited`.** It has another texture, a brush more or less, or another value for a key that is no parameter. If it is another look, `extract` it with a `--name` of its own. If the value is its own, `protect` that key in the prefab's file: the report names the keys and the commands. `update-prefabs --overwrite` rebuilds it as the prefab is, still with its own parameters.
+- **Its place is not its own.** An instance stands where its `_tb_transformation` says, and one without that key stands at the map's origin. A copy that a script moved and did not give that key reads as `edited` too, and no flag updates it. The report names the `place` that puts a sound one there, with its values, and the `remove` that takes this one away. It names each value that `place` cannot give. Where what the copy holds does not tell its place, you fill in `<x,y,z>`. A copy near the map's origin that also changed in shape is not known for a moved one: the report says that a rebuild puts it at the origin, and `--overwrite` does so.
+- **It is in doubt.** An entity with no label is matched to the prefab's by its class and place, or by its keys. Where that does not tell two of them apart and their values differ, the report lists both and names the `set … label=` that settles it. `--overwrite` does not get past this.
+
+The report names every value an update drops. Read those lines before you go on.
+
+**The number after `@`.** An update puts the tool's own version there, such as `@a49c5fef8`, in place of yours. A script of yours that reads the number breaks: let it read the name up to the `@`. Adopting rewrites every instance, so first [merge](#merging-branches) any branch that edits them.
 
 ## Building and reshaping brushes
 
@@ -610,7 +673,7 @@ postretro map face align maps/e1m1.map 'brush[400,0,16..512,16,224]:-y' reset   
 
 **Retexturing.** `retexture` changes only the name: the rest of the face line, its alignment included, keeps its text. Run it with `--dry-run` first. The report counts the faces it would change by their old name, so a selection that caught more than you meant shows before anything is written. A name the map's textures folder lacks warns, with close matches, and is written as typed. A retexture can open a leak. A texture `materials.toml` declares `translucent`, or one whose alpha has holes and which it does not declare `opaque`, makes the whole brush see-through, and a see-through brush seals nothing. Run [`leaks`](#leaks) after one. A name a face line cannot hold, an empty one, one with a double quote, a line break or a trailing backslash, or one holding whitespace other than spaces and tabs, is a bad argument (exit status 2).
 
-**Setting fields.** `face set` takes `offset=u,v`, `scale=u,v` and `rotation=<degrees>`; one number sets both axes of an offset or scale. `+=` and `*=` add to or scale what the face holds, in order, each seeing the last. A typed scale within 0.001 of 0, or a `*=` factor of 0, is a bad argument (exit status 2): TrenchBroom draws such a scale as 1. An edit that leaves a scale there refuses, exit status 1. On a Valve 220 face a rotation turns the texture axes with it, as TrenchBroom's rotate does; on a Standard face it sets the field. An edit that sets the rotation writes it as at least 0 and under 360; one that does not leaves it as held. `face align reset` is the exception: it writes the new-face rule's rotation as it stands.
+**Setting fields.** `face set` takes `offset=u,v`, `scale=u,v` and `rotation=<degrees>`; one number sets both axes of an offset or scale. `+=` and `*=` add to or scale what the face holds, in order, each seeing the last. A typed scale within 0.001 of 0, or a `*=` factor of 0, is a bad argument (exit status 2): TrenchBroom draws such a scale as 1. An edit that leaves a scale there refuses, exit status 1. On a Valve 220 face a rotation turns the texture axes with it, as TrenchBroom's rotate does, and by a multiple of 90 exactly, so that the face still merges with its like; on a Standard face it sets the field. An edit that sets the rotation writes it as at least 0 and under 360; one that does not leaves it as held. `face align reset` is the exception: it writes the new-face rule's rotation as it stands.
 
 **Reset and fit.** `face align reset` gives each face the alignment a new face of its texture takes (see [New-face alignment](#new-face-alignment)), with its axes from the face's normal on a Valve 220 face. `fit u,v` sets the scale so the texture repeats u times along its u axis and v times along its v axis, keeping the scale's sign; no other field changes. `fit` needs the texture's size: a texture not found, or whose PNG cannot be read, refuses, naming it. A count of 0 is a bad argument; a fit that needs a scale within 0.001 of 0 refuses. The last command above puts the wall face `face set` changed back to the scale most of the map's `concrete/wall_03` faces hold.
 
@@ -680,7 +743,7 @@ postretro map apply maps/e1m1.map scratch/lamps.recipe --dry-run   # exit 0
 postretro map apply maps/e1m1.map scratch/lamps.recipe --json      # exit 0
 ```
 
-**A line** is the command without `postretro map` and without the map path. Words are split and quoted as a shell splits them, and a word that starts with `#` opens a comment. A recipe has no variables, loops or line continuations: write those in whatever makes the recipe. An unquoted `;`, `&`, `|`, `<`, `>` or parenthesis is malformed, and so is a `$` or backtick outside single quotes; put such text in single quotes. A malformed line exits 2 before any line runs.
+**A line** is the command without `postretro map` and without the map path. Words are split and quoted as a shell splits them, and a word that starts with `#` opens a comment. A recipe has no variables, loops or line continuations: write those in whatever makes the recipe, as [A layout a script computes](#a-layout-a-script-computes) shows. An unquoted `;`, `&`, `|`, `<`, `>` or parenthesis is malformed, and so is a `$` or backtick outside single quotes; put such text in single quotes. A malformed line exits 2 before any line runs.
 
 **Each line reads the map the line before it left**, so the file ends as the same commands run one at a time would leave it. A descriptor on a line names an object as the lines above left it: after `push` or `move`, the new one.
 
@@ -696,9 +759,178 @@ A name binds once. One bound to a line that adds nothing refuses, and so does on
 
 **What waits for the last line.** References, protected values and lights are tested once, on the finished map, each reference against what it reached in the map before the recipe, or once a line gave it something to reach. A line may rename a door and a later one repair the trigger that names it, give a placed door a tag of its own and a later one give it to the switch, or add a light and a later one complete it. Locks, linked groups, `--grid` and every other test hold line by line.
 
-**Options.** `--dry-run` and `--json` go on `apply`; a line that carries either is malformed. Every other option belongs to its line, so `--force-lock` or `--with-refs` covers that line alone. `new`, `merge-brushes`, `rename-texture`, `extract`, `update-prefabs` and the read verbs refuse in a recipe: run them alone.
+**Options.** `--dry-run` and `--json` go on `apply`; a line that carries either is malformed. Every other option belongs to its line, so `--force-lock` or `--with-refs` covers that line alone. `new`, `merge-brushes`, `rename-texture`, `extract`, `update-prefabs`, `merge` and the read verbs refuse in a recipe: run them alone.
 
 **The report** compares the map before the first line with the map after the last, so an object one line adds and another removes is not in it. A line's own note, warning or face count starts with its number. Under `--json`, `names` gives the descriptors each name holds at the end, `face_edits` the face verbs' counts by `line`, and a failure's `error` the `line` it stopped on. A refusal names objects as the lines above it left them, though nothing was written. A refusal by one of those three tests is about the whole recipe, so its `error` has no `line`: each problem starts with the line behind it, and names objects as the map on disk holds them.
+
+## A layout a script computes
+
+Paving, tiles, a fence: where each piece goes follows from the size of the space. A recipe has no loops, so let a script write it. This section paves a region, and paves it again when the region is resized. The script needs Python 3 and nothing else. Run every command here from the folder that holds `maps/` and `textures/`, or from any other with the path to the map in full, and give textures of your own.
+
+Make the space, here a room with a flat region on its floor, and an empty group for the slabs. The group is yours to place: add `--into` to put it in a layer or another group.
+
+```sh
+postretro map new maps/yard.map                                                                    # exit 0
+postretro map brush room maps/yard.map 0,0,0..768,512,192 --wall 16 --texture concrete/wall_03     # exit 0
+postretro map brush box maps/yard.map 256,64,0..512,256,4 --texture concrete/wall_03               # exit 0
+postretro map add maps/yard.map map_region 'brush[256,64,0..512,256,4]' name=yard                  # exit 0
+postretro map group maps/yard.map --name paving                                                    # exit 0
+postretro map find maps/yard.map in:yard 'not:members:paving'                                      # exit 0
+```
+
+The last command lists what stands in the way of the slabs: here, nothing. The script lists it too, and does not lay round it.
+
+**The recipe.** For this region the script writes this one. The first run leaves out the first line, which refuses while the group is empty.
+
+```text
+remove members:paving --all
+row1 = brush box 260,104,0..308,152,4 --texture concrete/floor_01 --into group:paving
+clone @row1 --by 52,0,0 --count 3
+row2 = brush box 286,156,0..334,204,4 --texture concrete/floor_01 --into group:paving
+clone @row2 --by 52,0,0 --count 3
+row3 = brush box 260,208,0..308,256,4 --texture concrete/floor_01 --into group:paving
+clone @row3 --by 52,0,0 --count 3
+face set members:paving scale=1 offset=0 --all
+```
+
+- **One named group holds the layout, and nothing else.** Each run empties it and fills it again. Use `remove members:paving`, not `remove group:paving`: the group then keeps its id, its layer and its place in the file, and a run with nothing resized changes no byte.
+- **The last line sets the slabs' texture scale and offset.** Without it a new slab takes the scale most of the map's faces give its texture, and a copy carries the texture of the slab it came from. A rescale of that texture elsewhere, or a region widened at its low side, would then shift the texture on every slab.
+- **Slabs are counted from the map's origin,** not from the region's corner, so the old ones stay put when the region is resized.
+- **Every other row starts half a step along.** For a plain grid, leave `shift` out of `layout`.
+- **Only whole slabs are laid,** so a strip narrower than one can stay bare at each edge of the region.
+- **`clone --count` keeps it short.** A thousand slabs run much faster as rows than as a `brush box` each.
+- **A second texture needs its choice by place.** Take it from `x // STEP` and `y // STEP`, not from a count along the row, or a resize swaps the textures of the slabs that stand.
+
+**The script.** Save it as `scratch/pave.py`, in a folder `scratch` beside `maps`. `REGION`, `GROUP`, `TEXTURE` and the sizes are yours to change, and `layout` is the part to rewrite for another pattern. Give the group a name without spaces.
+
+```python
+# scratch/pave.py
+import json, math, os, shutil, subprocess, sys
+from pathlib import Path
+
+TOOL = os.environ.get("POSTRETRO", "postretro")
+REGION, GROUP, TEXTURE = "yard", "paving", "concrete/floor_01"
+SLAB, GAP = 48, 4
+STEP = SLAB + GAP
+
+
+def places(low, high, shift=0):
+    """Where whole slabs start between two ends, counted from the map's origin."""
+    first = math.ceil((low - shift) / STEP) * STEP + shift
+    return range(first, math.floor(high) - SLAB + 1, STEP)
+
+
+def layout(low, high, kept):
+    """The recipe lines that fill the group, for a region from low to high.
+    The place of a slab in `kept` stays free, and parts its row in two."""
+    rows = []
+    for y in places(low[1], high[1]):
+        end = None
+        # Every other row starts half a step along.
+        for x in places(low[0], high[0], shift=STEP // 2 * (y // STEP % 2)):
+            box = f"{x},{y},{low[2]}..{x + SLAB},{y + SLAB},{high[2]}"
+            if f"brush[{box}]" in kept:
+                continue
+            if x == end:
+                rows[-1][1] += 1
+            else:
+                rows.append([box, 0])
+            end = x + STEP
+    lines = []
+    for number, (box, more) in enumerate(rows, 1):
+        lines += [f"row{number} = brush box {box} --texture {TEXTURE} --into group:{GROUP}"]
+        if more:
+            lines += [f"clone @row{number} --by {STEP},0,0 --count {more}"]
+    return lines
+
+
+def stop(why):
+    sys.exit(
+        f"stopped: {why}; the map is unchanged\n"
+        "What to do: see 'A layout a script computes' in `postretro map --agent-guide`"
+    )
+
+
+def ask(verb, *words):
+    """What `postretro map <verb>` answers. A refusal ends the script."""
+    command = [TOOL, "map", verb, *words, "--json"]
+    try:
+        answer = json.loads(subprocess.run(command, capture_output=True).stdout)
+    except (OSError, ValueError):
+        sys.exit(f"cannot run {TOOL}: set POSTRETRO to the full path of bin/postretro")
+    if "error" in answer:
+        sys.exit(f"{verb}: {answer['error']['message']}")
+    return answer
+
+
+def stop_over_edits(map_file, last):
+    """Run the last recipe on a copy. It changes nothing unless the group was edited."""
+    copy = map_file.with_suffix(f".{GROUP}-check.map")  # beside the map, for its textures
+    shutil.copyfile(map_file, copy)
+    try:
+        ask("apply", copy, last)
+        found = ask("diff", copy, map_file)
+        if found["changed"] or found["removed"] or found["added"]:
+            subprocess.run([TOOL, "map", "diff", copy, map_file])
+            stop(f"group {GROUP} was edited, as listed")
+    finally:
+        copy.unlink()
+
+
+map_file = Path(sys.argv[1])
+last = map_file.with_suffix(f".{GROUP}.recipe")
+region = ask("measure", map_file, f"region:{REGION}")["a"]["bounds"]
+filled = ask("find", map_file, f"members:{GROUP}")["objects"]
+if filled and not last.exists():
+    stop(f"group {GROUP} is not empty, and {last} is missing")
+if last.exists() and not filled:
+    stop(f"{last} is there, and group {GROUP} is gone or empty")
+if filled:
+    stop_over_edits(map_file, last)
+others = ask("find", map_file, f"in:{REGION}", f"not:members:{GROUP}")["objects"]
+others = {found["descriptor"] for found in others}
+lines = layout(region["min"], region["max"], kept=others)
+if not lines:
+    stop(f"region {REGION} has no room for a whole slab")
+
+empty = f"remove members:{GROUP} --all\n"
+fill = "\n".join(lines) + f"\nface set members:{GROUP} scale=1 offset=0 --all\n"
+new = last.with_suffix(".new")
+new.write_text(empty + fill if filled else fill, encoding="utf-8")
+for warning in ask("apply", map_file, new)["warnings"]:
+    print(warning)
+# Only a recipe that was applied becomes the last one.
+new.write_text(empty + fill, encoding="utf-8")
+new.replace(last)
+print(f"{GROUP}: {len(ask('find', map_file, f'members:{GROUP}')['objects'])} laid")
+for other in sorted(others):
+    print(f"also in region {REGION}, not laid round unless it is a slab in its place: {other}")
+```
+
+It calls `postretro`. Where that is not on your PATH, set the environment variable `POSTRETRO` to the full path of `bin/postretro` in the bundle. On Windows the interpreter may be named `python`.
+
+```sh
+python3 scratch/pave.py maps/yard.map
+postretro map push maps/yard.map 'brush[256,64,0..512,256,4]:-x' 64                                # exit 0
+python3 scratch/pave.py maps/yard.map
+```
+
+The first run lays 12 slabs. The `push` widens the region by 64, and the second run adds a slab at the low end of each row and leaves the others where they were. A run that is done prints what the tool warns of, the number of slabs, and what else stands in the region.
+
+**Over an author's edit it stops.** A new run would drop what someone changed inside the group. So the script keeps the recipe it last applied, as `maps/yard.paving.recipe`; commit it with the map. Before it writes, it runs that recipe on a copy of the map, and the copy comes out the same unless the group was edited. An edit to other objects does not stop it. Two changes outside the group do, since the recipe then lays other slabs than the map holds. After a `rename-texture` of the slabs' texture, put the new name in the script and in the recipe file. After a change to `rotation` under `[trenchbroom.face_defaults]` in `postretro.toml`, lay the slabs anew, as in the table's first row. When the script stops, the map is unchanged:
+
+| It says | What to do |
+|---|---|
+| `group paving was edited` | It lists the edit, from the script's layout to the map. To drop the edit, empty the group with `remove <map> members:paving --all`, delete the recipe file and run the script again. To keep it, first move what you keep out of the group: `put <map> <descriptor> --into layer#default`. Then do those same three things: a slab in its own place stays yours, and the script leaves that place free from then on. Anything else you keep, a slab you moved among them, the script lists and lays over: have `layout` leave those places free. |
+| `group paving is not empty, and … is missing` | Get the recipe file back from git, or, if nothing in the group is an edit to keep, empty the group. |
+| `… is there, and group paving is gone or empty` | Someone renamed, ungrouped or deleted the group. Find its slabs first: a new run would lay a second set over them. With the slabs gone, make the group again if it is missing, delete the recipe file and run the script. |
+| either of the first two, though what the group holds is the script's own layout | The last run was killed after it wrote the map and before it kept its recipe, which is still in `maps/yard.paving.new`. Rename that file to `maps/yard.paving.recipe`. If it does not start with `remove members:paving --all`, put that line first. |
+| `region yard has no room for a whole slab` | Widen the region, or make `SLAB` smaller. To have no slabs there, empty the group and delete the recipe file. |
+| a refusal, such as `apply: …` | The tool would not run a command, and the message says why. A new recipe it refused stays in `maps/yard.paving.new`, for you to read. |
+
+An edit may be the author's work, so ask before you drop one.
+
+**The space.** `measure` gives a region's outer box, so an L-shaped one is paved as the whole rectangle: use a region for each arm, each with a group of its own. To resize a region, `push` the brush that `show <map> region:yard` names under `brushes`. A region does not follow the walls round it: to make a room longer, `push` its floor, its ceiling and two walls, `move` the end wall, and `push` the region by as much. A locked region refuses the slabs. Where its floor or top is not at a whole unit, add `--grid none` to the `brush box` and `clone` lines.
 
 ## Skies
 
@@ -756,6 +988,121 @@ prl-build maps/e1m1.map --fail-on-leak
 | 1 | A seed leaks. Refused: no seed could be tested (the map holds no point entity, or every seed lies in a brush; pass `--from`), or the compiler's probe of the void lands in a brush. |
 | 2 | Bad arguments, a map that cannot be read, no `prl-build`, a map the compiler rejects (its message follows), a map saved while the compiler read it, or a report from a `prl-build` of another SDK. |
 
+## Merging branches
+
+When two branches edit one map, merge the map by what it holds. Merged as text, two new groups can come out on one id with their contents mixed, and git says nothing. Commit this line in the `.gitattributes` at the top of the repository. Add it in an editor, since a shell may save the file in an encoding git does not read:
+
+```
+*.map -merge
+```
+
+With it, git stops over each map both branches changed, in every clone, with no setup. A map one branch alone changed merges by itself. Run `merge` on each map git stopped over, then the `git add` it prints:
+
+```sh
+postretro map merge maps/crypt.map                           # exit 1
+postretro map set maps/crypt.map name:crypt_door speed=96    # exit 0
+postretro map merge maps/crypt.map --prefer ours             # exit 0
+```
+
+Here both branches gave the door another speed, so the first run refused. The author wanted the speed of the other branch, so `set` put it in the file, and the second run took the rest.
+
+| Form | What it does |
+|---|---|
+| `merge <map>` | Finishes the merge git stopped over that map: a merge, a squash, a rebase, a cherry-pick, a revert or a stash. It writes the map and leaves the `git add` to you. |
+| `merge <base> <ours> <theirs> -o <out>` | Joins three files, for a merge that is committed already. `<out>` may be one of them. The folder it lies in says which project's textures and classes count. |
+
+`merge` joins prefab files as it does maps. Run `update-prefabs` after one changed.
+
+**`ours` and `theirs`.** `ours` is the file on disk, and `theirs` is what git brings in. A rebase swaps them: there `ours` is the branch you rebase onto, and `theirs` is your own commit. So read the names in the report, which are those of the commits.
+
+**What it takes.** What one side alone changed goes into the result. Two keys of one entity merge, each from its side; a brush merges whole. A group is the same group when it holds the same things in the same place, whatever its id. What one side adds to a group, door or prefab instance that the other side moved goes along to the new place. An instance that one side updated and the other moved comes out updated, in the new place. A group or layer from `theirs` gets a new id where `ours` uses its own; ids in `ours` stay. The versions must all be in one format, Valve or Standard.
+
+**A conflict writes nothing.** It is one thing changed two ways, or changed on one side and removed on the other. It is also one thing that each side replaced with something else, such as one wall with a doorway cut in two places, or one floor paved twice. And it is a group that one side may have moved whole, or only parts of, while the other side worked in it: a map that a script wrote does not say which. The refusal lists what each side did, and what else `theirs` changed that the file still lacks. Do not run `git add` then: it drops all of that. Settle it in one of these ways:
+
+- `--prefer ours` or `--prefer theirs` takes that side of every object in conflict, and still takes everything else from both. The report lists what it dropped.
+- To take some of each, put what `theirs` should win into the map with the ordinary verbs. Then run `merge` with `--prefer ours`. The report lists what you changed since git stopped.
+- Where a script lays out the objects in conflict, have it lay them anew. For the script in [A layout a script computes](#a-layout-a-script-computes): run `merge` with the `--prefer` of the side that resized the space, or of either where neither did. Empty the group with `remove <map> members:paving --all`, delete the recipe file, and run the script. If both sides resized the space, `push` it to the size you want before you run the script. Then `git add` the map and the recipe file. Without the two steps in the middle the script stops: the group still holds slabs of both sides, and the recipe file git's conflict marks.
+
+Each side may be an author's work, so ask before you drop any of it.
+
+**A locked region.** `merge` refuses when one side changed something in a region the other side newly locked, and `--prefer` does not settle it. `--force-lock` writes it and flags each object. Pass it only when the author asks for it.
+
+**Warnings.** `merge` writes the map and warns, listing both sides, where something may be wrong and only you can tell: two brushes from different sides overlap, two lights stand in one spot, or both sides removed a crate and one put another elsewhere. It also warns of each reference that reaches something else than it did on its own side, such as a button aimed at the old name of a door. Look at each one. `check` finds a reference that reaches nothing and a light inside a brush. It does not find a name that now reaches another thing, nor two things in one place.
+
+**While git is stopped,** every command that reads the map says so, until the `git add`. The file looks whole, but before the merge it holds `ours` alone.
+
+**A branch that goes on after its squash.** Merge the main branch into it right after the squash, before the next edit. Otherwise git knows of no common version with what the squash brought, so a room from the branch counts as new on both sides. If you move that room and merge again, the map holds it twice, and nothing warns.
+
+**What gets past the line.** Some ways to merge can pass without a stop:
+
+| What happened | What the map holds | What to do |
+|---|---|---|
+| A branch without the line merged another. Or `git rebase --apply`, `git am`, a merge of several branches at once, or a host's merge button that does not read the line. | A merge as text, where git finds no conflict in the lines. Groups may share an id. | Take the line's commit into each open branch before its next merge. Run `check` after such a merge: for a `shared-id`, mend the merge as below. |
+| `git merge -X ours` or `-X theirs`. | One side's whole map. `check` finds nothing. | Mend the merge as below. |
+| The map was staged or committed before `merge` ran. | `ours` alone. `check` finds nothing. | Before the commit, run `merge`: it names the command that brings the stop back. After it, mend the merge as below. |
+| Two branches merged each other, and one then put the map back to an older version, byte for byte. | The other branch's map: git took it without asking, and the older version is gone. `check` finds nothing. | Mend the merge as below, with a `<base>` of its own. To put the map back again would drop what the other branch did since. |
+
+**Mend a committed merge.** Get the three versions as files, from the top of the repository. `git worktree` writes them in any shell as git holds them, where a `>` can change the encoding:
+
+```
+git worktree add --detach ../ours "<merge>^1"
+git worktree add --detach ../theirs "<merge>^2"
+git merge-base --all "<merge>^1" "<merge>^2"
+git worktree add --detach ../base <the commit that printed>
+postretro map merge ../base/maps/crypt.map ../ours/maps/crypt.map ../theirs/maps/crypt.map -o maps/merged.map
+```
+
+Write the result beside the map, where its textures and prefabs are found. These take other commits:
+
+| What was committed | `ours` | `theirs` | `base` |
+|---|---|---|---|
+| A squash | `<squash>^` | The last commit of the branch that was squashed. If the branch is gone, git's own squash message names that commit first. Else look in `git reflog`, or on the host, in the pull request. | What `git merge-base --all` prints for the two. |
+| A rebase | The commit the branch was moved onto. | The last commit of the branch before the rebase, which `git reflog <branch>` lists. | What `git merge-base --all` prints for the two. |
+| A merge that undid a map put back | `<merge>^1` | `<merge>^2` | The commit before the one that put the map back. |
+| A merge of two branches that each added the map | `<merge>^1` | `<merge>^2` | No commit has it: `postretro map new` writes an empty map. What both branches added and then changed refuses. |
+
+**If `git merge-base` prints several commits,** the branches merged each other before. Unless the table names another base, do not pick one: what a branch removed since can come back. Have git merge again in `../ours`, apart from your work. It stops there, and `merge <map>` goes by all those commits. Something one branch took out again can refuse, for you to settle as any conflict:
+
+```
+git -C ../ours merge --no-commit "<merge>^2"
+postretro map merge ../ours/maps/crypt.map
+```
+
+Write `<merge>` as its hash, since `HEAD` is another commit there. Where the table has another commit for `theirs`, name that one. If the commit in `../ours` has no `*.map -merge` line, add it to `.git/info/attributes` first, or git merges the map as text again. Then copy `../ours/maps/crypt.map` to `maps/merged.map`.
+
+If no repository has the commit for `theirs` any more, what the merge dropped of it is gone.
+
+A merge of several branches at once has a parent for each. After the first two, merge each further one into the result. For the third:
+
+```
+git worktree add --detach ../theirs3 "<merge>^3"
+git merge-base --all "<merge>^3" "<merge>^1" "<merge>^2"
+git worktree add --detach ../base3 <the commit that printed>
+postretro map merge ../base3/maps/crypt.map maps/merged.map ../theirs3/maps/crypt.map -o maps/merged.map
+```
+
+For the fourth, give `git merge-base` the fourth parent first, then the three before it. If it prints several commits, merge in `../ours` as above, one parent after another. Run `git -C ../ours commit -a --no-edit` before each further one.
+
+**Keep what came after the merge.** If nobody edited the map since, `maps/merged.map` is the map to keep: move it over `maps/crypt.map`. Otherwise get the map as the bad merge left it. After a squash or a rebase, `<merge>` is the commit that came out of it:
+
+```
+git worktree add --detach ../bad <merge>
+postretro map diff ../bad/maps/crypt.map maps/crypt.map
+```
+
+- If `check maps/crypt.map` still finds a `shared-id`, no merge can take that map. Make each change that `diff` lists again, on `maps/merged.map`. It cannot say which of the two groups on one id holds a thing that was added since, so look which one that thing belongs to, and give it `--into`.
+- Otherwise merge once more, with `../bad/maps/crypt.map` for `<base>`, `maps/merged.map` for `<ours>`, `maps/crypt.map` for `<theirs>`, and `-o maps/merged.map`.
+
+Then move `maps/merged.map` over `maps/crypt.map`. `git worktree remove --force` takes each folder away, with the merge in `../ours`.
+
+**Under `--json`** the report holds `file`, `written`, `ours` and `theirs` (the names), `changed`, `removed` and `added` from `ours` to the result, `settled` with what `--prefer` decided, `since_stop`, `git_add` and `warnings`. A refusal over conflicts or a lock holds `file`, `error`, `ours` and `theirs` (the names), `conflicts`, each with `why`, `ours` and `theirs`, then `lacking`, `locked` and `warnings`. A refusal before the merge starts holds `file` and `error` alone.
+
+| Exit status | Meaning |
+|---|---|
+| 0 | Done, or nothing to change. |
+| 1 | Refused, and nothing written: a conflict; a newly locked region; git is not stopped over the map, or holds one side of it alone; the file was changed to another version whole since git stopped; two groups or layers of one side share an id; the versions are in two map formats; the file is read-only or changed on disk; a `postretro.toml` above the map that does not read. |
+| 2 | Bad arguments, a version that cannot be read as a map, or no folder to write `<out>` in. An empty `ours` or `theirs` is no map. |
+
 ## Before you hand a map back
 
 ```sh
@@ -777,7 +1124,7 @@ Mend each error. Weigh each warning against the task: a warning can be meant, an
 | `needed-key` | error | A key the engine needs is absent or blank: `archetype` and `count` on `entity_spawner`, `model` on `prop_mesh`, `weapon` on `projectile_trap`. Or a `player_spawn` has a blank `entity_class`. |
 | `missing-texture` | error | The build finds no PNG for a texture on a brush it draws. It reads `textures/<folder>/<name>.png`, one folder deep. |
 | `fog-cap` | error | More fog volumes than the engine takes. |
-| `shared-id` | error | Groups or layers hold one `_tb_id`. |
+| `shared-id` | error | Groups or layers hold one `_tb_id`, as after a merge as text; see [Merging branches](#merging-branches). |
 | `unknown-class` | warning | No FGD declares the class. |
 | `unknown-key` | warning | The class declares no such key. |
 | `dangling-reference` | warning | A key names an object, and nothing in the map answers to it: by `name`, or by tag for `target_tag`, `ghost_tags` and `member_tag`. |

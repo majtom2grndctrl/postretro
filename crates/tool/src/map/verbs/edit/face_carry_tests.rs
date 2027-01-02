@@ -971,7 +971,7 @@ fn carried_between(
     let (to_turn, to_shift) = placement(to_degrees);
     // Back to the first instance's frame, then out to the other's.
     let back = from_turn.transpose();
-    let motion = crate::map::merge::linked::Motion {
+    let motion = crate::map::merge_brushes::linked::Motion {
         rotation: to_turn * back,
         translation: to_shift - to_turn * (back * from_shift),
     };

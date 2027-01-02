@@ -158,7 +158,7 @@ fn linked_add_set_move_remove_land_in_every_instance_frame() {
     // TrenchBroom's pitch is `-asin(0)`, which streams as `-0`.
     assert_eq!(
         values(&after, "projectile_trap", "angles"),
-        some(&["0 0 0", "-0 90 0", "-0 180 0"])
+        some(&["0 0 0", "0 90 0", "0 180 0"])
     );
     assert_eq!(
         values(&after, "projectile_trap", "_tb_group"),
@@ -1168,7 +1168,7 @@ fn linked_move_carries_the_moved_face_into_each_copy() {
     use crate::map::document::Face;
     use crate::map::edit::{transform, uv};
     use crate::map::geometry::Plane;
-    use crate::map::merge::linked::Motion;
+    use crate::map::merge_brushes::linked::Motion;
     use crate::map::query::diff::textures::TextureSizes;
 
     let bench = Bench::new(&rooms([&[]; 3]));

@@ -246,7 +246,7 @@ fn rotate_turns_facing_or_refuses() {
         ok(&bench.run("rotate", &["--all", "bounds:-8,-8,-8..72,8,8", turn]));
         let after = bench.text();
         let held = value(&after, 1, "mangle").expect("a mangle");
-        assert_eq!(held.replace("-0", "0"), mangle);
+        assert_eq!(held, mangle);
         assert_eq!(value(&after, 2, "angle").as_deref(), Some(angle));
     }
     let bench = Bench::new(&before);
@@ -275,7 +275,7 @@ fn mirror_turns_facing_or_refuses() {
         ok(&bench.run("mirror", &["--all", "bounds:-8,-8,-8..72,8,8", axis]));
         let after = bench.text();
         let held = value(&after, 1, "mangle").expect("a mangle");
-        assert_eq!(held.replace("-0", "0"), mangle, "mirror {axis}");
+        assert_eq!(held, mangle, "mirror {axis}");
         assert_eq!(value(&after, 2, "angle").as_deref(), Some(angle));
     }
     let bench = Bench::new(&before);
@@ -405,7 +405,7 @@ fn a_groups_motion_turns_every_members_facing() {
         ok(&bench.run(verb, &["group#1", last]));
         let after = bench.text();
         let held = value(&after, 2, "mangle").expect("a mangle");
-        assert_eq!(held.replace("-0", "0"), mangle, "{verb} {last}");
+        assert_eq!(held, mangle, "{verb} {last}");
         for at in [4, 5] {
             assert_eq!(
                 value(&after, at, "angle").as_deref(),

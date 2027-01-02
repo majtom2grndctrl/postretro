@@ -12,6 +12,11 @@ its own values for the keys the prefab protects all stay. A key the prefab
 protects since takes the prefab's value, and the report names each instance,
 for `set` to give it another. It also names each value it could not keep.
 
+An instance a project's own hand or script made, whose version is not one of
+this tool's, keeps its value for each key the prefab protects, whether or not
+it protects the key itself. Its entities are told by label, else by class,
+keys and place.
+
 The copies of an instance on one link, and those in linked rooms, are written
 together or not at all. The rest of the run goes on past a link it leaves
 alone, and the report gives the reason and the way out. It leaves alone:
@@ -22,6 +27,8 @@ alone, and the report gives the reason and the way out. It leaves alone:
   one on a link with a copy named for another prefab
   one in a locked region, without --force-lock
   one on a link that nests in another
+  one holding entities that nothing tells apart, where a guess would decide
+  whose value goes where; the reason names the `set` of a label that does
   one whose rebuild another edit verb would refuse, such as one that takes a
   name a trigger refers to, or that holds a protected value which cuts a
   reference inside it

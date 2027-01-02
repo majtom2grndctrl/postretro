@@ -7,6 +7,7 @@
 
 pub(crate) mod decimal;
 pub(crate) mod facing;
+pub(crate) mod ids;
 pub(crate) mod lock;
 pub(crate) mod new_face;
 pub(crate) mod ops;

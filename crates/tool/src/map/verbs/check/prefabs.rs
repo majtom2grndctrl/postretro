@@ -4,6 +4,7 @@
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
 use std::path::Path;
+use std::rc::Rc;
 
 use super::finding::{Findings, Rule};
 use crate::map::fgd::Definitions;
@@ -16,7 +17,7 @@ use crate::map::view::ObjectId;
 pub(super) fn instances(
     index: &Index<'_>,
     file: &Path,
-    definitions: &Definitions,
+    definitions: &Rc<Definitions>,
     findings: &mut Findings,
 ) {
     if prefab::prefab_of_file(file).is_some() {
@@ -24,12 +25,7 @@ pub(super) fn instances(
     }
     let library = Library::of_map(file);
     let shown = file.display().to_string();
-    let here = prefab::Here {
-        index,
-        file: &shown,
-        library: &library,
-        definitions,
-    };
+    let here = prefab::Here::new(index, &shown, &library, definitions);
     for link in prefab::instance_links(index, file, definitions) {
         if let Some(message) = link.says(&here, None) {
             let at_fault = link.at_fault().into_iter().map(ObjectId::Group);

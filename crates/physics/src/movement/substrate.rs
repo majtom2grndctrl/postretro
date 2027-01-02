@@ -27,9 +27,9 @@ use postretro_foundation::{GroundRef, MovementState, PlayerMovementComponent};
 /// invariant exempts this one unswept write for that reason.
 const NORMAL_NUDGE: f32 = 1.0e-4;
 
-// The step-up lift (`step_height + STEP_UP_LIFT_MARGIN`) must exceed
-// `SKIN_DISTANCE` over the step so the lifted hemisphere clears the step's top
-// edge without parry reporting an immediate skin-contact hit.
+// The step-up lift must exceed `SKIN_DISTANCE` over the step so the lifted
+// hemisphere clears the step's top edge without parry reporting an immediate
+// skin-contact hit.
 const _: () = assert!(STEP_UP_LIFT_MARGIN > SKIN_DISTANCE);
 
 /// The player's step tuning for the shared step-up and snap-to-floor

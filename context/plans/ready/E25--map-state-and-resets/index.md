@@ -310,11 +310,12 @@ A query's `kind` is `"npc"` or a kind `getMapEntities` takes. Luau spells every 
 - A per-player slot with any `persist` counts as a character slot today, and rides the join seed.
 - `light_membership.rs` in `script-compiler` finds a light's baked start state by the name `levelLoad`. It must read `onStart` instead.
 - Placed things: `Placements::lay_out`. Doors: `set_mover_phase_at_path_fraction` is the only existing way to pose one. Enemies in place: `spawn_descriptor_instance`.
-- Resetting the running map has two shapes: put its things back live, or edit the record and install the level again from memory in a swap's parts. The second shares one path with restoring, and would make a reset a resume from an edited record. Nobody has checked that it fits without a stall.
+- Resetting the running map has two shapes: put its things back live, or edit the record and install the level again from memory in a swap's parts. The second shares one path with restoring, and would make a reset a resume from an edited record. Nobody has checked that it fits without a stall, so the second slice times it before either is chosen.
 - Classification precedent: `SystemReactionKind::class`. The unload table (`UNLOAD`) is the list for stores outside the registry, and nothing checks it is complete.
 - Lights, fog and emissive are read from their components: `presentation_overrides` holds only some writes.
 - Shape chosen: one record of chosen facts per component. Strongest rival: set the whole level aside while both maps are resident; it does not survive leaving memory or a restart, so it would be a second mechanism.
 - First slice: one door, one dead enemy and one `onStart` light across the horde pair and back. It proves the order of restoring against a swap's parts.
+- Second slice, before any other work on resets: a rough whole reset that installs the running map again from memory, timed on the Mac and the PC. Use `horde-seam-b` for its crowd, and one map each of the stress and oversized pairs for their light, with a light in view that a script has changed. Hypothesis: it adds no frame over 16.7 ms. If that holds, build resets that way. If not, try putting things back live and time it the same way. If neither fits, ask the owner: a fade drawn over a reset must keep moving, so a stall shows even behind one. `plan.md` records the times and the choice.
 - `content/dev` scripts that start from `levelLoad`: `research.md` §Dev scripts.
 
 ## Open questions

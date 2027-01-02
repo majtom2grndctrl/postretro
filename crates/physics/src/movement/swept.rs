@@ -6,6 +6,7 @@ use glam::Vec3;
 use crate::collision::moving::{CollisionSource, CombinedCollisionWorld};
 use crate::collision::{CollisionCapsule, OVERLAP_TOLERANCE, SKIN_DISTANCE};
 use crate::movement::mover_carry::ground_ref_from_hit;
+use crate::movement::surface_follow;
 use postretro_foundation::GroundRef;
 
 /// A controller's step tuning for [`step_up`] and [`snap_to_floor`]. The
@@ -24,13 +25,14 @@ pub struct StepParams {
 }
 
 impl StepParams {
-    /// Tallest top, metres above the feet, that [`step_up`] climbs: the lift
-    /// leaves at least one skin width over such a top beyond the skin the feet
-    /// already rest at. The vault probe refuses tops at or below it, so no
-    /// height falls between the two. Foundation's `STEP_UP_LIMIT_MARGIN`
-    /// restates the player's `lift_margin - 2 · SKIN_DISTANCE` for descriptor
-    /// validation, which cannot depend on physics; a vault test pins the two
-    /// together.
+    /// Tallest top that [`step_up`] climbs, in metres above the feet of a body
+    /// standing at the riser's foot: the lift leaves at least one skin width over
+    /// such a top beyond the skin the feet already rest at. The vault probe
+    /// refuses tops at or below it, so on level ground no height falls between
+    /// the two.
+    /// Foundation's `STEP_UP_LIMIT_MARGIN` restates the player's
+    /// `lift_margin - 2 · SKIN_DISTANCE` for descriptor validation, which cannot
+    /// depend on physics; a vault test pins the two together.
     pub fn step_up_limit(&self) -> f32 {
         self.step_height + self.lift_margin - 2.0 * SKIN_DISTANCE
     }
@@ -76,9 +78,129 @@ const STEP_UP_MIN_ADVANCE: f32 = 0.02;
 /// How far past a touched edge its top is looked for.
 const EDGE_TOP_INSET: f32 = 0.01;
 
+/// Ramp faces a capsule may touch at once, as where a curved ramp's facets meet.
+const MAX_TOUCHED_FACES: u32 = 4;
+
+/// What blocks the horizontal motion, as [`step_up`] found it.
+#[derive(Debug, Clone, Copy)]
+struct Riser {
+    /// Horizontal distance to contact.
+    distance: f32,
+    /// How far the ground at the riser's foot lies above the lowest point of the
+    /// body's skin. Never below zero, and zero on level ground.
+    climb: f32,
+}
+
+/// The wall-like surface ahead of a capsule moving along the unit horizontal
+/// `dir`, within `reach`.
+///
+/// A body on an uphill slope touches the slope before any riser, so the sweep
+/// then runs along that face. An edge never turns it by its own contact normal,
+/// which a curb's can report as walkable: touching one, as at a ramp's crest,
+/// the sweep follows the slope the body stands on, and finds no riser if the
+/// edge blocks that path as well. A riser met along a slope counts only within
+/// `travel`, this tick's horizontal distance: until it is that close the body
+/// simply follows the ramp, and the lift never has to make up a long climb.
+fn riser_ahead(
+    collision: &CombinedCollisionWorld<'_>,
+    capsule: CollisionCapsule,
+    position: Vec3,
+    dir: Vec3,
+    reach: f32,
+    travel: f32,
+    cos_walkable: f32,
+) -> Option<Riser> {
+    let shape = capsule.parry();
+    // The horizontal part stays `dir`, so lengths along it are horizontal.
+    let mut heading = dir;
+    let mut reach = reach;
+    let mut slope = None;
+    for _ in 0..=MAX_TOUCHED_FACES {
+        let stretch = heading.length();
+        let hit = collision.cast_capsule(position, &shape, heading / stretch, reach * stretch)?;
+        let distance = hit.time_of_impact / stretch;
+        let met_at = position + heading * distance;
+        if hit.normal.y.abs() < cos_walkable {
+            // A body against the riser meets it before the slope it stands on.
+            let climb = slope
+                .or_else(|| {
+                    surface_follow::carrying_slope(collision, capsule, position, cos_walkable)
+                })
+                .map_or(0.0, |slope| {
+                    let riser = (met_at, hit.normal);
+                    climb_to_foot(collision, capsule, position, slope, riser, cos_walkable)
+                });
+            return (distance < reach).then_some(Riser { distance, climb });
+        }
+        // Off the face, not along the sweep: a gentle slope a hair away is met
+        // centimetres on.
+        let gap = -hit.normal.dot(heading) * distance;
+        if hit.normal.y <= 0.0 || gap > SKIN_DISTANCE {
+            return None;
+        }
+        let face =
+            surface_follow::touched_face(collision, capsule, met_at, hit.normal).or_else(|| {
+                surface_follow::carrying_slope(collision, capsule, position, cos_walkable)
+            })?;
+        let along = surface_follow::along(dir, face.normal);
+        if along.y <= heading.y {
+            return None;
+        }
+        heading = along;
+        reach = travel + SKIN_DISTANCE;
+        slope = Some(face);
+    }
+    None
+}
+
+/// How far the ground at the foot of a riser lies above the lowest point of the
+/// skin of a body at `position`, carried by `slope`. The capsule meets the riser
+/// at `met_at`, with contact normal `riser`. Never below zero: beside or below
+/// the body a riser is measured from the feet, as on level ground.
+///
+/// The floor is looked for rather than taken from the slope, which may end in a
+/// landing before the riser. It counts no higher than the slope: a trim standing
+/// above that fits under the round bottom, and the body never stands on it. A
+/// trim on a landing below the slope's line still counts.
+fn climb_to_foot(
+    collision: &CombinedCollisionWorld<'_>,
+    capsule: CollisionCapsule,
+    position: Vec3,
+    slope: surface_follow::Face,
+    (met_at, riser): (Vec3, Vec3),
+    cos_walkable: f32,
+) -> f32 {
+    let skinned = capsule.radius + SKIN_DISTANCE;
+    let ground = position.y - capsule.half_height - skinned;
+    let slope_y = |at: Vec3| {
+        let (x, z) = (at.x - slope.point.x, at.z - slope.point.z);
+        slope.point.y - (slope.normal.x * x + slope.normal.z * z) / slope.normal.y
+    };
+    let flat = Vec3::new(riser.x, 0.0, riser.z);
+    let outward = flat.normalize_or_zero();
+    let mut foot = met_at - flat * skinned + outward * EDGE_TOP_INSET;
+    for _ in 0..2 {
+        let reach = foot.y - ground + SKIN_DISTANCE;
+        let Some(hit) = collision.cast_ray(foot, Vec3::NEG_Y, reach) else {
+            break;
+        };
+        let found = foot.y - hit.time_of_impact;
+        if hit.normal.y >= cos_walkable {
+            return (found.min(slope_y(foot)) - ground).max(0.0);
+        }
+        // A leaning riser's own face, which reaches the slope further out.
+        let steepness = Vec3::new(hit.normal.x, 0.0, hit.normal.z).length();
+        let above = (found - slope_y(foot)).max(0.0);
+        foot += outward * (above * hit.normal.y.max(0.0) / steepness + EDGE_TOP_INSET);
+    }
+    0.0
+}
+
 /// Returns the lifted position when a step-up is warranted: a wall-like surface
 /// blocks the horizontal motion, and past it the lifted capsule comes down on a
-/// walkable top no higher than [`StepParams::step_up_limit`] above the feet.
+/// walkable top no higher than [`StepParams::step_up_limit`]. On an uphill slope
+/// that height counts from the riser's foot, not from the lower ground the feet
+/// are on, so a slope makes no step taller.
 /// Contact height decides, so the capsule's rounded edge neither lets a taller
 /// ledge in nor keeps a stair out whose next riser stands close. Returns `None`
 /// for pure walls, so the slide loop handles them by plane projection without a
@@ -99,15 +221,21 @@ pub fn step_up(
     let shape = capsule.parry();
     let radius = capsule.radius;
     let dir = horizontal_velocity / horiz_speed;
-    let probe_dist = (horiz_speed * remaining_dt).max(step_height + radius);
+    let travel = horiz_speed * remaining_dt;
+    let probe_dist = travel.max(step_height + radius);
     let cast =
         |from: Vec3, dir: Vec3, max_toi: f32| collision.cast_capsule(from, &shape, dir, max_toi);
 
     // 1. Is a wall-like obstacle in front?
-    let probe = cast(position, dir, probe_dist)?;
-    if !(probe.time_of_impact < probe_dist && probe.normal.y.abs() < params.cos_walkable) {
-        return None;
-    }
+    let riser = riser_ahead(
+        collision,
+        capsule,
+        position,
+        dir,
+        probe_dist,
+        travel,
+        params.cos_walkable,
+    )?;
 
     // 2. Is the lifted capsule clear of the obstacle? The rise is a skin cast,
     // like a slide sweep, so a ceiling lower than the full lift caps it a skin
@@ -117,16 +245,16 @@ pub fn step_up(
     // lifted capsule at the band's edge, where a slide along the ceiling is
     // tangent; deeper in the band its coplanar seams tilt the contact normal
     // and refuse the forward probe.
-    let lift = step_height + params.lift_margin;
+    let lift = step_height + params.lift_margin + riser.climb;
     let rise = cast(position, Vec3::Y, lift).map_or(lift, |h| h.time_of_impact.clamp(0.0, lift));
     let lifted = position + Vec3::Y * rise;
 
     // 3. How far past the riser may the lifted capsule go? Its centre need not
     // pass the riser by more than its own radius, and a next riser may stop it
     // sooner.
-    let reach = probe.time_of_impact + radius + SKIN_DISTANCE;
+    let reach = riser.distance + radius + SKIN_DISTANCE;
     let clear = cast(lifted, dir, reach).map_or(reach, |h| h.time_of_impact.min(reach));
-    if clear < probe.time_of_impact + STEP_UP_MIN_ADVANCE {
+    if clear < riser.distance + STEP_UP_MIN_ADVANCE {
         return None;
     }
 
@@ -135,9 +263,9 @@ pub fn step_up(
     // probing straight down from `lifted` would miss a top that only exists
     // past the riser.
     let feet = position.y - capsule.half_height - radius;
-    let highest = feet + params.step_up_limit();
+    let highest = feet + riser.climb + params.step_up_limit();
     let fits = |spot: Vec3| {
-        let Some(hit) = cast(spot, Vec3::NEG_Y, step_height + 0.1) else {
+        let Some(hit) = cast(spot, Vec3::NEG_Y, step_height + riser.climb + 0.1) else {
             return false;
         };
         let foot = spot - Vec3::Y * (hit.time_of_impact + capsule.half_height);
@@ -148,8 +276,8 @@ pub fn step_up(
     };
     (1..=STEP_UP_SPOTS)
         .map(|spot| {
-            let past = (clear - probe.time_of_impact) * spot as f32 / STEP_UP_SPOTS as f32;
-            lifted + dir * (probe.time_of_impact + past)
+            let past = (clear - riser.distance) * spot as f32 / STEP_UP_SPOTS as f32;
+            lifted + dir * (riser.distance + past)
         })
         .any(fits)
         .then_some(lifted)
@@ -173,7 +301,7 @@ fn edge_has_top(
         .is_some_and(|hit| hit.normal.y >= cos_walkable)
 }
 
-/// How far below a pose [`snap_to_floor`] looks: the step-up lift plus a skin
+/// How far below a pose [`snap_to_floor`] looks: a level step-up's lift plus a skin
 /// width and headroom, so a body that stepped down a riser or rode a floor push
 /// still finds its floor.
 pub fn ground_stick_reach(params: StepParams) -> f32 {
@@ -261,9 +389,9 @@ fn probe_floor(
 /// [`ground_stick_reach`], returning the snapped position and the floor. `None`
 /// when no floor is in reach, or when `params.step_height` is zero or less.
 ///
-/// `climbed` is how far the sweep rose. Following a curb's edge or a ramp past
-/// its top carries a fast body higher than the usual reach, and it still ends on
-/// any floor no lower than it began.
+/// `climbed` is how far the sweep rose. A step-up from a slope, or following a
+/// curb's edge or a ramp past its top, carries a body higher than the usual reach,
+/// and it still ends on any floor no lower than it began.
 pub fn snap_to_floor(
     collision: &CombinedCollisionWorld<'_>,
     capsule: CollisionCapsule,

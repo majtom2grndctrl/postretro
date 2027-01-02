@@ -6,6 +6,7 @@
 mod cases;
 
 use crate::map::fgd::Definitions;
+use crate::map::index::descriptor::shell_word;
 use crate::map::prefab::test_mod::Mod;
 use crate::map::prefab::{Rebuilt, mends};
 use crate::map::test_maps::{map, parse, worldspawn};
@@ -695,10 +696,10 @@ fn a_refusal_says_which_file_two_of_one_address_are_in() {
         &[("name", "shut")],
     );
     hall.write(MAP, &map(&[worldspawn(&[]), own]));
-    let file = hall.path(MAP);
+    let file = hall.path(MAP).display().to_string();
     let says = format!(
         "would reach label:shut of {}, not label:shut of prefab `door`",
-        file.display()
+        shell_word(&file)
     );
     let bad = [&FIRST[..], &["shut.name=closed"]].concat();
     refused(&hall, "place", &bad, &[&says]);

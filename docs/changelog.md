@@ -153,6 +153,10 @@ someone holding the previous version's bundle takes.
 - **An enemy with no `enabled_on_spawn` key logs no warning.** Leaving the key out
   was always allowed, and a crowd logged one line each. Unknown hit-zone tags are
   now one line for each kind of enemy.
+- **Players and enemies climb a step from a ramp.** Walking uphill, a body was
+  stopped by a curb or stair that it climbs from level ground, and an enemy by
+  even the lowest one. It now climbs up to its full step height, counted from the
+  ground at the foot of the step.
 - A brush side that leans a couple of degrees off square no longer stops
   `prl-build` with "inverted bounds". Before, the farther such a brush was from
   the map's origin, the more likely the build was to fail, and a build that

@@ -136,7 +136,7 @@ Crossing with no loading screen, a player should not notice that anything
 started over. These go on as if the map had not changed:
 
 - a reload, a charge, a combo, a swing or a weapon switch under way, weapon heat,
-  a recharging cell, and the wait before the next shot
+  and the wait before the next shot
 - the wait before the next dash, the dashes and jumps left in the air, and a swim
   or a vault under way
 - burns, poisons and other statuses, with the time they had left

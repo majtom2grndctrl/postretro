@@ -1,10 +1,14 @@
-//! What each seamless seam's window costs, and this map's share of the memory
-//! target while the seam holds two maps.
+//! What each seamless seam costs: its window, this map's share of the memory
+//! target while the seam holds two maps, the lighting the map composes before a
+//! player can enter it there, and the time its prefetch region gives.
 //! See: context/lib/build_pipeline.md §PRL section IDs (SeamWindows, id 63)
 
 use std::path::Path;
 
-use postretro_level_format::cluster_directory::{ClusterResourceRecord, ShMandatoryBoundEntry};
+use postretro_level_format::cells::CellsSection;
+use postretro_level_format::cluster_directory::{
+    ClusterDirectorySection, ClusterResourceRecord, ShMandatoryBoundEntry,
+};
 use postretro_level_format::level_load_cost::{
     LevelLoad, LightmapLoad, LoadAssets, ModelLoad, ShLoad, StreamedShLoad, WholeShLoad,
     price_level_load,
@@ -14,15 +18,19 @@ use postretro_level_format::mover_probe_channel::MoverDirectRecord;
 use postretro_level_format::pool_window_cost::{
     PoolWindow, WindowedLightmapPools, WindowedPools, WindowedShPool, price_pool_window,
 };
+use postretro_level_format::portal_graph::{HubGraph, portal_graph_from_sections};
+use postretro_level_format::portals::PortalsSection;
 use postretro_level_format::prm::cache_filename_for_key;
 use postretro_level_format::seam_windows::SeamWindowsSection;
 use postretro_level_format::seams::SeamsSection;
+use postretro_level_format::sh_held_compose::{HeldComposeWork, HeldShLevel, ShDirectPasses};
 use postretro_level_format::sh_pool_cost::sh_dense_slot_bytes;
 use postretro_level_format::sh_pool_size::{ShPoolBound, ShPoolMap, ShSparseRows};
 use postretro_level_format::shadowmask_atlas::ShadowmaskAtlasSection;
 
 use super::FinalizedShEmissionView;
 use super::sh_mandatory_bound::{ClusterStorageDemand, dense_slot_textures};
+use crate::seam_windows::RegionCrossing;
 
 mod report;
 #[cfg(test)]
@@ -56,9 +64,11 @@ impl LoadAssets for LevelAssetRoots<'_> {
 /// The streamed SH pool's sources; the level streams none without one.
 pub(super) struct StreamedShPool<'a> {
     pub(super) demand: &'a ClusterStorageDemand,
-    /// Id 49's bound tail and the resource table its families index.
+    /// Id 49's bound tail, which `directory` does not hold yet.
     pub(super) level_bound: &'a [ShMandatoryBoundEntry],
-    pub(super) resources: &'a [ClusterResourceRecord],
+    pub(super) directory: &'a ClusterDirectorySection,
+    /// By window, the clusters the runtime settles before a player enters.
+    pub(super) settle_clusters: &'a [Vec<u32>],
     pub(super) mover_direct_records: &'a [MoverDirectRecord],
 }
 
@@ -68,6 +78,8 @@ pub(super) struct SeamShareInputs<'a> {
     pub(super) emission: FinalizedShEmissionView<'a>,
     /// `None` when no id 50 was written.
     pub(super) sh_pool: Option<StreamedShPool<'a>>,
+    pub(super) cells: &'a CellsSection,
+    pub(super) portals: &'a PortalsSection,
     pub(super) lightmap: &'a LightmapSection,
     pub(super) shadowmask: Option<&'a ShadowmaskAtlasSection>,
     /// Id 51 was written.
@@ -87,6 +99,8 @@ pub(super) fn resolve_seam_share(
         seams,
         emission,
         sh_pool,
+        cells,
+        portals,
         lightmap,
         shadowmask,
         lightmap_streams,
@@ -94,7 +108,9 @@ pub(super) fn resolve_seam_share(
     } = inputs;
     let lightmap_index = lightmap.index();
     let shadowmask_index = shadowmask.map(ShadowmaskAtlasSection::index);
-    let resources = sh_pool.as_ref().map_or(&[][..], |pool| pool.resources);
+    let resources = sh_pool
+        .as_ref()
+        .map_or(&[][..], |pool| &pool.directory.resources);
     let level = LevelLoad {
         sh: Some(sh_load(emission, sh_pool.is_some())),
         lightmap: Some(LightmapLoad {
@@ -113,10 +129,12 @@ pub(super) fn resolve_seam_share(
             .then(|| WindowedLightmapPools::of_indices(&lightmap_index, shadowmask_index.as_ref()))
             .flatten(),
     };
+    let hubs = HubGraph::new(&portal_graph_from_sections(cells, portals));
     let priced = windows
         .records
         .iter()
-        .map(|record| -> anyhow::Result<PricedSeam> {
+        .enumerate()
+        .map(|(window_index, record)| -> anyhow::Result<PricedSeam> {
             let seam = seams.seams.get(record.seam_index as usize).ok_or_else(|| {
                 anyhow::anyhow!("SeamWindows: no seam {} to price", record.seam_index)
             })?;
@@ -127,12 +145,46 @@ pub(super) fn resolve_seam_share(
             Ok(PricedSeam {
                 name: seam.name.clone(),
                 window_bytes: price_pool_window(&pools, &window)?.larger().total(),
+                settle: match &sh_pool {
+                    Some(pool) => settle_work(emission, pool, window_index)?,
+                    None => HeldComposeWork::default(),
+                },
+                crossing: RegionCrossing::of(
+                    &hubs,
+                    &record.seam_cells,
+                    &record.region_cells,
+                    &record.window_cells,
+                ),
             })
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
     let report = SeamShareReport::new(priced, price_level_load(&level, assets));
     report.log();
     Ok(report)
+}
+
+/// What the runtime composes for a window's settle set, by its own rule.
+fn settle_work(
+    emission: FinalizedShEmissionView<'_>,
+    pool: &StreamedShPool<'_>,
+    window_index: usize,
+) -> anyhow::Result<HeldComposeWork> {
+    let textures = dense_slot_textures(emission, pool.mover_direct_records);
+    let level = HeldShLevel {
+        directory: pool.directory,
+        grid_dimensions: emission.octahedral.grid_dimensions,
+        probes: &emission.octahedral.probes,
+        direct_base: emission.direct.is_some(),
+        passes: ShDirectPasses {
+            direct: textures.direct_compose,
+            animated: textures.animated_direct_compose,
+        },
+    };
+    let clusters = pool
+        .settle_clusters
+        .get(window_index)
+        .ok_or_else(|| anyhow::anyhow!("SeamWindows: window {window_index} has no settle set"))?;
+    Ok(level.compose_work(clusters)?)
 }
 
 /// How the runtime will load the volumes, from the sections as packed.
@@ -159,7 +211,7 @@ fn windowed_sh_pool(
     emission: FinalizedShEmissionView<'_>,
     pool: &StreamedShPool<'_>,
 ) -> anyhow::Result<Option<WindowedShPool>> {
-    let Some(whole_map) = sized_bound(pool.level_bound, pool.resources)? else {
+    let Some(whole_map) = sized_bound(pool.level_bound, &pool.directory.resources)? else {
         return Ok(None);
     };
     let textures = dense_slot_textures(emission, pool.mover_direct_records);

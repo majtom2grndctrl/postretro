@@ -56,14 +56,14 @@ impl MapText {
     }
 
     /// A worldspawn axis-aligned box brush.
-    pub(super) fn solid(&mut self, min: [f64; 3], max: [f64; 3]) -> &mut Self {
+    pub(crate) fn solid(&mut self, min: [f64; 3], max: [f64; 3]) -> &mut Self {
         self.world_brushes.push(box_brush(min, max));
         self
     }
 
     /// A sealed hall of 16-unit slabs overlapping at the corners, interior
     /// `[0, size]`.
-    pub(super) fn hall(&mut self, size: [f64; 3]) -> &mut Self {
+    pub(crate) fn hall(&mut self, size: [f64; 3]) -> &mut Self {
         let t = HALL_SLAB_Q;
         let [x, y, z] = size;
         self.solid([-t, -t, -t], [x + t, y + t, 0.0])
@@ -75,7 +75,7 @@ impl MapText {
     }
 
     /// A static point light.
-    pub(super) fn light(&mut self, origin: [f64; 3], range: f64) -> &mut Self {
+    pub(crate) fn light(&mut self, origin: [f64; 3], range: f64) -> &mut Self {
         self.point_entity(
             "light",
             &[
@@ -86,12 +86,12 @@ impl MapText {
         )
     }
 
-    pub(super) fn point_entity(&mut self, classname: &str, keys: &[(&str, &str)]) -> &mut Self {
+    pub(crate) fn point_entity(&mut self, classname: &str, keys: &[(&str, &str)]) -> &mut Self {
         self.entities.push(entity(classname, keys, &[]));
         self
     }
 
-    pub(super) fn brush_entity(
+    pub(crate) fn brush_entity(
         &mut self,
         classname: &str,
         keys: &[(&str, &str)],
@@ -104,7 +104,7 @@ impl MapText {
 
     /// A `kinematic_mover` of axis-aligned boxes, authored closed where it
     /// stands, with a second waypoint `rise` units above to slide open to.
-    pub(super) fn mover(
+    pub(crate) fn mover(
         &mut self,
         name: &str,
         boxes: &[([f64; 3], [f64; 3])],
@@ -474,7 +474,7 @@ fn encode_sections(
 
 /// A fixture compiled by the production pipeline and loaded by the runtime
 /// loader. The temporary directory holding the PRL lives as long as this.
-pub(super) struct Compiled {
+pub(crate) struct Compiled {
     _dir: tempfile::TempDir,
     pub(super) prl: PathBuf,
     pub(super) world: LevelWorld,
@@ -483,7 +483,7 @@ pub(super) struct Compiled {
 /// Compile `map` with `prl-build`'s pipeline (`--no-cache`, 4 m probes, plus
 /// `extra_args`) and load it. Every loaded portal must carry orientation
 /// evidence (guard C2).
-pub(super) fn compile(map: &MapText, extra_args: &[&str]) -> Compiled {
+pub(crate) fn compile(map: &MapText, extra_args: &[&str]) -> Compiled {
     let dir = tempfile::tempdir().expect("temporary build directory");
     let input = write_map(dir.path(), map);
     compile_into(dir, &input, extra_args)
@@ -493,6 +493,16 @@ pub(super) fn compile(map: &MapText, extra_args: &[&str]) -> Compiled {
 pub(super) fn compile_path(input: &Path, extra_args: &[&str]) -> Compiled {
     let dir = tempfile::tempdir().expect("temporary build directory");
     compile_into(dir, input, extra_args)
+}
+
+/// `compile` on the stage cache in `cache`, which a later build of the same map
+/// reads.
+pub(crate) fn compile_cached(map: &MapText, extra_args: &[&str], cache: &Path) -> Compiled {
+    let dir = tempfile::tempdir().expect("temporary build directory");
+    let input = write_map(dir.path(), map);
+    let cache = cache.to_str().expect("cache path is UTF-8");
+    let cached: Vec<&str> = [extra_args, &["--cache-dir", cache]].concat();
+    compile_into(dir, &input, &cached)
 }
 
 fn compile_into(dir: tempfile::TempDir, input: &Path, extra_args: &[&str]) -> Compiled {
@@ -523,12 +533,14 @@ pub(super) fn try_compile(map: &MapText) -> anyhow::Result<()> {
 fn run_pipeline(input: &Path, prl: &Path, extra_args: &[&str]) -> anyhow::Result<()> {
     let mut args = vec![
         input.to_str().expect("fixture path is UTF-8").to_owned(),
-        "--no-cache".to_owned(),
         "--sh-probe-spacing".to_owned(),
         "4".to_owned(),
         "-o".to_owned(),
         prl.to_str().expect("fixture path is UTF-8").to_owned(),
     ];
+    if !extra_args.contains(&"--cache-dir") {
+        args.push("--no-cache".to_owned());
+    }
     args.extend(extra_args.iter().map(|arg| (*arg).to_owned()));
     let args = crate::parse_args_from(args.into_iter()).expect("fixture arguments parse");
     let started = Instant::now();
@@ -537,7 +549,7 @@ fn run_pipeline(input: &Path, prl: &Path, extra_args: &[&str]) -> anyhow::Result
     );
     crate::pipeline::run(
         &args,
-        None,
+        crate::construct_stage_cache(&args),
         started,
         reporter,
         Arc::new(crate::governor::Governor::new(1, false)),

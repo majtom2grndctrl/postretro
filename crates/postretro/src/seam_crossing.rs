@@ -14,16 +14,22 @@ use postretro_physics::movement::seam_arrival::{
 use postretro_sim::placement_occupancy::PlacementOccupancy;
 use postretro_sim::seam_stage::{SeamStage, pawn_capsule};
 
+use crate::seam_carry::SwapCarry;
 use crate::session::saves::ContinueSeamPose;
+use crate::sky::LeftSky;
 
 /// A seam level change's arrivals: the crossing seam's name and, for each
 /// seat whose pawn was inside it at the harvest, its landmark-relative pose
 /// and motion. It belongs to the load that carried the seam: the next unload,
 /// suspend, and a failed or cancelled load clear it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub(crate) struct SeamCrossing {
     pub(crate) seam: String,
     pub(crate) arrivals: BTreeMap<Seat, LandmarkRelative>,
+    /// The sky controls of the level left, where the next one goes on from them.
+    pub(crate) sky: Option<LeftSky>,
+    /// What a swap keeps of its local player, which no other crossing does.
+    pub(crate) swap: SwapCarry,
 }
 
 impl SeamCrossing {
@@ -32,6 +38,8 @@ impl SeamCrossing {
         Self {
             seam: seam.to_owned(),
             arrivals: BTreeMap::new(),
+            sky: None,
+            swap: SwapCarry::default(),
         }
     }
 
@@ -130,16 +138,9 @@ impl SeamSpawnArrival {
         collision: &CombinedCollisionWorld<'_>,
         spawned: &CapsuleParams,
     ) -> bool {
-        let collision = &collision.for_body(postretro_physics::collision::MovingBody::Player);
-        let body = self.body_point();
-        body.is_finite()
-            && self.view_yaw().is_finite()
+        self.view_yaw().is_finite()
             && self.motion.view_pitch.is_finite()
-            && postretro_physics::collision::capsule_fits_combined(
-                collision,
-                body,
-                self.capsule(spawned),
-            )
+            && body_fits_level(collision, self.body_point(), self.capsule(spawned))
     }
 
     /// Whether the arrival capsule fits the level ([`Self::fits_level`]) and
@@ -161,6 +162,17 @@ impl SeamSpawnArrival {
     }
 }
 
+/// Whether a player's `capsule` fits the static world and movers at `body`.
+pub(crate) fn body_fits_level(
+    collision: &CombinedCollisionWorld<'_>,
+    body: Vec3,
+    capsule: &CapsuleParams,
+) -> bool {
+    let collision = &collision.for_body(postretro_physics::collision::MovingBody::Player);
+    body.is_finite()
+        && postretro_physics::collision::capsule_fits_combined(collision, body, capsule)
+}
+
 /// Read every seated pawn inside seam `seam` into the landmark's frame. The
 /// local pawn's view is the host camera (`local_view`, yaw and pitch); a
 /// client's is what its host-side pawn faces (`client_view`, given the seat
@@ -179,40 +191,56 @@ pub(crate) fn harvest_crossing(
     let Some(index) = stage.index_by_name(seam) else {
         return crossing;
     };
-    let Some(landmark) = stage.landmark(index) else {
-        return crossing;
-    };
-    let landmark = Landmark {
-        origin: landmark.origin,
-        yaw: landmark.yaw,
-    };
-    let local = registry.local_player_pawn();
     for &seat in seats {
         let Some(pawn) = registry.pawn_for_seat(seat) else {
             continue;
         };
-        let (Ok(movement), Ok(transform), Some(capsule)) = (
-            registry.get_component::<PlayerMovementComponent>(pawn),
-            registry.get_component::<Transform>(pawn),
-            pawn_capsule(registry, pawn),
-        ) else {
-            continue;
-        };
-        if !stage.contains(index, capsule) {
-            continue;
+        let body = (seat, pawn);
+        if let Some(motion) =
+            seat_motion(stage, index, registry, body, local_view, &mut client_view)
+        {
+            crossing.arrivals.insert(seat, motion);
         }
-        let (yaw, pitch) = if Some(pawn) == local {
-            local_view
-        } else {
-            client_view(seat, movement.teleport.accumulated_yaw)
-                .unwrap_or_else(|| (transform.rotation.to_euler(EulerRot::YXZ).0, 0.0))
-        };
-        crossing.arrivals.insert(
-            seat,
-            LandmarkRelative::capture(movement, capsule.center, yaw, pitch, landmark),
-        );
     }
     crossing
+}
+
+/// One seat's pawn read into the landmark's frame of the seam at `index`, its
+/// view chosen as [`harvest_crossing`] says. `None` for a pawn outside it.
+pub(crate) fn seat_motion(
+    stage: &SeamStage,
+    index: u16,
+    registry: &EntityRegistry,
+    (seat, pawn): (Seat, EntityId),
+    local_view: (f32, f32),
+    mut client_view: impl FnMut(Seat, f32) -> Option<(f32, f32)>,
+) -> Option<LandmarkRelative> {
+    let landmark = stage.landmark(index)?;
+    let landmark = Landmark {
+        origin: landmark.origin,
+        yaw: landmark.yaw,
+    };
+    let movement = registry
+        .get_component::<PlayerMovementComponent>(pawn)
+        .ok()?;
+    let transform = registry.get_component::<Transform>(pawn).ok()?;
+    let capsule = pawn_capsule(registry, pawn)?;
+    if !stage.contains(index, capsule) {
+        return None;
+    }
+    let (yaw, pitch) = if Some(pawn) == registry.local_player_pawn() {
+        local_view
+    } else {
+        client_view(seat, movement.teleport.accumulated_yaw)
+            .unwrap_or_else(|| (transform.rotation.to_euler(EulerRot::YXZ).0, 0.0))
+    };
+    Some(LandmarkRelative::capture(
+        movement,
+        capsule.center,
+        yaw,
+        pitch,
+        landmark,
+    ))
 }
 
 /// Why a seat's arrival placed it at a player start instead.
@@ -274,7 +302,7 @@ pub(crate) fn apply_spawn_arrival(
         collision,
         &arrival.motion,
         arrival.landmark,
-        |index| collision.static_world.teleporters.armed(registry, index),
+        |index| collision.static_world.teleporters.latches(registry, index),
     )
     .map_err(|_| ArrivalFallback::Blocked)?;
     let mut transform = registry

@@ -52,9 +52,9 @@ impl SessionStreaming {
     /// parts on, in order: its SH batch to [`Self::drain_sh_streaming`], then a
     /// load beside to [`Self::run_beside_streaming_step`], so all of the
     /// running load's drains go before any of the other's. A Running frame
-    /// draws what the running load made resident. A held load is never composed:
-    /// its settle set's SH turns sampleable as its words land, and the first
-    /// frame that draws the level composes it.
+    /// draws what the running load made resident. A held load's SH composes on
+    /// every frame that steps it, drawn beside another level or not, from the
+    /// light handed over here.
     pub(crate) fn run_level_streaming_step<'a>(
         &mut self,
         renderer: &mut Renderer,
@@ -64,6 +64,10 @@ impl SessionStreaming {
         let StreamingFrame { scene_time, cpu } = frame;
         let now_seconds = self.clock_seconds();
         renderer.begin_streaming_drains();
+        for held in levels.iter().filter(|level| level.settling) {
+            // A set that is gone, or streams no SH, has nothing to light.
+            let _ = renderer.set_held_level_light(held.set, scene_time as f32, held.movers);
+        }
         let prepared = self.prepare_streaming_drains(renderer, cpu, levels)?;
         let admission = self.admission();
         let beside = prepared.beside.and_then(|(set, begun)| {
@@ -311,19 +315,6 @@ impl SessionStreaming {
             }) => streaming.take_back_ready(ready),
             Err(error) => Err(anyhow::Error::new(error).context("[SH streaming] renderer drain")),
         }
-    }
-
-    /// Hands the running level's controller the clusters its frame took back
-    /// from sampling (`FrameResult::sh_withdrawn`). Call right after the frame
-    /// records: they are that frame's misses.
-    pub(crate) fn withdraw_sampled_sh(&mut self, withdrawn: &[u32]) -> Result<()> {
-        if withdrawn.is_empty() {
-            return Ok(());
-        }
-        self.running_mut()
-            .and_then(LevelStreaming::sh_mut)
-            .context("[SH streaming] a frame withdrew clusters no running session holds")?
-            .withdraw_sampleable(withdrawn)
     }
 }
 

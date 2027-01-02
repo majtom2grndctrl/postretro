@@ -1,5 +1,5 @@
-// Attacks that swing a strike, resolved once per graph bind and reload: the
-// weapon each swings, and the distances its gates and standoff read.
+// Attacks that swing a strike, resolved once for each archetype, body shape and
+// reload: the weapon each swings, and the distances its gates and standoff read.
 // See: context/lib/entity_model.md §7c
 
 use std::collections::{BTreeMap, HashSet};
@@ -8,17 +8,16 @@ use std::sync::Arc;
 use glam::Vec3;
 use postretro_entities::components::agent::AgentComponent;
 use postretro_entities::components::health::HealthComponent;
-use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor};
 use postretro_foundation::{
     ActionVerb, AttackParams, BehaviorGraphDescriptor, WeaponDescriptor, built_in_weapon_name,
 };
 use postretro_physics::movement::body_spacing::{BodySize, min_body_distance};
 
+use super::archetype_tables::ArchetypeKey;
 use super::projectile_attacks::effective_attack;
-use crate::attack_turns::live_descriptor;
 use crate::weapon::melee::reach::reach_to_box;
-use postretro_sim::body_line::BodyLine;
+use postretro_sim::body_line::{BodyLine, npc_eye};
 
 /// Prefix of the warn-once keys for a strike that can touch no player: one per
 /// archetype, attack and descriptor generation.
@@ -45,9 +44,9 @@ pub(crate) struct ResolvedStrikeAttack {
     pub(crate) recovery_ms: f32,
 }
 
-/// An entity's strike attacks by name, and the archetype their built-in weapons
+/// An archetype's strike attacks by name, and the name their built-in weapons
 /// are named after.
-#[derive(Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct StrikeAttacks {
     archetype: String,
     attacks: BTreeMap<String, ResolvedStrikeAttack>,
@@ -82,26 +81,42 @@ impl StrikeAttacks {
 
 impl super::BrainEntityPrograms {
     pub(crate) fn strike_attacks(&self) -> &StrikeAttacks {
-        &self.strike_attacks
+        &self.tables.strike_attacks
     }
 
     /// The combat-slot distance of the path's `action`.
     pub(crate) fn standoff_distance(&self, action: Option<&ActionVerb>) -> f32 {
         match action {
-            Some(ActionVerb::Attack { name, .. }) => self.strike_attacks.get(name),
+            Some(ActionVerb::Attack { name, .. }) => self.strike_attacks().get(name),
             _ => None,
         }
         .map_or_else(
-            || self.graph.standoff_distance_for_action(action),
+            || self.graph().standoff_distance_for_action(action),
             |attack| attack.standoff,
         )
     }
 }
 
-/// A body's place among others on level ground.
-struct Stance {
+/// A body's place among others on level ground. NPCs of one archetype differ
+/// here only when they spawned with another capsule or hitbox, as one placed
+/// before a reload may have.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Stance {
     line: BodyLine,
     size: BodySize,
+}
+
+impl Default for Stance {
+    /// A point on the ground.
+    fn default() -> Self {
+        Self {
+            line: BodyLine {
+                feet: Vec3::ZERO,
+                eye: Vec3::ZERO,
+            },
+            size: BodySize::npc(0.0),
+        }
+    }
 }
 
 /// The players a mod declares, as they stand on level ground: a strike lands on
@@ -126,20 +141,24 @@ fn players(
 }
 
 impl Stance {
-    fn of(
+    /// Reads no position, so bodies alike in shape compare equal wherever they
+    /// stand.
+    pub(super) fn of(
         registry: &EntityRegistry,
         entity: EntityId,
         descriptor: Option<&EntityTypeDescriptor>,
     ) -> Self {
         let agent = registry.get_component::<AgentComponent>(entity).ok();
-        let line = BodyLine::of(registry, entity, agent.map_or(0.0, |agent| agent.height));
+        let rise = agent.map_or(0.0, |agent| agent.half_height() + agent.radius);
+        let height = agent.map_or(0.0, |agent| agent.height);
+        let eye = npc_eye(registry, entity, Vec3::Y * rise, height);
         let spacing = descriptor
             .and_then(|descriptor| descriptor.npc_movement.as_ref())
             .and_then(|movement| movement.shared.spacing_radius);
         Self {
             line: BodyLine {
                 feet: Vec3::ZERO,
-                eye: Vec3::Y * line.map_or(0.0, |line| line.eye.y - line.feet.y),
+                eye: Vec3::Y * eye.y,
             },
             size: BodySize::npc(agent.map_or(0.0, |agent| agent.radius)).reaching(spacing),
         }
@@ -172,20 +191,18 @@ impl Stance {
 }
 
 /// Resolve every attack of `graph` that swings a strike, reading the numbers the
-/// entity's live descriptor gives it. Which form an attack takes belongs to the
-/// retained graph. A strike that body spacing keeps off every declared player
-/// warns.
+/// archetype's `live` descriptor gives it. Which form an attack takes belongs to
+/// the retained graph. A strike that body spacing keeps off every declared
+/// player warns.
 pub(super) fn resolve_strike_attacks(
-    registry: &EntityRegistry,
-    entity: EntityId,
+    key: ArchetypeKey<'_>,
     graph: &BehaviorGraphDescriptor,
+    live: Option<&BehaviorGraphDescriptor>,
     descriptors: &[EntityTypeDescriptor],
     descriptor_generation: u64,
     warned: &mut HashSet<String>,
 ) -> StrikeAttacks {
-    let archetype = registry
-        .get_component::<DescriptorProvenance>(entity)
-        .map_or("<unnamed>", |provenance| provenance.canonical_name.as_str());
+    let archetype = key.name.unwrap_or("<unnamed>");
     let mut resolved = StrikeAttacks {
         archetype: archetype.to_string(),
         ..StrikeAttacks::default()
@@ -193,11 +210,8 @@ pub(super) fn resolve_strike_attacks(
     if graph.attacks.is_empty() {
         return resolved;
     }
-    let descriptor = live_descriptor(registry, entity, descriptors);
-    let live = descriptor.and_then(|descriptor| descriptor.behavior.as_ref());
-    let stance = Stance::of(registry, entity, descriptor);
-    let spacing = stance.spacing(descriptors);
-    let least_reach = stance.least_reach(descriptors);
+    let spacing = key.stance.spacing(descriptors);
+    let least_reach = key.stance.least_reach(descriptors);
     for (name, retained) in &graph.attacks {
         let attack = effective_attack(graph, live, name)
             .filter(|attack| attack.strike.is_some() == retained.strike.is_some())

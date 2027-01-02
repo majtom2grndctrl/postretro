@@ -512,5 +512,242 @@ class PlaybackWindowTests(unittest.TestCase):
         self.assertNotIn("changed between windows", text)
 
 
+CROSSINGS = SAMPLE.with_name("seam_crossings.jsonl")
+DOCS = REPO / "docs" / "agent-runs.md"
+SEAM = {"seam": "door", "from": "lab", "to": "reactor"}
+NOT_READY = {"holder": "not_ready", "viewer": None, "map": None}
+EYE = {"holder": "eye", "viewer": "local", "map": "lab"}
+
+
+def ahead(state, generation, since, reason=None, **names):
+    return "transition_prefetch", {
+        **SEAM, "generation": generation, "state": state, "reason": reason,
+        "since_dispatch_ms": since, **names,
+    }
+
+
+def waits(state, generation, since, holders, reason=None, **names):
+    return "transition_wait", {
+        **SEAM, "generation": generation, "state": state, "reason": reason,
+        "holders": holders, "since_open_ms": since, **names,
+    }
+
+
+def falls_back(generation, reason, holders=()):
+    return "transition_fallback", {
+        **SEAM, "generation": generation, "reason": reason, "holders": list(holders),
+    }
+
+
+def swaps(generation, since, stopped_by=None):
+    return "transition_swap", {
+        **SEAM, "generation": generation, "since_dispatch_ms": since, "swap_frame_ms": 6.5,
+        "swap_frame": [{"name": "unload", "ms": 6.5}], "stepper_frames": 4,
+        "slowest_frame_ms": 5.5, "slowest_stage": {"name": "data_script", "ms": 5.0},
+        "late_spawns": 1, "incomplete_entries": 0, "stopped_by": stopped_by,
+    }
+
+
+class CrossingTests(unittest.TestCase):
+    def reduce(self, *events, level=None):
+        lines = [run_start("r")]
+        lines += [envelope("r", seq, kind, payload, level=level)
+                  for seq, (kind, payload) in enumerate(events, 1)]
+        summary = REDUCER.reduce_lines(lines)
+        self.assertEqual(summary["malformed"], 0, summary["malformed_lines"])
+        return summary
+
+    def outcomes(self, *events):
+        return [(c["generation"], c["outcome"], c["reason"])
+                for c in self.reduce(*events)["crossings"]]
+
+    def test_a_swap_gives_every_figure_of_its_crossing(self):
+        (crossing,) = self.reduce(
+            ahead("started", 2, 0.0),
+            waits("opened", 2, 0.0, [NOT_READY]),
+            ahead("ready", 2, 3000.0),
+            waits("holders", 2, 800.0, [EYE]),
+            waits("ended", 2, 1400.0, [EYE], "ready"),
+            swaps(2, 4500.0),
+        )["crossings"]
+        self.assertEqual(crossing["load"], {
+            "started_in_file": True, "ready_ms": 3000.0, "held_ms": 1500.0, "end": None,
+        })
+        self.assertEqual(crossing["waits"], [{
+            "opened_in_file": True, "ms": 1400.0, "ended": "ready",
+            "holders": [{**NOT_READY, "ms": 800.0}, {**EYE, "ms": 600.0}],
+        }])
+        self.assertEqual(crossing["outcome"], "swapped")
+        self.assertEqual(crossing["swap"], {
+            "swap_frame_ms": 6.5, "stepper_frames": 4, "slowest_frame_ms": 5.5,
+            "slowest_stage": {"name": "data_script", "ms": 5.0}, "late_spawns": 1,
+            "incomplete_entries": 0, "stopped_by": None,
+        })
+
+    def test_each_way_a_load_ends_without_a_swap(self):
+        for state, reason in [("released", "window_empty"), ("restarted", "shadow_tier"),
+                              ("failed", "bad file")]:
+            with self.subTest(state):
+                (crossing,) = self.reduce(
+                    ahead("started", 2, 0.0), ahead("ready", 2, 100.0),
+                    ahead(state, 2, 250.0, reason),
+                )["crossings"]
+                self.assertEqual((crossing["outcome"], crossing["reason"]), (state, reason))
+                self.assertEqual(crossing["load"]["held_ms"], 150.0)
+        self.assertEqual(self.outcomes(ahead("started", 2, 0.0), swaps(2, 9.0, "suspend")),
+                         [(2, "swap stopped", "suspend")])
+        self.assertEqual(self.outcomes(ahead("started", 2, 0.0)), [(2, "unfinished", None)])
+
+    def test_a_loading_screen_keeps_the_load_or_loads_afresh(self):
+        # Kept: the fallback names the load, which is converted.
+        kept = self.reduce(
+            ahead("started", 2, 0.0), waits("opened", 2, 0.0, [NOT_READY]),
+            waits("ended", 2, 10000.0, [NOT_READY], "loading_screen"),
+            falls_back(2, "timeout", [NOT_READY]),
+            ahead("converted", 2, 11000.0, "loading_screen"),
+        )
+        # Afresh: it names none, and joins the wait it ended.
+        afresh = self.reduce(
+            ahead("started", 2, 0.0), waits("opened", 2, 0.0, [NOT_READY]),
+            waits("ended", 2, 5.0, [NOT_READY], "loading_screen"), falls_back(None, "no_window"),
+        )
+        for summary, reason, goes_on in [(kept, "timeout", True), (afresh, "no_window", False)]:
+            (crossing,) = summary["crossings"]
+            self.assertEqual((crossing["generation"], crossing["outcome"], crossing["reason"]),
+                             (2, "loading screen", reason))
+            self.assertEqual(crossing["fallback"]["load_goes_on"], goes_on)
+            text = REDUCER.render_text(summary)
+            self.assertEqual("the level loaded afresh" in text, not goes_on)
+
+    def test_a_fallback_without_a_wait_joins_the_load_that_failed(self):
+        self.assertEqual(
+            self.outcomes(ahead("started", 2, 0.0), ahead("failed", 2, 9.0, "bad file"),
+                          falls_back(None, "load_failed")),
+            [(2, "loading screen", "load_failed")])
+        self.assertEqual(self.outcomes(falls_back(None, "no_window")),
+                         [(None, "loading screen", "no_window")])
+
+    def test_a_wait_belongs_to_the_last_load_it_saw(self):
+        two = self.reduce(
+            waits("opened", None, 0.0, [NOT_READY]), ahead("started", 2, 0.0),
+            ahead("restarted", 2, 40.0, "shadow_tier"), ahead("started", 3, 0.0),
+            waits("ended", 3, 90.0, [NOT_READY], "ready"), swaps(3, 95.0),
+        )["crossings"]
+        self.assertEqual([(c["generation"], len(c["waits"])) for c in two], [(3, 1), (2, 0)])
+        # Told by its own events alone, or by the load's alone.
+        own = self.reduce(waits("opened", 2, 0.0, [NOT_READY]),
+                          waits("ended", 3, 90.0, [NOT_READY], "ready"))["crossings"]
+        self.assertEqual([c["generation"] for c in own], [3])
+        loads = self.reduce(waits("opened", None, 0.0, [NOT_READY]),
+                            ahead("started", 2, 0.0))["crossings"]
+        self.assertEqual([(c["generation"], len(c["waits"])) for c in loads], [(2, 1)])
+        # No load at all: a crossing all the same.
+        self.assertEqual(
+            self.outcomes(waits("opened", None, 0.0, [EYE]),
+                          waits("ended", None, 5.0, [EYE], "seam_empty")),
+            [(None, "unfinished", None)])
+
+    def test_two_loads_in_one_file_and_two_runs_stay_apart(self):
+        hatch = {"seam": "hatch", "to": "vault"}
+        self.assertEqual(
+            self.outcomes(ahead("started", 2, 0.0), ahead("released", 2, 9.0, "superseded"),
+                          ahead("started", 3, 0.0, **hatch)),
+            [(2, "released", "superseded"), (3, "unfinished", None)])
+        kind, payload = ahead("started", 2, 0.0)
+        lines = [run_start("a"), envelope("a", 1, kind, payload),
+                 run_start("b"), envelope("b", 1, kind, payload)]
+        self.assertEqual([c["run"] for c in REDUCER.reduce_lines(lines)["crossings"]], ["a", "b"])
+
+    def test_a_file_that_begins_in_mid_crossing_says_what_it_did_not_see(self):
+        # The wait and the swap.
+        summary = self.reduce(waits("holders", 2, 800.0, [EYE]),
+                              waits("ended", 2, 1400.0, [EYE], "ready"), swaps(2, 4500.0))
+        (crossing,) = summary["crossings"]
+        self.assertEqual(crossing["load"], {
+            "started_in_file": False, "ready_ms": None, "held_ms": None, "end": None,
+        })
+        (wait,) = crossing["waits"]
+        self.assertEqual((wait["opened_in_file"], wait["ms"], wait["holders"]),
+                         (False, 1400.0, [{**EYE, "ms": 600.0}]))
+        text = REDUCER.render_text(summary)
+        self.assertIn("dispatched before this file's first event of it, not seen ready", text)
+        self.assertIn("opened before this file's first event of it", text)
+        # Only the wait's end: how long its holder held is not known, not zero.
+        (crossing,) = self.reduce(waits("ended", 2, 1400.0, [EYE], "ready"))["crossings"]
+        self.assertEqual(crossing["waits"][0]["holders"], [{**EYE, "ms": None}])
+        # Ready and no start: the time from dispatch is in the event.
+        (crossing,) = self.reduce(ahead("ready", 2, 3000.0), swaps(2, 4500.0))["crossings"]
+        self.assertEqual((crossing["load"]["ready_ms"], crossing["load"]["held_ms"]),
+                         (3000.0, 1500.0))
+
+    def test_a_swapped_load_is_swapped_in_and_a_released_one_is_no_gap(self):
+        def run(loads):
+            level = {"gen": 3, "map": PRL}
+            lines = [run_start("r"), envelope("r", 1, "load_phases", {
+                "generation": 1, "prl": PRL, "phases": []}, level={"gen": 1, "map": PRL})]
+            lines += [envelope("r", seq, *event) for seq, event in enumerate(loads, 2)]
+            lines.append(envelope("r", 9, "unload", {
+                "generation": 3, "prl": PRL, "unload_ms": 1.0}, level=level))
+            return REDUCER.reduce_lines(lines)
+
+        crossed = run([ahead("started", 2, 0.0), ahead("released", 2, 9.0, "window_empty"),
+                       swaps(3, 9.0)])
+        self.assertEqual({l["generation"]: l["status"] for l in crossed["loads"]},
+                         {1: "revealed", 3: "swapped in"})
+        self.assertEqual(crossed["generation_gaps"], [])
+        # Without its crossing, generation 2 was cancelled.
+        self.assertEqual(run([])["generation_gaps"], [{
+            "run": "r", "generation": 2, "status": "cancelled"}])
+
+    def test_a_file_with_no_crossing_prints_nothing_new(self):
+        with SAMPLE.open(encoding="utf-8") as handle:
+            summary = REDUCER.reduce_lines(handle)
+        self.assertEqual(summary["crossings"], [])
+        self.assertNotIn("rossing", REDUCER.render_text(summary))
+
+    def test_a_malformed_crossing_event_is_counted_not_fatal(self):
+        for (kind, payload), name in [
+            (ahead("ready", 2, 5.0), "since_dispatch_ms"),
+            (waits("opened", 2, 0.0, [NOT_READY]), "since_open_ms"),
+            (falls_back(2, "timeout"), "holders"), (swaps(2, 5.0), "swap_frame_ms"),
+        ]:
+            broken = {**payload, name: "soon"}
+            summary = REDUCER.reduce_lines([run_start("r"), envelope("r", 1, kind, broken)])
+            self.assertEqual((summary["malformed"], summary["crossings"]), (1, []), kind)
+
+
+class RecordedCrossingTests(unittest.TestCase):
+    """A file the engine wrote: `seam_crossing_record_tests.rs` keeps it so."""
+
+    @classmethod
+    def setUpClass(cls):
+        with CROSSINGS.open(encoding="utf-8") as handle:
+            cls.summary = REDUCER.reduce_lines(handle)
+
+    def test_every_crossing_reads_as_it_went(self):
+        self.assertEqual((self.summary["malformed"], self.summary["unknown_kinds"]), (0, {}))
+        self.assertEqual(
+            [(c["generation"], c["from"], c["outcome"], c["reason"])
+             for c in self.summary["crossings"]],
+            [(1, "seam-source", "released", "window_empty"),
+             (2, "seam-source", "restarted", "shadow_tier"),
+             (3, "seam-source", "swapped", None),
+             (4, "seam-destination", "loading screen", "timeout")])
+        crossed = self.summary["crossings"][2]
+        self.assertEqual((crossed["load"]["ready_ms"], crossed["load"]["held_ms"]),
+                         (3000.0, 4000.0))
+        self.assertEqual([(h["holder"], h["ms"]) for h in crossed["waits"][0]["holders"]],
+                         [("not_ready", 1000.0), ("eye", 3000.0)])
+        self.assertEqual((crossed["swap"]["swap_frame_ms"], crossed["swap"]["stepper_frames"],
+                          crossed["swap"]["slowest_stage"]),
+                         (3.0, 3, {"name": "data_script", "ms": 5.0}))
+
+    def test_the_guide_shows_what_the_reducer_prints(self):
+        printed = REDUCER.render_text(self.summary)
+        section = "Crossings\n" + printed.split("\nCrossings\n")[1].rstrip()
+        shown = f"```text\n{section}\n```" in DOCS.read_text(encoding="utf-8")
+        self.assertTrue(shown, f"docs/agent-runs.md does not show:\n{section}")
+
+
 if __name__ == "__main__":
     unittest.main()

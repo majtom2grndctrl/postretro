@@ -8,6 +8,7 @@ use postretro_entities::reactions::system_commands::{FireOrigin, MachineSource};
 use super::session_entry::EndCause;
 use crate::App;
 use crate::netcode;
+use crate::seam_transition::PrefetchEnd;
 use crate::session::role_state::{RoleBoundState, SessionRole, apply_role};
 use crate::startup::BootDestination;
 use crate::startup::BootState;
@@ -212,6 +213,7 @@ impl App {
         if self.level_is_installed_state() {
             self.refresh_respawn_placements();
         }
+        self.drop_a_swap_left_empty();
         log::info!("[Net] the session ended; continuing as single-player");
     }
 
@@ -508,8 +510,8 @@ impl App {
     fn forget_host_steering(&mut self) {
         self.last_relevel = None;
         self.level_requests.clear();
+        self.end_prefetch(PrefetchEnd::SessionEnd);
         if self.level_load.as_ref().is_some_and(|load| load.host_named) {
-            self.cancel_beside_level_load();
             self.abandon_level_load_for_frontend();
         }
         if let Some(load) = self.level_load.as_mut() {

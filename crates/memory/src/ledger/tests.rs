@@ -105,6 +105,24 @@ fn completion_of_an_earlier_epoch_keeps_later_releases() {
 }
 
 #[test]
+fn an_epochs_releases_are_pending_until_it_completes_whatever_is_released_later() {
+    let ledger = Arc::new(Ledger::new());
+    let late = ledger.record(buffer(2, "late"));
+    let parked = ledger.record(buffer(4, "parked"));
+    assert!(!ledger.is_pending_through(0), "nothing is released");
+    drop(ledger.record(buffer(1, "early")));
+    assert!(ledger.is_pending_through(0));
+    let first = ledger.advance_epoch();
+    drop(late);
+    let _span = ledger.recording();
+    drop(parked);
+    assert!(ledger.is_pending_through(first.epoch), "closed, not done");
+    ledger.complete_through(first.epoch);
+    assert!(!ledger.is_pending_through(first.epoch));
+    assert!(ledger.is_pending_through(first.epoch + 1));
+}
+
+#[test]
 fn an_epoch_with_no_release_needs_no_completion() {
     let ledger = Arc::new(Ledger::new());
     let held = ledger.record(buffer(4, "held"));

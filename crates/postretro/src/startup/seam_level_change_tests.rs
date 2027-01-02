@@ -4,10 +4,11 @@
 //! See: context/lib/entity_model.md §7e · context/lib/boot_sequence.md §4 ·
 //! context/plans/in-progress/E25--landmark-level-change/research.md §6
 
-use super::lifecycle_test_fixtures::script_ctx;
+use super::lifecycle_test_fixtures::{connect_test_app_as_client, script_ctx};
 use super::seam_test_fixtures::*;
 use super::*;
 use crate::startup::LevelRequest;
+use crate::startup::level_loads::SetBuild;
 use postretro_combat_model::CarriedState;
 use postretro_entities::components::health::HealthComponent;
 use postretro_entities::reactions::system_commands::{FireOrigin, MachineSource};
@@ -43,6 +44,7 @@ fn seam_request(target: &str, seam: &str) -> LevelRequest {
     LevelRequest::Seam {
         catalog_id: target.into(),
         seam: seam.into(),
+        held: None,
     }
 }
 
@@ -128,6 +130,52 @@ fn seam_crossing_arrives_host_at_mapped_pose_view_and_motion() {
         None,
         "the arrival holds no player start"
     );
+}
+
+// The deck is drawn part-way through the turn its last tick took, and the view
+// with it: a frame with no tick of its own crosses there, and one that owes some
+// crosses where they begin.
+#[test]
+fn a_host_turned_by_the_deck_they_ride_crosses_with_the_view_last_drawn() {
+    use postretro_physics::kinematic_mover::MoverTickState;
+
+    const TURN: f32 = 0.4;
+    for (owed, turned) in [(0.5, 0.5), (1.5, 1.0)] {
+        let mut app = in_source(vec![source_door()]);
+        let host = local_pawn(&app);
+        place(&app, host, INSIDE, 0.3, Vec3::ZERO);
+        app.camera.yaw = 0.3;
+        let turn = glam::Quat::from_rotation_y(TURN);
+        app.mover_yaw_carry_ground = postretro_foundation::GroundRef::Mover(7);
+        app.kinematic_mover_tick_states.publish(
+            7,
+            MoverTickState {
+                entity: postretro_entities::EntityId::from_raw(u32::MAX),
+                transform: Default::default(),
+                linear_velocity: Vec3::ZERO,
+                tick_delta: Vec3::ZERO,
+                angular_velocity: Vec3::Y,
+                tick_rotation_delta: turn,
+                carry_yaw: true,
+                tick_dt: 1.0 / 60.0,
+            },
+        );
+        let now = std::time::Instant::now();
+        // Some tick has run.
+        let eye = crate::frame_timing::InterpolableState::new(app.camera.position);
+        app.frame_timing.hold_state(eye);
+        app.frame_timing.rearm(now);
+        let owes = app.frame_timing.tick_duration.mul_f32(owed);
+        app.frame_timing.begin_frame(now + owes);
+        app.unload_level_crossing(Some(DOOR));
+        let arrival = &app.seam_crossing().unwrap().arrivals[&Seat(0)];
+        let expected = 0.3 + TURN * turned;
+        assert!(
+            (arrival.view_yaw - expected).abs() < 1e-3,
+            "{owed} ticks: {} for {expected}",
+            arrival.view_yaw
+        );
+    }
 }
 
 // Arr 2 (client), Arr 9 / P8 and Coop 4: a client's view is what its
@@ -405,6 +453,18 @@ fn seam_load_failure_cancel_or_supersede_leaves_no_arrival() {
     }
 }
 
+// Only a load through a seam beside a running level orders its placements from
+// there, which walks the level's portal graph. A loading screen's names none.
+#[test]
+fn seam_crossed_behind_a_loading_screen_loads_as_any_level_does() {
+    let mut app = in_source(vec![source_door()]);
+    request_seam(&mut app, DESTINATION, DOOR);
+    app.drain_level_requests();
+    let load = app.level_loads.active().expect("it loads");
+    assert!(!load.is_beside());
+    assert_eq!(load.set_build, SetBuild::AtOnce);
+}
+
 // Carry 5 / P6 (a) and (b): a suspend before the seam's load drains drops the
 // queued request; a suspend while it loads clears the arrival it harvested.
 #[test]
@@ -561,6 +621,19 @@ fn seam_pick_takes_first_in_map_order_whatever_the_activation_order() {
     let _ = other;
     app.pick_seam_level_request();
     assert_eq!(seam_requests(&app), [seam_request(DESTINATION, "first")]);
+}
+
+// The host names every level a client plays.
+#[test]
+fn a_client_asks_for_no_level_by_a_seam() {
+    let mut app = two_seams(DESTINATION);
+    connect_test_app_as_client(&mut app);
+    let host = local_pawn(&app);
+    place(&app, host, IN_FIRST, 0.0, Vec3::ZERO);
+    trigger_tick(&mut app);
+    assert!(!app.seam_stage.is_inert());
+    app.pick_seam_level_request();
+    assert_eq!(seam_requests(&app), []);
 }
 
 // Act 7 / P21: a seam that activated still loads when it is disarmed or

@@ -9,7 +9,7 @@ use serde::{Deserialize, Deserializer};
 use thiserror::Error;
 
 use super::entries::entries;
-use crate::observability::runspec::named;
+use crate::json_key::named;
 
 /// At 60 a tick plays for a second. A factor of 1 slows nothing.
 const FACTOR: RangeInclusive<u32> = 2..=60;

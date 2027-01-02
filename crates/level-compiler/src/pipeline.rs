@@ -8,6 +8,7 @@ use crate::bake_control::BakeControl;
 use crate::digest::{Digested, GeometryState, LazyGeometryDigests};
 use crate::governor::Governor;
 use crate::reporter::{ProgressLedger, Reporter, Timings, UnitKind, WallSpan};
+use crate::seam_sight::{self, SeamSightInputs};
 use crate::seam_windows::{SeamWindowInputs, plan_seam_windows};
 use crate::{Args, lightmap_config, resolve_data_script_source};
 
@@ -39,6 +40,7 @@ mod partition_stage;
 mod probe_grid_stage;
 pub(crate) mod runtime_cells;
 mod sdf_stage;
+mod seam_light_stage;
 mod sh_analysis_span;
 mod sh_analysis_stage;
 mod sh_base_stage;
@@ -217,6 +219,7 @@ fn run_after_parsing(
         full_tree_portal_count,
         void_reach: _,
         doors,
+        seams: seam_brushes,
         split_hints,
         pitch_m,
     } = partition_stage::run_partitioning(
@@ -262,6 +265,7 @@ fn run_after_parsing(
             tier,
             full_exterior_leaves: &full_exterior_leaves,
             doors: &doors,
+            seams: &seam_brushes,
             split_hints: &split_hints,
             pitch_m,
             full_tree_portal_count,
@@ -522,6 +526,22 @@ fn run_after_parsing(
         windows: &mut windows,
     })?;
 
+    let mut seam_lights = seam_light_stage::find_seam_lights(seam_light_stage::SeamProbeInputs {
+        map_data: &map_data,
+        runtime: &runtime,
+        leaves: &vis_result.leaves_section,
+        movers: kinematic_geometry_section.as_ref(),
+        sh_ctx: &sh_ctx,
+        probe_layout: &probe_grid.layout,
+        alpha_lights: &alpha_lights_ns,
+        static_embedded: &static_embedded_emitters,
+        animated_embedded: &animated_embedded_emitters,
+        mutable_descriptors: &script_mutable_descriptor_slots,
+        direct_half: mover_direct_half.as_ref(),
+        governor: &governor,
+        timings: &mut timings,
+    })?;
+
     let sh_analysis_span::ShAnalysisSpan {
         delta_sections,
         sh_volume_section,
@@ -694,6 +714,7 @@ fn run_after_parsing(
         full_exterior_leaves: &full_exterior_leaves,
         coverage: &coverage,
         mover_poses: &mover_poses,
+        seam_lights: &mut seam_lights,
         cell_residency_set_section: &cell_residency_set_section,
         static_light_count,
         final_lightmap_density,
@@ -937,6 +958,30 @@ fn run_after_parsing(
         portals: &cell_partition.portals,
         hulls: &runtime.cells.hulls,
     })?;
+    let seam_sight = SeamSightInputs {
+        seams: &map_data.seams,
+        windows: &seam_windows,
+        cells: &cell_partition.cells,
+        portals: &cell_partition.portals,
+        tree: &runtime.cells.tree,
+        movers: kinematic_geometry_section.as_ref(),
+    };
+    seam_sight::warn(&seam_sight::check(&seam_sight)?, &seam_sight, args.format);
+    seam_light_stage::warn(
+        seam_lights,
+        &seam_light_stage::SeamWarningInputs {
+            map_data: &map_data,
+            static_lights: &static_baked_lights,
+            animated_lights: &animated_baked_lights,
+            animated_chunks: animated_light_chunks_section.as_ref(),
+            animated_weights: animated_light_weight_maps_section.as_ref(),
+            charts: &face_charts,
+            bvh: &bvh,
+            primitives: &bvh_primitives,
+            geometry: &geo_result,
+            governor: &governor,
+        },
+    );
     let finalized_cluster_metadata =
         build_finalized_cluster_metadata(FinalizedClusterMetadataInputs {
             partition: cell_partition,

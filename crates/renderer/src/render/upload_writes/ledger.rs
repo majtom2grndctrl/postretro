@@ -43,6 +43,13 @@ impl UploadWriteLedger {
         self.submits.fetch_add(1, Ordering::AcqRel);
     }
 
+    /// What was staged and not submitted never will be. Only the writer's own
+    /// thread counts, so nothing is staged in between.
+    pub(super) fn abandoned(&self) {
+        let submitted = self.submitted_bytes.load(Ordering::Acquire);
+        self.staged_bytes.store(submitted, Ordering::Release);
+    }
+
     /// The writer's counts now. Submitted bytes read first, so a write
     /// racing the read never shows as submitted before it is staged.
     pub fn read(&self) -> UploadWrites {

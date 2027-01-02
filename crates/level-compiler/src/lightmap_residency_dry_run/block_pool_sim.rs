@@ -13,13 +13,13 @@
 //! so excess over it is fragmentation alone, not the shelf-vs-MaxRects
 //! packing gap.
 
+use postretro_level_format::portal_graph::PortalGraphInput;
 use std::collections::BTreeSet;
 
 use rayon::prelude::*;
 
 use super::camera_walks::{WalkKind, camera_adjacency, component_count, walk_path};
 use super::cell_blocks::{BlockDims, CellBlocks, POOL_LAYER_EDGE};
-use crate::cell_residency_bake::portal_distance::PortalGraphInput;
 use postretro_render_cpu::lightmap_pool::{BlockPool, Slot, packing_order_key};
 
 /// Steps per walk.

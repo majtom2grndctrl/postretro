@@ -154,22 +154,6 @@ impl RunResidency {
         Ok(())
     }
 
-    /// Takes back the SH clusters a frame could not compose and so sampled
-    /// none of, until a later drain lands them again.
-    pub(super) fn withdraw(&mut self, clusters: &[u32]) -> Result<()> {
-        if clusters.is_empty() {
-            return Ok(());
-        }
-        match self {
-            Self::Alone(views) | Self::Kept(views) => views
-                .sh
-                .as_mut()
-                .context("[Capture] a frame withdrew SH that no session streams")?
-                .withdraw_sampleable(clusters),
-            Self::Streamed(views) => views.streaming.withdraw_sampled_sh(clusters),
-        }
-    }
-
     /// The streaming clock, which only a streamed run keeps.
     pub(super) fn advance_clock(&mut self, elapsed: f32) {
         if let Self::Streamed(views) = self {
@@ -328,6 +312,7 @@ impl StreamedViews {
             level,
             view: StreamingView::of(scene.planar, scene.visible),
             settling,
+            movers: &[],
         };
         // Its one load is never beside another, so no second step follows.
         let step = self

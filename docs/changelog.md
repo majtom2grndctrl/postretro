@@ -5,12 +5,98 @@ someone holding the previous version's bundle takes.
 
 ## Unreleased
 
+### Upgrading
+
+1. **Rebuild every level that has a `level_seam`.** The engine refuses one built
+   by 0.5.0, naming the section and asking for a rebuild. `bin/postretro dist`
+   rebuilds every level it ships.
+2. **Check your `seamless` seams in play.** One crossed as a classic seam before.
+   Now it crosses with no loading screen. See "Seamless seams" in
+   `docs/level-seams.md`.
+3. **Set TrenchBroom up again.** Run `bin/postretro trenchbroom install` from your
+   project. It adds the seam keys `on_waiting`, `on_ready` and `on_cancelled`.
+
+### Added
+
+- **Cross into the next map with no loading screen.** Set a `level_seam`'s
+  `mode` to `seamless` in both maps. The next map loads beside the running one as
+  a player comes near, and takes over while nobody in the seam can see past it:
+  in an airlock with both doors shut, or in the middle of a hallway with two
+  bends. Until then the players wait in the seam, free to move. If the next map
+  cannot be ready within ten seconds of waiting they cross behind a loading
+  screen, which waits only for what is left to load. A co-op client always
+  crosses behind one for now. See "Seamless seams" in
+  `docs/level-seams.md`.
+- **What a player is doing goes on across a seamless seam.** A reload, a charge or
+  swing, a weapon switch, weapon heat, a dash's cooldown, burning, the numbers your
+  impact policies wrote on the player, a view under water, view motion and your
+  mod's own HUD and open menus do not stop or start over. A crossing behind a
+  loading screen still starts them over. A player who is dead crosses too, and
+  stands up alive on the other side. See "What a seamless seam keeps" in
+  `docs/level-seams.md`.
+- **A seamless seam tells your script about its wait.** Bind `waiting`, `ready`
+  and `cancelled` with `s.on(...)`, or name a reaction in the brush keys
+  `on_waiting`, `on_ready` and `on_cancelled`. A lamp can pulse while the door
+  waits and settle before the maps change. See "The `waiting`, `ready` and
+  `cancelled` events" in `docs/level-seams.md`.
+- **How to build three kinds of seamless seam.** An airlock whose button is behind
+  a cover until a fight is won, a hallway round a jumping puzzle, and a platform
+  that rides into a dock: step by step, with the scripts in TypeScript and Luau.
+  See "Three seams to build" in `docs/level-seams.md`.
+- **A script can follow a seamless crossing.** The live channel's `dump` takes
+  `transition`: whether a next map is loading, how far it is, what holds the
+  door, and how much of the map just entered is still to be put in place.
+  `tools/telemetry_reduce.py` sums up each crossing of a recorded run. See
+  "Watch a seamless crossing" in `docs/agent-runs.md`.
+- **Play a level from a script, in its window.** `--play-input <file.json>` moves,
+  aims, shoots and presses use for the player, across seams and level changes,
+  then quits. `--play-input-report <file>` writes a line for every frame: what the
+  frame did, and its CPU and GPU time. See "Scripted play" in
+  `docs/agent-runs.md`.
+- **A slow frame says where its time went.** With `POSTRETRO_CPU_TIMING=1`, a
+  frame that spends over 16.7 ms of CPU carries its time by stage in the file
+  `--play-input-report` writes, under `cpu_stages`. The frame that changes maps
+  has it too. CPU timing also has a new stage, `sim_ai_weapon_setup`: the time
+  spent giving enemies their weapons.
+- The Build Summary prints two more lines for each seamless seam: the lighting the
+  map composes before a player can enter it there, and the time a player takes to
+  cross the seam's prefetch region.
+- The build warns about a seamless seam that could never cross: no place in it is
+  hidden from the rest of the map, the map is one open space, its brushes end
+  below a standing player's eye, or a door that has to hide it cannot start
+  closed, one inside the seam included. It also warns about a light outside the
+  seam that shines into it, since the room would change brightness as the maps
+  change, and about a `classic` seam that sets `on_waiting`, `on_ready` or
+  `on_cancelled`, which only a `seamless` seam runs. See "When the build warns"
+  in `docs/level-seams.md`.
+
+### Changed
+
+- A crowd that appears all at once costs much less on its first frame. Enemies of
+  one kind now share what their weapons compile to.
+
 ### Fixed
 
 - **Characters no longer blink out when only their feet are hidden.** Before, the
   spot under a model's feet decided for the whole body, so an enemy, a player or
   a ghost could vanish in plain view: a shoulder past a doorway, a head above a
   ledge, or a ghost with its feet inside a fallen slab.
+- **An auto-closing door opens again.** A door that `auto_close_ms` closed ignored
+  its trigger's `start` from then on. A mover sent back to its first waypoint now
+  ends unstarted, so `start` opens it each time. See "Block policy" in
+  `docs/level_design.md`.
+- **A co-op guest who sets off a level seam arrives through it.** Before, the
+  host read guests a few ticks late, so one who had only just stepped into the
+  seam arrived at a player start instead.
+- **A camera route on Windows quits when it ends.** The engine could stay open
+  after the last pose of `--camera-route`, until something moved the window.
+- **An enemy with no `enabled_on_spawn` key logs no warning.** Leaving the key out
+  was always allowed, and a crowd logged one line each. Unknown hit-zone tags are
+  now one line for each kind of enemy.
+- **Players and enemies climb a step from a ramp.** Walking uphill, a body was
+  stopped by a curb or stair that it climbs from level ground, and an enemy by
+  even the lowest one. It now climbs up to its full step height, counted from the
+  ground at the foot of the step.
 - A brush side that leans a couple of degrees off square no longer stops
   `prl-build` with "inverted bounds". Before, the farther such a brush was from
   the map's origin, the more likely the build was to fail, and a build that

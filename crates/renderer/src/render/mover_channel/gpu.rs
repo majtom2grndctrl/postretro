@@ -26,8 +26,8 @@ use super::bounce::BounceLayout;
 use super::depth::{DepthBases, MoverDepthTiles, ReferenceChange};
 use super::knots::MoverKnots;
 use super::layout::{
-    CellWrite, MoverChannelError, MoverChannelInputs, MoverChannelLayout, MoverChannelRows,
-    NO_BASE, TermRow, check_direct_cell,
+    CellWrite, GatedLightRows, MoverChannelError, MoverChannelInputs, MoverChannelLayout,
+    MoverChannelRows, NO_BASE, TermRow, check_direct_cell,
 };
 use super::pool::CellPool;
 use super::state::{LegacyPass, MoverTBlock};
@@ -434,6 +434,10 @@ impl MoverChannelResources {
 
     pub(in crate::render) fn rows(&self) -> &MoverChannelRows {
         &self.rows
+    }
+
+    pub(in crate::render) fn gated_light_rows(&self) -> &GatedLightRows {
+        self.layout.gated_light_rows()
     }
 
     /// Whether the channel gates any direct-SH term: a streamed level then

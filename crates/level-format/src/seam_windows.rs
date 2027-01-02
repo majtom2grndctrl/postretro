@@ -23,8 +23,9 @@ const MIN_RECORD_SIZE: usize = 7 * 4;
 pub struct SeamWindowRecord {
     /// This seam's record in id 61.
     pub seam_index: u32,
-    /// The cells the seam's brushes touch. Empty when the brushes touch none
-    /// and an authored region supplies the window.
+    /// The cells the seam's brushes reach into; one they only end flush with is
+    /// left out. Empty when they reach into none and an authored region
+    /// supplies the window.
     pub seam_cells: Vec<u32>,
     /// Where a player's eye starts the prefetch. Holds every seam cell.
     pub region_cells: Vec<u32>,
@@ -101,7 +102,7 @@ impl SeamWindowsSection {
     }
 
     /// Refuses an unknown version first, so a later layout of any length reads
-    /// as a re-bake; then whatever this section alone can disprove.
+    /// as a rebuild; then whatever this section alone can disprove.
     /// [`Self::validate_against_level`] holds the rest.
     pub fn from_bytes(data: &[u8]) -> crate::Result<Self> {
         let mut reader = SectionReader::new(data, SECTION);
@@ -109,7 +110,7 @@ impl SeamWindowsSection {
         if version != SEAM_WINDOWS_VERSION {
             return reader.invalid(format!(
                 "version {version} is unknown; this build reads version \
-                 {SEAM_WINDOWS_VERSION}; re-bake the level"
+                 {SEAM_WINDOWS_VERSION}; rebuild the map"
             ));
         }
         let count = reader.bounded_count("record count", MIN_RECORD_SIZE)?;

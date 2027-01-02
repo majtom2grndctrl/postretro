@@ -53,8 +53,10 @@ pub fn sweep(
     let mut touched = Vec::new();
     let (min, max) = shape.bounds();
     for_each_hittable_near(registry, hit_zone_store, min, max, |target, volume| {
+        // A held body takes no damage, so it is left for a later tick of the window.
         if target == wielder
             || struck.contains(&target)
+            || registry.is_held(target)
             || !shot_damage_eligible(registry, target, false)
         {
             return;

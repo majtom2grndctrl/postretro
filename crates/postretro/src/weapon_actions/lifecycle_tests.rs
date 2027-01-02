@@ -251,3 +251,44 @@ fn events_are_paid_once_and_in_order_through_pauses_and_hitches() {
     assert_eq!(heard, expected);
     assert_eq!(raised, 1);
 }
+
+// Past a seam the player is another pawn with other weapons, mid-reload: its clip
+// goes on from where it was, and no mark plays twice.
+#[test]
+fn a_reload_shows_on_through_a_swap() {
+    let mut stayed = rifle();
+    let mut crossed = rifle();
+    for rig in [&mut stayed, &mut crossed] {
+        rig.play(Press::Reload, 12);
+        assert_eq!(rig.view().action().unwrap().0, Action::Reload);
+    }
+    let heirs = {
+        let mut registry = crossed.ctx.registry.borrow_mut();
+        crate::seam_carry::tests::cross(&mut registry, crossed.pawn)
+    };
+    crossed.pawn = heirs.of(crossed.pawn).unwrap();
+    crossed.weapons[0] = heirs.of(crossed.weapons[0]).unwrap();
+    crossed.actions.pass_to(&heirs);
+
+    let mut reloaded = false;
+    for frame in 0..40 {
+        let [stayed, crossed] = [&mut stayed, &mut crossed].map(|rig| {
+            rig.tick(Press::Nothing);
+            let body = rig.frame(0.5);
+            let view = rig.view();
+            (view.action(), view.fired, body.action(), body.fired)
+        });
+        assert_eq!(stayed, crossed, "frame {frame}");
+        assert!(crossed.0.is_some() && crossed.2.is_some(), "it shows");
+        reloaded |= stayed.1.iter().any(|mark| mark == "reload.end");
+    }
+    assert!(reloaded, "it went on to its end");
+}
+
+#[test]
+fn a_swap_nobody_stands_in_past_leaves_no_clip() {
+    let mut rig = rifle();
+    rig.play(Press::Reload, 12);
+    rig.actions.pass_to(&Default::default());
+    assert_eq!(rig.actions.view_layer(rig.weapons[0]).blend(), None);
+}

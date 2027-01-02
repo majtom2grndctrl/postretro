@@ -154,7 +154,7 @@ fn npc_equipment_reload_live_alias_repoints_weapon_and_mode_without_reseating_na
     let mut owner = first.clone();
     owner.canonical_name = Some(CLASS.into());
     owner.weapon = None;
-    owner.behavior = Some(graph.clone());
+    owner.behavior = Some(Arc::new(graph.clone()));
     scene.descriptors = vec![first, next, owner];
     let enemy = scene.spawn(0, &graph, "shoot");
     let retained = scene.brain(enemy).graph;
@@ -184,13 +184,15 @@ fn npc_equipment_reload_live_alias_repoints_weapon_and_mode_without_reseating_na
     assert!(tick_reload(&mut scene, 0).projectile_spawns.is_empty());
     assert_eq!(scene.brain(enemy).activity_attack_count(0), Some(0));
     assert!(scene.brain(enemy).attack_turns.holds_any());
-    let live = scene
-        .descriptors
-        .last_mut()
-        .unwrap()
-        .behavior
-        .as_mut()
-        .unwrap();
+    let live = Arc::make_mut(
+        scene
+            .descriptors
+            .last_mut()
+            .unwrap()
+            .behavior
+            .as_mut()
+            .unwrap(),
+    );
     let attack = live.attacks.get_mut("shot").unwrap();
     attack.weapon = Some(NEXT.into());
     attack.mode = Some("long".into());
@@ -224,28 +226,32 @@ fn npc_equipment_reload_live_alias_repoints_weapon_and_mode_without_reseating_na
     assert_eq!(resolved.range(), 45.0);
 
     // An invalid live mode must not silently keep the retained weapon or mode.
-    scene
-        .descriptors
-        .last_mut()
-        .unwrap()
-        .behavior
-        .as_mut()
-        .unwrap()
-        .attacks
-        .get_mut("shot")
-        .unwrap()
-        .mode = Some("missing".into());
+    Arc::make_mut(
+        scene
+            .descriptors
+            .last_mut()
+            .unwrap()
+            .behavior
+            .as_mut()
+            .unwrap(),
+    )
+    .attacks
+    .get_mut("shot")
+    .unwrap()
+    .mode = Some("missing".into());
     assert!(tick_reload(&mut scene, 2).projectile_spawns.is_empty());
     assert!(!scene.brain(enemy).attack_turns.holds_any());
     assert_eq!(scene.state(enemy), "idle");
     // Deleting the alias restores the retained reference; new aliases do not seat it.
-    let live = scene
-        .descriptors
-        .last_mut()
-        .unwrap()
-        .behavior
-        .as_mut()
-        .unwrap();
+    let live = Arc::make_mut(
+        scene
+            .descriptors
+            .last_mut()
+            .unwrap()
+            .behavior
+            .as_mut()
+            .unwrap(),
+    );
     live.attacks.clear();
     live.attacks.insert(
         "new_alias".into(),

@@ -167,6 +167,7 @@ fn a_map_of_see_through_brushes_alone_builds_an_empty_tree() {
         &map_data.brush_volumes,
         &[true],
         &map_data.kinematic_movers,
+        &map_data.seams,
         quake_pitch_m(),
     )
     .expect("the partition builds");

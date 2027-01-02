@@ -3,6 +3,7 @@ use crate::cell_residency_bake::test_fixtures::{L_SOLID, l_corridor_sections};
 use crate::partition::{Aabb, HullPiece};
 use glam::DVec3;
 use log::Level;
+use postretro_level_format::cells::CELL_FLAG_EXTERIOR;
 use postretro_level_format::environment_volumes::EnvironmentPlane;
 use postretro_level_format::seams::{SeamActivation, SeamRecord};
 use postretro_test_log_capture::LogCapture;
@@ -65,8 +66,10 @@ fn inside(cell: u32) -> EnvironmentBrush {
         0..=4 => (10.0 * cell as f32 + 5.0, 2.0),
         _ => (45.0, 4.0 + 10.0 * (cell - 5) as f32 + 5.0),
     };
-    let min = [x - 1.0, 1.0, z - 1.0];
-    let max = [x + 1.0, 2.0, z + 1.0];
+    spanning([x - 1.0, 1.0, z - 1.0], [x + 1.0, 2.0, z + 1.0])
+}
+
+fn spanning(min: [f32; 3], max: [f32; 3]) -> EnvironmentBrush {
     let planes = (0..3)
         .flat_map(|axis| {
             [-1.0, 1.0].map(|sign: f32| {
@@ -98,7 +101,7 @@ fn seam(name: &str, mode: SeamMode, cells: &[u32]) -> SeamRecord {
         brushes: cells.iter().map(|&cell| inside(cell)).collect(),
         landmark_origin: [0.0; 3],
         landmark_yaw: 0.0,
-        on_arrive: String::new(),
+        reactions: Default::default(),
     }
 }
 
@@ -135,7 +138,7 @@ fn a_seam_with_no_authored_region_prefetches_from_every_cell_within_the_distance
 }
 
 #[test]
-fn a_generated_region_measures_from_every_cell_the_seam_touches() {
+fn a_generated_region_measures_from_every_cell_the_seam_overlaps() {
     let bent = seams(vec![seam("bent", SeamMode::Seamless, &[0, 2])]);
     let windows = corridor().plan(&bent, &[]);
     assert_eq!(windows[0].seam, [0, 2]);
@@ -188,6 +191,30 @@ fn a_classic_seam_gets_no_window_and_keeps_its_place_in_the_numbering() {
     let classic = seams(vec![seam("lift", SeamMode::Classic, &[4])]);
     assert!(corridor().plan(&classic, &[]).is_empty());
     assert!(corridor().plan(&seams(Vec::new()), &[]).is_empty());
+}
+
+#[test]
+fn a_seam_and_a_region_drawn_flush_with_a_doorway_leave_out_the_room_past_it() {
+    // Each fills its corridor cell from doorway to doorway.
+    let filling = |cell: u32| {
+        let x = 10.0 * cell as f32;
+        spanning([x, 0.0, 0.0], [x + 10.0, 4.0, 4.0])
+    };
+    let corridor = corridor();
+    let mut door = seam("door", SeamMode::Seamless, &[]);
+    door.brushes = vec![filling(1)];
+    let region = MapSeamPrefetchRegion {
+        seam_index: 0,
+        brushes: vec![filling(2)],
+    };
+    let windows = corridor.plan(&seams(vec![door]), &[region]);
+    assert_eq!(windows[0].seam, [1]);
+    assert_eq!(windows[0].region, [1, 2]);
+    assert_eq!(
+        windows[0].window,
+        [0, 1, 2, 3],
+        "the rooms past it, one hop on"
+    );
 }
 
 /// A seamless seam whose one brush sits in the middle of solid cell 11.
@@ -271,4 +298,76 @@ fn a_region_holds_a_seam_cell_that_no_portal_reaches() {
     let windows = corridor.plan(&door, &[]);
     assert_eq!(windows[0].region, [0]);
     assert_eq!(windows[0].window, [0]);
+}
+
+#[test]
+fn a_cell_no_player_stands_in_is_in_no_region_and_no_window() {
+    let mut corridor = corridor();
+    corridor.cells.cells[1].flags |= CELL_FLAG_EXTERIOR;
+    let door = seams(vec![seam("door", SeamMode::Seamless, &[2])]);
+    let windows = corridor.plan(&door, &[authored(0, &[1, 2])]);
+    assert_eq!(windows[0].region, [2]);
+    assert_eq!(windows[0].window, [2, 3]);
+}
+
+/// How long the corridor's window for `door` takes to cross.
+fn crossing(door: SeamRecord, authored_cells: Option<&[u32]>) -> RegionCrossing {
+    let corridor = corridor();
+    let regions: Vec<_> = authored_cells
+        .map(|cells| authored(0, cells))
+        .into_iter()
+        .collect();
+    let windows = corridor.plan(&seams(vec![door]), &regions);
+    let window = &windows[0];
+    let hubs = HubGraph::new(&portal_graph_from_sections(
+        &corridor.cells,
+        &corridor.portals,
+    ));
+    RegionCrossing::of(&hubs, &window.seam, &window.region, &window.window)
+}
+
+fn door_in(cell: u32) -> SeamRecord {
+    seam("door", SeamMode::Seamless, &[cell])
+}
+
+#[test]
+fn a_generated_region_is_crossed_from_its_far_doorway_to_the_seams_edge() {
+    // In at the doorway between cells 6 and 7: 10 m through each of cells 1 to
+    // 3, 5 + 2 m round the bend in cell 4, 10 m through each of cells 5 and 6.
+    let crossing = crossing(door_in(0), None);
+    assert_eq!(crossing, RegionCrossing::WayIn(57.0));
+    assert_eq!(crossing.seconds(), Some(3.8), "at 15 m/s");
+}
+
+#[test]
+fn an_authored_region_is_crossed_from_its_own_edge_and_not_the_generated_ones() {
+    assert_eq!(
+        crossing(door_in(0), Some(&[1, 2])),
+        RegionCrossing::WayIn(20.0)
+    );
+    // Cell 3 opens straight into the seam, past no region.
+    assert_eq!(
+        crossing(door_in(2), Some(&[1])),
+        RegionCrossing::WayIn(10.0)
+    );
+    assert_eq!(
+        crossing(door_in(0), Some(&[0])),
+        RegionCrossing::WayIn(0.0),
+        "a region of the seam alone gives no time at all"
+    );
+}
+
+#[test]
+fn a_region_with_no_way_in_is_crossed_from_its_far_end_and_one_apart_from_its_seam_is_not() {
+    // Every cell lies within the distance of cell 4; cell 10 is the farthest.
+    assert_eq!(crossing(door_in(4), None), RegionCrossing::FarEnd(55.0));
+    // Cell 5 opens straight into the seam, so the region does not hold every
+    // way to it. Cell 0 is its far end.
+    assert_eq!(
+        crossing(door_in(4), Some(&[0, 1, 2, 3])),
+        RegionCrossing::PastRegion(35.0)
+    );
+    let apart = crossing(buried_seam(), Some(&[2]));
+    assert_eq!(apart, RegionCrossing::Apart);
+    assert_eq!(apart.seconds(), None);
 }

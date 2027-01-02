@@ -17,9 +17,11 @@ use postretro_render_cpu::fluid_surface::prepared::PreparedFluidSurfaces;
 use postretro_render_cpu::lightmap_family::LightmapFamilyPlan;
 use postretro_render_cpu::sh_residency::ShResidencyPlan;
 use postretro_render_cpu::texture_prep::PreparedWorldTextures;
+use postretro_render_data::cone_frustum::Aabb;
 use postretro_render_data::material::TextureMaterial;
 
 use super::collision::LevelCollision;
+use super::first_light::FirstLight;
 use super::model_cache::ModelCacheUse;
 use super::{LevelTiers, PrepKind};
 use crate::scripting_systems::hit_zones::ModelHitZones;
@@ -92,12 +94,14 @@ pub(crate) struct PreparedPresentation {
     /// had no audio, as the install then loads none.
     pub(crate) sounds: Option<DecodedLevelSounds>,
     pub(crate) models: PreparedModels,
+    pub(crate) first_light: FirstLight,
 }
 
 /// Every predicted model, prepared, in predicted order and keyed by handle.
 #[derive(Debug, Default)]
 pub(crate) struct PreparedModels {
-    models: Vec<PreparedModel>,
+    /// `None` once taken, so no index in `by_handle` moves.
+    models: Vec<Option<PreparedModel>>,
     by_handle: HashMap<String, usize>,
 }
 
@@ -110,43 +114,62 @@ impl PreparedModels {
                 prepared
                     .by_handle
                     .insert(model.handle.clone(), prepared.models.len());
-                prepared.models.push(model);
+                prepared.models.push(Some(model));
             }
         }
         prepared
     }
 
-    // Test-only readers: the commit takes the models whole
-    // (`into_models`).
+    /// Take `handle`'s model out, for the commit's sweep that lists it.
+    pub(crate) fn take(&mut self, handle: &str) -> Option<PreparedModel> {
+        let index = self.by_handle.remove(handle)?;
+        self.models[index].take()
+    }
+
+    /// `handle`'s bounds in its own space. `None` for a model that was not
+    /// prepared, failed to, or is taken.
+    pub(super) fn bounds(&self, handle: &str) -> Option<Aabb> {
+        let model = self.models[*self.by_handle.get(handle)?].as_ref()?;
+        model.parsed.is_ok().then_some(model.clip_entry.bounds)
+    }
+
+    /// Those not taken yet, in predicted order.
+    fn left(&self) -> impl Iterator<Item = &PreparedModel> {
+        self.models.iter().flatten()
+    }
+
+    // Test-only readers: the commit takes the models one by one (`take`).
     #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
-        self.models.is_empty()
+        self.by_handle.is_empty()
     }
 
     /// The predicted handles, in predicted order.
     #[cfg(test)]
     pub(crate) fn handles(&self) -> impl Iterator<Item = &str> {
-        self.models.iter().map(|model| model.handle.as_str())
+        self.left().map(|model| model.handle.as_str())
     }
 
     #[cfg(test)]
     pub(crate) fn iter(&self) -> impl Iterator<Item = &PreparedModel> {
-        self.models.iter()
+        self.left()
     }
 
     #[cfg(test)]
     pub(crate) fn get(&self, handle: &str) -> Option<&PreparedModel> {
-        self.by_handle.get(handle).map(|&index| &self.models[index])
+        self.models[*self.by_handle.get(handle)?].as_ref()
     }
 
-    /// The models, in predicted order, for a consumer that takes them.
+    /// The models, in predicted order.
+    #[cfg(test)]
     pub(crate) fn into_models(self) -> Vec<PreparedModel> {
-        self.models
+        self.models.into_iter().flatten().collect()
     }
 
     /// The prediction misses: handles the real sweep holds that prep did not
     /// prepare, in the sweep's order. Each one is a counted synchronous
     /// fallback at commit.
+    #[cfg(test)]
     pub(crate) fn misses<'a>(&self, real_sweep: &'a [String]) -> Vec<&'a str> {
         real_sweep
             .iter()
@@ -162,8 +185,7 @@ impl PreparedModels {
     /// store already reports it.
     pub(crate) fn over_predictions(&self, real_sweep: &[String]) -> Vec<&str> {
         let real: std::collections::HashSet<&str> = real_sweep.iter().map(String::as_str).collect();
-        self.models
-            .iter()
+        self.left()
             .filter(|model| model.parsed.is_ok())
             .map(|model| model.handle.as_str())
             .filter(|handle| !real.contains(handle))

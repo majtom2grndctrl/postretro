@@ -61,7 +61,7 @@ fn add_enemies(data: &mut DataRegistry) {
     ] {
         let mut descriptor = prototype.clone();
         descriptor.canonical_name = Some(class.into());
-        descriptor.behavior = Some(behavior.clone());
+        descriptor.behavior = Some(std::sync::Arc::new(behavior.clone()));
         descriptor.life_states = life_states;
         descriptor.health.as_mut().unwrap().max = health;
         data.upsert_entity_type(descriptor);

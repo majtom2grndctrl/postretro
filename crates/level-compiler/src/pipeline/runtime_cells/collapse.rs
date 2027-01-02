@@ -9,15 +9,17 @@ use glam::DVec3;
 
 use crate::map_data::MapStreamingHintRegion;
 use crate::partition::brush_bsp::REGION_CLASSIFICATION_EPSILON;
+use crate::partition::occluder_classify::OpenSpace;
 use crate::partition::{
-    Aabb, BspChild, BspTree, CAP_AXES, OccluderTier, RegionKey, TierLeaf, find_leaf_for_point,
+    Aabb, BspChild, BspTree, CAP_AXES, OccluderTier, RegionKey, SeamBrush, SeamCuts, TierLeaf,
+    find_leaf_for_point,
 };
 
 mod guards;
 mod seeds;
 
 pub(crate) use guards::DoorPlanes;
-use guards::{doors_reached, hinted_splits};
+use guards::{doors_reached, hinted_splits, seam_ends_in, split_planes};
 use seeds::{Draws, Seed, lowest_ranked, open_seed, plane_bytes, seed};
 pub(crate) use seeds::{Sample, merged_samples};
 
@@ -89,6 +91,8 @@ pub(crate) enum Verdict {
     Wide,
     /// Undone: a side has no open space, so it folds into its sibling.
     Fold,
+    /// Kept: undone, a level seam's cell would run on past its brush.
+    Seam,
     /// Undone: this many of `COLLAPSE_PAIRS` sampled pairs saw each other.
     Seen(u32),
     /// Kept: only this many of `COLLAPSE_PAIRS` sampled pairs saw each other.
@@ -140,7 +144,9 @@ impl CollapseRecord {
 /// runtime portal on it before the pass (by the match that resolves the
 /// hint), or when the two sides' open space together spans more than
 /// `pitch_m` on a horizontal axis. Otherwise a side with no open space folds
-/// into its sibling, and two open sides are undone when at least
+/// into its sibling. Two open sides stay when a brush of `seams` would cut the
+/// region they make together, so a seam's cells end where its brushes do
+/// though both sides see each other, and are otherwise undone when at least
 /// `COLLAPSE_MIN_SEEN_SHARE` of sampled point pairs between them see each
 /// other through the full tree. A merged leaf is the split's own convex
 /// region. Every input to a split's verdict reads its sides' own open
@@ -156,11 +162,13 @@ pub(crate) fn collapse(
     tier: OccluderTier,
     exterior: &HashSet<usize>,
     doors: &[DoorPlanes],
+    seams: &[SeamBrush],
     split_hints: &[MapStreamingHintRegion],
     pitch_m: f64,
 ) -> OccluderTier {
     let leaves_before = tier.leaves.len();
-    let (tier, record) = collapse_recorded(tree, tier, exterior, doors, split_hints, pitch_m);
+    let (tier, record) =
+        collapse_recorded(tree, tier, exterior, doors, seams, split_hints, pitch_m);
     log_collapse(&record, leaves_before, tier.leaves.len());
     tier
 }
@@ -171,6 +179,7 @@ pub(crate) fn collapse_recorded(
     tier: OccluderTier,
     exterior: &HashSet<usize>,
     doors: &[DoorPlanes],
+    seams: &[SeamBrush],
     split_hints: &[MapStreamingHintRegion],
     pitch_m: f64,
 ) -> (OccluderTier, CollapseRecord) {
@@ -178,7 +187,7 @@ pub(crate) fn collapse_recorded(
         return (tier, CollapseRecord::default());
     }
     let hinted = hinted_splits(tree, &tier, exterior, split_hints);
-    let mut pass = Pass::new(tree, &tier, exterior, doors, pitch_m);
+    let mut pass = Pass::new(tree, &tier, exterior, doors, seams, pitch_m);
     pass.hinted = hinted;
     if let Some(whole) = pass.process(&BspChild::Node(0)) {
         pass.out.push(whole.leaf);
@@ -215,7 +224,8 @@ pub(crate) fn collapse_recorded(
 fn log_collapse(record: &CollapseRecord, leaves_before: usize, leaves_after: usize) {
     log::info!(
         "[Compiler] Collapse: {} occluder-tier splits undone ({} folding in a side with no open \
-         space); of the judged splits, kept {} on door planes, {} under split hints, {} wider than the pitch, {} seen in under \
+         space); of the judged splits, kept {} on door planes, {} under split hints, {} wider than the pitch, {} at a level \
+         seam's ends, {} seen in under \
          {COLLAPSE_MIN_SEEN_SHARE} of {COLLAPSE_PAIRS} sampled pairs; occluder-tier leaves {} -> \
          {}; {COLLAPSE_SAMPLES_PER_LEAF} samples an open leaf from {COLLAPSE_SAMPLE_TRIES} \
          tries, inset {COLLAPSE_SAMPLE_INSET} ({} open leaves sampled at their centroids), \
@@ -225,6 +235,7 @@ fn log_collapse(record: &CollapseRecord, leaves_before: usize, leaves_after: usi
         record.count(|v| v == Verdict::Door),
         record.count(|v| v == Verdict::Hint),
         record.count(|v| v == Verdict::Wide),
+        record.count(|v| v == Verdict::Seam),
         record.count(|v| matches!(v, Verdict::Hidden(_))),
         leaves_before,
         leaves_after,
@@ -276,6 +287,8 @@ struct Pass<'a> {
     /// Per full-tree leaf: neither solid nor exterior.
     open: Vec<bool>,
     doors: &'a [DoorPlanes],
+    /// `None` on a map with no seamless seam.
+    seams: Option<SeamCuts<'a>>,
     pitch_m: f64,
     /// Per full-tree node and leaf: the tier leaf whose sub-tree it roots.
     node_roots: Vec<Option<usize>>,
@@ -292,8 +305,9 @@ impl<'a> Pass<'a> {
     fn new(
         tree: &'a BspTree,
         tier: &'a OccluderTier,
-        exterior: &HashSet<usize>,
+        exterior: &'a HashSet<usize>,
         doors: &'a [DoorPlanes],
+        seams: &'a [SeamBrush],
         pitch_m: f64,
     ) -> Self {
         let open = (0..tree.leaves.len())
@@ -312,6 +326,8 @@ impl<'a> Pass<'a> {
             tier,
             open,
             doors,
+            seams: (!seams.is_empty())
+                .then(|| SeamCuts::new(seams, OpenSpace::new(tree, exterior))),
             pitch_m,
             node_roots,
             leaf_roots,
@@ -390,7 +406,8 @@ impl<'a> Pass<'a> {
     }
 
     /// The door guard, then the hint guard, then the pitch bound, then the
-    /// fold rule, then the share of sampled pairs that see each other.
+    /// fold rule, then the seam guard, then the share of sampled pairs that see
+    /// each other.
     /// Folding reads after the guards, so a door edge plane with a solid jamb
     /// on one side stays: the other side's open leaves reach the door. A
     /// hinted split never meets the fold rule: its matched portal joins two
@@ -420,6 +437,13 @@ impl<'a> Pass<'a> {
         }
         if !front.has_open_space() || !back.has_open_space() {
             return Verdict::Fold;
+        }
+        if self
+            .seams
+            .as_ref()
+            .is_some_and(|seams| seam_ends_in(seams, &front.leaf, &back.leaf))
+        {
+            return Verdict::Seam;
         }
         let seen = self.seen_pairs(plane, front, back);
         if sees_enough(seen, COLLAPSE_PAIRS) {
@@ -602,13 +626,7 @@ impl<'a> Pass<'a> {
         open_keys.sort_unstable();
         let seed = open_seed(&open_keys);
         let samples = merged_samples(front.samples, back.samples);
-        let mut defining_planes = front.leaf.defining_planes;
-        defining_planes.pop();
-        debug_assert_eq!(
-            defining_planes.as_slice(),
-            &back.leaf.defining_planes[..back.leaf.defining_planes.len() - 1],
-            "both sides bound their parent's region plus one plane"
-        );
+        let defining_planes = split_planes(&front.leaf, &back.leaf).to_vec();
         debug_assert_eq!(
             front.leaf.leaf_range.end, back.leaf.leaf_range.start,
             "the front side's full-tree leaves precede the back side's"
@@ -645,5 +663,5 @@ pub(crate) fn tier_leaf_samples(
     exterior: &HashSet<usize>,
     index: usize,
 ) -> LeafSamples {
-    Pass::new(tree, tier, exterior, &[], f64::INFINITY).sample(index)
+    Pass::new(tree, tier, exterior, &[], &[], f64::INFINITY).sample(index)
 }

@@ -14,10 +14,9 @@ use super::layer_items::LayerItems;
 use super::layer_memo::LayerMemo;
 use super::light_entries::{LightEntries, StageKeys};
 use super::light_tier::LayerLight;
-use super::mover_gate::MoverGateDetector;
 use super::partition_window::PartitionWindow;
 use super::partitions::LayerPartitions;
-use super::pass_items::{advance_skipped, still_read};
+use super::pass_items::{PartitionReaders, advance_skipped, still_read};
 use super::reach::StageReach;
 use super::texel_steps::{LayerSteps, StepDetector, merge_layer_steps};
 use super::window::consume_in_order;
@@ -78,7 +77,7 @@ pub(super) fn compose_section(
     chart_dump: Option<&SharedDumpWriter>,
     layer_memo: Option<&LayerMemo<'_>>,
     read_layer_memos: bool,
-    gate: Option<&MoverGateDetector<'_>>,
+    readers: PartitionReaders<'_>,
     stage_reach: &mut Option<StageReach<'_>>,
     shadowmask: &mut shadowmask_bake::FusedShadowmaskPlan<'_>,
     layer_tiles: &[usize],
@@ -156,7 +155,8 @@ pub(super) fn compose_section(
         let listed: Vec<(u32, usize)> = (0..prepared.layer_count)
             .flat_map(|layer| (0..layer_lights.len()).map(move |light| (layer, light)))
             .filter(|&(layer, light)| {
-                !served[layer as usize] || still_read(layer_lights, shadowmask, gate, layer, light)
+                !served[layer as usize]
+                    || still_read(layer_lights, shadowmask, readers, layer, light)
             })
             .collect();
         advance_skipped(
@@ -203,7 +203,7 @@ pub(super) fn compose_section(
             config.penumbra_floor,
             embedded_emitters,
             Some(&detector),
-            gate,
+            readers,
             stage_reach.as_ref(),
             admission,
             window,

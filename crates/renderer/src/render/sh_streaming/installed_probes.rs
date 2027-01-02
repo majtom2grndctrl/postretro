@@ -50,6 +50,11 @@ impl InstalledProbes {
         self.runs.len()
     }
 
+    /// Every run: its first dense index and its length.
+    pub(super) fn spans(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.runs.iter().copied()
+    }
+
     /// Run `index`'s first dense index and its probes' moment pairs, where
     /// `moment_at` is the moments of every run before it: a cursor that
     /// steps run by run keeps both.

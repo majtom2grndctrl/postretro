@@ -161,6 +161,7 @@ pub(in crate::render) fn build_level_textures(
     LevelTextures {
         loaded_textures: loaded,
         gpu_textures,
+        surface_depth: bind.surface_depth,
         stored_texture_materials: texture_materials.to_vec(),
         samplers,
     }
@@ -191,6 +192,7 @@ pub(in crate::render) fn placeholder_level_textures(
     LevelTextures {
         loaded_textures: vec![placeholder],
         gpu_textures: vec![binding.into()],
+        surface_depth: bind.surface_depth,
         stored_texture_materials: Vec::new(),
         samplers: SamplerMaps::default(),
     }

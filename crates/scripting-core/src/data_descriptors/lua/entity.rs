@@ -1,6 +1,8 @@
 // Data-context descriptors: Lua entity-descriptor converters.
 // See: context/lib/scripting.md
 
+use std::sync::Arc;
+
 use super::super::*;
 use super::behavior::{normalize_behavior_selectors, validate_behavior_raw_fields_lua};
 use super::equipment::equipment_from_lua;
@@ -197,7 +199,7 @@ pub fn entity_descriptor_from_lua(
                         .map_err(|e| DescriptorError::InvalidShape {
                             reason: format!("`components.behavior` invalid: {e}"),
                         })?;
-                    behavior = Some(descriptor.validate()?);
+                    behavior = Some(Arc::new(descriptor.validate()?));
                 }
             }
             if components_table

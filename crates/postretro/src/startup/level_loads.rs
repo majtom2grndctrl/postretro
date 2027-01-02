@@ -5,8 +5,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use postretro_level_loader::LevelLoadProgress;
+use postretro_scripting_core::runtime::LevelScriptVm;
 
-use crate::level_load::{CheckedLevelBundle, LevelLoadFailure, LevelLoadStages};
+use crate::level_load::{CheckedLevelBundle, LevelLoadFailure, LevelLoadStages, LevelTiers};
+#[cfg(feature = "observe-live")]
+use crate::observability::HeldPhase;
+use crate::seam_transition::SettleTarget;
 use crate::startup::InFlightLevelLoad;
 use crate::startup::settle_hold::SettleHold;
 
@@ -34,12 +38,16 @@ use crate::startup::settle_hold::SettleHold;
 /// loading-screen order holds its bundle until it settles and commits it on the
 /// next redraw. A load beside a running level ([`LoadOrder::Beside`]) shares
 /// every step above, but its Running frames poll it, it stays Ready until its
-/// caller commits it, and a failure leaves the running level Running.
+/// caller commits it, and a failure leaves the running level Running. It may go
+/// over to the loading-screen order once, in any phase
+/// ([`LevelLoads::convert_to_loading_screen`]).
 #[derive(Default)]
 pub(crate) struct LevelLoads {
     /// The last generation handed out; each load takes the next.
     generation: u64,
     active: Option<ActiveLevelLoad>,
+    /// This redraw does a swap's work, so nothing is built ahead on it.
+    pub(crate) frame_swaps: bool,
     /// A dispatch that could not start (the engine pool failed to build):
     /// the active load's one failure, routed by the next Loading frame.
     pub(crate) pending_dispatch_failure: Option<LevelLoadFailure>,
@@ -68,6 +76,10 @@ pub(crate) struct ActiveLevelLoad {
     pub(crate) order: LoadOrder,
     pub(crate) set_build: SetBuild,
     pub(crate) phase: ActivePhase,
+    /// The VM its level's script will run in, as far as it is built. `None` until
+    /// a frame begins it, and for a level with no script. It ends with the load,
+    /// or goes to its commit, which builds what it lacks.
+    pub(crate) script_vm: Option<LevelScriptVm>,
     /// The renderer's uncaptured-error capture is armed for this load.
     pub(crate) error_capture_armed: bool,
 }
@@ -91,8 +103,28 @@ impl ActiveLevelLoad {
         matches!(self.order, LoadOrder::Beside(_))
     }
 
+    /// The player's tiers it was dispatched at, once dispatched.
+    pub(crate) fn tiers(&self) -> Option<LevelTiers> {
+        match &self.phase {
+            ActivePhase::Queued => None,
+            ActivePhase::Staged(stages) => Some(stages.tiers()),
+            ActivePhase::Ready(held) => Some(held.bundle.tiers),
+        }
+    }
+
+    /// How far it has come, for the live channel.
+    #[cfg(feature = "observe-live")]
+    pub(crate) fn held_phase(&self) -> HeldPhase {
+        match self.phase {
+            ActivePhase::Queued => HeldPhase::Queued,
+            ActivePhase::Staged(_) => HeldPhase::Loading,
+            ActivePhase::Ready(_) => HeldPhase::Ready,
+        }
+    }
+
     /// Release a parked set build: one still queued then dispatches
     /// unparked. Changes nothing for a build that is not parked.
+    #[cfg(test)]
     pub(crate) fn release_set_build(&mut self) {
         self.set_build = SetBuild::AtOnce;
         if let ActivePhase::Staged(stages) = &self.phase {
@@ -108,13 +140,11 @@ pub(crate) enum SetBuild {
     AtOnce,
     /// Once released (`App::release_beside_level_build`): until then the
     /// load reads, preps and uploads the rest, and never gets ready.
-    // A test-only seam: no production verb parks one yet.
+    // Tests alone park one yet.
     #[cfg_attr(not(test), allow(dead_code))]
     Parked,
     /// Once the renderer's fit guard finds room for them beside the running
     /// level: at the size of the level's window at this seam.
-    // A test-only seam: no production verb names one yet.
-    #[cfg_attr(not(test), allow(dead_code))]
     ThroughSeam(Arc<str>),
 }
 
@@ -124,13 +154,9 @@ pub(crate) enum LoadOrder {
     /// The loading-screen order: the installed level unloaded first, the
     /// loading screen up, the bundle settled behind it, then committed.
     LoadingScreen,
-    /// Beside a running level (test-only: no production verb swaps levels this
-    /// way yet): no unload,
-    /// no loading screen, no `loading.progress` credit, and the
-    /// uncaptured-error capture stays disarmed. The request's metadata waits
-    /// here until the commit installs it.
-    // A test-only seam: no production verb starts one yet.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Beside a running level: no unload, no loading screen, no
+    /// `loading.progress` credit, and the uncaptured-error capture stays
+    /// disarmed. The request's metadata waits here until the commit installs it.
     Beside(Box<InFlightLevelLoad>),
 }
 
@@ -153,6 +179,8 @@ pub(crate) struct HeldBundle {
     /// A host named the level to its clients when the bundle got ready: its
     /// commit names it no more, and a cancel withdraws the name.
     pub(crate) named_when_ready: bool,
+    /// Beside a running level, the cells it settles on.
+    pub(crate) settle_target: Option<SettleTarget>,
 }
 
 impl std::fmt::Debug for ActivePhase {
@@ -192,8 +220,6 @@ impl LevelLoads {
     /// one, under the next generation. `progress` is the load's own counter,
     /// which its stages credit and nothing reads into `loading.progress`.
     /// The caller has already cancelled any active load.
-    // A test-only seam: no production verb calls it yet.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn start_beside(
         &mut self,
         load: InFlightLevelLoad,
@@ -228,6 +254,7 @@ impl LevelLoads {
             order,
             set_build,
             phase: ActivePhase::Queued,
+            script_vm: None,
             error_capture_armed: false,
         });
         self.generation
@@ -239,6 +266,23 @@ impl LevelLoads {
 
     pub(crate) fn active_mut(&mut self) -> Option<&mut ActiveLevelLoad> {
         self.active.as_mut()
+    }
+
+    /// The load beside the running level goes on in the loading-screen order,
+    /// its generation and phase as they stand. What its commit installs, for the
+    /// caller, which has unloaded that level; `None` with no such load.
+    ///
+    /// A load dispatched through a seam keeps the pools its window sized, and
+    /// goes on waiting for the fit guard if it has yet to make them.
+    pub(crate) fn convert_to_loading_screen(&mut self) -> Option<Box<InFlightLevelLoad>> {
+        let active = self.active.as_mut()?;
+        match std::mem::replace(&mut active.order, LoadOrder::LoadingScreen) {
+            LoadOrder::Beside(load) => {
+                active.set_build = SetBuild::AtOnce;
+                Some(load)
+            }
+            LoadOrder::LoadingScreen => None,
+        }
     }
 
     /// End the active load's tenure here; the caller retires its stages.
@@ -264,19 +308,36 @@ impl LevelLoads {
         )
     }
 
-    /// The active load runs beside a running level.
-    pub(crate) fn beside_active(&self) -> bool {
-        self.active.as_ref().is_some_and(ActiveLevelLoad::is_beside)
+    /// The active load, if it runs beside a running level.
+    pub(crate) fn beside(&self) -> Option<&ActiveLevelLoad> {
+        self.active.as_ref().filter(|active| active.is_beside())
     }
 
-    fn held(&self) -> Option<&HeldBundle> {
+    /// The active load runs beside a running level.
+    pub(crate) fn beside_active(&self) -> bool {
+        self.beside().is_some()
+    }
+
+    /// The active load is that of `generation`, beside a running level.
+    pub(crate) fn runs_beside(&self, generation: u64) -> bool {
+        self.beside()
+            .is_some_and(|active| active.generation == generation)
+    }
+
+    /// The active load's generation.
+    pub(crate) fn active_generation(&self) -> Option<u64> {
+        self.active.as_ref().map(|active| active.generation)
+    }
+
+    /// The checked bundle and all it settles under, once ready.
+    pub(crate) fn held(&self) -> Option<&HeldBundle> {
         match &self.active.as_ref()?.phase {
             ActivePhase::Ready(held) => Some(held),
             ActivePhase::Queued | ActivePhase::Staged(_) => None,
         }
     }
 
-    fn held_mut(&mut self) -> Option<&mut HeldBundle> {
+    pub(crate) fn held_mut(&mut self) -> Option<&mut HeldBundle> {
         match &mut self.active.as_mut()?.phase {
             ActivePhase::Ready(held) => Some(held),
             ActivePhase::Queued | ActivePhase::Staged(_) => None,
@@ -338,4 +399,14 @@ pub(crate) struct LoadTestSeams {
     pub(crate) edit_bundle: Option<EditBundle>,
     /// Bundles the commit's checks ran on, counted.
     pub(crate) commit_checks: usize,
+    /// A bundle with no set installs all that needs no renderer.
+    pub(crate) world_without_a_renderer: bool,
+    /// Times the next swap's commit.
+    pub(crate) swap_clock: Option<crate::startup::lifecycle::StageClock>,
+    /// Times what the next frame builds of a held level's VM.
+    pub(crate) script_vm_clock: Option<crate::startup::lifecycle::StageClock>,
+    /// When a stand-in frame asks about its seams; the time itself with none.
+    pub(crate) evaluated_at: Option<std::time::Instant>,
+    /// The last swap whose commit ended, whole or not.
+    pub(crate) ended_swap: Option<crate::startup::lifecycle::SwapReport>,
 }

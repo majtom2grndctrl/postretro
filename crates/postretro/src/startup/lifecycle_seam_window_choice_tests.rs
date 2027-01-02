@@ -59,10 +59,7 @@ fn a_level_held_for_someone_else_waits_until_the_local_eye_enters_the_region() {
     let target = tight(&pair);
     pair.set_target(target);
     let capture = LogCapture::start();
-    pair.app.seam_pools.set_crossing(Crossing {
-        wait_open: true,
-        swap_queued: false,
-    });
+    pair.app.seam_transition.stand_wait_at(0);
     assert!(pair.begin(&entered));
     pair.until("its price", |pair| {
         let stages = pair.app.level_loads.staged();

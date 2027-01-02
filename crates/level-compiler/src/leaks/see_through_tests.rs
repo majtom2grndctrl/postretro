@@ -58,6 +58,7 @@ fn check_flagged(map: &MapData, flags: &[bool]) -> LeakCheck {
         &map.brush_volumes,
         flags,
         &map.kinematic_movers,
+        &map.seams,
         runtime_cells::quake_pitch_m(),
     )
     .expect("partitions");

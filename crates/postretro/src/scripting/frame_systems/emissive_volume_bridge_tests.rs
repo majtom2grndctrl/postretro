@@ -453,15 +453,22 @@ fn a_running_animation_writes_its_sample_into_brightness_and_the_pack() {
     approx(brightness_of(&registry, id), 0.75);
 }
 
-// levelLoad installs start at script time 0, wherever the first frame lands.
+// levelLoad installs start at the script clock given, wherever the next frame
+// lands: zero behind a loading screen, a running one's on a swap.
 #[test]
-fn installed_animations_start_at_script_time_zero() {
-    let (mut registry, mut bridge) = populated(&two_volumes());
-    let id = bridge.entity_for_map_index(0).unwrap();
-    write(&mut registry, id, |volume| volume.install_animation(ramp()));
-    bridge.start_installed_animations(&registry);
-    bridge.update(&mut registry, 0.4, None);
-    approx(brightness_of(&registry, id), 0.4);
+fn installed_animations_start_at_the_installs_script_time() {
+    for start in [0.0, 12.5] {
+        let (mut registry, mut bridge) = populated(&two_volumes());
+        let id = bridge.entity_for_map_index(0).unwrap();
+        write(&mut registry, id, |volume| volume.install_animation(ramp()));
+        bridge.start_installed_animations(&registry, start);
+        bridge.update(&mut registry, start + 0.4, None);
+        approx(brightness_of(&registry, id), 0.4);
+        // The rest of a swap's commit asks again.
+        bridge.start_installed_animations(&registry, start + 0.4);
+        bridge.update(&mut registry, start + 0.5, None);
+        approx(brightness_of(&registry, id), 0.5);
+    }
 }
 
 // P1 and P4 at the bridge: a brightness write clears a finite fade mid-run;

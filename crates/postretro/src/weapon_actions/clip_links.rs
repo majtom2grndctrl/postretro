@@ -231,6 +231,15 @@ impl ClipLinks {
         self.generation = None;
     }
 
+    /// The level gives way to one that `wielder` goes on in with the same weapons in
+    /// hand. What they play resolves again in the next [`sync`](Self::sync), against
+    /// that level's models.
+    pub(super) fn pass_to_level(&mut self, wielder: Option<WielderKey>) {
+        self.bodies.retain(|(of, _), _| Some(*of) == wielder);
+        self.warned.clear();
+        self.generation = None;
+    }
+
     #[cfg(test)]
     pub(super) fn is_empty(&self) -> bool {
         self.bodies.is_empty() && self.views.is_empty() && self.warned.is_empty()

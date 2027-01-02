@@ -125,7 +125,7 @@ fn a_reload_rewrites_how_a_live_npc_moves_and_nothing_else_about_it() {
 
     let mut reload = |old: &EntityTypeDescriptor, movement: &str| {
         let mut new = brute(movement);
-        new.behavior.as_mut().unwrap().move_speed = 9.0;
+        std::sync::Arc::make_mut(new.behavior.as_mut().unwrap()).move_speed = 9.0;
         let plan = plan_descriptor_refresh(
             std::slice::from_ref(old),
             std::slice::from_ref(&new),

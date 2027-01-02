@@ -26,7 +26,6 @@ fn resident_rows(rows: &[u32]) -> Vec<(u32, RowMembership)> {
     let resident = PassMembership {
         resident: true,
         contributing: false,
-        upstream: false,
     };
     rows.iter()
         .map(|&row| {
@@ -108,6 +107,7 @@ impl PlannerHarness {
                 animated_direct_active: animated_active,
                 effective_static_weights: static_weights,
                 effective_animated_weights: &[],
+                light_rows: &super::light_rows::NO_LIGHT_ROWS,
                 controls: ComposeControlSnapshot {
                     light_term_mask,
                     promotion_override,
@@ -115,6 +115,8 @@ impl PlannerHarness {
                 },
                 mover_changes,
                 mover_rows,
+                deferred: None,
+                pending_only: false,
             },
             &mut plan,
         );

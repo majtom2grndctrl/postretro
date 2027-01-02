@@ -29,25 +29,13 @@ pub(crate) fn live_descriptor<'a>(
     )
 }
 
-/// The behavior of `entity`'s [`live_descriptor`]. `None` also when that
-/// descriptor no longer declares a behavior.
-pub(crate) fn live_behavior<'a>(
-    registry: &'a EntityRegistry,
-    entity: EntityId,
-    descriptors: &'a [EntityTypeDescriptor],
-) -> Option<&'a BehaviorGraphDescriptor> {
-    live_descriptor(registry, entity, descriptors)?
-        .behavior
-        .as_ref()
-}
-
 /// Prefix of the warn-once keys for draws naming no registered token. A newly
 /// committed vocabulary drops them, so each reload warns afresh.
 pub(crate) const ATTACK_DRAW_WARNING: &str = "attack-draw:";
 
 /// Each attack's draws, in `graph`'s attack-name order: the turn identity.
 /// An attack the live behavior still declares resolves from it; otherwise
-/// from `graph`, the brain's spawn-time copy.
+/// from `graph`, the one the brain spawned with.
 pub(crate) fn resolve_graph_draws(
     graph: &BehaviorGraphDescriptor,
     live: Option<&BehaviorGraphDescriptor>,

@@ -2385,9 +2385,7 @@ mod tests {
         let (mut registry, old, id) = npc_reload_fixture(false);
         let before = registry.npc_equipment(id).unwrap().clone();
         let mut new = old.clone();
-        new.behavior
-            .as_mut()
-            .unwrap()
+        std::sync::Arc::make_mut(new.behavior.as_mut().unwrap())
             .attacks
             .get_mut("shot")
             .unwrap()
@@ -2416,7 +2414,7 @@ mod tests {
         let (mut registry, old, id) = npc_reload_fixture(false);
         let before = registry.npc_equipment(id).unwrap().clone();
         let mut renamed = old.clone();
-        let attacks = &mut renamed.behavior.as_mut().unwrap().attacks;
+        let attacks = &mut std::sync::Arc::make_mut(renamed.behavior.as_mut().unwrap()).attacks;
         let mut blast = attacks.remove("shot").unwrap();
         blast.weapon = Some("plasma".into());
         attacks.insert("blast".into(), blast);
@@ -2431,7 +2429,7 @@ mod tests {
         // A same-name repoint still moves the hand (pin E-31); an attack only
         // the reloaded graph declares adds nothing.
         let mut repointed = old.clone();
-        let attacks = &mut repointed.behavior.as_mut().unwrap().attacks;
+        let attacks = &mut std::sync::Arc::make_mut(repointed.behavior.as_mut().unwrap()).attacks;
         attacks.get_mut("shot").unwrap().weapon = Some("pistol".into());
         let mut blast = attacks["shot"].clone();
         blast.weapon = Some("plasma".into());

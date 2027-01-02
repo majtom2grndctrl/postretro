@@ -54,25 +54,18 @@ impl Renderer {
             return;
         };
         // The active level's materials and any staged for the next install;
-        // with neither, there is nothing to rewrite.
-        let materials = full
-            .level
-            .iter()
-            .flat_map(|level| level.gpu_textures.iter())
-            .chain(
-                full.pending_textures
-                    .iter()
-                    .flat_map(|textures| textures.gpu_textures.iter()),
-            );
+        // with neither, there is nothing to rewrite. A set resident beside the
+        // active one is rewritten as it publishes.
         let mut rewritten = 0usize;
-        for gpu_texture in materials {
-            rewrite_material_surface_depth(
-                queue,
-                &gpu_texture.uniform_buffer,
-                gpu_texture.uniform_plan,
-                tier,
-            );
-            rewritten += 1;
+        if let Some(level) = full.level.as_mut() {
+            rewrite_level_surface_depth(queue, &level.gpu_textures, tier);
+            level.surface_depth = tier;
+            rewritten += level.gpu_textures.len();
+        }
+        if let Some(textures) = full.pending_textures.as_mut() {
+            rewrite_level_surface_depth(queue, &textures.gpu_textures, tier);
+            textures.surface_depth = tier;
+            rewritten += textures.gpu_textures.len();
         }
         log::info!(
             "[Renderer] Surface Depth: {:?} at {}x range ({rewritten} materials)",

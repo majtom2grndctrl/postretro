@@ -72,6 +72,7 @@ impl Renderer {
             FrameScene::Empty,
             FirstPersonPass::Record,
         )?;
+        self.record_held_sh_compose(&mut encoder, self.held_frame(FrameScene::Empty));
         self.queue.submit(std::iter::once(encoder.finish()));
         self.queue.assert_empty("world-less capture submit");
         self.full_mut().ui.mark_submitted();

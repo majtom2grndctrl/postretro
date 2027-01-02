@@ -10,7 +10,9 @@ use std::sync::Arc;
 use glam::Vec3;
 use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
 use postretro_entities::provenance::DescriptorProvenance;
-use postretro_entities::{ComponentKind, EntityId, EntityTypeDescriptor, Transform};
+use postretro_entities::{
+    ComponentKind, ComponentValue, EntityId, EntityTypeDescriptor, Transform,
+};
 use postretro_foundation::{
     DrawRange, ParticleBlend, ParticleEffect, ParticleEffectRegistry, ParticleLayer,
 };
@@ -21,11 +23,11 @@ use postretro_level_format::map_entity::MapEntityRecord;
 use postretro_level_format::teleporters::{TeleportMode, TeleporterRecord};
 use postretro_level_loader::LevelWorld;
 use postretro_scripting_core::data_descriptors::{
-    HealthDescriptor, LightDescriptor, TriggerEventDescriptor,
+    HealthDescriptor, InventoryDescriptor, LightDescriptor, TriggerEventDescriptor,
 };
 
 use super::lifecycle_commit_tests::{MODEL, host_level_change};
-use super::lifecycle_test_fixtures::script_ctx;
+use super::lifecycle_test_fixtures::{descriptor, script_ctx};
 use super::*;
 use crate::netcode::NetEndpoint;
 use crate::scripting::builtins::data_archetype_test_fixtures::behavior_enemy_descriptor;
@@ -40,6 +42,11 @@ pub(super) const WAVE: &str = "stage_wave";
 pub(super) const LAMP_SPRITE: &str = "smoke_puff";
 pub(super) const RAIDER_SPRITE: &str = "smoke_puff_isotropic";
 pub(super) const PUFF_SPRITE: &str = "plasma_bolt";
+/// The gun [`arm_players`] hands out, how fast it shoots, and what it sounds
+/// like.
+const GUN: &str = "stage_gun";
+pub(super) const SHOT_SPEED: f32 = 60.0;
+pub(super) const SHOT_SOUND: &str = "fixtures/jump";
 /// The placed lamp's authored emitter rate scale.
 pub(super) const LAMP_RATE: f32 = 3.0;
 
@@ -50,6 +57,10 @@ fn effect(sprite: &str) -> ParticleEffect {
         name: sprite.to_string(),
         layers: Arc::new([layer]),
     }
+}
+
+pub(super) fn trail() -> BillboardEmitterComponent {
+    BillboardEmitterComponent::new(PUFF_SPRITE)
 }
 
 fn enemy(classname: &str) -> EntityTypeDescriptor {
@@ -84,7 +95,12 @@ fn stage_descriptors() -> Vec<EntityTypeDescriptor> {
     ]
 }
 
-fn placement(classname: &str, x: f32, tags: &[&str], keys: &[(&str, &str)]) -> MapEntityRecord {
+pub(super) fn placement(
+    classname: &str,
+    x: f32,
+    tags: &[&str],
+    keys: &[(&str, &str)],
+) -> MapEntityRecord {
     MapEntityRecord {
         classname: classname.to_string(),
         origin: [x, 1.0, 0.0],
@@ -149,9 +165,14 @@ pub(super) fn furnish(world: &mut LevelWorld) {
 
 /// `levelLoad`, from a level data script: `reactions` as a raw manifest.
 pub(super) fn data_script(reactions: serde_json::Value) -> DataScriptSection {
+    data_script_of(&format!("return {{ reactions: {reactions} }};"))
+}
+
+/// A level data script whose `setupLevel` runs `body`.
+pub(super) fn data_script_of(body: &str) -> DataScriptSection {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("stages.ts");
-    let source = format!("export function setupLevel() {{ return {{ reactions: {reactions} }}; }}");
+    let source = format!("export function setupLevel() {{ {body} }}");
     std::fs::write(&path, source).unwrap();
     DataScriptSection {
         compiled_bytes: postretro_script_compiler::bundle_entry(&path)
@@ -195,6 +216,38 @@ pub(super) fn prepare_host(app: &mut App) {
     host_level_change(app, Path::new("content/dev/maps/e2m1.prl"));
 }
 
+/// The mod's players spawn with a gun that shoots projectiles.
+pub(super) fn arm_players(app: &App) {
+    let weapon = serde_json::json!({
+        "damage": 5.0,
+        "range": 100.0,
+        "resolution": "projectile",
+        "primary": { "trigger": "press", "recoveryMs": 100.0, "steps": [{ "kind": "shot" }] },
+        "projectile": {
+            "speed": SHOT_SPEED,
+            "radius": 0.1,
+            "lifetimeMs": 10000.0,
+            "visual": {
+                "body": { "kind": "sprite", "sprite": "sprites/projectiles/plasma.png", "size": 0.2 },
+            },
+        },
+        "sounds": { "fire": SHOT_SOUND, "impact": SHOT_SOUND },
+    });
+    let mut gun = descriptor(GUN);
+    gun.weapon = Some(serde_json::from_value(weapon).unwrap());
+    let ctx = script_ctx(app);
+    let mut data = ctx.data_registry.borrow_mut();
+    for player in &mut data.entities {
+        if player.movement.is_some() {
+            player.inventory = Some(InventoryDescriptor {
+                quick_melee: Default::default(),
+                loadout: vec![GUN.to_string()],
+            });
+        }
+    }
+    data.entities.push(gun);
+}
+
 /// A `levelLoad` that fires the spawner.
 pub(super) fn spawn_the_wave() -> serde_json::Value {
     serde_json::json!({ "name": "levelLoad", "primitive": "spawnFromSpawner", "tag": WAVE })
@@ -233,5 +286,52 @@ pub(super) fn registered(app: &App) -> BTreeMap<u32, String> {
             });
             (network_id, what)
         })
+        .collect()
+}
+
+const ALL_KINDS: [ComponentKind; ComponentKind::COUNT] = [
+    ComponentKind::Transform,
+    ComponentKind::Light,
+    ComponentKind::BillboardEmitter,
+    ComponentKind::SpriteVisual,
+    ComponentKind::FogVolume,
+    ComponentKind::PlayerMovement,
+    ComponentKind::Weapon,
+    ComponentKind::DescriptorProvenance,
+    ComponentKind::Mesh,
+    ComponentKind::Health,
+    ComponentKind::Agent,
+    ComponentKind::Brain,
+    ComponentKind::KinematicMover,
+    ComponentKind::TriggerVolume,
+    ComponentKind::AmmoReserve,
+    ComponentKind::Spawner,
+    ComponentKind::EntityState,
+    ComponentKind::DeferredEffect,
+    ComponentKind::Inventory,
+    ComponentKind::Touchable,
+    ComponentKind::Projectile,
+    ComponentKind::HitVolume,
+    ComponentKind::MapOrdinal,
+    ComponentKind::Immersion,
+    ComponentKind::Teleporter,
+    ComponentKind::ProjectileTrap,
+    ComponentKind::GhostLink,
+    ComponentKind::DefenseLayers,
+    ComponentKind::AttackPool,
+    ComponentKind::Seam,
+    ComponentKind::StatusPresence,
+    ComponentKind::EmissiveVolume,
+    ComponentKind::WeaponSpeed,
+];
+
+/// Every component of every entity, ids included.
+pub(super) fn registry_dump(app: &App) -> Vec<(EntityId, ComponentValue)> {
+    let ctx = script_ctx(app);
+    let registry = ctx.registry.borrow();
+    ALL_KINDS
+        .into_iter()
+        .flat_map(|kind| registry.iter_with_kind(kind))
+        .map(|(id, value)| (id, value.clone()))
         .collect()
 }

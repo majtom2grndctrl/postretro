@@ -116,18 +116,24 @@ fn count(bump: impl FnOnce(&mut GpuCreationCounts)) {
 /// open on the creating thread, or `unclaimed` with none open. Query sets are
 /// ledger rows only; they do not count in [`GpuCreationCounts`], whose kinds
 /// the level-load pipeline's commit-frame gates read.
+///
+/// Each tells its caller's line to the device's call log.
 pub(crate) trait GpuCreate {
+    #[track_caller]
     fn new_buffer(&self, desc: &wgpu::BufferDescriptor) -> GpuBuffer;
     /// On the upload thread its contents are staged like any of the thread's
     /// writes, which adds `COPY_DST`, and go out with the job's own flush: a
     /// buffer made after it, as the result is delivered, reads zero.
     /// Elsewhere wgpu stages them, they ride the next submit like a queued
     /// write, and a later submit frees that staging.
+    #[track_caller]
     fn new_buffer_init(&self, desc: &wgpu::util::BufferInitDescriptor) -> GpuBuffer;
+    #[track_caller]
     fn new_texture(&self, desc: &wgpu::TextureDescriptor) -> GpuTexture;
     /// Its initial data is written through `queue`, a mip of a layer at a
     /// time, so the upload thread stages it like any texture write. Adds
     /// `COPY_DST`, as `wgpu`'s `create_texture_with_data` does.
+    #[track_caller]
     fn new_texture_with_data(
         &self,
         queue: &dyn QueueWrites,
@@ -136,9 +142,13 @@ pub(crate) trait GpuCreate {
         data: &[u8],
     ) -> GpuTexture;
     /// Always in the `query_sets` family, whatever scope is open.
+    #[track_caller]
     fn new_query_set(&self, desc: &wgpu::QuerySetDescriptor) -> GpuQuerySet;
+    #[track_caller]
     fn new_bind_group(&self, desc: &wgpu::BindGroupDescriptor) -> wgpu::BindGroup;
+    #[track_caller]
     fn new_render_pipeline(&self, desc: &wgpu::RenderPipelineDescriptor) -> wgpu::RenderPipeline;
+    #[track_caller]
     fn new_compute_pipeline(&self, desc: &wgpu::ComputePipelineDescriptor)
     -> wgpu::ComputePipeline;
 }
@@ -245,7 +255,9 @@ impl GpuCreate for GpuDevice {
     fn new_buffer_init(&self, desc: &wgpu::util::BufferInitDescriptor) -> GpuBuffer {
         count(|counts| counts.buffers += 1);
         let Some(writes) = thread_writer() else {
-            return track_buffer(self, self.create_buffer_init(desc), desc.label);
+            let calls = self.calls();
+            let buffer = calls.time("create_buffer_init", || self.create_buffer_init(desc));
+            return track_buffer(self, buffer, desc.label);
         };
         let buffer = self.create_buffer(&wgpu::BufferDescriptor {
             label: desc.label,

@@ -9,6 +9,9 @@ use postretro_foundation::status::{MAX_STATUS_INSTANCES, StatusDeclaration, Stat
 use super::allegiance::AllegianceStamp;
 use crate::registry::EntityId;
 
+mod carry;
+pub use carry::CarriedStatuses;
+
 /// Who applied an instance: the applying impact's damager, or with none the
 /// applying source id. Separate appliers keep separate instances, and so do
 /// one applier's applications stamped with different factions
@@ -348,19 +351,7 @@ impl StatusTable {
                 (instance, StatusApplyOutcome::Created)
             }
         };
-        let index = match self.set_index(slot, entity) {
-            Some(index) => index,
-            None => {
-                if self.by_slot.len() <= slot {
-                    self.by_slot.resize(slot + 1, ABSENT);
-                }
-                self.sets.push(StatusSet::new(entity, slot));
-                let index = self.sets.len() - 1;
-                self.by_slot[slot] = index as u32;
-                index
-            }
-        };
-        self.sets[index].insert(instance);
+        self.set_for(slot, entity).insert(instance);
         outcome
     }
 
@@ -671,21 +662,23 @@ impl crate::registry::EntityRegistry {
         self.statuses.restore_pending_buffer(pending);
     }
 
-    /// What an off-tick application needs at the call: a live target with
-    /// health and a registered kind. Its health may change before the tick
+    /// What an off-tick application needs at the call: a live target, not held,
+    /// with health and a registered kind. Its health may change before the tick
     /// start that applies it.
     fn status_target_latches(&self, target: EntityId, status: u16) -> bool {
         self.exists(target)
+            && !self.is_held(target)
             && usize::from(status) < self.defense_vocabulary().statuses.len()
             && self
                 .get_component::<crate::components::health::HealthComponent>(target)
                 .is_ok()
     }
 
-    /// What an application counting on this tick needs: a live target with
-    /// health above zero and a registered kind.
+    /// What an application counting on this tick needs: a live target, not held,
+    /// with health above zero and a registered kind.
     fn status_target_accepts(&self, target: EntityId, status: u16) -> bool {
         self.exists(target)
+            && !self.is_held(target)
             && usize::from(status) < self.defense_vocabulary().statuses.len()
             && self
                 .get_component::<crate::components::health::HealthComponent>(target)

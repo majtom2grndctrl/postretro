@@ -1,7 +1,7 @@
 // Test seam: an offscreen frame that reads nothing back and times its submit and its GPU completion.
 // See: context/lib/rendering_pipeline.md §7.8, §12
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use postretro_model::fade_store::FadePoseStore;
 
@@ -18,6 +18,41 @@ pub struct TimedFrame {
 }
 
 impl Renderer {
+    /// Submit the writes queued so far, staged and direct, and wait until the
+    /// GPU has finished them and every earlier submission. How long both took.
+    pub fn finish_queued_writes(&mut self) -> Result<Duration> {
+        let started = Instant::now();
+        let submission = self.queue.submit(std::iter::empty());
+        self.device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: None,
+            })
+            .context("waiting for the queued writes failed")?;
+        Ok(started.elapsed())
+    }
+
+    /// Each pass's GPU milliseconds in the last timed frame, for the passes it
+    /// ran; empty without per-pass timing. Waits for the readback, so call it
+    /// after every timed frame or a frame's sample is another's.
+    pub fn take_timed_frame_passes(&mut self) -> Result<Vec<(&'static str, f32)>> {
+        let Self { device, full, .. } = self;
+        let Some(timing) = full.as_mut().and_then(|full| full.frame_timing.as_mut()) else {
+            return Ok(Vec::new());
+        };
+        // The first call starts the map, the second reads it.
+        timing.post_submit(device);
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .context("waiting for a timed frame's passes failed")?;
+        timing.post_submit(device);
+        let passes = timing.take_partial_window().passes;
+        let ran = passes.iter();
+        Ok(ran
+            .filter_map(|pass| Some((pass.label, pass.average_ms?)))
+            .collect())
+    }
+
     /// Record, submit and wait for one offscreen world frame, as
     /// [`Self::capture_measurement_frame_indirect`] does, and answer when it was
     /// submitted and when it finished. It copies no pixels, resolves to no
@@ -40,6 +75,7 @@ impl Renderer {
         self.commit_native_capture_extents();
         // No collector captured a fade for this frame.
         let no_fades = FadePoseStore::default();
+        let scene = FrameScene::World(&no_fades);
         let mut compose_submitted = false;
         let frame = (|| -> Result<TimedFrame> {
             self.write_mover_depth_tiles()?;
@@ -64,9 +100,10 @@ impl Renderer {
                 &[],
                 now_seconds,
                 clear_color,
-                FrameScene::World(&no_fades),
+                scene,
                 FirstPersonPass::Omit,
             )?;
+            self.record_held_sh_compose(&mut encoder, self.held_frame(scene));
             let submission = self.queue.submit(std::iter::once(encoder.finish()));
             let submitted = Instant::now();
             self.device
@@ -85,9 +122,8 @@ impl Renderer {
         }
         FrameResult {
             compose_submitted,
-            sh_withdrawn: std::mem::take(&mut self.sh_withdrawn),
             frame,
-            acquire_nanos: None,
+            acquire: None,
         }
     }
 }

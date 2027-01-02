@@ -16,15 +16,14 @@ use super::model_cache::ModelPart;
 use crate::render::LevelBuildPart;
 use crate::render::{
     LevelBuildEvent, LevelBuildSnapshotInputs, LevelGeometryParts, LevelSetBuilder,
-    ModelCacheHandle,
+    ModelCacheHandle, SmokeCollectionRequest,
 };
 use crate::startup::render_profile::{
     renderer_reflection_quality, renderer_spot_shadow_map_resolution, renderer_surface_depth_tier,
 };
 
-/// The parts every set build submits beside its models: textures, geometry
-/// and `finish`. Sprite collections stay at commit (a named, counted
-/// exception), so no smoke part is planned.
+/// The parts every set build submits beside its models and sprites: textures,
+/// geometry and `finish`.
 const FIXED_UPLOAD_PARTS: u64 = 3;
 
 /// The renderer tiers a load builds its set at, from the dispatch snapshot:
@@ -80,7 +79,7 @@ impl UploadSlot {
     pub(super) fn new(
         upload: Option<UploadBuilder>,
         progress: Arc<LoadProgress>,
-        #[cfg(test)] on_part_done: Option<super::test_support::UploadPartHook>,
+        #[cfg(test)] hooks: super::test_support::UploadPartHooks,
     ) -> Self {
         let (builder, first_part) = upload
             .map(|upload| (upload.builder, upload.first_part))
@@ -89,7 +88,7 @@ impl UploadSlot {
             progress,
             state: Mutex::new(TrackerState::default()),
             #[cfg(test)]
-            on_part_done,
+            hooks,
         });
         if let Some(builder) = &builder {
             // The hook holds the tracker only, never a builder or the prep:
@@ -171,11 +170,21 @@ impl UploadSlot {
         self.submit(LevelSetBuilder::finish);
     }
 
-    /// Plan the upload phase: the fixed parts plus one per predicted model.
-    pub(super) fn plan(&self, predicted_models: usize) {
+    /// Plan the upload phase: the fixed parts plus one per predicted model and
+    /// one per sprite.
+    pub(super) fn plan(&self, predicted_models: usize, sprites: usize) {
         if self.active {
-            self.tracker
-                .plan(FIXED_UPLOAD_PARTS + predicted_models as u64);
+            let predicted = predicted_models + sprites;
+            self.tracker.plan(FIXED_UPLOAD_PARTS + predicted as u64);
+        }
+    }
+
+    /// Each sprite's part of its own, so the upload thread can do a running
+    /// level's work between two. Never parked for a seam's price: the price
+    /// leaves sprites out, and the ledger holds each from its upload.
+    pub(super) fn sprites(&self, sprites: &[SmokeCollectionRequest]) {
+        for sprite in sprites {
+            self.submit(|builder| builder.smoke(sprite.clone()));
         }
     }
 
@@ -235,10 +244,10 @@ impl UploadSlot {
 pub(super) struct UploadTracker {
     progress: Arc<LoadProgress>,
     state: Mutex<TrackerState>,
-    /// Test seam: runs on the upload thread as each part reports, before
-    /// the tracker's lock is taken; blocking here holds the upload thread.
+    /// Test seam: run on the upload thread as each part reports, before the
+    /// tracker's lock is taken; blocking there holds the upload thread.
     #[cfg(test)]
-    on_part_done: Option<super::test_support::UploadPartHook>,
+    hooks: super::test_support::UploadPartHooks,
 }
 
 #[derive(Default)]
@@ -285,16 +294,16 @@ impl UploadTracker {
 
     fn event(&self, event: LevelBuildEvent) {
         #[cfg(test)]
-        if let (LevelBuildEvent::PartDone(part), Some(hook)) = (event, &self.on_part_done) {
-            hook(part);
-        }
+        self.hooks.run(event);
         let mut state = self.lock();
         match event {
+            LevelBuildEvent::PartStarted(part) => {
+                log::debug!("[Loader] {part:?} upload starts");
+            }
             LevelBuildEvent::PartDone(part) => {
+                log::debug!("[Loader] {part:?} upload submitted its last write");
                 #[cfg(test)]
                 state.done.push(part);
-                #[cfg(not(test))]
-                let _ = part;
                 if state.stopped {
                     return;
                 }

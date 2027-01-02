@@ -1,5 +1,6 @@
-//! What a live dump reads beside the registry: the CPU timer's latest window
-//! and the renderer's memory ledger, each read on request without consuming.
+//! What a live dump reads beside the registry: the CPU timer's latest window,
+//! the renderer's memory ledger and the crossing under way, each read on
+//! request without consuming.
 //! See: context/lib/networking.md §Not netcode: the live introspection channel ·
 //! context/lib/rendering_pipeline.md §12 (Memory Accounting)
 
@@ -7,6 +8,7 @@ use postretro_memory::{HighWaterRead, MemorySnapshot};
 
 use super::ingress::LiveCpuTiming;
 use crate::cpu_timing::CpuFrameTimer;
+use crate::observability::TransitionDump;
 use crate::render::{MemoryReads, Renderer};
 use crate::session::Session;
 use crate::session::sh_residency::ShStreamingSession;
@@ -16,6 +18,8 @@ use crate::session::sh_residency::ShStreamingSession;
 pub(crate) struct LiveReads<'a> {
     pub(crate) cpu_timing: LiveCpuTiming<'a>,
     pub(crate) memory: LiveMemory<'a>,
+    /// Reads what crossing a seam is doing now.
+    pub(crate) transition: &'a dyn Fn() -> TransitionDump,
 }
 
 impl<'a> LiveReads<'a> {
@@ -23,12 +27,14 @@ impl<'a> LiveReads<'a> {
     pub(crate) const OFF: LiveReads<'static> = LiveReads {
         cpu_timing: LiveCpuTiming::OFF,
         memory: LiveMemory::NoRenderer,
+        transition: &(TransitionDump::default as fn() -> TransitionDump),
     };
 
     pub(crate) fn of(
         timer: &'a CpuFrameTimer,
         renderer: Option<&'a Renderer>,
         session: Option<&'a Session>,
+        transition: &'a dyn Fn() -> TransitionDump,
     ) -> LiveReads<'a> {
         LiveReads {
             cpu_timing: LiveCpuTiming {
@@ -39,6 +45,7 @@ impl<'a> LiveReads<'a> {
                 renderer,
                 sh: session.and_then(|session| session.streaming.running()?.sh()),
             }),
+            transition,
         }
     }
 }

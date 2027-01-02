@@ -2,6 +2,7 @@
 //! fire and what it chains, and the binding tables built after it.
 //! See: context/lib/boot_sequence.md §3
 
+use super::lifecycle_commit_units::StageProgress;
 use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
 use postretro_scripting_core::reaction_dispatch::{
@@ -16,16 +17,42 @@ use postretro_scripting_core::reaction_dispatch::{
 /// detector is already initialized. `progress` is host-authoritative: a
 /// connected client (host-replicated placements suppressed) captures nothing,
 /// stays unsubscribed, and never warns.
+///
+/// Each call captures the next member.
 pub(super) fn capture_progress(
     handles: &mut WorldInstallHandles<'_>,
     state: &mut WorldInstallState,
-) {
+) -> StageProgress {
+    if handles.suppress_host_replicated {
+        return StageProgress::Done;
+    }
     let script_ctx = handles.script_ctx;
-    state.progress_already_met = if handles.suppress_host_replicated {
-        Vec::new()
-    } else {
-        capture_progress_membership(handles.progress_tracker, script_ctx)
-    };
+    let registry = script_ctx.registry.borrow();
+    let tracker = &mut *handles.progress_tracker;
+    let (member, progress) = state.pass.next(|| tracker.begin_capture(&registry));
+    if let Some(member) = member {
+        tracker.capture_member(&registry, member);
+    }
+    progress
+}
+
+/// Subscribe the level's `progress` reactions over the members captured, once
+/// its set is composed.
+pub(super) fn subscribe_progress(
+    handles: &mut WorldInstallHandles<'_>,
+    state: &mut WorldInstallState,
+) {
+    if !handles.suppress_host_replicated {
+        let data_registry = handles.script_ctx.data_registry.borrow();
+        state.progress_already_met = handles.progress_tracker.finish_capture(&data_registry);
+    }
+}
+
+/// Every placement spawned: the slots reserved for one that did not come back,
+/// and spawns stand in slot order from here on.
+pub(super) fn free_slots(handles: &WorldInstallHandles<'_>) {
+    let mut registry = handles.script_ctx.registry.borrow_mut();
+    registry.free_slots_in_order();
 }
 
 /// Fire `levelLoad`. Headless fires it too so data-script reactions and
@@ -96,6 +123,20 @@ pub(super) fn fire_progress_already_met(
             script_ctx,
         );
     }
+}
+
+/// Run what was addressed to the level while it was held, in the order it was
+/// issued, over what each command's target names now.
+pub(super) fn run_commands_that_waited(handles: &WorldInstallHandles<'_>) {
+    let commands = handles.script_ctx.held_commands.take();
+    postretro_scripting_core::reaction_dispatch::run_held_commands(
+        commands,
+        &handles.script_ctx.data_registry.borrow(),
+        handles.sequence_registry,
+        handles.reaction_registry,
+        handles.system_registry,
+        handles.script_ctx,
+    );
 }
 
 /// `levelLoad` may itself fire a spawner reaction after the install sweep. Its

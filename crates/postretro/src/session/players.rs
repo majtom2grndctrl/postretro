@@ -20,6 +20,8 @@ pub(crate) struct SessionPlayers {
     /// A level a session plays is installed. A frontend backdrop is not one, nor
     /// is the gap between unload and the next install.
     session_level: bool,
+    /// The next session level swaps in for this one.
+    swapping: bool,
     /// Every seat's latest status, in seat order; reused across ticks.
     statuses: Vec<(Seat, SeatStatus)>,
     rows: PlayerRowsWriter,
@@ -40,6 +42,9 @@ impl SessionPlayers {
     /// writes its counts and rows from the seats before crossings initialize:
     /// no pawn has a tick capture yet, so every connected seat reads loading.
     /// A client's session level shows the roster it already holds.
+    ///
+    /// One that swaps in ([`Self::swap_level`]) writes nothing: what reads now
+    /// stands until its first player does ([`Self::publish_tick`]).
     pub(crate) fn begin_level(
         &mut self,
         session_level: bool,
@@ -49,6 +54,9 @@ impl SessionPlayers {
         slot_table: &mut SlotTable,
     ) {
         self.session_level = session_level;
+        if std::mem::take(&mut self.swapping) && session_level {
+            return;
+        }
         match (seats, client) {
             (Some(seats), _) => self.publish(seats, registry, CapturedPawns::NONE, slot_table),
             (None, Some(client)) => self.apply_roster(client, slot_table),
@@ -57,7 +65,8 @@ impl SessionPlayers {
     }
 
     /// One authoritative tick, after the trigger stage settles and before
-    /// accumulators and crossing detection. Host and single player only.
+    /// accumulators and crossing detection; and a swap frame's first player,
+    /// before any. Host and single player only.
     pub(crate) fn publish_tick(
         &mut self,
         seats: Option<&mut SeatTable>,
@@ -112,11 +121,18 @@ impl SessionPlayers {
         }
     }
 
+    /// The level gives way to one that swaps in on the same frame. Its players
+    /// are the same, so no count drops to 0 and no row goes absent between them.
+    pub(crate) fn swap_level(&mut self) {
+        self.swapping = true;
+    }
+
     /// The level ends, on every role: counts read 0 and rows read absent until
     /// the next install writes them, and on a machine left with no session
     /// level. The host's roster drops back to connection-only statuses.
     pub(crate) fn end_level(&mut self, seats: Option<&mut SeatTable>, slot_table: &mut SlotTable) {
         self.session_level = false;
+        self.swapping = false;
         self.statuses.clear();
         if let Some(seats) = seats {
             seats.clear_statuses();

@@ -5,6 +5,7 @@ use postretro_entities::EntityId;
 
 use super::FrameClock;
 use super::signals::{Equip, EquipPhase, StateTimer, WeaponInHand};
+use crate::seam_carry::Heirs;
 use crate::view_feel::presented_weight::{LiveWeight, MIN_RELEASE_S, PresentedWeight, smoothstep};
 
 /// The equip transition being followed, as last frame read it.
@@ -74,6 +75,14 @@ impl SwitchWeight {
             release_s: MIN_RELEASE_S,
         });
         self.weight.follow(live, clock.frame_dt).presented
+    }
+
+    /// A weapon no heir stands in for is followed no further.
+    pub(super) fn pass_to(&mut self, heirs: &Heirs) {
+        self.weapon = heirs.passed(self.weapon);
+        if let Some(followed) = self.followed.as_mut() {
+            followed.weapon = heirs.of(followed.weapon).unwrap_or(followed.weapon);
+        }
     }
 
     /// Rises to 1 from the weight presented when the lower began.

@@ -2042,6 +2042,9 @@ fn seam_manifests_keep_member_events_and_reject_other_scopes_in_both_vms() {
         ],
         seamEvents: [
           { seam: 65536, event: "arrive", fire: ["sealed"] },
+          { seam: 65536, event: "waiting", fire: ["sealed"] },
+          { seam: 65536, event: "ready", fire: ["sealed"] },
+          { seam: 65536, event: "cancelled", fire: ["sealed"] },
           { tag: "airlock", event: "arrive", fire: ["sealed"] },
           { seam: 65536, event: "teleport", fire: ["sealed"] },
           { seam: 65536, event: "arrive", levels: ["a"], fire: ["sealed"] }
@@ -2059,6 +2062,9 @@ fn seam_manifests_keep_member_events_and_reject_other_scopes_in_both_vms() {
         },
         seamEvents = {
           { seam = 65536, event = "arrive", fire = { "sealed" } },
+          { seam = 65536, event = "waiting", fire = { "sealed" } },
+          { seam = 65536, event = "ready", fire = { "sealed" } },
+          { seam = 65536, event = "cancelled", fire = { "sealed" } },
           { tag = "airlock", event = "arrive", fire = { "sealed" } },
           { seam = 65536, event = "teleport", fire = { "sealed" } },
           { seam = 65536, event = "arrive", levels = { "a" }, fire = { "sealed" } }
@@ -2067,9 +2073,10 @@ fn seam_manifests_keep_member_events_and_reject_other_scopes_in_both_vms() {
         |value| LevelManifest::from_lua_value(value).unwrap(),
     );
     assert_eq!(js, lua);
-    assert_eq!(js.seam_events.len(), 1);
+    assert_eq!(js.seam_events.len(), 4);
     assert_eq!(js.seam_events[0].seam, EntityId::from_raw(65536));
-    assert_eq!(js.seam_events[0].event, "arrive");
+    let events: Vec<_> = js.seam_events.iter().map(|event| event.event).collect();
+    assert_eq!(events, SeamEvent::ALL);
     assert_eq!(js.seam_events[0].fire, vec!["sealed".to_string()]);
     assert!(js.teleport_events.is_empty());
     assert_eq!(

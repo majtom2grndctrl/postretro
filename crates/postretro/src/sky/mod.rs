@@ -5,11 +5,6 @@
 //! control was last told, by name. A client draws that, on its own estimate of
 //! host time. Neither's flash limiter changes it.
 
-// No seam swaps levels in place yet, so nothing runs the carry.
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "the seamless seam's swap will run it")
-)]
 mod carry;
 mod intake;
 /// Live preview, a development engine's alone. Its PNG reader comes with
@@ -33,18 +28,45 @@ mod shipped_tests;
 #[cfg(test)]
 mod test_fixtures;
 
+pub(crate) use carry::LeftSky;
 #[cfg(all(debug_assertions, feature = "dev-tools"))]
 pub(crate) use preview::SkyPreview;
 pub(crate) use state::{SkyControlCall, SkyControls};
+
+use postretro_level_format::seams::SeamMode;
 
 use crate::ghost_links::host_clock_offset;
 use crate::netcode::{NetEndpoint, sky_controls_from_wire};
 
 impl crate::App {
-    /// The installed level's controls, at their start values.
+    /// Before a level unloads: one left through a `seamless` seam leaves its
+    /// controls to its crossing, so the next level's sky goes on from them. A
+    /// classic seam's level leaves none. `clock_back` is how far the script clock
+    /// falls on the way.
+    pub(crate) fn leave_sky_controls_to_crossing(&mut self, clock_back: f64) {
+        let Some(crossing) = self.seam_crossing.as_mut() else {
+            return;
+        };
+        let index = self.seam_stage.index_by_name(&crossing.seam);
+        let seam = index.and_then(|index| self.seam_stage.record(index));
+        if seam.is_some_and(|seam| seam.mode == SeamMode::Seamless) {
+            crossing.sky = Some(LeftSky {
+                controls: std::mem::take(&mut self.presentation.sky_controls),
+                clock_back,
+            });
+        }
+    }
+
+    /// The installed level's controls: at their start values, or as the level it
+    /// was crossed to from left them.
     pub(crate) fn install_level_sky_controls(&mut self) {
-        self.presentation.sky_controls =
-            self.level.as_ref().map(SkyControls::of).unwrap_or_default();
+        let fresh = self.level.as_ref().map(SkyControls::of).unwrap_or_default();
+        let crossing = self.seam_crossing.as_mut();
+        let left = crossing.and_then(|crossing| crossing.sky.take());
+        self.presentation.sky_controls = match left {
+            Some(left) => left.go_on_in(fresh),
+            None => fresh,
+        };
         #[cfg(all(debug_assertions, feature = "dev-tools"))]
         preview::install(self);
     }

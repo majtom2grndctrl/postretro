@@ -167,19 +167,14 @@ impl App {
         Ok(())
     }
 
-    /// The world half of a level's identity: environment volumes, per-level
-    /// view-feel resets, the retained level tags and the session's level start.
+    /// The world half of a level's identity: environment volumes, the retained
+    /// level tags and the session's level start.
     pub(super) fn install_level_identity(&mut self, world: &postretro_level_loader::LevelWorld) {
         // Before the commit's net reveal and before any tick: a promoted peer,
         // and the first tick, resolve against this level's volumes, never an
         // empty or stale set. Assigned whole, so no earlier level's volume
         // survives; an install without a renderer keeps it installed.
         self.install_environment_volumes(world);
-        self.view_feel_state = crate::view_feel::ViewFeelState::default();
-        self.life_state_eye = Default::default();
-        self.view_feel_followed_pawn = None;
-        self.view_feel_descriptor = None;
-        self.presentation.viewmodel_motion = Default::default();
         self.retain_active_level_tags_for_install();
         // The host's level, never a backdrop: every frontend menu layer goes
         // before anything reads the presented pose, so the stand-in the held
@@ -223,29 +218,40 @@ impl App {
         }
     }
 
-    /// Segment A of the CPU world install: seed gravity from the level's
-    /// authored value (before the data script runs, so a `getGravity()` in
-    /// `setupLevel` or a `levelLoad` reaction sees it) and build the runtime
-    /// navigation graph. Renderer-free; the nav build reads the un-normalized
-    /// navmesh section.
-    pub(super) fn install_level_gravity_and_navigation(
-        &mut self,
-        world: &postretro_level_loader::LevelWorld,
-    ) {
-        self.nav_graph =
-            install_world_gravity_and_nav(world, &self.level_session_mut().scripting.script_ctx);
-        self.npc_scheduler = Some(postretro_sim::npc_tiers::NpcScheduler::for_level(world));
+    /// Seed gravity from the level's authored value, before the data script runs,
+    /// so a `getGravity()` in `setupLevel` or a `levelLoad` reaction sees it.
+    pub(super) fn install_level_gravity(&mut self, world: &postretro_level_loader::LevelWorld) {
+        super::lifecycle_world_handles::install_world_gravity(
+            world,
+            &self.level_session_mut().scripting.script_ctx,
+        );
     }
 
-    /// The per-level resets of session presentation state: a flash, vignette or
-    /// shake decay in flight and a mid-transition input mode never bleed across
-    /// a level load.
-    pub(super) fn reset_level_presentation(&mut self) {
-        let scripting = &mut self.level_session_mut().scripting;
-        scripting.flash_decay.reset();
-        scripting.vignette_decay.reset();
-        scripting.shake_decay.reset();
-        scripting.input_mode_tracker.reset();
+    /// Build what a level's NPCs path and perceive by, from `pending`, or from
+    /// the installed level once that is what the load became. Reads the baked
+    /// navmesh section only.
+    pub(super) fn install_level_navigation(
+        &mut self,
+        pending: Option<&postretro_level_loader::LevelWorld>,
+    ) {
+        let Some(world) = pending.or(self.level.as_ref()) else {
+            return;
+        };
+        let graph = world
+            .navmesh
+            .as_ref()
+            .map(crate::nav::NavGraph::from_section);
+        let scheduler = postretro_sim::npc_tiers::NpcScheduler::for_level(world);
+        self.nav_graph = graph;
+        self.npc_scheduler = Some(scheduler);
+    }
+
+    /// The agent the installed level's navmesh was baked for, which floors where
+    /// a pawn or an NPC stands. Read from the level, not the navigation graph: a
+    /// swap spawns, respawns and draws before the graph exists.
+    pub(crate) fn level_agent_params(&self) -> Option<postretro_foundation::NavAgentParams> {
+        let navmesh = self.level.as_ref()?.navmesh.as_ref()?;
+        Some(crate::nav::section_agent_params(navmesh))
     }
 
     /// The session every install stage runs in: installs run only in Loading

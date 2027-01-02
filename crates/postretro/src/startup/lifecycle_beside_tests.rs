@@ -7,8 +7,9 @@
 
 use std::cell::Cell;
 
-use postretro_entities::MeshDescriptor;
 use postretro_entities::components::mesh::MeshComponent;
+use postretro_entities::{ComponentKind, MeshDescriptor};
+use postretro_level_loader::LevelWorld;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 
 use super::*;
@@ -44,7 +45,9 @@ mod streaming;
 mod view;
 
 pub(in super::super) use frame_fixture::{RunningFrame, running_frame};
-use frame_fixture::{running_frame_beside, running_frame_in, running_frame_mirrored};
+use frame_fixture::{
+    running_frame_as_played, running_frame_beside, running_frame_in, running_frame_mirrored,
+};
 
 /// A small skinned model with hit zones, all buffers in `data:` URIs.
 const ZONES: &str = super::super::lifecycle_commit_tests::MODEL;
@@ -154,7 +157,7 @@ fn begin_beside_building(
 ) -> u64 {
     use_case(app, case, extra);
     assert!(
-        app.begin_level_load_beside(case.map.clone(), case.content_root.clone(), set_build),
+        app.begin_level_load_beside(case.beside_load(app), set_build),
         "a Running level accepts a load beside it"
     );
     active_generation(app).expect("the load is active")
@@ -378,16 +381,6 @@ fn beside_load_runs_to_bundle_ready_while_level_runs() {
     );
 }
 
-/// A set summary without its sprite collections, which the commit's sprite
-/// registration (a named exception) adds.
-fn without_smoke(summary: &str) -> String {
-    summary
-        .split(" smoke=")
-        .next()
-        .unwrap_or(summary)
-        .to_string()
-}
-
 /// Commit the held bundle, the report and the set it published.
 fn commit_held(app: &mut App) -> (LevelCommitReport, LevelSetId) {
     let id = held_set(app);
@@ -452,7 +445,7 @@ fn release_then_commit_frees_nothing_the_bundle_holds() {
             cache.iter().all(|use_| *use_ == ModelCacheUse::Hit),
             "{label}: {cache:?}"
         );
-        let built = without_smoke(&set_summary(&app, held_set(&app)));
+        let built = set_summary(&app, held_set(&app));
         let before = gpu_creation_counts();
         let (report, id) = commit_held(&mut app);
         assert_eq!(
@@ -487,8 +480,7 @@ fn release_then_commit_frees_nothing_the_bundle_holds() {
             .active_level_resource_summary()
             .unwrap();
         assert_eq!(
-            without_smoke(&published),
-            built,
+            published, built,
             "{label}: the published set is the one built, fog target and extent groups intact"
         );
         assert_eq!(installed_path(&app).as_deref(), Some(beside.map.as_path()));
@@ -500,11 +492,11 @@ fn release_then_commit_frees_nothing_the_bundle_holds() {
 /// are done, until `hold` opens: the load has hit the running level's entry
 /// and uploaded a new one.
 fn hold_after_hit_and_miss(hold: &Hold) -> impl Fn(&mut LevelPrepInputs) + 'static {
-    let hold = hold.clone();
+    let point = hold.point();
     move |inputs: &mut LevelPrepInputs| {
-        let parked = hold.clone();
+        let parked = point.clone();
         let seen = Arc::new(std::sync::Mutex::new((false, false)));
-        inputs.hooks.after_upload_part = Some(Arc::new(move |part| {
+        inputs.hooks.upload_parts.after = Some(Arc::new(move |part| {
             let both = {
                 let mut seen = seen.lock().unwrap();
                 match part {
@@ -1131,7 +1123,8 @@ fn beside_commit_check_failure_keeps_level_running() {
 // Running frame while a load runs beside the level do not reach the load:
 // its bundle carries the dispatch tiers and its set matches one built
 // beside the same level with no change; the live Surface Depth rewrite
-// touches only the running level's materials.
+// touches only the running level's materials. The commit rewrites the
+// bundle's, before anything draws them.
 #[test]
 fn running_frame_tier_change_skips_beside_load() {
     use crate::options::{ShadowQuality, SurfaceDepthQuality};
@@ -1164,19 +1157,13 @@ fn running_frame_tier_change_skips_beside_load() {
     } else {
         SurfaceDepthQuality::On
     };
-    let running_materials: usize = {
-        let summary = app
-            .renderer
-            .as_ref()
-            .unwrap()
-            .active_level_resource_summary()
-            .unwrap();
-        summary
-            .split("gpu_textures=")
-            .nth(1)
-            .and_then(|rest| rest.split(' ').next())
-            .and_then(|count| count.parse().ok())
-            .expect("the summary counts materials")
+    let materials = |app: &App| -> usize {
+        let summary = app.renderer.as_ref().unwrap();
+        let summary = summary.active_level_resource_summary().unwrap();
+        let counted = summary.split("gpu_textures=").nth(1);
+        let counted = counted.and_then(|rest| rest.split(' ').next());
+        let counted = counted.and_then(|count| count.parse().ok());
+        counted.expect("the summary counts materials")
     };
     // A Running frame's options step applies both changes.
     running_frame(&mut app, &exit).unwrap();
@@ -1190,7 +1177,7 @@ fn running_frame_tier_change_skips_beside_load() {
     app.apply_player_surface_depth_quality(depth);
     capture.assert_logged_once(
         log::Level::Info,
-        &format!("({running_materials} materials)"),
+        &format!("range ({} materials)", materials(&app)),
     );
     upload.release();
     run_running_until(&mut app, &exit, "the bundle", held, |_, _| {});
@@ -1204,8 +1191,10 @@ fn running_frame_tier_change_skips_beside_load() {
         reference,
         "built as one dispatched at the old tiers"
     );
-    assert!(app.cancel_beside_level_load());
-    retire_on_running_frames(&mut app, &exit, |_, _| {});
+    app.commit_ready_beside_bundle().expect("a held bundle");
+    let rewritten = format!("as the level publishes ({} materials)", materials(&app));
+    capture.assert_logged_once(log::Level::Info, &rewritten);
+    retire_all(&mut app);
 }
 
 // Settings and extent 2, P16's Running half: two scene-extent changes on
@@ -1440,6 +1429,10 @@ fn beside_path_has_no_blocking_wait() {
     let frontend = redraw
         .find("app.render_frontend_frame(event_loop, now);")
         .expect("the world-less early return");
+    // Past the frame's request drain, so a level change goes first.
+    let dispatch = redraw
+        .find("app.dispatch_prefetch_target();")
+        .expect("every Running frame starts the load the last one picked");
     let poll = redraw
         .find("app.poll_beside_level_load(event_loop);")
         .expect("every Running frame polls the beside load");
@@ -1447,7 +1440,7 @@ fn beside_path_has_no_blocking_wait() {
         .find("cpu_stages.scope(cpu_timing::FrameStage::Input)")
         .expect("the Input stage");
     assert!(
-        frontend < poll && poll < input,
+        frontend < dispatch && dispatch < poll && poll < input,
         "after Frontend, before Input"
     );
 
@@ -1455,6 +1448,8 @@ fn beside_path_has_no_blocking_wait() {
     let net = include_str!("lifecycle_net.rs");
     let publish = include_str!("../../../renderer/src/render/renderer_resources/publish.rs");
     let resources = include_str!("../../../renderer/src/render/renderer_resources.rs");
+    let retired = include_str!("../../../renderer/src/render/renderer_resources/retired.rs");
+    let retirement = include_str!("../app/level_retirement.rs");
     let mut checked: Vec<(String, String)> = Vec::new();
     for name in [
         "begin_level_load_beside",
@@ -1467,12 +1462,22 @@ fn beside_path_has_no_blocking_wait() {
         checked.push((name.to_string(), function_source(beside, name).to_string()));
     }
     checked.push((
-        "unload_level (the release)".to_string(),
-        function_source(net, "unload_level").to_string(),
+        "release_level".to_string(),
+        function_source(net, "release_level").to_string(),
+    ));
+    for name in ["free_on", "try_finish"] {
+        checked.push((
+            format!("LevelRetirement::{name}"),
+            function_source(retirement, name).to_string(),
+        ));
+    }
+    checked.push((
+        "Renderer::take_level_resources".to_string(),
+        function_source(resources, "take_level_resources").to_string(),
     ));
     checked.push((
-        "Renderer::release_level_resources".to_string(),
-        function_source(resources, "release_level_resources").to_string(),
+        "Renderer::retire_active_level_set".to_string(),
+        function_source(retired, "retire_active_level_set").to_string(),
     ));
     checked.push((
         "Renderer::release_level_set".to_string(),
@@ -1572,3 +1577,48 @@ fn telemetry_beside_commit_orders_install_then_running_release_then_phases() {
 
 #[path = "lifecycle_streaming_release_tests.rs"]
 mod streaming_release;
+
+// The swap frame reserves a slot for each placement. Growing the registry
+// there took 10 ms and more on a first arrival at a crowd.
+#[test]
+fn a_held_levels_entities_have_their_slots_before_the_commit() {
+    const CROWD: usize = 150;
+    let test = "a_held_levels_entities_have_their_slots_before_the_commit";
+    let running = CommitCase::textured_with_model();
+    let mut crowded = props_case("crowded", &[RIFLE]);
+    crowded.edit_world = Some(|world: &mut LevelWorld| {
+        let prop = world.map_entities[0].clone();
+        world.map_entities.resize(CROWD, prop);
+    });
+    let Some((mut app, exit)) = running_level(test, &running) else {
+        return;
+    };
+    let slots = |app: &App| {
+        let registry = &app.session.as_ref().unwrap().scripting.script_ctx.registry;
+        registry.borrow().slot_count()
+    };
+    assert!(slots(&app) < CROWD);
+    begin_beside(&mut app, &crowded, |_| {});
+    run_running_until(&mut app, &exit, "the held bundle", held, |_, _| {});
+    let mut before = slots(&app);
+    run_running_until(
+        &mut app,
+        &exit,
+        "room for the crowd",
+        |app| slots(app) >= CROWD,
+        |app, _| {
+            let now = slots(app);
+            assert!(now - before <= 32, "a bounded step a frame");
+            before = now;
+        },
+    );
+    let room = slots(&app);
+    commit_held(&mut app);
+    let registry = &script_ctx(&app).registry;
+    let spawned = registry
+        .borrow()
+        .iter_with_kind(ComponentKind::Mesh)
+        .count();
+    assert!(spawned >= CROWD);
+    assert_eq!(slots(&app), room, "the commit grew nothing");
+}

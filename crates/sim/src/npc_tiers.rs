@@ -23,6 +23,10 @@ pub const DECIDE_INTERVAL_TICKS: u64 = 4;
 pub const DORMANT_INTERVAL_TICKS: u64 = 30;
 /// A dormant NPC decides on every this-many dormant runs: every 2 s.
 pub const DORMANT_RUNS_PER_DECIDE: u64 = 4;
+/// First runs that NPCs no player perceives may take on one tick, so a level
+/// full of them costs no tick all of it at once. The rest take theirs on the
+/// next ticks. A count, not a time: two runs of one level agree.
+pub const FIRST_RUNS_PER_TICK: usize = 32;
 /// How long an NPC with no perceiver, no target and no stimulus waits before
 /// it moves down: 2 s, one dormant decide interval. Moving up never waits.
 pub const MOVE_DOWN_HOLD_TICKS: u64 = DORMANT_INTERVAL_TICKS * DORMANT_RUNS_PER_DECIDE;
@@ -88,11 +92,15 @@ pub enum NpcTier {
 #[derive(Debug, Clone, Copy)]
 struct TierEntry {
     tier: NpcTier,
+    /// Whether a player perceives the cell it stands in.
+    perceived: bool,
     /// The last tick it was perceived, `alwaysActive`, engaged or stimulated;
     /// the move-down hold counts from it. `None` before any.
     last_active: Option<u64>,
     /// The last tick steering stepped it.
     last_step: u64,
+    /// Whether its AI has run since it joined the tiers.
+    started: bool,
     /// Its aggro gate as the previous tier choice read it.
     aggro_armed: bool,
     /// The archetype's `alwaysActive`, cached against a descriptor generation.
@@ -130,6 +138,7 @@ impl NpcTiers {
     ) {
         self.tick += 1;
         let tick = self.tick;
+        let mut first_runs = 0;
         for (id, value) in registry.iter_with_kind(ComponentKind::Brain) {
             let ComponentValue::Brain(brain) = value else {
                 continue;
@@ -147,8 +156,10 @@ impl NpcTiers {
             let fresh = !self.entries.contains_key(&id);
             let entry = self.entries.entry(id).or_insert(TierEntry {
                 tier: NpcTier::Dormant,
+                perceived,
                 last_active: None,
                 last_step: tick.saturating_sub(1),
+                started: false,
                 aggro_armed: brain.aggro_armed,
                 archetype_always_active: None,
                 ai: AiRun::Run,
@@ -156,6 +167,7 @@ impl NpcTiers {
                 seen: tick,
             });
             entry.seen = tick;
+            entry.perceived = perceived;
 
             let archetype = match entry.archetype_always_active {
                 Some((generation, value)) if generation == inputs.descriptor_generation => value,
@@ -191,11 +203,19 @@ impl NpcTiers {
             let identity = schedule_identity(brain, id);
             (entry.ai, entry.step) = match entry.tier {
                 // A move up runs at once: the AI credits the ticks it has not
-                // run (its span), and steering moves one ordinary tick. An NPC
-                // joining the tiers (spawned, revived) runs its first tick
-                // whatever its tier, so its clocks start there.
-                _ if fresh => (AiRun::Run, AgentStep::Ticks(1)),
+                // run (its span), and steering moves one ordinary tick.
                 NpcTier::Engaged | NpcTier::Idle => (AiRun::Run, AgentStep::Ticks(1)),
+                // An NPC joining the tiers (spawned, revived) runs at once
+                // whatever its tier, so its clocks start there, unless a crowd
+                // joined with it. That step is one ordinary tick too.
+                NpcTier::Dormant if !entry.started && first_runs < FIRST_RUNS_PER_TICK => {
+                    first_runs += 1;
+                    (AiRun::Run, AgentStep::Ticks(1))
+                }
+                // One ordinary step settles one that waits on what it stands
+                // on, so a mover under it carries it until its first run.
+                NpcTier::Dormant if fresh => (AiRun::Skip, AgentStep::Ticks(1)),
+                NpcTier::Dormant if !entry.started => (AiRun::Skip, AgentStep::CarryOnly),
                 NpcTier::Dormant if dormant_runs_on(tick, identity) => (
                     AiRun::RunDormant {
                         decide: dormant_decides_on(tick, identity),
@@ -207,6 +227,7 @@ impl NpcTiers {
                 ),
                 NpcTier::Dormant => (AiRun::Skip, AgentStep::CarryOnly),
             };
+            entry.started |= entry.ai != AiRun::Skip;
             if matches!(entry.step, AgentStep::Ticks(_)) {
                 entry.last_step = tick;
             }
@@ -216,10 +237,10 @@ impl NpcTiers {
     }
 
     /// After the AI stage: an NPC that acquired a target on this tick's run (a
-    /// fresh spawn's first run, an idle or a dormant run) is engaged from now,
-    /// so this tick's replans rank it engaged. A dormant run's step becomes one
-    /// ordinary tick; its timers were credited by that run, never again. A
-    /// skipped NPC ran nothing, so it acquired nothing.
+    /// first, an idle or a dormant one) is engaged from now, so this tick's
+    /// replans rank it engaged. A dormant run's step becomes one ordinary tick;
+    /// its timers were credited by that run, never again. A skipped NPC ran
+    /// nothing, so it acquired nothing.
     pub fn settle_after_ai(&mut self, registry: &EntityRegistry) {
         let tick = self.tick;
         for (id, entry) in &mut self.entries {
@@ -267,6 +288,12 @@ impl NpcTiers {
     /// `id`'s tier, `None` outside the tiers (dead, removed, or not an NPC).
     pub fn tier(&self, id: EntityId) -> Option<NpcTier> {
         self.entries.get(&id).map(|entry| entry.tier)
+    }
+
+    /// Whether some player may see `id` this tick. Bodies outside the tiers
+    /// always may.
+    pub fn may_be_seen(&self, id: EntityId) -> bool {
+        self.entries.get(&id).is_none_or(|entry| entry.perceived)
     }
 
     /// The tier choice's tick count.

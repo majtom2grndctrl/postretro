@@ -22,6 +22,7 @@ mod push;
 mod shove_ledge;
 mod substrate;
 mod surface_follow;
+pub mod swap_carry;
 pub mod swept;
 mod swim_transition;
 mod vault;
@@ -691,6 +692,8 @@ mod slope_launch_tests;
 mod slope_tests;
 #[cfg(test)]
 mod stair_tests;
+#[cfg(test)]
+mod step_from_slope_tests;
 #[cfg(test)]
 mod swim_tests;
 #[cfg(test)]

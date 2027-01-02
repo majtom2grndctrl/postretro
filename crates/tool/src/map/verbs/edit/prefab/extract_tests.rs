@@ -3,11 +3,13 @@
 //!
 //! See: context/lib/testing_guide.md
 
+use std::path::Path;
+
 use super::place_tests::{DOOR, LAMP, MAP, done, hall, lamp, links, refused, value};
 use super::saved_tests::run_the_update;
 use super::update_tests::vault;
 use crate::map::document::Document;
-use crate::map::prefab::test_mod::{Mod, saved_at};
+use crate::map::prefab::test_mod::{Mod, as_printed, saved_at};
 use crate::map::prefab::tests::saved;
 use crate::map::save::batch::{AFTER_PLAN, AFTER_WRITE};
 use crate::map::test_maps::{entity, plain, set_read_only};
@@ -107,7 +109,8 @@ fn extract_makes_every_copy_a_current_instance() {
             &[MAP, &copies[0], "--name", "new", "--pivot", "32,32,0"],
         );
         assert!(told.contains("`place` takes bulb.light=300"), "{told}");
-        assert!(told.contains("prefabs/new.prefab.map and "), "{told}");
+        let wrote = format!("{} and ", as_printed(NEW));
+        assert!(told.contains(&wrote), "{told}");
         assert_eq!(hall.alike(MAP), ["current"; 3], "{format}: {told}");
         assert_eq!(drawn(&hall, MAP), before, "{format}");
         assert_eq!(value(&hall, MAP, "light", "light"), ["300", "450", "300"]);
@@ -281,12 +284,8 @@ fn extract_makes_the_folder_and_a_dry_run_does_not() {
     let (code, told) = hall.json("extract", &PLAIN);
     assert_eq!(code, 0);
     assert_eq!(told["prefab"]["written"], true);
-    assert!(
-        told["prefab"]["file"]
-            .as_str()
-            .expect("a file")
-            .ends_with(NEW)
-    );
+    let file = told["prefab"]["file"].as_str().expect("a file");
+    assert!(Path::new(file).ends_with(NEW), "{file}");
     assert!(hall.path(NEW).is_file());
 }
 

@@ -5,10 +5,12 @@
 use glam::Vec3;
 use postretro_entities::{DataRegistry, ScriptCtx};
 use postretro_sim::sim::cpu_stages::SimStage;
+use postretro_sim::sim::hold::HeldTick;
 use postretro_stage_timing::StageFrame;
 
 use super::FrameTimes;
 use super::fixed_ticks::TickOutcome;
+use super::held_steps::HostStep;
 use crate::runtime_teleporters::TeleportIdentity;
 use crate::{
     App, append_tick_weapon_script_events, resolve_mesh_entity_bindings_for_entities,
@@ -75,16 +77,19 @@ pub(super) fn run(
         &session.hit_zone_store,
         spawned_meshes,
     );
+    let held = HeldTick::of(&script_ctx.registry.borrow());
     // Equips, hand swaps and spawns mark NPC mounts changed inside
     // the tick. Rebind them before it ends, change-only, so Render
     // never presents a stale hand. A reload commit drains its own
     // changes, so a frame with no tick still presents them.
-    postretro_sim::scripting::builtins::npc_mounts::drain_equipment_changes(
-        &mut script_ctx.registry.borrow_mut(),
-        descriptors,
-        &session.mesh_clip_tables,
-        &session.hit_zone_store,
-    );
+    if held.runs(HostStep::NpcMounts) {
+        postretro_sim::scripting::builtins::npc_mounts::drain_equipment_changes(
+            &mut script_ctx.registry.borrow_mut(),
+            descriptors,
+            &session.mesh_clip_tables,
+            &session.hit_zone_store,
+        );
+    }
     // Runtime descriptor spawns can carry dynamic lights.
     // Enroll them after the fixed tick; the renderer still
     // receives only the bridge's CPU-packed update.
@@ -103,12 +108,14 @@ pub(super) fn run(
         },
         &mut script_ctx.slot_table.borrow_mut(),
     );
-    session.occupancy_families.publish_tick(
-        session.session_players.session_level(),
-        &script_ctx.registry.borrow(),
-        &tick_events.trigger_stage_pawns.occupied_volumes,
-        &mut script_ctx.slot_table.borrow_mut(),
-    );
+    if held.runs(HostStep::Occupancy) {
+        session.occupancy_families.publish_tick(
+            session.session_players.session_level(),
+            &script_ctx.registry.borrow(),
+            &tick_events.trigger_stage_pawns.occupied_volumes,
+            &mut script_ctx.slot_table.borrow_mut(),
+        );
+    }
     scripting_systems::slot_accumulators::evaluate_slot_accumulators(
         &mut session.scripting.slot_accumulator_bindings,
         tick_dt,
@@ -132,7 +139,9 @@ pub(super) fn run(
         };
     outcome.death_events.extend(remote_deaths);
     if let Some(session) = app.session.as_ref() {
-        session.scripting.dispatch_npc_life_state_entries();
+        if held.runs(HostStep::NpcLifeStates) {
+            session.scripting.dispatch_npc_life_state_entries();
+        }
         session.scripting.dispatch_npc_progress(
             std::mem::take(&mut tick_events.npc_progress)
                 .into_iter()

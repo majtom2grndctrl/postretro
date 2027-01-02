@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use postretro_entities::{ComponentKind, ComponentValue, EntityRegistry};
+use postretro_entities::{ComponentKind, ComponentValue, EntityRegistry, KinematicMoverComponent};
 use postretro_level_loader::{LevelWorld, LoadedKinematicMover, MoverLightRamp};
 use postretro_physics::kinematic_mover::{MoverPathArcLengths, mover_path_fraction};
 
@@ -33,6 +33,17 @@ pub(crate) fn ramped_travel_fraction(t: f32, ramp: MoverLightRamp) -> f32 {
     } else {
         0.0
     }
+}
+
+/// The travel states of a level's `spawned` movers before any tick: what the
+/// first frame that draws the level hands over, unless a tick ran first.
+pub(crate) fn spawn_travel<'a>(
+    spawned: impl Iterator<Item = &'a KinematicMoverComponent>,
+    world: &LevelWorld,
+) -> Vec<MoverTravel> {
+    let mut collector = MoverTravelCollector::default();
+    collector.collect_present(spawned, world);
+    collector.states
 }
 
 /// Per-mover data that holds for a whole level: its ramp and its path's arc
@@ -66,11 +77,22 @@ impl MoverTravelCollector {
         let Some(world) = world else {
             return;
         };
+        let present = registry
+            .iter_with_kind(ComponentKind::KinematicMover)
+            .filter_map(|(_, value)| match value {
+                ComponentValue::KinematicMover(mover) => Some(mover),
+                _ => None,
+            });
+        self.collect_present(present, world);
+    }
+
+    fn collect_present<'a>(
+        &mut self,
+        present: impl Iterator<Item = &'a KinematicMoverComponent>,
+        world: &LevelWorld,
+    ) {
         self.refresh_ramps(&world.kinematic_geometry.movers);
-        for (_, value) in registry.iter_with_kind(ComponentKind::KinematicMover) {
-            let ComponentValue::KinematicMover(mover) = value else {
-                continue;
-            };
+        for mover in present {
             let path = self.paths.entry(mover.mover_id).or_default();
             path.arc_lengths.sync_to(&mover.waypoints);
             let t = mover_path_fraction(mover, &path.arc_lengths);

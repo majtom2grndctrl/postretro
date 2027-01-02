@@ -228,7 +228,39 @@ impl SpotShadowPool {
     }
 }
 
+/// An array of `layers` square shadow maps, `resolution` a side. Every shadow
+/// map a level's lights share is made from one, and priced from it.
+pub(crate) fn shadow_map_array(
+    label: &'static str,
+    resolution: u32,
+    layers: usize,
+    usage: wgpu::TextureUsages,
+) -> wgpu::TextureDescriptor<'static> {
+    wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: resolution,
+            height: resolution,
+            depth_or_array_layers: layers as u32,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: SHADOW_DEPTH_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage,
+        view_formats: &[],
+    }
+}
+
 impl SpotShadowTextures {
+    /// The pool's maps.
+    pub(crate) fn maps(resolution: u32, slots: usize) -> wgpu::TextureDescriptor<'static> {
+        // Pool layers are cleared render attachments for entity-only draws;
+        // static world depth remains separately sampled from the promoted cache.
+        let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+        shadow_map_array("Spot Shadow Map Array", resolution, slots, usage)
+    }
+
     /// Allocate one tier's pool textures: a single array texture with
     /// `slots` layers, each `resolution × resolution`
     /// Depth32Float, along with the sampler and matrix buffer the forward
@@ -240,24 +272,7 @@ impl SpotShadowTextures {
             (1..=MAX_SPOT_SHADOW_SLOTS).contains(&slots),
             "a spot pool holds 1..={MAX_SPOT_SHADOW_SLOTS} slots, not {slots}"
         );
-        let array_texture = device.new_texture(&wgpu::TextureDescriptor {
-            label: Some("Spot Shadow Map Array"),
-            size: wgpu::Extent3d {
-                width: resolution,
-                height: resolution,
-                depth_or_array_layers: slots as u32,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: SHADOW_DEPTH_FORMAT,
-            // Pool layers are cleared render attachments for entity-only draws;
-            // static world depth remains separately sampled from the promoted cache.
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
+        let array_texture = device.new_texture(&Self::maps(resolution, slots));
 
         // Per-layer 2D views used as render attachments in the shadow pass.
         let views: Vec<wgpu::TextureView> = (0..slots)

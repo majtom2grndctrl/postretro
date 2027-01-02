@@ -18,6 +18,7 @@ use postretro_level_format::cluster_directory::{
 };
 use postretro_level_format::geometry::GeometrySection;
 use postretro_level_format::lightmap::{DIRECTION_TEXEL_BYTES, LightmapBlockIndex};
+use postretro_level_format::portal_graph::portal_graph_from_sections;
 use postretro_level_format::portals::{PortalRecord, PortalsSection, portal_polygon_is_usable};
 use postretro_level_format::shadowmask_atlas::{ShadowmaskBlockIndex, ShadowmaskOwnerBounds};
 use postretro_level_format::teleporters::TeleportersSection;
@@ -28,7 +29,6 @@ use super::{
     AtlasFormats, CellInfo, ChartRect, DryRunInput, FaceSlot, ReconstructionStats,
     ShadowmaskFormat, ShadowmaskState, StoredBlock,
 };
-use crate::cell_residency_bake::portal_distance::portal_graph_from_sections;
 use crate::chart_raster::CHART_PADDING_TEXELS;
 
 const UV_QUANT_MAX: u16 = u16::MAX;

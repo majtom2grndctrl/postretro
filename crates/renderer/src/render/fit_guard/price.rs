@@ -40,7 +40,7 @@ pub struct LoadPrice<'a> {
 /// What a load beside the running level will hold once it is built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoadBytes {
-    /// All of it.
+    /// All of it but its shadow maps, which it shares with other levels.
     pub total: u64,
     /// The part of it a build makes while its geometry is parked: textures
     /// and models.

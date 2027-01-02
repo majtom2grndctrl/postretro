@@ -46,14 +46,20 @@ pub(crate) fn write_one_cluster_prl() -> (tempfile::TempDir, std::path::PathBuf)
 pub(crate) fn write_one_cluster_prl_stored(
     stored: StoredChunk,
 ) -> (tempfile::TempDir, std::path::PathBuf) {
-    write_prl_with(stored, None)
+    write_prl_with(stored, None, &[])
 }
 
 /// The one cluster under one animated light, map light 0, whose baked delta
-/// is 1.0 in every texel at its steady full brightness.
-pub(crate) fn write_animated_one_cluster_prl() -> (tempfile::TempDir, std::path::PathBuf) {
-    write_prl_with(StoredChunk::Raw, Some(&one_light_delta()))
+/// is 1.0 in every texel at full brightness: `brightness` is its curve over
+/// [`LIGHT_PERIOD_SECONDS`], one value a steady light.
+pub(crate) fn write_animated_one_cluster_prl(
+    brightness: &[f32],
+) -> (tempfile::TempDir, std::path::PathBuf) {
+    write_prl_with(StoredChunk::Raw, Some(&one_light_delta()), brightness)
 }
+
+/// Long enough that a load beside does not see the light change.
+pub(crate) const LIGHT_PERIOD_SECONDS: f32 = 1.0e6;
 
 /// Halves in the one probe's delta tile.
 const DELTA_TILE_F16: usize = DEFAULT_DELTA_PROBE_F16_STRIDE;
@@ -91,6 +97,7 @@ fn delta_block(delta: &DeltaShVolumesSection) -> Vec<u8> {
 fn write_prl_with(
     stored: StoredChunk,
     delta: Option<&DeltaShVolumesSection>,
+    brightness: &[f32],
 ) -> (tempfile::TempDir, std::path::PathBuf) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("sync-proof.prl");
@@ -150,9 +157,9 @@ fn write_prl_with(
         animation_descriptors: delta
             .iter()
             .map(|_| AnimationDescriptor {
-                period: 1.0,
+                period: LIGHT_PERIOD_SECONDS,
                 base_color: [1.0; 3],
-                brightness: vec![1.0],
+                brightness: brightness.to_vec(),
                 ..AnimationDescriptor::default()
             })
             .collect(),

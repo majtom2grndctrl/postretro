@@ -152,6 +152,18 @@ impl<K: Copy + Eq + Hash, C: KeyClamp> KeyedClamp<K, C> {
         entry.clamp.limit(value, &self.frame)
     }
 
+    /// Name each key as `next` does, its history unchanged. One `next` gives no
+    /// name is forgotten.
+    pub(super) fn rename(&mut self, next: impl Fn(K) -> Option<K>) {
+        let renamed = HashMap::with_capacity(self.entries.capacity());
+        let named = std::mem::replace(&mut self.entries, renamed);
+        self.entries.extend(
+            named
+                .into_iter()
+                .filter_map(|(key, entry)| Some((next(key)?, entry))),
+        );
+    }
+
     /// Keys the container holds room for without allocating.
     #[cfg(test)]
     pub(super) fn capacity(&self) -> usize {

@@ -316,7 +316,7 @@ fn an_attacks_row_is_timed_by_its_release_clips_span_or_its_numbers_and_never_wa
         let mut models = HitZoneStore::new();
         add_model(&mut models, "decraniated", 1, &[("attack_clip", 1.0, hit)]);
         let mut brute = behavior_enemy_descriptor("brute");
-        brute.behavior = Some(clawing(numbers.clone(), &at));
+        brute.behavior = Some(clawing(numbers.clone(), &at).into());
         let mesh = brute.mesh.as_mut().unwrap();
         mesh.animations.get_mut("attack").unwrap().playback_rate = Some(2.0);
         let ctx = declaring(vec![brute]);
@@ -345,7 +345,7 @@ fn an_attack_of_several_moments_has_a_row_for_each() {
     add_marked_model(&mut models, "decraniated", 1, &clips);
     let mut brute = behavior_enemy_descriptor("brute");
     let at = json!({ "at": ["last", "gone", "point", "first"] });
-    brute.behavior = Some(clawing(numbers, &at));
+    brute.behavior = Some(clawing(numbers, &at).into());
     let ctx = declaring(vec![brute]);
     install_strike_timings(&ctx, Some(&models));
     let clip = || Some("attack_clip".to_string());
@@ -378,7 +378,7 @@ fn raking(window: Value, events: Vec<Mark<'static>>, passes: u32) -> (ScriptCtx,
     let mut graph = clawing(numbers, &at);
     let release = graph.envelope.activities.get_mut("claw_release").unwrap();
     release.passes = (passes > 1).then_some(passes);
-    brute.behavior = Some(graph);
+    brute.behavior = Some(graph.into());
     let mesh = brute.mesh.as_mut().unwrap();
     mesh.animations.get_mut("attack").unwrap().playback_rate = Some(2.0);
     (declaring(vec![brute]), models)
@@ -453,7 +453,7 @@ fn a_moment_whose_window_opens_after_the_next_warns_once() {
         let rake = || raking(opening_at(opens), events.clone(), passes);
         let (ctx, _) = rake();
         let mut carrying = ctx.data_registry.borrow().entities.clone();
-        let graph = carrying[0].behavior.as_mut().unwrap();
+        let graph = std::sync::Arc::make_mut(carrying[0].behavior.as_mut().unwrap());
         let claw = graph.attacks.get_mut("claw").unwrap();
         (claw.strike, claw.weapon) = (None, Some("blade".to_string()));
         let mut unnamed = strike("slash", json!({ "window": opening_at(opens) }));

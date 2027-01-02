@@ -180,6 +180,7 @@ fn rebased_remote_feet_stay_on_the_drawn_lift_at_every_alpha() {
                     alpha,
                     remote_riders: &[rider],
                 },
+                plants_feet: &|_| true,
             },
         );
         assert_planted(&registry, rider, alpha);
@@ -213,6 +214,7 @@ fn fixed_tick_skips_rider_feet() {
         &store,
         0.0,
         RiderFeet::Skip,
+        &|_| true,
     );
     assert_eq!(inputs(&registry), before);
 }

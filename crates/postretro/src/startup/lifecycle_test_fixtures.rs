@@ -234,6 +234,7 @@ pub(crate) fn test_app() -> App {
         settle_summary: None,
         published_level_identity: None,
         committing_set: None,
+        level_swap: None,
         pending_splash_override: None,
         host_spawn_points: Vec::new(),
         level_spawn_points: Vec::new(),
@@ -263,6 +264,8 @@ pub(crate) fn test_app() -> App {
         level_load: None,
         level_loads: Default::default(),
         seam_pools: Default::default(),
+        eye_cells: Default::default(),
+        seam_transition: Default::default(),
         stage_retirements: Default::default(),
         // Tests run the pool at width 2 whatever the machine.
         load_pool: crate::load_pool::EngineLoadPool::with_width(2),
@@ -275,6 +278,8 @@ pub(crate) fn test_app() -> App {
         blocking_volume_outlines: Default::default(),
         #[cfg(feature = "dev-tools")]
         playback: Default::default(),
+        #[cfg(feature = "dev-tools")]
+        play_input: Default::default(),
     }
 }
 
@@ -559,7 +564,7 @@ pub(crate) fn install_descriptor_world(
             script_ctx: &ctx,
             content_root: &content_root,
             active_level_tags: &active_level_tags,
-            nav_graph: None,
+            agent_params: None,
             light_bridge: &app.presentation.light_bridge,
             fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
             emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
@@ -628,7 +633,7 @@ pub(crate) fn install_capture_world(
         spawn_context: Default::default(),
         content_root: &content_root,
         active_level_tags: &[],
-        nav_graph: None,
+        agent_params: None,
         light_bridge: &app.presentation.light_bridge,
         fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
         emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
@@ -660,6 +665,7 @@ pub(crate) fn install_capture_world(
     });
     start_installed_presentation_animations(
         &ctx.registry.borrow(),
+        0.0,
         &mut app.presentation.light_bridge,
         &mut app.presentation.fog_volume_bridge,
         &mut app.presentation.emissive_volume_bridge,
@@ -814,6 +820,7 @@ pub(super) fn just_held(
         bundle,
         settle: crate::startup::settle_hold::SettleHold::new(Instant::now()),
         named_when_ready: false,
+        settle_target: None,
     }
 }
 
@@ -890,6 +897,10 @@ pub(crate) fn lifecycle_events(
                 Kind::LoadPhases
                     | Kind::Unload
                     | Kind::GeometryInstall
+                    | Kind::TransitionPrefetch
+                    | Kind::TransitionWait
+                    | Kind::TransitionFallback
+                    | Kind::TransitionSwap
                     | Kind::ShStreamingWindow
                     | Kind::LightmapStreamingWindow
             )

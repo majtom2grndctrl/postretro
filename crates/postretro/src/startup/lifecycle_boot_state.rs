@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use winit::event_loop::ActiveEventLoop;
 
 use crate::App;
+use crate::seam_transition::PrefetchEnd;
 use crate::startup::{BootState, LevelRequest, LevelSource};
 
 #[cfg(feature = "dev-tools")]
@@ -70,6 +71,20 @@ impl App {
         }
     }
 
+    /// A suspend leaves an installed level where it stands, to be replaced on
+    /// resume. One part-way through its swap has no frame left to finish it:
+    /// it unloads as at a return to the frontend, which saves as one does, after
+    /// what its crossing still owes.
+    pub(crate) fn unload_swap_under_way_for_suspend(&mut self) {
+        if self.swap_under_way().is_none() {
+            return;
+        }
+        let played = self.played_level_present();
+        self.abandon_level_swap("suspend");
+        self.unload_level();
+        self.save_on_frontend_entry(played);
+    }
+
     pub(crate) fn drive_boot_state_for_redraw(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -86,16 +101,12 @@ impl App {
         // queued cancels the load, one whose settle the previous frame decided
         // included: this frame would have committed it.
         if boot_state_drains_level_requests(&self.boot_state) {
-            self.drain_level_requests();
-            // A request that ended a camera route stops the frame here.
+            self.change_levels();
+            // A route that ended stops the frame here.
             #[cfg(feature = "dev-tools")]
             if self.playback_take_exit(event_loop) {
                 return false;
             }
-            // A waiting host or join press runs once the unload it waited for
-            // has drained and any ended host's close is done. Splash and the
-            // first-launch hold drain nothing, so nothing resumes there.
-            self.resume_pending_entry();
         }
 
         // A commit frame still drops here: input pressed while the level was
@@ -126,6 +137,33 @@ impl App {
         }
     }
 
+    /// The redraw boundary's level work, in its one order: the requests queued,
+    /// then the swap the last frame queued, which any of them beats, then a
+    /// frame of a swap already under way. A camera route that leaving its level
+    /// ended stops it there.
+    pub(crate) fn change_levels(&mut self) {
+        let swap_under_way = self.swap_under_way();
+        self.level_loads.frame_swaps = swap_under_way.is_some();
+        // The last frame's, if it swapped levels: before a request can save again.
+        self.step_owed_save();
+        self.drain_level_requests();
+        #[cfg(feature = "dev-tools")]
+        if self.playback_ended() {
+            return;
+        }
+        self.commit_queued_swap();
+        self.level_loads.frame_swaps |= self.swap_under_way().is_some();
+        #[cfg(feature = "dev-tools")]
+        if self.playback_ended() {
+            return;
+        }
+        // A waiting host or join press runs once the unload it waited for
+        // has drained and any ended host's close is done. Splash and the
+        // first-launch hold drain nothing, so nothing resumes there.
+        self.resume_pending_entry();
+        self.step_level_swap(swap_under_way);
+    }
+
     /// A CLI boot load whose bundle is not ready: it refuses runtime requests
     /// and is not cancelled (pin P8). Once its level settles it takes them as
     /// any load does.
@@ -149,6 +187,13 @@ impl App {
         match &request {
             LevelRequest::Load(_) | LevelRequest::HostLevel(_) | LevelRequest::Seam { .. } => {
                 self.cancel_pending_entry("a level load");
+                for queued in &self.level_requests {
+                    if let LevelRequest::Seam { seam, .. } = queued
+                        && let Some(seam) = self.seam_stage.index_by_name(seam)
+                    {
+                        self.seam_transition.request_gave_way(seam);
+                    }
+                }
                 self.level_requests.retain(|queued| {
                     !matches!(
                         queued,
@@ -267,10 +312,14 @@ impl App {
     /// drains nothing until its bundle is ready: its refusal happened at
     /// enqueue (pin P8). In the loading-screen order the installed level
     /// unloads before the new load starts, and the load only queues; its
-    /// stages dispatch once nothing older still runs (pin P12). Any request
-    /// that resolves supersedes a load beside the running level: it is cancelled first,
-    /// then the request takes its ordinary path. A host-named request that
-    /// no longer resolves leaves the host level the client was following.
+    /// stages dispatch once nothing older still runs (pin P12). A seam's
+    /// request that names the load beside the running level goes on with that
+    /// one. Any other that resolves supersedes it: it is cancelled first, then
+    /// the request takes its ordinary path. A host-named request that
+    /// no longer resolves leaves the host level the client was following. Any
+    /// that does not resolve leaves the level running, and a touch seam whose
+    /// own request gave way to it, or was it, goes off again for whoever still
+    /// stands in it.
     pub(crate) fn drain_level_requests(&mut self) {
         // A script level verb beats only the seams of the frame it ran in;
         // one from a frame that never reached the pick must not drop the
@@ -280,6 +329,7 @@ impl App {
             return;
         }
 
+        let mut gave_way = self.seam_transition.take_requests_that_gave_way();
         while let Some(request) = self.level_requests.pop_front() {
             // A request that resolves ends a playing camera route instead,
             // in its settle, the hold or the route: the record keeps every row
@@ -287,12 +337,30 @@ impl App {
             // non-zero.
             #[cfg(feature = "dev-tools")]
             let playback_abort = self.playback_request_abort_reason(&request);
+            // The level past the seam is on its way already: what its load has
+            // done stands, and nothing is read again.
+            if let LevelRequest::Seam {
+                seam,
+                held: Some(generation),
+                ..
+            } = &request
+                && self.level_loads.runs_beside(*generation)
+            {
+                #[cfg(feature = "dev-tools")]
+                if self.playback_abort(playback_abort) {
+                    return;
+                }
+                #[cfg(feature = "dev-tools")]
+                self.recording_level_ends();
+                self.convert_held_prefetch(seam);
+                return;
+            }
             let (source, host_named, seam) = match request {
                 LevelRequest::Load(source) => (Some(source), false, None),
                 LevelRequest::HostLevel(id) => (Some(LevelSource::Catalog(id)), true, None),
-                LevelRequest::Seam { catalog_id, seam } => {
-                    (Some(LevelSource::Catalog(catalog_id)), false, Some(seam))
-                }
+                LevelRequest::Seam {
+                    catalog_id, seam, ..
+                } => (Some(LevelSource::Catalog(catalog_id)), false, Some(seam)),
                 LevelRequest::Unload => (None, false, None),
             };
             match source {
@@ -305,6 +373,9 @@ impl App {
                         if host_named {
                             self.leave_stale_host_level();
                         }
+                        let own = seam.and_then(|seam| self.seam_stage.index_by_name(&seam));
+                        gave_way.extend(own);
+                        self.seam_stage.note_newly_armed(&gave_way);
                         continue;
                     };
                     load.host_named = host_named;
@@ -316,7 +387,7 @@ impl App {
                     // before that level unloads, and nothing after it records.
                     #[cfg(feature = "dev-tools")]
                     self.recording_level_ends();
-                    self.cancel_beside_level_load();
+                    self.end_prefetch(PrefetchEnd::LevelRequest);
                     if self.level_is_installed_state() {
                         self.unload_level_crossing(seam.as_deref());
                     }
@@ -332,7 +403,7 @@ impl App {
                     #[cfg(feature = "dev-tools")]
                     self.recording_level_ends();
                     let played = self.played_level_present();
-                    self.cancel_beside_level_load();
+                    self.end_prefetch(PrefetchEnd::LevelRequest);
                     self.abandon_level_load_for_frontend();
                     if self.level_is_installed_state() {
                         self.unload_level();
@@ -355,10 +426,36 @@ impl App {
     /// A level start on the host or in single player: a load beginning with
     /// the frontend menu cleared, so never a backdrop. Runs after the unload's
     /// harvest and life-state clear, before the next level installs.
-    fn save_on_level_start(
+    pub(super) fn save_on_level_start(
         &mut self,
         load: &crate::startup::InFlightLevelLoad,
         seam: Option<&str>,
+    ) {
+        let destination = load.entry.catalog_id.as_deref();
+        self.start_level_saving(
+            destination,
+            seam,
+            crate::session::saves::save_on_level_start,
+        );
+    }
+
+    /// As [`Self::save_on_level_start`], for a swap through `seam`. What is saved
+    /// is read now, before anything of the next level can change it. The files are
+    /// written from the next frame's start on ([`Self::change_levels`]).
+    pub(super) fn owe_save_on_seam_swap(&mut self, destination: Option<&str>, seam: &str) {
+        let save = crate::session::saves::owe_save_on_level_start;
+        self.start_level_saving(destination, Some(seam), save);
+    }
+
+    fn start_level_saving(
+        &mut self,
+        destination: Option<&str>,
+        seam: Option<&str>,
+        save: fn(
+            &mut crate::session::Session,
+            Option<&str>,
+            Option<crate::session::saves::SeamLevelStart>,
+        ),
     ) {
         if self.frontend_menu_is_present()
             || self.session_role() == crate::session::role_state::SessionRole::Client
@@ -381,11 +478,7 @@ impl App {
                 ),
         });
         if let Some(session) = self.session.as_mut() {
-            crate::session::saves::save_on_level_start(
-                session,
-                load.entry.catalog_id.as_deref(),
-                seam,
-            );
+            save(session, destination, seam);
             // Each guest's loadout, harvested by the unload, returns to it.
             crate::session::store_saves::send_character_loadouts(session);
         }

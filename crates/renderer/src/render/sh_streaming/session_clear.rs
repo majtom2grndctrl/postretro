@@ -372,7 +372,6 @@ impl ShResidencyState {
         {
             self.session_clear.open = None;
             self.session_clear.clean = true;
-            self.forget_first_compose();
         }
         Ok(())
     }

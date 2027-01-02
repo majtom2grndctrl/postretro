@@ -1346,6 +1346,7 @@ mod tests {
                 remote_network_ids: &HashMap::new(),
                 local_pawn_owns_direction: false,
                 riders: crate::sim::RiderFeet::Skip,
+                plants_feet: &|_| true,
             },
         );
         let foot = |registry: &EntityRegistry| {
@@ -1569,6 +1570,7 @@ mod tests {
                 remote_network_ids: &HashMap::new(),
                 local_pawn_owns_direction: false,
                 riders: crate::sim::RiderFeet::Skip,
+                plants_feet: &|_| true,
             },
         );
         let inputs = |registry: &EntityRegistry| {

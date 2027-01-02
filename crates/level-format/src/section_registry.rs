@@ -276,8 +276,8 @@ pub enum SectionId {
     /// See `emissive::EmissiveSection`.
     Emissive = 60,
     /// Optional level-seam regions: name, catalog target, activation, mode,
-    /// starting state and resolved landmark pose per `level_seam`. Absent
-    /// means no seams.
+    /// starting state, resolved landmark pose and the reaction named for each
+    /// event per `level_seam`. Absent means no seams.
     /// See `seams::SeamsSection`.
     Seams = 61,
     /// Optional area glow: per `light_area`, its `_glow`, colour, intensity

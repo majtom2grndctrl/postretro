@@ -286,6 +286,14 @@ impl LightBridge {
         }
     }
 
+    /// Whether `light`'s animation is the one `id` already runs.
+    pub(crate) fn runs_animation(&self, id: EntityId, light: &LightComponent) -> bool {
+        self.snapshots.get(&id).is_some_and(|snapshot| {
+            snapshot.animation_start_time.is_some()
+                && snapshot.component.animation == light.animation
+        })
+    }
+
     /// Cache an applied component before normal bridge sampling. `None` keeps
     /// an existing local start, or leaves first sight lazy until `update`.
     pub(crate) fn seed_replicated_state(
@@ -1956,6 +1964,10 @@ fn settled_radiance(component: &LightComponent) -> f32 {
         .fold(0.0, f32::max)
 }
 
+#[path = "light_bridge/authored.rs"]
+mod authored;
+pub(crate) use authored::AuthoredAnimatedLights;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3106,6 +3118,122 @@ mod tests {
             "finite completion must write the final radius back to static component state"
         );
         assert_packed_radius_in_lockstep(&settled_update, 18.0);
+    }
+
+    // A level that installs in parts starts its animations twice: one already
+    // running keeps the start it has.
+    #[test]
+    fn a_second_install_start_leaves_a_running_light_animation_alone() {
+        let mut registry = EntityRegistry::new();
+        let mut bridge = LightBridge::new();
+        bridge.populate_from_level(&[sample_dynamic_point_light()], &mut registry, 0);
+        let id = bridge.entity_for_map_index(0).unwrap();
+        let mut component = registry
+            .get_component::<LightComponent>(id)
+            .unwrap()
+            .clone();
+        component.animation = Some(LightAnimation {
+            period_ms: 1000.0,
+            phase: None,
+            play_count: Some(1),
+            start_active: None,
+            brightness: None,
+            color: None,
+            direction: None,
+            radius: Some(vec![3.0, 18.0]),
+        });
+        registry.set_component(id, component).unwrap();
+        let _ = bridge.update(&mut registry, 3.0, 0.0);
+        crate::startup::lifecycle::start_installed_presentation_animations(
+            &registry,
+            0.0,
+            &mut bridge,
+            &mut Default::default(),
+            &mut crate::scripting_systems::emissive_volume_bridge::EmissiveVolumeBridge::new(),
+        );
+        let _ = bridge.update(&mut registry, 3.5, 0.0);
+        let light = registry.get_component::<LightComponent>(id).unwrap();
+        assert!(light.animation.is_some(), "it has half its time left");
+    }
+
+    // A swap keeps the script clock, so what its level starts begins at the
+    // clock of the frame that starts it, not a run already over.
+    #[test]
+    fn an_install_on_a_running_clock_starts_a_light_animation_at_its_first_sample() {
+        let mut registry = EntityRegistry::new();
+        let mut bridge = LightBridge::new();
+        bridge.populate_from_level(&[sample_dynamic_point_light()], &mut registry, 0);
+        let id = bridge.entity_for_map_index(0).unwrap();
+        let light = registry.get_component::<LightComponent>(id).unwrap();
+        let mut light = light.clone();
+        light.animation = Some(LightAnimation {
+            period_ms: 1000.0,
+            phase: None,
+            play_count: Some(1),
+            start_active: None,
+            brightness: None,
+            color: None,
+            direction: None,
+            radius: Some(vec![3.0, 18.0]),
+        });
+        registry.set_component(id, light).unwrap();
+        crate::startup::lifecycle::start_installed_presentation_animations(
+            &registry,
+            12.5,
+            &mut bridge,
+            &mut Default::default(),
+            &mut crate::scripting_systems::emissive_volume_bridge::EmissiveVolumeBridge::new(),
+        );
+        let first = bridge.update(&mut registry, 12.5, 0.0).unwrap();
+        assert_packed_radius_in_lockstep(&first, 3.0);
+        let last = bridge.update(&mut registry, 13.51, 0.0).unwrap();
+        assert_packed_radius_in_lockstep(&last, 18.0);
+    }
+
+    // One that ended is over: a later pass starts nothing, and takes the same
+    // animation, asked for again, for a new run.
+    #[test]
+    fn an_install_start_takes_an_ended_light_animation_for_no_running_one() {
+        let mut registry = EntityRegistry::new();
+        let mut bridge = LightBridge::new();
+        bridge.populate_from_level(&[sample_dynamic_point_light()], &mut registry, 0);
+        let id = bridge.entity_for_map_index(0).unwrap();
+        let light = registry.get_component::<LightComponent>(id).unwrap();
+        let mut light = light.clone();
+        light.animation = Some(LightAnimation {
+            period_ms: 1000.0,
+            phase: None,
+            play_count: Some(1),
+            start_active: None,
+            brightness: None,
+            color: None,
+            direction: None,
+            radius: Some(vec![3.0, 18.0]),
+        });
+        let pass = |registry: &EntityRegistry, bridge: &mut LightBridge, start: f64| {
+            crate::startup::lifecycle::start_installed_presentation_animations(
+                registry,
+                start,
+                bridge,
+                &mut Default::default(),
+                &mut crate::scripting_systems::emissive_volume_bridge::EmissiveVolumeBridge::new(),
+            );
+        };
+        registry.set_component(id, light.clone()).unwrap();
+        let _ = bridge.update(&mut registry, 3.0, 0.0);
+        let _ = bridge.update(&mut registry, 4.5, 0.0);
+        pass(&registry, &mut bridge, 5.0);
+        let _ = bridge.update(&mut registry, 5.0, 0.0);
+        let ended = registry.get_component::<LightComponent>(id).unwrap();
+        assert!(ended.animation.is_none());
+        assert_eq!(ended.falloff_range, 18.0);
+
+        registry.set_component(id, light).unwrap();
+        pass(&registry, &mut bridge, 6.0);
+        let first = bridge.update(&mut registry, 6.0, 0.0).unwrap();
+        assert_packed_radius_in_lockstep(&first, 3.0);
+        let last = bridge.update(&mut registry, 7.01, 0.0).unwrap();
+        assert_packed_radius_in_lockstep(&last, 18.0);
     }
 
     #[test]

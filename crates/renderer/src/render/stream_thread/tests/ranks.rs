@@ -273,3 +273,32 @@ fn a_closed_lanes_queued_builds_drop_unbuilt_and_the_other_loads_go_on() {
     assert_eq!(landed.len(), 3);
     rig.thread.wait_parked();
 }
+
+// Regression: a level left behind keeps its lanes open until it is freed, and
+// its queued builds went ahead of the level entered.
+#[test]
+fn a_left_levels_queued_builds_drop_unbuilt_while_its_lane_stands() {
+    let Some(rig) = Rig::new("a_left_levels_queued_builds_drop_unbuilt_while_its_lane_stands")
+    else {
+        return;
+    };
+    let dropped = Log::default();
+    let (a_rank, b_rank) = (running(), LaneRank::default());
+    let (mut a, mut b) = (rig.lane(&a_rank), rig.lane(&b_rank));
+    let release = rig.hold(&mut a);
+    for name in ["a1", "a2"] {
+        a.request(Some(rig.named(name, Some(&dropped))), 0).unwrap();
+    }
+    let log = Arc::clone(&rig.log);
+    a.hand_off(Box::new(move || log.lock().unwrap().push("a work")))
+        .unwrap();
+    rig.request(&mut b, "b");
+    a_rank.leave();
+    b_rank.set_running(true);
+    assert_eq!(rig.run_all(release), ["b", "a work"]);
+    assert_eq!(*dropped.lock().unwrap(), ["a1", "a2"]);
+    let landed = a
+        .land(Some(&rig.queue), LandingPolicy::Bounded, true)
+        .unwrap();
+    assert!(landed.is_empty(), "nor does the build it was left in land");
+}

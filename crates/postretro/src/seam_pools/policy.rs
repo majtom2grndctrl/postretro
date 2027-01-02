@@ -4,30 +4,13 @@
 //! either level demands, and it decides no order between them.
 //! See: context/lib/rendering_pipeline.md §4 (Seam windows)
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use postretro_foundation::Seat;
 use postretro_level_format::lightmap_pool::PerPool;
 use postretro_level_format::sh_pool_size::ShPoolBound;
 use postretro_render_cpu::seam_window::SeamWindow;
 
-/// Whose eye it is. Only the local one draws, so only it sizes pools; every
-/// player's keeps the level beside.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Viewer {
-    Local,
-    Remote(Seat),
-}
-
-/// Where one player's eye is this frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Eye {
-    pub(crate) viewer: Viewer,
-    /// `None` in a solid or exterior cell: the eye clipped into a wall, and
-    /// counts as in the last cell that was neither.
-    pub(crate) cell: Option<u32>,
-}
+use crate::seam_transition::{EyeCells, Viewer};
 
 /// What is known of the held level's own window at the seam.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,13 +42,16 @@ pub(crate) struct NeedReached {
 /// One frame's facts.
 #[derive(Debug)]
 pub(crate) struct Facts<'a> {
-    pub(crate) eyes: &'a [Eye],
+    pub(crate) eyes: &'a EyeCells,
     /// `None` too once a load failed, a superseding one among them.
     pub(crate) held: Option<HeldLevel<'a>>,
+    /// Another seam's level takes the held one's place at the next redraw.
+    pub(crate) superseded: bool,
     /// Growths that landed since the last frame, in pools that stood below the
     /// whole map's size, their family's shrink over or not.
     pub(crate) grown: NeedReached,
-    /// A crossing waits for the held level.
+    /// A crossing waits for the held level, or goes on with it behind a loading
+    /// screen at the next redraw.
     pub(crate) wait_open: bool,
     /// The swap to the held level is queued.
     pub(crate) swap_queued: bool,
@@ -106,8 +92,6 @@ pub(crate) struct Decision {
 /// What the policy remembers of the running level.
 #[derive(Debug, Default)]
 pub(crate) struct ResizePolicy {
-    /// Each player's last cell that was neither solid nor exterior.
-    cells: BTreeMap<Viewer, u32>,
     /// The window the running level was entered at, until the local eye leaves
     /// its region.
     entered: Option<Arc<SeamWindow>>,
@@ -132,42 +116,13 @@ impl ResizePolicy {
         }
     }
 
-    pub(crate) fn local_cell(&self) -> Option<u32> {
-        self.cells.get(&Viewer::Local).copied()
-    }
-
     pub(crate) fn step(&mut self, facts: &Facts<'_>) -> Decision {
-        self.follow_eyes(facts.eyes);
-        let release = facts.held.and_then(|held| self.releases(held, facts));
+        let release = facts.held.and_then(|held| releases(held, facts));
         self.follow_needs(facts, release);
         Decision {
-            want: self.want(facts.held),
+            want: self.want(facts),
             release,
         }
-    }
-
-    fn follow_eyes(&mut self, eyes: &[Eye]) {
-        self.cells
-            .retain(|viewer, _| eyes.iter().any(|eye| eye.viewer == *viewer));
-        for eye in eyes {
-            if let Some(cell) = eye.cell {
-                self.cells.insert(eye.viewer, cell);
-            }
-        }
-    }
-
-    fn releases(&self, held: HeldLevel<'_>, facts: &Facts<'_>) -> Option<Release> {
-        if held.entry == EntryWindow::Missing {
-            return Some(Release::NoEntryWindow);
-        }
-        let kept = facts.wait_open || facts.swap_queued || self.any_eye_in(held.exit);
-        (!kept).then_some(Release::WindowEmpty)
-    }
-
-    fn any_eye_in(&self, window: &SeamWindow) -> bool {
-        self.cells
-            .values()
-            .any(|&cell| window.cells.in_window(cell))
     }
 
     fn follow_needs(&mut self, facts: &Facts<'_>, release: Option<Release>) {
@@ -183,7 +138,7 @@ impl ResizePolicy {
                 let ends = self
                     .raised
                     .as_ref()
-                    .is_some_and(|raised| !self.any_eye_in(&raised.exit));
+                    .is_some_and(|raised| !facts.eyes.any_in(&raised.exit.cells.window));
                 if ends {
                     self.raised = None;
                 }
@@ -197,10 +152,14 @@ impl ResizePolicy {
         }
     }
 
-    fn want(&mut self, held: Option<HeldLevel<'_>>) -> Want {
-        let local = self.local_cell();
+    fn want(&mut self, facts: &Facts<'_>) -> Want {
+        // A regrow would only be taken back for the next one.
+        if facts.held.is_some() && facts.superseded {
+            return Want::AsTheyStand;
+        }
+        let local = facts.eyes.of(Viewer::Local);
         let in_region = |window: &SeamWindow| local.is_some_and(|c| window.cells.in_region(c));
-        if let Some(held) = held.filter(|held| in_region(held.exit)) {
+        if let Some(held) = facts.held.filter(|held| in_region(held.exit)) {
             return match held.entry {
                 // No regrow either: it may follow a level held at another
                 // seam, whose window the pools go on from.
@@ -226,6 +185,15 @@ impl ResizePolicy {
             None => Want::WholeMap,
         }
     }
+}
+
+fn releases(held: HeldLevel<'_>, facts: &Facts<'_>) -> Option<Release> {
+    if held.entry == EntryWindow::Missing {
+        return Some(Release::NoEntryWindow);
+    }
+    let watched = facts.eyes.any_in(&held.exit.cells.window);
+    let kept = facts.wait_open || facts.swap_queued || watched;
+    (!kept).then_some(Release::WindowEmpty)
 }
 
 impl NeedReached {

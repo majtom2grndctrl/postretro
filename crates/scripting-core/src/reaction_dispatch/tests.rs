@@ -1,7 +1,7 @@
 use super::*;
 use crate::data_descriptors::{
     EntityTypeDescriptor, NamedReaction, PrimitiveDescriptor, ProgressDescriptor,
-    ReactionDescriptor,
+    ReactionDescriptor, SequenceTarget,
 };
 use crate::registry::{EntityRegistry, Transform};
 use crate::slot_table::{
@@ -1717,6 +1717,7 @@ fn sequence_dispatch_skips_stale_entity_and_continues() {
 
     let reaction_reg = ReactionPrimitiveRegistry::new();
     let system_reg = SystemReactionRegistry::new();
+    let logs = LogCapture::start();
     fire_named_event_with_sequences(
         "go",
         &data,
@@ -1727,6 +1728,7 @@ fn sequence_dispatch_skips_stale_entity_and_continues() {
         None,
     );
     assert_eq!(count.load(Ordering::SeqCst), 2);
+    logs.assert_logged_once(log::Level::Warn, "sequence step 1 `tick`: entity");
 }
 
 #[test]
@@ -1772,6 +1774,7 @@ fn sequence_dispatch_continues_after_handler_error() {
 
     let reaction_reg = ReactionPrimitiveRegistry::new();
     let system_reg = SystemReactionRegistry::new();
+    let logs = LogCapture::start();
     fire_named_event_with_sequences(
         "go",
         &data,
@@ -1782,6 +1785,56 @@ fn sequence_dispatch_continues_after_handler_error() {
         None,
     );
     assert_eq!(count.load(Ordering::SeqCst), 1);
+    logs.assert_logged_once(log::Level::Warn, "sequence step 0 `boom` on entity");
+}
+
+// Production change this catches: a step that waited for a held level and does
+// not say which it was once it finds nothing.
+#[test]
+fn a_step_that_waited_for_an_entity_now_gone_names_its_place() {
+    let script_ctx = ScriptCtx::new();
+    let placed = script_ctx.registry.borrow_mut().spawn(Transform::default());
+    let mut sequences = SequencedPrimitiveRegistry::new();
+    sequences.register("tick", |_, _| panic!("it reaches nothing"));
+    let step = |id| SequenceStep {
+        id,
+        primitive: "tick".into(),
+        args: serde_json::json!({ "event": "nobody" }),
+    };
+    let mut data = DataRegistry::new();
+    data.populate_level(
+        vec![sequence_reaction(
+            "go",
+            vec![step(SequenceTarget::Fire), step(placed.into())],
+        )],
+        Vec::new(),
+        &[],
+    );
+    let reactions = ReactionPrimitiveRegistry::new();
+    let systems = SystemReactionRegistry::new();
+    script_ctx.registry.borrow_mut().hold_level();
+    fire_named_event_with_sequences(
+        "go",
+        &data,
+        &sequences,
+        &reactions,
+        &systems,
+        &script_ctx,
+        None,
+    );
+    script_ctx.registry.borrow_mut().despawn(placed).unwrap();
+    script_ctx.registry.borrow_mut().release_level_hold();
+
+    let logs = LogCapture::start();
+    run_held_commands(
+        script_ctx.held_commands.take(),
+        &data,
+        &sequences,
+        &reactions,
+        &systems,
+        &script_ctx,
+    );
+    logs.assert_logged_once(log::Level::Warn, "sequence step 1 `tick`: entity");
 }
 
 #[test]

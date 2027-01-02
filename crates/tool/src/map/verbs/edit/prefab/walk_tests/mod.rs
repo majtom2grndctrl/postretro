@@ -300,9 +300,12 @@ fn printed(words: &[String]) -> bool {
 /// The command `words` of a message on another mod, on `hall`.
 fn here(words: &[String]) -> Vec<String> {
     let of = |word: &String| {
-        let mut folders = ["/maps/", "/prefabs/"].into_iter();
-        let at = folders.find_map(|folder| word.find(folder));
-        at.map_or_else(|| word.clone(), |at| word[at + 1..].to_string())
+        let parts: Vec<&str> = word.split(std::path::is_separator).collect();
+        let folder = |part: &&str| ["maps", "prefabs"].contains(part);
+        match parts.iter().position(folder) {
+            Some(at) if at > 0 => parts[at..].join("/"),
+            _ => word.clone(),
+        }
     };
     words.iter().map(of).collect()
 }

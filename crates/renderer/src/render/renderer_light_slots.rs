@@ -2,9 +2,17 @@
 // shadow-debug trace.
 // See: context/lib/rendering_pipeline.md §4
 
+use super::promotion_lifecycle::{
+    advance_animated_promoted_baked_state, advance_selected_static_promoted_baked_state,
+    promotion_frame_dt, reset_animated_promotion_without_receiver,
+};
+use super::promotion_pick::{
+    BRIGHTNESS_SUPPRESSION_THRESHOLD, PromotionCandidateLookup, PromotionFacts, ShadowCandidates,
+    candidate_gate_brightness, candidate_slot_score, mesh_receiver_bounds, pick_promotions,
+};
 use super::renderer_lighting::LIGHT_INFLUENCE_SIZE;
 use super::renderer_mirror_lights::{
-    AdmissionTags, clear_mirror_only_promoted_slots, pool_occupancy, update_held_as_mirror_only,
+    clear_mirror_only_promoted_slots, pool_occupancy, update_held_as_mirror_only,
 };
 use super::renderer_types::{
     MAX_ANIMATED_BAKED_LIGHTS, MAX_PROMOTED_CUBE, MAX_PROMOTED_SPOT, PromotedBakedLightRecord,
@@ -13,13 +21,6 @@ use super::renderer_types::{
 };
 use super::*;
 use postretro_render_cpu::frame_uniforms::TOTAL_LIGHT_COUNT_OFFSET;
-
-/// Duration of the promoted baked-light fade-in. Kept public so the game-side
-/// bridge can open an animated candidate's lookahead gate exactly one ramp
-/// window before its next bright interval.
-pub const PROMOTE_SECONDS: f32 = 0.3;
-const STICKY_SECONDS: f32 = 0.5;
-const DEMOTE_SECONDS: f32 = 0.3;
 
 /// Dynamic-tier records occupy the world-forward prefix. Every raw
 /// `AnimatedBakedLights` entry then owns a mover-only forward tail record;
@@ -36,72 +37,6 @@ fn selected_static_record_count(records: &[PromotedBakedLightRecord]) -> usize {
         .iter()
         .filter(|record| record.source.selected_static_index().is_some())
         .count()
-}
-
-/// Reverse maps from each promotion-state namespace to the shared candidate
-/// index. The candidate-side tag vectors remain the identity source; building
-/// this once per frame avoids rescanning them for every state and pool.
-pub(super) struct PromotionCandidateLookup {
-    pub(super) selected_static: Vec<Option<usize>>,
-    pub(super) animated_baked: Vec<Option<usize>>,
-}
-
-/// Per-pool inputs for shadow-slot assignment. These values travel together:
-/// they describe one frame's candidate eligibility and the pool competing for
-/// those candidates.
-#[derive(Clone, Copy)]
-struct ShadowPoolSlotAssignmentInputs<'a> {
-    pool_kind: PromotedShadowPoolKind,
-    camera_position: Vec3,
-    camera_near_clip: f32,
-    eligible_lights: &'a [bool],
-    capacity: usize,
-    promoted_cap: usize,
-    promotion_candidate_lookup: &'a PromotionCandidateLookup,
-    admission: AdmissionTags<'a>,
-}
-
-fn build_promotion_candidate_lookup(
-    selection_indices: &[Option<usize>],
-    animated_baked_indices: &[Option<usize>],
-    selected_static_count: usize,
-    animated_baked_count: usize,
-) -> PromotionCandidateLookup {
-    let mut lookup = PromotionCandidateLookup {
-        selected_static: vec![None; selected_static_count],
-        animated_baked: vec![None; animated_baked_count],
-    };
-    for candidate_index in 0..selection_indices.len().max(animated_baked_indices.len()) {
-        let selection_index = selection_indices.get(candidate_index).copied().flatten();
-        let animated_index = animated_baked_indices
-            .get(candidate_index)
-            .copied()
-            .flatten();
-        debug_assert!(
-            selection_index.is_none() || animated_index.is_none(),
-            "one shadow candidate cannot occupy both promotion namespaces",
-        );
-        if let Some(slot) = selection_index.and_then(|index| lookup.selected_static.get_mut(index))
-        {
-            debug_assert!(
-                slot.is_none(),
-                "selected-static candidate identity must be unique"
-            );
-            if slot.is_none() {
-                *slot = Some(candidate_index);
-            }
-        }
-        if let Some(slot) = animated_index.and_then(|index| lookup.animated_baked.get_mut(index)) {
-            debug_assert!(
-                slot.is_none(),
-                "animated-baked candidate identity must be unique"
-            );
-            if slot.is_none() {
-                *slot = Some(candidate_index);
-            }
-        }
-    }
-    lookup
 }
 
 // Read the renderer's CPU mirror of the exact dynamic GPU record. The live
@@ -124,37 +59,54 @@ fn refresh_shadow_candidate_from_upload(light: &mut MapLight, record: &[u8]) {
     light.cone_angle_outer = read_light_float(record, 52);
 }
 
-/// Read the brightness channel appropriate to this candidate's identity.
-/// Selected-static candidates have no animated suppression channel and remain
-/// bright unless another gate rejects them. Animated-baked candidates fail
-/// closed when the bridge's keyed lookahead vector is absent or short.
-fn candidate_gate_brightness(
-    source_indices: &[usize],
-    animated_baked_indices: &[Option<usize>],
-    candidate_index: usize,
-    level_light_index_lookup: &[Option<usize>],
-    effective_brightness: &[f32],
-    animated_window_brightness: &[f32],
-) -> f32 {
-    if let Some(animated_index) = animated_baked_indices
-        .get(candidate_index)
-        .and_then(|index| *index)
-    {
-        return animated_window_brightness
-            .get(animated_index)
-            .copied()
-            .unwrap_or(0.0);
+/// Bring each dynamic candidate's projection and reach up to the records the
+/// bridge uploaded this frame. Promoted baked candidates stay as authored.
+fn refresh_shadow_candidates_from_uploads(level: &mut LevelResourceSet) {
+    let level_light_index_lookup =
+        build_level_light_index_lookup(&level.level_light_source_indices);
+    for (i, light) in level.shadow_candidate_lights.iter_mut().enumerate() {
+        if shadow_candidate_is_promoted_baked(
+            &level.shadow_candidate_selection_indices,
+            &level.shadow_candidate_animated_baked_indices,
+            i,
+        ) {
+            continue;
+        }
+        let source = level.shadow_candidate_source_indices[i];
+        let Some(level_index) = level_light_index_lookup.get(source).copied().flatten() else {
+            continue;
+        };
+        let offset = level_index * GPU_LIGHT_SIZE;
+        if let Some(record) = level
+            .last_lights_upload
+            .get(offset..offset + GPU_LIGHT_SIZE)
+        {
+            refresh_shadow_candidate_from_upload(light, record);
+        }
+        let influence_offset = level_index * LIGHT_INFLUENCE_SIZE;
+        if let (Some(influence), Some(record)) = (
+            level.shadow_candidate_influences.get_mut(i),
+            level
+                .last_influence_upload
+                .get(influence_offset..influence_offset + LIGHT_INFLUENCE_SIZE),
+        ) {
+            influence.center = Vec3::new(
+                read_light_float(record, 0),
+                read_light_float(record, 4),
+                read_light_float(record, 8),
+            );
+            influence.radius = read_light_float(record, 12);
+        }
     }
-    source_indices
-        .get(candidate_index)
-        .and_then(|&source_index| {
-            level_brightness_for_candidate_indexed(
-                level_light_index_lookup,
-                source_index,
-                effective_brightness,
-            )
-        })
-        .unwrap_or(1.0)
+}
+
+impl LevelResourceSet {
+    /// Seconds of promotion lifecycle since its last step, which `now_seconds`
+    /// becomes. `None` on the first.
+    pub(super) fn promotion_elapsed(&mut self, now_seconds: f64) -> Option<f32> {
+        let previous = self.promoted_baked_last_update_time.replace(now_seconds);
+        previous.map(|t| (now_seconds - t).clamp(0.0, 0.25) as f32)
+    }
 }
 
 impl Renderer {
@@ -306,245 +258,75 @@ impl Renderer {
             return Ok(());
         }
 
-        // Shadow-slot eligibility: a light is eligible when its runtime influence
-        // volume reaches a fog/light-reachable cell (`reachable_cell_aabbs` =
-        // AABBs of the WIDER portal-reachable set, including empty
-        // `face_count == 0` cells) — NOT when the light's own cell is in the
-        // camera PVS. The light is a shadow caster (onto receivers the camera
-        // sees); like a world occluder (§7.1 step 6 reach) it need not sit in the
-        // camera PVS itself. The prior own-cell-PVS gate dropped a light whose
-        // cell left the shrinking PVS on pitch-down even though it still lit and
-        // shadowed geometry in view, so entity shadows vanished.
-        //
-        // Empty `reachable_cell_aabbs` = DrawAll sentinel (fallback visibility
-        // paths) → all cell-assigned lights eligible. ALPHA_LIGHT_LEAF_UNASSIGNED
-        // = degenerate (couldn't assign to a non-solid cell) → always cull.
-        //
-        // The planar mirror's reach (cells only the mirror reaches) tags the
-        // rest: a light reaching no main-view cell but a mirror cell is
-        // eligible as mirror-only, and ranks after every main-view light
-        // (`rendering_pipeline.md` §7.3a, Pool rank). An empty mirror reach
-        // means no mirror; on the main view's empty sentinel every light is
-        // main-view already.
-        const BRIGHTNESS_SUPPRESSION_THRESHOLD: f32 = 0.01;
-        let candidate_count = self.level().shadow_candidate_lights.len();
-        let mut visible_lights = vec![false; candidate_count];
         let mirror_reach = self.level_mut().mirror_lighting.take_reach();
-        let mirror_present = !mirror_reach.is_empty();
-        let mut mirror_only_lights = std::mem::take(&mut self.level_mut().mirror_lighting.tags);
-        mirror_only_lights.clear();
-        mirror_only_lights.resize(candidate_count, false);
-        // Distinct from the brightness/visibility gate: a receiver despawn
-        // resets animated promotion immediately, so no stale `(1 - w)` compose
-        // factor or cache key survives.
-        let mut promoted_baked_has_shadow_receiver = vec![false; candidate_count];
-        {
-            let full = self.full_mut();
-            let level = full
-                .level
-                .as_mut()
-                .expect("a level-gated renderer path requires an active level set");
-            // Fixed within the frame — build the source→level reverse lookup once
-            // so each candidate's brightness read is O(1) instead of scanning
-            // `level_light_source_indices`.
-            let level_light_index_lookup =
-                build_level_light_index_lookup(&level.level_light_source_indices);
-            // The bridge has already uploaded this frame's dynamic prefix.
-            // Refresh shadow projections and reachability from those exact
-            // records before ranking; promoted baked candidates stay authored.
-            for (i, light) in level.shadow_candidate_lights.iter_mut().enumerate() {
-                if shadow_candidate_is_promoted_baked(
-                    &level.shadow_candidate_selection_indices,
-                    &level.shadow_candidate_animated_baked_indices,
-                    i,
-                ) {
-                    continue;
-                }
-                let source = level.shadow_candidate_source_indices[i];
-                let Some(level_index) = level_light_index_lookup.get(source).copied().flatten()
-                else {
-                    continue;
-                };
-                let offset = level_index * GPU_LIGHT_SIZE;
-                if let Some(record) = level
-                    .last_lights_upload
-                    .get(offset..offset + GPU_LIGHT_SIZE)
-                {
-                    refresh_shadow_candidate_from_upload(light, record);
-                }
-                let influence_offset = level_index * LIGHT_INFLUENCE_SIZE;
-                if let (Some(influence), Some(record)) = (
-                    level.shadow_candidate_influences.get_mut(i),
-                    level
-                        .last_influence_upload
-                        .get(influence_offset..influence_offset + LIGHT_INFLUENCE_SIZE),
-                ) {
-                    influence.center = Vec3::new(
-                        read_light_float(record, 0),
-                        read_light_float(record, 4),
-                        read_light_float(record, 8),
-                    );
-                    influence.radius = read_light_float(record, 12);
-                }
-            }
-            for (i, light) in level.shadow_candidate_lights.iter().enumerate() {
-                if level
-                    .shadow_candidate_animated_baked_indices
-                    .get(i)
-                    .and_then(|index| *index)
-                    .is_some_and(|index| index >= MAX_ANIMATED_BAKED_LIGHTS)
-                {
-                    // Pass B has no compose-weight entry for this raw roster
-                    // row. It must remain fully baked and may not consume a
-                    // shared pool slot that could produce a forward-only term.
-                    continue;
-                }
-                let is_promoted_baked = shadow_candidate_is_promoted_baked(
-                    &level.shadow_candidate_selection_indices,
-                    &level.shadow_candidate_animated_baked_indices,
-                    i,
-                );
-                if is_promoted_baked {
-                    let has_shadow_mesh = selected_static_light_has_shadow_entity(
-                        light,
-                        level.shadow_candidate_influences.get(i),
-                        promotion_mesh_frame_plan,
-                    );
-                    let has_shadow_mover = selected_static_light_has_mover_receiver(
-                        light,
-                        level.shadow_candidate_influences.get(i),
-                        &full.mover_receiver_aabbs,
-                    );
-                    promoted_baked_has_shadow_receiver[i] = has_shadow_mesh || has_shadow_mover;
-                    if !has_shadow_mesh && !has_shadow_mover {
-                        continue;
-                    }
-                }
-                let reaches_view = shadow_candidate_reaches_visible_cell(
-                    light,
-                    level.shadow_candidate_influences.get(i),
-                    reachable_cell_aabbs,
-                );
-                let reaches_mirror_only = !reaches_view
-                    && mirror_present
-                    && shadow_candidate_reaches_visible_cell(
-                        light,
-                        level.shadow_candidate_influences.get(i),
-                        &mirror_reach,
-                    );
-                if !reaches_view && !reaches_mirror_only {
-                    continue;
-                }
-                // Dynamic and animated-baked candidates intentionally read
-                // different keyed channels. The latter must never fall through
-                // to a dynamic-tier default of 1.0: it has no `level_lights`
-                // entry, and its window max is the actual promotion signal.
-                let b = candidate_gate_brightness(
-                    &level.shadow_candidate_source_indices,
-                    &level.shadow_candidate_animated_baked_indices,
-                    i,
-                    &level_light_index_lookup,
-                    effective_brightness,
-                    animated_window_brightness,
-                );
-                if b < BRIGHTNESS_SUPPRESSION_THRESHOLD {
-                    continue;
-                }
-                visible_lights[i] = true;
-                mirror_only_lights[i] = reaches_mirror_only;
-            }
-        }
-        self.level_mut().mirror_lighting.return_reach(mirror_reach);
         // Last frame's mirror-only seats: the incumbency rank input.
         let mut held_mirror_only = std::mem::take(&mut self.level_mut().mirror_lighting.held);
-        let admission = AdmissionTags {
-            mirror_present,
-            mirror_only: &mirror_only_lights,
-            held_mirror_only: &held_mirror_only,
-        };
+        let level = self.level_mut();
+        refresh_shadow_candidates_from_uploads(level);
+        let frame_dt = promotion_frame_dt(
+            level.promotion_elapsed(now_seconds),
+            std::mem::take(&mut level.promotions_start_whole),
+        );
 
-        let frame_dt = {
-            let full = self.full_mut();
-            let level = full
-                .level
-                .as_mut()
-                .expect("a level-gated renderer path requires an active level set");
-            let previous = level.promoted_baked_last_update_time.replace(now_seconds);
-            promotion_frame_dt(
-                previous.map(|t| (now_seconds - t).clamp(0.0, 0.25) as f32),
-                std::mem::take(&mut level.promotions_start_whole),
-            )
-        };
-        let promotion_candidate_lookup = {
-            let full = self.full();
-            let level = full
-                .level
-                .as_ref()
-                .expect("a level-gated renderer path requires an active level set");
-            build_promotion_candidate_lookup(
-                &level.shadow_candidate_selection_indices,
-                &level.shadow_candidate_animated_baked_indices,
-                level.promoted_static_states.len(),
-                level.promoted_animated_states.len(),
-            )
-        };
+        // The last pick's lists, refilled.
+        let mut pick = std::mem::take(&mut self.full_mut().promotion_pick);
+        let mut receivers = std::mem::take(&mut self.full_mut().promotion_receivers);
         {
-            let full = self.full_mut();
-            let level = full
-                .level
-                .as_mut()
-                .expect("a level-gated renderer path requires an active level set");
-            release_promoted_baked_incumbents_before_ranking(
-                &mut level.promoted_static_states,
-                &mut level.promoted_animated_states,
-                &promotion_candidate_lookup,
-                &visible_lights,
-                &promoted_baked_has_shadow_receiver,
-                frame_dt,
+            let full = self.full();
+            let level = self.level();
+            receivers.clear();
+            receivers.extend(mesh_receiver_bounds(promotion_mesh_frame_plan));
+            receivers.extend(
+                full.mover_receiver_aabbs
+                    .iter()
+                    .map(|mover| mover.world_aabb),
+            );
+            let (cube_capacity, prior_cube) = match &full.cube_shadow_pool {
+                Some(pool) => (
+                    crate::lighting::cube_shadow::CUBE_COUNT,
+                    pool.slot_assignment.as_slice(),
+                ),
+                None => (0, [].as_slice()),
+            };
+            pick_promotions(
+                &ShadowCandidates::of(level),
+                &PromotionFacts {
+                    camera_position,
+                    camera_near_clip,
+                    reachable_cell_aabbs,
+                    mirror_reach: &mirror_reach,
+                    receivers: &receivers,
+                    dynamic_lights: true,
+                    effective_brightness,
+                    animated_window_brightness,
+                    static_states: &level.promoted_static_states,
+                    animated_states: &level.promoted_animated_states,
+                    frame_dt,
+                    spot_capacity: full.spot_shadow_pool.textures.slots,
+                    spot_promoted_cap: MAX_PROMOTED_SPOT,
+                    cube_capacity,
+                    cube_promoted_cap: MAX_PROMOTED_CUBE,
+                    held_mirror_only: &held_mirror_only,
+                    prior_spot: &full.spot_shadow_pool.slot_assignment,
+                    prior_cube,
+                },
+                &mut pick,
             );
         }
+        self.level_mut().mirror_lighting.return_reach(mirror_reach);
+        self.full_mut().promotion_receivers = receivers;
 
-        let mut slot_assignment = assign_shadow_pool_slots_with_promoted_baked(
-            ShadowRankingState::of(
-                &self.full().spot_shadow_pool,
-                self.full().cube_shadow_pool.as_ref(),
-                self.level(),
-                PromotedShadowPoolKind::Spot,
-            ),
-            ShadowPoolSlotAssignmentInputs {
-                pool_kind: PromotedShadowPoolKind::Spot,
-                camera_position,
-                camera_near_clip,
-                eligible_lights: &visible_lights,
-                capacity: self.full().spot_shadow_pool.textures.slots,
-                promoted_cap: MAX_PROMOTED_SPOT,
-                promotion_candidate_lookup: &promotion_candidate_lookup,
-                admission,
-            },
-        );
-
-        // Rank point candidates, including promoted animated-baked lights, into
-        // the cube pool and upload their per-face matrices. Returns the
-        // candidate-indexed assignment (empty when the pool is disabled),
-        // which is patched into the light buffer below alongside spot slots.
         let stride = self.full().shadow_vs_stride as usize;
-        let mut cube_slot_assignment = self.update_cube_light_slots(
-            camera_position,
-            camera_near_clip,
-            &visible_lights,
-            stride,
-            &promotion_candidate_lookup,
-            admission,
-        );
+        self.upload_cube_light_slots(&pick.cube, stride);
         self.update_promoted_baked_weights_and_records(
-            &slot_assignment,
-            &cube_slot_assignment,
-            &visible_lights,
-            &promoted_baked_has_shadow_receiver,
+            &pick.spot,
+            &pick.cube,
+            &pick.eligible,
+            &pick.has_receiver,
             camera_position,
             camera_near_clip,
             frame_dt,
-            &promotion_candidate_lookup,
+            &pick.lookup,
         );
         {
             let full = self.full();
@@ -557,22 +339,22 @@ impl Renderer {
                 &level.promoted_static_weights,
                 &level.shadow_candidate_animated_baked_indices,
                 &level.promoted_animated_states,
-                &mut slot_assignment,
+                &mut pick.spot,
             );
             clear_zero_weight_promoted_assignments(
                 &level.shadow_candidate_selection_indices,
                 &level.promoted_static_weights,
                 &level.shadow_candidate_animated_baked_indices,
                 &level.promoted_animated_states,
-                &mut cube_slot_assignment,
+                &mut pick.cube,
             );
         }
         // This frame's mirror-only seats, from the final assignments.
         update_held_as_mirror_only(
-            &slot_assignment,
-            &cube_slot_assignment,
-            &visible_lights,
-            &mirror_only_lights,
+            &pick.spot,
+            &pick.cube,
+            &pick.eligible,
+            &pick.mirror_only,
             &mut held_mirror_only,
         );
         let mirror_view_differs = held_mirror_only.iter().any(|&held| held);
@@ -582,16 +364,15 @@ impl Renderer {
                 .level
                 .as_mut()
                 .expect("a level-gated renderer path requires an active level set");
-            level.mirror_lighting.tags = mirror_only_lights;
             level.mirror_lighting.held = held_mirror_only;
             let spot = pool_occupancy(
-                &slot_assignment,
+                &pick.spot,
                 full.spot_shadow_pool.textures.slots,
                 level,
                 &level.mirror_lighting.held,
             );
             let cube = pool_occupancy(
-                &cube_slot_assignment,
+                &pick.cube,
                 if full.cube_shadow_pool.is_some() {
                     crate::lighting::cube_shadow::CUBE_COUNT
                 } else {
@@ -629,11 +410,11 @@ impl Renderer {
                 upload_promoted_static_weights(queue, level);
             }
         }
-        if !cube_slot_assignment.is_empty()
+        if !pick.cube.is_empty()
             && let Some(pool) = self.full_mut().cube_shadow_pool.as_mut()
         {
             let mut live_slots = [false; crate::lighting::cube_shadow::CUBE_COUNT];
-            for &slot in &cube_slot_assignment {
+            for &slot in &pick.cube {
                 if slot != postretro_lighting::NO_SHADOW_SLOT
                     && let Some(live) = live_slots.get_mut(slot as usize)
                 {
@@ -651,7 +432,7 @@ impl Renderer {
                     pool.face_matrices[layer] = None;
                 }
             }
-            pool.slot_assignment = cube_slot_assignment.clone();
+            pool.slot_assignment.clone_from(&pick.cube);
         }
 
         // The GPU lights buffer is keyed on `level_lights`. Translate slot
@@ -672,8 +453,8 @@ impl Renderer {
                 .as_ref()
                 .expect("a level-gated renderer path requires an active level set");
             let held = &level.mirror_lighting.held;
-            fill_level_slots(level, &slot_assignment, held, &mut level_slots);
-            fill_level_slots(level, &cube_slot_assignment, held, &mut level_cube_slots);
+            fill_level_slots(level, &pick.spot, held, &mut level_slots);
+            fill_level_slots(level, &pick.cube, held, &mut level_cube_slots);
         }
 
         // Patch the per-light spot AND cube shadow-slot fields onto the CPU
@@ -700,8 +481,8 @@ impl Renderer {
             let mut mirror = std::mem::take(&mut level.mirror_lighting.scratch);
             let mut mirror_spot = std::mem::take(&mut level.mirror_lighting.spot_level_slots);
             let mut mirror_cube = std::mem::take(&mut level.mirror_lighting.cube_level_slots);
-            fill_level_slots(level, &slot_assignment, &[], &mut mirror_spot);
-            fill_level_slots(level, &cube_slot_assignment, &[], &mut mirror_cube);
+            fill_level_slots(level, &pick.spot, &[], &mut mirror_spot);
+            fill_level_slots(level, &pick.cube, &[], &mut mirror_cube);
             build_count_split_light_upload(level, &mirror_spot, &mirror_cube, &mut mirror);
             level.mirror_lighting.scratch = mirror;
             level.mirror_lighting.spot_level_slots = mirror_spot;
@@ -712,7 +493,7 @@ impl Renderer {
             clear_mirror_only_promoted_slots(
                 &mut scratch,
                 level,
-                &promotion_candidate_lookup,
+                &pick.lookup,
                 &level.mirror_lighting.held,
             );
         }
@@ -794,7 +575,7 @@ impl Renderer {
 
         // Upload slot matrices to both the fragment-side uniform (group 5 binding 2)
         // and vertex-side dynamic-offset uniform buffer. Matrices come from
-        // the candidate list — that's the index space `slot_assignment` is
+        // the candidate list — that's the index space the slots are
         // keyed on.
         const MAT_BYTES: usize = 64;
         let mut fragment_matrices =
@@ -808,7 +589,7 @@ impl Renderer {
             [None; crate::lighting::spot_shadow::MAX_SPOT_SHADOW_SLOTS];
         full.spot_shadow_pool.slot_entity_eligible =
             [false; crate::lighting::spot_shadow::MAX_SPOT_SHADOW_SLOTS];
-        for (light_idx, &slot) in slot_assignment.iter().enumerate() {
+        for (light_idx, &slot) in pick.spot.iter().enumerate() {
             if slot == crate::lighting::spot_shadow::NO_SHADOW_SLOT {
                 continue;
             }
@@ -847,7 +628,8 @@ impl Renderer {
         );
         queue.write_buffer(&full.shadow_vs_uniform_buffer, 0, &vertex_uniforms);
 
-        full.spot_shadow_pool.slot_assignment = slot_assignment;
+        std::mem::swap(&mut full.spot_shadow_pool.slot_assignment, &mut pick.spot);
+        full.promotion_pick = pick;
 
         // Dynamic-tier cache planning follows the existing rank result, but its
         // key is the source identity plus the current uploaded projection, never the
@@ -985,7 +767,6 @@ impl Renderer {
         use crate::lighting::spot_shadow::NO_SHADOW_SLOT;
         use postretro_level_loader::LightType;
 
-        const BRIGHTNESS_SUPPRESSION_THRESHOLD: f32 = 0.01;
         let f = self.full().debug_frame;
 
         // Camera forward = -Z row of the view matrix recovered from view_proj is
@@ -1218,34 +999,20 @@ impl Renderer {
         );
     }
 
-    /// Rank dynamic POINT lights into the cube pool and write each occupied
-    /// slot's 6 per-face light-space matrices into the cube VS uniform buffer.
-    /// Returns the candidate-indexed cube slot assignment so the caller can
-    /// patch each point light's cube slot into the forward light buffer
-    /// (`cone_angles_and_pad.w`). An EMPTY return means the pool is disabled
-    /// (adapter lacks `CUBE_ARRAY_TEXTURES`) — every point light then keeps the
-    /// sentinel and does unshadowed attenuation.
+    /// Write each occupied cube slot's 6 per-face light-space matrices into the
+    /// cube VS uniform buffer. `slot_assignment` is candidate-indexed. Without a
+    /// pool (the adapter lacks `CUBE_ARRAY_TEXTURES`) there is nothing to write:
+    /// every point light keeps the sentinel slot and is attenuated unshadowed.
     ///
-    /// Shares the spot path's per-light eligibility (`visible_lights`) and the
-    /// SHARED scoring/drop ranking core, so cube and spot slot assignment cannot
-    /// drift. Cube faces render WORLD geometry (each face's CPU reach, mirroring
-    /// the spot depth pass) plus entity occluders; `slot_entity_eligible` gates
-    /// only the entity draw, exactly like the spot path's per-slot entity gate.
+    /// Cube faces render WORLD geometry (each face's CPU reach, mirroring the
+    /// spot depth pass) plus entity occluders; `slot_entity_eligible` gates only
+    /// the entity draw, exactly like the spot path's per-slot entity gate.
     ///
     /// Every ranked slot's faces get matrices — occupancy is independent of
     /// `entity_occluder_eligible`. Each occupied face receives a Clear(1.0) +
     /// world-depth baseline every frame (the invariant that makes it safe for
-    /// the shader to sample any ranked slot), so the returned assignment is the
-    /// raw rank with no shader-facing masking.
-    fn update_cube_light_slots(
-        &mut self,
-        camera_position: Vec3,
-        camera_near_clip: f32,
-        visible_lights: &[bool],
-        stride: usize,
-        promotion_candidate_lookup: &PromotionCandidateLookup,
-        admission: AdmissionTags<'_>,
-    ) -> Vec<u32> {
+    /// the shader to sample any ranked slot).
+    fn upload_cube_light_slots(&mut self, slot_assignment: &[u32], stride: usize) {
         use crate::lighting::cube_shadow;
 
         let Self { queue, full, .. } = self;
@@ -1254,36 +1021,11 @@ impl Renderer {
             .expect("renderer full-init must complete before full-ready paths run");
         let level = full
             .level
-            .as_mut()
+            .as_ref()
             .expect("a level-gated renderer path requires an active level set");
-
-        if full.cube_shadow_pool.is_none() {
-            return Vec::new();
-        }
-
-        let slot_assignment = assign_shadow_pool_slots_with_promoted_baked(
-            ShadowRankingState::of(
-                &full.spot_shadow_pool,
-                full.cube_shadow_pool.as_ref(),
-                level,
-                PromotedShadowPoolKind::Cube,
-            ),
-            ShadowPoolSlotAssignmentInputs {
-                pool_kind: PromotedShadowPoolKind::Cube,
-                camera_position,
-                camera_near_clip,
-                eligible_lights: visible_lights,
-                capacity: cube_shadow::CUBE_COUNT,
-                promoted_cap: MAX_PROMOTED_CUBE,
-                promotion_candidate_lookup,
-                admission,
-            },
-        );
-
-        let pool = full
-            .cube_shadow_pool
-            .as_mut()
-            .expect("cube pool presence checked above");
+        let Some(pool) = full.cube_shadow_pool.as_mut() else {
+            return;
+        };
 
         // Reset per-face matrices + per-slot entity gate; reoccupied faces
         // overwrite, the rest stay `None`/`false` so the render loop skips them.
@@ -1327,11 +1069,6 @@ impl Renderer {
             }
         }
         queue.write_buffer(&full.cube_shadow_vs_uniform_buffer, 0, &vertex_uniforms);
-
-        pool.slot_assignment = slot_assignment.clone();
-        // The raw rank IS the shader-facing assignment: every ranked slot's
-        // faces carry a rendered world-depth baseline, so no masking is needed.
-        slot_assignment
     }
 
     #[allow(clippy::too_many_arguments)] // Keeps shared pool assignments and lifecycle inputs explicit.
@@ -1554,7 +1291,10 @@ impl Renderer {
 
 /// Write the selected-static promotion weights the direct-SH handoff compose
 /// reads. A one-float placeholder keeps the binding valid with no selection.
-fn upload_promoted_static_weights(queue: &mut uploads::UploadQueue, level: &mut LevelResourceSet) {
+pub(super) fn upload_promoted_static_weights(
+    queue: &mut uploads::UploadQueue,
+    level: &mut LevelResourceSet,
+) {
     level.promoted_static_weight_scratch.clear();
     level
         .promoted_static_weight_scratch
@@ -1773,316 +1513,6 @@ fn apply_promoted_cache_layers(
     cache_layers
 }
 
-/// Adapts a `MapLight` + camera to the shared shadow-slot score. The score
-/// FORMULA lives once in [`postretro_lighting::shadow_ranking::slot_score`];
-/// this only supplies the light→camera distance from the renderer's light type.
-fn candidate_slot_score(light: &MapLight, camera_position: Vec3, camera_near_clip: f32) -> f32 {
-    let light_pos = Vec3::new(
-        light.origin[0] as f32,
-        light.origin[1] as f32,
-        light.origin[2] as f32,
-    );
-    let dist = (light_pos - camera_position).length();
-    postretro_lighting::shadow_ranking::slot_score(light.falloff_range, dist, camera_near_clip)
-}
-
-/// Eviction hysteresis margin: a challenger takes an incumbent's slot only when
-/// it out-scores the incumbent by this factor.
-const EVICTION_MARGIN: f32 = 1.25;
-
-/// Rank this pool's lights (dynamic-tier + promoted-baked) into slots through
-/// the shared [`postretro_lighting::shadow_ranking`] core. The renderer-specific
-/// state — which lights are promoted-baked, each light's admission rank, and
-/// each slot's prior occupant for hysteresis — is assembled here; the pure
-/// score sort, cap enforcement, tier-neutral eviction and the main-view-first
-/// phases live in the lighting crate so the spot and cube pools cannot drift
-/// and no scoring/assignment formula is duplicated.
-fn assign_shadow_pool_slots_with_promoted_baked(
-    state: ShadowRankingState<'_>,
-    inputs: ShadowPoolSlotAssignmentInputs<'_>,
-) -> Vec<u32> {
-    let light_type = match inputs.pool_kind {
-        PromotedShadowPoolKind::Spot => postretro_level_loader::LightType::Spot,
-        PromotedShadowPoolKind::Cube => postretro_level_loader::LightType::Point,
-    };
-
-    // Unified candidate set: every eligible light of this pool's type competes
-    // on score alone; no tier is reserved ahead of the sort. A light only the
-    // mirror reaches ranks after every main-view one.
-    let mut candidates = Vec::new();
-    for (candidate_index, light) in state.candidate_lights.iter().enumerate() {
-        if light.light_type != light_type {
-            continue;
-        }
-        if inputs
-            .eligible_lights
-            .get(candidate_index)
-            .is_some_and(|eligible| !eligible)
-        {
-            continue;
-        }
-        let is_promoted_baked = shadow_candidate_is_promoted_baked(
-            state.selection_indices,
-            state.animated_baked_indices,
-            candidate_index,
-        );
-        // A baked, non-selected light never earns a runtime slot.
-        if !is_promoted_baked && !light.is_dynamic {
-            continue;
-        }
-        candidates.push(postretro_lighting::shadow_ranking::SlotCandidate {
-            candidate_index,
-            score: candidate_slot_score(light, inputs.camera_position, inputs.camera_near_clip),
-            is_promoted_baked,
-            mirror_only: inputs.admission.mirror_only(candidate_index),
-        });
-    }
-
-    let incumbents = build_slot_incumbents(&state, &inputs);
-
-    postretro_lighting::shadow_ranking::assign_slots_with_hysteresis(
-        &candidates,
-        &incumbents,
-        inputs.capacity,
-        inputs.promoted_cap,
-        state.candidate_lights.len(),
-        EVICTION_MARGIN,
-    )
-}
-
-/// What shadow-slot ranking reads of the renderer for one pool, as plain
-/// slices, so ranking runs (and is tested) without a device.
-#[derive(Clone, Copy)]
-struct ShadowRankingState<'a> {
-    candidate_lights: &'a [MapLight],
-    selection_indices: &'a [Option<usize>],
-    animated_baked_indices: &'a [Option<usize>],
-    promoted_static_states: &'a [PromotedBakedLightState],
-    promoted_animated_states: &'a [PromotedBakedLightState],
-    /// The pool's assignment last frame, candidate-indexed.
-    prior_assignment: &'a [u32],
-}
-
-impl<'a> ShadowRankingState<'a> {
-    fn of(
-        spot_shadow_pool: &'a SpotShadowPool,
-        cube_shadow_pool: Option<&'a crate::lighting::cube_shadow::CubeShadowPool>,
-        level: &'a LevelResourceSet,
-        pool_kind: PromotedShadowPoolKind,
-    ) -> Self {
-        let prior_assignment = match pool_kind {
-            PromotedShadowPoolKind::Spot => spot_shadow_pool.slot_assignment.as_slice(),
-            PromotedShadowPoolKind::Cube => cube_shadow_pool
-                .map(|pool| pool.slot_assignment.as_slice())
-                .unwrap_or(&[]),
-        };
-        Self {
-            candidate_lights: &level.shadow_candidate_lights,
-            selection_indices: &level.shadow_candidate_selection_indices,
-            animated_baked_indices: &level.shadow_candidate_animated_baked_indices,
-            promoted_static_states: &level.promoted_static_states,
-            promoted_animated_states: &level.promoted_animated_states,
-            prior_assignment,
-        }
-    }
-}
-
-/// Prior-frame slot occupants for tier-neutral eviction hysteresis. Static
-/// incumbents are the promoted lights still holding a slot with weight `w > 0`
-/// (the demote sticky window keeps them here after their gate fails, so their
-/// weight ramps down while the slot is held). Dynamic incumbents are the
-/// still-eligible dynamic lights that held a slot last frame — they have no
-/// sticky window, so an ineligible dynamic frees its slot immediately. Every
-/// incumbent's `score` is the CURRENT-frame score so a camera jump is reflected
-/// before the margin comparison, and its rank is this frame's
-/// ([`AdmissionTags::incumbent_mirror_only`]).
-fn build_slot_incumbents(
-    state: &ShadowRankingState<'_>,
-    inputs: &ShadowPoolSlotAssignmentInputs<'_>,
-) -> Vec<postretro_lighting::shadow_ranking::SlotIncumbent> {
-    use postretro_lighting::shadow_ranking::SlotIncumbent;
-    let ShadowPoolSlotAssignmentInputs {
-        pool_kind,
-        capacity,
-        camera_position,
-        camera_near_clip,
-        eligible_lights,
-        promotion_candidate_lookup,
-        admission,
-        ..
-    } = *inputs;
-    let eligible = |candidate_index: usize| {
-        eligible_lights
-            .get(candidate_index)
-            .copied()
-            .unwrap_or(true)
-    };
-    let mut incumbents = Vec::new();
-
-    // Selected-static incumbents: their dedicated weight state owns the slot and
-    // sticky window, independent of this frame's eligibility. Animated-baked
-    // incumbents use the same shared ranker and sticky ramp, but their state
-    // index is the section-45 `AnimatedBakedLights` index rather than an
-    // `EntityShadowLights` index.
-    let promoted = state
-        .promoted_static_states
-        .iter()
-        .enumerate()
-        .map(|(index, promotion)| {
-            (
-                promotion,
-                promotion_candidate_lookup.selected_static.get(index),
-            )
-        })
-        .chain(
-            state
-                .promoted_animated_states
-                .iter()
-                .enumerate()
-                .map(|(index, promotion)| {
-                    (
-                        promotion,
-                        promotion_candidate_lookup.animated_baked.get(index),
-                    )
-                }),
-        );
-    for (promotion, candidate_index) in promoted {
-        if promotion.pool_kind != Some(pool_kind) || promotion.weight <= 0.0 {
-            continue;
-        }
-        let slot = promotion.slot as usize;
-        if slot >= capacity {
-            continue;
-        }
-        let Some(candidate_index) = candidate_index.copied().flatten() else {
-            continue;
-        };
-        let Some(mirror_only) =
-            admission.incumbent_mirror_only(candidate_index, eligible(candidate_index))
-        else {
-            continue;
-        };
-        let score = state
-            .candidate_lights
-            .get(candidate_index)
-            .map(|light| candidate_slot_score(light, camera_position, camera_near_clip))
-            .unwrap_or(promotion.last_score)
-            .max(0.0);
-        incumbents.push(SlotIncumbent {
-            slot,
-            candidate_index,
-            score,
-            is_promoted_baked: true,
-            mirror_only,
-        });
-    }
-
-    // Dynamic incumbents: last frame's assignment for this pool, restricted to
-    // still-eligible dynamic (non-selected) lights.
-    for (candidate_index, &slot) in state.prior_assignment.iter().enumerate() {
-        if slot == postretro_lighting::NO_SHADOW_SLOT {
-            continue;
-        }
-        let slot = slot as usize;
-        if slot >= capacity {
-            continue;
-        }
-        let is_promoted_baked = shadow_candidate_is_promoted_baked(
-            state.selection_indices,
-            state.animated_baked_indices,
-            candidate_index,
-        );
-        if is_promoted_baked {
-            // Statics come from the weight state above; skip so a slot is not
-            // seeded twice.
-            continue;
-        }
-        let Some(light) = state.candidate_lights.get(candidate_index) else {
-            continue;
-        };
-        if !light.is_dynamic {
-            continue;
-        }
-        if !eligible(candidate_index) {
-            continue;
-        }
-        let Some(mirror_only) = admission.incumbent_mirror_only(candidate_index, true) else {
-            continue;
-        };
-        incumbents.push(SlotIncumbent {
-            slot,
-            candidate_index,
-            score: candidate_slot_score(light, camera_position, camera_near_clip).max(0.0),
-            is_promoted_baked: false,
-            mirror_only,
-        });
-    }
-
-    incumbents
-}
-
-/// Drop incumbents that cannot contribute after this frame's lifecycle step.
-/// Ranking must see the released slot immediately; clearing its assignment only
-/// after ranking would leave a one-frame hole that no challenger can fill.
-fn release_promoted_baked_incumbents_before_ranking(
-    selected_static_states: &mut [PromotedBakedLightState],
-    animated_baked_states: &mut [PromotedBakedLightState],
-    promotion_candidate_lookup: &PromotionCandidateLookup,
-    visible_lights: &[bool],
-    promoted_baked_has_shadow_receiver: &[bool],
-    frame_dt: f32,
-) {
-    for (selection_index, state) in selected_static_states.iter_mut().enumerate() {
-        let Some(candidate_index) = promotion_candidate_lookup
-            .selected_static
-            .get(selection_index)
-            .copied()
-            .flatten()
-        else {
-            continue;
-        };
-        let gate_passed = visible_lights.get(candidate_index).copied().unwrap_or(true);
-        if promoted_incumbent_reaches_zero(state, gate_passed, frame_dt) {
-            *state = PromotedBakedLightState::default();
-        }
-    }
-
-    for (animated_index, state) in animated_baked_states.iter_mut().enumerate() {
-        let candidate_index = promotion_candidate_lookup
-            .animated_baked
-            .get(animated_index)
-            .copied()
-            .flatten();
-        let has_shadow_receiver = candidate_index
-            .and_then(|candidate_index| {
-                promoted_baked_has_shadow_receiver
-                    .get(candidate_index)
-                    .copied()
-            })
-            .unwrap_or(false);
-        if reset_animated_promotion_without_receiver(state, has_shadow_receiver) {
-            continue;
-        }
-        let gate_passed = candidate_index
-            .and_then(|candidate_index| visible_lights.get(candidate_index).copied())
-            .unwrap_or(false);
-        if promoted_incumbent_reaches_zero(state, gate_passed, frame_dt) {
-            *state = PromotedBakedLightState::default();
-        }
-    }
-}
-
-fn promoted_incumbent_reaches_zero(
-    state: &PromotedBakedLightState,
-    gate_passed: bool,
-    frame_dt: f32,
-) -> bool {
-    state.pool_kind.is_some()
-        && !gate_passed
-        && state.sticky_remaining <= 0.0
-        && step_toward(state.weight, 0.0, frame_dt / DEMOTE_SECONDS) <= 0.0
-}
-
 fn clear_zero_weight_promoted_assignments(
     selection_indices: &[Option<usize>],
     weights: &[f32],
@@ -2110,168 +1540,6 @@ fn clear_zero_weight_promoted_assignments(
             *slot = postretro_lighting::NO_SHADOW_SLOT;
         }
     }
-}
-
-fn step_toward(value: f32, target: f32, step: f32) -> f32 {
-    if step <= 0.0 {
-        return value.clamp(0.0, 1.0);
-    }
-    if value < target {
-        (value + step).min(target)
-    } else {
-        (value - step).max(target)
-    }
-    .clamp(0.0, 1.0)
-}
-
-/// The step the promote/demote lifecycle advances by this frame. A level's
-/// first drawn frame steps a whole promotion, so a light promoted on it starts
-/// at full weight; later promotions crossfade over [`PROMOTE_SECONDS`].
-fn promotion_frame_dt(elapsed: Option<f32>, start_whole: bool) -> f32 {
-    let frame_dt = elapsed.unwrap_or(1.0 / 60.0);
-    if start_whole {
-        frame_dt.max(PROMOTE_SECONDS)
-    } else {
-        frame_dt
-    }
-}
-
-/// Advance the sticky promote/demote lifecycle while the candidate
-/// retains its assignment. The wrapper below handles resource loss first.
-fn advance_promoted_baked_state(
-    state: &mut PromotedBakedLightState,
-    assigned: Option<(PromotedShadowPoolKind, u32, f32, bool)>,
-    frame_dt: f32,
-) {
-    if let Some((pool_kind, slot, score, gate_passed)) = assigned {
-        state.pool_kind = Some(pool_kind);
-        state.slot = slot;
-        state.last_score = score;
-        if gate_passed {
-            state.sticky_remaining = STICKY_SECONDS;
-            state.weight = step_toward(state.weight, 1.0, frame_dt / PROMOTE_SECONDS);
-        } else if state.sticky_remaining > 0.0 {
-            state.sticky_remaining = (state.sticky_remaining - frame_dt).max(0.0);
-        } else {
-            state.weight = step_toward(state.weight, 0.0, frame_dt / DEMOTE_SECONDS);
-        }
-    } else {
-        state.pool_kind = None;
-        state.sticky_remaining = 0.0;
-        state.weight = step_toward(state.weight, 0.0, frame_dt / DEMOTE_SECONDS);
-    }
-}
-
-/// A selected-static fade is valid only while the pool assignment keeps its
-/// forward replacement record alive. Ordinary visibility loss retains the
-/// incumbent slot and can demote smoothly; eviction by a shared challenger
-/// restores the full baked delta atomically.
-fn advance_selected_static_promoted_baked_state(
-    state: &mut PromotedBakedLightState,
-    assigned: Option<(PromotedShadowPoolKind, u32, f32, bool)>,
-    frame_dt: f32,
-) {
-    if assigned.is_none() {
-        *state = PromotedBakedLightState::default();
-        return;
-    }
-    advance_promoted_baked_state(state, assigned, frame_dt);
-}
-
-/// Animated promotion can fade only while it still owns a shadow slot. A pool
-/// eviction has no runtime resource to support a partial forward arm, so it
-/// falls back atomically to the full baked delta.
-fn advance_animated_promoted_baked_state(
-    state: &mut PromotedBakedLightState,
-    assigned: Option<(PromotedShadowPoolKind, u32, f32, bool)>,
-    frame_dt: f32,
-) {
-    if assigned.is_none() {
-        *state = PromotedBakedLightState::default();
-        return;
-    }
-    advance_promoted_baked_state(state, assigned, frame_dt);
-}
-
-/// Unlike a normal eligibility or brightness miss (which participates in the
-/// sticky crossfade), no receiver means no
-/// runtime shadow term exists to cover a partially reduced baked delta. Clear
-/// the raw AnimatedBakedLights state in one step; the caller then drops its
-/// cache record and slot assignment in the same frame.
-fn reset_animated_promotion_without_receiver(
-    state: &mut PromotedBakedLightState,
-    has_shadow_receiver: bool,
-) -> bool {
-    if has_shadow_receiver {
-        return false;
-    }
-    *state = PromotedBakedLightState::default();
-    true
-}
-
-/// Whether a planned world instance lies in a promoted light's influence. An
-/// instance only the planar mirror reaches never counts: promoted depth never
-/// draws it, so it cannot make a main-view light eligible or hold one's slot
-/// (`rendering_pipeline.md` §7.3a, Pool rank).
-fn selected_static_light_has_shadow_entity(
-    light: &MapLight,
-    influence: Option<&LightInfluence>,
-    plan: Option<&mesh_instances::MeshFramePlan>,
-) -> bool {
-    let Some(plan) = plan else {
-        return false;
-    };
-    let influence = selected_static_light_shadow_influence(light, influence);
-    plan.groups
-        .iter()
-        .flat_map(|group| group.instances.iter())
-        .filter(|instance| !instance.mirror.is_only())
-        .any(|instance| {
-            let world = instance.bounds.transformed(&instance.transform);
-            static_light_influence_intersects_aabb(light, &influence, &world)
-        })
-}
-
-/// The mover counterpart to [`selected_static_light_has_shadow_entity`]:
-/// whether the light reaches any of `movers`, a glass one included, since a
-/// mover shows a selected light's highlight and near shadow only while the
-/// light is promoted. This stays separate from `MeshFramePlan`: movers have
-/// their own renderer-owned bounds and must share promotion capacity rather
-/// than mesh planning or palette budgets.
-fn selected_static_light_has_mover_receiver(
-    light: &MapLight,
-    influence: Option<&LightInfluence>,
-    movers: &[rigid_occluder_depth::MoverOccluderAabb],
-) -> bool {
-    let influence = selected_static_light_shadow_influence(light, influence);
-    movers
-        .iter()
-        .any(|mover| static_light_influence_intersects_aabb(light, &influence, &mover.world_aabb))
-}
-
-fn selected_static_light_shadow_influence(
-    light: &MapLight,
-    influence: Option<&LightInfluence>,
-) -> LightInfluence {
-    influence.cloned().unwrap_or(LightInfluence {
-        center: Vec3::new(
-            light.origin[0] as f32,
-            light.origin[1] as f32,
-            light.origin[2] as f32,
-        ),
-        radius: f32::MAX,
-    })
-}
-
-fn static_light_influence_intersects_aabb(
-    light: &MapLight,
-    influence: &LightInfluence,
-    world_aabb: &postretro_render_data::cone_frustum::Aabb,
-) -> bool {
-    let center = influence.center;
-    let radius_sq = influence.radius.max(light.falloff_range).max(0.0).powi(2);
-    let closest = center.clamp(world_aabb.min, world_aabb.max);
-    closest.distance_squared(center) <= radius_sq
 }
 
 /// One candidate-indexed assignment in `level_lights` space, written into a
@@ -2443,6 +1711,13 @@ mod admission_tests;
 
 #[cfg(test)]
 mod tests {
+    use super::super::promotion_lifecycle::{
+        DEMOTE_SECONDS, PROMOTE_SECONDS, STICKY_SECONDS, advance_promoted_baked_state,
+        release_promoted_baked_incumbents_before_ranking, step_toward,
+    };
+    use super::super::promotion_pick::{
+        EVICTION_MARGIN, baked_light_reaches_receiver, build_promotion_candidate_lookup,
+    };
     use super::*;
 
     fn dynamic_shadow_light(light_type: postretro_level_loader::LightType) -> MapLight {
@@ -3546,11 +2821,19 @@ mod tests {
         };
 
         assert!(
-            !selected_static_light_has_shadow_entity(&light, Some(&influence), None),
+            !baked_light_reaches_receiver(
+                &light,
+                Some(&influence),
+                &mesh_receiver_bounds(None).collect::<Vec<_>>()
+            ),
             "without a planned/renderable mesh set, raw mesh inputs must not promote a static light",
         );
         assert!(
-            selected_static_light_has_shadow_entity(&light, Some(&influence), Some(&plan)),
+            baked_light_reaches_receiver(
+                &light,
+                Some(&influence),
+                &mesh_receiver_bounds(Some(&plan)).collect::<Vec<_>>(),
+            ),
             "planned shadow-only instances may promote selected static lights",
         );
     }
@@ -3598,15 +2881,15 @@ mod tests {
         };
 
         assert!(
-            !selected_static_light_has_mover_receiver(&light, Some(&influence), &[]),
+            !baked_light_reaches_receiver(&light, Some(&influence), &[]),
             "an empty per-frame mover set preserves the prior mesh-only result",
         );
         assert!(
-            !selected_static_light_has_mover_receiver(&light, Some(&influence), &[outside]),
+            !baked_light_reaches_receiver(&light, Some(&influence), &[outside.world_aabb]),
             "a mover beyond the influence radius cannot promote the static light",
         );
         assert!(
-            selected_static_light_has_mover_receiver(&light, Some(&influence), &[inside]),
+            baked_light_reaches_receiver(&light, Some(&influence), &[inside.world_aabb]),
             "an active mover alone makes the static light promotion-relevant",
         );
     }

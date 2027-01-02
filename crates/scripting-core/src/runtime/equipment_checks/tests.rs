@@ -71,6 +71,11 @@ fn mount(item: &str, socket: &str, model: &str) -> MountDescriptor {
 fn check(entities: &[EntityTypeDescriptor]) -> Result<(), String> {
     super::super::attack_availability::check_attack_availability(entities)
 }
+/// Run the reader's own validation over the graph `guard` holds.
+fn validate_graph(guard: &mut EntityTypeDescriptor) {
+    let graph = std::sync::Arc::unwrap_or_clone(guard.behavior.take().unwrap());
+    guard.behavior = Some(std::sync::Arc::new(graph.validate().unwrap()));
+}
 fn graph(guard: &mut EntityTypeDescriptor, mutate: impl FnOnce(&mut Value)) {
     let mut value = serde_json::to_value(guard.behavior.as_ref().unwrap()).unwrap();
     mutate(&mut value);
@@ -241,7 +246,7 @@ fn npc_equipment_load_unavailable_ancestor_frees_its_rest_and_its_initial_off_th
             "restExits":{"rest":["childShot"]}}}});
         graph["transitions"] = json!({"idle":[{"to":"outer"}]});
     });
-    guard.behavior = Some(guard.behavior.take().unwrap().validate().unwrap());
+    validate_graph(&mut guard);
     check(&[guard.clone(), rifle("rifle"), rifle("pistol")]).unwrap();
     let mut unmarked = guard.clone();
     graph(&mut unmarked, |graph| {
@@ -250,13 +255,13 @@ fn npc_equipment_load_unavailable_ancestor_frees_its_rest_and_its_initial_off_th
             .unwrap()
             .remove("attackTurn");
     });
-    unmarked.behavior = Some(unmarked.behavior.take().unwrap().validate().unwrap());
+    validate_graph(&mut unmarked);
     let reason = check(&[unmarked, rifle("rifle"), rifle("pistol")]).unwrap_err();
     assert!(reason.contains("rest `rest`"), "{reason}");
     graph(&mut guard, |graph| {
         graph["activities"]["outer"]["layers"]["offense"]["initial"] = json!("childShot")
     });
-    guard.behavior = Some(guard.behavior.take().unwrap().validate().unwrap());
+    validate_graph(&mut guard);
     // `outer` is off the root's initial descent: under the pistol its row is
     // skipped, so its rifle initial never strands the NPC.
     check(&[guard, rifle("rifle"), rifle("pistol")]).unwrap();

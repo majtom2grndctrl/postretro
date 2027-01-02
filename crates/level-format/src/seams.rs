@@ -7,16 +7,16 @@ use crate::convex_leaf_codec::{
 use crate::environment_volumes::EnvironmentBrush;
 use std::collections::HashSet;
 
-pub const SEAMS_VERSION: u16 = 1;
+pub const SEAMS_VERSION: u16 = 2;
 /// Seam indices share the teleporter's u16 index space.
 pub const MAX_SEAMS: usize = u16::MAX as usize;
 /// Id29 companion metadata binds to this source entity index.
 pub const SEAM_SOURCE_ENTITY_KEY: &str = "_seam_source_entity";
 /// The FGD brush classname, and the classname of each seam's id-29 companion.
 pub const SEAM_CLASSNAME: &str = "level_seam";
-/// Source u32, three string lengths, activation, mode, enabled, brush count,
-/// landmark xyz and yaw.
-const MIN_RECORD_SIZE: usize = 4 + 4 + 4 + 3 + 4 + 16 + 4;
+/// Source u32, name and target lengths, activation, mode, enabled, brush count,
+/// landmark xyz and yaw, four reaction name lengths.
+const MIN_RECORD_SIZE: usize = 4 + 4 + 4 + 3 + 4 + 16 + 4 * 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -29,8 +29,30 @@ pub enum SeamActivation {
 #[repr(u8)]
 pub enum SeamMode {
     Classic = 0,
-    /// Crosses exactly as classic until the seamless unit lands.
+    /// Swaps to its next map with no loading screen, once that map is ready and
+    /// nobody would see it happen.
     Seamless = 1,
+}
+
+/// The reaction a seam's brush names for each of its events; empty means none.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SeamReactionNames {
+    pub on_arrive: String,
+    pub on_waiting: String,
+    pub on_ready: String,
+    pub on_cancelled: String,
+}
+
+impl SeamReactionNames {
+    /// In the order the section writes them.
+    fn all(&self) -> [&str; 4] {
+        [
+            &self.on_arrive,
+            &self.on_waiting,
+            &self.on_ready,
+            &self.on_cancelled,
+        ]
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -50,15 +72,14 @@ pub struct SeamRecord {
     pub landmark_origin: [f32; 3],
     /// Engine yaw in radians; 0 for a defaulted landmark.
     pub landmark_yaw: f32,
-    /// Reaction name; empty means none.
-    pub on_arrive: String,
+    pub reactions: SeamReactionNames,
 }
 
 /// Little-endian u16 epoch, u32 record count. Each record: source u32, name
 /// and target strings, activation u8, mode u8, enabled u8, u32 brush count and
-/// id52 brush encoding, landmark xyz/yaw f32, then the `on_arrive` string.
-/// Strings are u32-length UTF-8; empty means absent, and a seam's name and
-/// target are never absent.
+/// id52 brush encoding, landmark xyz/yaw f32, then the `on_arrive`,
+/// `on_waiting`, `on_ready` and `on_cancelled` strings. Strings are u32-length
+/// UTF-8; empty means absent, and a seam's name and target are never absent.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SeamsSection {
     pub seams: Vec<SeamRecord>,
@@ -74,7 +95,7 @@ impl SeamsSection {
                 MIN_RECORD_SIZE - 4
                     + s.name.len()
                     + s.target.len()
-                    + s.on_arrive.len()
+                    + s.reactions.all().map(str::len).iter().sum::<usize>()
                     + brushes_byte_len(&s.brushes)
             })
             .sum::<usize>()
@@ -107,7 +128,9 @@ impl SeamsSection {
             write_brushes(out, &s.brushes)?;
             write_vec3(out, s.landmark_origin)?;
             write_f32(out, s.landmark_yaw)?;
-            write_string(out, &s.on_arrive)?;
+            for reaction in s.reactions.all() {
+                write_string(out, reaction)?;
+            }
         }
         Ok(())
     }
@@ -118,7 +141,9 @@ impl SeamsSection {
         let mut r = SectionReader::new(data, "seams");
         let version = r.u16("version")?;
         if version != SEAMS_VERSION {
-            return r.invalid(format!("unsupported version {version}"));
+            return r.invalid(format!(
+                "unsupported version {version} (expected {SEAMS_VERSION}); rebuild the map"
+            ));
         }
         let n = r.bounded_count("record count", MIN_RECORD_SIZE)?;
         if n > MAX_SEAMS {
@@ -160,7 +185,12 @@ impl SeamsSection {
             let brushes = r.brushes(&what)?;
             let landmark_origin = r.finite_vec3("landmark origin")?;
             let landmark_yaw = r.finite_f32("landmark yaw")?;
-            let on_arrive = r.string("on arrive")?;
+            let reactions = SeamReactionNames {
+                on_arrive: r.string("on arrive")?,
+                on_waiting: r.string("on waiting")?,
+                on_ready: r.string("on ready")?,
+                on_cancelled: r.string("on cancelled")?,
+            };
             seams.push(SeamRecord {
                 source_entity,
                 name,
@@ -171,7 +201,7 @@ impl SeamsSection {
                 brushes,
                 landmark_origin,
                 landmark_yaw,
-                on_arrive,
+                reactions,
             });
         }
         r.finish()?;

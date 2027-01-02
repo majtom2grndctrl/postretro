@@ -514,7 +514,18 @@ fn window_bounds(
     residency: Option<&CellResidencySetSection>,
     windows: &[SeamWindowCells],
 ) -> Vec<Vec<ShMandatoryBoundEntry>> {
-    seam_window_bounds(
+    window_demand(pinned, residency, windows)
+        .into_iter()
+        .map(|demand| demand.bound)
+        .collect()
+}
+
+fn window_demand(
+    pinned: &[u32],
+    residency: Option<&CellResidencySetSection>,
+    windows: &[SeamWindowCells],
+) -> Vec<SeamWindowDemand> {
+    seam_window_demand(
         &directory(4, pinned),
         &open_cells(4),
         residency,
@@ -621,7 +632,7 @@ fn a_level_that_bounds_the_whole_map_bounds_each_window_by_it_too() {
 fn a_level_with_no_probes_gives_each_window_an_empty_bound() {
     let mut directory = directory(4, &[]);
     directory.resources.clear();
-    let bounds = seam_window_bounds(
+    let demand = seam_window_demand(
         &directory,
         &open_cells(4),
         Some(&window_residency()),
@@ -629,7 +640,30 @@ fn a_level_with_no_probes_gives_each_window_an_empty_bound() {
         &[seam_window(&[0], &[0])],
     )
     .unwrap();
-    assert_eq!(bounds, [vec![]]);
+    assert_eq!(demand, [SeamWindowDemand::default()]);
+}
+
+/// The settle set is what the bound was widened to hold: the seam's own cells'
+/// sets at the lead a pool is sized from, and the pins.
+#[test]
+fn a_window_settles_its_seams_own_sets_at_the_default_lead_and_the_pins() {
+    let residency = residency(
+        2 * DEFAULT_LEAD,
+        &[
+            &[(0, 0), (1, DEFAULT_LEAD), (3, DEFAULT_LEAD + 1)],
+            &[(1, 0)],
+            &[(2, 0)],
+            &[(3, 0)],
+        ],
+    );
+    let settles = |pinned: &[u32], residency, seam: &[u32]| {
+        let demand = window_demand(pinned, residency, &[seam_window(seam, &[0, 1, 2, 3])]);
+        demand[0].settle_clusters.clone()
+    };
+    assert_eq!(settles(&[], Some(&residency), &[0]), [0, 1]);
+    assert_eq!(settles(&[], Some(&residency), &[1, 2]), [1, 2]);
+    assert_eq!(settles(&[3], Some(&residency), &[1]), [1, 3]);
+    assert_eq!(settles(&[], None, &[0]), [0, 1, 2, 3], "every probe loads");
 }
 
 fn mover_record(namespace: MoverLightNamespace, carries_own_tile: bool) -> MoverDirectRecord {

@@ -47,7 +47,7 @@ fn stage(name: &str, landmark: Vec3, yaw: f32) -> SeamStage {
                 )],
                 landmark_origin: landmark.to_array(),
                 landmark_yaw: yaw,
-                on_arrive: String::new(),
+                reactions: Default::default(),
             }],
         },
         false,

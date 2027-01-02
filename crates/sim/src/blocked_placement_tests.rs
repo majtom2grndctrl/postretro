@@ -7,11 +7,11 @@ use std::collections::{HashMap, HashSet};
 use glam::Vec3;
 use log::Level;
 use postretro_entities::components::spawner::SpawnerComponent;
-use postretro_entities::{EntityId, EntityRegistry, Transform};
+use postretro_entities::{ComponentKind, EntityId, EntityRegistry, Transform};
 use postretro_level_format::blocking_volumes::BlockedBodies;
 use postretro_test_log_capture::LogCapture;
 
-use crate::blocked_placement::warn_map_placements;
+use crate::blocked_placement::warn_if_inside_volume;
 use crate::collision::test_volumes::volume_box;
 use crate::collision::{CollisionWorld, NpcVolumes};
 use crate::scripting::builtins::data_archetype::apply_data_archetype_dispatch;
@@ -65,7 +65,9 @@ fn place_and_check(volumes: &NpcVolumes, placements: &[MapEntity]) -> LogCapture
     );
     assert!(!handled.is_empty(), "the enemies are placed");
     let log = LogCapture::start();
-    warn_map_placements(volumes, &registry);
+    for (enemy, _) in registry.iter_with_kind(ComponentKind::Agent) {
+        warn_if_inside_volume(volumes, &registry, enemy);
+    }
     log
 }
 

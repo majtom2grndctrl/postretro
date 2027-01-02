@@ -2,9 +2,8 @@
 //! a seeded random walk and a far-point tour, for the cell-block pool
 //! simulation.
 
+use postretro_level_format::portal_graph::PortalGraphInput;
 use std::collections::VecDeque;
-
-use crate::cell_residency_bake::portal_distance::PortalGraphInput;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WalkKind {

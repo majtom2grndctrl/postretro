@@ -1,6 +1,6 @@
-// AI sub-stages through the production sim tick: targeting, positioning,
-// perception, graph evaluation and apply report under `sim_ai`, steering's
-// under `sim_steering`, and nothing reports with timing off.
+// AI sub-stages through the production sim tick: weapon setup, targeting,
+// positioning, perception, graph evaluation and apply report under `sim_ai`,
+// steering's under `sim_steering`, and nothing reports with timing off.
 // See: context/lib/rendering_pipeline.md §12 (CPU Stage Timing)
 
 use super::*;
@@ -8,7 +8,8 @@ use crate::sim::cpu_stages::SimStage;
 use crate::sim::{TickEvents, TimingGate};
 use postretro_stage_timing::StageSet;
 
-const AI_SUB_STAGES: [SimStage; 5] = [
+const AI_SUB_STAGES: [SimStage; 6] = [
+    SimStage::AiWeaponSetup,
     SimStage::AiTargeting,
     SimStage::AiPositioning,
     SimStage::AiPerception,

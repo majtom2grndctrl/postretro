@@ -138,6 +138,37 @@ fn a_body_is_hit_on_the_first_window_tick_it_stands_in_reach_and_once() {
     assert!(!arena.hurt(leaves), "gone before the window opened");
 }
 
+// Production change this catches: a strike that counts a body it cannot hurt
+// while the level is held, and passes over it once the level is let go.
+#[test]
+fn a_held_body_is_hit_on_the_first_window_tick_after_the_level_is_let_go() {
+    let mut arena = Arena::new(&long_blade());
+    let placed = arena.body(AHEAD);
+    {
+        let mut registry = arena.registry.borrow_mut();
+        // No map placed it, so it would count as a player if it moved as one.
+        registry
+            .remove_component::<PlayerMovementComponent>(placed)
+            .unwrap();
+        registry.mark_local_player_pawn(arena.pawn).unwrap();
+        registry.hold_level();
+        assert!(registry.is_held(placed));
+    }
+    for tick in 0..3 {
+        let raised = arena.step(tick == 0);
+        assert!(!arena.hurt(placed));
+        assert!(
+            raised.iter().all(|event| event.address != "impact"),
+            "it strikes nothing: {raised:?}"
+        );
+    }
+    arena.registry.borrow_mut().release_level_hold();
+    for _ in 0..3 {
+        arena.step(false);
+        assert_eq!(arena.health(placed), HEALTH - DAMAGE, "hit once");
+    }
+}
+
 // Pinned ordering P4: the near body's policies run before the far one's damage.
 #[test]
 fn one_tick_hits_nearest_first_and_settles_each_before_the_next() {

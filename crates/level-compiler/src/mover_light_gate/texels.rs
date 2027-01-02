@@ -255,7 +255,7 @@ fn segment_hull(light: &MapLight, (min, max): (Vec3, Vec3)) -> Aabb {
 /// Records are sorted by atlas index, so each placed row is one range; a
 /// transposed chart's placed row is one of its columns. The gate's tallies
 /// are counts, bounds and the chart's one block, so visit order is moot.
-pub(super) fn for_each_lit_texel(
+pub(crate) fn for_each_lit_texel(
     shared: &SharedAtlas<'_>,
     partition: &LightmapLayer,
     chart_index: usize,

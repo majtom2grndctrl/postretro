@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use postretro_level_loader::{LevelLoadProgress, LevelWorld, LoadPhase};
 
 use super::collision::LevelCollision;
-use super::entry::LevelEntry;
+use super::entry::EntryPoints;
 use super::upload::{UploadBuilder, level_build_snapshot};
 use super::{
     LevelLoadFailure, LevelPrep, LevelPrepInputs, LevelTiers, PrepTimings, PreparedGpuLevel,
@@ -49,11 +49,13 @@ pub(crate) struct LevelBundle {
     /// The tiers the load was dispatched at, which every stage built at.
     pub(crate) tiers: LevelTiers,
     /// Where the level's `.prm` sidecars live, as resolved at dispatch: the
-    /// commit's sprite registration and model-miss fallback read it.
+    /// commit's sprite and model-miss fallbacks read it.
     pub(crate) prm_cache_root: PathBuf,
     pub(crate) set: BundleSet,
     /// What the level's entry resolves its presented pose from.
-    pub(crate) entry: LevelEntry,
+    pub(crate) entry: EntryPoints,
+    /// What a load through a seam told of itself; `None` for any other.
+    pub(crate) seam: Option<Arc<SeamLoad>>,
     /// What the bundle's held view keeps between the frames that walk it.
     pub(crate) view: BundleView,
 }
@@ -214,16 +216,6 @@ impl App {
         });
         Some(start_level_load_stages(group, inputs, upload, progress))
     }
-
-    /// The tiers the active load was dispatched at, once dispatched.
-    #[cfg(test)]
-    pub(crate) fn dispatched_level_tiers(&self) -> Option<LevelTiers> {
-        match &self.level_loads.active()?.phase {
-            crate::startup::level_loads::ActivePhase::Staged(stages) => Some(stages.tiers),
-            crate::startup::level_loads::ActivePhase::Queued
-            | crate::startup::level_loads::ActivePhase::Ready(_) => None,
-        }
-    }
 }
 
 /// The main thread's half of the set build.
@@ -339,7 +331,13 @@ impl LevelLoadStages {
         Some(self.bundle(renderer))
     }
 
+    /// The tiers every stage builds at.
+    pub(crate) fn tiers(&self) -> LevelTiers {
+        self.tiers
+    }
+
     /// Release the set build's geometry if it is parked. Never waits.
+    #[cfg(test)]
     pub(crate) fn release_set_build(&self) {
         if let Some(builder) = self
             .upload
@@ -482,7 +480,8 @@ impl LevelLoadStages {
         };
         self.ended = true;
         Ok(LevelBundle {
-            entry: LevelEntry::of_level(&world),
+            entry: EntryPoints::of_level(&world, &collision.spawn_state),
+            seam: self.seam_load(),
             view: BundleView::default(),
             world,
             collision,

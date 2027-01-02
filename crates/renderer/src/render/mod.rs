@@ -7,6 +7,7 @@ mod billboard_direct_scatter_compose;
 mod billboard_ghost;
 mod bloom;
 mod bloom_profile;
+mod copy_encoders;
 pub mod cpu_stages;
 pub(crate) mod cutout_depth;
 pub(crate) mod cutout_fill;
@@ -31,9 +32,12 @@ mod ghost_order;
 mod ghost_pipeline;
 mod glossy_floor;
 mod glossy_overlay;
+mod gpu_callbacks;
+mod gpu_calls;
 pub(crate) mod gpu_create;
 pub(crate) mod gpu_device;
 pub(crate) mod gpu_tracked;
+mod gpu_wait;
 pub(crate) mod growth_lane;
 pub(crate) mod install_pipelines;
 mod install_prep;
@@ -46,6 +50,7 @@ mod lightmap_residency;
 mod lightmap_streaming;
 mod load_error_capture;
 mod loaded_texture;
+mod mapped_staging;
 mod memory_snapshot;
 #[cfg(test)]
 mod memory_snapshot_tests;
@@ -57,6 +62,17 @@ mod mover_depth_tiles;
 mod mover_travel;
 mod planar_reflection;
 mod promoted_depth_cache;
+mod promotion_lifecycle;
+mod promotion_pick;
+#[cfg(test)]
+mod promotion_pick_generated_tests;
+#[cfg(test)]
+mod promotion_pick_test_fixtures;
+#[cfg(test)]
+mod promotion_pick_test_frame;
+#[cfg(test)]
+mod promotion_pick_tests;
+mod promotion_prediction;
 pub(crate) mod queue_writes;
 mod reflection_probe_residency;
 mod reflection_probe_resources;
@@ -278,13 +294,18 @@ mod renderer_diagnostics;
 mod renderer_dynamic_frame;
 mod renderer_dynamic_shadow_passes;
 mod renderer_extent;
+#[cfg(any(test, feature = "test-seams"))]
+mod renderer_first_use;
 mod renderer_fluid_frame;
 mod renderer_forward_frame;
 mod renderer_frame;
+#[cfg(feature = "dev-tools")]
+mod renderer_frame_record;
 mod renderer_full_init;
 mod renderer_geometry;
 mod renderer_glossy_floor_frame;
 mod renderer_glossy_frame;
+mod renderer_held_compose;
 mod renderer_init;
 mod renderer_init_pipelines;
 mod renderer_init_resources;
@@ -382,7 +403,7 @@ use postretro_render_data::influence::LightInfluence;
 use postretro_render_data::material::Material;
 use postretro_render_data::material::TextureMaterial;
 use postretro_visibility::{CameraCullVisibility, VisibleCells};
-pub use renderer_resources::{LevelInstallError, lightmap_family_inputs};
+pub use renderer_resources::{LevelInstallError, RetiredLevelSet, lightmap_family_inputs};
 pub(crate) use upload_thread::{UploadContext, UploadSubmitter, UploadThread};
 pub use upload_thread::{UploadError, UploadRetirement};
 pub(crate) use upload_writes::STAGING_BLOCK_BYTES as UPLOAD_STAGING_BLOCK_BYTES;
@@ -413,6 +434,8 @@ pub use glossy_floor::{
     GLOSSY_FLOOR_LAYER, GLOSSY_FLOOR_LAYER_DEPTH, GLOSSY_HIGHLIGHT_FREE, GLOSSY_SCENE_COLOUR_CHAIN,
 };
 pub use glossy_overlay::GLOSSY_STATIC_DIFFUSE;
+#[cfg(feature = "dev-tools")]
+pub use gpu_calls::{CallMark, TimedCall, TimedCalls};
 pub use level_build::{
     LevelBuildError, LevelBuildEvent, LevelBuildPart, LevelBuildSnapshotInputs, LevelGeometryParts,
     LevelSetBuilder, LevelSetBuilderProbe, PendingLevelSet, SmokeCollectionRequest,
@@ -448,6 +471,10 @@ pub use reflection_probe_streaming::{
     ReflectionProbeDrainOutcome, ReflectionProbeDrainReport, ReflectionProbeInstall,
     ReflectionProbeLanded, ReflectionProbeStreamFailed,
 };
+#[cfg(feature = "test-seams")]
+pub use renderer_first_use::ShadowWork;
+#[cfg(feature = "dev-tools")]
+pub use renderer_frame_record::{FrameCounts, FrameGpuClock, FrameGpuTime};
 #[cfg(feature = "dev-tools")]
 pub use renderer_playback::{
     PlaybackDrainCounters, PlaybackPoolCounters, PlaybackStepCounters, PlaybackStreamWait,
@@ -470,16 +497,19 @@ pub use sh_residency::{
 };
 pub use sh_sample_regions::{ShSampleRegion, ShSampleRegionSets};
 pub use sh_streaming::{
-    ShBudgetInForce, ShComposePassDiagnostics, ShDrainCounters, ShDrainPhase, ShLimitedStep,
-    ShMissBuckets, ShPoolResize, ShPoolResizeEnd, ShPoolStep, ShPoolStepKind, ShPoolStepStage,
-    ShResidencyDrainError, ShResidencySnapshot, ShSetDrainError, ShStreamingLiveDiagnostics,
+    HELD_ROW_PASSES_BESIDE, HELD_ROW_PASSES_LOADING, ShBudgetInForce, ShComposePassDiagnostics,
+    ShDrainCounters, ShDrainPhase, ShLimitedStep, ShMissBuckets, ShPoolResize, ShPoolResizeEnd,
+    ShPoolStep, ShPoolStepKind, ShPoolStepStage, ShResidencyDrainError, ShResidencySnapshot,
+    ShSetDrainError, ShStreamingLiveDiagnostics,
 };
 use sh_volume::{ShVolumeResources, ShVolumeSections};
 use smoke::SmokePass;
 pub use smoke::{
-    LoadedSpriteArt, SpriteCollectionDraw, SpriteCollectionRegistration,
+    LoadedSpriteArt, SpriteCollectionDraw, SpriteCollectionLoad, SpriteCollectionRegistration,
     sprite_specular_exponent_is_valid,
 };
+#[cfg(feature = "dev-tools")]
+pub use uploads::ClockDoubt;
 #[cfg(feature = "dev-tools")]
 pub use uploads::{PlaybackGpuSample, PlaybackGpuSpan};
 pub(crate) use uploads::{StagedUploads, StagingPool, UploadQueue};
@@ -504,17 +534,18 @@ pub(crate) use material_plan::*;
 pub use mover_travel::MoverTravel;
 pub(crate) use pipeline_layout::*;
 pub use postretro_render_cpu::fluid_surface::FluidSurfaceDraw;
+/// Time the baked-light promotion ramp takes to reach full runtime shadow
+/// contribution. The game-side light bridge uses the same duration as its
+/// animated-light brightness lookahead window, so a candidate starts ramping
+/// before its next bright interval.
+pub use promotion_lifecycle::PROMOTE_SECONDS;
+pub use promotion_prediction::HeldPromotionFacts;
 pub use renderer_geometry::level_world_to_geometry;
 pub(crate) use renderer_geometry::{
     SPEC_OWNER_MASK_OFFSET_AT, SPEC_OWNER_STRIDE, build_default_view_projection,
     build_line_indices_from_triangles, bytemuck_cast_slice_u32, cast_spec_owners_to_bytes,
     cast_world_vertices_to_bytes,
 };
-/// Time the baked-light promotion ramp takes to reach full runtime shadow
-/// contribution. The game-side light bridge uses the same duration as its
-/// animated-light brightness lookahead window, so a candidate starts ramping
-/// before its next bright interval.
-pub use renderer_light_slots::PROMOTE_SECONDS;
 pub(crate) use renderer_lighting::*;
 pub use renderer_mirror_lights::{AdmissionOccupancy, ShadowPoolOccupancy};
 #[cfg(feature = "dev-tools")]
@@ -527,7 +558,7 @@ pub use renderer_types::{
     DEFAULT_INDIRECT_SCALE, GpuTimingSupport, LevelGeometry, LevelGeometryLightmapStreaming,
     LevelGeometryShStorage, LevelReflectionProbes, LocatorDiagnostics, PortalOverlayState,
     PresentChoice, PresentHandle, RUNTIME_DYNAMIC_LIGHT_RESERVE, Renderer, SPLASH_CLEAR_COLOR,
-    SpatialCellSetDiagnostics, SpatialDiagnostics, WorldWireframeMode,
+    SpatialCellSetDiagnostics, SpatialDiagnostics, SurfaceWait, WorldWireframeMode,
 };
 pub(crate) use renderer_types::{GpuMaterial, POST_RETRO_ANISO_CLAMP};
 pub use rigid_occluder_depth::MoverOccluderAabb;

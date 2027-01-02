@@ -34,7 +34,7 @@ Player movement is a declarative state machine: walk, jump, crouch, slide and va
 
 Co-op is built in: host and join from the menu, with client prediction, and character and run saves.
 
-TypeScript and Luau run side by side over one scripting surface, and the debug engine hot-reloads scripts and entity definitions while you play.
+Script a game in TypeScript or in Luau: both reach the same scripting surface. Pick one per game, because mixing them is not fully supported. The debug engine hot-reloads scripts and entity definitions while you play.
 
 Accessibility starts at first boot: reduce motion follows the operating system's setting, a flash limiter tames strobing effects, and every input can be remapped, with mono audio and adjustable screen shake and hold timing besides.
 

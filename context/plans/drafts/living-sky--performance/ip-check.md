@@ -46,7 +46,7 @@ S1–S23 are `living-sky`'s.
 | S28 | A fill reads no earlier output: no history, no blend over it, no reprojection. |
 | S29 | One loop at one rate. A layer is stored or live from load, by size, and no missing cell sends a pixel to the live path. |
 | S30 | No layer or map is left out for lying outside the view. The skip map tests paint, not view, and stays. |
-| S31 | No stored picture of far layers until counsel answers on US11120615B2. |
+| S31 | No stored picture of far layers until counsel answers on US11120615B2. A sky picture baked at level build under S36 is not one. |
 
 ## For counsel
 - US11120615B2, claim 16: does it reach a stored sky layer in a game? The impostor papers above predate it.

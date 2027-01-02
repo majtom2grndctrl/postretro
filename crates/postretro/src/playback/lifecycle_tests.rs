@@ -996,16 +996,20 @@ fn level_requests_and_joins_reach_the_abort_hook_before_they_act() {
 
     let drive = at(BOOT_STATE, "fn drive_boot_state_for_redraw(", 0);
     let ended = at(BOOT_STATE, "self.playback_take_exit(event_loop)", drive);
-    let drained = at(BOOT_STATE, "self.drain_level_requests();", drive);
-    let exit = at(BOOT_STATE, "self.playback_take_exit(event_loop)", drained);
-    let resume = at(BOOT_STATE, "self.resume_pending_entry();", drained);
+    let change = at(BOOT_STATE, "self.change_levels();", drive);
+    at(BOOT_STATE, "self.playback_take_exit(event_loop)", change);
     assert!(
-        ended < drained,
+        ended < change,
         "a redraw after the run ended stops before any drain, unload or save"
     );
+    let drained = at(BOOT_STATE, "self.drain_level_requests();", change);
+    let stop = at(BOOT_STATE, "if self.playback_ended()", drained);
+    let swap = at(BOOT_STATE, "self.commit_queued_swap();", drained);
+    let swap_stop = at(BOOT_STATE, "if self.playback_ended()", swap);
+    let resume = at(BOOT_STATE, "self.resume_pending_entry();", drained);
     assert!(
-        exit < resume,
-        "an aborted run's frame stops after the drain"
+        stop < swap && swap_stop < resume,
+        "a run that leaving its level ended goes no further"
     );
 
     let join = at(SESSION_ENTRY, "fn join_from_frontend_with(", 0);
@@ -1024,7 +1028,11 @@ fn main_routes_occlusion_vsync_and_the_stall_wait_to_playback() {
     let mark = at(MAIN, "crate::playback::ChangeKind::Vsync", toggle);
     assert!(mark - toggle < 600, "the chord marks rows where it toggles");
     let wait = at(MAIN, "fn about_to_wait(", 0);
+    // An exit asked for anywhere, with or without the dev tools, waits for no
+    // message.
+    let exit = at(MAIN, "event_loop.exiting()", wait);
     let hook = at(MAIN, "self.playback_about_to_wait(event_loop)", wait);
+    let poll = at(MAIN, "ControlFlow::Poll", wait);
     let redraw = at(MAIN, "ws.window.request_redraw()", wait);
-    assert!(hook < redraw);
+    assert!(exit < hook && hook < poll && poll < redraw);
 }

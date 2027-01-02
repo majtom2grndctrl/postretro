@@ -114,7 +114,7 @@ fn paced_descriptor(
     let mesh = descriptor.mesh.as_mut().expect("fixture enemy has a mesh");
     mesh.model = "paced_mesh".to_string();
     mesh.animations = states.clone();
-    descriptor.behavior = Some(graph.clone());
+    descriptor.behavior = Some(std::sync::Arc::new(graph.clone()));
     descriptor
 }
 

@@ -11,9 +11,9 @@ use std::cell::Cell;
 use std::marker::PhantomData;
 
 thread_local! {
-    // Script VMs run on the thread that owns the runtime, and the data context
-    // is created and dropped within one `run_data_script` call, so a
-    // thread-scoped depth is exactly the data context's lifetime.
+    // Script VMs run on the thread that owns the runtime, and a level's script
+    // runs within one `run_data_script` call, so a thread-scoped depth covers
+    // exactly that run. A held level's VM is built before it, with no script.
     static LEVEL_DATA_CONTEXT_DEPTH: Cell<u32> = const { Cell::new(0) };
 }
 

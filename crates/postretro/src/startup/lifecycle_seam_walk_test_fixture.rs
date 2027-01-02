@@ -6,9 +6,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use postretro_level_format::lightmap_pool::PerPool;
-use postretro_level_format::memory_target::{
-    SHARED_FRAME_STAGING_BYTES, SHARED_UPLOAD_BLOCK_BYTES,
-};
 use postretro_level_format::pool_window_cost::{WindowedLightmapPools, WindowedPools};
 use postretro_level_format::reflection_probes::{WATER_PROBE_CEILING, stream_pool_slots};
 use postretro_level_format::sh_pool_size::{ShPoolBound, ShPoolLayers, ShPoolLimits, plan_sh_pool};
@@ -91,6 +88,12 @@ pub(super) fn entered_case(seam: &str) -> CommitCase {
     case("entered", Weight::Heavier, &[(seam, ENTRY_REGION)])
 }
 
+/// [`entered_case`] with both seams at its one entry.
+pub(super) fn entered_case_by_either_seam() -> CommitCase {
+    let seams = [(SEAM, ENTRY_REGION), (OTHER_SEAM, ENTRY_REGION)];
+    case("entered", Weight::Heavier, &seams)
+}
+
 fn case(label: &'static str, weight: Weight, seams: &[(&str, u32)]) -> CommitCase {
     let level = SeamLevel::write(weight, seams);
     CommitCase {
@@ -107,7 +110,7 @@ fn case(label: &'static str, weight: Weight, seams: &[(&str, u32)]) -> CommitCas
 }
 
 /// Every cell drawn, under the one light its sparse rows hold.
-fn lit(world: &mut LevelWorld) {
+pub(super) fn lit(world: &mut LevelWorld) {
     for cell in &mut world.cells {
         cell.is_drawable = true;
     }
@@ -255,17 +258,12 @@ impl Walk {
 
     /// What the ledger holds but for staging.
     pub(super) fn held_bytes(&self) -> u64 {
-        let families = self.pair.renderer().memory_snapshot().families;
-        let rest = families.iter().filter(|row| row.family != Family::Staging);
-        rest.map(|row| row.bytes()).sum()
+        self.pair.held_but_staging()
     }
 
     fn follow_staging(&mut self) {
-        // Every change is weighed at all the staging the device may hold.
-        let shared = SHARED_UPLOAD_BLOCK_BYTES + SHARED_FRAME_STAGING_BYTES;
-        let levels: u64 = self.pair.level_staging().values().sum();
-        self.pair
-            .set_target(self.target.saturating_add(levels + shared));
+        let staging = self.pair.staging_weighed();
+        self.pair.set_target(self.target.saturating_add(staging));
     }
 
     /// The eye's next cell.
@@ -286,9 +284,28 @@ impl Walk {
     /// The held level commits, and the running one leaves.
     pub(super) fn commit(&mut self) {
         commit_held(&mut self.pair.app);
-        self.weight = Weight::Heavier;
+        self.entered(Weight::Heavier);
+    }
+
+    pub(super) fn entered(&mut self, weight: Weight) {
+        self.weight = weight;
         self.settled = false;
         self.sizes.clear();
+    }
+
+    /// The frame that makes the swap the last one queued, to a level of the
+    /// other weight, its eye in `eye`.
+    pub(super) fn swap(&mut self, eye: u32) {
+        assert!(self.pair.app.seam_transition.swap_queued());
+        let left = self.pair.running();
+        self.pair.eye = eye;
+        self.follow_staging();
+        self.pair.frame();
+        assert_ne!(self.pair.running(), left, "it swapped");
+        self.entered(match self.weight {
+            Weight::Lighter => Weight::Heavier,
+            Weight::Heavier => Weight::Lighter,
+        });
     }
 
     pub(super) fn bytes(&self, set: LevelSetId, family: Family) -> u64 {

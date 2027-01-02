@@ -24,6 +24,16 @@ pub struct KinematicGeometrySection {
     pub movers: Vec<KinematicMoverRecord>,
 }
 
+/// Whether a mover holds shut what it seals from its level's start until
+/// something starts it. One that sets off by itself is open a tick later, and
+/// one with a single waypoint has nowhere to open to, so it only turns in place.
+///
+/// The one rule for a level that no player is in yet: the engine asks it of the
+/// next level's doors at a seam, and the compiler warns by it.
+pub fn holds_shut_from_start(waypoints: usize, start_on_spawn: bool) -> bool {
+    waypoints >= 2 && !start_on_spawn
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct KinematicMoverRecord {
     pub mover_id: u32,

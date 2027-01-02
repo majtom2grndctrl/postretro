@@ -15,6 +15,7 @@ use mlua::{Function, Lua, Table};
 use postretro_foundation::script_sandbox::LUAU_STRICT_GLOBALS_INDEX;
 
 use super::error::ScriptError;
+use super::luau_prelude::LuauPrelude;
 use super::luau_require::{LuauRequireTracker, install_require_resolver};
 use super::luau_virtual_modules::LuauVirtualModuleRegistry;
 use super::primitives_registry::{PrimitiveRegistry, ScriptPrimitive};
@@ -205,66 +206,107 @@ pub(crate) fn build_lua_state_then(
     require_tracker: Option<&LuauRequireTracker>,
     before_freeze: impl FnOnce(&Lua) -> mlua::Result<()>,
 ) -> Result<Lua, ScriptError> {
-    let lua = Lua::new();
-    let virtual_modules = if mod_root.is_some() {
-        Some(LuauVirtualModuleRegistry::new())
-    } else {
-        None
-    };
+    let mut build = LuaStateBuild::open(primitives, archetypes, mod_root, require_tracker)?;
+    while !build.prelude_is_whole() {
+        build.evaluate_prelude_unit()?;
+    }
+    build.freeze(before_freeze)
+}
 
-    // 1. Deny-list scrub.
-    apply_denylist(&lua)?;
+/// A Lua state part-way through its construction: [`Self::open`], the prelude a
+/// unit at a time, then [`Self::freeze`]. Every state is built through these.
+pub(crate) struct LuaStateBuild {
+    lua: Lua,
+    prelude: LuauPrelude,
+    /// The state has a mod root, and so strict globals.
+    mod_rooted: bool,
+}
 
-    // 2. `print` redirect — MUST happen before `sandbox(true)`, because
-    // sandbox freezes `_G` and any subsequent `globals().set` would fail.
-    install_print_redirect(&lua)?;
+impl LuaStateBuild {
+    pub(crate) fn open(
+        primitives: &[ScriptPrimitive],
+        archetypes: Option<&ArchetypeAccumulator>,
+        mod_root: Option<&Path>,
+        require_tracker: Option<&LuauRequireTracker>,
+    ) -> Result<Self, ScriptError> {
+        let lua = Lua::new();
 
-    // 3. Install primitives.
-    install_primitives(&lua, primitives)?;
+        // 1. Deny-list scrub.
+        apply_denylist(&lua)?;
 
-    // 4. Archetype sink into the definition state only.
-    if let Some(accum) = archetypes {
-        install_collect_definitions(&lua, accum.clone())?;
+        // 2. `print` redirect — MUST happen before `sandbox(true)`, because
+        // sandbox freezes `_G` and any subsequent `globals().set` would fail.
+        install_print_redirect(&lua)?;
+
+        // 3. Install primitives.
+        install_primitives(&lua, primitives)?;
+
+        // 4. Archetype sink into the definition state only.
+        if let Some(accum) = archetypes {
+            install_collect_definitions(&lua, accum.clone())?;
+        }
+
+        // 5. Mod-rooted `require` resolver. Installed after the deny-list scrub
+        //    overwrites the inherited `require` slot with `nil`, and before the
+        //    SDK prelude so that any prelude chunk that calls `require` resolves
+        //    correctly. Without a mod root, `require` stays nil — matching the
+        //    definition-context contract.
+        let virtual_modules = match mod_root {
+            Some(root) => {
+                let modules = LuauVirtualModuleRegistry::new();
+                install_require_resolver(&lua, root, require_tracker, &modules)?;
+                Some(modules)
+            }
+            None => None,
+        };
+        Ok(Self {
+            lua,
+            prelude: LuauPrelude::new(virtual_modules),
+            mod_rooted: mod_root.is_some(),
+        })
     }
 
-    // 5. Mod-rooted `require` resolver. Installed after the deny-list scrub
-    //    overwrites the inherited `require` slot with `nil`, and before the SDK
-    //    prelude (step 6) so that any prelude chunk that calls `require` resolves
-    //    correctly. Without a mod root, `require` stays nil — matching the
-    //    definition-context contract.
-    if let Some(root) = mod_root {
-        let virtual_modules = virtual_modules
-            .as_ref()
-            .expect("mod-rooted Lua states always allocate virtual modules");
-        install_require_resolver(&lua, root, require_tracker, virtual_modules)?;
+    pub(crate) fn prelude_is_whole(&self) -> bool {
+        self.prelude.is_whole()
     }
 
-    // 6. SDK prelude — installs `getMapEntities`, `timeline`, `sequence`,
-    //    `defineReaction` and the other builders as bare globals.
-    //    Capability methods (pulse, fade, flicker, etc.) live on handles
-    //    returned by `getMapEntities`; they are not bare globals.
-    //    Must run before `sandbox(true)` because the prelude writes to `_G`,
-    //    and after primitive install because the prelude calls them.
-    super::luau_prelude::evaluate_prelude(&lua, virtual_modules.as_ref())?;
+    /// 6. SDK prelude — installs `getMapEntities`, `timeline`, `sequence`,
+    ///    `defineReaction` and the other builders as bare globals. Capability
+    ///    methods (pulse, fade, flicker, etc.) live on handles returned by
+    ///    `getMapEntities`; they are not bare globals. After the primitives,
+    ///    which it calls, and before `sandbox(true)`, because it writes to `_G`.
+    pub(crate) fn evaluate_prelude_unit(&mut self) -> Result<(), ScriptError> {
+        self.prelude.evaluate_unit(&self.lua)
+    }
 
-    before_freeze(&lua).map_err(|e| ScriptError::InvalidArgument {
-        reason: e.to_string(),
-    })?;
-
-    // 7. Freeze `_G`.
-    lua.sandbox(true)
-        .map_err(|e| ScriptError::InvalidArgument {
+    /// The state, its prelude whole, ready for author code. `before_freeze` runs
+    /// while its globals can still be replaced.
+    pub(crate) fn freeze(
+        self,
+        before_freeze: impl FnOnce(&Lua) -> mlua::Result<()>,
+    ) -> Result<Lua, ScriptError> {
+        let Self {
+            lua, mod_rooted, ..
+        } = self;
+        before_freeze(&lua).map_err(|e| ScriptError::InvalidArgument {
             reason: e.to_string(),
         })?;
 
-    // 8. Strict globals for the mod-rooted data-script VMs (mod init, staged
-    //    reload, level data). After the sandbox swaps in the per-thread
-    //    globals table, so author globals still land there.
-    if mod_root.is_some() {
-        install_strict_globals(&lua)?;
-    }
+        // 7. Freeze `_G`.
+        lua.sandbox(true)
+            .map_err(|e| ScriptError::InvalidArgument {
+                reason: e.to_string(),
+            })?;
 
-    Ok(lua)
+        // 8. Strict globals for the mod-rooted data-script VMs (mod init, staged
+        //    reload, level data). After the sandbox swaps in the per-thread
+        //    globals table, so author globals still land there.
+        if mod_rooted {
+            install_strict_globals(&lua)?;
+        }
+
+        Ok(lua)
+    }
 }
 
 /// Make a read of an undeclared global raise in a data-script VM, so a

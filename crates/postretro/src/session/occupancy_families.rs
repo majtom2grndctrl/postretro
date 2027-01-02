@@ -80,6 +80,19 @@ impl OccupancyFamilies {
         volume_tags: &BTreeSet<String>,
         slot_table: &mut SlotTable,
     ) {
+        self.swap_level_in(refs, volume_tags, slot_table);
+        slot_table.reset_family_values(&OCCUPANCY_FAMILY);
+    }
+
+    /// [`Self::install_level`] for a level that swaps in: the mod's members
+    /// read what they last did until its first tick after the hold, and no
+    /// condition on one sees an edge before.
+    pub(crate) fn swap_level_in(
+        &mut self,
+        refs: &FamilyReferences,
+        volume_tags: &BTreeSet<String>,
+        slot_table: &mut SlotTable,
+    ) {
         refs.warn_unformable("setupLevel");
         for tag in refs.keys.difference(volume_tags) {
             log::warn!(
@@ -88,15 +101,20 @@ impl OccupancyFamilies {
         }
         self.level_keys = refs.keys.clone();
         self.apply(slot_table);
-        slot_table.reset_family_values(&OCCUPANCY_FAMILY);
     }
 
     /// The level unloads: its references go, except tags the mod also
     /// references, and every remaining member reads 0.
     pub(crate) fn unload_level(&mut self, slot_table: &mut SlotTable) {
+        self.swap_level_out(slot_table);
+        slot_table.reset_family_values(&OCCUPANCY_FAMILY);
+    }
+
+    /// [`Self::unload_level`] for a level that another swaps in for: the
+    /// remaining members keep what they read.
+    pub(crate) fn swap_level_out(&mut self, slot_table: &mut SlotTable) {
         self.level_keys.clear();
         self.apply(slot_table);
-        slot_table.reset_family_values(&OCCUPANCY_FAMILY);
     }
 
     /// The tags whose families exist, sorted.
@@ -265,6 +283,25 @@ mod tests {
         );
         assert_eq!(occupants(&table, "hill"), Some(SlotValue::Number(0.0)));
         assert_eq!(occupants(&table, "a"), None);
+    }
+
+    // Production change this catches: a swap that zeroes what the mod reads, or
+    // one that hands the new level the old one's count.
+    #[test]
+    fn a_swap_keeps_what_the_mods_families_read_and_starts_the_levels_at_zero() {
+        let mut table = SlotTable::new();
+        let mut families = OccupancyFamilies::default();
+        families.commit_mod(&refs(&["hill"]), &mut table);
+        families.install_level(&refs(&["a"]), &tags(&["a", "hill"]), &mut table);
+        hold(&mut table, "hill", 2.0);
+        hold(&mut table, "a", 1.0);
+
+        families.swap_level_out(&mut table);
+        assert_eq!(table.family_members(&OCCUPANCY_FAMILY), tags(&["hill"]));
+        assert_eq!(occupants(&table, "hill"), n(2.0));
+        families.swap_level_in(&refs(&["a", "hill"]), &tags(&["a", "hill"]), &mut table);
+        assert_eq!(occupants(&table, "hill"), n(2.0));
+        assert_eq!(occupants(&table, "a"), n(0.0));
     }
 
     // P22: a mod commit mid-level keeps the installed level's families and

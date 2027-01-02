@@ -3,11 +3,28 @@
 //! See: context/lib/entity_model.md §7e · context/lib/boot_sequence.md §4
 
 use glam::Vec3;
+use postretro_foundation::Seat;
 use postretro_level_format::seams::SeamMode;
 
 use crate::App;
 use crate::seam_crossing::harvest_crossing;
+use crate::session::Session;
 use crate::startup::{LevelRequest, LevelSource};
+
+impl Session {
+    /// On a host, what each client's pawn faces, yaw and pitch, by its last
+    /// resolved command, given its seat and its teleport-frame yaw.
+    pub(crate) fn client_facing(&self) -> impl FnMut(Seat, f32) -> Option<(f32, f32)> + '_ {
+        let queues = match self.net_endpoint.as_ref() {
+            Some(crate::netcode::NetEndpoint::Host { command_queues, .. }) => Some(command_queues),
+            _ => None,
+        };
+        move |seat, accumulated_yaw| {
+            let client = self.seat_table.as_ref()?.client_for_seat(seat)?;
+            queues?.resolved_facing(client, accumulated_yaw)
+        }
+    }
+}
 
 impl App {
     /// A level request ran this frame: a script verb (`loadLevel`,
@@ -18,7 +35,8 @@ impl App {
     }
 
     /// Frame end, after the frame's last system-command drain: pick one seam
-    /// request from this frame's activations. A script level request this
+    /// request from the classic seams this frame activated; the evaluation after
+    /// its ticks answered the seamless ones. A script level request this
     /// frame drops them all. Otherwise the first activated seam in map order
     /// whose target the catalog knows requests a classic level change carrying
     /// its name; an unknown target warns once and requests nothing. Picking
@@ -26,7 +44,7 @@ impl App {
     /// earlier one's: the request queue keeps only the last load.
     pub(crate) fn pick_seam_level_request(&mut self) {
         let script_request = std::mem::take(&mut self.script_level_request_this_frame);
-        let mut activated = self.seam_stage.take_activations();
+        let mut activated = self.seam_stage.take_activations(SeamMode::Classic);
         if activated.is_empty() || script_request || self.seam_stage.is_inert() {
             return;
         }
@@ -36,50 +54,53 @@ impl App {
             return;
         }
         activated.sort_unstable();
-        for index in activated {
-            let Some(record) = self.seam_stage.record(index) else {
-                continue;
-            };
-            let (seam, target) = (record.name.clone(), record.target.clone());
-            let known = self.session.as_ref().is_some_and(|session| {
-                session
-                    .scripting
-                    .script_ctx
-                    .data_registry
-                    .borrow()
-                    .maps
-                    .iter()
-                    .any(|entry| entry.id == target)
-            });
-            if !known {
-                if self.seam_stage.warn_unknown_target_once(index) {
-                    log::warn!(
-                        "[Loader] seam `{seam}` targets unknown map id `{target}`; no level change"
-                    );
-                }
-                continue;
-            }
-            self.warn_without_seam_window(index);
-            // Unlike `loadLevel`, a seam clears no pushed tree.
-            self.enqueue_level_request(LevelRequest::Seam {
-                catalog_id: target,
-                seam,
-            });
-            return;
+        let picked = activated
+            .into_iter()
+            .find(|&index| self.seam_leads_somewhere(index));
+        if let Some(index) = picked {
+            self.request_seam_change(index, None);
         }
+    }
+
+    /// Whether the catalog knows the level past seam `index`. An unknown one
+    /// warns once a level.
+    pub(crate) fn seam_leads_somewhere(&mut self, index: u16) -> bool {
+        let Some(record) = self.seam_stage.record(index) else {
+            return false;
+        };
+        let (seam, target) = (record.name.clone(), record.target.clone());
+        let known = self.session.as_ref().is_some_and(|session| {
+            let data_registry = session.scripting.script_ctx.data_registry.borrow();
+            data_registry.maps.iter().any(|entry| entry.id == target)
+        });
+        if !known && self.seam_stage.warn_unknown_target_once(index) {
+            log::warn!("[Loader] seam `{seam}` targets unknown map id `{target}`; no level change");
+        }
+        known
+    }
+
+    /// Ask for the level past seam `index` behind a loading screen, going on with
+    /// the load ahead of it of generation `held` if there is one. Unlike
+    /// `loadLevel`, a seam clears no pushed tree.
+    pub(crate) fn request_seam_change(&mut self, index: u16, held: Option<u64>) {
+        let Some(record) = self.seam_stage.record(index) else {
+            return;
+        };
+        self.enqueue_level_request(LevelRequest::Seam {
+            catalog_id: record.target.clone(),
+            seam: record.name.clone(),
+            held,
+        });
     }
 
     /// A seamless seam the compiled level holds no window for can only cross
     /// behind a loading screen: say so as it does. Every level baked before
-    /// windows lacks the whole section, which a rebuild adds.
-    fn warn_without_seam_window(&self, index: u16) {
+    /// windows lacks the whole section, which a rebuild adds. Whether it warned.
+    pub(crate) fn warn_without_seam_window(&self, index: u16) -> bool {
         let (Some(record), Some(world)) = (self.seam_stage.record(index), self.level.as_ref())
         else {
-            return;
+            return false;
         };
-        if record.mode != SeamMode::Seamless {
-            return;
-        }
         let name = &record.name;
         match &world.seam_windows {
             None => log::warn!(
@@ -90,8 +111,9 @@ impl App {
                 "[Loader] seamless seam `{name}` crosses behind a loading screen: its window \
                  holds no cell a player can stand in"
             ),
-            Some(_) => {}
+            Some(_) => return false,
         }
+        true
     }
 
     /// The top of unload, before its first teardown step: drop any arrival a
@@ -103,6 +125,12 @@ impl App {
         let (Some(seam), true) = (seam, harvest) else {
             return;
         };
+        // Between frames a host's guests stand where they were last drawn, a
+        // few ticks late: short of a seam one has just stepped into.
+        self.host_restore_client_pawn_authoritative_poses();
+        // On a deck that turns its riders the view is drawn part-way through a
+        // tick's turn, which the camera takes whole at the next tick.
+        let view = self.presented_aim_pose(self.frame_timing.alpha_before_ticks());
         let Some(session) = self.session.as_ref() else {
             return;
         };
@@ -112,27 +140,21 @@ impl App {
             .as_ref()
             .map(crate::netcode::SeatTable::seats)
             .unwrap_or_default();
-        let queues = match session.net_endpoint.as_ref() {
-            Some(crate::netcode::NetEndpoint::Host { command_queues, .. }) => Some(command_queues),
-            _ => None,
-        };
-        let seat_table = session.seat_table.as_ref();
         let crossing = harvest_crossing(
             seam,
             &self.seam_stage,
             &registry,
             &seats,
-            (self.camera.yaw, self.camera.pitch),
-            |seat, accumulated_yaw| {
-                let client = seat_table?.client_for_seat(seat)?;
-                queues?.resolved_facing(client, accumulated_yaw)
-            },
+            (view.yaw, view.pitch),
+            session.client_facing(),
         );
         log::info!(
             "[Loader] seam `{seam}` crossing: {} seat(s) arrive landmark-relative",
             crossing.arrivals.len()
         );
+        drop(registry);
         self.seam_crossing = Some(crossing);
+        self.note_player_down();
     }
 
     /// A seam load that ends without committing, suspend, and a superseding
@@ -153,11 +175,9 @@ impl App {
     /// pose: install the seam stage, move seat 0's pawn to its arrival (a
     /// crossing's, or Continue's saved pose at rest), latch every pawn the
     /// install spawned, and hand remote seats' arrivals to the resolver.
-    /// Returns the camera's first spawn, the arrival's when seat 0 arrived.
-    pub(super) fn install_level_seams(
-        &mut self,
-        first_spawn: Option<(Vec3, Vec3)>,
-    ) -> Option<(Vec3, Vec3)> {
+    /// Returns the camera's first spawn when seat 0 arrived, else `None`: it
+    /// stands at its player start.
+    pub(super) fn install_level_seams(&mut self) -> Option<(Vec3, Vec3)> {
         let crossing = self.seam_crossing.take();
         let backdrop = self.backdrop_installed;
         let client = self.is_connected_client();
@@ -166,16 +186,15 @@ impl App {
             _ => None,
         };
         let (Some(world), Some(session)) = (self.level.as_ref(), self.session.as_mut()) else {
-            return first_spawn;
+            return None;
         };
         let continue_pose = session.saves.take_continue_seam_pose(catalog_id.as_deref());
         let mut registry = session.scripting.script_ctx.registry.borrow_mut();
         self.seam_stage = crate::runtime_seams::install_seam_stage(&registry, world, backdrop);
         self.spawn_poses.set_seam_offers(Default::default());
         if client || backdrop {
-            return first_spawn;
+            return None;
         }
-        let mut first_spawn = first_spawn;
         let combined = crate::collision::moving::CombinedCollisionWorld::new(
             &self.collision_world,
             &self.kinematic_mover_colliders,
@@ -197,7 +216,7 @@ impl App {
         if let Some(crossing) = crossing.as_mut() {
             crossing.arrivals.remove(&local_seat);
         }
-        let mut released_start = false;
+        let mut arrived_at = None;
         if let (Some(pawn), Some((seam, motion))) = (local, arrival) {
             match crate::seam_crossing::arrive_pawn(
                 &mut registry,
@@ -208,7 +227,7 @@ impl App {
                 &motion,
             ) {
                 Ok((index, pose)) => {
-                    first_spawn = Some((pose.body, Vec3::new(pose.view_pitch, pose.view_yaw, 0.0)));
+                    arrived_at = Some((pose.body, Vec3::new(pose.view_pitch, pose.view_yaw, 0.0)));
                     self.seam_stage.queue_arrival(index, pawn);
                     // An arrival holds no player start: the one this pawn
                     // spawned on is free for joiners.
@@ -216,7 +235,6 @@ impl App {
                         seats.release_placement(local_seat);
                         seats.release_level_spawn_placement(pawn);
                     }
-                    released_start = true;
                 }
                 Err(fallback) => crate::seam_crossing::warn_fallback(&seam, fallback, "the host"),
             }
@@ -243,10 +261,10 @@ impl App {
             })
         });
         self.spawn_poses.set_seam_offers(offers);
-        if released_start {
+        if arrived_at.is_some() {
             // Respawn's reservations no longer name seat 0's start.
             self.refresh_respawn_placements();
         }
-        first_spawn
+        arrived_at
     }
 }

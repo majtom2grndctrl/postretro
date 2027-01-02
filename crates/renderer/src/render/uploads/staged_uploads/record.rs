@@ -2,6 +2,10 @@
 // See: context/lib/rendering_pipeline.md §1 (Per-frame uploads), §4 (Bounded SH pool, Write stream)
 
 use super::*;
+use crate::render::copy_encoders::{CopyEncoders, ENCODER_COPIES};
+
+/// What one span fill takes to encode, in plain copies.
+const FILL_ENCODED_COPIES: u32 = 2;
 
 /// Record `copies` in order from `staging`, source offsets less `rebase`:
 /// each consecutive run of fills through one list buffer as one group.
@@ -40,6 +44,41 @@ pub(super) fn record_copies(
         let staging = staging.expect("a span fill reads its list from staging");
         record_fills(device, encoder, staging, fill, &records, rebase);
         at += records.len();
+    }
+}
+
+/// [`record_copies`] into as many encoders as hold `copies` in order, each a
+/// bounded number of them.
+pub(super) fn record_slice_copies(
+    device: &GpuDevice,
+    encoders: &mut CopyEncoders,
+    staging: Option<&wgpu::Buffer>,
+    copies: &[StagedCopy],
+    rebase: u64,
+) {
+    let mut from = 0;
+    while from < copies.len() {
+        let mut held = 0;
+        let run = copies[from..]
+            .iter()
+            .take_while(|copy| {
+                held += encoded_copies(copy);
+                held <= ENCODER_COPIES
+            })
+            .count();
+        let run = &copies[from..from + run];
+        let encoder = encoders.with_room(device, run.iter().map(encoded_copies).sum());
+        record_copies(device, encoder, staging, run, rebase);
+        from += run.len();
+    }
+}
+
+/// What `copy` takes to encode, in plain copies. A fill copies its list, binds
+/// it and dispatches.
+fn encoded_copies(copy: &StagedCopy) -> u32 {
+    match copy {
+        StagedCopy::Fill { .. } => FILL_ENCODED_COPIES,
+        _ => 1,
     }
 }
 

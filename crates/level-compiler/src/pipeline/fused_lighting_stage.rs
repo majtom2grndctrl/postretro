@@ -25,6 +25,7 @@ use crate::lightmap_bake::{BlockLayout, Chart, CutParent, LightmapConfig, Prepar
 use crate::mover_light_gate::{GateTally, MoverPoses};
 use crate::partition::BspTree;
 use crate::reporter::{CostCauses, Reporter, Timings, WallSpan};
+use crate::seam_lights::SeamLights;
 use crate::texel_footprint::EmbeddedEmitters;
 use crate::{Args, cache, geometry, lightmap_bake, map_data};
 
@@ -47,6 +48,8 @@ pub(super) struct FusedLightingInputs<'a, 'l> {
     pub(super) full_exterior_leaves: &'a HashSet<usize>,
     pub(super) coverage: &'a CoverageReport,
     pub(super) mover_poses: &'a MoverPoses,
+    /// Takes the faces the walk finds outside lights on.
+    pub(super) seam_lights: &'a mut Option<SeamLights>,
     pub(super) cell_residency_set_section: &'a Option<CellResidencySetSection>,
     pub(super) static_light_count: usize,
     pub(super) final_lightmap_density: f32,
@@ -95,6 +98,7 @@ pub(super) fn run_fused_lighting(
         full_exterior_leaves,
         coverage,
         mover_poses,
+        seam_lights,
         cell_residency_set_section,
         static_light_count,
         final_lightmap_density,
@@ -130,6 +134,14 @@ pub(super) fn run_fused_lighting(
     reporter.begin_background_stage(StageId::ShadowmaskAtlas);
     let shadowmask_progress = stage_units::declare(reporter.as_ref(), StageId::ShadowmaskAtlas);
     let shadowmask_control = BakeControl::new(Arc::clone(governor), &shadowmask_progress);
+    let seam_faces = seam_lights.as_ref().map(|seam_lights| {
+        let lights: Vec<_> = static_baked_lights
+            .entries()
+            .iter()
+            .map(|entry| (entry.source_index, entry.light))
+            .collect();
+        seam_lights.watch_faces(&prepared_atlas.charts, &prepared_atlas.placements, &lights)
+    });
     let fused_lighting = lightmap_stage::bake_fused_prepared(
         args,
         stage_cache.as_ref(),
@@ -151,6 +163,7 @@ pub(super) fn run_fused_lighting(
             holes: coverage.unproven.len(),
         }),
         Some(mover_poses),
+        seam_faces.as_ref(),
     )?;
     if args.verbose {
         log::info!("[Compiler] fused lightmap/shadowmask stage returned");
@@ -196,6 +209,9 @@ pub(super) fn run_fused_lighting(
         layer_count: static_atlas_layer_count,
         layout: lightmap_layout,
     } = lightmap_bake_output;
+    if let (Some(seam_lights), Some(seam_faces)) = (seam_lights, seam_faces) {
+        seam_lights.add_watched(seam_faces, &face_charts);
+    }
     // Plane presence is known only now, and a memo hit reaches here too.
     let mask_pool_layers = lightmap_pool_gate::gate_mask_pool(
         &lightmap_section,

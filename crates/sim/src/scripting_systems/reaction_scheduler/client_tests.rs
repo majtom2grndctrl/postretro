@@ -952,6 +952,36 @@ fn host_level_tick_counts_fixed_ticks_and_lands_level_load_tails_on_it() {
     assert_eq!(host.scheduler.level_tick(), 0, "a role change restarts it");
 }
 
+// A level that swapped in ticks before its `levelLoad` fires: the tail that
+// parks there lands on its own tick, and one parked meanwhile keeps its wait.
+#[test]
+fn restarting_the_level_clock_moves_no_parked_tail() {
+    let mut host = Machine::new(
+        SchedulerRole::Host,
+        vec![
+            body("died", vec![wait(200.0), sound("sting")]),
+            body("levelLoad", vec![wait(1000.0), sound("x")]),
+        ],
+    );
+    host.own_ticks(7);
+    host.fire("died", FireOrigin::EveryMachine(MachineSource::OwnState));
+    host.own_ticks(5);
+
+    host.scheduler.restart_level_clock();
+    assert_eq!(host.scheduler.level_tick(), 0);
+    assert_eq!(host.scheduler.pending_len(), 1, "no tail dropped");
+    host.level_load();
+    host.own_ticks(6);
+    assert_eq!(host.plays("sting"), 0);
+    host.own_ticks(1);
+    assert_eq!(host.plays("sting"), 1, "twelve ticks after it parked");
+    host.own_ticks(52);
+    assert_eq!(host.plays("x"), 0);
+    host.own_ticks(1);
+    assert_eq!(host.plays("x"), 1);
+    assert_eq!(host.scheduler.level_tick(), 60, "`wait` counts from here");
+}
+
 // Regression: the client mirrored the host timeline from host `script_time`,
 // which keeps a stalled frame's unclamped time, while the host lands on its
 // clamped fixed ticks, so after a host stall the client landed early by the

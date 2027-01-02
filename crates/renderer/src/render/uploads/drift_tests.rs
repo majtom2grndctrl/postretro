@@ -1,9 +1,11 @@
 // Source-derived upload ownership and staging-mechanism gates.
 // See: context/plans/done/per-frame-upload-batching, AC 2/7/18
 
+mod background_lock_gate;
 mod classes;
 mod gpu_create_gate;
 mod scanner;
+mod timed_wait_gate;
 use classes::*;
 use scanner::*;
 use std::path::Path;
@@ -39,7 +41,7 @@ fn renderer_direct_uploads_and_submissions_have_lifecycle_owners() {
 }
 
 #[test]
-fn renderer_maps_staging_only_in_the_frames_pool_and_the_upload_threads_blocks() {
+fn renderer_creates_mapped_staging_only_where_its_first_fill_is_bounded() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let (_, errors) = scan(&load_sources(&root));
     assert!(
@@ -161,7 +163,7 @@ fn drift_scanner_reports_write_methods_taken_as_values() {
 }
 
 #[test]
-fn drift_scanner_admits_mapped_staging_only_in_its_owners() {
+fn drift_scanner_admits_mapped_staging_only_in_its_owner() {
     let scan_at = |path: &str, usage: &str, mapped: &str| {
         let source = format!(
             "fn make(device: &GpuDevice) {{
@@ -179,9 +181,7 @@ fn drift_scanner_admits_mapped_staging_only_in_its_owners() {
         scan(&sources).1
     };
     let staging = "wgpu::BufferUsages::COPY_SRC | extra";
-    for owner in STAGING_OWNERS {
-        assert!(scan_at(owner, staging, "true").is_empty(), "{owner}");
-    }
+    assert!(scan_at(STAGING_OWNER, staging, "true").is_empty());
     let sibling = "render/upload_writes/zeroing.rs";
     for mapped in ["true", "should_map"] {
         assert_eq!(scan_at(sibling, staging, mapped).len(), 1, "{mapped}");

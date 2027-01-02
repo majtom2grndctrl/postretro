@@ -4,8 +4,8 @@
 // per-cell residency, the per-mover rows the streamed planner recomposes
 // when a mover travels, and the depth block's CPU-held closed-pose tiles with
 // the live-tile plan. Mover state and residency drive every mover trigger and
-// tile write here; a gated light's own curve or promotion weight recomposes
-// only the direct rows carrying its term, through the passes' existing triggers.
+// tile write here. A gated light's own curve or promotion weight is the direct
+// passes' trigger, for which the table only names the rows holding its term.
 // See: context/lib/rendering_pipeline.md §4 (Mover state lighting)
 
 mod bounce;
@@ -38,11 +38,12 @@ pub(in crate::render) use gpu::{
     ClusterSparseRow, ClusterTermRows, MoverChannelResources, stage_cell_writes,
 };
 #[cfg(test)]
-pub(in crate::render) use layout::NO_MOVER_ROWS;
+pub(in crate::render) use layout::{MoverRows, NO_MOVER_ROWS};
 /// A cell base word that names no pooled payload.
 pub(in crate::render) const NO_BASE: u32 = layout::NO_BASE;
 pub(in crate::render) use layout::{
-    MoverChannelError, MoverChannelInputs, MoverChannelRows, TermFamily, WholeTermRows,
+    GatedLightRows, MoverChannelError, MoverChannelInputs, MoverChannelRows, TermFamily,
+    WholeTermRows,
 };
 
 /// The WGSL reads both direct compose passes concatenate after their own

@@ -1,11 +1,12 @@
-//! Which sprite collections a level draws from, and their registration at its
-//! install.
+//! Which sprite collections a level draws from, their requests to its load, and
+//! their registration at its install.
 //! See: context/lib/boot_sequence.md §3 · context/lib/rendering_pipeline.md §7.4
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use postretro_entities::data_registry::DataRegistry;
+use postretro_entities::EntityTypeDescriptor;
+use postretro_foundation::ParticleEffectRegistry;
 use postretro_level_format::sprite_collection::{canonical_sprite_name, is_loose_sprite};
 
 use crate::render;
@@ -15,6 +16,11 @@ use crate::scripting::builtins::data_archetype::{
 use crate::scripting_systems::particle_render::{ParticleRenderCollector, SpriteArt};
 use crate::sprite_collection::{
     DEFAULT_SPRITE_SPECULAR_EXPONENT, DEFAULT_SPRITE_SPECULAR_INTENSITY, derive_collection_id,
+};
+
+const REGISTRATION: render::SpriteCollectionRegistration = render::SpriteCollectionRegistration {
+    spec_intensity: DEFAULT_SPRITE_SPECULAR_INTENSITY,
+    spec_exponent: DEFAULT_SPRITE_SPECULAR_EXPONENT,
 };
 
 /// One sprite a level draws, under the collection id its sprites carry.
@@ -56,6 +62,16 @@ impl LevelSprite {
         }
     }
 
+    fn request(&self, sources: &SpriteSources<'_>) -> render::SmokeCollectionRequest {
+        render::SmokeCollectionRequest {
+            collection_id: self.collection_id.clone(),
+            asset: self.asset.clone(),
+            texture_roots: sources.texture_roots.to_vec(),
+            prm_cache_root: sources.prm_cache_root.to_path_buf(),
+            registration: REGISTRATION,
+        }
+    }
+
     /// What the collector needs of the art the renderer `loaded`.
     fn art(&self, loaded: render::LoadedSpriteArt) -> SpriteArt {
         SpriteArt {
@@ -77,16 +93,18 @@ fn asset_name(sprite: &str) -> String {
     }
 }
 
-/// Every sprite the level can draw, each once: the registered effects', the
-/// engine's included, whatever throws them, and projectiles' bodies.
-pub(super) fn level_sprites(data: &DataRegistry) -> Vec<LevelSprite> {
-    let mut sprites: Vec<LevelSprite> = data
-        .particles
+/// Every sprite a level can draw, each once: the `effects`', the engine's
+/// included, whatever throws them, and the bodies of what `descriptors` fire.
+pub(super) fn level_sprites(
+    effects: &ParticleEffectRegistry,
+    descriptors: &[EntityTypeDescriptor],
+) -> Vec<LevelSprite> {
+    let mut sprites: Vec<LevelSprite> = effects
         .iter()
         .flat_map(|effect| effect.layers.iter())
         .map(|layer| LevelSprite::particles(&layer.sprite))
         .collect();
-    let bodies = projectile_presentation_assets(&data.entities).body_sprites;
+    let bodies = projectile_presentation_assets(descriptors).body_sprites;
     sprites.extend(bodies.into_iter().map(LevelSprite::body));
 
     let mut seen = HashSet::new();
@@ -95,14 +113,28 @@ pub(super) fn level_sprites(data: &DataRegistry) -> Vec<LevelSprite> {
 }
 
 /// Where a level's sprite art and its baked files are.
-pub(super) struct SpriteSources<'a> {
+pub(crate) struct SpriteSources<'a> {
     /// The mod's textures, then the engine's.
-    pub(super) texture_roots: &'a [PathBuf],
-    pub(super) prm_cache_root: &'a Path,
+    pub(crate) texture_roots: &'a [PathBuf],
+    pub(crate) prm_cache_root: &'a Path,
 }
 
-/// Registers those of `sprites` not settled already. One with nothing to draw is
-/// left unregistered, so what names it draws nothing.
+/// [`level_sprites`], as a load's set build takes them. The install still asks
+/// for every one, so a sprite this misses is only loaded late.
+pub(crate) fn level_sprite_requests(
+    effects: &ParticleEffectRegistry,
+    descriptors: &[EntityTypeDescriptor],
+    sources: &SpriteSources<'_>,
+) -> Vec<render::SmokeCollectionRequest> {
+    level_sprites(effects, descriptors)
+        .iter()
+        .map(|sprite| sprite.request(sources))
+        .collect()
+}
+
+/// Registers those of `sprites` not settled already, loading only what the
+/// level's set was not built with. One with nothing to draw is left
+/// unregistered, so what names it draws nothing.
 pub(super) fn install_sprites(
     renderer: &mut render::Renderer,
     particle_render: &mut ParticleRenderCollector,
@@ -113,16 +145,17 @@ pub(super) fn install_sprites(
         if particle_render.is_settled(&sprite.collection_id) {
             continue;
         }
-        let loaded = renderer.register_smoke_collection(
-            &sprite.collection_id,
-            &sprite.asset,
-            sources.texture_roots,
-            sources.prm_cache_root,
-            render::SpriteCollectionRegistration {
-                spec_intensity: DEFAULT_SPRITE_SPECULAR_INTENSITY,
-                spec_exponent: DEFAULT_SPRITE_SPECULAR_EXPONENT,
-            },
-        );
+        let loaded = match renderer.sprite_collection_load(&sprite.collection_id) {
+            render::SpriteCollectionLoad::Loaded(art) => Some(art),
+            render::SpriteCollectionLoad::Missing => None,
+            render::SpriteCollectionLoad::Untried => renderer.register_smoke_collection(
+                &sprite.collection_id,
+                &sprite.asset,
+                sources.texture_roots,
+                sources.prm_cache_root,
+                REGISTRATION,
+            ),
+        };
         if let Some(loaded) = loaded {
             let index = particle_render.register_sprite(&sprite.collection_id);
             particle_render.set_sprite_art(index, sprite.art(loaded));

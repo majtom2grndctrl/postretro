@@ -63,7 +63,9 @@ pub(crate) use cost::{MoverChannelCost, pose_held_bytes};
 pub(crate) use depth::{CarriedDepth, DepthReservation, reserve_mover_tiles};
 #[cfg(test)]
 pub(crate) use depth::{DepthUnion, MoverAbsentDepth};
-pub(crate) use direct::{DirectScene, MoverDirectBake, ProbeCells, bake_direct};
+pub(crate) use direct::{
+    ChannelLight, DirectEntry, DirectScene, MoverDirectBake, ProbeCells, bake_direct,
+};
 #[cfg(test)]
 pub(crate) use domain::direct_display_levels;
 #[cfg(test)]

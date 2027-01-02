@@ -1,10 +1,13 @@
 // Sequence-body dispatch and install-time sequence primitive validation.
 // See: context/lib/scripting.md §12 (Reaction Dispatch Model)
 
+use postretro_entities::CommandTarget;
+
 use crate::ctx::ScriptCtx;
 use crate::data_descriptors::{NamedReaction, ReactionDescriptor, SequenceStep, SequenceTarget};
 use crate::data_registry::ScopedReaction;
 use crate::reaction_registry::{ReactionPrimitiveRegistry, SystemReactionRegistry};
+use crate::registry::EntityId;
 use crate::sequence::SequencedPrimitiveRegistry;
 
 use super::group_dispatch::dispatch_group;
@@ -102,43 +105,60 @@ pub(super) fn dispatch_sequence(
                 continue;
             }
         };
-        if !script_ctx.registry.borrow().exists(id) {
-            log::warn!(
-                "[Scripting] sequence step {i}: entity {:?} not found, skipping",
-                id
-            );
+        let whom = || CommandTarget::Entity(id);
+        if super::held::keeps(&step.primitive, whom, &step.args, Some(i), script_ctx) {
             continue;
         }
-        let Some(handler) = sequence_registry.get(&step.primitive) else {
-            // Should be unreachable for validated manifests; guards against runtime primitive-table mutations.
-            log::error!(
-                "[Scripting] sequence step {i}: unknown primitive '{}', skipping",
-                step.primitive
-            );
-            continue;
-        };
-        super::presentation_capture::before_apply(
-            script_ctx,
-            &script_ctx.registry.borrow(),
+        dispatch_entity_step(
             &step.primitive,
-            &[id],
+            Some(i),
+            id,
+            &step.args,
+            sequence_registry,
+            script_ctx,
         );
-        if let Err(e) = handler(id, &step.args) {
-            log::warn!(
-                "[Scripting] sequence step {i}: primitive '{}' on entity {:?} failed: {e}",
-                step.primitive,
-                id
-            );
-        } else {
-            super::presentation_capture::after_apply(
-                script_ctx,
-                &script_ctx.registry.borrow(),
-                &step.primitive,
-                &[id],
-            );
-        }
     }
     fired
+}
+
+/// Run one step on the entity it names. `index` is its place in its sequence.
+pub(super) fn dispatch_entity_step(
+    primitive: &str,
+    index: Option<usize>,
+    id: EntityId,
+    args: &serde_json::Value,
+    sequence_registry: &SequencedPrimitiveRegistry,
+    script_ctx: &ScriptCtx,
+) {
+    let named = || match index {
+        Some(index) => format!("sequence step {index} `{primitive}`"),
+        None => format!("step `{primitive}`"),
+    };
+    if !script_ctx.registry.borrow().exists(id) {
+        log::warn!("[Scripting] {}: entity {id:?} not found, skipping", named());
+        return;
+    }
+    let Some(handler) = sequence_registry.get(primitive) else {
+        // Should be unreachable for validated manifests; guards against runtime primitive-table mutations.
+        log::error!("[Scripting] {}: unknown primitive, skipping", named());
+        return;
+    };
+    super::presentation_capture::before_apply(
+        script_ctx,
+        &script_ctx.registry.borrow(),
+        primitive,
+        &[id],
+    );
+    if let Err(e) = handler(id, args) {
+        log::warn!("[Scripting] {} on entity {id:?} failed: {e}", named());
+    } else {
+        super::presentation_capture::after_apply(
+            script_ctx,
+            &script_ctx.registry.borrow(),
+            primitive,
+            &[id],
+        );
+    }
 }
 
 /// Called at `setupLevel()` time, before reactions land in [`DataRegistry`].

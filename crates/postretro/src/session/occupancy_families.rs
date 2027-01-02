@@ -9,9 +9,9 @@ use postretro_entities::slot_table::SlotTable;
 use postretro_scripting_core::occupancy_references::FamilyReferences;
 use postretro_scripting_core::ui::descriptor::AnchoredTree;
 
-/// The mod's references: every committed global reaction, crossing and player
-/// event, every store accumulator, and the mod's UI trees. Read from the whole
-/// committed set, not the level-filtered active one.
+/// The mod's references: every committed global reaction, crossing, player
+/// event, transaction and item, every store accumulator, and the mod's UI
+/// trees. Read from the whole committed set, not the level-filtered active one.
 pub(crate) fn mod_scope_references<'a>(
     script_ctx: &postretro_entities::ScriptCtx,
     ui_trees: impl IntoIterator<Item = &'a AnchoredTree>,
@@ -27,6 +27,14 @@ pub(crate) fn mod_scope_references<'a>(
         }
         for event in &registry.global_player_events {
             refs.note_player_event(event);
+        }
+        for transaction in &registry.transactions.transactions {
+            refs.note_transaction(transaction);
+        }
+        for entity in &registry.entities {
+            if let Some(touchable) = &entity.touchable {
+                refs.note_touchable(touchable);
+            }
         }
     }
     refs.note_accumulators(&script_ctx.slot_table.borrow());

@@ -1,24 +1,25 @@
 // Player-event builders: the `becomes` / `ceases` edge words, the discrete
-// `assistReceived` / `assistGiven` / `pickedUp` / `shotFired` sources, and the
-// `players().on` descriptor. Pure data; effective only when returned under a
-// manifest's `playerEvents`.
+// `assistReceived` / `assistGiven` / `pickedUp` / `shotFired` / `transacted` /
+// `refused` sources, and the `players().on` descriptor. Pure data; effective
+// only when returned under a manifest's `playerEvents`.
 // See: context/lib/scripting.md §12 (Player events)
 
 import type { RuntimeValue } from "postretro";
 import type { BoolRef, PlayerEventParams, Reaction } from "../data_script";
 import { boolNode, loweredValue } from "../util/expression_refs";
 import { itemName, weaponName } from "./equipment";
+import { isTransaction, transactionName } from "./transactions";
 import { triggerEventFireNames } from "./trigger_events";
 
 /** The edge a player event fires on: `becomes` (false → true) or `ceases` (true → false). */
 export type PlayerEventEdgeWord = "becomes" | "ceases";
 
-/** A discrete player-event source: an assist completed on this player (`assistReceived`) or by this player (`assistGiven`), an item this player took (`pickedUp`), or a shot or melee swing this player made (`shotFired`). */
-export type PlayerEventDiscreteWord = "assistReceived" | "assistGiven" | "pickedUp" | "shotFired";
+/** A discrete player-event source: an assist completed on this player (`assistReceived`) or by this player (`assistGiven`), an item this player took (`pickedUp`), a shot or melee swing this player made (`shotFired`), or something they bought (`transacted`) or could not buy (`refused`). */
+export type PlayerEventDiscreteWord = "assistReceived" | "assistGiven" | "pickedUp" | "shotFired" | "transacted" | "refused";
 
 declare const playerEventEdgeBrand: unique symbol;
 
-/** What a player event fires on. Build it with `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)` or `shotFired(weapon?)`. */
+/** What a player event fires on. Build it with `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)`, `shotFired(weapon?)`, `transacted(transaction?)` or `refused(what?)`. */
 export type PlayerEventEdge = Readonly<{
   readonly [playerEventEdgeBrand]: true;
 }>;
@@ -29,14 +30,17 @@ export type PlayerEventReaction = Reaction<{}> | Reaction<PlayerEventParams> | s
 /** `levels` scopes a `ModManifest` entry to matching map tags; a level script's entry must omit it. */
 export type PlayerEventOptions = { levels?: string[] };
 
-/** One `playerEvents` entry, as `players().on` builds it. A discrete source carries no condition; `pickedUp` and `shotFired` may name the one item or weapon they hear. */
+/** One `playerEvents` entry, as `players().on` builds it. A discrete source carries no condition; `pickedUp`, `shotFired`, `transacted` and `refused` may name the one item, weapon or transaction they hear. */
 export type PlayerEventDescriptor =
   | { edge: PlayerEventEdgeWord; condition: RuntimeValue; fire: string[]; levels?: string[] }
-  | { edge: PlayerEventDiscreteWord; item?: string; weapon?: string; fire: string[]; levels?: string[] };
+  | ({ edge: PlayerEventDiscreteWord; fire: string[]; levels?: string[] } & PlayerEventOnly);
+
+/** The one thing a discrete source hears. */
+type PlayerEventOnly = { item?: string; weapon?: string; transaction?: string };
 
 type EdgeData =
   | { edge: PlayerEventEdgeWord; condition: RuntimeValue }
-  | { edge: PlayerEventDiscreteWord; item?: string; weapon?: string };
+  | ({ edge: PlayerEventDiscreteWord } & PlayerEventOnly);
 
 // Only edges built here lower; a hand-built `{ edge, condition }` is rejected
 // at author time rather than reaching the engine as a guess.
@@ -65,10 +69,7 @@ export function ceases(cond: BoolRef): PlayerEventEdge {
   return edgeWord("ceases", cond);
 }
 
-function discrete(
-  edge: PlayerEventDiscreteWord,
-  only: { item?: string; weapon?: string } = {},
-): PlayerEventEdge {
+function discrete(edge: PlayerEventDiscreteWord, only: PlayerEventOnly = {}): PlayerEventEdge {
   const handle = Object.freeze({}) as PlayerEventEdge;
   edges.set(handle, { edge, ...only });
   return handle;
@@ -94,6 +95,22 @@ export function shotFired(weapon?: import("postretro").WeaponEntityDescriptor): 
   return discrete("shotFired", weapon === undefined ? {} : { weapon: weaponName(weapon, "shotFired") });
 }
 
+/** Fire on a player once per sale that went through, after everyone's counts moved; `on.player` is who paid. `transaction` hears that one alone; without it every sale is heard, an item bought off its point among them, which fires `pickedUp` too. Host only; carries no condition. */
+export function transacted(transaction?: import("postretro").Transaction): PlayerEventEdge {
+  return discrete(
+    "transacted",
+    transaction === undefined ? {} : { transaction: transactionName(transaction, "transacted") },
+  );
+}
+
+/** Fire on a player who tried to buy and was sold nothing: short of the price, no use for it, dead, or beaten to it. `what` hears one transaction or one item for sale alone. A free item left lying fires nothing. Host only; carries no condition. */
+export function refused(
+  what?: import("postretro").Transaction | import("postretro").EntityTypeDescriptor,
+): PlayerEventEdge {
+  if (what === undefined) return discrete("refused");
+  return discrete("refused", isTransaction(what) ? { transaction: what.name } : { item: itemName(what, "refused") });
+}
+
 /** Build the `players().on` descriptor. */
 export function playerEvent(
   edge: PlayerEventEdge,
@@ -103,7 +120,7 @@ export function playerEvent(
   const data = edges.get(edge as object);
   if (data === undefined) {
     throw new TypeError(
-      "players().on: `edge` must come from becomes(cond), ceases(cond), assistReceived(), assistGiven(), pickedUp(item?) or shotFired(weapon?)",
+      "players().on: `edge` must come from becomes(cond), ceases(cond), assistReceived(), assistGiven(), pickedUp(item?), shotFired(weapon?), transacted(transaction?) or refused(what?)",
     );
   }
   const descriptor: PlayerEventDescriptor = { ...data, fire: triggerEventFireNames(fire) };

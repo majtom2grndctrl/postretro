@@ -440,6 +440,7 @@ fn is_trigger_consequential_primitive(primitive: &str) -> bool {
             | "grantResource"
             | "takeResource"
             | "grantLayer"
+            | "transact"
             | "applyStatus"
             | "clearStatus"
             | "moverStart"

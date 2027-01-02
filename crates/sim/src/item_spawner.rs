@@ -7,7 +7,7 @@ mod hand_out;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use glam::Vec3;
-use postretro_entities::components::item_spawn::ItemSpawnComponent;
+use postretro_entities::components::item_spawn::{ItemSpawnComponent, PointPrice};
 use postretro_entities::provenance::DescriptorSpawnPath;
 use postretro_entities::{
     ComponentKind, EntityId, EntityRegistry, EntityTypeDescriptor, ScriptCtx, Transform,
@@ -22,6 +22,7 @@ use crate::scripting::builtins::{descriptor_materializes_ai_enemy, descriptor_me
 use crate::scripting::map_entity::MapEntity;
 use crate::spawner::SpawnContext;
 
+pub use hand_out::Price;
 pub(crate) use hand_out::{HandOuts, advance_item_points, another_item, record_take, ticks_last};
 
 /// Outcome of validating map-authored `item_spawn` points at level install.
@@ -80,7 +81,11 @@ impl ItemSpawnResolution {
         point.resolved = false;
         point.active_item = None;
         point.takes.clear();
-        if let Some(descriptor) = self.item_for(descriptors, id, &point.item_name) {
+        let for_sale = can_ask(registry, id, &point.price);
+        if let Some(descriptor) = self
+            .item_for(descriptors, id, &point.item_name)
+            .filter(|_| for_sale)
+        {
             self.resolved
                 .insert(point.item_name.clone(), descriptor.clone());
             point.resolved = true;
@@ -160,6 +165,24 @@ impl ItemSpawnResolution {
     ) -> ItemSpawnInstallDiagnostics {
         spawn_context.replace_item_level_data(self.resolved, agent_params, descriptors);
         self.diagnostics
+    }
+}
+
+/// Whether the point `id` can hand its item out for `price`. One whose resource
+/// the mod does not register warns, and the point stays empty.
+fn can_ask(registry: &EntityRegistry, id: EntityId, price: &PointPrice) -> bool {
+    match price {
+        PointPrice::Free => true,
+        PointPrice::Unreadable => false,
+        PointPrice::Asks { resource, .. } => {
+            let registered = registry.resources().index_of(resource).is_some();
+            if !registered {
+                log::warn!(
+                    "[Loader] item_spawn {id}: `price_resource` `{resource}` names no resource registered in `defineMod({{ resources }})`; the point stays empty"
+                );
+            }
+            registered
+        }
     }
 }
 

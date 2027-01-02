@@ -1443,7 +1443,7 @@ mod tests {
     }
 
     #[test]
-    fn binding_name_sugar_names_defense_layers_damage_types_and_statuses() {
+    fn binding_name_sugar_names_defense_layers_damage_types_statuses_and_transactions() {
         let dir = unique_tempdir("binding-name-sugar-defense");
         let entry = dir.join("entry.ts");
         fs::write(
@@ -1457,6 +1457,8 @@ mod tests {
             const held = { damage: 0, tickMs: 500 };
             export const wet = defineStatus(held);
             export const named = defineStatus("soaked", { damage: 0, tickMs: 500 });
+            export const buyShells = defineTransaction({ cost: [], gives: [] });
+            export const openVault = defineTransaction("paidDoor", { gives: [] });
             "#,
         )
         .unwrap();
@@ -1469,6 +1471,8 @@ mod tests {
             ("defineDamageType", "plasma"),
             ("defineStatus", "burning"),
             ("defineStatus", "soaked"),
+            ("defineTransaction", "buyShells"),
+            ("defineTransaction", "paidDoor"),
         ] {
             assert!(
                 js.contains(&format!("{call}(\"{name}\"")),

@@ -1,4 +1,5 @@
 use postretro_entities::ComponentKind;
+use postretro_entities::data_descriptors::WhenFull;
 use postretro_test_log_capture::LogCapture;
 
 use super::*;
@@ -62,6 +63,45 @@ fn a_fresh_weapon_goes_in_hand_only_when_the_hands_are_empty() {
         .get_component::<Inventory>(shop.players[0])
         .unwrap();
     assert_eq!(inventory.active_slot, 0);
+}
+
+#[test]
+fn a_fresh_weapon_comes_to_hand_from_a_lower_slot_when_all_are_empty() {
+    let mut shop = Shop::with_players(1);
+    let pawn = shop.players[0];
+    let empty = Inventory {
+        active_slot: 1,
+        max_slots: 2,
+        ..Inventory::default()
+    };
+    {
+        let mut registry = shop.ctx.registry.borrow_mut();
+        registry.set_component(pawn, empty).unwrap();
+    }
+    assert!(shop.sell(0, &Sale::of(&[], &[weapon("shotgun")])).is_ok());
+    let registry = shop.ctx.registry.borrow();
+    let inventory = registry.get_component::<Inventory>(pawn).unwrap();
+    assert!(inventory.wieldables[inventory.active_slot].is_some());
+}
+
+#[test]
+fn full_slots_refuse_a_bought_weapon_where_use_would_trade_too() {
+    let mut shop = Shop::with_players(1);
+    shop.ctx.data_registry.borrow_mut().entities[0]
+        .inventory
+        .as_mut()
+        .unwrap()
+        .when_full = WhenFull::Trade;
+    shop.hold(0, "cash", 400);
+    let both = [weapon("rifle"), weapon("launcher")];
+    assert!(shop.sell(0, &Sale::of(&[], &both)).is_ok());
+    assert_eq!(
+        shop.sell(0, &Sale::of(&[cash(100.0)], &[weapon("shotgun")])),
+        Err(Refusal::NothingGained)
+    );
+    let after = shop.holdings(0);
+    assert_eq!(after.weapons, ["rifle", "launcher"]);
+    assert_eq!(after.cash, 400);
 }
 
 #[test]

@@ -89,6 +89,19 @@ impl PlayerEventTable {
     ) -> Option<BoundPlayerEvent> {
         let descriptor = &composed.descriptor;
         let source = &composed.source;
+        // A mod's own are checked as it loads; a level script's only here.
+        if let PlayerEventTrigger::Transacted {
+            transaction: Some(name),
+        }
+        | PlayerEventTrigger::Refused {
+            transaction: Some(name),
+            ..
+        } = &descriptor.trigger
+            && let Err(error) = data_registry.transactions.check_name("transaction", name)
+        {
+            log::error!("[Scripting] player event {source}: {error}; not installed");
+            return None;
+        }
         let mut trigger = match &descriptor.trigger {
             PlayerEventTrigger::Edge { edge, condition } => {
                 let (program, inputs) = bind_condition(condition, scope, source)?;
@@ -105,6 +118,13 @@ impl PlayerEventTable {
             PlayerEventTrigger::PickedUp { item } => BoundTrigger::PickedUp { item: item.clone() },
             PlayerEventTrigger::ShotFired { weapon } => BoundTrigger::ShotFired {
                 weapon: weapon.clone(),
+            },
+            PlayerEventTrigger::Transacted { transaction } => BoundTrigger::Transacted {
+                transaction: transaction.clone(),
+            },
+            PlayerEventTrigger::Refused { transaction, item } => BoundTrigger::Refused {
+                transaction: transaction.clone(),
+                item: item.clone(),
             },
         };
 

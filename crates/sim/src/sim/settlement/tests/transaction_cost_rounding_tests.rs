@@ -29,7 +29,7 @@ fn fractional_cost_ceils_zero_free_and_negative_or_non_finite_refuses_with_warni
 
     for bad in [constant(-5.0), div(constant(1.0), constant(0.0))] {
         let capture = LogCapture::start();
-        shop.warnings.clear();
+        shop.ctx.sales.borrow_mut().warnings.clear();
         let cost = [shells(0.0), resource("cash", expr(bad))];
         for _ in 0..3 {
             assert_eq!(

@@ -1,8 +1,8 @@
 --!nocheck
 -- Player-event builders: the `becomes` / `ceases` edge words, the discrete
--- `assistReceived` / `assistGiven` / `pickedUp` / `shotFired` sources, and the
--- `players():on` descriptor. Pure data; effective only when returned under a
--- manifest's `playerEvents`.
+-- `assistReceived` / `assistGiven` / `pickedUp` / `shotFired` / `transacted` /
+-- `refused` sources, and the `players():on` descriptor. Pure data; effective
+-- only when returned under a manifest's `playerEvents`.
 -- Part chunk of `data_script.luau`: evaluated first, published through the
 -- temporary `__postretroDataScriptParts` bridge (`commands.luau` reads
 -- `playerEvent` from it for `players():on`), and its builders merged into the
@@ -14,6 +14,7 @@ local PlayerEventsSdk = {}
 local boolNode = __postretroExpressionRefs.boolNode
 local loweredValue = __postretroExpressionRefs.loweredValue
 local equipment = __postretroDataScriptParts.equipment
+local transactions = __postretroDataScriptParts.transactions
 
 -- Any fluent value (even a NumberRef from untyped code) lowers to IR, so the
 -- engine's "condition must produce Bool" check names the event instead of a
@@ -46,9 +47,12 @@ function PlayerEventsSdk.ceases(cond: BoolRef): PlayerEventEdge
   return edgeWord("ceases", cond)
 end
 
-local function discrete(edge: string, item: string?, weapon: string?): PlayerEventEdge
+-- `only` is the one item, weapon or transaction the source hears, by kind.
+local function discrete(edge: string, only: { [string]: string }?): PlayerEventEdge
   local handle = table.freeze({})
-  edges[handle] = { edge = edge, item = item, weapon = weapon }
+  local data = table.clone(only or {})
+  data.edge = edge
+  edges[handle] = data
   return handle
 end
 
@@ -67,14 +71,43 @@ end
 --- Fire on a player who took an item, after it gave; `on.player` is the
 --- taker. `item` hears that one alone. Host only; carries no condition.
 function PlayerEventsSdk.pickedUp(item: EntityTypeDescriptor?): PlayerEventEdge
-  return discrete("pickedUp", if item == nil then nil else equipment.itemName(item, "pickedUp"), nil)
+  return discrete("pickedUp", if item == nil then nil else { item = equipment.itemName(item, "pickedUp") })
 end
 
 --- Fire on a player once per shot, however many pellets, and once per melee
 --- swing, hit or miss; `on.player` is the shooter. `weapon` hears that one
 --- alone. Host only; carries no condition.
 function PlayerEventsSdk.shotFired(weapon: WeaponEntityDescriptor?): PlayerEventEdge
-  return discrete("shotFired", nil, if weapon == nil then nil else equipment.weaponName(weapon, "shotFired"))
+  return discrete("shotFired", if weapon == nil then nil else { weapon = equipment.weaponName(weapon, "shotFired") })
+end
+
+--- Fire on a player once per sale that went through, after everyone's counts
+--- moved; `on.player` is who paid. `transaction` hears that one alone; without
+--- it every sale is heard, an item bought off its point among them, which fires
+--- `pickedUp` too. Host only; carries no condition.
+function PlayerEventsSdk.transacted(transaction: Transaction?): PlayerEventEdge
+  return discrete(
+    "transacted",
+    if transaction == nil
+      then nil
+      else { transaction = transactions.transactionName(transaction, "transacted") }
+  )
+end
+
+--- Fire on a player who tried to buy and was sold nothing: short of the price,
+--- no use for it, dead, or beaten to it. `what` hears one transaction or one
+--- item for sale alone. A free item left lying fires nothing. Host only; carries
+--- no condition.
+function PlayerEventsSdk.refused(what: (Transaction | EntityTypeDescriptor)?): PlayerEventEdge
+  if what == nil then
+    return discrete("refused")
+  end
+  return discrete(
+    "refused",
+    if transactions.isTransaction(what)
+      then { transaction = what.name }
+      else { item = equipment.itemName(what, "refused") }
+  )
 end
 
 -- Build the `players():on` descriptor. Reaction handles lower to their
@@ -83,7 +116,7 @@ local function playerEvent(edge: PlayerEventEdge, fire: {any}, options: PlayerEv
   local data = if type(edge) == "table" then edges[edge] else nil
   if data == nil then
     error(
-      "players():on: `edge` must come from becomes(cond), ceases(cond), assistReceived(), assistGiven(), pickedUp(item?) or shotFired(weapon?)",
+      "players():on: `edge` must come from becomes(cond), ceases(cond), assistReceived(), assistGiven(), pickedUp(item?), shotFired(weapon?), transacted(transaction?) or refused(what?)",
       2
     )
   end
@@ -97,6 +130,7 @@ local function playerEvent(edge: PlayerEventEdge, fire: {any}, options: PlayerEv
     condition = data.condition,
     item = data.item,
     weapon = data.weapon,
+    transaction = data.transaction,
     fire = names,
   }
   if options ~= nil and options.levels ~= nil then

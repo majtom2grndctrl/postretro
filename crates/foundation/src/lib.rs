@@ -34,6 +34,7 @@ pub mod resources;
 pub mod script_sandbox;
 pub mod seat;
 pub mod status;
+pub mod transactions;
 pub mod value_types;
 pub mod weapon_activation;
 pub use weapon_activation::*;

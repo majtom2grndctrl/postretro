@@ -86,7 +86,7 @@ mod npc_equipment;
 mod occupancy_inside_tests;
 pub mod player_life;
 mod respawn;
-mod settlement;
+pub(crate) mod settlement;
 mod tick_start;
 pub use tick_start::{
     PendingTickStart, RespawnTurn, StartedTick, begin_tick, finish_tick_start,

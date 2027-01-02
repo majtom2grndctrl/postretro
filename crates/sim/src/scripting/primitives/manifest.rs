@@ -538,7 +538,7 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
         .field(
             "playerEvents?",
             "Vec<PlayerEventDescriptor>",
-            "Mod-global player events, each a player event built with `players().on` (Luau: `players():on`) from `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)` or `shotFired(weapon?)`, a `fire` list and `{ levels? }`. Optional; evaluated on the host once per player per tick, and `levels` selects the map tags it installs in. Mod-global entries compose before a level's own; a repeated condition, edge and reaction, or a repeated source and reaction, binds once.",
+            "Mod-global player events, each a player event built with `players().on` (Luau: `players():on`) from `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)`, `shotFired(weapon?)`, `transacted(transaction?)` or `refused(what?)`, a `fire` list and `{ levels? }`. Optional; evaluated on the host once per player per tick, and `levels` selects the map tags it installs in. Mod-global entries compose before a level's own; a repeated condition, edge and reaction, or a repeated source and reaction, binds once.",
         )
         .field(
             "npcEvents?",
@@ -584,6 +584,11 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
             "resources?",
             "Vec<Resource>",
             "Carried resource declarations from `defineResource(...)`, in registration order. Optional; at most 256. Weapons, items, grants and HUD bindings reference only a listed resource; two entries with one name, a 257th resource, an entry that is not a resource handle, or an out-of-range literal `max` or `refill` fails load naming its key path.",
+        )
+        .field(
+            "transactions?",
+            "Vec<Transaction>",
+            "What the mod sells: transactions from `defineTransaction(...)`. Optional; at most 256. `transact`, `transacted` and `refused` reference only a listed one; two entries with one name, a 257th transaction, an entry that is not a transaction handle, one that gives nothing, or a cost no player can pay fails load naming its key path.",
         )
         .field(
             "stores?",
@@ -956,6 +961,7 @@ mod tests {
             defense: Default::default(),
             attack_budgets: Default::default(),
             resources: Default::default(),
+            transactions: Default::default(),
             player_events: Vec::new(),
             npc_events: Vec::new(),
         };
@@ -1010,6 +1016,7 @@ mod tests {
             "attackTokens",
             "attackBudgets",
             "resources",
+            "transactions",
         ];
 
         let mut registry = PrimitiveRegistry::new();

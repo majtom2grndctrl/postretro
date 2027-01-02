@@ -346,12 +346,32 @@ fn committed_sdk_types_contain_the_press_prompts() {
     for output in [generate_typescript(&registry), committed("postretro.d.ts")] {
         assert!(output.contains("readonly kind: ComputedRef<\"none\" | \"item\" | \"use\">;"));
         assert!(output.contains("readonly trades: ComputedRef<boolean>;"));
+        for price in [
+            "readonly price: ComputedRef<number>;",
+            "readonly priceResource: ComputedRef<string>;",
+        ] {
+            assert_eq!(
+                output.matches(price).count(),
+                2,
+                "{price}: action and trade"
+            );
+        }
         assert!(output.contains("readonly available: ComputedRef<boolean>;"));
         assert!(output.contains("readonly assistAvailable: ComputedRef<boolean>;"));
     }
     for output in [generate_luau(&registry), committed("postretro.d.luau")] {
         assert!(output.contains("kind: ComputedRef<\"none\" | \"item\" | \"use\">,"));
         assert!(output.contains("trades: ComputedRef<boolean>,"));
+        for price in [
+            " price: ComputedRef<number>,",
+            " priceResource: ComputedRef<string>,",
+        ] {
+            assert_eq!(
+                output.matches(price).count(),
+                2,
+                "{price}: action and trade"
+            );
+        }
         assert!(output.contains("available: ComputedRef<boolean>,"));
         assert!(output.contains("assistAvailable: ComputedRef<boolean>,"));
     }

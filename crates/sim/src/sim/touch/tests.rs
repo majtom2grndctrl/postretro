@@ -13,6 +13,8 @@ mod pickup_tests;
 mod press_choice_tests;
 mod press_routing_tests;
 mod quick_melee_ownership_tests;
+mod shelf_selling_tests;
+mod switches;
 mod touch_credits_tests;
 mod touch_life_gate_tests;
 mod touch_medkit_tests;

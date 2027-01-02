@@ -1,7 +1,9 @@
 //! Shared fixture for offers settled against a live registry and slot table.
 
+mod transaction_ask_tests;
 mod transaction_cost_rounding_tests;
 mod transaction_cost_tests;
+mod transaction_life_gate_tests;
 mod transaction_multi_give_tests;
 mod transaction_net_gain_tests;
 mod transaction_ordering_tests;
@@ -17,12 +19,13 @@ use postretro_entities::slot_table::{
     NumericRange, ReplicationScope, SlotOwnership, SlotRecord, SlotSchema, SlotType, SlotValue,
 };
 use postretro_entities::{
-    AmmoReserve, DescriptorProvenance, EntityId, EntityTypeDescriptor, ScriptCtx, Transform,
+    AmmoReserve, DescriptorProvenance, EntityId, SaleAttempt, SaleOf, ScriptCtx, Transform,
 };
 use postretro_foundation::defense::{DefenseVocabulary, HandleRef};
 use postretro_foundation::resources::{
     ResourceDeclaration, ResourceRefillDeclaration, ResourceVocabulary,
 };
+use postretro_foundation::transactions::{TransactionDescriptor, TransactionVocabulary};
 use postretro_foundation::{
     AuthoredHandle, Credits, GiveDescriptor, IrNode, NumberOrIr, QuickMeleeChoice, Seat,
 };
@@ -31,6 +34,7 @@ use super::*;
 use crate::sim::defense_parameter_tests::{constant, expr, health, input, layer, lit, mul};
 use crate::sim::defense_parameters::DefenseParameters;
 use crate::sim::inventory_slots_tests::{empty_desc, provenance, weapon_desc};
+use crate::transactions::transact;
 
 fn add(a: IrNode, b: IrNode) -> IrNode {
     IrNode::Add {
@@ -124,8 +128,6 @@ impl<'a> Sale<'a> {
 /// more per `skills.belt`.
 struct Shop {
     ctx: ScriptCtx,
-    descriptors: Vec<EntityTypeDescriptor>,
-    warnings: SettlementWarnings,
     players: Vec<EntityId>,
 }
 
@@ -191,7 +193,7 @@ impl Shop {
         ];
         ctx.data_registry
             .borrow_mut()
-            .replace_entity_types(descriptors.clone());
+            .replace_entity_types(descriptors);
         {
             let mut registry = ctx.registry.borrow_mut();
             registry.set_defense_vocabulary(
@@ -226,8 +228,6 @@ impl Shop {
 
         let mut shop = Shop {
             ctx,
-            descriptors,
-            warnings: SettlementWarnings::default(),
             players: Vec::new(),
         };
         for seat in 0..count {
@@ -385,17 +385,60 @@ impl Shop {
         format!("{players:?} {slots:?}")
     }
 
-    /// Sell to `player`. The preview must answer as the sale does and change
-    /// nothing, and so must a refusal.
+    /// Sell to `player`, by a transaction they ask for. The preview must answer
+    /// as the sale does and change nothing, and so must a refusal.
     fn sell(&mut self, player: usize, sale: &Sale<'_>) -> Result<Settled, Refusal> {
         let before = self.snapshot();
         let previewed = self.run(player, sale, preview);
         assert_eq!(before, self.snapshot(), "a preview changes nothing");
-        let sold = self.run(player, sale, settle);
-        assert_eq!(previewed, sold, "the preview answers as the sale does");
-        if sold.is_err() {
+        if previewed.is_err() {
+            let settled = self.run(player, sale, settle);
+            assert_eq!(previewed, settled, "the preview answers as the sale does");
+        }
+        self.list("sale", sale);
+        let sold = self.ask(player, "sale");
+        assert_eq!(
+            previewed.is_ok(),
+            sold,
+            "the preview answers as the sale does"
+        );
+        let armed = self.ctx.sales.borrow_mut().take_armed();
+        let previewed_armed = previewed.as_ref().map_or(&[][..], |settled| &settled.armed);
+        assert_eq!(previewed_armed, armed);
+        if !sold {
             assert_eq!(before, self.snapshot(), "a refused sale changes nothing");
         }
+        previewed
+    }
+
+    /// Have the mod sell `sale` as `name`, in place of any other of that name.
+    fn list(&self, name: &str, sale: &Sale<'_>) {
+        let mut data = self.ctx.data_registry.borrow_mut();
+        let mut vocabulary = TransactionVocabulary::clone(&data.transactions);
+        vocabulary.transactions.retain(|entry| entry.name != name);
+        vocabulary.transactions.push(TransactionDescriptor {
+            name: name.to_string(),
+            cost: sale.cost.to_vec(),
+            gives: sale.gives.to_vec(),
+            when: sale.when.clone(),
+            credits: sale.credits,
+        });
+        data.transactions = vocabulary.into();
+    }
+
+    /// `player` asks for `name`, as every route of buying does; whether that was
+    /// reported as sold.
+    fn ask(&self, player: usize, name: &str) -> bool {
+        let pawn = self.players[player];
+        transact(&mut self.ctx.registry.borrow_mut(), &self.ctx, pawn, name);
+        let attempts = self.ctx.sales.borrow_mut().take_attempts();
+        let sold = attempts.first().is_some_and(|attempt| attempt.sold);
+        let expected = SaleAttempt {
+            pawn,
+            of: SaleOf::Transaction(name.to_string()),
+            sold,
+        };
+        assert_eq!(attempts, [expected], "one report for each ask");
         sold
     }
 
@@ -408,9 +451,9 @@ impl Shop {
         by(
             &mut SettlementWorld {
                 registry: &mut self.ctx.registry.borrow_mut(),
-                descriptors: &self.descriptors,
+                descriptors: &self.ctx.data_registry.borrow().entities,
                 scripts: Some(&self.ctx),
-                warnings: &mut self.warnings,
+                warnings: &mut self.ctx.sales.borrow_mut().warnings,
             },
             &Offer {
                 name: "sale",

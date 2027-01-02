@@ -49,6 +49,7 @@ pub fn validate_defense_reference_args(
         _ => Ok(()),
     }
 }
+pub use transactions::validate_transaction_reference_args;
 pub mod impact_effects;
 pub mod impact_policy;
 pub mod item_spawner;
@@ -76,6 +77,7 @@ pub mod status_commands;
 pub(crate) mod subject_fire;
 pub mod teleporter_commands;
 pub mod teleporter_system;
+pub mod transactions;
 pub mod traps;
 pub mod trigger_bindings;
 pub mod trigger_commands;

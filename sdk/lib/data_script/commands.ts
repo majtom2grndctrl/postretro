@@ -151,6 +151,8 @@ export interface ActivatorsTarget {
   clearStatus(status: import("postretro").Status): SubjectTokenCommand;
   /** Add `delta` to this fire's activators' value of a per-owner numeric slot. */
   addSlot(slot: StateRef<number>, delta: number): SubjectTokenCommand;
+  /** Sell `transaction` to each of this fire's activators, one after the other: each pays and gets all of it, or is refused. */
+  transact(transaction: import("postretro").Transaction): SubjectTokenCommand;
 }
 
 /**
@@ -180,6 +182,8 @@ export interface PlayerTarget {
   clearStatus(status: import("postretro").Status): SubjectTokenCommand;
   /** Add `delta` to this event's player's value of a per-owner numeric slot. */
   addSlot(slot: StateRef<number>, delta: number): SubjectTokenCommand;
+  /** Sell `transaction` to this event's player, who pays and gets all of it or is refused. */
+  transact(transaction: import("postretro").Transaction): SubjectTokenCommand;
 }
 
 export interface TeleporterTarget {
@@ -282,13 +286,22 @@ function tokenCommand(target: SubjectTokenTarget): CommandBuilder<SubjectTokenCo
   return (primitive, args) => ({ primitive, target, args });
 }
 
-const activatorsTarget = playerVerbs(tokenCommand("@activators"));
+// What one player in particular does, so `players()` has none of it.
+function onePlayerVerbs(target: SubjectTokenTarget) {
+  const make = tokenCommand(target);
+  return {
+    ...playerVerbs(make),
+    transact: (transaction: import("postretro").Transaction) => make("transact", { transaction }),
+  };
+}
+
+const activatorsTarget = onePlayerVerbs("@activators");
 Object.defineProperty(activatorsTarget, "__wire", { value: "@activators", enumerable: false });
 export const ACTIVATORS_TARGET = Object.freeze(activatorsTarget) as unknown as ActivatorsTarget;
 
 // `__wire` (non-enumerable) lets an engine state ref's `byPlayer`, built
 // before this module loads, recognize the token without seeing it.
-const playerTarget = playerVerbs(tokenCommand("@player"));
+const playerTarget = onePlayerVerbs("@player");
 Object.defineProperty(playerTarget, "__wire", { value: "@player", enumerable: false });
 export const PLAYER_TARGET = Object.freeze(playerTarget) as unknown as PlayerTarget;
 

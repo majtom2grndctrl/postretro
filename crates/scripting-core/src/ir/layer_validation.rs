@@ -277,12 +277,14 @@ pub fn validate_entity_scoped_expressions(
 }
 
 /// Validate `defineMod({ resources })` limit/refill expressions, each
-/// `components.touchable`'s amounts, slots and `takeWhen`, and `ModManifest`
+/// transaction's amounts, slots and `when`, each `components.touchable`'s
+/// amounts, slots and `takeWhen`, and `ModManifest`
 /// `playerEvents` conditions against the incoming store schemas and
 /// vocabularies before commit, naming the authored key path on failure.
 #[allow(clippy::too_many_arguments)]
 pub fn validate_resource_and_give_expressions(
     resources: &postretro_foundation::resources::ResourceVocabulary,
+    transactions: &postretro_foundation::transactions::TransactionVocabulary,
     defense: &postretro_foundation::defense::DefenseVocabulary,
     descriptors: &[EntityTypeDescriptor],
     default_npc_life_states: Option<&LifeStatesDescriptor>,
@@ -361,6 +363,16 @@ pub fn validate_resource_and_give_expressions(
                 let label = descriptor_label(descriptor.canonical_name.as_deref());
                 format!("{label} {reason}")
             })?;
+    }
+    for (index, transaction) in transactions.transactions.iter().enumerate() {
+        let path = format!("transactions[{index}]");
+        player_validator.validate_gives(&format!("{path}.cost"), &transaction.cost)?;
+        player_validator.validate_gives(&format!("{path}.gives"), &transaction.gives)?;
+        if let Some(when) = &transaction.when {
+            player_validator
+                .validate_expression(when, IrType::Bool)
+                .map_err(|reason| format!("`{path}.when`: {reason}"))?;
+        }
     }
     for (event_idx, event) in player_events.iter().enumerate() {
         if let PlayerEventTrigger::Edge { condition, .. } = &event.trigger {

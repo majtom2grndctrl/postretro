@@ -1050,6 +1050,8 @@ of shells, a shotgun. An `item_spawn` point entity names one and hands it out.
 | `respawn_ms` | Milliseconds from a take to the item's return. `0` is never. Blank takes the mod's rule. |
 | `per_player` | `1` lets every player take the item once; it stays for the others. `0` gives it to whoever comes first. Blank takes the mod's rule. |
 | `on_taken` | Name of a reaction to run each time the item is taken. |
+| `price` | What the item costs: a whole number, at least 1. Blank is free. |
+| `price_resource` | Name of the resource the price is in, such as `cash`. A `price` needs one. |
 | `_tags` | Tags a trigger or script addresses it by. Each item it makes carries them too. |
 | `angles` | Facing of the item. |
 
@@ -1072,8 +1074,17 @@ Nobody takes an item that would do nothing for them: a player at full health
 walks over a medkit and leaves it there. A weapon that a player drops belongs to
 no point and never returns to one.
 
+**To sell an item**, give its point a `price` and a `price_resource`. A player buys
+it by looking at it and pressing `use`, even if the item is one that is otherwise
+picked up by walking over it. Put it where a player can look straight at it, such as
+on a shelf: `use` passes it by when it is more than 20 degrees off their line of
+sight. A player short of the price, or with no use for the item, pays nothing and
+it stays. On a `per_player` point each player pays for their own. A weapon that was
+bought and then dropped is free to whoever finds it.
+
 The level load warns once about a point whose `item` is unknown, is an enemy, or
-has no `touchable` block, and the point stays empty. An enemy that players can
+has no `touchable` block, or whose `price` is no whole number of at least 1 or names
+no resource of the mod, and the point stays empty. An enemy that players can
 pick up is still an enemy: none of these keys does anything on one, and the load
 says so.
 

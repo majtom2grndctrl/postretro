@@ -392,6 +392,18 @@ pub(super) fn bind_command_at(
                 amount: args.amount,
             })
         }
+        crate::transactions::TRANSACT => match crate::transactions::transaction_name(args) {
+            Ok(transaction) => Some(BoundTriggerCommand::Transact {
+                target: target(primitive)?,
+                transaction,
+            }),
+            Err(error) => {
+                log::warn!(
+                    "[Trigger] transact has a bad transaction reference; not binding: {error}"
+                );
+                None
+            }
+        },
         "armTeleporter" | "disarmTeleporter" => Some(BoundTriggerCommand::TeleporterArmed {
             target: target(primitive)?,
             armed: primitive == "armTeleporter",

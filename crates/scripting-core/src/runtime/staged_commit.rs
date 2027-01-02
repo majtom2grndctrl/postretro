@@ -253,6 +253,10 @@ impl ScriptRuntime {
                 StagedManifestBuildStatus::Built(manifest) => manifest.resources.clone(),
                 _ => Default::default(),
             };
+            let next_transactions = match &result.status {
+                StagedManifestBuildStatus::Built(manifest) => manifest.transactions.clone(),
+                _ => Default::default(),
+            };
             // Pair expressions read per-owner store values, which only meet the
             // descriptors here: bind them against the incoming schemas before
             // any registry or store change.
@@ -271,6 +275,7 @@ impl ScriptRuntime {
             .and_then(|()| {
                 crate::ir_layer_validation::validate_resource_and_give_expressions(
                     &next_resources_for_validation,
+                    &next_transactions,
                     &next_defense_for_validation,
                     &next_descriptors,
                     next_default_npc_life_states.as_ref(),
@@ -526,6 +531,7 @@ impl ScriptRuntime {
                 data_registry.corpse_budget = next_corpse_budget;
                 data_registry.dropped_wieldables = next_dropped_wieldables;
                 data_registry.item_spawns = next_item_spawns;
+                data_registry.transactions = std::sync::Arc::new(next_transactions);
                 data_registry.npc_events = next_global_npc_events;
                 data_registry.replace_global_reactions(next_global_reactions);
                 data_registry.replace_global_crossings(next_global_crossings);

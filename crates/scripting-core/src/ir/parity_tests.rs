@@ -2080,7 +2080,7 @@ fn authored_name_validation_diagnostics_match_across_runtimes() {
     );
     assert_eq!(
         typescript["storeBindingSugar"],
-        "defineStore/defineImpactEvent/defineDefenseLayer/defineDamageType/defineStatus without an explicit name is binding-name sugar and must be used in a direct top-level binding declaration"
+        "defineStore/defineImpactEvent/defineDefenseLayer/defineDamageType/defineStatus/defineTransaction without an explicit name is binding-name sugar and must be used in a direct top-level binding declaration"
     );
     assert_eq!(
         typescript["storeBindingSugar"], typescript["impactBindingSugar"],

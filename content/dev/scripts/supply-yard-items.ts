@@ -14,10 +14,11 @@ import { wieldableFixtureAutoEntity } from "./wieldable-fixture-weapons";
 
 const { occupancy, player } = getGameState();
 
-// The vault's door is open for everyone once anyone pays. Each player holds
-// their own keys.
+// Once anyone pays, the vault's door is open for everyone, and stays open for the
+// run: a saved game and a return to the map find it open. Each player holds their
+// own keys.
 export const yardStore = defineStore("supplyYard", {
-  vaultOpen: { type: "number", default: 0, range: [0, 1], network: "shared" },
+  vaultOpen: { type: "number", default: 0, range: [0, 1], network: "shared", persist: "run" },
   keys: { type: "number", default: 0, range: [0, 99], perOwner: true, network: "ownerPrivate" },
 });
 

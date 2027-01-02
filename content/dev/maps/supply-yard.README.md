@@ -61,7 +61,16 @@ clinic (east).
   buzzes. Once paid for, the panel does nothing.
 - **Vault.** A medkit, armour, and a rifle for each player.
 
-The vault is shut again each time the level loads.
+## The vault and the run
+
+Once paid for, the vault stays open for the run. LEVEL SELECT starts no run, so
+start one in the yard: in the runs menu, where NEW GAME is, press New Supply Yard
+run. It takes slot 3.
+
+1. Pay at the vault's panel, go back to the menu, and press Continue on slot 3.
+   The door rises by itself as the level loads, and the panel does nothing. Your
+   cash is still less the price.
+2. Press New Supply Yard run again. The door is shut and for sale.
 
 ## Two machines
 

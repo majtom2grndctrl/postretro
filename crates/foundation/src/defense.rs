@@ -528,8 +528,8 @@ pub(crate) fn list_entries<'a>(
     match value {
         None | Some(serde_json::Value::Null) => Ok(&[]),
         Some(serde_json::Value::Array(entries)) => Ok(entries),
-        // An empty Luau table has no sequence/map distinction.
-        Some(serde_json::Value::Object(fields)) if fields.is_empty() => Ok(&[]),
+        // An empty Luau table can arrive as an empty object.
+        Some(serde_json::Value::Object(object)) if object.is_empty() => Ok(&[]),
         Some(_) => Err(format!("`{key}` must be an array of handles")),
     }
 }
@@ -653,6 +653,17 @@ fn parse_matrix(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_handle_list_may_be_empty_in_either_language() {
+        // Luau's empty table arrives as an object.
+        for empty in [serde_json::json!([]), serde_json::json!({})] {
+            assert_eq!(list_entries("resources", Some(&empty)), Ok(&[][..]));
+        }
+        let named = serde_json::json!({ "shells": 1 });
+        let refused = list_entries("resources", Some(&named)).unwrap_err();
+        assert_eq!(refused, "`resources` must be an array of handles");
+    }
 
     fn pairs(
         layers: &mut [(f32, PoolMultiplier)],

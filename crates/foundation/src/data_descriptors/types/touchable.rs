@@ -137,6 +137,12 @@ mod tests {
         assert!((defaults.radius - 1.0).abs() <= f32::EPSILON);
         assert!(defaults.gives.is_empty());
 
+        // Luau writes an empty list as an empty table.
+        let nothing: TouchableDescriptor =
+            serde_json::from_value(json!({ "gives": {}, "ifOwned": {} })).unwrap();
+        assert!(nothing.gives.is_empty());
+        assert_eq!(nothing.if_owned, Some(Vec::new()));
+
         let press_only: TouchableDescriptor =
             serde_json::from_value(json!({ "mode": "press" })).unwrap();
         assert_eq!(press_only.mode, TouchMode::Press);

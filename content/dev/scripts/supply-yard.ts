@@ -3,7 +3,7 @@
 // it: scripts/supply-yard-items.ts.
 // See: docs/scripting-reference.md (Items)
 
-import { becomes, defineReaction, getMapEntities, npcs, players, read, refused, updateState } from "postretro";
+import { becomes, defineReaction, getMapEntities, npcs, players, read, refused } from "postretro";
 import type { ItemTakenParams, PlayerEventParams, TriggerEventParams } from "postretro";
 import { openMenu, playSound } from "postretro/ui";
 import { yardCaptions, yardCarried, yardShopMenu } from "./supply-yard-hud";
@@ -28,8 +28,6 @@ export function setupLevel() {
   const vaultPanel = getMapEntities("trigger", { tag: "yard_vault_panel" });
   const ambushers = npcs({ tag: "yard_ambush" });
 
-  // The vault is for sale again each time the level loads.
-  const shutVault = defineReaction("levelLoad", updateState(yardStore.vaultOpen, 0));
   const ambush = defineReaction("yard.ambush", [
     closetDoor.map((door) => door.start()),
     ambushers.update({ aggro: true }),
@@ -43,7 +41,7 @@ export function setupLevel() {
     getMapEntities("trigger", { tag }).map((trigger) => trigger.on("enter", [reaction]));
 
   return {
-    reactions: [refill, hurt, vend, payForVault, openShop, buzz, shutVault, ambush, raiseVaultDoor],
+    reactions: [refill, hurt, vend, payForVault, openShop, buzz, ambush, raiseVaultDoor],
     itemEvents: getMapEntities("itemSpawn", { tag: "yard_key_point" }).map((point) => point.on("taken", [ambush])),
     triggerEvents: [
       ...onEnter("yard_hurt", hurt),
@@ -52,6 +50,7 @@ export function setupLevel() {
       ...onEnter("yard_vault_panel", payForVault),
     ],
     playerEvents: [
+      // Not `transacted`: a level that loads with the vault paid for opens it too.
       players().on(becomes(read(yardStore.vaultOpen).ge(1)), [raiseVaultDoor]),
       players().on(refused(), [buzz]),
     ],

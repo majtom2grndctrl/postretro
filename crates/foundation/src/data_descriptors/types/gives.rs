@@ -171,12 +171,12 @@ impl<'de> Visitor<'de> for GiveList {
         Ok(list)
     }
 
-    /// An empty Luau table has no sequence/map distinction.
-    fn visit_map<A: MapAccess<'de>>(self, mut entries: A) -> Result<Self::Value, A::Error> {
-        if entries.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {
-            return Err(A::Error::invalid_type(Unexpected::Map, &self));
+    /// Luau's empty table arrives as an empty map.
+    fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> Result<Self::Value, A::Error> {
+        match fields.next_key::<IgnoredAny>()? {
+            None => Ok(Vec::new()),
+            Some(_) => Err(A::Error::invalid_type(Unexpected::Map, &self)),
         }
-        Ok(Vec::new())
     }
 }
 

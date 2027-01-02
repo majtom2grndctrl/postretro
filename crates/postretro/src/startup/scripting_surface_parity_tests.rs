@@ -6,7 +6,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use postretro_entities::ScriptCtx;
+use glam::Vec3;
+use postretro_entities::components::defense_layers::DefenseLayersComponent;
+use postretro_entities::components::health::{
+    DamageContext, DamageProducer, apply_damage_with_context,
+};
+use postretro_entities::{ComponentKind, EntityId, ScriptCtx};
+use postretro_foundation::DamagePayload;
 use postretro_level_format::data_script::DataScriptSection;
 use postretro_level_loader::LevelWorld;
 use postretro_scripting_core::primitives_registry::PrimitiveRegistry;
@@ -33,8 +39,48 @@ enum Language {
 
 const BOTH: [Language; 2] = [Language::TypeScript, Language::Luau];
 
-/// The example alone in a mod root, beside content/dev's identity ledger.
-fn mod_root(language: Language) -> tempfile::TempDir {
+/// An enemy beside the example, for a test that kills one.
+const PREY_TS: &str = r#"
+import { defineEntity } from "postretro";
+import example from "./scripts/pickups-surface/mod";
+const prey = defineEntity({
+  canonicalName: "prey",
+  components: {
+    health: { max: 10 },
+    behavior: {
+      initial: "idle", moveSpeed: 3, transitions: {},
+      activities: { idle: { animation: "idle", motion: "hold" } },
+    },
+  },
+});
+export default { ...example, entities: [...example.entities!, prey] };
+"#;
+const PREY_LUAU: &str = r#"
+local Postretro = require("postretro")
+local mod = table.clone(require("./scripts/pickups-surface/mod.luau"))
+mod.entities = table.clone(mod.entities)
+table.insert(mod.entities, Postretro.defineEntity({
+  canonicalName = "prey",
+  components = {
+    health = { max = 10 },
+    behavior = {
+      initial = "idle", moveSpeed = 3, transitions = {},
+      activities = { idle = { animation = "idle", motion = "hold" } },
+    },
+  },
+}))
+return mod
+"#;
+
+/// What a level of the example holds beside its items.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Enemies {
+    None,
+    Prey,
+}
+
+/// The example alone in a mod root, with the identity ledger it ships.
+fn mod_root(language: Language, enemies: Enemies) -> tempfile::TempDir {
     let root = tempfile::tempdir().expect("temp mod root");
     let copy = |file: &str| {
         let to = root.path().join(file);
@@ -43,11 +89,26 @@ fn mod_root(language: Language) -> tempfile::TempDir {
             panic!("content/dev/{file} copies: {error}");
         });
     };
-    copy("identity.json");
+    std::fs::copy(
+        dev_content().join(EXAMPLE).join("identity.json"),
+        root.path().join("identity.json"),
+    )
+    .expect("the example's ledger copies");
     match language {
         Language::TypeScript => {
-            let entry = dev_content().join(EXAMPLE).join("mod.ts");
-            let bundle = postretro_script_compiler::bundle_entry(&entry).expect("mod.ts bundles");
+            let entry = match enemies {
+                Enemies::None => dev_content().join(EXAMPLE).join("mod.ts"),
+                Enemies::Prey => {
+                    copy("scripts/defenses.ts");
+                    for file in ["items", "shop", "hud", "mod"] {
+                        copy(&format!("{EXAMPLE}/{file}.ts"));
+                    }
+                    let entry = root.path().join("with-prey.ts");
+                    std::fs::write(&entry, PREY_TS).unwrap();
+                    entry
+                }
+            };
+            let bundle = postretro_script_compiler::bundle_entry(&entry).expect("the mod bundles");
             std::fs::write(root.path().join("start-script.js"), bundle).unwrap();
         }
         Language::Luau => {
@@ -55,7 +116,10 @@ fn mod_root(language: Language) -> tempfile::TempDir {
             for file in ["items", "shop", "hud", "mod"] {
                 copy(&format!("{EXAMPLE}/{file}.luau"));
             }
-            let entry = format!("return require(\"./{EXAMPLE}/mod.luau\")\n");
+            let entry = match enemies {
+                Enemies::None => format!("return require(\"./{EXAMPLE}/mod.luau\")\n"),
+                Enemies::Prey => PREY_LUAU.to_owned(),
+            };
             std::fs::write(root.path().join("start-script.luau"), entry).unwrap();
         }
     }
@@ -90,7 +154,7 @@ fn manifest(language: Language) -> ModManifestResult {
     assert!(!config.skip_identity_enforcement, "fixture: as at boot");
     let mut runtime = ScriptRuntime::new(&primitives, &config, &ctx).expect("a script runtime");
     runtime
-        .run_mod_init(mod_root(language).path())
+        .run_mod_init(mod_root(language, Enemies::None).path())
         .unwrap_or_else(|error| panic!("{language:?} initializes: {error}"));
     runtime.mod_manifest().expect("mod init commits").clone()
 }
@@ -107,12 +171,27 @@ const COUNTER: [i32; 2] = [320, -96];
 const MACHINE: [i32; 2] = [448, -96];
 const VAULT_PLATE: [i32; 2] = [576, -96];
 
+/// Two of them, where the player goes nowhere near.
+const PREY: [[i32; 2]; 2] = [[704, -96], [704, -32]];
+
+/// An item's classname, its place, and its keys.
+type Placed = (
+    &'static str,
+    [i32; 2],
+    &'static [(&'static str, &'static str)],
+);
+
 /// A room with everything the example's level script looks for.
-fn room() -> LevelWorld {
-    static COMPILED: OnceLock<Vec<u8>> = OnceLock::new();
-    let bytes = COMPILED.get_or_init(|| {
+fn room(enemies: Enemies) -> LevelWorld {
+    static QUIET: OnceLock<Vec<u8>> = OnceLock::new();
+    static HUNTED: OnceLock<Vec<u8>> = OnceLock::new();
+    let compiled = match enemies {
+        Enemies::None => &QUIET,
+        Enemies::Prey => &HUNTED,
+    };
+    let bytes = compiled.get_or_init(|| {
         let mut map = RoomMap::for_copies(6);
-        let items: [(&str, [i32; 2], &[(&str, &str)]); 8] = [
+        let items: [Placed; 8] = [
             ("medkit", MEDKIT, &[("_tags", "medkit")]),
             ("cash_stack", CASH, &[("_tags", "cash")]),
             ("field_kit", FIELD_KIT, &[("_tags", "field_kit")]),
@@ -151,16 +230,25 @@ fn room() -> LevelWorld {
             );
         }
         map.door(5, "", "vault_door", false, 64);
+        if enemies == Enemies::Prey {
+            for at in PREY {
+                place(&mut map, "prey", at, &[("_tags", "enemy")]);
+            }
+        }
         map.compile_bytes()
     });
     load(bytes)
 }
 
 fn start(language: Language) -> Play {
-    let mut world = room();
+    start_with(language, Enemies::None)
+}
+
+fn start_with(language: Language, enemies: Enemies) -> Play {
+    let mut world = room(enemies);
     world.data_script = Some(level_script(language));
     Play::in_level(Level::install_mod_at(
-        mod_root(language).path(),
+        mod_root(language, enemies).path(),
         world,
         false,
     ))
@@ -170,7 +258,24 @@ fn start(language: Language) -> Play {
 fn the_example_declares_the_same_in_both_languages_and_loads_without_a_warning() {
     let log = LogCapture::start();
     let [ts, luau] = BOTH.map(manifest);
-    assert_eq!(ts.entities.len(), 6, "fixture: the example's entities");
+    let names: Vec<_> = ts
+        .entities
+        .iter()
+        .map(|entity| entity.canonical_name.as_deref().unwrap_or("?"))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "medkit",
+            "cash_stack",
+            "field_kit",
+            "shotgun",
+            "plasma_rifle",
+            "player",
+            "fists"
+        ],
+        "the example's, and the fists every mod has"
+    );
     assert!(ts.entities == luau.entities, "entities differ");
     assert_eq!(ts.defense, luau.defense);
     assert_eq!(ts.resources, luau.resources);
@@ -188,7 +293,23 @@ fn the_example_declares_the_same_in_both_languages_and_loads_without_a_warning()
     let [ts, luau] = BOTH.map(|language| start(language).level.wire);
     assert!(ts.is_some(), "the level script runs");
     assert_eq!(ts, luau);
-    log.assert_nothing_above(log::Level::Info);
+    let warnings: Vec<String> = log
+        .records()
+        .into_iter()
+        // The level loader speaks of this test's own room.
+        .filter(|record| !record.target.starts_with("postretro_level_loader"))
+        .filter(|record| record.level <= log::Level::Warn)
+        .map(|record| record.message)
+        .collect();
+    assert!(warnings.is_empty(), "{warnings:#?}");
+}
+
+fn armour(play: &Play) -> f32 {
+    let registry = play.level.ctx.registry.borrow();
+    let layers = registry
+        .get_component::<DefenseLayersComponent>(play.level.pawn)
+        .unwrap();
+    layers.layers[0].value
 }
 
 #[test]
@@ -212,6 +333,11 @@ fn every_item_of_the_example_is_taken_as_it_says() {
         assert!(!play.lies_at("cash"), "{language:?}");
         assert_eq!(play.counts(["cash"]), [10], "{language:?}");
 
+        // A key with something waiting for whoever takes it. Armour stops it.
+        assert_eq!(armour(&play), 100.0, "{language:?}");
+        play.go(KEY);
+        assert_eq!((armour(&play), play.health()), (95.0, 75.0), "{language:?}");
+
         // A field kit waits for a press, and for less than half health.
         play.go(FIELD_KIT);
         set_health(&play.level, 50.0);
@@ -222,7 +348,11 @@ fn every_item_of_the_example_is_taken_as_it_says() {
         assert!(play.lies_at("field_kit"), "{language:?}: nobody pressed");
         play.press_use();
         assert!(!play.lies_at("field_kit"), "{language:?}");
-        assert_eq!(play.health(), 100.0, "{language:?}");
+        assert_eq!(
+            (armour(&play), play.health()),
+            (100.0, 100.0),
+            "{language:?}"
+        );
 
         // A second shotgun is shells.
         play.go(SHOTGUN);
@@ -231,10 +361,6 @@ fn every_item_of_the_example_is_taken_as_it_says() {
         assert!(!play.lies_at("shotgun"), "{language:?}");
         assert_eq!(carries(&play.level, "shotgun"), 1, "{language:?}");
         assert_eq!(play.counts(["shells"]), [24], "{language:?}");
-
-        // A key with something waiting for whoever takes it.
-        play.go(KEY);
-        assert_eq!(play.health(), 95.0, "{language:?}");
 
         // A crate that never runs out.
         for cash in [30, 40, 50] {
@@ -340,10 +466,31 @@ fn the_machine_vends_and_the_vault_opens_once_for_its_price() {
     }
 }
 
+fn enemies(play: &Play) -> Vec<EntityId> {
+    let registry = play.level.ctx.registry.borrow();
+    registry
+        .query_by_component_and_tag(ComponentKind::Health, Some("enemy"))
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// The player deals `enemy` more than it can take.
+fn kill(play: &Play, enemy: EntityId) {
+    let mut from = DamageContext::new("test", DamageProducer::InTick);
+    from.attacker = Some(play.level.pawn);
+    let blow = DamagePayload {
+        amount: 100.0,
+        impulse: Vec3::ZERO,
+        damage_type: None,
+    };
+    let mut registry = play.level.ctx.registry.borrow_mut();
+    apply_damage_with_context(&mut registry, enemy, &blow, from);
+}
+
 #[test]
 fn enough_shots_or_kills_bring_the_arenas_medkit_back() {
     for language in BOTH {
-        let mut play = start(language);
+        let mut play = start_with(language, Enemies::Prey);
         let take = |play: &mut Play| {
             set_health(&play.level, 50.0);
             play.go(ARENA_MEDKIT);
@@ -366,7 +513,14 @@ fn enough_shots_or_kills_bring_the_arenas_medkit_back() {
         assert_eq!(play.slot("pickups.hunt.shots"), 0.0, "{language:?}");
 
         take(&mut play);
-        play.set_slot("pickups.hunt.kills", 20.0);
+        let prey = enemies(&play);
+        assert_eq!(prey.len(), 2, "{language:?}");
+        kill(&play, prey[0]);
+        play.level.run(2);
+        assert_eq!(play.slot("pickups.hunt.kills"), 1.0, "{language:?}");
+        assert!(!play.lies_at("arena_health"), "{language:?}");
+        play.set_slot("pickups.hunt.kills", 19.0);
+        kill(&play, prey[1]);
         assert!(
             frames_until_back(&mut play.level, medkit, 5).is_some(),
             "{language:?}"

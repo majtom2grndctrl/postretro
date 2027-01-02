@@ -125,7 +125,7 @@ pub fn entity_descriptor_from_js<'js>(
             if components_obj.contains_key("touchable").map_err(js_err)? {
                 let raw: JsValue = components_obj.get("touchable").map_err(js_err)?;
                 if !raw.is_null() && !raw.is_undefined() {
-                    let json = conv::js_to_json(ctx, raw).map_err(js_err)?;
+                    let json = conv::js_field_to_json(ctx, "touchable", raw).map_err(js_err)?;
                     let descriptor: TouchableDescriptor =
                         serde_json::from_value(json).map_err(|e| {
                             DescriptorError::InvalidShape {

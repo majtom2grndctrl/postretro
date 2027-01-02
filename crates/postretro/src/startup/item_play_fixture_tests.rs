@@ -128,12 +128,12 @@ impl Play {
         stack.active_name().map(str::to_owned)
     }
 
-    /// The sounds asked for since the last look.
+    /// The sounds asked for since the last look, for whoever hears them.
     pub(super) fn sounds(&self) -> Vec<String> {
-        let asked = self.level.ctx.system_commands.take();
+        let asked = self.level.ctx.system_commands.take_ordered();
         asked
             .into_iter()
-            .filter_map(|command| match command {
+            .filter_map(|(_, command)| match command {
                 SystemReactionCommand::PlaySound { sound, .. } => Some(sound),
                 _ => None,
             })

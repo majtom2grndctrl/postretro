@@ -561,6 +561,7 @@ pub(crate) fn install_descriptor_world(
     let mut timings = StartupTimings::new();
     let products = {
         let session = app.session.as_mut().expect("test app session installed");
+        crate::scripting::builtins::register_builtins(&mut session.classname_dispatch);
         let handles = WorldInstallHandles {
             npc_volumes: Default::default(),
             command_diagnostics: Default::default(),

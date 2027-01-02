@@ -223,3 +223,25 @@ fn a_move_onto_a_copy_the_other_side_made_still_moves() {
         assert!(!merged.contains("\"700 0 64\""), "{merged}");
     }
 }
+
+// Regression: a locked move there and back turns the rotation each face
+// states, which read as an edit beside the other side's.
+#[test]
+fn a_brush_moved_there_and_back_has_not_changed() {
+    let wall = "brush[0,0,0..16,256,128]";
+    let there = format!("move '{wall}' 16,0,0");
+    let back = "move 'brush[16,0,0..32,256,128]' -16,0,0";
+    let base = hall();
+    for work in [
+        format!("retexture '{wall}' test/grid64"),
+        format!("push '{wall}:+z' 16"),
+        format!("remove '{wall}'"),
+    ] {
+        let ours = edited(&Mod::new(), &base, &[&there, back]);
+        assert_ne!(ours, base);
+        let theirs = edited(&Mod::new(), &base, &[&work]);
+        let trio = Trio::texts(Mod::new(), &base, &ours, &theirs);
+        trio.holds(&theirs);
+        trio.swapped().holds(&theirs);
+    }
+}

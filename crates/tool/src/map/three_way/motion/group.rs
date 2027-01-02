@@ -4,7 +4,7 @@
 //! See: context/lib/build_pipeline.md §Merge
 
 use super::parts::Parts;
-use super::{Moved, of};
+use super::{Moved, Stated, of};
 use crate::map::merge_brushes::linked::Motion;
 
 /// What a group holds in one file.
@@ -21,9 +21,11 @@ pub(in crate::map::three_way) struct Held<'d> {
 pub(in crate::map::three_way) fn of_group(
     base: &Held<'_>,
     side: &Held<'_>,
-    stated: Option<Motion>,
+    stated: Option<Stated>,
     around: &Motion,
 ) -> Moved {
+    let stated = stated.filter(|stated| stated.is_borne_out(&base.all, &side.all, around));
+    let stated = stated.map(|stated| stated.motion);
     let all = of(&base.all, &side.all, stated, around, false);
     let stands = Moved::by(around);
     if stated.is_some() || base.inner.is_empty() && side.inner.is_empty() || all == stands {

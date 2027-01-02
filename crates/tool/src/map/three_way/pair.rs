@@ -15,6 +15,7 @@ use place::{bounds_of, place, shape};
 
 use super::contents::{Contents, hashed};
 use crate::map::index::Index;
+use crate::map::prefab::InstanceName;
 use crate::map::query::diff::pair::{Pairs, by_key};
 use crate::map::view::View;
 
@@ -427,9 +428,12 @@ impl Pairing<'_, '_> {
                 };
                 let left = children(&a.groups[x].children, &self.pairs.groups.forward);
                 let right = children(&b.groups[y].children, &self.pairs.groups.back);
+                // An update gives an instance a name with another version.
                 let key = |view: &View<'_>, at: usize| {
                     let group = &view.groups[at];
-                    Some((group.name.clone(), ids.then_some(group.id)))
+                    let prefab = InstanceName::read(&group.name).map(|name| name.prefab);
+                    let name = prefab.unwrap_or_else(|| group.name.clone());
+                    Some((name, ids.then_some(group.id)))
                 };
                 let found = by_key(&left, &right, |at| key(a, at), |at| key(b, at), true);
                 for (x, y) in found {

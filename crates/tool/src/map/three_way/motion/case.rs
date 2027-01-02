@@ -252,7 +252,9 @@ impl<'c, 'd> Case<'c, 'd> {
         let told = close.iter().find(|(_, motion)| Some(*motion) == found);
         let (fit, _) = told.unwrap_or(&close[0]);
         let [onto, stay] = fit.beside(&self.still);
-        if onto * 2 <= count || (onto < 2 && !self.whole) || fit.exact + fit.dressed == 0 {
+        // One object went with half of its parts, where no other stayed.
+        let is_most = onto * 2 > count || self.whole && onto * 2 == count && stay == 0;
+        if !is_most || (onto < 2 && !self.whole) || fit.exact + fit.dressed == 0 {
             return None;
         }
         // Lamps that slid say nothing of the room they are in.

@@ -57,9 +57,38 @@ pub(super) fn alike(a: &Motion, b: &Motion) -> bool {
             && a.translation.abs_diff_eq(b.translation, 1e-3)
 }
 
+/// What the placements of two versions of a group say.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Stated {
+    pub(super) motion: Motion,
+    /// Whether both versions hold one. A group gets its first where it moves,
+    /// and also where it becomes an instance of a prefab, by its pivot.
+    is_sure: bool,
+}
+
+impl Stated {
+    /// Whether what the group holds does not say otherwise.
+    fn is_borne_out(&self, base: &Parts<'_>, side: &Parts<'_>, around: &Motion) -> bool {
+        let fit = Fit::of(base, side, &self.motion);
+        if self.motion.is_still() || fit.is_whole() {
+            return true;
+        }
+        let told = match of(base, side, None, around, false) {
+            Moved::Not => Some(STILL),
+            Moved::By(motion) => Some(motion),
+            Moved::Unsure => None,
+        };
+        let rank = |fit: &Fit| (!fit.has_some(), fit.cost());
+        let is_better = told.is_some_and(|motion| {
+            !alike(&motion, &self.motion) && rank(&Fit::of(base, side, &motion)) < rank(&fit)
+        });
+        !is_better && (self.is_sure || fit.has_some())
+    }
+}
+
 /// The motion the placements of two versions of a group state. `None` where
 /// neither holds one, or one does not read or is no rigid motion.
-pub(super) fn stated(base: &Entity, side: &Entity) -> Option<Motion> {
+pub(super) fn stated(base: &Entity, side: &Entity) -> Option<Stated> {
     let (from, to) = (
         base.property(TRANSFORMATION_KEY),
         side.property(TRANSFORMATION_KEY),
@@ -67,8 +96,12 @@ pub(super) fn stated(base: &Entity, side: &Entity) -> Option<Motion> {
     if from.is_none() && to.is_none() {
         return None;
     }
+    let is_sure = from.is_some() && to.is_some();
     if from == to {
-        return Some(STILL);
+        return Some(Stated {
+            motion: STILL,
+            is_sure,
+        });
     }
     let placed = |text: Option<&str>| match text {
         Some(text) => Motion::placed(&parse_placement(text)?),
@@ -76,11 +109,11 @@ pub(super) fn stated(base: &Entity, side: &Entity) -> Option<Motion> {
     };
     let (from, to) = (placed(from)?, placed(to)?);
     let between = to.after(&from.inverse()).tidy();
-    Some(if alike(&between, &STILL) {
-        STILL
-    } else {
-        between
-    })
+    let motion = match alike(&between, &STILL) {
+        true => STILL,
+        false => between,
+    };
+    Some(Stated { motion, is_sure })
 }
 
 /// What took what stood as `base` to where it stands as `side`. `stated` is

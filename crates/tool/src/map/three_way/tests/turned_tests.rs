@@ -580,3 +580,38 @@ fn a_row_moved_by_its_spacing_that_lost_one_is_a_doubt() {
     ];
     is_doubt(&base, &ours, &[WORK]);
 }
+
+// Regression: a door taken out, and another of its size built in another room,
+// read as the one door moved, and took what the other side had added to it.
+#[test]
+fn a_door_of_another_name_is_another_door() {
+    let slab = "a = brush box 1024,0,0..1088,16,96 --texture test/grid64";
+    let door = "add kinematic_mover @a name=west label=west_door speed=2";
+    let base = edited(&Mod::new(), &hall(), &[slab, door]);
+    let ours = [
+        "remove name:west",
+        "a = brush box 2024,0,0..2088,16,96 --texture test/grid64",
+        "add kinematic_mover @a name=east label=east_door speed=3",
+    ];
+    let knob = "brush box 1030,-4,40..1040,0,50 --texture test/plate32 --into name:west";
+    for work in [knob, "set name:west speed=7"] {
+        is_doubt(&base, &ours, &[work]);
+    }
+}
+
+// Regression: a door of two parts moved, and one of them was taken out.
+#[test]
+fn a_door_that_moved_and_lost_its_handle_is_that_door() {
+    let parts = [
+        "a = brush box 1024,0,0..1088,8,128 --texture test/grid64",
+        "b = brush box 1076,8,56..1082,12,64 --texture test/plate32",
+        "add kinematic_mover @a @b name=gate",
+    ];
+    let base = edited(&Mod::new(), &hall(), &parts);
+    let ours = [
+        "remove 'brush[1076,8,56..1082,12,64]'",
+        "move name:gate 200,0,0",
+    ];
+    let sign = "brush box 1029,13,16..1045,20,32 --texture test/plate32 --into name:gate";
+    merges(&base, &ours, &[sign]);
+}

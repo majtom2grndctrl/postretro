@@ -273,6 +273,105 @@ fn an_update_lands_where_the_other_side_moved_the_instance_in_each_linked_room()
     assert_eq!(trio.turned_about().states(), ["current"; 3]);
 }
 
+// Regression: an update names an instance anew, and one inside a linked room
+// was then no longer the one that had moved, so it read as removed.
+#[test]
+fn an_update_lands_where_an_instance_in_a_room_with_a_plain_copy_moved() {
+    let gates = Gates::new().in_a_room(&["clone @r --linked --by 0,2048,0"]);
+    let second = &gates.prefabs[1];
+    let gate = "'group:prefab:gate@*' bounds:0,512,0..64,520,96";
+    let moved = [&format!("move {gate} 0,64,0")[..]];
+    let ours = gates.side(None, &moved);
+    let trio = gates.merge(second, &ours, &gates.side(Some(second), &[]));
+    trio.holds(&gates.side(Some(second), &moved));
+    assert_eq!(trio.states(), ["current"; 3]);
+    assert_eq!(trio.turned_about().states(), ["current"; 3]);
+}
+
+/// A group of `parts` made into a prefab by a pivot far from nought, then
+/// `after`: the other side's lamp in it goes where the group went.
+#[track_caller]
+fn extracted(parts: &[&str], before: &[&str], after: &[&str], lamp: [&str; 2]) {
+    let mod_ = Mod::new();
+    let recipe = [&["g = group --name box"], parts].concat();
+    let text = edited(&mod_, &hall(), &recipe);
+    let lines = text.lines();
+    let lines: Vec<&str> = lines
+        .filter(|line| !line.contains("_tb_transformation"))
+        .collect();
+    let base = lines.join("\n") + "\n";
+    mod_.write("maps/side.map", &edited(&mod_, &base, before));
+    let pivot = ["--name", "box", "--pivot", "0,1000,0"];
+    let words = [&["maps/side.map", "group:box"][..], &pivot].concat();
+    let output = mod_.run("extract", &words);
+    assert_eq!(output.code, 0, "{}", output.stderr);
+    let ours = edited(&mod_, &mod_.read("maps/side.map"), after);
+    let light = |at: &str| format!("light=8 _falloff_range=300 label=new --origin {at}");
+    let add = format!("add light {} --into group:box", light(lamp[0]));
+    let theirs = edited(&mod_, &base, &[&add]);
+    let trio = Trio::texts(mod_, &base, &ours, &theirs);
+    for trio in [trio.swapped(), trio] {
+        let merged = trio.merged();
+        let wanted = format!("\"origin\" \"{}\"", lamp[1].replace(',', " "));
+        assert!(merged.contains(&wanted), "{wanted} in {merged}");
+    }
+}
+
+// Regression: `extract` writes the faces of the group anew, and that read as an
+// edit of each brush in it.
+#[test]
+fn a_group_made_an_instance_takes_an_edit_of_a_brush() {
+    let mod_ = Mod::new();
+    let brush = "brush[0,1000,0..50,1050,16]";
+    let recipe = [
+        "g = group --name box",
+        "brush box 0,1000,0..50,1050,16 --texture test/grid64 --into @g",
+        "brush box 0,1000,16..8,1050,64 --texture test/wide128x32 --into @g",
+    ];
+    let base = edited(&mod_, &hall(), &recipe);
+    mod_.write("maps/side.map", &base);
+    let words = [
+        "maps/side.map",
+        "group:box",
+        "--name",
+        "box",
+        "--pivot",
+        "0,1000,0",
+    ];
+    assert_eq!(mod_.run("extract", &words).code, 0);
+    let ours = mod_.read("maps/side.map");
+    for work in [
+        format!("retexture '{brush}' test/plate32"),
+        format!("push '{brush}:-z' 16"),
+    ] {
+        let theirs = edited(&mod_, &base, &[&work]);
+        let wanted = edited(&mod_, &ours, &[&work]);
+        let trio = Trio::texts(Mod::new(), &base, &ours, &theirs);
+        trio.holds(&wanted);
+        trio.swapped().holds(&wanted);
+    }
+}
+
+// Regression: a group that became an instance got a placement, which says
+// where its pivot is, and was read as moved by it.
+#[test]
+fn the_placement_of_a_group_made_an_instance_is_no_motion() {
+    let floor = "brush box 0,1000,0..50,1050,16 --texture test/grid64 --into @g";
+    let rest = [
+        floor,
+        "brush box 0,1000,16..8,1050,64 --texture test/wide128x32 --into @g",
+        "add light --origin 15,1030,50 light=5 _falloff_range=300 --into @g",
+    ];
+    let instance = "'group:prefab:box@*'";
+    extracted(&rest, &[], &[], ["40,1040,50", "40 1040 50"]);
+    let moved = format!("move {instance} 300,0,0");
+    extracted(&rest, &[], &[&moved], ["40,1040,50", "340 1040 50"]);
+    let turned = format!("rotate {instance} 90 --about 0,1000,0");
+    extracted(&rest, &[], &[&turned], ["40,1040,50", "-40 1040 50"]);
+    let worn = ["retexture 'brush[0,1000,0..50,1050,16]' test/wide128x32"];
+    extracted(&[floor], &worn, &[], ["40,1040,50", "40 1040 50"]);
+}
+
 #[test]
 fn an_instance_in_a_moved_room_goes_along_updated_or_edited() {
     let gates = Gates::new().in_a_room(&[]);

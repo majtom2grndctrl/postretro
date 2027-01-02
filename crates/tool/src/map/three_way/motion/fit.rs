@@ -116,6 +116,11 @@ impl Fit {
         }
     }
 
+    /// Whether it takes a part of the base to where it is, edited or not.
+    pub(super) fn has_some(&self) -> bool {
+        self.gone < self.levels.len()
+    }
+
     /// Whether it takes each part of the base onto one just like it.
     pub(super) fn is_whole(&self) -> bool {
         self.exact == self.levels.len()

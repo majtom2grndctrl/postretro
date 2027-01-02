@@ -102,7 +102,47 @@ pub(super) fn frame(
     framed.pair_entities(base, side, &reads, carrier);
     let index = Index::build(&framed.document);
     framed.pairs = with_brushes(base, &index, framed.pairs);
+    let redrawn = redrawn(base, &index, &framed.pairs, &reads);
+    for ((entity, at), (from, held)) in redrawn {
+        let like = &base.view.document.entities[from].brushes[held];
+        framed.document.entities[entity].edit().brushes[at].hold(like);
+    }
     framed
+}
+
+/// The brushes of `side` that draw as the base's do, in the same place, and
+/// state it otherwise, each by where it lies in its document, with the base's.
+/// A move with textures locked, there and back, turns the rotation that a
+/// Valve face states, and `extract` writes its faces so too.
+fn redrawn(
+    base: &Index<'_>,
+    side: &Index<'_>,
+    pairs: &Pairs,
+    reads: &Reads<'_>,
+) -> Vec<((usize, usize), (usize, usize))> {
+    let pairs = pairs.brushes.forward.iter().enumerate();
+    let pairs = pairs.filter_map(|(from, to)| {
+        let [from, to] = [(base, from), (side, (*to)?)].map(|(index, brush)| {
+            let (entity, at) = index.view.brushes[brush].source;
+            (
+                (entity, at),
+                &index.view.document.entities[entity].brushes[at],
+            )
+        });
+        Some((from, to))
+    });
+    let redrawn = pairs.filter(|((_, from), (_, to))| {
+        let mut faces = from.faces.iter().zip(&to.faces);
+        from.faces.len() == to.faces.len()
+            && from
+                .faces
+                .iter()
+                .zip(&to.faces)
+                .any(|(a, b)| a.surface != b.surface)
+            && faces.all(|(a, b)| a.points == b.points)
+            && same_brush(from, to, reads)
+    });
+    redrawn.map(|((from, _), (to, _))| (to, from)).collect()
 }
 
 /// Write what both sides add to one place alike where one side then moved it
@@ -218,7 +258,7 @@ impl Framed {
 
 /// Pair the one brush entity of a class that nothing else paired in either
 /// version, where most brushes of it are still there: one without a name that
-/// was mirrored.
+/// was mirrored. Another name or label says that it is another door.
 fn pair_lone(base: &Index<'_>, side: &Index<'_>, pairs: &mut Pairs) {
     let lone = |index: &Index<'_>, pairs: &[Option<usize>]| {
         let mut found: HashMap<String, Vec<usize>> = HashMap::new();
@@ -236,9 +276,13 @@ fn pair_lone(base: &Index<'_>, side: &Index<'_>, pairs: &mut Pairs) {
         let (&[from], Some(&[to])) = (from.as_slice(), to) else {
             continue;
         };
+        let named = |index: &Index<'_>, entity: usize| {
+            let entity = index.view.entity(entity);
+            ["name", "label"].map(|key| entity.property(key).map(str::to_string))
+        };
         let [stood, stands] = [(base, from), (side, to)]
             .map(|(index, entity)| Parts::of(index, &[ObjectId::Entity(entity)]));
-        if stood.is_mostly_like(&stands) {
+        if named(base, from) == named(side, to) && stood.is_mostly_like(&stands) {
             pairs.entities.join(from, to);
         }
     }
@@ -269,7 +313,7 @@ fn moved_groups(
         let stated = motion::stated(entities[0], entities[1]);
         let is_still = base_held.members[from] == side_held.members[at]
             || is_one_inside_stated(base, side, pairs, at);
-        if is_still && stated.is_none_or(|motion| motion.is_still()) {
+        if is_still && stated.is_none_or(|stated| stated.motion.is_still()) {
             motions[at] = STILL;
             continue;
         }
@@ -296,7 +340,8 @@ fn is_one_inside_stated(base: &Index<'_>, side: &Index<'_>, pairs: &Pairs, at: u
             });
             motion::stated(old, new)
         });
-        moved.is_some_and(|motion| !motion.is_still()) && (is_linked(at) || !is_linked(child))
+        moved.is_some_and(|stated| !stated.motion.is_still())
+            && (is_linked(at) || !is_linked(child))
     })
 }
 

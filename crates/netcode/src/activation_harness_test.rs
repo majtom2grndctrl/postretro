@@ -43,6 +43,7 @@ fn command(tick: u32, activation: ActivationInput) -> wire::InputCommand {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         },
         fire_button: weapon::FireButtonState {
             pressed: false,
@@ -58,6 +59,7 @@ fn command(tick: u32, activation: ActivationInput) -> wire::InputCommand {
         select_slot: None,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     };
     wire_convert::sim_command_to_input(&command, tick)
 }

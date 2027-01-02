@@ -13,6 +13,9 @@ use crate::input::{
     BindingSources, BindingState, Command, DeviceClass, InputSystem, default_bindings,
 };
 
+#[path = "bindings_tests/trade_wieldable_tests.rs"]
+mod trade_wieldable_tests;
+
 fn dash() -> DashParams {
     DashParams {
         boost_speed: NumberOrIr::Literal(12.0),
@@ -455,6 +458,7 @@ fn player_with(quick_melee: QuickMeleeChoice) -> EntityTypeDescriptor {
         loadout: Vec::new(),
         quick_melee,
         slots: None,
+        when_full: Default::default(),
     });
     player
 }

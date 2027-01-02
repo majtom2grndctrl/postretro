@@ -488,6 +488,7 @@ impl Rig {
                 facing_pitch: 0.0,
                 use_pressed: false,
                 drop_pressed: false,
+                trade_pressed: false,
             },
             fire_button: activation.primary,
             secondary_button: activation.secondary,
@@ -497,6 +498,7 @@ impl Rig {
             select_slot: None,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let wire = crate::wire_convert::sim_command_to_input(&command, tick);
         let arrival = self.step + self.latency;

@@ -482,14 +482,16 @@ impl ScriptRuntime {
                 _ => Default::default(),
             };
             crate::resource_vocabulary::commit_resource_vocabulary(ctx, next_resources);
-            let (next_particles, next_surfaces, next_impact_defaults) = match &result.status {
-                StagedManifestBuildStatus::Built(manifest) => (
-                    manifest.particles.clone(),
-                    manifest.surfaces.clone(),
-                    manifest.impact_defaults.clone(),
-                ),
-                _ => Default::default(),
-            };
+            let (next_particles, next_surfaces, next_impact_defaults, next_dropped_wieldables) =
+                match &result.status {
+                    StagedManifestBuildStatus::Built(manifest) => (
+                        manifest.particles.clone(),
+                        manifest.surfaces.clone(),
+                        manifest.impact_defaults.clone(),
+                        manifest.dropped_wieldables,
+                    ),
+                    _ => Default::default(),
+                };
             let previous_life_state_names = ctx.data_registry.borrow().life_state_names.clone();
             // One mutable registry borrow commits the staged whole snapshot, so
             // a render frame cannot observe new descriptors without their
@@ -518,6 +520,7 @@ impl ScriptRuntime {
                 data_registry.set_default_weapon_placement(next_default_weapon_placement);
                 data_registry.set_default_viewmodel_motion(next_default_viewmodel_motion);
                 data_registry.corpse_budget = next_corpse_budget;
+                data_registry.dropped_wieldables = next_dropped_wieldables;
                 data_registry.npc_events = next_global_npc_events;
                 data_registry.replace_global_reactions(next_global_reactions);
                 data_registry.replace_global_crossings(next_global_crossings);

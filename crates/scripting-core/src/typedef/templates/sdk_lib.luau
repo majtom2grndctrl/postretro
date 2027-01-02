@@ -1651,6 +1651,7 @@ export type ModManifestInput = {
   version: string,
   render: RenderProfile?,
   movers: MoverDefaults?,
+  droppedWieldables: DroppedWieldables?,
   audio: AudioProfile?,
   input: ModInput?,
   switching: SwitchingDescriptor?,

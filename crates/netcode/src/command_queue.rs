@@ -1237,6 +1237,7 @@ fn neutral_sim_command(facing_yaw: f32) -> SimCommand {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         },
         fire_button: FireButtonState {
             pressed: false,
@@ -1247,12 +1248,13 @@ fn neutral_sim_command(facing_yaw: f32) -> SimCommand {
         select_slot: None,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
         assist_held: false,
     }
 }
 
 /// Carry movement, reload and the `assist` level across a packet gap without
-/// inventing an activation start or use/drop press. Committed shots advance on
+/// inventing an activation start or use/drop/trade press. Committed shots advance on
 /// their own fixed-tick clock; retained starts and release/cancel edges are
 /// delivered separately. Reload's
 /// weapon-owned press latch prevents the carried level from restarting a reload;
@@ -1274,6 +1276,8 @@ fn held_gap_sim_command(prev: &InputCommand) -> SimCommand {
     sim.use_pressed = false;
     sim.movement.drop_pressed = false;
     sim.drop_pressed = false;
+    sim.movement.trade_pressed = false;
+    sim.trade_pressed = false;
     sim
 }
 

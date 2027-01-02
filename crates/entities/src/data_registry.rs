@@ -16,8 +16,8 @@ use super::data_descriptors::{
     VolumeTriggerEventDescriptor,
 };
 use postretro_foundation::{
-    FluidRegistry, GhostStyleRegistry, ImpactDefaults, ModMapEntry, ParticleEffectRegistry,
-    SurfaceRegistry, ViewmodelMotionDescriptor, WeaponPlacementDescriptor,
+    DroppedWieldables, FluidRegistry, GhostStyleRegistry, ImpactDefaults, ModMapEntry,
+    ParticleEffectRegistry, SurfaceRegistry, ViewmodelMotionDescriptor, WeaponPlacementDescriptor,
 };
 
 mod friendly_fire;
@@ -876,6 +876,8 @@ pub struct DataRegistry {
     /// content committed with descriptor snapshots and resolved at the render
     /// seam; never copied into session-local presentation state.
     pub default_weapon_placement: Option<WeaponPlacementDescriptor>,
+    /// What becomes of weapons players drop.
+    pub dropped_wieldables: DroppedWieldables,
     /// Optional mod-global first-person motion profile. Engine-global content
     /// like the placement default, resolved per group with a weapon's own.
     /// Local presentation: never on the wire, in no digest.
@@ -1374,6 +1376,7 @@ impl DataRegistry {
             && self.impact_defaults == ImpactDefaults::default()
             && self.maps.is_empty()
             && self.default_weapon_placement.is_none()
+            && self.dropped_wieldables == DroppedWieldables::default()
             && self.default_viewmodel_motion.is_none()
             && self.npc_events.is_empty()
             && self.level_npc_events.is_empty()

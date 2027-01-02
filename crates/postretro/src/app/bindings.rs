@@ -40,6 +40,7 @@ pub(crate) fn registry_facts(entities: &[EntityTypeDescriptor]) -> RelevanceFact
                     || weapon.alt_fire_route_can_act();
                 entity_facts.attack_modes = u8::try_from(weapon.modes.len()).unwrap_or(u8::MAX);
                 entity_facts.quick_melee = weapon.quick_melee.over(None).is_some();
+                entity_facts.weapon_pickup = entity.touchable.is_some();
             }
             entity_facts.quick_melee |= entity
                 .inventory

@@ -94,7 +94,7 @@ pub(crate) const DEFAULT_AGENT_PARAMS: NavAgentParams = NavAgentParams {
 /// field nor a provenance entry. Uses `BTreeSet` to match
 /// `DescriptorProvenance.map_overrides` (deterministic order for serde and
 /// test equality).
-fn apply_emitter_kvp_overrides(
+pub(crate) fn apply_emitter_kvp_overrides(
     component: &mut BillboardEmitterComponent,
     entity: &MapEntity,
 ) -> BTreeSet<DescriptorMapOverride> {
@@ -139,7 +139,7 @@ fn apply_emitter_kvp_overrides(
 /// Returns the set of overrides that actually landed. The caller accumulates
 /// these into `DescriptorProvenance.map_overrides` so the hot-reload refresh
 /// planner can reapply them when the descriptor is refreshed at runtime.
-fn apply_light_kvp_overrides(
+pub(crate) fn apply_light_kvp_overrides(
     descriptor: &mut LightDescriptor,
     entity: &MapEntity,
 ) -> BTreeSet<DescriptorMapOverride> {
@@ -1786,6 +1786,7 @@ mod tests {
                 quick_melee: Default::default(),
                 loadout: loadout.iter().map(|name| (*name).to_string()).collect(),
                 slots: None,
+                when_full: Default::default(),
             }),
             light: None,
             emitter: None,

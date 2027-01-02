@@ -90,7 +90,7 @@ fn a_timeline_gives_each_tick_the_command_a_headless_run_gives_it() {
             format!("{headless:?}"),
             "tick {tick}"
         );
-        let uses = windowed.trigger_use_edges.len();
+        let uses = windowed.presses.use_pressed.len();
         assert_eq!(uses, usize::from(tick == 4), "tick {tick}");
     }
 }

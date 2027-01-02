@@ -118,6 +118,7 @@ fn player_desc(loadout: &[&str], slots: Option<NumberOrIr>) -> EntityTypeDescrip
         loadout: loadout.iter().map(|s| (*s).to_string()).collect(),
         quick_melee: postretro_foundation::QuickMeleeChoice::Off,
         slots,
+        when_full: Default::default(),
     });
     desc
 }

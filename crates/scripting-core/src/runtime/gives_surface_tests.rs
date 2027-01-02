@@ -9,7 +9,7 @@ use postretro_foundation::{
 
 use super::mod_root_test_fixtures::{ModRoot, reload, runtime};
 
-const WEAPON: &str = r#"{
+pub(super) const WEAPON: &str = r#"{
   "damage": 10, "range": 64, "resolution": "hitscan",
   "primary": { "trigger": "press", "recoveryMs": 100, "steps": [{ "kind": "shot" }] }
 }"#;
@@ -104,19 +104,19 @@ return defineMod({
 })
 "#;
 
-fn bundled(source: &str) -> ModRoot {
+pub(super) fn bundled(source: &str) -> ModRoot {
     let authored = ModRoot::with_script("start-script.ts", source);
     let entry = std::fs::canonicalize(authored.0.join("start-script.ts")).unwrap();
     let script = postretro_script_compiler::bundle_entry(&entry).expect("the script bundles");
     ModRoot::with_script("start-script.js", &script)
 }
 
-fn luau(source: &str) -> ModRoot {
+pub(super) fn luau(source: &str) -> ModRoot {
     ModRoot::with_script("start-script.luau", source)
 }
 
 /// JSON as a Luau table.
-fn luau_weapon() -> String {
+pub(super) fn luau_weapon() -> String {
     super::mod_root_test_fixtures::luau_table(&serde_json::from_str(WEAPON).unwrap())
 }
 

@@ -71,8 +71,9 @@ impl CommandTick {
             // Past the number key's own policy, which may only move the selection.
             select_slot: self.select_slot,
             use_pressed: self.use_press,
-            // The vocabulary has no drop or assist verb.
+            // The vocabulary has no drop, trade or assist verb.
             drop_pressed: false,
+            trade_pressed: false,
             assist_held: false,
             // Nor an attack-mode one: only an alt-fire route changes a mode.
             attack_mode_selector: Default::default(),

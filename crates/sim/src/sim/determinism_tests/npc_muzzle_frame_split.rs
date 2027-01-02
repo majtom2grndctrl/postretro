@@ -269,7 +269,6 @@ fn launches(ticks_per_frame: usize, time_scale: f64, ticks: usize) -> Vec<Launch
     .to_sim_command();
     let factions = FactionRegistry::default();
     let sentiment = RefCell::new(FactionSentimentState::default());
-    let no_edges = HashMap::new();
     let mut fired = Vec::new();
     for tick in 0..ticks {
         let frame = tick / ticks_per_frame;
@@ -307,8 +306,7 @@ fn launches(ticks_per_frame: usize, time_scale: f64, ticks: usize) -> Vec<Launch
             &sentiment,
             &Default::default(),
             None,
-            &no_edges,
-            &no_edges,
+            &Default::default(),
             None,
             |_, _, _| {},
             |_| {},

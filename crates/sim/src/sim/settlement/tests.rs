@@ -176,6 +176,7 @@ impl Shop {
             loadout: Vec::new(),
             quick_melee: QuickMeleeChoice::Off,
             slots: Some(grows(2.0, 1.0, "skills.pockets")),
+            when_full: Default::default(),
         });
         let mut shotgun = weapon_desc("shotgun");
         shotgun.touchable = Some(TouchableDescriptor {

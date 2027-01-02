@@ -746,6 +746,7 @@ fn a_host_reload_that_reorders_fluids_mid_swim_keeps_the_swimmers_fluid() {
         facing_pitch: 0.0,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     };
     let mut registry = ctx.registry.borrow_mut();
     let ticks = postretro_sim::sim::run_host_movement_tick(

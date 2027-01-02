@@ -2,14 +2,24 @@
 
 mod drop_state_tests;
 mod drop_world_tests;
+mod dropped_auto_guard_tests;
+mod dropped_scene;
+mod dropped_wieldables_cap_tests;
+mod dropped_wieldables_despawn_tests;
+mod dropped_wieldables_override_tests;
+mod dropped_wieldables_visibility_tests;
 mod pickup_tests;
+mod quick_melee_ownership_tests;
 mod touch_credits_tests;
 mod touch_life_gate_tests;
 mod touch_medkit_tests;
 mod touch_radius_tests;
 mod touch_resource_tests;
 mod touch_take_when_tests;
+mod trade_wieldable_tests;
 mod weapon_if_owned_tests;
+mod weapon_when_full_tests;
+mod weapon_world_attachments_tests;
 
 use std::collections::{BTreeSet, HashMap};
 

@@ -519,8 +519,7 @@ fn life_state_o16_o35_trigger_transition_blocks_weapons_but_keeps_stage_pickup_p
                 &ctx.faction_sentiment,
                 &Default::default(),
                 None,
-                &edges,
-                &edges,
+                &Default::default(),
                 context.then_some(TriggerTickContext {
                     teleporters: None,
                     seams: None,

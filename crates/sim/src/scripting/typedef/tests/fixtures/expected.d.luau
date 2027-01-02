@@ -332,9 +332,18 @@ export type InventoryDescriptor = {
   loadout: {WeaponEntityDescriptor}?,
   --- Maximum carried weapons, from 1 to 64 (default 10). A literal must be a whole number in that range; an expression floors and clamps with one warning, and lowering it drops nothing.
   slots: NumberValue?,
+  --- What `use` does on a `press` weapon while no slot is free. Optional; defaults to `leave`. Under either rule `trade_wieldable` trades, and an `auto` weapon stays where it is under both.
+  whenFull: WhenFull?,
   --- This player's own quick melee, which the `quick_melee` command swings unless the weapon in hand names another: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Defaults to the SDK's `fists`. It takes no slot, so no switch, drop or pickup reaches it, and it always runs its default mode. The command has no engine default input: bind `quick_melee` in the mod's `input` block.
   quickMelee: QuickMeleeChoice?,
 }
+
+--- Valid values: `leave`, `trade`.
+export type WhenFull =
+  --- The weapon stays where it is.
+  "leave"
+  --- The player takes it in hand and puts down the weapon they held, with its magazine and attack mode. A weapon without `touchable` is never put down.
+  | "trade"
 
 --- A melee weapon's `defineEntity` value, or `false` for no quick melee.
 export type QuickMeleeChoice = WeaponEntityDescriptor | false
@@ -1183,6 +1192,8 @@ export type TouchableDescriptor = {
   credits: Credits?,
   --- Sound cue played at the item's world position on pickup. Optional.
   sound: string?,
+  --- Beside `weapon` only: this weapon's own rule for when a player drops or trades it away, over the mod's `droppedWieldables`. Optional.
+  dropped: DroppedOverrides?,
 }
 
 --- One world-aligned direct-impact AABB. Hitscan rays and swept projectiles share this target query; projectile radius expands the tested shape. `halfExtents` is the box half-size on each axis; `offset` shifts the box center: a descriptor with `behavior` measures it from the feet; anything else from the entity's transform position, which for a `movement` pawn is its capsule centre.
@@ -1937,6 +1948,44 @@ export type MoverDefaults = {
   autoCloseMs: number?,
 }
 
+--- What becomes of a weapon that a player drops or trades away. A weapon overrides any key but `max` for itself through `touchable.dropped`. Weapons the map placed, and enemies, are never counted or removed by it. Malformed values reject the manifest.
+export type DroppedWieldables = {
+  --- The most dropped weapons a level keeps, a whole number from 1 to 1024. One more removes the weapon dropped longest ago. Optional; defaults to 64.
+  max: number?,
+  --- Who sees a dropped weapon, is prompted for it and can take it. Optional; defaults to `everyone`.
+  visibleTo: DroppedVisibility?,
+  --- How long a dropped weapon lies before it is removed, in milliseconds. Dropping it again starts over. Optional; defaults to 0, which never removes it.
+  despawnMs: number?,
+  --- How long a dropped weapon is remembered. Optional; defaults to `level`.
+  keep: DroppedKeep?,
+}
+
+--- One weapon's own `droppedWieldables` rule. Only the keys given here differ from the mod's.
+export type DroppedOverrides = {
+  --- Who sees it, is prompted for it and can take it. Optional.
+  visibleTo: DroppedVisibility?,
+  --- How long it lies before it is removed, in milliseconds; 0 never removes it. Optional.
+  despawnMs: number?,
+  --- How long it is remembered. Optional.
+  keep: DroppedKeep?,
+}
+
+--- Valid values: `everyone`, `dropper`.
+export type DroppedVisibility =
+  --- Every player.
+  "everyone"
+  --- Only the player who dropped it.
+  | "dropper"
+
+--- Valid values: `never`, `level`, `run`.
+export type DroppedKeep =
+  --- Any load removes it.
+  "never"
+  --- Continue finds it where it lay. Leaving the level or restarting it removes it.
+  | "level"
+  --- Returning to the level and `restartLevel` find it too.
+  | "run"
+
 --- How a positional sound's level falls off between `minDistance` and `maxDistance`. Valid values: `linear`, `quadratic`.
 export type AttenuationCurve =
   --- Fall off evenly, in decibels, across the range. This is the default.
@@ -1974,7 +2023,7 @@ export type AudioProfile = {
   ghost: AudioGhostProfile?,
 }
 
---- Stable ID of an engine command that an `input` block can label, show or hide, and bind. The set is engine-closed. Valid values: `move_forward`, `move_back`, `move_left`, `move_right`, `move_up`, `move_down`, `look_x`, `look_y`, `sprint`, `jump`, `dash`, `crouch`, `use`, `assist`, `drop`, `shoot`, `alt_fire`, `quick_melee`, `reload`, `select_wieldable_1`, `select_wieldable_2`, `select_wieldable_3`, `select_wieldable_4`, `select_wieldable_5`, `select_wieldable_6`, `select_wieldable_7`, `select_wieldable_8`, `select_wieldable_9`, `select_wieldable_10`, `cycle_wieldable_next`, `cycle_wieldable_previous`, `toggle_last_wieldable`, `cycle_attack_mode_next`, `cycle_attack_mode_previous`, `select_attack_mode_1`, `select_attack_mode_2`, `select_attack_mode_3`, `select_attack_mode_4`, `select_attack_mode_5`, `select_attack_mode_6`, `select_attack_mode_7`, `select_attack_mode_8`, `select_attack_mode_9`, `select_attack_mode_10`, `nav_up`, `nav_down`, `nav_left`, `nav_right`, `nav_next`, `nav_prev`, `nav_tab_next`, `nav_tab_prev`, `nav_confirm`, `nav_cancel`, `nav_menu`, `nav_options`, `text_backspace`, `text_space`, `text_commit`.
+--- Stable ID of an engine command that an `input` block can label, show or hide, and bind. The set is engine-closed. Valid values: `move_forward`, `move_back`, `move_left`, `move_right`, `move_up`, `move_down`, `look_x`, `look_y`, `sprint`, `jump`, `dash`, `crouch`, `use`, `assist`, `drop`, `trade_wieldable`, `shoot`, `alt_fire`, `quick_melee`, `reload`, `select_wieldable_1`, `select_wieldable_2`, `select_wieldable_3`, `select_wieldable_4`, `select_wieldable_5`, `select_wieldable_6`, `select_wieldable_7`, `select_wieldable_8`, `select_wieldable_9`, `select_wieldable_10`, `cycle_wieldable_next`, `cycle_wieldable_previous`, `toggle_last_wieldable`, `cycle_attack_mode_next`, `cycle_attack_mode_previous`, `select_attack_mode_1`, `select_attack_mode_2`, `select_attack_mode_3`, `select_attack_mode_4`, `select_attack_mode_5`, `select_attack_mode_6`, `select_attack_mode_7`, `select_attack_mode_8`, `select_attack_mode_9`, `select_attack_mode_10`, `nav_up`, `nav_down`, `nav_left`, `nav_right`, `nav_next`, `nav_prev`, `nav_tab_next`, `nav_tab_prev`, `nav_confirm`, `nav_cancel`, `nav_menu`, `nav_options`, `text_backspace`, `text_space`, `text_commit`.
 export type CommandId =
   --- Move forward. Digital; a half-axis stick input carries its magnitude. Accepts `press` or `hold`.
   "move_forward"
@@ -2006,6 +2055,8 @@ export type CommandId =
   | "assist"
   --- Drop the wielded item.
   | "drop"
+  --- Trade the weapon in hand for one in reach, whatever `inventory.whenFull` says; with a free slot, take it and give nothing up. Relevant only when a weapon has a `touchable`; unbound by default.
+  | "trade_wieldable"
   --- Primary fire. Accepts only `press`.
   | "shoot"
   --- Secondary fire. Accepts only `press`. Relevant only when a weapon declares a secondary activation or an alt-fire selection route that can change its mode.
@@ -2291,6 +2342,8 @@ export type ModManifest = {
   render: RenderProfile?,
   --- Static kinematic-mover defaults. Optional; authored mover auto_close_ms overrides this delay.
   movers: MoverDefaults?,
+  --- What becomes of a weapon that a player drops or trades away. Optional; by default everyone sees it and it lies there until the level is left.
+  droppedWieldables: DroppedWieldables?,
   --- Static audio preferences for the entire mod. Optional; defaults to 2 to 60 metre linear attenuation and the floor ghost bus profile.
   audio: AudioProfile?,
   --- The game's commands, default bindings, and glyph art. Optional; omission keeps the engine's default bindings. Malformed entries warn and fall back per command and device class; they never reject the manifest.
@@ -4080,6 +4133,7 @@ export type ModManifestInput = {
   version: string,
   render: RenderProfile?,
   movers: MoverDefaults?,
+  droppedWieldables: DroppedWieldables?,
   audio: AudioProfile?,
   input: ModInput?,
   switching: SwitchingDescriptor?,

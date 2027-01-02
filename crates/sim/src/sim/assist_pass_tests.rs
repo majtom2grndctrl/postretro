@@ -394,8 +394,7 @@ impl World {
             &self.ctx.faction_sentiment,
             &Default::default(),
             None,
-            &edges,
-            &edges,
+            &Default::default(),
             Some(crate::sim::TriggerTickContext {
                 teleporters: None,
                 seams: None,

@@ -27,6 +27,7 @@ pub(crate) mod prop_mesh;
 #[cfg(test)]
 mod real_dummy_hit_tests;
 pub(crate) mod wieldable_inventory;
+pub(crate) mod world_attachments;
 pub use wieldable_inventory::refresh_quick_melee;
 
 // Shared descriptor/placement builders used by both `data_archetype`'s own

@@ -34,8 +34,7 @@ pub(super) fn run(
         index: tick_index,
         mut command,
         has_player_pawn,
-        mut trigger_use_edges,
-        mut touch_drop_edges,
+        mut presses,
     } = tick;
     // In a held level only the players act, so what this tick spawns is theirs.
     script_ctx.registry.borrow_mut().set_players_spawn(true);
@@ -137,18 +136,14 @@ pub(super) fn run(
         }
     }
     let remote_pawn_commands = app.host_prepare_remote_pawn_commands(&resolved_remote_commands);
-    trigger_use_edges.extend(remote_pawn_commands.iter().filter_map(|remote| {
-        remote.command.use_pressed.then_some((
+    for remote in remote_pawn_commands.iter() {
+        presses.press(
             trigger_system::PlayerId::Remote(remote.owner_client_id),
-            true,
-        ))
-    }));
-    touch_drop_edges.extend(remote_pawn_commands.iter().filter_map(|remote| {
-        remote.command.drop_pressed.then_some((
-            trigger_system::PlayerId::Remote(remote.owner_client_id),
-            true,
-        ))
-    }));
+            remote.command.use_pressed,
+            remote.command.drop_pressed,
+            remote.command.trade_pressed,
+        );
+    }
 
     // Borrow the two session-owned `simulate_tick` inputs
     // (hit-zone store, progress tracker) and the boot-owned
@@ -266,8 +261,7 @@ pub(super) fn run(
         script_ctx.faction_sentiment.as_ref(),
         &friendly_fire,
         default_weapon_placement,
-        &trigger_use_edges,
-        &touch_drop_edges,
+        &presses,
         Some(sim::TriggerTickContext {
             teleporters: Some(&app.teleporter_bindings),
             seams: Some(sim::SeamTickContext {
@@ -280,7 +274,7 @@ pub(super) fn run(
             slot_table: script_ctx.slot_table.clone(),
             script_ctx: Some(script_ctx.clone()),
             auto_close_timers: Some(scripting.auto_close_timers.clone()),
-            use_edges: &trigger_use_edges,
+            use_edges: &presses.use_pressed,
         }),
         |registry, projectile_world, on_impact| {
             let Some((server, owners, open_shots, projectile_presentations, tick)) =

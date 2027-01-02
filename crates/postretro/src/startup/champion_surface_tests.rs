@@ -340,6 +340,7 @@ impl Level {
                 crouch_intent: false,
                 use_pressed: false,
                 drop_pressed: false,
+                trade_pressed: false,
                 facing_yaw: 0.0,
                 facing_pitch: 0.0,
             },
@@ -351,6 +352,7 @@ impl Level {
             select_slot: None,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         self.input_tick += 1;
         let auto_close = session.scripting.auto_close_timers.clone();
@@ -403,8 +405,7 @@ impl Level {
             ctx.faction_sentiment.as_ref(),
             &friendly_fire,
             data.default_weapon_placement.as_ref(),
-            &edges,
-            &edges,
+            &Default::default(),
             Some(TriggerTickContext {
                 teleporters: Some(&app.teleporter_bindings),
                 seams: None,

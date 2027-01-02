@@ -31,6 +31,8 @@ mod streaming_step;
 mod submit;
 #[cfg(test)]
 pub(crate) mod tapped_triggers_tests;
+#[cfg(all(test, feature = "dev-tools"))]
+mod trade_press_tests;
 mod visibility;
 
 use std::time::Instant;

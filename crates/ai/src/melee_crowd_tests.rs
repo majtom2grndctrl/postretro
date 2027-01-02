@@ -398,6 +398,7 @@ impl Scene {
                 facing_pitch: 0.0,
                 use_pressed: false,
                 drop_pressed: false,
+                trade_pressed: false,
             },
             fire_button: released,
             reload: false,
@@ -405,8 +406,8 @@ impl Scene {
             select_slot: None,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
-        let edges = HashMap::new();
         let mut struck = 0;
         let start = Instant::now();
         let events = crate::sim::simulate_tick_scheduled(
@@ -454,8 +455,7 @@ impl Scene {
             &self.sentiment,
             &Default::default(),
             None,
-            &edges,
-            &edges,
+            &Default::default(),
             None,
             |_, _, _| {},
             |registry| struck += registry.take_impact_dispatches().len(),

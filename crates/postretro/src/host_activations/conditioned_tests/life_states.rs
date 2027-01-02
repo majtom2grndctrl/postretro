@@ -121,6 +121,7 @@ impl LifeFixture {
             quick_melee: Default::default(),
             loadout: vec!["conditioned-weapon".into()],
             slots: None,
+            when_full: Default::default(),
         });
         player.health = Some(HealthDescriptor {
             max: TARGET_HP,

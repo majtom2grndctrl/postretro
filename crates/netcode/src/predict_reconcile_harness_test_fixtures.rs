@@ -391,6 +391,7 @@ pub(crate) fn forward_command(dash_pressed: bool) -> SimCommand {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         },
         fire_button: FireButtonState {
             pressed: false,
@@ -401,6 +402,7 @@ pub(crate) fn forward_command(dash_pressed: bool) -> SimCommand {
         select_slot: None,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     }
 }
 
@@ -426,6 +428,7 @@ pub(crate) fn idle_command() -> SimCommand {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         },
         fire_button: FireButtonState {
             pressed: false,
@@ -436,6 +439,7 @@ pub(crate) fn idle_command() -> SimCommand {
         select_slot: None,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     }
 }
 

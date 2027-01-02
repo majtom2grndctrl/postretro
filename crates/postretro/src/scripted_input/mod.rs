@@ -133,8 +133,9 @@ impl MovementCommand {
             running: self.running,
             crouch_intent: self.crouch_intent,
             use_pressed,
-            // The vocabulary has no drop verb.
+            // The vocabulary has no drop or trade verb.
             drop_pressed: false,
+            trade_pressed: false,
             facing_yaw,
             facing_pitch,
         }

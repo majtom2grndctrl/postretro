@@ -52,6 +52,7 @@ fn command() -> SimCommand {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         },
         fire_button: crate::weapon::FireButtonState {
             pressed: false,
@@ -62,6 +63,7 @@ fn command() -> SimCommand {
         select_slot: None,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     }
 }
 fn life_states() -> LifeStatesDescriptor {
@@ -329,8 +331,11 @@ impl FullSession {
             &RefCell::new(FactionSentimentState::default()),
             &Default::default(),
             None,
-            &HashMap::from([(player, use_press)]),
-            &HashMap::from([(player, drop)]),
+            &postretro_sim::sim::touch::TouchPresses {
+                use_pressed: HashMap::from([(player, use_press)]),
+                drop_pressed: HashMap::from([(player, drop)]),
+                ..Default::default()
+            },
             None,
             |reg, _, _| {
                 if let Some((id, false)) = death {

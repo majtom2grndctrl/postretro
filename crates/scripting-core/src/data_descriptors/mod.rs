@@ -67,6 +67,7 @@ mod audio_profile;
 mod behavior_lowering;
 mod charge_block;
 mod declaration_list;
+mod dropped_wieldables;
 mod effect_references;
 mod equipment_lowering;
 mod error;
@@ -173,6 +174,7 @@ pub(crate) use behavior_lowering::{
     lower_behavior, staggered_type_error, stance_floor_warning_scope,
 };
 pub(crate) use charge_block::*;
+pub use dropped_wieldables::{drain_dropped_wieldables_js, drain_dropped_wieldables_lua};
 pub(crate) use effect_references::{emitter_component_from_json, lower_projectile_trails};
 pub(crate) use equipment_lowering::equipment_entries_from_json;
 pub use error::*;

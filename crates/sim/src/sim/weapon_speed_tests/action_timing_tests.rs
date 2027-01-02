@@ -127,6 +127,7 @@ impl Host {
                 .map(|weapon| weapon.canonical_name.clone().unwrap())
                 .collect(),
             slots: None,
+            when_full: Default::default(),
         });
         let mut descriptors = vec![owner];
         descriptors.extend(weapons.iter().cloned());
@@ -216,8 +217,7 @@ impl Host {
             &RefCell::new(FactionSentimentState::default()),
             &Default::default(),
             None,
-            &HashMap::new(),
-            &HashMap::new(),
+            &Default::default(),
             None,
             |_, _, _| {},
             on_impact,
@@ -803,6 +803,7 @@ fn an_action_in_flight_across_a_hot_reload_keeps_its_end_tick() {
             quick_melee: Default::default(),
             loadout: vec!["rifle".to_string(), "shotgun".to_string()],
             slots: None,
+            when_full: Default::default(),
         });
         hot_reload(&host.ctx, edited);
     };

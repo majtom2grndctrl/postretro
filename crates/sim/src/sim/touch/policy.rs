@@ -2,21 +2,17 @@
 //! player claims, and the item's removal once taken.
 //! See: context/lib/items.md §2
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
-use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
-use postretro_entities::components::light::LightComponent;
-use postretro_entities::components::mesh::MeshComponent;
-use postretro_entities::components::touchable::TouchableComponent;
 use postretro_entities::{
     ComponentKind, DeferredEffectComponent, DescriptorProvenance, EntityId, EntityRegistry,
-    EntityTypeDescriptor, TouchMode,
+    EntityTypeDescriptor,
 };
 
 use super::PlayerCapsules;
 use crate::scripting::builtins::data_archetype::find_descriptor;
-use crate::sim::player_life::TriggerStageCapabilities;
-use crate::sim::settlement::{Accept, Lot, Offer, SettlementWorld, preview, settle};
+use crate::scripting::builtins::world_attachments::remove_world_attachments;
+use crate::sim::settlement::{Accept, Lot, Offer, Settled, SettlementWorld, preview, settle};
 use crate::trigger_system::PlayerId;
 
 #[derive(Debug, Clone, Copy)]
@@ -25,71 +21,102 @@ pub(super) struct OverlapPair {
     pub(super) distance_squared: f32,
 }
 
-/// The item each pressing player claims: the nearest one that would be taken.
-pub(super) fn press_claims(
-    world: &mut SettlementWorld<'_>,
-    players: &[EntityId],
-    capabilities: &TriggerStageCapabilities,
-    use_pressed: &HashMap<PlayerId, bool>,
-    modes: &BTreeMap<EntityId, TouchMode>,
-    overlaps: &BTreeMap<EntityId, BTreeMap<PlayerId, OverlapPair>>,
-    player_capsules: &PlayerCapsules,
+/// Who overlaps each item, and how closely.
+pub(super) type Overlaps = BTreeMap<EntityId, BTreeMap<PlayerId, OverlapPair>>;
+
+/// Each player's nearest item of those that `serves` them.
+pub(super) fn nearest(
+    overlaps: &Overlaps,
+    capsules: &PlayerCapsules,
+    mut serves: impl FnMut(PlayerId, EntityId, EntityId) -> bool,
 ) -> BTreeMap<PlayerId, EntityId> {
-    let mut claims: BTreeMap<PlayerId, (EntityId, f32)> = BTreeMap::new();
+    let mut chosen: BTreeMap<PlayerId, (EntityId, f32)> = BTreeMap::new();
     for (&item, item_overlaps) in overlaps {
-        if modes.get(&item) != Some(&TouchMode::Press) {
-            continue;
-        }
         for (&player, overlap) in item_overlaps {
-            if !use_pressed.get(&player).copied().unwrap_or(false)
-                || !capabilities.permits_seam_touch(player)
-            {
-                continue;
-            }
-            let Some(&(pawn, ..)) = player_capsules.get(&player) else {
+            let Some(&(pawn, ..)) = capsules.get(&player) else {
                 continue;
             };
             // Items come in entity order, so an equal distance keeps the first.
-            let nearer = claims
+            let nearer = chosen
                 .get(&player)
                 .is_none_or(|(_, distance)| overlap.distance_squared.total_cmp(distance).is_lt());
-            if nearer && would_take(world, players, pawn, item) {
-                claims.insert(player, (item, overlap.distance_squared));
+            if nearer && serves(player, pawn, item) {
+                chosen.insert(player, (item, overlap.distance_squared));
             }
         }
     }
-    claims
+    chosen
         .into_iter()
         .map(|(player, (item, _))| (player, item))
         .collect()
 }
 
+/// Whether `pawn` would get `item` now. With no slot free, a weapon comes only
+/// for the one in the slot `gives_up`.
 pub(super) fn would_take(
     world: &mut SettlementWorld<'_>,
     players: &[EntityId],
     pawn: EntityId,
     item: EntityId,
+    gives_up: Option<usize>,
 ) -> bool {
-    item_offer(world.registry, world.descriptors, players, pawn, item)
-        .is_some_and(|offer| preview(world, &offer).is_ok())
+    item_offer(
+        world.registry,
+        world.descriptors,
+        players,
+        pawn,
+        item,
+        gives_up,
+    )
+    .is_some_and(|offer| preview(world, &offer).is_ok())
 }
 
-/// Give `item` to `pawn` and take it out of the world. Returns the players who
-/// got a weapon by it, or `None` when it stays.
+/// What becomes of the payer's weapons, if `item` is a weapon they would hold.
+pub(super) fn would_hand_over(
+    world: &mut SettlementWorld<'_>,
+    players: &[EntityId],
+    pawn: EntityId,
+    item: EntityId,
+    gives_up: Option<usize>,
+) -> Option<Settled> {
+    let offer = item_offer(
+        world.registry,
+        world.descriptors,
+        players,
+        pawn,
+        item,
+        gives_up,
+    )?;
+    matches!(offer.lot, Lot::WorldWeapon { .. })
+        .then(|| preview(world, &offer).ok())
+        .flatten()
+        .filter(|settled| !settled.armed.is_empty())
+}
+
+/// Give `item` to `pawn` and take it out of the world. Returns who got a weapon
+/// by it and what was given up for it, or `None` when it stays.
 pub(super) fn take(
     world: &mut SettlementWorld<'_>,
     players: &[EntityId],
     pawn: EntityId,
     item: EntityId,
-) -> Option<Vec<EntityId>> {
-    let offer = item_offer(world.registry, world.descriptors, players, pawn, item)?;
-    let armed = settle(world, &offer).ok()?.armed;
+    gives_up: Option<usize>,
+) -> Option<Settled> {
+    let offer = item_offer(
+        world.registry,
+        world.descriptors,
+        players,
+        pawn,
+        item,
+        gives_up,
+    )?;
+    let settled = settle(world, &offer).ok()?;
     remove_world_item_components(world.registry, item);
-    let in_hand = matches!(offer.lot, Lot::WorldWeapon { .. }) && !armed.is_empty();
+    let in_hand = matches!(offer.lot, Lot::WorldWeapon { .. }) && !settled.armed.is_empty();
     if !in_hand {
         let _ = world.registry.mark_for_end_of_frame_removal(item);
     }
-    Some(armed)
+    Some(settled)
 }
 
 fn item_offer<'a>(
@@ -98,6 +125,7 @@ fn item_offer<'a>(
     players: &'a [EntityId],
     pawn: EntityId,
     item: EntityId,
+    gives_up: Option<usize>,
 ) -> Option<Offer<'a>> {
     let descriptor = registry
         .get_component::<DescriptorProvenance>(item)
@@ -113,6 +141,7 @@ fn item_offer<'a>(
         Lot::WorldWeapon {
             weapon: item,
             if_owned: touchable.and_then(|touchable| touchable.if_owned.as_deref()),
+            gives_up,
         }
     } else {
         Lot::Listed(&touchable?.gives)
@@ -140,10 +169,7 @@ fn item_offer<'a>(
 }
 
 fn remove_world_item_components(registry: &mut EntityRegistry, item: EntityId) {
-    let _ = registry.remove_component::<TouchableComponent>(item);
-    let _ = registry.remove_component::<MeshComponent>(item);
-    let _ = registry.remove_component::<LightComponent>(item);
-    let _ = registry.remove_component::<BillboardEmitterComponent>(item);
+    remove_world_attachments(registry, item);
     if let Ok(deferred) = registry
         .get_component::<DeferredEffectComponent>(item)
         .cloned()

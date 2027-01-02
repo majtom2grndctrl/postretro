@@ -66,6 +66,9 @@ pub(crate) enum Lot<'a> {
     WorldWeapon {
         weapon: EntityId,
         if_owned: Option<&'a [GiveDescriptor]>,
+        /// The slot whose weapon the payer gives up for it, and then holds it
+        /// in, where none is free.
+        gives_up: Option<usize>,
     },
 }
 
@@ -111,6 +114,8 @@ impl<'a> Offer<'a> {
 pub(crate) struct Settled {
     /// Players who get a weapon, sorted.
     pub(crate) armed: Vec<EntityId>,
+    /// The weapon the payer gave up. The caller puts it in the world.
+    pub(crate) given_up: Option<EntityId>,
 }
 
 /// Why an exchange does not go through.
@@ -137,9 +142,7 @@ pub(crate) fn preview(
 ) -> Result<Settled, Refusal> {
     let (journal, outcome) = exchange(world, offer)?;
     journal.restore(world);
-    outcome.map(|plan| Settled {
-        armed: plan.armed(),
-    })
+    outcome.map(|plan| plan.settled())
 }
 
 /// Carry `offer` out whole, or change nothing.
@@ -149,9 +152,9 @@ pub(crate) fn settle(
 ) -> Result<Settled, Refusal> {
     let (journal, outcome) = exchange(world, offer)?;
     let delivered = outcome.and_then(|plan| {
-        let armed = plan.armed();
+        let settled = plan.settled();
         plan.deliver(world)?;
-        Ok(Settled { armed })
+        Ok(settled)
     });
     if delivered.is_err() {
         journal.restore(world);
@@ -224,7 +227,12 @@ fn give(
 ) -> Result<WeaponPlan, Refusal> {
     let mut plan = WeaponPlan::default();
     let mut raised = BTreeSet::new();
-    if let Lot::WorldWeapon { weapon, if_owned } = offer.lot {
+    if let Lot::WorldWeapon {
+        weapon,
+        if_owned,
+        gives_up,
+    } = offer.lot
+    {
         let owned = weapons::name_of(world.registry, weapon)
             .is_some_and(|name| plan.owns(world.registry, offer.payer, name));
         let second = owned && offer.accept == Accept::Always && if_owned.is_none();
@@ -232,10 +240,22 @@ fn give(
             if !weapons::can_be_held(world.registry, weapon) {
                 return Err(Refusal::NothingGained);
             }
-            if !plan.has_room(world.registry, offer.payer) {
-                return Err(Refusal::SlotsFull);
+            if plan.has_room(world.registry, offer.payer) {
+                plan.add(offer.payer, PlannedWeapon::World(weapon));
+                return Ok(plan);
             }
-            plan.add(offer.payer, PlannedWeapon::World(weapon));
+            let traded =
+                gives_up.and_then(|slot| weapons::held_in(world.registry, offer.payer, slot));
+            let Some(traded) = traded else {
+                return Err(Refusal::SlotsFull);
+            };
+            plan.add(
+                offer.payer,
+                PlannedWeapon::Traded {
+                    weapon,
+                    for_: traded,
+                },
+            );
             return Ok(plan);
         }
     }

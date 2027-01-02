@@ -426,6 +426,7 @@ impl Rig {
                     facing_pitch: 0.0,
                     use_pressed: false,
                     drop_pressed: false,
+                    trade_pressed: false,
                 },
                 &self.world,
                 postretro_collision::EnvironmentView::level_only(-20.32),
@@ -489,6 +490,7 @@ impl Rig {
                 facing_pitch: 0.0,
                 use_pressed: false,
                 drop_pressed: false,
+                trade_pressed: false,
             },
             fire_button: button(press == Press::Fire),
             secondary_button: button(false),
@@ -501,6 +503,7 @@ impl Rig {
             },
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let start = ActivationToken {
             start_tick: self.ticks,

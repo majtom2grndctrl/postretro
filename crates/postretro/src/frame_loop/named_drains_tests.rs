@@ -137,6 +137,7 @@ fn actual_movement_ai_mover_and_death_producers_select_frame_origins() {
         facing_pitch: 0.0,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     };
     let dt = 1.0 / 60.0;
     let _ = postretro_sim::sim::run_host_movement_tick(

@@ -3,6 +3,8 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use postretro_foundation::DroppedWieldables;
+
 use super::super::data_descriptors::{
     EntityTypeDescriptor, FluidRegistry, GhostStyleRegistry, ImpactDefaults, ImpactEventDescriptor,
     ModThemeTokens, ParticleEffectRegistry, PresentationOverlay, PresentationTemplate,
@@ -60,6 +62,8 @@ pub struct StagedManifest {
     pub default_npc_life_states: Option<postretro_entities::LifeStatesDescriptor>,
     pub corpse_budget: Option<u32>,
     pub default_weapon_placement: Option<WeaponPlacementDescriptor>,
+    /// What becomes of weapons players drop.
+    pub dropped_wieldables: DroppedWieldables,
     pub default_viewmodel_motion: Option<ViewmodelMotionDescriptor>,
     pub entities: Vec<EntityTypeDescriptor>,
     pub factions: FactionRegistry,

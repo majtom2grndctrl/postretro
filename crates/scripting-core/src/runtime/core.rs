@@ -1449,6 +1449,7 @@ mod tests {
                 quick_melee: Default::default(),
                 loadout: vec![name.to_string()],
                 slots: None,
+                when_full: Default::default(),
             }),
             light: None,
             emitter: None,

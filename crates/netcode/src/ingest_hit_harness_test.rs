@@ -5,7 +5,7 @@
 //! ingestion, and fixed-tick AI ordering.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use glam::{Vec2, Vec3};
@@ -92,7 +92,6 @@ impl HostSimulation {
         remote: &[RemotePawnCommand],
         mut ingest: impl FnMut(&mut EntityRegistry, &mut dyn FnMut(&mut EntityRegistry)),
     ) -> TickEvents {
-        let no_edges = HashMap::new();
         simulate_tick_with_presentation_aim(
             self.registry.clone(),
             &self.world,
@@ -121,8 +120,7 @@ impl HostSimulation {
             &self.sentiment,
             &Default::default(),
             None,
-            &no_edges,
-            &no_edges,
+            &Default::default(),
             None,
             |registry, _, on_impact| ingest(registry, on_impact),
             |_| {},
@@ -153,6 +151,7 @@ fn neutral_command() -> SimCommand {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         },
         fire_button: FireButtonState {
             pressed: false,
@@ -163,6 +162,7 @@ fn neutral_command() -> SimCommand {
         select_slot: None,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     }
 }
 

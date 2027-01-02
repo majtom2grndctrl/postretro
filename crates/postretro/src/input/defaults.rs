@@ -107,6 +107,7 @@ pub fn engine_default_inputs(command: Command, class: DeviceClass) -> &'static [
         ),
         // Each game's choice: every free key and button means something to some game.
         Command::QuickMelee => (NONE, NONE),
+        Command::TradeWieldable => (NONE, NONE),
         Command::Reload => (
             const { &[key(KeyCode::KeyR)] },
             const { &[pad(GilrsButton::North)] },

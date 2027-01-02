@@ -401,6 +401,7 @@ fn real_dummy_splash_direct_settled_player_eye_aim_hits_local_and_display_copy()
         facing_pitch: 0.0,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     };
     for _ in 0..120 {
         transform.position = movement::tick_with_immersion_and_armed(

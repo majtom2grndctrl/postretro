@@ -56,7 +56,11 @@ pub(crate) fn provenance(name: &str, spawn_path: DescriptorSpawnPath) -> Descrip
     }
 }
 
-pub(crate) fn weapon_desc(name: &str, quick_melee: QuickMeleeChoice, damage: f32) -> EntityTypeDescriptor {
+pub(crate) fn weapon_desc(
+    name: &str,
+    quick_melee: QuickMeleeChoice,
+    damage: f32,
+) -> EntityTypeDescriptor {
     let mut desc = empty_desc(name);
     desc.weapon = Some(WeaponDescriptor {
         secondary_route: None,

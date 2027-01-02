@@ -174,6 +174,13 @@ const VAULT_PLATE: [i32; 2] = [576, -96];
 /// Two of them, where the player goes nowhere near.
 const PREY: [[i32; 2]; 2] = [[704, -96], [704, -32]];
 
+/// An item's classname, its place, and its keys.
+type Placed = (
+    &'static str,
+    [i32; 2],
+    &'static [(&'static str, &'static str)],
+);
+
 /// A room with everything the example's level script looks for.
 fn room(enemies: Enemies) -> LevelWorld {
     static QUIET: OnceLock<Vec<u8>> = OnceLock::new();
@@ -184,7 +191,7 @@ fn room(enemies: Enemies) -> LevelWorld {
     };
     let bytes = compiled.get_or_init(|| {
         let mut map = RoomMap::for_copies(6);
-        let items: [(&str, [i32; 2], &[(&str, &str)]); 8] = [
+        let items: [Placed; 8] = [
             ("medkit", MEDKIT, &[("_tags", "medkit")]),
             ("cash_stack", CASH, &[("_tags", "cash")]),
             ("field_kit", FIELD_KIT, &[("_tags", "field_kit")]),

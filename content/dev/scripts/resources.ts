@@ -16,6 +16,7 @@ export const coopFixtureBullets = defineResource();
 export const fixtureAutoBullets = defineResource();
 export const fixturePressShells = defineResource();
 export const mendCells = defineResource();
+export const cash = defineResource({ max: 999999 });
 
 export const devResources = [
   bulletsLight,
@@ -27,4 +28,5 @@ export const devResources = [
   fixtureAutoBullets,
   fixturePressShells,
   mendCells,
+  cash,
 ];

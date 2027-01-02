@@ -20,13 +20,16 @@ impl IncomingAsks<'_> {
     /// Check every reference, naming what holds the failing one.
     pub(crate) fn check(&self) -> Result<(), String> {
         let trees = self.trees.iter();
-        let buttons =
-            trees.flat_map(|registered| button_sources(&registered.name, &registered.tree));
-        let commits = commit_sources(self.reactions.iter().map(|scoped| &scoped.reaction));
-        for source in buttons.chain(commits) {
+        let buttons = trees
+            .flat_map(|registered| button_sources(&registered.name, &registered.tree))
+            .map(|source| ("onPress", source));
+        let commits = commit_sources(self.reactions.iter().map(|scoped| &scoped.reaction))
+            .into_iter()
+            .map(|source| ("onCommit", source));
+        for (key, source) in buttons.chain(commits) {
             if let Some(ask) = source.target.ask() {
                 self.registered
-                    .check("onPress", ask)
+                    .check(key, ask)
                     .map_err(|reason| format!("{}: {reason}", source.control))?;
             }
         }

@@ -91,9 +91,8 @@ pub fn carried_from_wire(
 ///
 /// - A weapon is defined when a descriptor with that canonical name has a
 ///   weapon component.
-/// - An ammo type is defined when some weapon descriptor's ammo resource names
-///   it. Ammo grants are reaction steps whose pool name is free text, so they
-///   define nothing: a reserve no weapon of this mod spends is dropped.
+/// - A resource is defined when the mod registers it, whether or not a weapon
+///   spends it, so cash joins with its character.
 /// - A defense layer is defined when the mod registers it.
 /// - The player's maximum health and initial life state come from the
 ///   descriptor a joiner spawns as: the first joinable `player_spawn`'s
@@ -155,7 +154,7 @@ impl<'a> HostGear<'a> {
     }
 
     /// `None`: player has no health component; `Some(Some(max))`: literal `max`;
-    /// `Some(None)`: expression `health.max` evaluated at `bind_pawn_seat` (P7).
+    /// `Some(None)`: expression `health.max` evaluated at `bind_pawn_seat`.
     fn player_literal_health_max(&self) -> Option<Option<f32>> {
         let health = self.player?.health.as_ref()?;
         Some(health.max_expr.is_none().then_some(health.max))
@@ -173,10 +172,10 @@ impl<'a> HostGear<'a> {
 /// carry its seat takes. Each drop or clamp pushes a warning naming what and
 /// why; a loadout this mod fully defines restores whole.
 ///
-/// Weapons, ammo types and defense layers this mod does not define drop. A
-/// magazine above its weapon's size, and health above the player's maximum,
-/// clamp. A life state other than the initial one arrives initial. An active
-/// slot naming no kept weapon selects slot 0.
+/// Weapons, resources and defense layers this mod does not define drop. A count
+/// above its resource's literal maximum, a magazine above its weapon's size, and
+/// health above the player's maximum clamp. A life state other than the initial
+/// one arrives initial. An active slot naming no kept weapon selects slot 0.
 #[must_use]
 pub fn check_join_loadout(
     wire: &CarriedLoadoutWire,

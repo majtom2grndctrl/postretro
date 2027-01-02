@@ -2,8 +2,6 @@
 //! goes. An enemy that was put down is not one of them.
 //! See: context/lib/items.md §3
 
-use std::collections::BTreeMap;
-
 use postretro_entities::{ComponentKind, EntityId, EntityRegistry, Taker};
 use postretro_foundation::{DroppedRule, DroppedVisibility};
 
@@ -81,8 +79,8 @@ impl DroppedWeapons {
         }
     }
 
-    pub(super) fn by_item(&self) -> BTreeMap<EntityId, DroppedWeapon> {
-        self.0.iter().map(|weapon| (weapon.item, *weapon)).collect()
+    pub(super) fn get(&self, item: EntityId) -> Option<&DroppedWeapon> {
+        self.0.iter().find(|weapon| weapon.item == item)
     }
 
     /// A pass has looked at every weapon but those of a level held still.

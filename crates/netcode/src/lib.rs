@@ -478,6 +478,8 @@ use tuning_payload::decode_tuning_payload;
 #[cfg(test)]
 mod tuning_partial_update_tests;
 #[cfg(test)]
+mod tuning_stress_tests;
+#[cfg(test)]
 mod version_gate_tests;
 #[cfg(test)]
 mod weapon_slot_ceiling_tests;

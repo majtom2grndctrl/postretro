@@ -25,7 +25,7 @@ use super::resource_parameters::{
     ResourceParameters, evaluate_resource_parameters, tick_carrier_resources,
 };
 
-fn belt_slot(default: f32) -> SlotRecord {
+pub(super) fn belt_slot(default: f32) -> SlotRecord {
     SlotRecord::new(SlotSchema {
         slot_type: SlotType::Number,
         default: Some(SlotValue::Number(default)),
@@ -42,7 +42,7 @@ fn belt_slot(default: f32) -> SlotRecord {
     })
 }
 
-fn belt_max_expr() -> NumberOrIr {
+pub(super) fn belt_max_expr() -> NumberOrIr {
     NumberOrIr::Ir(IrNode::Add {
         a: Box::new(IrNode::Mul {
             a: Box::new(IrNode::Input {
@@ -59,7 +59,7 @@ fn belt_max_expr() -> NumberOrIr {
     })
 }
 
-fn spawn_player(ctx: &ScriptCtx) -> postretro_entities::EntityId {
+pub(super) fn spawn_player(ctx: &ScriptCtx) -> postretro_entities::EntityId {
     let mut reg = ctx.registry.borrow_mut();
     let pawn = reg.spawn(Transform::default());
     reg.set_component(pawn, super::tests::trigger_movement())

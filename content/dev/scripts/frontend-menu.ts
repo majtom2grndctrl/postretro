@@ -246,6 +246,12 @@ export const mapCatalog = defineMapCatalog([
     tags: ["movement", "test"],
   },
   {
+    id: "supply-yard",
+    path: "maps/supply-yard.prl",
+    name: "Supply Yard",
+    tags: ["items", "test"],
+  },
+  {
     id: "stress-warren-hallway-inspection",
     path: "maps/stress-warren-hallway-inspection.prl",
     name: "Stress Test",

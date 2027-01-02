@@ -2,7 +2,7 @@
 //! manifest parity (`defineResource`, `player.health.amount`, `<res>.amount`),
 //! `start_empty` / `TriggerCommand::Fire` idempotence while full, once-warnings
 //! on unknown/untouchable/enemy items, and end-to-end single-player take/refuse.
-//! See: context/lib/items.md §1–§3 · context/plans/in-progress/E16--item-pickups/index.md (AC 91)
+//! See: context/lib/items.md §1–§3
 
 use postretro_entities::components::health::{HealthComponent, set_health_absolute};
 use postretro_entities::components::item_spawn::ItemSpawnComponent;
@@ -11,7 +11,9 @@ use postretro_sim::item_spawner::fire_item_spawn_member;
 use postretro_test_log_capture::LogCapture;
 
 use super::fluids_swim_surface_tests::run_manifest;
-use super::item_level_fixture_tests::standing;
+use super::item_level_fixture_tests::{
+    AWAY, fire, health, holds, install, mod_of, place, point, set_health, stand_on, standing,
+};
 use super::level_host::Level;
 use super::map_groups_test_map::{RoomMap, box_brush, load};
 
@@ -369,4 +371,74 @@ fn compiles_without_project_fgd_start_empty_fire_idempotent_while_full_and_unkno
         1,
         "firing after the item is taken spawns a fresh item"
     );
+}
+
+/// A price nobody can be asked for, and what the warning says of it.
+const BAD_PRICES: [(&str, &str, &str); 7] = [
+    ("0", "shells", "`price` value `0`"),
+    ("-5", "shells", "`price` value `-5`"),
+    ("1.5", "shells", "`price` value `1.5`"),
+    ("cheap", "shells", "`price` value `cheap`"),
+    ("50", "gold", "`price_resource` `gold`"),
+    ("50", "", "`price_resource` ``"),
+    // By classname it is the same point.
+    ("half", "shells", "`price` value `half`"),
+];
+
+#[test]
+fn a_price_that_cannot_be_asked_warns_once_naming_its_point_and_never_gives_the_item_away() {
+    let mut map = RoomMap::for_copies(4);
+    let spot = |index: usize| [index as i32 * 64, 0];
+    for (index, (price, resource, _)) in BAD_PRICES.iter().enumerate() {
+        let classname = if *price == "half" {
+            "medkit"
+        } else {
+            "item_spawn"
+        };
+        let tag = format!("shelf{index}");
+        let mut keys = vec![
+            ("price", *price),
+            ("price_resource", *resource),
+            ("_tags", tag.as_str()),
+        ];
+        if classname == "item_spawn" {
+            keys.push(("item", "medkit"));
+        }
+        place(&mut map, classname, spot(index), &keys);
+    }
+    let world = map.compile();
+    let log = LogCapture::start();
+    let mut level = install(&mod_of(""), world);
+
+    for (index, (_, _, says)) in BAD_PRICES.iter().enumerate() {
+        let point = point(&level, &format!("shelf{index}"));
+        let at = level
+            .ctx
+            .registry
+            .borrow()
+            .get_component::<Transform>(point)
+            .unwrap()
+            .position;
+        let named = format!("@ ({:.3}, {:.3}, {:.3})", at.x, at.y, at.z);
+        let warned = log
+            .records()
+            .iter()
+            .filter(|record| {
+                record.level == log::Level::Warn
+                    && record.message.contains(&named)
+                    && record.message.contains(says)
+            })
+            .count();
+        assert_eq!(warned, 1, "{says} {named}: {:?}", log.records());
+
+        set_health(&level, 50.0);
+        fire(&level, point);
+        stand_on(&level, spot(index));
+        level.use_pressed = true;
+        level.run(3);
+        assert!(!holds(&level, point), "{says}: fired, it is still empty");
+        assert_eq!(health(&level), 50.0, "{says}");
+    }
+    stand_on(&level, AWAY);
+    assert_eq!(standing(&level, "medkit"), 0);
 }

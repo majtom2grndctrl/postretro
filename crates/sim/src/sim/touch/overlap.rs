@@ -30,52 +30,92 @@ pub(super) struct Overlaps {
     pub(super) players: BTreeMap<EntityId, BTreeMap<PlayerId, OverlapPair>>,
 }
 
-impl Overlaps {
+/// One item that somebody is on.
+struct TouchedItem {
+    item: EntityId,
+    mode: TouchMode,
+    center: Vec3,
+    players: BTreeSet<PlayerId>,
+}
+
+/// The items that somebody is on, in entity order. One that nobody is on is
+/// looked at and left: a level full of them allocates nothing.
+pub(super) struct TouchedItems(Vec<TouchedItem>);
+
+impl TouchedItems {
+    /// `items` are in entity order.
     pub(super) fn of(
         registry: &EntityRegistry,
         items: &[EntityId],
+        capsules: &PlayerCapsules,
+    ) -> Self {
+        let touched = items.iter().filter_map(|&item| {
+            let (touchable, center) = lying(registry, item)?;
+            let players = standing_on(capsules, center, touchable.radius);
+            (!players.is_empty()).then_some(TouchedItem {
+                item,
+                mode: touchable.mode,
+                center,
+                players,
+            })
+        });
+        Self(touched.collect())
+    }
+
+    pub(super) fn has(&self, item: EntityId) -> bool {
+        self.0
+            .binary_search_by_key(&item, |touched| touched.item)
+            .is_ok()
+    }
+}
+
+impl Overlaps {
+    pub(super) fn of(
+        registry: &EntityRegistry,
+        touched: TouchedItems,
         capsules: &PlayerCapsules,
         dropped: &DroppedWeapons,
         hand_outs: &HandOuts,
         occupants: &BTreeMap<EntityId, BTreeSet<PlayerId>>,
         looks: Looks<'_>,
     ) -> Self {
-        let dropped = dropped.by_item();
         let sights: BTreeMap<PlayerId, Sight> = capsules
             .iter()
             .filter_map(|(&player, &(pawn, ..))| Some((player, looks.sight_of(registry, pawn)?)))
             .collect();
         let mut overlaps = Self::default();
-        for &item in items {
-            let Some((touchable, center)) = lying(registry, item) else {
-                continue;
-            };
-            let weapon = dropped.get(&item);
+        for TouchedItem {
+            item,
+            mode,
+            center,
+            players,
+        } in touched.0
+        {
+            let weapon = dropped.get(item);
             let guarded = occupants.get(&item);
-            let on_it: BTreeMap<PlayerId, OverlapPair> =
-                standing_on(capsules, center, touchable.radius)
-                    .into_iter()
-                    .filter(|player| {
-                        let taker = Taker::of(registry, capsules[player].0);
-                        weapon.is_none_or(|weapon| weapon.is_for(taker))
-                            && hand_outs.is_for(item, taker)
-                    })
-                    .map(|player| {
-                        let (_, capsule_center, _, half_height) = capsules[&player];
-                        let overlap = OverlapPair {
-                            drop_guarded: guarded.is_some_and(|guarded| guarded.contains(&player)),
-                            distance_squared: sphere_capsule_distance_squared(
-                                center,
-                                capsule_center,
-                                half_height,
-                            ),
-                            off_sight: sights.get(&player).map(|sight| sight.angle_to(center)),
-                        };
-                        (player, overlap)
-                    })
-                    .collect();
+            let on_it: BTreeMap<PlayerId, OverlapPair> = players
+                .into_iter()
+                .filter(|player| {
+                    let taker = Taker::of(registry, capsules[player].0);
+                    weapon.is_none_or(|weapon| weapon.is_for(taker))
+                        && hand_outs.is_for(item, taker)
+                })
+                .map(|player| {
+                    let (_, capsule_center, _, half_height) = capsules[&player];
+                    let overlap = OverlapPair {
+                        drop_guarded: guarded.is_some_and(|guarded| guarded.contains(&player)),
+                        distance_squared: sphere_capsule_distance_squared(
+                            center,
+                            capsule_center,
+                            half_height,
+                        ),
+                        off_sight: sights.get(&player).map(|sight| sight.angle_to(center)),
+                    };
+                    (player, overlap)
+                })
+                .collect();
             if !on_it.is_empty() {
-                overlaps.modes.insert(item, touchable.mode);
+                overlaps.modes.insert(item, mode);
                 overlaps.players.insert(item, on_it);
             }
         }
@@ -83,15 +123,15 @@ impl Overlaps {
     }
 }
 
-/// What lies in the world to be touched, in entity order.
-pub(super) fn world_items(registry: &EntityRegistry) -> Vec<EntityId> {
-    let mut items: Vec<EntityId> = registry
+/// Make `items` what lies in the world to be touched, in entity order.
+pub(super) fn find_world_items(registry: &EntityRegistry, items: &mut Vec<EntityId>) {
+    items.clear();
+    let lying = registry
         .iter_with_kind(ComponentKind::Touchable)
         .map(|(id, _)| id)
-        .filter(|id| !registry.is_held(*id))
-        .collect();
+        .filter(|id| !registry.is_held(*id));
+    items.extend(lying);
     items.sort_unstable();
-    items
 }
 
 pub(super) fn is_world_item(registry: &EntityRegistry, item: EntityId) -> bool {

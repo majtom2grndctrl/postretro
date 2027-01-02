@@ -2,6 +2,7 @@
 // See: context/lib/testing_guide.md
 
 use std::cell::RefCell;
+use std::path::Path;
 use std::rc::Rc;
 
 use glam::Vec3;
@@ -28,7 +29,7 @@ use serde_json::Value;
 use super::teleporters_surface_tests::{
     JS_CAPTURE, LUAU_CAPTURE, canonical, register_teleporter_and_trigger_primitives, workspace,
 };
-use crate::coop_fixture_tests::{dev_mod_bundle, initialize_mod};
+use crate::coop_fixture_tests::{dev_mod_bundle, initialize_mod_at};
 use crate::frame_loop::event_moments::EventMoments;
 use crate::frame_loop::named_drains::{NamedFrameEvents, drain_frame_named_events};
 use crate::netcode::frame_order::ReplicatedStateFrame as _;
@@ -75,6 +76,10 @@ pub(super) struct Level {
     pub(super) use_pressed: bool,
     /// Presses drop on the next frame.
     pub(super) drop_pressed: bool,
+    /// Presses trade on the next frame.
+    pub(super) trade_pressed: bool,
+    /// The yaw and pitch, in radians, the player looks along.
+    pub(super) look: (f32, f32),
     /// The fire button, until the test changes it.
     pub(super) fire_button: FireButtonState,
     /// Take the weapon of this slot in hand on the next frame.
@@ -101,10 +106,17 @@ impl Level {
         world: LevelWorld,
         client: bool,
     ) -> Self {
+        let mod_root = tempfile::tempdir().unwrap();
+        std::fs::write(mod_root.path().join(start_script), source).unwrap();
+        Self::install_mod_at(mod_root.path(), world, client)
+    }
+
+    /// Install `world` in the mod whose files stand at `mod_root`.
+    pub(super) fn install_mod_at(mod_root: &Path, world: LevelWorld, client: bool) -> Self {
         let mut app = test_app();
         let ctx = script_ctx(&app);
         let captured: Rc<RefCell<Option<Value>>> = Rc::new(RefCell::new(None));
-        Self::prepare(&mut app, &ctx, &captured, start_script, source);
+        Self::prepare(&mut app, &ctx, &captured, mod_root);
         let wire = Self::load(&mut app, &ctx, &captured, world, client);
         let pawn = Self::boot_pawn(&ctx);
         Self {
@@ -120,6 +132,8 @@ impl Level {
             own_shots: 0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
+            look: (0.0, 0.0),
             fire_button: FireButtonState::default(),
             select_slot: None,
             level_tags: Vec::new(),
@@ -147,8 +161,7 @@ impl Level {
         app: &mut crate::App,
         ctx: &ScriptCtx,
         captured: &Rc<RefCell<Option<Value>>>,
-        start_script: &str,
-        source: &str,
+        mod_root: &Path,
     ) {
         let mut primitives = PrimitiveRegistry::new();
         crate::scripting::primitives::register_all(&mut primitives, ctx.clone());
@@ -164,7 +177,7 @@ impl Level {
             .doc("test capture of the raw setupLevel return")
             .param("value", "unknown")
             .finish();
-        initialize_mod(app, &primitives, start_script, source);
+        initialize_mod_at(app, &primitives, mod_root);
         register_teleporter_and_trigger_primitives(app, ctx);
         // `test_app` builds empty registries; `Session::build` adds these.
         let session = app.session.as_mut().unwrap();
@@ -369,8 +382,14 @@ impl Level {
         let mut deaths = std::mem::take(&mut session.pending_death_events);
         let use_pressed = std::mem::take(&mut self.use_pressed);
         let drop_pressed = std::mem::take(&mut self.drop_pressed);
+        let trade_pressed = std::mem::take(&mut self.trade_pressed);
         let mut presses = TouchPresses::default();
-        presses.press(PlayerId::Local(self.pawn), use_pressed, drop_pressed, false);
+        presses.press(
+            PlayerId::Local(self.pawn),
+            use_pressed,
+            drop_pressed,
+            trade_pressed,
+        );
         let command = SimCommand {
             attack_mode_selector: Default::default(),
             attack_mode_press: None,
@@ -384,9 +403,9 @@ impl Level {
                 crouch_intent: false,
                 use_pressed,
                 drop_pressed,
-                trade_pressed: false,
-                facing_yaw: 0.0,
-                facing_pitch: 0.0,
+                trade_pressed,
+                facing_yaw: self.look.0,
+                facing_pitch: self.look.1,
             },
             fire_button: self.fire_button,
             reload: false,
@@ -397,7 +416,7 @@ impl Level {
             select_slot: self.select_slot.take(),
             use_pressed,
             drop_pressed,
-            trade_pressed: false,
+            trade_pressed,
         };
         let auto_close = session.scripting.auto_close_timers.clone();
         let scripting = &mut session.scripting;
@@ -413,7 +432,7 @@ impl Level {
             postretro_collision::EnvironmentView::level_only(ctx.gravity.get()),
             false,
             self.anim_time,
-            (0.0, 0.0),
+            self.look,
             &mut session.progress_tracker,
             |_, _, _, _| AiTickResult {
                 events: Vec::new(),

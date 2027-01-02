@@ -45,6 +45,15 @@ export const devInput: ModInput = {
     // Label and category only: `assist` inherits the engine default (E or
     // gamepad west, beside `use`), bound while this mod declares an `assistable` state.
     configureCommand("assist", { label: "Revive teammate", category: "Combat", order: 45 }),
+    // Hold the action key for a second to trade the weapon in hand for one on
+    // the floor; a tap is `use`. Beside a downed teammate the hold revives.
+    configureCommand("trade_wieldable", {
+      label: "Trade weapon",
+      category: "Combat",
+      order: 47,
+      keyboardMouse: [{ input: "KeyE", activator: "hold", threshold: 1 }],
+      gamepad: [{ input: "west", activator: "hold", threshold: 1 }],
+    }),
     configureCommand("cycle_wieldable_next", { label: "Next weapon", category: "Weapons", order: 50 }),
     configureCommand("cycle_wieldable_previous", {
       label: "Previous weapon",

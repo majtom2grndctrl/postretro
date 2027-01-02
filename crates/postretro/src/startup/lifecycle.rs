@@ -215,7 +215,7 @@ mod lifecycle_world_models;
 mod lifecycle_world_placements;
 #[cfg(test)]
 #[path = "menu_ask_tests.rs"]
-mod menu_ask_tests;
+pub(super) mod menu_ask_tests;
 #[cfg(test)]
 #[path = "occupancy_inside_tests.rs"]
 mod occupancy_inside_tests;

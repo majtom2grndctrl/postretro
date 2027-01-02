@@ -33,9 +33,8 @@ fn content() -> PathBuf {
 
 // Read only top-level entity KVPs from the actual authored map. Brush planes
 // are deliberately ignored: this harness does not pretend to prove compilation.
-fn authored_entities() -> Vec<BTreeMap<String, String>> {
-    let source =
-        std::fs::read_to_string(content().join("maps/coop-presentation-test.map")).unwrap();
+pub(crate) fn authored_entities(map: &str) -> Vec<BTreeMap<String, String>> {
+    let source = std::fs::read_to_string(content().join(format!("maps/{map}.map"))).unwrap();
     let mut entities = Vec::new();
     let mut entity = BTreeMap::new();
     let mut depth = 0;
@@ -56,7 +55,7 @@ fn authored_entities() -> Vec<BTreeMap<String, String>> {
     assert_eq!(depth, 0);
     entities
 }
-fn tags(entity: &BTreeMap<String, String>) -> Vec<String> {
+pub(crate) fn tags(entity: &BTreeMap<String, String>) -> Vec<String> {
     entity
         .get("_tags")
         .map(|s| s.split_whitespace().map(str::to_owned).collect())
@@ -85,7 +84,7 @@ fn authored_path_nodes(entities: &[BTreeMap<String, String>], first: &str) -> Ve
 }
 fn fixture_world() -> postretro_level_loader::LevelWorld {
     let mut world = level_world("coop-presentation-test", 1);
-    let entities = authored_entities();
+    let entities = authored_entities("coop-presentation-test");
     for entity in &entities {
         let classname = entity.get("classname").unwrap().as_str();
         let entity_tags = tags(entity);
@@ -467,6 +466,17 @@ pub(crate) fn initialize_mod(
     start_script: &str,
     source: &str,
 ) -> ModManifestResult {
+    let mod_root = tempfile::tempdir().unwrap();
+    std::fs::write(mod_root.path().join(start_script), source).unwrap();
+    initialize_mod_at(app, primitives, mod_root.path())
+}
+
+/// Initialize the mod whose files stand at `mod_root`.
+pub(crate) fn initialize_mod_at(
+    app: &mut crate::App,
+    primitives: &PrimitiveRegistry,
+    mod_root: &Path,
+) -> ModManifestResult {
     let ctx = script_ctx(app);
     let mut runtime = ScriptRuntime::new(
         primitives,
@@ -477,11 +487,7 @@ pub(crate) fn initialize_mod(
         &ctx,
     )
     .unwrap();
-    let mod_root = tempfile::tempdir().unwrap();
-    std::fs::write(mod_root.path().join(start_script), source).unwrap();
-    runtime
-        .run_mod_init(mod_root.path())
-        .expect("the mod initializes");
+    runtime.run_mod_init(mod_root).expect("the mod initializes");
     let mut manifest = runtime.mod_manifest().unwrap().clone();
     manifest.resolve_entity_faction_indices().unwrap();
     let session = app.session.as_mut().unwrap();

@@ -10,7 +10,7 @@ fn slot(name: &str, amount: Value) -> Value {
 }
 
 /// A sale named `name` with `fields` over one that loads.
-fn sale(name: &str, fields: Value) -> Value {
+pub(super) fn sale(name: &str, fields: Value) -> Value {
     let mut sale = json!({
         "kind": "transaction", "name": name,
         "cost": [shells()], "gives": [slot("skills.xp", json!(10))],
@@ -21,7 +21,7 @@ fn sale(name: &str, fields: Value) -> Value {
     sale
 }
 
-fn selling(sales: Vec<Value>) -> Value {
+pub(super) fn selling(sales: Vec<Value>) -> Value {
     let mut manifest = with_stores(base_manifest());
     manifest["transactions"] = Value::Array(sales);
     manifest
@@ -114,6 +114,16 @@ fn a_sale_that_cannot_be_paid_or_hands_over_nothing_fails_load_naming_key_path()
             "an unregistered resource",
             json!({ "cost": [{ "kind": "resource", "resource": { "kind": "resource", "name": "ghost" }, "amount": 1 }] }),
             "transactions[0].cost[0].resource",
+        ),
+        (
+            "a bare-string resource",
+            json!({ "cost": [{ "kind": "resource", "resource": "shells", "amount": 1 }] }),
+            "transactions[0].cost[0].resource",
+        ),
+        (
+            "a negative amount to hand over",
+            json!({ "gives": [{ "kind": "health", "amount": -1 }] }),
+            "transactions[0].gives[0].amount",
         ),
         ("no gives", json!({ "gives": [] }), "transactions[0].gives"),
         (

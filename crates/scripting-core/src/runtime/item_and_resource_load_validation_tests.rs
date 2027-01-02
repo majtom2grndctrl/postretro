@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 
 use super::mod_root_test_fixtures::{ModRoot, runtime};
 
+mod asks;
+mod display_reads;
 mod slots_and_drops;
 mod transactions;
 
@@ -567,29 +569,50 @@ fn bad_amounts_and_take_when_fail_load_naming_key_path() {
 /// JSON has no such number, so the manifests are written by hand.
 #[test]
 fn a_non_finite_literal_amount_fails_load_naming_key_path() {
-    let manifest = item(json!({ "gives": [{ "kind": "health", "amount": 77 }] }));
-    for (lua, infinity) in [(false, "Infinity"), (true, "math.huge")] {
-        let (file, source) = if lua {
-            (
-                "start-script.luau",
-                format!(
-                    "return {}",
-                    super::mod_root_test_fixtures::luau_table(&manifest)
-                ),
-            )
-        } else {
-            (
-                "start-script.js",
-                format!("globalThis.__postretroModManifest = {manifest};"),
-            )
-        };
-        assert_eq!(source.matches("77").count(), 1);
-        let root = ModRoot::with_script(file, &source.replace("77", infinity));
-        let ctx = ScriptCtx::new();
-        let error = runtime(&ctx)
-            .run_mod_init(&root.0)
-            .expect_err("a non-finite amount must reject")
-            .to_string();
-        assert!(error.contains("gives[0].amount"), "lua={lua}: {error}");
+    let health = json!([{ "kind": "health", "amount": 77 }]);
+    let mut cost = shells();
+    cost["amount"] = json!(77);
+    for (manifest, path) in [
+        (
+            item(json!({ "gives": health })),
+            "touchable.gives[0].amount",
+        ),
+        (
+            rifle(json!({ "ifOwned": health })),
+            "touchable.ifOwned[0].amount",
+        ),
+        (
+            transactions::selling(vec![transactions::sale("vend", json!({ "gives": health }))]),
+            "transactions[0].gives[0].amount",
+        ),
+        (
+            transactions::selling(vec![transactions::sale("vend", json!({ "cost": [cost] }))]),
+            "transactions[0].cost[0].amount",
+        ),
+    ] {
+        for (lua, infinity) in [(false, "Infinity"), (true, "math.huge")] {
+            let (file, source) = if lua {
+                (
+                    "start-script.luau",
+                    format!(
+                        "return {}",
+                        super::mod_root_test_fixtures::luau_table(&manifest)
+                    ),
+                )
+            } else {
+                (
+                    "start-script.js",
+                    format!("globalThis.__postretroModManifest = {manifest};"),
+                )
+            };
+            assert_eq!(source.matches("77").count(), 1, "{path}");
+            let root = ModRoot::with_script(file, &source.replace("77", infinity));
+            let ctx = ScriptCtx::new();
+            let error = runtime(&ctx)
+                .run_mod_init(&root.0)
+                .expect_err("a non-finite amount must reject")
+                .to_string();
+            assert!(error.contains(path), "lua={lua}: {error}");
+        }
     }
 }

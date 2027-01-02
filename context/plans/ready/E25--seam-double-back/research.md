@@ -55,6 +55,7 @@ The measure must never change by more than the distance walked, or a straight wa
 | Heading clears the latch, and the map loads again (chosen) | No timer; one rule for both directions; small | A quick turn waits for the load: short on the playable pairs, over five seconds on the largest |
 | The same, with the map left kept in memory | The way back does not wait on a disk | The largest change: a running level becomes a held one. Set aside until players can be apart (`drafts/E25--players-apart`) |
 | Keep the map running as it stands, entities and all | Exact; nothing restored | A second world to hold still, and a second behaviour beside the record, which a reload or a restart must use anyway |
+| Take the home end from the map: the one whose rooms reach a `player_spawn` without the seam | Known before anyone walks in, so nobody can teach it wrong | Says nothing where both ends or neither reach one, as in looped maps and maps reached only by teleporter. Taking either end there bounces (*Whose end is whose*) |
 | Swap a first crossing only once the player is the set distance into the blind stretch | An early turn still counts while nobody sees out | Every first crossing comes later, and a player at speed has less room left to swap in. A door-sealed or short stretch needs an exception |
 | Swap only past the seam's middle | No heading | Fails where the blind stretch is off centre, and for a fast player whose blind stretch ends before the middle |
 | Clear the latch on a timer, or once out of the blind stretch | Smallest | Bounces a player who stands or fights near the bend |
@@ -93,7 +94,7 @@ Captured at promotion and marked not yet built. The build drops the marks and br
 | P6 | Player inside the seam | Walks → respawns, or is teleported, to another place in the same seam → stands | The move adds nothing to either heading |
 | P7 | Frames that finish a swap | Leaves by the far end → comes back in by it → the hold ends | Latched; no activation |
 | P8 | Puzzle pair, after the maps change | Falls → walks to the steps on the far side → climbs → goes on | Reaches the second map's rooms; no loading screen, no dead end |
-| P9 | First crossing into a map, then a crash or a quit that reverts | Crossing's save → the run ends before any other save → Continue → turns back | The seam knows whose end is whose, and activates |
+| P9 | First crossing into a map, then a crash or a quit | Crossing's save → the run ends before any other save → Continue → turns back | The seam knows whose end is whose, and activates |
 | P10 | Two players, a frame of several ticks | All turned back on an early tick → one heads home, or steps out, on a later tick of that frame → the evaluation | No swap, and no wait opens |
 | P11 | One player walked in from the home end, another elsewhere or latched | Walked in → the seam is armed, or use is pressed, or a queued swap is dropped and offered again, or the hold after a swap ends | Activates, as today; the other's heading is not asked |
 | P12 | Two players after a crossing, one in the home rooms and one inside, latched and heading home | First steps in over the home end → a wait opens → steps out before a blind evaluation → the evaluation | One **cancelled**; no swap |

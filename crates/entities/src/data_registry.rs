@@ -10,13 +10,13 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::data_descriptors::{
-    ComposedPlayerEvent, CrossingDescriptor, EntityTypeDescriptor, NamedReaction,
-    PlayerEventDescriptor, PlayerEventSource, PressSource, SeamEventDescriptor,
+    ComposedPlayerEvent, CrossingDescriptor, EntityTypeDescriptor, ItemEventDescriptor,
+    NamedReaction, PlayerEventDescriptor, PlayerEventSource, PressSource, SeamEventDescriptor,
     TeleportEventDescriptor, TriggerEventDescriptor, TriggerPoolDescriptor,
     VolumeTriggerEventDescriptor,
 };
 use postretro_foundation::{
-    DroppedWieldables, FluidRegistry, GhostStyleRegistry, ImpactDefaults, ModMapEntry,
+    DroppedWieldables, FluidRegistry, GhostStyleRegistry, ImpactDefaults, ItemSpawns, ModMapEntry,
     ParticleEffectRegistry, SurfaceRegistry, ViewmodelMotionDescriptor, WeaponPlacementDescriptor,
 };
 
@@ -810,6 +810,7 @@ pub struct DataRegistry {
     level_trigger_events: Vec<VolumeTriggerEventDescriptor>,
     level_teleport_events: Vec<TeleportEventDescriptor>,
     level_seam_events: Vec<SeamEventDescriptor>,
+    level_item_events: Vec<ItemEventDescriptor>,
     level_trigger_pools: Vec<TriggerPoolDescriptor>,
     /// Level player events from `setupLevel()`. They belong to their level,
     /// so the retained list composes unfiltered.
@@ -878,6 +879,8 @@ pub struct DataRegistry {
     pub default_weapon_placement: Option<WeaponPlacementDescriptor>,
     /// What becomes of weapons players drop.
     pub dropped_wieldables: DroppedWieldables,
+    /// How item points hand their items out, where a point's own key is blank.
+    pub item_spawns: ItemSpawns,
     /// Optional mod-global first-person motion profile. Engine-global content
     /// like the placement default, resolved per group with a weapon's own.
     /// Local presentation: never on the wire, in no digest.
@@ -1300,6 +1303,17 @@ impl DataRegistry {
         &self.level_seam_events
     }
 
+    /// Append the level's item-point member bindings (`s.on("taken", …)`).
+    /// Retained through recomposition.
+    pub fn set_level_item_events(&mut self, events: Vec<ItemEventDescriptor>) {
+        self.level_item_events.extend(events);
+    }
+
+    /// Level item-point member bindings, in authored order.
+    pub fn item_events(&self) -> &[ItemEventDescriptor] {
+        &self.level_item_events
+    }
+
     /// Level member trigger events (`t.on`), in authored order. They bind after
     /// the active mod-global [`Self::trigger_events`] on a shared edge.
     pub fn volume_trigger_events(&self) -> &[VolumeTriggerEventDescriptor] {
@@ -1327,6 +1341,7 @@ impl DataRegistry {
         self.level_trigger_events.clear();
         self.level_teleport_events.clear();
         self.level_seam_events.clear();
+        self.level_item_events.clear();
         self.level_trigger_pools.clear();
         self.level_player_events.clear();
         self.level_npc_events.clear();
@@ -1365,6 +1380,7 @@ impl DataRegistry {
             && self.level_trigger_events.is_empty()
             && self.level_teleport_events.is_empty()
             && self.level_seam_events.is_empty()
+            && self.level_item_events.is_empty()
             && self.level_trigger_pools.is_empty()
             && self.level_player_events.is_empty()
             && self.entities.is_empty()
@@ -1377,6 +1393,7 @@ impl DataRegistry {
             && self.maps.is_empty()
             && self.default_weapon_placement.is_none()
             && self.dropped_wieldables == DroppedWieldables::default()
+            && self.item_spawns == ItemSpawns::default()
             && self.default_viewmodel_motion.is_none()
             && self.npc_events.is_empty()
             && self.level_npc_events.is_empty()

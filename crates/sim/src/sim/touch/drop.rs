@@ -11,12 +11,13 @@ use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::components::touchable::TouchableComponent;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::{
-    ComponentKind, DescriptorProvenance, EntityId, EntityRegistry, EntityTypeDescriptor, Transform,
+    ComponentKind, DescriptorProvenance, EntityId, EntityRegistry, EntityTypeDescriptor, Taker,
+    Transform,
 };
 use postretro_foundation::{Capability, DroppedRule, GroundRef, PlayerMovementComponent};
 
 use super::super::drop_placement::{DropCarrier, Dropped, resolve_drop_position};
-use super::dropped::{DroppedWeapons, Dropper};
+use super::dropped::DroppedWeapons;
 use super::overlap::standing_on;
 use super::{PlayerCapsule, PlayerCapsules, TouchPresses, TouchSystem, TouchTickEvents};
 use crate::collision::CollisionCapsule;
@@ -184,7 +185,7 @@ impl Floor<'_> {
             .insert(item, standing_on(self.capsules, at, radius));
         if !is_enemy(registry, item) {
             let over = touchable.and_then(|touchable| touchable.dropped.as_ref());
-            let dropper = Dropper::of(registry, pawn);
+            let dropper = Taker::of(registry, pawn);
             self.dropped
                 .push(item, dropper, self.rule.with(over), false);
         }
@@ -193,7 +194,7 @@ impl Floor<'_> {
 }
 
 /// An enemy that a player picked up is still an enemy on the floor.
-fn is_enemy(registry: &EntityRegistry, item: EntityId) -> bool {
+pub(super) fn is_enemy(registry: &EntityRegistry, item: EntityId) -> bool {
     [ComponentKind::Agent, ComponentKind::Brain]
         .into_iter()
         .any(|kind| registry.has_component_kind(item, kind) == Ok(true))

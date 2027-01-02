@@ -256,6 +256,7 @@ pub fn sequence_steps_from_js<'js>(
                 "@trigger" => SequenceTarget::FiredTrigger,
                 "@teleporter" => SequenceTarget::FiredTeleporter,
                 "@seam" => SequenceTarget::FiredSeam,
+                "@itemSpawn" => SequenceTarget::FiredItemSpawn,
                 "@player" => SequenceTarget::EventPlayer,
                 "@wait" => SequenceTarget::Wait,
                 "@fire" => SequenceTarget::Fire,

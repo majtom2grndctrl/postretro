@@ -180,6 +180,7 @@ impl Switches {
             None,
             &presses,
             Some(TriggerTickContext {
+                item_points: None,
                 teleporters: None,
                 seams: Some(SeamTickContext {
                     stage: &mut self.seams,

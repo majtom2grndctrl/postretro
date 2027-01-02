@@ -109,10 +109,11 @@ pub enum MapMemberKind {
     GhostLink,
     AttackPool,
     Seam,
+    ItemSpawn,
 }
 
 impl MapMemberKind {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::KinematicMover,
         Self::TriggerVolume,
         Self::Teleporter,
@@ -121,6 +122,7 @@ impl MapMemberKind {
         Self::GhostLink,
         Self::AttackPool,
         Self::Seam,
+        Self::ItemSpawn,
     ];
 
     /// The `worldQuery` component name, which is also the wire spelling.
@@ -134,6 +136,7 @@ impl MapMemberKind {
             Self::GhostLink => "ghost_link",
             Self::AttackPool => "attack_pool",
             Self::Seam => "seam",
+            Self::ItemSpawn => "item_spawn",
         }
     }
 

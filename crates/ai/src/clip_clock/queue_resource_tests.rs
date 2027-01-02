@@ -98,6 +98,7 @@ fn full_tick_with_trigger(
     let trigger_context = trigger.map(|trigger| TriggerTickContext {
         teleporters: None,
         seams: None,
+        item_points: None,
         system: &mut trigger.system,
         bridge: &trigger.bridge,
         bindings: &trigger.bindings,

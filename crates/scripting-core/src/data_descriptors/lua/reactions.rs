@@ -285,6 +285,7 @@ pub fn sequence_steps_from_lua(
                     "@trigger" => SequenceTarget::FiredTrigger,
                     "@teleporter" => SequenceTarget::FiredTeleporter,
                     "@seam" => SequenceTarget::FiredSeam,
+                    "@itemSpawn" => SequenceTarget::FiredItemSpawn,
                     "@player" => SequenceTarget::EventPlayer,
                     "@wait" => SequenceTarget::Wait,
                     "@fire" => SequenceTarget::Fire,

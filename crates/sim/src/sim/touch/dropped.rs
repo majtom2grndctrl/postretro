@@ -4,31 +4,16 @@
 
 use std::collections::BTreeMap;
 
-use postretro_entities::{ComponentKind, EntityId, EntityRegistry};
-use postretro_foundation::{DroppedRule, DroppedVisibility, Seat};
+use postretro_entities::{ComponentKind, EntityId, EntityRegistry, Taker};
+use postretro_foundation::{DroppedRule, DroppedVisibility};
 
-/// Who let go of a weapon.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Dropper {
-    /// It outlives the player's pawn and their connection.
-    Seat(Seat),
-    /// A pawn without one.
-    Pawn(EntityId),
-}
-
-impl Dropper {
-    pub(super) fn of(registry: &EntityRegistry, pawn: EntityId) -> Self {
-        registry
-            .seat_for_pawn(pawn)
-            .map_or(Self::Pawn(pawn), Self::Seat)
-    }
-}
+use crate::item_spawner::ticks_last;
 
 /// One weapon on the floor that a player put there.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DroppedWeapon {
     pub item: EntityId,
-    pub dropper: Dropper,
+    pub dropper: Taker,
     /// As the mod and the weapon had it when it was dropped.
     pub rule: DroppedRule,
     ticks: u32,
@@ -44,16 +29,11 @@ impl DroppedWeapon {
     /// Whether the player of `pawn` sees it and may take it.
     pub fn is_for(&self, registry: &EntityRegistry, pawn: EntityId) -> bool {
         self.rule.visible_to == DroppedVisibility::Everyone
-            || self.dropper == Dropper::of(registry, pawn)
+            || self.dropper == Taker::of(registry, pawn)
     }
 
     fn is_due(&self, tick_dt: f32) -> bool {
-        // The tick's length is inexact, and a whole number of them must not
-        // fall just short.
-        const SLACK: f64 = 1.0e-6;
-        let lain_ms = f64::from(self.ticks) * f64::from(tick_dt) * 1000.0;
-        let despawn_ms = f64::from(self.rule.despawn_ms);
-        despawn_ms > 0.0 && lain_ms >= despawn_ms * (1.0 - SLACK)
+        self.rule.despawn_ms > 0.0 && ticks_last(self.ticks, tick_dt, self.rule.despawn_ms)
     }
 }
 
@@ -71,13 +51,7 @@ impl DroppedWeapons {
     }
 
     /// Count a weapon as the latest dropped.
-    pub(super) fn push(
-        &mut self,
-        item: EntityId,
-        dropper: Dropper,
-        rule: DroppedRule,
-        unseen: bool,
-    ) {
+    pub(super) fn push(&mut self, item: EntityId, dropper: Taker, rule: DroppedRule, unseen: bool) {
         self.forget(item);
         self.0.push(DroppedWeapon {
             item,

@@ -20,6 +20,7 @@ pub mod reactions;
 pub mod registry;
 pub mod scripting;
 pub mod slot_table;
+pub mod taker;
 
 #[cfg(feature = "script-ffi")]
 mod ffi;
@@ -81,6 +82,7 @@ pub use registry::{
 };
 pub use scripting::error::ScriptError;
 pub use slot_table::*;
+pub use taker::Taker;
 
 pub mod respawn;
 pub use respawn::{RespawnPlacement, RespawnPlacements, RespawnRequest};

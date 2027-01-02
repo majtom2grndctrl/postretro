@@ -10,6 +10,7 @@ use postretro_entities::{ComponentKind, EntityId, EntityRegistry, TouchMode, Tra
 use super::dropped::DroppedWeapons;
 use super::sight::{Looks, Sight};
 use super::{PlayerCapsules, sphere_capsule_distance_squared, sphere_overlaps_capsule};
+use crate::item_spawner::HandOuts;
 use crate::trigger_system::PlayerId;
 
 #[derive(Debug, Clone, Copy)]
@@ -21,7 +22,8 @@ pub(super) struct OverlapPair {
     pub(super) off_sight: Option<f32>,
 }
 
-/// The items that somebody is on, leaving out those hidden from them.
+/// The items that somebody is on, leaving out those hidden from them: another's
+/// dropped weapon, and what they have taken from its point.
 #[derive(Debug, Default)]
 pub(super) struct Overlaps {
     pub(super) modes: BTreeMap<EntityId, TouchMode>,
@@ -34,6 +36,7 @@ impl Overlaps {
         items: &[EntityId],
         capsules: &PlayerCapsules,
         dropped: &DroppedWeapons,
+        hand_outs: &HandOuts,
         occupants: &BTreeMap<EntityId, BTreeSet<PlayerId>>,
         looks: Looks<'_>,
     ) -> Self {
@@ -55,6 +58,7 @@ impl Overlaps {
                     .filter(|player| {
                         weapon.is_none_or(|weapon| weapon.is_for(registry, capsules[player].0))
                     })
+                    .filter(|player| hand_outs.is_for(registry, item, capsules[player].0))
                     .map(|player| {
                         let (_, capsule_center, _, half_height) = capsules[&player];
                         let overlap = OverlapPair {

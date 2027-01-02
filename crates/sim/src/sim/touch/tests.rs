@@ -8,6 +8,7 @@ mod dropped_wieldables_cap_tests;
 mod dropped_wieldables_despawn_tests;
 mod dropped_wieldables_override_tests;
 mod dropped_wieldables_visibility_tests;
+mod item_point_tests;
 mod pickup_tests;
 mod press_choice_tests;
 mod press_routing_tests;

@@ -263,7 +263,7 @@ fn a_reload_outlasts_the_downed_state_and_the_respawn() {
     drop(hurt);
     for _ in 0..25 {
         watched.idle(1);
-        events.run_tick(&ctx, &[], &mut Vec::new());
+        events.run_tick(&ctx, Default::default(), &mut Vec::new());
     }
     let (state, health, dead, _) = live(&watched);
     assert_eq!((state, health, dead), (named("down"), 0.0, true));
@@ -272,7 +272,7 @@ fn a_reload_outlasts_the_downed_state_and_the_respawn() {
     respawn::request(&ctx, pawn);
     for _ in 0..105 {
         watched.idle(1);
-        events.run_tick(&ctx, &[], &mut Vec::new());
+        events.run_tick(&ctx, Default::default(), &mut Vec::new());
     }
     let (state, health, dead, at) = live(&watched);
     assert_eq!((state, dead), (named("alive"), false));

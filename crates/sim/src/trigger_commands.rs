@@ -16,6 +16,7 @@ use postretro_scripting_core::store_bridge::{apply_store_slot_batch, validate_sl
 
 use crate::attack_pools::AttackPoolVerb;
 use crate::health::reactions::{self as health_reactions, ApplyDamageArgs};
+use crate::item_spawner::fire_item_spawn_member;
 use crate::mover_commands::{MoverCommandDiagnostics, apply_mover_command_to_targets};
 use crate::scripting::reactions::animation::{self as animation_reactions, SetAnimationStateArgs};
 use crate::scripting::reactions::npc_state::{UpdateNpcStateArgs, apply_update_npc_state_to_brain};
@@ -125,6 +126,10 @@ pub(crate) enum BoundTriggerCommand {
     Spawn {
         target: BoundTarget,
     },
+    /// An item point's `fire()`, by its member or as `on.itemSpawn`.
+    ItemSpawnFire {
+        target: BoundTarget,
+    },
     /// A trap member step: host-only; queues a request for the next trap
     /// stage, this tick's when a trigger or teleport issues it.
     Trap {
@@ -162,6 +167,8 @@ pub(crate) enum BoundTarget {
     FiredTeleporter,
     /// `on.seam`: the level seam whose event fired.
     FiredSeam,
+    /// `on.itemSpawn`: the item point whose item was taken.
+    FiredItemSpawn,
     /// `on.player`: the pawn of the player a player event fires for.
     EventPlayer,
 }
@@ -172,6 +179,8 @@ pub struct TriggerFireContext {
     pub fired_teleporter: Option<EntityId>,
     /// The seam whose event fired; `None` on every other fire.
     pub fired_seam: Option<EntityId>,
+    /// The item point whose item was taken; `None` on every other fire.
+    pub fired_item_spawn: Option<EntityId>,
     /// One authoritative player produces each fire. Keeping that identity as
     /// an option lets command dispatch borrow it instead of cloning a vector
     /// for every command in the fixed-tick path.
@@ -225,6 +234,7 @@ pub(crate) enum BoundTriggerCommandKind {
     UpdateNpcState,
     NpcEquipment,
     Spawn,
+    ItemSpawnFire,
     Trap,
     AttackPool,
 }
@@ -390,6 +400,7 @@ impl BoundTriggerCommand {
                 BoundStoreValue::Ir(program) => {
                     if fire_context.fired_teleporter.is_none()
                         && fire_context.fired_seam.is_none()
+                        && fire_context.fired_item_spawn.is_none()
                         && let Err(error) = dispatch_scope
                             .seed("@occupancy", IrValue::Number(fire_context.occupancy as f32))
                     {
@@ -590,12 +601,18 @@ impl BoundTriggerCommand {
                 | BoundTarget::FiredTrigger
                 | BoundTarget::FiredTeleporter
                 | BoundTarget::FiredSeam
+                | BoundTarget::FiredItemSpawn
                 | BoundTarget::EventPlayer => {
                     log::warn!(
                         "[Trigger] spawnFromSpawner requires a spawner member or tag target; skipping"
                     );
                 }
             },
+            Self::ItemSpawnFire { target } => {
+                for &id in target.resolve(registry, fire_context).as_slice() {
+                    fire_item_spawn_member(registry, id, spawn_context);
+                }
+            }
             Self::Trap { target, request } => match target {
                 BoundTarget::Entity(_) => {
                     if let Some(&id) = target.resolve(registry, fire_context).as_slice().first() {
@@ -652,6 +669,7 @@ impl BoundTriggerCommand {
             | Self::UpdateNpcState { target, .. }
             | Self::NpcEquipment { target, .. }
             | Self::Spawn { target }
+            | Self::ItemSpawnFire { target }
             | Self::Trap { target, .. }
             | Self::AttackPool { target, .. } => Some(target),
             Self::StoreSlot { .. } => None,
@@ -690,6 +708,7 @@ impl BoundTriggerCommand {
             Self::UpdateNpcState { .. } => BoundTriggerCommandKind::UpdateNpcState,
             Self::NpcEquipment { .. } => BoundTriggerCommandKind::NpcEquipment,
             Self::Spawn { .. } => BoundTriggerCommandKind::Spawn,
+            Self::ItemSpawnFire { .. } => BoundTriggerCommandKind::ItemSpawnFire,
             Self::Trap { .. } => BoundTriggerCommandKind::Trap,
             Self::AttackPool { .. } => BoundTriggerCommandKind::AttackPool,
         }
@@ -730,6 +749,9 @@ impl BoundTarget {
                 ResolvedTargets::Borrowed(fire_context.fired_teleporter.as_slice())
             }
             Self::FiredSeam => ResolvedTargets::Borrowed(fire_context.fired_seam.as_slice()),
+            Self::FiredItemSpawn => {
+                ResolvedTargets::Borrowed(fire_context.fired_item_spawn.as_slice())
+            }
             Self::EventPlayer => match fire_context.event_player {
                 Some(pawn) if !registry.exists(pawn) => {
                     log::warn!(

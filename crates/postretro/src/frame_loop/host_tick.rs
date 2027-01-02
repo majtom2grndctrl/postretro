@@ -268,6 +268,7 @@ pub(super) fn run(
                 stage: &mut app.seam_stage,
                 bindings: &app.seam_bindings,
             }),
+            item_points: Some(&app.item_points),
             system: trigger_system,
             bridge: trigger_volume_bridge,
             bindings: trigger_bindings,

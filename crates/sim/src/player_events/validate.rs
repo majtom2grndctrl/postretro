@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use postretro_entities::reactions::system_commands::{SystemReactionClass, SystemReactionKind};
 use postretro_entities::{MachineRole, SlotTable, system_reaction_is_machine_local};
 use postretro_scripting_core::data_descriptors::{
-    NamedReaction, ReactionDescriptor, SequenceTarget,
+    NamedReaction, ReactionDescriptor, SequenceTarget, SubjectToken,
 };
 use postretro_scripting_core::data_registry::DataRegistry;
 use postretro_scripting_core::player_event_scope::{
@@ -16,6 +16,8 @@ use postretro_scripting_core::player_event_scope::{
     reaction_uses_event_player, reads_dispatch_input,
 };
 use postretro_scripting_core::reaction_dispatch::PrepartitionedReactionStep;
+
+use crate::subject_fire::reaction_targets;
 
 /// The trigger-fire occupancy input. A player-event fire binds against a scope
 /// that publishes it, seeded zero, so a read would silently see 0.
@@ -72,11 +74,14 @@ fn direct_violation(descriptor: &ReactionDescriptor, slot_table: &SlotTable) -> 
             "reads per-player slot `{slot}` without an owner, which outside the event's condition names no player; read it with `byPlayer(on.player)`"
         ));
     }
-    if crate::teleporter_system::reaction_uses_teleporter(descriptor) {
+    if reaction_targets(descriptor, SubjectToken::FiredTeleporter) {
         return Some("uses `on.teleporter`, which only teleport events publish".to_string());
     }
-    if crate::seam_system::reaction_uses_seam(descriptor) {
+    if reaction_targets(descriptor, SubjectToken::FiredSeam) {
         return Some("uses `on.seam`, which only seam arrive events publish".to_string());
+    }
+    if reaction_targets(descriptor, SubjectToken::FiredItemSpawn) {
+        return Some("uses `on.itemSpawn`, which only item taken events publish".to_string());
     }
     if let Some(token) = trigger_token(descriptor) {
         return Some(format!("uses `{token}`, which only trigger events publish"));

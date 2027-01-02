@@ -709,6 +709,7 @@ impl Level {
             Some(TriggerTickContext {
                 teleporters: Some(&app.teleporter_bindings),
                 seams: None,
+                item_points: None,
                 system: &mut session.trigger_system,
                 bridge: &session.trigger_volume_bridge,
                 bindings: &app.trigger_bindings,

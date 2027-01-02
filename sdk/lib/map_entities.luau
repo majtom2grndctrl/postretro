@@ -8,14 +8,14 @@
 -- `wrapTeleporterEntity`, `wrapGhostLinkEntity`, `wrapLightEntity`,
 -- `wrapFogVolumeEntity`, `wrapEmissiveVolumeEntity`, `wrapMoverEntity`,
 -- `wrapTriggerVolumeEntity`, `wrapSpawnerEntity`, `wrapTrapEntity`,
--- `wrapAttackPoolEntity` and `wrapSeamEntity` are installed as temporary globals
+-- `wrapAttackPoolEntity`, `wrapSeamEntity` and `wrapItemSpawnEntity` are installed as temporary globals
 -- by the prelude evaluator before this module evaluates, captured below, and
 -- nil'd out after it returns so author scripts never see them.
 -- See: context/lib/scripting.md §12 (Entity addressing)
 
 --- Map-placed kinds `getMapEntities` accepts. NPCs and players are groups
 --- (`npcs`, `players`), not members.
-export type MapEntityKind = "mover" | "trigger" | "teleporter" | "ghostLink" | "light" | "fog" | "emissive" | "emitter" | "spawner" | "trap" | "attackPool" | "seam"
+export type MapEntityKind = "mover" | "trigger" | "teleporter" | "ghostLink" | "light" | "fog" | "emissive" | "emitter" | "spawner" | "trap" | "attackPool" | "seam" | "itemSpawn"
 
 --- Narrows a member query to instances carrying `tag`.
 export type MapEntityFilter = { tag: string? }
@@ -31,6 +31,7 @@ local wrapSpawnerEntity = wrapSpawnerEntity
 local wrapTrapEntity = wrapTrapEntity
 local wrapAttackPoolEntity = wrapAttackPoolEntity
 local wrapSeamEntity = wrapSeamEntity
+local wrapItemSpawnEntity = wrapItemSpawnEntity
 
 local function projectEmitter(snapshot: any): any
   return {
@@ -55,8 +56,9 @@ local MAP_KINDS: { [string]: { component: string, wrap: (any) -> any } } = {
   trap = { component = "projectile_trap", wrap = wrapTrapEntity },
   attackPool = { component = "attack_pool", wrap = wrapAttackPoolEntity },
   seam = { component = "seam", wrap = wrapSeamEntity },
+  itemSpawn = { component = "item_spawn", wrap = wrapItemSpawnEntity },
 }
-local KIND_NAMES = '"mover", "trigger", "teleporter", "ghostLink", "light", "fog", "emissive", "emitter", "spawner", "trap", "attackPool", "seam"'
+local KIND_NAMES = '"mover", "trigger", "teleporter", "ghostLink", "light", "fog", "emissive", "emitter", "spawner", "trap", "attackPool", "seam", "itemSpawn"'
 
 --- One map group: a group the author made in the map editor, returned by
 --- `getMapGroups`. `group:getMapEntities(kind, filter)` is `getMapEntities`,

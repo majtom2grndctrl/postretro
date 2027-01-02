@@ -19,7 +19,8 @@ someone holding the previous version's bundle takes.
    A slot with `network: "shared"` can be set from a menu at the frontend only, no
    longer in a level. See "What a button may run" in `docs/scripting-reference.md`.
 4. **Set TrenchBroom up again.** Run `bin/postretro trenchbroom install` from your
-   project. It adds the seam keys `on_waiting`, `on_ready` and `on_cancelled`.
+   project. It adds the seam keys `on_waiting`, `on_ready` and `on_cancelled`, and
+   the `item_spawn` point with its keys.
 5. **Try a revive.** `assist` is now a `press` by default where it was a `hold`.
    With a teammate in reach, E or gamepad west revives from the moment it goes
    down, so a revive is 0.2 s shorter. Raise `assistable.holdMs` by 200 to keep the
@@ -28,6 +29,14 @@ someone holding the previous version's bundle takes.
 
 ### Added
 
+- **Items that come back.** An `item_spawn` has `respawn_ms`, `per_player` and
+  `on_taken`, `itemSpawns` in `defineMod` sets them for the whole game, and an item
+  placed by its own classname reads them too. A level script reaches the points as
+  `getMapEntities("itemSpawn")`, fires them, and hears `on("taken", …)`. See "Items"
+  in `docs/level_design.md` and "Item points" in `docs/scripting-reference.md`.
+- **React to a pickup or a shot.** `players().on(pickedUp(item?), …)` fires for a
+  player who took something, and `players().on(shotFired(weapon?), …)` once per shot
+  or melee swing. See "Per-player events" in `docs/scripting-reference.md`.
 - **Expressions in widgets.** `visibleWhen`, `selected`, `checked`, `valueText` and
   `disabled` take a Bool expression over any slots, and a text or a bar can show a
   Number one. A shop button can turn itself off at the limit or short of cash. See

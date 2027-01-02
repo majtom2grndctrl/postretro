@@ -10,6 +10,17 @@ export function weaponName(value: unknown, path: string): string {
   }
   return entity.canonicalName;
 }
+/** The name of an item: a weapon, or an entity with a `touchable` block. */
+export function itemName(value: unknown, path: string): string {
+  const entity = value as import("postretro").EntityTypeDescriptor | null;
+  const isBlock = (block: unknown) => block !== null && typeof block === "object" && !Array.isArray(block);
+  if (entity === null || typeof entity !== "object" || Array.isArray(entity) || "kind" in entity
+      || !(isBlock(entity.components?.weapon) || isBlock(entity.components?.touchable))
+      || typeof entity.canonicalName !== "string" || entity.canonicalName.length === 0) {
+    throw new TypeError(`${path}: pass the defineEntity value of a weapon or a touchable, never a string`);
+  }
+  return entity.canonicalName;
+}
 function identity(value: unknown, kind: string, path: string): string {
   const wanted = `${kind === "equipment" ? "an" : "a"} ${kind} handle`;
   if (value === null || typeof value !== "object" || Array.isArray(value)) throw new TypeError(`${path}: pass ${wanted}`);

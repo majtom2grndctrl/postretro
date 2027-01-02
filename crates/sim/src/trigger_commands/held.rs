@@ -21,6 +21,7 @@ impl BoundTarget {
             | Self::FiredTrigger
             | Self::FiredTeleporter
             | Self::FiredSeam
+            | Self::FiredItemSpawn
             | Self::EventPlayer => None,
         }
     }
@@ -111,6 +112,7 @@ mod tests {
             | Kind::UpdateNpcState
             | Kind::NpcEquipment
             | Kind::Spawn
+            | Kind::ItemSpawnFire
             | Kind::Trap
             | Kind::AttackPool => Answer::ByTarget,
         }

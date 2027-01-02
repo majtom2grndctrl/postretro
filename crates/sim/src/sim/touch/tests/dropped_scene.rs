@@ -38,6 +38,8 @@ pub(super) struct Scene {
     pub(super) pawns: Vec<EntityId>,
     /// Where each pawn looks. Level along -Z at first.
     pub(super) looks: HashMap<EntityId, Look>,
+    /// What item points make their items with.
+    pub(super) spawns: SpawnContext,
 }
 
 impl Scene {
@@ -66,6 +68,7 @@ impl Scene {
             ],
             pawns: Vec::new(),
             looks: HashMap::new(),
+            spawns: SpawnContext::default(),
         };
         scene.add_player(Vec3::new(0.0, 1.3, 0.0), slots);
         scene
@@ -175,6 +178,7 @@ impl Scene {
                 remote: &self.looks,
             },
             scripts: Some(&self.ctx),
+            spawns: Some(&self.spawns),
             tick_dt: TICK_DT,
         };
         self.system.choose(&mut registry, inputs, |_, _, _| false);

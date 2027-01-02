@@ -457,6 +457,7 @@ pub(crate) mod tests {
             default_viewmodel_motion: None,
             default_weapon_placement: None,
             dropped_wieldables: Default::default(),
+            item_spawns: Default::default(),
             entities: vec![entity_descriptor()],
             factions: FactionRegistry::default(),
             sentiment: Vec::new(),

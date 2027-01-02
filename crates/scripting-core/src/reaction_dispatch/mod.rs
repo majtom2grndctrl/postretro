@@ -461,6 +461,7 @@ fn is_trigger_consequential_primitive(primitive: &str) -> bool {
             | "equipNpc"
             | "wieldNpc"
             | "spawnFromSpawner"
+            | "fireItemSpawn"
             | "fireTrap"
             | "startTrap"
             | "stopTrap"

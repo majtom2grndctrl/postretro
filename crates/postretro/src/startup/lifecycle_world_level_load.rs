@@ -170,4 +170,9 @@ pub(super) fn build_link_bindings(
         handles.command_diagnostics.clone(),
         handles.spawn_context.clone(),
     );
+    state.item_points = postretro_sim::item_taken::ItemPointTable::build(
+        script_ctx,
+        handles.command_diagnostics.clone(),
+        handles.spawn_context.clone(),
+    );
 }

@@ -1746,19 +1746,19 @@ fn subject_token_rejections_name_the_reaction_in_both_vms() {
             r#"({ name: "bad", sequence: [{ target: "@wait", primitive: "wait", args: { durationMs: 1 } }] })"#,
             r#"return { name = "bad", sequence = { { target = "@wait", primitive = "wait", args = { durationMs = 1 } } } }"#,
             "reaction `bad` sequence step",
-            "`target` must be \"@activators\", \"@trigger\", \"@teleporter\", \"@seam\" or \"@player\", got \"@wait\"",
+            "`target` must be \"@activators\", \"@trigger\", \"@teleporter\", \"@seam\", \"@itemSpawn\" or \"@player\", got \"@wait\"",
         ),
         (
             r#"({ name: "bad", sequence: [{ target: 7, primitive: "grantHealth", args: { amount: 1 } }] })"#,
             r#"return { name = "bad", sequence = { { target = 7, primitive = "grantHealth", args = { amount = 1 } } } }"#,
             "reaction `bad` sequence step",
-            "`target` must be \"@activators\", \"@trigger\", \"@teleporter\", \"@seam\" or \"@player\", got a",
+            "`target` must be \"@activators\", \"@trigger\", \"@teleporter\", \"@seam\", \"@itemSpawn\" or \"@player\", got a",
         ),
         (
             r#"({ name: "bad", primitive: "applyDamage", target: "@everyone", args: { amount: 1 } })"#,
             r#"return { name = "bad", primitive = "applyDamage", target = "@everyone", args = { amount = 1 } }"#,
             "reaction `bad` primitive",
-            "`target` must be \"@activators\", \"@trigger\", \"@teleporter\", \"@seam\" or \"@player\", got \"@everyone\"",
+            "`target` must be \"@activators\", \"@trigger\", \"@teleporter\", \"@seam\", \"@itemSpawn\" or \"@player\", got \"@everyone\"",
         ),
         (
             r#"({ name: "bad", sequence: [{ target: "@activators", primitive: "armTrigger", args: {} }] })"#,
@@ -1771,6 +1771,18 @@ fn subject_token_rejections_name_the_reaction_in_both_vms() {
             r#"return { name = "bad", primitive = "applyDamage", target = "@trigger", args = { amount = 1 } }"#,
             "reaction `bad` primitive",
             "carries only `armTrigger` and `disarmTrigger`",
+        ),
+        (
+            r#"({ name: "bad", sequence: [{ target: "@trigger", primitive: "fireItemSpawn" }] })"#,
+            r#"return { name = "bad", sequence = { { target = "@trigger", primitive = "fireItemSpawn" } } }"#,
+            "reaction `bad` sequence step",
+            "takes `@itemSpawn`",
+        ),
+        (
+            r#"({ name: "bad", primitive: "applyDamage", target: "@itemSpawn", args: { amount: 1 } })"#,
+            r#"return { name = "bad", primitive = "applyDamage", target = "@itemSpawn", args = { amount = 1 } }"#,
+            "reaction `bad` primitive",
+            "carries only `fireItemSpawn`",
         ),
         (
             r#"({ name: "bad", sequence: [{ id: "@trigger", primitive: "moverStart", args: {} }] })"#,
@@ -2086,6 +2098,43 @@ fn seam_manifests_keep_member_events_and_reject_other_scopes_in_both_vms() {
             .collect::<Vec<_>>(),
         ["sealed"],
         "only `on.seam` carrying a seam verb survives"
+    );
+}
+
+#[test]
+fn item_manifests_keep_member_events_and_skip_malformed_ones_in_both_vms() {
+    let js = eval_js(
+        r#"({
+        reactions: [{ name: "refill", primitive: "fireItemSpawn", target: "@itemSpawn" }],
+        itemEvents: [
+          { itemSpawn: 65536, event: "taken", fire: ["refill"] },
+          { itemSpawn: 65536, event: "filled", fire: ["refill"] },
+          { tag: "kit", event: "taken", fire: ["refill"] },
+          { itemSpawn: 65536, event: "taken", levels: ["a"], fire: ["refill"] }
+        ]
+    })"#,
+        |ctx, value| LevelManifest::from_js_value(ctx, value).unwrap(),
+    );
+    let lua = eval_lua(
+        r#"return {
+        reactions = { { name = "refill", primitive = "fireItemSpawn", target = "@itemSpawn" } },
+        itemEvents = {
+          { itemSpawn = 65536, event = "taken", fire = { "refill" } },
+          { itemSpawn = 65536, event = "filled", fire = { "refill" } },
+          { tag = "kit", event = "taken", fire = { "refill" } },
+          { itemSpawn = 65536, event = "taken", levels = { "a" }, fire = { "refill" } }
+        }
+    }"#,
+        |value| LevelManifest::from_lua_value(value).unwrap(),
+    );
+    assert_eq!(js, lua);
+    assert_eq!(js.reactions.len(), 1);
+    assert_eq!(
+        js.item_events,
+        [ItemEventDescriptor {
+            item_spawn: EntityId::from_raw(65536),
+            fire: vec!["refill".to_string()],
+        }]
     );
 }
 

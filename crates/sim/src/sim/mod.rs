@@ -459,6 +459,9 @@ pub struct TriggerTickContext<'a> {
     /// The installed level's seams and `arrive` bindings; `None` for fixtures
     /// and levels evaluated without them.
     pub seams: Option<SeamTickContext<'a>>,
+    /// The installed level's item points. Without them none refills or tells of
+    /// a take.
+    pub item_points: Option<&'a crate::item_taken::ItemPointTable>,
     pub system: &'a mut TriggerSystem,
     pub bridge: &'a TriggerVolumeBridge,
     pub bindings: &'a TriggerBindingTable,
@@ -494,6 +497,9 @@ pub struct TickEvents {
     pub teleport_residuals: Vec<crate::teleporter_system::TeleportResidual>,
     /// `arrive` presentation and wait work saved for the frame-end drain.
     pub seam_residuals: Vec<crate::seam_system::SeamArriveResidual>,
+    /// What players took out of the world, in the order it settled.
+    pub items_taken: Vec<touch::ItemTaken>,
+    pub item_taken_residuals: Vec<crate::item_taken::ItemTakenResidual>,
     /// AI events raised this tick, each on its enemy: attacks fired and
     /// activities entered (an entry with no authored `on_enter` fires nothing
     /// but still plays its sound).
@@ -2359,6 +2365,7 @@ pub(crate) mod tests {
             Some(TriggerTickContext {
                 teleporters: None,
                 seams: None,
+                item_points: None,
                 system: &mut trigger_system,
                 bridge: &bridge,
                 bindings: &bindings,
@@ -2384,8 +2391,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn use_edge_activates_trigger_and_press_item_in_the_same_fixed_tick() {
-        assert_eq!(press_beside_trigger_and_weapon(true, false), (1, true));
+    fn a_use_press_takes_the_item_and_works_no_trigger() {
+        assert_eq!(press_beside_trigger_and_weapon(true, false), (0, true));
     }
 
     #[test]
@@ -2600,6 +2607,7 @@ pub(crate) mod tests {
                 Some(TriggerTickContext {
                     teleporters: None,
                     seams: None,
+                    item_points: None,
                     system: trigger_system,
                     bridge: &bridge,
                     bindings: &bindings,
@@ -2901,6 +2909,7 @@ pub(crate) mod tests {
             Some(TriggerTickContext {
                 teleporters: None,
                 seams: None,
+                item_points: None,
                 system: &mut trigger_system,
                 bridge: &bridge,
                 bindings: &bindings,
@@ -3025,6 +3034,7 @@ pub(crate) mod tests {
             Some(TriggerTickContext {
                 teleporters: None,
                 seams: None,
+                item_points: None,
                 system: &mut trigger_system,
                 bridge: &bridge,
                 bindings: &bindings,
@@ -3168,6 +3178,7 @@ pub(crate) mod tests {
                 Some(TriggerTickContext {
                     teleporters: None,
                     seams: None,
+                    item_points: None,
                     system: &mut trigger_system,
                     bridge: &bridge,
                     bindings: &bindings,

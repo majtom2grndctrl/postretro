@@ -7,7 +7,7 @@ use postretro_foundation::{IrValue, eval_value_checked};
 use postretro_scripting_core::data_descriptors::PlayerEventEdge;
 use postretro_scripting_core::group_resolution::extend_with_player_pawns;
 
-use super::{BoundTrigger, PlayerEventTable, PlayerKey};
+use super::{BoundTrigger, PlayerEventTable, PlayerKey, player_key};
 
 /// One edge to apply this tick: event in composed order, then player in the
 /// `players()` group's resolution order.
@@ -57,9 +57,7 @@ impl PlayerEventTable {
         extend_with_player_pawns(registry, None, &mut scratch.pawns);
         scratch.players.clear();
         for &pawn in &scratch.pawns {
-            let key = registry
-                .seat_for_pawn(pawn)
-                .map_or(PlayerKey::Unseated(pawn), PlayerKey::Seat);
+            let key = player_key(registry, pawn);
             if !scratch.players.iter().any(|(seen, _)| *seen == key) {
                 scratch.players.push((key, pawn));
             }
@@ -99,8 +97,7 @@ impl PlayerEventTable {
         }
 
         for (event_index, event) in self.events.iter_mut().enumerate() {
-            // Discrete sources keep no edge memory and fire only from
-            // completions.
+            // Discrete sources keep no edge memory and fire before this.
             let BoundTrigger::Edge { edge, memory, .. } = &mut event.trigger else {
                 continue;
             };

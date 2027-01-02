@@ -81,6 +81,11 @@ impl App {
                 session.scripting.command_diagnostics.clone(),
                 session.scripting.spawn_context.clone(),
             );
+            self.item_points = postretro_sim::item_taken::ItemPointTable::build(
+                &session.scripting.script_ctx,
+                session.scripting.command_diagnostics.clone(),
+                session.scripting.spawn_context.clone(),
+            );
         }
         self.warn_hosted_trigger_machine_local();
         self.rebuild_player_events(true);
@@ -306,6 +311,7 @@ pub(super) fn reaction_uses_trigger_sentinel(
                     | SequenceTarget::FiredTrigger
                     | SequenceTarget::FiredTeleporter
                     | SequenceTarget::FiredSeam
+                    | SequenceTarget::FiredItemSpawn
                     | SequenceTarget::EventPlayer
             )
         }),

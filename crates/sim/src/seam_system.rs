@@ -7,15 +7,13 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 
 use postretro_entities::{
-    ComponentKind, ComponentValue, EntityId, FireOrigin, FireSubject, ReactionDescriptor,
-    ScriptCtx, SeamComponent, SeamEvent, SequenceTarget, SystemCommandFireContext,
+    ComponentKind, ComponentValue, EntityId, FireOrigin, FireSubject, ScriptCtx, SeamComponent,
+    SeamEvent, SystemCommandFireContext,
 };
 use postretro_foundation::Seat;
+use postretro_scripting_core::data_descriptors::SubjectToken;
 use postretro_scripting_core::group_resolution::group_commands_apply_here;
 use postretro_scripting_core::ir_scopes::DispatchScope;
-use postretro_scripting_core::player_event_scope::{
-    reaction_uses_event_player, reads_dispatch_input,
-};
 use postretro_scripting_core::reaction_dispatch::{
     PrepartitionedReactionStep, ResidualOrigin, fire_prepartitioned_reactions_with_sequences,
 };
@@ -24,6 +22,7 @@ use crate::mover_commands::MoverCommandDiagnostics;
 use crate::residual_drain::ResidualRegistries;
 use crate::scripting_systems::reaction_scheduler::ReactionScheduler;
 use crate::spawner::SpawnContext;
+use crate::subject_fire::reads_beyond_its_fire;
 use crate::trigger_bindings::{BindSite, partition_direct_reaction};
 use crate::trigger_commands::{BoundTriggerCommand, TriggerFireContext};
 use crate::trigger_system::PlayerId;
@@ -73,65 +72,6 @@ pub struct SeamDoorEvent {
     /// The pawn of every player inside the seam, who are `on.activators`. None
     /// is there once it empties.
     pub activators: Vec<EntityId>,
-}
-
-/// Whether a reaction reads `on.seam`, which only a seam's events publish.
-pub(crate) fn reaction_uses_seam(descriptor: &ReactionDescriptor) -> bool {
-    match descriptor {
-        ReactionDescriptor::Primitive(p) => p.target.as_deref() == Some("@seam"),
-        ReactionDescriptor::Sequence(steps) => steps
-            .iter()
-            .any(|s| matches!(s.id, SequenceTarget::FiredSeam)),
-        ReactionDescriptor::Progress(_) => false,
-    }
-}
-
-/// What a seam event's binding rejects: exactly what a teleport event rejects,
-/// with the teleporter token in place of the seam's.
-fn invalid_scope(descriptor: &ReactionDescriptor) -> bool {
-    fn invalid_args(args: &serde_json::Value) -> bool {
-        ["@occupancy", "@rising", "@dt"]
-            .iter()
-            .any(|name| reads_dispatch_input(args, name))
-            || matches!(
-                args.get("audience").and_then(serde_json::Value::as_str),
-                Some("@trigger" | "@player")
-            )
-    }
-    if reaction_uses_event_player(descriptor) {
-        return true;
-    }
-    match descriptor {
-        ReactionDescriptor::Primitive(p) => {
-            matches!(p.target.as_deref(), Some("@trigger" | "@teleporter")) || invalid_args(&p.args)
-        }
-        ReactionDescriptor::Sequence(steps) => {
-            let mut waited = false;
-            steps.iter().any(|step| {
-                if matches!(step.id, SequenceTarget::Wait) {
-                    waited = true;
-                    return step
-                        .args
-                        .get("interruptible")
-                        .and_then(serde_json::Value::as_bool)
-                        == Some(true);
-                }
-                invalid_args(&step.args)
-                    || matches!(
-                        step.id,
-                        SequenceTarget::FiredTrigger
-                            | SequenceTarget::FiredTeleporter
-                            | SequenceTarget::EventPlayer
-                    )
-                    || (waited
-                        && matches!(
-                            step.id,
-                            SequenceTarget::Activators | SequenceTarget::FiredSeam
-                        ))
-            })
-        }
-        ReactionDescriptor::Progress(_) => false,
-    }
 }
 
 impl SeamBindingTable {
@@ -191,7 +131,7 @@ impl SeamBindingTable {
                     data.reactions.iter().filter(|r| r.name == name).enumerate()
                 {
                     found = true;
-                    if invalid_scope(&reaction.descriptor) {
+                    if reads_beyond_its_fire(&reaction.descriptor, SubjectToken::FiredSeam) {
                         log::warn!(
                             "[Seam] reaction `{name}` reads an input a seam's `{}` does not publish or retains a token after wait; not binding",
                             event.name()

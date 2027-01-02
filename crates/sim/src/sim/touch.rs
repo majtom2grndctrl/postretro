@@ -16,14 +16,17 @@ use std::collections::HashMap;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use glam::Vec3;
-use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor, ScriptCtx, TouchMode};
-use postretro_foundation::{DroppedRule, DroppedWieldables};
+use postretro_entities::{
+    DescriptorProvenance, EntityId, EntityRegistry, EntityTypeDescriptor, ScriptCtx, Taker,
+    TouchMode,
+};
+use postretro_foundation::{DroppedRule, DroppedWieldables, ItemSpawns};
 
 use choice::Choosing;
 pub use choice::{ItemChoice, PressChoice};
-use drop::{Floor, place_in_world};
+use drop::{Floor, is_enemy, place_in_world};
+pub use dropped::DroppedWeapon;
 use dropped::DroppedWeapons;
-pub use dropped::{DroppedWeapon, Dropper};
 pub(crate) use geometry::{sphere_capsule_distance_squared, sphere_overlaps_capsule};
 use overlap::{Overlaps, is_world_item, lying, standing_on, world_items};
 use policy::{take, would_hand_over, would_take};
@@ -33,7 +36,9 @@ use trade::Trades;
 
 use super::settlement::{SettlementWarnings, SettlementWorld};
 use crate::collision::moving::CombinedCollisionWorld;
+use crate::item_spawner::{HandOuts, advance_item_points, another_item, record_take};
 use crate::scripting::builtins::wieldable_inventory::settle_picked_up;
+use crate::spawner::SpawnContext;
 use crate::trigger_system::{AuthoritativePlayer, PlayerId, canonical_player_capsules};
 
 /// A player's pawn, capsule centre, radius and half height.
@@ -52,7 +57,20 @@ pub(crate) struct TouchInputs<'a> {
     /// The slots and expressions items read and give, and the mod's rule for
     /// what is dropped.
     pub(crate) scripts: Option<&'a ScriptCtx>,
+    /// What an item point makes its item with. Without it no item returns.
+    pub(crate) spawns: Option<&'a SpawnContext>,
     pub(crate) tick_dt: f32,
+}
+
+/// One item that a player took out of the world. An enemy is not one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemTaken {
+    pub player: PlayerId,
+    pub pawn: EntityId,
+    /// Its descriptor.
+    pub item: String,
+    /// The point it stood on; a dropped weapon has none.
+    pub point: Option<EntityId>,
 }
 
 /// One player who overlaps an item.
@@ -71,6 +89,8 @@ struct TouchEvaluation {
 pub(crate) struct TouchTickEvents {
     pub(crate) repointed_pawns: Vec<EntityId>,
     pub(crate) dropped_item_meshes: Vec<EntityId>,
+    /// In the order they settled.
+    pub(crate) taken: Vec<ItemTaken>,
 }
 
 /// Per-level state for deterministic item touch, touch edges, and what a press
@@ -140,7 +160,7 @@ impl TouchSystem {
         registry: &mut EntityRegistry,
         item: EntityId,
         descriptor: &EntityTypeDescriptor,
-        dropper: Dropper,
+        dropper: Taker,
         rule: DroppedRule,
     ) {
         place_in_world(registry, item, descriptor);
@@ -183,6 +203,7 @@ impl TouchSystem {
                 remote: &remote.collect(),
             },
             scripts,
+            spawns: None,
             tick_dt: 1.0 / 60.0,
         };
         self.choose(registry, inputs, |_, _, _| false);
@@ -216,11 +237,13 @@ impl TouchSystem {
         world_use: &BTreeSet<PlayerId>,
     ) -> BTreeMap<PlayerId, PressChoice> {
         let items = world_items(registry);
+        let (_, points) = mod_rules(inputs.scripts);
         let overlaps = Overlaps::of(
             registry,
             &items,
             capsules,
             &self.dropped,
+            &HandOuts::of(registry, inputs.descriptors, points),
             &self.occupants,
             inputs.looks,
         );
@@ -265,14 +288,16 @@ impl TouchSystem {
             capabilities,
             looks,
             scripts,
+            spawns,
             tick_dt,
         } = inputs;
-        let rules = scripts.map_or_else(DroppedWieldables::default, |ctx| {
-            ctx.data_registry.borrow().dropped_wieldables
-        });
+        let (rules, points) = mod_rules(scripts);
 
         let capsules =
             canonical_player_capsules(registry, players, &mut self.warned_duplicate_players);
+        // An item whose wait ends now is there to be taken now.
+        let mut changed =
+            spawns.is_some_and(|spawns| advance_item_points(registry, spawns, points, tick_dt));
         // A press acts on what lay there when the tick began: nothing dropped
         // now is taken now.
         let items = world_items(registry);
@@ -286,11 +311,13 @@ impl TouchSystem {
             rules.rule,
         );
         self.guard_dropped(registry, &items, &capsules);
+        let hand_outs = HandOuts::of(registry, descriptors, points);
         let overlaps = Overlaps::of(
             registry,
             &items,
             &capsules,
             &self.dropped,
+            &hand_outs,
             &self.occupants,
             looks,
         );
@@ -304,7 +331,7 @@ impl TouchSystem {
             &overlaps,
             |player| presses.uses(player) || presses.trades(player),
         );
-        let mut changed = presses.drop_pressed.values().any(|&pressed| pressed);
+        changed |= presses.drop_pressed.values().any(|&pressed| pressed);
         let mut floor = Floor {
             occupants: &mut self.occupants,
             dropped: &mut self.dropped,
@@ -354,28 +381,71 @@ impl TouchSystem {
                 });
             }
 
-            let winner = evaluations
+            let mut contestants: Vec<(&TouchEvaluation, Option<usize>)> = evaluations
                 .iter()
                 .filter_map(|evaluation| Some((evaluation, evaluation.contests?)))
-                .min_by(|(left, _), (right, _)| {
-                    left.distance_squared
-                        .total_cmp(&right.distance_squared)
-                        .then_with(|| left.player.cmp(&right.player))
-                });
-            let taken = winner.and_then(|(winner, slot)| {
-                take(&mut world, &pawns, winner.pawn, *item, slot).map(|settled| (winner, settled))
+                .collect();
+            contestants.sort_by(|(left, _), (right, _)| {
+                left.distance_squared
+                    .total_cmp(&right.distance_squared)
+                    .then_with(|| left.player.cmp(&right.player))
             });
-            let Some((winner, settled)) = taken else {
-                continue;
-            };
-            changed = true;
-            floor.dropped.forget(*item);
-            if settled.given_up.is_some()
-                && let Some(put_down) = trades.close(winner.player)
-            {
-                floor.receive(world.registry, winner.pawn, put_down, &mut events);
+            // Where each player may have one there is no contest.
+            let per_player = hand_outs.per_player_point_of(*item);
+            if per_player.is_none() {
+                contestants.truncate(1);
             }
-            events.repointed_pawns.extend(settled.armed);
+            let name = item_name(world.registry, *item);
+            // What stands there for the next of them.
+            let mut standing = Some(*item);
+            for (winner, slot) in contestants {
+                let Some(offered) = standing else {
+                    break;
+                };
+                // Who is handed the weapon itself leaves a fresh one.
+                let another = match per_player {
+                    Some(point)
+                        if would_hand_over(&mut world, &pawns, winner.pawn, offered, slot)
+                            .is_some() =>
+                    {
+                        let Some(another) =
+                            spawns.and_then(|spawns| another_item(world.registry, point, spawns))
+                        else {
+                            break;
+                        };
+                        Some(another)
+                    }
+                    _ => None,
+                };
+                let stays = per_player.is_some();
+                let Some(settled) = take(&mut world, &pawns, winner.pawn, offered, slot, stays)
+                else {
+                    if let Some(another) = another {
+                        let _ = world.registry.despawn(another);
+                    }
+                    continue;
+                };
+                standing = another.or(per_player.map(|_| offered));
+                if let Some(point) = hand_outs.point_of(*item) {
+                    record_take(world.registry, point, winner.pawn, standing);
+                }
+                if let Some(item_name) = &name {
+                    events.taken.push(ItemTaken {
+                        player: winner.player,
+                        pawn: winner.pawn,
+                        item: item_name.clone(),
+                        point: hand_outs.point_of(*item),
+                    });
+                }
+                changed = true;
+                floor.dropped.forget(offered);
+                if settled.given_up.is_some()
+                    && let Some(put_down) = trades.close(winner.player)
+                {
+                    floor.receive(world.registry, winner.pawn, put_down, &mut events);
+                }
+                events.repointed_pawns.extend(settled.armed);
+            }
         }
 
         // Takes come first, so a weapon taken as its time runs out is taken, and
@@ -441,6 +511,26 @@ impl TouchSystem {
             }
         }
     }
+}
+
+/// What an item's take is reported under; `None` for an enemy, which is never
+/// one.
+fn item_name(registry: &EntityRegistry, item: EntityId) -> Option<String> {
+    if is_enemy(registry, item) {
+        return None;
+    }
+    let provenance = registry.get_component::<DescriptorProvenance>(item).ok()?;
+    Some(provenance.canonical_name.clone())
+}
+
+/// The mod's rules for dropped weapons and for item points.
+fn mod_rules(scripts: Option<&ScriptCtx>) -> (DroppedWieldables, ItemSpawns) {
+    scripts
+        .map(|ctx| {
+            let data = ctx.data_registry.borrow();
+            (data.dropped_wieldables, data.item_spawns)
+        })
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

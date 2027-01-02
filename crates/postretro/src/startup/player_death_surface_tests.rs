@@ -588,6 +588,7 @@ impl Consumer {
             Some(TriggerTickContext {
                 teleporters: None,
                 seams: None,
+                item_points: None,
                 system: &mut triggers,
                 bridge: &bridge,
                 bindings: &bindings,
@@ -603,7 +604,7 @@ impl Consumer {
         between(self);
         let mut residuals = Vec::new();
         self.table
-            .run_tick(&self.ctx, &events.assist_completions, &mut residuals);
+            .run_tick(&self.ctx, (&events).into(), &mut residuals);
         assert!(
             residuals.is_empty(),
             "the down/respawn policy is fixed-tick work"

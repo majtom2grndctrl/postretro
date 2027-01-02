@@ -6333,6 +6333,7 @@ Per-level data scripts export a `setupLevel(ctx)` function to register reactions
 | `triggerEvents` | Trigger-volume edges bound with a trigger member's `on` (see [Trigger events](#trigger-events)). |
 | `teleportEvents` | Teleports bound with a teleporter member's `on("teleport", …)` (see [teleporters.md](teleporters.md#the-teleport-event)). |
 | `seamEvents` | Reactions bound with a seam member's `on("arrive" \| "waiting" \| "ready" \| "cancelled", …)` (see [level-seams.md](level-seams.md#scripting)). |
+| `itemEvents` | Reactions bound with an item point member's `on("taken", …)` (see [Item points](#item-points)). |
 | `triggerPools` | Trigger pools (`defineTriggerPool`). |
 | `playerEvents` | Per-player state edges bound with `players().on` (see [Per-player events](#per-player-events)). A `ModManifest` may return this key too. |
 
@@ -6531,9 +6532,9 @@ the level past a seam to finish arriving.
 
 A script reaches an entity in one of three ways, chosen by whether the set can change while the level runs:
 
-- **Map members** — entities placed in the map: movers, triggers, teleporters, level seams, ghost links, lights, fog volumes, emissive volumes, emitters, spawners, projectile traps, attack pools. The set is fixed when the level loads, so `getMapEntities` hands you an array to inspect, sort and address one by one. To take only those inside one map group, such as one copy of a trap, ask [getMapGroups](#getmapgroups) for that map group first.
+- **Map members** — entities placed in the map: movers, triggers, teleporters, level seams, ghost links, lights, fog volumes, emissive volumes, emitters, spawners, item points, projectile traps, attack pools. The set is fixed when the level loads, so `getMapEntities` hands you an array to inspect, sort and address one by one. To take only those inside one map group, such as one copy of a trap, ask [getMapGroups](#getmapgroups) for that map group first.
 - **Groups** — NPCs and players, which come and go. `npcs()` and `players()` are opaque handles the engine resolves each time a command takes effect, so an NPC a spawner releases mid-level is included.
-- **Subject tokens** — the entity an event is about: `on.activators` and `on.trigger` inside a trigger-event reaction, `on.activators` and `on.teleporter` inside a teleport-event reaction, `on.activators` and `on.seam` inside a seam-event reaction.
+- **Subject tokens** — the entity an event is about: `on.activators` and `on.trigger` inside a trigger-event reaction, `on.activators` and `on.teleporter` inside a teleport-event reaction, `on.activators` and `on.seam` inside a seam-event reaction, `on.activators` and `on.itemSpawn` inside a reaction to a taken item.
 
 Every command is a method on its target. In TypeScript call it as `target.verb(…)`; in Luau, `target:verb(…)`. Each target carries only the verbs its kind supports — calling a verb a target lacks is a type error in TypeScript and an error in Luau.
 
@@ -6548,16 +6549,18 @@ Every command is a method on its target. In TypeScript call it as `target.verb(�
 | seam member | `getMapEntities("seam")` | `arm`, `disarm`, `on` |
 | ghost link member | `getMapEntities("ghostLink")` | `arm`, `disarm`, `setMembers`, `setColorFilter` |
 | spawner member | `getMapEntities("spawner")` | `fire` |
+| item point member | `getMapEntities("itemSpawn")` | `fire`, `on` |
 | trap member | `getMapEntities("trap")` | `fire`, `start`, `stop` |
 | attack pool member | `getMapEntities("attackPool")` | `start`, `stop` |
 | emitter member | `getMapEntities("emitter")` | none — snapshot fields only |
 | NPC group | `npcs({ tag? })` | `update`, `damage`, `applyStatus`, `clearStatus` |
 | player group | `players()` | `damage`, `grantHealth`, `grantLayer`, `grantAmmo`, `addSlot`, `setLifeState`, `respawn`, `applyStatus`, `clearStatus` |
-| `on.activators` | trigger-, teleport- or seam-event reaction param | `damage`, `grantHealth`, `grantLayer`, `grantAmmo`, `addSlot`, `setLifeState`, `respawn`, `applyStatus`, `clearStatus` |
+| `on.activators` | trigger-, teleport-, seam- or item-event reaction param | `damage`, `grantHealth`, `grantLayer`, `grantAmmo`, `addSlot`, `setLifeState`, `respawn`, `applyStatus`, `clearStatus` |
 | `on.player` | player-event reaction param | `damage`, `grantHealth`, `grantLayer`, `grantAmmo`, `addSlot`, `setLifeState`, `respawn`, `applyStatus`, `clearStatus` |
 | `on.trigger` | trigger-event reaction param | `arm`, `disarm` |
 | `on.teleporter` | teleport-event reaction param | `arm`, `disarm` |
 | `on.seam` | seam-event reaction param | `arm`, `disarm` |
+| `on.itemSpawn` | item-event reaction param | `fire` |
 
 Light and fog members' `pulse`, `fade` and `flicker` take absolute values: a light's brightness multiplier, a fog's density. An emissive member's take **brightness in `[0, 1]`**, a position between the volume's authored `emissive_min` and `emissive_max`; values outside clamp. The map owns that range, so no script pushes a glowing face past what the mapper set.
 
@@ -6590,6 +6593,7 @@ Postretro.getMapEntities("light", { tag = "hallway_wave" })
 | `"emissive"` | `EmissiveVolumeHandle` | `id`, `position`, `tags`, `component` ([`EmissiveVolumeComponent`](#emissivevolumecomponent)) |
 | `"emitter"` | `EmitterEntity` | `id`, `position`, `tags`, `component` |
 | `"spawner"` | `SpawnerEntityHandle` | `id`, `position`, `tags`, `spawnedTags` |
+| `"itemSpawn"` | `ItemSpawnHandle` (`fire`, `on("taken", …)`; see [Item points](#item-points)) | `id`, `position`, `tags` |
 | `"trap"` | `TrapEntityHandle` | `id`, `position`, `tags` |
 | `"attackPool"` | `AttackPoolEntityHandle` | `id`, `position`, `tags` |
 
@@ -6699,7 +6703,7 @@ players();                    // every player
 
 ### Subject tokens
 
-A trigger-event reaction receives `on.activators` (the players that caused the edge) and `on.trigger` (the volume that fired). A teleport-event reaction receives `on.activators` (the one player who teleported) and `on.teleporter` (the teleporter that fired; `arm`, `disarm`), as described in [teleporters.md](teleporters.md#the-teleport-event). A seam-event reaction receives `on.activators` (for `arrive` the arriving player, for `waiting`, `ready` and `cancelled` every player inside the seam) and `on.seam` (the seam that fired; `arm`, `disarm`), as described in [level-seams.md](level-seams.md#scripting):
+A trigger-event reaction receives `on.activators` (the players that caused the edge) and `on.trigger` (the volume that fired). A teleport-event reaction receives `on.activators` (the one player who teleported) and `on.teleporter` (the teleporter that fired; `arm`, `disarm`), as described in [teleporters.md](teleporters.md#the-teleport-event). A seam-event reaction receives `on.activators` (for `arrive` the arriving player, for `waiting`, `ready` and `cancelled` every player inside the seam) and `on.seam` (the seam that fired; `arm`, `disarm`), as described in [level-seams.md](level-seams.md#scripting). A reaction to a taken item receives `on.activators` (the taker) and `on.itemSpawn` (the point; `fire`), as described under [Item points](#item-points):
 
 ```typescript
 const heal = defineReaction((on: TriggerEventParams) => on.activators.grantHealth(25));
@@ -6731,6 +6735,107 @@ const release = defineReaction("closet.release", [
 The NPC step reaches the NPCs those spawners just released.
 
 A `progress` reaction counts kills among the map-placed entities carrying its tag when the level loads. An NPC counts once when its death [settles](#npc-life-states), even if its body stays or it later revives. A breakable still counts on removal. NPCs a spawner releases later with that tag neither raise the total nor count toward it. Use [NPC entry events](#recipe-count-corpse-entries) to count those spawns. Each `progress` fires at most once per level for its tag and `fire` event. An entity despawned without being killed drops out of the total, so despawning the last unkilled member can itself fire the `progress`. If no map-placed entity carries the tag, the reaction logs a warning.
+
+### Item points
+
+An `item_spawn` in the map hands out one item (see
+[level_design.md](level_design.md#items)). Its member has two methods:
+
+- `fire()` puts a fresh item on the point. It does nothing while the item is
+  there. On a point where every player may take the item once, it also lets
+  everyone who took it have it again.
+- `on("taken", [reactions])` runs reactions each time the point's item is taken.
+  Return the result under `itemEvents` from `setupLevel`. The point's `on_taken`
+  key in TrenchBroom names a reaction to run without this.
+
+A reaction to a taken item receives `ItemTakenParams`: `on.activators` is the
+player who took it, and `on.itemSpawn` is the point, whose one verb is `fire()`.
+It runs after the item has given what it gives, on the host only, and never for
+an item a player walked over and left.
+
+```typescript
+import { defineReaction, getMapEntities } from "postretro";
+import type { ItemTakenParams } from "postretro";
+
+// Taking the key springs a trap on whoever took it.
+const ambush = defineReaction((on: ItemTakenParams) => on.activators.damage(5));
+// A crate with `on_taken` `refill` never runs out.
+const refill = defineReaction("refill", (on: ItemTakenParams) => on.itemSpawn.fire());
+
+export function setupLevel() {
+  return {
+    reactions: [ambush, refill],
+    itemEvents: getMapEntities("itemSpawn", { tag: "vault_key" }).map((s) => s.on("taken", [ambush])),
+  };
+}
+```
+
+```lua
+local Postretro = require("postretro")
+
+function setupLevel(_)
+  local ambush = Postretro.defineReaction(function(on) return on.activators:damage(5) end)
+  local refill = Postretro.defineReaction("refill", function(on) return on.itemSpawn:fire() end)
+  local events = {}
+  for _, s in ipairs(Postretro.getMapEntities("itemSpawn", { tag = "vault_key" })) do
+    table.insert(events, s:on("taken", { ambush }))
+  end
+  return { reactions = { ambush, refill }, itemEvents = events }
+end
+```
+
+A crate that refills itself gives a player standing on it at most one item per
+game tick.
+
+`itemSpawns` in `defineMod` sets the rule for every point that leaves the key
+blank:
+
+```typescript
+defineMod({ /* … */ itemSpawns: { respawnMs: 30000, perPlayer: true } });
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `respawnMs` | `0` | Milliseconds from a take to the item's return. `0` is never. |
+| `perPlayer` | `false` | Every player may take the item once, and it stays for the others. With `respawnMs`, each player waits out their own time. |
+| `keepTaken` | `false` | A take is remembered for the whole run. Nothing acts on it yet. |
+
+An item that `credits` everyone is handed out once under `perPlayer` too.
+
+To bring items back after so many kills or shots, count them and fire the points
+at a crossing. `hunt` is a store you list in `defineMod({ stores: [hunt] })`. Its
+`kills` and `shots` are numbers with `network: "shared"`, without which a player
+event may not write them:
+
+```typescript
+import {
+  defineReaction, entersLifeState, getMapEntities, npcs, players, read, shotFired, updateState,
+} from "postretro";
+import { onStateCrossing } from "postretro/ui";
+import { hunt } from "./hunt";
+
+const medkits = getMapEntities("itemSpawn", { tag: "arena_health" });
+const countKill = defineReaction("hunt.countKill", updateState(hunt.kills, read(hunt.kills).plus(1)));
+const countShot = defineReaction("hunt.countShot", updateState(hunt.shots, read(hunt.shots).plus(1)));
+const restock = defineReaction("hunt.restock", [
+  updateState(hunt.kills, 0), updateState(hunt.shots, 0), medkits.map((m) => m.fire()),
+]);
+
+export function setupLevel() {
+  return {
+    reactions: [countKill, countShot, restock],
+    npcEvents: [npcs().on(entersLifeState("dead"), [countKill])],
+    playerEvents: [players().on(shotFired(), [countShot])],
+    crossings: [
+      onStateCrossing(read(hunt.kills).ge(20), [restock]),
+      onStateCrossing(read(hunt.shots).ge(200), [restock]),
+    ],
+  };
+}
+```
+
+Counting kills this way needs an impact policy that sets the `dead` life state
+(see [NPC life states](#npc-life-states)).
 
 ### Projectile trap members
 
@@ -8848,6 +8953,29 @@ export function setupLevel() {
   low-health vignette, an ammo warning — belongs in a local `onStateCrossing`;
   it plays immediately with no round trip to the host. Use a player event for
   outcomes the host decides, such as a level-up or a penalty.
+
+Some player events happen at a moment and take no condition. `on.player` is the
+player the event names:
+
+| Source | Fires |
+|--------|-------|
+| `pickedUp(item?)` | For a player who took an item, after it gave. Hears dropped weapons too. Pass an item's `defineEntity` value to hear that one alone. |
+| `shotFired(weapon?)` | Once per shot, however many pellets it throws, and once per melee swing, whether or not it hits. A dry fire is no shot. Pass a weapon's `defineEntity` value to hear that one alone. |
+| `assistReceived()`, `assistGiven()` | When an assist completes (see [Assisting a teammate](#assisting-a-teammate)). |
+
+```typescript
+import { defineReaction, pickedUp, players } from "postretro";
+import type { PlayerEventParams } from "postretro";
+import { playSound } from "postretro/ui";
+import { medkit } from "./items";
+
+// Each only for the player who took the medkit, on their own machine.
+const thanks = defineReaction((on: PlayerEventParams) => playSound("voice/thanks"));
+export const itemSounds = [players().on(pickedUp(medkit), [thanks])];
+```
+
+Within one game tick these run first, in the order assists, takes, shots, so a
+`becomes` condition on that tick already reads what they changed.
 
 ### The readonly `player.health` slot
 

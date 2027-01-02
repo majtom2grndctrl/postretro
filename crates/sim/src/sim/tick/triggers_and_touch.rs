@@ -13,6 +13,7 @@ use super::super::hold::{HeldTick, TickStep};
 use super::super::touch::{Look, Looks, TouchInputs, TouchPresses, TouchSystem, TouchTickEvents};
 use super::super::{RemotePawnCommand, SimCommand, TriggerTickContext, player_life, weapon_stage};
 use crate::collision::moving::CombinedCollisionWorld;
+use crate::item_taken::ItemPointTable;
 use crate::seam_stage::SeamCapsule;
 use crate::trigger_bindings::TriggerResidualHandle;
 use crate::trigger_commands::TriggerFireContext;
@@ -45,6 +46,7 @@ pub(super) struct TriggersAndTouchOutput {
     /// cue.
     pub(super) drop_tick_selection: Option<Option<crate::emission::WeaponEmission>>,
     pub(super) touch_events: TouchTickEvents,
+    pub(super) item_taken_residuals: Vec<crate::item_taken::ItemTakenResidual>,
     #[cfg(test)]
     pub(super) trigger_fires: Vec<TriggerEvent>,
     #[cfg(test)]
@@ -117,6 +119,9 @@ pub(super) fn run_triggers_and_touch_stage(
     let seam_context = trigger_context
         .as_mut()
         .and_then(|context| context.seams.take());
+    let item_points = trigger_context
+        .as_ref()
+        .and_then(|context| context.item_points);
     let script_ctx = trigger_context
         .as_ref()
         .and_then(|context| context.script_ctx.clone());
@@ -131,6 +136,7 @@ pub(super) fn run_triggers_and_touch_stage(
             remote: remote_player_aims,
         },
         scripts: script_ctx.as_ref(),
+        spawns: item_points.map(ItemPointTable::spawn_context),
         tick_dt,
     };
     let trigger_bridge = trigger_context
@@ -346,6 +352,13 @@ pub(super) fn run_triggers_and_touch_stage(
     );
     let touch_events = touch_system
         .run_authoritative_tick_with_capabilities(&mut registry.borrow_mut(), touch_inputs);
+    let mut item_taken_residuals = Vec::new();
+    if let (Some(points), Some(ctx)) = (item_points, script_ctx.as_ref()) {
+        let mut registry = registry.borrow_mut();
+        for taken in &touch_events.taken {
+            item_taken_residuals.extend(points.execute(&mut registry, ctx, taken, on_impact));
+        }
+    }
 
     TriggersAndTouchOutput {
         players,
@@ -356,6 +369,7 @@ pub(super) fn run_triggers_and_touch_stage(
         local_activation,
         drop_tick_selection,
         touch_events,
+        item_taken_residuals,
         #[cfg(test)]
         trigger_fires,
         #[cfg(test)]
@@ -382,6 +396,7 @@ pub(in crate::sim) fn trigger_fire_context(
         fired_trigger: Some(event.fire.trigger),
         fired_teleporter: None,
         fired_seam: None,
+        fired_item_spawn: None,
         activator,
         seam_players: Vec::new(),
         occupancy,

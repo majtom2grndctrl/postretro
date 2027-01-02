@@ -507,6 +507,8 @@ where
         teleports: movement_out.teleports,
         teleport_residuals: movement_out.teleport_residuals,
         seam_residuals: triggers_out.seam_residuals,
+        items_taken: triggers_out.touch_events.taken,
+        item_taken_residuals: triggers_out.item_taken_residuals,
         ai,
         weapon,
         weapon_fluid_splashes,

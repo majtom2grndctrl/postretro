@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::components::limits::layer_capacity_now;
 use crate::data_descriptors::HealthDescriptor;
 use crate::registry::{ComponentKind, ComponentValue, EntityId, EntityRegistry};
 use postretro_foundation::NumberOrIr;
@@ -326,6 +327,21 @@ impl DefenseReads {
                         layer.value
                     }
                 });
+        }
+    }
+
+    /// [`Self::seed`] with each capacity as its expression reads now.
+    pub fn seed_now(&self, registry: &EntityRegistry, entity: Option<EntityId>) {
+        self.seed(registry, entity);
+        let Some(entity) = entity else {
+            return;
+        };
+        let reads = self.reads.borrow();
+        let mut values = self.values.borrow_mut();
+        for (value, (layer, is_capacity)) in values.iter_mut().zip(reads.iter()) {
+            if *is_capacity && let Some(capacity) = layer_capacity_now(registry, entity, layer) {
+                *value = Some(capacity);
+            }
         }
     }
 

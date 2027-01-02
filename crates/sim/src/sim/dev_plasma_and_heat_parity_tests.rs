@@ -1,5 +1,5 @@
 // Dev plasma rifle parity with the retired cell weapon (20 shots, 600 ms delay,
-// 25/s refill = 4.6 s total) and unchanged heat behavior (AC 21).
+// 25/s refill = 4.6 s total) and unchanged heat behavior.
 // See: context/lib/items.md §1
 
 use std::cell::RefCell;

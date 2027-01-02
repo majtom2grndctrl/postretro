@@ -46,16 +46,29 @@ impl<'a> Reach<'a> {
             .filter(|settled| !settled.armed.is_empty())
     }
 
+    /// Whether the item is a weapon that the player would get but for a free
+    /// slot. Only then is it worth finding what they could give up.
+    pub(super) fn lacks_only_a_slot(self, world: &mut SettlementWorld<'_>) -> bool {
+        self.offer(world.registry, world.descriptors)
+            .filter(|offer| matches!(offer.lot, Lot::WorldWeapon { .. }))
+            .is_some_and(|offer| matches!(preview(world, &offer), Err(Refusal::SlotsFull)))
+    }
+
     /// Whether the player could have the priced item only for the weapon in
-    /// hand, however much they carry. `would_trade` says that a press lets them.
-    pub(super) fn only_trades(self, world: &mut SettlementWorld<'_>, would_trade: bool) -> bool {
+    /// hand, however much they carry. `would_trade`, asked where it comes to
+    /// that, says that a press lets them.
+    pub(super) fn only_trades(
+        self,
+        world: &mut SettlementWorld<'_>,
+        would_trade: impl FnOnce(&EntityRegistry) -> bool,
+    ) -> bool {
         let Some(offer) = self.offer(world.registry, world.descriptors) else {
             return false;
         };
         let unpaid = Offer { cost: &[], ..offer };
         match preview(world, &unpaid) {
             Ok(settled) => settled.given_up.is_some(),
-            Err(Refusal::SlotsFull) => would_trade,
+            Err(Refusal::SlotsFull) => would_trade(world.registry),
             Err(_) => false,
         }
     }

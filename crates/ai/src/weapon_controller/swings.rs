@@ -103,7 +103,7 @@ impl AiWeaponControllers {
             && let Some(weapon) = weapons.swing_weapon(registry, actor, &request)
         {
             weapon.start_swings(
-                super::actor_reserve_mut(registry, actor),
+                reserve_mut(registry, actor),
                 &request,
                 target,
                 run,
@@ -113,11 +113,7 @@ impl AiWeaponControllers {
         let mut open = false;
         for weapon in weapons.swinging() {
             // A charge its NPC lets go of this tick.
-            started.extend(weapon.run_swing(
-                super::actor_reserve_mut(registry, actor),
-                run.tick,
-                run,
-            ));
+            started.extend(weapon.run_swing(reserve_mut(registry, actor), run.tick, run));
             open |= weapon.swing.open.is_some() || !weapon.swing.closed.is_empty();
         }
         if open {

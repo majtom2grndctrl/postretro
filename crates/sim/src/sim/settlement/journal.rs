@@ -3,7 +3,7 @@
 use postretro_entities::components::ammo_reserve::{ResourceCheckpoint, reserve_mut};
 use postretro_entities::components::defense_layers::DefenseLayersComponent;
 use postretro_entities::components::health::HealthComponent;
-use postretro_entities::slot_table::SlotRecord;
+use postretro_entities::slot_table::SlotCheckpoint;
 use postretro_entities::{AmmoReserve, EntityId};
 
 use super::SettlementWorld;
@@ -14,8 +14,9 @@ enum Saved {
     Layers(EntityId, DefenseLayersComponent),
     /// The one entry, or `None` for a resource the player had no entry for.
     Resource(EntityId, String, Option<ResourceCheckpoint>),
-    /// The whole record, so that an exchange put back notifies nobody.
-    Slot(String, SlotRecord),
+    /// The payer's or a credited player's own value.
+    PlayerSlot(EntityId, String, SlotCheckpoint),
+    SharedSlot(String, SlotCheckpoint),
 }
 
 pub(super) struct Journal(Vec<Saved>);
@@ -48,12 +49,17 @@ impl Journal {
                             Saved::Resource(player, name.clone(), reserve.capture_checkpoint(name))
                         })
                 }
-                Count::PlayerSlot(name) | Count::SharedSlot(name) => {
-                    world.scripts.and_then(|scripts| {
-                        let record = scripts.slot_table.borrow().get(name)?.clone();
-                        Some(Saved::Slot(name.clone(), record))
-                    })
-                }
+                // One without a seat holds none.
+                Count::PlayerSlot(name) => registry.seat_for_pawn(player).and_then(|seat| {
+                    let table = world.scripts?.slot_table.borrow();
+                    let before = table.get(name)?.capture_checkpoint(Some(seat));
+                    Some(Saved::PlayerSlot(player, name.clone(), before))
+                }),
+                Count::SharedSlot(name) => world.scripts.and_then(|scripts| {
+                    let table = scripts.slot_table.borrow();
+                    let before = table.get(name)?.capture_checkpoint(None);
+                    Some(Saved::SharedSlot(name.clone(), before))
+                }),
             };
             journal.0.extend(saved);
         }
@@ -64,12 +70,11 @@ impl Journal {
         self.0.iter().any(|saved| match (saved, count) {
             (Saved::Health(owner, _), Count::Health)
             | (Saved::Layers(owner, _), Count::Layer(_)) => *owner == player,
-            (Saved::Resource(owner, saved, _), Count::Resource(name)) => {
+            (Saved::Resource(owner, saved, _), Count::Resource(name))
+            | (Saved::PlayerSlot(owner, saved, _), Count::PlayerSlot(name)) => {
                 *owner == player && saved == name
             }
-            (Saved::Slot(saved, _), Count::PlayerSlot(name) | Count::SharedSlot(name)) => {
-                saved == name
-            }
+            (Saved::SharedSlot(saved, _), Count::SharedSlot(name)) => saved == name,
             _ => false,
         })
     }
@@ -90,11 +95,11 @@ impl Journal {
                     }
                     Ok(())
                 }
-                Saved::Slot(name, record) => {
+                Saved::PlayerSlot(_, name, before) | Saved::SharedSlot(name, before) => {
                     if let Some(scripts) = world.scripts
                         && let Some(live) = scripts.slot_table.borrow_mut().get_mut(&name)
                     {
-                        *live = record;
+                        live.restore_checkpoint(before);
                     }
                     Ok(())
                 }

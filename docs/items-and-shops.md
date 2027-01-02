@@ -1060,6 +1060,7 @@ In `defineMod`: `transactions: [buyShells, sellShells, buyShotgun]`, `reactions:
 - **`disabled` only explains.** It greys a button out on that player's screen. The host checks again, so a stale screen sells nothing wrong.
 - **A full set of weapon slots** refuses the shotgun, for a player who does not own one. To grey that out too, add `.or(read(player.weaponSlots.current).ge(read(player.weaponSlots.max)))`. It also greys out the extra shells for an owner.
 - **In co-op** each player has a menu of their own. The game does not pause behind it.
+- **Equal sales made by reactions in one tick are heard once.** If two reactions to a sale each sell the player the same transaction, both sales go through, and `transacted` fires for them once, on the next tick. Count what was sold with a slot in `gives`, not with a reaction.
 
 ---
 

@@ -1,6 +1,7 @@
 use glam::Vec3;
 use postretro_entities::data_descriptors::WhenFull;
 
+use super::super::drop::PLACES_SOUGHT;
 use super::dropped_scene::{Press, Scene};
 
 const NEAR: Vec3 = Vec3::new(0.0, 1.0, 0.5);
@@ -88,4 +89,25 @@ fn of_two_players_after_one_weapon_the_nearer_trades_and_the_other_keeps_theirs(
 
     assert_eq!(scene.in_hand(near), Some(shotgun));
     assert_eq!(scene.in_hand(far), Some(rifle));
+}
+
+// A full player's weapon had a place looked for, a query of the level, every
+// tick they stood on anything.
+#[test]
+fn a_place_for_the_weapon_in_hand_is_sought_once_and_only_over_one_to_trade_for() {
+    for when_full in [WhenFull::Leave, WhenFull::Trade] {
+        let sought = |lying: &[&str]| {
+            let mut scene = full(when_full);
+            scene.place_supplies(NEAR);
+            for name in lying {
+                scene.place(name, FARTHER);
+            }
+            let before = PLACES_SOUGHT.get();
+            scene.tick(&[]);
+            PLACES_SOUGHT.get() - before
+        };
+        assert_eq!(sought(&[]), 0, "{when_full:?}: nothing but supplies");
+        assert_eq!(sought(&["pistol"]), 0, "{when_full:?}: one like their own");
+        assert_eq!(sought(&["shotgun", "rifle"]), 1, "{when_full:?}");
+    }
 }

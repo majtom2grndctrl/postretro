@@ -1,5 +1,8 @@
 //! Two sales in one tick: what the first does to a limit, the second reads.
 
+use postretro_foundation::ir::{IrValue, bind_value, eval_value};
+use postretro_scripting_core::ir_scopes::DispatchScope;
+
 use super::*;
 use crate::sim::resource_parameters::evaluate_resource_parameters;
 
@@ -90,6 +93,40 @@ fn health_armor_and_weapon_slots_are_read_as_the_sale_before_left_them() {
     };
     assert!(shop.sell(0, &guarded()).is_ok());
     assert_eq!(shop.sell(0, &guarded()), Err(Refusal::Condition));
+}
+
+/// Regression: a reaction to a sale read the limits the tick began with, so a
+/// refill it granted after a belt gave nothing.
+#[test]
+fn a_reaction_reads_every_limit_as_the_sale_it_answers_left_it() {
+    let mut shop = Shop::with_players(1);
+    let capacity = add(constant(100.0), mul(input("skills.vigor"), constant(50.0)));
+    {
+        let mut data = shop.ctx.data_registry.borrow_mut();
+        let body = data.entities[0].health.as_mut().unwrap();
+        body.layers[0].capacity = expr(capacity);
+    }
+    DefenseParameters::install(&shop.ctx);
+    let upgrades = ["skills.belt", "skills.vigor", "skills.pockets"].map(|by| slot(by, lit(1.0)));
+    assert!(shop.sell(0, &Sale::of(&[], &upgrades)).is_ok());
+
+    let mut scope = DispatchScope::player_event(shop.ctx.clone(), &[]);
+    let limits = [
+        "player.resource.shells.max",
+        "player.maxHealth",
+        "player.defense.shield.capacity",
+        "player.weaponSlots.max",
+    ]
+    .map(|name| {
+        let read = IrNode::Input {
+            name: name.to_string(),
+            owner: Some("@player".to_string()),
+        };
+        bind_value(&read, &scope).unwrap()
+    });
+    scope.seed_event_player(&shop.ctx.registry.borrow(), Some(shop.players[0]));
+    let read = limits.map(|limit| eval_value(&limit, &scope));
+    assert_eq!(read, [60.0, 125.0, 150.0, 3.0].map(IrValue::Number));
 }
 
 /// `sell` checks that the preview leaves the player without the entry.

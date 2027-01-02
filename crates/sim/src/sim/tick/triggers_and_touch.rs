@@ -1,4 +1,5 @@
 //! Trigger volumes, level seams, pre-drop mode selection, and world item touch.
+//! See: context/lib/entity_model.md §7e · context/lib/items.md §5
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -220,7 +221,7 @@ pub(super) fn run_triggers_and_touch_stage(
                             // Carry the firing origin beside the handle so the
                             // frame-end drain keys each enrolled instance to its
                             // activator; one handle fired by two players yields two
-                            // origins, not one collapsed instance (O59).
+                            // origins, not one collapsed instance.
                             trigger_residuals.push((
                                 handle,
                                 event.fire.trigger,
@@ -277,7 +278,7 @@ pub(super) fn run_triggers_and_touch_stage(
                             // Carry the firing origin beside the handle so the
                             // frame-end drain keys each enrolled instance to its
                             // activator; one handle fired by two players yields two
-                            // origins, not one collapsed instance (O59).
+                            // origins, not one collapsed instance.
                             trigger_residuals.push((
                                 handle,
                                 event.fire.trigger,

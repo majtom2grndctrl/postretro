@@ -35,16 +35,19 @@ impl SlotTable {
         let mut change = FamilyMembersChange::default();
         for key in current.difference(keys) {
             for (field, _) in family.member_fields() {
-                self.slots.remove(&family.slot_name(key, field.name));
+                let name = family.slot_name(key, field.name);
+                self.slots.remove(&name);
+                self.family_player_slots.retain(|own| *own != name);
             }
             change.removed.push(key.clone());
         }
         for key in keys.difference(&current) {
             for (field, network) in family.member_fields() {
-                self.slots.insert(
-                    family.slot_name(key, field.name),
-                    field.slot_record(network),
-                );
+                let name = family.slot_name(key, field.name);
+                if network == ReplicationScope::OwnerPrivatePlayer {
+                    self.family_player_slots.push(name.clone());
+                }
+                self.slots.insert(name, field.slot_record(network));
             }
             change.added.push(key.clone());
         }
@@ -149,6 +152,23 @@ mod tests {
             value(&table, "occupancy.hill.occupants"),
             Some(SlotValue::Number(0.0))
         );
+    }
+
+    #[test]
+    fn only_a_members_own_player_slots_are_visited_and_only_while_it_is_one() {
+        let mut table = SlotTable::new();
+        for members in [&["hill", "shop"][..], &["hill", "arena"], &[]] {
+            table.replace_family_members(&OCCUPANCY_FAMILY, &keys(members));
+            let mut visited = BTreeSet::new();
+            table.for_each_family_player_slot_mut(|name, _| {
+                assert!(visited.insert(name.to_string()), "{name} twice");
+            });
+            let own: BTreeSet<String> = members
+                .iter()
+                .map(|member| format!("occupancy.{member}.inside"))
+                .collect();
+            assert_eq!(visited, own);
+        }
     }
 
     fn mod_declaration(namespace: &str) -> crate::slot_table::StoreDeclaration {

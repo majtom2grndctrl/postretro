@@ -1,7 +1,7 @@
 // Carried resource limits: every growth path clamps to `max`, seed/restore/join
 // warn on clamp, mid-level drops preserve excess until the next level's silent
-// clamp, 16,777,216 boundary, and per-player expression `max` (P7).
-// See: context/lib/items.md §1 · AC 11, AC 12
+// clamp, 16,777,216 boundary, and per-player expression `max`.
+// See: context/lib/items.md §1
 
 use std::sync::Arc;
 
@@ -198,7 +198,7 @@ fn all_growth_paths_clamp_to_max_warn_on_seed_restore_join_keep_drop_until_next_
         capture.assert_logged_once(log::Level::Warn, "clamped starting resource `bullets`");
     }
 
-    // 5. P7: restore_carried with per-player belt=3 (max=80) keeps 70 without warning,
+    // 5. restore_carried with per-player belt=3 (max=80) keeps 70 without warning,
     // while warn_on_clamp=true clamps 90->80 with a warning, and next-level carry
     // (warn_on_clamp=false) clamps silently.
     ctx.slot_table

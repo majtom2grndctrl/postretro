@@ -73,6 +73,7 @@ fn remembered(
             .map(|&taker| ItemTake {
                 taker,
                 waited_ticks: 0,
+                released: false,
             })
             .collect(),
         ..ItemSpawnComponent::default()

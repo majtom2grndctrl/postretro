@@ -9,6 +9,7 @@ use postretro_foundation::resources::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::components::limits::resource_max_now;
 use crate::registry::{ComponentKind, ComponentValue, EntityId, EntityRegistry};
 
 /// Valid evaluated ranges for resource expression parameters.
@@ -283,8 +284,8 @@ impl AmmoReserve {
         self.entry(name).is_some()
     }
 
-    pub fn available(&self, ammo_type: &str) -> u32 {
-        self.entry(ammo_type).map_or(0, |entry| entry.count)
+    pub fn available(&self, name: &str) -> u32 {
+        self.entry(name).map_or(0, |entry| entry.count)
     }
 
     pub fn max_for(&self, name: &str) -> Option<u32> {
@@ -610,22 +611,17 @@ impl AmmoReserve {
     }
 
     /// Credit a reserve balance saturatingly (test fixtures and raw carry builders).
-    pub fn credit(&mut self, ammo_type: &str, amount: u32) {
-        let entry = self.entry_mut_or_insert_unconfigured(ammo_type);
+    pub fn credit(&mut self, name: &str, amount: u32) {
+        let entry = self.entry_mut_or_insert_unconfigured(name);
         entry.count = entry.count.saturating_add(amount);
     }
 
     /// Replace one entry's exact balance (raw carried-loadout container construction
     /// and test fixtures).
-    pub fn set_exact(&mut self, ammo_type: &str, amount: u32) {
-        let entry = self.entry_mut_or_insert_unconfigured(ammo_type);
+    pub fn set_exact(&mut self, name: &str, amount: u32) {
+        let entry = self.entry_mut_or_insert_unconfigured(name);
         entry.count = amount;
         entry.pending = ResourcePendingInit::None;
-    }
-
-    /// Take up to `n` units and return the amount removed (test fixtures).
-    pub fn take(&mut self, ammo_type: &str, n: u32) -> u32 {
-        self.take_without_spend(ammo_type, n)
     }
 }
 
@@ -734,6 +730,21 @@ impl ResourceReads {
         }
     }
 
+    /// [`Self::seed`] with each limit as its expression reads now.
+    pub fn seed_now(&self, registry: &EntityRegistry, entity: Option<EntityId>) {
+        self.seed(registry, entity);
+        let Some(entity) = entity else {
+            return;
+        };
+        let reads = self.reads.borrow();
+        let mut values = self.values.borrow_mut();
+        for (value, (resource, is_max)) in values.iter_mut().zip(reads.iter()) {
+            if *is_max && let Some(max) = resource_max_now(registry, entity, resource) {
+                *value = Some(max as f32);
+            }
+        }
+    }
+
     pub fn get(&self, index: usize) -> Option<f32> {
         self.values.borrow().get(index).copied().flatten()
     }
@@ -757,11 +768,11 @@ mod tests {
     fn take_atomically_returns_the_amount_removed() {
         let mut reserve = AmmoReserve::new();
         reserve.credit("shells", 8);
-        assert_eq!(reserve.take("shells", 3), 3);
+        assert_eq!(reserve.take_without_spend("shells", 3), 3);
         assert_eq!(reserve.available("shells"), 5);
-        assert_eq!(reserve.take("shells", 9), 5);
+        assert_eq!(reserve.take_without_spend("shells", 9), 5);
         assert_eq!(reserve.available("shells"), 0);
-        assert_eq!(reserve.take("rockets", 1), 0);
+        assert_eq!(reserve.take_without_spend("rockets", 1), 0);
     }
 
     #[test]

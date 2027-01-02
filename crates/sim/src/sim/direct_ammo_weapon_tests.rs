@@ -1,6 +1,6 @@
 // Direct (magazineless) ammo weapons: fire from carrier count, dry-fire once
 // below cost, ignore reload, share one carrier pool across weapons, and preserve
-// count across drop and retake (AC 19).
+// count across drop and retake.
 // See: context/lib/items.md §1 · context/lib/entity_model.md §Components
 
 use std::cell::RefCell;

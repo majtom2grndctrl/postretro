@@ -22,7 +22,7 @@ use crate::life_state_inputs::{
     LIFE_STATE_INPUT_PREFIX, life_state_name_declared, player_life_state, resolve_life_state_id,
 };
 use crate::player_event_scope::EVENT_PLAYER_TOKEN;
-use crate::player_slots::{PlayerSlot, player_slot_value};
+use crate::player_slots::{PlayerSlot, player_limit_now, player_slot_value};
 use crate::registry::{EntityId, EntityRegistry};
 use crate::slot_table::{SlotType, SlotValue};
 use crate::store_bridge::write_store_slot;
@@ -315,7 +315,8 @@ impl DispatchScope {
     }
 
     /// Name the event player for the next evaluations. `pawn` is read through
-    /// the shared per-pawn lookup now; a missing value stays missing.
+    /// the shared per-pawn lookup now, each limit as its expression reads now: the
+    /// sale this answers may have raised one. A missing value stays missing.
     pub fn seed_event_player(&mut self, registry: &EntityRegistry, pawn: Option<EntityId>) {
         let Some(snapshot) = self.event_player.as_mut() else {
             return;
@@ -323,14 +324,17 @@ impl DispatchScope {
         snapshot.seat = pawn.and_then(|pawn| registry.seat_for_pawn(pawn));
         for slot in PlayerSlot::ALL {
             snapshot.engine[slot.index()] = pawn.and_then(|pawn| {
+                if let Some(limit) = player_limit_now(registry, *slot, pawn) {
+                    return Some(IrValue::Number(limit));
+                }
                 StoreScope::project_slot_value(
                     slot.ir_type(),
                     player_slot_value(registry, *slot, pawn).as_ref(),
                 )
             });
         }
-        snapshot.defense.seed(registry, pawn);
-        snapshot.resource.seed(registry, pawn);
+        snapshot.defense.seed_now(registry, pawn);
+        snapshot.resource.seed_now(registry, pawn);
         snapshot.inside.seed(registry, pawn);
         snapshot.missing.set(false);
     }

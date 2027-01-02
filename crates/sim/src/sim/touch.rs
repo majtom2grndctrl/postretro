@@ -407,13 +407,13 @@ impl TouchSystem {
                     if (auto && !overlap.drop_guarded) || used.is_some() {
                         let slot = used
                             .filter(|choice| choice.trades)
-                            .and_then(|_| trades.slot_by_use(player));
+                            .and_then(|_| trades.slot_by_use(world.registry, player));
                         contests = reach(pawn, *item, slot)
                             .would_take(&mut world)
                             .map(|_| slot);
                     }
                     if contests.is_none() && traded.is_some() {
-                        let slot = trades.slot(player);
+                        let slot = trades.slot(world.registry, player);
                         contests = reach(pawn, *item, slot)
                             .would_hand_over(&mut world)
                             .map(|_| slot);
@@ -442,7 +442,10 @@ impl TouchSystem {
             if per_player.is_none() {
                 contestants.truncate(1);
             }
-            let name = item_name(world.registry, *item);
+            // Read before a take makes the item something else.
+            let wanted =
+                !contestants.is_empty() || evaluations.iter().any(|player| player.tries_to_buy);
+            let name = wanted.then(|| item_name(world.registry, *item)).flatten();
             // What stands there for the next of them.
             let mut standing = Some(*item);
             let mut takers = BTreeSet::new();

@@ -6,6 +6,8 @@ use std::fmt;
 use serde::de::{DeserializeOwned, Error, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 
+use super::block_value::block_value;
+
 /// Weapons dropped in a level at once, when the mod names no `max`.
 pub const DEFAULT_MAX_DROPPED_WIELDABLES: u16 = 64;
 /// The most a mod may allow.
@@ -136,9 +138,7 @@ impl Block {
         key: &str,
         expected: &str,
     ) -> Result<Option<T>, A::Error> {
-        map.next_value::<Option<T>>().map_err(|error| {
-            A::Error::custom(format!("`{}.{key}` must be {expected}: {error}", self.path))
-        })
+        block_value(map, self.path, key, expected)
     }
 }
 

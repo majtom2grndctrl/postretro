@@ -12,7 +12,7 @@
 A **resource** is a limited count that a player or an enemy carries: ammo, charge, cash, scrap. `defineResource({ max, refill })` declares it.
 
 - **Always limited.** `max` defaults to 250. There is no unlimited setting. Nothing puts a count above it: no item, grant, refill, loadout, restored save or join.
-- **Limits move by derivation.** `max`, `refill`, `health.max`, `inventory.slots` and amounts are literals or expressions under the rules a layer's capacity follows (`scripting.md` §11). When a `max` drops, the player keeps the extra until a level next starts. A sale reads each limit as the sale before it in the tick left it.
+- **Limits move by derivation.** `max`, `refill`, `health.max`, `inventory.slots` and amounts are literals or expressions under the rules a layer's capacity follows (`scripting.md` §11). When a `max` drops, the player keeps the extra until a level next starts. A sale reads each limit as the sale before it in the tick left it, and so does a player-event reaction.
 - **The engine owns the count.** Only granting, taking, spending and refilling change it. No verb sets it.
 - **Refill belongs to the count,** not to a gun: it runs whatever weapon is in hand, a delay after its carrier last spent. A new pawn has spent nothing, so a count that a save, a join or a loading screen gives it refills at once.
 - **A weapon has `ammo` or `heat`, at most one.** `ammo` draws on a resource, through a magazine or directly. Heat stays in the weapon. Two weapons on one resource drain one count, and a dropped weapon takes none with it. `cell` retires into this.
@@ -66,7 +66,7 @@ Whoever a dropped `auto` weapon lies under when it lands, when they arrive, or w
 - **A sale is looked up by name when it is made.** One that a hot reload removed is refused, with one warning.
 - **Each attempt is reported once,** sold or refused, after every count moved. A player who loses a contest for a priced item is refused. A free item left lying is no attempt.
 - **What follows a purchase hangs off `transacted`,** and a refusal off `refused`.
-- **A save never holds a payment without what it fired.** A sale that a reaction to another sale made waits a tick to be heard. Every save and every level's end hears it first. While it is heard nothing is sold: a reaction that buys again is asked again on the next tick.
+- **A save never holds a payment without what it fired.** A sale that a reaction to another sale made waits a tick to be heard. Equal ones that reactions make in one tick are all sold and heard once. Every save and every level's end hears it first. While it is heard nothing is sold: a reaction that buys again is asked again on the next tick.
 - **The engine never tells a UI "cannot buy".** It exposes counts, limits and prices, and the UI works it out. The host still refuses.
 
 ## 5. Asking

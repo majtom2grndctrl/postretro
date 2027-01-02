@@ -1,6 +1,7 @@
 // What a carrier may hold now: each limit's expression evaluated on the spot and
-// stored nowhere, so that what one sale changes, the next one reads. Nobody asks
-// for a carrier that neither trades nor is granted anything.
+// stored nowhere, so that what one sale changes, the next one reads. It costs an
+// evaluation per call, so only takes, sales, grants and what answers them
+// ask; every other reader takes the limit stored as the tick began.
 // See: context/lib/items.md §1 · context/lib/scripting.md §11
 
 use crate::components::ammo_reserve::AmmoReserve;

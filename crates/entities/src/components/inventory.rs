@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::registry::EntityId;
 
-/// Engine ceiling on pawn-owned wieldable slots. No longer tied to the ten
-/// number-row bindings; a pawn's authored limit (`inventory.slots`) defaults to
-/// [`DEFAULT_WIELDABLE_SLOTS`] and may range from `1` to this ceiling.
+/// Engine ceiling on pawn-owned wieldable slots. A pawn's authored limit
+/// (`inventory.slots`) may range from `1` to this, and defaults to
+/// [`DEFAULT_WIELDABLE_SLOTS`].
 pub const WIELDABLE_SLOT_CAPACITY: usize = 64;
 /// Default authored `inventory.slots` when omitted.
 pub const DEFAULT_WIELDABLE_SLOTS: u8 = 10;
@@ -179,10 +179,13 @@ impl Inventory {
         self.wieldables.iter().filter(|slot| slot.is_some()).count()
     }
 
-    /// Whether acquiring another weapon fits inside `max_slots`.
+    /// Whether another weapon fits inside `max_slots` as it is stored. The game
+    /// asks `free_slots_now`, which evaluates the limit.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn has_free_wieldable_slot(&self) -> bool {
         self.occupied_wieldable_count() < usize::from(self.max_slots)
     }
+
     /// Record an accepted switch from the slot in hand. A re-target supersedes
     /// the origin, target and raise together.
     pub fn begin_switch(&mut self, target: usize, raise_ms: u32) {

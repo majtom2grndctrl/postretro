@@ -1,5 +1,5 @@
 // Resource refill timing: delay, rate, cap, holstered/dropped/unheld pools,
-// and spend vs take delay-reset rules (AC 17, P10, P32).
+// and spend vs take delay-reset rules.
 // See: context/lib/items.md §1
 
 use std::sync::Arc;
@@ -80,7 +80,7 @@ fn delay_rate_cap_holstered_dropped_unheld_and_spend_vs_take_reset_rules() {
         1
     );
 
-    // A grant does NOT restart the delay; `take_resource` does NOT restart it (P10).
+    // A grant does NOT restart the delay; `take_resource` does NOT restart it.
     let idle_before = reg
         .get_component::<AmmoReserve>(pawn)
         .unwrap()
@@ -106,7 +106,7 @@ fn delay_rate_cap_holstered_dropped_unheld_and_spend_vs_take_reset_rules() {
             < 1.0e-4
     );
 
-    // A zero-unit spend (refused purchase / no-op cost) does NOT restart delay (P32).
+    // A zero-unit spend (refused purchase / no-op cost) does NOT restart delay.
     {
         let mut r = reg.get_component::<AmmoReserve>(pawn).unwrap().clone();
         assert_eq!(r.spend("plasma", 0), 0);

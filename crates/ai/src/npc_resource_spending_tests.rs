@@ -1,12 +1,14 @@
 // NPC carrier resource spending: independent enemy pools, refill, magazine
-// empty stop, P9 blocked-sight / rollback leaves count and refill delay
-// untouched, and per-player slot defaults inside `max`/`refill` (AC 20, P9).
+// empty stop, blocked-sight / rollback leaves count and refill delay
+// untouched, and per-player slot defaults inside `max`/`refill`.
 // See: context/lib/items.md §1 · context/lib/entity_model.md §7c
 
 use std::sync::Arc;
 
 use postretro_entities::ScriptCtx;
-use postretro_entities::components::ammo_reserve::{AmmoReserve, settle_resources_now};
+use postretro_entities::components::ammo_reserve::{
+    AmmoReserve, reserve_mut, settle_resources_now,
+};
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::data_descriptors::WeaponDescriptor;
 use postretro_entities::registry::Transform;
@@ -179,7 +181,7 @@ fn independent_enemy_pools_refill_mag_empty_stop_p9_blocked_sight_and_per_player
     let mut gun_a = direct_weapon(6);
     {
         let mut reg = ctx.registry.borrow_mut();
-        let res_a = crate::weapon_controller::actor_reserve_mut(&mut reg, enemy_a).unwrap();
+        let res_a = reserve_mut(&mut reg, enemy_a).unwrap();
         let adv = advance_weapon_activation_with_reserve(
             &mut gun_a,
             Some(res_a),
@@ -198,11 +200,11 @@ fn independent_enemy_pools_refill_mag_empty_stop_p9_blocked_sight_and_per_player
         );
     }
 
-    // P9: blocked sight / rolled-back shot restores both count and refill idle timer.
+    // Blocked sight / rolled-back shot restores both count and refill idle timer.
     {
         let mut reg = ctx.registry.borrow_mut();
         tick_carrier_resources(&mut reg, 0.15); // idle_ms = 150 ms (< 200 ms)
-        let res_a = crate::weapon_controller::actor_reserve_mut(&mut reg, enemy_a).unwrap();
+        let res_a = reserve_mut(&mut reg, enemy_a).unwrap();
         let idle_before = res_a.entry("plasma").unwrap().idle_ms();
         let checkpoint = WeaponActivationCheckpoint::capture(&gun_a, Some(res_a));
         let mut gun_rollback = gun_a.clone();

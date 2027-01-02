@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glam::Vec3;
+use postretro_entities::components::ammo_reserve::reserve_mut;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::{AmmoReserve, ComponentKind, EntityId, EntityRegistry};
 use postretro_foundation::{
@@ -138,16 +139,6 @@ struct AiWeapon {
     /// What a melee weapon keeps of the swing it runs.
     swing: swing::Swing,
     incarnation: u64,
-}
-
-pub(crate) fn actor_reserve_mut(
-    registry: &mut EntityRegistry,
-    actor: EntityId,
-) -> Option<&mut AmmoReserve> {
-    match registry.get_component_value_mut(actor, postretro_entities::ComponentKind::AmmoReserve) {
-        Ok(postretro_entities::ComponentValue::AmmoReserve(reserve)) => Some(reserve),
-        _ => None,
-    }
 }
 
 #[cfg(test)]
@@ -322,7 +313,7 @@ impl AiWeaponControllers {
                 .filter(|weapon| weapon.component.state.activation_cursor().is_none())
                 .map(|weapon| {
                     weapon.dry_run_start(
-                        actor_reserve_mut(registry, actor),
+                        reserve_mut(registry, actor),
                         self.tick,
                         actor,
                         requested.mode,
@@ -413,7 +404,7 @@ impl AiWeaponControllers {
             );
             let advanced = advance_weapon_activation_with_reserve(
                 &mut weapon.component,
-                actor_reserve_mut(registry, actor),
+                reserve_mut(registry, actor),
                 command,
                 0.0,
                 false,
@@ -445,8 +436,7 @@ impl AiWeaponControllers {
                             // The first shot could not launch: the attack does
                             // not start, so nothing is spent, and a charge
                             // that led up to it ends with it.
-                            checkpoint
-                                .restore(&mut weapon.component, actor_reserve_mut(registry, actor));
+                            checkpoint.restore(&mut weapon.component, reserve_mut(registry, actor));
                             weapon.component.cancel_activation();
                             outcome.withheld = Some(WithheldStart {
                                 attack_name,
@@ -527,7 +517,7 @@ impl AiWeaponControllers {
                 } else {
                     // Nothing launched: the same shot is retried, still first
                     // if it was.
-                    checkpoint.restore(&mut weapon.component, actor_reserve_mut(registry, actor));
+                    checkpoint.restore(&mut weapon.component, reserve_mut(registry, actor));
                     weapon.first_shot_due = first_shot;
                 }
             }

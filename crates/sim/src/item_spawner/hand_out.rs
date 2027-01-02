@@ -25,35 +25,42 @@ pub(crate) fn ticks_last(ticks: u32, tick_dt: f32, ms: f32) -> bool {
 
 /// Count one tick of every take's wait, and undo those whose `respawn_ms` is
 /// over. A point of a level held still waits with it. Returns whether it undid
-/// any.
+/// any. Runs every tick over every point: until a take is due, it copies none.
 pub(crate) fn advance_item_points(
     registry: &mut EntityRegistry,
     context: &SpawnContext,
     game: ItemSpawns,
     tick_dt: f32,
 ) -> bool {
-    let mut undone = false;
-    let waiting: Vec<EntityId> = points(registry)
-        .filter(|(id, point)| !point.takes.is_empty() && !registry.is_held(*id))
-        .map(|(id, _)| id)
-        .collect();
-    for id in waiting {
-        let Ok(mut point) = registry.get_component::<ItemSpawnComponent>(id).cloned() else {
-            continue;
+    let is_due = |take: &ItemTake, respawn_ms: f32| {
+        take.released || (respawn_ms > 0.0 && ticks_last(take.waited_ticks, tick_dt, respawn_ms))
+    };
+    let mut due = Vec::new();
+    registry.for_each_acting_with_kind_mut(ComponentKind::ItemSpawn, |id, value| {
+        let ComponentValue::ItemSpawn(point) = value else {
+            return;
         };
         let respawn_ms = point.keys.over(game).respawn_ms;
+        // Counted without a `respawn_ms` too: a hot reload can give it one.
         for take in &mut point.takes {
             take.waited_ticks = take.waited_ticks.saturating_add(1);
         }
-        let due = |take: &ItemTake| {
-            respawn_ms > 0.0 && ticks_last(take.waited_ticks, tick_dt, respawn_ms)
+        if point.takes.iter().any(|take| is_due(take, respawn_ms)) {
+            due.push(id);
+        }
+    });
+    let mut undone = false;
+    for id in due {
+        let Ok(mut point) = registry.get_component::<ItemSpawnComponent>(id).cloned() else {
+            continue;
         };
         // A full registry leaves the take as it was, to try again next tick.
-        if point.takes.iter().any(due) && fill(registry, id, &mut point, context) {
-            point.takes.retain(|take| !due(take));
+        if fill(registry, id, &mut point, context) {
+            let respawn_ms = point.keys.over(game).respawn_ms;
+            point.takes.retain(|take| !is_due(take, respawn_ms));
+            let _ = registry.set_component(id, point);
             undone = true;
         }
-        let _ = registry.set_component(id, point);
     }
     undone
 }
@@ -100,11 +107,11 @@ pub(crate) fn taken_items(
 }
 
 /// Forget what `player` took and is no longer held by anybody, now that their
-/// seat is released, and see that it stands there again. That is an item that
-/// gave only slots which went with the seat: nobody could have those again while
-/// it stayed taken. What else a character took stays taken. A player with no
-/// character cannot be known again, so points that hand one to each forget all
-/// their takes.
+/// seat is released, and see that it stands there again, now or once the registry
+/// has room. That is an item that gives only slots which went with the seat, even
+/// where the same take credited others too. What else a character took stays
+/// taken. A player with no character cannot be known again, so points that hand
+/// one to each forget all their takes.
 pub(crate) fn forget_takes_of(
     registry: &mut EntityRegistry,
     context: &SpawnContext,
@@ -128,11 +135,14 @@ pub(crate) fn forget_takes_of(
         let Ok(mut point) = registry.get_component::<ItemSpawnComponent>(id).cloned() else {
             continue;
         };
-        // In a full registry the item stays taken, as it stays gone.
         if fill(registry, id, &mut point, context) {
             point.takes.retain(|take| take.taker != player);
-            let _ = registry.set_component(id, point);
+        } else {
+            for take in &mut point.takes {
+                take.released |= take.taker == player;
+            }
         }
+        let _ = registry.set_component(id, point);
     }
 }
 
@@ -151,9 +161,11 @@ pub(crate) fn reattribute_takes(registry: &mut EntityRegistry, from: Taker, to: 
             .into_iter()
             .partition(|take| [from, to].contains(&take.taker));
         let waited_ticks = own.iter().map(|take| take.waited_ticks).min();
+        let released = own.iter().all(|take| take.released);
         others.extend(waited_ticks.map(|waited_ticks| ItemTake {
             taker: to,
             waited_ticks,
+            released,
         }));
         point.takes = others;
         let _ = registry.set_component(id, point);
@@ -325,6 +337,7 @@ pub(crate) fn record_take(
     let take = ItemTake {
         taker: Taker::of(registry, pawn),
         waited_ticks: 0,
+        released: false,
     };
     if let Ok(mut component) = registry.get_component::<ItemSpawnComponent>(point).cloned() {
         component.active_item = left;

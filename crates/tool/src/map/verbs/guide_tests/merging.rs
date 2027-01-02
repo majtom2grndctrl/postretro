@@ -45,7 +45,6 @@ pub(super) fn stop_over_the_crypt(project: &Project) {
     let [base, _, theirs] = versions;
     for (folder, text) in [
         ("base", &base),
-        ("ours", &base),
         ("theirs", &theirs),
         ("base3", &base),
         ("theirs3", &base),
@@ -55,6 +54,12 @@ pub(super) fn stop_over_the_crypt(project: &Project) {
         std::fs::create_dir_all(path.parent().expect("a folder")).expect("folders");
         std::fs::write(path, text).expect("a file writes");
     }
+    // Where git merges again, as the guide has it over several common commits.
+    let world = "\"classname\" \"worldspawn\"";
+    let ours = base.replacen(world, &format!("{world}\n\"message\" \"crypt\""), 1);
+    let bench = Bench::new();
+    bench.stop(Way::Merge, CRYPT, [&base, &ours, &theirs]);
+    copy(&bench.root(), &project.mod_root().join("../ours"));
 }
 
 pub(super) fn copy(from: &std::path::Path, to: &std::path::Path) {
@@ -267,7 +272,9 @@ fn the_guides_mend_of_a_merge_of_several_branches_keeps_the_work_of_each() {
     let next = section().contains("the fourth parent first, then the three before it");
     assert!(next);
     let parents = ["HEAD^4", "HEAD^1", "HEAD^2", "HEAD^3"];
-    let base = crypt.bench.git(&[&["merge-base"][..], &parents].concat());
+    let base = crypt
+        .bench
+        .git(&[&["merge-base", "--all"][..], &parents].concat());
     let add = ["worktree", "add", "-q", "--detach"];
     for (folder, commit) in [("../theirs4", "HEAD^4"), ("../base4", &*base)] {
         crypt.bench.git(&[&add[..], &[folder, commit]].concat());
@@ -328,11 +335,68 @@ fn the_guides_mend_of_a_squash_and_of_a_rebase_finds_the_commits_it_names() {
         assert!(theirs.starts_with(&tip), "{theirs}");
         assert!(crypt.shares_an_id());
 
-        let base = bench.git(&["merge-base", &ours, &theirs]);
+        let base = bench.git(&["merge-base", "--all", &ours, &theirs]);
         mend_by(&crypt, [&ours, &theirs, &base]);
 
         assert_eq!(crypt.groups(MERGED), ["sconce", "torch"]);
         assert_eq!(crypt.lamp(MERGED), "300");
+    }
+}
+
+// Regression: the one commit the guide took held a group that the other branch
+// had since taken out, and the mend brought it back.
+#[test]
+fn the_guides_mend_of_branches_that_merged_each_other_goes_by_every_common_commit() {
+    for late in ["main", "wing"] {
+        let crypt = Crypt::of(Bench::new());
+        let bench = &crypt.bench;
+        let first = match late {
+            "main" => "wing",
+            _ => "main",
+        };
+        bench.branch("wing", "main");
+        bench.checkout(first);
+        bench.save(CRYPT, &tomb("200", Some("sconce"), None), "a sconce");
+        bench.git(&["tag", "first"]);
+        bench.checkout(late);
+        bench.save(CRYPT, &tomb("300", None, None), "a brighter lamp");
+        bench.git(&["tag", "late"]);
+        for (branch, other) in [(late, "first"), (first, "late")] {
+            bench.checkout(branch);
+            bench.stops(&["merge", other]);
+            bench.save(CRYPT, &tomb("300", Some("sconce"), None), "merged");
+        }
+        bench.checkout("wing");
+        let since = bench.read(CRYPT).replace("9 9 9", "9 9 24");
+        bench.save(CRYPT, &since, "a higher spawn");
+        bench.checkout("main");
+        bench.save(CRYPT, &tomb("300", None, None), "no sconce");
+        bench.stops(&["merge", "wing"]);
+        bench.save(CRYPT, &bench.read(CRYPT), "merged too early");
+
+        let printed = bench.git(&["merge-base", "--all", "HEAD^1", "HEAD^2"]);
+        assert_eq!(printed.lines().count(), 2);
+        bench.git(&["worktree", "add", "-q", "--detach", "../ours", "HEAD^1"]);
+        let block = section();
+        let block = block
+            .split("```")
+            .find(|block| block.contains("-C ../ours merge"));
+        let wanted = "git -C ../ours merge --no-commit \"<merge>^2\"";
+        let wanted = format!("\n{wanted}\npostretro map merge ../ours/{CRYPT}\n");
+        assert_eq!(block, Some(&*wanted));
+        // `HEAD` is another commit there.
+        let theirs = bench.git(&["rev-parse", "HEAD^2"]);
+        bench.run(&["-C", "../ours", "merge", "--no-commit", &theirs]);
+        let merge = format!("merge ../ours/{CRYPT}");
+        let refused = crypt.run(&merge);
+        assert_eq!(refused.code, 1);
+        assert!(refused.stderr.contains("sconce") || refused.stderr.contains("light@200"));
+        crypt.map(&format!("{merge} --prefer ours"));
+
+        let merged = format!("../ours/{CRYPT}");
+        assert!(crypt.groups(&merged).is_empty(), "{late}");
+        assert_eq!(crypt.lamp(&merged), "300");
+        assert!(bench.read(&merged).contains("9 9 24"));
     }
 }
 

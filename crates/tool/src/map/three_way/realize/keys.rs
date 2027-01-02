@@ -9,6 +9,7 @@ use crate::map::edit::facing::is_facing_key;
 use crate::map::edit::ids::SORT_INDEX_KEY;
 use crate::map::edit::ids::next_sort_index;
 use crate::map::edit::ops::TRANSFORMATION_KEY;
+use crate::map::prefab::InstanceName;
 use crate::map::three_way::keys::is_tree;
 use crate::map::three_way::subject::Who;
 use crate::map::view::ObjectId;
@@ -17,6 +18,7 @@ use crate::map::view::containers::GROUP_KEY;
 use crate::map::view::containers::ID_KEY;
 use crate::map::view::containers::LAYER_KEY;
 use crate::map::view::containers::LINK_KEY;
+use crate::map::view::containers::TB_NAME_KEY;
 use crate::map::view::containers::parse_id;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
@@ -151,19 +153,10 @@ impl Writer<'_, '_> {
         let (base, ours, theirs) = (text(None), text(Some(Who::Ours)), text(Some(Who::Theirs)));
         let [of_ours, of_theirs] = Who::BOTH.map(|who| self.carry(who, subject));
         let there = theirs.is_some() && of_theirs.is_still();
-        // `extract` states the place of one that stands by another pivot.
-        let restates = |who: Who, text: &Option<Option<String>>| {
-            let motion = self.subjects.motion(who, subject);
-            base.is_some()
-                && text.is_some()
-                && *text != base
-                && motion.is_none_or(|motion| motion.is_still())
-        };
-        let takes = match (restates(Who::Ours, &ours), restates(Who::Theirs, &theirs)) {
-            (true, _) => false,
-            (_, true) => true,
-            _ if of_ours.is_still() => there && base.is_some() && base == ours && theirs != ours,
-            _ => there,
+        let takes = match self.named_instance_by(subject) {
+            Some(who) => who == Who::Theirs,
+            None if of_ours.is_still() => there && base.is_some() && base == ours && theirs != ours,
+            None => there,
         };
         let carry = match takes {
             true => of_theirs,
@@ -180,6 +173,22 @@ impl Writer<'_, '_> {
             self.written(subject, moved);
         }
         Ok(())
+    }
+
+    /// Whose name a group takes that the sides name otherwise, one of them as
+    /// an instance. Its placement then says where that prefab's pivot is.
+    fn named_instance_by(&self, subject: usize) -> Option<Who> {
+        let name = |who: Who| {
+            let entity = self.subjects.in_file(who, subject)?;
+            entity.property(TB_NAME_KEY)
+        };
+        let names = [name(Who::Ours)?, name(Who::Theirs)?];
+        let is_instance = |name: &str| InstanceName::read(name).is_some();
+        if names[0] == names[1] || !names.into_iter().any(is_instance) {
+            return None;
+        }
+        let is_theirs = self.plan.takes[subject].theirs.keys.contains(TB_NAME_KEY);
+        Some(if is_theirs { Who::Theirs } else { Who::Ours })
     }
 
     /// Put a group taken from `theirs` on its link, by the id the result has

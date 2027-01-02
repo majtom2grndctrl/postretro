@@ -673,3 +673,71 @@ fn placements(text: &str) -> Vec<&str> {
     found.sort_unstable();
     found
 }
+
+/// `steps` on the map, then the group `name` made a prefab about `pivot`.
+fn made_a_prefab(mod_: &Mod, text: &str, steps: &[&str], name: &str, pivot: &str) -> String {
+    mod_.write("maps/side.map", &edited(mod_, text, steps));
+    let group = format!("group:{name}");
+    let words = ["maps/side.map", &group, "--name", name, "--pivot", pivot];
+    let output = mod_.run("extract", &words);
+    assert_eq!(output.code, 0, "{}", output.stderr);
+    mod_.read("maps/side.map")
+}
+
+const NOOK: [&str; 3] = [
+    "n = group --name nook --into @s",
+    "brush box 256,1032,16..480,1192,24 --texture test/plate32 --into @n",
+    "brush box 280,1048,24..312,1080,60 --texture test/grid64 --into @n",
+];
+
+// Regression: one side's version stood with the other side's pivot, so the next
+// update rebuilt the instance off its place.
+#[test]
+fn an_instance_keeps_the_pivot_of_the_side_its_version_is_from() {
+    let suite = [
+        "s = group --name suite",
+        "brush box 0,1000,0..512,1384,16 --texture test/grid64 --into @s",
+    ];
+    let base = edited(&Mod::new(), &hall(), &[&suite[..], &NOOK].concat());
+    let (pivot, there) = ("280,1048,0", "280,1688,0");
+    let outer = ["move group:suite 0,640,0"];
+    let inner = ["move group:*nook* 0,640,0"];
+    let none = &[][..];
+    for (ours, before, pivot, after) in [
+        (&outer[..], none, pivot, none),
+        (&inner[..], none, pivot, &inner[..]),
+        (&inner[..], &inner[..], there, none),
+    ] {
+        let mod_ = Mod::new();
+        let made = made_a_prefab(&mod_, &base, before, "nook", pivot);
+        let made = edited(&mod_, &made, after);
+        let trio = Trio::texts(mod_, &base, &edited(&Mod::new(), &base, ours), &made);
+        for trio in [trio.swapped(), trio] {
+            let merged = trio.merged();
+            let wanted = "\"_tb_transformation\" \"1 0 0 280 0 1 0 1688 0 0 1 0 0 0 0 1\"";
+            assert!(merged.contains(wanted), "{merged}");
+        }
+    }
+}
+
+#[test]
+fn a_preferred_version_of_a_new_instance_brings_its_own_pivot() {
+    let mut nook = NOOK;
+    nook[0] = "n = group --name nook";
+    let base = edited(&Mod::new(), &hall(), &nook);
+    let [first, second] = ["256,1032,0", "280,1048,0"].map(|pivot| {
+        let mod_ = Mod::new();
+        let text = made_a_prefab(&mod_, &base, &[], "nook", pivot);
+        (mod_, text)
+    });
+    let trio = Trio::texts(first.0, &base, &first.1, &second.1);
+    for (trio, [ours, theirs]) in [
+        (trio.swapped(), [&second.1, &first.1]),
+        (trio, [&first.1, &second.1]),
+    ] {
+        trio.refused();
+        for (who, text) in [(Who::Ours, ours), (Who::Theirs, theirs)] {
+            assert_eq!(placements(&trio.preferring(who)), placements(text));
+        }
+    }
+}

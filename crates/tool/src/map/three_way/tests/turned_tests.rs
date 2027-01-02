@@ -4,7 +4,7 @@
 //!
 //! See: context/lib/testing_guide.md
 
-use super::bench::{Trio, edited, ids, one_after_the_other, renumbered, trio, words};
+use super::bench::{Trio, edited, id_of, ids, one_after_the_other, renumbered, trio, words};
 use super::loose_tests::hall;
 use crate::map::document::{Document, Entity};
 use crate::map::prefab::test_mod::Mod;
@@ -759,4 +759,41 @@ fn a_group_that_lost_its_placement_moved_as_what_it_holds_did() {
             assert!(merged.contains(lamp), "{lamp} in {merged}");
         }
     }
+}
+
+// Regression: a copy of one group passed for another that was taken out or
+// apart, and the lamp put into that went to where neither stood.
+#[test]
+fn a_copy_is_not_the_group_that_its_side_took_out() {
+    let recipe = [
+        &["g = group --name g", FLOOR][..],
+        &WALLS,
+        &["clone @g --by 0,2000,0"],
+    ];
+    let both = bare(&edited(&Mod::new(), &hall(), &recipe.concat()));
+    let one = group(&[&[FLOOR][..], &WALLS].concat());
+    let [first, second] = [0, 1].map(|at| {
+        let held = ids(&both);
+        let mut groups = held.iter().filter(|(name, _)| name == "g");
+        groups.nth(at).expect("two groups").1
+    });
+    let clone = format!("clone group#{first} --by 0,12000,0");
+    let lamp = "label=new light=5 _falloff_range=256";
+    let add = format!("add light --origin 1048,2024,64 {lamp} --into group#{second}");
+    for gone in ["remove", "ungroup"] {
+        let gone = format!("{gone} group#{second}");
+        let trio = trio(&both, &[&add], &[&clone, &gone]);
+        trio.refused();
+        trio.swapped().refused();
+    }
+    let trio = trio(
+        &one,
+        &[WORK],
+        &[
+            "clone group:g --by 0,12000,0",
+            &format!("ungroup group#{}", id_of(&one, "g")),
+        ],
+    );
+    trio.refused();
+    trio.swapped().refused();
 }

@@ -1045,7 +1045,7 @@ Each side may be an author's work, so ask before you drop any of it.
 ```
 git worktree add --detach ../ours "<merge>^1"
 git worktree add --detach ../theirs "<merge>^2"
-git merge-base "<merge>^1" "<merge>^2"
+git merge-base --all "<merge>^1" "<merge>^2"
 git worktree add --detach ../base <the commit that printed>
 postretro map merge ../base/maps/crypt.map ../ours/maps/crypt.map ../theirs/maps/crypt.map -o maps/merged.map
 ```
@@ -1054,10 +1054,19 @@ Write the result beside the map, where its textures and prefabs are found. These
 
 | What was committed | `ours` | `theirs` | `base` |
 |---|---|---|---|
-| A squash | `<squash>^` | The last commit of the branch that was squashed. If the branch is gone, git's own squash message names that commit first. Else look in `git reflog`, or on the host, in the pull request. | What `git merge-base` prints for the two. |
-| A rebase | The commit the branch was moved onto. | The last commit of the branch before the rebase, which `git reflog <branch>` lists. | What `git merge-base` prints for the two. |
+| A squash | `<squash>^` | The last commit of the branch that was squashed. If the branch is gone, git's own squash message names that commit first. Else look in `git reflog`, or on the host, in the pull request. | What `git merge-base --all` prints for the two. |
+| A rebase | The commit the branch was moved onto. | The last commit of the branch before the rebase, which `git reflog <branch>` lists. | What `git merge-base --all` prints for the two. |
 | A merge that undid a map put back | `<merge>^1` | `<merge>^2` | The commit before the one that put the map back. |
 | A merge of two branches that each added the map | `<merge>^1` | `<merge>^2` | No commit has it: `postretro map new` writes an empty map. What both branches added and then changed refuses. |
+
+**If `git merge-base` prints several commits,** the branches merged each other before. Unless the table names another base, do not pick one: what a branch removed since can come back. Have git merge again in `../ours`, apart from your work. It stops there, and `merge <map>` goes by all those commits. Something one branch took out again can refuse, for you to settle as any conflict:
+
+```
+git -C ../ours merge --no-commit "<merge>^2"
+postretro map merge ../ours/maps/crypt.map
+```
+
+Write `<merge>` as its hash, since `HEAD` is another commit there. Where the table has another commit for `theirs`, name that one. If the commit in `../ours` has no `*.map -merge` line, add it to `.git/info/attributes` first, or git merges the map as text again. Then copy `../ours/maps/crypt.map` to `maps/merged.map`.
 
 If no repository has the commit for `theirs` any more, what the merge dropped of it is gone.
 
@@ -1065,12 +1074,12 @@ A merge of several branches at once has a parent for each. After the first two, 
 
 ```
 git worktree add --detach ../theirs3 "<merge>^3"
-git merge-base "<merge>^3" "<merge>^1" "<merge>^2"
+git merge-base --all "<merge>^3" "<merge>^1" "<merge>^2"
 git worktree add --detach ../base3 <the commit that printed>
 postretro map merge ../base3/maps/crypt.map maps/merged.map ../theirs3/maps/crypt.map -o maps/merged.map
 ```
 
-For the fourth, give `git merge-base` the fourth parent first, then the three before it.
+For the fourth, give `git merge-base` the fourth parent first, then the three before it. If it prints several commits, merge in `../ours` as above, one parent after another. Run `git -C ../ours commit -a --no-edit` before each further one.
 
 **Keep what came after the merge.** If nobody edited the map since, `maps/merged.map` is the map to keep: move it over `maps/crypt.map`. Otherwise get the map as the bad merge left it. After a squash or a rebase, `<merge>` is the commit that came out of it:
 
@@ -1082,7 +1091,7 @@ postretro map diff ../bad/maps/crypt.map maps/crypt.map
 - If `check maps/crypt.map` still finds a `shared-id`, no merge can take that map. Make each change that `diff` lists again, on `maps/merged.map`. It cannot say which of the two groups on one id holds a thing that was added since, so look which one that thing belongs to, and give it `--into`.
 - Otherwise merge once more, with `../bad/maps/crypt.map` for `<base>`, `maps/merged.map` for `<ours>`, `maps/crypt.map` for `<theirs>`, and `-o maps/merged.map`.
 
-Then move `maps/merged.map` over `maps/crypt.map`. `git worktree remove` takes the folders away.
+Then move `maps/merged.map` over `maps/crypt.map`. `git worktree remove --force` takes each folder away, with the merge in `../ours`.
 
 **Under `--json`** the report holds `file`, `written`, `ours` and `theirs` (the names), `changed`, `removed` and `added` from `ours` to the result, `settled` with what `--prefer` decided, `since_stop`, `git_add` and `warnings`. A refusal over conflicts or a lock holds `file`, `error`, `ours` and `theirs` (the names), `conflicts`, each with `why`, `ours` and `theirs`, then `lacking`, `locked` and `warnings`. A refusal before the merge starts holds `file` and `error` alone.
 

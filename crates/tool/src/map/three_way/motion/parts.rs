@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use glam::{DMat3, DVec3, Vec3Swizzles};
 
+use super::STILL;
 use crate::map::document::Face;
 use crate::map::edit::facing::{ANGLE, ANGLES, MANGLE};
 use crate::map::index::Index;
@@ -327,6 +328,11 @@ impl<'d> Parts<'d> {
     /// Whether `motion` takes a part of `self` onto one just like it in `other`.
     pub(in crate::map::three_way) fn takes_some(&self, other: &Self, motion: &Motion) -> bool {
         self.all().any(|part| other.holds(part, motion))
+    }
+
+    /// Whether each part stands in `other` as it does here.
+    pub(in crate::map::three_way) fn all_stand_in(&self, other: &Self) -> bool {
+        self.count() > 0 && self.all().all(|part| other.holds(part, &STILL))
     }
 
     /// Whether it takes the lines of `part` along too.

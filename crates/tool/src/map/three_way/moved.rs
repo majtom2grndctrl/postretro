@@ -2,6 +2,8 @@
 //!
 //! See: context/lib/build_pipeline.md §Merge
 
+use std::cell::OnceCell;
+
 use super::contents::Contents;
 use super::motion::{self, Held, Moved, Parts, STILL};
 use super::side::around;
@@ -9,7 +11,7 @@ use crate::map::document::Entity;
 use crate::map::index::Index;
 use crate::map::merge_brushes::linked::Motion;
 use crate::map::query::diff::pair::Pairs;
-use crate::map::view::Container;
+use crate::map::view::{Container, ObjectId, Owner};
 
 /// The base and a side, each with what its groups hold.
 type Sides<'s, 'd> = [(&'s Index<'d>, &'s Contents); 2];
@@ -24,6 +26,7 @@ pub(super) fn moved_groups(
     let sides = [(base, base_held), (side, side_held)];
     let mut motions = vec![STILL; side.view.groups.len()];
     let mut unsure = Vec::new();
+    let loose = OnceCell::new();
     let mut queue: Vec<usize> = (0..side.view.groups.len())
         .filter(|&at| matches!(side.view.groups[at].parent, Container::Layer(_)))
         .collect();
@@ -47,7 +50,23 @@ pub(super) fn moved_groups(
         }
         let [stood, stands] = [(base, base_held, from), (side, side_held, at)]
             .map(|(index, held, group)| held_by(index, held, group));
-        match motion::of_group(&stood, &stands, stated, &around) {
+        let moved = motion::of_group(&stood, &stands, stated, &around);
+        let is_renumbered = base.view.groups[from].id != side.view.groups[at].id;
+        if is_renumbered
+            && let Moved::By(motion) = moved
+            && moved != Moved::by(&around)
+        {
+            let beside = match held.parent {
+                Container::Layer(_) => loose.get_or_init(|| in_no_group(side)),
+                Container::Group(group) => &own(side, side_held, group),
+            };
+            let is_torn = stated.is_some() && !stood.all.takes_some(&stands.all, &motion);
+            if is_torn || stood.all.all_stand_in(beside) {
+                unsure.push(from);
+                continue;
+            }
+        }
+        match moved {
             moved
                 if is_new
                     && moved == Moved::by(&around)
@@ -96,12 +115,31 @@ fn is_one_inside_stated(sides: &Sides<'_, '_>, pairs: &Pairs, at: usize) -> bool
     })
 }
 
+fn own<'d>(index: &Index<'d>, held: &Contents, group: usize) -> Parts<'d> {
+    Parts::of(index, &held.inside[group][..held.own[group]])
+}
+
+fn in_no_group<'d>(index: &Index<'d>) -> Parts<'d> {
+    let view = &index.view;
+    let is_loose = |container: Container| matches!(container, Container::Layer(_));
+    let entities = view.entities.iter().enumerate();
+    let entities = entities.filter(|(_, held)| is_loose(held.container));
+    let brushes = view.brushes.iter().enumerate();
+    let brushes =
+        brushes.filter(|(_, held)| matches!(held.owner, Owner::World) && is_loose(held.container));
+    let held: Vec<ObjectId> = entities
+        .map(|(at, _)| ObjectId::Entity(at))
+        .chain(brushes.map(|(at, _)| ObjectId::Brush(at)))
+        .collect();
+    Parts::of(index, &held)
+}
+
 fn held_by<'d>(index: &Index<'d>, held: &Contents, group: usize) -> Held<'d> {
     let inside = &held.inside[group];
     let inner = index.view.groups[group].children.iter();
     Held {
         all: Parts::of(index, inside),
-        own: Parts::of(index, &inside[..held.own[group]]),
+        own: own(index, held, group),
         inner: inner
             .map(|&at| Parts::of(index, &held.inside[at]))
             .collect(),

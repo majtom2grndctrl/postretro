@@ -32,6 +32,11 @@ someone holding the previous version's bundle takes.
   take an `audience`, and in a trigger or player event they open for the players
   who set it off, on their own screens in co-op too. Using a counter twice opens
   one menu. See "Opening a menu for a player" in `docs/scripting-reference.md`.
+- **Ask whether a player is inside a trigger.** `occupancy.tag("shop").inside` is
+  true while that player's body is inside a trigger or level seam with the tag, on
+  their own screen in co-op too. A player event can open a shop as they come up to
+  the counter and close it as they leave. See "Occupancy by tag" in
+  `docs/scripting-reference.md`.
 - **Expressions in widgets.** `visibleWhen`, `selected`, `checked`, `valueText` and
   `disabled` take a Bool expression over any slots, and a text or a bar can show a
   Number one. A shop button can turn itself off at the limit or short of cash. See

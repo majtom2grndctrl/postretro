@@ -15,6 +15,7 @@ use crate::components::weapon::{ReloadFeedbackConsumer, WeaponComponent};
 use crate::ir::IrType;
 use crate::registry::{EntityId, EntityRegistry};
 use crate::slot_table::SlotValue;
+use postretro_entities::engine_state_collections::{EngineStateFamily, OCCUPANCY_INSIDE_FIELD};
 use postretro_foundation::{MovementStateKind, NO_ATTACK_MODE};
 
 /// An owner-private engine player slot. The engine-state catalog marks
@@ -260,6 +261,25 @@ pub fn resource_slot_value(
                 })
             }),
     )
+}
+
+/// The tag an `occupancy.<tag>.inside` slot asks about. Allocates nothing: the
+/// HUD asks it of every slot.
+pub fn inside_slot(name: &str) -> Option<&str> {
+    let (tag, field) = name.strip_prefix("occupancy.")?.rsplit_once('.')?;
+    (field == OCCUPANCY_INSIDE_FIELD && EngineStateFamily::is_slot_safe_key(tag)).then_some(tag)
+}
+
+/// Whether `pawn` is inside a trigger or seam with the slot's tag, read from
+/// the one record of it. `None` when `name` is no such slot.
+pub fn inside_slot_value(
+    registry: &EntityRegistry,
+    name: &str,
+    pawn: EntityId,
+) -> Option<SlotValue> {
+    let tag = inside_slot(name)?;
+    let inside = registry.is_body_inside_tag(pawn, tag);
+    Some(SlotValue::Boolean(inside))
 }
 
 /// The value `slot` holds for `pawn` right now, or `None` when the pawn has no

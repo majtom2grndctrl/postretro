@@ -188,17 +188,24 @@ pub fn engine_slot_ref_ts(entry: &EngineStateCatalogEntry<'_>) -> String {
 /// `{ readonly field: ComputedRef<T>; ... }` for a family member or list row.
 fn emit_ts_collection_fields(
     fields: &[postretro_entities::engine_state_collections::EngineStateField<'_>],
+    player_fields: &[postretro_entities::engine_state_collections::EngineStateField<'_>],
     indent: &str,
     out: &mut String,
 ) {
     out.push_str("{\n");
     let field_indent = format!("{indent}  ");
-    for field in fields {
+    let shared = fields.iter().map(|field| (field, false));
+    let own = player_fields.iter().map(|field| (field, true));
+    for (field, per_player) in shared.chain(own) {
         writeln!(
             out,
             "{field_indent}readonly {}: {};",
             field.name,
-            state_ref_ts(EngineStateCapability::Readonly, field.value_type, false)
+            state_ref_ts(
+                EngineStateCapability::Readonly,
+                field.value_type,
+                per_player
+            )
         )
         .unwrap();
     }
@@ -216,12 +223,12 @@ fn emit_ts_game_state_node(
             let family = &catalog.families()[*family_index];
             let child_indent = format!("{indent}  ");
             write!(out, "{{\n{child_indent}{}(key: string): ", family.accessor).unwrap();
-            emit_ts_collection_fields(family.fields, &child_indent, out);
+            emit_ts_collection_fields(family.fields, family.player_fields, &child_indent, out);
             write!(out, ";\n{indent}}}").unwrap();
         }
         EngineStateTreeNode::List { list_index } => {
             out.push_str("StateList<");
-            emit_ts_collection_fields(catalog.lists()[*list_index].fields, indent, out);
+            emit_ts_collection_fields(catalog.lists()[*list_index].fields, &[], indent, out);
             out.push('>');
         }
         EngineStateTreeNode::Leaf { entry_index } => {

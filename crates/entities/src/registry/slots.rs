@@ -324,6 +324,7 @@ impl EntityRegistry {
         self.emergence_offsets[index] = EmergenceOffset::ZERO;
         self.tags[index].clear();
         self.kvp_table.remove(&id);
+        self.bodies_inside.forget_volume(id);
         self.map_groups.forget(id);
         // Seat ownership is a property of a live pawn. Clearing it here is also
         // what keeps `clear_for_level_unload` — which despawns every live

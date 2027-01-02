@@ -312,6 +312,8 @@ const UNLOAD: &[Row] = &[
         in_session(app, |session| {
             session.trigger_volume_bridge.clear();
             session.trigger_system.clear();
+            let registry = &session.scripting.script_ctx.registry;
+            registry.borrow_mut().forget_bodies_inside();
             session.touch_system.clear();
         });
     })

@@ -343,12 +343,15 @@ The runtime installs the generated tree before SDK prelude evaluation, captures 
 - `session.players` is a display list: one row per seat, dense and in seat order up to the session's player capacity, each `present`, `name`, `status` and `isLocal`. Every machine holds the same rows; clients fill them from the roster (`networking.md` §Session-state ledger). A seat's name is its claim's; the host's own seat takes its selected character's. An empty name reads `Player N`, N being the seat plus 1.
 - Counts and rows hold no players from unload until the next install writes them, and on a machine with no session level. A frontend backdrop is not a session level. The one exception is a host at the frontend: its rows list every seat for a lobby, and its counts stay 0.
 
-**Occupancy.** `occupancy.tag(tag)` reads `occupiedCount` (player-occupied trigger volumes and level seams carrying the tag, armed or not; a seam counts by its own inside test) and `occupants` (distinct counted players inside any of them), host-computed and shared.
+**Occupancy.** `occupancy.tag(tag)` reads `occupiedCount` (player-occupied trigger volumes and level seams carrying the tag, armed or not; a seam counts by its own inside test) and `occupants` (distinct counted players inside any of them), host-computed and shared, and `inside`, each player's own.
+- `inside` is an owner-private readonly Bool: whether that player's body is in any of them. It follows the body, so a downed or dead player lying there is inside though the counts leave them out.
+- The registry holds the one record of whose bodies are in which volume. The trigger stage settles every volume and seam before any trigger fires, so no answer depends on map order. Conditions, `byPlayer` and owner-private replication read it live through the per-player lookup; no slot feeds them. Pair expressions and layer parameters refuse it.
+- While a level is held nobody is inside anything: whoever stands in a volume as the hold ends enters it then. A level change leaves every `inside` false.
 - A family exists for each tag the scripts reference, collected from what they evaluate to, never from source text. Mod-scope references are replaced at each mod commit; a level's `setupLevel` references live that level.
 - A family reads 0 where no trigger volume or seam carries its tag; a level reference to such a tag warns once at install.
 - Every machine derives the set from the scripts it runs, so a peer running different scripts gets a different replicated schema and drops every replicated slot (`networking.md` §What gates).
-- Counts and occupancy are written once per authoritative tick, after the trigger stage and before accumulators and crossing detection; a set completing on a tick crosses in that tick's frame.
-- Through a swap a mod-scope family keeps its values until the new level's first tick, so a condition on it does not end and start again. A family the new level adds reads 0 until then.
+- Player counts and the two occupancy counts are written once per authoritative tick, after the trigger stage and before accumulators and crossing detection; a set completing on a tick crosses in that tick's frame.
+- Through a swap a mod-scope family's counts keep their values until the new level's first tick, so a condition on it does not end and start again. A family the new level adds reads 0 until then.
 - `occupants <= inPlay` on every tick. "Everyone is in" is `loading == 0 && inPlay > 0 && occupants >= inPlay`.
 
 ---

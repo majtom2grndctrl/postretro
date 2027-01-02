@@ -80,7 +80,7 @@ fn build_time_families_and_lists_match_engine_state_catalog() {
             .map(|(name, kind)| (name, kind.to_string()))
             .collect()
     };
-    let expected_families: Vec<(String, String, FieldKinds)> = catalog
+    let expected_families: Vec<(String, String, FieldKinds, FieldKinds)> = catalog
         .families()
         .iter()
         .map(|family| {
@@ -88,13 +88,22 @@ fn build_time_families_and_lists_match_engine_state_catalog() {
                 family.sdk_path.join("."),
                 family.accessor.to_string(),
                 catalog_fields(family.fields),
+                catalog_fields(family.player_fields),
             )
         })
         .collect();
-    let mirrored_families: Vec<(String, String, FieldKinds)> = MIRRORED_GAME_STATE_FAMILIES
-        .iter()
-        .map(|(path, accessor, fields)| (path.to_string(), accessor.to_string(), owned(fields)))
-        .collect();
+    let mirrored_families: Vec<(String, String, FieldKinds, FieldKinds)> =
+        MIRRORED_GAME_STATE_FAMILIES
+            .iter()
+            .map(|(path, accessor, fields, own)| {
+                (
+                    path.to_string(),
+                    accessor.to_string(),
+                    owned(fields),
+                    owned(own),
+                )
+            })
+            .collect();
     assert_eq!(
         mirrored_families, expected_families,
         "light_membership.rs MIRRORED_GAME_STATE_FAMILIES drifted from the catalog's families"

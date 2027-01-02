@@ -7,7 +7,10 @@ use std::collections::BTreeSet;
 use postretro_entities::engine_state_collections::{EngineStateFamily, OCCUPANCY_FAMILY};
 use postretro_foundation::IrNode;
 
-use crate::data_descriptors::{CrossingCondition, CrossingDescriptor, ReactionDescriptor};
+use crate::data_descriptors::{
+    CrossingCondition, CrossingDescriptor, PlayerEventDescriptor, PlayerEventTrigger,
+    ReactionDescriptor,
+};
 use crate::slot_table::SlotTable;
 use crate::ui::descriptor::AnchoredTree;
 
@@ -60,6 +63,12 @@ impl FamilyReferences {
         }
     }
 
+    pub fn note_player_event(&mut self, event: &PlayerEventDescriptor) {
+        if let PlayerEventTrigger::Edge { condition, .. } = &event.trigger {
+            self.note_ir(condition);
+        }
+    }
+
     pub fn note_reaction(&mut self, reaction: &ReactionDescriptor) {
         match reaction {
             ReactionDescriptor::Progress(_) => {}
@@ -100,10 +109,10 @@ impl FamilyReferences {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data_descriptors::{NamedReaction, PrimitiveDescriptor};
+    use crate::data_descriptors::{NamedReaction, PlayerEventEdge, PrimitiveDescriptor};
 
     #[test]
-    fn references_collect_from_crossings_reactions_ir_and_ui_binds() {
+    fn references_collect_from_crossings_reactions_player_events_ir_and_ui_binds() {
         let mut refs = FamilyReferences::default();
         refs.note_crossing(&CrossingDescriptor {
             slot: Some("occupancy.vault-plates.occupiedCount".to_string()),
@@ -138,13 +147,25 @@ mod tests {
             }),
         };
         refs.note_reaction(&reaction.descriptor);
+        refs.note_player_event(&PlayerEventDescriptor {
+            trigger: PlayerEventTrigger::Edge {
+                edge: PlayerEventEdge::Ceases,
+                condition: IrNode::Input {
+                    name: "occupancy.shop.inside".to_string(),
+                    owner: None,
+                },
+            },
+            fire: Vec::new(),
+            levels: Vec::new(),
+            authored_index: 0,
+        });
         refs.note_slot("occupancy.bad:tag.occupants");
         refs.note_slot("occupancy..occupants");
         refs.note_slot("occupancyBoard.x.occupants");
         refs.note_slot("occupancy.hill.held");
         assert_eq!(
             refs.keys,
-            ["airlock", "hill", "vault-plates"]
+            ["airlock", "hill", "shop", "vault-plates"]
                 .into_iter()
                 .map(str::to_string)
                 .collect()

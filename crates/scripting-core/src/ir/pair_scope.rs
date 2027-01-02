@@ -193,6 +193,11 @@ pub(crate) fn classify_pair_read(
             "reads resource `{name}`; a pair expression cannot read a resource"
         ));
     }
+    if crate::player_slots::inside_slot(name).is_some() {
+        return Err(format!(
+            "reads `{name}`; a pair expression cannot read who is inside a trigger"
+        ));
+    }
     let Some(role) = role else {
         return classify_unowned(roles, schema, name);
     };

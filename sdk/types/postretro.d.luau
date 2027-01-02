@@ -2506,6 +2506,7 @@ export type GameStateRefs = {
     tag: (self: any, key: string) -> {
       occupiedCount: ComputedRef<number>,
       occupants: ComputedRef<number>,
+      inside: PlayerComputedRef<boolean>,
     },
   },
   options: {

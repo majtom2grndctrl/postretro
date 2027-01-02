@@ -70,6 +70,7 @@ pub fn classify_layer_read(
     if crate::player_slots::PlayerSlot::from_name(name).is_some()
         || crate::player_slots::defense_slot(name).is_some()
         || crate::player_slots::resource_slot(name).is_some()
+        || crate::player_slots::inside_slot(name).is_some()
         || name.starts_with(crate::life_state_inputs::LIFE_STATE_INPUT_PREFIX)
     {
         return Err(format!(
@@ -519,6 +520,8 @@ mod tests {
             (false, "player.health"),
             (true, "player.defense.shield"),
             (true, "player.defense.shield.capacity"),
+            (true, "occupancy.shop.inside"),
+            (false, "occupancy.shop.inside"),
             (false, "@defense.shield"),
             (true, "@defense.shield.capacity"),
             (false, "@impact.amount"),

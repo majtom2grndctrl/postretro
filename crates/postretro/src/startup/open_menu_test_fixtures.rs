@@ -213,8 +213,10 @@ pub(super) fn shopping(levels: Levels, ids: &[u64]) -> Party {
     party.stand_host(aside(0));
     for &id in ids {
         party.join(id);
-        let guest = party.guests.iter_mut().find(|guest| guest.id == id);
-        with_menus(&mut guest.unwrap().view.app, SchedulerRole::Client);
+        let guest = guest_app(&mut party, id);
+        // The host's mod is the guest's too, or they agree on no slot's range.
+        give_health(guest);
+        with_menus(guest, SchedulerRole::Client);
     }
     party.until("everyone plays", |party| {
         ids.iter().all(|&id| party.relay.pawn(id).is_some())

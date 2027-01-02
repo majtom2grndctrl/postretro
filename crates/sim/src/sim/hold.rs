@@ -124,15 +124,17 @@ hold_steps! {
         ],
         TeleportEvents: Skipped ["bindings.execute_evaluating_impacts"],
         Presence: Runs ["player_life::TriggerStageCapabilities::capture"],
+        /// Clears the latch of a player who leaves, and no more.
+        SeamLatches: Runs ["seams.stage.settle"],
         Triggers: Skipped [
             "trigger_context.system.run_authoritative_tick_with_capabilities",
+            "trigger_context.system.counted_volumes",
             "trigger_context.bindings.execute_evaluating_impacts",
             "trigger_context.bindings.execute",
         ],
         /// The queue keeps them for the first tick of the whole level.
         SeamArrivals: Skipped ["seams.bindings.execute"],
-        /// Clears the latch of a player who leaves, and no more.
-        SeamLatches: Runs ["seams.stage.run_tick"],
+        SeamActivations: Skipped ["seams.stage.run_tick"],
         DropSelection: Runs ["weapon_stage::apply_selections_before_drop"],
         Touch: Carried ["touch_system.run_authoritative_tick_with_capabilities"],
         RemoteHits: Runs ["ingest_ready_remote_hits"],

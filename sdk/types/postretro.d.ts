@@ -2507,6 +2507,7 @@ declare module "postretro" {
       tag(key: string): {
         readonly occupiedCount: ComputedRef<number>;
         readonly occupants: ComputedRef<number>;
+        readonly inside: PlayerComputedRef<boolean>;
       };
     };
     readonly options: {

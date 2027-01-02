@@ -8298,15 +8298,19 @@ end))
 ### Occupancy by tag
 
 `getGameState().occupancy.tag(tag)` (`game.occupancy:tag(tag)` in Luau) reads
-two readonly Numbers about the trigger volumes carrying `tag`. A `switch` is a
-trigger volume, so it counts too, and so does a level seam carrying the tag,
-by its own brushes rather than a box (see [level-seams.md](level-seams.md#waiting-for-everyone)).
+two readonly Numbers about the trigger volumes carrying `tag`, and a readonly
+Bool that is each player's own. A `switch` is a trigger volume, so it counts too,
+and so does a level seam carrying the tag, by its own brushes rather than a box
+(see [level-seams.md](level-seams.md#waiting-for-everyone)).
 
 - `occupiedCount`: how many of those volumes have at least one counted player
   inside.
 - `occupants`: how many distinct counted players stand inside any of them.
+- `inside`: whether this player's body is inside any of them.
 
 A counted player is one in play, so a downed player on a plate holds nothing.
+`inside` follows the body instead: a downed or dead player lying on the plate is
+inside it.
 Arming and latching play no part. Two players on one plate read 1 and 2; one
 player on each of two plates sharing the tag reads 2 and 2.
 
@@ -8314,20 +8318,53 @@ The engine watches the tags your scripts actually reference: the mod's, plus
 the current level's `setupLevel`. A tag built at run time counts, because the
 engine reads what the scripts evaluated to, not their source text.
 
-- A tag no trigger volume in the level carries reads 0. When a level's
-  `setupLevel` references one, it warns once at install. A mod reference to it
-  stays silent, so a mod-wide counter works on levels that lack its volumes.
+- A tag no trigger volume in the level carries reads 0, and nobody is inside it.
+  When a level's `setupLevel` references one, it warns once at install. A mod
+  reference to it stays silent, so a mod-wide counter works on levels that lack
+  its volumes.
 - A tag that is empty or contains `.` or `:` cannot name a state slot. It warns
   once and reads nothing.
 - `occupancy` is reserved: a store named `occupancy`, or `occupancy.<anything>`,
   is rejected at load. A name such as `occupancyBoard` is fine.
 
-Counts and occupancy update once per host tick, before stored values update and
-before crossings run. A set that completes on a tick fires its crossing in that
-frame. Trigger and teleporter reactions run inside the tick, before the update,
-so a condition there reads the previous tick's values: watch these facts with
-`onStateCrossing` instead. Peers must run the same mod files: every machine works out which tags to
-watch from the scripts it runs.
+The counts update once per host tick, before stored values update and before
+crossings run. A set that completes on a tick fires its crossing in that frame.
+Trigger and teleporter reactions run inside the tick, before the update, so a
+condition there reads the previous tick's counts: watch these facts with
+`onStateCrossing` instead. Peers must run the same mod files: every machine works
+out which tags to watch from the scripts it runs.
+
+`inside` does not wait for that update. Every trigger volume and seam settles who
+is inside it before any of them fires. What is asked as a trigger fires already
+counts the player who set it off in, or out as they leave, whichever trigger
+comes first in the map. Name the player as you do for `player.health`:
+
+- In a player event's condition it is the player being evaluated.
+- In a player event's reaction write `inside.byPlayer(on.player)`, and in an
+  impact policy `inside.byPlayer(impact.source)`.
+- In a UI tree or a crossing it is the player at that machine, on a guest's
+  screen too.
+
+Nobody is inside anything as a level begins. This opens a shop for whoever comes
+up to the counter and tells them goodbye as they leave:
+
+```typescript
+const { occupancy } = getGameState();
+const atCounter = runtime.read(occupancy.tag("shop").inside);
+const playerEvents = [
+  players().on(becomes(atCounter), [openShop]),
+  players().on(ceases(atCounter), [sayGoodbye]),
+];
+```
+
+```lua
+local occupancy = getGameState().occupancy
+local atCounter = runtime.read(occupancy:tag("shop").inside)
+local playerEvents = {
+  players():on(becomes(atCounter), { openShop }),
+  players():on(ceases(atCounter), { sayGoodbye }),
+}
+```
 
 Two plates that must be held together:
 

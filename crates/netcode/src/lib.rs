@@ -388,6 +388,8 @@ pub use seat::clear_released_seat_slot_values;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub use state_slots::ClientStateApply;
+#[cfg(feature = "test-support")]
+pub use state_slots::test_support::apply_received_state_for_test;
 pub use state_slots::{HostStateReplication, ReplicatedSlotIdentity};
 // Correction-classification API + thresholds and the reconcile entry point.
 // Re-exported for test consumers (the integrated latency harness asserts classification

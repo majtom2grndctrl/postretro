@@ -109,11 +109,15 @@ pub(super) fn run_triggers_and_touch_stage(
     let stage_capabilities =
         player_life::TriggerStageCapabilities::capture(&registry.borrow(), &players);
     let mut trigger_stage_pawns = stage_capabilities.stage_pawns();
-    // Seams evaluate after triggers, against the same capture, once the
-    // trigger stage's registry borrow ends: an `arrive` reaction writes it.
-    let seam_context = trigger_context
+    // Seams activate after triggers, against the same capture, once the
+    // trigger stage's registry borrow ends: an `arrive` reaction writes it. Who
+    // is inside one is settled before any trigger fires.
+    let mut seam_context = trigger_context
         .as_mut()
         .and_then(|context| context.seams.take());
+    if let Some(seams) = seam_context.as_mut() {
+        seams.stage.settle(&mut registry.borrow_mut(), &players);
+    }
     let script_ctx = trigger_context
         .as_ref()
         .and_then(|context| context.script_ctx.clone());
@@ -234,11 +238,12 @@ pub(super) fn run_triggers_and_touch_stage(
                     },
                 );
         }
-        // Occupancy after the trigger stage settles, from the same capture
-        // the stage counted with: a player killed later this tick still
-        // occupies for it, and leaves on the next.
-        trigger_stage_pawns.occupied_volumes =
-            trigger_context.system.counted_volumes(&stage_capabilities);
+        // Who is inside each volume, from the same capture the stage counted
+        // with: a player killed later this tick still occupies for it, and
+        // leaves on the next.
+        trigger_stage_pawns.occupied_volumes = trigger_context
+            .system
+            .counted_volumes(&registry, &stage_capabilities);
     }
     let mut seam_residuals = Vec::new();
     if let Some(seams) = seam_context {
@@ -257,18 +262,13 @@ pub(super) fn run_triggers_and_touch_stage(
                 }
             }
         }
-        let empty = HashMap::new();
-        let occupied = seams.stage.run_tick(
-            &registry.borrow(),
-            &players,
-            &stage_capabilities,
-            seam_use_edges.unwrap_or(&empty),
-        );
-        if !occupied.is_empty() {
-            trigger_stage_pawns.occupied_volumes.extend(occupied);
-            trigger_stage_pawns
-                .occupied_volumes
-                .sort_unstable_by_key(|(volume, _)| *volume);
+        if hold.runs(TickStep::SeamActivations) {
+            let empty = HashMap::new();
+            seams.stage.run_tick(
+                &registry.borrow(),
+                &stage_capabilities,
+                seam_use_edges.unwrap_or(&empty),
+            );
         }
     }
     // A selection pressed on a drop tick applies to the instance the drop

@@ -313,7 +313,7 @@ pub(super) fn spawn_seat_pawn(app: &mut App, seat: Seat, position: Vec3, yaw: f3
 /// as the host's tick does: a pawn inside an armed touch seam activates it.
 pub(super) fn trigger_tick(app: &mut App) {
     let ctx = script_ctx(app);
-    let registry = ctx.registry.borrow();
+    let mut registry = ctx.registry.borrow_mut();
     let players: Vec<AuthoritativePlayer> = registry
         .query_by_component_and_tag(postretro_entities::ComponentKind::PlayerMovement, None)
         .map(|(pawn, _)| AuthoritativePlayer {
@@ -323,9 +323,9 @@ pub(super) fn trigger_tick(app: &mut App) {
         .collect();
     let capabilities =
         postretro_sim::sim::player_life::TriggerStageCapabilities::capture(&registry, &players);
-    let _ = app
-        .seam_stage
-        .run_tick(&registry, &players, &capabilities, &HashMap::new());
+    app.seam_stage.settle(&mut registry, &players);
+    app.seam_stage
+        .run_tick(&registry, &capabilities, &HashMap::new());
 }
 
 /// Where `motion` arrives through the destination door's landmark.

@@ -1,6 +1,7 @@
 // Entity/component registry: the scripting surface that scripts address.
 // See: context/lib/scripting.md
 
+mod bodies_inside;
 mod impact_intake;
 #[cfg(test)]
 mod impact_particle_tests;
@@ -16,6 +17,7 @@ mod script_visibility;
 mod slots;
 mod strike_timing;
 mod volume_index;
+pub use bodies_inside::InsideReads;
 pub use map_groups::{MapGroup, MapGroups};
 use presentation_surface::EmergenceOffset;
 pub use presentation_surface::PresentationSurface;
@@ -1055,6 +1057,9 @@ pub struct EntityRegistry {
     /// Live entities the script reads answer as if they were not there; see
     /// [`EntityRegistry::hide_from_scripts`].
     hidden_from_scripts: HashSet<EntityId>,
+    /// Whose bodies are inside each trigger volume and level seam; see
+    /// [`EntityRegistry::settle_bodies_inside`].
+    bodies_inside: bodies_inside::BodiesInside,
     /// Set while the level is not whole yet; see [`EntityRegistry::hold_level`].
     level_hold: Option<level_hold::LevelHold>,
     /// Engine-internal selection for the one local player pawn driven by the
@@ -1159,6 +1164,7 @@ impl EntityRegistry {
             kvp_table: HashMap::new(),
             map_groups: MapGroups::default(),
             hidden_from_scripts: HashSet::new(),
+            bodies_inside: Default::default(),
             level_hold: None,
             local_player_pawn: None,
             pawn_seats: HashMap::new(),
@@ -1987,6 +1993,7 @@ impl EntityRegistry {
         self.map_groups = MapGroups::default();
         self.hidden_from_scripts.clear();
         self.level_hold = None;
+        self.forget_bodies_inside();
         self.impact_dispatches.clear();
         self.statuses.clear();
         self.clear_presentation_spawns();

@@ -2,8 +2,8 @@ use glam::Vec3;
 use postretro_entities::data_descriptors::WhenFull;
 use postretro_foundation::{DroppedRule, Seat};
 
-use super::super::Dropper;
 use super::dropped_scene::Scene;
+use postretro_entities::Taker;
 
 const AWAY: Vec3 = Vec3::new(30.0, 1.3, 0.0);
 const HERE: Vec3 = Vec3::new(0.0, 1.3, 0.0);
@@ -45,7 +45,7 @@ fn overlapping_pawns_at_drop_or_level_load_must_exit_before_auto_retakes() {
         &mut scene.ctx.registry.borrow_mut(),
         item,
         &descriptor,
-        Dropper::Seat(Seat(0)),
+        Taker::Seat(Seat(0)),
         DroppedRule::default(),
     );
     must_leave_first(&mut scene, 0, item);
@@ -68,7 +68,7 @@ fn a_weapon_in_a_held_level_neither_ages_nor_forgets_who_arrived_on_it() {
         &mut scene.ctx.registry.borrow_mut(),
         item,
         &descriptor,
-        Dropper::Seat(Seat(0)),
+        Taker::Seat(Seat(0)),
         rule,
     );
     scene.ctx.registry.borrow_mut().hold_level();

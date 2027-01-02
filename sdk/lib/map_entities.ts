@@ -20,6 +20,8 @@ import { wrapTeleporterEntity } from "./entities/teleporters";
 import type { TeleporterHandle, TeleporterEntity } from "./entities/teleporters";
 import { wrapSeamEntity } from "./entities/seams";
 import type { SeamEntity, SeamHandle } from "./entities/seams";
+import { wrapItemSpawnEntity } from "./entities/item_spawns";
+import type { ItemSpawnEntity, ItemSpawnHandle } from "./entities/item_spawns";
 import { wrapGhostLinkEntity } from "./entities/ghost_links";
 import type { GhostLinkEntity, GhostLinkHandle } from "./entities/ghost_links";
 import { wrapLightEntity } from "./entities/lights";
@@ -63,7 +65,8 @@ export type MapEntityKind =
   | "spawner"
   | "trap"
   | "attackPool"
-  | "seam";
+  | "seam"
+  | "itemSpawn";
 
 /** The member handle each map kind yields. */
 export type MapEntityForKind<K extends MapEntityKind> =
@@ -79,6 +82,7 @@ export type MapEntityForKind<K extends MapEntityKind> =
   K extends "trap" ? TrapEntityHandle :
   K extends "attackPool" ? AttackPoolEntityHandle :
   K extends "seam" ? SeamHandle :
+  K extends "itemSpawn" ? ItemSpawnHandle :
   never;
 
 /** Narrows a member query to instances carrying `tag`. */
@@ -98,6 +102,7 @@ const MAP_KIND_COMPONENTS: Readonly<Record<MapEntityKind, string>> = Object.free
   trap: "projectile_trap",
   attackPool: "attack_pool",
   seam: "seam",
+  itemSpawn: "item_spawn",
 });
 
 function projectEmitter(snapshot: EmitterEntity): EmitterEntity {
@@ -185,6 +190,8 @@ function queryMembers<K extends MapEntityKind>(
         return (raw as ReadonlyArray<AttackPoolEntity>).map(wrapAttackPoolEntity);
       case "seam":
         return (raw as ReadonlyArray<SeamEntity>).map(wrapSeamEntity);
+      case "itemSpawn":
+        return (raw as ReadonlyArray<ItemSpawnEntity>).map(wrapItemSpawnEntity);
     }
   })();
   return members as MapEntityForKind<K>[];

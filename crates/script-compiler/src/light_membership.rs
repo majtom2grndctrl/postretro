@@ -101,6 +101,11 @@ const MEMBER_WRAPPER_LUAU: &[(&str, &str, &str)] = &[
         include_str!("../../../sdk/lib/entities/seams.luau"),
         "sdk/lib/entities/seams.luau",
     ),
+    (
+        "wrapItemSpawnEntity",
+        include_str!("../../../sdk/lib/entities/item_spawns.luau"),
+        "sdk/lib/entities/item_spawns.luau",
+    ),
 ];
 const MAP_ENTITIES_LUAU: &str = include_str!("../../../sdk/lib/map_entities.luau");
 const GRAVITY_LUAU: &str = include_str!("../../../sdk/lib/gravity.luau");
@@ -443,6 +448,7 @@ const STUBBED_PRIMITIVES: &[(&str, StubReturn)] = &[
     ("moverGoToPathNode", StubReturn::Null),
     ("applyDamage", StubReturn::Null),
     ("spawnFromSpawner", StubReturn::Null),
+    ("fireItemSpawn", StubReturn::Null),
     ("fireTrap", StubReturn::Null),
     ("startTrap", StubReturn::Null),
     ("stopTrap", StubReturn::Null),
@@ -708,6 +714,8 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "ceases",
     "assistReceived",
     "assistGiven",
+    "pickedUp",
+    "shotFired",
     "entersLifeState",
     "wait",
     "fire",
@@ -1582,9 +1590,9 @@ fn runtime_sequence_step_shape_is_valid(step: &JsonValue) -> bool {
     // players resolved at runtime: it is a legal step that reserves no light
     // slot, so it must not make the caller skip the sequence. Mirror the
     // runtime parser's rejections — an unknown kind, an `id` beside `kind`, a
-    // non-string tag, a control primitive, `spawnFromSpawner`, the trap verbs,
-    // a ghost-link step and an attack-pool verb (spawners, traps, links and
-    // pools are map members, never a group).
+    // non-string tag, a control primitive, `spawnFromSpawner`, `fireItemSpawn`,
+    // the trap verbs, a ghost-link step and an attack-pool verb (spawners, item
+    // points, traps, links and pools are map members, never a group).
     match step.get("kind") {
         None | Some(JsonValue::Null) => {}
         Some(JsonValue::String(kind)) => {
@@ -1595,7 +1603,7 @@ fn runtime_sequence_step_shape_is_valid(step: &JsonValue) -> bool {
                     None | Some(JsonValue::Null) | Some(JsonValue::String(_))
                 )
                 && !control
-                && primitive != "spawnFromSpawner"
+                && !matches!(primitive, "spawnFromSpawner" | "fireItemSpawn")
                 && !matches!(primitive, "fireTrap" | "startTrap" | "stopTrap")
                 && !postretro_foundation::is_ghost_link_primitive(primitive)
                 && !postretro_foundation::is_attack_pool_primitive(primitive);
@@ -1633,8 +1641,8 @@ fn runtime_sequence_step_shape_is_valid(step: &JsonValue) -> bool {
 
 /// Whether `target` is a subject token that carries `primitive`: the fired
 /// volume (`@trigger`), teleporter (`@teleporter`) and seam (`@seam`) each
-/// carry only their own arm and disarm, and the activators and the event
-/// player (`@player`) carry no arming verb.
+/// carry only their own arm and disarm, the item point (`@itemSpawn`) only its
+/// fire, and the activators and the event player (`@player`) none of those.
 /// Mirrors the runtime parser's `validate_subject_token_primitive`.
 fn subject_token_carries(target: &str, primitive: &str) -> bool {
     if matches!(primitive, "fireTrap" | "startTrap" | "stopTrap") {
@@ -1643,6 +1651,7 @@ fn subject_token_carries(target: &str, primitive: &str) -> bool {
     let arms_a_trigger = matches!(primitive, "armTrigger" | "disarmTrigger");
     let arms_a_teleporter = matches!(primitive, "armTeleporter" | "disarmTeleporter");
     let arms_a_seam = matches!(primitive, "armSeam" | "disarmSeam");
+    let fires_an_item_point = primitive == "fireItemSpawn";
     // A ghost-link or attack-pool step addresses one member; no token
     // carries it.
     if postretro_foundation::is_ghost_link_primitive(primitive)
@@ -1651,10 +1660,13 @@ fn subject_token_carries(target: &str, primitive: &str) -> bool {
         return false;
     }
     match target {
-        "@activators" | "@player" => !arms_a_trigger && !arms_a_teleporter && !arms_a_seam,
+        "@activators" | "@player" => {
+            !arms_a_trigger && !arms_a_teleporter && !arms_a_seam && !fires_an_item_point
+        }
         "@trigger" => arms_a_trigger,
         "@teleporter" => arms_a_teleporter,
         "@seam" => arms_a_seam,
+        "@itemSpawn" => fires_an_item_point,
         _ => false,
     }
 }
@@ -3411,6 +3423,87 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    // An item point answers with its snapshot, and its `fire`, `on("taken")` and
+    // `on.itemSpawn` evaluate at build in both hosts beside a light step. A step
+    // the runtime parser refuses makes the pass skip its reaction as well.
+    #[test]
+    fn item_points_evaluate_at_build_in_both_hosts() {
+        let quickjs = |step: &str| {
+            format!(
+                r#"
+            function setupLevel() {{
+              const light = getMapEntities("light", {{ tag: "wave" }})[0];
+              const kit = getMapEntities("itemSpawn", {{ tag: "kit" }})[0];
+              if (kit.position.z !== 3 || kit.tags[0] !== "kit") throw new Error("snapshot");
+              return {{
+                reactions: [defineReaction("refill", (on) => ({{ sequence: [
+                  {{ id: light.id, primitive: "setLightAnimation", args: {{ startActive: false }} }},
+                  {step}
+                ] }}))],
+                itemEvents: [kit.on("taken", ["refill"])],
+              }};
+            }}
+        "#
+            )
+        };
+        let luau = |step: &str| {
+            format!(
+                r#"
+            function setupLevel(_)
+              local light = getMapEntities("light", {{ tag = "wave" }})[1]
+              local kit = getMapEntities("itemSpawn", {{ tag = "kit" }})[1]
+              if kit.position.z ~= 3 or kit.tags[1] ~= "kit" then error("snapshot") end
+              return {{
+                reactions = {{ defineReaction("refill", function(on) return {{ sequence = {{
+                  {{ id = light.id, primitive = "setLightAnimation", args = {{ startActive = false }} }},
+                  {step}
+                }} }} end) }},
+                itemEvents = {{ kit:on("taken", {{ "refill" }}) }},
+              }}
+            end
+        "#
+            )
+        };
+        let with_members = table().with_map_members(vec![MapMember {
+            kind: MapMemberKind::ItemSpawn,
+            tags: vec!["kit".to_string()],
+            position: [1.0, 2.0, 3.0],
+            spawned_tags: Vec::new(),
+            map_group: None,
+        }]);
+        let evaluate = |source: String, path: &str| {
+            emit_light_membership_manifest(&source, Path::new(path), Path::new("."), &with_members)
+                .unwrap_or_else(|error| panic!("{path} evaluates with an item point: {error:#}"))
+        };
+        for (js, lua, kept) in [
+            ("", "", 1),
+            ("...kit.fire(),", "kit:fire()[1],", 1),
+            ("on.itemSpawn.fire(),", "on.itemSpawn:fire(),", 1),
+            (
+                r#"{ target: "@itemSpawn", primitive: "applyDamage", args: { amount: 5 } },"#,
+                r#"{ target = "@itemSpawn", primitive = "applyDamage", args = { amount = 5 } },"#,
+                0,
+            ),
+            (
+                r#"{ target: "@activators", primitive: "fireItemSpawn" },"#,
+                r#"{ target = "@activators", primitive = "fireItemSpawn" },"#,
+                0,
+            ),
+            (
+                r#"{ kind: "npc", primitive: "fireItemSpawn" },"#,
+                r#"{ kind = "npc", primitive = "fireItemSpawn" },"#,
+                0,
+            ),
+        ] {
+            let from_js = evaluate(quickjs(js), "fixture.ts");
+            let from_luau = evaluate(luau(lua), "fixture.luau");
+            assert_eq!(from_js.lights.len(), kept, "{js}");
+            assert_eq!(from_js.lights, from_luau.lights, "{js}");
+            assert!(from_js.stubbed_primitives.is_empty(), "{js}");
+            assert!(from_luau.stubbed_primitives.is_empty(), "{lua}");
+        }
     }
 
     // `getMapEntities("ghostLink")` answers real members at build in both

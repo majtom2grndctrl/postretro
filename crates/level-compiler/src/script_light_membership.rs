@@ -54,6 +54,7 @@ pub(crate) fn is_script_member_classname(classname: &str) -> bool {
         TELEPORTER_CLASSNAME,
         GHOST_LINK_CLASSNAME,
         SEAM_CLASSNAME,
+        ITEM_SPAWN_CLASSNAME,
     ]
     .contains(&classname)
 }
@@ -149,10 +150,11 @@ pub(crate) fn level_light_table(map: &MapData, buried: &BuriedLights) -> Result<
 
 /// Build the non-light member table: exactly the movers, trigger volumes
 /// (switches included), spawners, teleporters, projectile traps, ghost links,
-/// attack pools and level seams the runtime places, each with the tags and
-/// Transform position runtime gives it, and its innermost map group. Order is
-/// authored order within each kind, the order runtime spawns them and
-/// therefore answers queries in.
+/// attack pools, level seams and item points the runtime places, each with the
+/// tags and Transform position runtime gives it, and its innermost map group.
+/// Order is authored order within each kind, the order runtime spawns them and
+/// therefore answers queries in. An item placed by its own classname is an item
+/// point only at runtime: the compiler cannot tell it from any other entity.
 ///
 /// Positions mirror the runtime spawn sites: a mover's packed origin
 /// (`runtime_movers` spawns at the PRL record origin), a trigger volume's AABB
@@ -196,6 +198,7 @@ fn map_members(
         (GHOST_LINK_CLASSNAME, MapMemberKind::GhostLink),
         (ATTACK_POOL_CLASSNAME, MapMemberKind::AttackPool),
         (SEAM_CLASSNAME, MapMemberKind::Seam),
+        (ITEM_SPAWN_CLASSNAME, MapMemberKind::ItemSpawn),
     ] {
         let entities = map.map_entities.iter().enumerate();
         let of_class = entities.filter(|(_, entity)| entity.classname == classname);
@@ -1035,6 +1038,33 @@ mod tests {
             .find(|entity| entity.classname == "projectile_trap")
             .expect("trap record");
         assert_eq!(members[0].position, vec3(trap.origin));
+    }
+
+    // `getMapEntities("itemSpawn")` answers at build with each `item_spawn`. An
+    // item placed by its own classname is a prop to the compiler, which reads
+    // no mod.
+    #[test]
+    fn item_spawns_join_the_member_table_at_their_origin() {
+        let map = parse_inline_map(
+            "item-member",
+            &format!(
+                "{}\n{{\n\"classname\" \"item_spawn\"\n\"origin\" \"32 64 16\"\n\"item\" \"medkit\"\n\"_tags\" \"arena\"\n}}\n{{\n\"classname\" \"medkit\"\n\"origin\" \"0 0 16\"\n\"_tags\" \"arena\"\n}}\n",
+                worldspawn()
+            ),
+        );
+        let members = members_of(&map);
+        assert_eq!(members.len(), 1);
+        assert_eq!(members[0].kind, MapMemberKind::ItemSpawn);
+        assert_eq!(members[0].tags, ["arena"]);
+        let point = map
+            .map_entities
+            .iter()
+            .find(|entity| entity.classname == "item_spawn")
+            .expect("item_spawn record");
+        assert_eq!(members[0].position, vec3(point.origin));
+        let runtime = include_str!("../../sim/src/scripting/builtins/item_spawn.rs");
+        let classname = format!("pub const CLASSNAME: &str = \"{ITEM_SPAWN_CLASSNAME}\";");
+        assert!(runtime.contains(&classname));
     }
 
     #[test]

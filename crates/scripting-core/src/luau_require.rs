@@ -449,6 +449,8 @@ mod tests {
                 "ceases",
                 "assistReceived",
                 "assistGiven",
+                "pickedUp",
+                "shotFired",
                 "entersLifeState",
                 "wait",
                 "fire",

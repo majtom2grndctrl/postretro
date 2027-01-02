@@ -149,15 +149,15 @@ pub(super) fn run(
         );
     }
     // The tick has settled: every hit this tick authorized, its death
-    // sweep and the accumulators have landed. This tick's assist
-    // completions apply first, so the snapshot sees their writes;
+    // sweep and the accumulators have landed. This tick's assists,
+    // takes and shots apply first, so the snapshot sees their writes;
     // player events then read that snapshot and apply their in-tick
     // commands.
     {
         let _scope = sim_cpu.scope(SimStage::PlayerEvents);
         app.player_events.run_tick(
             script_ctx,
-            &tick_events.assist_completions,
+            (&tick_events).into(),
             &mut outcome.player_event_residuals,
         );
     }
@@ -219,6 +219,9 @@ pub(super) fn run(
         .teleport_residuals
         .extend(tick_events.teleport_residuals);
     outcome.seam_residuals.extend(tick_events.seam_residuals);
+    outcome
+        .item_taken_residuals
+        .extend(tick_events.item_taken_residuals);
 
     crate::runtime_teleporters::push_local_traveller_cues(
         &mut app.pending_teleport_sounds,

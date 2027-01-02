@@ -41,7 +41,7 @@ impl Members<'_> {
 
 const WORLD_QUERY_DOC: &str = "Return an array of raw entity snapshots matching the filter. Raises outside a level's data script (module evaluation or `setupLevel`). \
      Returns map-placed instances only; an entity a runtime spawn carries never appears. \
-     Filter shape: { component: \"light\" | \"transform\" | \"emitter\" | \"fog_volume\" | \"emissive_volume\" | \"kinematic_mover\" | \"trigger_volume\" | \"teleporter\" | \"ghost_link\" | \"spawner\" | \"projectile_trap\" | \"attack_pool\" | \"seam\" | \"sprite_visual\", tag?: string, mapGroup?: number }. \
+     Filter shape: { component: \"light\" | \"transform\" | \"emitter\" | \"fog_volume\" | \"emissive_volume\" | \"kinematic_mover\" | \"trigger_volume\" | \"teleporter\" | \"ghost_link\" | \"spawner\" | \"projectile_trap\" | \"attack_pool\" | \"seam\" | \"item_spawn\" | \"sprite_visual\", tag?: string, mapGroup?: number }. \
      `mapGroup` keeps to one group from `worldGroupQuery`, and to the groups inside it. \
      `\"sprite_visual\"` always returns `[]` (engine-managed). \
      Unknown component values raise InvalidArgument. \
@@ -327,13 +327,14 @@ fn world_query(ctx: &ScriptCtx, filter: &WorldQueryFilterInput) -> Result<Value,
         "projectile_trap" => identity(ComponentKind::ProjectileTrap),
         "attack_pool" => identity(ComponentKind::AttackPool),
         "seam" => identity(ComponentKind::Seam),
+        "item_spawn" => identity(ComponentKind::ItemSpawn),
         // Sprite visuals are engine-managed.
         "sprite_visual" => Value::Array(Vec::new()),
         other => {
             return Err(ScriptError::InvalidArgument {
                 reason: format!(
                     "worldQuery: unknown component `{other}`; supported: \
-                     \"light\" | \"transform\" | \"emitter\" | \"fog_volume\" | \"emissive_volume\" | \"kinematic_mover\" | \"trigger_volume\" | \"teleporter\" | \"ghost_link\" | \"spawner\" | \"projectile_trap\" | \"attack_pool\" | \"seam\" | \"sprite_visual\""
+                     \"light\" | \"transform\" | \"emitter\" | \"fog_volume\" | \"emissive_volume\" | \"kinematic_mover\" | \"trigger_volume\" | \"teleporter\" | \"ghost_link\" | \"spawner\" | \"projectile_trap\" | \"attack_pool\" | \"seam\" | \"item_spawn\" | \"sprite_visual\""
                 ),
             });
         }

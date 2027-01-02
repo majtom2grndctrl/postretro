@@ -58,6 +58,9 @@ mod gives_surface_tests;
 #[cfg(all(test, debug_assertions))]
 mod item_and_resource_load_validation_tests;
 #[cfg(all(test, debug_assertions))]
+#[path = "item_points_surface_tests.rs"]
+mod item_points_surface_tests;
+#[cfg(all(test, debug_assertions))]
 #[path = "melee_docs_tests.rs"]
 mod melee_docs_tests;
 #[cfg(all(test, debug_assertions))]

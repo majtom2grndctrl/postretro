@@ -342,6 +342,7 @@ fn staged_frontend_commit_replaces_active_frontend_modal() {
             switching: Default::default(),
             default_weapon_placement: None,
             dropped_wieldables: Default::default(),
+            item_spawns: Default::default(),
             default_viewmodel_motion: None,
             entities: Vec::new(),
             factions: Default::default(),

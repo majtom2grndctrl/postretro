@@ -483,6 +483,7 @@ impl Host {
             Some(TriggerTickContext {
                 teleporters: None,
                 seams: None,
+                item_points: None,
                 system: &mut self.triggers,
                 bridge: &self.bridge,
                 bindings: &bindings,

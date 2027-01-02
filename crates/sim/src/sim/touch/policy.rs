@@ -93,14 +93,16 @@ pub(super) fn would_hand_over(
         .filter(|settled| !settled.armed.is_empty())
 }
 
-/// Give `item` to `pawn` and take it out of the world. Returns who got a weapon
-/// by it and what was given up for it, or `None` when it stays.
+/// Give `item` to `pawn` and take it out of the world, unless it `stays` for
+/// others; a weapon now held goes in any case. Returns who got a weapon by it
+/// and what was given up for it, or `None` when it was not taken.
 pub(super) fn take(
     world: &mut SettlementWorld<'_>,
     players: &[EntityId],
     pawn: EntityId,
     item: EntityId,
     gives_up: Option<usize>,
+    stays: bool,
 ) -> Option<Settled> {
     let offer = item_offer(
         world.registry,
@@ -111,8 +113,11 @@ pub(super) fn take(
         gives_up,
     )?;
     let settled = settle(world, &offer).ok()?;
-    remove_world_item_components(world.registry, item);
     let in_hand = matches!(offer.lot, Lot::WorldWeapon { .. }) && !settled.armed.is_empty();
+    if stays && !in_hand {
+        return Some(settled);
+    }
+    remove_world_item_components(world.registry, item);
     if !in_hand {
         let _ = world.registry.mark_for_end_of_frame_removal(item);
     }

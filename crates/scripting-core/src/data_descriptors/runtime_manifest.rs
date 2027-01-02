@@ -14,8 +14,8 @@ use crate::ui::descriptor::{
 use crate::ui::style_ranges::StyleRanges;
 
 use super::{
-    CrossingDescriptor, ImpactEventDescriptor, NamedReaction, PlayerEventDescriptor,
-    SeamEventDescriptor, TeleportEventDescriptor, TriggerPoolDescriptor,
+    CrossingDescriptor, ImpactEventDescriptor, ItemEventDescriptor, NamedReaction,
+    PlayerEventDescriptor, SeamEventDescriptor, TeleportEventDescriptor, TriggerPoolDescriptor,
     VolumeTriggerEventDescriptor,
 };
 
@@ -615,6 +615,9 @@ pub struct LevelManifest {
     /// Level seam member events (`s.on("arrive", …)`) from the `seamEvents`
     /// field, keyed by seam entity. Level-only, like `teleport_events`.
     pub seam_events: Vec<SeamEventDescriptor>,
+    /// Item-point member events (`s.on("taken", …)`) from the `itemEvents`
+    /// field.
+    pub item_events: Vec<ItemEventDescriptor>,
     /// Trigger-volume pool declarations. Their `levels` selector is retained
     /// for the shared descriptor contract, but level-local pools always apply
     /// to the level that declared them.

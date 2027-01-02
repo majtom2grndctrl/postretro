@@ -215,6 +215,7 @@ pub(crate) fn test_app() -> App {
         teleporter_bindings: Default::default(),
         seam_stage: Default::default(),
         seam_bindings: Default::default(),
+        item_points: Default::default(),
         seam_crossing: None,
         script_level_request_this_frame: false,
         ghost_bus: Default::default(),

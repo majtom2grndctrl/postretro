@@ -1,6 +1,6 @@
 --!nocheck
 -- Command targets: the `npcs` and `players` groups and the subject tokens
--- (`on.activators`, `on.trigger`, `on.teleporter`, `on.player`). Each carries exactly the verbs
+-- (`on.activators`, `on.trigger`, `on.teleporter`, `on.seam`, `on.itemSpawn`, `on.player`). Each carries exactly the verbs
 -- its kind supports, called with colon syntax; a verb builds the closed wire
 -- descriptor.
 -- Part chunk of `data_script.luau`: evaluated after the event builders used by
@@ -224,9 +224,15 @@ local SEAM_TARGET = opaqueTarget("on.seam", {
   disarm = function(_self) return seamCommand("disarmSeam", {}) end,
 }, "@seam")
 
+local itemSpawnCommand = tokenCommand("@itemSpawn")
+local ITEM_SPAWN_TARGET = opaqueTarget("on.itemSpawn", {
+  fire = function(_self) return itemSpawnCommand("fireItemSpawn", {}) end,
+}, "@itemSpawn")
+
 return {
   TELEPORTER_TARGET = TELEPORTER_TARGET,
   SEAM_TARGET = SEAM_TARGET,
+  ITEM_SPAWN_TARGET = ITEM_SPAWN_TARGET,
   builders = CommandsSdk,
   ACTIVATORS_TARGET = ACTIVATORS_TARGET,
   PLAYER_TARGET = PLAYER_TARGET,

@@ -31,7 +31,7 @@ const PINNED_STAGES: &str = "
     h descriptors              -                        frame
     h archetype_sweep          -                        frame+stepper
     h boot_pawn                -                        frame
-    h spawners                 -                        stepper
+    h spawners                 -                        frame+stepper
     h traps                    -                        stepper
       level_let_go             -                        arming
     h trigger_pools            -                        arming
@@ -334,7 +334,9 @@ fn nothing_of_a_swapped_level_acts_before_the_last_frame() {
             .collect();
         assert_eq!(parts, [SwapPart::Arming], "{stage}");
     }
-    for stage in ["spawners", "traps", "host_registration"] {
+    // `spawners` has a part on the swap frame for the item points alone
+    // (`the_swap_frame_fills_the_item_points_of_the_arrival_cells_and_no_spawner`).
+    for stage in ["traps", "host_registration"] {
         assert!(
             !order.contains(&(SwapPart::Frame, stage)),
             "{stage} waits for the stepper"

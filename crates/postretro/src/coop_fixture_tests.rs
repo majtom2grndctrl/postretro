@@ -277,7 +277,7 @@ pub(crate) fn registries(app: &mut crate::App, ctx: &ScriptCtx) {
 
 /// The dev mod's bundled start script, built once per test process: no test
 /// edits the dev content it reads.
-fn dev_mod_bundle() -> &'static str {
+pub(crate) fn dev_mod_bundle() -> &'static str {
     static BUNDLE: OnceLock<String> = OnceLock::new();
     BUNDLE.get_or_init(|| {
         postretro_script_compiler::bundle_entry(&content().join("start-script.ts"))
@@ -285,8 +285,8 @@ fn dev_mod_bundle() -> &'static str {
     })
 }
 
-/// Commit an evaluated dev manifest to `ctx`.
-fn commit_dev_manifest(
+/// Commit an evaluated manifest to `ctx`.
+fn commit_manifest(
     ctx: &ScriptCtx,
     manifest: &ModManifestResult,
     impact_policy: &mut crate::impact_policy::ImpactPolicyRuntime,
@@ -311,6 +311,7 @@ fn commit_dev_manifest(
         data.default_npc_life_states = manifest.default_npc_life_states.clone();
         data.corpse_budget = manifest.corpse_budget;
         data.dropped_wieldables = manifest.dropped_wieldables;
+        data.item_spawns = manifest.item_spawns;
         data.npc_events = manifest.npc_events.clone();
         data.replace_entity_types(manifest.entities.clone());
         data.replace_global_reactions(manifest.reactions.clone());
@@ -354,7 +355,7 @@ pub(crate) fn dev_mod_ctx() -> (ScriptCtx, Vec<EntityTypeDescriptor>) {
         .plan_reconcile(&manifest.store_declarations)
         .expect("the evaluated stores reconcile with a fresh table");
     ctx.slot_table.borrow_mut().apply_reconcile_plan(stores);
-    commit_dev_manifest(
+    commit_manifest(
         &ctx,
         &manifest,
         &mut crate::impact_policy::ImpactPolicyRuntime::new(ctx.clone()),
@@ -454,6 +455,16 @@ pub(crate) fn initialize_dev_mod(
     app: &mut crate::App,
     primitives: &PrimitiveRegistry,
 ) -> ModManifestResult {
+    initialize_mod(app, primitives, "start-script.js", dev_mod_bundle())
+}
+
+/// The mod whose start script is `source`, initialized and committed to `app`.
+pub(crate) fn initialize_mod(
+    app: &mut crate::App,
+    primitives: &PrimitiveRegistry,
+    start_script: &str,
+    source: &str,
+) -> ModManifestResult {
     let ctx = script_ctx(app);
     let mut runtime = ScriptRuntime::new(
         primitives,
@@ -465,14 +476,14 @@ pub(crate) fn initialize_dev_mod(
     )
     .unwrap();
     let mod_root = tempfile::tempdir().unwrap();
-    std::fs::write(mod_root.path().join("start-script.js"), dev_mod_bundle()).unwrap();
+    std::fs::write(mod_root.path().join(start_script), source).unwrap();
     runtime
         .run_mod_init(mod_root.path())
-        .expect("production dev registry initializes");
+        .expect("the mod initializes");
     let mut manifest = runtime.mod_manifest().unwrap().clone();
     manifest.resolve_entity_faction_indices().unwrap();
     let session = app.session.as_mut().unwrap();
-    commit_dev_manifest(
+    commit_manifest(
         &ctx,
         &manifest,
         &mut session.scripting.impact_policy_runtime,

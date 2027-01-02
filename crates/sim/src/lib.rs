@@ -52,6 +52,7 @@ pub fn validate_defense_reference_args(
 pub mod impact_effects;
 pub mod impact_policy;
 pub mod item_spawner;
+pub mod item_taken;
 pub mod life_state_commands;
 pub mod mover_commands;
 pub mod nav;
@@ -72,6 +73,7 @@ pub mod sim;
 pub mod spawner;
 pub mod sprite_collection;
 pub mod status_commands;
+pub(crate) mod subject_fire;
 pub mod teleporter_commands;
 pub mod teleporter_system;
 pub mod traps;

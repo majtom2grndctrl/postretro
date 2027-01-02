@@ -64,8 +64,11 @@ struct Placement {
     suppressed: bool,
     /// Its entity, when that stands in a volume it cannot leave.
     stuck: Option<EntityId>,
-    /// Its entity, hidden until its clips and attachments are bound.
+    /// Its entity, hidden until its clips and attachments are bound: an item
+    /// point's item, for one.
     unbound: Option<EntityId>,
+    /// The entity a built-in handler made of it.
+    built: Option<EntityId>,
 }
 
 impl Placement {
@@ -146,6 +149,7 @@ impl LevelPlacements {
                     suppressed,
                     stuck: None,
                     unbound: None,
+                    built: None,
                 }
             })
             .collect();
@@ -213,6 +217,39 @@ impl LevelPlacements {
             .any(|placement| placement.is_missing() && placement.cell == Some(cell))
     }
 
+    /// `share` of a swap's item points, or all of them, fills `point`.
+    pub(super) fn fills(&self, point: EntityId, share: StageShare) -> bool {
+        let first = || {
+            let mut placements = self.placements.iter();
+            placements.any(|placement| placement.first && placement.built == Some(point))
+        };
+        match share {
+            StageShare::Whole => true,
+            StageShare::SwapFrame => first(),
+            StageShare::Rest => !first(),
+        }
+    }
+
+    /// `item` stands on `point` now. On a swap it is hidden until bound, as a
+    /// placed archetype is.
+    pub(super) fn note_item(
+        &mut self,
+        point: EntityId,
+        item: EntityId,
+        registry: &mut EntityRegistry,
+    ) {
+        if !matches!(self.visiting, VisitOrder::Arrival(_))
+            || !is_mesh_entity_to_bind(registry, item)
+        {
+            return;
+        }
+        let mut placements = self.placements.iter_mut();
+        if let Some(placement) = placements.find(|one| one.built == Some(point)) {
+            let _ = registry.set_drawn(item, false);
+            placement.unbound = Some(item);
+        }
+    }
+
     /// The clips and attachments of `entity` are bound: show it, if it was hidden
     /// for them.
     pub(super) fn show_bound(&mut self, entity: EntityId, registry: &mut EntityRegistry) {
@@ -242,6 +279,7 @@ impl LevelPlacements {
             if dispatch_placement(entity, handler, slot, registry) {
                 built_in.insert(entity.classname.clone());
             }
+            placement.built = spawning;
             if let (Some(script), Some(spawned)) = (script.as_deref_mut(), spawning) {
                 script.admit(registry, spawned);
             }

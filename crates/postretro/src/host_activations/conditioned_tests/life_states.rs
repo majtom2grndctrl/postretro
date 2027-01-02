@@ -249,7 +249,8 @@ impl LifeFixture {
         self.fixture.step(self.next_tick, command);
         self.next_tick += 1;
         let mut residuals = Vec::new();
-        self.events.run_tick(&self.ctx, &[], &mut residuals);
+        self.events
+            .run_tick(&self.ctx, Default::default(), &mut residuals);
         assert!(
             residuals.is_empty(),
             "setLifeState is an in-tick player command"

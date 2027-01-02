@@ -98,6 +98,7 @@ pub(super) fn dispatch_sequence(
             | SequenceTarget::FiredTrigger
             | SequenceTarget::FiredTeleporter
             | SequenceTarget::FiredSeam
+            | SequenceTarget::FiredItemSpawn
             | SequenceTarget::EventPlayer => {
                 log::warn!(
                     "[Scripting] sequence step {i}: sentinel target has no trigger fire context; skipping"
@@ -214,6 +215,7 @@ fn sequence_primitives_are_valid(
                 | SequenceTarget::FiredTrigger
                 | SequenceTarget::FiredTeleporter
                 | SequenceTarget::FiredSeam
+                | SequenceTarget::FiredItemSpawn
                 | SequenceTarget::EventPlayer
         ) {
             continue;

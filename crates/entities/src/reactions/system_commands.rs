@@ -319,6 +319,11 @@ pub enum FireSubject {
         players: Vec<Option<Seat>>,
         seam: EntityId,
     },
+    /// A take from an item point.
+    ItemTaken {
+        player: Option<Seat>,
+        item_spawn: EntityId,
+    },
     /// A `wait` landing whose subject left during the wait: what the same step
     /// routed to them before the wait presents on no machine. A sound the
     /// source plays everywhere by default (a trigger's, a teleport's) still
@@ -608,7 +613,11 @@ fn resolve_recipients(
         (EveryMachine(_), Some(Activators | Audience::Trigger | Player)) => Recipients::Skip,
         (HostOnly(_), Some(Everyone)) => Recipients::Everyone,
         (
-            HostOnly(FireSubject::Trigger { player, .. } | FireSubject::Teleport { player, .. }),
+            HostOnly(
+                FireSubject::Trigger { player, .. }
+                | FireSubject::Teleport { player, .. }
+                | FireSubject::ItemTaken { player, .. },
+            ),
             Some(Activators),
         ) => Recipients::Seats(player.iter().copied().collect()),
         (HostOnly(FireSubject::Seam { players, .. }), Some(Activators)) => {
@@ -622,13 +631,15 @@ fn resolve_recipients(
                 FireSubject::Trigger { .. }
                 | FireSubject::Teleport { .. }
                 | FireSubject::Seam { .. }
+                | FireSubject::ItemTaken { .. }
                 | FireSubject::None,
             ),
             Option::None,
         ) if in_the_world => Recipients::Everyone,
-        (HostOnly(FireSubject::Teleport { player, .. }), Option::None) => {
-            player.map_or(Recipients::Local, |seat| Recipients::Seats(vec![seat]))
-        }
+        (
+            HostOnly(FireSubject::Teleport { player, .. } | FireSubject::ItemTaken { player, .. }),
+            Option::None,
+        ) => player.map_or(Recipients::Local, |seat| Recipients::Seats(vec![seat])),
         // No machine but this one has a player with no seat.
         (HostOnly(FireSubject::Seam { players, .. }), Option::None) => {
             let seats: Option<Vec<Seat>> = players.iter().copied().collect();

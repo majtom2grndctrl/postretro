@@ -1,4 +1,4 @@
-//! `inventory.whenFull`, `droppedWieldables` and `touchable.dropped`.
+//! `inventory.whenFull`, `droppedWieldables`, `touchable.dropped` and `itemSpawns`.
 
 use serde_json::{Value, json};
 
@@ -81,4 +81,28 @@ fn bad_slot_and_dropped_weapon_rules_fail_load_naming_key_path() {
         "dropped on an item that is no weapon",
         "touchable.dropped",
     );
+}
+
+#[test]
+fn bad_item_point_rules_fail_load_naming_key_path() {
+    let with_points = |rule: Value| {
+        let mut manifest = base_manifest();
+        manifest["itemSpawns"] = rule;
+        manifest
+    };
+    assert_both_load(&with_points(json!({ "respawnMs": 0 })), "a timer off");
+    for (key, value) in [
+        ("respawnMs", json!(-1)),
+        ("respawnMs", json!("soon")),
+        ("perPlayer", json!(1)),
+        ("keepTaken", json!("yes")),
+        ("respawn", json!(1000)),
+    ] {
+        assert_both_reject(
+            &with_points(json!({ key: value.clone() })),
+            &format!("{key} {value}"),
+            &format!("itemSpawns.{key}"),
+        );
+    }
+    assert_both_reject(&with_points(json!(30_000)), "a bare number", "itemSpawns");
 }

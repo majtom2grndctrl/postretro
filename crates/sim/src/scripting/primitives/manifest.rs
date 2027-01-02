@@ -109,6 +109,25 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
         )
         .finish();
     registry
+        .register_type("ItemSpawns")
+        .doc("How the item points of every map hand out their items. A point's own `respawn_ms`, `per_player` or `keep_taken` key wins over it. Malformed values reject the manifest.")
+        .field(
+            "respawnMs?",
+            "f32",
+            "How long after a take the item returns, in milliseconds. On a per-player point each taker waits apart. Optional; defaults to 0, which never returns it.",
+        )
+        .field(
+            "perPlayer?",
+            "bool",
+            "Every player may take the item once, rather than the first one to reach it. Optional; defaults to false.",
+        )
+        .field(
+            "keepTaken?",
+            "bool",
+            "A take outlasts its level, for the run. Optional; defaults to false.",
+        )
+        .finish();
+    registry
         .register_type("DroppedWieldables")
         .doc("What becomes of a weapon that a player drops or trades away. A weapon overrides any key but `max` for itself through `touchable.dropped`. Weapons the map placed, and enemies, are never counted or removed by it. Malformed values reject the manifest.")
         .field(
@@ -352,6 +371,11 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
             "What becomes of a weapon that a player drops or trades away. Optional; by default everyone sees it and it lies there until the level is left.",
         )
         .field(
+            "itemSpawns?",
+            "ItemSpawns",
+            "How item points hand out their items. Optional; by default the first player to reach an item takes it, and it does not return.",
+        )
+        .field(
             "audio?",
             "AudioProfile",
             "Static audio preferences for the entire mod. Optional; defaults to 2 to 60 metre linear attenuation and the floor ghost bus profile.",
@@ -514,7 +538,7 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
         .field(
             "playerEvents?",
             "Vec<PlayerEventDescriptor>",
-            "Mod-global player events, each a player event built with `players().on` (Luau: `players():on`) from `becomes(cond)`, `ceases(cond)`, `assistReceived()` or `assistGiven()`, a `fire` list and `{ levels? }`. Optional; evaluated on the host once per player per tick, and `levels` selects the map tags it installs in. Mod-global entries compose before a level's own; a repeated condition, edge and reaction, or a repeated assist source and reaction, binds once.",
+            "Mod-global player events, each a player event built with `players().on` (Luau: `players():on`) from `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)` or `shotFired(weapon?)`, a `fire` list and `{ levels? }`. Optional; evaluated on the host once per player per tick, and `levels` selects the map tags it installs in. Mod-global entries compose before a level's own; a repeated condition, edge and reaction, or a repeated source and reaction, binds once.",
         )
         .field(
             "npcEvents?",
@@ -899,6 +923,7 @@ mod tests {
             switching: SwitchingDescriptor::default(),
             default_weapon_placement: None,
             dropped_wieldables: Default::default(),
+            item_spawns: Default::default(),
             default_viewmodel_motion: None,
             default_npc_life_states: None,
             corpse_budget: None,
@@ -941,6 +966,7 @@ mod tests {
             "render",
             "movers",
             "droppedWieldables",
+            "itemSpawns",
             "audio",
             "input",
             "switching",

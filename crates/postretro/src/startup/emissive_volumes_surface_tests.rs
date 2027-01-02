@@ -259,6 +259,7 @@ impl Level {
                     &TriggerFireContext {
                         fired_teleporter: None,
                         fired_seam: None,
+                        fired_item_spawn: None,
                         seam_players: Vec::new(),
                         fired_trigger: Some(event.fire.trigger),
                         activator: Some(player.pawn),

@@ -1,6 +1,7 @@
 --!nocheck
 -- Player-event builders: the `becomes` / `ceases` edge words, the discrete
--- `assistReceived` / `assistGiven` sources, and the `players():on` descriptor. Pure data; effective only when returned under a
+-- `assistReceived` / `assistGiven` / `pickedUp` / `shotFired` sources, and the
+-- `players():on` descriptor. Pure data; effective only when returned under a
 -- manifest's `playerEvents`.
 -- Part chunk of `data_script.luau`: evaluated first, published through the
 -- temporary `__postretroDataScriptParts` bridge (`commands.luau` reads
@@ -12,6 +13,7 @@ local PlayerEventsSdk = {}
 
 local boolNode = __postretroExpressionRefs.boolNode
 local loweredValue = __postretroExpressionRefs.loweredValue
+local equipment = __postretroDataScriptParts.equipment
 
 -- Any fluent value (even a NumberRef from untyped code) lowers to IR, so the
 -- engine's "condition must produce Bool" check names the event instead of a
@@ -44,9 +46,9 @@ function PlayerEventsSdk.ceases(cond: BoolRef): PlayerEventEdge
   return edgeWord("ceases", cond)
 end
 
-local function discrete(edge: string): PlayerEventEdge
+local function discrete(edge: string, item: string?, weapon: string?): PlayerEventEdge
   local handle = table.freeze({})
-  edges[handle] = { edge = edge }
+  edges[handle] = { edge = edge, item = item, weapon = weapon }
   return handle
 end
 
@@ -62,13 +64,26 @@ function PlayerEventsSdk.assistGiven(): PlayerEventEdge
   return discrete("assistGiven")
 end
 
+--- Fire on a player who took an item, after it gave; `on.player` is the
+--- taker. `item` hears that one alone. Host only; carries no condition.
+function PlayerEventsSdk.pickedUp(item: EntityTypeDescriptor?): PlayerEventEdge
+  return discrete("pickedUp", if item == nil then nil else equipment.itemName(item, "pickedUp"), nil)
+end
+
+--- Fire on a player once per shot, however many pellets, and once per melee
+--- swing, hit or miss; `on.player` is the shooter. `weapon` hears that one
+--- alone. Host only; carries no condition.
+function PlayerEventsSdk.shotFired(weapon: WeaponEntityDescriptor?): PlayerEventEdge
+  return discrete("shotFired", nil, if weapon == nil then nil else equipment.weaponName(weapon, "shotFired"))
+end
+
 -- Build the `players():on` descriptor. Reaction handles lower to their
 -- dispatch names; bare names pass through.
 local function playerEvent(edge: PlayerEventEdge, fire: {any}, options: PlayerEventOptions?): PlayerEventDescriptor
   local data = if type(edge) == "table" then edges[edge] else nil
   if data == nil then
     error(
-      "players():on: `edge` must come from becomes(cond), ceases(cond), assistReceived() or assistGiven()",
+      "players():on: `edge` must come from becomes(cond), ceases(cond), assistReceived(), assistGiven(), pickedUp(item?) or shotFired(weapon?)",
       2
     )
   end
@@ -77,7 +92,13 @@ local function playerEvent(edge: PlayerEventEdge, fire: {any}, options: PlayerEv
     names[i] = if type(reaction) == "string" then reaction else reaction.name
   end
   -- A discrete source's data carries no condition, so none is written.
-  local out: PlayerEventDescriptor = { edge = data.edge, condition = data.condition, fire = names }
+  local out: PlayerEventDescriptor = {
+    edge = data.edge,
+    condition = data.condition,
+    item = data.item,
+    weapon = data.weapon,
+    fire = names,
+  }
   if options ~= nil and options.levels ~= nil then
     out.levels = options.levels
   end

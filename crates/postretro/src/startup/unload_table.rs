@@ -381,6 +381,10 @@ const UNLOAD: &[Row] = &[
         app.seam_bindings = Default::default();
     })
     .at(UnloadOrSuspend),
+    classic("what the item points' takes fire", |app, _| {
+        app.item_points = Default::default();
+    })
+    .at(UnloadOrSuspend),
     classic("ghost links and what they draw", |app, _| {
         app.presentation.ghost_links = Default::default();
         app.presentation.ghost_render.clear();

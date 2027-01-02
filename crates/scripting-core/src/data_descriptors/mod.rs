@@ -80,6 +80,7 @@ mod hit_declarations;
 mod impact_block;
 mod input_block;
 mod inventory_block;
+mod item_spawns;
 mod life_states;
 mod loading_manifest;
 mod movement_sounds;
@@ -188,6 +189,7 @@ pub(crate) use hit_declarations::HitDeclarations;
 pub use impact_block::{drain_impact_defaults_js, drain_impact_defaults_lua};
 pub(crate) use impact_block::{health_descriptor_from_json, take_weapon_impact};
 pub(crate) use inventory_block::{inventory_from_json, lower_quick_melee};
+pub use item_spawns::{drain_item_spawns_js, drain_item_spawns_lua};
 pub(crate) use life_states::*;
 pub(crate) use movement_sounds::*;
 pub use particles::{drain_particles_js, drain_particles_lua};
@@ -211,12 +213,12 @@ pub(crate) use weapon_speed::*;
 
 pub use postretro_entities::data_descriptors::{
     ComposedPlayerEvent, CrossingCondition, CrossingDescriptor, EntityTypeDescriptor, GroupKind,
-    GroupTarget, InventoryDescriptor, LifeStatesDescriptor, LocomotionDescriptor, MeshDescriptor,
-    NamedReaction, PlayerEventDescriptor, PlayerEventEdge, PlayerEventSource, PlayerEventTrigger,
-    PrimitiveDescriptor, ProgressDescriptor, RawAnimationState, RawMeshDescriptor,
-    ReactionDescriptor, SeamEvent, SeamEventDescriptor, SequenceStep, SequenceTarget,
-    TeleportEventDescriptor, TriggerEventDescriptor, TriggerPoolArm, TriggerPoolDescriptor,
-    VolumeTriggerEventDescriptor, build_crossing, build_predicate_crossing,
+    GroupTarget, InventoryDescriptor, ItemEventDescriptor, LifeStatesDescriptor,
+    LocomotionDescriptor, MeshDescriptor, NamedReaction, PlayerEventDescriptor, PlayerEventEdge,
+    PlayerEventSource, PlayerEventTrigger, PrimitiveDescriptor, ProgressDescriptor,
+    RawAnimationState, RawMeshDescriptor, ReactionDescriptor, SeamEvent, SeamEventDescriptor,
+    SequenceStep, SequenceTarget, TeleportEventDescriptor, TriggerEventDescriptor, TriggerPoolArm,
+    TriggerPoolDescriptor, VolumeTriggerEventDescriptor, build_crossing, build_predicate_crossing,
 };
 pub use postretro_foundation::data_descriptors::LightDescriptor;
 pub use postretro_foundation::data_descriptors::types::{

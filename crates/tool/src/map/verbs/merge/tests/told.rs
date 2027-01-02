@@ -11,7 +11,7 @@ fn each_doubt_it_writes_over_is_printed_with_both_sides() {
     ];
     /// More of the base, each side's recipe, and the words looked for.
     type Case<'c> = [&'c [&'c str]; 4];
-    let cases: [Case<'_>; 6] = [
+    let cases: [Case<'_>; 7] = [
         [
             &[],
             &["add light --origin 408,8,8 light=90 _falloff_range=256"],
@@ -64,6 +64,19 @@ fn each_doubt_it_writes_over_is_printed_with_both_sides() {
             &[
                 "target=gate now reaches nothing",
                 "in theirs it reached name:portal",
+            ],
+        ],
+        // Each adds one, and the reference of ours reached its own.
+        [
+            &lift,
+            &[
+                "add kinematic_waypoint --origin 700,0,200 name=go",
+                "set members:lift class:kinematic_mover path=go",
+            ],
+            &["add kinematic_waypoint --origin 700,0,300 name=go"],
+            &[
+                "path=go now finds 2 equally close",
+                "and reaches none of them; in ours it reached",
             ],
         ],
         [

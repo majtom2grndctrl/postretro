@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::common::Decided;
 use super::instance::Instances;
 use super::plan::{Conflict, Conflicts, Fault, Plan};
 use super::subject::{Subjects, Who};
@@ -41,13 +42,22 @@ fn replaces(thing: &Thing<'_>, gone: &Thing<'_>) -> bool {
     thing.is_where(gone) || thing.has_size_of(gone)
 }
 
+pub(super) struct Found {
+    pub(super) ties: Ties,
+    pub(super) maybe: Vec<Replaced>,
+    /// What either side put in for a thing that both took out.
+    pub(super) puts: BTreeSet<usize>,
+}
+
 /// Find each object that both sides replaced, and not alike, and what one of
-/// them alone may have moved.
+/// them alone may have moved. `others` is what the merges from the other common
+/// versions make of them.
 pub(super) fn find(
     subjects: &Subjects<'_>,
     instances: &Instances,
+    others: &[Decided],
     conflicts: &mut Conflicts,
-) -> (Ties, Vec<Replaced>) {
+) -> Found {
     let all = &subjects.all;
     let is_loose = |at: usize| !instances.holds_part(at);
     let added = |who: Who| {
@@ -71,6 +81,7 @@ pub(super) fn find(
     });
     let settled = settled(&gone, &alike);
     let mut maybe = Vec::new();
+    let mut puts = BTreeSet::new();
     for (gone, settled) in gone.iter().zip(settled) {
         let tied = adds.each_ref().map(|adds| {
             let tie = |thing: &&Thing<'_>| match settled {
@@ -83,6 +94,18 @@ pub(super) fn find(
             let alike = |thing: &&Thing<'_>| thing.is_kind_of(gone);
             adds.iter().filter(alike).collect::<Vec<_>>()
         });
+        let adds: BTreeSet<usize> = tied
+            .iter()
+            .chain(&of_kind)
+            .flatten()
+            .flat_map(|thing| &thing.parts)
+            .copied()
+            .collect();
+        // Against a later common version that lacks it, no side took it out.
+        if !others.iter().all(|other| other.replaces(subjects, &adds)) {
+            continue;
+        }
+        puts.extend(adds);
         let both = !settled && of_kind.iter().all(|found| !found.is_empty());
         if both || tied.iter().any(|found| !found.is_empty()) {
             conflicts.fault(gone.subject, Fault::Replaced);
@@ -109,7 +132,7 @@ pub(super) fn find(
         }
     }
     add_groups(subjects, conflicts);
-    (ties, maybe)
+    Found { ties, maybe, puts }
 }
 
 /// What the result has that may be a thing taken out, moved.

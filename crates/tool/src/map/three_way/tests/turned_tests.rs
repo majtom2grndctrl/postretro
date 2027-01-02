@@ -709,3 +709,54 @@ fn one_of_two_like_groups_in_a_linked_room_is_told_by_its_place() {
     merge.holds(&wanted);
     merge.swapped().holds(&wanted);
 }
+
+// Regression: with every brush pushed and retextured too, no part was left to
+// tell of the turn, and the door was held to have stood.
+#[test]
+fn a_door_turned_about_its_middle_and_reworked_is_a_doubt() {
+    let parts = [
+        "a = brush box 1024,0,0..1088,8,128 --texture test/grid64",
+        "add kinematic_mover @a name=gate",
+    ];
+    let base = edited(&Mod::new(), &hall(), &parts);
+    let knob = "brush box 1078,8,56..1084,12,64 --texture test/plate32 --into name:gate";
+    let rework = [
+        "push 'brush[1024,0,0..1088,8,128]:+z' 16",
+        "retexture 'brush[1024,0,0..1088,8,144]' test/plate32",
+    ];
+    merges(&base, &rework, &[knob]);
+    for turn in [
+        "mirror name:gate x --about 1056",
+        "rotate name:gate 180 --about 1056,4,0",
+    ] {
+        is_doubt(&base, &[&[turn], &rework[..]].concat(), &[knob]);
+    }
+}
+
+// Regression: a group taken apart and grouped anew states no placement, and
+// that read as a move to where the group was first made.
+#[test]
+fn a_group_that_lost_its_placement_moved_as_what_it_holds_did() {
+    let recipe = [
+        &["g = group --name g", FLOOR],
+        &WALLS[..],
+        &["move @g 0,1024,0"],
+    ];
+    let base = edited(&Mod::new(), &hall(), &recipe.concat());
+    let add = |at: &str| {
+        format!("add light --origin {at} light=5 _falloff_range=256 label=new --into group:g")
+    };
+    for (steps, lamp) in [
+        (&[][..], "1048 1048 64"),
+        (&["move group:g 64,0,0"], "1112 1048 64"),
+        (&["move group:g 0,-1024,0"], "1048 24 64"),
+    ] {
+        let ours = bare(&edited(&Mod::new(), &base, steps));
+        let theirs = edited(&Mod::new(), &base, &[&add("1048,1048,64")]);
+        let trio = Trio::texts(Mod::new(), &base, &ours, &theirs);
+        for trio in [trio.swapped(), trio] {
+            let merged = trio.merged();
+            assert!(merged.contains(lamp), "{lamp} in {merged}");
+        }
+    }
+}

@@ -354,6 +354,26 @@ fn an_undo_of_what_two_branches_merged_is_refused_and_new_work_merges() {
     }
 }
 
+// Regression: against the one of two common versions that held the light still,
+// both sides took it out now, and each new light stood in for it.
+#[test]
+fn a_lamp_removed_before_two_branches_merged_each_other_is_replaced_by_neither() {
+    let with = |text: &str, x: u32| {
+        let light = format!("add light --origin {x},0,80 light={x} _falloff_range=256");
+        applied(text, &[&light])
+    };
+    let base = with(&lit(200, 0), 400);
+    let (removed, changed) = (lit(200, 0), with(&lit(250, 0), 400));
+    let [first, second] = [500, 700].map(|x| with(&lit(250, 0), x));
+    for (ours, theirs) in [(&removed, &changed), (&changed, &removed)] {
+        let bench = merged_each_other([ours, &first], [theirs, &second], &base);
+        bench.stops(BY_MERGE);
+        let output = merged(&bench, &[]);
+        assert!(!output.stderr.contains("removed"), "{}", output.stderr);
+        assert_eq!(held(&bench.read(KEEP)), held(&with(&first, 700)));
+    }
+}
+
 #[test]
 fn a_removal_of_what_the_other_branch_had_added_is_refused_where_it_was_merged() {
     let added = with_sconce(&lit(200, 0), "sconce", 400);

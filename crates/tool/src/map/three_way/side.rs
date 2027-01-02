@@ -10,7 +10,8 @@ use glam::DVec3;
 
 use super::carry::{Carrier, carried};
 use super::contents::Contents;
-use super::motion::{self, Held, Moved, Parts, STILL};
+use super::motion::{self, Moved, Parts, STILL};
+use super::moved::moved_groups;
 use super::pair;
 use crate::map::document::{Document, Entity, Surface};
 use crate::map::edit::facing::FACING_KEYS;
@@ -50,7 +51,7 @@ impl Framed {
     }
 }
 
-fn around(groups: &[Motion], container: Container) -> Motion {
+pub(super) fn around(groups: &[Motion], container: Container) -> Motion {
     match container {
         Container::Group(group) => groups[group],
         Container::Layer(_) => STILL,
@@ -286,74 +287,6 @@ fn pair_lone(base: &Index<'_>, side: &Index<'_>, pairs: &mut Pairs) {
         if named(base, from) == named(side, to) && stood.is_mostly_like(&stands) {
             pairs.entities.join(from, to);
         }
-    }
-}
-
-/// The motion of each group of `side`, and the groups of `base` in doubt.
-fn moved_groups(
-    base: &Index<'_>,
-    side: &Index<'_>,
-    (base_held, side_held): (&Contents, &Contents),
-    pairs: &Pairs,
-) -> (Vec<Motion>, Vec<usize>) {
-    let mut motions = vec![STILL; side.view.groups.len()];
-    let mut unsure = Vec::new();
-    let mut queue: Vec<usize> = (0..side.view.groups.len())
-        .filter(|&at| matches!(side.view.groups[at].parent, Container::Layer(_)))
-        .collect();
-    while let Some(at) = queue.pop() {
-        let held = &side.view.groups[at];
-        queue.extend(&held.children);
-        let around = around(&motions, held.parent);
-        motions[at] = around;
-        let Some(from) = pairs.groups.back[at] else {
-            continue;
-        };
-        let entities = [(base, from), (side, at)]
-            .map(|(index, group)| &index.view.document.entities[index.view.groups[group].source]);
-        let stated = motion::stated(entities[0], entities[1]);
-        let is_still = base_held.members[from] == side_held.members[at]
-            || is_one_inside_stated(base, side, pairs, at);
-        if is_still && stated.is_none_or(|motion| motion.is_still()) {
-            motions[at] = STILL;
-            continue;
-        }
-        let [stood, stands] = [(base, base_held, from), (side, side_held, at)]
-            .map(|(index, held, group)| held_by(index, held, group));
-        match motion::of_group(&stood, &stands, stated, &around) {
-            Moved::Not => motions[at] = STILL,
-            Moved::By(motion) => motions[at] = motion,
-            Moved::Unsure => unsure.push(from),
-        }
-    }
-    (motions, unsure)
-}
-
-/// Whether the placement of a group in the one at `at` says that it moved. What
-/// wrote that would have written it of `at` too, had that moved: TrenchBroom
-/// writes it of linked groups.
-fn is_one_inside_stated(base: &Index<'_>, side: &Index<'_>, pairs: &Pairs, at: usize) -> bool {
-    let is_linked = |group: usize| side.view.groups[group].link_id.is_some();
-    side.view.groups[at].children.iter().any(|&child| {
-        let moved = pairs.groups.back[child].and_then(|from| {
-            let [old, new] = [(base, from), (side, child)].map(|(index, group)| {
-                &index.view.document.entities[index.view.groups[group].source]
-            });
-            motion::stated(old, new)
-        });
-        moved.is_some_and(|motion| !motion.is_still()) && (is_linked(at) || !is_linked(child))
-    })
-}
-
-fn held_by<'d>(index: &Index<'d>, held: &Contents, group: usize) -> Held<'d> {
-    let inside = &held.inside[group];
-    let inner = index.view.groups[group].children.iter();
-    Held {
-        all: Parts::of(index, inside),
-        own: Parts::of(index, &inside[..held.own[group]]),
-        inner: inner
-            .map(|&at| Parts::of(index, &held.inside[at]))
-            .collect(),
     }
 }
 

@@ -324,6 +324,11 @@ impl<'d> Parts<'d> {
             .any(|at| part.lands(motion, &self.parts[at]))
     }
 
+    /// Whether `motion` takes a part of `self` onto one just like it in `other`.
+    pub(in crate::map::three_way) fn takes_some(&self, other: &Self, motion: &Motion) -> bool {
+        self.all().any(|part| other.holds(part, motion))
+    }
+
     /// Whether it takes the lines of `part` along too.
     pub(super) fn traces(&self, part: &Part<'_>, motion: &Motion) -> bool {
         self.near(motion.point(part.centre)).any(|at| {

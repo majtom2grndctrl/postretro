@@ -128,13 +128,28 @@ impl<'c, 'd> Case<'c, 'd> {
         }
         let (edited, strayed) = (self.still.edited(), self.still.strayed);
         let is_there = match edited {
-            0 => strayed == 0 && self.base.nests(self.side),
+            // One that lies within what it was, and of whose brushes none kept
+            // most of its lines, may have turned there first.
+            0 => strayed == 0 && self.base.nests(self.side) && self.keeps_lines(),
             _ => edited >= strayed,
         };
         match is_there {
             true => Moved::Not,
             false => Moved::Unsure,
         }
+    }
+
+    /// Whether most lines of some brush are there still, on one brush. So too
+    /// where either version holds no brush.
+    fn keeps_lines(&self) -> bool {
+        if !self.base.has_brushes() || !self.side.has_brushes() {
+            return true;
+        }
+        let mut brushes = self.base.all().filter(|part| part.is_brush());
+        brushes.any(|part| {
+            let mut held = self.side.all();
+            held.any(|held| part.is_mostly_traced(&self.around, held))
+        })
     }
 
     /// One with a part where a part like it stood. One moved by its own

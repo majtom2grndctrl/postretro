@@ -457,12 +457,19 @@ impl<'t> Teller<'t> {
     }
 
     fn redirected(&self, after: &After<'_, '_>, held: &Redirected) -> String {
+        let now = match held.as_close.as_slice() {
+            [] => format!("reaches {}", self.list(after, &held.now)),
+            several => format!(
+                "finds {} equally close, {}, and reaches none of them",
+                several.len(),
+                self.list(after, several)
+            ),
+        };
         format!(
-            "{}: {}={} now reaches {}; in {} it reached {}",
+            "{}: {}={} now {now}; in {} it reached {}",
             self.now(after, held.from),
             held.key,
             shell_word(&held.token),
-            self.list(after, &held.now),
             held.own.word(),
             self.list(after, &held.was),
         )

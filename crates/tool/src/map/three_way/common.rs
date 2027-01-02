@@ -4,7 +4,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Merge
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::instance::Library;
 use super::motion::{STILL, alike};
@@ -18,11 +18,13 @@ pub(super) struct Decided {
     /// The one object it is on both sides, and what becomes of it.
     of: HashMap<(Who, ObjectId), (Option<ObjectId>, Take)>,
     conflicts: Vec<Vec<(Who, ObjectId, Option<Fault>)>>,
+    /// What either side put in for a thing that both took out.
+    puts: HashSet<(Who, ObjectId)>,
 }
 
 impl Decided {
     pub(super) fn of(subjects: &Subjects<'_>, library: &Library<'_>) -> Self {
-        let mut plan = Plan::of(subjects, library);
+        let mut plan = Plan::of(subjects, library, &[]);
         plan.settle(subjects, None);
         let conflicts = plan.conflicts.all().into_iter().map(|conflict| {
             let sides = |subject: usize, fault: Option<Fault>| {
@@ -42,8 +44,27 @@ impl Decided {
         Self {
             of: decided(subjects, &plan),
             conflicts,
+            puts: held(subjects, &plan.puts).collect(),
         }
     }
+
+    /// Whether one of `adds` is something a side put in for what both took out
+    /// of this common version too.
+    pub(super) fn replaces(&self, subjects: &Subjects<'_>, adds: &BTreeSet<usize>) -> bool {
+        held(subjects, adds).any(|object| self.puts.contains(&object))
+    }
+}
+
+/// Each of `of`, by what it is on each side.
+fn held<'s>(
+    subjects: &'s Subjects<'_>,
+    of: &'s BTreeSet<usize>,
+) -> impl Iterator<Item = (Who, ObjectId)> + 's {
+    of.iter().flat_map(move |&subject| {
+        let held = subjects.all[subject];
+        let sides = Who::BOTH.into_iter();
+        sides.filter_map(move |who| Some((who, held.of(who)?)))
+    })
 }
 
 fn decided(

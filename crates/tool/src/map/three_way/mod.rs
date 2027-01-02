@@ -12,6 +12,7 @@ mod instance;
 mod keys;
 mod locks;
 mod motion;
+mod moved;
 mod pair;
 mod piles;
 mod plan;
@@ -141,7 +142,7 @@ pub(crate) fn merge(maps: &Maps<'_>, prefer: Option<Who>, words: &str) -> Result
         })
         .collect();
     over(maps.base, &files, &carrier, |subjects| {
-        let mut plan = Plan::of(subjects, &library);
+        let mut plan = Plan::of(subjects, &library, &others);
         plan.join_others(subjects, &others);
         settled(maps, subjects, plan, prefer, words)
     })

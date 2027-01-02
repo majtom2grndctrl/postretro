@@ -25,6 +25,8 @@ pub(crate) struct Redirected {
     pub(super) was: Vec<usize>,
     /// What it reaches now: nothing, where several are as close.
     pub(super) now: Vec<usize>,
+    /// Those several.
+    pub(super) as_close: Vec<usize>,
 }
 
 /// A light that rides another mover than on its own side, or now rides one.
@@ -108,6 +110,13 @@ pub(super) fn references(after: &After<'_, '_>, definitions: &Definitions) -> Ve
                     own,
                     was: was.iter().copied().collect(),
                     now: reaches.into_iter().collect(),
+                    as_close: match now.get(&key) {
+                        Some(Reach::Several(found)) => {
+                            let found = found.iter();
+                            found.filter_map(|&at| after.subject(None, at)).collect()
+                        }
+                        _ => Vec::new(),
+                    },
                 });
             }
         }

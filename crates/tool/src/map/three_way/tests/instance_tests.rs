@@ -3,7 +3,7 @@
 //!
 //! See: context/lib/testing_guide.md
 
-use super::bench::{Trio, edited, same, trio};
+use super::bench::{Trio, edited, id_of, same, trio};
 use super::loose_tests::hall;
 use crate::map::prefab::test_mod::Mod;
 use crate::map::three_way::{Fault, Outcome, Who};
@@ -292,6 +292,17 @@ fn an_update_lands_where_an_instance_in_a_room_with_a_plain_copy_moved() {
 /// `after`: the other side's lamp in it goes where the group went.
 #[track_caller]
 fn extracted(parts: &[&str], before: &[&str], after: &[&str], lamp: [&str; 2]) {
+    let trio = of_extracted(parts, before, after, lamp[0]);
+    for trio in [trio.swapped(), trio] {
+        let merged = trio.merged();
+        let wanted = format!("\"origin\" \"{}\"", lamp[1].replace(',', " "));
+        assert!(merged.contains(&wanted), "{wanted} in {merged}");
+    }
+}
+
+/// A group of `parts` that one side made a prefab, with `before` and `after` as
+/// its other steps, and that the other gave a lamp at `lamp`.
+fn of_extracted(parts: &[&str], before: &[&str], after: &[&str], lamp: &str) -> Trio {
     let mod_ = Mod::new();
     let recipe = [&["g = group --name box"], parts].concat();
     let text = edited(&mod_, &hall(), &recipe);
@@ -306,14 +317,31 @@ fn extracted(parts: &[&str], before: &[&str], after: &[&str], lamp: [&str; 2]) {
     let output = mod_.run("extract", &words);
     assert_eq!(output.code, 0, "{}", output.stderr);
     let ours = edited(&mod_, &mod_.read("maps/side.map"), after);
-    let light = |at: &str| format!("light=8 _falloff_range=300 label=new --origin {at}");
-    let add = format!("add light {} --into group:box", light(lamp[0]));
-    let theirs = edited(&mod_, &base, &[&add]);
-    let trio = Trio::texts(mod_, &base, &ours, &theirs);
-    for trio in [trio.swapped(), trio] {
-        let merged = trio.merged();
-        let wanted = format!("\"origin\" \"{}\"", lamp[1].replace(',', " "));
-        assert!(merged.contains(&wanted), "{wanted} in {merged}");
+    let light = format!("light=8 _falloff_range=300 label=new --origin {lamp}");
+    let theirs = edited(
+        &mod_,
+        &base,
+        &[&format!("add light {light} --into group:box")],
+    );
+    Trio::texts(mod_, &base, &ours, &theirs)
+}
+
+// Regression: one that moved and then lost all it held was held to stand, as
+// was one that lost all but the group in it, and the lamp stayed behind.
+#[test]
+fn a_new_instance_that_moved_and_was_emptied_is_a_doubt() {
+    let floor = "brush box 0,1000,0..50,1050,16 --texture test/grid64 --into @g";
+    let moved = "move group:*box* 300,0,0";
+    let emptied = [moved, "remove 'brush[300,1000,0..350,1050,16]'"];
+    let nested = [
+        floor,
+        "m = group --name mach --into @g",
+        "brush box 20,1020,16..28,1028,40 --texture test/plate32 --into @m",
+    ];
+    for parts in [&nested[..1], &nested] {
+        let trio = of_extracted(parts, &[], &emptied, "40,1040,50");
+        trio.refused();
+        trio.swapped().refused();
     }
 }
 
@@ -398,6 +426,16 @@ fn the_placement_of_a_group_made_an_instance_is_no_motion() {
     extracted(&rest, &[], &[&turned], ["40,1040,50", "-40 1040 50"]);
     let worn = ["retexture 'brush[0,1000,0..50,1050,16]' test/wide128x32"];
     extracted(&[floor], &worn, &[], ["40,1040,50", "40 1040 50"]);
+    // Regression: the group in it states that it moved, and that was held to
+    // say that the room did not.
+    let nested = [
+        "m = group --name mach --into @g",
+        "brush box 20,1020,16..28,1028,40 --texture test/plate32 --into @m",
+    ];
+    let nested = [&rest[..], &nested].concat();
+    extracted(&nested, &[], &[&moved], ["40,1040,50", "340 1040 50"]);
+    let nudged = "move group:mach 0,0,8";
+    extracted(&nested, &[], &[nudged], ["40,1040,50", "40 1040 50"]);
 }
 
 #[test]
@@ -584,4 +622,54 @@ fn an_editors_own_key_in_an_updated_instance_survives() {
         let merged = trio.merged();
         assert!(merged.contains("\"_tb_mark\" \"7\""), "{merged}");
     }
+}
+
+// Regression: `extract` gives the copies on a link a new name and states their
+// places anew, and they read as removed and others added.
+#[test]
+fn linked_copies_made_instances_take_what_the_other_side_did() {
+    let mod_ = Mod::new();
+    let recipe = [
+        "g = group --name box",
+        "brush box 0,1000,0..50,1050,16 --texture test/grid64 --into @g",
+        "brush box 0,1000,16..8,1050,64 --texture test/wide128x32 --into @g",
+        "add light --origin 15,1030,50 light=5 _falloff_range=300 --into @g",
+        "clone @g --linked --by 0,1000,0",
+        "clone @g --linked --by 0,2000,0",
+    ];
+    let base = edited(&mod_, &hall(), &recipe);
+    let copy = |at: u32| format!("'group:*box*' bounds:0,{at},0..50,{},64", at + 50);
+    for pivot in ["0,1000,0", "0,0,0"] {
+        let mod_ = Mod::new();
+        mod_.write("maps/side.map", &base);
+        let pivot = ["--name", "box", "--pivot", pivot];
+        let group = format!("group#{}", id_of(&base, "box"));
+        let words = [&["maps/side.map", &group][..], &pivot].concat();
+        let output = mod_.run("extract", &words);
+        assert_eq!(output.code, 0, "{}", output.stderr);
+        let ours = mod_.read("maps/side.map");
+        for work in [
+            format!("move {} 300,0,0", copy(2000)),
+            format!("rotate {} 90 --about 25,3025,0", copy(3000)),
+            "set light@15,1030,50 light=9".to_string(),
+            "remove 'brush[0,1000,16..8,1050,64]'".to_string(),
+        ] {
+            let theirs = edited(&mod_, &base, &[&work]);
+            let wanted = edited(&mod_, &ours, &[&work]);
+            let trio = Trio::texts(Mod::new(), &base, &ours, &theirs);
+            for trio in [trio.swapped(), trio] {
+                trio.holds(&wanted);
+                assert_eq!(placements(&trio.merged()), placements(&wanted));
+            }
+        }
+    }
+}
+
+fn placements(text: &str) -> Vec<&str> {
+    let lines = text.lines();
+    let mut found: Vec<&str> = lines
+        .filter(|line| line.contains("_tb_transformation"))
+        .collect();
+    found.sort_unstable();
+    found
 }

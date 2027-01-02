@@ -135,3 +135,30 @@ fn git_is_asked_once_a_repository_until_a_new_run() {
     stops.forget();
     assert_eq!(stops.messages(&path, &map).len(), 0);
 }
+
+#[test]
+fn a_map_one_side_deleted_is_not_said_to_merge() {
+    for deletes in ["main", "other"] {
+        let bench = Bench::new();
+        bench.save(KEEP, &lit(300, 300), "the base");
+        bench.branch("other", "main");
+        for branch in ["other", "main"] {
+            bench.checkout(branch);
+            if branch == deletes {
+                std::fs::remove_file(bench.path(KEEP)).expect("no map");
+                bench.commit("no map");
+            } else {
+                bench.save(KEEP, &lit(200, 300), "another light");
+            }
+        }
+        bench.stops(&["merge", "other"]);
+        let map = bench.path(KEEP).display().to_string();
+        let output = run(&["ls", &map]);
+        let said = &output.stderr;
+        assert!(said.contains("as one side deleted it"), "{said}");
+        for command in [" add -- ", " rm -- "] {
+            assert!(said.contains(&format!("{command}'{KEEP}'`")), "{said}");
+        }
+        assert!(!said.contains("a commit before the merge"), "{said}");
+    }
+}

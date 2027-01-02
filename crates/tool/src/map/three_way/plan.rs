@@ -8,6 +8,7 @@ mod settle;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use super::common::Decided;
 use super::instance::{Instances, Library, Updated};
 use super::keys;
 use super::motion::{STILL, alike};
@@ -87,6 +88,8 @@ pub(super) struct Plan {
     pub(super) conflicts: Conflicts,
     /// What both took out, and one alone may have moved.
     pub(super) maybe: Vec<Replaced>,
+    /// What either side put in for a thing that both took out.
+    pub(super) puts: BTreeSet<usize>,
     updated: Vec<Updated>,
     ties: Ties,
     /// Each instance whose body one side gives, with all it holds.
@@ -108,7 +111,8 @@ fn three<T: PartialEq>(base: Option<T>, ours: T, theirs: T) -> Option<bool> {
 }
 
 impl Plan {
-    pub(super) fn of(subjects: &Subjects<'_>, library: &Library<'_>) -> Self {
+    /// `others` is what the merges from the other common versions make of them.
+    pub(super) fn of(subjects: &Subjects<'_>, library: &Library<'_>, others: &[Decided]) -> Self {
         let count = subjects.all.len();
         let changed = Who::BOTH.map(|who| {
             (0..count)
@@ -117,13 +121,14 @@ impl Plan {
         });
         let mut conflicts = Conflicts::new(count);
         let mut instances = Instances::of(subjects, library);
-        let (ties, maybe) = replaced::find(subjects, &instances, &mut conflicts);
+        let found = replaced::find(subjects, &instances, others, &mut conflicts);
         let mut plan = Self {
             takes: Vec::with_capacity(count),
             conflicts,
-            maybe,
+            maybe: found.maybe,
+            puts: found.puts,
             updated: std::mem::take(&mut instances.updated),
-            ties,
+            ties: found.ties,
             units: Vec::new(),
             changed,
         };

@@ -149,18 +149,33 @@ impl Writer<'_, '_> {
             entity.map(|entity| entity.property(TRANSFORMATION_KEY).map(str::to_string))
         };
         let (base, ours, theirs) = (text(None), text(Some(Who::Ours)), text(Some(Who::Theirs)));
-        let carry = self.carry(Who::Ours, subject);
-        let there = theirs.is_some() && self.carry(Who::Theirs, subject).is_still();
-        let takes = match carry.is_still() {
-            true => there && base.is_some() && base == ours && theirs != ours,
-            false => there,
+        let [of_ours, of_theirs] = Who::BOTH.map(|who| self.carry(who, subject));
+        let there = theirs.is_some() && of_theirs.is_still();
+        // `extract` states the place of one that stands by another pivot.
+        let restates = |who: Who, text: &Option<Option<String>>| {
+            let motion = self.subjects.motion(who, subject);
+            base.is_some()
+                && text.is_some()
+                && *text != base
+                && motion.is_none_or(|motion| motion.is_still())
+        };
+        let takes = match (restates(Who::Ours, &ours), restates(Who::Theirs, &theirs)) {
+            (true, _) => false,
+            (_, true) => true,
+            _ if of_ours.is_still() => there && base.is_some() && base == ours && theirs != ours,
+            _ => there,
+        };
+        let carry = match takes {
+            true => of_theirs,
+            false => of_ours,
         };
         if takes {
             match theirs.flatten() {
                 Some(text) => self.run.set_key(node, TRANSFORMATION_KEY, &text)?,
                 None => self.run.unset_key(node, TRANSFORMATION_KEY)?,
             };
-        } else {
+        }
+        if !takes || !carry.is_still() {
             let moved = self.run.transform_group(node, &carry);
             self.written(subject, moved);
         }

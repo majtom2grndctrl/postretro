@@ -4,7 +4,8 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use super::{Mixed, Pairing, best, place};
+use super::{Mixed, Pairing, best, bounds_of, place};
+use crate::map::prefab::InstanceName;
 use crate::map::query::diff::pair::by_key;
 use crate::map::three_way::contents::hashed;
 use crate::map::view::View;
@@ -48,7 +49,8 @@ impl Pairing<'_, '_> {
                 }
             }
         }
-        // One id, kept, over copies of one name.
+        // One id, kept, over copies of one name, or over the same copies, made
+        // instances of a prefab.
         let names = |view: &View<'_>, link: &str| -> BTreeSet<String> {
             let held = view.groups.iter();
             let held = held.filter(|group| group.link_id.as_deref() == Some(link));
@@ -57,7 +59,8 @@ impl Pairing<'_, '_> {
         let kept: BTreeSet<&str> = ours.iter().map(|&(link, _)| link).collect();
         for link in kept {
             if theirs.iter().any(|&(other, _)| other == link)
-                && !names(self.a, link).is_disjoint(&names(self.b, link))
+                && (!names(self.a, link).is_disjoint(&names(self.b, link))
+                    || self.is_extracted(link, link))
             {
                 *votes.entry((link, link)).or_default() += usize::MAX / 2;
             }
@@ -66,6 +69,23 @@ impl Pairing<'_, '_> {
             .into_iter()
             .map(|(a, b)| (a.to_string(), b.to_string()))
             .collect()
+    }
+
+    /// Whether the side made the copies of link `a` instances of a prefab, on
+    /// link `b`: `extract` leaves each its id, and names it anew.
+    fn is_extracted(&self, a: &str, b: &str) -> bool {
+        let ids = |view: &View<'_>, link: &str| -> BTreeSet<u64> {
+            let held = view.groups.iter();
+            let held = held.filter(|group| group.link_id.as_deref() == Some(link));
+            held.map(|group| group.id).collect()
+        };
+        let prefab = |view: &View<'_>, link: &str| {
+            let mut held = view.groups.iter();
+            let held = held.find(|group| group.link_id.as_deref() == Some(link))?;
+            Some(InstanceName::read(&held.name)?.prefab)
+        };
+        let name = prefab(self.b, b);
+        name.is_some() && name != prefab(self.a, a) && ids(self.a, a) == ids(self.b, b)
     }
 
     /// Pair the copies of link `a` with those of link `b`: by place where the
@@ -80,6 +100,11 @@ impl Pairing<'_, '_> {
         let ours = outer(self.a, a, inside[0], &self.pairs.groups.forward);
         let theirs = outer(self.b, b, inside[1], &self.pairs.groups.back);
         let (view_a, view_b) = (self.a, self.b);
+        // `extract` states each place anew, by the pivot.
+        let place = match self.is_extracted(a, b) {
+            true => bounds_of,
+            false => place,
+        };
         let stand = |view: &View<'_>, copies: &[usize]| -> Vec<String> {
             let mut places: Vec<String> = copies.iter().map(|&at| place(view, at)).collect();
             places.sort_unstable();

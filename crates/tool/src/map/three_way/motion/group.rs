@@ -17,6 +17,25 @@ pub(in crate::map::three_way) struct Held<'d> {
     pub(in crate::map::three_way) inner: Vec<Parts<'d>>,
 }
 
+impl Held<'_> {
+    /// Whether some part of its own stands as `side` has it, beside `around`.
+    pub(in crate::map::three_way) fn keeps_some(&self, side: &Self, around: &Motion) -> bool {
+        self.own.takes_some(&side.own, around)
+    }
+
+    /// Whether a new instance that seems to stand may have moved: with the
+    /// group in it that did, or before `side` lost all it held.
+    pub(in crate::map::three_way) fn may_have_moved(
+        &self,
+        side: &Self,
+        around: &Motion,
+        has_moved_inside: bool,
+    ) -> bool {
+        let has_lost_all = self.all.count() > 0 && side.all.count() == 0;
+        has_lost_all || has_moved_inside && !self.keeps_some(side, around)
+    }
+}
+
 /// As [`of`], for a group.
 pub(in crate::map::three_way) fn of_group(
     base: &Held<'_>,
@@ -46,7 +65,7 @@ pub(in crate::map::three_way) fn of_group(
             return all;
         }
         // A hall whose own lamp stayed while the one room in it went.
-        return match base.own.all().any(|part| side.own.holds(part, around)) {
+        return match base.keeps_some(side, around) {
             true => stands,
             false => Moved::Unsure,
         };

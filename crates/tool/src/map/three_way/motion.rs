@@ -44,7 +44,7 @@ pub(super) enum Moved {
 }
 
 impl Moved {
-    fn by(motion: &Motion) -> Self {
+    pub(super) fn by(motion: &Motion) -> Self {
         match motion.is_still() {
             true => Self::Not,
             false => Self::By(*motion),
@@ -59,16 +59,27 @@ pub(super) fn alike(a: &Motion, b: &Motion) -> bool {
             && a.translation.abs_diff_eq(b.translation, 1e-3)
 }
 
+/// Whether a group became an instance of a prefab, or of another one.
+pub(super) fn became_instance(base: &Entity, side: &Entity) -> bool {
+    let prefab = |entity: &Entity| {
+        let name = entity.property(TB_NAME_KEY)?;
+        Some(InstanceName::read(name)?.prefab)
+    };
+    prefab(side).is_some_and(|name| prefab(base) != Some(name))
+}
+
+/// Whether only the base states where a group is. One that went to where it
+/// was made states nothing, nor does one that was ungrouped and grouped anew.
+pub(super) fn lost_its_place(base: &Entity, side: &Entity) -> bool {
+    base.property(TRANSFORMATION_KEY).is_some() && side.property(TRANSFORMATION_KEY).is_none()
+}
+
 /// The motion the placements of two versions of a group state. `None` where
 /// neither holds one, or one does not read or is no rigid motion. `None` too
 /// for a group that became an instance of a prefab: `extract` gives it a
 /// placement by its pivot, wherever it stands.
 pub(super) fn stated(base: &Entity, side: &Entity) -> Option<Motion> {
-    let prefab = |entity: &Entity| {
-        let name = entity.property(TB_NAME_KEY)?;
-        Some(InstanceName::read(name)?.prefab)
-    };
-    if prefab(side).is_some_and(|name| prefab(base) != Some(name)) {
+    if became_instance(base, side) {
         return None;
     }
     let (from, to) = (

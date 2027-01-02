@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::dropped_wieldables::{DroppedOverrides, deserialize_overrides};
 use super::gives::{
     Credits, GiveDescriptor, deserialize_gives, deserialize_if_owned, deserialize_take_when,
     validate_player_expression_size,
@@ -66,6 +67,13 @@ pub struct TouchableDescriptor {
     pub credits: Credits,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sound: Option<String>,
+    /// What becomes of this weapon once dropped, over the mod's rule.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_overrides",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub dropped: Option<DroppedOverrides>,
 }
 
 impl Default for TouchableDescriptor {
@@ -79,6 +87,7 @@ impl Default for TouchableDescriptor {
             if_owned: None,
             credits: Credits::Taker,
             sound: None,
+            dropped: None,
         }
     }
 }

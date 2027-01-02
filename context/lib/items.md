@@ -2,7 +2,7 @@
 
 > **Read this when:** working on what a player picks up, carries, spends, buys or drops: item descriptors, item points, limited counts, weapon slots, shops, menus that ask for something, or what a save keeps of a level.
 > **Key invariant:** the engine owns every count and every take; authors declare them and choose the policy. A player or a button asks, and the host decides.
-> **Status:** decided, not yet built, except where a line says otherwise. Shipped today: weapons in the world with `touchable`, auto and press pickup, drop, health, ammo and layer grants, and a ten-slot inventory.
+> **Status:** decided, not yet built, except where a line says otherwise. Built so far: resources, `gives` on items, weapon slots with `whenFull` and `trade_wieldable`, and `droppedWieldables` but for what a save keeps.
 > **Related:** [Entity Model](./entity_model.md) §2 (weapons, components) · [Scripting](./scripting.md) §5 (state, saves), §11 (expressions), §12 (events) · [Networking](./networking.md) (tuning, ledger) · [UI](./ui.md) §4 · [Input](./input.md) §2 · [Build Pipeline](./build_pipeline.md) §Custom FGD
 
 ---
@@ -33,7 +33,7 @@ An item is a descriptor with `touchable`. There is no second pickup system, and 
 - **A dead player takes nothing.** No item or sale gives health to a player at zero health.
 - **`credits`** says whether one take pays the taker or everyone.
 
-**Weapon slots.** `inventory.slots` is how many weapons a player carries: 10 by default, 1 to 64 by the author, 64 the engine's ceiling. `whenFull` says whether `use` leaves a weapon or trades for it. A lower limit later drops nothing. A quick-melee weapon takes no slot and does not make its player an owner.
+**Weapon slots.** `inventory.slots` is how many weapons a player carries: 10 by default, 1 to 64 by the author, 64 the engine's ceiling. `whenFull` says whether `use` leaves a weapon or trades for it. `trade_wieldable` trades under either rule. A trade puts the weapon in hand without raising it, and lets go of the old one as a drop does. It takes only weapons that would fill a slot, never an owned one for its `ifOwned`. A lower limit later drops nothing. A quick-melee weapon takes no slot and does not make its player an owner.
 
 **Enemies are never items.** One that can be picked up is still an enemy, dead or alive. No rule of an item point or a dropped weapon reaches it.
 
@@ -46,7 +46,9 @@ An item is a descriptor with `touchable`. There is no second pickup system, and 
 - **First player takes it,** unless `per_player` lets each take it once.
 - **Takers are recorded by character, never by connection or screen,** so rejoining earns no second item, and a bot can be a taker later. A seat's release forgets only takes whose slots went with it.
 
-**Dropped weapons** belong to no point. `droppedWieldables` says who sees one, when it despawns and how long it is remembered. A level holds at most 64 by default and removes the oldest first.
+**Dropped weapons** belong to no point. `droppedWieldables` says who sees one, when it despawns and how long it is remembered. A level holds at most 64 by default and removes the oldest first. `touchable.dropped` overrides it for one weapon. A weapon keeps the rule it was dropped under; `max` is always the mod's latest.
+
+Whoever a dropped `auto` weapon lies under when it lands, when they arrive, or when the level loads must step off it before they get it. A player who stands on another `auto` weapon as they drop one gets that other at once.
 
 ## 4. Transactions
 

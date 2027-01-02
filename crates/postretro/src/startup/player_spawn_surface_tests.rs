@@ -224,6 +224,7 @@ fn spawned_pawn_rests_on_the_floor_not_in_it() {
             crouch_intent: false,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
             facing_yaw: 0.0,
             facing_pitch: 0.0,
         };

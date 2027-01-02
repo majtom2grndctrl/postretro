@@ -87,6 +87,8 @@ pub struct MovementInput {
     /// Drop rising edge for the host-authoritative touch stage. Movement does not
     /// consume it; the fixed-tick touch stage reads the same command bit.
     pub drop_pressed: bool,
+    /// `trade_wieldable` rising edge for the same stage.
+    pub trade_pressed: bool,
 }
 
 /// One state edge applied by a movement tick. The endpoint types intentionally
@@ -1537,6 +1539,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         // Let gravity settle the capsule onto the floor.
         run_ticks(&mut comp, &world, &mut pos, 5, &idle);
@@ -1560,6 +1563,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let x_phase1_start = pos.x;
         run_ticks(&mut comp, &world, &mut pos, 10, &walk);
@@ -1615,6 +1619,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         // Find a tick where the player is grounded (oscillates per tick during
         // walking due to the step-up probe lifting the capsule off the floor).
@@ -1840,6 +1845,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         run_ticks(&mut comp, &world, &mut pos, 5, &idle);
 
@@ -1853,6 +1859,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         for _ in 0..300 {
             let (next, _ev) = tick(&mut comp, &walk, &world, ENV, DT, pos);
@@ -1912,6 +1919,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         run_ticks(&mut comp, &world, &mut pos, 5, &idle);
 
@@ -1925,6 +1933,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         for _ in 0..300 {
             let (next, _ev) = tick(&mut comp, &walk, &world, ENV, DT, pos);
@@ -1945,6 +1954,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         for _ in 0..120 {
             let (next, _ev) = tick(&mut comp, &diag, &world, ENV, DT, pos);
@@ -1984,6 +1994,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         run_ticks(&mut comp, &world, &mut pos, 5, &idle);
 
@@ -1997,6 +2008,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         for _ in 0..300 {
             let (next, _ev) = tick(&mut comp, &walk, &world, ENV, DT, pos);
@@ -2132,6 +2144,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         run_ticks(&mut comp, &world, &mut pos, 10, &idle);
         let settle_y = pos.y;
@@ -2152,6 +2165,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let wall_contact_x = 5.0 - desc.capsule.radius - 0.05;
         let mut in_contact = false;
@@ -2198,6 +2212,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         run_ticks(&mut comp, &world, &mut pos, 10, &idle);
 
@@ -2211,6 +2226,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         // Run 120 ticks; the player reaches the wall well within the first
         // 60 (7 m at canonical 7 m/s ≈ 60 ticks of accel + wall approach).
@@ -2264,6 +2280,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         run_ticks(&mut comp, &world, &mut pos, 5, &idle);
 
@@ -2277,6 +2294,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
 
         for _ in 0..200 {
@@ -2372,6 +2390,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         run_ticks(comp, world, pos, 10, &idle);
 
@@ -2387,6 +2406,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         // Approach and reach the corner.
         for _ in 0..240 {
@@ -2501,6 +2521,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         run_ticks(&mut comp, &world, &mut pos, 5, &idle);
 
@@ -2514,6 +2535,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         for _ in 0..200 {
             let (next, _ev) = tick(&mut comp, &diag, &world, ENV, DT, pos);
@@ -2556,6 +2578,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         run_ticks(&mut comp, &world, &mut pos, 10, &idle);
 
@@ -2569,6 +2592,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let x_start = pos.x;
         // 30 ticks (0.5 s) at 7 m/s ⇒ comfortably >1.5 m on open floor.
@@ -2608,6 +2632,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         run_ticks(&mut comp, &world, &mut pos, 10, &idle);
 
@@ -2625,6 +2650,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         run_ticks(&mut comp, &world, &mut pos, 60, &mv);
         (comp.velocity.x.powi(2) + comp.velocity.z.powi(2)).sqrt()
@@ -2678,6 +2704,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         run_ticks(&mut comp, &world, &mut pos, 10, &idle);
 
@@ -2694,6 +2721,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         run_ticks(&mut comp, &world, &mut pos, 30, &run);
         let h_ground = (comp.velocity.x.powi(2) + comp.velocity.z.powi(2)).sqrt();
@@ -2717,6 +2745,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let mut jumped = false;
         for _ in 0..60 {
@@ -2769,6 +2798,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let idle = MovementInput {
             wish_dir: Vec2::ZERO,
@@ -2780,6 +2810,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         for _ in 0..60 {
             if comp.is_grounded() {
@@ -2812,6 +2843,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         run_ticks(&mut comp, &world, &mut pos, 10, &idle);
         assert_eq!(
@@ -2837,6 +2869,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         // While vy is still above the ceiling, holding jump must not consume a
         // charge (the ceiling gate blocks it).
@@ -2902,6 +2935,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         run_ticks(&mut comp, &world, &mut pos, 10, &idle);
 
@@ -2918,6 +2952,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         for _ in 0..60 {
             if comp.velocity.y <= desc.air.jump_ceiling {
@@ -2967,6 +3002,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         run_ticks(&mut comp, &world, &mut pos, 10, &idle);
 
@@ -2981,6 +3017,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
 
         // Spend the only charge once vy is under the ceiling.
@@ -3070,6 +3107,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         }
     }
 
@@ -3096,6 +3134,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         run_ticks(&mut comp, world, &mut pos, run_ticks_n, &run);
         (comp, pos)
@@ -3124,6 +3163,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let _ = tick(&mut standing, &dash_in_place, &world, ENV, DT, spos);
         let standing_peak = horiz_speed(&standing);
@@ -3190,6 +3230,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let (next, _ev) = tick(&mut comp, &dash_held, &world, ENV, DT, pos);
         pos = next;
@@ -3211,6 +3252,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         // Keep holding the direction and confirm the speed bleeds back to the run
         // cap *while still grounded* — the actual bug was a held-input grounded
@@ -3260,6 +3302,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
 
         // Capture the dash speed curve from a standing entry.
@@ -3316,6 +3359,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let dash_forward = MovementInput {
             wish_dir: Vec2::new(0.0, -1.0),
@@ -3327,6 +3371,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
 
         // Committed: steer_control = 0. Mid-dash +X input must not add +X
@@ -3381,6 +3426,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
 
         // Retention 0: a standing dash and a running dash reach the same peak
@@ -3441,6 +3487,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let (next, _ev) = tick(&mut comp, &dash_run, &world, ENV, DT, pos);
         pos = next;
@@ -3462,6 +3509,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let mut returned = false;
         for _ in 0..30 {
@@ -3501,6 +3549,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let (next, _ev) = tick(&mut comp, &dash_run, &world, ENV, DT, pos);
         pos = next;
@@ -3519,6 +3568,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         for i in 0..(max_ticks + 5) {
             let (next, _ev) = tick(&mut comp, &run, &world, ENV, DT, pos);
@@ -3561,6 +3611,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let (next, _ev) = tick(&mut comp, &dash, &world, ENV, DT, pos);
         pos = next;
@@ -3635,6 +3686,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let (next, _ev) = tick(&mut comp, &press, &world, ENV, DT, pos);
         pos = next;
@@ -3653,6 +3705,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let mut redashed = false;
         for _ in 0..60 {
@@ -3726,6 +3779,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
 
         // First airborne dash consumes one charge.
@@ -3824,6 +3878,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let (_next, _ev) = tick(&mut comp, &air_dash, &world, ENV, DT, pos);
 
@@ -3882,6 +3937,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let (_next, _ev) = tick(&mut comp, &air_dash, &world, ENV, DT, pos);
 
@@ -3925,6 +3981,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         for _ in 0..10 {
             let (next, _ev) = tick(&mut comp, &dash, &world, ENV, DT, pos);
@@ -3956,6 +4013,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
 
         // The dash ENTERS in `Normal`'s intent step, which zeroes/keeps vy at the
@@ -4030,6 +4088,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         // Walk toward +X until close to the wall but still clear of the capsule
         // standoff (radius 0.4 ⇒ center stops near x≈4.6).
@@ -4067,6 +4126,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let (next, _ev) = tick(&mut comp, &dash_into_wall, &world, ENV, DT, pos);
         pos = next;
@@ -4128,6 +4188,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let (next, _ev) = tick(&mut comp, &dash_diag, &world, ENV, DT, pos);
         pos = next;
@@ -4184,6 +4245,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let (_next, _ev) = tick(&mut comp, &dash, &world, ENV, DT, pos);
         assert!(
@@ -4216,6 +4278,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let (pos, _ev) = tick(&mut comp, &air_dash, &world, ENV, DT, pos);
         assert!(
@@ -4234,6 +4297,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let vy_before = comp.velocity.y;
         let (_next, _ev) = tick(&mut comp, &dash_with_jump, &world, ENV, DT, pos);
@@ -4266,6 +4330,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let (next, _ev) = tick(&mut comp, &air_dash, &world, ENV, DT, pos);
         pos = next;
@@ -4335,6 +4400,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let (_next, _ev) = tick(&mut comp, &dash_input, world, ENV, DT, pos);
         let speed = horiz_speed(&comp);
@@ -4379,6 +4445,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let prior = horiz_speed(&comp);
         let (next, _ev) = tick(&mut comp, &dash_input, &world, ENV, DT, pos);
@@ -4428,6 +4495,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let (next, _ev) = tick(&mut comp, &enter, &world, ENV, DT, pos);
         pos = next;
@@ -4448,6 +4516,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let mut prev_vx = comp.velocity.x;
         let mut gains: Vec<f32> = Vec::new();
@@ -4546,6 +4615,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let _ = tick(&mut comp, &dash_input, &world, ENV, DT, pos);
         // One charge spent before the snapshot ⇒ chargesRemaining read as 1 ⇒
@@ -4581,6 +4651,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let (next, _ev) = tick(&mut comp, &enter, &world, ENV, DT, pos);
         pos = next;
@@ -4604,6 +4675,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let (next, _ev) = tick(&mut comp, &hold, &world, ENV, DT, pos);
         pos = next;
@@ -4638,6 +4710,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let _ = tick(&mut comp, &dash_input, &world, ENV, DT, pos);
         assert!(
@@ -4728,6 +4801,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let (next, _ev) = tick(&mut comp, &enter, &world, ENV, DT, pos);
         pos = next;
@@ -4750,6 +4824,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let mut elapsed_ms = 16.0_f32;
         let mut boost = Vec3::new(comp.velocity.x, 0.0, comp.velocity.z);
@@ -4800,6 +4875,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         }
     }
 
@@ -5321,6 +5397,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         }
     }
 
@@ -5382,6 +5459,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         run_ticks(&mut comp, &world, &mut pos, 40, &crouch_move);
         assert!(is_crouching(&comp), "should remain Crouching while held");
@@ -5500,6 +5578,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let events = run_ticks(&mut comp, &world, &mut pos, 1, &jump_while_crouched);
         assert!(events.jumped, "crouch-jump must launch the jump");
@@ -5543,6 +5622,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let events = run_ticks(&mut comp, &blocked, &mut pos, 1, &jump_while_crouched);
         assert!(
@@ -5587,6 +5667,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         run_ticks(&mut comp, &world, &mut pos, 1, &dash_while_crouched);
         assert!(

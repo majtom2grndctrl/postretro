@@ -20,6 +20,7 @@ pub enum Action {
     Use,
     Assist,
     Drop,
+    TradeWieldable,
     Shoot,
     AltFire,
     QuickMelee,

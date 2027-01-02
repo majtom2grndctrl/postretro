@@ -124,6 +124,7 @@ fn player_desc(slots: Option<NumberOrIr>) -> EntityTypeDescriptor {
         loadout: Vec::new(),
         quick_melee: QuickMeleeChoice::Off,
         slots,
+        when_full: Default::default(),
     });
     desc
 }

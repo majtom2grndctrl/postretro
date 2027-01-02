@@ -243,6 +243,7 @@ pub(super) fn arm_players(app: &App) {
                 slots: None,
                 quick_melee: Default::default(),
                 loadout: vec![GUN.to_string()],
+                when_full: Default::default(),
             });
         }
     }

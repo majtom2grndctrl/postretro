@@ -32,6 +32,7 @@ fn descriptors(loadout: &[&str], table: Option<Vec<MountDescriptor>>) -> Vec<Ent
         quick_melee: Default::default(),
         loadout: loadout.iter().map(|name| name.to_string()).collect(),
         slots: None,
+        when_full: Default::default(),
     });
     vec![
         player,

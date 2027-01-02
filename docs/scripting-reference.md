@@ -9687,7 +9687,10 @@ a weapon or mode has a secondary activation or an alt-fire route that can
 act (see [Attack modes](#attack-modes)). `quick_melee` is relevant while a
 player descriptor with an `inventory` leaves its `quickMelee` on, which it is by
 default, or while any weapon names one. The engine gives it no default input, so
-[bind it yourself](#quick-melee).
+[bind it yourself](#quick-melee). `trade_wieldable` is relevant while any weapon
+has a `touchable` block. It takes the nearest weapon the player stands on and,
+when no slot is free, puts down the one they hold, whatever
+`inventory.whenFull` says. The engine gives it no default input either.
 
 **Validation.** Each command and device class is checked on its own.
 `commands` must be a list: anything else, the retired object keyed by command

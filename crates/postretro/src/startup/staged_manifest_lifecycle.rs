@@ -490,6 +490,7 @@ mod tests {
                 audio,
                 switching,
                 default_weapon_placement: None,
+                dropped_wieldables: Default::default(),
                 default_viewmodel_motion: None,
                 entities: Vec::new(),
                 factions: Default::default(),

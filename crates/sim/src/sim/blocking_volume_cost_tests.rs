@@ -200,6 +200,7 @@ fn walk(walls: Walls, lane: Lane) -> [Vec<Duration>; 2] {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let body = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
         let began = Instant::now();

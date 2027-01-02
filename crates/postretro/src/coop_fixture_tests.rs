@@ -310,6 +310,7 @@ fn commit_dev_manifest(
         let mut data = ctx.data_registry.borrow_mut();
         data.default_npc_life_states = manifest.default_npc_life_states.clone();
         data.corpse_budget = manifest.corpse_budget;
+        data.dropped_wieldables = manifest.dropped_wieldables;
         data.npc_events = manifest.npc_events.clone();
         data.replace_entity_types(manifest.entities.clone());
         data.replace_global_reactions(manifest.reactions.clone());

@@ -4434,7 +4434,6 @@ mod tests {
         let mut ai_runtime = postretro_ai::AiRuntime::new();
         let mut mover_states = MoverTickStateTable::default();
         let mut touch_system = crate::sim::touch::TouchSystem::default();
-        let edges = std::collections::HashMap::new();
 
         crate::sim::simulate_tick_with_presentation_aim(
             registry,
@@ -4464,8 +4463,7 @@ mod tests {
             &RefCell::new(postretro_entities::FactionSentimentState::default()),
             &Default::default(),
             None,
-            &edges,
-            &edges,
+            &Default::default(),
             None,
             |_, _, _| {},
             |_| {},

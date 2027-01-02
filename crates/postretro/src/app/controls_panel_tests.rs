@@ -55,6 +55,7 @@ fn all_facts() -> RelevanceFacts {
         secondary: true,
         quick_melee: true,
         assistable: true,
+        weapon_pickup: true,
     }
 }
 
@@ -608,6 +609,7 @@ fn an_unbound_quick_melee_is_listed_and_accepts_a_rebind_on_each_class() {
         loadout: Vec::new(),
         quick_melee: Default::default(),
         slots: None,
+        when_full: Default::default(),
     });
     registry.borrow_mut().replace_entity_types(vec![player]);
     app.open_controls_panel();

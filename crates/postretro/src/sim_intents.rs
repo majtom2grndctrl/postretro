@@ -19,6 +19,8 @@ pub(crate) struct SimIntents {
     pub(crate) use_: bool,
     /// Edge: drop pressed this tick.
     pub(crate) drop: bool,
+    /// Edge: trade pressed this tick.
+    pub(crate) trade: bool,
     /// Level: assist held, carried across ticks.
     pub(crate) assist: bool,
 }

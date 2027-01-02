@@ -162,7 +162,6 @@ impl<'a> TickLoop<'a> {
         let command = scripted.sim_command(camera_aim, tick, &mut self.activation);
 
         // A runspec refuses a use press and has no drop verb.
-        let no_player_edges = HashMap::new();
         // The mod's own declarations and live overlays, as the windowed tick reads
         // them: both borrows span the tick and end before its reactions run.
         let data_registry = script_ctx.data_registry.borrow();
@@ -192,8 +191,7 @@ impl<'a> TickLoop<'a> {
             script_ctx.faction_sentiment.as_ref(),
             &friendly_fire,
             data_registry.default_weapon_placement.as_ref(),
-            &no_player_edges,
-            &no_player_edges,
+            &Default::default(),
             // No trigger context headless: trigger volumes are populated but the
             // host-authoritative trigger stage is not driven (no use/overlap
             // routing), so triggers stay inert. The tick also takes script respawns,

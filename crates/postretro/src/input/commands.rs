@@ -24,6 +24,7 @@ pub enum Command {
     Use,
     Assist,
     Drop,
+    TradeWieldable,
     Shoot,
     AltFire,
     QuickMelee,
@@ -91,7 +92,7 @@ pub enum CommandKind {
 }
 
 impl Command {
-    pub const ALL: [Command; 59] = [
+    pub const ALL: [Command; 60] = [
         Command::MoveForward,
         Command::MoveBack,
         Command::MoveLeft,
@@ -107,6 +108,7 @@ impl Command {
         Command::Use,
         Command::Assist,
         Command::Drop,
+        Command::TradeWieldable,
         Command::Shoot,
         Command::AltFire,
         Command::QuickMelee,
@@ -173,6 +175,7 @@ impl Command {
             Command::Use => "use",
             Command::Assist => "assist",
             Command::Drop => "drop",
+            Command::TradeWieldable => "trade_wieldable",
             Command::Shoot => "shoot",
             Command::AltFire => "alt_fire",
             Command::QuickMelee => "quick_melee",
@@ -242,6 +245,7 @@ impl Command {
             | Command::Use
             | Command::Assist
             | Command::Drop
+            | Command::TradeWieldable
             | Command::Shoot
             | Command::AltFire
             | Command::QuickMelee
@@ -308,6 +312,7 @@ impl Command {
             | Command::Use
             | Command::Assist
             | Command::Drop
+            | Command::TradeWieldable
             | Command::Shoot
             | Command::AltFire
             | Command::QuickMelee
@@ -402,6 +407,7 @@ impl Command {
             | Command::Crouch
             | Command::Use
             | Command::Drop
+            | Command::TradeWieldable
             | Command::Shoot
             | Command::AltFire
             | Command::QuickMelee
@@ -471,6 +477,7 @@ impl Command {
             Command::Use => (Action::Use, 1.0),
             Command::Assist => (Action::Assist, 1.0),
             Command::Drop => (Action::Drop, 1.0),
+            Command::TradeWieldable => (Action::TradeWieldable, 1.0),
             Command::Shoot => (Action::Shoot, 1.0),
             Command::AltFire => (Action::AltFire, 1.0),
             Command::QuickMelee => (Action::QuickMelee, 1.0),

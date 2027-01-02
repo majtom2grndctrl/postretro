@@ -397,6 +397,7 @@ pub(super) fn command() -> SimCommand {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         },
         fire_button: postretro_sim::weapon::FireButtonState {
             pressed: false,
@@ -412,6 +413,7 @@ pub(super) fn command() -> SimCommand {
         select_slot: None,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     }
 }
 impl Consumer {
@@ -582,8 +584,7 @@ impl Consumer {
             &RefCell::new(Default::default()),
             &Default::default(),
             None,
-            &edges,
-            &edges,
+            &Default::default(),
             Some(TriggerTickContext {
                 teleporters: None,
                 seams: None,

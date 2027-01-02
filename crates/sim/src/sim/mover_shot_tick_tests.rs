@@ -874,7 +874,6 @@ mod same_tick {
         let mut ai_door = None;
         let factions = FactionRegistry::default();
         let sentiment = RefCell::new(FactionSentimentState::default());
-        let no_edges = std::collections::HashMap::new();
         crate::sim::simulate_tick_with_presentation_aim(
             world.registry.clone(),
             &world.static_world,
@@ -917,8 +916,7 @@ mod same_tick {
             &sentiment,
             &Default::default(),
             None,
-            &no_edges,
-            &no_edges,
+            &Default::default(),
             None,
             |registry, projectile_world, _| {
                 intake_door.set(

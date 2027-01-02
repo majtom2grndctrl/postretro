@@ -48,6 +48,7 @@ fn command(assist_held: bool) -> SimCommand {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         },
         fire_button: crate::weapon::FireButtonState {
             pressed: false,
@@ -63,6 +64,7 @@ fn command(assist_held: bool) -> SimCommand {
         select_slot: None,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     }
 }
 
@@ -88,7 +90,6 @@ fn remote(pawn: EntityId, assist_held: bool) -> RemotePawnCommand {
 /// One real fixed tick with the local pawn's `assist` level, the accumulator
 /// running in it after the death sweep.
 fn simulate(world: &World, state: &mut AssistState, assist_held: bool) -> TickEvents {
-    let edges = std::collections::HashMap::new();
     crate::sim::simulate_tick_with_presentation_aim(
         world.script_ctx.registry.clone(),
         &CollisionWorld::new(),
@@ -120,8 +121,7 @@ fn simulate(world: &World, state: &mut AssistState, assist_held: bool) -> TickEv
         &world.script_ctx.faction_sentiment,
         &Default::default(),
         None,
-        &edges,
-        &edges,
+        &Default::default(),
         None,
         |_, _, _| {},
         |_| {},

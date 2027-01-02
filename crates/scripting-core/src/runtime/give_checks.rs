@@ -31,10 +31,17 @@ pub(super) fn check_touchable(
                 "`{path}.credits` cannot be \"everyone\" beside `weapon`: one player takes the weapon"
             ));
         }
-    } else if touchable.if_owned.is_some() {
-        return Err(format!(
-            "`{path}.ifOwned` needs `weapon`: only a weapon can be owned already"
-        ));
+    } else {
+        if touchable.if_owned.is_some() {
+            return Err(format!(
+                "`{path}.ifOwned` needs `weapon`: only a weapon can be owned already"
+            ));
+        }
+        if touchable.dropped.is_some() {
+            return Err(format!(
+                "`{path}.dropped` needs `weapon`: only a weapon can be dropped"
+            ));
+        }
     }
     let lists = [
         ("gives", touchable.gives.as_slice()),

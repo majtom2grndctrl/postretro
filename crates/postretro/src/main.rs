@@ -1555,6 +1555,7 @@ fn build_sim_command(
         select: select_pressed,
         use_: use_pressed,
         drop: drop_pressed,
+        trade: trade_pressed,
         assist: assist_held,
     } = intents;
     let shoot = snapshot.button(Action::Shoot);
@@ -1604,6 +1605,7 @@ fn build_sim_command(
             facing_pitch: camera.pitch,
             use_pressed,
             drop_pressed,
+            trade_pressed,
         },
         fire_button: weapon::FireButtonState {
             pressed: shoot_pressed,
@@ -1614,6 +1616,7 @@ fn build_sim_command(
         select_slot,
         use_pressed,
         drop_pressed,
+        trade_pressed,
         assist_held,
     }
 }
@@ -8551,6 +8554,7 @@ mod tests {
                 facing_pitch: 0.0,
                 use_pressed: false,
                 drop_pressed: false,
+                trade_pressed: false,
             },
             fire_button: weapon::FireButtonState {
                 pressed: false,
@@ -8561,6 +8565,7 @@ mod tests {
             select_slot: None,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
 
         let mut pushed_states = Vec::new();
@@ -9776,6 +9781,7 @@ mod tests {
                 facing_pitch: 0.0,
                 use_pressed: false,
                 drop_pressed: false,
+                trade_pressed: false,
             },
             fire_button: weapon::FireButtonState {
                 pressed: true,
@@ -9786,6 +9792,7 @@ mod tests {
             select_slot: None,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let mut resolved_aim_origin = None;
 
@@ -9991,6 +9998,7 @@ mod tests {
             magazine: true,
             secondary: true,
             assistable: true,
+            weapon_pickup: true,
         };
         let table = EffectiveTable::build(&author, &Default::default(), facts, false);
         let shift = PhysicalInput::Key(winit::keyboard::KeyCode::ShiftLeft);
@@ -11450,6 +11458,7 @@ mod tests {
                     audio: Default::default(),
                     switching: Default::default(),
                     default_weapon_placement: None,
+                    dropped_wieldables: Default::default(),
                     default_viewmodel_motion: None,
                     entities: Vec::new(),
                     factions: Default::default(),

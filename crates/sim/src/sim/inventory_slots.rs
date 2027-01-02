@@ -176,11 +176,15 @@ pub fn evaluate_inventory_slots(registry: &mut EntityRegistry) {
     }
 }
 
-/// How many weapons `pawn` may carry, evaluated now and stored nowhere.
+/// How many more weapons `pawn` may carry. The limit is evaluated now and
+/// stored nowhere.
 /// Silent: [`refresh_max_slots`] owns the warning.
-pub(crate) fn max_slots_now(registry: &EntityRegistry, pawn: EntityId) -> Option<u8> {
-    let in_force = registry.get_component::<Inventory>(pawn).ok()?.max_slots;
-    Some(evaluated_max_slots(registry, pawn, &mut true, None).unwrap_or(in_force))
+pub(crate) fn free_slots_now(registry: &EntityRegistry, pawn: EntityId) -> usize {
+    let Ok(inventory) = registry.get_component::<Inventory>(pawn) else {
+        return 0;
+    };
+    let limit = evaluated_max_slots(registry, pawn, &mut true, None).unwrap_or(inventory.max_slots);
+    usize::from(limit).saturating_sub(inventory.occupied_wieldable_count())
 }
 
 /// Evaluate how many weapons `pawn` may carry now, not at the tick's start.

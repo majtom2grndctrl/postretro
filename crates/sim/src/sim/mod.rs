@@ -116,6 +116,8 @@ mod strike_stage_tests;
 pub mod strike_timings;
 pub mod touch;
 #[cfg(test)]
+mod trade_selection_tests;
+#[cfg(test)]
 mod weapon_speed_tests;
 pub mod weapon_speeds;
 #[cfg(any(test, feature = "test-support"))]
@@ -141,7 +143,7 @@ use crate::nav::NavGraph;
 use crate::scripting_systems;
 use crate::scripting_systems::hit_zones::{HitZoneStore, model_matrix_at};
 use crate::scripting_systems::trigger_volume_bridge::TriggerVolumeBridge;
-use crate::sim::touch::TouchSystem;
+use crate::sim::touch::{TouchPresses, TouchSystem};
 use crate::trigger_bindings::{TriggerBindingTable, TriggerResidualHandle};
 #[cfg(test)]
 use crate::trigger_system::AuthoritativePlayer;
@@ -236,6 +238,9 @@ pub struct SimCommand {
     /// the full command alongside `use_pressed`; `MovementInput` mirrors it for
     /// the client-prediction input boundary.
     pub drop_pressed: bool,
+    /// `trade_wieldable` rising edge routed to the host-authoritative touch
+    /// stage, mirrored by `MovementInput` as `drop_pressed` is.
+    pub trade_pressed: bool,
     /// The resolved `assist` level, true on every command built while the
     /// assist binding is down. Read by both runners from here, never from
     /// `MovementInput`; a gap-held command carries it as a level.
@@ -648,7 +653,6 @@ where
 {
     let mut touch_system = TouchSystem::default();
     let mut assist_state = assist::AssistState::default();
-    let touch_edges = HashMap::new();
     let factions = FactionRegistry::default();
     let faction_sentiment = RefCell::new(FactionSentimentState::default());
     let descriptors = trigger_context
@@ -681,8 +685,7 @@ where
         &faction_sentiment,
         &FriendlyFireState::default(),
         None,
-        &touch_edges,
-        &touch_edges,
+        &Default::default(),
         trigger_context,
         |_, _, _| {},
         on_impact,
@@ -1211,6 +1214,7 @@ pub(crate) mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         }
     }
 
@@ -1236,6 +1240,7 @@ pub(crate) mod tests {
             select_slot: None,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         }
     }
 
@@ -2062,7 +2067,6 @@ pub(crate) mod tests {
         let mut ai_runtime = postretro_ai::AiRuntime::new();
         let mut mover_states = MoverTickStateTable::default();
         let mut touch_system = TouchSystem::default();
-        let edges = HashMap::new();
         simulate_tick_with_presentation_aim(
             registry,
             &world,
@@ -2091,8 +2095,7 @@ pub(crate) mod tests {
             &RefCell::new(FactionSentimentState::default()),
             &Default::default(),
             None,
-            &edges,
-            &edges,
+            &Default::default(),
             None,
             |_, _, _| {},
             |_| {},
@@ -2190,7 +2193,6 @@ pub(crate) mod tests {
         let mut ai_runtime = postretro_ai::AiRuntime::new();
         let mut mover_states = MoverTickStateTable::default();
         let mut touch_system = TouchSystem::default();
-        let edges = HashMap::new();
 
         let events = simulate_tick_with_presentation_aim(
             registry.clone(),
@@ -2220,8 +2222,7 @@ pub(crate) mod tests {
             &RefCell::new(FactionSentimentState::default()),
             &Default::default(),
             None,
-            &edges,
-            &edges,
+            &Default::default(),
             None,
             |_, _, _| {},
             |_| {},
@@ -2245,8 +2246,10 @@ pub(crate) mod tests {
         );
     }
 
-    #[test]
-    fn use_edge_activates_trigger_and_press_item_in_the_same_fixed_tick() {
+    /// One tick of a pawn inside a use trigger and on a weapon, pressing `use`
+    /// or `trade_wieldable`. How often the trigger fired, and whether the pawn
+    /// has the weapon.
+    fn press_beside_trigger_and_weapon(use_: bool, trade: bool) -> (usize, bool) {
         let registry = Rc::new(RefCell::new(EntityRegistry::new()));
         let (pawn, item, trigger) = {
             let mut registry = registry.borrow_mut();
@@ -2315,7 +2318,8 @@ pub(crate) mod tests {
         bridge.insert_for_test(trigger, Vec3::splat(-1.0), Vec3::splat(1.0));
         let bindings = TriggerBindingTable::default();
         let slot_table = Rc::new(RefCell::new(SlotTable::new()));
-        let use_edges = HashMap::from([(PlayerId::Local(pawn), true)]);
+        let mut presses = TouchPresses::default();
+        presses.press(PlayerId::Local(pawn), use_, false, trade);
 
         let events = simulate_tick_with_presentation_aim(
             registry.clone(),
@@ -2345,8 +2349,7 @@ pub(crate) mod tests {
             &RefCell::new(FactionSentimentState::default()),
             &Default::default(),
             None,
-            &use_edges,
-            &HashMap::new(),
+            &presses,
             Some(TriggerTickContext {
                 teleporters: None,
                 seams: None,
@@ -2356,28 +2359,33 @@ pub(crate) mod tests {
                 slot_table,
                 script_ctx: None,
                 auto_close_timers: None,
-                use_edges: &use_edges,
+                use_edges: &presses.use_pressed,
             }),
             |_, _, _| {},
             |_| {},
             crate::sim::TimingGate::OFF,
         );
 
-        assert_eq!(
+        for fired in &events.trigger_fires {
+            assert_eq!(fired.fire.trigger, trigger);
+        }
+        let registry = registry.borrow();
+        let inventory = registry.get_component::<Inventory>(pawn).unwrap();
+        (
             events.trigger_fires.len(),
-            1,
-            "the trigger stage consumes the shared Use edge first"
-        );
-        assert_eq!(events.trigger_fires[0].fire.trigger, trigger);
-        assert_eq!(
-            registry
-                .borrow()
-                .get_component::<Inventory>(pawn)
-                .unwrap()
-                .wieldables[0],
-            Some(item),
-            "the later touch stage reads the same Use edge instead of a consumed one"
-        );
+            inventory.wieldables[0] == Some(item),
+        )
+    }
+
+    #[test]
+    fn use_edge_activates_trigger_and_press_item_in_the_same_fixed_tick() {
+        assert_eq!(press_beside_trigger_and_weapon(true, false), (1, true));
+    }
+
+    #[test]
+    fn a_trade_press_takes_the_weapon_and_works_no_trigger() {
+        assert_eq!(press_beside_trigger_and_weapon(false, true), (0, true));
+        assert_eq!(press_beside_trigger_and_weapon(false, false), (0, false));
     }
 
     #[test]

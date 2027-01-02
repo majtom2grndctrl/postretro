@@ -140,6 +140,7 @@ pub(crate) fn player_descriptor(loadout: &[&str]) -> EntityTypeDescriptor {
         quick_melee: Default::default(),
         loadout: loadout.iter().map(|&name| name.to_owned()).collect(),
         slots: None,
+        when_full: Default::default(),
     });
     let action_states = STATES.map(|(name, _)| (name.to_owned(), state(name, 0.0)));
     player.mesh = Some(MeshDescriptor {
@@ -494,6 +495,7 @@ impl MachineRig {
                 facing_pitch: 0.0,
                 use_pressed: false,
                 drop_pressed: false,
+                trade_pressed: false,
             },
             fire_button: button(press == Press::Fire, firing),
             secondary_button: button(press == Press::Secondary, press == Press::Secondary),
@@ -509,6 +511,7 @@ impl MachineRig {
             },
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let events = sim::simulate_tick(
             self.ctx.registry.clone(),

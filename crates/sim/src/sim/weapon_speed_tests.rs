@@ -68,6 +68,7 @@ fn player(weapon_speed: Option<WeaponSpeedDescriptor>) -> EntityTypeDescriptor {
         quick_melee: Default::default(),
         loadout: vec!["rifle".to_string()],
         slots: None,
+        when_full: Default::default(),
     });
     descriptor
 }

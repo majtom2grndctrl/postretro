@@ -46,6 +46,7 @@ pub(crate) fn nearest_press(other: SpacedBody) -> f32 {
         facing_pitch: 0.0,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     };
     let mut nearest = f32::INFINITY;
     for _ in 0..120 {

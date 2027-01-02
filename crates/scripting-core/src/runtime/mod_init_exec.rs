@@ -11,7 +11,8 @@ use crate::data_descriptors::{
     drain_attack_budgets_lua, drain_audio_profile_js, drain_audio_profile_lua,
     drain_default_viewmodel_motion_js, drain_default_viewmodel_motion_lua,
     drain_default_weapon_placement_js, drain_default_weapon_placement_lua,
-    drain_defense_vocabulary_js, drain_defense_vocabulary_lua, drain_faction_sentiment_decay_js,
+    drain_defense_vocabulary_js, drain_defense_vocabulary_lua, drain_dropped_wieldables_js,
+    drain_dropped_wieldables_lua, drain_faction_sentiment_decay_js,
     drain_faction_sentiment_decay_lua, drain_faction_sentiments_js, drain_faction_sentiments_lua,
     drain_factions_js, drain_factions_lua, drain_fluids_js, drain_fluids_lua, drain_fonts_js,
     drain_fonts_lua, drain_friendly_fire_js, drain_friendly_fire_lua, drain_frontend_js,
@@ -499,6 +500,17 @@ pub(super) fn run_mod_init_quickjs(
                 return;
             }
         };
+        let dropped_wieldables = match drain_dropped_wieldables_js(&ctx, &obj) {
+            Ok(rule) => rule,
+            Err(e) => {
+                out = Err(ScriptError::InvalidArgument {
+                    reason: format!(
+                        "mod-init: `{source_path}` default mod manifest export invalid: {e}"
+                    ),
+                });
+                return;
+            }
+        };
         let default_weapon_placement =
             match drain_default_weapon_placement_js(&ctx, &obj, "default mod manifest export") {
                 Ok(placement) => placement,
@@ -698,6 +710,7 @@ pub(super) fn run_mod_init_quickjs(
             input,
             switching,
             default_weapon_placement,
+            dropped_wieldables,
             default_viewmodel_motion,
             default_npc_life_states,
             corpse_budget,
@@ -1022,6 +1035,10 @@ pub(super) fn run_mod_init_luau(
             ),
         }
     })?;
+    let dropped_wieldables =
+        drain_dropped_wieldables_lua(&table).map_err(|e| ScriptError::InvalidArgument {
+            reason: format!("mod-init: `{source_path}` returned mod manifest invalid: {e}"),
+        })?;
     let default_weapon_placement = drain_default_weapon_placement_lua(
         &table,
         "returned mod manifest",
@@ -1160,6 +1177,7 @@ pub(super) fn run_mod_init_luau(
         input,
         switching,
         default_weapon_placement,
+        dropped_wieldables,
         default_viewmodel_motion,
         default_npc_life_states,
         corpse_budget,

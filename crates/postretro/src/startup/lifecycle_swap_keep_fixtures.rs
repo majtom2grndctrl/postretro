@@ -177,6 +177,7 @@ pub(super) fn arm(app: &App) {
                 slots: None,
                 quick_melee: QuickMeleeChoice::Weapon(KNIFE.to_string()),
                 loadout: [RIFLE, BLASTER, CELLS].map(str::to_string).to_vec(),
+                when_full: Default::default(),
             });
         }
     }

@@ -109,6 +109,54 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
         )
         .finish();
     registry
+        .register_type("DroppedWieldables")
+        .doc("What becomes of a weapon that a player drops or trades away. A weapon overrides any key but `max` for itself through `touchable.dropped`. Weapons the map placed, and enemies, are never counted or removed by it. Malformed values reject the manifest.")
+        .field(
+            "max?",
+            "u16",
+            "The most dropped weapons a level keeps, a whole number from 1 to 1024. One more removes the weapon dropped longest ago. Optional; defaults to 64.",
+        )
+        .field(
+            "visibleTo?",
+            "DroppedVisibility",
+            "Who sees a dropped weapon, is prompted for it and can take it. Optional; defaults to `everyone`.",
+        )
+        .field(
+            "despawnMs?",
+            "f32",
+            "How long a dropped weapon lies before it is removed, in milliseconds. Dropping it again starts over. Optional; defaults to 0, which never removes it.",
+        )
+        .field(
+            "keep?",
+            "DroppedKeep",
+            "How long a dropped weapon is remembered. Optional; defaults to `level`.",
+        )
+        .finish();
+    registry
+        .register_type("DroppedOverrides")
+        .doc("One weapon's own `droppedWieldables` rule. Only the keys given here differ from the mod's.")
+        .field("visibleTo?", "DroppedVisibility", "Who sees it, is prompted for it and can take it. Optional.")
+        .field("despawnMs?", "f32", "How long it lies before it is removed, in milliseconds; 0 never removes it. Optional.")
+        .field("keep?", "DroppedKeep", "How long it is remembered. Optional.")
+        .finish();
+    registry
+        .register_enum("DroppedVisibility")
+        .variant("everyone", "Every player.")
+        .variant("dropper", "Only the player who dropped it.")
+        .finish();
+    registry
+        .register_enum("DroppedKeep")
+        .variant("never", "Any load removes it.")
+        .variant(
+            "level",
+            "Continue finds it where it lay. Leaving the level or restarting it removes it.",
+        )
+        .variant(
+            "run",
+            "Returning to the level and `restartLevel` find it too.",
+        )
+        .finish();
+    registry
         .register_enum("AttenuationCurve")
         .doc("How a positional sound's level falls off between `minDistance` and `maxDistance`.")
         .variant(
@@ -297,6 +345,11 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
             "movers?",
             "MoverDefaults",
             "Static kinematic-mover defaults. Optional; authored mover auto_close_ms overrides this delay.",
+        )
+        .field(
+            "droppedWieldables?",
+            "DroppedWieldables",
+            "What becomes of a weapon that a player drops or trades away. Optional; by default everyone sees it and it lies there until the level is left.",
         )
         .field(
             "audio?",
@@ -569,6 +622,10 @@ const COMMAND_IDS: &[(&str, &str)] = &[
         "Assist a teammate (revive). Accepts `press` or `hold`; the engine default is `hold` on Use's inputs. Relevant only when a life state declares `assistable`.",
     ),
     ("drop", "Drop the wielded item."),
+    (
+        "trade_wieldable",
+        "Trade the weapon in hand for one in reach, whatever `inventory.whenFull` says; with a free slot, take it and give nothing up. Relevant only when a weapon has a `touchable`; unbound by default.",
+    ),
     ("shoot", "Primary fire. Accepts only `press`."),
     (
         "alt_fire",
@@ -841,6 +898,7 @@ mod tests {
             input: None,
             switching: SwitchingDescriptor::default(),
             default_weapon_placement: None,
+            dropped_wieldables: Default::default(),
             default_viewmodel_motion: None,
             default_npc_life_states: None,
             corpse_budget: None,
@@ -882,6 +940,7 @@ mod tests {
             "version",
             "render",
             "movers",
+            "droppedWieldables",
             "audio",
             "input",
             "switching",

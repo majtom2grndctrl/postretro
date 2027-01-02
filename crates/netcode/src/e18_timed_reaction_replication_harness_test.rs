@@ -246,6 +246,7 @@ fn idle_command() -> SimCommand {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         },
         fire_button: FireButtonState {
             pressed: false,
@@ -256,6 +257,7 @@ fn idle_command() -> SimCommand {
         select_slot: None,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     }
 }
 

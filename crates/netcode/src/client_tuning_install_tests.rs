@@ -93,6 +93,7 @@ fn player(loadout: &[&str]) -> EntityTypeDescriptor {
             quick_melee: Default::default(),
             loadout: loadout.iter().map(|name| (*name).to_string()).collect(),
             slots: None,
+            when_full: Default::default(),
         }),
         light: None,
         emitter: None,

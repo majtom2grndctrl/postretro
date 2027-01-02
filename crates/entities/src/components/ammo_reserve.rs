@@ -17,7 +17,7 @@ pub const RESOURCE_REFILL_RATE_EVAL_RANGE: (f32, f32) = (0.000_001, 1.0e6);
 pub const RESOURCE_REFILL_DELAY_EVAL_RANGE: (f32, f32) = (0.0, 600_000.0);
 
 /// Pending spawn / carry / join-seed initialization awaiting per-player
-/// limit evaluation (P7).
+/// limit evaluation: a limit may read per-player values, which need a seat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ResourcePendingInit {
     #[default]
@@ -26,7 +26,7 @@ pub enum ResourcePendingInit {
     /// resource seeded from a weapon loadout clamps to `max` with a warning.
     FreshSpawn,
     /// Fresh NPC direct-ammo spawn: always fills to the evaluated `max`, even
-    /// when `refill` is absent (`items.md` §1, AC 20).
+    /// when `refill` is absent, since an NPC has no loadout or pickup to fill it.
     FillToMax,
     /// Join seed arriving after spawn: if a refilling resource was still at the
     /// pre-seed `max`, fill it to the newly evaluated `max`.
@@ -132,7 +132,8 @@ impl ResourceEntry {
     }
 }
 
-/// Snapshot of a single carrier resource entry before a shot attempt (P9).
+/// Snapshot of a single carrier resource entry before a shot attempt,
+/// so that a shot which never starts costs nothing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ResourceCheckpoint {
     index: usize,
@@ -169,7 +170,7 @@ impl AmmoReserve {
 
     /// Build a fresh carrier table for every registered resource: refilling
     /// resources start full, others start at zero, each marked `FreshSpawn` so
-    /// seat binding re-settles against per-player limits (P7).
+    /// seat binding re-settles against per-player limits.
     pub fn from_vocabulary(vocabulary: &ResourceVocabulary) -> Self {
         Self {
             entries: vocabulary
@@ -293,8 +294,8 @@ impl AmmoReserve {
     }
 
     /// Spend up to `n` units (a shot, a magazine reload, or a committed
-    /// purchase). Restarts the refill delay iff at least 1 unit was spent
-    /// (P10, P32).
+    /// purchase). Restarts the refill delay iff at least 1 unit was spent:
+    /// a shot that cost nothing must not hold the refill back.
     pub fn spend(&mut self, name: &str, n: u32) -> u32 {
         let Some(entry) = self.entries.iter_mut().find(|e| e.name == name) else {
             return 0;
@@ -309,7 +310,7 @@ impl AmmoReserve {
     }
 
     /// Remove up to `n` units via `takeResource`, clamping at zero without
-    /// restarting the refill delay (P10, AC 15).
+    /// restarting the refill delay, which only the carrier's own spending does.
     pub fn take_without_spend(&mut self, name: &str, n: u32) -> u32 {
         let Some(entry) = self.entries.iter_mut().find(|e| e.name == name) else {
             return 0;
@@ -320,9 +321,9 @@ impl AmmoReserve {
     }
 
     /// Seed a starting loadout's `reserve` onto a fresh carrier. Refilling
-    /// resources ignore `reserve` because a new player starts full of them
-    /// (AC 18); non-refilling resources add `amount` and keep `FreshSpawn` so
-    /// [`Self::settle`] clamps against per-player `max` with a warning (AC 11).
+    /// resources ignore `reserve` because a new player starts full of them;
+    /// non-refilling resources add `amount` and keep `FreshSpawn` so
+    /// [`Self::settle`] clamps against per-player `max` with a warning.
     pub fn seed_loadout_reserve(&mut self, name: &str, amount: u32) {
         let entry = self.entry_mut_or_insert_unconfigured(name);
         if entry.has_refill {
@@ -334,7 +335,7 @@ impl AmmoReserve {
 
     /// Restore carried counts against `vocabulary`. Unregistered names drop
     /// with a warning; registered names mark `Restore { carried, warn_on_clamp }`
-    /// so seat binding checks them against the player's own `max` (P7, AC 11).
+    /// so seat binding checks them against the player's own `max`.
     pub fn restore_carried(
         &mut self,
         carried: &AmmoReserve,
@@ -396,14 +397,14 @@ impl AmmoReserve {
 
     /// Apply pending spawn/carry settlements after `max` has been evaluated
     /// for `entity`. Normal mid-level `max` reductions (`ResourcePendingInit::None`)
-    /// never lower `entry.count` (`items.md` §1, AC 12).
+    /// never lower `entry.count`: a player keeps the extra until a level starts.
     pub fn settle(&mut self, entity: EntityId) {
         self.settle_ready(entity, false);
     }
 
     /// Settle entries whose `max` is already finalized; when `defer_ir_max` is
     /// true (an unseated player pawn awaiting `bind_pawn_seat`), expression-max
-    /// entries keep their pending mark for seat binding (P7).
+    /// entries keep their pending mark for seat binding.
     pub fn settle_ready(&mut self, entity: EntityId, defer_ir_max: bool) {
         for entry in &mut self.entries {
             if defer_ir_max && entry.has_ir_max {
@@ -450,7 +451,7 @@ impl AmmoReserve {
     }
 
     /// Advance self-refilling counts by `dt_ms` milliseconds. Never lowers a
-    /// count already at or above `max` (AC 12, AC 17).
+    /// count already at or above `max`, which may have dropped below it in play.
     pub fn advance_refill(&mut self, dt_ms: f32) {
         let dt_ms = dt_ms.max(0.0);
         if dt_ms == 0.0 {
@@ -496,7 +497,7 @@ impl AmmoReserve {
     }
 
     /// Rebuild in the new `defineMod({ resources })` order on hot reload,
-    /// preserving each existing count and refill timer by name (P33, AC 16).
+    /// preserving each existing count and refill timer by name.
     /// A lowered `max` preserves live excess; a newly added refilling resource
     /// starts full; a removed resource drops.
     pub fn remap_to_vocabulary(&mut self, vocabulary: &ResourceVocabulary) {
@@ -524,7 +525,7 @@ impl AmmoReserve {
                 };
                 self.entries.push(ResourceEntry {
                     name: decl.name.clone(),
-                    // P33: lowered max during play keeps live excess!
+                    // A `max` lowered in play takes nothing away.
                     count: prev.count,
                     max,
                     has_refill: fresh.has_refill,
@@ -637,7 +638,7 @@ pub fn settle_resources_now(
     let _ = registry.set_component(id, reserve);
 }
 
-/// A seat just bound `pawn`: its per-owner store values are now readable (P7).
+/// A seat just bound `pawn`: its per-owner store values are now readable.
 pub fn settle_resources_on_seat_bind(registry: &mut EntityRegistry, pawn: EntityId) {
     settle_resources_now(registry, pawn, |reserve| {
         reserve.mark_unmarked(ResourcePendingInit::IfFull);
@@ -782,7 +783,7 @@ mod tests {
         }
         assert_eq!(reserve.available("plasma"), 25);
 
-        // `take_without_spend` does NOT reset `idle_ms` (P10).
+        // `take_without_spend` does NOT reset `idle_ms`.
         let idle_before = reserve.entry("plasma").unwrap().idle_ms();
         assert_eq!(reserve.take_without_spend("plasma", 5), 5);
         assert_eq!(reserve.entry("plasma").unwrap().idle_ms(), idle_before);
@@ -795,7 +796,7 @@ mod tests {
         }
         assert_eq!(trickle.available("trickle"), 1);
 
-        // Lowering max below count preserves excess and adds nothing (AC 12).
+        // Lowering max below count preserves excess and adds nothing.
         trickle.entries_mut()[1].max = 1;
         trickle.credit("trickle", 4);
         assert_eq!(trickle.available("trickle"), 5);

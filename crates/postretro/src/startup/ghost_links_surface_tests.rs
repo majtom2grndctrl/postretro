@@ -622,6 +622,7 @@ impl Level {
                 crouch_intent: false,
                 use_pressed,
                 drop_pressed: false,
+                trade_pressed: false,
                 facing_yaw: 0.0,
                 facing_pitch: 0.0,
             },
@@ -639,6 +640,7 @@ impl Level {
             select_slot: None,
             use_pressed,
             drop_pressed: false,
+            trade_pressed: false,
         };
         // A connected client's pawn: one neutral command a tick, pressing use
         // only when the test says so.
@@ -700,8 +702,10 @@ impl Level {
             ctx.faction_sentiment.as_ref(),
             &Default::default(),
             data_registry.default_weapon_placement.as_ref(),
-            &use_edges,
-            &HashMap::new(),
+            &postretro_sim::sim::touch::TouchPresses {
+                use_pressed: use_edges.clone(),
+                ..Default::default()
+            },
             Some(TriggerTickContext {
                 teleporters: Some(&app.teleporter_bindings),
                 seams: None,

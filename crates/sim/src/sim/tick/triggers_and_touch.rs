@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor};
@@ -10,7 +10,9 @@ use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor};
 #[cfg(test)]
 use super::super::TriggerCommandFire;
 use super::super::hold::{HeldTick, TickStep};
-use super::super::touch::{TouchInputs, TouchSystem, TouchTickEvents};
+use super::super::touch::{
+    TouchInputs, TouchPresses, TouchSystem, TouchTickEvents, may_give_up_weapon,
+};
 use super::super::{RemotePawnCommand, SimCommand, TriggerTickContext, player_life, weapon_stage};
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::trigger_bindings::TriggerResidualHandle;
@@ -25,8 +27,7 @@ pub(super) struct TriggersAndTouchInputs<'a, 'b> {
     pub(super) command: &'a SimCommand,
     pub(super) touch_system: &'a mut TouchSystem,
     pub(super) descriptors: &'a [EntityTypeDescriptor],
-    pub(super) use_pressed: &'a HashMap<PlayerId, bool>,
-    pub(super) drop_pressed: &'a HashMap<PlayerId, bool>,
+    pub(super) presses: &'a TouchPresses,
     pub(super) trigger_context: Option<TriggerTickContext<'a>>,
     pub(super) hold: HeldTick,
     pub(super) tick_dt: f32,
@@ -61,8 +62,7 @@ pub(super) fn run_triggers_and_touch_stage(
         command,
         touch_system,
         descriptors,
-        use_pressed,
-        drop_pressed,
+        presses,
         mut trigger_context,
         hold,
         tick_dt,
@@ -271,8 +271,8 @@ pub(super) fn run_triggers_and_touch_stage(
                 .sort_unstable_by_key(|(volume, _)| *volume);
         }
     }
-    // A selection pressed on a drop tick applies to the instance the drop
-    // takes, before the touch stage below releases it (research O5). That
+    // A selection pressed on a tick that drops or trades the weapon in hand
+    // applies to that weapon, before the touch stage below releases it. That
     // pre-pass, when it runs, owns the tick's selection: the weapon stage gets
     // none.
     let mut local_activation = crate::weapon::execution::ActivationCommand {
@@ -285,12 +285,20 @@ pub(super) fn run_triggers_and_touch_stage(
         secondary: command.secondary_button,
         quick: command.quick_button,
     };
+    let giving_up: BTreeSet<PlayerId> = {
+        let registry = registry.borrow();
+        let gives_up = |player: &&AuthoritativePlayer| {
+            may_give_up_weapon(&registry, descriptors, presses, player.id, player.pawn)
+        };
+        let giving_up = players.iter().filter(gives_up);
+        giving_up.map(|player| player.id).collect()
+    };
     let drop_tick_selection = weapon_stage::apply_selections_before_drop(
         &mut registry.borrow_mut(),
         local_player.map(|pawn| (pawn, command.attack_mode_selector)),
         &mut local_activation,
         remote_pawn_commands,
-        drop_pressed,
+        &giving_up,
         tick_dt,
     );
     let touch_events = {
@@ -301,10 +309,10 @@ pub(super) fn run_triggers_and_touch_stage(
                 collision_world: combined_collision,
                 descriptors,
                 players: &players,
-                use_pressed,
-                drop_pressed,
+                presses,
                 capabilities: &stage_capabilities,
                 scripts: script_ctx.as_ref(),
+                tick_dt,
             },
         )
     };

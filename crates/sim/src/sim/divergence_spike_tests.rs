@@ -77,6 +77,7 @@ impl RecordedCommand {
                 facing_pitch: 0.0,
                 use_pressed: false,
                 drop_pressed: false,
+                trade_pressed: false,
             },
             fire_button: FireButtonState {
                 pressed: self.fire_pressed,
@@ -87,6 +88,7 @@ impl RecordedCommand {
             select_slot: None,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         }
     }
 

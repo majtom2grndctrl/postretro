@@ -2,7 +2,7 @@
 //!
 //! See: context/lib/testing_guide.md
 
-use super::test_mod::Mod;
+use super::test_mod::{Mod, command_words};
 use super::tests::version_of;
 
 const PREFAB: &str = "prefabs/lamp.prefab.map";
@@ -58,7 +58,7 @@ fn told(hall: &Mod) -> String {
 }
 
 /// Each command of `verb` that `told` prints whole, as its words, with the
-/// gaps filled in. Quotes hold no space here.
+/// gaps filled in.
 fn commands(told: &str, verb: &str) -> Vec<Vec<String>> {
     let quoted = told.split('`').skip(1).step_by(2);
     let quoted = quoted.filter(|quoted| quoted.starts_with(&format!("{verb} ")));
@@ -66,14 +66,7 @@ fn commands(told: &str, verb: &str) -> Vec<Vec<String>> {
         let quoted = quoted.replace("<new name>", "new");
         quoted.replace("<x,y,z>", "0,0,0")
     });
-    let words = |command: String| {
-        command
-            .replace('\'', "")
-            .split(' ')
-            .map(str::to_string)
-            .collect()
-    };
-    filled.map(words).collect()
+    filled.map(|command| command_words(&command)).collect()
 }
 
 fn run(hall: &Mod, command: &[String]) {

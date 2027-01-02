@@ -3,6 +3,7 @@
 
 use anyhow::{Context, Result, anyhow};
 use glam::{Mat4, Vec3};
+use postretro_model::ModelHandle;
 use postretro_model::fade_store::FadePoseStore;
 
 use crate::render::{
@@ -12,6 +13,7 @@ use crate::render::{
 };
 use crate::render_preparation::VisibleRenderPreparation;
 use crate::scripting_systems::ghost_render::GhostRenderCollector;
+use crate::scripting_systems::mesh_anim::MeshClipTables;
 use crate::scripting_systems::mover_ghost_render::MoverGhostRenderCollector;
 use crate::session::probe_residency::PreloadedProbes;
 use crate::session::sh_residency::ShStreamingSession;
@@ -307,10 +309,15 @@ impl PreparedCapture {
                 &forced_active_writes,
             )?;
         }
+        // Boxes alone, for the cull: with no clip entered, a pose samples as it
+        // does for a model with no table.
+        let mut clip_tables = MeshClipTables::new();
         for model in capture_mesh_models(&registry)? {
             renderer
                 .load_skinned_model(&model, &content_root, &prm_cache_root)
                 .ok_or_else(|| anyhow!("failed to load capture receiver model `{model}`"))?;
+            let bounds = renderer.skinned_model_local_bounds(&model);
+            clip_tables.insert_with_bounds(ModelHandle::from(model), &[], bounds);
         }
         let mut mover_collector = crate::runtime_movers::KinematicMoverRenderCollector::new();
         let mut mesh_collector = crate::scripting_systems::mesh_render::MeshRenderCollector::new();
@@ -340,6 +347,7 @@ impl PreparedCapture {
             &mut ghost_links,
             &mut ghost_collector,
             &mut mover_ghost_collector,
+            &clip_tables,
             &mut fades,
             &glows,
         );

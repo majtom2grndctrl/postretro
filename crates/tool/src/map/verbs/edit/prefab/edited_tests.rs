@@ -5,7 +5,7 @@
 use super::place_tests::value;
 use super::values_tests::commands;
 use crate::map::index::descriptor::shell_word;
-use crate::map::prefab::test_mod::{Mod, as_printed};
+use crate::map::prefab::test_mod::{Mod, as_printed, command_words};
 use crate::map::test_maps::{entity, map, plain, worldspawn};
 
 const PREFAB: &str = "prefabs/lamp.prefab.map";
@@ -439,7 +439,8 @@ fn an_instance_put_in_another_is_ungrouped_before_a_save() {
         ways.map(str::to_string).collect::<Vec<_>>()
     };
     let run = |way: &str| {
-        let words: Vec<&str> = way.split(' ').map(|word| word.trim_matches('\'')).collect();
+        let words = command_words(way);
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
         warned(&hall, words[0], &words[1..]);
     };
     let first = ways(&hall);

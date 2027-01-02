@@ -46,7 +46,7 @@ fn menu() -> FocusRectList {
         track: [0.0, 6.0, 101.0, 8.0],
     };
     let back = NodeInteraction::Button {
-        on_press: "back".to_string(),
+        on_press: "back".into(),
         repeat_on_hold: None,
     };
     FocusRectList {
@@ -395,7 +395,7 @@ fn a_held_confirm_repeats_only_the_button_it_was_pressed_on() {
     let mut list = column();
     for rect in &mut list.rects {
         rect.interaction = Some(NodeInteraction::Button {
-            on_press: rect.id.clone(),
+            on_press: rect.id.clone().into(),
             repeat_on_hold: Some(RepeatPolicy {
                 initial_delay_ms: 300.0,
                 interval_ms: 100.0,

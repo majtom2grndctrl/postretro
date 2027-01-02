@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use postretro_entities::SlotValue;
+use postretro_entities::{EntityId, SlotValue, Transform};
 use postretro_level_format::data_script::DataScriptSection;
 use postretro_scripting_core::primitives_registry::PrimitiveRegistry;
 use postretro_scripting_core::runtime::{PressFaultPolicy, ScriptRuntime, ScriptRuntimeConfig};
@@ -75,6 +75,11 @@ pub(super) fn fire(name: &str) -> Value {
     json!({ "id": "@fire", "primitive": "fire", "args": { "event": name } })
 }
 
+/// A `fire` step that asks for what `handle` names.
+pub(super) fn fire_ask(handle: Value) -> Value {
+    json!({ "id": "@fire", "primitive": "fire", "args": { "ask": handle } })
+}
+
 pub(super) fn wait() -> Value {
     json!({ "id": "@wait", "primitive": "wait", "args": { "durationMs": 50, "interruptible": false } })
 }
@@ -91,7 +96,38 @@ pub(super) fn mod_root(trees: &[Value], reactions: &[Value]) -> tempfile::TempDi
 }
 
 pub(super) fn write_mod(root: &tempfile::TempDir, trees: &[Value], reactions: &[Value]) {
-    let manifest = json!({
+    write_mod_with(root, trees, reactions, json!({}));
+}
+
+/// What a mod must register before anything in it may ask: the transaction `buy`,
+/// eight shells for 50 cash, and the player request `wave`.
+pub(super) fn sells_and_hears() -> Value {
+    let amount = |name: &str, amount: u32| {
+        json!({
+            "kind": "resource", "resource": { "kind": "resource", "name": name }, "amount": amount,
+        })
+    };
+    json!({
+        "transactions": [{
+            "kind": "transaction", "name": "buy",
+            "cost": [amount("cash", 50)], "gives": [amount("shells", 8)],
+        }],
+        "playerRequests": [handle("playerRequest", "wave")],
+    })
+}
+
+pub(super) fn handle(kind: &str, name: &str) -> Value {
+    json!({ "kind": kind, "name": name })
+}
+
+/// [`write_mod`], with `keys` beside the manifest's own.
+pub(super) fn write_mod_with(
+    root: &tempfile::TempDir,
+    trees: &[Value],
+    reactions: &[Value],
+    keys: Value,
+) {
+    let mut manifest = json!({
         "name": "Menus", "id": "menus", "version": "1",
         "frontend": {
             "menuTree": MENU,
@@ -111,6 +147,9 @@ pub(super) fn write_mod(root: &tempfile::TempDir, trees: &[Value], reactions: &[
         "uiTrees": trees,
         "reactions": reactions,
     });
+    for (key, value) in keys.as_object().unwrap() {
+        manifest[key] = value.clone();
+    }
     let script =
         format!("globalThis.__postretroModManifest = {{ ...{manifest}, stores: [{STORES}] }};");
     std::fs::write(root.path().join("start-script.js"), script).unwrap();
@@ -224,6 +263,15 @@ pub(super) fn load_level(app: &mut App, manifest: Value, backdrop: bool) {
         session.modal_stack.clear_pushed();
     }
     app.level = Some(world);
+}
+
+/// A body for this machine's player, which a level with no start gives nobody.
+pub(super) fn spawn_local_player(app: &App) -> EntityId {
+    let ctx = script_ctx(app);
+    let mut registry = ctx.registry.borrow_mut();
+    let pawn = registry.spawn(Transform::default());
+    registry.mark_local_player_pawn(pawn).unwrap();
+    pawn
 }
 
 /// Put `name` on top and press `id` in it, then run what the press queued.

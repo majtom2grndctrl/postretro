@@ -182,6 +182,7 @@ export {
   defineResource,
   defineDamageType,
   defineStatus,
+  definePlayerRequest,
   defineAttackToken,
   defaultToken,
   fists,
@@ -208,6 +209,7 @@ export {
   assistGiven,
   pickedUp,
   shotFired,
+  requested,
   entersLifeState,
   assist,
 } from "./data_script";

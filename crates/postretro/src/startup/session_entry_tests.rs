@@ -2505,7 +2505,9 @@ fn draw_layers(app: &mut App) -> Vec<DrawnLayer> {
                     .filter(|rect| !rect.disabled)
                     .map(|rect| {
                         let on_press = match rect.interaction {
-                            Some(NodeInteraction::Button { on_press, .. }) => on_press,
+                            Some(NodeInteraction::Button { on_press, .. }) => {
+                                on_press.reaction().unwrap_or_default().to_string()
+                            }
                             _ => String::new(),
                         };
                         (rect.id, on_press, rect.rect)

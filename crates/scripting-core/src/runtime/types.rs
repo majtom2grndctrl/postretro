@@ -448,6 +448,8 @@ pub struct ModManifestResult {
     pub attack_budgets: postretro_foundation::attack_budget::AttackBudgetVocabulary,
     /// The registered carried resources (`defineMod({ resources })`).
     pub resources: postretro_foundation::resources::ResourceVocabulary,
+    /// What a menu may ask for besides a sale (`defineMod({ playerRequests })`).
+    pub player_requests: postretro_foundation::player_requests::PlayerRequestVocabulary,
 }
 
 /// Fail load on a fluid `status` that is not a handle of a status `defineMod`

@@ -107,7 +107,8 @@ postretro_sim::hold_steps! {
         ],
         /// Nothing held dies, so none is owed.
         NpcProgress: Runs ["session.scripting.dispatch_npc_progress"],
-        /// The mod's own.
+        /// The mod's own. It answers what players ask for from a menu too, since a
+        /// sale needs nothing of the level's.
         PlayerEvents: Runs ["app.player_events.run_tick"],
         TickCount: Runs ["app.host_advance_fixed_sim_tick"],
         /// The install registers the placements.

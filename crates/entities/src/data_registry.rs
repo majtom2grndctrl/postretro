@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::data_descriptors::{
-    ComposedPlayerEvent, CrossingDescriptor, EntityTypeDescriptor, ItemEventDescriptor,
+    ComposedPlayerEvent, CrossingDescriptor, EntityTypeDescriptor, Firing, ItemEventDescriptor,
     NamedReaction, PlayerEventDescriptor, PlayerEventSource, PressSource, SeamEventDescriptor,
     TeleportEventDescriptor, TriggerEventDescriptor, TriggerPoolDescriptor,
     VolumeTriggerEventDescriptor,
@@ -771,6 +771,10 @@ pub struct DataRegistry {
     /// The mod's registered carried resource declarations (`defineResource`).
     /// Engine-global; a staged reload replaces it whole.
     pub resources: std::sync::Arc<postretro_foundation::resources::ResourceVocabulary>,
+    /// What a menu may ask for besides a sale (`definePlayerRequest`). A staged
+    /// reload replaces it whole.
+    pub player_requests:
+        std::sync::Arc<postretro_foundation::player_requests::PlayerRequestVocabulary>,
     /// Active reactions for this level after composing matching mod-global
     /// definitions with level-local definitions. Existing dispatch reads here.
     pub reactions: Vec<NamedReaction>,
@@ -818,6 +822,9 @@ pub struct DataRegistry {
     /// The level script's own buttons and dialog commits. Retained so a staged
     /// reload is checked against what they would then run.
     level_press_sources: Vec<PressSource>,
+    /// What the level's map and script fire reactions from without a press, kept
+    /// for the same check.
+    level_firings: Vec<Firing>,
     /// The catalog tags the active sets were last composed for. `None` with no
     /// level installed.
     active_tags: Option<Vec<String>>,
@@ -933,13 +940,37 @@ impl DataRegistry {
         self.level_player_events.extend(player_events);
     }
 
-    /// Replace the retained presses of the level script's own controls.
-    pub fn set_level_press_sources(&mut self, sources: Vec<PressSource>) {
+    /// Replace the retained presses of the level script's own controls, and what
+    /// its map and script fire reactions from without one.
+    pub fn set_level_presses(&mut self, sources: Vec<PressSource>, firings: Vec<Firing>) {
         self.level_press_sources = sources;
+        self.level_firings = firings;
+    }
+
+    pub fn level_firings(&self) -> &[Firing] {
+        &self.level_firings
     }
 
     pub fn level_press_sources(&self) -> &[PressSource] {
         &self.level_press_sources
+    }
+
+    /// What this mod's buttons may ask for.
+    pub fn asks(&self) -> postretro_foundation::asks::AskVocabulary<'_> {
+        postretro_foundation::asks::AskVocabulary {
+            transactions: &self.transactions,
+            requests: &self.player_requests,
+        }
+    }
+
+    /// The level script's own player events, as it declared them.
+    pub fn level_player_events(&self) -> &[PlayerEventDescriptor] {
+        &self.level_player_events
+    }
+
+    /// The level script's own crossings, as it declared them.
+    pub fn level_crossings(&self) -> &[CrossingDescriptor] {
+        &self.level_crossings
     }
 
     /// The level script's own reactions, as it declared them.
@@ -1346,6 +1377,7 @@ impl DataRegistry {
         self.level_player_events.clear();
         self.level_npc_events.clear();
         self.level_press_sources.clear();
+        self.level_firings.clear();
         self.active_tags = None;
         self.awaits_level_set = false;
     }
@@ -1394,6 +1426,7 @@ impl DataRegistry {
             && self.default_weapon_placement.is_none()
             && self.dropped_wieldables == DroppedWieldables::default()
             && self.item_spawns == ItemSpawns::default()
+            && self.player_requests.requests.is_empty()
             && self.default_viewmodel_motion.is_none()
             && self.npc_events.is_empty()
             && self.level_npc_events.is_empty()

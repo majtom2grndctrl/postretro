@@ -2,7 +2,7 @@
 
 > **Read this when:** working on what a player picks up, carries, spends, buys or drops: item descriptors, item points, limited counts, weapon slots, shops, menus that ask for something, or what a save keeps of a level.
 > **Key invariant:** the engine owns every count and every take; authors declare them and choose the policy. A player or a button asks, and the host decides.
-> **Status:** decided, not yet built, except where a line says otherwise. Built so far: resources, `gives` on items, item points and their events but for prices, what guests see and what a save keeps, the action key and its prompts in single player and for the host (§5), weapon slots with `whenFull` and `trade_wieldable`, `droppedWieldables` but for what a save keeps, what a button may run or write, whether a player is inside a tagged trigger, and menus opened for a player (§5, `ui.md` §1, §4).
+> **Status:** decided, not yet built, except where a line says otherwise. Built so far: resources, `gives` on items, item points and their events but for prices, what guests see and what a save keeps, the action key and its prompts in single player and for the host (§5), weapon slots with `whenFull` and `trade_wieldable`, `droppedWieldables` but for what a save keeps, what a button may run or write, whether a player is inside a tagged trigger, menus opened for a player, and player requests and asking from a menu (§5, `ui.md` §1, §4).
 > **Related:** [Entity Model](./entity_model.md) §2 (weapons, components) · [Scripting](./scripting.md) §5 (state, saves), §11 (expressions), §12 (events) · [Networking](./networking.md) (tuning, ledger) · [UI](./ui.md) §4 · [Input](./input.md) §2 · [Build Pipeline](./build_pipeline.md) §Custom FGD
 
 ---
@@ -66,8 +66,13 @@ Whoever a dropped `auto` weapon lies under when it lands, when they arrive, or w
 
 A button never does the thing. It asks for a transaction or a `definePlayerRequest()`, and the host acts on the event.
 
-- **One path.** The host's own press joins the queue a guest's arrives in. Asks run one at a time in the next tick's player-event pass, in each player's order.
-- **A guest can ask only for what some button or text entry names.**
+- **One path.** The host's own press joins the queue a guest's arrives in. Asks run one at a time in the next tick's player-event pass, in each player's order and after that tick's triggers. Each settles whole before the next is read, so two presses on the price of one sell one.
+- **A request has every `when` read before any of its reactions runs,** so two that exclude each other, such as lamp on and lamp off, answer one press once.
+- **A dead or downed player's request is heard,** since asking to respawn is one. Its `when` says who may. One that nothing subscribes to warns once.
+- **A guest can ask only for what some button or text entry names.** Anything else is dropped with one warning a player.
+- **The host keeps 64 asks a player** that no tick has answered and drops the rest with one warning. One player's flood costs the others nothing.
+- **A guest who leaves is heard no further** once the host has sent their final character: a sale after it would be lost to their save.
+- **Nothing is taken, sold or heard in a level behind the frontend menu.** With no level either, an ask warns once. A level's end drops what it had not answered.
 - **A button whose reaction would change the game is refused,** at boot or hot reload in a debug engine, before any press. It may present, change its own machine's state, run game-flow, session and save verbs, and ask.
 - **A shared slot is the host's.** A control may write one at the frontend, never in a level.
 - **`openMenu` and `showDialog` open for the players an event is about,** and travel reliably. A level seam closes menus an event opened and leaves a player's own pause menu.

@@ -8,8 +8,7 @@ use postretro_entities::engine_state_collections::{EngineStateFamily, OCCUPANCY_
 use postretro_foundation::IrNode;
 
 use crate::data_descriptors::{
-    CrossingCondition, CrossingDescriptor, PlayerEventDescriptor, PlayerEventTrigger,
-    ReactionDescriptor,
+    CrossingCondition, CrossingDescriptor, PlayerEventDescriptor, ReactionDescriptor,
 };
 use crate::slot_table::SlotTable;
 use crate::ui::descriptor::AnchoredTree;
@@ -64,7 +63,7 @@ impl FamilyReferences {
     }
 
     pub fn note_player_event(&mut self, event: &PlayerEventDescriptor) {
-        if let PlayerEventTrigger::Edge { condition, .. } = &event.trigger {
+        if let Some((_, condition)) = event.trigger.expression() {
             self.note_ir(condition);
         }
     }
@@ -109,7 +108,9 @@ impl FamilyReferences {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data_descriptors::{NamedReaction, PlayerEventEdge, PrimitiveDescriptor};
+    use crate::data_descriptors::{
+        NamedReaction, PlayerEventEdge, PlayerEventTrigger, PrimitiveDescriptor,
+    };
 
     #[test]
     fn references_collect_from_crossings_reactions_player_events_ir_and_ui_binds() {

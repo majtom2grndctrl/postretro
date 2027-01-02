@@ -146,12 +146,19 @@ pub(crate) fn partition_direct_reaction(
                 .position(|step| matches!(step.id, SequenceTarget::Wait));
             let pre_wait = &sequence[..wait_index.unwrap_or(sequence.len())];
             let mut residual_steps = Vec::new();
-            for step in pre_wait {
+            for (index, step) in pre_wait.iter().enumerate() {
+                if let Some(ask) = step.fired_ask() {
+                    log::error!(
+                        "[Trigger] reaction `{}` step {index}: `fire` asks for {ask}, which only a button or text entry may do; not binding the step",
+                        reaction.name
+                    );
+                    continue;
+                }
                 if matches!(step.id, SequenceTarget::Fire) {
                     // A pre-wait `fire` lowers to a deferred event so it dispatches
                     // in the firing frame's drain, never dropped as a non-`Entity`
                     // sentinel target (O37).
-                    match step.args.get("event").and_then(serde_json::Value::as_str) {
+                    match step.fired_reaction() {
                         Some(event) => {
                             warn_for_deferred_event(&reaction.name, event, data_registry);
                             steps

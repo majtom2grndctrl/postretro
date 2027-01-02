@@ -17,7 +17,8 @@ use postretro_scripting_core::ir_player_scope::PlayerConditionScope;
 use postretro_scripting_core::ir_scopes::DispatchScope;
 
 use super::{
-    BoundPlayerEvent, BoundTrigger, PlayerEventResidualHandle, PlayerEventTable, validate,
+    BoundPlayerEvent, BoundTrigger, BoundWhen, PlayerEventResidualHandle, PlayerEventTable,
+    validate,
 };
 use crate::mover_commands::MoverCommandDiagnostics;
 use crate::spawner::SpawnContext;
@@ -26,7 +27,8 @@ use crate::trigger_bindings::{BindSite, TRIGGER_EVENT_INPUTS, partition_direct_r
 impl PlayerEventTable {
     /// Bind the active player events in `script_ctx`'s data registry.
     ///
-    /// Host and single player only: a connected client registers nothing.
+    /// Host and single player only: a connected client registers nothing, and
+    /// neither does a level behind the frontend menu, which nobody is playing.
     /// `previous` is the table this one replaces on a recompose; every event
     /// whose condition and edge survive keeps its edge memory, so editing a
     /// fire list re-fires nothing. A level install passes `None`, starting
@@ -42,7 +44,7 @@ impl PlayerEventTable {
             spawn_context,
             ..Self::default()
         };
-        if !group_commands_apply_here(script_ctx) {
+        if !group_commands_apply_here(script_ctx) || script_ctx.registry.borrow().is_backdrop() {
             return table;
         }
         let data_registry = script_ctx.data_registry.borrow();
@@ -106,6 +108,25 @@ impl PlayerEventTable {
             PlayerEventTrigger::ShotFired { weapon } => BoundTrigger::ShotFired {
                 weapon: weapon.clone(),
             },
+            PlayerEventTrigger::Requested { request, when } => {
+                // A mod's own are checked as it loads; a level script's only here.
+                let registered = data_registry.player_requests.check_name("request", request);
+                if let Err(error) = registered {
+                    log::error!("[Scripting] player event {source}: {error}; not installed");
+                    return None;
+                }
+                let when = match when {
+                    Some(when) => {
+                        let (program, inputs) = bind_condition(when, scope, source)?;
+                        Some(BoundWhen { program, inputs })
+                    }
+                    None => None,
+                };
+                BoundTrigger::Requested {
+                    request: request.clone(),
+                    when,
+                }
+            }
         };
 
         let mut commands = Vec::new();
@@ -247,8 +268,9 @@ fn bind_condition(
 
 /// Every (trigger, address) bound so far, in composed order. Two entries
 /// reaching one pair bind it once: running the reaction twice would double its
-/// effects. An edge trigger matches on edge and structural condition; a
-/// discrete one on its kind and the descriptor it names.
+/// effects. An edge trigger matches on edge and structural condition, a request
+/// on its name and `when`, and any other on its kind and the descriptor it
+/// names.
 #[derive(Default)]
 struct BoundAddresses {
     entries: Vec<(PlayerEventTrigger, String, PlayerEventSource)>,

@@ -6,6 +6,7 @@
 // See: context/lib/scripting.md §10.4
 
 use postretro_entities::TextEditCommand;
+use postretro_foundation::asks::PressTarget;
 use postretro_scripting_core::reaction_registry::ReactionError;
 #[cfg(test)]
 pub(crate) use postretro_scripting_core::reaction_registry::SystemCommandQueue;
@@ -176,8 +177,8 @@ pub fn register_system_reaction_primitives(registry: &mut SystemReactionRegistry
         Ok(())
     });
     // `showDialog` / `openMenu` are v1 aliases: both push a `PushTree` for a
-    // named registered tree. `showDialog` carries the optional `onCommit`
-    // reaction fired when the pushed tree commits; `openMenu` never does (a menu
+    // named registered tree. `showDialog` carries the optional `onCommit`,
+    // fired or asked for when the pushed tree commits; `openMenu` never does (a menu
     // has no commit payload), so its handler ignores any `onCommit` key. The
     // capture mode etc. travel on the tree's registered envelope (F's concern),
     // not the command. `closeDialog` pops the top tree.
@@ -417,7 +418,7 @@ struct ShowDialogArgs {
     audience: Option<postretro_entities::Audience>,
     tree: String,
     #[serde(default)]
-    on_commit: Option<String>,
+    on_commit: Option<PressTarget>,
     /// `openTextEntry`'s field slot.
     #[serde(default)]
     commit_target: Option<String>,

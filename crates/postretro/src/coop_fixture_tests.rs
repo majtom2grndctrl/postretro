@@ -308,6 +308,7 @@ fn commit_manifest(
     );
     {
         let mut data = ctx.data_registry.borrow_mut();
+        data.player_requests = std::sync::Arc::new(manifest.player_requests.clone());
         data.default_npc_life_states = manifest.default_npc_life_states.clone();
         data.corpse_budget = manifest.corpse_budget;
         data.dropped_wieldables = manifest.dropped_wieldables;

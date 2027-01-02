@@ -302,6 +302,13 @@ const UNLOAD: &[Row] = &[
         });
     })
     .at(UnloadOrSuspend),
+    // A press as the level ends asks nothing of the next one.
+    classic("what players asked for", |app, _| {
+        in_session(app, |session| {
+            session.scripting.script_ctx.asks.borrow_mut().clear();
+        });
+    })
+    .at(UnloadOrSuspend),
     classic("impact policies' events", |app, _| {
         in_session(app, |session| {
             session.scripting.impact_policy_runtime.clear_level_events();

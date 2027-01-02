@@ -179,7 +179,10 @@ mod tests {
         };
         assert_eq!(button.id, id);
         assert_eq!(button.label.as_deref(), Some("ACCESSIBILITY"));
-        assert_eq!(button.on_press, crate::actions::OPEN_ACCESSIBILITY_ACTION);
+        assert_eq!(
+            button.on_press.reaction(),
+            Some(crate::actions::OPEN_ACCESSIBILITY_ACTION)
+        );
     }
 
     #[test]
@@ -400,12 +403,12 @@ mod tests {
             match widget {
                 Widget::Button(button) => {
                     controls += 1;
+                    let fired = button.on_press.reaction().unwrap_or_default();
                     assert!(
-                        button.on_press.starts_with("ui.accessibility.")
-                            || button.on_press == crate::actions::CLOSE_DIALOG_ACTION,
-                        "{} fires {}",
-                        button.id,
-                        button.on_press
+                        fired.starts_with("ui.accessibility.")
+                            || fired == crate::actions::CLOSE_DIALOG_ACTION,
+                        "{} fires {fired}",
+                        button.id
                     );
                     assert!(button.label.is_some() || button.labelled_by.is_some());
                 }

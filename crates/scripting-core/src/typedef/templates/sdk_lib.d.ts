@@ -405,7 +405,7 @@
   /** Control-step payload for `WaitStep`. `interruptible` defaults to `false` when omitted by the author. */
   export interface WaitArgs { readonly durationMs: number; readonly interruptible: boolean; }
   /** Control-step payload for `FireStep`: the resolved reaction dispatch address. */
-  export interface FireArgs { readonly event: string; }
+  export type FireArgs = { readonly event: string } | { readonly ask: Transaction | PlayerRequest };
 
   /** Control step: enrolls the rest of the sequence body with the host scheduler and stops; the remaining steps resume after `durationMs` (rounded up to whole authoritative ticks). */
   export type WaitStep = { id: "@wait"; primitive: "wait"; args: WaitArgs };
@@ -922,24 +922,24 @@
     clearStatus(status: Status): GroupCommand;
     /** Add `delta` to each player's value of a per-owner numeric slot. */
     addSlot(slot: StateRef<number>, delta: number): GroupCommand;
-    /** Fire `fire` once per player whenever `edge`'s condition crosses for that player, or, for `assistReceived()` / `assistGiven()`, once per completed assist on its target or helper, or, for `pickedUp(item?)`, once per item taken, or, for `shotFired(weapon?)`, once per shot. Evaluated on the host (and in single player) once per authoritative tick, after the tick settles; a connected client registers nothing. Effective only when returned under a manifest's `playerEvents`; `options.levels` scopes a `ModManifest` entry. */
+    /** Fire `fire` once per player whenever `edge`'s condition crosses for that player, or, for `assistReceived()` / `assistGiven()`, once per completed assist on its target or helper, or, for `pickedUp(item?)`, once per item taken, or, for `shotFired(weapon?)`, once per shot, or, for `requested(request)`, once per ask. Evaluated on the host (and in single player) once per authoritative tick, after the tick settles; a connected client registers nothing. Effective only when returned under a manifest's `playerEvents`; `options.levels` scopes a `ModManifest` entry. */
     on(edge: PlayerEventEdge, fire: PlayerEventReaction[], options?: PlayerEventOptions): PlayerEventDescriptor;
   }
   /** The edge a player event fires on: `becomes` (false → true) or `ceases` (true → false). */
   export type PlayerEventEdgeWord = "becomes" | "ceases";
-  /** A discrete player-event source: an assist completed on this player (`assistReceived`) or by this player (`assistGiven`), an item this player took (`pickedUp`), or a shot or melee swing this player made (`shotFired`). */
-  export type PlayerEventDiscreteWord = "assistReceived" | "assistGiven" | "pickedUp" | "shotFired";
+  /** A discrete player-event source: an assist completed on this player (`assistReceived`) or by this player (`assistGiven`), an item this player took (`pickedUp`), a shot or melee swing this player made (`shotFired`), or something they asked for (`requested`). */
+  export type PlayerEventDiscreteWord = "assistReceived" | "assistGiven" | "pickedUp" | "shotFired" | "requested";
   const playerEventEdgeBrand: unique symbol;
-  /** What a player event fires on. Build it with `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)` or `shotFired(weapon?)`. */
+  /** What a player event fires on. Build it with `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)`, `shotFired(weapon?)` or `requested(request)`. */
   export type PlayerEventEdge = Readonly<{ readonly [playerEventEdgeBrand]: true }>;
   /** A reaction a player event fires: a sourceless or player-event-scoped handle, or a bare name. */
   export type PlayerEventReaction = Reaction<{}> | Reaction<PlayerEventParams> | string;
   /** `levels` scopes a `ModManifest` entry to matching map tags; a level script's entry must omit it. */
   export type PlayerEventOptions = { levels?: string[] };
-  /** One `playerEvents` entry, as `players().on` builds it. A discrete source carries no condition; `pickedUp` and `shotFired` may name the one item or weapon they hear. */
+  /** One `playerEvents` entry, as `players().on` builds it. A discrete source carries no condition; `pickedUp` and `shotFired` may name the one item or weapon they hear, and `requested` names its request and may carry a `when`. */
   export type PlayerEventDescriptor =
     | { edge: PlayerEventEdgeWord; condition: RuntimeValue; fire: string[]; levels?: string[] }
-    | { edge: PlayerEventDiscreteWord; item?: string; weapon?: string; fire: string[]; levels?: string[] };
+    | { edge: PlayerEventDiscreteWord; item?: string; weapon?: string; request?: string; when?: RuntimeValue; fire: string[]; levels?: string[] };
   /** Test the evaluated player in player events, or the local player in crossings. */
   export function inLifeState(name: string): BoolRef;
   /** Fire when `cond` turns true for a player. Inside `cond`, a plain read of a per-player slot (an engine player slot or a mod per-owner slot) means the player being evaluated. A player first observed while `cond` holds fires too, so guard a milestone with a condition its fire makes false. */
@@ -954,14 +954,16 @@
   export function pickedUp(item?: EntityTypeDescriptor): PlayerEventEdge;
   /** Fire on a player once per shot, however many pellets, and once per melee swing, hit or miss: `on.player` is the shooter. An empty gun's click is no shot. `weapon` hears that weapon alone; omit it to hear every one. No condition. */
   export function shotFired(weapon?: WeaponEntityDescriptor): PlayerEventEdge;
+  /** Fire on a player who asked for `request` from a button or a text entry: `on.player` is the asker. `when` is a condition over them that must hold; of two events that hear one press, both read theirs before either reaction runs. A dead or downed player's request is heard too, so refuse it with `when` where that is wrong. */
+  export function requested(request: PlayerRequest, options?: { when?: BoolRef }): PlayerEventEdge;
   /** Address NPCs, optionally narrowed to those carrying `tag`. Resolved when each command takes effect, sequence steps included. */
   export function npcs(filter?: NpcGroupFilter): NpcGroup;
   /** Address every seat-bound player pawn. Resolved when each command takes effect, sequence steps included. */
   export function players(): PlayerGroup;
   /** Enroll the rest of this sequence body with the host scheduler and stop; the remaining steps resume after `durationMs` (rounded up to whole authoritative ticks). `interruptible` (default `false`) lets the reaction's paired trigger Exit edge cancel the remaining steps while parked. */
   export function wait(durationMs: number, opts?: { interruptible?: boolean }): SequenceStep[];
-  /** Dispatch a named reaction by handle or name from inside a sequence body, resolved exactly as a trigger member's `on` resolves its `fire` entries. `Reaction<{}>` (not `Reaction<S>`) makes firing a scoped reaction a compile-time error. */
-  export function fire(reaction: Reaction<{}> | string): SequenceStep[];
+  /** Dispatch a named reaction by handle or name from inside a sequence body, resolved exactly as a trigger member's `on` resolves its `fire` entries. `Reaction<{}>` (not `Reaction<S>`) makes firing a scoped reaction a compile-time error. Given a transaction or a player request it asks the host for it, for the player who pressed, and the body goes on without waiting for the answer; only what a button or a text entry runs may ask. */
+  export function fire(reaction: Reaction<{}> | Transaction | PlayerRequest | string): SequenceStep[];
 
   /** Stamp a shared map-tag scope onto each reaction in a plain list. `tags` are matched against `ModMapEntry.tags`; omit scoping for every level. */
   export function scopeReactions<S>(
@@ -1238,6 +1240,11 @@
   /** Declare a status kind. Omit `name` only in a TypeScript direct top-level binding declaration whose only argument is an object literal; scripts-build names it by its binding. Register it with `defineMod({ statuses: [status] })`. */
   export function defineStatus(options: StatusOptions): Status;
   export function defineStatus(name: string, options: StatusOptions): Status;
+  /** Something a player may ask the host for. It crosses the manifest as `{ kind, name }`. */
+  export type PlayerRequest = { readonly kind: "playerRequest"; readonly name: string };
+  /** Declare something a player may ask for from a button or a text entry: name it in `onPress` or `onCommit`, or in `fire(request)` among the steps a press runs. Nothing happens until an event hears it, as `players().on(requested(request), [...])`. Omit `name` only in a TypeScript direct top-level binding declaration; scripts-build names it by its binding. Register it with `defineMod({ playerRequests: [request] })`. */
+  export function definePlayerRequest(): PlayerRequest;
+  export function definePlayerRequest(name: string): PlayerRequest;
 
   /** A token's default budget on one target. `limit`: how much of it may be drawn on one target at once, an integer of at least 1 (default 3). `refreshMs`: how long a spent draw stays counted after its turn ends, a finite number of at least 0 (default 0). */
   export type AttackTokenBudget = { readonly limit?: number; readonly refreshMs?: number };
@@ -1592,9 +1599,9 @@
 
   /** One `Button.valueText` case: `text` shows while every predicate in `when` holds. An absent or empty `when` always holds. */
   export type ValueTextCase = { when?: Predicate[]; text: LocalizedText };
-  /** Props for `Button`. `onPress` is a reaction handle or a bare name string. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `selected`/`checked` are reactive predicates; `bind`+`styleRanges` drive the highlight; `disabled` makes it non-interactive. `valueText` makes the visible text follow state: the first case whose predicates all hold, else `label`. */
-  export type ButtonProps = { id: string; onPress: ReactionHandleRef | string; repeatOnHold?: RepeatPolicyProp; focusNeighbors?: FocusNeighborsProp; selected?: Predicate; checked?: Predicate; bind?: Predicate; styleRanges?: StyleRangesProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole; valueText?: ValueTextCase[]; textShadow?: TextShadowProp } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
-  /** An interactive `button`. `id` is required. `onPress` accepts a `defineReaction` handle (its `.name` is read) or a bare reaction-name string, emitting the unchanged `onPress: string` wire form. Exactly one of `label` / `labelledBy` is required. */
+  /** Props for `Button`. `onPress` is a reaction handle or a bare name string, or the transaction or player request the press asks the host for. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `selected`/`checked` are reactive predicates; `bind`+`styleRanges` drive the highlight; `disabled` makes it non-interactive. `valueText` makes the visible text follow state: the first case whose predicates all hold, else `label`. */
+  export type ButtonProps = { id: string; onPress: ReactionHandleRef | Transaction | PlayerRequest | string; repeatOnHold?: RepeatPolicyProp; focusNeighbors?: FocusNeighborsProp; selected?: Predicate; checked?: Predicate; bind?: Predicate; styleRanges?: StyleRangesProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole; valueText?: ValueTextCase[]; textShadow?: TextShadowProp } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
+  /** An interactive `button`. `id` is required. `onPress` accepts a `defineReaction` handle (its `.name` is read) or a bare reaction-name string. Given a transaction or a player request, the press asks the host for it. Exactly one of `label` / `labelledBy` is required. */
   export function Button(props: ButtonProps): WidgetDescriptor;
 
   export type SliderValueDisplay = { min: number; max: number; suffix?: string; decimalPlaces?: number };

@@ -189,6 +189,10 @@ impl App {
         self.backdrop_installed = !session_level;
         if let Some(session) = self.session.as_mut() {
             let script_ctx = &session.scripting.script_ctx;
+            script_ctx
+                .registry
+                .borrow_mut()
+                .set_backdrop(self.backdrop_installed);
             let client = match session.net_endpoint.as_ref() {
                 Some(crate::netcode::NetEndpoint::Client { session_status, .. }) => {
                     Some(session_status)

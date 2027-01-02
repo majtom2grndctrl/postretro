@@ -26,7 +26,8 @@ use super::data_descriptors::{
     drain_item_spawns_js, drain_item_spawns_lua, drain_loading_js, drain_loading_lua,
     drain_maps_js, drain_maps_lua, drain_mod_trigger_events_js, drain_mod_trigger_events_lua,
     drain_mover_defaults_js, drain_mover_defaults_lua, drain_player_events_js,
-    drain_player_events_lua, drain_presentation_overlays_js, drain_presentation_overlays_lua,
+    drain_player_events_lua, drain_player_requests_js, drain_player_requests_lua,
+    drain_presentation_overlays_js, drain_presentation_overlays_lua,
     drain_presentation_templates_js, drain_presentation_templates_lua, drain_render_profile_js,
     drain_render_profile_lua, drain_resources_js, drain_resources_lua, drain_saves_js,
     drain_saves_lua, drain_switching_js, drain_switching_lua, drain_theme_js, drain_theme_lua,
@@ -380,6 +381,7 @@ fn run_staged_manifest_build(
         defense: manifest.defense,
         attack_budgets: manifest.attack_budgets,
         resources: manifest.resources,
+        player_requests: manifest.player_requests,
         dependency_paths,
     }))
 }
@@ -822,6 +824,12 @@ fn manifest_from_js_value<'js>(
                 "mod-init: `{source_path}` default mod manifest export resources invalid: {error}"
             ),
         })?;
+    let player_requests =
+        drain_player_requests_js(ctx, &obj).map_err(|error| ScriptError::InvalidArgument {
+            reason: format!(
+                "mod-init: `{source_path}` default mod manifest export invalid: {error}"
+            ),
+        })?;
     let factions = drain_friendly_fire_js(
         ctx,
         &obj,
@@ -922,6 +930,7 @@ fn manifest_from_js_value<'js>(
         defense,
         attack_budgets,
         resources,
+        player_requests,
     })
 }
 
@@ -1308,6 +1317,10 @@ fn run_staged_mod_init_luau(
             "mod-init: `{source_path}` returned mod manifest resources invalid: {error}"
         ),
     })?;
+    let player_requests =
+        drain_player_requests_lua(&table).map_err(|error| ScriptError::InvalidArgument {
+            reason: format!("mod-init: `{source_path}` returned mod manifest invalid: {error}"),
+        })?;
     let factions = drain_friendly_fire_lua(&table, factions, &defense, "returned mod manifest")
         .map_err(|error| ScriptError::InvalidArgument {
             reason: format!(
@@ -1392,6 +1405,7 @@ fn run_staged_mod_init_luau(
         defense,
         attack_budgets,
         resources,
+        player_requests,
     })
 }
 

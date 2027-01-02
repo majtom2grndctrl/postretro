@@ -1485,7 +1485,7 @@ mod tests {
     }
 
     #[test]
-    fn npc_equipment_sdk_binding_sugar_names_direct_sets_and_gear_only() {
+    fn binding_sugar_names_direct_equipment_sets_gear_and_player_requests_only() {
         let dir = unique_tempdir("equipment-binding-sugar");
         let entry = dir.join("entry.ts");
         fs::write(
@@ -1499,6 +1499,8 @@ mod tests {
           const held = {}; const unsugared = defineEquipment(held);
           const nested = { kit: defineEquipment({}) };
           const objGear = defineGear({});
+          export const respawnMe = definePlayerRequest();
+          const namedAsk = definePlayerRequest("useLamp");
         "#,
         )
         .unwrap();
@@ -1506,6 +1508,8 @@ mod tests {
         for (call, name) in [
             ("defineGear", "visor"),
             ("defineGear", "namedVisor"),
+            ("definePlayerRequest", "respawnMe"),
+            ("definePlayerRequest", "useLamp"),
             ("defineEquipment", "empty"),
             ("defineEquipment", "kit"),
             ("defineEquipment", "named"),

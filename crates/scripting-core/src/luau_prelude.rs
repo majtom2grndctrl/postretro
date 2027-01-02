@@ -105,7 +105,8 @@ const DATA_SCRIPT_LUAU_SRC: &str = include_str!("../../../sdk/lib/data_script.lu
 /// subject tokens and dispatch params) across chunks and is cleared once the
 /// main module returns. `(bridge key, source, sdk/lib-relative path)`.
 /// `equipment` comes first: `entityReferences` and `commands` read its
-/// builders at load. Both event chunks come before `commands`, which reads
+/// builders at load. `playerRequests` comes after `impactEvents` and before
+/// `playerEvents` and `reactions`, which read it. Both event chunks come before `commands`, which reads
 /// their builders at load.
 const DATA_SCRIPT_PART_SOURCES: &[(&str, &str, &str)] = &[
     (
@@ -142,6 +143,11 @@ const DATA_SCRIPT_PART_SOURCES: &[(&str, &str, &str)] = &[
         "particles",
         include_str!("../../../sdk/lib/data_script/particles.luau"),
         "data_script/particles.luau",
+    ),
+    (
+        "playerRequests",
+        include_str!("../../../sdk/lib/data_script/player_requests.luau"),
+        "data_script/player_requests.luau",
     ),
     (
         "playerEvents",
@@ -277,6 +283,7 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "assistGiven",
     "pickedUp",
     "shotFired",
+    "requested",
     "entersLifeState",
     "wait",
     "fire",
@@ -301,6 +308,7 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "defineEquipment",
     "defineDamageType",
     "defineStatus",
+    "definePlayerRequest",
     "defineAttackToken",
     "defaultToken",
     "fists",
@@ -554,6 +562,7 @@ pub const POSTRETRO_ROOT_MODULE_EXPORTS: &[&str] = &[
     "assistGiven",
     "pickedUp",
     "shotFired",
+    "requested",
     "entersLifeState",
     "wait",
     "fire",
@@ -578,6 +587,7 @@ pub const POSTRETRO_ROOT_MODULE_EXPORTS: &[&str] = &[
     "defineEquipment",
     "defineDamageType",
     "defineStatus",
+    "definePlayerRequest",
     "defineAttackToken",
     "defaultToken",
     "fists",

@@ -12,7 +12,7 @@ use crate::sequence::SequencedPrimitiveRegistry;
 
 use super::group_dispatch::dispatch_group;
 use super::primitive_dispatch::dispatch_system_reaction;
-use postretro_entities::reactions::system_commands::SystemReactionKind;
+use postretro_entities::reactions::system_commands::{SystemReactionCommand, SystemReactionKind};
 
 /// Dispatch a `sequence` body. Returns the `fire`-step event names collected
 /// while walking the body (in authored order), which callers extend into their
@@ -23,7 +23,8 @@ use postretro_entities::reactions::system_commands::SystemReactionKind;
 /// `body_ordinal` (the first two components of a scheduler instance key, which
 /// nothing downstream can reconstruct) to the registered control handler, then
 /// `break`s — no step past a wait runs in this drain. On a `@fire` step it
-/// collects the target `event` name.
+/// collects the target `event` name, or asks the host for its `ask`, which only a
+/// press may.
 ///
 /// A group step resolves its kind against the registry as it runs, through the
 /// entity-targeted `reaction_registry` handler — so a group step after a `wait`
@@ -71,7 +72,17 @@ pub(super) fn dispatch_sequence(
                 break;
             }
             SequenceTarget::Fire => {
-                match step.args.get("event").and_then(serde_json::Value::as_str) {
+                if let Some(ask) = step.fired_ask() {
+                    if script_ctx.system_commands.fired_by_press() {
+                        let ask = SystemReactionCommand::Ask(ask);
+                        script_ctx.system_commands.push(ask);
+                    } else {
+                        let mut asks = script_ctx.asks.borrow_mut();
+                        asks.warnings.misplaced(address, i, &ask);
+                    }
+                    continue;
+                }
+                match step.fired_reaction() {
                     Some(event) => fired.push(event.to_string()),
                     None => log::warn!(
                         "[Scripting] sequence step {i}: fire step is missing its `event` name; skipping"

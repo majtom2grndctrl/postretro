@@ -99,8 +99,8 @@ export type PostretroUiModule = {
   vignette: (strength: number, durationMs: number, color: {number}?, options: PresentationOptions?) -> SystemReactionStep,
   --- Shake the screen. `amplitude` is logical-reference px, `durationMs` is milliseconds, and optional `frequency` is Hz.
   screenShake: (amplitude: number, durationMs: number, frequency: number?, options: PresentationOptions?) -> SystemReactionStep,
-  --- Push UI tree `tree` as a modal; optional `onCommit` names a reaction fired on commit. A trigger or player event opens it for the players who set it off, or for `options.audience`, once however often it runs.
-  showDialog: (tree: string, onCommit: string?, options: PresentationOptions?) -> SystemReactionStep,
+  --- Push UI tree `tree` as a modal; optional `onCommit` names a reaction fired on commit, or is the transaction or player request the commit asks the host for. A trigger or player event opens it for the players who set it off, or for `options.audience`, once however often it runs.
+  showDialog: (tree: string, onCommit: (string | Transaction | PlayerRequest)?, options: PresentationOptions?) -> SystemReactionStep,
   --- Push a menu tree by registry name, for the same players as `showDialog`. Unknown tree names warn and no-op.
   openMenu: (tree: string, options: PresentationOptions?) -> SystemReactionStep,
   --- Pop the active modal. Empty stack warns and no-ops.
@@ -133,8 +133,8 @@ export type PostretroUiModule = {
   deleteCharacter: (index: number) -> SystemReactionStep,
   --- Reach checkpoint `name`: the host or single player saves the run at it, then the character and the world file (outside an active run, the character and world file only); a connected client changes nothing. The `player_spawn`s with `checkpoint=<name>` form its arrival set for Continue, respawns and late joiners.
   checkpoint: (name: string) -> SystemReactionStep,
-  --- Open the engine keyboard modal. Optional `onCommit` fires when text entry commits. Optional `target` is the writable String slot the entry is for: the keyboard opens with its text, and commit copies the entry into it.
-  openTextEntry: (onCommit: string?, target: Ref<string>?) -> SystemReactionStep,
+  --- Open the engine keyboard modal. Optional `onCommit` names a reaction fired when text entry commits, or is the transaction or player request the commit asks the host for. Optional `target` is the writable String slot the entry is for: the keyboard opens with its text, and commit copies the entry into it.
+  openTextEntry: (onCommit: (string | Transaction | PlayerRequest)?, target: Ref<string>?) -> SystemReactionStep,
   KEYBOARD_TREE: "keyboard",
   CLOSE_DIALOG_ACTION: "ui.closeDialog",
   EXIT_TO_DESKTOP_ACTION: "ui.exitToDesktop",
@@ -321,6 +321,8 @@ export type PostretroModule = {
   pickedUp: typeof(pickedUp),
   --- Discrete player-event source: the player fired a shot or swung, with any weapon or the one named.
   shotFired: typeof(shotFired),
+  --- Discrete player-event source: the player asked for the request from a button or a text entry.
+  requested: typeof(requested),
   --- Fire when an NPC enters the named life state through an impact policy.
   entersLifeState: typeof(entersLifeState),
   wait: typeof(wait),
@@ -363,6 +365,8 @@ export type PostretroModule = {
   defineEquipment: typeof(defineEquipment),
   defineDamageType: typeof(defineDamageType),
   defineStatus: typeof(defineStatus),
+  --- Declare something a player may ask for from a button or a text entry.
+  definePlayerRequest: typeof(definePlayerRequest),
   --- Declare an attack token by its default budget.
   defineAttackToken: typeof(defineAttackToken),
   --- The SDK's attack token at the default budget; every mod has it.

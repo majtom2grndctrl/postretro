@@ -119,7 +119,8 @@ const DATA_SCRIPT_LUAU: &str = include_str!("../../../sdk/lib/data_script.luau")
 /// published through the temporary `__postretroDataScriptParts` bridge,
 /// mirroring scripting-core's `evaluate_data_script_sdk`.
 /// `equipment` comes first: `entityReferences` and `commands` read its
-/// builders at load. Both event chunks come before `commands`, which reads
+/// builders at load. `playerRequests` comes after `impactEvents` and before
+/// `playerEvents` and `reactions`, which read it. Both event chunks come before `commands`, which reads
 /// their builders at load. Order must match scripting-core's
 /// `DATA_SCRIPT_PART_SOURCES`; a test enforces it.
 const DATA_SCRIPT_PART_LUAU: &[(&str, &str, &str)] = &[
@@ -157,6 +158,11 @@ const DATA_SCRIPT_PART_LUAU: &[(&str, &str, &str)] = &[
         "particles",
         include_str!("../../../sdk/lib/data_script/particles.luau"),
         "sdk/lib/data_script/particles.luau",
+    ),
+    (
+        "playerRequests",
+        include_str!("../../../sdk/lib/data_script/player_requests.luau"),
+        "sdk/lib/data_script/player_requests.luau",
     ),
     (
         "playerEvents",
@@ -720,6 +726,7 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "assistGiven",
     "pickedUp",
     "shotFired",
+    "requested",
     "entersLifeState",
     "wait",
     "fire",
@@ -744,6 +751,7 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "defineEquipment",
     "defineDamageType",
     "defineStatus",
+    "definePlayerRequest",
     "defineAttackToken",
     "defaultToken",
     "fists",

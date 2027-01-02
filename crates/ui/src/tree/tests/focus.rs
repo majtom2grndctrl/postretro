@@ -289,7 +289,7 @@ fn button_exports_focusable_rect_with_activation_interaction() {
     assert_eq!(
         rect.interaction,
         Some(NodeInteraction::Button {
-            on_press: "resumeGame".to_string(),
+            on_press: "resumeGame".into(),
             repeat_on_hold: None,
         }),
         "button carries its onPress activation"
@@ -924,7 +924,7 @@ fn shipped_display_confirm_exports_revert_focus_and_only_reserved_actions() {
         .iter()
         .filter_map(|rect| match &rect.interaction {
             Some(NodeInteraction::Button { on_press, .. }) => {
-                Some((rect.id.as_str(), on_press.as_str()))
+                Some((rect.id.as_str(), on_press.reaction().unwrap_or_default()))
             }
             _ => None,
         })

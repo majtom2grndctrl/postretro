@@ -66,6 +66,9 @@ pub enum HandleRef {
     /// A carried resource (`resources.rs`).
     #[serde(rename = "resource")]
     Resource { name: String },
+    /// A player request (`player_requests.rs`).
+    #[serde(rename = "playerRequest")]
+    PlayerRequest { name: String },
 }
 
 impl HandleRef {
@@ -75,18 +78,20 @@ impl HandleRef {
             | HandleRef::DamageType { name }
             | HandleRef::AttackToken { name }
             | HandleRef::Status { name }
-            | HandleRef::Resource { name } => name,
+            | HandleRef::Resource { name }
+            | HandleRef::PlayerRequest { name } => name,
         }
     }
 
     /// What this handle is, as a diagnostic names it.
-    fn describe(&self) -> String {
+    pub(crate) fn describe(&self) -> String {
         match self {
             HandleRef::DefenseLayer { name } => format!("defense layer `{name}`"),
             HandleRef::DamageType { name } => format!("damage type `{name}`"),
             HandleRef::AttackToken { name } => format!("attack token `{name}`"),
             HandleRef::Status { name } => format!("status `{name}`"),
             HandleRef::Resource { name } => format!("resource `{name}`"),
+            HandleRef::PlayerRequest { name } => format!("player request `{name}`"),
         }
     }
 

@@ -81,8 +81,8 @@ fn player_event_from_json(
             reason: "player-event entry must be an object".into(),
         });
     };
-    const EXPECTED: &str =
-        "`becomes`, `ceases`, `assistReceived`, `assistGiven`, `pickedUp` or `shotFired`";
+    const EXPECTED: &str = "`becomes`, `ceases`, `assistReceived`, `assistGiven`, `pickedUp`, \
+        `shotFired` or `requested`";
     let word = match entry.get("edge") {
         Some(serde_json::Value::String(word)) => word.clone(),
         _ => {
@@ -100,7 +100,7 @@ fn player_event_from_json(
                 "player-event entry `condition`",
             )?,
         },
-        ("assistReceived" | "assistGiven" | "pickedUp" | "shotFired", None) => {
+        ("assistReceived" | "assistGiven" | "pickedUp" | "shotFired" | "requested", None) => {
             // A discrete source has no condition to filter it; one authored
             // anyway would read as a filter the engine never applies.
             if condition.is_some_and(|value| !value.is_null()) {
@@ -114,8 +114,15 @@ fn player_event_from_json(
                 "pickedUp" => PlayerEventTrigger::PickedUp {
                     item: descriptor_name(entry.remove("item"), "item")?,
                 },
-                _ => PlayerEventTrigger::ShotFired {
+                "shotFired" => PlayerEventTrigger::ShotFired {
                     weapon: descriptor_name(entry.remove("weapon"), "weapon")?,
+                },
+                _ => PlayerEventTrigger::Requested {
+                    request: request_name(entry.remove("request"))?,
+                    when: match entry.remove("when").filter(|when| !when.is_null()) {
+                        Some(when) => Some(ir_node_from_json(when, "player-event entry `when`")?),
+                        None => None,
+                    },
                 },
             }
         }
@@ -139,6 +146,17 @@ fn player_event_from_json(
         levels: levels.unwrap_or_default(),
         authored_index: index,
     }))
+}
+
+/// The name of the request a `requested` event answers. Whether the mod
+/// registers it is checked where the vocabulary is known.
+fn request_name(value: Option<serde_json::Value>) -> Result<String, DescriptorError> {
+    match value {
+        Some(serde_json::Value::String(name)) if !name.is_empty() => Ok(name),
+        _ => Err(DescriptorError::InvalidShape {
+            reason: "`request` must be a player request's name".into(),
+        }),
+    }
 }
 
 /// The canonical name a discrete source is narrowed to; `None` when the field

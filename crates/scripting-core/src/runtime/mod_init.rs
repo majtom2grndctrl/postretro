@@ -5,12 +5,15 @@
 use std::fs;
 use std::path::Path;
 
+use postretro_foundation::asks::AskVocabulary;
+
 use crate::error::ScriptError;
 #[cfg(debug_assertions)]
 use crate::staged_manifest::{
     StagedManifestBuildConfig, StagedManifestBuildResult, StagedManifestBuildStatus,
     StagedManifestDiagnosticSeverity,
 };
+use crate::ui::misplaced_asks::event_firings;
 
 #[cfg(debug_assertions)]
 use super::compile::compile_start_script;
@@ -228,10 +231,30 @@ impl ScriptRuntime {
             reason: format!("mod-init: {reason}"),
         })?;
 
+        super::ask_checks::IncomingAsks {
+            registered: AskVocabulary {
+                transactions: &manifest.transactions,
+                requests: &manifest.player_requests,
+            },
+            trees: &manifest.ui_trees,
+            reactions: &manifest.reactions,
+            player_events: &manifest.player_events,
+        }
+        .check()
+        .map_err(|reason| ScriptError::InvalidArgument {
+            reason: format!("mod-init: {reason}"),
+        })?;
+
         let presses = crate::ui::press_rules::IncomingPresses {
             trees: &manifest.ui_trees,
             reactions: &manifest.reactions,
             stores: &manifest.store_declarations,
+            firings: event_firings(
+                &manifest.trigger_events,
+                &manifest.player_events,
+                manifest.crossings.iter().map(|scoped| &scoped.crossing),
+                &manifest.npc_events,
+            ),
         };
         self.cfg
             .press_faults

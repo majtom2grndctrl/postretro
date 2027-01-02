@@ -3,11 +3,11 @@
 //! condition snapshot, so that tick's conditions see their writes.
 //! See: context/lib/scripting.md §12 (Player events, Assist)
 
-use postretro_entities::{EntityRegistry, ScriptCtx};
+use postretro_entities::{EntityRegistry, PlayerKey, ScriptCtx};
 use postretro_foundation::PlayerMovementComponent;
 use postretro_scripting_core::group_resolution::extend_with_player_pawns;
 
-use super::{BoundTrigger, PlayerEventResidual, PlayerEventTable, player_key};
+use super::{BoundTrigger, PlayerEventResidual, PlayerEventTable};
 use crate::sim::assist::AssistCompletion;
 
 /// Which side of a completion a discrete source binds `on.player` to.
@@ -75,7 +75,7 @@ impl PlayerEventTable {
                 (Side::Target, completion.target),
                 (Side::Helper, completion.helper),
             ] {
-                let player = player_key(&script_ctx.registry.borrow(), pawn);
+                let player = PlayerKey::of(&script_ctx.registry.borrow(), pawn);
                 for event in 0..self.events.len() {
                     let fires = matches!(
                         (side, &self.events[event].trigger),

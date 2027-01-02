@@ -536,6 +536,18 @@ local function validateBorder(value: any, factory: string): any
 end
 UiWidgetsSdk.validateBorder = validateBorder
 
+-- `value` as the handle a press asks the host by, when it is one: a transaction
+-- or a player request.
+local function askHandle(value: any): any?
+  if type(value) ~= "table" or type(value.name) ~= "string" then
+    return nil
+  end
+  if value.kind ~= "transaction" and value.kind ~= "playerRequest" then
+    return nil
+  end
+  return { kind = value.kind, name = value.name }
+end
+
 -- Read a reaction name from a handle (`.name`) or accept a bare name string.
 local function resolveReactionName(value: any, factory: string): string
   if type(value) == "string" then
@@ -550,7 +562,7 @@ local function resolveReactionName(value: any, factory: string): string
     end
     return value.name
   end
-  error(`{factory}: \`onPress\` must be a reaction handle or a reaction-name string`)
+  error(`{factory}: \`onPress\` must be a reaction, transaction or player request handle, or a reaction-name string`)
 end
 UiWidgetsSdk.resolveReactionName = resolveReactionName
 
@@ -758,8 +770,8 @@ local function buildValueText(value: any, factory: string): any?
 end
 
 --- An interactive `button`. `id` is required. `onPress` accepts a reaction
---- handle (the `.name` is read) or a bare reaction-name string, emitting the
---- unchanged `onPress: string` wire form. Name-XOR (M13 G2): exactly one of
+--- handle (the `.name` is read) or a bare reaction-name string. Given a
+--- transaction or a player request, the press asks the host for it. Name-XOR (M13 G2): exactly one of
 --- `label` / `labelledBy` is required -- neither or both errors. `selected`/
 --- `checked` are reactive predicates; `bind`+`styleRanges` drive the reactive
 --- highlight; `disabled` makes it non-interactive. `valueText` makes the
@@ -778,7 +790,7 @@ function UiWidgetsSdk.Button(props: any): WidgetDescriptor
     error("Button: needs an accessible name: set exactly one of `label` or `labelledBy`")
   end
 
-  local onPress = resolveReactionName(props.onPress, "Button")
+  local onPress = askHandle(props.onPress) or resolveReactionName(props.onPress, "Button")
   local out: { [string]: any } = { kind = "button", id = props.id, onPress = onPress }
   if hasLabel then
     requireString(props.label, "label", "Button")

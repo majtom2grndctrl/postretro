@@ -217,7 +217,7 @@ fn draw_a_button(app: &mut App) {
             group: None,
             neighbors: Default::default(),
             interaction: Some(NodeInteraction::Button {
-                on_press: "pressed".to_string(),
+                on_press: "pressed".into(),
                 repeat_on_hold: None,
             }),
             selected: None,

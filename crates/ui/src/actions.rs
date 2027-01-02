@@ -95,10 +95,10 @@ pub fn tree_offers_accessibility(tree: &crate::descriptor::AnchoredTree) -> bool
     use crate::descriptor::Widget;
     fn visit(widget: &Widget) -> bool {
         match widget {
-            Widget::Button(button) => {
-                button.on_press == OPEN_ACCESSIBILITY_ACTION
-                    || parse_accessibility_field_action(&button.on_press).is_some()
-            }
+            Widget::Button(button) => button.on_press.reaction().is_some_and(|name| {
+                name == OPEN_ACCESSIBILITY_ACTION
+                    || parse_accessibility_field_action(name).is_some()
+            }),
             Widget::VStack(container) | Widget::HStack(container) => {
                 container.children.iter().any(visit)
             }

@@ -1,6 +1,9 @@
 // Validate and commit one completed staged manifest on the owning thread.
 // See: context/lib/boot_sequence.md §6 (Hot reload)
 
+#[cfg(debug_assertions)]
+use postretro_foundation::asks::AskVocabulary;
+
 use crate::ctx::ScriptCtx;
 use crate::sequence::SequencedPrimitiveRegistry;
 #[cfg(debug_assertions)]
@@ -8,6 +11,8 @@ use crate::slot_table::StoreDeclarationSet;
 use crate::staged_manifest::StagedManifestBuildResult;
 #[cfg(debug_assertions)]
 use crate::staged_manifest::StagedManifestBuildStatus;
+#[cfg(debug_assertions)]
+use crate::ui::misplaced_asks::event_firings;
 
 #[cfg(debug_assertions)]
 use super::core::validate_live_faction_seed_compatibility;
@@ -347,10 +352,26 @@ impl ScriptRuntime {
                 let StagedManifestBuildStatus::Built(manifest) = &result.status else {
                     return Ok(());
                 };
+                super::ask_checks::IncomingAsks {
+                    registered: AskVocabulary {
+                        transactions: &manifest.transactions,
+                        requests: &manifest.player_requests,
+                    },
+                    trees: &manifest.ui_trees,
+                    reactions: &manifest.reactions,
+                    player_events: &manifest.player_events,
+                }
+                .check()?;
                 let presses = crate::ui::press_rules::IncomingPresses {
                     trees: &manifest.ui_trees,
                     reactions: &manifest.reactions,
                     stores: &manifest.store_declarations,
+                    firings: event_firings(
+                        &manifest.trigger_events,
+                        &manifest.player_events,
+                        manifest.crossings.iter().map(|scoped| &scoped.crossing),
+                        &manifest.npc_events,
+                    ),
                 };
                 self.cfg
                     .press_faults
@@ -496,6 +517,10 @@ impl ScriptRuntime {
                 }
                 _ => Default::default(),
             };
+            let next_player_requests = match &result.status {
+                StagedManifestBuildStatus::Built(manifest) => manifest.player_requests.clone(),
+                _ => Default::default(),
+            };
             let previous_life_state_names = ctx.data_registry.borrow().life_state_names.clone();
             // One mutable registry borrow commits the staged whole snapshot, so
             // a render frame cannot observe new descriptors without their
@@ -526,6 +551,7 @@ impl ScriptRuntime {
                 data_registry.corpse_budget = next_corpse_budget;
                 data_registry.dropped_wieldables = next_dropped_wieldables;
                 data_registry.item_spawns = next_item_spawns;
+                data_registry.player_requests = std::sync::Arc::new(next_player_requests);
                 data_registry.npc_events = next_global_npc_events;
                 data_registry.replace_global_reactions(next_global_reactions);
                 data_registry.replace_global_crossings(next_global_crossings);

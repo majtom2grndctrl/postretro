@@ -83,6 +83,9 @@ pub(crate) fn mod_compatibility_digest(
 /// Named skip: `registry.resources` (`defineMod({ resources })`). Carried
 /// resource counts and limits are host-authoritative and project to each
 /// player through owner-private state slots, outside the mod digest.
+///
+/// Named skip: `registry.player_requests` (`defineMod({ playerRequests })`). A
+/// guest asks by name, and the host drops a name it does not know.
 pub(crate) fn mod_compatibility_digest_from_registry(registry: &DataRegistry) -> [u8; 32] {
     mod_compatibility_digest(
         &registry.factions,
@@ -491,6 +494,7 @@ pub(crate) mod tests {
             defense: Default::default(),
             attack_budgets: Default::default(),
             resources: Default::default(),
+            player_requests: Default::default(),
         }
     }
 

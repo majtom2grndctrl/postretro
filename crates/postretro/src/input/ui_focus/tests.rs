@@ -764,7 +764,7 @@ fn lower_tree_freezes_while_a_modal_is_on_top() {
 fn button_list(repeat_on_hold: Option<RepeatPolicy>) -> FocusRectList {
     let mut r = rect("bksp", [0.0, 0.0, 100.0, 20.0], 0, None);
     r.interaction = Some(NodeInteraction::Button {
-        on_press: "backspace".to_string(),
+        on_press: "backspace".into(),
         repeat_on_hold,
     });
     FocusRectList {
@@ -949,14 +949,14 @@ use crate::input::ui_dispatch::{UiIntent, UiIntentPayload};
 fn keyboard_like_list() -> FocusRectList {
     let mut key_a = rect("key_a", [0.0, 0.0, 40.0, 40.0], 0, Some(0));
     key_a.interaction = Some(NodeInteraction::Button {
-        on_press: "kbAppend_a".to_string(),
+        on_press: "kbAppend_a".into(),
         repeat_on_hold: None,
     });
     let mut done = rect("done", [50.0, 0.0, 40.0, 40.0], 1, Some(0));
     done.interaction = Some(NodeInteraction::Button {
         // The reserved commit sentinel the App intercepts in
         // `fire_focused_button_activation` → `commit_text_entry`.
-        on_press: "ui.commitTextEntry".to_string(),
+        on_press: "ui.commitTextEntry".into(),
         repeat_on_hold: None,
     });
     FocusRectList {
@@ -985,7 +985,7 @@ fn focused_on_press<'a>(rects: &'a FocusRectList, focused: Option<&str>) -> Opti
         .iter()
         .find(|r| r.id == id)
         .and_then(|r| match &r.interaction {
-            Some(NodeInteraction::Button { on_press, .. }) => Some(on_press.as_str()),
+            Some(NodeInteraction::Button { on_press, .. }) => on_press.reaction(),
             _ => None,
         })
 }
@@ -1002,7 +1002,7 @@ fn focused_activation<'a>(rects: &'a FocusRectList, focused: Option<&str>) -> Op
         .find(|r| r.id == id)
         .filter(|r| !r.disabled)
         .and_then(|r| match &r.interaction {
-            Some(NodeInteraction::Button { on_press, .. }) => Some(on_press.as_str()),
+            Some(NodeInteraction::Button { on_press, .. }) => on_press.reaction(),
             _ => None,
         })
 }
@@ -1516,12 +1516,12 @@ fn focused_activation_no_ops_on_a_disabled_focused_node() {
     // `on_press` fires.
     let mut enabled = rect("go", [0.0, 0.0, 40.0, 40.0], 0, Some(0));
     enabled.interaction = Some(NodeInteraction::Button {
-        on_press: "fire".to_string(),
+        on_press: "fire".into(),
         repeat_on_hold: None,
     });
     let mut disabled = disabled_rect("blocked", [0.0, 50.0, 40.0, 40.0], 1, Some(0));
     disabled.interaction = Some(NodeInteraction::Button {
-        on_press: "nope".to_string(),
+        on_press: "nope".into(),
         repeat_on_hold: None,
     });
     let list = FocusRectList {

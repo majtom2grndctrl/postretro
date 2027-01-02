@@ -17,6 +17,8 @@ declare module "postretro/ui" {
     EmitterTarget,
     ActivatorsTarget, TriggerTarget, PlayerTarget, TriggerEventParams, PlayerEventParams, EmitterParams,
     Reaction,
+    Transaction,
+    PlayerRequest,
     CrossingDescriptor,
     NumberValue,
     BoolRef,
@@ -261,7 +263,7 @@ declare module "postretro/ui" {
   /** One `Button.valueText` case: `text` shows while every condition in `when` holds. An absent or empty `when` always holds. */
   export type ValueTextCase = { when?: WidgetCondition[]; text: LocalizedText };
   /** Props for `Button`. `id` is required for focus/activation. `onPress` accepts a `defineReaction` handle, bare reaction name, or reserved `ui.*` action. A press may not change the game or write a per-player slot; a debug engine refuses to load a button that would. Exactly one of `label` or `labelledBy` is required. `valueText` makes the visible text follow state: the first case whose conditions all hold, else `label`. `disabled`, a boolean or a Bool expression, makes it non-interactive. */
-  export type ButtonProps = { id: string; onPress: ReactionHandleRef | string; repeatOnHold?: RepeatPolicyProp; focusNeighbors?: FocusNeighborsProp; selected?: WidgetCondition; checked?: WidgetCondition; bind?: WidgetCondition; styleRanges?: StyleRangesProp; disabled?: boolean | BoolExpression; visibleWhen?: WidgetCondition; role?: WidgetRole; valueText?: ValueTextCase[]; textShadow?: TextShadowProp } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
+  export type ButtonProps = { id: string; onPress: ReactionHandleRef | Transaction | PlayerRequest | string; repeatOnHold?: RepeatPolicyProp; focusNeighbors?: FocusNeighborsProp; selected?: WidgetCondition; checked?: WidgetCondition; bind?: WidgetCondition; styleRanges?: StyleRangesProp; disabled?: boolean | BoolExpression; visibleWhen?: WidgetCondition; role?: WidgetRole; valueText?: ValueTextCase[]; textShadow?: TextShadowProp } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
   /** Build an interactive button descriptor. Pure; activation is resolved by the app at runtime. */
   export function Button(props: ButtonProps): WidgetDescriptor;
   export type SliderValueDisplay = { min: number; max: number; suffix?: string; decimalPlaces?: number };
@@ -356,8 +358,8 @@ declare module "postretro/ui" {
   export function flashScreen<O extends PresentationOptions = {}>(color: [number, number, number, number], durationMs: number, options?: O): PresentationBody<O>;
   export function vignette<O extends PresentationOptions = {}>(strength: number, durationMs: number, color?: [number, number, number] | null, options?: O): PresentationBody<O>;
   export function screenShake<O extends PresentationOptions = {}>(amplitude: number, durationMs: number, frequency?: number | null, options?: O): PresentationBody<O>;
-  /** Push UI tree `tree` as a modal; optional `onCommit` names a reaction fired on commit, held to what a button's press may run. A trigger or player event opens it for the players who set it off, or for `audience`, once however often it runs. Unknown tree names warn and no-op. */
-  export function showDialog<O extends PresentationOptions = {}>(tree: string, onCommit?: string | null, options?: O): PresentationBody<O>;
+  /** Push UI tree `tree` as a modal; optional `onCommit` names a reaction fired on commit, held to what a button's press may run, or is the transaction or player request the commit asks the host for. A trigger or player event opens it for the players who set it off, or for `audience`, once however often it runs. Unknown tree names warn and no-op. */
+  export function showDialog<O extends PresentationOptions = {}>(tree: string, onCommit?: string | Transaction | PlayerRequest | null, options?: O): PresentationBody<O>;
   export const KEYBOARD_TREE: "keyboard";
   export const CLOSE_DIALOG_ACTION: "ui.closeDialog";
   export const EXIT_TO_DESKTOP_ACTION: "ui.exitToDesktop";
@@ -382,8 +384,8 @@ declare module "postretro/ui" {
   /** The reserved `onPress` action for one accessibility field. Toggles `cycle`; numeric fields `increase` or `decrease`. */
   export function accessibilityAction<F extends AccessibilityToggleField>(field: F, op: "cycle"): `ui.accessibility.cycle.${F}`;
   export function accessibilityAction<F extends AccessibilityNumericField, O extends "increase" | "decrease">(field: F, op: O): `ui.accessibility.${O}.${F}`;
-  /** Open the engine keyboard modal. Optional `onCommit` names a reaction fired when text entry commits. Optional `target` is the writable String slot the entry is for: the keyboard opens with its text, and commit copies the entry into it. */
-  export function openTextEntry(onCommit?: string | null, target?: Ref<string>): SystemReactionStep;
+  /** Open the engine keyboard modal. Optional `onCommit` names a reaction fired when text entry commits, or is the transaction or player request the commit asks the host for. Optional `target` is the writable String slot the entry is for: the keyboard opens with its text, and commit copies the entry into it. */
+  export function openTextEntry(onCommit?: string | Transaction | PlayerRequest | null, target?: Ref<string>): SystemReactionStep;
   /** Push a menu tree by registry name, for the same players as `showDialog`. Unknown tree names warn and no-op. */
   export function openMenu<O extends PresentationOptions = {}>(tree: string, options?: O): PresentationBody<O>;
   /** Pop the active modal. Empty stack warns and no-ops. */

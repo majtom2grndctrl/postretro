@@ -242,7 +242,7 @@ pub struct UiTreeEntry {
     pub capture_mode: descriptor::CaptureMode,
     /// Optional named reaction fired by the App when this tree commits (carried
     /// from `PushTree { on_commit }`).
-    pub on_commit: Option<String>,
+    pub on_commit: Option<descriptor::PressTarget>,
 }
 
 /// Once-per-frame published read-only snapshot the UI pass reads when it records.

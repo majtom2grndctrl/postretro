@@ -7,7 +7,8 @@ use super::*;
 /// [`host_handle_client_message_inner`], which routes by message variant:
 /// replication acks and baseline-refresh requests, time-sync probes (echoed
 /// back), input commands (queued per client, not applied here), hit
-/// declarations, and switch declarations (one from a client with no pawn is refused at once).
+/// declarations, switch declarations (one from a client with no pawn is refused at once),
+/// and asks (kept for the next tick, not answered here).
 /// Corrupt or unknown-variant bytes are logged and dropped — never a panic.
 ///
 /// `server_tick` is the host's current monotonic sim tick (sampled at echo);
@@ -144,6 +145,7 @@ pub(crate) fn host_handle_client_message_inner(
         wire::ClientMessage::SwitchDeclaration(declaration) => {
             host_retain_switch_declaration(server, command_queues, owners, client_id, declaration);
         }
+        wire::ClientMessage::Ask(ask) => command_queues.keep_ask(client_id, ask),
     }
 }
 

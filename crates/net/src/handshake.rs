@@ -1992,6 +1992,6 @@ mod server_vocabulary_tests {
 
         assert_eq!(PROTOCOL_ID, 0x_5052_4C49, "PROTOCOL_ID is \"PRLI\"");
         assert_eq!(WIRE_VERSION, 56);
-        assert_eq!(crate::wire::SNAPSHOT_VERSION, 36);
+        assert_eq!(crate::wire::SNAPSHOT_VERSION, 37);
     }
 }

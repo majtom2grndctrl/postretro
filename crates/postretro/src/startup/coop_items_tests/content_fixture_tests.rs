@@ -10,6 +10,7 @@ import {
   defineTransaction, getGameState, players, read, refused, shotFired,
 } from "postretro";
 import type { PlayerEventParams } from "postretro";
+import { Button, Text, Tree, VStack, defineUiTree } from "postretro/ui";
 
 const { player } = getGameState();
 const skills = defineStore("skills", {
@@ -103,12 +104,27 @@ const teamOrder = defineTransaction({
 const teamHeal = defineTransaction({
   cost: [pool.scrap.amount(40)], gives: [player.health.amount(50)], credits: "everyone",
 });
+const vigorPrice = read(skills.vigor).plus(1).times(100);
+const raiseVigor = defineTransaction({
+  cost: [cash.amount(vigorPrice)], gives: [skills.vigor.amount(1)],
+});
+const gym = defineUiTree({
+  name: "gym",
+  tree: Tree(
+    { anchor: "center", offset: [0, 0], captureMode: "capture" },
+    VStack({ gap: 4, padding: 4, align: "start", focus: { policy: "linear" } }, [
+      Button({ id: "raiseVigor", label: "raiseVigor", onPress: raiseVigor }),
+      Text({ id: "price", content: "", bind: vigorPrice }),
+    ]),
+  ),
+});
 const buzz = defineReaction((on: PlayerEventParams) => on.player.grantResource(buzzed, 1));
 const base = {
   id: "coop-items", name: "Co-op Items", version: "0.1.0",
   resources: [cash, shells, slugs, cells, buzzed],
   stores: [skills, keys, pool],
-  transactions: [vend, teamOrder, teamHeal],
+  transactions: [vend, teamOrder, teamHeal, raiseVigor],
+  uiTrees: [gym],
   reactions: [buzz],
   playerEvents: [players().on(refused(), [buzz])],
 };

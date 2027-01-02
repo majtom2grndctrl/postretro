@@ -1,6 +1,7 @@
 //! Sales a guest is part of: who pays, who gets, who is refused, and what each
 //! screen then says.
 
+use super::super::menu_ask_tests::{press_at, shown_numbers};
 use super::*;
 
 const MACHINE: Spot = [160, 0];
@@ -63,4 +64,30 @@ fn a_team_heal_that_would_help_only_a_player_at_zero_health_sells_nothing() {
         assert_eq!(coop.number(1, "player.health"), 100.0);
         assert_eq!(coop.number(2, "player.health"), 0.0, "never revived");
     }
+}
+
+#[test]
+fn a_menus_price_follows_its_readers_own_level_and_the_host_refuses_past_the_last() {
+    let source = mod_of("{ loadout: [], slots: 2 }", "");
+    let mut coop = Coop::with(source, room(), &[Some(1), Some(2)]);
+    coop.give(1, "cash", 350);
+    coop.frames(ROUND_TRIP);
+    for (price, left, next) in [("100", 250, "200"), ("200", 50, "300")] {
+        assert_eq!(shown_numbers(coop.app(1), "gym"), price);
+        press_at(coop.app(1), "gym", "raiseVigor");
+        coop.frames(ROUND_TRIP);
+        assert_eq!(coop.carries(1, "cash").0, left);
+        assert_eq!(shown_numbers(coop.app(1), "gym"), next, "paid {price}");
+        for who in [HOST, 2] {
+            assert_eq!(shown_numbers(coop.app(who), "gym"), "100", "player {who}");
+        }
+    }
+
+    coop.set_own(1, "skills.vigor", 10.0);
+    coop.give(1, "cash", 999);
+    coop.frames(ROUND_TRIP);
+    press_at(coop.app(1), "gym", "raiseVigor");
+    coop.frames(ROUND_TRIP);
+    assert_eq!(coop.carries(1, "cash").0, 999, "the last there is");
+    assert_eq!(coop.number(1, "player.resource.buzzed"), 1.0);
 }

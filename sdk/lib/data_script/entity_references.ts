@@ -169,6 +169,16 @@ export function lowerWeaponSpeedReferences(descriptor: import("postretro").Entit
   }
 }
 
+/**
+ * Replaces a fluent ref in `inventory.slots` with its IR, as `assistable` does.
+ */
+export function lowerInventoryReferences(descriptor: import("postretro").EntityTypeDescriptor): void {
+  const inventory: unknown = descriptor.components?.inventory;
+  if (inventory === null || typeof inventory !== "object") return;
+  const fields = inventory as Record<string, unknown>;
+  if (fields.slots !== undefined) fields.slots = loweredValue(fields.slots);
+}
+
 // Weapon entries this builder made, which a later `defineEntity` passes
 // through; an authored one names its weapon by string, so it rejects.
 const loweredWeaponGives = new WeakSet<object>();

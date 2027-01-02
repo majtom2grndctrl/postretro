@@ -8,7 +8,7 @@ use postretro_entities::{Emitter, EntityId, SystemReactionCommand, TouchMode};
 
 use super::dropped_scene::{Press, REACH, Scene};
 use super::item_point_tests::hurt;
-use super::{health_give, non_weapon_descriptor};
+use super::{health_give, non_weapon_descriptor, spawn_give_item};
 
 const HERE: Vec3 = Vec3::new(0.0, 1.0, 1.0);
 
@@ -64,8 +64,12 @@ fn an_item_that_is_used_up_sounds_and_one_of_no_use_does_not() {
     let mut medkit =
         non_weapon_descriptor("medkit", TouchMode::Auto, REACH, vec![health_give(10.0)]);
     medkit.touchable.as_mut().unwrap().sound = Some("heal".into());
-    scene.descriptors.push(medkit);
-    let item = scene.place("medkit", HERE);
+    scene.descriptors.push(medkit.clone());
+    let place = |scene: &Scene| {
+        let mut registry = scene.ctx.registry.borrow_mut();
+        spawn_give_item(&mut registry, &medkit, HERE)
+    };
+    let item = place(&scene);
     hurt(&scene, pawn);
     scene.tick(&[]);
     assert!(scene.removed(item));
@@ -83,7 +87,8 @@ fn an_item_that_is_used_up_sounds_and_one_of_no_use_does_not() {
         .clone();
     health.current = health.max;
     let _ = scene.ctx.registry.borrow_mut().set_component(pawn, health);
-    scene.place("medkit", HERE);
+    let item = place(&scene);
     scene.tick(&[]);
+    assert!(!scene.removed(item));
     assert!(sounds(&scene).is_empty());
 }

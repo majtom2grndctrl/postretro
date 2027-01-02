@@ -5,37 +5,45 @@
 use postretro_entities::ScriptCtx;
 use postretro_entities::data_descriptors::WhenFull;
 use postretro_foundation::{
-    DroppedKeep, DroppedOverrides, DroppedRule, DroppedVisibility, DroppedWieldables,
+    DroppedKeep, DroppedOverrides, DroppedRule, DroppedVisibility, DroppedWieldables, NumberOrIr,
 };
 
 use super::gives_surface_tests::{WEAPON, bundled, luau, luau_weapon};
 use super::mod_root_test_fixtures::{reload, runtime};
 
 const TS: &str = r#"
-import { defineEntity, defineMod } from "postretro";
+import { defineEntity, defineMod, defineStore, read } from "postretro";
+const skills = defineStore("skills", {
+  straps: { type: "number", default: 0, range: [0, 4], perOwner: true },
+});
 const hero = defineEntity({
-  canonicalName: "hero", components: { inventory: { whenFull: "trade" } },
+  canonicalName: "hero",
+  components: { inventory: { whenFull: "trade", slots: read(skills.straps).plus(2) } },
 });
 const gun = defineEntity({
   canonicalName: "gun",
   components: { weapon: WEAPON, touchable: { dropped: { visibleTo: "everyone", despawnMs: 0 } } },
 });
 export default defineMod({
-  name: "Drops", id: "drops", version: "1", entities: [hero, gun],
+  name: "Drops", id: "drops", version: "1", entities: [hero, gun], stores: [skills],
   droppedWieldables: { max: 8, visibleTo: "dropper", despawnMs: 30000, keep: "run" },
 });
 "#;
 
 const LUAU: &str = r#"
+local skills = defineStore("skills", {
+  straps = { type = "number", default = 0, range = { 0, 4 }, perOwner = true },
+})
 local hero = defineEntity({
-  canonicalName = "hero", components = { inventory = { whenFull = "trade" } },
+  canonicalName = "hero",
+  components = { inventory = { whenFull = "trade", slots = read(skills.straps):plus(2) } },
 })
 local gun = defineEntity({
   canonicalName = "gun",
   components = { weapon = WEAPON, touchable = { dropped = { visibleTo = "everyone", despawnMs = 0 } } },
 })
 return defineMod({
-  name = "Drops", id = "drops", version = "1", entities = { hero, gun },
+  name = "Drops", id = "drops", version = "1", entities = { hero, gun }, stores = { skills },
   droppedWieldables = { max = 8, visibleTo = "dropper", despawnMs = 30000, keep = "run" },
 })
 "#;
@@ -80,6 +88,8 @@ fn both_languages_author_the_rules_of_full_hands_and_dropped_weapons() {
             };
             let inventory = entity("hero").inventory.as_ref().unwrap();
             assert_eq!(inventory.when_full, WhenFull::Trade, "{language} {gate}");
+            let slots = inventory.slots.as_ref().unwrap();
+            assert!(matches!(slots, NumberOrIr::Ir(_)), "{language} {gate}");
             let touchable = entity("gun").touchable.as_ref().unwrap();
             assert_eq!(touchable.dropped, Some(of_gun), "{language} {gate}");
         }

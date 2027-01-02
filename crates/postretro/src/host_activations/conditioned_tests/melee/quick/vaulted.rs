@@ -58,7 +58,14 @@ fn conditioned_start_made_before_a_vault_and_delivered_after_continues_its_combo
     const VAULT: u32 = 21;
     // The first strike begins on the host some twenty ticks late, so it is still
     // live when the vault's first tick resolves, and the next start waits.
-    for (link, stall) in links().into_iter().zip([22, 21]) {
+    let [quick, slow] = links();
+    // Of this link's draws, ones that bring the vault's first tick through the
+    // burst that ends the stall.
+    let quick = LinkConfig {
+        seed: 0x1504,
+        ..quick
+    };
+    for (link, stall) in [(quick, 22), (slow, 21)] {
         for lane in [QUICK, PRIMARY] {
             let mut joined = combo(link, lane);
             let hands = press_on(lane, [0, 20]);

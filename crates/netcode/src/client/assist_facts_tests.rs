@@ -13,7 +13,8 @@ const LOCAL: u32 = 3;
 const REMOTE: u32 = 7;
 const UNMAPPED: u32 = 9;
 
-fn components() -> Vec<ComponentPayload> {
+/// A player's pawn on the wire.
+pub(super) fn components() -> Vec<ComponentPayload> {
     vec![
         ComponentPayload::Transform(WireTransform {
             position: [0.0; 3],

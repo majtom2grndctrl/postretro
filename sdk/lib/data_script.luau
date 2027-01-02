@@ -735,13 +735,15 @@ local lowerMountReferences = dataScriptParts.entityReferences.lowerMountReferenc
 local lowerAssistableReferences = dataScriptParts.entityReferences.lowerAssistableReferences
 local lowerDefenseLayerReferences = dataScriptParts.entityReferences.lowerDefenseLayerReferences
 local lowerWeaponSpeedReferences = dataScriptParts.entityReferences.lowerWeaponSpeedReferences
+local lowerInventoryReferences = dataScriptParts.entityReferences.lowerInventoryReferences
 local lowerTouchableReferences = dataScriptParts.entityReferences.lowerTouchableReferences
 
 
 --- Identity builder for an entity type. Validates each behavior `action.wield`
 --- and each `quickMelee` and leaves the handle for the engine to lower;
 --- lowers loadout weapons and mount `item` weapons or gear to canonical names;
---- lowers fluent refs in life states, health and `weaponSpeed` to IR.
+--- lowers fluent refs in life states, health, `weaponSpeed` and
+--- `inventory.slots` to IR.
 function DataScriptSdk.defineEntity<T>(descriptor: T & EntityTypeDescriptor): T
   dataScriptParts.entityReferences.validateWieldReferences(descriptor)
   dataScriptParts.entityReferences.validateQuickMeleeReferences(descriptor)
@@ -750,6 +752,7 @@ function DataScriptSdk.defineEntity<T>(descriptor: T & EntityTypeDescriptor): T
   lowerAssistableReferences(descriptor)
   lowerDefenseLayerReferences(descriptor)
   lowerWeaponSpeedReferences(descriptor)
+  lowerInventoryReferences(descriptor)
   lowerTouchableReferences(descriptor)
   return descriptor
 end

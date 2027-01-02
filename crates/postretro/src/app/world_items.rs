@@ -6,9 +6,11 @@ use postretro_entities::Taker;
 use postretro_foundation::Seat;
 
 use crate::App;
+use crate::netcode::PlayerNews;
 
 impl App {
-    /// Forget the players whose seats were released since the last call. Runs
+    /// Forget the players whose seats were released since the last call, and give
+    /// those who turned out to be a character again what is the character's. Runs
     /// ahead of the frame's ticks, so that what a player lost with their seat is
     /// there to take again on the first tick after it.
     pub(crate) fn forget_released_players(&mut self) {
@@ -18,11 +20,24 @@ impl App {
         let Some(seats) = session.seat_table.as_mut() else {
             return;
         };
-        let script_ctx = &session.scripting.script_ctx;
-        for player in seats.take_released_players() {
+        let scripting = &session.scripting;
+        let script_ctx = &scripting.script_ctx;
+        for news in seats.take_player_news() {
+            let player = match news {
+                PlayerNews::Released(player) => player,
+                PlayerNews::Recognized { seat, character } => {
+                    session.touch_system.recognize_player(
+                        &mut script_ctx.registry.borrow_mut(),
+                        Taker::Seat(seat),
+                        Taker::Character(character),
+                    );
+                    continue;
+                }
+            };
             session.touch_system.forget_player(
                 &mut script_ctx.registry.borrow_mut(),
                 script_ctx,
+                &scripting.spawn_context,
                 player,
             );
             if let Taker::Seat(seat) = player {

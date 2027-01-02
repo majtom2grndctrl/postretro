@@ -3,7 +3,7 @@
 // See: context/lib/networking.md §Version gates · context/lib/items.md §5
 
 use postretro_entities::EntityRegistry;
-use postretro_net::wire::{EntityRecord, NetworkId, SnapshotMessage, WireActionPrompt, WirePrice};
+use postretro_net::wire::{NetworkId, WireActionPrompt, WirePrice};
 use postretro_sim::item_spawner::Price;
 use postretro_sim::sim::touch::{ItemChoice, PressChoice};
 
@@ -21,10 +21,10 @@ impl RetainedPrompt {
         &mut self,
         network_id: NetworkId,
         local_player: bool,
-        prompt: Option<WireActionPrompt>,
+        prompt: Option<&WireActionPrompt>,
     ) {
         if local_player {
-            self.0 = prompt.map(|prompt| (network_id, prompt));
+            self.0 = prompt.map(|prompt| (network_id, prompt.clone()));
         }
     }
 
@@ -39,49 +39,35 @@ impl RetainedPrompt {
 
 impl ClientReplication {
     /// What the local player's presses would do. An item this client does not
-    /// have yet, or has just lost, is not offered.
-    pub fn press_choice(&self) -> PressChoice {
-        let Some((_, prompt)) = self.press_prompt.0 else {
+    /// have yet, or has just lost, is not offered, nor is one priced in a
+    /// resource its own mod does not list: it would read as free.
+    pub fn press_choice(&self, registry: &EntityRegistry) -> PressChoice {
+        let Some((_, prompt)) = &self.press_prompt.0 else {
             return PressChoice::default();
         };
-        let item = |id: Option<u32>, trades: bool, price: Option<WirePrice>| {
+        let price_here = |WirePrice { resource, amount }: &WirePrice| {
+            let resource = registry.resources().index_of(resource)?;
+            Some(Price {
+                amount: *amount,
+                resource: u16::try_from(resource).ok()?,
+            })
+        };
+        let item = |id: Option<u32>, trades: bool, price: &Option<WirePrice>| {
             Some(ItemChoice {
                 item: self.entity_for_network_id(NetworkId(id?))?,
                 trades,
-                price: price.map(|WirePrice { resource, amount }| Price { amount, resource }),
+                price: match price {
+                    Some(price) => Some(price_here(price)?),
+                    None => None,
+                },
             })
         };
         PressChoice {
-            by_use: item(prompt.use_item, prompt.use_trades, prompt.price),
+            by_use: item(prompt.use_item, prompt.use_trades, &prompt.price),
             world_use: prompt.world_use,
-            by_trade: item(prompt.trade_item, true, prompt.trade_price),
+            by_trade: item(prompt.trade_item, true, &prompt.trade_price),
         }
     }
-}
-
-/// Registry-blind wire validation does not know how many resources the mod has.
-/// Validate the whole snapshot here, before clocks, identities or slots can
-/// change.
-pub(crate) fn snapshot_prices_name_resources(
-    registry: &EntityRegistry,
-    snapshot: &SnapshotMessage,
-) -> bool {
-    let count = registry.resources().resources.len();
-    let valid = snapshot
-        .records
-        .iter()
-        .filter_map(|record| match record {
-            EntityRecord::FullBaseline { action_prompt, .. }
-            | EntityRecord::Delta { action_prompt, .. } => action_prompt.as_ref(),
-            EntityRecord::Despawn { .. } => None,
-        })
-        .flat_map(|prompt| [prompt.price, prompt.trade_price])
-        .flatten()
-        .all(|price| usize::from(price.resource) < count);
-    if !valid {
-        log::warn!("[Net] rejecting whole snapshot: a price names no resource of this mod");
-    }
-    valid
 }
 
 #[cfg(test)]

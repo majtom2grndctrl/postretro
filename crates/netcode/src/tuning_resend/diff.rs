@@ -1,5 +1,6 @@
-//! Zero-clone diff of live pawn state in `EntityRegistry` against the last
-//! sent [`TuningPayload`]. Unchanged frames allocate no rows and no JSON.
+//! Diff of live pawn state in `EntityRegistry` against the last sent
+//! [`TuningPayload`]. It runs for every guest on every host frame, so it compares
+//! in place and clones only what changed.
 
 use postretro_combat_model::{EnvironmentTuning, TuningPayload, WieldableTuningPayload};
 use postretro_entities::components::inventory::{
@@ -95,9 +96,35 @@ fn ammo_matches_live(weapon: &WeaponComponent, sent: Option<&AmmoResource>) -> b
                 && sent.reserve == 0
                 && sent.reload_ms == expected_reload_ms
                 && sent.reload_style == expected_reload_style
-                && sent.resolved_resource_name().as_deref() == Some(live.ammo_type.as_str())
+                && sent.ammo_type() == live.ammo_type
         }
         _ => false,
+    }
+}
+
+/// What quick melee swings over a weapon, named without a copy.
+#[derive(Clone, Copy)]
+enum LiveQuickMelee<'a> {
+    Omitted,
+    Off,
+    Weapon(&'a str),
+}
+
+impl LiveQuickMelee<'_> {
+    fn matches(self, sent: &QuickMeleeChoice) -> bool {
+        match (self, sent) {
+            (Self::Omitted, QuickMeleeChoice::Omitted) | (Self::Off, QuickMeleeChoice::Off) => true,
+            (Self::Weapon(live), QuickMeleeChoice::Weapon(sent)) => live == sent,
+            _ => false,
+        }
+    }
+
+    fn to_choice(self) -> QuickMeleeChoice {
+        match self {
+            Self::Omitted => QuickMeleeChoice::Omitted,
+            Self::Off => QuickMeleeChoice::Off,
+            Self::Weapon(name) => QuickMeleeChoice::Weapon(name.to_string()),
+        }
     }
 }
 
@@ -108,7 +135,7 @@ fn row_matches_live(
     weapon: &WeaponComponent,
     authored: Option<&postretro_foundation::WeaponDescriptor>,
     default_weapon_placement: Option<&WeaponPlacementDescriptor>,
-    quick_melee: &QuickMeleeChoice,
+    quick_melee: LiveQuickMelee<'_>,
     sent: &WieldableTuningPayload,
 ) -> bool {
     // stat-seam: a tuning row carries the base fields with the mode table
@@ -117,7 +144,7 @@ fn row_matches_live(
         || sent.canonical_name != canonical_name
         || sent.applied_mode
             != postretro_scripting_core::player_slots::applied_attack_mode_number(weapon)
-        || sent.quick_melee != *quick_melee
+        || !quick_melee.matches(&sent.quick_melee)
         || sent.range != weapon.range
         || sent.damage != weapon.damage
         || sent.knockback != weapon.knockback
@@ -241,20 +268,10 @@ pub(super) fn diff_live_against_sent(
 
     let mut update = TuningUpdate::empty();
 
-    // Movement: compare stripped against `last.movement`.
     let live_movement = descriptor.and_then(|descriptor| descriptor.movement.as_ref());
     let movement_changed = match (live_movement, last.movement.as_ref()) {
         (None, None) => false,
-        (Some(live), Some(sent)) => {
-            if live.view_feel.is_none() && live.sounds.is_none() {
-                live != sent
-            } else {
-                let mut stripped = live.clone();
-                stripped.view_feel = None;
-                stripped.sounds = None;
-                &stripped != sent
-            }
-        }
+        (Some(live), Some(sent)) => !live.same_simulation(sent),
         _ => true,
     };
     if movement_changed {
@@ -278,26 +295,20 @@ pub(super) fn diff_live_against_sent(
         update.weapon_attack_speed = Some(attack_speed);
     }
 
-    // Life states: compare revision first, then names and profiles.
-    let projected_names =
-        tuning_payload::project_player_life_state_names(descriptors, life_state_names);
-    let profiles: Vec<_> = descriptor
-        .and_then(|descriptor| descriptor.life_states.as_ref())
-        .map(|states| {
-            states
-                .state_ids
-                .values()
-                .filter_map(|id| states.profile(*id).cloned().map(|profile| (*id, profile)))
-                .collect()
-        })
-        .unwrap_or_default();
+    let names = || tuning_payload::player_life_state_names(descriptors, life_state_names);
+    let profiles = || tuning_payload::life_state_profiles(descriptor);
+    let sent_names = last.life_state_names.iter().map(|(id, name)| (*id, name));
+    let sent_profiles = last.life_state_profiles.iter();
+    let sent_profiles = sent_profiles.map(|(id, profile)| (*id, profile));
     if last.life_state_table_revision != life_state_table_revision
-        || last.life_state_names != projected_names
-        || last.life_state_profiles != profiles
+        || !sent_names.eq(names())
+        || !sent_profiles.eq(profiles())
     {
         update.life_states = Some(LifeStatesUpdate {
-            life_state_names: projected_names,
-            life_state_profiles: profiles,
+            life_state_names: names().map(|(id, name)| (id, name.clone())).collect(),
+            life_state_profiles: profiles()
+                .map(|(id, profile)| (id, profile.clone()))
+                .collect(),
             life_state_table_revision,
         });
     }
@@ -346,7 +357,7 @@ pub(super) fn diff_live_against_sent(
                     weapon,
                     authored,
                     default_weapon_placement,
-                    &QuickMeleeChoice::Omitted,
+                    LiveQuickMelee::Omitted,
                     sent,
                 )
             });
@@ -385,16 +396,15 @@ pub(super) fn diff_live_against_sent(
                 };
                 let name = provenance.canonical_name.as_str();
                 let authored = find_weapon_desc(name);
-                let quick_choice = inventory.map_or(QuickMeleeChoice::Omitted, |inv| {
+                let quick_choice = inventory.map_or(LiveQuickMelee::Omitted, |inv| {
                     match inv.hand_quick_melee[slot] {
                         HandQuickMelee::Unresolved | HandQuickMelee::Pawns => {
-                            QuickMeleeChoice::Omitted
+                            LiveQuickMelee::Omitted
                         }
-                        HandQuickMelee::Off => QuickMeleeChoice::Off,
-                        HandQuickMelee::Weapon(q_id) => quick_name_of(q_id)
-                            .map_or(QuickMeleeChoice::Off, |q_name| {
-                                QuickMeleeChoice::Weapon(q_name.to_string())
-                            }),
+                        HandQuickMelee::Off => LiveQuickMelee::Off,
+                        HandQuickMelee::Weapon(q_id) => {
+                            quick_name_of(q_id).map_or(LiveQuickMelee::Off, LiveQuickMelee::Weapon)
+                        }
                     }
                 });
                 let matches = sent.is_some_and(|sent| {
@@ -404,7 +414,7 @@ pub(super) fn diff_live_against_sent(
                         weapon,
                         authored,
                         default_weapon_placement,
-                        &quick_choice,
+                        quick_choice,
                         sent,
                     )
                 });
@@ -416,7 +426,7 @@ pub(super) fn diff_live_against_sent(
                         default_weapon_placement,
                     )
                 {
-                    row.quick_melee = quick_choice;
+                    row.quick_melee = quick_choice.to_choice();
                     row.strip_local_presentation();
                     update.rows.push((slot, Some(row)));
                 }

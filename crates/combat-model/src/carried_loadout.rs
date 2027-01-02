@@ -169,7 +169,9 @@ pub fn restore_carried_layers(
 /// quick-melee weapons with what names each; an epoch-24 reader rejects the
 /// strike, and would swing at the authored timing whatever its stats. 26: a
 /// wieldable row splits `resource` into `ammo` (handle + optional magazine) and
-/// `heat` (`perShot`), retiring `cell`.
+/// `heat` (`perShot`), retiring `cell`; and after the first whole payload the
+/// host sends only what changed, which an epoch-25 client would refuse for the
+/// fields it lacks.
 pub const TUNING_PAYLOAD_EPOCH: u32 = 26;
 
 /// Host-resolved values for one occupied wieldable slot.
@@ -460,9 +462,9 @@ type SlotRows = Box<[Option<WieldableTuningPayload>; WIELDABLE_SLOT_CAPACITY]>;
 /// Wieldable rows on the wire, one for each slot up to the last filled one, so
 /// a payload grows with the weapons carried and not with the slot ceiling.
 mod slot_rows {
-    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+    use serde::{Deserializer, Serializer};
 
-    use super::{SlotRows, TuningPayload, WIELDABLE_SLOT_CAPACITY, WieldableTuningPayload};
+    use super::{SlotRows, TuningPayload};
 
     pub fn serialize<S: Serializer>(rows: &SlotRows, serializer: S) -> Result<S::Ok, S::Error> {
         let filled = rows.iter().rposition(Option::is_some);
@@ -470,13 +472,7 @@ mod slot_rows {
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<SlotRows, D::Error> {
-        let sent = Vec::<Option<WieldableTuningPayload>>::deserialize(deserializer)?;
-        if sent.len() > WIELDABLE_SLOT_CAPACITY {
-            return Err(D::Error::custom(format!(
-                "{} wieldable rows exceed the {WIELDABLE_SLOT_CAPACITY} slots",
-                sent.len()
-            )));
-        }
+        let sent = crate::deserialize_slot_list(deserializer)?;
         let mut rows = TuningPayload::empty_wieldables();
         for (slot, row) in rows.iter_mut().zip(sent) {
             *slot = row;
@@ -509,8 +505,8 @@ pub struct TuningPayload {
     pub quick_weapons: Vec<WieldableTuningPayload>,
     /// The wieldable slot the host composed this pawn's inventory active with
     /// (a carried selection after a level change or rejoin). Fixed at spawn and
-    /// never tracking a later switch, so the host's whole-struct dedupe never
-    /// resends tuning for one. A client composing its own inventory from this
+    /// never tracking a later switch, so no switch resends it. Only a whole
+    /// payload carries it, never a partial update. A client composing its own inventory from this
     /// payload starts on it; one naming no populated slot falls back to the
     /// first populated slot. Not pawn tuning: [`Self::same_pawn_tuning`]
     /// ignores it.
@@ -538,8 +534,8 @@ pub struct TuningPayload {
 ///
 /// It rides every pawn's payload because the client never reads its own copy:
 /// prediction and reconcile replay build their environment view from the
-/// installed value. Whole-struct `PartialEq` dedupe on the host resends the
-/// payload whenever a field here changes. Level-scoped, not pawn-scoped, so a
+/// installed value. The host resends this block, and no weapon's row, whenever
+/// a field here changes. Level-scoped, not pawn-scoped, so a
 /// change here alone never rebuilds the client's pawn tuning.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EnvironmentTuning {

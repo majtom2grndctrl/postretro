@@ -71,13 +71,15 @@ pub(crate) fn hands_to_each(
     point.keys.over(game).per_player && !credits_everyone
 }
 
-/// Forget what `player` took from the points that hand one to each, now that
-/// their seat is released. One with no character cannot be known again, so all
-/// of it goes. A character's takes stand, except where the item gave only slots
-/// that went with the seat: without the take they could never have those again.
-/// Where the first player has the item, a take says that it is gone, and stays.
+/// Forget what `player` took and is no longer held by anybody, now that their
+/// seat is released, and see that it stands there again. That is an item that
+/// gave only slots which went with the seat: nobody could have those again while
+/// it stayed taken. What else a character took stays taken. A player with no
+/// character cannot be known again, so points that hand one to each forget all
+/// their takes.
 pub(crate) fn forget_takes_of(
     registry: &mut EntityRegistry,
+    context: &SpawnContext,
     descriptors: &[EntityTypeDescriptor],
     slots: &SlotTable,
     game: ItemSpawns,
@@ -88,18 +90,45 @@ pub(crate) fn forget_takes_of(
         .filter(|(_, point)| point.takes.iter().any(|take| take.taker == player))
         .filter(|(_, point)| {
             let descriptor = find_descriptor(descriptors, &point.item_name);
-            hands_to_each(point, descriptor, game)
-                && (!known
-                    || (!point.keys.over(game).keep_taken
-                        && descriptor.is_some_and(|item| gives_go_with_the_seat(item, slots))))
+            let went_with_the_seat = !point.keys.over(game).keep_taken
+                && descriptor.is_some_and(|item| gives_go_with_the_seat(item, slots));
+            went_with_the_seat || (!known && hands_to_each(point, descriptor, game))
         })
         .map(|(id, _)| id)
         .collect();
     for id in forgotten {
-        if let Ok(mut point) = registry.get_component::<ItemSpawnComponent>(id).cloned() {
+        let Ok(mut point) = registry.get_component::<ItemSpawnComponent>(id).cloned() else {
+            continue;
+        };
+        // In a full registry the item stays taken, as it stays gone.
+        if fill(registry, id, &mut point, context) {
             point.takes.retain(|take| take.taker != player);
             let _ = registry.set_component(id, point);
         }
+    }
+}
+
+/// What `from` took was `to`'s take. Where `to` has one already, the later of
+/// the two counts.
+pub(crate) fn reattribute_takes(registry: &mut EntityRegistry, from: Taker, to: Taker) {
+    let taken: Vec<EntityId> = points(registry)
+        .filter(|(_, point)| point.takes.iter().any(|take| take.taker == from))
+        .map(|(id, _)| id)
+        .collect();
+    for id in taken {
+        let Ok(mut point) = registry.get_component::<ItemSpawnComponent>(id).cloned() else {
+            continue;
+        };
+        let (own, mut others): (Vec<ItemTake>, Vec<ItemTake>) = std::mem::take(&mut point.takes)
+            .into_iter()
+            .partition(|take| [from, to].contains(&take.taker));
+        let waited_ticks = own.iter().map(|take| take.waited_ticks).min();
+        others.extend(waited_ticks.map(|waited_ticks| ItemTake {
+            taker: to,
+            waited_ticks,
+        }));
+        point.takes = others;
+        let _ = registry.set_component(id, point);
     }
 }
 

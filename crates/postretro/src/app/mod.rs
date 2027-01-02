@@ -7,7 +7,7 @@ pub(crate) mod accessibility_panel;
 mod accessibility_panel_tests;
 #[cfg(test)]
 mod accessibility_surface_fixture_tests;
-mod asks;
+pub(crate) mod asks;
 pub(crate) mod bindings;
 #[cfg(test)]
 mod button_reaction_validation_tests;

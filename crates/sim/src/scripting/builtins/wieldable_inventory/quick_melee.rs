@@ -136,7 +136,7 @@ pub(crate) fn settle_picked_up(
 }
 
 /// Give each pawn the quick-melee weapons that its own descriptor and its weapons'
-/// name now, after a mod reload. The ten wieldables stay what the player carries.
+/// name now, after a mod reload. Its wieldables stay what the player carries.
 pub fn refresh_quick_melee(registry: &mut EntityRegistry, descriptors: &[EntityTypeDescriptor]) {
     let pawns: Vec<EntityId> = registry
         .iter_with_kind(ComponentKind::Inventory)

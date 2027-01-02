@@ -104,7 +104,7 @@ mod pawn_weapons;
 mod presentation_gate;
 #[cfg(test)]
 mod presentation_tests;
-pub(crate) mod press_choice;
+mod press_choice;
 mod projectile_retirement;
 mod remote_presentation;
 mod replay_poses;
@@ -1339,9 +1339,7 @@ impl ClientReplication {
     ) -> ApplyOutcome {
         // The receive pass already rejected such a snapshot before its clock
         // rebase; this backstop covers direct callers.
-        if !attachments::snapshot_has_valid_npc_equipment_classes(snapshot)
-            || !press_choice::snapshot_prices_name_resources(registry, snapshot)
-        {
+        if !attachments::snapshot_has_valid_npc_equipment_classes(snapshot) {
             return ApplyOutcome::default();
         }
         let mut outcome = self.apply_snapshot_records(
@@ -1603,9 +1601,10 @@ impl ClientReplication {
                 && !self.can_apply_late_baseline(registry, snapshot.sequence, record, resolver)
             {
                 if let EntityRecord::Despawn { network_id, .. } = record {
-                    // Even an overtaken tombstone proves this never-recycled id
-                    // retired. It cannot mutate newer state, but must prevent a
-                    // still-earlier first baseline from resurrecting an unseen id.
+                    // An overtaken removal changes nothing newer, but it must keep
+                    // a still earlier first baseline from bringing back what was
+                    // never seen here. An item only hidden from this player comes
+                    // back under the same id, in a snapshot newer than this.
                     self.remember_identity(NetworkId(*network_id));
                 }
                 continue;
@@ -1727,7 +1726,8 @@ impl ClientReplication {
                             *local_player,
                             assist_facts.as_ref(),
                         );
-                        self.press_prompt.retain(nid, *local_player, *action_prompt);
+                        self.press_prompt
+                            .retain(nid, *local_player, action_prompt.as_ref());
                     } else {
                         self.pawn_weapons.miss(nid, last_accepted);
                     }
@@ -1863,7 +1863,8 @@ impl ClientReplication {
                     );
                     self.remote_assist
                         .retain_local(nid, *local_player, assist_facts.as_ref());
-                    self.press_prompt.retain(nid, *local_player, *action_prompt);
+                    self.press_prompt
+                        .retain(nid, *local_player, action_prompt.as_ref());
                 }
                 EntityRecord::Despawn {
                     network_id,

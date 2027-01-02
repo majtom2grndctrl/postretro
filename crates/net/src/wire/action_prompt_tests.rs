@@ -90,7 +90,7 @@ fn prompt() -> WireActionPrompt {
         use_item: Some(9),
         use_trades: true,
         price: Some(WirePrice {
-            resource: 2,
+            resource: "cash".into(),
             amount: 300,
         }),
         world_use: false,
@@ -102,7 +102,7 @@ fn prompt() -> WireActionPrompt {
 fn carried(record: &EntityRecord) -> Option<WireActionPrompt> {
     match record {
         EntityRecord::FullBaseline { action_prompt, .. }
-        | EntityRecord::Delta { action_prompt, .. } => *action_prompt,
+        | EntityRecord::Delta { action_prompt, .. } => action_prompt.clone(),
         EntityRecord::Despawn { .. } => panic!("live record"),
     }
 }
@@ -111,7 +111,7 @@ fn carried(record: &EntityRecord) -> Option<WireActionPrompt> {
 fn a_prompt_crosses_on_the_recipients_own_pawn_in_both_live_records() {
     for kind in [RECORD_KIND_FULL_BASELINE, RECORD_KIND_DELTA] {
         for sent in [None, Some(prompt())] {
-            let raw = record(kind, true, sent);
+            let raw = record(kind, true, sent.clone());
             let crossed: RawEntityRecord = decode(&encode(&raw)).unwrap();
             assert_eq!(carried(&crossed.validate().unwrap()), sent);
         }
@@ -133,14 +133,16 @@ fn a_prompt_on_another_pawn_or_a_removal_is_refused() {
 
 #[test]
 fn a_prompt_no_choice_could_make_is_refused() {
-    let price = Some(WirePrice {
-        resource: 0,
-        amount: 5,
-    });
+    let price = |resource: &str, amount| {
+        Some(WirePrice {
+            resource: resource.into(),
+            amount,
+        })
+    };
     let nothing = WireActionPrompt::default();
     let world = WireActionPrompt {
         world_use: true,
-        ..nothing
+        ..nothing.clone()
     };
     assert!(world.is_valid());
     for (case, prompt) in [
@@ -149,24 +151,34 @@ fn a_prompt_no_choice_could_make_is_refused() {
             "a trade with no item",
             WireActionPrompt {
                 use_trades: true,
-                ..world
+                ..world.clone()
             },
         ),
-        ("a price with no item", WireActionPrompt { price, ..world }),
+        (
+            "a price with no item",
+            WireActionPrompt {
+                price: price("cash", 5),
+                ..world.clone()
+            },
+        ),
         (
             "a trade price with no trade",
             WireActionPrompt {
-                trade_price: price,
-                ..world
+                trade_price: price("cash", 5),
+                ..world.clone()
             },
         ),
         (
             "a price of nothing",
             WireActionPrompt {
-                price: Some(WirePrice {
-                    resource: 0,
-                    amount: 0,
-                }),
+                price: price("cash", 0),
+                ..prompt()
+            },
+        ),
+        (
+            "a price in nothing",
+            WireActionPrompt {
+                price: price("", 5),
                 ..prompt()
             },
         ),

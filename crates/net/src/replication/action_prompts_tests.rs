@@ -88,7 +88,7 @@ fn item(network_id: u32) -> WireActionPrompt {
 fn prompt_of(record: &EntityRecord) -> Option<WireActionPrompt> {
     match record {
         EntityRecord::FullBaseline { action_prompt, .. }
-        | EntityRecord::Delta { action_prompt, .. } => *action_prompt,
+        | EntityRecord::Delta { action_prompt, .. } => action_prompt.clone(),
         EntityRecord::Despawn { .. } => panic!("live record"),
     }
 }

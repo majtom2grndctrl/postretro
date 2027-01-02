@@ -1,6 +1,7 @@
-//! Who a seat's player is to the items they take, and when the world is told to
-//! forget them.
+//! Who a seat's player is to the items they take, and what the world is told of
+//! them.
 
+use postretro_entities::registry::Transform;
 use postretro_net::wire::PlayerClaimId;
 
 use super::*;
@@ -47,14 +48,17 @@ fn a_released_player_is_forgotten_once_and_one_who_is_back_in_time_never() {
     let known = join(&mut seats, 41, Some(7));
     let nameless = join(&mut seats, 42, None);
     seats.hold_disconnected_client(&mut EntityRegistry::new(), 41);
-    assert!(seats.take_released_players().is_empty(), "a held seat");
+    assert!(seats.take_player_news().is_empty(), "a held seat");
     assert_eq!(join(&mut seats, 51, Some(7)), known);
-    assert!(seats.take_released_players().is_empty());
+    assert!(seats.take_player_news().is_empty());
 
     lose(&mut seats, 42);
     seats.release_expired_holds();
-    assert_eq!(seats.take_released_players(), [Taker::Seat(nameless)]);
-    assert!(seats.take_released_players().is_empty(), "said once");
+    assert_eq!(
+        seats.take_player_news(),
+        [PlayerNews::Released(Taker::Seat(nameless))]
+    );
+    assert!(seats.take_player_news().is_empty(), "said once");
 }
 
 #[test]
@@ -70,8 +74,8 @@ fn a_character_who_returns_after_their_hold_and_before_its_sweep_is_forgotten_an
     assert_eq!(seats.taker(fresh), Taker::Character([7; 16]));
     assert!(
         seats
-            .take_released_players()
-            .contains(&Taker::Character([7; 16]))
+            .take_player_news()
+            .contains(&PlayerNews::Released(Taker::Character([7; 16])))
     );
 }
 
@@ -85,4 +89,51 @@ fn the_local_player_keeps_their_character_from_a_guest_who_asserts_it() {
     assert_eq!(seats.taker(copy), Taker::Seat(copy));
     seats.set_local_character(None);
     assert_eq!(seats.taker(Seat(0)), Taker::Seat(Seat(0)));
+}
+
+#[test]
+fn a_character_who_is_back_before_their_old_connection_ends_is_known_once_it_has() {
+    let mut registry = EntityRegistry::new();
+    let mut seats = table();
+    let old = join(&mut seats, 41, Some(7));
+    let back = join(&mut seats, 51, Some(7));
+    let pawn = registry.spawn(Transform::default());
+    seats.bind_pawn(&mut registry, back, pawn);
+    assert_eq!(seats.taker(old), Taker::Character([7; 16]), "still live");
+    assert_eq!(Taker::of(&registry, pawn), Taker::Seat(back));
+    assert!(seats.take_player_news().is_empty());
+
+    seats.hold_disconnected_client(&mut registry, 41);
+    assert_eq!(seats.taker(back), Taker::Character([7; 16]));
+    assert_eq!(Taker::of(&registry, pawn), Taker::Character([7; 16]));
+    assert_eq!(
+        seats.take_player_news(),
+        [
+            PlayerNews::Released(Taker::Character([7; 16])),
+            PlayerNews::Recognized {
+                seat: back,
+                character: [7; 16]
+            },
+        ]
+    );
+
+    // Nobody gets the old seat and what it carries beside them.
+    let third = join(&mut seats, 61, Some(7));
+    assert!(third != old && third != back);
+    assert_eq!(seats.taker(third), Taker::Seat(third));
+    assert_eq!(seats.release_expired_holds(), [old]);
+    assert!(seats.contains_seat(back));
+}
+
+#[test]
+fn no_player_gives_their_character_up_while_they_are_connected() {
+    let mut registry = EntityRegistry::new();
+    let mut seats = table();
+    let known = join(&mut seats, 41, Some(7));
+    let copy = join(&mut seats, 51, Some(7));
+    seats.hold_disconnected_client(&mut registry, 51);
+    assert_eq!(seats.taker(known), Taker::Character([7; 16]));
+    assert!(seats.take_player_news().is_empty());
+    assert_eq!(join(&mut seats, 52, Some(7)), copy, "held as any other");
+    assert_eq!(seats.taker(copy), Taker::Seat(copy));
 }

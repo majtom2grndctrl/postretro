@@ -25,8 +25,8 @@ use crate::spawner::SpawnContext;
 
 pub use hand_out::Price;
 pub(crate) use hand_out::{
-    HandOuts, advance_item_points, another_item, forget_takes_of, hands_to_each, record_take,
-    ticks_last,
+    HandOuts, advance_item_points, another_item, forget_takes_of, hands_to_each, reattribute_takes,
+    record_take, ticks_last,
 };
 
 /// Outcome of validating map-authored `item_spawn` points at level install.

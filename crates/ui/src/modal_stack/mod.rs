@@ -178,6 +178,12 @@ impl ModalStack {
         self.registry.resolved_in(tier)
     }
 
+    /// Identity of the trees names resolve to. What is derived from them stands
+    /// until it changes.
+    pub fn trees_generation(&self) -> u64 {
+        self.registry.generation()
+    }
+
     /// Every registered name's resolved tree with its tier.
     pub fn resolved_trees(&self) -> impl Iterator<Item = (ScopeTier, &AnchoredTree)> {
         self.registry.resolved_trees()

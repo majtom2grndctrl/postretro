@@ -237,8 +237,8 @@ impl ClientCommandState {
 
     /// Deliver the presses of one client tick: the oldest due press tick, once
     /// `gate` admits it. Presses of different client ticks never share a
-    /// resolution, so the sim's fixed stage order (drop before use, reload
-    /// after) cannot reorder them. A delivered reload or drop names the slot it
+    /// resolution, so the sim's fixed stage order (drop before use and
+    /// trade, reload after) cannot reorder them. A delivered reload, drop or trade names the slot it
     /// was pressed in, and this resolution fires from that slot so the press
     /// reaches the weapon the client held.
     ///

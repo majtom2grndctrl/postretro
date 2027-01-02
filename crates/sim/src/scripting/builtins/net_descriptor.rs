@@ -290,16 +290,7 @@ pub fn materialize_net_local_wieldable_inventory_from_tuning(
                     .get_component::<DescriptorProvenance>(weapon_id)
                     .is_ok_and(|provenance| provenance.canonical_name == tuning.canonical_name);
                 if !same_canonical_name {
-                    if let Some(released) = release_wieldable(registry, id, slot) {
-                        let _ = registry.despawn(released);
-                    }
-                    let _ = materialize_net_local_wieldable_at_slot(
-                        descriptors,
-                        registry,
-                        id,
-                        slot,
-                        tuning,
-                    );
+                    replace_net_local_wieldable(descriptors, registry, id, slot, tuning);
                     continue;
                 }
                 if apply_net_wieldable_tuning(descriptors, registry, weapon_id, tuning) {
@@ -334,11 +325,39 @@ pub fn materialize_net_local_wieldable_inventory_from_tuning(
     true
 }
 
+/// Put the weapon the host now names into a slot that holds another, as a trade
+/// does. The slot in hand stays in hand, as it does on the host; a switch in
+/// flight out of it ends on its target, where the host's answer settles it.
+fn replace_net_local_wieldable(
+    descriptors: &[EntityTypeDescriptor],
+    registry: &mut EntityRegistry,
+    pawn: EntityId,
+    slot: usize,
+    tuning: &WieldableTuningPayload,
+) {
+    let stays_in_hand = registry
+        .get_component::<Inventory>(pawn)
+        .is_ok_and(|inventory| {
+            inventory.active_slot == slot && inventory.target_wieldable().is_none()
+        });
+    if let Some(released) = release_wieldable(registry, pawn, slot) {
+        let _ = registry.despawn(released);
+    }
+    let _ = materialize_net_local_wieldable_at_slot(descriptors, registry, pawn, slot, tuning);
+    if stays_in_hand
+        && let Ok(mut inventory) = registry.get_component::<Inventory>(pawn).cloned()
+        && inventory.wieldables[slot].is_some()
+    {
+        inventory.active_slot = slot;
+        let _ = registry.set_component(pawn, inventory);
+    }
+}
+
 /// Take the host's applied mode for an instance this client has not seen in
 /// the slot, as on a pickup or a join, and drop the switch hold and the
 /// held-input latches, which the host clears when an instance leaves an
 /// inventory. A row naming the instance already adopted leaves the owner's
-/// prediction alone: the host resends the whole payload on any change, its own
+/// prediction alone: a change to anything in the row resends it, the owner's own
 /// selections included, and a host mode from before it processed the owner's
 /// newest press must never rewind the owner; the selection acknowledgement
 /// settles that instead. For the same reason a new instance only records
@@ -1997,6 +2016,49 @@ mod tests {
                 })
             })
             .collect()
+    }
+
+    /// Each slot traded in turn: the weapon in hand stays the one in that slot,
+    /// unless a switch out of it is in flight.
+    #[test]
+    fn a_weapon_traded_into_the_slot_in_hand_is_in_hand_whatever_else_is_carried() {
+        let mut descriptors = differing_loadout_descriptors();
+        descriptors.push(ammo_weapon_descriptor_of("traded", "bullets_light", 6, 0));
+        let install = |reg: &mut EntityRegistry, pawn, slots: &[(usize, &str)]| {
+            let payload = payload_for(&descriptors, slots, 0);
+            materialize_net_local_wieldable_inventory_from_tuning(
+                "player",
+                &descriptors,
+                reg,
+                pawn,
+                Some(&payload),
+            );
+        };
+        for slot in [0, 1] {
+            for switching in [false, true] {
+                let mut reg = EntityRegistry::new();
+                let pawn = reg.spawn(Transform::default());
+                install(&mut reg, pawn, &HOST_SLOTS);
+                let mut inventory = reg.get_component::<Inventory>(pawn).unwrap().clone();
+                inventory.active_slot = slot;
+                if switching {
+                    inventory.begin_switch(1 - slot, 100);
+                }
+                reg.set_component(pawn, inventory).unwrap();
+
+                let mut after = HOST_SLOTS;
+                after[slot].1 = "traded";
+                install(&mut reg, pawn, &after);
+
+                let inventory = reg.get_component::<Inventory>(pawn).unwrap();
+                let hand = if switching { 1 - slot } else { slot };
+                assert_eq!(inventory.active_slot, hand, "slot {slot}, {switching}");
+                assert_eq!(inventory.switch_target, None);
+                let held = inventory.active_wieldable().unwrap();
+                let held = reg.get_component::<DescriptorProvenance>(held).unwrap();
+                assert_eq!(held.canonical_name, after[hand].1);
+            }
+        }
     }
 
     // Regression: a pawn baseline that armed before the host's payload composed

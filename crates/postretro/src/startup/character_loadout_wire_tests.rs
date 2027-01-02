@@ -235,7 +235,7 @@ fn join_seed_loadout_is_checked_against_host_mod() {
     }
     let seat = relay.seat(CHECKED).unwrap().0;
     for warning in [
-        "dropped ammo `not-an-ammo-type`".to_string(),
+        "dropped resource `not-an-ammo-type`".to_string(),
         "dropped weapon `not-a-weapon` in slot 1".to_string(),
         format!(
             "clamped weapon `{weapon}` magazine in slot 0 from {} to its magazine size {magazine}",

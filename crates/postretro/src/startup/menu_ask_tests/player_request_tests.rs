@@ -1,7 +1,9 @@
 use log::Level;
 use postretro_foundation::asks::Ask;
+use postretro_scripting_core::data_descriptors::RegisteredUiTree;
 use postretro_scripting_core::runtime::{Frontend, MenuCamera};
 use postretro_test_log_capture::LogCapture;
+use postretro_ui::modal_stack::ModalStack;
 
 use super::*;
 
@@ -154,4 +156,38 @@ fn a_guests_ask_that_no_button_names_is_dropped_with_one_warning() {
     press_shop(&mut party, guest, "vend");
     party.frames(4);
     assert_eq!(counts(&party, guest, ["cash", "slugs"]), [500, 8]);
+}
+
+#[test]
+fn what_a_guest_may_ask_for_follows_the_menus_as_they_are_replaced() {
+    let guest = Who::Guest(NEAR);
+    let mut party = open(&[NEAR]);
+    hold(&party, guest, "cash", 100);
+    let shop = mod_trees(&mut party).tree("shop").unwrap().clone();
+    let shop = RegisteredUiTree {
+        name: "shop".into(),
+        tree: shop,
+        always_on: false,
+        hide_below: false,
+    };
+    // The host hears one first, so that it knows what was for sale before.
+    for (menus, bought) in [
+        (Some(vec![shop.clone()]), 1),
+        (None, 1),
+        (Some(vec![shop]), 2),
+    ] {
+        mod_trees(&mut party).replace_script_tree_tier(menus.into_iter().flatten(), ScopeTier::Mod);
+        on_machine_of(&mut party, guest, |app| {
+            app.raise_ask(Ask::transaction("penny"));
+        });
+        party.frames(4);
+        assert_eq!(
+            counts(&party, guest, ["cash", "xp"]),
+            [100 - bought, bought]
+        );
+    }
+}
+
+fn mod_trees(party: &mut Party) -> &mut ModalStack {
+    &mut party.relay.app.session.as_mut().unwrap().modal_stack
 }

@@ -11,8 +11,10 @@ use postretro_net::transport::NetServer;
 use postretro_net::wire::{self, ServerControlMessage};
 
 use crate::lifecycle::SlotPawns;
-use crate::tuning_payload::encode_tuning_payload;
-use crate::tuning_payload::partial::{apply_tuning_update, diff_payloads, encode_tuning_update};
+use crate::tuning_payload::partial::{
+    TuningUpdate, apply_tuning_update, diff_payloads, encode_tuning_update,
+};
+use crate::tuning_payload::{decode_tuning_payload, encode_tuning_payload};
 use crate::tuning_payload_for_pawn;
 
 mod diff;
@@ -36,6 +38,22 @@ struct Sent {
     /// The host tick a changed speed last went out on. `None` while the client
     /// holds the speeds its first payload carried.
     speed_changed_on: Option<u32>,
+    /// Whether the client refuses `payload`. It then holds no tuning that an
+    /// update could go onto, so its next one goes whole.
+    refused: bool,
+}
+
+impl Sent {
+    /// `payload` sent whole, and its bytes.
+    fn whole(payload: TuningPayload, speed_changed_on: Option<u32>) -> (Self, Vec<u8>) {
+        let bytes = encode_tuning_payload(&payload);
+        let sent = Self {
+            refused: decode_tuning_payload(&bytes).is_err(),
+            payload,
+            speed_changed_on,
+        };
+        (sent, bytes)
+    }
 }
 
 impl SentTuning {
@@ -47,50 +65,47 @@ impl SentTuning {
         self.0.clear();
     }
 
-    /// Encode a full payload on initial send (or after demotion), or a partial
-    /// [`TuningUpdate`] when `payload` differs from what was last sent. Holds
-    /// back speed-only changes inside [`WEAPON_SPEED_RESEND_TICKS`].
-    fn take_encoded_due(
+    /// What to send `client_id` now: `whole` to one who holds no tuning, and to
+    /// any other the partial update `diff` finds from the last payload to the
+    /// pawn's tuning now. Nothing while only a speed changed and the last one went
+    /// out inside [`WEAPON_SPEED_RESEND_TICKS`].
+    fn take_due_bytes(
         &mut self,
         client_id: u64,
-        payload: &TuningPayload,
         host_tick: u32,
+        diff: impl FnOnce(&TuningPayload) -> Option<TuningUpdate>,
+        whole: impl FnOnce() -> TuningPayload,
     ) -> Option<Vec<u8>> {
-        if let Some(last) = self.0.get_mut(&client_id) {
-            let update = diff_payloads(&last.payload, payload);
-            if update.is_empty() {
+        let Some(last) = self.0.get_mut(&client_id) else {
+            let (sent, bytes) = Sent::whole(whole(), None);
+            self.0.insert(client_id, sent);
+            return Some(bytes);
+        };
+        let update = diff(&last.payload)?;
+        if update.has_weapon_speed_change() {
+            let waiting = last
+                .speed_changed_on
+                .is_some_and(|sent| host_tick.wrapping_sub(sent) < WEAPON_SPEED_RESEND_TICKS);
+            if waiting && update.only_weapon_speeds() {
                 return None;
             }
-            if update.has_weapon_speed_change() {
-                let waiting = last
-                    .speed_changed_on
-                    .is_some_and(|sent| host_tick.wrapping_sub(sent) < WEAPON_SPEED_RESEND_TICKS);
-                if waiting && update.only_weapon_speeds() {
-                    return None;
-                }
-                last.speed_changed_on = Some(host_tick);
-            }
-            let bytes = encode_tuning_update(&update);
-            last.payload =
-                apply_tuning_update(&last.payload, update).unwrap_or_else(|_| payload.clone());
-            Some(bytes)
-        } else {
-            let bytes = encode_tuning_payload(payload);
-            self.0.insert(
-                client_id,
-                Sent {
-                    payload: payload.clone(),
-                    speed_changed_on: None,
-                },
-            );
-            Some(bytes)
+            last.speed_changed_on = Some(host_tick);
         }
+        if !last.refused {
+            let bytes = encode_tuning_update(&update);
+            if let Ok(next) = apply_tuning_update(&last.payload, update) {
+                last.payload = next;
+                return Some(bytes);
+            }
+        }
+        let (sent, bytes) = Sent::whole(whole(), last.speed_changed_on);
+        *last = sent;
+        Some(bytes)
     }
 
     #[cfg(test)]
     fn take_due(&mut self, client_id: u64, payload: &TuningPayload, host_tick: u32) -> bool {
-        self.take_encoded_due(client_id, payload, host_tick)
-            .is_some()
+        tuning_control_if_changed(self, client_id, payload.clone(), host_tick).is_some()
     }
 }
 
@@ -111,9 +126,8 @@ pub fn host_send_tuning_if_changed(
     }
 }
 
-/// Diff every participating pawn's live state directly against `last_sent_tuning`
-/// and send only changed fields (full payload on first send or after demotion).
-/// On unchanged frames this clones zero rows and allocates no JSON.
+/// Send each participating client what changed in its pawn's tuning since the
+/// last send: the changed fields alone, or all of it to a client that holds none.
 #[allow(clippy::too_many_arguments)]
 pub fn host_resend_changed_tuning(
     server: &mut NetServer,
@@ -131,77 +145,39 @@ pub fn host_resend_changed_tuning(
         let Some(pawn) = slot_pawns.pawn_for(client_id) else {
             continue;
         };
-        let bytes = if let Some(last) = last_sent_tuning.0.get_mut(&client_id) {
-            let Some(update) = diff::diff_live_against_sent(
-                &last.payload,
-                registry,
-                pawn,
-                descriptors,
-                default_weapon_placement,
-                environment,
-                life_state_names,
-                life_state_table_revision,
-            ) else {
-                continue;
-            };
-            if update.has_weapon_speed_change() {
-                let waiting = last
-                    .speed_changed_on
-                    .is_some_and(|sent| host_tick.wrapping_sub(sent) < WEAPON_SPEED_RESEND_TICKS);
-                if waiting && update.only_weapon_speeds() {
-                    continue;
-                }
-                last.speed_changed_on = Some(host_tick);
-            }
-            let bytes = encode_tuning_update(&update);
-            match apply_tuning_update(&last.payload, update) {
-                Ok(next) => last.payload = next,
-                Err(_) => {
-                    // Fallback to full canonical send if a rare structural edge
-                    // prevented applying the sparse update to `last`.
-                    let full = tuning_payload_for_pawn(
-                        registry,
-                        pawn,
-                        descriptors,
-                        default_weapon_placement,
-                        environment,
-                        life_state_names,
-                        life_state_table_revision,
-                    );
-                    let full_bytes = encode_tuning_payload(&full);
-                    last.payload = full;
-                    server.send_control(
-                        client_id,
-                        wire::encode(&ServerControlMessage::Tuning(full_bytes)),
-                    );
-                    continue;
-                }
-            }
-            bytes
-        } else {
-            let payload = tuning_payload_for_pawn(
-                registry,
-                pawn,
-                descriptors,
-                default_weapon_placement,
-                environment,
-                life_state_names,
-                life_state_table_revision,
-            );
-            let bytes = encode_tuning_payload(&payload);
-            last_sent_tuning.0.insert(
-                client_id,
-                Sent {
-                    payload,
-                    speed_changed_on: None,
-                },
-            );
-            bytes
-        };
-        server.send_control(
+        let bytes = last_sent_tuning.take_due_bytes(
             client_id,
-            wire::encode(&ServerControlMessage::Tuning(bytes)),
+            host_tick,
+            |last| {
+                diff::diff_live_against_sent(
+                    last,
+                    registry,
+                    pawn,
+                    descriptors,
+                    default_weapon_placement,
+                    environment,
+                    life_state_names,
+                    life_state_table_revision,
+                )
+            },
+            || {
+                tuning_payload_for_pawn(
+                    registry,
+                    pawn,
+                    descriptors,
+                    default_weapon_placement,
+                    environment,
+                    life_state_names,
+                    life_state_table_revision,
+                )
+            },
         );
+        if let Some(bytes) = bytes {
+            server.send_control(
+                client_id,
+                wire::encode(&ServerControlMessage::Tuning(bytes)),
+            );
+        }
     }
 }
 
@@ -212,8 +188,12 @@ pub(crate) fn tuning_control_if_changed(
     payload: TuningPayload,
     host_tick: u32,
 ) -> Option<Vec<u8>> {
+    let diff = |last: &TuningPayload| {
+        let update = diff_payloads(last, &payload);
+        (!update.is_empty()).then_some(update)
+    };
     last_sent_tuning
-        .take_encoded_due(client_id, &payload, host_tick)
+        .take_due_bytes(client_id, host_tick, diff, || payload.clone())
         .map(|bytes| wire::encode(&ServerControlMessage::Tuning(bytes)))
 }
 

@@ -148,6 +148,9 @@ pub(crate) struct Session {
     /// system that captures a `ScriptCtx` clone.
     pub(crate) scripting: ScriptingCore,
 
+    /// What guests may ask for in the level being hosted.
+    pub(crate) offered_asks: crate::app::asks::OfferedAsks,
+
     /// Evaluates the widgets' own expressions beside each frame's slot snapshot.
     pub(crate) ui_expressions: postretro_scripting_core::ui::expressions::UiExpressionEvaluator,
 
@@ -740,6 +743,7 @@ impl Session {
             ui_input_mode: input::InputMode::default(),
             modal_stack,
             font_system: postretro_ui::text::build_font_system(),
+            offered_asks: Default::default(),
             ui_expressions: postretro_scripting_core::ui::expressions::UiExpressionEvaluator::new(
                 scripting.script_ctx.clone(),
             ),

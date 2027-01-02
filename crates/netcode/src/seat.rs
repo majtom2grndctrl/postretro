@@ -117,6 +117,16 @@ pub struct SeatAdmission {
     pub keeps_live_state: bool,
 }
 
+/// What the world is told of a player whom it may know by what they took and
+/// dropped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayerNews {
+    /// Their seat is released.
+    Released(Taker),
+    /// Known by `seat` alone so far, they turn out to be `character`.
+    Recognized { seat: Seat, character: [u8; 16] },
+}
+
 /// Where a hosted run's session id comes from: the OS RNG in production.
 pub type SessionIdSource = fn(&mut [u8]) -> Result<(), getrandom::Error>;
 
@@ -144,11 +154,10 @@ pub struct SeatTable {
     local_name: String,
     /// The character each seat is played by, decided as the seat is made. One
     /// character plays one seat: a second player who asserts the same id is
-    /// known by their seat alone for as long as they keep it.
+    /// known by their seat alone until the first one's connection ends.
     characters: HashMap<Seat, [u8; 16]>,
-    /// The players whose seats were released and whom the world has yet to
-    /// forget.
-    released_players: Vec<Taker>,
+    /// What the world has yet to hear of its players, in the order it came.
+    player_news: Vec<PlayerNews>,
     /// Seats that have bound a pawn: their per-owner values and carry are
     /// live, so a rejoin keeps them over a join seed. A seat held before it
     /// ever spawned has nothing live, and its rejoin seed applies.
@@ -215,7 +224,7 @@ impl SeatTable {
             connect_claims: HashMap::new(),
             local_name: String::new(),
             characters: HashMap::new(),
-            released_players: Vec::new(),
+            player_news: Vec::new(),
             live_seats: HashSet::new(),
             hold_deadlines: HashMap::new(),
             hold_order: HashMap::new(),
@@ -453,7 +462,8 @@ impl SeatTable {
                 // A hold still open would have given the seat back. This one is
                 // over, though the sweep has yet to release it.
                 self.characters.remove(&left);
-                self.released_players.push(Taker::Character(character));
+                self.player_news
+                    .push(PlayerNews::Released(Taker::Character(character)));
             }
             self.characters.insert(seat, character);
         }
@@ -469,9 +479,52 @@ impl SeatTable {
             .map_or(Taker::Seat(seat), |character| Taker::Character(*character))
     }
 
-    /// The players released since the last call, for the world to forget.
-    pub fn take_released_players(&mut self) -> Vec<Taker> {
-        std::mem::take(&mut self.released_players)
+    /// What became of the players since the last call, in order.
+    pub fn take_player_news(&mut self) -> Vec<PlayerNews> {
+        std::mem::take(&mut self.player_news)
+    }
+
+    /// Give the character of `dead`, whose connection has ended, to the live
+    /// player who asserted it too: whoever crashes is often back before their
+    /// old connection times out. Returns whether there is one.
+    ///
+    /// They play on with what they brought. So nobody may have the old seat's
+    /// carry and slots back, and its claim goes.
+    fn pass_character_on(&mut self, registry: &mut EntityRegistry, dead: Seat) -> bool {
+        let Some(&character) = self.characters.get(&dead) else {
+            return false;
+        };
+        let asserts_it = |seat: &Seat| {
+            self.connect_claims
+                .get(seat)
+                .is_some_and(|claim| claim.player_id.0 == character)
+        };
+        // The latest to join is the last whose connection can be dead as well.
+        let Some(heir) = self
+            .client_bindings
+            .keys()
+            .copied()
+            .filter(asserts_it)
+            .max_by_key(|seat| seat.0)
+        else {
+            return false;
+        };
+        self.characters.remove(&dead);
+        self.connect_claims.remove(&dead);
+        self.characters.insert(heir, character);
+        if let Some(&pawn) = self.pawn_bindings.get(&heir) {
+            registry.set_pawn_character(pawn, Some(character));
+        }
+        // The old seat's slots go first, and with them the takes that gave only
+        // those. What the heir took since is theirs.
+        self.player_news.extend([
+            PlayerNews::Released(Taker::Character(character)),
+            PlayerNews::Recognized {
+                seat: heir,
+                character,
+            },
+        ]);
+        true
     }
 
     /// Visit every seat in ascending order without allocating. Seats are few
@@ -545,6 +598,9 @@ impl SeatTable {
     /// This deliberately does not harvest: lifecycle cleanup owns pawn
     /// destruction and harvests immediately before it. A drop while demoted or
     /// Loading can have no lifecycle event, but still reaches this transport edge.
+    ///
+    /// A seat whose character is back in another one already has nobody to wait
+    /// for: its hold is over by the end of this poll.
     pub fn hold_disconnected_client(
         &mut self,
         registry: &mut EntityRegistry,
@@ -558,7 +614,11 @@ impl SeatTable {
         // seat has no live owner, so a pawn that outlives the hold edge must
         // resolve to nothing rather than to an unoccupied seat.
         self.set_pawn_binding(registry, seat, None);
-        let deadline = self.hold_clock.saturating_add(HOLD_WINDOW);
+        let deadline = if self.pass_character_on(registry, seat) {
+            self.hold_clock
+        } else {
+            self.hold_clock.saturating_add(HOLD_WINDOW)
+        };
         self.hold_deadlines.insert(seat, HoldDeadline(deadline));
         let order = self.next_hold_order;
         self.next_hold_order = self.next_hold_order.wrapping_add(1);
@@ -584,7 +644,8 @@ impl SeatTable {
 
     fn release_seat(&mut self, seat: Seat) -> Seat {
         debug_assert_ne!(seat, Seat(0), "the local seat is never held or released");
-        self.released_players.push(self.taker(seat));
+        self.player_news
+            .push(PlayerNews::Released(self.taker(seat)));
         self.characters.remove(&seat);
         self.carried.remove(&seat);
         self.client_bindings.remove(&seat);

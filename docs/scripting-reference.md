@@ -7199,9 +7199,13 @@ An item that `credits` everyone is handed out once under `perPlayer` too.
 
 Under `perPlayer` a taken item disappears from its taker's screen and stays on the
 others'. A player who joins later may take it. One who leaves and comes back with
-the same character has still taken it, except an item whose `gives` are all
-per-player slots without `persist`, such as a key: when the 30 seconds that a
-player's place is kept run out, those slots are lost, and the item is there again.
+the same character has still taken it.
+
+An item whose `gives` are all per-player slots without `persist`, such as a key, is
+the exception, with or without `perPlayer`. When a player leaves and the 30 seconds
+that their place is kept run out, those slots are lost. What they took is then there
+again: for them under `perPlayer`, and otherwise for whoever comes first. So a player
+who leaves with the only key does not lock the others out. `keepTaken` keeps it gone.
 
 To bring items back after so many kills or shots, when a door opens or when a player
 runs out, see [Bringing items back](items-and-shops.md#bringing-items-back).

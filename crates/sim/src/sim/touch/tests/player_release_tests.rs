@@ -14,7 +14,7 @@ use postretro_foundation::{
 
 use super::dropped_scene::{REACH, Scene};
 use super::non_weapon_descriptor;
-use crate::item_spawner::resolve_item_spawns_for_level;
+use crate::item_spawner::{item_remains_on_point, resolve_item_spawns_for_level};
 
 const HERE: Vec3 = Vec3::new(0.0, 1.0, 0.5);
 const RUNNER: Taker = Taker::Character([7; 16]);
@@ -90,11 +90,12 @@ fn forget(scene: &mut Scene, player: Taker) {
         system,
         ctx,
         descriptors,
+        spawns,
         ..
     } = scene;
     // As the mod's own descriptors are where the engine has them.
     ctx.data_registry.borrow_mut().entities = descriptors.clone();
-    system.forget_player(&mut ctx.registry.borrow_mut(), ctx, player);
+    system.forget_player(&mut ctx.registry.borrow_mut(), ctx, spawns, player);
 }
 
 const EACH: ItemPointKeys = ItemPointKeys {
@@ -138,6 +139,39 @@ fn a_key_that_went_with_the_seat_is_there_again_unless_its_point_says_it_stays_t
 }
 
 #[test]
+fn the_only_key_stands_there_again_once_its_slots_went_with_whoever_took_it() {
+    for (persist, keep_taken, back) in [
+        (false, None, true),
+        (true, None, false),
+        (false, Some(true), false),
+    ] {
+        for character in [Some([7; 16]), None] {
+            let mut scene = pair();
+            with_key(&mut scene, persist);
+            for pawn in scene.pawns.clone() {
+                let mut registry = scene.ctx.registry.borrow_mut();
+                registry.set_pawn_character(pawn, character);
+            }
+            let keys = ItemPointKeys {
+                per_player: Some(false),
+                keep_taken,
+                ..EACH
+            };
+            let point = taken_by_both(&mut scene, "key", keys);
+            let took = takers(&scene, point);
+            assert_eq!(took.len(), 1, "the first has it");
+            forget(&mut scene, took[0]);
+            let when = format!("persist {persist}, keep_taken {keep_taken:?}, {character:?}");
+            assert_eq!(takers(&scene, point).is_empty(), back, "{when}");
+            let registry = scene.ctx.registry.borrow();
+            let point = registry.get_component::<ItemSpawnComponent>(point).unwrap();
+            let stands = item_remains_on_point(&registry, point.active_item);
+            assert_eq!(stands, back, "{when}");
+        }
+    }
+}
+
+#[test]
 fn an_item_the_first_player_has_is_still_gone_once_they_are() {
     let mut scene = pair();
     let keys = ItemPointKeys {
@@ -149,6 +183,34 @@ fn an_item_the_first_player_has_is_still_gone_once_they_are() {
     assert_eq!(took.len(), 1);
     forget(&mut scene, took[0]);
     assert_eq!(takers(&scene, point), took);
+}
+
+#[test]
+fn what_a_player_took_and_dropped_is_their_characters_once_they_are_recognized() {
+    let mut scene = pair();
+    scene.set_rule(DroppedWieldables {
+        rule: DroppedRule {
+            visible_to: DroppedVisibility::Dropper,
+            ..DroppedRule::default()
+        },
+        ..DroppedWieldables::default()
+    });
+    let point = taken_by_both(&mut scene, "auto", EACH);
+    let nameless = scene.pawns[1];
+    scene.give(nameless, "pistol");
+    let weapon = scene.drop_held(nameless);
+
+    let mut registry = scene.ctx.registry.borrow_mut();
+    scene
+        .system
+        .recognize_player(&mut registry, NAMELESS, RUNNER);
+    drop(registry);
+    assert_eq!(takers(&scene, point), [RUNNER], "one take, not two");
+    let registry = scene.ctx.registry.borrow();
+    let data = scene.ctx.data_registry.borrow();
+    let hidden = scene.system.hidden_items(&registry, &data);
+    assert!(!hidden.from(RUNNER).contains(&weapon));
+    assert!(hidden.from(NAMELESS).contains(&weapon));
 }
 
 #[test]

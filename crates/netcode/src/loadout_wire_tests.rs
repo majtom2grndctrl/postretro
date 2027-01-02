@@ -246,7 +246,7 @@ fn join_loadout_check_drops_and_clamps_what_the_host_mod_lacks() {
 
     let expected_warnings = [
         "clamped resource `shells` from 30 to its maximum 25",
-        "dropped ammo `rockets`",
+        "dropped resource `rockets`",
         "dropped weapon `railgun` in slot 1",
         "dropped weapon `scout` in slot 2",
         "clamped weapon `shotgun` magazine in slot 0 from 40 to its magazine size 6",

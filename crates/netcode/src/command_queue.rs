@@ -439,6 +439,8 @@ pub struct HostCommandQueues {
     pub(crate) asks: Vec<(u64, postretro_foundation::asks::Ask)>,
     /// Clients sent their final character, who are asked for nothing more.
     pub(crate) leaving: HashSet<u64>,
+    /// Clients warned of for an ask whose name breaks the wire's bound.
+    pub(crate) malformed_askers: HashSet<u64>,
     /// Off-by-default per-client resolution/jump diagnostics (see `netdiag`). Reset
     /// with the queue on level unload; inert unless `postretro::netdiag=debug`.
     diag: HostQueueDiag,
@@ -680,7 +682,7 @@ impl HostCommandQueues {
         // never sits more than a small bounded buffer behind the newest received
         // command; the playout target sets only the trigger (at its floor: above
         // INPUT_BUFFER_MAX pending), and `keep` is always INPUT_BUFFER_TARGET. Reload, use, drop,
-        // and activation edges from the discarded prefix remain in their independent
+        // trade and activation edges from the discarded prefix remain in their independent
         // recovery lanes. Wrap-aware throughout: the new oldest's `client_tick - 1`
         // (serial arithmetic) is the cursor the normal exact-tick path then consumes
         // as `Real`.
@@ -1147,6 +1149,7 @@ impl HostCommandQueues {
         self.activations.remove_client(client_id);
         self.asks.retain(|(asker, _)| *asker != client_id);
         self.leaving.remove(&client_id);
+        self.malformed_askers.remove(&client_id);
     }
 }
 

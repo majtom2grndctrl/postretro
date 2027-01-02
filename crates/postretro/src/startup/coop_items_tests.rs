@@ -28,12 +28,15 @@ mod guest_screen_tests;
 #[cfg(feature = "dev-tools")]
 #[path = "coop_items_tests/returned_item_over_loss_tests.rs"]
 mod returned_item_over_loss_tests;
+#[path = "coop_items_tests/save_run_verb_tests.rs"]
+mod save_run_verb_tests;
 #[path = "coop_items_tests/world_fixture_tests.rs"]
 mod world_fixture_tests;
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::f32::consts::FRAC_PI_2;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -61,7 +64,7 @@ use super::lifecycle_load_tests::TestExit;
 use super::lifecycle_test_fixtures::script_ctx;
 use super::seam_party_test_fixtures::{Guest, Party};
 use super::seam_test_fixtures::{
-    DESTINATION, list_seam_levels, local_pawn, place, place_client, seam_app,
+    DESTINATION, SOURCE, list_seam_levels, local_pawn, place, place_client, seam_app,
 };
 use super::session_entry_tests::single_player_at_menu;
 use super::session_membership::LeaveCause;
@@ -97,12 +100,16 @@ const PATIENCE: usize = 1500;
 
 /// The host's own number among the players; friends count up from one.
 const HOST: usize = 0;
+/// Who the host plays, and no friend does.
+const HOST_CHARACTER: [u8; 16] = [0xee; 16];
 
 /// A friend's engine, and who they are to the host.
 struct Friend {
     guest: Guest,
     /// The character they join as; none joins without one.
     character: Option<u8>,
+    /// Where their own machine saves, if it does.
+    saves: Option<PathBuf>,
 }
 
 impl Friend {
@@ -208,6 +215,8 @@ impl Coop {
         LEVEL.set(map.compile_bytes());
         let mut app = seam_app();
         run_mod(&mut app, &source);
+        let session = app.session.as_mut().unwrap();
+        session.player_options.player_id = Some(HOST_CHARACTER);
         let party = Party::hosted_by(app, the_level);
         let mut coop = Self {
             party,
@@ -238,18 +247,29 @@ impl Coop {
     /// A friend joins as `character`, and plays. Their number.
     #[track_caller]
     fn join(&mut self, character: Option<u8>) -> usize {
-        let friend = self.friend_joining(character);
+        self.join_saving(character, None)
+    }
+
+    /// [`Self::join`], from a machine that saves to `saves`.
+    #[track_caller]
+    fn join_saving(&mut self, character: Option<u8>, saves: Option<PathBuf>) -> usize {
+        let friend = self.friend_joining(character, saves);
         self.friends.push(friend);
         let who = self.friends.len();
         self.until("the friend plays", |coop| coop.plays(who));
         who
     }
 
-    fn friend_joining(&self, character: Option<u8>) -> Friend {
+    fn friend_joining(&self, character: Option<u8>, saves: Option<PathBuf>) -> Friend {
         let mut view = single_player_at_menu(Vec::new());
         run_mod(&mut view.app, &self.source);
         let session = view.app.session.as_mut().unwrap();
         session.player_options.player_id = character.map(|id| [id; 16]);
+        if saves.is_some() {
+            session.data_dir.clone_from(&saves);
+            crate::session::saves::boot_restore(session);
+            session.state_store_lifecycle.mark_restore_completed();
+        }
         let address = self.party.relay.address();
         assert!(view.app.join_from_frontend(address));
         // Frames here take no time at all, and a round trip is measured in it.
@@ -261,6 +281,7 @@ impl Coop {
         Friend {
             guest: Guest::running(0, view),
             character,
+            saves,
         }
     }
 
@@ -274,23 +295,43 @@ impl Coop {
         });
     }
 
+    /// [`Self::leave`], the host's word of what they hold heard first: a leave
+    /// waits for it, and here the host has no thread of its own to answer on.
+    #[track_caller]
+    fn leave_with_their_character(&mut self, who: usize) {
+        assert!(self.app(who).request_final_character_for_leave());
+        self.until("the host says what they hold", |coop| {
+            coop.app_ref(who).received_final_character.is_some()
+        });
+        self.leave(who);
+    }
+
     /// `who`, who left, joins again with a fresh engine as who they were.
     #[track_caller]
     fn rejoin(&mut self, who: usize) {
-        self.friends[who - 1] = self.friend_joining(self.friends[who - 1].character);
+        let Friend {
+            character, saves, ..
+        } = &self.friends[who - 1];
+        self.friends[who - 1] = self.friend_joining(*character, saves.clone());
         self.until("the friend plays again", |coop| coop.plays(who));
     }
 
     /// The host takes everyone to another level: the same map again.
     #[track_caller]
     fn change_level(&mut self) {
-        let next = LevelRequest::Load(LevelSource::Catalog(DESTINATION.into()));
+        self.go_to(DESTINATION);
+    }
+
+    /// The host takes everyone to the level `id`.
+    #[track_caller]
+    fn go_to(&mut self, id: &str) {
+        let next = LevelRequest::Load(LevelSource::Catalog(id.into()));
         self.app(HOST).enqueue_level_request(next);
         self.until("everyone plays the next level", |coop| {
             (0..=coop.friends.len()).all(|who| {
                 let app = coop.app_ref(who);
                 app.level_is_installed_state()
-                    && app.running_level_identity() == DESTINATION
+                    && app.running_level_identity() == id
                     && coop.plays(who)
             })
         });

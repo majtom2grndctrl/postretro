@@ -191,6 +191,15 @@ impl LevelPlacements {
         };
     }
 
+    /// Spawn nothing for the archetypes' placements that `gone` answers for.
+    pub(super) fn leave_out(&mut self, mut gone: impl FnMut(&MapEntity) -> bool) {
+        for placement in &mut self.placements {
+            if placement.awaits(SpawnStage::Archetype) && gone(&placement.entity) {
+                placement.pending = false;
+            }
+        }
+    }
+
     /// A frame drew `cells`: how many placements it was the first to draw the
     /// cell of and not the entity, which had not spawned or was not bound yet.
     /// One in no cell is drawn by none.
@@ -309,7 +318,7 @@ impl LevelPlacements {
         agent_params: Option<NavAgentParams>,
         volumes: &NpcVolumes,
         registry: &mut EntityRegistry,
-        mut placed: impl FnMut(&EntityRegistry, EntityId),
+        mut placed: impl FnMut(&EntityRegistry, &MapEntity, EntityId),
     ) -> StageProgress {
         let mut sweep = self.sweep.take().unwrap_or_else(|| {
             self.log_suppressed();
@@ -332,7 +341,7 @@ impl LevelPlacements {
             let slot = placement.slot.take();
             let spawned = sweep.spawn(entity, descriptor, slot, registry, agent_params);
             if let Some(spawned) = spawned {
-                placed(registry, spawned);
+                placed(registry, entity, spawned);
                 if drawn_first && is_mesh_entity_to_bind(registry, spawned) {
                     let _ = registry.set_drawn(spawned, false);
                     placement.unbound = Some(spawned);

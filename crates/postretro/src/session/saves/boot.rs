@@ -23,7 +23,7 @@ pub(crate) struct BootInputs {
     pub(crate) dir: SaveDir,
     /// The mod's previous single save file, migrated once.
     pub(crate) legacy_state: PathBuf,
-    pub(crate) declared: Option<SavesManifest>,
+    pub(crate) declared: SavesManifest,
     /// The device's player id: the migrated or implicit character's claim.
     pub(crate) player_id: Option<[u8; 16]>,
     /// Durable keys of the committed `persist: "run"` globals.
@@ -31,7 +31,7 @@ pub(crate) struct BootInputs {
 }
 
 /// Load a mod's save slots, migrating `state.json` first when no world file
-/// exists yet. A mod without a `saves` block gets its one character and run
+/// exists yet. A mod that declares no slots gets its one character and run
 /// created and selected, and its run active.
 pub(crate) fn load_save_slots(inputs: BootInputs) -> SaveSlots {
     if !inputs.dir.world_path().exists() && inputs.legacy_state.exists() {
@@ -39,7 +39,8 @@ pub(crate) fn load_save_slots(inputs: BootInputs) -> SaveSlots {
     }
     let (character_count, run_count) = inputs
         .declared
-        .map_or((1, 1), |saves| (saves.character_slots, saves.run_slots));
+        .slots
+        .map_or((1, 1), |slots| (slots.characters, slots.runs));
     let mut slots = SaveSlots {
         characters: (0..character_count)
             .map(|index| read_slot(&inputs.dir.character_path(index)))
@@ -52,7 +53,7 @@ pub(crate) fn load_save_slots(inputs: BootInputs) -> SaveSlots {
         dir: Some(inputs.dir.clone()),
         ..SaveSlots::default()
     };
-    if inputs.declared.is_none() {
+    if inputs.declared.slots.is_none() {
         create_implicit_slots(&mut slots, &inputs);
     } else {
         slots.selection = validated_selection(&slots, read_selection(&inputs.dir.selection_path()));
@@ -81,7 +82,7 @@ fn validated_selection(slots: &SaveSlots, stored: Selection) -> Selection {
     }
 }
 
-/// A mod without a `saves` block: its one character and run exist, are
+/// A mod that declares no slots: its one character and run exist, are
 /// selected, and its run is active for the whole process.
 fn create_implicit_slots(slots: &mut SaveSlots, inputs: &BootInputs) {
     let claim = match slots.characters[0]
@@ -160,7 +161,7 @@ fn character_document(
 /// One-way migration from `state.json`. The local player's rows become
 /// character slot 0 with the old `player_id` as its claim, and the globals
 /// become the world file. Run-scoped globals and faction sentiment go to the
-/// implicit run of a mod without a `saves` block and are dropped otherwise.
+/// implicit run of a mod that declares no slots and are dropped otherwise.
 /// The world file is written last: its presence is what ends migration, so a
 /// crash after any earlier write migrates again from the kept source.
 fn migrate_legacy_state(inputs: &BootInputs) {
@@ -191,7 +192,7 @@ fn migrate_legacy_state(inputs: &BootInputs) {
         &mut slot,
         character_document(claim.clone(), legacy.per_owner_for(&claim)),
     );
-    let implicit = inputs.declared.is_none();
+    let implicit = inputs.declared.slots.is_none();
     if implicit {
         // The source's own age keeps a repeated migration byte-identical.
         let saved_at = std::fs::metadata(&inputs.legacy_state)

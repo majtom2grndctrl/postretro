@@ -132,4 +132,17 @@ pub(crate) struct WorldInstallHandles<'a> {
     pub(crate) spawn_checkpoint: Option<&'a str>,
     /// `spawn_checkpoint` is a level seam's: no keyed set falls back silently.
     pub(crate) spawn_checkpoint_seam: bool,
+    /// The level as the run left it. `None` where no run plays it: behind a
+    /// menu, on a connected client, and headless.
+    pub(crate) run_memory: Option<LevelMemory<'a>>,
+}
+
+/// What a level's stages put back of the run's last visit, and where they note
+/// what the next save reads.
+pub(crate) struct LevelMemory<'a> {
+    pub(crate) touch_system: &'a mut crate::sim::touch::TouchSystem,
+    /// `None` when the run remembers nothing of the level.
+    pub(crate) map: Option<&'a postretro_sim::scripting::save_files::MapRecord>,
+    /// The selected character.
+    pub(crate) owner: Option<[u8; 16]>,
 }

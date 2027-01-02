@@ -91,9 +91,8 @@ pub fn carried_from_wire(
 ///
 /// - A weapon is defined when a descriptor with that canonical name has a
 ///   weapon component.
-/// - An ammo type is defined when some weapon descriptor's ammo resource names
-///   it. Ammo grants are reaction steps whose pool name is free text, so they
-///   define nothing: a reserve no weapon of this mod spends is dropped.
+/// - An ammo type is defined when the mod registers it as a resource, whether
+///   or not a weapon spends it.
 /// - A defense layer is defined when the mod registers it.
 /// - The player's maximum health and initial life state come from the
 ///   descriptor a joiner spawns as: the first joinable `player_spawn`'s

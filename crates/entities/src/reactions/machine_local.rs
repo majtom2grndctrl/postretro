@@ -18,8 +18,8 @@ pub enum MachineRole {
 /// machine stays on that machine. The client tail filter, the late-joiner
 /// convergence and the player-event install rule all read this one predicate.
 ///
-/// `returnToFrontend`, `leaveSession` and `checkpoint` are machine-local only
-/// on a client, so a client tail parks and lands them; the app drain then
+/// `returnToFrontend`, `leaveSession`, `checkpoint` and `saveRun` are
+/// machine-local only on a client, so a client tail parks and lands them; the app drain then
 /// decides what each does by role. `endSession` is a host consequence
 /// everywhere. `args` names the slot a `setState` writes; an unknown slot is
 /// not machine-local.
@@ -44,6 +44,7 @@ pub fn system_reaction_is_machine_local(
                 SystemReactionKind::ReturnToFrontend
                     | SystemReactionKind::LeaveSession
                     | SystemReactionKind::Checkpoint
+                    | SystemReactionKind::SaveRun
             ) && role == MachineRole::Client
         }
     }
@@ -64,8 +65,8 @@ pub fn primitive_is_machine_local(
 /// How a client lands a tail: every machine-local step, or, for a segment due
 /// before the host tick this client revealed at (a late joiner's), only the
 /// steps that converge state. Transient presentation, `returnToFrontend`,
-/// `leaveSession`, `hostSession`, `joinSession`, the save verbs and
-/// `checkpoint` are skipped there, since the moment they belonged to has
+/// `leaveSession`, `hostSession`, `joinSession`, the save verbs, `checkpoint`
+/// and `saveRun` are skipped there, since the moment they belonged to has
 /// passed: a late joiner stays connected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClientLanding {
@@ -99,6 +100,7 @@ impl ClientLanding {
                             | SystemReactionKind::CreateCharacter
                             | SystemReactionKind::DeleteCharacter
                             | SystemReactionKind::Checkpoint
+                            | SystemReactionKind::SaveRun
                     )
             }
         }

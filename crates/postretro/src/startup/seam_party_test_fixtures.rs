@@ -28,6 +28,7 @@ use std::time::Instant;
 use crate::frame_loop::offscreen_frame::OffscreenFrame;
 use crate::netcode::presentation_commands::ingest_open_menus;
 use crate::scripting_systems::reaction_scheduler::SchedulerRole;
+use crate::session::saves::set_seat_zero_from_selection;
 use crate::startup::level_loads::{ActivePhase, LoadOrder};
 use crate::startup::settle_decision::SETTLE_TIMEOUT;
 use crate::startup::settle_test_fixtures::{SETTLED, hold_level};
@@ -219,6 +220,8 @@ impl Party {
             host_loads_for: 0,
             exit: TestExit::default(),
         };
+        // As a host that starts does: seat 0 plays this machine's character.
+        set_seat_zero_from_selection(party.app().session.as_mut().unwrap());
         install(&mut party.relay.app, SOURCE, levels(SOURCE));
         pace(party.app(), |_| STEPPER_CPU_CAP);
         party

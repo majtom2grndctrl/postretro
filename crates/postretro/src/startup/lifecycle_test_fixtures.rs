@@ -595,6 +595,7 @@ pub(crate) fn install_descriptor_world(
             seat_table: None,
             spawn_checkpoint: None,
             spawn_checkpoint_seam: false,
+            run_memory: None,
         };
         install_world_cpu(handles, &mut timings, |models, _clip_tables| {
             upload_models.extend(models.iter().map(|model| {
@@ -675,6 +676,7 @@ pub(crate) fn install_capture_world_as(
         seat_table: None,
         spawn_checkpoint: None,
         spawn_checkpoint_seam: false,
+        run_memory: None,
     };
     let products = install_world_cpu(handles, &mut StartupTimings::new(), |_models, _clips| {
         crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide

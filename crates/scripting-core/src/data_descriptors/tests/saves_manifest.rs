@@ -2,25 +2,25 @@
 
 use super::super::*;
 use super::common::*;
-use crate::runtime::{MAX_CHARACTER_SLOTS, MAX_RUN_SLOTS};
+use crate::runtime::{MAX_CHARACTER_SLOTS, MAX_RUN_SLOTS, OnQuit};
 use log::Level;
 use postretro_test_log_capture::LogCapture;
 
 const SCOPE: &str = "test manifest";
 
-fn drain_js(manifest: &str) -> Option<SavesManifest> {
+fn drain_js(manifest: &str) -> SavesManifest {
     eval_js(&format!("({manifest})"), |_, value| {
         let obj = Object::from_value(value).expect("fixture must evaluate to an object");
-        drain_saves_js(&obj, SCOPE).expect("saves never rejects the manifest")
+        drain_saves_js(&obj, SCOPE).expect("the block loads")
     })
 }
 
-fn drain_lua(manifest: &str) -> Option<SavesManifest> {
+fn drain_lua(manifest: &str) -> SavesManifest {
     eval_lua(&format!("return {manifest}"), |value| {
         let LuaValue::Table(table) = value else {
             panic!("fixture must evaluate to a table");
         };
-        drain_saves_lua(&table, SCOPE).expect("saves never rejects the manifest")
+        drain_saves_lua(&table, SCOPE).expect("the block loads")
     })
 }
 
@@ -33,19 +33,41 @@ fn warnings(capture: &LogCapture) -> Vec<String> {
         .collect()
 }
 
-fn saves(character_slots: usize, run_slots: usize) -> Option<SavesManifest> {
-    Some(SavesManifest {
-        character_slots,
-        run_slots,
-    })
+fn saves(characters: usize, runs: usize) -> SavesManifest {
+    SavesManifest::with_slots(characters, runs)
 }
 
 #[test]
-fn saves_block_absent_resolves_to_none_without_a_warning() {
+fn a_block_absent_or_giving_neither_count_keeps_the_automatic_slots_without_a_warning() {
     let capture = LogCapture::start();
-    assert_eq!(drain_js("{}"), None);
-    assert_eq!(drain_lua("{}"), None);
-    assert_eq!(drain_js("{ saves: undefined }"), None);
+    let automatic = SavesManifest::default();
+    assert_eq!(automatic.slots, None);
+    assert_eq!(automatic.on_quit, OnQuit::Keep);
+    assert_eq!(drain_js("{}"), automatic);
+    assert_eq!(drain_lua("{}"), automatic);
+    assert_eq!(drain_js("{ saves: undefined }"), automatic);
+    assert_eq!(drain_js("{ saves: {} }"), automatic);
+    assert_eq!(drain_lua("{ saves = {} }"), automatic);
+    let reverting = SavesManifest {
+        on_quit: OnQuit::Revert,
+        ..automatic
+    };
+    assert_eq!(drain_js("{ saves: { onQuit: 'revert' } }"), reverting);
+    assert_eq!(drain_lua("{ saves = { onQuit = 'revert' } }"), reverting);
+    assert!(warnings(&capture).is_empty());
+}
+
+#[test]
+fn a_count_left_out_beside_the_other_is_one_without_a_warning() {
+    let capture = LogCapture::start();
+    assert_eq!(drain_js("{ saves: { runSlots: 2 } }"), saves(1, 2));
+    assert_eq!(drain_lua("{ saves = { characterSlots = 3 } }"), saves(3, 1));
+    let reverting = SavesManifest {
+        on_quit: OnQuit::Revert,
+        ..saves(4, 1)
+    };
+    let block = "{ saves: { characterSlots: 4, onQuit: 'revert' } }";
+    assert_eq!(drain_js(block), reverting);
     assert!(warnings(&capture).is_empty());
 }
 
@@ -113,12 +135,6 @@ fn saves_count_above_the_engine_cap_clamps_with_a_warning() {
 fn saves_malformed_counts_warn_and_use_one() {
     for (js, lua, expected, warned_fields) in [
         (
-            "{ saves: { runSlots: 2 } }",
-            "{ saves = { runSlots = 2 } }",
-            saves(1, 2),
-            &["saves.characterSlots"][..],
-        ),
-        (
             "{ saves: { characterSlots: 2.5, runSlots: 0 } }",
             "{ saves = { characterSlots = 2.5, runSlots = 0 } }",
             saves(1, 1),
@@ -127,12 +143,6 @@ fn saves_malformed_counts_warn_and_use_one() {
         (
             "{ saves: { characterSlots: \"4\", runSlots: -3 } }",
             "{ saves = { characterSlots = \"4\", runSlots = -3 } }",
-            saves(1, 1),
-            &["saves.characterSlots", "saves.runSlots"][..],
-        ),
-        (
-            "{ saves: {} }",
-            "{ saves = {} }",
             saves(1, 1),
             &["saves.characterSlots", "saves.runSlots"][..],
         ),

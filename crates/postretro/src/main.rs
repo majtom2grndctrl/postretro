@@ -2337,20 +2337,22 @@ impl ApplicationHandler for App {
 }
 
 impl App {
-    /// Leave or end any session, then save. A played level's seat-0 pawn is
-    /// harvested first, so the character saves the gear it holds now.
+    /// Leave or end any session, then save as a player who quits. A played level
+    /// is harvested first, so the character saves the gear it holds now and the
+    /// run what lies in the level.
     /// Saving before declarations commit and restore completes could replace
     /// valid saves with defaults, which the save entry point refuses. The
     /// leave or end makes every role single-player, and a client's leave
     /// restored its own world, so this save never writes a host's values.
     pub(crate) fn leave_end_and_save_for_exit(&mut self) {
-        self.harvest_bound_pawns_for_save();
+        self.harvest_level_for_save();
         self.leave_or_end_for_exit();
         if let Some(session) = self.session.as_mut() {
             session
                 .options_bridge
                 .flush_on_clean_exit(&session.player_options, session.settings_path.as_deref());
-            let _ = crate::session::progress_save::save_world_and_character(session);
+            let point = crate::session::saves::SavePoint::Quit;
+            let _ = crate::session::progress_save::save_progress(session, point);
         }
     }
 
@@ -3404,7 +3406,7 @@ impl App {
     ///   Readonly-gated edits to a writable String slot, through the same
     ///   writable-slot gate as `SetState` (readonly warns + no-ops; empty
     ///   backspace is a silent no-op; unknown/non-String slot logs).
-    /// - The save verbs and `Checkpoint` → `App::handle_save_verb`
+    /// - The save verbs, `Checkpoint` and `SaveRun` → `App::handle_save_verb`
     ///   (`startup/save_verbs.rs`). Unlike a session entry press, none
     ///   survives a leave earlier in the same drain.
     fn dispatch_system_commands(&mut self) {
@@ -3679,7 +3681,8 @@ impl App {
                 | SystemReactionCommand::SelectCharacter { .. }
                 | SystemReactionCommand::CreateCharacter { .. }
                 | SystemReactionCommand::DeleteCharacter { .. }
-                | SystemReactionCommand::Checkpoint { .. }) => self.handle_save_verb(command),
+                | SystemReactionCommand::Checkpoint { .. }
+                | SystemReactionCommand::SaveRun { .. }) => self.handle_save_verb(command),
                 SystemReactionCommand::Ask(ask) => self.raise_ask(ask),
                 SystemReactionCommand::PopTree => {
                     if let Some(session) = self.session.as_mut() {
@@ -11545,7 +11548,7 @@ mod tests {
                     }),
                     ui_images: Default::default(),
                     loading: Default::default(),
-                    saves: None,
+                    saves: Default::default(),
                     store_declarations: Default::default(),
                     defense: Default::default(),
                     attack_budgets: Default::default(),

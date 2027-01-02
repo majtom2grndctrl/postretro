@@ -594,6 +594,18 @@ function UiReactionsSdk.checkpoint(name: string): SystemReactionStep
   return { primitive = "checkpoint", args = { name = name } }
 end
 
+--- Save the run as it stands, then the character and the world file, at any
+--- moment an author picks. It is `checkpoint(name)` without moving where the
+--- player returns: Continue still arrives at the level and checkpoint last
+--- reached. Pure: returns a system reaction (a body on its own or a step in a
+--- sequence or array body), no FFI.
+---
+--- Run by the host or single player, for everyone in the session. Outside a
+--- played level, and on a connected client, it changes nothing and warns once.
+function UiReactionsSdk.saveRun(): SystemReactionStep
+  return { primitive = "saveRun", args = {} }
+end
+
 --- Append `text` to the current string value of the writable String slot `slot`
 --- at the game-logic stage (M13 Text Entry). Pure: returns a system reaction (a
 --- body on its own or a step in a sequence or array body), no engine side

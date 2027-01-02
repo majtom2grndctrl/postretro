@@ -1056,6 +1056,7 @@ of shells, a shotgun. An `item_spawn` point entity names one and hands it out.
 | `start_empty` | `1` leaves the point empty until something fires it. Default `0`. |
 | `respawn_ms` | Milliseconds from a take to the item's return. `0` is never. Blank takes the mod's rule. |
 | `per_player` | `1` lets every player take the item once; it stays for the others. `0` gives it to whoever comes first. Blank takes the mod's rule. |
+| `keep_taken` | `1` remembers a take for the whole run: the item is still gone after `restartLevel` and when players return to the level. `0` brings it back. Blank takes the mod's rule. |
 | `on_taken` | Name of a reaction to run each time the item is taken. |
 | `price` | What the item costs: a whole number, at least 1. Blank is free. |
 | `price_resource` | Name of the resource the price is in, such as `cash`. A `price` needs one. |
@@ -1080,6 +1081,14 @@ again. Until then it is gone from their own screen only.
 Nobody takes an item that would do nothing for them: a player at full health
 walks over a medkit and leaves it there. A weapon that a player drops belongs to
 no point and never returns to one.
+
+**Continue** leaves most taken items gone: those that give health, ammo, armor, a
+weapon or a saved slot, and those that had a price. One that gives nothing a save
+holds, such as a key that only opens a door, is back beside its shut door. Set
+`keep_taken` on a key whose door stays open for the run. See
+[What a save remembers of items](scripting-reference.md#what-a-save-remembers-of-items).
+A point keeps its takes in players' saves as long as its item and its place in the
+map stay the same.
 
 **To sell an item**, give its point a `price` and a `price_resource`. A player buys
 it by looking at it and pressing `use`, even if the item is one that is otherwise

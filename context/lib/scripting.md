@@ -235,10 +235,10 @@ Declarations establish slot schemas and defaults before saved values restore. Sa
 | Kind | Holds | Count |
 |---|---|---|
 | Character | per-owner `persist: true` slots, display name, whole carried loadout | `characterSlots` |
-| Run | its character, the level and checkpoint last reached, `persist: "run"` globals, faction sentiment, live friendly-fire rows | `runSlots` |
+| Run | its character, the level and checkpoint last reached, `persist: "run"` globals, faction sentiment, live friendly-fire rows, each map's taken items and dropped weapons (`items.md` §6) | `runSlots` |
 | World | `persist: true` globals: progress no run resets | one per mod |
 
-A mod's `saves` block declares both counts, each capped at 16. A mod without one gets one character and one run, created and selected at boot; that run never ends. A per-owner slot cannot declare `persist: "run"`. A single-file save from before saves existed migrates once into that shape, world file last, so an interrupted migration retries. The menu reads the `saves.characters` and `saves.runs` lists and the selected indices `saves.character` and `saves.run` (-1 for none).
+A mod's `saves` block may declare `characterSlots` and `runSlots`, each capped at 16, and `onQuit`. With neither count the mod gets one character and one run, created and selected at boot; that run never ends. A per-owner slot cannot declare `persist: "run"`. A single-file save from before saves existed migrates once into that shape, world file last, so an interrupted migration retries. The menu reads the `saves.characters` and `saves.runs` lists and the selected indices `saves.character` and `saves.run` (-1 for none).
 
 A run is active from Continue or `newRun` until the frontend is entered by any path. `loadLevel` starts no run. The host or single player saves at:
 
@@ -246,7 +246,9 @@ A run is active from Continue or `newRun` until the frontend is entered by any p
 |---|---|---|
 | Level start, after the outgoing level's gear is read, before install | at the destination level; through a level seam, at that seam's checkpoint (`entity_model.md` §7e) | yes |
 | `checkpoint(name)` | at that checkpoint | yes |
-| Frontend entry from a played level, a join, clean exit | no | yes |
+| `saveRun()` | where it last was: its checkpoint or seam stands | yes |
+| A quit (frontend entry from a played level, a join, clean exit, suspend), `onQuit: "keep"` | where it last was | yes |
+| The same, `onQuit: "revert"` | no | world only |
 
 A seam crossing selects the seam's spawn set even when no run is active or saving is unavailable.
 
@@ -254,7 +256,9 @@ A seam's swap reads its save on the swap frame and writes no file there. The nex
 
 A seam swap's level start reads what it saves on the swap frame. The next frame hands the files to a writer thread, and logs their outcome once a later one finds them done; the `saves.*` rows change then too. One save is on its way at a time. Everything else that reads or writes a save file (the next save, a character or run pick, the frontend, suspend, exit) waits for it first, so files land in the order asked and leaving loses none.
 
-The run writes first. A failed run write skips the character, so a run never pairs one level with another level's gear. Gear saves from a played level's pawns, never a frontend backdrop's. A character never saves downed or dead: life state saves initial, and health at or below zero restores full. A crash loses play since the last save point. The implicit run keeps the same cadence, so quitting loses run-scoped state written since its last level start or checkpoint. Decided, not yet built: the author chooses what quitting keeps, `saveRun()` saves at any moment, both slot counts become optional, and a run records taken items and dropped weapons (`items.md` §6).
+The run writes first. A failed run write skips the character, and no later save writes the character until one has written the run: a run never pairs one level, or one set of takes and payments, with another's gear. `SaveSlots::character_write` holds that rule for every caller. A level loaded by path saves the run where it last was. The world is written either way. Gear saves from a played level's pawns, never a frontend backdrop's. A character never saves downed or dead: life state saves initial, and health at or below zero restores full. One with nothing in hand saves as empty-handed, so the mod's loadout is not granted again. A crash loses play since the last save point, under either rule.
+
+Under `"revert"`, entering the frontend reloads the character, its gear and the run's slots from their files, so the menu shows none of what was lost and no later save writes it back. Any way out of play with the run unsaved does the same under either rule, in a mod with the automatic run too: a quit whose run write failed, or a level that fails to load after its level start could not save. A quit with no active run saves the character and world, or the world alone under `"revert"`.
 
 **Saves and remembered maps** (owner; decided, not yet built; `entity_model.md` §7f). A run that keeps its maps keeps every mod slot, or a door whose key was used up would stay shut after Continue.
 
@@ -669,7 +673,7 @@ following the host's relevel (`networking.md` §Slot lifecycle).
 
 **Save verbs.** `selectCharacter`, `createCharacter`, `deleteCharacter`, `continueRun`, `newRun` and `deleteRun` take a slot index. They are machine-local and run only at the frontend. In a played level and on a connected client each is refused with a warning, changing nothing. A host at its frontend may only Continue its own character's run or start a `newRun`; connected players follow into the level. Once `continueRun` or `newRun` queues its level, later verbs in that reaction are refused. A slot whose file this build cannot read stays occupied; only a delete touches it. `createCharacter` takes its name from `ui.textEntry` when its step fires, so a later step that empties the entry keeps the name. `newRun` needs a selected character and starts with it as it stands, resets run-scoped slots, faction sentiment and live friendly-fire rows, and writes only into an empty slot or that character's own run. A run whose character or level is gone refuses Continue. A failed run load ends the run and returns to the frontend. What each reload restores: §5.
 
-`checkpoint(name)` is a host consequence. Inside a played level on the host or in single player, it makes the named spawn set active and saves (§5). Elsewhere it does nothing.
+`checkpoint(name)` is a host consequence. Inside a played level on the host or in single player, it makes the named spawn set active and saves (§5). Elsewhere it does nothing. `saveRun()` is the same but for the spawn set: where the player returns does not move. Outside a played level and on a client it does nothing and warns once per reason. Both send each guest their loadout to save.
 
 **Session membership.** `leaveSession()` and `endSession()` change membership
 and never navigate. Navigation never changes membership, and the frontend is

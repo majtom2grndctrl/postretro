@@ -32,6 +32,7 @@ const PINNED_STAGES: &str = "
     h archetype_sweep          -                        frame+stepper
     h boot_pawn                -                        frame
     h spawners                 -                        frame+stepper
+    h dropped_weapons          -                        frame
     h traps                    -                        stepper
       level_let_go             -                        arming
     h trigger_pools            -                        arming
@@ -48,6 +49,7 @@ const PINNED_STAGES: &str = "
       host_registration        host_registration        stepper
       sprite_collections       sprite_collections       frame
       level_tick               -                        arming
+      run_memory               -                        arming
     h free_slots               -                        arming
     h level_load               -                        arming
     h progress_already_met     -                        arming

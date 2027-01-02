@@ -54,6 +54,7 @@ pub mod impact_effects;
 pub mod impact_policy;
 pub mod item_spawner;
 pub mod item_taken;
+pub mod level_memory;
 pub mod life_state_commands;
 pub mod mover_commands;
 pub mod nav;

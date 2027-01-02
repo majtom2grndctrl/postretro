@@ -513,7 +513,7 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
         .field(
             "saves?",
             "SavesManifest",
-            "Save slots the mod keeps. Optional; without it the mod gets one character slot and one run slot, created and selected automatically, with that run always active. The engine caps each count at 16.",
+            "Save slots the mod keeps, and what quitting does to a run. Optional; without slot counts the mod gets one character and one run, created and selected automatically, with that run always active. The engine caps each count at 16.",
         )
         .field(
             "reactions?",
@@ -954,7 +954,7 @@ mod tests {
             frontend: None,
             ui_images: BTreeMap::new(),
             loading: ModLoading::default(),
-            saves: None,
+            saves: Default::default(),
             fonts: ModFontAssets::default(),
             maps: Vec::new(),
             reactions: Vec::new(),

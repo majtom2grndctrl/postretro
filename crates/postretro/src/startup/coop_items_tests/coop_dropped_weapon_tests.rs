@@ -76,6 +76,58 @@ fn a_dropper_finds_their_weapon_after_a_rejoin_and_after_their_seat_is_gone() {
     assert_eq!(coop.who_sees("pistol", lies), [1]);
 }
 
+// Their character is saved on their own machine as they go, with empty hands. The
+// host's `onQuit` is for who plays a run, and changes nothing for a guest.
+#[test]
+fn a_guest_who_drops_a_weapon_leaves_and_rejoins_finds_it_there_once() {
+    for on_quit in ["keep", "revert"] {
+        for seat_is_gone in [false, true] {
+            let case = format!("{on_quit}, seat gone {seat_is_gone}");
+            let keys = format!(r#"saves: {{ onQuit: "{on_quit}" }}"#);
+            let dir = tempfile::tempdir().unwrap();
+            let mut coop = Coop::hosting(mod_of(ONE, &keys), room());
+            let who = coop.join_saving(Some(1), Some(dir.path().to_path_buf()));
+            coop.stand(who, ASIDE[who]);
+            coop.frames(ROUND_TRIP);
+            assert_eq!(coop.arms(who), ["pistol"], "{case}");
+            let lies = drop_here(&mut coop, who);
+
+            coop.leave_with_their_character(who);
+            if seat_is_gone {
+                coop.outlast_the_holds();
+            }
+            coop.rejoin(who);
+            coop.stand(who, ASIDE[who]);
+            coop.frames(ROUND_TRIP);
+            assert!(coop.arms(who).is_empty(), "{case}");
+            assert_eq!(coop.dropped_count(), 1, "{case}");
+
+            coop.face(who, lies);
+            coop.tap(who, KeyCode::KeyE);
+            assert_eq!(coop.arms(who), ["pistol"], "{case}");
+            assert_eq!(coop.dropped_count(), 0, "{case}");
+        }
+    }
+}
+
+// Kept for the run, it is still theirs alone when the level is back.
+#[test]
+fn a_droppers_kept_weapon_is_on_their_screen_alone_after_a_return() {
+    let source = mod_of(
+        ONE,
+        r#"droppedWieldables: { visibleTo: "dropper", keep: "run" }"#,
+    );
+    for dropper in [HOST, 1] {
+        let mut coop = Coop::with(source.clone(), room(), &[Some(1)]);
+        let lies = drop_here(&mut coop, dropper);
+        coop.go_to(DESTINATION);
+        assert_eq!(coop.dropped_count(), 0, "it lies in the other level");
+        coop.go_to(SOURCE);
+        assert_eq!(coop.dropped_count(), 1);
+        assert_eq!(coop.who_sees("pistol", lies), [dropper]);
+    }
+}
+
 #[test]
 fn the_weapon_of_a_dropper_without_a_character_goes_with_their_seat() {
     let mut coop = droppers_alone(&[None]);

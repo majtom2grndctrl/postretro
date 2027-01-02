@@ -1,5 +1,5 @@
-// A level start's save files: put together on the frame thread, then written
-// there or on a thread of their own.
+// A save point's files: put together on the frame thread, then written there or
+// on a thread of their own.
 // See: context/lib/scripting.md §5 (Durable State Store)
 
 use std::path::PathBuf;
@@ -9,7 +9,7 @@ use postretro_sim::scripting::save_files::{
     LedgerDocument, SaveFileError, SlotFile, write_document_bytes,
 };
 
-use super::SaveSlots;
+use super::{SavePoint, SaveSlots};
 
 /// Which slot a document goes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,23 +30,43 @@ pub(super) struct SlotWrite {
 /// A save point's files, in the order they are written.
 #[derive(Debug)]
 pub(super) struct SaveWrites {
-    /// The run in play. If it fails, nothing after it is written.
-    pub(super) run: Option<SlotWrite>,
+    pub(super) run: RunWrite,
     pub(super) character: Option<SlotWrite>,
     pub(super) world: Option<SlotWrite>,
     /// Something to save had no slot it could go to.
     pub(super) left_out: bool,
+    pub(super) point: SavePoint,
+}
+
+/// The run's file. The character's is written only once the run's file has all
+/// that happened in the run: its gear would else stand beside what the run has
+/// it still to take or pay for. Within one save that is the order of the files,
+/// and [`SaveSlots::character_write`] sees to it between saves.
+#[derive(Debug)]
+pub(super) enum RunWrite {
+    /// No run is in play.
+    None,
+    To(Box<SlotWrite>),
+    /// The run has no slot it could go to.
+    Nowhere,
 }
 
 /// The files' paths and contents, which need nothing else of the frame thread.
 struct SaveFiles {
-    files: Vec<Result<(PathBuf, Vec<u8>), SaveFileError>>,
-    /// The first file's failure keeps the others from being written.
-    run_first: bool,
+    run: Option<SaveFile>,
+    character: Option<SaveFile>,
+    world: Option<SaveFile>,
 }
 
-/// What came of each file tried, in order.
-pub(super) type Written = Vec<Result<(), SaveFileError>>;
+type SaveFile = Result<(PathBuf, Vec<u8>), SaveFileError>;
+
+/// What came of each file tried.
+#[derive(Debug, Default)]
+pub(super) struct Written {
+    run: Option<Result<(), SaveFileError>>,
+    character: Option<Result<(), SaveFileError>>,
+    world: Option<Result<(), SaveFileError>>,
+}
 
 /// [`SaveWrites`] on their way to disk. Dropped, it waits for them.
 #[derive(Debug)]
@@ -62,16 +82,15 @@ pub(crate) type WriterGate = std::sync::mpsc::Receiver<()>;
 
 impl SaveFiles {
     fn write(self) -> Written {
-        let mut written = Written::new();
-        for file in self.files {
-            let result = file.and_then(|(path, bytes)| write_document_bytes(&path, &bytes));
-            let stop = result.is_err() && self.run_first && written.is_empty();
-            written.push(result);
-            if stop {
-                break;
-            }
+        let write =
+            |file: SaveFile| file.and_then(|(path, bytes)| write_document_bytes(&path, &bytes));
+        let run = self.run.map(write);
+        let character = self.character.filter(|_| !matches!(run, Some(Err(_))));
+        Written {
+            character: character.map(write),
+            world: self.world.map(write),
+            run,
         }
-        written
     }
 
     /// [`Self::write`], on a thread of its own.
@@ -92,14 +111,20 @@ impl SaveFiles {
 
 impl SaveWrites {
     fn files(&self) -> SaveFiles {
-        let writes = [&self.run, &self.character, &self.world];
-        let files = writes.into_iter().flatten().map(|write| {
+        let file = |write: &SlotWrite| {
             let bytes = write.document.to_vec()?;
             Ok((write.path.clone(), bytes))
-        });
+        };
+        let (run, runless) = match &self.run {
+            RunWrite::None => (None, false),
+            RunWrite::To(write) => (Some(file(write.as_ref())), false),
+            RunWrite::Nowhere => (None, true),
+        };
+        let character = self.character.as_ref().filter(|_| !runless);
         SaveFiles {
-            files: files.collect(),
-            run_first: self.run.is_some(),
+            run,
+            character: character.map(file),
+            world: self.world.as_ref().map(file),
         }
     }
 }
@@ -119,8 +144,11 @@ impl SaveInFlight {
         let joined = self.thread.take().map(JoinHandle::join);
         match joined {
             Some(Ok(written)) => written,
-            Some(Err(_)) => vec![Err(std::io::Error::other("the save thread panicked").into())],
-            None => Written::new(),
+            Some(Err(_)) => {
+                log::warn!("[State] the save thread panicked");
+                Written::default()
+            }
+            None => Written::default(),
         }
     }
 }
@@ -206,23 +234,29 @@ impl SaveSlots {
             character,
             world,
             left_out,
+            point,
         } = writes;
-        let mut written = written.into_iter();
-        if let Some(run) = run
-            && !self.keep_one(run, written.next())
-        {
-            super::save_points::warn_run_did_not_save();
-            return;
+        let run_saved = match run {
+            RunWrite::None => None,
+            RunWrite::To(run) => Some(self.keep_one(*run, written.run)),
+            RunWrite::Nowhere => Some(false),
+        };
+        if let Some(saved) = run_saved {
+            self.run_unsaved = !saved;
         }
-        let mut saved = !left_out;
-        for write in [character, world].into_iter().flatten() {
-            saved &= self.keep_one(write, written.next());
-        }
-        // These two lines are named by the join-save tests.
-        if saved {
-            log::info!("[State] saved persistent slots to the world and character saves");
+        let run_saved = run_saved != Some(false);
+        let world_saved = world.is_none_or(|world| self.keep_one(world, written.world));
+        let character_saved = if run_saved {
+            character.is_none_or(|character| self.keep_one(character, written.character))
         } else {
+            log::warn!("[State] the run did not save {point}; keeping the character as it was");
+            world_saved
+        };
+        // These two lines are named by the join-save tests.
+        if !(character_saved && world_saved) || left_out {
             log::warn!("[State] failed to save persistent slots; the previous saves are kept");
+        } else if run_saved {
+            log::info!("[State] saved persistent slots to the world and character saves");
         }
     }
 

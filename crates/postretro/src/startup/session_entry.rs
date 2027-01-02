@@ -15,6 +15,7 @@ use crate::netcode;
 use crate::session::net_entry::{EntryFailure, enter_role};
 use crate::session::progress_save;
 use crate::session::role_state::SessionRole;
+use crate::session::saves::SavePoint;
 use crate::startup::LevelRequest;
 
 pub(crate) const JOIN_ADDRESS_SLOT: &str = "session.joinAddress";
@@ -619,11 +620,11 @@ impl App {
         }
     }
 
-    /// With a `saves` block, hosting and joining wait until a character is
+    /// With save slots declared, hosting and joining wait until a character is
     /// selected: the character is the identity a session keys by.
     fn character_selected_for_entry(&self) -> bool {
         self.session.as_ref().is_none_or(|session| {
-            !session.saves.has_saves_block() || session.saves.selected_character().is_some()
+            !session.saves.declares_slots() || session.saves.selected_character().is_some()
         })
     }
 
@@ -728,16 +729,18 @@ impl App {
         false
     }
 
-    /// Save the world and character before the first connect packet, then
+    /// Save as a player who quits before the first connect packet, then
     /// rebase the leave-restore snapshot, and with it the join seed, on what
     /// the save collected: a later leave restores the world as it was at
-    /// join. A failed write has warned and rebases all the same.
+    /// join. A failed write has warned and rebases all the same: on the world as
+    /// it is, and on the run and the character as last saved where the run was
+    /// not.
     fn save_progress_for_join(&mut self) {
         let Some(session) = self.session.as_mut() else {
             return;
         };
-        if let Some(save) = progress_save::save_world_and_character(session) {
-            session.persisted_state = Some(save.state);
+        if let Some(state) = progress_save::save_progress(session, SavePoint::Quit) {
+            session.persisted_state = Some(state);
         }
     }
 

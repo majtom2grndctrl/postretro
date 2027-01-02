@@ -184,3 +184,47 @@ fn what_credits_everyone_is_gone_for_everyone_after_one_take() {
         assert_eq!(coop.carries(who, "cash").0, 10);
     }
 }
+
+/// The host leaves the level with everyone, and comes back to it.
+fn there_and_back(coop: &mut Coop) {
+    coop.go_to(DESTINATION);
+    coop.go_to(SOURCE);
+}
+
+// Who took from a point that keeps its takes is remembered past the level, on
+// their own screen too.
+#[test]
+fn whoever_took_from_a_kept_point_finds_nothing_there_on_their_return() {
+    let keys = [("keep_taken", "1")];
+    let mut coop = one_each(&[("shell_box", AT)], &keys, &[Some(1), Some(2)]);
+    visit(&mut coop, HOST, AT);
+    visit(&mut coop, 1, AT);
+    there_and_back(&mut coop);
+    assert_eq!(coop.who_sees("shell_box", AT), [2]);
+    for who in 0..=2 {
+        visit(&mut coop, who, AT);
+        assert_eq!(coop.carries(who, "shells").0, 8, "player {who} has one");
+    }
+}
+
+#[test]
+fn a_return_fills_a_point_that_does_not_keep_its_takes() {
+    let mut coop = one_each(&[("shell_box", AT)], &[], &[Some(1)]);
+    visit(&mut coop, 1, AT);
+    there_and_back(&mut coop);
+    assert_eq!(coop.who_sees("shell_box", AT), [0, 1]);
+}
+
+// One take is all such a point gives, and nobody is its taker.
+#[test]
+fn a_kept_point_that_credited_everyone_is_empty_for_everyone_on_return() {
+    let keys = [("keep_taken", "1")];
+    let mut coop = one_each(&[("team_supply", AT)], &keys, &[Some(1)]);
+    visit(&mut coop, 1, AT);
+    there_and_back(&mut coop);
+    assert!(coop.who_sees("team_supply", AT).is_empty());
+    for who in [HOST, 1] {
+        visit(&mut coop, who, AT);
+        assert_eq!(coop.carries(who, "cash").0, 10);
+    }
+}

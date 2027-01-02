@@ -19,7 +19,7 @@ use postretro_model::sample_params::{FadeCaptures, MeshSampleParams};
 use postretro_render_cpu::mesh_instances::{
     MeshInstanceInput, MeshPaletteCacheKey, MeshPresentation, MirrorReach,
 };
-use postretro_render_cpu::mesh_pass::{locate_mesh_cell, mesh_visible_in_cell};
+use postretro_render_cpu::mesh_pass::mesh_visible_in_views;
 use postretro_render_data::cone_frustum::Aabb;
 use postretro_render_data::influence::LightInfluence;
 use postretro_visibility::VisibleCells;
@@ -84,21 +84,19 @@ struct CullViews<'a> {
 }
 
 impl CullViews<'_> {
-    /// Whether the main view's cells, and the mirror's when `with_mirror`,
-    /// hold the model at world transform `model`, located by
-    /// `mesh_pass::locate_mesh_cell`. One location serves both views, and none
-    /// runs when neither tested view culls by cell.
-    fn reach(&self, world: &LevelWorld, model: &glam::Mat4, with_mirror: bool) -> (bool, bool) {
-        let mirror = self.mirror.filter(|_| with_mirror);
-        let culls = |cells: &VisibleCells| matches!(cells, VisibleCells::Culled(_));
-        if !culls(self.main) && !mirror.is_some_and(culls) {
-            return (true, mirror.is_some());
+    /// Whether the main view, and the mirror on a frame it draws, sees a cell
+    /// the model at world transform `model` touches, its box at world-space
+    /// `bounds` (`mesh_pass::mesh_visible_in_views`). Both views share one
+    /// locator walk.
+    fn reach(&self, world: &LevelWorld, model: &glam::Mat4, bounds: &Aabb) -> (bool, bool) {
+        if let Some(mirror) = self.mirror {
+            let views = [self.main, mirror];
+            let [main, mirror] = mesh_visible_in_views(world, views, model, bounds);
+            (main, mirror)
+        } else {
+            let [main] = mesh_visible_in_views(world, [self.main], model, bounds);
+            (main, false)
         }
-        let cell = locate_mesh_cell(world, model);
-        (
-            mesh_visible_in_cell(self.main, cell),
-            mirror.is_some_and(|mirror| mesh_visible_in_cell(mirror, cell)),
-        )
     }
 }
 
@@ -149,11 +147,11 @@ impl MeshRenderCollector {
     ///
     /// Clears the instance list first (reusing capacity), then for each mesh
     /// entity: read-borrows its `MeshComponent` (the model handle + optional
-    /// animation state) and its `Transform`. The cull tests the entity's
-    /// **current-tick** rendered model origin (`Transform.position +
-    /// MeshComponent.origin_offset`), lifted off the floor its feet stand on
-    /// (`mesh_pass::locate_mesh_cell`), via the pure `mesh_pass` cell cull;
-    /// survivors emit their **interpolated** transform (the registry's
+    /// animation state) and its `Transform`. The cull tests the cells the model
+    /// touches at the entity's **current-tick** rendered transform
+    /// (`Transform.position + MeshComponent.origin_offset`), by where it stands
+    /// and by its box (`mesh_pass::mesh_visible_in_views`); survivors emit
+    /// their **interpolated** transform (the registry's
     /// interpolated-transform accessor at the frame `alpha`, the same alpha the
     /// player camera reads from `frame_timing`) plus that same origin offset so
     /// the model renders smoothly between ticks.
@@ -324,8 +322,7 @@ impl MeshRenderCollector {
                 continue;
             };
             // Cull on the CURRENT-TICK rendered model transform (stable per-tick
-            // visibility), not the sub-tick interpolated one, located just above
-            // its origin (`mesh_pass::locate_mesh_cell`). The transform must
+            // visibility), not the sub-tick interpolated one. The transform must
             // include the same MeshComponent origin offset applied to the emitted
             // instance transform so visibility classifies the model downstream
             // forward/shadow consumers draw.
@@ -339,16 +336,16 @@ impl MeshRenderCollector {
                 current_presentation_rotation,
                 current_model_position,
             );
-            // A shadow-only body never draws in the main view's colour, but the
-            // planar mirror reflects it like any world mesh.
-            let (portal_visible, mirror_visible) =
-                views.reach(world, &current_model_transform, true);
-            let forward_visible = portal_visible && !mesh.shadow_only;
-            let dynamic_shadow_visible = portal_visible || mesh.shadow_only;
             let handle = ModelHandle::from(mesh.model.clone());
             let current_model_bounds = tables
                 .model_bounds(&handle)
                 .transformed(&current_model_transform);
+            // A shadow-only body never draws in the main view's colour, but the
+            // planar mirror reflects it like any world mesh.
+            let (portal_visible, mirror_visible) =
+                views.reach(world, &current_model_transform, &current_model_bounds);
+            let forward_visible = portal_visible && !mesh.shadow_only;
+            let dynamic_shadow_visible = portal_visible || mesh.shadow_only;
             let selected_static_shadow_relevant =
                 selected_static_shadow_light_reaches_bounds(world, &current_model_bounds);
             // Any main-view reach, shadow casting included, makes the mirror's
@@ -639,11 +636,10 @@ mod tests {
     }
 
     // The collector reuses the SAME pure cull the renderer pass documents
-    // (`mesh_pass::mesh_visible_in_cell`, per view through `CullViews::reach`);
-    // membership behavior is covered by `mesh_pass`'s own cull tests against a
-    // synthetic visible-set. Here we verify the collector's emit + transform
-    // composition against a minimal single-cell world (cell 0 spans all space,
-    // so any position lands in cell 0).
+    // (`mesh_pass::mesh_visible_in_views`, through `CullViews::reach`); which
+    // cells a model reaches is covered by `mesh_pass`'s own cull tests. Here we
+    // verify the collector's emit + transform composition against a minimal
+    // single-cell world (cell 0 spans all space, so any position lands in it).
 
     fn single_cell_world() -> LevelWorld {
         LevelWorld {
@@ -2931,6 +2927,7 @@ mod tests {
         collector: &mut MeshRenderCollector,
         registry: &EntityRegistry,
         world: &LevelWorld,
+        tables: &MeshClipTables,
         main: &VisibleCells,
         mirror: Option<&VisibleCells>,
     ) {
@@ -2941,12 +2938,66 @@ mod tests {
             mirror,
             1.0,
             0.0,
-            &MeshClipTables::new(),
+            tables,
             Vec3::ZERO,
             &HitZoneStore::new(),
             &mut FadePoseStore::default(),
             &ModelGlow::default(),
         );
+    }
+
+    // Regression: an NPC was culled by the one cell its feet stand in, so it
+    // blinked out in plain view whenever that cell was hidden: a shoulder past a
+    // doorway, a head above a ledge.
+    #[test]
+    fn npc_draws_in_each_view_by_any_cell_its_box_reaches() {
+        const HIDDEN: u32 = 2;
+        let mut registry = EntityRegistry::new();
+        spawn_mesh(&mut registry, "grunt", Vec3::new(-0.2, 0.0, 0.0));
+        let mut tables = MeshClipTables::new();
+        tables.insert_with_bounds(
+            ModelHandle::from("grunt"),
+            &[],
+            Aabb {
+                min: Vec3::new(-0.35, 0.0, -0.35),
+                max: Vec3::new(0.35, 1.8, 0.35),
+            },
+        );
+        let mut collector = MeshRenderCollector::new();
+
+        for (part, plane_normal, plane_distance) in
+            [("shoulder", Vec3::X, 0.0), ("head", Vec3::Y, 1.2)]
+        {
+            // Its feet stand in cell 1, behind the plane; `part` is in cell 0.
+            let mut world = two_cell_world_split_at_x_zero();
+            world.cell_locator_nodes[0].plane_normal = plane_normal;
+            world.cell_locator_nodes[0].plane_distance = plane_distance;
+            let mut drawn = |main: u32, mirror: u32| {
+                collect_mirrored(
+                    &mut collector,
+                    &registry,
+                    &world,
+                    &tables,
+                    &VisibleCells::Culled(vec![main]),
+                    Some(&VisibleCells::Culled(vec![mirror])),
+                );
+                collector
+                    .instances()
+                    .first()
+                    .map(|npc| (npc.forward_visible, npc.dynamic_shadow_visible, npc.mirror))
+            };
+            assert_eq!(
+                drawn(0, HIDDEN),
+                Some((true, true, MirrorReach::Hidden)),
+                "its {part} is in the main view"
+            );
+            assert_eq!(
+                drawn(HIDDEN, 0),
+                Some((false, false, MirrorReach::Only)),
+                "its {part} is in the mirror's view alone"
+            );
+            assert_eq!(drawn(HIDDEN, HIDDEN), None, "no part of it is in view");
+        }
     }
 
     // The mirror's cells add a mirror reach and nothing else: a mesh the main
@@ -2971,8 +3022,9 @@ mod tests {
         registry.set_component(id, mesh).unwrap();
         let mut collector = MeshRenderCollector::new();
         let main = VisibleCells::Culled(vec![0]);
+        let unloaded = MeshClipTables::new();
 
-        collect_mirrored(&mut collector, &registry, &world, &main, None);
+        collect_mirrored(&mut collector, &registry, &world, &unloaded, &main, None);
         let models: Vec<_> = collector
             .instances()
             .iter()
@@ -2985,6 +3037,7 @@ mod tests {
             &mut collector,
             &registry,
             &world,
+            &unloaded,
             &main,
             Some(&VisibleCells::Culled(vec![1])),
         );
@@ -3012,6 +3065,7 @@ mod tests {
             &mut collector,
             &registry,
             &world,
+            &unloaded,
             &main,
             Some(&VisibleCells::Culled(vec![0, 1])),
         );
@@ -3050,6 +3104,7 @@ mod tests {
             &mut collector,
             &registry,
             &world,
+            &MeshClipTables::new(),
             &VisibleCells::Culled(vec![1]),
             Some(&VisibleCells::Culled(vec![0])),
         );

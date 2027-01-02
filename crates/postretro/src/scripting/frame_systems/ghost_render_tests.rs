@@ -112,6 +112,22 @@ fn spawn_pawn(registry: &mut EntityRegistry, at: Vec3) -> EntityId {
     id
 }
 
+const PAWN_HEIGHT: f32 = 1.8;
+
+/// The loaded box of [`spawn_pawn`]'s model.
+fn pawn_tables() -> MeshClipTables {
+    let mut tables = MeshClipTables::new();
+    tables.insert_with_bounds(
+        ModelHandle::from("models/pawn.gltf"),
+        &[],
+        Aabb {
+            min: Vec3::new(-0.35, 0.0, -0.35),
+            max: Vec3::new(0.35, PAWN_HEIGHT, 0.35),
+        },
+    );
+    tables
+}
+
 fn source_pose() -> Transform {
     Transform {
         position: SOURCE,
@@ -246,6 +262,7 @@ fn ghost_draws_when_its_mapped_cell_is_visible_whatever_the_real_cell() {
     let mut registry = EntityRegistry::new();
     let pawn = spawn_pawn(&mut registry, SOURCE);
     let mut fixture = Fixture::new();
+    fixture.tables = pawn_tables();
     let members = [member(pawn, 1.0, false)];
     assert_eq!(
         fixture.world.locate_cell(members[0].mapped.position),
@@ -359,6 +376,60 @@ fn ghost_hung_from_a_ceiling_falls_back_to_its_mapped_pivot() {
         2,
         "holder and weapon draw"
     );
+}
+
+// Regression: a ghost vanished while its feet were in a cell no view draws: a
+// solid only the copy it is shown in has, such as a fallen slab its squad walks
+// through, a sealed hollow in one, or the void outside the map.
+#[test]
+fn ghost_draws_by_any_part_of_its_body_in_a_visible_cell() {
+    const ROOM: usize = REAL_CELL;
+    const BENEATH: usize = MAPPED_CELL;
+    const OVERHEAD: usize = 2;
+    let mut registry = EntityRegistry::new();
+    let ghost = member(spawn_pawn(&mut registry, SOURCE), 1.0, false);
+    let mut fixture = Fixture::new();
+    fixture.tables = pawn_tables();
+    let overhead = fixture.world.cells[ROOM].clone();
+    fixture.world.cells.push(overhead);
+
+    for (beneath, is_solid, is_exterior) in [
+        ("solid", true, false),
+        ("void", false, true),
+        ("sealed hollow", false, false),
+    ] {
+        fixture.world.cells[BENEATH].is_solid = is_solid;
+        fixture.world.cells[BENEATH].is_exterior = is_exterior;
+        for (floor, ceiling, draws, clear) in [
+            (0.127, 100.0, 2, "all but the feet"),
+            (PAWN_HEIGHT - 0.05, 100.0, 2, "the top of the head"),
+            (1.0, 1.05, 2, "a band across the chest"),
+            (PAWN_HEIGHT + 0.05, 100.0, 0, "nothing"),
+        ] {
+            let level = |height, front, back| CellLocatorNodeData {
+                plane_normal: Vec3::Y,
+                plane_distance: height,
+                front: CellLocatorChild::Cell(front),
+                back,
+            };
+            fixture.world.cell_locator_nodes = vec![
+                level(ceiling, OVERHEAD, CellLocatorChild::Node(1)),
+                level(floor, ROOM, CellLocatorChild::Cell(BENEATH)),
+            ];
+            fixture.collect_with(
+                &registry,
+                &[ghost],
+                &VisibleCells::Culled(vec![ROOM as u32]),
+                |_| STYLE,
+                None,
+            );
+            assert_eq!(
+                fixture.collector.instances().len(),
+                draws,
+                "feet in the {beneath}, {clear} in the room"
+            );
+        }
+    }
 }
 
 #[test]

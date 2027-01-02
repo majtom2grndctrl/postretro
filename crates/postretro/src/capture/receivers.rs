@@ -94,6 +94,7 @@ pub(super) fn collect_capture_receiver_draws(
         ghost_links,
         ghost_collector,
         mover_ghost_collector,
+        &MeshClipTables::new(),
         &mut FadePoseStore::default(),
         &ModelGlow::default(),
     );
@@ -113,7 +114,8 @@ pub(super) struct CaptureCullViews<'a> {
 /// Mirror the windowed render-frame collector calls for capture's spawned
 /// receivers, with the planar mirror's sets. A single-instant capture has no
 /// tick history or animation clock: alpha is therefore 1.0 and animation time
-/// is 0.0. Ghosts evaluate once at rest and present each link's style from the
+/// is 0.0. `clip_tables` carries each model's box, which the cull reads as
+/// play's does. Ghosts evaluate once at rest and present each link's style from the
 /// scene's own table, or the floor style without one (capture loads no
 /// manifest), never through the flash clamp.
 #[allow(clippy::too_many_arguments)]
@@ -127,13 +129,13 @@ pub(super) fn collect_capture_receiver_draws_with_mirror(
     ghost_links: &mut crate::ghost_links::GhostLinks,
     ghost_collector: &mut GhostRenderCollector,
     mover_ghost_collector: &mut MoverGhostRenderCollector,
+    clip_tables: &MeshClipTables,
     fades: &mut FadePoseStore,
     glows: &ModelGlow,
 ) {
     let visible_cells = views.main;
     mover_collector.collect_with_mirror(registry, world, views.main, views.drawn, 1.0);
 
-    let clip_tables = MeshClipTables::new();
     let hit_zones = HitZoneStore::new();
     mesh_collector.collect_with_mirror(
         registry,
@@ -142,7 +144,7 @@ pub(super) fn collect_capture_receiver_draws_with_mirror(
         views.mirror,
         1.0,
         0.0,
-        &clip_tables,
+        clip_tables,
         eye,
         &hit_zones,
         fades,
@@ -157,7 +159,7 @@ pub(super) fn collect_capture_receiver_draws_with_mirror(
         fades,
         &GhostJudgeFrame {
             anim_time: 0.0,
-            tables: &clip_tables,
+            tables: clip_tables,
             socket_poses: &SocketPoseResolver::new(&hit_zones),
             force_resample_model: &|_| false,
             limiter: None,

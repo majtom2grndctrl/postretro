@@ -23,6 +23,7 @@ use super::*;
 use crate::LevelRequest;
 use crate::seam_transition::PrefetchEnd;
 use crate::startup::level_loads::{LoadOrder, SetBuild};
+use crate::startup::movement_names_gate_tests::relative_slashed;
 
 /// The generation, catalog id and seam of the load beside the level.
 fn beside(app: &App) -> Option<(u64, String, String)> {
@@ -486,7 +487,8 @@ fn the_way_back_starts_loading_while_the_stepper_still_runs() {
     assert_eq!(beside(&app), Some(back), "and outlives it");
 }
 
-/// Every production source of the crate, by its path under `src`.
+/// Every production source of the crate, by its path under `src`, its parts
+/// joined by `/` on every host.
 fn sources() -> Vec<(String, String)> {
     fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
         for entry in std::fs::read_dir(dir).unwrap() {
@@ -502,8 +504,8 @@ fn sources() -> Vec<(String, String)> {
     let mut found = Vec::new();
     walk(&root, &mut found);
     let named = found.into_iter().map(|path| {
-        let name = path.strip_prefix(&root).unwrap().to_string_lossy();
-        (name.into_owned(), std::fs::read_to_string(&path).unwrap())
+        let name = relative_slashed(&root, &path);
+        (name, std::fs::read_to_string(&path).unwrap())
     });
     let is_test = |name: &str| {
         ["test", "fixture", "measurement"]

@@ -2,7 +2,7 @@
 
 Brief · resumable · Epic 11 · reads: `context/lib/movement.md` §1 §2 §4 §6, `context/lib/scripting.md` §12 (Player life states), `context/lib/networking.md` §Combat authority §Snapshot apply ordering, `context/lib/player_options.md` §5 · read at 56e804290
 
-**Orderings.** Uphill, the row for a curb on a ramp and the row for a step between two different grades need the separate `step_up` fix on `main` first: today a body walking uphill climbs only what its round bottom rolls over (`research.md`, Climbing a step from a slope). The row for a bevelled curb on a ramp does not wait: the body walks up the bevel.
+**Orderings.** None. The uphill rows for a curb on a ramp and for a step between two different grades needed a separate `step_up` fix, which is on `main`: a body now climbs from a slope any step it climbs from level ground. In `research.md`, the section "Climbing a step from a slope" predates it, and figures marked "not shipped" used an early probe in its place.
 
 ## Problem
 

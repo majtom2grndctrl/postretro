@@ -10,8 +10,7 @@ fn dynamic_vigor_cost_scales_and_refuses_at_range_top() {
         let seat = ctx.registry.borrow().seat_for_pawn(shop.level.pawn);
         let table = ctx.slot_table.borrow();
         let record = table.get("skills.vigor").unwrap();
-        let value = seat.and_then(|seat| record.per_seat_value(seat));
-        match value.or(record.value.as_ref()) {
+        match record.per_seat_value(seat.unwrap()) {
             Some(SlotValue::Number(value)) => *value,
             other => panic!("vigor is {other:?}"),
         }

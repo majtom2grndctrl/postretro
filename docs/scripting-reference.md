@@ -6920,6 +6920,8 @@ local vend = Postretro.defineReaction(function(on) return on.activators:transact
   `becomes(read(vault.open).ge(1))` and it opens again, unpaid, when a player
   comes back to the level.
 - **A dead player buys nothing,** nor does one whose life state has `touch: false`.
+- **Sell at one place** with `when: read(getGameState().occupancy.tag("shop").inside)`,
+  over the triggers tagged `shop` (see [Occupancy by tag](#occupancy-by-tag)).
 - **Not from a menu button yet.** A button that runs `transact` is refused like any
   other that [changes the game](#what-a-button-may-run).
 

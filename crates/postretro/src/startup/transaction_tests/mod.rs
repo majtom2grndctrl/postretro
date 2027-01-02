@@ -4,6 +4,7 @@
 
 mod transaction_events_tests;
 mod transaction_hot_reload_tests;
+mod transaction_inside_tests;
 mod transaction_life_gate_tests;
 mod transaction_preread_tests;
 mod transaction_reentry_and_order_tests;
@@ -59,6 +60,12 @@ const rackGun = defineEntity({
 const bundled = [slugs.amount(5), xp.amount(read(slugs.current))];
 const bundle = defineEntity({ canonicalName: "bundle", components: { touchable: { gives: bundled, radius: 0.5 } } });
 const sellBundle = defineTransaction({ cost: [slugs.amount(2)], gives: [cash.amount(5), xp.amount(read(slugs.current))] });
+const { occupancy } = getGameState();
+// Sold at the counter alone, for more to each in the queue.
+const atCounter = defineTransaction({
+  cost: [cash.amount(read(occupancy.tag("queue").occupants).plus(10))], gives: [xp.amount(1)],
+  when: read(occupancy.tag("counter").inside),
+});
 const counts = [
   players().on(transacted(), [tally("sold")]),
   players().on(transacted(vend), [tally("vended")]),
@@ -72,7 +79,7 @@ const shopWith = (reactions: unknown[], playerEvents: unknown[], player = body([
   ...base,
   resources: [...base.resources, cash, slugs, xp, ...Object.values(tallies)],
   stores: [skills, vault],
-  transactions: [vend, raiseVigor, openVault, penny, sellBundle],
+  transactions: [vend, raiseVigor, openVault, penny, sellBundle, atCounter],
   entities: [...items, rackGun, bundle, player],
   reactions: [
     ...(Object.keys(tallies) as (keyof typeof tallies)[]).map(tally), ...reactions,
@@ -85,7 +92,7 @@ const shopWith = (reactions: unknown[], playerEvents: unknown[], player = body([
 const LEVEL_TS: &str = r#"
 import { defineReaction, getMapEntities } from "postretro";
 import type { TriggerEventParams } from "postretro";
-const names = ["vend", "raiseVigor", "openVault", "penny", "sellBundle"];
+const names = ["vend", "raiseVigor", "openVault", "penny", "sellBundle", "atCounter"];
 const asks = names.map((name) =>
   defineReaction(`ask.${name}`, (on: TriggerEventParams) =>
     on.activators.transact({ kind: "transaction", name })));
@@ -105,9 +112,8 @@ fn level_with(plate: &str, shelf: bool) -> LevelWorld {
     level_worked_by("touch", plate, shelf)
 }
 
-/// [`level_with`], its plate worked by `activation`.
-fn level_worked_by(activation: &str, plate: &str, shelf: bool) -> LevelWorld {
-    let mut map = RoomMap::for_copies(3);
+/// A plate of `tags` at [`PLATE`].
+fn add_plate(map: &mut RoomMap, activation: &str, tags: &str) {
     let [x, y] = PLATE;
     map.entity(
         &[
@@ -115,10 +121,17 @@ fn level_worked_by(activation: &str, plate: &str, shelf: bool) -> LevelWorld {
             ("activation", activation),
             ("fire_mode", "multiple"),
             ("rearm_ms", "0"),
-            ("_tags", plate),
+            ("_tags", tags),
         ],
         &box_brush([x - 16, y - 16, 0], [x + 16, y + 16, 48]),
     );
+}
+
+/// [`level_with`], its plate worked by `activation`.
+fn level_worked_by(activation: &str, plate: &str, shelf: bool) -> LevelWorld {
+    let mut map = RoomMap::for_copies(3);
+    add_plate(&mut map, activation, plate);
+    let [x, y] = PLATE;
     if shelf {
         // A metre ahead of who stands on the plate, at the height of their eye.
         let origin = format!("{} {y} 67", x + 40);
@@ -133,6 +146,10 @@ fn level_worked_by(activation: &str, plate: &str, shelf: bool) -> LevelWorld {
             "",
         );
     }
+    sells_by_plate(map)
+}
+
+fn sells_by_plate(mut map: RoomMap) -> LevelWorld {
     map.script("shop.ts", LEVEL_TS);
     map.compile()
 }
@@ -154,6 +171,12 @@ impl Shop {
     fn open_in(world: LevelWorld, rest: &str) -> Self {
         let source = mod_with(&format!("{SHOP_TS}\n{rest}"));
         let mut level = install(&source, world);
+        let seat = postretro_foundation::Seat(0);
+        level
+            .ctx
+            .registry
+            .borrow_mut()
+            .bind_pawn_seat(level.pawn, seat);
         level.run(5);
         Self { level }
     }

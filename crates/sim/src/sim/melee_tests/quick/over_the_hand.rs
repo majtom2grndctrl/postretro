@@ -67,8 +67,8 @@ fn a_reload_that_blocks_a_switch_spends_the_quick_press_and_completes() {
 #[test]
 fn a_quick_press_ends_a_shell_reload_and_keeps_its_shells() {
     let mut host = Host::holding(rifle_with(|rifle| {
-        rifle["resource"]["reloadStyle"] = json!("perShell");
-        rifle["resource"]["reloadMs"] = json!(200);
+        rifle["ammo"]["reloadStyle"] = json!("perShell");
+        rifle["ammo"]["reloadMs"] = json!(200);
     }));
     // Five shots leave room for five shells of 12 ticks each.
     host.play(35, taps(&[0, 7, 14, 21, 28], &[]));

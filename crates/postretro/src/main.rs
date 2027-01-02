@@ -12616,6 +12616,13 @@ mod tests {
             snapshot.get("player.attackMode"),
             Some(&SlotValue::Number(0.0))
         );
+        // The weapon slots default to none filled of ten.
+        for (name, count) in [
+            ("player.weaponSlots.current", 0.0),
+            ("player.weaponSlots.max", 10.0),
+        ] {
+            assert_eq!(snapshot.get(name), Some(&SlotValue::Number(count)));
+        }
         // The particle quality option defaults to a tier and is value-bearing.
         assert!(snapshot.contains_key("options.particleQuality"));
         // Every player-list row field has a default, so each row slot appears.
@@ -12631,7 +12638,7 @@ mod tests {
         );
         assert_eq!(
             snapshot.len(),
-            86 + list_slots,
+            88 + list_slots,
             "only value-bearing player, screen, input, loading, session, saves, UI, options, accessibility and window slots appear, plus the explicitly set player.health",
         );
     }

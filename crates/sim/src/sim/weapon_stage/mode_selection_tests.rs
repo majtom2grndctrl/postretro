@@ -675,7 +675,7 @@ fn selection_applies_in_every_weapon_state() {
     // A press on a fresh reload's tick, or with a cancel, still applies.
     let mut rig = Rig::one(weapon(json!({
         "modes": [{"name":"a"}, {"name":"b"}],
-        "resource": {"kind":"ammo","type":"bullets","magazine":4,"costPerShot":1,"reserve":0,"reloadMs":500},
+        "ammo": {"resource":{"kind":"resource","name":"bullets"},"magazine":4,"costPerShot":1,"reserve":0,"reloadMs":500},
     })));
     rig.edit(0, |weapon| weapon.magazine = 1);
     rig.step(Input {

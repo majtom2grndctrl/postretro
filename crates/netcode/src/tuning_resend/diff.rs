@@ -111,6 +111,8 @@ fn row_matches_live(
     quick_melee: &QuickMeleeChoice,
     sent: &WieldableTuningPayload,
 ) -> bool {
+    // stat-seam: a tuning row carries the base fields with the mode table
+    // beside them, so each is compared as it stands and no mode is resolved.
     if sent.instance != weapon_id.to_raw()
         || sent.canonical_name != canonical_name
         || sent.applied_mode

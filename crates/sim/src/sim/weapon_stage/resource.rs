@@ -1,4 +1,4 @@
-// Authoritative passive heat cooling and cell regeneration.
+// Authoritative passive heat cooling. Carried counts refill in `resource_parameters`.
 // See: context/lib/entity_model.md §Components (Weapon resources)
 
 use postretro_entities::components::weapon::WeaponComponent;

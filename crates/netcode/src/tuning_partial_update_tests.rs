@@ -540,3 +540,108 @@ fn epoch_25_full_and_partial_tuning_messages_are_rejected() {
         })
     ));
 }
+
+/// One weapon for each part a tuning row carries: a magazine, a direct count,
+/// heat, strikes, modes that replace what they can, and projectiles with the
+/// presentation a row leaves out.
+fn every_kind_of_weapon() -> Vec<EntityTypeDescriptor> {
+    let shot = serde_json::json!({
+        "trigger": "press", "recoveryMs": 200,
+        "charge": { "minMs": 100, "fullMs": 900 },
+        "steps": [
+            { "kind": "shot", "scale": { "damage": 3.0 } },
+            { "kind": "wait", "durationMs": 50 },
+            { "kind": "shot" },
+        ],
+    });
+    let bolt = serde_json::json!({
+        "speed": 30.0, "radius": 0.1, "lifetimeMs": 2000.0, "ghost": true,
+        "visual": {
+            "body": { "kind": "model", "model": "models/rocket.glb",
+                "glow": { "strength": 2.0, "color": [1.0, 0.4, 0.1] } },
+            "light": { "color": [1.0, 0.5, 0.2], "intensity": 2.0, "falloffRange": 6.0,
+                "followGlow": true },
+        },
+    });
+    let swing = |name: &str| {
+        serde_json::json!({ "trigger": "press", "recoveryMs": 500, "steps": [
+            { "kind": "strike", "name": name, "arc": 90.0, "view": { "clip": "slash" } },
+        ] })
+    };
+    let resource = serde_json::json!({ "kind": "resource", "name": "rounds" });
+    [
+        (
+            "rifle",
+            serde_json::json!({
+                "resolution": "hitscan", "primary": shot, "secondary": shot,
+                "ammo": { "resource": resource, "magazine": 8, "reserve": 40,
+                    "reloadMs": 700, "reloadStyle": "perShell" },
+                "modes": [
+                    { "name": "semi" },
+                    { "name": "grenade", "label": "Grenade", "primary": shot,
+                      "rangeScale": 0.5, "projectile": bolt,
+                      "splash": { "radius": 3.0, "damage": 20.0 } },
+                ],
+                "defaultMode": "grenade", "modeSwitchMs": 120,
+            }),
+        ),
+        (
+            "plasma",
+            serde_json::json!({
+                "resolution": "projectile", "primary": shot, "projectile": bolt,
+                "ammo": { "resource": resource, "costPerShot": 5 },
+            }),
+        ),
+        (
+            "blaster",
+            serde_json::json!({
+                "resolution": "hitscan", "primary": shot,
+                "heat": { "perShot": 20, "overheatAt": 100, "coolPerSecond": 40 },
+            }),
+        ),
+        (
+            "blade",
+            serde_json::json!({
+                "resolution": "melee", "primary": swing("slash"), "secondary": swing("poke"),
+                "modes": [{ "name": "wide", "primary": swing("sweep") }],
+            }),
+        ),
+    ]
+    .into_iter()
+    .map(|(name, mut weapon)| {
+        let base = serde_json::json!({ "damage": 10.0, "range": 20.0 });
+        weapon
+            .as_object_mut()
+            .unwrap()
+            .extend(base.as_object().unwrap().clone());
+        let mut weapon: WeaponDescriptor = serde_json::from_value(weapon).unwrap();
+        for (index, mode) in weapon.modes.iter_mut().enumerate() {
+            mode.number = index as u32 + 1;
+        }
+        let mut descriptor = empty_desc(name);
+        descriptor.weapon = Some(weapon.validate().unwrap());
+        descriptor
+    })
+    .collect()
+}
+
+// A row that never matched its weapon would go out again on every host frame.
+#[test]
+fn an_unchanged_pawn_sends_nothing_whatever_its_weapons_carry() {
+    let descriptors = every_kind_of_weapon();
+    let mut reg = EntityRegistry::new();
+    let pawn = reg.spawn(Transform::default());
+    reg.set_component(pawn, provenance("player", DescriptorSpawnPath::NetworkSlot))
+        .unwrap();
+    let mut inventory = Inventory::default();
+    for (slot, desc) in descriptors.iter().enumerate() {
+        inventory.wieldables[slot] = Some(spawn_weapon(&mut reg, desc));
+    }
+    inventory.own_quick_melee = Some(spawn_weapon(&mut reg, &descriptors[3]));
+    reg.set_component(pawn, inventory).unwrap();
+
+    let env = env(-9.81);
+    let sent = tuning_payload_for_pawn(&reg, pawn, &descriptors, None, &env, &[], 0);
+    let update = diff_live_for_test(&sent, &reg, pawn, &descriptors, None, &env, &[], 0);
+    assert_eq!(update.map(|bytes| String::from_utf8(bytes).unwrap()), None);
+}

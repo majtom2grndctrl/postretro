@@ -14,11 +14,11 @@ use postretro_sim::weapon::{ReplicatedWeaponProjection, SlotSample};
 use super::slot_samples::SlotSamples;
 use crate::netcode::{self, NetEndpoint};
 
-/// Answers "what are this holder's heat, charge and cell for this weapon?"
+/// Answers "what are this holder's heat, charge and ammo for this weapon?"
 ///
 /// - A machine that runs the simulation answers for every holder. A pawn's
 ///   weapons are inventory entities; an NPC's are the AI's to hold.
-/// - A connected client answers for its own pawn alone: heat and cell from the
+/// - A connected client answers for its own pawn alone: heat and ammo from the
 ///   host's owner-private samples, charge from its own prediction.
 ///
 /// A value it cannot answer is unanswered, not absent (`WeaponAnswer`).
@@ -93,7 +93,7 @@ impl<'a> WeaponStates<'a> {
         self
     }
 
-    /// `holder`'s heat, charge and cell for the weapon named `weapon`, in hand
+    /// `holder`'s heat, charge and ammo for the weapon named `weapon`, in hand
     /// or not. Two weapons of one name share an answer: that of the one in hand,
     /// else of the first carried.
     pub(super) fn answer(&self, holder: EntityId, weapon: &str) -> WeaponAnswer {

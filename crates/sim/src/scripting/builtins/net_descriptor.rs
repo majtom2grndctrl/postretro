@@ -901,6 +901,8 @@ mod tests {
     use postretro_entities::components::mesh::{AnimationState, InterruptPolicy};
     use postretro_entities::components::wieldable_state::WieldableState;
     use postretro_entities::provenance::DescriptorProvenance;
+    use postretro_foundation::NumberOrIr;
+    use postretro_foundation::resources::{ResourceDeclaration, ResourceVocabulary};
     use postretro_scripting_core::data_descriptors::{
         AirParams, AmmoResource, BehaviorActivityDescriptor, BehaviorGraphDescriptor,
         BehaviorGraphEnvelope, CapsuleParams, FallParams, GroundParams, MeshDescriptor, MotionVerb,
@@ -1974,9 +1976,9 @@ mod tests {
     fn differing_loadout_descriptors() -> Vec<EntityTypeDescriptor> {
         vec![
             player_with_default_weapon("player", "local_shotgun"),
-            ammo_weapon_descriptor_of("local_shotgun", "shells.buck", 8, 32),
+            ammo_weapon_descriptor_of("local_shotgun", "shells_buck", 8, 32),
             ammo_weapon_descriptor_of("host_pistol", "bullets_light", 12, 48),
-            ammo_weapon_descriptor_of("host_rifle", "bullets.rifle", 30, 120),
+            ammo_weapon_descriptor_of("host_rifle", "bullets_rifle", 30, 120),
         ]
     }
 
@@ -2059,7 +2061,20 @@ mod tests {
         let descriptors = differing_loadout_descriptors();
         let payload = payload_for(&descriptors, &HOST_SLOTS, 1);
 
-        let mut first = EntityRegistry::new();
+        let registry = || {
+            let mut registry = EntityRegistry::new();
+            registry.set_resource_vocabulary(std::sync::Arc::new(ResourceVocabulary {
+                resources: ["bullets_light", "bullets_rifle", "shells_buck"]
+                    .map(|name| ResourceDeclaration {
+                        name: name.to_string(),
+                        max: NumberOrIr::Literal(200.0),
+                        refill: None,
+                    })
+                    .to_vec(),
+            }));
+            registry
+        };
+        let mut first = registry();
         let first_pawn = first.spawn(Transform::default());
         assert!(materialize_net_local_wieldable_inventory_from_tuning(
             "player",
@@ -2069,7 +2084,7 @@ mod tests {
             Some(&payload),
         ));
 
-        let mut late = EntityRegistry::new();
+        let mut late = registry();
         let late_pawn = late.spawn(Transform::default());
         materialize_net_local_wieldable_inventory_from_tuning(
             "player",
@@ -2092,8 +2107,8 @@ mod tests {
             first.get_component::<AmmoReserve>(first_pawn).unwrap()
         );
         assert_eq!(reserve.available("bullets_light"), 48);
-        assert_eq!(reserve.available("bullets.rifle"), 120);
-        assert_eq!(reserve.available("shells.buck"), 0, "no own-loadout ammo");
+        assert_eq!(reserve.available("bullets_rifle"), 120);
+        assert_eq!(reserve.available("shells_buck"), 0, "no own-loadout ammo");
         assert_eq!(magazines(&late, late_pawn), magazines(&first, first_pawn));
         assert_eq!(&magazines(&late, late_pawn)[..2], [Some(12), Some(30)]);
     }

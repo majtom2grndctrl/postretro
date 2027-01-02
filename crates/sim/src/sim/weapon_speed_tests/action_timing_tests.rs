@@ -48,8 +48,9 @@ fn timed_weapon(
                 "trigger": "hold", "recoveryMs": recovery_ms, "steps": [{"kind": "shot"}],
             },
             "lowerMs": lower_ms, "raiseMs": raise_ms,
-            "resource": {
-                "kind": "ammo", "type": "rounds", "magazine": 6, "reserve": 600,
+            "ammo": {
+                "resource": { "kind": "resource", "name": "rounds" },
+                "magazine": 6, "reserve": 600,
                 "reloadMs": reload_ms, "reloadStyle": reload_style,
             },
         }))

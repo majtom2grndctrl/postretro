@@ -459,7 +459,9 @@ fn probe_arrival(h: &RelayHarness, probe: &HostInputProbe) -> (u64, usize) {
     (arrives_at * 1000 - frame_start_us(probe.send_frame), lost)
 }
 
-const SLICED_TUNING_SEED: u64 = 0x1620;
+/// A seed that loses no Input message twice running in the window, nor a slice
+/// the test loses itself; the test checks both.
+const SLICED_TUNING_SEED: u64 = 0x1622;
 /// Fluids on the level, enough to push the payload past one slice.
 const SLICED_FLUIDS: usize = 90;
 
@@ -488,7 +490,8 @@ fn sliced_tuning_under_loss_delays_no_input_message_past_the_single_loss_bound()
         })
     }));
     let log_start = h.down_log.len();
-    // A mid-level gravity change resends the whole payload this frame.
+    // A mid-level gravity change resends the whole environment this frame, the
+    // fluid table with it.
     h.host_level_gravity = NEW_GRAVITY;
     let tuning_frame = h.frame + 1;
     let mut probes = Vec::new();
@@ -536,6 +539,7 @@ fn sliced_tuning_under_loss_delays_no_input_message_past_the_single_loss_bound()
         })
         .map(|&(frame, _)| frame)
         .expect("the client installs the resent payload");
+    assert_eq!(h.client_tuning(), Some(&h.host_tuning()));
     let last_slice_frame = slices.iter().map(|&(frame, ..)| frame).max().unwrap();
     assert!(
         last_slice_frame > tuning_frame + 1,
@@ -722,6 +726,7 @@ fn tuning_across_retirement(retire: Retire) {
         Some(NEW_GRAVITY),
         "{retire:?}: the payload sent after re-promotion installs"
     );
+    assert_eq!(h.client_tuning(), Some(&h.host_tuning()));
     assert!(h.both_participating());
     let after: Vec<DrainedControl> = h.drained_controls[drained_start + 2..]
         .iter()

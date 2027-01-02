@@ -12,14 +12,17 @@ use crate::weapon;
 use glam::{Vec2, Vec3};
 use postretro_ai::AiRuntime;
 use postretro_combat_model::AuthorizedShot;
-use postretro_entities::Transform;
 use postretro_entities::components::health::Hitbox;
 use postretro_entities::components::player_movement::PlayerMovementComponent;
 use postretro_entities::provenance::{
     DescriptorComponentKind, DescriptorProvenance, DescriptorSpawnPath,
 };
+use postretro_entities::{AmmoReserve, Transform};
+use postretro_foundation::resources::{
+    ResourceDeclaration, ResourceRefillDeclaration, ResourceVocabulary,
+};
 use postretro_foundation::{
-    ActivationInput, ActivationLane, ActivationRelease, ProjectileBodyVisual, ShotId,
+    ActivationInput, ActivationLane, ActivationRelease, NumberOrIr, ProjectileBodyVisual, ShotId,
     WeaponDescriptor, WeaponPlacementDescriptor,
 };
 use postretro_net::harness::{LinkConfig, PacketConditioner};
@@ -35,6 +38,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::net::{Ipv4Addr, UdpSocket};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 const CLIENT: u64 = 7;
@@ -291,6 +295,22 @@ fn mark_unarmed_host_seat(registry: &mut EntityRegistry) {
     registry.mark_local_player_pawn(local).unwrap();
 }
 
+/// What a weapon with no magazine spends, which its carrier holds: as much as the
+/// descriptor's `reserve`, 25 a second back after 600 ms.
+fn spent_from_the_carrier(descriptor: &WeaponDescriptor) -> Option<ResourceVocabulary> {
+    let ammo = descriptor.ammo.as_ref()?;
+    ammo.magazine.is_none().then(|| ResourceVocabulary {
+        resources: vec![ResourceDeclaration {
+            name: ammo.ammo_type().to_string(),
+            max: NumberOrIr::Literal(ammo.reserve.max(100) as f32),
+            refill: Some(ResourceRefillDeclaration {
+                per_second: NumberOrIr::Literal(25.0),
+                delay_ms: NumberOrIr::Literal(600.0),
+            }),
+        }],
+    })
+}
+
 fn actors(registry: &mut EntityRegistry, descriptor: &WeaponDescriptor, host: bool) -> Actors {
     if host {
         mark_unarmed_host_seat(registry);
@@ -322,28 +342,10 @@ fn actors(registry: &mut EntityRegistry, descriptor: &WeaponDescriptor, host: bo
     let mut inventory = Inventory::default();
     inventory.wieldables[0] = Some(weapon);
     registry.set_component(pawn, inventory).unwrap();
-    if let Some(ammo) = descriptor
-        .ammo
-        .as_ref()
-        .filter(|ammo| ammo.magazine.is_none())
-    {
-        let vocab = postretro_foundation::resources::ResourceVocabulary {
-            resources: vec![postretro_foundation::resources::ResourceDeclaration {
-                name: ammo.ammo_type().to_string(),
-                max: postretro_foundation::NumberOrIr::Literal(ammo.reserve.max(100) as f32),
-                refill: Some(postretro_foundation::resources::ResourceRefillDeclaration {
-                    per_second: postretro_foundation::NumberOrIr::Literal(25.0),
-                    delay_ms: postretro_foundation::NumberOrIr::Literal(600.0),
-                }),
-            }],
-        };
-        registry.set_resource_vocabulary(std::sync::Arc::new(vocab.clone()));
-        registry
-            .set_component(
-                pawn,
-                postretro_entities::AmmoReserve::from_vocabulary(&vocab),
-            )
-            .unwrap();
+    if let Some(vocabulary) = spent_from_the_carrier(descriptor) {
+        let counts = AmmoReserve::from_vocabulary(&vocabulary);
+        registry.set_resource_vocabulary(Arc::new(vocabulary));
+        registry.set_component(pawn, counts).unwrap();
     }
     let target = registry.spawn(Transform {
         position: Vec3::new(0.0, 0.5, -5.0),
@@ -2908,13 +2910,13 @@ fn conditioned_rapid_press_taps_are_never_refused_with_ample_ammo() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// The reference cell (100 / 5 / 25 s⁻¹ after 600 ms) drains after twenty bolts.
+/// The reference plasma (100 / 5 / 25 s⁻¹ after 600 ms) runs out after twenty bolts.
 /// Those later refusals are resource decisions: per-shot FIRE denials that remove
 /// the stale-projection bolt, never a refused activation start.
 #[test]
-fn conditioned_steady_hold_reference_cell_drain_refuses_only_for_resource() {
+fn conditioned_steady_hold_that_empties_the_plasma_refuses_only_for_resource() {
     let (_, report) = run_steady_hold(LinkConfig::perfect(), plasma_rifle(100), true, None);
-    let summary = summarize("cell-100 clean", &report);
+    let summary = summarize("plasma-100 clean", &report);
     assert!(
         report.predicted.len() >= fired_floor(RIFLE_RECOVERY_TICKS, 1),
         "{summary}"
@@ -2928,7 +2930,7 @@ fn conditioned_steady_hold_reference_cell_drain_refuses_only_for_resource() {
             .fire_denied
             .iter()
             .all(|id| !first_twenty.contains(id)),
-        "a full cell pays for the first twenty bolts"
+        "a full count pays for the first twenty bolts"
     );
     assert_eq!(report.bolts_removed_early, report.fire_denied);
 }
@@ -3273,10 +3275,13 @@ fn conditioned_input_stall_past_the_allowance_refuses_only_its_oldest_starts_pro
 fn host_player_shots(descriptor: &WeaponDescriptor, ticks: u32) -> usize {
     let mut component =
         WeaponComponent::from_descriptor_with_canonical(descriptor, Some("host-player"));
+    let mut counts = spent_from_the_carrier(descriptor)
+        .map(|vocabulary| AmmoReserve::from_vocabulary(&vocabulary));
     (0..ticks)
         .filter(|&tick| {
-            weapon::execution::advance_weapon_activation(
+            weapon::execution::advance_weapon_activation_with_reserve(
                 &mut component,
+                counts.as_mut(),
                 weapon::execution::ActivationCommand {
                     quick: Default::default(),
                     tick,

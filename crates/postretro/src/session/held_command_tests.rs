@@ -36,9 +36,9 @@ const BY_TAG: &[(&str, Answer)] = &[
     ("disarmTeleporter", ByTarget),
     ("disarmTrigger", ByTarget),
     ("equipNpc", ByTarget),
-    ("grantAmmo", ByTarget),
     ("grantHealth", ByTarget),
     ("grantLayer", ByTarget),
+    ("grantResource", ByTarget),
     ("moverGoToPathNode", ByTarget),
     ("moverReverse", ByTarget),
     ("moverSetBlockPolicy", ByTarget),
@@ -60,6 +60,7 @@ const BY_TAG: &[(&str, Answer)] = &[
     ("setLifeState", ByTarget),
     ("setLightAnimation", ByTarget),
     ("spawnFromSpawner", ByTarget),
+    ("takeResource", ByTarget),
     ("updateNpcState", ByTarget),
     ("wieldNpc", ByTarget),
 ];

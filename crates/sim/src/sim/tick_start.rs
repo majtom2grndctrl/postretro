@@ -212,8 +212,7 @@ where
         .and_then(|context| context.script_ctx.as_ref());
     let pending = begin_tick(&registry, ctx);
     super::defense_layers::recharge_defense_layers(&mut registry.borrow_mut());
-    super::resource_parameters::evaluate_resource_parameters(&mut registry.borrow_mut());
-    super::inventory_slots::evaluate_inventory_slots(&mut registry.borrow_mut());
+    evaluate_carrier_limits(&mut registry.borrow_mut());
     super::weapon_speeds::evaluate_weapon_speeds(&mut registry.borrow_mut());
     let local = if pending.arrivals.is_empty() {
         None

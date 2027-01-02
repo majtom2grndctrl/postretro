@@ -1,7 +1,10 @@
 //! What the HUD says the next press would do, against what it then does.
 
 use glam::Vec3;
+use postretro_entities::components::item_spawn::{ItemSpawnComponent, PointPrice};
 use postretro_entities::data_descriptors::WhenFull;
+use postretro_entities::{EntityId, Transform};
+use postretro_foundation::resources::{ResourceDeclaration, ResourceVocabulary};
 
 use super::action_key_scene::{KEY_E, KEY_V, Scene, TAP_S, WEST};
 use crate::input::Command;
@@ -62,6 +65,66 @@ fn action_kind_on_the_host_revive_suppression_and_noop_press_on_none() {
     scene.teammate_is("alive");
     assert!(!scene.flag("player.assistAvailable"));
     assert_eq!(scene.text("player.action.kind"), "item");
+}
+
+/// Have `item` stand on a point that asks `amount` cash for it.
+fn for_sale(scene: &Scene, item: EntityId, name: &str, amount: u32) {
+    let mut registry = scene.ctx.registry.borrow_mut();
+    let point = registry.spawn(Transform::default());
+    let component = ItemSpawnComponent {
+        item_name: name.into(),
+        active_item: Some(item),
+        resolved: true,
+        price: PointPrice::Asks {
+            amount,
+            resource: "cash".into(),
+        },
+        ..ItemSpawnComponent::default()
+    };
+    registry.set_component(point, component).unwrap();
+}
+
+#[test]
+fn a_shelf_shows_its_price_whether_or_not_the_player_can_pay() {
+    let mut scene = Scene::new(WhenFull::Trade, 1);
+    let cash = ResourceDeclaration {
+        name: "cash".into(),
+        max: postretro_foundation::NumberOrIr::Literal(999.0),
+        refill: None,
+    };
+    let resources = ResourceVocabulary {
+        resources: vec![cash],
+    };
+    scene
+        .ctx
+        .registry
+        .borrow_mut()
+        .set_resource_vocabulary(resources.into());
+    let prices = |scene: &Scene| {
+        ["player.action", "player.trade"].map(|prompt| {
+            let price = scene.number(&format!("{prompt}.price"));
+            (price, scene.text(&format!("{prompt}.priceResource")))
+        })
+    };
+    let none = || (0.0, String::new());
+    let medkit = scene.place("medkit", AHEAD);
+    scene.frames(1);
+    assert_eq!(prices(&scene), [none(), none()], "a free item");
+
+    for_sale(&scene, medkit, "medkit", 50);
+    scene.frames(1);
+    assert_eq!(scene.text("player.action.item"), "medkit");
+    assert_eq!(prices(&scene), [(50.0, "cash".into()), none()]);
+    scene.tap(KEY_E, TAP_S);
+    assert!(scene.lies(medkit), "the player has no cash");
+
+    scene.ctx.registry.borrow_mut().despawn(medkit).unwrap();
+    let axe = scene.place("axe", AHEAD);
+    for_sale(&scene, axe, "axe", 400);
+    scene.frames(1);
+    assert_eq!(action(&scene), says("item", "axe", "Fire Axe", true));
+    let paid = || (400.0, "cash".to_string());
+    assert_eq!(prices(&scene), [paid(), paid()]);
 }
 
 #[test]

@@ -11522,6 +11522,7 @@ mod tests {
                     defense: Default::default(),
                     attack_budgets: Default::default(),
                     resources: Default::default(),
+                    transactions: Default::default(),
                     dependency_paths: Vec::new(),
                 },
             )),

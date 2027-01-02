@@ -876,6 +876,10 @@ fn build_scripting_core(
         &mut sequence_registry,
         script_ctx.clone(),
     );
+    postretro_sim::transactions::register_sequenced_transaction_primitives(
+        &mut sequence_registry,
+        script_ctx.clone(),
+    );
     postretro_sim::ghost_link_commands::register_sequenced_ghost_link_primitives(
         &mut sequence_registry,
         script_ctx.clone(),
@@ -929,6 +933,10 @@ fn build_scripting_core(
         script_ctx.clone(),
     );
     postretro_sim::respawn_commands::register_respawn_reaction_primitives(
+        &mut reaction_registry,
+        script_ctx.clone(),
+    );
+    postretro_sim::transactions::register_transaction_reaction_primitives(
         &mut reaction_registry,
         script_ctx.clone(),
     );
@@ -1115,6 +1123,7 @@ impl ScriptingCore {
             data_registry.corpse_budget = manifest.corpse_budget;
             data_registry.dropped_wieldables = manifest.dropped_wieldables;
             data_registry.item_spawns = manifest.item_spawns;
+            data_registry.transactions = std::sync::Arc::new(manifest.transactions.clone());
             data_registry.npc_events = std::mem::take(&mut manifest.npc_events);
             data_registry.rebuild_life_state_table();
             {

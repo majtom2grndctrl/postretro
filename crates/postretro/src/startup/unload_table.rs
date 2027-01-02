@@ -300,6 +300,12 @@ const UNLOAD: &[Row] = &[
         });
     })
     .at(UnloadOrSuspend),
+    classic("sales not yet reported", |app, _| {
+        in_session(app, |session| {
+            session.scripting.script_ctx.sales.borrow_mut().clear();
+        });
+    })
+    .at(UnloadOrSuspend),
     classic("impact policies' events", |app, _| {
         in_session(app, |session| {
             session.scripting.impact_policy_runtime.clear_level_events();

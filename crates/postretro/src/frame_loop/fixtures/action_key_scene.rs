@@ -389,6 +389,13 @@ impl Scene {
         }
     }
 
+    pub(super) fn number(&self, name: &str) -> f32 {
+        match self.slot(name) {
+            SlotValue::Number(number) => number,
+            other => panic!("`{name}` is {other:?}"),
+        }
+    }
+
     pub(super) fn flag(&self, name: &str) -> bool {
         self.slot(name) == SlotValue::Boolean(true)
     }

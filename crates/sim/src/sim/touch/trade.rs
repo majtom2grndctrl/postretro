@@ -62,11 +62,11 @@ impl Trades {
                 continue;
             }
             trades.full.insert(player);
+            if when_full(registry, descriptors, pawn) == WhenFull::Trade {
+                trades.by_use.insert(player);
+            }
             if let Ok(put_down) = find_put_down(registry, collision_world, descriptors, capsule) {
                 trades.offers.insert(player, put_down);
-                if when_full(registry, descriptors, pawn) == WhenFull::Trade {
-                    trades.by_use.insert(player);
-                }
             }
         }
         trades
@@ -82,9 +82,15 @@ impl Trades {
         self.offers.get(&player).map(|put_down| put_down.slot)
     }
 
+    /// Whether `player` has no free slot and trades by `use`, whether or not
+    /// there is room to put their weapon down.
+    pub(super) fn may_by_use(&self, player: PlayerId) -> bool {
+        self.by_use.contains(&player)
+    }
+
     /// The slot `player` gives up by `use`.
     pub(super) fn slot_by_use(&self, player: PlayerId) -> Option<usize> {
-        self.slot(player).filter(|_| self.by_use.contains(&player))
+        self.slot(player).filter(|_| self.may_by_use(player))
     }
 
     /// `player` has their weapon of this pass and trades for no other.

@@ -17,8 +17,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use glam::Vec3;
 use postretro_entities::{
-    DescriptorProvenance, EntityId, EntityRegistry, EntityTypeDescriptor, ScriptCtx, Taker,
-    TouchMode,
+    DescriptorProvenance, EntityId, EntityRegistry, EntityTypeDescriptor, SaleAttempt, SaleOf,
+    ScriptCtx, Taker, TouchMode,
 };
 use postretro_foundation::{DroppedRule, DroppedWieldables, ItemSpawns};
 
@@ -29,12 +29,12 @@ pub use dropped::DroppedWeapon;
 use dropped::DroppedWeapons;
 pub(crate) use geometry::{sphere_capsule_distance_squared, sphere_overlaps_capsule};
 use overlap::{Overlaps, is_world_item, lying, standing_on, world_items};
-use policy::{take, would_hand_over, would_take};
+use policy::Reach;
 pub use presses::TouchPresses;
 pub(crate) use sight::{Look, Looks};
 use trade::Trades;
 
-use super::settlement::{SettlementWarnings, SettlementWorld};
+use super::settlement::SettlementWorld;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::item_spawner::{HandOuts, advance_item_points, another_item, record_take};
 use crate::scripting::builtins::wieldable_inventory::settle_picked_up;
@@ -82,6 +82,8 @@ struct TouchEvaluation {
     /// slot, where there is one. Who would not take it never contests, and so
     /// cannot keep it from another.
     contests: Option<Option<usize>>,
+    /// They pressed for it and it has a price. They are told how that went.
+    tries_to_buy: bool,
 }
 
 /// Observable touch-side changes produced by one authoritative fixed tick.
@@ -238,12 +240,13 @@ impl TouchSystem {
     ) -> BTreeMap<PlayerId, PressChoice> {
         let items = world_items(registry);
         let (_, points) = mod_rules(inputs.scripts);
+        let hand_outs = HandOuts::of(registry, inputs.descriptors, points);
         let overlaps = Overlaps::of(
             registry,
             &items,
             capsules,
             &self.dropped,
-            &HandOuts::of(registry, inputs.descriptors, points),
+            &hand_outs,
             &self.occupants,
             inputs.looks,
         );
@@ -266,6 +269,7 @@ impl TouchSystem {
             capsules,
             capabilities: inputs.capabilities,
             overlaps: &overlaps,
+            hand_outs: &hand_outs,
             trades: &trades,
             world_use,
         }
@@ -346,7 +350,16 @@ impl TouchSystem {
             warnings: &mut self.warnings,
         };
         for (item, item_overlaps) in &overlaps.players {
-            let auto = overlaps.modes[item] == TouchMode::Auto;
+            let cost = hand_outs.cost_of(*item);
+            // Nobody buys by walking over it.
+            let auto = overlaps.modes[item] == TouchMode::Auto && cost.is_empty();
+            let reach = |pawn, item, gives_up| Reach {
+                players: &pawns,
+                pawn,
+                item,
+                cost,
+                gives_up,
+            };
             let mut evaluations = Vec::with_capacity(item_overlaps.len());
             for (&player, overlap) in item_overlaps {
                 let (pawn, ..) = capsules[&player];
@@ -365,12 +378,15 @@ impl TouchSystem {
                         let slot = used
                             .filter(|choice| choice.trades)
                             .and_then(|_| trades.slot_by_use(player));
-                        contests = would_take(&mut world, &pawns, pawn, *item, slot).map(|_| slot);
+                        contests = reach(pawn, *item, slot)
+                            .would_take(&mut world)
+                            .map(|_| slot);
                     }
                     if contests.is_none() && traded.is_some() {
                         let slot = trades.slot(player);
-                        contests =
-                            would_hand_over(&mut world, &pawns, pawn, *item, slot).map(|_| slot);
+                        contests = reach(pawn, *item, slot)
+                            .would_hand_over(&mut world)
+                            .map(|_| slot);
                     }
                 }
                 evaluations.push(TouchEvaluation {
@@ -378,6 +394,7 @@ impl TouchSystem {
                     pawn,
                     distance_squared: overlap.distance_squared,
                     contests,
+                    tries_to_buy: !cost.is_empty() && (used.is_some() || traded.is_some()),
                 });
             }
 
@@ -398,6 +415,7 @@ impl TouchSystem {
             let name = item_name(world.registry, *item);
             // What stands there for the next of them.
             let mut standing = Some(*item);
+            let mut takers = BTreeSet::new();
             for (winner, slot) in contestants {
                 let Some(offered) = standing else {
                     break;
@@ -405,7 +423,8 @@ impl TouchSystem {
                 // Who is handed the weapon itself leaves a fresh one.
                 let another = match per_player {
                     Some(point)
-                        if would_hand_over(&mut world, &pawns, winner.pawn, offered, slot)
+                        if reach(winner.pawn, offered, slot)
+                            .would_hand_over(&mut world)
                             .is_some() =>
                     {
                         let Some(another) =
@@ -418,7 +437,7 @@ impl TouchSystem {
                     _ => None,
                 };
                 let stays = per_player.is_some();
-                let Some(settled) = take(&mut world, &pawns, winner.pawn, offered, slot, stays)
+                let Some(settled) = reach(winner.pawn, offered, slot).take(&mut world, stays)
                 else {
                     if let Some(another) = another {
                         let _ = world.registry.despawn(another);
@@ -426,6 +445,7 @@ impl TouchSystem {
                     continue;
                 };
                 standing = another.or(per_player.map(|_| offered));
+                takers.insert(winner.player);
                 if let Some(point) = hand_outs.point_of(*item) {
                     record_take(world.registry, point, winner.pawn, standing);
                 }
@@ -445,6 +465,16 @@ impl TouchSystem {
                     floor.receive(world.registry, winner.pawn, put_down, &mut events);
                 }
                 events.repointed_pawns.extend(settled.armed);
+            }
+            if let (Some(scripts), Some(name)) = (scripts, &name) {
+                let mut sales = scripts.sales.borrow_mut();
+                for evaluation in evaluations.iter().filter(|player| player.tries_to_buy) {
+                    sales.record(SaleAttempt {
+                        pawn: evaluation.pawn,
+                        of: SaleOf::Item(name.clone()),
+                        sold: takers.contains(&evaluation.player),
+                    });
+                }
             }
         }
 

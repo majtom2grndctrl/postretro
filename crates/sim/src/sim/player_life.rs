@@ -29,6 +29,13 @@ pub fn permits(registry: &EntityRegistry, pawn: EntityId, capability: Capability
     pawn_capability(registry, pawn, capability).unwrap_or(true)
 }
 
+/// Whether the player of `pawn` may buy now: by their life state's `touch`, or
+/// with none declared, while they have health.
+pub(crate) fn may_deal(registry: &EntityRegistry, pawn: EntityId) -> bool {
+    pawn_capability(registry, pawn, Capability::Touch)
+        .unwrap_or_else(|| !crate::scripting_systems::health::is_quiescent(registry, pawn))
+}
+
 /// Whether `entity` is a player pawn, the host's or a client's: it carries
 /// player movement and no brain. A brain-bearing actor stays an NPC even when
 /// an unusual descriptor also gives it movement, as [`ai_is_quiescent`] holds.

@@ -312,6 +312,7 @@ fn commit_manifest(
         data.corpse_budget = manifest.corpse_budget;
         data.dropped_wieldables = manifest.dropped_wieldables;
         data.item_spawns = manifest.item_spawns;
+        data.transactions = std::sync::Arc::new(manifest.transactions.clone());
         data.npc_events = manifest.npc_events.clone();
         data.replace_entity_types(manifest.entities.clone());
         data.replace_global_reactions(manifest.reactions.clone());

@@ -503,6 +503,8 @@
     clearStatus(status: Status): SubjectTokenCommand;
     /** Add `delta` to this fire's activators' value of a per-owner numeric slot. */
     addSlot(slot: StateRef<number>, delta: number): SubjectTokenCommand;
+    /** Sell `transaction` to each of this fire's activators, one after the other: each pays and gets all of it, or is refused. */
+    transact(transaction: Transaction): SubjectTokenCommand;
   }
   /** The trigger volume that fired the current edge (`on.trigger`). Legal only before any `wait`. */
   export interface TriggerTarget {
@@ -559,6 +561,8 @@
     clearStatus(status: Status): SubjectTokenCommand;
     /** Add `delta` to this event's player's value of a per-owner numeric slot. */
     addSlot(slot: StateRef<number>, delta: number): SubjectTokenCommand;
+    /** Sell `transaction` to this event's player, who pays and gets all of it or is refused. */
+    transact(transaction: Transaction): SubjectTokenCommand;
   }
   /** Dispatch values published by a player event (`players().on`): the player it fired for. */
   export type PlayerEventParams = Readonly<{ player: PlayerTarget }>;
@@ -922,24 +926,24 @@
     clearStatus(status: Status): GroupCommand;
     /** Add `delta` to each player's value of a per-owner numeric slot. */
     addSlot(slot: StateRef<number>, delta: number): GroupCommand;
-    /** Fire `fire` once per player whenever `edge`'s condition crosses for that player, or, for `assistReceived()` / `assistGiven()`, once per completed assist on its target or helper, or, for `pickedUp(item?)`, once per item taken, or, for `shotFired(weapon?)`, once per shot. Evaluated on the host (and in single player) once per authoritative tick, after the tick settles; a connected client registers nothing. Effective only when returned under a manifest's `playerEvents`; `options.levels` scopes a `ModManifest` entry. */
+    /** Fire `fire` once per player whenever `edge`'s condition crosses for that player, or, for `assistReceived()` / `assistGiven()`, once per completed assist on its target or helper, or, for `pickedUp(item?)`, once per item taken, or, for `shotFired(weapon?)`, once per shot, or, for `transacted(transaction?)` / `refused(what?)`, once per try at buying. Evaluated on the host (and in single player) once per authoritative tick, after the tick settles; a connected client registers nothing. Effective only when returned under a manifest's `playerEvents`; `options.levels` scopes a `ModManifest` entry. */
     on(edge: PlayerEventEdge, fire: PlayerEventReaction[], options?: PlayerEventOptions): PlayerEventDescriptor;
   }
   /** The edge a player event fires on: `becomes` (false → true) or `ceases` (true → false). */
   export type PlayerEventEdgeWord = "becomes" | "ceases";
-  /** A discrete player-event source: an assist completed on this player (`assistReceived`) or by this player (`assistGiven`), an item this player took (`pickedUp`), or a shot or melee swing this player made (`shotFired`). */
-  export type PlayerEventDiscreteWord = "assistReceived" | "assistGiven" | "pickedUp" | "shotFired";
+  /** A discrete player-event source: an assist completed on this player (`assistReceived`) or by this player (`assistGiven`), an item this player took (`pickedUp`), a shot or melee swing this player made (`shotFired`), or something they bought (`transacted`) or could not buy (`refused`). */
+  export type PlayerEventDiscreteWord = "assistReceived" | "assistGiven" | "pickedUp" | "shotFired" | "transacted" | "refused";
   const playerEventEdgeBrand: unique symbol;
-  /** What a player event fires on. Build it with `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)` or `shotFired(weapon?)`. */
+  /** What a player event fires on. Build it with `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)`, `shotFired(weapon?)`, `transacted(transaction?)` or `refused(what?)`. */
   export type PlayerEventEdge = Readonly<{ readonly [playerEventEdgeBrand]: true }>;
   /** A reaction a player event fires: a sourceless or player-event-scoped handle, or a bare name. */
   export type PlayerEventReaction = Reaction<{}> | Reaction<PlayerEventParams> | string;
   /** `levels` scopes a `ModManifest` entry to matching map tags; a level script's entry must omit it. */
   export type PlayerEventOptions = { levels?: string[] };
-  /** One `playerEvents` entry, as `players().on` builds it. A discrete source carries no condition; `pickedUp` and `shotFired` may name the one item or weapon they hear. */
+  /** One `playerEvents` entry, as `players().on` builds it. A discrete source carries no condition; `pickedUp`, `shotFired`, `transacted` and `refused` may name the one item, weapon or transaction they hear. */
   export type PlayerEventDescriptor =
     | { edge: PlayerEventEdgeWord; condition: RuntimeValue; fire: string[]; levels?: string[] }
-    | { edge: PlayerEventDiscreteWord; item?: string; weapon?: string; fire: string[]; levels?: string[] };
+    | { edge: PlayerEventDiscreteWord; item?: string; weapon?: string; transaction?: string; fire: string[]; levels?: string[] };
   /** Test the evaluated player in player events, or the local player in crossings. */
   export function inLifeState(name: string): BoolRef;
   /** Fire when `cond` turns true for a player. Inside `cond`, a plain read of a per-player slot (an engine player slot or a mod per-owner slot) means the player being evaluated. A player first observed while `cond` holds fires too, so guard a milestone with a condition its fire makes false. */
@@ -954,6 +958,10 @@
   export function pickedUp(item?: EntityTypeDescriptor): PlayerEventEdge;
   /** Fire on a player once per shot, however many pellets, and once per melee swing, hit or miss: `on.player` is the shooter. An empty gun's click is no shot. `weapon` hears that weapon alone; omit it to hear every one. No condition. */
   export function shotFired(weapon?: WeaponEntityDescriptor): PlayerEventEdge;
+  /** Fire on a player once per sale that went through, after everyone's counts moved: `on.player` is who paid. `transaction` hears that one alone; omit it to hear every sale, an item bought off its point among them, which fires `pickedUp` too. A reaction that buys again is heard on the next tick. No condition. */
+  export function transacted(transaction?: Transaction): PlayerEventEdge;
+  /** Fire on a player who tried to buy and was sold nothing: short of the price, no use for it, dead, or beaten to it. `what` hears one transaction or one item for sale alone; omit it to hear every refusal. A free item left lying fires nothing. No condition. */
+  export function refused(what?: Transaction | EntityTypeDescriptor): PlayerEventEdge;
   /** Address NPCs, optionally narrowed to those carrying `tag`. Resolved when each command takes effect, sequence steps included. */
   export function npcs(filter?: NpcGroupFilter): NpcGroup;
   /** Address every seat-bound player pawn. Resolved when each command takes effect, sequence steps included. */
@@ -1097,6 +1105,22 @@
   /** Declare a carried resource. Omit `name` only in a TypeScript direct top-level binding declaration; scripts-build names it by its binding. Register it with `defineMod({ resources: [resource] })`. */
   export function defineResource(options?: ResourceOptions): Resource;
   export function defineResource(name: string, options?: ResourceOptions): Resource;
+  /** What a `defineTransaction` sells and for how much. */
+  export type TransactionOptions = {
+    /** What the player pays: `.amount(n)` of resources and number slots, each once. A literal is above zero, and whole for a resource; an expression's fraction rounds up there, zero is free, and one below zero refuses the sale. A slot pays only down to the bottom of its range. Optional; defaults to free. */
+    readonly cost?: ReadonlyArray<AmountEntry>;
+    /** What it gives, in list order, each up to its limit: the same entries as a touchable's `gives`, and at least one. */
+    readonly gives: ReadonlyArray<GiveEntry>;
+    /** A Bool expression over the player who pays that must hold. Optional. */
+    readonly when?: BoolValue;
+    /** Who gets what `gives` lists. Optional; defaults to `taker`, who is the one who pays. With `everyone` one player pays and every player gets it, a weapon each. */
+    readonly credits?: Credits;
+  };
+  /** A registered transaction. It crosses the manifest as `{ kind, name }`. */
+  export type Transaction = { readonly kind: "transaction"; readonly name: string };
+  /** Declare what a player pays and what they get, for a button, a vending machine or a paid door to share. All of it happens or none: it is refused, and costs nothing, when they are short of any part of `cost`, when nothing in `gives` would change a credited player, or when `when` is false. Omit `name` only in a TypeScript direct top-level binding declaration whose only argument is an object literal; scripts-build names it by its binding. Register it with `defineMod({ transactions: [transaction] })`. */
+  export function defineTransaction(options: TransactionOptions): Transaction;
+  export function defineTransaction(name: string, options: TransactionOptions): Transaction;
   /** Declare a damage type by its matrix. Omit `name` only in a TypeScript direct top-level binding declaration whose first argument is an object literal; scripts-build names it by its binding. Register it with `defineMod({ damageTypes: [type] })`. */
   export function defineDamageType(matrix: DamageTypeMatrix, options?: DamageTypeOptions): DamageType;
   export function defineDamageType(name: string, matrix: DamageTypeMatrix, options?: DamageTypeOptions): DamageType;

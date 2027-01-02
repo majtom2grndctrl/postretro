@@ -53,7 +53,7 @@ fn with_medkit(scene: &mut Scene, credits: Credits) {
     scene.descriptors.push(medkit);
 }
 
-fn hurt(scene: &Scene, pawn: EntityId) {
+pub(super) fn hurt(scene: &Scene, pawn: EntityId) {
     let health = HealthComponent {
         max: 100.0,
         current: 50.0,
@@ -67,7 +67,7 @@ fn hurt(scene: &Scene, pawn: EntityId) {
     registry.set_component(pawn, health).unwrap();
 }
 
-fn health(scene: &Scene, pawn: EntityId) -> f32 {
+pub(super) fn health(scene: &Scene, pawn: EntityId) -> f32 {
     let registry = scene.ctx.registry.borrow();
     registry
         .get_component::<HealthComponent>(pawn)

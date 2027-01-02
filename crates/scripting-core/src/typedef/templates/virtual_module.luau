@@ -321,6 +321,10 @@ export type PostretroModule = {
   pickedUp: typeof(pickedUp),
   --- Discrete player-event source: the player fired a shot or swung, with any weapon or the one named.
   shotFired: typeof(shotFired),
+  --- Discrete player-event source: the player bought something, or the one transaction named.
+  transacted: typeof(transacted),
+  --- Discrete player-event source: the player tried to buy and was sold nothing, or the one thing named.
+  refused: typeof(refused),
   --- Fire when an NPC enters the named life state through an impact policy.
   entersLifeState: typeof(entersLifeState),
   wait: typeof(wait),
@@ -363,6 +367,8 @@ export type PostretroModule = {
   defineEquipment: typeof(defineEquipment),
   defineDamageType: typeof(defineDamageType),
   defineStatus: typeof(defineStatus),
+  --- Declare what a player pays and what they get.
+  defineTransaction: typeof(defineTransaction),
   --- Declare an attack token by its default budget.
   defineAttackToken: typeof(defineAttackToken),
   --- The SDK's attack token at the default budget; every mod has it.

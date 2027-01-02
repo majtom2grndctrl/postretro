@@ -30,15 +30,18 @@ use super::data_descriptors::{
     drain_presentation_templates_js, drain_presentation_templates_lua, drain_render_profile_js,
     drain_render_profile_lua, drain_resources_js, drain_resources_lua, drain_saves_js,
     drain_saves_lua, drain_switching_js, drain_switching_lua, drain_theme_js, drain_theme_lua,
-    drain_trigger_pools_js, drain_trigger_pools_lua, drain_ui_images_js, drain_ui_images_lua,
-    drain_ui_trees_js, drain_ui_trees_lua, entity_descriptor_from_js, entity_faction_name_from_js,
-    entity_faction_name_from_lua,
+    drain_transactions_js, drain_transactions_lua, drain_trigger_pools_js, drain_trigger_pools_lua,
+    drain_ui_images_js, drain_ui_images_lua, drain_ui_trees_js, drain_ui_trees_lua,
+    entity_descriptor_from_js, entity_faction_name_from_js, entity_faction_name_from_lua,
 };
 use super::error::ScriptError;
 use super::luau::LuauConfig;
 use super::luau_require::LuauRequireTracker;
 use super::quickjs::{QuickJsConfig, run_script};
-use super::runtime::{ModManifestResult, validate_mod_manifest_id, validate_mod_manifest_version};
+use super::runtime::{
+    IncomingTransactions, ModManifestResult, validate_mod_manifest_id,
+    validate_mod_manifest_version,
+};
 use super::store_bridge::{drain_store_declarations_js, drain_store_declarations_lua};
 
 mod transfer;
@@ -380,6 +383,7 @@ fn run_staged_manifest_build(
         defense: manifest.defense,
         attack_budgets: manifest.attack_budgets,
         resources: manifest.resources,
+        transactions: manifest.transactions,
         dependency_paths,
     }))
 }
@@ -822,6 +826,12 @@ fn manifest_from_js_value<'js>(
                 "mod-init: `{source_path}` default mod manifest export resources invalid: {error}"
             ),
         })?;
+    let transactions =
+        drain_transactions_js(ctx, &obj).map_err(|error| ScriptError::InvalidArgument {
+            reason: format!(
+                "mod-init: `{source_path}` default mod manifest export invalid: {error}"
+            ),
+        })?;
     let factions = drain_friendly_fire_js(
         ctx,
         &obj,
@@ -845,6 +855,17 @@ fn manifest_from_js_value<'js>(
         })
         .and_then(|()| {
             crate::runtime::check_manifest_resource_references(&reactions, &events, &resources)
+        })
+        .and_then(|()| {
+            IncomingTransactions {
+                transactions: &transactions,
+                entities: &entities,
+                defense: &defense,
+                resources: &resources,
+                reactions: &reactions,
+                player_events: &player_events,
+            }
+            .check()
         })
         .map_err(|error| ScriptError::InvalidArgument {
             reason: format!(
@@ -922,6 +943,7 @@ fn manifest_from_js_value<'js>(
         defense,
         attack_budgets,
         resources,
+        transactions,
     })
 }
 
@@ -1308,6 +1330,10 @@ fn run_staged_mod_init_luau(
             "mod-init: `{source_path}` returned mod manifest resources invalid: {error}"
         ),
     })?;
+    let transactions =
+        drain_transactions_lua(&table).map_err(|error| ScriptError::InvalidArgument {
+            reason: format!("mod-init: `{source_path}` returned mod manifest invalid: {error}"),
+        })?;
     let factions = drain_friendly_fire_lua(&table, factions, &defense, "returned mod manifest")
         .map_err(|error| ScriptError::InvalidArgument {
             reason: format!(
@@ -1325,6 +1351,17 @@ fn run_staged_mod_init_luau(
         })
         .and_then(|()| {
             crate::runtime::check_manifest_resource_references(&reactions, &events, &resources)
+        })
+        .and_then(|()| {
+            IncomingTransactions {
+                transactions: &transactions,
+                entities: &entities,
+                defense: &defense,
+                resources: &resources,
+                reactions: &reactions,
+                player_events: &player_events,
+            }
+            .check()
         })
         .map_err(|error| ScriptError::InvalidArgument {
             reason: format!("mod-init: `{source_path}` returned mod manifest invalid: {error}"),
@@ -1392,6 +1429,7 @@ fn run_staged_mod_init_luau(
         defense,
         attack_budgets,
         resources,
+        transactions,
     })
 }
 

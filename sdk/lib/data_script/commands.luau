@@ -199,8 +199,18 @@ local function tokenCommand(target: string)
   end
 end
 
-local ACTIVATORS_TARGET = opaqueTarget("on.activators", playerVerbs(tokenCommand("@activators")), "@activators")
-local PLAYER_TARGET = opaqueTarget("on.player", playerVerbs(tokenCommand("@player")), "@player")
+-- What one player in particular does, so `players()` has none of it.
+local function onePlayerVerbs(target: string)
+  local make = tokenCommand(target)
+  local verbs = playerVerbs(make)
+  verbs.transact = function(_self, transaction)
+    return make("transact", { transaction = transaction })
+  end
+  return verbs
+end
+
+local ACTIVATORS_TARGET = opaqueTarget("on.activators", onePlayerVerbs("@activators"), "@activators")
+local PLAYER_TARGET = opaqueTarget("on.player", onePlayerVerbs("@player"), "@player")
 
 local triggerCommand = tokenCommand("@trigger")
 local TRIGGER_TARGET = opaqueTarget("on.trigger", {

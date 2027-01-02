@@ -771,6 +771,9 @@ pub struct DataRegistry {
     /// The mod's registered carried resource declarations (`defineResource`).
     /// Engine-global; a staged reload replaces it whole.
     pub resources: std::sync::Arc<postretro_foundation::resources::ResourceVocabulary>,
+    /// What the mod sells (`defineTransaction`), looked up by name when a sale
+    /// is asked for. A staged reload replaces it whole.
+    pub transactions: std::sync::Arc<postretro_foundation::transactions::TransactionVocabulary>,
     /// Active reactions for this level after composing matching mod-global
     /// definitions with level-local definitions. Existing dispatch reads here.
     pub reactions: Vec<NamedReaction>,
@@ -1394,6 +1397,7 @@ impl DataRegistry {
             && self.default_weapon_placement.is_none()
             && self.dropped_wieldables == DroppedWieldables::default()
             && self.item_spawns == ItemSpawns::default()
+            && self.transactions.transactions.is_empty()
             && self.default_viewmodel_motion.is_none()
             && self.npc_events.is_empty()
             && self.level_npc_events.is_empty()

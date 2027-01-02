@@ -77,6 +77,12 @@ pub(crate) enum BoundTriggerCommand {
         target: BoundTarget,
         status: String,
     },
+    /// `transact`: each player it reaches asks for the transaction in turn, so
+    /// the second finds what the first left.
+    Transact {
+        target: BoundTarget,
+        transaction: String,
+    },
     Arm {
         target: BoundTarget,
     },
@@ -223,6 +229,7 @@ pub(crate) enum BoundTriggerCommandKind {
     GrantLayer,
     ApplyStatus,
     ClearStatus,
+    Transact,
     Arm,
     Disarm,
     TeleporterArmed,
@@ -345,6 +352,15 @@ impl BoundTriggerCommand {
                     *health,
                     state.as_deref(),
                 );
+            }
+            Self::Transact {
+                target,
+                transaction,
+            } => {
+                let targets = target.resolve(registry, fire_context);
+                for &pawn in targets.as_slice() {
+                    crate::transactions::transact(registry, script_ctx, pawn, transaction);
+                }
             }
             Self::Trap { .. } | Self::AttackPool { .. } | Self::NpcEquipment { .. }
                 if !group_commands_apply_here(script_ctx) =>
@@ -489,6 +505,9 @@ impl BoundTriggerCommand {
             }
             Self::Respawn { .. } => {
                 log::warn!("[Respawn] bound command requires a live ScriptCtx queue; skipping")
+            }
+            Self::Transact { .. } => {
+                log::warn!("[Settlement] bound command requires a live ScriptCtx; skipping")
             }
             Self::Mover { target, command } => apply_mover_command_to_targets(
                 registry,
@@ -659,6 +678,7 @@ impl BoundTriggerCommand {
             | Self::GrantLayer { target, .. }
             | Self::ApplyStatus { target, .. }
             | Self::ClearStatus { target, .. }
+            | Self::Transact { target, .. }
             | Self::Arm { target }
             | Self::Disarm { target }
             | Self::TeleporterArmed { target, .. }
@@ -697,6 +717,7 @@ impl BoundTriggerCommand {
             Self::GrantLayer { .. } => BoundTriggerCommandKind::GrantLayer,
             Self::ApplyStatus { .. } => BoundTriggerCommandKind::ApplyStatus,
             Self::ClearStatus { .. } => BoundTriggerCommandKind::ClearStatus,
+            Self::Transact { .. } => BoundTriggerCommandKind::Transact,
             Self::Arm { .. } => BoundTriggerCommandKind::Arm,
             Self::Disarm { .. } => BoundTriggerCommandKind::Disarm,
             Self::TeleporterArmed { .. } => BoundTriggerCommandKind::TeleporterArmed,

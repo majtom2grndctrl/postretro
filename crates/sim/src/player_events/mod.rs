@@ -1,8 +1,8 @@
 //! Host-only player events (`players().on`): per-player state edges, evaluated
 //! once per authoritative tick after the tick settles, and the discrete
 //! sources, applied before that evaluation: `assistReceived` / `assistGiven`
-//! from the tick's assist completions, `pickedUp` from its takes and
-//! `shotFired` from its shots.
+//! from the tick's assist completions, `pickedUp` from its takes, `shotFired`
+//! from its shots, and `transacted` and `refused` from its sales.
 //! See: context/lib/scripting.md §12 (Player events, Assist)
 
 #[cfg(test)]
@@ -19,6 +19,7 @@ pub(crate) mod life_state_ordering_tests;
 mod play_sources;
 #[cfg(test)]
 mod play_sources_tests;
+mod sale_sources;
 #[cfg(test)]
 mod semantics_tests;
 #[cfg(test)]
@@ -128,6 +129,13 @@ enum BoundTrigger {
     PickedUp { item: Option<String> },
     /// `shotFired(weapon?)`: fired per shot or swing, for who made it.
     ShotFired { weapon: Option<String> },
+    /// `transacted(transaction?)`: fired per sale, for who paid.
+    Transacted { transaction: Option<String> },
+    /// `refused(what?)`: fired per try that sold nothing, for who tried.
+    Refused {
+        transaction: Option<String>,
+        item: Option<String>,
+    },
 }
 
 /// The installed player events of one level, with their edge memory.
@@ -185,10 +193,10 @@ impl PlayerEventTable {
         self.residuals.get(handle.0).map(Vec::as_slice)
     }
 
-    /// Apply this tick's assist completions, takes and shots, then evaluate
-    /// every condition against the settled tick, then apply every edge fire's
-    /// in-tick commands, appending frame-end residuals to `residuals` in that
-    /// order.
+    /// Apply this tick's assist completions, takes, shots and sales, then
+    /// evaluate every condition against the settled tick, then apply every edge
+    /// fire's in-tick commands and the sales those made, appending frame-end
+    /// residuals to `residuals` in that order.
     ///
     /// Discrete sources apply before the snapshot, so this tick's conditions
     /// see their writes; no edge fire's writes are visible to this tick's
@@ -200,16 +208,24 @@ impl PlayerEventTable {
         residuals: &mut Vec<PlayerEventResidual>,
     ) {
         if self.events.is_empty() {
+            script_ctx.sales.borrow_mut().take_attempts();
             return;
         }
         self.apply_assist_completions(script_ctx, tick.assist_completions, residuals);
         self.apply_takes_and_shots(script_ctx, &tick, residuals);
+        let mut retries = self.report_sales(script_ctx, residuals);
         {
             let registry = script_ctx.registry.borrow();
             let slot_table = script_ctx.slot_table.borrow();
             self.evaluate(&registry, &slot_table);
         }
         self.apply(script_ctx, residuals);
+        retries.extend(self.report_sales(script_ctx, residuals));
+        // A reaction to a sale that buys again is heard on the next tick, so it
+        // runs once a tick and the tick ends.
+        for retry in retries {
+            script_ctx.sales.borrow_mut().record(retry);
+        }
     }
 
     fn apply(&self, script_ctx: &ScriptCtx, residuals: &mut Vec<PlayerEventResidual>) {

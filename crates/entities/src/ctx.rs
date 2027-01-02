@@ -97,6 +97,9 @@ pub struct ScriptCtx {
     /// Steps a weapon clip's event has been warned it cannot run, as (reaction,
     /// primitive). Cleared with the level and by a hot reload.
     pub clip_mark_skips: Rc<RefCell<HashSet<(String, String)>>>,
+    /// What players have tried to buy, until player events report it. Cleared
+    /// with the level; a hot reload clears its warnings.
+    pub sales: Rc<RefCell<crate::sales::Sales>>,
 }
 
 impl ScriptCtx {
@@ -130,6 +133,7 @@ impl ScriptCtx {
             presentation_override_validator: Rc::new(Cell::new(None)),
             landing: Rc::default(),
             clip_mark_skips: Rc::default(),
+            sales: Rc::default(),
         }
     }
 }
@@ -168,6 +172,7 @@ pub struct WeakScriptCtx {
     presentation_override_validator: Weak<Cell<Option<PresentationOverrideValidator>>>,
     landing: Weak<crate::reactions::machine_local::LandingScope>,
     clip_mark_skips: Weak<RefCell<HashSet<(String, String)>>>,
+    sales: Weak<RefCell<crate::sales::Sales>>,
 }
 
 impl ScriptCtx {
@@ -194,6 +199,7 @@ impl ScriptCtx {
             presentation_override_validator: Rc::downgrade(&self.presentation_override_validator),
             landing: Rc::downgrade(&self.landing),
             clip_mark_skips: Rc::downgrade(&self.clip_mark_skips),
+            sales: Rc::downgrade(&self.sales),
         }
     }
 }
@@ -223,6 +229,7 @@ impl WeakScriptCtx {
             presentation_override_validator: self.presentation_override_validator.upgrade()?,
             landing: self.landing.upgrade()?,
             clip_mark_skips: self.clip_mark_skips.upgrade()?,
+            sales: self.sales.upgrade()?,
         })
     }
 }

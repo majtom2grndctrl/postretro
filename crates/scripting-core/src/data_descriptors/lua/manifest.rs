@@ -90,7 +90,14 @@ fn is_resource_grant_reaction_lua(value: &LuaValue) -> bool {
     };
     matches!(
         primitive.to_str().ok().as_deref(),
-        Some("grantHealth" | "grantResource" | "takeResource" | "grantLayer" | "addSlot")
+        Some(
+            "grantHealth"
+                | "grantResource"
+                | "takeResource"
+                | "grantLayer"
+                | "addSlot"
+                | "transact"
+        )
     )
 }
 

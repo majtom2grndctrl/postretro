@@ -350,7 +350,7 @@ pub(super) fn run_triggers_and_touch_stage(
         &giving_up,
         tick_dt,
     );
-    let touch_events = touch_system
+    let mut touch_events = touch_system
         .run_authoritative_tick_with_capabilities(&mut registry.borrow_mut(), touch_inputs);
     let mut item_taken_residuals = Vec::new();
     if let (Some(points), Some(ctx)) = (item_points, script_ctx.as_ref()) {
@@ -358,6 +358,10 @@ pub(super) fn run_triggers_and_touch_stage(
         for taken in &touch_events.taken {
             item_taken_residuals.extend(points.execute(&mut registry, ctx, taken, on_impact));
         }
+    }
+    if let Some(ctx) = script_ctx.as_ref() {
+        let armed = ctx.sales.borrow_mut().take_armed();
+        touch_events.repointed_pawns.extend(armed);
     }
 
     TriggersAndTouchOutput {

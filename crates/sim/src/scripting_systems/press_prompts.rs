@@ -9,7 +9,7 @@ use postretro_entities::registry::EntityId;
 use postretro_entities::slot_table::SlotValue;
 
 use crate::scripting::builtins::data_archetype::find_descriptor;
-use crate::sim::touch::PressChoice;
+use crate::sim::touch::{ItemChoice, PressChoice};
 
 /// What this machine knows of its own player's next press.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -24,7 +24,7 @@ pub struct PressPrompts {
 
 impl PressPrompts {
     /// Every prompt slot and its value now.
-    pub(super) fn slots(&self, ctx: &ScriptCtx) -> [(&'static str, SlotValue); 7] {
+    pub(super) fn slots(&self, ctx: &ScriptCtx) -> [(&'static str, SlotValue); 11] {
         let used = if self.teammate_in_reach && self.use_revives {
             PressChoice::default()
         } else {
@@ -44,11 +44,10 @@ impl PressPrompts {
             .map(|choice| item_names(ctx, choice.item))
             .unwrap_or_default();
         let trades = used.by_use.is_some_and(|choice| choice.trades);
-        let traded_for = self
-            .choice
-            .by_trade
-            .filter(|choice| choice.trades)
-            .map(|choice| item_names(ctx, choice.item).1);
+        let (price, price_resource) = price_slots(ctx, used.by_use);
+        let traded = self.choice.by_trade.filter(|choice| choice.trades);
+        let traded_for = traded.map(|choice| item_names(ctx, choice.item).1);
+        let (trade_price, trade_price_resource) = price_slots(ctx, traded);
         [
             (
                 "player.action.kind",
@@ -57,6 +56,8 @@ impl PressPrompts {
             ("player.action.item", SlotValue::String(item)),
             ("player.action.label", SlotValue::String(label)),
             ("player.action.trades", SlotValue::Boolean(trades)),
+            ("player.action.price", price),
+            ("player.action.priceResource", price_resource),
             (
                 "player.trade.available",
                 SlotValue::Boolean(traded_for.is_some()),
@@ -65,12 +66,28 @@ impl PressPrompts {
                 "player.trade.label",
                 SlotValue::String(traded_for.unwrap_or_default()),
             ),
+            ("player.trade.price", trade_price),
+            ("player.trade.priceResource", trade_price_resource),
             (
                 "player.assistAvailable",
                 SlotValue::Boolean(self.teammate_in_reach),
             ),
         ]
     }
+}
+
+/// What a choice costs and in which resource: 0 and "" when it is free.
+fn price_slots(ctx: &ScriptCtx, choice: Option<ItemChoice>) -> (SlotValue, SlotValue) {
+    let price = choice.and_then(|choice| choice.price);
+    let resource = price.and_then(|price| {
+        let registry = ctx.registry.borrow();
+        let resources = &registry.resources().resources;
+        Some(resources.get(usize::from(price.resource))?.name.clone())
+    });
+    (
+        SlotValue::Number(price.map_or(0.0, |price| price.amount as f32)),
+        SlotValue::String(resource.unwrap_or_default()),
+    )
 }
 
 /// An item's canonical name, and its label or else that name.

@@ -133,6 +133,9 @@ mod teleporter_unload_tests;
 pub(crate) mod teleporters_surface_tests;
 pub(crate) mod timing_events;
 #[cfg(test)]
+mod transaction_tests;
+mod transaction_validation;
+#[cfg(test)]
 mod traps_surface_tests;
 mod unload_table;
 #[cfg(test)]

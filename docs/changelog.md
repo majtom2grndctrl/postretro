@@ -34,6 +34,13 @@ someone holding the previous version's bundle takes.
   placed by its own classname reads them too. A level script reaches the points as
   `getMapEntities("itemSpawn")`, fires them, and hears `on("taken", …)`. See "Items"
   in `docs/level_design.md` and "Item points" in `docs/scripting-reference.md`.
+- **Sell things.** `defineTransaction({ cost, gives })` says what a player pays and
+  gets, and `on.activators.transact(…)` or `on.player.transact(…)` sells it: all of
+  it, or nothing at no cost. `transacted` and `refused` are the player events that
+  hear of it. See "Transactions" in `docs/scripting-reference.md`.
+- **Put a price on an item.** `price` and `price_resource` on an item point sell what
+  stands on it, and `player.action.price` lets a HUD show the price. See "Items" in
+  `docs/level_design.md`.
 - **React to a pickup or a shot.** `players().on(pickedUp(item?), …)` fires for a
   player who took something, and `players().on(shotFired(weapon?), …)` once per shot
   or melee swing. See "Per-player events" in `docs/scripting-reference.md`.

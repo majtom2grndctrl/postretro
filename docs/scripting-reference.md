@@ -6555,8 +6555,8 @@ Every command is a method on its target. In TypeScript call it as `target.verb(�
 | emitter member | `getMapEntities("emitter")` | none — snapshot fields only |
 | NPC group | `npcs({ tag? })` | `update`, `damage`, `applyStatus`, `clearStatus` |
 | player group | `players()` | `damage`, `grantHealth`, `grantLayer`, `grantAmmo`, `addSlot`, `setLifeState`, `respawn`, `applyStatus`, `clearStatus` |
-| `on.activators` | trigger-, teleport-, seam- or item-event reaction param | `damage`, `grantHealth`, `grantLayer`, `grantAmmo`, `addSlot`, `setLifeState`, `respawn`, `applyStatus`, `clearStatus` |
-| `on.player` | player-event reaction param | `damage`, `grantHealth`, `grantLayer`, `grantAmmo`, `addSlot`, `setLifeState`, `respawn`, `applyStatus`, `clearStatus` |
+| `on.activators` | trigger-, teleport-, seam- or item-event reaction param | `damage`, `grantHealth`, `grantLayer`, `grantAmmo`, `addSlot`, `setLifeState`, `respawn`, `applyStatus`, `clearStatus`, `transact` |
+| `on.player` | player-event reaction param | `damage`, `grantHealth`, `grantLayer`, `grantAmmo`, `addSlot`, `setLifeState`, `respawn`, `applyStatus`, `clearStatus`, `transact` |
 | `on.trigger` | trigger-event reaction param | `arm`, `disarm` |
 | `on.teleporter` | teleport-event reaction param | `arm`, `disarm` |
 | `on.seam` | seam-event reaction param | `arm`, `disarm` |
@@ -6836,6 +6836,100 @@ export function setupLevel() {
 
 Counting kills this way needs an impact policy that sets the `dead` life state
 (see [NPC life states](#npc-life-states)).
+
+### Transactions
+
+A transaction is what a player pays and what they get for it. Declare one with
+`defineTransaction`, list it in `defineMod({ transactions })`, and sell it from a
+reaction with `transact`. One transaction can serve a vending machine and a paid
+door alike.
+
+```typescript
+import {
+  defineMod, defineReaction, defineResource, defineStore, defineTransaction, players, read, refused, transacted,
+} from "postretro";
+import type { PlayerEventParams } from "postretro";
+import { playSound } from "postretro/ui";
+
+const cash = defineResource({ max: 999 });
+const slugs = defineResource({ max: 50 });
+const skills = defineStore("skills", {
+  vigor: { type: "number", default: 0, range: [0, 5], perOwner: true, network: "ownerPrivate" },
+});
+
+export const buySlugs = defineTransaction({ cost: [cash.amount(50)], gives: [slugs.amount(8)] });
+// Each level of vigor costs more than the last, until the range ends.
+export const raiseVigor = defineTransaction({
+  cost: [cash.amount(read(skills.vigor).plus(1).times(100))],
+  gives: [skills.vigor.amount(1)],
+});
+
+const chime = defineReaction((on: PlayerEventParams) => playSound("shop/chime"));
+const buzz = defineReaction((on: PlayerEventParams) => playSound("shop/buzz"));
+
+export default defineMod({
+  name: "My Mod", id: "my-mod", version: "1.0.0",
+  resources: [cash, slugs],
+  stores: [skills],
+  transactions: [buySlugs, raiseVigor],
+  reactions: [chime, buzz],
+  playerEvents: [players().on(transacted(), [chime]), players().on(refused(), [buzz])],
+});
+```
+
+In a level script, a vending machine is a trigger whose reaction sells. Everyone
+who set the trigger off pays for their own:
+
+```typescript
+import { defineReaction, getMapEntities } from "postretro";
+import type { TriggerEventParams } from "postretro";
+import { buySlugs } from "./shop";
+
+const vend = defineReaction((on: TriggerEventParams) => on.activators.transact(buySlugs));
+
+export function setupLevel() {
+  return {
+    reactions: [vend],
+    triggerEvents: getMapEntities("trigger", { tag: "slug_machine" }).map((t) => t.on("enter", [vend])),
+  };
+}
+```
+
+```lua
+local buySlugs = Postretro.defineTransaction("buySlugs", {
+  cost = { cash:amount(50) },
+  gives = { slugs:amount(8) },
+})
+local vend = Postretro.defineReaction(function(on) return on.activators:transact(buySlugs) end)
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `cost` | free | What the player pays: resources and number slots, each at most once. |
+| `gives` | required | What they get: `player.health`, a layer, a resource or a number slot, each with `.amount(…)`, or a weapon's `defineEntity` value. |
+| `when` | `true` | A Bool expression over the payer that must hold. |
+| `credits` | `"taker"` | `"everyone"` gives to every player while the one who asked pays. |
+
+- **All of the cost or none.** A player short of any part pays nothing and gets
+  nothing. An amount may be an expression, and a part of a resource rounds up.
+- **Nobody pays for nothing.** When no part of `gives` would change anything, the
+  sale is refused. When any part would, it goes through, and the rest gives what
+  it can.
+- **A sale can sell out.** A `gives` on a shared slot whose range ends at 1 sells
+  once: of two players on one plate, one pays. Open a paid door from
+  `becomes(read(vault.open).ge(1))` and it opens again, unpaid, when a player
+  comes back to the level.
+- **A dead player buys nothing,** nor does one whose life state has `touch: false`.
+- **Not from a menu button yet.** A button that runs `transact` is refused like any
+  other that [changes the game](#what-a-button-may-run).
+
+Hear a sale with `transacted` and a refusal with `refused`
+(see [Per-player events](#per-player-events)). A reaction to either may sell
+again; that sale is reported on the next tick, so a loop runs once per tick and
+never hangs the game.
+
+**Price an item where it lies** with `price` and `price_resource` on its point
+(see [level_design.md](level_design.md#items)).
 
 ### Projectile trap members
 
@@ -8961,6 +9055,8 @@ player the event names:
 |--------|-------|
 | `pickedUp(item?)` | For a player who took an item, after it gave. Hears dropped weapons too. Pass an item's `defineEntity` value to hear that one alone. |
 | `shotFired(weapon?)` | Once per shot, however many pellets it throws, and once per melee swing, whether or not it hits. A dry fire is no shot. Pass a weapon's `defineEntity` value to hear that one alone. |
+| `transacted(transaction?)` | For a player who bought something, after everyone's counts moved. Pass a transaction to hear that one alone. Without one it also hears an item bought off its point, which fires `pickedUp` as well. |
+| `refused(what?)` | For a player who tried to buy and was sold nothing: short of the price, no use for it, dead, or another player got it first. Pass a transaction, or the `defineEntity` value of an item for sale, to hear that alone. A free item left lying is no refusal. |
 | `assistReceived()`, `assistGiven()` | When an assist completes (see [Assisting a teammate](#assisting-a-teammate)). |
 
 ```typescript
@@ -8974,8 +9070,9 @@ const thanks = defineReaction((on: PlayerEventParams) => playSound("voice/thanks
 export const itemSounds = [players().on(pickedUp(medkit), [thanks])];
 ```
 
-Within one game tick these run first, in the order assists, takes, shots, so a
-`becomes` condition on that tick already reads what they changed.
+Within one game tick these run first, in the order assists, takes, shots, sales and
+refusals, so a `becomes` condition on that tick already reads what they changed. A
+sale made by a `becomes` or `ceases` reaction is heard right after those.
 
 ### The readonly `player.health` slot
 
@@ -9031,13 +9128,21 @@ would do if pressed now, so a HUD can prompt for it.
 | `player.action.item` | The item's descriptor name, or `""`. |
 | `player.action.label` | The item's `touchable.label`, or its descriptor name without one, or `""`. |
 | `player.action.trades` | True when taking the item would put down the weapon in hand. |
+| `player.action.price` | What that item costs, or `0` when it is free. It shows whether or not the player can pay. |
+| `player.action.priceResource` | Name of the resource the price is in, or `""`. |
 | `player.trade.available` | True when `trade_wieldable` would take a weapon for the one in hand. |
 | `player.trade.label` | That weapon's label, or `""`. |
+| `player.trade.price`, `player.trade.priceResource` | What that weapon costs, as for `player.action`. |
 | `player.assistAvailable` | True when a teammate is in reach to revive. |
 
 `use` takes the item in reach nearest the player's line of sight, and skips one
 that would change nothing. An item comes before a trigger or a seam, except that a
 weapon that would cost the one in hand waits behind them.
+
+An item for sale comes before every free one while it is within 20 degrees of the
+line of sight, and a press for it that buys nothing takes nothing else and works no
+switch. Further off than that, `use` passes it by. To show a player short of cash,
+compare `player.action.price` with the resource it names.
 
 While `assistAvailable` is true and `assist` shares a key with `use` on the device
 in hand, `action.kind` reads `"none"`: the key would revive. A player who gave

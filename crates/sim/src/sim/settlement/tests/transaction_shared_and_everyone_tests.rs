@@ -67,8 +67,11 @@ fn a_shared_slot_in_if_owned_rises_once_for_all_its_owners() {
     for owner in [1, 2] {
         assert!(shop.sell(owner, &Sale::of(&[], &shotgun)).is_ok());
     }
-    shop.descriptors[1].touchable.as_mut().unwrap().if_owned =
-        Some(vec![slot("team.pool", lit(25.0))]);
+    shop.ctx.data_registry.borrow_mut().entities[1]
+        .touchable
+        .as_mut()
+        .unwrap()
+        .if_owned = Some(vec![slot("team.pool", lit(25.0))]);
 
     let sold = shop.sell(0, &Sale::for_everyone(&[], &shotgun)).unwrap();
 
@@ -86,4 +89,22 @@ fn everyone_sells_when_it_helps_a_teammate_alone() {
     assert_eq!(shop.holdings(0).shells, 50);
     assert_eq!(shop.holdings(0).cash, 0);
     assert_eq!(shop.holdings(1).shells, 8);
+}
+
+#[test]
+fn everyone_gets_a_fresh_weapon_of_their_own() {
+    let mut shop = Shop::with_players(3);
+    shop.hold(1, "cash", 100);
+    let sale = Sale::for_everyone(&[cash(100.0)], &[weapon("rifle")]);
+    assert_eq!(shop.sell(1, &sale).unwrap().armed, shop.players);
+    let registry = shop.ctx.registry.borrow();
+    let rifles: std::collections::BTreeSet<EntityId> = shop
+        .players
+        .iter()
+        .map(|&pawn| {
+            let inventory = registry.get_component::<Inventory>(pawn).unwrap();
+            inventory.wieldables[0].unwrap()
+        })
+        .collect();
+    assert_eq!(rifles.len(), 3, "one each");
 }

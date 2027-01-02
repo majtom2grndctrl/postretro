@@ -8,9 +8,11 @@ mod journal;
 mod parts;
 mod weapons;
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
-use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor, ScriptCtx};
+use postretro_entities::{
+    EntityId, EntityRegistry, EntityTypeDescriptor, ScriptCtx, SettlementWarnings,
+};
 use postretro_foundation::{Credits, GiveDescriptor, IrNode};
 
 use counts::Count;
@@ -26,34 +28,6 @@ pub(crate) struct SettlementWorld<'w> {
     /// Without it, an offer that reads or writes either changes nothing.
     pub(crate) scripts: Option<&'w ScriptCtx>,
     pub(crate) warnings: &'w mut SettlementWarnings,
-}
-
-/// What has been warned about already: an offer may be asked about every tick.
-#[derive(Debug, Default)]
-pub(crate) struct SettlementWarnings {
-    /// By offer name and index in its cost.
-    bad_costs: HashSet<(String, usize)>,
-    registry_full: bool,
-}
-
-impl SettlementWarnings {
-    pub(crate) fn clear(&mut self) {
-        *self = Self::default();
-    }
-
-    fn bad_cost(&mut self, offer: &str, index: usize) {
-        if self.bad_costs.insert((offer.to_string(), index)) {
-            log::warn!(
-                "[Settlement] `{offer}`: `cost[{index}]` is negative, not finite or has no value; nothing is sold"
-            );
-        }
-    }
-
-    fn registry_full(&mut self, weapon: &str) {
-        if !std::mem::replace(&mut self.registry_full, true) {
-            log::warn!("[Settlement] the entity registry is full: cannot give `{weapon}`");
-        }
-    }
 }
 
 /// What the credited players are handed.

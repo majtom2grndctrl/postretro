@@ -22,6 +22,7 @@ pub struct ItemSpawnComponent {
     /// until a `fire` command fills it.
     pub start_empty: bool,
     pub keys: ItemPointKeys,
+    pub price: PointPrice,
     /// The reaction each take fires; empty for none.
     pub on_taken: String,
     /// Live world item entity currently sitting on this point, if any.
@@ -52,6 +53,20 @@ impl ItemPointKeys {
             keep_taken: self.keep_taken.unwrap_or(game.keep_taken),
         }
     }
+}
+
+/// What a point asks for its item, paid by whoever takes it from there.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum PointPrice {
+    #[default]
+    Free,
+    Asks {
+        amount: u32,
+        resource: String,
+    },
+    /// The map's price cannot be read. The point stays empty rather than give
+    /// its item away.
+    Unreadable,
 }
 
 /// One take of a point's item.

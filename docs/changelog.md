@@ -56,6 +56,17 @@ someone holding the previous version's bundle takes.
 
 ### Added
 
+- **Items that come back.** An `item_spawn` has `respawn_ms`, `per_player` and
+  `on_taken`, `itemSpawns` in `defineMod` sets them for the whole game, and an item
+  placed by its own classname reads them too. A level script reaches the points as
+  `getMapEntities("itemSpawn")`, fires them, and hears `on("taken", …)`. See "Items"
+  in `docs/level_design.md` and "Item points" in `docs/scripting-reference.md`.
+- **Say what becomes of a dropped weapon.** `droppedWieldables` in `defineMod` sets
+  how many a level keeps, who sees one and when it despawns, and
+  `touchable.dropped` changes that for one weapon. See "Dropped weapons" in
+  `docs/scripting-reference.md`.
+- **Items sound when taken.** `touchable.sound` plays where the item lay, for every
+  player in the session. Before, the field was read and never played.
 - **Recipes for items and shops.** `docs/items-and-shops.md` has whole scripts and map
   keys for items that come back, a shelf, a vending machine, a shop menu, paid doors,
   a recharging gun and an upgrade whose price rises. Its last section says what a
@@ -73,17 +84,6 @@ someone holding the previous version's bundle takes.
   player's own slots. A player can carry up to 64 weapons, and `inventory.whenFull:
   "trade"` swaps the weapon in hand for the one on the floor. See "Weapon slots" in
   `docs/scripting-reference.md`.
-- **Items that come back.** An `item_spawn` has `respawn_ms`, `per_player` and
-  `on_taken`, `itemSpawns` in `defineMod` sets them for the whole game, and an item
-  placed by its own classname reads them too. A level script reaches the points as
-  `getMapEntities("itemSpawn")`, fires them, and hears `on("taken", …)`. See "Items"
-  in `docs/level_design.md` and "Item points" in `docs/scripting-reference.md`.
-- **Say what becomes of a dropped weapon.** `droppedWieldables` in `defineMod` sets
-  how many a level keeps, who sees one and when it despawns, and
-  `touchable.dropped` changes that for one weapon. See "Dropped weapons" in
-  `docs/scripting-reference.md`.
-- **Items sound when taken.** `touchable.sound` plays where the item lay, for every
-  player in the session. Before, the field was read and never played.
 - **Sell things.** `defineTransaction({ cost, gives })` says what a player pays and
   gets, and `on.activators.transact(…)` or `on.player.transact(…)` sells it: all of
   it, or nothing at no cost. `transacted` and `refused` are the player events that

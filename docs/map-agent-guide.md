@@ -1057,6 +1057,7 @@ Write the result beside the map, where its textures and prefabs are found. These
 | A squash | `<squash>^` | The last commit of the branch that was squashed. If the branch is gone, git's own squash message names that commit first. Else look in `git reflog`, or on the host, in the pull request. | What `git merge-base` prints for the two. |
 | A rebase | The commit the branch was moved onto. | The last commit of the branch before the rebase, which `git reflog <branch>` lists. | What `git merge-base` prints for the two. |
 | A merge that undid a map put back | `<merge>^1` | `<merge>^2` | The commit before the one that put the map back. |
+| A merge of two branches that each added the map | `<merge>^1` | `<merge>^2` | No commit has it: `postretro map new` writes an empty map. What both branches added and then changed refuses. |
 
 If no repository has the commit for `theirs` any more, what the merge dropped of it is gone.
 

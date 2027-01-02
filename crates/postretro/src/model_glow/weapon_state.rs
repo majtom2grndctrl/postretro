@@ -3,6 +3,7 @@
 // See: context/lib/networking.md · context/lib/rendering_pipeline.md §7.8, §9
 
 use postretro_ai::AiWeaponControllers;
+use postretro_entities::components::ammo_reserve::resource_max_in_force;
 use postretro_entities::components::inventory::{Inventory, QUICK_MELEE_SLOT};
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::{AmmoReserve, EntityId, EntityRegistry};
@@ -180,11 +181,7 @@ fn resources(
             None => match registry.get_component::<AmmoReserve>(holder).ok() {
                 Some(reserve) => {
                     let count = reserve.available(ammo_cfg.ammo_type) as f32;
-                    let max = reserve.max_for(ammo_cfg.ammo_type).unwrap_or_else(|| {
-                        registry
-                            .resources()
-                            .resolved_literal_max(ammo_cfg.ammo_type)
-                    }) as f32;
+                    let max = resource_max_in_force(registry, holder, ammo_cfg.ammo_type) as f32;
                     Some(Some(if max > 0.0 { count / max } else { 0.0 }))
                 }
                 None => None,

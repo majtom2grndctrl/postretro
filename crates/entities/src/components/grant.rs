@@ -1,7 +1,7 @@
 // Additive and subtractive resource grants for existing entity capabilities.
 // See: context/lib/items.md §1, §2 · context/lib/entity_model.md §2
 
-use crate::components::ammo_reserve::{AmmoReserve, reserve_mut};
+use crate::components::ammo_reserve::{AmmoReserve, reserve_mut, resource_max_in_force};
 use crate::components::defense_layers::DefenseLayersComponent;
 use crate::components::health::{HealthComponent, set_health_absolute};
 use crate::components::limits::{health_max_now, layer_capacity_now, resource_max_now};
@@ -135,7 +135,7 @@ pub fn grant_resource(
         }
     }
     let max = resource_max_now(registry, recipient, resource_name)
-        .unwrap_or_else(|| registry.resources().resolved_literal_max(resource_name));
+        .unwrap_or_else(|| resource_max_in_force(registry, recipient, resource_name));
     let Some(reserve) = reserve_mut(registry, recipient) else {
         return GrantOutcome::SkippedNoComponent;
     };

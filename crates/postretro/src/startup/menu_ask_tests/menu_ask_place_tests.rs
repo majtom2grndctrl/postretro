@@ -31,7 +31,7 @@ fn a_press_sells_at_the_counter_and_nothing_once_its_player_has_left_it() {
 }
 
 #[test]
-fn p16_a_press_as_the_level_changes_sells_nothing_in_the_next() {
+fn a_press_as_the_level_changes_sells_nothing_in_the_next() {
     for who in [Who::Host, Who::Guest(NEAR)] {
         let mut party = open(&[NEAR]);
         hold(&party, who, "cash", 200);

@@ -2,7 +2,7 @@
 // See: context/lib/testing_guide.md
 
 use std::cell::RefCell;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use glam::Vec3;
@@ -91,6 +91,8 @@ pub(super) struct Level {
     /// The catalog id the next `reinstall` loads its level as, for the run in play
     /// and the seated player to go on in. `None` plays it outside any run.
     pub(super) level_id: Option<String>,
+    /// Where its level scripts find what they `require`.
+    content_root: PathBuf,
 }
 
 impl Level {
@@ -116,13 +118,28 @@ impl Level {
         Self::install_mod_at(mod_root.path(), world, client)
     }
 
-    /// Install `world` in the mod whose files stand at `mod_root`.
+    /// Install `world` in the mod whose start script stands at `mod_root`, over
+    /// the dev content.
     pub(super) fn install_mod_at(mod_root: &Path, world: LevelWorld, client: bool) -> Self {
+        Self::install_over(mod_root, workspace().join("content/dev"), world, client)
+    }
+
+    /// Install `world` in the mod at `mod_root`, which holds all its own files.
+    pub(super) fn install_whole_mod(mod_root: &Path, world: LevelWorld) -> Self {
+        Self::install_over(mod_root, mod_root.to_path_buf(), world, false)
+    }
+
+    fn install_over(
+        mod_root: &Path,
+        content_root: PathBuf,
+        world: LevelWorld,
+        client: bool,
+    ) -> Self {
         let mut app = test_app();
         let ctx = script_ctx(&app);
         let captured: Rc<RefCell<Option<Value>>> = Rc::new(RefCell::new(None));
         Self::prepare(&mut app, &ctx, &captured, mod_root);
-        let wire = Self::load(&mut app, &ctx, &captured, world, client);
+        let wire = Self::load(&mut app, &ctx, &captured, &content_root, world, client);
         let pawn = Self::boot_pawn(&ctx);
         Self {
             app,
@@ -143,6 +160,7 @@ impl Level {
             select_slot: None,
             level_tags: Vec::new(),
             level_id: None,
+            content_root,
         }
     }
 
@@ -152,7 +170,14 @@ impl Level {
         self.app.unload_level();
         self.app.active_level_tags = self.level_tags.clone();
         self.app.active_level_source = self.level_id.clone().map(LevelSource::Catalog);
-        self.wire = Self::load(&mut self.app, &self.ctx, &self.captured, world, false);
+        self.wire = Self::load(
+            &mut self.app,
+            &self.ctx,
+            &self.captured,
+            &self.content_root,
+            world,
+            false,
+        );
         self.pawn = Self::boot_pawn(&self.ctx);
     }
 
@@ -220,6 +245,7 @@ impl Level {
         app: &mut crate::App,
         ctx: &ScriptCtx,
         captured: &Rc<RefCell<Option<Value>>>,
+        content_root: &Path,
         world: LevelWorld,
         client: bool,
     ) -> Option<String> {
@@ -231,7 +257,6 @@ impl Level {
                 .extend_from_slice(if luau { LUAU_CAPTURE } else { JS_CAPTURE }.as_bytes());
         }
 
-        let content_root = workspace().join("content/dev");
         let active_level_tags = app.active_level_tags.clone();
         let level_id = app.active_catalog_id().map(str::to_owned);
         let nav_graph = crate::startup::lifecycle::install_world_gravity_and_nav(&world, ctx);
@@ -257,7 +282,7 @@ impl Level {
                 command_diagnostics: session.scripting.command_diagnostics.clone(),
                 mover_auto_close_ms: crate::runtime_movers::ENGINE_AUTO_CLOSE_MS,
                 spawn_context: session.scripting.spawn_context.clone(),
-                content_root: &content_root,
+                content_root,
                 active_level_tags: &active_level_tags,
                 agent_params: nav_graph.as_ref().map(|graph| graph.agent_params()),
                 light_bridge: &app.presentation.light_bridge,

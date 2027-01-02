@@ -1,7 +1,6 @@
-// Partial tuning updates: touched-slot-only diffs at 64 carried weapons
-// (AC 113), P8 combined/queued/same-name/demotion parity (AC 114),
-// malformed/uninstalled clearing client prediction (AC 115), and epoch 25
-// rejection (AC 116 epoch slice).
+// Partial tuning updates: touched-slot-only diffs at 64 carried weapons,
+// combined/queued/same-name/demotion parity, malformed/uninstalled clearing
+// client prediction, and epoch 25 rejection.
 
 use postretro_combat_model::{EnvironmentTuning, TUNING_PAYLOAD_EPOCH, TuningPayload};
 use postretro_entities::EntityTypeDescriptor;
@@ -376,7 +375,7 @@ fn p8_combined_and_queued_updates_resend_same_name_replacement_and_demotion_matc
     );
     assert_eq!(client_tuning.as_deref().unwrap().weapon_switch_speed, 2.0);
 
-    // P8: Second speed change held back at tick 102, then pickup lands at tick 103.
+    // Second speed change held back at tick 102, then pickup lands at tick 103.
     host = host.with_weapon_switch_speed(3.0);
     assert!(tuning_control_if_changed(&mut sent, 1, host.clone(), 102).is_none());
     let w1 = spawn_weapon(&mut reg, &row0);
@@ -548,7 +547,7 @@ fn epoch_25_full_and_partial_tuning_messages_are_rejected() {
 /// One weapon for each part a tuning row carries: a magazine, a direct count,
 /// heat, strikes, modes that replace what they can, and projectiles with the
 /// presentation a row leaves out.
-fn every_kind_of_weapon() -> Vec<EntityTypeDescriptor> {
+pub(crate) fn every_kind_of_weapon() -> Vec<EntityTypeDescriptor> {
     let shot = serde_json::json!({
         "trigger": "press", "recoveryMs": 200,
         "charge": { "minMs": 100, "fullMs": 900 },

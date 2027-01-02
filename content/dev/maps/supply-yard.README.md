@@ -51,15 +51,16 @@ clinic (east).
   come through.
 - **Shelf and machine.** Look at the armour: 100 cash. Look at the launcher: 5000
   and `CAN'T AFFORD`. E on the launcher buzzes and takes nothing. E on the armour
-  pays, or has no prompt while yours is full. E at the lit machine sells 8
-  shells for 50.
+  pays. With yours full the prompt stays, and E buzzes and costs nothing. E at
+  the lit machine sells 8 shells for 50.
 - **Delivery.** The lit button puts cash on the floor by the south wall. A second
   press adds nothing until it is taken.
 - **Shop.** E at the counter opens the menu. The shells button goes dark at 250
   shells or under 50 cash. Any other purchase that is refused buzzes.
 - **Vault door.** E at the lit panel pays 300 and the door rises. With less, it
   buzzes. Once paid for, the panel does nothing.
-- **Vault.** A medkit, armour, and a rifle for each player.
+- **Vault.** A medkit, armour, and a rifle for each player. With four weapons,
+  hold E for the rifle.
 
 ## The vault and the run
 
@@ -101,6 +102,6 @@ Try each of these from both seats:
   one of you pays.
 - **Plasma.** The client fires the rifle dry. The bar drains smoothly, fills after
   a moment, and does not jump.
-- **Revive.** Fill your four slots, and drop a weapon (G) by the red pad. The other
-  player steps on the pad until they go down there. Hold E beside them: they
-  stand up, and no weapon changes hands.
+- **Revive.** Drop a weapon (G) by the red pad, then fill your four slots again.
+  The other player steps on the pad until they go down there. Hold E beside them:
+  they stand up, and no weapon changes hands.

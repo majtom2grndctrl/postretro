@@ -1,5 +1,5 @@
 // `glow.byAmmo` interpolation for magazine and direct-ammo weapons on host
-// simulation and connected client (AC 25).
+// simulation and connected client.
 // See: context/lib/items.md §1 · context/lib/entity_model.md §Components
 
 use std::sync::Arc;

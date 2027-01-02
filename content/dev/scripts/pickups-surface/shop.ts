@@ -2,11 +2,11 @@
 // for that is no purchase, and what a hunt counts. Luau twin: shop.luau.
 
 import {
-  defineImpactEvent, definePlayerRequest, defineReaction, defineStore, defineTransaction, getGameState, players, read,
-  refused, requested,
+  becomes, defineImpactEvent, definePlayerRequest, defineReaction, defineStore, defineTransaction, fire, getGameState,
+  players, read, refused, requested,
 } from "postretro";
 import type { PlayerEventParams } from "postretro";
-import { playSound } from "postretro/ui";
+import { closeDialog, openMenu, playSound } from "postretro/ui";
 import { armor } from "../defenses";
 import { cash, shells, shotgun, skills } from "./items";
 
@@ -43,11 +43,17 @@ export const vault = defineStore("pickups.vault", {
 export const vendShells = defineTransaction({ cost: [cash.amount(50)], gives: [shells.amount(8)] });
 export const openVault = defineTransaction({ cost: [cash.amount(500)], gives: [vault.open.amount(1)] });
 
-// Not a purchase, so a request: the death screen's button asks for it.
+// Not a purchase, so a request. Dying opens the death screen, whose button asks
+// for it and closes the screen: a respawn leaves open menus alone.
 export const respawnMe = definePlayerRequest();
+export const askRespawn = defineReaction("player.askRespawn", [fire(respawnMe), closeDialog()]);
+export const died = defineReaction("player.died", (on: PlayerEventParams) => openMenu("death", { audience: on.player }));
 export const respawn = defineReaction("player.respawn", (on: PlayerEventParams) => on.player.respawn());
 const isDead = read(player.health).le(0);
-export const respawnEvents = [players().on(requested(respawnMe, { when: isDead }), [respawn])];
+export const respawnEvents = [
+  players().on(becomes(isDead), [died]),
+  players().on(requested(respawnMe, { when: isDead }), [respawn]),
+];
 
 // What brings the arena's medkits back: enough kills, or enough shots.
 export const hunt = defineStore("pickups.hunt", {

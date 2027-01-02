@@ -1,6 +1,6 @@
 // `quickMelee` direct ammo: spends carrier count on the host with any weapon
 // in hand, dry-fires below cost on host and locally on a connected client, and
-// refuses `magazine` at load naming `components.weapon.ammo.magazine` (AC 33).
+// refuses `magazine` at load naming `components.weapon.ammo.magazine`.
 // See: context/lib/items.md §1, §2
 
 use std::sync::Arc;

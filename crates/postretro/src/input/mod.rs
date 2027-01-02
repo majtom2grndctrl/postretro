@@ -84,7 +84,7 @@ pub use types::{Activator, ActivatorKind, DEFAULT_ACTIVATOR_THRESHOLD};
 // Outside `input/`, only tests name the binding vocabulary today.
 #[cfg(test)]
 pub use types::{AxisSource, Binding};
-pub use wieldable_selection::WieldableSelectionPolicy;
+pub use wieldable_selection::{NUMBER_KEY_SLOTS, WieldableSelectionPolicy};
 // `UiCaptureMode` is the capture/passthrough mode flag, driven by the active
 // gameplay UI descriptor via `UiDispatch::set_mode`. The boot splash leaves the
 // default `Passthrough`.

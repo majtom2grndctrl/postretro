@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 /// Check every mod-manifest reaction's and impact-event policy's `grantResource`
 /// and `takeResource` primitives against `resources`, naming the authored key
-/// path on failure (AC 2).
+/// path on failure.
 pub(crate) fn check_manifest_resource_references(
     reactions: &[ScopedReaction],
     events: &[ImpactEventDescriptor],

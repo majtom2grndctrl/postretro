@@ -42,7 +42,7 @@ fn a_button_that_would_take_twenty_slugs_to_give_eight_is_refused() {
 }
 
 #[test]
-fn p42_a_request_that_sells_then_loads_a_level_is_heard_selling_first() {
+fn a_request_that_sells_then_loads_a_level_is_heard_selling_first() {
     for who in [Who::Host, Who::Guest(NEAR)] {
         let mut party = open(&[NEAR]);
         hold(&party, who, "cash", 50);
@@ -56,7 +56,7 @@ fn p42_a_request_that_sells_then_loads_a_level_is_heard_selling_first() {
 }
 
 #[test]
-fn p23_a_machine_stepped_on_sells_before_a_button_pressed_the_same_tick() {
+fn a_machine_stepped_on_sells_before_a_button_pressed_the_same_tick() {
     for who in [Who::Host, Who::Guest(NEAR)] {
         let mut party = open(&[NEAR]);
         hold(&party, who, "cash", 60);

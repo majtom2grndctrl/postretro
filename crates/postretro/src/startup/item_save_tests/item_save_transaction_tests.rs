@@ -58,7 +58,7 @@ fn buy_shells_and_raise_vigor_stay_atomic_across_quit_checkpoint_and_crash() {
     }
 }
 
-// P42: the sale's own event runs before the save its reaction asks for next.
+// The sale's own event runs before the save its reaction asks for next.
 #[test]
 fn a_save_in_the_reaction_that_sells_saves_what_the_sale_fired() {
     for (saves, checkpoint) in [

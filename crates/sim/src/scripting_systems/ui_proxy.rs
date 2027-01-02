@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use super::press_prompts::PressPrompts;
 use crate::scripting::primitives::store::write_store_slot;
 use postretro_entities::AmmoReserve;
+use postretro_entities::components::ammo_reserve::resource_max_in_force;
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::player_movement::PlayerMovementComponent;
 use postretro_entities::components::weapon::{ReloadFeedbackConsumer, WeaponComponent};
@@ -157,14 +158,10 @@ fn weapon_hud_values(registry: &EntityRegistry) -> WeaponHudValues {
     // Integer-shaped HUD values: the lookup's `f32` round-trips them exactly
     // through 2^24 (scripting.md §5).
     let magazine = hud_number(weapon, reserve_comp, PlayerSlot::Ammo).map(|m| m as u32);
-    let reserve = hud_number(weapon, reserve_comp, PlayerSlot::AmmoReserve).map(|count| {
-        let max =
-            hud_number(weapon, reserve_comp, PlayerSlot::AmmoReserveMax).unwrap_or_else(|| {
-                weapon.ammo.as_ref().map_or(250.0, |ammo| {
-                    registry.resources().resolved_literal_max(&ammo.ammo_type) as f32
-                })
-            });
-        (count as u32, max as u32)
+    let reserve = weapon.ammo.as_ref().and_then(|ammo| {
+        let count = hud_number(weapon, reserve_comp, PlayerSlot::AmmoReserve)?;
+        let max = resource_max_in_force(registry, pawn, &ammo.ammo_type);
+        Some((count as u32, max))
     });
     WeaponHudValues {
         has_inventory: true,

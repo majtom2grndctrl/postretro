@@ -3568,7 +3568,8 @@ party shares, use a store slot with `network: "shared"`.
   full and a [loadout weapon's `reserve`](#ammo-and-heat) is added.
 - **The refill does not care what is in hand.** It belongs to the count, so it runs
   while another weapon is out. Firing, reloading and buying restart its delay;
-  `takeResource` does not.
+  `takeResource` does not. After a loading screen, a join or Continue it starts at
+  once. A seamless level change keeps the wait.
 - **The count goes with the player** to the next level and into their save.
 
 To change a count from a reaction, use
@@ -7281,7 +7282,7 @@ local vend = Postretro.defineReaction(function(on) return on.activators:transact
 
 | Field | Default | Meaning |
 |---|---|---|
-| `cost` | free | What the player pays: resources and number slots, each at most once. |
+| `cost` | free | What the player pays: resources and number slots, each at most once. A literal amount is above zero, and whole for a resource. |
 | `gives` | required | What they get: `player.health`, a layer, a resource or a number slot, each with `.amount(…)`, or a weapon's `defineEntity` value. |
 | `when` | `true` | A Bool expression over the payer that must hold. |
 | `credits` | `"taker"` | `"everyone"` gives to every player while the one who asked pays. |
@@ -8615,8 +8616,10 @@ local button = Ui.Button({ id = "lamp", label = "Lamp", onPress = useLamp })
 - **`when` decides who is answered.** It reads the player who asked, like a
   player event's condition. All of a request's conditions are read before any of
   its reactions runs, so the two above switch the lamp once per press.
-- **Dead and downed players can ask,** so a death screen can offer a respawn. Add
-  a `when` where that is not wanted.
+- **Dead and downed players can ask,** so a death screen can offer a respawn. Its
+  button also closes the screen, since a respawn leaves open menus alone: give it
+  a reaction running `[fire(respawnMe), closeDialog()]`. Add a `when` where the
+  dead or downed may not ask.
 - **In co-op** a guest's press reaches the host and is never lost, though it takes
   effect after a round trip. A guest can ask only for what some button or dialog
   of yours names. Nothing is asked in a level behind the frontend menu.

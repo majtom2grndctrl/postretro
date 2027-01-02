@@ -316,9 +316,9 @@ impl App {
                                     });
                                 return;
                             }
-                            // A level start or checkpoint crossing the leave:
-                            // the latest loadout the host sent, which a
-                            // silent host's leave then saves.
+                            // A level start, `checkpoint` or `saveRun`
+                            // crossing the leave: the latest loadout the host
+                            // sent, which a silent host's leave then saves.
                             postretro_net::wire::ServerControlMessage::CharacterLoadout {
                                 loadout,
                             } => session.saves.set_client_loadout(Some(

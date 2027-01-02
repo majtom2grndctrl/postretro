@@ -15,7 +15,7 @@ fn reload(shop: &mut Shop, change: impl FnOnce(&mut Vec<TransactionDescriptor>))
 }
 
 #[test]
-fn p34_removed_transaction_warns_once_and_reordered_list_still_sells() {
+fn removed_transaction_warns_once_and_reordered_list_still_sells() {
     let mut shop = Shop::open("vend", false);
     shop.hold("cash", 200);
     reload(&mut shop, |sold| sold.reverse());

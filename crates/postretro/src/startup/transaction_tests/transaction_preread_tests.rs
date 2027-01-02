@@ -4,7 +4,7 @@ use super::*;
 const LYING: [i32; 2] = [-32, 0];
 
 #[test]
-fn p25_an_item_and_a_sale_read_every_amount_before_they_change_one() {
+fn an_item_and_a_sale_read_every_amount_before_they_change_one() {
     let mut map = RoomMap::for_copies(1);
     place(&mut map, "item_spawn", LYING, &[("item", "bundle")]);
     let mut shop = Shop::open_in(map.compile(), "export default shopWith([], []);");

@@ -597,9 +597,11 @@ fn show_dialog_dispatch_enqueues_push_tree_with_on_commit() {
     assert_eq!(
         queue.take(),
         vec![SystemReactionCommand::PushTree {
+            audience: None,
             tree: "pauseMenu".to_string(),
             on_commit: Some("resumeGame".to_string()),
             commit_target: None,
+            by_event: true,
         }]
     );
 }
@@ -615,9 +617,11 @@ fn show_dialog_defaults_absent_on_commit_to_none() {
     assert_eq!(
         queue.take(),
         vec![SystemReactionCommand::PushTree {
+            audience: None,
             tree: "hint".to_string(),
             on_commit: None,
             commit_target: None,
+            by_event: true,
         }]
     );
 }
@@ -635,9 +639,11 @@ fn open_menu_dispatch_enqueues_push_tree_without_on_commit() {
     assert_eq!(
         queue.take(),
         vec![SystemReactionCommand::PushTree {
+            audience: None,
             tree: "mainMenu".to_string(),
             on_commit: None,
             commit_target: None,
+            by_event: true,
         }]
     );
 }

@@ -588,7 +588,10 @@ fn a_point_priced_in_an_unregistered_resource_or_unreadably_stays_empty() {
         resolve_item_spawns_for_level(&mut registry, descriptors, None, &scene.spawns, true);
         let named = format!("item_spawn {point}");
         assert_eq!(
-            log.match_count(log::Level::Warn, None, &named),
+            log.records()
+.iter()
+.filter(|record| record.level == log::Level::Warn && record.message.contains(&named))
+.count(),
             warnings,
             "{price:?}"
         );

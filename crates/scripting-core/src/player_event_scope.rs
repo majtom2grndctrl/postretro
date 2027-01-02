@@ -92,11 +92,13 @@ pub fn reaction_uses_event_player(descriptor: &ReactionDescriptor) -> bool {
 
 /// Whether `name` is a per-player slot: an engine per-player slot, a
 /// defense-layer slot (`player.defense.<name>[.capacity]`, whose value lives
-/// on each pawn) or a mod per-owner slot.
+/// on each pawn), a resource slot, `occupancy.<tag>.inside` or a mod per-owner
+/// slot.
 pub fn is_per_player_slot(name: &str, slot_table: &SlotTable) -> bool {
     PlayerSlot::from_name(name).is_some()
         || crate::player_slots::defense_slot(name).is_some()
         || crate::player_slots::resource_slot(name).is_some()
+        || crate::player_slots::inside_slot(name).is_some()
         || slot_table
             .get(name)
             .is_some_and(|record| record.schema.per_owner)

@@ -1,5 +1,6 @@
 //! `defineMod({ transactions })`, and everything that names one.
 
+use postretro_test_log_capture::LogCapture;
 use serde_json::{Value, json};
 
 use super::{assert_both_load, assert_both_reject, base_manifest, input_node, shells, with_stores};
@@ -116,11 +117,6 @@ fn a_sale_that_cannot_be_paid_or_hands_over_nothing_fails_load_naming_key_path()
         ),
         ("no gives", json!({ "gives": [] }), "transactions[0].gives"),
         (
-            "null gives",
-            json!({ "gives": null }),
-            "transactions[0].gives",
-        ),
-        (
             "an entity that is no weapon",
             json!({ "gives": [{ "kind": "weapon", "weapon": "ghost" }] }),
             "transactions[0].gives[0]",
@@ -148,6 +144,10 @@ fn a_sale_that_cannot_be_paid_or_hands_over_nothing_fails_load_naming_key_path()
     ] {
         assert_both_reject(&selling(vec![sale("vend", fields)]), label, path);
     }
+    let mut handing_nothing = sale("vend", json!({}));
+    handing_nothing.as_object_mut().unwrap().remove("gives");
+    let manifest = selling(vec![handing_nothing]);
+    assert_both_reject(&manifest, "gives left out", "transactions[0].gives");
     for name in ["ready", "unbounded", "readonly", "global", "missing"] {
         let count = slot(&format!("skills.{name}"), json!(1));
         for key in ["cost", "gives"] {
@@ -203,5 +203,15 @@ fn naming_a_sale_the_mod_does_not_register_fails_load_naming_key_path() {
     let mut both = selling(vec![sale("vend", json!({}))]);
     both["playerEvents"] =
         json!([{ "edge": "refused", "transaction": "vend", "item": "rifle", "fire": [] }]);
-    assert_both_reject(&both, "a sale and an item", "not both");
+    let log = LogCapture::start();
+    assert_both_load(&both, "one bad event costs only itself");
+    let reason = "playerEvents[0] is malformed and was skipped";
+    let warned = log.records();
+    let warned = warned.iter().filter(|record| {
+        record.message.contains(reason)
+            && record
+                .message
+                .contains("a transaction or an item, not both")
+    });
+    assert_eq!(warned.count(), 2, "once in each language");
 }

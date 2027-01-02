@@ -388,6 +388,8 @@ pub use seat::clear_released_seat_slot_values;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub use state_slots::ClientStateApply;
+#[cfg(feature = "test-support")]
+pub use state_slots::test_support::apply_received_state_for_test;
 pub use state_slots::{HostStateReplication, ReplicatedSlotIdentity};
 // Correction-classification API + thresholds and the reconcile entry point.
 // Re-exported for test consumers (the integrated latency harness asserts classification
@@ -3175,8 +3177,8 @@ pub enum ClientShotFact {
 /// Drive one frame of the client's `Channel::Input` exchange: emit a 5 Hz time-sync
 /// probe (stamped with the client's local sim tick and monotonic microseconds), then
 /// drain every host message received this frame. Echoes fold into the clock
-/// estimator. Activation outcomes, weapon cues and switch outcomes are retained on
-/// `time_sync` for their own drains. Shot facts (verdicts and HIT refusals) return in
+/// estimator. Activation outcomes, weapon cues, switch outcomes and menus to open
+/// are retained on `time_sync` for their own drains. Shot facts (verdicts and HIT refusals) return in
 /// arrival order for the caller to apply this frame. `client_tick` is the client's
 /// local monotonic sim tick. Undecodable bytes are logged and dropped, never a panic.
 ///
@@ -3241,6 +3243,7 @@ pub fn client_drive_time_sync(
             Ok(wire::ServerMessage::AttackModeAcknowledged(acknowledgement)) => {
                 time_sync.attack_mode_selections.retain(acknowledgement);
             }
+            Ok(wire::ServerMessage::OpenMenu(menu)) => time_sync.retain_open_menu(menu),
             Err(err) => {
                 log::warn!("[Net] dropping undecodable server input message: {err}");
             }

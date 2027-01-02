@@ -42,6 +42,8 @@ struct StackedTree {
     tier: ScopeTier,
     on_commit: Option<String>,
     hide_below: bool,
+    /// An event opened it ([`ModalStack::push_for_event`]).
+    by_event: bool,
 }
 
 /// The gameplay-UI modal stack: a registry of named trees plus the live stack of
@@ -154,6 +156,13 @@ impl ModalStack {
         self.stack.clear();
     }
 
+    /// Close every tree an event opened, with all that was opened on top of it.
+    /// What lay beneath, a pause menu say, stays.
+    pub fn close_opened_by_events(&mut self) {
+        let kept = self.stack.iter().take_while(|tree| !tree.by_event).count();
+        self.stack.truncate(kept);
+    }
+
     /// The tree `name` resolves to by tier precedence, with that tier.
     pub fn resolve_with_tier(&self, name: &str) -> Option<(ScopeTier, &AnchoredTree)> {
         self.registry.resolve_with_tier(name)
@@ -204,6 +213,22 @@ impl ModalStack {
     /// carried onto the entry so the App can fire it from the text-entry commit
     /// path.
     pub fn push_named(&mut self, name: &str, on_commit: Option<String>) {
+        self.push_registered(name, on_commit, false);
+    }
+
+    /// Push a registered tree an event opened, as [`Self::push_named`]. The
+    /// event may run again before the player has closed it, so a tree already
+    /// up with the same `on_commit` stays as it is.
+    pub fn push_for_event(&mut self, name: &str, on_commit: Option<String>) {
+        let up = |tree: &StackedTree| tree.name == name && tree.on_commit == on_commit;
+        if self.stack.iter().any(up) {
+            log::debug!("[UI] `{name}` is open already; its event opens it once");
+            return;
+        }
+        self.push_registered(name, on_commit, true);
+    }
+
+    fn push_registered(&mut self, name: &str, on_commit: Option<String>, by_event: bool) {
         let Some((tier, descriptor, hide_below)) = self
             .registry
             .resolve_pushable(name)
@@ -222,6 +247,7 @@ impl ModalStack {
             tier,
             on_commit,
             hide_below: hide_below || crate::demo::is_engine_panel(name),
+            by_event,
         });
     }
 
@@ -247,6 +273,7 @@ impl ModalStack {
             tier,
             on_commit: None,
             hide_below: hide_below || crate::demo::is_engine_panel(name),
+            by_event: false,
         });
         true
     }
@@ -290,6 +317,7 @@ impl ModalStack {
             tier: ScopeTier::Engine,
             on_commit: None,
             hide_below,
+            by_event: false,
         });
     }
 
@@ -490,6 +518,53 @@ mod tests {
         stack.push_named("pauseMenu", Some("resume".to_string()));
         assert_eq!(stack.len(), 1);
         assert_eq!(stack.active_name(), Some("pauseMenu"));
+    }
+
+    fn names(stack: &ModalStack) -> Vec<String> {
+        stack
+            .entries()
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect()
+    }
+
+    fn with_menus() -> ModalStack {
+        let mut stack = ModalStack::new();
+        for name in ["pause", "shop", "confirm"] {
+            register_pushable(&mut stack, name, capturing());
+        }
+        stack
+    }
+
+    #[test]
+    fn an_event_opens_a_tree_once_while_it_is_up_wherever_it_lies() {
+        let mut stack = with_menus();
+        stack.push_for_event("shop", None);
+        stack.push_named("confirm", None);
+        stack.push_for_event("shop", None);
+        assert_eq!(names(&stack), ["shop", "confirm"]);
+
+        // Committed, it would run something else: another dialog.
+        stack.push_for_event("shop", Some("buy".to_string()));
+        assert_eq!(names(&stack), ["shop", "confirm", "shop"]);
+
+        stack.clear_pushed();
+        stack.push_for_event("shop", None);
+        assert_eq!(names(&stack), ["shop"], "closed, it opens again");
+    }
+
+    #[test]
+    fn closing_what_events_opened_takes_what_lies_on_it_and_leaves_what_lies_beneath() {
+        let mut stack = with_menus();
+        stack.push_named("pause", None);
+        stack.push_named("confirm", None);
+        stack.close_opened_by_events();
+        assert_eq!(names(&stack), ["pause", "confirm"], "no event opened one");
+
+        stack.push_for_event("shop", None);
+        stack.push_named("confirm", None);
+        stack.close_opened_by_events();
+        assert_eq!(names(&stack), ["pause", "confirm"]);
     }
 
     #[test]

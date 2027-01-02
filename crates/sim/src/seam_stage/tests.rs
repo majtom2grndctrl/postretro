@@ -2,6 +2,8 @@
 // activation gates and occupancy.
 // See: context/lib/entity_model.md §7e
 
+use std::collections::BTreeMap;
+
 use super::*;
 use glam::Quat;
 use postretro_entities::components::brain::BrainComponent;
@@ -17,6 +19,7 @@ use postretro_level_format::environment_volumes::EnvironmentPlane;
 use postretro_level_format::seams::SeamMode;
 
 use crate::scripting::builtins::data_archetype_test_fixtures::behavior_enemy_descriptor;
+use crate::trigger_system::TriggerSystem;
 
 const RADIUS: f32 = 0.4;
 const HALF_HEIGHT: f32 = 0.8;
@@ -148,6 +151,13 @@ fn rig(activation: SeamActivation, armed: bool) -> Rig {
     }
 }
 
+/// An entity for each seam, as the level's install spawns them.
+fn spawn_seams(registry: &mut EntityRegistry, stage: &mut SeamStage) {
+    for index in 0..stage.records().len() as u16 {
+        stage.bind_entity(index, registry.spawn(Transform::default()));
+    }
+}
+
 fn spawn_player(registry: &mut EntityRegistry, position: Vec3) -> EntityId {
     let id = registry.spawn(Transform {
         position,
@@ -191,11 +201,12 @@ fn tick(rig: &mut Rig, pawns: &[EntityId], use_by: &[EntityId]) -> (bool, Vec<En
         .iter()
         .map(|&pawn| (PlayerId::Local(pawn), true))
         .collect();
-    let occupied = rig
-        .stage
-        .run_tick(&rig.registry, &players, &capabilities, &use_pressed);
+    rig.stage.settle(&mut rig.registry, &players);
+    rig.stage
+        .run_tick(&rig.registry, &capabilities, &use_pressed);
     let fired = !rig.stage.take_activations(SeamMode::Classic).is_empty();
-    let counted = occupied
+    let counted = TriggerSystem::default()
+        .counted_volumes(&rig.registry, &capabilities)
         .into_iter()
         .find(|(volume, _)| *volume == rig.seam)
         .map(|(_, pawns)| pawns)
@@ -461,15 +472,17 @@ fn seam_in_a_backdrop_never_activates() {
         seams: vec![record("door", SeamActivation::Touch, bent())],
     };
     let mut stage = SeamStage::install(&section, true);
+    spawn_seams(&mut registry, &mut stage);
     let pawn = spawn_player(&mut registry, OUTSIDE);
     let players = players(&[pawn]);
-    let run = |stage: &mut SeamStage, registry: &EntityRegistry| {
+    let run = |stage: &mut SeamStage, registry: &mut EntityRegistry| {
         let capabilities = TriggerStageCapabilities::capture(registry, &players);
-        stage.run_tick(registry, &players, &capabilities, &HashMap::new());
+        stage.settle(registry, &players);
+        stage.run_tick(registry, &capabilities, &HashMap::new());
     };
-    run(&mut stage, &registry);
+    run(&mut stage, &mut registry);
     move_to(&mut registry, pawn, IN_HALL);
-    run(&mut stage, &registry);
+    run(&mut stage, &mut registry);
     for mode in [SeamMode::Classic, SeamMode::Seamless] {
         assert!(stage.take_activations(mode).is_empty());
     }
@@ -496,21 +509,23 @@ fn seam_activations_record_each_seam_once_in_activation_order() {
         ],
     };
     let mut stage = SeamStage::install(&section, false);
+    spawn_seams(&mut registry, &mut stage);
     let a = spawn_player(&mut registry, OUTSIDE);
     let b = spawn_player(&mut registry, Vec3::new(11.0, 1.0, 1.0));
     let players = players(&[a, b]);
-    let mut run = |registry: &EntityRegistry| {
+    let mut run = |registry: &mut EntityRegistry| {
         let capabilities = TriggerStageCapabilities::capture(registry, &players);
-        stage.run_tick(registry, &players, &capabilities, &HashMap::new());
+        stage.settle(registry, &players);
+        stage.run_tick(registry, &capabilities, &HashMap::new());
     };
     // The second seam in map order activates first, the first a tick later.
-    run(&registry);
+    run(&mut registry);
     move_to(&mut registry, a, Vec3::splat(1.0));
-    run(&registry);
+    run(&mut registry);
     // Someone comes into the second again before anything takes them.
     for position in [OUTSIDE, Vec3::new(11.0, 1.0, 1.0)] {
         move_to(&mut registry, b, position);
-        run(&registry);
+        run(&mut registry);
     }
     assert_eq!(stage.take_activations(SeamMode::Classic), vec![1, 0]);
     assert!(stage.take_activations(SeamMode::Classic).is_empty());
@@ -535,9 +550,11 @@ fn each_mode_of_seam_has_its_own_activations_to_take() {
     };
     let mut registry = EntityRegistry::new();
     let mut stage = SeamStage::install(&section, false);
+    spawn_seams(&mut registry, &mut stage);
     let players = players(&[spawn_player(&mut registry, Vec3::splat(1.0))]);
     let capabilities = TriggerStageCapabilities::capture(&registry, &players);
-    stage.run_tick(&registry, &players, &capabilities, &HashMap::new());
+    stage.settle(&mut registry, &players);
+    stage.run_tick(&registry, &capabilities, &HashMap::new());
     assert_eq!(stage.take_activations(SeamMode::Seamless), vec![0, 2]);
     assert_eq!(stage.take_activations(SeamMode::Seamless), vec![0; 0]);
     assert_eq!(stage.take_activations(SeamMode::Classic), vec![1]);

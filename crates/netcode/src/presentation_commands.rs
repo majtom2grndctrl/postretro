@@ -1,4 +1,4 @@
-// Audience-routed presentation commands and their local client intake.
+// Audience-routed presentation and menu commands and their local client intake.
 // See: context/lib/networking.md §Presentation events vs. replicated state
 
 use glam::Vec3;
@@ -8,14 +8,15 @@ use postretro_entities::{Emitter, ImpactContact, SystemReactionCommand, ThrowSit
 use postretro_foundation::Seat;
 use postretro_net::transport::NetServer;
 use postretro_net::wire::{
-    PresentationCommand, ServerPresentationMessage, ServerPresentationPayload,
+    PresentationCommand, ServerOpenMenu, ServerPresentationMessage, ServerPresentationPayload,
     presentation_name_fits,
 };
 
 use crate::carried_name::carried_name;
 use crate::seat::SeatTable;
 
-/// The wire mirror of a presentation command. `None` for any other command.
+/// The wire mirror of a presentation command. `None` for any other command; a
+/// menu has its own reliable message (`NetServer::send_open_menu`).
 /// Entity anchors carry the position captured at fire time. Weapon contact
 /// anchors stay on their every-machine path and are never forwarded. An effect
 /// name the wire refuses is not sent, with one warning.
@@ -234,7 +235,8 @@ pub fn presentation_command_from_wire(
 }
 
 /// Resolve the ordered frame queue at the app boundary, retaining local order.
-/// Remote commands are disposable cosmetics sent only to participating clients.
+/// Remote commands go only to participating clients: presentation as disposable
+/// cosmetics, a menu reliably.
 pub fn route_player_presentation(
     queue: &SystemCommandQueue,
     server: Option<&mut NetServer>,
@@ -255,6 +257,16 @@ pub fn route_player_presentation(
         if recipients == Recipients::Peers && server.is_none() {
             continue;
         }
+        let for_this_machine = match &recipients {
+            Recipients::Seats(seats) => seats.contains(&Seat(0)),
+            _ => true,
+        };
+        if matches!(command, SystemReactionCommand::PushTree { .. })
+            && server.is_none()
+            && !for_this_machine
+        {
+            continue;
+        }
         if recipients == Recipients::Local || server.is_none() {
             command.clear_audience();
             queue.push(command);
@@ -265,7 +277,6 @@ pub fn route_player_presentation(
             Recipients::Everyone => (true, server.participating_clients()),
             Recipients::Peers => (false, server.participating_clients()),
             Recipients::Seats(recipients) => {
-                let local = recipients.contains(&Seat(0));
                 let mut clients = Vec::new();
                 for seat in recipients {
                     if seat == Seat(0) {
@@ -278,28 +289,73 @@ pub fn route_player_presentation(
                         clients.push(client);
                     }
                 }
-                (local, clients)
+                (for_this_machine, clients)
             }
             Recipients::Local | Recipients::Skip => unreachable!("handled above"),
         };
-        if !clients.is_empty()
-            && let Some(wire) = presentation_command_to_wire(&command)
-        {
-            for client in clients {
-                let _ = server.send_presentation(
-                    client,
-                    ServerPresentationMessage {
-                        payload: ServerPresentationPayload::Command(wire.clone()),
-                    },
-                );
-            }
-        }
+        send_to_clients(server, &clients, &command);
         if local {
             command.clear_audience();
             queue.push(command);
         }
     }
     queue.replace_fire_context(previous);
+}
+
+fn send_to_clients(server: &mut NetServer, clients: &[u64], command: &SystemReactionCommand) {
+    if clients.is_empty() {
+        return;
+    }
+    if let SystemReactionCommand::PushTree {
+        tree,
+        on_commit,
+        commit_target,
+        ..
+    } = command
+    {
+        // The field is this machine's to write.
+        if let Some(slot) = commit_target {
+            log::warn!(
+                "[Netcode] text entry for `{slot}` opens only on the host's screen; not sent to clients"
+            );
+            return;
+        }
+        for &client in clients {
+            let _ = server.send_open_menu(client, tree.clone(), on_commit.clone());
+        }
+        return;
+    }
+    let Some(wire) = presentation_command_to_wire(command) else {
+        return;
+    };
+    for &client in clients {
+        let _ = server.send_presentation(
+            client,
+            ServerPresentationMessage {
+                payload: ServerPresentationPayload::Command(wire.clone()),
+            },
+        );
+    }
+}
+
+/// Enqueue the menus the host opened on this client as its own commands, which
+/// open once however many arrive.
+pub fn ingest_open_menus(
+    menus: impl IntoIterator<Item = ServerOpenMenu>,
+    queue: &SystemCommandQueue,
+) {
+    for ServerOpenMenu {
+        tree, on_commit, ..
+    } in menus
+    {
+        queue.push(SystemReactionCommand::PushTree {
+            audience: None,
+            tree,
+            on_commit,
+            commit_target: None,
+            by_event: true,
+        });
+    }
 }
 
 /// Split the commands out of a frame's received presentation; the rest go to

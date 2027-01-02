@@ -301,7 +301,8 @@ fn client_drain_control(app: &mut App, controls: Vec<ServerControlMessage>) {
             ServerControlMessage::Relevel {
                 catalog_id,
                 level_life,
-            } => app.follow_relevel_catalog(catalog_id, level_life),
+                through_seam,
+            } => app.follow_relevel_catalog(catalog_id, level_life, through_seam),
             // The client arm owns the next-step hint: `DivergenceReason`'s
             // `Display` also feeds the host's rejection log. `--mod` names a
             // folder under `content/`, which can differ from the declared id.
@@ -3031,7 +3032,7 @@ impl App {
         })
     }
 
-    fn frontend_menu_is_present(&self) -> bool {
+    pub(crate) fn frontend_menu_is_present(&self) -> bool {
         let Some(session) = self.session.as_ref() else {
             return false;
         };
@@ -3602,6 +3603,8 @@ impl App {
                     tree,
                     on_commit,
                     commit_target,
+                    by_event,
+                    ..
                 } => {
                     // Resolve the registered tree by name onto the modal stack.
                     // An unknown name warns and is a no-op (no panic). The carried
@@ -3614,7 +3617,11 @@ impl App {
                     }
                     let pushed = self.session.as_mut().is_some_and(|session| {
                         let before = session.modal_stack.len();
-                        session.modal_stack.push_named(&tree, on_commit);
+                        if by_event {
+                            session.modal_stack.push_for_event(&tree, on_commit);
+                        } else {
+                            session.modal_stack.push_named(&tree, on_commit);
+                        }
                         session.modal_stack.len() > before
                     });
                     if pushed && let Some(slot) = commit_target {
@@ -3628,9 +3635,7 @@ impl App {
                     if self.refuse_client_level_verb("loadLevel", dispatch_source) {
                         continue;
                     }
-                    if let Some(session) = self.session.as_mut() {
-                        session.modal_stack.clear_pushed();
-                    }
+                    self.leave_frontend_menu_for_a_level();
                     self.note_script_level_request();
                     self.enqueue_level_request(LevelRequest::Load(LevelSource::Catalog(map)));
                 }
@@ -3639,9 +3644,7 @@ impl App {
                         continue;
                     }
                     if let Some(source) = self.active_level_source.clone() {
-                        if let Some(session) = self.session.as_mut() {
-                            session.modal_stack.clear_pushed();
-                        }
+                        self.leave_frontend_menu_for_a_level();
                         self.note_script_level_request();
                         self.enqueue_level_request(LevelRequest::Load(source));
                     }
@@ -4625,6 +4628,10 @@ impl App {
                     netcode::presentation_commands::split_presentation_commands(
                         presentation_messages,
                     );
+                netcode::presentation_commands::ingest_open_menus(
+                    time_sync.drain_open_menus(),
+                    &script_ctx.system_commands,
+                );
                 netcode::presentation_commands::ingest_presentation_commands(
                     presentation_commands,
                     &script_ctx.system_commands,

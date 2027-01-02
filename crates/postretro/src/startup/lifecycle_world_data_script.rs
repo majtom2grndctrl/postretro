@@ -73,6 +73,9 @@ fn read_level_script(
         for reaction in &manifest.reactions {
             level_references.note_reaction(&reaction.descriptor);
         }
+        for event in &manifest.player_events {
+            level_references.note_player_event(event);
+        }
         for registered in &manifest.ui_trees {
             level_references.note_ui_tree(&registered.tree);
         }

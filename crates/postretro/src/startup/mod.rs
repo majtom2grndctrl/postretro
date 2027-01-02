@@ -66,6 +66,7 @@ mod item_spawn_return_rules_tests;
 mod item_spawn_tests;
 #[cfg(test)]
 mod layer_lifecycle_surface_tests;
+mod level_change_menus;
 #[cfg(test)]
 mod level_host;
 pub(crate) mod level_loads;
@@ -204,7 +205,11 @@ pub(crate) enum LevelRequest {
     /// frontend menu layer, and its failure presents the menu with no
     /// backdrop load. Only the relevel-following path makes one:
     /// `follow_relevel_catalog`, including its adoption of a queued load.
-    HostLevel(String),
+    HostLevel {
+        catalog_id: String,
+        /// The host crossed a seam to it, as did this client by following.
+        through_seam: bool,
+    },
     /// A level seam's change behind a loading screen: the catalog level its
     /// activated seam targets, carrying the seam's name for the arrival harvest,
     /// the level-start save and the destination's spawn set.

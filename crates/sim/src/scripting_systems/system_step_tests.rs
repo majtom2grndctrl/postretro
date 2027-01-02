@@ -324,7 +324,7 @@ fn every_system_reaction_kind_as_a_step_does_what_its_body_does_from_every_sourc
 // `endSession`. A client landing keeps exactly those, a late joiner's
 // converging landing those minus presentation, navigation, membership, the
 // session entry and save verbs and `checkpoint`; a player event refuses
-// exactly those minus presentation, which it forwards.
+// exactly those minus presentation and menus, which it forwards.
 #[test]
 fn machine_local_predicate_client_filter_and_player_event_rule_agree_on_every_kind() {
     use postretro_entities::{
@@ -401,9 +401,10 @@ fn machine_local_predicate_client_filter_and_player_event_rule_agree_on_every_ki
                         "late-joiner convergence: {label}"
                     );
                 } else {
+                    let forwarded = presentation || matches!(kind, ShowDialog | OpenMenu);
                     assert_eq!(
                         crate::player_events::player_event_refuses(kind, &args, &slot_table),
-                        expected && !presentation,
+                        expected && !forwarded,
                         "player-event rule: {label}"
                     );
                 }

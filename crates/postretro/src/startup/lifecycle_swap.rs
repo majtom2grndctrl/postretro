@@ -131,7 +131,7 @@ impl App {
 
         let aspect = self.camera.aspect();
         self.report_geometry_install();
-        self.release_level(Some(seam), LevelEntry::SeamSwap);
+        self.release_level(Some(seam), true, LevelEntry::SeamSwap);
         self.start_level_at_seam(seam);
         watch.end_work("unload");
         watch.begin_work();

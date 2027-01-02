@@ -18,10 +18,15 @@ someone holding the previous version's bundle takes.
    now stops a debug engine at boot, with an error naming the button and the step.
    A slot with `network: "shared"` can be set from a menu at the frontend only, no
    longer in a level. See "What a button may run" in `docs/scripting-reference.md`.
-4. **Set TrenchBroom up again.** Run `bin/postretro trenchbroom install` from your
+4. **Check the menus your triggers open.** In co-op, `openMenu` and `showDialog`
+   in a trigger reaction opened on the host's screen. Now they open for the player
+   who set it off. Add `audience: "everyone"` for all of them. A level seam also
+   closes a menu an event opened. `loadLevel` closes menus as the level ends, not
+   when it is asked for.
+5. **Set TrenchBroom up again.** Run `bin/postretro trenchbroom install` from your
    project. It adds the seam keys `on_waiting`, `on_ready` and `on_cancelled`, and
    the `item_spawn` point with its keys.
-5. **Try a revive.** `assist` is now a `press` by default where it was a `hold`.
+6. **Try a revive.** `assist` is now a `press` by default where it was a `hold`.
    With a teammate in reach, E or gamepad west revives from the moment it goes
    down, so a revive is 0.2 s shorter. Raise `assistable.holdMs` by 200 to keep the
    old length, or bind `assist` as `hold` to keep the old rule. See "Assisting a
@@ -44,6 +49,15 @@ someone holding the previous version's bundle takes.
 - **React to a pickup or a shot.** `players().on(pickedUp(item?), …)` fires for a
   player who took something, and `players().on(shotFired(weapon?), …)` once per shot
   or melee swing. See "Per-player events" in `docs/scripting-reference.md`.
+- **Open a menu for the player an event is about.** `openMenu` and `showDialog`
+  take an `audience`, and in a trigger or player event they open for the players
+  who set it off, on their own screens in co-op too. Using a counter twice opens
+  one menu. See "Opening a menu for a player" in `docs/scripting-reference.md`.
+- **Ask whether a player is inside a trigger.** `occupancy.tag("shop").inside` is
+  true while that player's body is inside a trigger or level seam with the tag, on
+  their own screen in co-op too. A player event can open a shop as they come up to
+  the counter and close it as they leave. See "Occupancy by tag" in
+  `docs/scripting-reference.md`.
 - **Expressions in widgets.** `visibleWhen`, `selected`, `checked`, `valueText` and
   `disabled` take a Bool expression over any slots, and a text or a bar can show a
   Number one. A shop button can turn itself off at the limit or short of cash. See
@@ -67,8 +81,8 @@ someone holding the previous version's bundle takes.
   `docs/level-seams.md`.
 - **What a player is doing goes on across a seamless seam.** A reload, a charge or
   swing, a weapon switch, weapon heat, a dash's cooldown, burning, the numbers your
-  impact policies wrote on the player, a view under water, view motion and your
-  mod's own HUD and open menus do not stop or start over. A crossing behind a
+  impact policies wrote on the player, a view under water, view motion, your mod's
+  own HUD and the menus the player opened do not stop or start over. A crossing behind a
   loading screen still starts them over. A player who is dead crosses too, and
   stands up alive on the other side. See "What a seamless seam keeps" in
   `docs/level-seams.md`.

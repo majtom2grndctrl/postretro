@@ -9,9 +9,9 @@ use postretro_entities::slot_table::SlotTable;
 use postretro_scripting_core::occupancy_references::FamilyReferences;
 use postretro_scripting_core::ui::descriptor::AnchoredTree;
 
-/// The mod's references: every committed global reaction and crossing, every
-/// store accumulator, and the mod's UI trees. Read from the whole committed
-/// set, not the level-filtered active one.
+/// The mod's references: every committed global reaction, crossing and player
+/// event, every store accumulator, and the mod's UI trees. Read from the whole
+/// committed set, not the level-filtered active one.
 pub(crate) fn mod_scope_references<'a>(
     script_ctx: &postretro_entities::ScriptCtx,
     ui_trees: impl IntoIterator<Item = &'a AnchoredTree>,
@@ -24,6 +24,9 @@ pub(crate) fn mod_scope_references<'a>(
         }
         for scoped in &registry.global_crossings {
             refs.note_crossing(&scoped.crossing);
+        }
+        for event in &registry.global_player_events {
+            refs.note_player_event(event);
         }
     }
     refs.note_accumulators(&script_ctx.slot_table.borrow());
@@ -111,10 +114,12 @@ impl OccupancyFamilies {
     }
 
     /// [`Self::unload_level`] for a level that another swaps in for: the
-    /// remaining members keep what they read.
+    /// remaining members' counts keep what they read. Nobody is inside the
+    /// volumes that go.
     pub(crate) fn swap_level_out(&mut self, slot_table: &mut SlotTable) {
         self.level_keys.clear();
         self.apply(slot_table);
+        slot_table.reset_family_player_values(&OCCUPANCY_FAMILY);
     }
 
     /// The tags whose families exist, sorted.
@@ -285,8 +290,8 @@ mod tests {
         assert_eq!(occupants(&table, "a"), None);
     }
 
-    // Production change this catches: a swap that zeroes what the mod reads, or
-    // one that hands the new level the old one's count.
+    // Production change this catches: a swap that zeroes what the mod counts, or
+    // one that hands the new level the old one's count or whoever was inside.
     #[test]
     fn a_swap_keeps_what_the_mods_families_read_and_starts_the_levels_at_zero() {
         let mut table = SlotTable::new();
@@ -295,10 +300,15 @@ mod tests {
         families.install_level(&refs(&["a"]), &tags(&["a", "hill"]), &mut table);
         hold(&mut table, "hill", 2.0);
         hold(&mut table, "a", 1.0);
+        let inside = "occupancy.hill.inside";
+        let slot = table.get_mut(inside).unwrap();
+        slot.write_value(Some(SlotValue::Boolean(true)));
 
         families.swap_level_out(&mut table);
         assert_eq!(table.family_members(&OCCUPANCY_FAMILY), tags(&["hill"]));
         assert_eq!(occupants(&table, "hill"), n(2.0));
+        let value = table.get(inside).unwrap().value.clone();
+        assert_eq!(value, Some(SlotValue::Boolean(false)), "nobody is inside");
         families.swap_level_in(&refs(&["a", "hill"]), &tags(&["a", "hill"]), &mut table);
         assert_eq!(occupants(&table, "hill"), n(2.0));
         assert_eq!(occupants(&table, "a"), n(0.0));

@@ -3,9 +3,10 @@
 
 use glam::Vec3;
 use postretro_entities::data_descriptors::WhenFull;
+use postretro_entities::{TriggerFireMode, TriggerVolumeComponent};
 
-use super::dropped_scene::{Press, TICK_DT};
-use super::switches::{BOTH, CLIENT, NEAR, NEITHER, Switches, Worked};
+use super::dropped_scene::Press;
+use super::switches::{BOTH, NEAR, NEITHER, Switches};
 use super::*;
 use crate::seam_stage::SeamStage;
 

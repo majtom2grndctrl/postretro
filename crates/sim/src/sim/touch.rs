@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use glam::Vec3;
 use postretro_entities::{
     DescriptorProvenance, EntityId, EntityRegistry, EntityTypeDescriptor, SaleAttempt, SaleOf,
-    ScriptCtx, Taker, TouchMode,
+    ScriptCtx, SettlementWarnings, Taker, TouchMode,
 };
 use postretro_foundation::{DroppedRule, DroppedWieldables, ItemSpawns};
 

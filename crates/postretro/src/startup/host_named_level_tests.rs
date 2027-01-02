@@ -184,7 +184,10 @@ fn backdrop_load_of_the_host_level_still_in_flight_is_adopted_and_installs_as_th
         } else {
             assert_eq!(
                 client.app.level_requests,
-                [LevelRequest::HostLevel(LEVEL.to_string())],
+                [LevelRequest::HostLevel {
+                    catalog_id: LEVEL.to_string(),
+                    through_seam: false
+                }],
                 "the queued backdrop load is adopted, not doubled"
             );
         }
@@ -219,7 +222,10 @@ fn installed_backdrop_of_the_host_level_reloads_as_the_host_level() {
         client.drain(arrivals.clone());
         assert_eq!(
             client.app.level_requests,
-            [LevelRequest::HostLevel(LEVEL.to_string())],
+            [LevelRequest::HostLevel {
+                catalog_id: LEVEL.to_string(),
+                through_seam: false
+            }],
             "menu popped {menu_popped}: the backdrop reloads as the host's level"
         );
         client.install();
@@ -297,7 +303,7 @@ fn relevel_naming_an_unknown_id_unloads_the_followed_level_to_the_menu_with_no_b
 
     client
         .app
-        .follow_relevel_catalog("missing-map".to_string(), 99);
+        .follow_relevel_catalog("missing-map".to_string(), 99, false);
     assert!(client.menu_is_present(), "the menu is presented at once");
     client.app.drain_level_requests();
 
@@ -325,7 +331,10 @@ fn host_level_gone_from_the_catalog_at_its_drain_unloads_the_followed_level_to_t
     client.drain(moved);
     assert_eq!(
         client.app.level_requests,
-        [LevelRequest::HostLevel(OTHER_LEVEL.to_string())]
+        [LevelRequest::HostLevel {
+            catalog_id: OTHER_LEVEL.to_string(),
+            through_seam: false
+        }]
     );
     script_ctx(&client.app)
         .data_registry
@@ -371,14 +380,17 @@ fn relevel_naming_an_unknown_id_while_the_host_level_is_held_keeps_the_menu_thro
             client.drain(moved);
             assert_eq!(
                 client.app.level_requests,
-                [LevelRequest::HostLevel(OTHER_LEVEL.to_string())]
+                [LevelRequest::HostLevel {
+                    catalog_id: OTHER_LEVEL.to_string(),
+                    through_seam: false
+                }]
             );
         }
 
         // The held frame's transport poll.
         client
             .app
-            .follow_relevel_catalog("missing-map".to_string(), 99);
+            .follow_relevel_catalog("missing-map".to_string(), 99, false);
         assert!(client.menu_is_present(), "the menu is presented at once");
         assert_eq!(client.app.level_requests, [LevelRequest::Unload]);
 

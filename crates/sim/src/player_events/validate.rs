@@ -61,8 +61,8 @@ fn holds_interruptible_wait(descriptor: &ReactionDescriptor) -> bool {
     })
 }
 
-/// What no player-event reaction may do itself. Presentation is allowed: the
-/// fire routes it to the event player's machine.
+/// What no player-event reaction may do itself. Presentation and a menu are
+/// allowed: the fire routes them to the event player's machine.
 fn direct_violation(descriptor: &ReactionDescriptor, slot_table: &SlotTable) -> Option<String> {
     if let Some(slot) = plain_per_player_read(descriptor, slot_table) {
         if is_local_player_slot(&slot) {
@@ -93,18 +93,18 @@ fn direct_violation(descriptor: &ReactionDescriptor, slot_table: &SlotTable) -> 
 }
 
 /// Whether a player event must refuse this system reaction: machine-local on
-/// the host, so it would land on the host's screen, and not presentation,
-/// which the fire forwards to the event player instead.
+/// the host, so it would land on the host's screen, and not presentation or a
+/// menu, which the fire forwards to the event player instead.
 pub(crate) fn player_event_refuses(
     kind: SystemReactionKind,
     args: &serde_json::Value,
     slot_table: &SlotTable,
 ) -> bool {
-    kind.class() != SystemReactionClass::Presentation
+    !kind.class().has_an_audience()
         && system_reaction_is_machine_local(kind, args, slot_table, MachineRole::Host)
 }
 
-/// A UI-stack verb, a text edit, a cell write, or a `setState` on a slot that
+/// A `closeDialog`, a text edit, a cell write, or a `setState` on a slot that
 /// does not replicate, as a body or as a system step: each would land on the
 /// host's screen.
 fn machine_local_effect(descriptor: &ReactionDescriptor, slot_table: &SlotTable) -> Option<String> {
@@ -121,7 +121,7 @@ fn machine_local_effect(descriptor: &ReactionDescriptor, slot_table: &SlotTable)
                     .unwrap_or_default()
             ),
             _ => format!(
-                "`{primitive}` is machine-local: fired on the host it opens on the host's screen, not the event player's"
+                "`{primitive}` is machine-local: fired on the host it runs on the host's screen, not the event player's"
             ),
         })
     };
@@ -175,8 +175,9 @@ fn trigger_token(descriptor: &ReactionDescriptor) -> Option<&'static str> {
 }
 
 /// Distinct reaction addresses reachable from `address` that contain a
-/// machine-local UI or text verb. Includes the root and post-wait steps, and
-/// follows every `fire` and `onComplete` edge in every same-named body. Cycles
+/// machine-local UI or text verb, or a menu with no audience, since a fire
+/// with no context opens it on the host. Includes the root and post-wait steps,
+/// and follows every `fire` and `onComplete` edge in every same-named body. Cycles
 /// terminate at the address boundary; output follows deterministic discovery
 /// order. Hosted trigger installation uses this to warn per (binding, reaction).
 pub fn reachable_machine_local_reactions(
@@ -198,7 +199,9 @@ pub fn reachable_machine_local_reactions_from_residual(
     for step in steps {
         match step {
             PrepartitionedReactionStep::Descriptor(name, _, descriptor) => {
-                if descriptor_has_machine_local_effect(descriptor) && direct.insert(name.clone()) {
+                if descriptor_runs_any_step(descriptor, is_machine_local)
+                    && direct.insert(name.clone())
+                {
                     reached.push(name.clone());
                 }
                 pending.extend(context_free_routes(descriptor));
@@ -229,7 +232,9 @@ fn walk_machine_local_routes(
             .iter()
             .filter(|reaction| reaction.name == address)
         {
-            machine_local |= descriptor_has_machine_local_effect(&reaction.descriptor);
+            machine_local |= descriptor_runs_any_step(&reaction.descriptor, |primitive, args| {
+                is_machine_local(primitive, args) || opens_on_the_host(primitive, args)
+            });
             pending.extend(context_free_routes(&reaction.descriptor));
         }
         if machine_local && warned.insert(address.clone()) {
@@ -239,15 +244,27 @@ fn walk_machine_local_routes(
     reached
 }
 
-fn descriptor_has_machine_local_effect(descriptor: &ReactionDescriptor) -> bool {
-    let machine_local = |primitive: &str| {
-        SystemReactionKind::from_primitive_name(primitive)
-            .is_some_and(|kind| kind.class() == SystemReactionClass::MachineLocal)
-    };
+fn is_class(primitive: &str, class: SystemReactionClass) -> bool {
+    SystemReactionKind::from_primitive_name(primitive).is_some_and(|kind| kind.class() == class)
+}
+
+fn is_machine_local(primitive: &str, _: &serde_json::Value) -> bool {
+    is_class(primitive, SystemReactionClass::MachineLocal)
+}
+
+/// A menu fired with no player in its context, which names no one else either.
+fn opens_on_the_host(primitive: &str, args: &serde_json::Value) -> bool {
+    is_class(primitive, SystemReactionClass::OpensMenu) && args.get("audience").is_none()
+}
+
+fn descriptor_runs_any_step(
+    descriptor: &ReactionDescriptor,
+    runs: impl Fn(&str, &serde_json::Value) -> bool,
+) -> bool {
     match descriptor {
-        ReactionDescriptor::Primitive(primitive) => machine_local(&primitive.primitive),
+        ReactionDescriptor::Primitive(primitive) => runs(&primitive.primitive, &primitive.args),
         ReactionDescriptor::Sequence(steps) => {
-            steps.iter().any(|step| machine_local(&step.primitive))
+            steps.iter().any(|step| runs(&step.primitive, &step.args))
         }
         ReactionDescriptor::Progress(_) => false,
     }
@@ -284,13 +301,13 @@ fn route_violation(
     None
 }
 
-/// What a reaction reached without context may not hold: presentation (it
-/// would play on the host), a machine-local effect, a plain per-player read,
+/// What a reaction reached without context may not hold: presentation or a
+/// menu (it would show on the host), a machine-local effect, a plain per-player read,
 /// or `on.player` itself.
 fn reached_violation(descriptor: &ReactionDescriptor, slot_table: &SlotTable) -> Option<String> {
     let presents = |primitive: &str| {
         SystemReactionKind::from_primitive_name(primitive)
-            .is_some_and(|kind| kind.class() == SystemReactionClass::Presentation)
+            .is_some_and(|kind| kind.class().has_an_audience())
     };
     let presented = match descriptor {
         ReactionDescriptor::Primitive(primitive) => {
@@ -304,7 +321,7 @@ fn reached_violation(descriptor: &ReactionDescriptor, slot_table: &SlotTable) ->
     };
     if let Some(primitive) = presented {
         return Some(format!(
-            "presents `{primitive}`, which would play on the host; list it in the event's fire list instead"
+            "presents `{primitive}`, which would show on the host; list it in the event's fire list instead"
         ));
     }
     if reaction_uses_event_player(descriptor) {

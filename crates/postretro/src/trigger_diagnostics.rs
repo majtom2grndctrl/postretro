@@ -60,7 +60,7 @@ pub(crate) fn collect_trigger_diagnostics_rows(
                 armed: trigger.armed,
                 latched: trigger.latched,
                 rearm_remaining_ms: trigger.rearm_remaining_ms,
-                occupancy: trigger_system.occupancy(id),
+                occupancy: registry.count_bodies_inside(id),
                 effective_occupancy: trigger_system.counted_occupancy(id),
                 on_fire: trigger.on_fire.clone(),
                 on_fire_resolved: bindings.is_bound(id, TriggerEventEdge::Enter),
@@ -78,7 +78,6 @@ pub(crate) fn collect_trigger_diagnostics_rows(
 pub(crate) fn collect_trigger_overlay_labels(
     registry: &EntityRegistry,
     bridge: &TriggerVolumeBridge,
-    trigger_system: &TriggerSystem,
     view_projection: Mat4,
     viewport_size_points: egui::Vec2,
 ) -> Vec<TriggerOverlayLabel> {
@@ -105,7 +104,7 @@ pub(crate) fn collect_trigger_overlay_labels(
                 text: format!(
                     "{name} [{}] occ:{}",
                     activation_label(trigger.activation),
-                    trigger_system.occupancy(id)
+                    registry.count_bodies_inside(id)
                 ),
                 armed: trigger.armed,
             })
@@ -473,7 +472,6 @@ mod tests {
             collect_trigger_overlay_labels(
                 &registry,
                 &bridge,
-                &TriggerSystem::default(),
                 Mat4::IDENTITY,
                 egui::vec2(640.0, 480.0),
             )
@@ -481,13 +479,8 @@ mod tests {
         );
 
         bridge.insert_for_test(trigger, Vec3::splat(-0.5), Vec3::splat(0.5));
-        let zero_viewport = collect_trigger_overlay_labels(
-            &registry,
-            &bridge,
-            &TriggerSystem::default(),
-            Mat4::IDENTITY,
-            egui::Vec2::ZERO,
-        );
+        let zero_viewport =
+            collect_trigger_overlay_labels(&registry, &bridge, Mat4::IDENTITY, egui::Vec2::ZERO);
         assert_eq!(zero_viewport.len(), 1);
         assert!(zero_viewport[0].screen_position.is_none());
         assert!(zero_viewport[0].projected_edges.is_empty());
@@ -506,7 +499,6 @@ mod tests {
         let behind_camera = collect_trigger_overlay_labels(
             &registry,
             &bridge,
-            &TriggerSystem::default(),
             behind_camera_projection,
             egui::vec2(640.0, 480.0),
         );
@@ -519,7 +511,6 @@ mod tests {
             collect_trigger_overlay_labels(
                 &registry,
                 &bridge,
-                &TriggerSystem::default(),
                 Mat4::IDENTITY,
                 egui::vec2(640.0, 480.0),
             )

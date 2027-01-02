@@ -537,11 +537,13 @@ fn nothing_from_the_host_steers_after_leave() {
             ServerControlMessage::Relevel {
                 catalog_id: "e1m1".to_string(),
                 level_life: 4,
+                through_seam: false,
             },
             session_ended(),
             ServerControlMessage::Relevel {
                 catalog_id: "e1m2".to_string(),
                 level_life: 5,
+                through_seam: false,
             },
         ],
     );
@@ -576,7 +578,10 @@ fn double_leave_is_idempotent() {
 fn ended_client_level_stops_before_unload() {
     let mut client = client_app();
     client.boot_state = BootState::Running;
-    client.enqueue_level_request(LevelRequest::HostLevel("e1m2".to_string()));
+    client.enqueue_level_request(LevelRequest::HostLevel {
+        catalog_id: "e1m2".to_string(),
+        through_seam: false,
+    });
     crate::client_drain_control(&mut client, vec![session_ended()]);
     assert!(client.level_stopped_by_session_end());
     assert_eq!(requests(&client), frontend_requests());

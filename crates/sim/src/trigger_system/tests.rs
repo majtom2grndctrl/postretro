@@ -390,7 +390,7 @@ fn level_change_rebuilds_local_and_remote_touch_and_use_paths() {
             ],
             "level {level} preserves both local Use and remote use_pressed activation"
         );
-        assert_eq!(system.occupancy(touch), 2);
+        assert_eq!(registry.count_bodies_inside(touch), 2);
         assert!(
             registry
                 .get_component::<KinematicMoverComponent>(mover)
@@ -530,19 +530,19 @@ fn occupancy_tracks_each_overlapping_player_independently_of_activation_gate() {
     let mut system = TriggerSystem::default();
 
     let _ = tick(&mut system, &mut registry, &bridge, &players, &[]);
-    assert_eq!(system.occupancy(trigger), 0);
+    assert_eq!(registry.count_bodies_inside(trigger), 0);
     set_player_position(&mut registry, first, Vec3::new(0.0, 1.0, 0.0));
     let _ = tick(&mut system, &mut registry, &bridge, &players, &[]);
-    assert_eq!(system.occupancy(trigger), 1);
+    assert_eq!(registry.count_bodies_inside(trigger), 1);
     set_player_position(&mut registry, second, Vec3::new(0.0, 1.0, 0.0));
     let _ = tick(&mut system, &mut registry, &bridge, &players, &[]);
-    assert_eq!(system.occupancy(trigger), 2);
+    assert_eq!(registry.count_bodies_inside(trigger), 2);
     set_player_position(&mut registry, first, Vec3::new(4.0, 1.0, 0.0));
     let _ = tick(&mut system, &mut registry, &bridge, &players, &[]);
-    assert_eq!(system.occupancy(trigger), 1);
+    assert_eq!(registry.count_bodies_inside(trigger), 1);
     set_player_position(&mut registry, second, Vec3::new(4.0, 1.0, 0.0));
     let _ = tick(&mut system, &mut registry, &bridge, &players, &[]);
-    assert_eq!(system.occupancy(trigger), 0);
+    assert_eq!(registry.count_bodies_inside(trigger), 0);
 }
 
 #[test]
@@ -730,7 +730,7 @@ fn missing_player_snapshot_removes_occupancy_and_fires_paired_exit() {
             event_name: "entered".into(),
         }]
     );
-    assert_eq!(system.occupancy(trigger), 1);
+    assert_eq!(registry.count_bodies_inside(trigger), 1);
 
     assert_eq!(
         tick(&mut system, &mut registry, &bridge, &[], &[]).exits(),
@@ -740,7 +740,7 @@ fn missing_player_snapshot_removes_occupancy_and_fires_paired_exit() {
             event_name: "left".into(),
         }]
     );
-    assert_eq!(system.occupancy(trigger), 0);
+    assert_eq!(registry.count_bodies_inside(trigger), 0);
     assert_eq!(system.recorded_paired_exits(), &[player_id]);
 }
 
@@ -1353,13 +1353,13 @@ fn duplicate_player_ids_and_despawned_triggers_leave_no_stale_occupancy() {
 
     let report = tick(&mut system, &mut registry, &bridge, &duplicate_players, &[]);
     assert_eq!(report.enters().len(), 1, "one PlayerId has one edge");
-    assert_eq!(system.occupancy(trigger), 1);
+    assert_eq!(registry.count_bodies_inside(trigger), 1);
 
     registry.despawn(trigger).expect("trigger can despawn");
     let report = tick(&mut system, &mut registry, &bridge, &duplicate_players, &[]);
     assert!(report.fires.is_empty());
     assert_eq!(
-        system.occupancy(trigger),
+        registry.count_bodies_inside(trigger),
         0,
         "despawn drops occupancy and paired-exit bookkeeping instead of retaining a stale trigger ID"
     );

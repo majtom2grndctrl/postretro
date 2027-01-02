@@ -640,7 +640,7 @@ fn ui_dispatch_context(
 ) -> postretro_scripting_core::reaction_dispatch::NamedEventDispatchContext<'static> {
     postretro_scripting_core::reaction_dispatch::NamedEventDispatchContext {
         origin: postretro_entities::FireOrigin::EveryMachine(
-            postretro_entities::MachineSource::OwnState,
+            postretro_entities::MachineSource::Press,
         ),
         source: format!("named:{address}"),
         values: &[],

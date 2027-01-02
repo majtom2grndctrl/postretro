@@ -17,6 +17,8 @@ use postretro_test_log_capture::LogCapture;
 use super::*;
 use crate::seat::SeatTable;
 
+mod menus;
+
 const CLIENT_A: u64 = 1;
 const CLIENT_B: u64 = 2;
 const STEP: Duration = Duration::from_millis(16);
@@ -792,9 +794,11 @@ fn routed_and_local_commands_keep_push_order_and_restore_ambient_fire_context() 
         sound("first"),
     );
     queue.push(SystemReactionCommand::PushTree {
+        audience: None,
         tree: "menu".into(),
         on_commit: None,
         commit_target: None,
+        by_event: false,
     });
     queue.push(sound("third"));
     fire_origin(
@@ -817,9 +821,11 @@ fn routed_and_local_commands_keep_push_order_and_restore_ambient_fire_context() 
         vec![
             sound("first"),
             SystemReactionCommand::PushTree {
+                audience: None,
                 tree: "menu".into(),
                 on_commit: None,
                 commit_target: None,
+                by_event: false,
             },
             sound("third"),
             sound("fourth"),

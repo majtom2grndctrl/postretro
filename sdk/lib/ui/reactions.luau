@@ -304,12 +304,18 @@ end
 --- reaction (a body on its own or a step in a sequence or array body), no
 --- engine side effect. `tree` names the UI tree to show; the
 --- optional `onCommit` (omitted when nil) names a reaction fired when the
---- dialog commits. An unknown tree name warns and no-ops at dispatch time.
-function UiReactionsSdk.showDialog(tree: string, onCommit: string?): SystemReactionStep
+--- dialog commits, on the machine the dialog opened on. An unknown tree name
+--- warns and no-ops at dispatch time.
+---
+--- In a trigger or player event it opens for the players who set it off; the
+--- optional `audience` names others. An event opens it once: run again while it
+--- is up, it changes nothing. A button opens it for the player who pressed.
+function UiReactionsSdk.showDialog(tree: string, onCommit: string?, options: PresentationOptions?): SystemReactionStep
   local args: { [string]: any } = { tree = tree }
   if onCommit ~= nil then
     args.onCommit = onCommit
   end
+  presentationAudience(args, options)
   return { primitive = "showDialog", args = args }
 end
 
@@ -385,10 +391,12 @@ end
 --- Push a menu UI tree onto the modal stack. Pure: returns a system reaction
 --- (a body on its own or a step in a sequence or array body), no engine side
 --- effect. A v1 alias of `showDialog` (identical
---- push behavior) without the `onCommit` hook. An unknown tree name warns and
---- no-ops at dispatch time.
-function UiReactionsSdk.openMenu(tree: string): SystemReactionStep
-  return { primitive = "openMenu", args = { tree = tree } }
+--- push behavior and `audience`) without the `onCommit` hook. An unknown tree
+--- name warns and no-ops at dispatch time.
+function UiReactionsSdk.openMenu(tree: string, options: PresentationOptions?): SystemReactionStep
+  local args: { [string]: any } = { tree = tree }
+  presentationAudience(args, options)
+  return { primitive = "openMenu", args = args }
 end
 
 --- Pop the top UI tree off the modal stack. Pure: returns a system reaction (a

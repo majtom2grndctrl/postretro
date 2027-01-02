@@ -40,7 +40,9 @@ impl TailClass {
             FireOrigin::HostOnly(_) => Self::HostOnly,
             FireOrigin::EveryMachine(MachineSource::HostTimeline) => Self::HostTimeline,
             FireOrigin::EveryMachine(MachineSource::HostMirrored) => Self::HostMirrored,
-            FireOrigin::EveryMachine(MachineSource::OwnState) => Self::OwnState,
+            FireOrigin::EveryMachine(MachineSource::OwnState | MachineSource::Press) => {
+                Self::OwnState
+            }
             FireOrigin::ClipMark => Self::ClipMark,
         }
     }

@@ -2574,6 +2574,7 @@ declare module "postretro" {
       tag(key: string): {
         readonly occupiedCount: ComputedRef<number>;
         readonly occupants: ComputedRef<number>;
+        readonly inside: PlayerComputedRef<boolean>;
       };
     };
     readonly options: {
@@ -4869,8 +4870,8 @@ declare module "postretro/ui" {
   export function flashScreen<O extends PresentationOptions = {}>(color: [number, number, number, number], durationMs: number, options?: O): PresentationBody<O>;
   export function vignette<O extends PresentationOptions = {}>(strength: number, durationMs: number, color?: [number, number, number] | null, options?: O): PresentationBody<O>;
   export function screenShake<O extends PresentationOptions = {}>(amplitude: number, durationMs: number, frequency?: number | null, options?: O): PresentationBody<O>;
-  /** Push UI tree `tree` as a modal; optional `onCommit` names a reaction fired on commit, held to what a button's press may run. Unknown tree names warn and no-op. */
-  export function showDialog(tree: string, onCommit?: string | null): SystemReactionStep;
+  /** Push UI tree `tree` as a modal; optional `onCommit` names a reaction fired on commit, held to what a button's press may run. A trigger or player event opens it for the players who set it off, or for `audience`, once however often it runs. Unknown tree names warn and no-op. */
+  export function showDialog<O extends PresentationOptions = {}>(tree: string, onCommit?: string | null, options?: O): PresentationBody<O>;
   export const KEYBOARD_TREE: "keyboard";
   export const CLOSE_DIALOG_ACTION: "ui.closeDialog";
   export const EXIT_TO_DESKTOP_ACTION: "ui.exitToDesktop";
@@ -4897,8 +4898,8 @@ declare module "postretro/ui" {
   export function accessibilityAction<F extends AccessibilityNumericField, O extends "increase" | "decrease">(field: F, op: O): `ui.accessibility.${O}.${F}`;
   /** Open the engine keyboard modal. Optional `onCommit` names a reaction fired when text entry commits. Optional `target` is the writable String slot the entry is for: the keyboard opens with its text, and commit copies the entry into it. */
   export function openTextEntry(onCommit?: string | null, target?: Ref<string>): SystemReactionStep;
-  /** Push a menu tree by registry name. Unknown tree names warn and no-op. */
-  export function openMenu(tree: string): SystemReactionStep;
+  /** Push a menu tree by registry name, for the same players as `showDialog`. Unknown tree names warn and no-op. */
+  export function openMenu<O extends PresentationOptions = {}>(tree: string, options?: O): PresentationBody<O>;
   /** Pop the active modal. Empty stack warns and no-ops. */
   export function closeDialog(): SystemReactionStep;
   /** Queue a catalog map load. `id` must match a committed `ModMapEntry.id`; unknown ids warn and no-op. */

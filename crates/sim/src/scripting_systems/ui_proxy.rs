@@ -18,8 +18,8 @@ use postretro_entities::registry::{EntityId, EntityRegistry};
 use postretro_entities::slot_table::{SlotOwnership, SlotValue};
 use postretro_foundation::ActivationToken;
 use postretro_scripting_core::player_slots::{
-    PlayerSlot, ReloadRead, defense_slot, defense_slot_value, player_slot_value, resource_slot,
-    resource_slot_value, weapon_slot_value,
+    PlayerSlot, ReloadRead, defense_slot, defense_slot_value, inside_slot, inside_slot_value,
+    player_slot_value, resource_slot, resource_slot_value, weapon_slot_value,
 };
 
 /// Read the current and maximum HP of the player pawn resolved by the local
@@ -341,6 +341,7 @@ impl PlayerHudStatePublisher {
         self.publish_health_values(pawn_health);
         self.publish_defense_layers(registry);
         self.publish_resources(registry);
+        self.publish_inside(registry);
     }
 
     /// Publish the local-only `player.status.<name>` slots from the local
@@ -383,6 +384,24 @@ impl PlayerHudStatePublisher {
             };
             if record.value != value {
                 record.write_value(value);
+            }
+        }
+    }
+
+    /// Publish the local pawn's `occupancy.<tag>.inside` for every tag with a
+    /// family. Without a pawn nobody is inside.
+    fn publish_inside(&mut self, registry: &EntityRegistry) {
+        let pawn = registry.local_player_movement_pawn();
+        let mut slots = self.ctx.slot_table.borrow_mut();
+        for (name, record) in slots.iter_mut() {
+            if inside_slot(name).is_none() {
+                continue;
+            }
+            let value = pawn
+                .and_then(|pawn| inside_slot_value(registry, name, pawn))
+                .unwrap_or(SlotValue::Boolean(false));
+            if record.value.as_ref() != Some(&value) {
+                record.write_value(Some(value));
             }
         }
     }
@@ -451,6 +470,7 @@ impl PlayerHudStatePublisher {
         let registry = self.ctx.registry.clone();
         self.publish_defense_layers(&registry.borrow());
         self.publish_resources(&registry.borrow());
+        self.publish_inside(&registry.borrow());
         self.publish_swim_values();
         self.publish_attack_mode();
         self.publish_assist_progress();

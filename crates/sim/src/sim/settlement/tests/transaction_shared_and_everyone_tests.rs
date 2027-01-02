@@ -95,7 +95,8 @@ fn everyone_sells_when_it_helps_a_teammate_alone() {
 fn everyone_gets_a_fresh_weapon_of_their_own() {
     let mut shop = Shop::with_players(3);
     shop.hold(1, "cash", 100);
-    let sale = Sale::for_everyone(&[cash(100.0)], &[weapon("rifle")]);
+    let (cost, gives) = ([cash(100.0)], [weapon("rifle")]);
+    let sale = Sale::for_everyone(&cost, &gives);
     assert_eq!(shop.sell(1, &sale).unwrap().armed, shop.players);
     let registry = shop.ctx.registry.borrow();
     let rifles: std::collections::BTreeSet<EntityId> = shop

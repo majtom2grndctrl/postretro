@@ -1,7 +1,7 @@
 //! Level seam inside test, latches, activation, occupancy and arrival queue.
 //! See: context/lib/entity_model.md §7e
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use glam::Vec3;
 use postretro_entities::components::agent::AgentComponent;
@@ -10,6 +10,7 @@ use postretro_level_format::environment_volumes::EnvironmentBrush;
 use postretro_level_format::seams::{SeamActivation, SeamMode, SeamRecord, SeamsSection};
 
 use crate::sim::player_life::TriggerStageCapabilities;
+use crate::trigger_occupants::{Crossing, Occupants, PlayerCapsules};
 use crate::trigger_system::{AuthoritativePlayer, PlayerId, canonical_player_capsules};
 
 /// An installed seam's landmark: the record's resolved origin and yaw.
@@ -35,8 +36,10 @@ pub struct SeamCapsule {
 pub struct SeamStage {
     records: Vec<SeamRecord>,
     entities: Vec<Option<EntityId>>,
-    /// Players whose capsule overlapped each seam after the last stage run.
-    inside: Vec<BTreeSet<PlayerId>>,
+    occupants: Occupants,
+    /// Who came into, left and is inside each seam this tick, from
+    /// [`Self::settle`] until [`Self::run_tick`] takes it.
+    settled: Vec<(u16, Crossing)>,
     /// Touch seams armed from disarmed since the last stage run.
     reactivation: Vec<bool>,
     /// `(pawn, seam)` latches: set at spawn, cleared when the capsule leaves.
@@ -60,7 +63,6 @@ impl SeamStage {
         Self {
             records: section.seams.clone(),
             entities: vec![None; n],
-            inside: vec![BTreeSet::new(); n],
             reactivation: vec![false; n],
             inert,
             ..Self::default()
@@ -127,12 +129,8 @@ impl SeamStage {
     /// clip the capsule's axis segment, which over-includes near edges by at
     /// most the radius.
     pub fn contains(&self, index: u16, capsule: SeamCapsule) -> bool {
-        self.record(index).is_some_and(|record| {
-            record
-                .brushes
-                .iter()
-                .any(|brush| capsule_overlaps_brush(capsule, brush))
-        })
+        self.record(index)
+            .is_some_and(|record| record_contains(record, capsule))
     }
 
     /// Every seam the capsule overlaps, in map order.
@@ -231,106 +229,112 @@ impl SeamStage {
             })
     }
 
-    /// Evaluate every seam for this tick's players: clear latches whose
-    /// capsule left, record activations, and return each seam with a counted
-    /// pawn inside, armed or not, for the occupancy families.
+    /// Settle who is inside each seam, armed or not, and clear the latches of
+    /// those who left. It runs before the trigger stage: a trigger that fires
+    /// may ask who is inside a seam.
     ///
-    /// While the level is held it clears latches and does no more: no seam goes
-    /// off, counts anyone, or remembers who stood inside. So whoever stands in
-    /// one unlatched when the hold ends has just entered it.
+    /// While the level is held it clears latches and does no more: nobody is
+    /// inside, so whoever stands in a seam unlatched when the hold ends has
+    /// just entered it. A seam whose entity never spawned holds nobody.
+    pub fn settle(&mut self, registry: &mut EntityRegistry, players: &[AuthoritativePlayer]) {
+        self.settled.clear();
+        // Most levels have no seam: the stage costs nothing there.
+        if self.records.is_empty() {
+            return;
+        }
+        let capsules =
+            canonical_player_capsules(registry, players, &mut self.warned_duplicate_players);
+        self.latches.retain(|(pawn, _)| registry.exists(*pawn));
+        self.clear_left_latches(&capsules);
+        if registry.is_level_held() {
+            return;
+        }
+        let bound = self.records.iter().zip(&self.entities).enumerate();
+        let (indices, volumes): (Vec<u16>, Vec<_>) = bound
+            .filter_map(|(slot, (record, entity))| {
+                let is_inside = move |center, radius, half_height| {
+                    record_contains(
+                        record,
+                        SeamCapsule {
+                            center,
+                            radius,
+                            half_height,
+                        },
+                    )
+                };
+                Some((u16::try_from(slot).ok()?, ((*entity)?, is_inside)))
+            })
+            .unzip();
+        let crossings = self.occupants.settle(registry, &capsules, volumes);
+        let crossings = crossings.into_iter().map(|(_, crossing)| crossing);
+        self.settled.extend(indices.into_iter().zip(crossings));
+    }
+
+    /// Record which seams this tick's players activate, from what
+    /// [`Self::settle`] found.
     pub fn run_tick(
         &mut self,
         registry: &EntityRegistry,
-        players: &[AuthoritativePlayer],
         capabilities: &TriggerStageCapabilities,
         use_pressed: &HashMap<PlayerId, bool>,
-    ) -> Vec<(EntityId, Vec<EntityId>)> {
-        // Most levels have no seam: the stage costs nothing there.
-        if self.records.is_empty() {
-            return Vec::new();
-        }
-        let capsules: BTreeMap<PlayerId, (EntityId, SeamCapsule)> =
-            canonical_player_capsules(registry, players, &mut self.warned_duplicate_players)
-                .into_iter()
-                .map(|(player, (pawn, center, radius, half_height))| {
-                    (
-                        player,
-                        (
-                            pawn,
-                            SeamCapsule {
-                                center,
-                                radius,
-                                half_height,
-                            },
-                        ),
-                    )
-                })
-                .collect();
-        self.latches.retain(|(pawn, _)| registry.exists(*pawn));
-        if registry.is_level_held() {
-            self.clear_left_latches(&capsules);
-            return Vec::new();
-        }
-        let mut occupied = Vec::new();
-        for slot in 0..self.records.len() {
-            let Ok(index) = u16::try_from(slot) else {
-                break;
-            };
-            let armed = self.armed(registry, index);
+    ) {
+        for (index, crossing) in std::mem::take(&mut self.settled) {
+            let slot = usize::from(index);
             let activation = self.records[slot].activation;
             let reactivate =
                 std::mem::take(&mut self.reactivation[slot]) && activation == SeamActivation::Touch;
-            let mut now_inside = BTreeSet::new();
-            let mut counted = Vec::new();
-            let mut fires = false;
-            for (&player, &(pawn, capsule)) in &capsules {
-                if !self.contains(index, capsule) {
-                    self.latches.remove(&(pawn, index));
-                    continue;
+            if self.inert || !self.armed(registry, index) {
+                continue;
+            }
+            let fires = crossing.inside.iter().any(|&player| {
+                let pawn = self.occupants.pawn(player);
+                if pawn.is_none_or(|pawn| self.is_latched(pawn, index)) {
+                    return false;
                 }
-                now_inside.insert(player);
-                if capabilities.counts_occupant(player) {
-                    counted.push(pawn);
-                }
-                if self.inert || !armed || self.latches.contains(&(pawn, index)) {
-                    continue;
-                }
-                fires |= match activation {
+                match activation {
                     SeamActivation::Touch => {
-                        (!self.inside[slot].contains(&player) || reactivate)
+                        (crossing.entered.contains(&player) || reactivate)
                             && capabilities.permits_seam_touch(player)
                     }
                     SeamActivation::Use => {
                         use_pressed.get(&player).copied().unwrap_or(false)
                             && capabilities.permits_seam_use(player)
                     }
-                };
-            }
-            self.inside[slot] = now_inside;
+                }
+            });
             if fires && !self.activated.contains(&index) {
                 self.activated.push(index);
             }
-            if !counted.is_empty()
-                && let Some(entity) = self.entity(index)
-            {
-                counted.sort_unstable();
-                occupied.push((entity, counted));
-            }
         }
-        occupied
     }
 
     /// Clear each latch whose capsule left its seam.
-    fn clear_left_latches(&mut self, capsules: &BTreeMap<PlayerId, (EntityId, SeamCapsule)>) {
+    fn clear_left_latches(&mut self, capsules: &PlayerCapsules) {
         let mut latches = std::mem::take(&mut self.latches);
         latches.retain(|(pawn, index)| {
             capsules
                 .values()
-                .find(|(latched, _)| latched == pawn)
-                .is_none_or(|(_, capsule)| self.contains(*index, *capsule))
+                .find(|(latched, ..)| latched == pawn)
+                .is_none_or(|&(_, center, radius, half_height)| {
+                    self.contains(
+                        *index,
+                        SeamCapsule {
+                            center,
+                            radius,
+                            half_height,
+                        },
+                    )
+                })
         });
         self.latches = latches;
     }
+}
+
+fn record_contains(record: &SeamRecord, capsule: SeamCapsule) -> bool {
+    record
+        .brushes
+        .iter()
+        .any(|brush| capsule_overlaps_brush(capsule, brush))
 }
 
 /// A movement pawn's upright capsule at its registry pose.

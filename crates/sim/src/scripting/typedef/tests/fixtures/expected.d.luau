@@ -526,7 +526,7 @@ export type AmmoResource = {
   magazine: number?,
   --- Units consumed per shot. Range: 1..=4,294,967,295; defaults to 1.
   costPerShot: number?,
-  --- Starting reserve balance credited at spawn for non-refilling resources. Defaults to 0.
+  --- What a player who starts with this weapon carries for it, quick melee included. A weapon found in the level brings none. A resource with a `refill` starts full and ignores this. Defaults to 0.
   reserve: number?,
   --- Duration of one reload step in milliseconds, at a reload speed of 1 (requires `magazine`). Defaults to 1000.
   reloadMs: number?,

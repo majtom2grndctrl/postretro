@@ -12,9 +12,9 @@
 A **resource** is a limited count that a player or an enemy carries: ammo, charge, cash, scrap. `defineResource({ max, refill })` declares it.
 
 - **Always limited.** `max` defaults to 250. There is no unlimited setting. Nothing puts a count above it: no item, grant, refill, loadout, restored save or join.
-- **Limits move by derivation.** `max`, `refill`, `health.max`, `inventory.slots` and amounts are literals or expressions under the rules a layer's capacity follows (`scripting.md` §11). When a `max` drops, the player keeps the extra until a level next starts.
+- **Limits move by derivation.** `max`, `refill`, `health.max`, `inventory.slots` and amounts are literals or expressions under the rules a layer's capacity follows (`scripting.md` §11). When a `max` drops, the player keeps the extra until a level next starts. A sale reads each limit as the sale before it in the tick left it.
 - **The engine owns the count.** Only granting, taking, spending and refilling change it. No verb sets it.
-- **Refill belongs to the count,** not to a gun: it runs whatever weapon is in hand, a delay after its carrier last spent.
+- **Refill belongs to the count,** not to a gun: it runs whatever weapon is in hand, a delay after its carrier last spent. A new pawn has spent nothing, so a count that a save, a join or a loading screen gives it refills at once.
 - **A weapon has `ammo` or `heat`, at most one.** `ammo` draws on a resource, through a magazine or directly. Heat stays in the weapon. Two weapons on one resource drain one count, and a dropped weapon takes none with it. `cell` retires into this.
 - **An enemy has its own count** of each resource it spends without a magazine. Where a limit reads a per-player value, an enemy reads that slot's default.
 - **A maximum-health change never heals and never kills.**

@@ -237,6 +237,9 @@ pub struct SlotTable {
     /// Dotted names of committed mod slots declared `persist: "run"`.
     /// `SlotSchema` carries no scope, so reconcile compares this beside it.
     run_scoped: HashSet<String>,
+    /// `player.resource.<name>` by resource name, for a reader that knows the
+    /// resource and may build no string.
+    resource_slots: HashMap<String, String>,
 }
 
 impl Default for SlotTable {
@@ -245,6 +248,7 @@ impl Default for SlotTable {
             slots: HashMap::new(),
             namespaces: HashSet::new(),
             run_scoped: HashSet::new(),
+            resource_slots: HashMap::new(),
         };
         let catalog = engine_state_catalog().expect("built-in engine-state catalog must be valid");
         for (namespace, records) in catalog.store_declarations() {
@@ -423,6 +427,11 @@ impl SlotTable {
         self.slots.get(name)
     }
 
+    /// The `player.resource.<name>` slot of `resource`. Allocates nothing.
+    pub fn player_resource(&self, resource: &str) -> Option<&SlotRecord> {
+        self.slots.get(self.resource_slots.get(resource)?)
+    }
+
     /// Replace the owner-private defense-layer slots with one
     /// `player.defense.<name>` and `player.defense.<name>.capacity` pair per
     /// registered layer. Engine-owned and readonly; each pawn's value comes
@@ -461,8 +470,11 @@ impl SlotTable {
         use postretro_foundation::resources::{PLAYER_RESOURCE_SLOT_PREFIX, RESOURCE_MAX_SUFFIX};
         self.slots
             .retain(|name, _| !name.starts_with(PLAYER_RESOURCE_SLOT_PREFIX));
+        self.resource_slots.clear();
         for resource in resource_names {
             let current = format!("{PLAYER_RESOURCE_SLOT_PREFIX}{resource}");
+            self.resource_slots
+                .insert(resource.clone(), current.clone());
             let max = format!("{current}{RESOURCE_MAX_SUFFIX}");
             for name in [current, max] {
                 self.slots.insert(

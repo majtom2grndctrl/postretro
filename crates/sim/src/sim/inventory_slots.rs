@@ -11,6 +11,7 @@ use postretro_entities::ScriptCtx;
 use postretro_entities::components::inventory::{
     DEFAULT_WIELDABLE_SLOTS, Inventory, InventorySlotSource, WIELDABLE_SLOT_CAPACITY,
 };
+use postretro_entities::components::limits::weapon_slots_now;
 use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::registry::{ComponentKind, EntityId, EntityRegistry};
 use postretro_foundation::NumberOrIr;
@@ -176,14 +177,12 @@ pub fn evaluate_inventory_slots(registry: &mut EntityRegistry) {
     }
 }
 
-/// How many more weapons `pawn` may carry. The limit is evaluated now and
-/// stored nowhere.
-/// Silent: [`refresh_max_slots`] owns the warning.
+/// How many more weapons `pawn` may carry now.
 pub(crate) fn free_slots_now(registry: &EntityRegistry, pawn: EntityId) -> usize {
     let Ok(inventory) = registry.get_component::<Inventory>(pawn) else {
         return 0;
     };
-    let limit = evaluated_max_slots(registry, pawn, &mut true, None).unwrap_or(inventory.max_slots);
+    let limit = weapon_slots_now(registry, pawn).unwrap_or(inventory.max_slots);
     usize::from(limit).saturating_sub(inventory.occupied_wieldable_count())
 }
 

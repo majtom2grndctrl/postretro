@@ -60,3 +60,30 @@ fn a_slots_upgrade_before_a_weapon_makes_room_for_it() {
     assert_eq!(shop.holdings(0).weapons, ["rifle", "launcher"]);
     assert_eq!(shop.slot(0, "skills.pockets"), 1.0);
 }
+
+/// Regression: the weapon met the limit as the gives after it left it, so a sale
+/// took the price and the weapon was lost.
+#[test]
+fn a_give_that_lowers_the_slots_takes_no_weapon_given_before_it() {
+    let mut shop = Shop::with_players(1);
+    shop.hold(0, "cash", 100);
+    let less_by_vigor = add(constant(3.0), mul(input("skills.vigor"), constant(-1.0)));
+    shop.ctx.data_registry.borrow_mut().entities[0]
+        .inventory
+        .as_mut()
+        .unwrap()
+        .slots = Some(expr(less_by_vigor));
+    DefenseParameters::install(&shop.ctx);
+    let both = [weapon("rifle"), weapon("launcher")];
+    assert!(shop.sell(0, &Sale::of(&[], &both)).is_ok());
+
+    let burden = || slot("skills.vigor", lit(1.0));
+    let weapon_first = [weapon("shotgun"), burden()];
+    assert!(
+        shop.sell(0, &Sale::of(&[cash(50.0)], &weapon_first))
+            .is_ok()
+    );
+    let held = shop.holdings(0);
+    assert_eq!(held.weapons, ["rifle", "launcher", "shotgun"]);
+    assert_eq!(held.cash, 50);
+}

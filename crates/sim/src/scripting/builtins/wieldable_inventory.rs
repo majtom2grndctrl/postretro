@@ -148,7 +148,40 @@ pub(crate) fn compose_wieldable_inventory(
     };
     let own = OwnQuickMelee::Named(quick_melee);
     quick_melee::settle_from_descriptors(registry, pawn, descriptors, own);
+    if carried_loadout.is_none() {
+        seed_starting_reserves(registry, pawn, descriptors);
+    }
     active_weapon
+}
+
+/// Give a fresh pawn the `reserve` of each weapon it starts with, quick melee's
+/// included. The first to spend a resource speaks for it.
+fn seed_starting_reserves(
+    registry: &mut EntityRegistry,
+    pawn: EntityId,
+    descriptors: &[EntityTypeDescriptor],
+) {
+    let Ok(inventory) = registry.get_component::<Inventory>(pawn) else {
+        return;
+    };
+    let mut seeded = HashSet::new();
+    let starting: Vec<&EntityTypeDescriptor> = inventory
+        .carried()
+        .filter_map(|(_, weapon)| {
+            let provenance = registry
+                .get_component::<postretro_entities::provenance::DescriptorProvenance>(weapon)
+                .ok()?;
+            let descriptor = find_descriptor(descriptors, &provenance.canonical_name)?;
+            let ammo = descriptor.weapon.as_ref()?.ammo.as_ref()?;
+            seeded
+                .insert(ammo.resolved_resource_name()?)
+                .then_some(descriptor)
+        })
+        .collect();
+    for descriptor in starting {
+        seed_weapon_reserve(registry, pawn, descriptor);
+    }
+    postretro_entities::components::ammo_reserve::settle_resources_now(registry, pawn, |_| {});
 }
 
 /// Compose a local inventory from explicit slot identities. A connected client
@@ -172,7 +205,7 @@ pub(crate) fn compose_wieldable_inventory_from_slots(
     carried_loadout: Option<&CarriedState>,
     requested_active_slot: Option<usize>,
 ) -> Option<EntityId> {
-    compose_wieldable_inventory_slots(
+    let active_weapon = compose_wieldable_inventory_slots(
         registry,
         pawn,
         placement,
@@ -185,7 +218,11 @@ pub(crate) fn compose_wieldable_inventory_from_slots(
         requested_active_slot.or(carried_loadout.map(|loadout| loadout.active_slot)),
         postretro_entities::components::inventory::DEFAULT_WIELDABLE_SLOTS,
         false,
-    )
+    );
+    if carried_loadout.is_none() {
+        seed_starting_reserves(registry, pawn, descriptors);
+    }
+    active_weapon
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -207,31 +244,18 @@ fn compose_wieldable_inventory_slots<'a>(
         ),
         ..Inventory::default()
     };
-    let mut seeded_ammo_types = HashSet::new();
-    let mut reserve_descriptors = Vec::new();
 
     for (slot, canonical_name) in slots {
         let Some(canonical_name) = canonical_name else {
             continue;
         };
         let slot_name = format!("inventory loadout slot {slot}");
-        let Some((weapon_id, weapon_descriptor)) =
+        let Some(weapon_id) =
             spawn_owned_weapon(registry, placement, descriptors, canonical_name, &slot_name)
         else {
             continue;
         };
         inventory.wieldables[slot] = Some(weapon_id);
-
-        if carried_loadout.is_none()
-            && let Some(ammo) = weapon_descriptor
-                .weapon
-                .as_ref()
-                .and_then(|weapon| weapon.ammo.as_ref())
-            && let Some(ammo_type) = ammo.resolved_resource_name()
-            && seeded_ammo_types.insert(ammo_type)
-        {
-            reserve_descriptors.push(weapon_descriptor);
-        }
     }
 
     let first_populated_slot = || {
@@ -281,24 +305,19 @@ fn compose_wieldable_inventory_slots<'a>(
     // commit cannot leave ammunition or newly spawned auxiliaries behind.
     if let Some(carried_loadout) = carried_loadout {
         restore_carried_reserve(registry, pawn, carried_loadout);
-    } else {
-        for descriptor in reserve_descriptors {
-            seed_weapon_reserve(registry, pawn, descriptor);
-        }
-        postretro_entities::components::ammo_reserve::settle_resources_now(registry, pawn, |_| {});
     }
     active_weapon
 }
 
 /// Spawn one weapon instance for an inventory to own: no model and no pickup of
 /// its own. `slot` names its place in a warning.
-fn spawn_owned_weapon<'d>(
+fn spawn_owned_weapon(
     registry: &mut EntityRegistry,
     placement: &MapEntity,
-    descriptors: &'d [EntityTypeDescriptor],
+    descriptors: &[EntityTypeDescriptor],
     canonical_name: &str,
     slot: &str,
-) -> Option<(EntityId, &'d EntityTypeDescriptor)> {
+) -> Option<EntityId> {
     let origin = placement.diagnostic_origin();
     let Some(descriptor) = find_descriptor(descriptors, canonical_name) else {
         log::warn!("[Loader] {origin}: `{canonical_name}` not registered; {slot} stays empty");
@@ -334,7 +353,7 @@ fn spawn_owned_weapon<'d>(
     };
     let _ = registry.set_map_kvps(weapon, Default::default());
     remove_world_attachments(registry, weapon);
-    Some((weapon, descriptor))
+    Some(weapon)
 }
 
 /// Spawn a fresh weapon at `at` to hand to a player.
@@ -359,7 +378,6 @@ pub(crate) fn spawn_given_weapon(
         canonical_name,
         "the slot it was given for",
     )
-    .map(|(weapon, _)| weapon)
 }
 
 /// Fill one named inventory slot with a live wieldable instance.
@@ -397,17 +415,14 @@ pub(crate) fn acquire_wieldable_at(
     true
 }
 
-/// Fill the lowest available inventory slot with a live wieldable instance,
-/// respecting `inventory.max_slots`.
+/// Fill the lowest empty inventory slot with a live wieldable instance. Like
+/// [`acquire_wieldable_at`], it asks no limit.
 pub(crate) fn acquire_wieldable(
     registry: &mut EntityRegistry,
     pawn: EntityId,
     item: EntityId,
 ) -> Option<usize> {
     let inventory = registry.get_component::<Inventory>(pawn).ok()?;
-    if !inventory.has_free_wieldable_slot() {
-        return None;
-    }
     let slot = inventory.wieldables.iter().position(Option::is_none)?;
     acquire_wieldable_at(registry, pawn, slot, item).then_some(slot)
 }

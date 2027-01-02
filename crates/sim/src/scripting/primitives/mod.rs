@@ -413,7 +413,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("resource", "Resource", "Carried resource handle declared with `defineResource` and registered in `defineMod({ resources })`.")
         .field("magazine?", "u32", "Optional magazine capacity (1..=4,294,967,295). Omit to spend directly from the carrier's count on every shot.")
         .field("costPerShot?", "u32", "Units consumed per shot. Range: 1..=4,294,967,295; defaults to 1.")
-        .field("reserve?", "u32", "Starting reserve balance credited at spawn for non-refilling resources. Defaults to 0.")
+        .field("reserve?", "u32", "What a player who starts with this weapon carries for it, quick melee included. A weapon found in the level brings none. A resource with a `refill` starts full and ignores this. Defaults to 0.")
         .field("reloadMs?", "u32", "Duration of one reload step in milliseconds, at a reload speed of 1 (requires `magazine`). Defaults to 1000.")
         .field("reloadStyle?", "ReloadStyle", "Reload behavior (`magazine` or `perShell`; requires `magazine`). Defaults to `magazine`.")
         .finish();

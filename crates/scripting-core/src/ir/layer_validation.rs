@@ -1,13 +1,13 @@
 // Value-free scope for the expressions that set one entity's own values, its
-// defense-layer parameters and weapon speeds, and the load gate that binds
-// every one against it before a mod commits.
+// defense-layer parameters, weapon speeds, weapon slot limit and resource
+// limits, and the load gate that binds every one against it before a mod commits.
 // See: context/lib/scripting.md §11 (Defense layers, Adopters)
 
-// Such an expression reads global store values, the entity's own `@state.*`,
-// and, on the player entity only, its seat's per-owner store values, all as
-// plain reads. Engine per-player slots, layer reads (`@defense.*`, the
-// player's `player.defense.*` pair) and every other `@` fact are refused, so a
-// bad expression fails load at its authored key path.
+// Such an expression reads global store values, the two `occupancy` counts, the
+// entity's own `@state.*`, and, on the player entity only, its seat's per-owner
+// store values, all as plain reads. Engine per-player slots, layer reads
+// (`@defense.*`, the player's `player.defense.*` pair) and every other `@` fact
+// are refused, so a bad expression fails load at its authored key path.
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -34,6 +34,8 @@ const STATE_PREFIX: &str = "@state.";
 pub const LAYER_PARAMETER: &str = "layer parameter";
 /// What messages call a `components.weaponSpeed` expression.
 pub const WEAPON_SPEED_ENTRY: &str = "`weaponSpeed` entry";
+/// What messages call a `components.inventory.slots` expression.
+const SLOTS_ENTRY: &str = "inventory `slots`";
 
 /// Which entity an expression belongs to: per-owner reads need a seat.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -230,8 +232,44 @@ pub fn layer_expressions(
     out.into_iter()
 }
 
-/// Bind every layer-parameter and weapon-speed expression of an incoming
-/// descriptor list. A descriptor with `movement` is the player entity, whose
+/// Every expression that sets one of `descriptor`'s own values: what messages
+/// call it, its key path and the expression.
+pub fn entity_value_expressions(
+    descriptor: &EntityTypeDescriptor,
+) -> impl Iterator<Item = (&'static str, String, &IrNode)> {
+    let health = descriptor.health.iter().flat_map(layer_expressions);
+    let speeds = descriptor.weapon_speed.iter().flat_map(|speed| {
+        speed
+            .entries()
+            .into_iter()
+            .filter_map(|(path, entry)| Some((path.to_string(), entry?.as_ir()?)))
+    });
+    let inventory = descriptor.inventory.iter();
+    let slots = inventory.filter_map(|inventory| inventory.slots.as_ref()?.as_ir());
+    health
+        .map(|(path, node)| (LAYER_PARAMETER, path, node))
+        .chain(speeds.map(|(path, node)| (WEAPON_SPEED_ENTRY, path, node)))
+        .chain(slots.map(|node| (SLOTS_ENTRY, "components.inventory.slots".to_string(), node)))
+}
+
+/// Every expression of one declared resource: what messages call it, its key
+/// path under the declaration and the expression.
+pub fn resource_expressions(
+    resource: &postretro_foundation::resources::ResourceDeclaration,
+) -> impl Iterator<Item = (&'static str, &'static str, &IrNode)> {
+    let refill = resource.refill.iter().flat_map(|refill| {
+        [
+            ("resource `refill`", "refill.perSecond", &refill.per_second),
+            ("resource `refill`", "refill.delayMs", &refill.delay_ms),
+        ]
+    });
+    std::iter::once(("resource `max`", "max", &resource.max))
+        .chain(refill)
+        .filter_map(|(noun, key, value)| Some((noun, key, value.as_ir()?)))
+}
+
+/// Bind every expression an incoming descriptor list sets its entities' own
+/// values with. A descriptor with `movement` is the player entity, whose
 /// expressions may read its seat's per-owner values. The first refusal names
 /// the descriptor and the authored key path.
 pub fn validate_entity_scoped_expressions(
@@ -246,31 +284,16 @@ pub fn validate_entity_scoped_expressions(
         } else {
             LayerScopeEntity::Other
         };
-        let validate = |noun: &'static str, path: &str, node: &IrNode| {
+        for (noun, path, node) in entity_value_expressions(descriptor) {
             LayerValidationScope::new(noun, entity, declarations, live, &names)
                 .validate_expression(node)
                 .map_err(|reason| {
                     let label = descriptor_label(descriptor.canonical_name.as_deref());
                     format!("{label} `{path}`: {reason}")
-                })
-        };
-        if let Some(health) = descriptor.health.as_ref() {
-            for (path, node) in layer_expressions(health) {
-                validate(LAYER_PARAMETER, &path, node)?;
-            }
-        }
-        if let Some(speed) = descriptor.weapon_speed.as_ref() {
-            for (path, entry) in speed.entries() {
-                if let Some(NumberOrIr::Ir(node)) = entry {
-                    validate(WEAPON_SPEED_ENTRY, path, node)?;
-                }
-            }
+                })?;
         }
         if let Some(inventory) = descriptor.inventory.as_ref() {
             inventory.validate_slots_literal()?;
-            if let Some(NumberOrIr::Ir(node)) = inventory.slots.as_ref() {
-                validate("inventory `slots`", "components.inventory.slots", node)?;
-            }
         }
     }
     Ok(())
@@ -297,41 +320,10 @@ pub fn validate_resource_and_give_expressions(
         names.extend(default_npc.states.keys().map(String::as_str));
     }
     for (index, resource) in resources.resources.iter().enumerate() {
-        let base = format!("resources[{index}]");
-        if let NumberOrIr::Ir(node) = &resource.max {
-            LayerValidationScope::new(
-                "resource `max`",
-                LayerScopeEntity::Player,
-                declarations,
-                live,
-                &names,
-            )
-            .validate_expression(node)
-            .map_err(|reason| format!("`{base}.max`: {reason}"))?;
-        }
-        if let Some(refill) = &resource.refill {
-            if let NumberOrIr::Ir(node) = &refill.per_second {
-                LayerValidationScope::new(
-                    "resource `refill`",
-                    LayerScopeEntity::Player,
-                    declarations,
-                    live,
-                    &names,
-                )
+        for (noun, key, node) in resource_expressions(resource) {
+            LayerValidationScope::new(noun, LayerScopeEntity::Player, declarations, live, &names)
                 .validate_expression(node)
-                .map_err(|reason| format!("`{base}.refill.perSecond`: {reason}"))?;
-            }
-            if let NumberOrIr::Ir(node) = &refill.delay_ms {
-                LayerValidationScope::new(
-                    "resource `refill`",
-                    LayerScopeEntity::Player,
-                    declarations,
-                    live,
-                    &names,
-                )
-                .validate_expression(node)
-                .map_err(|reason| format!("`{base}.refill.delayMs`: {reason}"))?;
-            }
+                .map_err(|reason| format!("`resources[{index}].{key}`: {reason}"))?;
         }
     }
 

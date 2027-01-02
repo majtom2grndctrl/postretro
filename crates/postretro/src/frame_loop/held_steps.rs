@@ -162,8 +162,8 @@ postretro_sim::hold_steps! {
         Poses: Runs [
             "app.host_present_client_pawns",
             "app.seed_emergence_offsets",
-            "app.update_ghost_links",
             "app.withhold_hidden_items",
+            "app.update_ghost_links",
         ],
         ReloadFeedback: Runs [
             "sim::clear_reload_feedback_for_weapon",

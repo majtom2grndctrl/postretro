@@ -107,10 +107,11 @@ pub(super) fn send_and_present(
     // observed from another seat seeds its launch point from it, ahead of ghost
     // membership and every collector.
     app.seed_emergence_offsets(alpha);
+    // What is not here for this machine's own player has no ghost for them either.
+    app.withhold_hidden_items();
     // Every presented pose is written: ghost membership reads them, ahead of the
     // render collectors.
     app.update_ghost_links(alpha, now);
-    app.withhold_hidden_items();
 
     // Advance each reload-endpoint consumer only after it sampled
     // this frame. Catch-up endpoints remain queued in tick order.

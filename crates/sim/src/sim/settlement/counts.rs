@@ -126,7 +126,8 @@ impl Count {
             Count::PlayerSlot(_) | Count::SharedSlot(_) => {
                 self.move_slot(world, payer, |min, _| {
                     let left = held - amount;
-                    (left >= min).then_some(left)
+                    // A cost too small to move the number is not paid.
+                    (left >= min && left < held).then_some(left)
                 })
             }
             // Load refuses both in a cost.

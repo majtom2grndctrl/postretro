@@ -2385,6 +2385,33 @@ mod tests {
         );
     }
 
+    /// Regression: a quick-melee weapon's `reserve` was dropped without a word.
+    #[test]
+    fn a_quick_melee_weapon_brings_its_reserve_as_a_starting_weapon_does() {
+        let loadouts: [&[&str]; 2] = [&[], &["reference_pistol"]];
+        for loadout in loadouts {
+            let mut player = player_with_loadout("player", loadout);
+            player.inventory.as_mut().unwrap().quick_melee =
+                postretro_foundation::QuickMeleeChoice::Weapon("knife".to_string());
+            let mut knife = ammo_weapon_descriptor("knife");
+            let ammo = knife.weapon.as_mut().unwrap().ammo.as_mut().unwrap();
+            ammo.magazine = None;
+            let descriptors = vec![player, ammo_weapon_descriptor("reference_pistol"), knife];
+            let mut reg = EntityRegistry::new();
+            let _ = spawn_from_player_starts(&[spawn_point(&[])], &descriptors, &mut reg, None);
+            let (pawn, _) = reg
+                .iter_with_kind(ComponentKind::Inventory)
+                .next()
+                .expect("spawned pawn");
+            let reserve = reg.get_component::<AmmoReserve>(pawn).unwrap();
+            assert_eq!(
+                reserve.available("bullets_light"),
+                48,
+                "once for the resource, beside {loadout:?}"
+            );
+        }
+    }
+
     #[test]
     fn player_spawn_without_weapon_resource_does_not_create_ammo_reserve() {
         let mut reg = EntityRegistry::new();

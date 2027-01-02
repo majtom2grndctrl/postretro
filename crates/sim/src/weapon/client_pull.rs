@@ -179,14 +179,7 @@ fn carrier_direct_reserve_sample(
         .ammo
         .as_ref()
         .filter(|ammo| ammo.capacity.is_none())?;
-    let slots = slots?;
-    let slot_name = format!(
-        "{}{}",
-        postretro_foundation::resources::PLAYER_RESOURCE_SLOT_PREFIX,
-        ammo.ammo_type
-    );
-    let record = slots.get(&slot_name)?;
-    match record.value {
+    match slots?.player_resource(&ammo.ammo_type)?.value {
         Some(SlotValue::Number(count)) if count.is_finite() => Some(SlotSample {
             slot,
             value: Some(count),
@@ -400,6 +393,38 @@ pub fn client_shot_presentation(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::alloc_probe::AllocSnapshot;
+
+    /// Regression: each predicted tick built the slot's name for every weapon that
+    /// spends straight from the carried count.
+    #[test]
+    fn a_predicted_tick_reads_the_carried_count_without_allocating() {
+        let descriptor: postretro_entities::data_descriptors::WeaponDescriptor =
+            serde_json::from_value(serde_json::json!({
+                "damage": 10.0,
+                "range": 64.0,
+                "resolution": "hitscan",
+                "primary": {
+                    "trigger": "press", "recoveryMs": 100.0, "steps": [{ "kind": "shot" }]
+                },
+                "ammo": { "resource": { "kind": "resource", "name": "plasma" } },
+            }))
+            .unwrap();
+        let gun = WeaponComponent::from_descriptor(&descriptor.validate().unwrap());
+        let mut slots = SlotTable::new();
+        slots.replace_player_resource_slots(&["shells".to_string(), "plasma".to_string()]);
+        slots.get_mut("player.resource.plasma").unwrap().value = Some(SlotValue::Number(3.0));
+
+        let held = ReplicatedWeaponProjection::default();
+        let probe = AllocSnapshot::arm();
+        let read = held.with_carrier_resource_from_slots(&gun, 1, Some(&slots));
+        assert_eq!(probe.allocs_since(), 0);
+        let expected = SlotSample {
+            slot: 1,
+            value: Some(3.0),
+        };
+        assert_eq!(read.reserve, Some(expected));
+    }
 
     #[test]
     fn agreed_slot_requires_every_held_sample_to_name_one_slot() {

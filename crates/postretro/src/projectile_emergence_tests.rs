@@ -161,5 +161,9 @@ fn seed_pass_runs_after_avatar_presentation_and_before_ghost_links() {
     let seed = position("app.seed_emergence_offsets(");
     assert!(position("app.host_present_client_pawns(") < seed);
     assert!(position("app.update_client_presentation_pose_inputs(") < seed);
-    assert!(seed < position("app.update_ghost_links("));
+    let ghosts = position("app.update_ghost_links(");
+    assert!(seed < ghosts);
+    // Regression: an item hidden from this machine's player this frame kept a
+    // ghost for one frame more.
+    assert!(position("app.withhold_hidden_items(") < ghosts);
 }

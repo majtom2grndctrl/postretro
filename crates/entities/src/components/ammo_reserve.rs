@@ -9,7 +9,7 @@ use postretro_foundation::resources::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::registry::{EntityId, EntityRegistry};
+use crate::registry::{ComponentKind, ComponentValue, EntityId, EntityRegistry};
 
 /// Valid evaluated ranges for resource expression parameters.
 pub const RESOURCE_MAX_EVAL_RANGE: (f32, f32) = (1.0, MAX_RESOURCE_LIMIT as f32);
@@ -85,6 +85,14 @@ impl ResourceEntry {
             ),
             None => (false, 0.0, 0.0),
         };
+        // A carrier that has spent nothing has no wait to sit out, however long
+        // its delay turns out to be.
+        let idle_ms = match &decl.refill {
+            Some(refill) if matches!(refill.delay_ms, NumberOrIr::Ir(_)) => {
+                RESOURCE_REFILL_DELAY_EVAL_RANGE.1
+            }
+            _ => refill_delay_ms,
+        };
         let count = if has_refill { max } else { 0 };
         Self {
             name: decl.name.clone(),
@@ -93,7 +101,7 @@ impl ResourceEntry {
             has_refill,
             refill_per_second,
             refill_delay_ms,
-            idle_ms: refill_delay_ms,
+            idle_ms,
             refill_fraction: 0.0,
             has_ir_max: matches!(decl.max, NumberOrIr::Ir(_)),
             pending: ResourcePendingInit::FreshSpawn,
@@ -132,12 +140,13 @@ impl ResourceEntry {
     }
 }
 
-/// Snapshot of a single carrier resource entry before a shot attempt,
-/// so that a shot which never starts costs nothing.
+/// Snapshot of a single carrier resource entry, so that a shot which never
+/// starts costs nothing and an offer only looked at changes nothing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ResourceCheckpoint {
     index: usize,
     count: u32,
+    max: u32,
     idle_ms: f32,
     refill_fraction: f32,
 }
@@ -189,6 +198,21 @@ impl AmmoReserve {
             return;
         }
         self.remap_to_vocabulary(vocabulary);
+    }
+
+    /// Add the declared resource `name` where this carrier has no entry for it.
+    /// It goes last, so that no [`ResourceCheckpoint`] taken before it moves.
+    pub fn add_declared(&mut self, vocabulary: &ResourceVocabulary, name: &str) {
+        if !self.has_entry(name)
+            && let Some(decl) = vocabulary.get(name)
+        {
+            self.entries.push(ResourceEntry::from_declaration(decl));
+        }
+    }
+
+    /// Forget `name` altogether, as if it had never been held.
+    pub fn remove(&mut self, name: &str) {
+        self.entries.retain(|entry| entry.name != name);
     }
 
     /// Ensure only the listed direct-ammo resource names exist on an NPC
@@ -247,6 +271,10 @@ impl AmmoReserve {
         &mut self.entries
     }
 
+    pub fn entry_mut(&mut self, name: &str) -> Option<&mut ResourceEntry> {
+        self.entries.iter_mut().find(|entry| entry.name == name)
+    }
+
     pub fn entry(&self, name: &str) -> Option<&ResourceEntry> {
         self.entries.iter().find(|entry| entry.name == name)
     }
@@ -297,7 +325,7 @@ impl AmmoReserve {
     /// purchase). Restarts the refill delay iff at least 1 unit was spent:
     /// a shot that cost nothing must not hold the refill back.
     pub fn spend(&mut self, name: &str, n: u32) -> u32 {
-        let Some(entry) = self.entries.iter_mut().find(|e| e.name == name) else {
+        let Some(entry) = self.entry_mut(name) else {
             return 0;
         };
         let taken = entry.count.min(n);
@@ -312,7 +340,7 @@ impl AmmoReserve {
     /// Remove up to `n` units via `takeResource`, clamping at zero without
     /// restarting the refill delay, which only the carrier's own spending does.
     pub fn take_without_spend(&mut self, name: &str, n: u32) -> u32 {
-        let Some(entry) = self.entries.iter_mut().find(|e| e.name == name) else {
+        let Some(entry) = self.entry_mut(name) else {
             return 0;
         };
         let taken = entry.count.min(n);
@@ -485,8 +513,8 @@ impl AmmoReserve {
         }
     }
 
-    /// Go on with the refill waits `left` was in, by name. Counts cross with the
-    /// seat's gear, which restarts the waits (`entity_model.md` §7e).
+    /// Go on with the refill waits `left` was in, by name. The seat's gear hands
+    /// over counts alone, and a new carrier's waits are over.
     pub fn go_on_refilling(&mut self, left: &Self) {
         for entry in &mut self.entries {
             if let Some(left) = left.entry(&entry.name) {
@@ -501,6 +529,17 @@ impl AmmoReserve {
     /// A lowered `max` preserves live excess; a newly added refilling resource
     /// starts full; a removed resource drops.
     pub fn remap_to_vocabulary(&mut self, vocabulary: &ResourceVocabulary) {
+        self.remap(vocabulary, true);
+    }
+
+    /// [`Self::remap_to_vocabulary`] for a carrier that holds only what its
+    /// weapons spend: it gains no resource. An entry at zero would leave the
+    /// weapon that comes to spend it empty, where it has to start full.
+    pub fn remap_held_to_vocabulary(&mut self, vocabulary: &ResourceVocabulary) {
+        self.remap(vocabulary, false);
+    }
+
+    fn remap(&mut self, vocabulary: &ResourceVocabulary, adds_new: bool) {
         let old = std::mem::take(&mut self.entries);
         self.entries = Vec::with_capacity(vocabulary.resources.len());
         for decl in &vocabulary.resources {
@@ -540,7 +579,7 @@ impl AmmoReserve {
                     has_ir_max: fresh.has_ir_max,
                     pending: prev.pending,
                 });
-            } else {
+            } else if adds_new {
                 self.entries.push(fresh);
             }
         }
@@ -555,6 +594,7 @@ impl AmmoReserve {
         Some(ResourceCheckpoint {
             index,
             count: entry.count,
+            max: entry.max,
             idle_ms: entry.idle_ms,
             refill_fraction: entry.refill_fraction,
         })
@@ -563,6 +603,7 @@ impl AmmoReserve {
     pub fn restore_checkpoint(&mut self, checkpoint: ResourceCheckpoint) {
         if let Some(entry) = self.entries.get_mut(checkpoint.index) {
             entry.count = checkpoint.count;
+            entry.max = checkpoint.max;
             entry.idle_ms = checkpoint.idle_ms;
             entry.refill_fraction = checkpoint.refill_fraction;
         }
@@ -602,13 +643,24 @@ pub trait ResourceParameterSource {
         self.evaluate(registry, entity, reserve);
     }
 
-    fn evaluate_max(
+    /// `entity`'s limit of `resource` as its expression reads now. `in_force`
+    /// stands for a literal and for a fault.
+    fn max_now(
         &self,
         registry: &EntityRegistry,
         entity: EntityId,
-        reserve: &mut AmmoReserve,
-        index: usize,
-    );
+        resource: &str,
+        in_force: u32,
+    ) -> u32;
+}
+
+/// `id`'s reserve, to change in place: a count that moves while a player stands
+/// on an item must not copy the whole table.
+pub fn reserve_mut(registry: &mut EntityRegistry, id: EntityId) -> Option<&mut AmmoReserve> {
+    match registry.get_component_value_mut(id, ComponentKind::AmmoReserve) {
+        Ok(ComponentValue::AmmoReserve(reserve)) => Some(reserve),
+        _ => None,
+    }
 }
 
 /// Evaluate `id`'s resource parameters now and settle any pending spawn/carry
@@ -631,7 +683,7 @@ pub fn settle_resources_now(
     // pending per-player expression-max initialization (`EntityScope` keeps
     // `max` unchanged while unseated). Literal-max entries settle immediately.
     let is_unseated_player = matches!(
-        registry.has_component_kind(id, crate::registry::ComponentKind::PlayerMovement),
+        registry.has_component_kind(id, ComponentKind::PlayerMovement),
         Ok(true)
     ) && registry.seat_for_pawn(id).is_none();
     reserve.settle_ready(id, is_unseated_player);
@@ -746,7 +798,7 @@ mod tests {
 
     #[test]
     fn component_value_round_trip_preserves_private_balances() {
-        use crate::registry::{Component, ComponentKind};
+        use crate::registry::Component;
 
         let mut reserve = AmmoReserve::new();
         reserve.credit("cells", 60);

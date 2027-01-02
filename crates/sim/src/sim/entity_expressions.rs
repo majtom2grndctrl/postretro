@@ -54,8 +54,9 @@ pub(super) struct EntityScope {
     /// seat reads a per-owner slot's declared schema default (AC 20).
     allow_non_player_per_owner_default: bool,
     use_per_owner_default: Cell<bool>,
-    /// A read found no value this evaluation: the result is a fault.
-    missing: Cell<bool>,
+    /// Index of the slot a read found no value in this evaluation: the result
+    /// is a fault.
+    missing: Cell<Option<usize>>,
     /// A per-owner read on a pawn no seat owns yet: not a fault. The value
     /// waits for the seat bind, which evaluates again.
     unseated: Cell<bool>,
@@ -85,7 +86,7 @@ impl EntityScope {
             seat: Cell::new(None),
             allow_non_player_per_owner_default: false,
             use_per_owner_default: Cell::new(false),
-            missing: Cell::new(false),
+            missing: Cell::new(None),
             unseated: Cell::new(false),
             binding_per_entity: Cell::new(false),
         }
@@ -124,12 +125,12 @@ impl EntityScope {
         }
     }
 
-    fn slot_value(&self, value: Option<&SlotValue>) -> IrValue {
+    fn slot_value(&self, slot: usize, value: Option<&SlotValue>) -> IrValue {
         match value {
             Some(SlotValue::Number(value)) => IrValue::Number(*value),
             Some(SlotValue::Boolean(value)) => IrValue::Bool(*value),
             _ => {
-                self.missing.set(true);
+                self.missing.set(Some(slot));
                 IrValue::Number(0.0)
             }
         }
@@ -140,14 +141,14 @@ impl EntityScope {
     fn evaluate(&self, program: &BoundProgram<EntityScope>) -> Evaluated {
         #[cfg(test)]
         EVALUATIONS.with(|count| count.set(count.get() + 1));
-        self.missing.set(false);
+        self.missing.set(None);
         self.unseated.set(false);
         let result = eval_value_checked(program, self);
         if self.unseated.get() {
             return Evaluated::Unseated;
         }
         match result {
-            Ok(IrValue::Number(value)) if value.is_finite() && !self.missing.get() => {
+            Ok(IrValue::Number(value)) if value.is_finite() && self.missing.get().is_none() => {
                 Evaluated::Value(value)
             }
             _ => Evaluated::Fault,
@@ -205,6 +206,7 @@ impl BindingScope for EntityScope {
                 let names = self.slot_names.borrow();
                 let table = self.slot_table.borrow();
                 self.slot_value(
+                    *index,
                     table
                         .get(&names[*index])
                         .and_then(|record| record.value.as_ref()),
@@ -215,6 +217,7 @@ impl BindingScope for EntityScope {
                     let names = self.slot_names.borrow();
                     let table = self.slot_table.borrow();
                     self.slot_value(
+                        *index,
                         table
                             .get(&names[*index])
                             .and_then(|record| record.per_seat_value(seat)),
@@ -223,6 +226,7 @@ impl BindingScope for EntityScope {
                     let names = self.slot_names.borrow();
                     let table = self.slot_table.borrow();
                     self.slot_value(
+                        *index,
                         table
                             .get(&names[*index])
                             .and_then(|record| record.schema.default.as_ref()),
@@ -397,8 +401,17 @@ impl EntityExpressions {
             Some(value) => *target = value,
             None => {
                 if !warned.replace(true) {
+                    let fault = match self.scope.missing.get() {
+                        Some(slot) => {
+                            format!(
+                                "slot `{}` has no value",
+                                self.scope.slot_names.borrow()[slot]
+                            )
+                        }
+                        None => "its result is not finite".to_string(),
+                    };
                     log::warn!(
-                        "[{}] {label} faulted with a missing value or non-finite result; each entity keeps its last good value",
+                        "[{}] {label} faulted: {fault}; each entity keeps its last good value",
                         self.tag
                     );
                 }

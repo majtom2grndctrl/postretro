@@ -3127,7 +3127,7 @@ heat = { perShot = 6, overheatAt = 100, coolPerSecond = 40 },
 | `resource` | required | The handle from `defineResource`. Its name as a string fails load. |
 | `magazine` | none | How much the weapon holds between reloads. Leave it out and every shot spends the carried count directly: there is no reload, and the reload button does nothing. |
 | `costPerShot` | `1` | What one shot spends. |
-| `reserve` | `0` | What a player who starts the game with this weapon in their `loadout` carries for it. A weapon found in the level brings its full magazine alone. A resource with a `refill` starts full and ignores this. |
+| `reserve` | `0` | What a player who starts the game with this weapon carries for it: one in their `loadout`, or for quick melee. A weapon found in the level brings its full magazine alone. A resource with a `refill` starts full and ignores this. |
 | `reloadMs` | `1000` | Length of a reload, or of one shell with `"perShell"`. Needs a `magazine`. The wielder's [`weaponSpeed.reload`](#componentsweaponspeed) divides it. |
 | `reloadStyle` | `"magazine"` | `"magazine"` reloads in one go; `"perShell"` loads one at a time. Needs a `magazine`. |
 

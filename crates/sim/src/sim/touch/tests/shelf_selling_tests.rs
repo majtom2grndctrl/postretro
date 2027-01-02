@@ -6,7 +6,7 @@ use postretro_entities::components::health::HealthComponent;
 use postretro_entities::components::item_spawn::{ItemPointKeys, ItemSpawnComponent, PointPrice};
 use postretro_entities::data_descriptors::WhenFull;
 use postretro_entities::{
-    AmmoReserve, EntityId, EntityRegistry, SaleAttempt, SaleOf, TouchMode, Transform,
+    AmmoReserve, EntityId, EntityRegistry, SaleAttempt, SaleOf, Taker, TouchMode, Transform,
 };
 use postretro_foundation::{
     GiveDescriptor, IrNode, IrValue, LifeStateProfile, PlayerMovementComponent, enter_life_state,
@@ -15,7 +15,10 @@ use postretro_foundation::{
 use super::dropped_scene::{Press, REACH, Scene};
 use super::item_point_tests::{health, hurt};
 use super::switches::{BOTH, NEITHER, Switches};
-use super::{health_give, install_resource_limits, non_weapon_descriptor, resource_give};
+use super::{
+    health_give, install_resource_limits, non_weapon_descriptor, resource_give, spawn_give_item,
+};
+use crate::alloc_probe::AllocSnapshot;
 use crate::item_spawner::{
     ItemSpawnResolution, Price, fire_item_spawn_member, resolve_item_spawns_for_level,
 };
@@ -315,6 +318,70 @@ fn behind_eye_ignored_and_trade_yields_to_switch_while_leave_blocks_switch() {
             assert_eq!(count(&switches.scene, pawn, "cash"), cash);
         }
     }
+}
+
+/// Regression: the gun looked at yielded to the switch before the look was
+/// settled, so the press bought the medkit beside it.
+#[test]
+fn a_gun_that_yields_to_a_switch_leaves_nothing_beside_it_to_the_press() {
+    for (cash, priced) in [(0, true), (500, true), (500, false)] {
+        let mut switches = Switches::new(WhenFull::Trade, 1);
+        let scene = &mut switches.scene;
+        let pawn = scene.pawns[0];
+        fund(scene, cash);
+        hurt(scene, pawn);
+        let held = scene.give(pawn, "pistol");
+        supply(scene, "medkit", vec![health_give(25.0)], None);
+        let gun = Shelf::stock(scene, "shotgun", 400, off_sight(0.0));
+        if priced {
+            Shelf::stock(scene, "medkit", 50, off_sight(15.0));
+        } else {
+            let medkit = scene.descriptors.last().unwrap();
+            let mut registry = scene.ctx.registry.borrow_mut();
+            spawn_give_item(&mut registry, medkit, off_sight(15.0));
+        }
+        let case = format!("{cash} cash, a priced medkit: {priced}");
+
+        switches.press(&[]);
+        let choice = switches.choice();
+        assert_eq!((choice.by_use, choice.world_use), (None, true), "{case}");
+        let offered = choice.by_trade.map(|choice| choice.item);
+        assert_eq!(offered, gun.item(&switches.scene), "{case}");
+
+        assert_eq!(switches.press(&[(pawn, Press::Use)]), BOTH, "{case}");
+        let scene = &switches.scene;
+        assert_eq!(scene.carried(pawn), [held], "{case}");
+        let left = (health(scene, pawn), count(scene, pawn, "cash"));
+        assert_eq!(left, (50.0, cash), "{case}");
+        assert_eq!(tried(scene), [], "{case}");
+    }
+}
+
+/// Regression: every frame built each shelf's price and looked its item up by
+/// name to learn that nobody had taken anything.
+#[test]
+fn asking_what_is_hidden_costs_nothing_while_every_shelf_is_full() {
+    let mut scene = Scene::new(WhenFull::Leave, 2);
+    let pawn = scene.pawns[0];
+    fund(&scene, 400);
+    let shelf = Shelf::stock_with(&mut scene, "shotgun", 400, off_sight(0.0), ONCE_EACH);
+    let hidden = |scene: &Scene| {
+        let registry = scene.ctx.registry.borrow();
+        let data = scene.ctx.data_registry.borrow();
+        let probe = AllocSnapshot::arm();
+        let hidden = scene.system.hidden_items(&registry, &data);
+        let allocations = probe.allocs_since();
+        let taker = Taker::of(&registry, pawn);
+        (
+            allocations,
+            hidden.from(taker).into_iter().collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(hidden(&scene), (0, vec![]));
+
+    scene.tick(&[(pawn, Press::Use)]);
+    let (_, gone) = hidden(&scene);
+    assert_eq!(gone, [shelf.item(&scene).expect("for the others")]);
 }
 
 #[test]

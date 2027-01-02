@@ -95,8 +95,10 @@ impl WeaponPlan {
         planned < free_slots_now(registry, player)
     }
 
-    /// Put every planned weapon in its player's inventory. Spawns them all
-    /// first, and leaves none behind when one cannot spawn.
+    /// Put every planned weapon in its player's inventory. Each met the limit in
+    /// force when it was planned, which something given after it may have
+    /// lowered, so it is not asked again. Spawns them all first, and leaves none
+    /// behind when one cannot spawn.
     pub(super) fn deliver(self, world: &mut SettlementWorld<'_>) -> Result<(), Refusal> {
         if self.is_empty() {
             return Ok(());
@@ -142,7 +144,7 @@ impl WeaponPlan {
             }
             refresh_max_slots(registry, player);
             let slot = acquire_wieldable(registry, player, weapon);
-            debug_assert!(slot.is_some(), "a planned weapon has room");
+            debug_assert!(slot.is_some(), "a limit never exceeds the slots there are");
         }
         settle_picked_up(registry, world.descriptors);
         Ok(())

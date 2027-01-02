@@ -8,7 +8,7 @@ use postretro_entities::{DataRegistry, EntityId, EntityRegistry, ScriptCtx, Take
 use postretro_foundation::DroppedVisibility;
 
 use super::{DroppedWeapon, TouchSystem, mod_rules};
-use crate::item_spawner::{HandOuts, forget_takes_of};
+use crate::item_spawner::{forget_takes_of, taken_items};
 
 /// The items that some player cannot see: another's dropped weapon, and what
 /// they have taken from a point that hands one to each. The same facts decide
@@ -38,7 +38,6 @@ impl HiddenItems {
 
 impl TouchSystem {
     pub fn hidden_items(&self, registry: &EntityRegistry, data: &DataRegistry) -> HiddenItems {
-        let hand_outs = HandOuts::of(registry, &data.entities, data.item_spawns);
         HiddenItems {
             dropped: self
                 .dropped
@@ -46,10 +45,7 @@ impl TouchSystem {
                 .filter(|weapon| weapon.rule.visible_to == DroppedVisibility::Dropper)
                 .copied()
                 .collect(),
-            taken: hand_outs
-                .taken()
-                .map(|(item, takers)| (item, takers.to_vec()))
-                .collect(),
+            taken: taken_items(registry, &data.entities, data.item_spawns).collect(),
         }
     }
 

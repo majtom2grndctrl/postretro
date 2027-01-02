@@ -251,6 +251,14 @@ impl NumberOrIr {
             NumberOrIr::Ir(_) => None,
         }
     }
+
+    /// The expression when this field holds one.
+    pub fn as_ir(&self) -> Option<&IrNode> {
+        match self {
+            NumberOrIr::Literal(_) => None,
+            NumberOrIr::Ir(node) => Some(node),
+        }
+    }
 }
 
 impl BoolOrIr {

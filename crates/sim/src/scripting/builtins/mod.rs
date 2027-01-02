@@ -91,12 +91,18 @@ pub fn acquire_wieldable_at_for_test(
     wieldable_inventory::acquire_wieldable_at(registry, pawn, slot, item)
 }
 
+/// Take `item` where `pawn`'s limit leaves room, as a settlement does.
 #[cfg(any(test, feature = "test-support"))]
 pub fn acquire_wieldable_for_test(
     registry: &mut EntityRegistry,
     pawn: EntityId,
     item: EntityId,
 ) -> Option<usize> {
+    let inventory =
+        registry.get_component::<postretro_entities::components::inventory::Inventory>(pawn);
+    if !inventory.is_ok_and(|inventory| inventory.has_free_wieldable_slot()) {
+        return None;
+    }
     wieldable_inventory::acquire_wieldable(registry, pawn, item)
 }
 

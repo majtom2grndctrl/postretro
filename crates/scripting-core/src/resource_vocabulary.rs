@@ -1,6 +1,6 @@
 // Committing a mod's carried resource vocabulary (`defineResource`): the
 // registry copy, the owner-private `player.resource.<name>[.max]` slot pairs,
-// and live `AmmoReserve` remapping by name on hot reload (P33).
+// and live `AmmoReserve` remapping by name on hot reload.
 // See: context/lib/items.md §1 · context/lib/scripting.md §2, §5
 
 use std::sync::Arc;
@@ -13,7 +13,7 @@ use crate::registry::{ComponentKind, ComponentValue};
 /// Install `vocabulary` as the committed resource table on both registries,
 /// refresh `player.resource.<name>` / `.max` slots, and remap every live
 /// carrier's [`crate::components::ammo_reserve::AmmoReserve`] by name into the
-/// new registration order (P33, AC 16).
+/// new registration order. Only a player gains the added resources.
 pub fn commit_resource_vocabulary(ctx: &ScriptCtx, vocabulary: ResourceVocabulary) {
     {
         let names: Vec<String> = vocabulary
@@ -28,11 +28,18 @@ pub fn commit_resource_vocabulary(ctx: &ScriptCtx, vocabulary: ResourceVocabular
     let vocabulary = Arc::new(vocabulary);
     {
         let mut registry = ctx.registry.borrow_mut();
-        registry.for_each_with_kind_mut(ComponentKind::AmmoReserve, |_, value| {
-            if let ComponentValue::AmmoReserve(reserve) = value {
-                reserve.remap_to_vocabulary(&vocabulary);
-            }
-        });
+        registry.for_each_with_kind_mut_reading(
+            ComponentKind::AmmoReserve,
+            ComponentKind::PlayerMovement,
+            |_, value, player| {
+                if let ComponentValue::AmmoReserve(reserve) = value {
+                    match player {
+                        Some(_) => reserve.remap_to_vocabulary(&vocabulary),
+                        None => reserve.remap_held_to_vocabulary(&vocabulary),
+                    }
+                }
+            },
+        );
         registry.set_resource_vocabulary(Arc::clone(&vocabulary));
     }
     ctx.data_registry.borrow_mut().resources = vocabulary;
@@ -46,6 +53,23 @@ mod resource_hot_reload_tests {
 
     use crate::components::ammo_reserve::AmmoReserve;
     use crate::registry::Transform;
+    use postretro_foundation::{PlayerMovementComponent, PlayerMovementDescriptor};
+
+    fn movement() -> PlayerMovementComponent {
+        let descriptor: PlayerMovementDescriptor = serde_json::from_value(serde_json::json!({
+            "capsule": { "radius": 0.4, "half_height": 0.8, "eye_height": 0.5 },
+            "ground": { "speed": { "walk": 7.0, "run": 11.0, "crouch": 3.0 },
+                "accel": 10.0, "step_height": 0.3,
+                "friction": 8.0, "stop_speed": 2.5 },
+            "air": { "forward_steer": 0.0, "accel": 0.7, "max_control_speed": 0.5,
+                "bunny_hop": false, "jumps": 0, "jump_velocity": 5.5,
+                "climb_jump_cap": 5.5, "jump_ceiling": 0.0 },
+            "fall": { "terminal_velocity": 40.0 },
+            "stuck_stop_enabled": true, "stuck_stop_threshold": 0.001
+        }))
+        .unwrap();
+        PlayerMovementComponent::from_descriptor(&descriptor)
+    }
 
     #[test]
     fn reordering_resources_preserves_player_enemy_and_carried_counts_by_name() {
@@ -88,6 +112,7 @@ mod resource_hot_reload_tests {
             player_res.set_exact("plasma", 65);
             player_res.set_exact("retired", 7);
             reg.set_component(player, player_res).unwrap();
+            reg.set_component(player, movement()).unwrap();
 
             let enemy = reg.spawn(Transform::default());
             let mut enemy_res = AmmoReserve::from_vocabulary(&initial);
@@ -160,8 +185,16 @@ mod resource_hot_reload_tests {
 
         let enemy_res = reg.get_component::<AmmoReserve>(enemy).unwrap();
         assert_eq!(enemy_res.available("plasma"), 15);
-        assert_eq!(enemy_res.available("battery"), 40);
-        assert!(!enemy_res.has_entry("retired"));
+        // Regression: an enemy was given what the mod added, and a weapon that
+        // came to spend it then found it at hand, empty where nothing refills it.
+        assert_eq!(
+            enemy_res
+                .entries()
+                .iter()
+                .map(|e| e.name())
+                .collect::<Vec<_>>(),
+            vec!["plasma", "shells", "cash"]
+        );
 
         // Carried counts remap by name as well.
         let mut carried = AmmoReserve::from_vocabulary(&initial);

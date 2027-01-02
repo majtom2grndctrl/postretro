@@ -4,15 +4,19 @@
 
 use std::sync::Arc;
 
+use postretro_entities::ScriptCtx;
 use postretro_entities::components::ammo_reserve::AmmoReserve;
 use postretro_entities::components::grant::{GrantOutcome, grant_resource, take_resource};
 use postretro_entities::registry::{EntityRegistry, Transform};
-use postretro_foundation::NumberOrIr;
 use postretro_foundation::resources::{
     ResourceDeclaration, ResourceRefillDeclaration, ResourceVocabulary,
 };
+use postretro_foundation::{IrNode, IrValue, NumberOrIr};
+use postretro_test_log_capture::LogCapture;
 
-use super::resource_parameters::tick_carrier_resources;
+use super::resource_parameters::{
+    ResourceParameters, evaluate_resource_parameters, tick_carrier_resources,
+};
 
 #[test]
 fn delay_rate_cap_holstered_dropped_unheld_and_spend_vs_take_reset_rules() {
@@ -146,5 +150,95 @@ fn delay_rate_cap_holstered_dropped_unheld_and_spend_vs_take_reset_rules() {
             .unwrap()
             .available("plasma"),
         100
+    );
+}
+
+/// Regression: a count brought in from a save or the last level refilled at once
+/// under a literal delay, and waited the delay out first under an expression.
+#[test]
+fn a_carried_count_refills_at_once_whether_its_delay_is_a_literal_or_an_expression() {
+    let charge = |name: &str, delay_ms| ResourceDeclaration {
+        name: name.to_string(),
+        max: NumberOrIr::Literal(100.0),
+        refill: Some(ResourceRefillDeclaration {
+            per_second: NumberOrIr::Literal(60.0),
+            delay_ms,
+        }),
+    };
+    let expression = NumberOrIr::Ir(IrNode::Const {
+        value: IrValue::Number(600.0),
+    });
+    let ctx = ScriptCtx::new();
+    let vocab = Arc::new(ResourceVocabulary {
+        resources: vec![
+            charge("literal", NumberOrIr::Literal(600.0)),
+            charge("expression", expression),
+        ],
+    });
+    ctx.registry
+        .borrow_mut()
+        .set_resource_vocabulary(vocab.clone());
+    ResourceParameters::install(&ctx);
+
+    let mut reg = ctx.registry.borrow_mut();
+    let pawn = reg.spawn(Transform::default());
+    let mut carried = AmmoReserve::new();
+    for name in ["literal", "expression"] {
+        carried.set_exact(name, 5);
+    }
+    let mut reserve = AmmoReserve::new();
+    reserve.restore_carried(&carried, &vocab, false);
+    reg.set_component(pawn, reserve).unwrap();
+    let held = |reg: &EntityRegistry| {
+        let reserve = reg.get_component::<AmmoReserve>(pawn).unwrap();
+        ["literal", "expression"].map(|name| reserve.available(name))
+    };
+
+    evaluate_resource_parameters(&mut reg);
+    tick_carrier_resources(&mut reg, 0.1);
+    assert_eq!(held(&reg), [11, 11]);
+
+    // What the carrier spends, both wait for.
+    let mut reserve = reg.get_component::<AmmoReserve>(pawn).unwrap().clone();
+    for name in ["literal", "expression"] {
+        reserve.spend(name, 11);
+    }
+    reg.set_component(pawn, reserve).unwrap();
+    tick_carrier_resources(&mut reg, 0.5);
+    assert_eq!(held(&reg), [0, 0]);
+    tick_carrier_resources(&mut reg, 0.1);
+    assert_eq!(held(&reg), [6, 6]);
+}
+
+/// Regression: the fault warning said a value was missing and never which.
+#[test]
+fn a_fault_names_the_slot_that_has_no_value() {
+    let ctx = ScriptCtx::new();
+    let vocab = Arc::new(ResourceVocabulary {
+        resources: vec![ResourceDeclaration {
+            name: "plasma".to_string(),
+            max: NumberOrIr::Ir(IrNode::Input {
+                name: "occupancy.shop.occupants".to_string(),
+                owner: None,
+            }),
+            refill: None,
+        }],
+    });
+    ctx.registry
+        .borrow_mut()
+        .set_resource_vocabulary(vocab.clone());
+    ResourceParameters::install(&ctx);
+    let mut reg = ctx.registry.borrow_mut();
+    let pawn = reg.spawn(Transform::default());
+    reg.set_component(pawn, AmmoReserve::from_vocabulary(&vocab))
+        .unwrap();
+
+    let capture = LogCapture::start();
+    for _ in 0..3 {
+        evaluate_resource_parameters(&mut reg);
+    }
+    capture.assert_logged_once(
+        log::Level::Warn,
+        "faulted: slot `occupancy.shop.occupants` has no value",
     );
 }

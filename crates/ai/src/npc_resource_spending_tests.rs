@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use postretro_entities::ScriptCtx;
-use postretro_entities::components::ammo_reserve::AmmoReserve;
+use postretro_entities::components::ammo_reserve::{AmmoReserve, settle_resources_now};
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::data_descriptors::WeaponDescriptor;
 use postretro_entities::registry::Transform;
@@ -19,6 +19,7 @@ use postretro_foundation::resources::{
 use postretro_foundation::{
     ActivationInput, ActivationLane, ActivationToken, IrNode, IrValue, NumberOrIr, Seat,
 };
+use postretro_scripting_core::resource_vocabulary::commit_resource_vocabulary;
 
 use crate::sim::resource_parameters::{
     ResourceParameters, evaluate_resource_parameters, tick_carrier_resources,
@@ -253,4 +254,40 @@ impl AuthCheck for WeaponComponent {
     ) -> bool {
         adv.authorization == Some(crate::weapon::WeaponFireAuthorization::Empty)
     }
+}
+
+/// Regression: a reload gave every enemy each resource it added, at zero, so a
+/// weapon reloaded to spend one of them never fired.
+#[test]
+fn an_enemy_starts_full_of_an_added_resource_its_weapon_comes_to_spend() {
+    let limited = |name: &str| ResourceDeclaration {
+        name: name.to_string(),
+        max: NumberOrIr::Literal(30.0),
+        refill: None,
+    };
+    let ctx = ScriptCtx::new();
+    let before = ResourceVocabulary {
+        resources: vec![limited("shells")],
+    };
+    commit_resource_vocabulary(&ctx, before.clone());
+    let enemy = {
+        let mut reg = ctx.registry.borrow_mut();
+        let enemy = reg.spawn(Transform::default());
+        let mut reserve = AmmoReserve::new();
+        reserve.seed_npc_direct_resources(&before, ["shells"]);
+        reg.set_component(enemy, reserve).unwrap();
+        settle_resources_now(&mut reg, enemy, |_| {});
+        enemy
+    };
+
+    let after = ResourceVocabulary {
+        resources: vec![limited("slugs"), limited("shells")],
+    };
+    commit_resource_vocabulary(&ctx, after.clone());
+    let mut reg = ctx.registry.borrow_mut();
+    settle_resources_now(&mut reg, enemy, |reserve| {
+        reserve.seed_npc_direct_resources(&after, ["slugs"]);
+    });
+    let reserve = reg.get_component::<AmmoReserve>(enemy).unwrap();
+    assert_eq!(reserve.balances().collect::<Vec<_>>(), [("slugs", 30)]);
 }

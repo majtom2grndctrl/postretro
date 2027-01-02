@@ -959,7 +959,7 @@ const BUILTIN_ENGINE_STATE: &[EngineStateCatalogEntry<'static>] = &[
         range: Some(NumericRange { min: 0.0, max: 1.0 }),
         persist: false,
         capability: EngineStateCapability::Readonly,
-        // Normalized fixed-tick progress; independent of cell resource charge.
+        // Normalized fixed-tick progress; independent of what the shot costs.
         network: ReplicationScope::None,
     },
     EngineStateCatalogEntry {

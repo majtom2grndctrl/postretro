@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use postretro_entities::ScriptCtx;
 use postretro_entities::components::defense_layers::{
-    DefenseLayersComponent, DefenseParameterSource, Resist,
+    DefenseLayer, DefenseLayersComponent, DefenseParameterSource, Resist,
 };
 use postretro_entities::registry::{EntityId, EntityRegistry};
 use postretro_foundation::defense::{
@@ -199,43 +199,34 @@ impl DefenseParameterSource for DefenseParameters {
         self.evaluate_with(registry, entity, component, Some(registry.host_tick()));
     }
 
-    fn evaluate_capacity(
+    fn capacity_now(
         &self,
         registry: &EntityRegistry,
         entity: EntityId,
-        component: &mut DefenseLayersComponent,
-        index: usize,
-    ) {
+        descriptor: Option<&str>,
+        layer: &DefenseLayer,
+    ) -> f32 {
+        let mut capacity = layer.capacity;
         if !self.authoritative.get() {
-            return;
+            return capacity;
         }
-        let Some(bound) = component
-            .descriptor
-            .as_deref()
+        let bound = descriptor
             .and_then(|name| self.entries.get(name))
-        else {
-            return;
+            .and_then(|bound| bound.layers.iter().find(|bound| bound.name == layer.name));
+        let Some(bound) = bound else {
+            return capacity;
         };
-        let Some(layer) = component.layers.get_mut(index) else {
-            return;
-        };
-        let Some(bound_layer) = bound.layers.iter().find(|bound| bound.name == layer.name) else {
-            return;
-        };
-        if bound_layer.capacity.is_literal()
+        if bound.capacity.is_literal()
             || registry.npc_equipment(entity).is_some_and(|equipment| {
                 equipment.items().layer_capacities.contains_key(&layer.name)
             })
         {
-            return;
+            return capacity;
         }
         self.expressions.seed(registry, entity);
-        self.expressions.evaluate_into(
-            &bound_layer.capacity,
-            LAYER_CAPACITY_RANGE,
-            &mut layer.capacity,
-            None,
-        );
+        self.expressions
+            .evaluate_into(&bound.capacity, LAYER_CAPACITY_RANGE, &mut capacity, None);
+        capacity
     }
 
     fn evaluate_health_max(

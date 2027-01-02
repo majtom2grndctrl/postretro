@@ -59,3 +59,18 @@ fn only_a_cost_that_is_paid_restarts_the_refill_delay() {
     assert!(shop.sell(0, &Sale::of(&[cash(1.0)], &gives)).is_ok());
     assert_eq!(idle_ms(&shop), 0.0, "a paid one");
 }
+
+/// Regression: a slot's price below what its number can show moved nothing, and
+/// the sale went through for free.
+#[test]
+fn a_cost_too_small_to_take_off_a_slot_is_not_paid() {
+    let mut shop = Shop::with_players(1);
+    shop.set_slot(0, "skills.xp", 1000.0);
+    let speck = [slot("skills.xp", lit(1.0e-6))];
+    assert_eq!(
+        shop.sell(0, &Sale::of(&speck, &[shells(8.0)])),
+        Err(Refusal::CannotPay)
+    );
+    assert_eq!(shop.slot(0, "skills.xp"), 1000.0);
+    assert_eq!(shop.holdings(0).shells, 0);
+}

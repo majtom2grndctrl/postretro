@@ -10,6 +10,7 @@ use crate::components::ammo_reserve::AmmoReserve;
 use crate::components::health::HealthComponent;
 use crate::components::immersion::ImmersionComponent;
 use crate::components::inventory::Inventory;
+use crate::components::limits::{health_max_now, resource_max_now, weapon_slots_now};
 use crate::components::player_movement::PlayerMovementComponent;
 use crate::components::weapon::{ReloadFeedbackConsumer, WeaponComponent};
 use crate::ir::IrType;
@@ -302,8 +303,8 @@ pub fn player_slot_value(
 /// - every weapon slot needs a live weapon in the active wieldable slot;
 /// - `attackMode` needs an `Inventory`, and reads the active weapon's applied
 ///   mode number, or 0 for an empty hand or a weapon listing no modes;
-/// - ammo and reserve need an ammo weapon, heat numbers a heat weapon, cell
-///   numbers a cell weapon. `overheated` is false for any other weapon;
+/// - ammo and reserve need an ammo weapon, heat numbers a heat weapon.
+///   `overheated` is false for any other weapon;
 /// - a non-finite cooldown is absent.
 pub fn player_slot_value_with(
     registry: &EntityRegistry,
@@ -377,6 +378,24 @@ pub fn player_slot_value_with(
     let ActiveWeapon { weapon, .. } = active_weapon(registry, pawn)?;
     let reserve = registry.get_component::<AmmoReserve>(pawn).ok();
     weapon_slot_value(weapon, reserve, slot, reload)
+}
+
+/// The limit `slot` names for `pawn`, evaluated now: [`player_slot_value`] reads
+/// it as the tick began. `None` for a slot that is no limit.
+pub fn player_limit_now(
+    registry: &EntityRegistry,
+    slot: PlayerSlot,
+    pawn: EntityId,
+) -> Option<f32> {
+    match slot {
+        PlayerSlot::MaxHealth => health_max_now(registry, pawn),
+        PlayerSlot::WeaponSlotsMax => weapon_slots_now(registry, pawn).map(f32::from),
+        PlayerSlot::AmmoReserveMax => {
+            let ammo = active_weapon(registry, pawn)?.weapon.effective().ammo?;
+            resource_max_now(registry, pawn, ammo.ammo_type).map(|max| max as f32)
+        }
+        _ => None,
+    }
 }
 
 /// The value a weapon slot holds for the pawn wielding `weapon` as its active

@@ -3,9 +3,7 @@
 
 use postretro_entities::EntityId;
 use postretro_foundation::NumberOrIr;
-use postretro_foundation::ir::{
-    BakedIr, CURRENT_IR_VERSION, IrNode, IrType, IrValue, bind, eval_value_checked,
-};
+use postretro_foundation::ir::{IrNode, IrType, IrValue, bind_value, eval_value_checked};
 use postretro_scripting_core::ir_player_scope::PlayerConditionScope;
 
 use super::SettlementWorld;
@@ -47,17 +45,12 @@ fn read(
     let scripts = world.scripts?;
     let scope = PlayerConditionScope::with_registry(scripts.clone(), world.registry);
     scope.begin_condition();
-    let baked = BakedIr {
-        version: CURRENT_IR_VERSION,
-        output: None,
-        root: node.clone(),
-    };
-    let program = bind(&baked, &scope).ok()?;
+    let program = bind_value(node, &scope).ok()?;
     if program.root_type != expected {
         return None;
     }
     let inputs = scope.finish_condition();
-    scope.seed_player(
+    scope.seed_player_now(
         world.registry,
         &scripts.slot_table.borrow(),
         player,

@@ -201,6 +201,17 @@ pub fn bind<S: BindingScope>(baked: &BakedIr, scope: &S) -> Result<BoundProgram<
     })
 }
 
+/// Bind `root` alone, for its value: [`bind`] without an envelope, for a caller
+/// that holds the tree by reference.
+pub fn bind_value<S: BindingScope>(root: &IrNode, scope: &S) -> Result<BoundProgram<S>, BindError> {
+    let (root, root_type) = bind_node(root, scope)?;
+    Ok(BoundProgram {
+        root,
+        root_type,
+        output: None,
+    })
+}
+
 /// Recursively bind one node, returning the bound node and its result type.
 fn bind_node<S: BindingScope>(
     node: &IrNode,

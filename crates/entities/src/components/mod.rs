@@ -26,6 +26,7 @@ pub mod inventory;
 pub mod item_spawn;
 pub mod kinematic_mover;
 pub mod light;
+pub mod limits;
 pub mod mesh;
 pub mod player_movement;
 pub mod projectile;

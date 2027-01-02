@@ -4,6 +4,7 @@ mod transaction_ask_tests;
 mod transaction_cost_rounding_tests;
 mod transaction_cost_tests;
 mod transaction_life_gate_tests;
+mod transaction_live_limit_tests;
 mod transaction_multi_give_tests;
 mod transaction_net_gain_tests;
 mod transaction_ordering_tests;

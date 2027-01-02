@@ -122,30 +122,22 @@ impl ResourceParameterSource for ResourceParameters {
         self.evaluate_with(registry, entity, reserve, Some(registry.host_tick()));
     }
 
-    fn evaluate_max(
+    fn max_now(
         &self,
         registry: &EntityRegistry,
         entity: EntityId,
-        reserve: &mut AmmoReserve,
-        index: usize,
-    ) {
-        if !self.authoritative.get() {
-            return;
-        }
-        let Some(entry) = reserve.entries_mut().get_mut(index) else {
-            return;
+        resource: &str,
+        in_force: u32,
+    ) -> u32 {
+        let bound = match self.entries.get(resource) {
+            Some(bound) if self.authoritative.get() && !bound.max.is_literal() => bound,
+            _ => return in_force,
         };
-        let Some(bound) = self.entries.get(entry.name()) else {
-            return;
-        };
-        if bound.max.is_literal() {
-            return;
-        }
         self.expressions.seed(registry, entity);
-        let mut evaluated = entry.max as f32;
+        let mut evaluated = in_force as f32;
         self.expressions
             .evaluate_into(&bound.max, RESOURCE_MAX_EVAL_RANGE, &mut evaluated, None);
-        entry.max = clamp_resource_max(evaluated);
+        clamp_resource_max(evaluated)
     }
 }
 

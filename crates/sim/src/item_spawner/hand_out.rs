@@ -71,6 +71,34 @@ pub(crate) fn hands_to_each(
     point.keys.over(game).per_player && !credits_everyone
 }
 
+/// [`hands_to_each`], which looks the item up by name only for a point that could.
+fn hands_one_to_each(
+    point: &ItemSpawnComponent,
+    descriptors: &[EntityTypeDescriptor],
+    game: ItemSpawns,
+) -> bool {
+    point.keys.over(game).per_player
+        && hands_to_each(point, find_descriptor(descriptors, &point.item_name), game)
+}
+
+/// Every item that stands on its point for the others and is gone for somebody,
+/// with who took it. Asked every rendered frame: a point nobody took from costs
+/// no lookup and no allocation.
+pub(crate) fn taken_items(
+    registry: &EntityRegistry,
+    descriptors: &[EntityTypeDescriptor],
+    game: ItemSpawns,
+) -> impl Iterator<Item = (EntityId, Vec<Taker>)> {
+    points(registry).filter_map(move |(_, point)| {
+        let item = point.active_item.filter(|_| !point.takes.is_empty())?;
+        (item_remains_on_point(registry, Some(item)) && hands_one_to_each(point, descriptors, game))
+            .then(|| {
+                let takers = point.takes.iter().map(|take| take.taker).collect();
+                (item, takers)
+            })
+    })
+}
+
 /// Forget what `player` took from the points that hand one to each, now that
 /// their seat is released. One with no character cannot be known again, so all
 /// of it goes. A character's takes stand, except where the item gave only slots
@@ -155,15 +183,6 @@ struct HandOut {
 }
 
 impl HandOuts {
-    /// Of every item that stands on a point.
-    pub(crate) fn of(
-        registry: &EntityRegistry,
-        descriptors: &[EntityTypeDescriptor],
-        game: ItemSpawns,
-    ) -> Self {
-        Self::among(registry, descriptors, game, |_| true)
-    }
-
     /// Of the items on a point that are among `wanted`. Another costs no
     /// allocation.
     pub(crate) fn among(
@@ -177,8 +196,7 @@ impl HandOuts {
             if !item_remains_on_point(registry, Some(item)) {
                 return None;
             }
-            let descriptor = find_descriptor(descriptors, &point.item_name);
-            let per_player = hands_to_each(point, descriptor, game);
+            let per_player = hands_one_to_each(point, descriptors, game);
             let takers = if per_player {
                 point.takes.iter().map(|take| take.taker).collect()
             } else {
@@ -205,15 +223,6 @@ impl HandOuts {
         self.0
             .get(&item)
             .is_none_or(|hand_out| !hand_out.unpayable && !hand_out.takers.contains(&player))
-    }
-
-    /// Every item that is gone for somebody who took it, and stands there for
-    /// the others.
-    pub(crate) fn taken(&self) -> impl Iterator<Item = (EntityId, &[Taker])> {
-        self.0
-            .iter()
-            .filter(|(_, hand_out)| !hand_out.takers.is_empty())
-            .map(|(&item, hand_out)| (item, hand_out.takers.as_slice()))
     }
 
     /// What `item` costs where it stands; `None` when it is free, as it is

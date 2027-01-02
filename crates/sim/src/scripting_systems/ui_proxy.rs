@@ -1,5 +1,5 @@
 // Player state publisher. Host publishes authoritative health at each impact seam and
-// republishes health, swim, ammo, heat/cell, and reload slots for HUD consumers after game logic;
+// republishes health, swim, ammo, heat, and reload slots for HUD consumers after game logic;
 // every role publishes local weapon names, spread, charging and resource-kind slots.
 // See: context/lib/scripting.md §5 "Durable State Store"
 

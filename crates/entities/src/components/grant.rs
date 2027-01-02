@@ -1,9 +1,10 @@
 // Additive and subtractive resource grants for existing entity capabilities.
 // See: context/lib/items.md §1, §2 · context/lib/entity_model.md §2
 
-use crate::components::ammo_reserve::AmmoReserve;
+use crate::components::ammo_reserve::{AmmoReserve, reserve_mut};
 use crate::components::defense_layers::DefenseLayersComponent;
 use crate::components::health::{HealthComponent, set_health_absolute};
+use crate::components::limits::{health_max_now, layer_capacity_now, resource_max_now};
 use crate::registry::{EntityId, EntityRegistry};
 
 /// The observable result of a resource grant or take.
@@ -19,24 +20,17 @@ pub enum GrantOutcome {
 }
 
 fn evaluate_health_max_on_demand(registry: &mut EntityRegistry, recipient: EntityId) {
+    let Some(max) = health_max_now(registry, recipient) else {
+        return;
+    };
     let Ok(health) = registry.get_component::<HealthComponent>(recipient) else {
         return;
     };
-    let descriptor_name = registry
-        .get_component::<crate::provenance::DescriptorProvenance>(recipient)
-        .ok()
-        .map(|p| p.canonical_name.clone());
-    let (Some(source), Some(descriptor)) = (
-        registry.defense_parameters().cloned(),
-        descriptor_name.as_deref(),
-    ) else {
-        return;
-    };
-    let mut component = health.clone();
-    let mut evaluated_max = component.max;
-    source.evaluate_health_max(registry, recipient, descriptor, &mut evaluated_max, None);
-    component.apply_evaluated_max(evaluated_max);
-    let _ = registry.set_component(recipient, component);
+    if max != health.max {
+        let mut health = health.clone();
+        health.apply_evaluated_max(max);
+        let _ = registry.set_component(recipient, health);
+    }
 }
 
 /// Add health to a recipient that already carries [`HealthComponent`], up to
@@ -88,19 +82,17 @@ pub fn grant_layer(
         log::warn!("[Grant] grantLayer: amount {amount} is negative or non-finite; no-op");
         return GrantOutcome::SkippedInvalidAmount;
     }
-    let Ok(component) = registry.get_component::<DefenseLayersComponent>(recipient) else {
+    let capacity = layer_capacity_now(registry, recipient, layer);
+    let component = registry.get_component::<DefenseLayersComponent>(recipient);
+    let (Some(capacity), Ok(component)) = (capacity, component) else {
         log::warn!("[Grant] grantLayer: entity {recipient} has no `{layer}` layer; skipping");
         return GrantOutcome::SkippedNoComponent;
     };
     let mut component = component.clone();
-    let Some(index) = component.layers.iter().position(|kind| kind.name == layer) else {
-        log::warn!("[Grant] grantLayer: entity {recipient} has no `{layer}` layer; skipping");
+    let Some(target) = component.layers.iter_mut().find(|kind| kind.name == layer) else {
         return GrantOutcome::SkippedNoComponent;
     };
-    if let Some(source) = registry.defense_parameters().cloned() {
-        source.evaluate_capacity(registry, recipient, &mut component, index);
-    }
-    let target = &mut component.layers[index];
+    target.capacity = capacity;
     let before = target.value.min(target.capacity);
     target.value = match amount {
         None => target.capacity,
@@ -115,42 +107,14 @@ pub fn grant_layer(
     }
 }
 
-fn evaluate_resource_max_on_demand(
-    registry: &mut EntityRegistry,
-    recipient: EntityId,
-    resource_name: &str,
-) -> Option<u32> {
-    let Ok(reserve) = registry.get_component::<AmmoReserve>(recipient) else {
-        return None;
-    };
-    let mut reserve = reserve.clone();
-    if reserve.entry(resource_name).is_none() && !registry.resources().is_empty() {
-        reserve.seed_from_vocabulary(registry.resources());
-    }
-    let index = reserve
-        .entries()
-        .iter()
-        .position(|entry| entry.name() == resource_name);
-    if let (Some(source), Some(index)) = (registry.resource_parameters().cloned(), index) {
-        source.evaluate_max(registry, recipient, &mut reserve, index);
-        let max = reserve.entries()[index].max;
-        let _ = registry.set_component(recipient, reserve);
-        return Some(max);
-    }
-    index
-        .map(|i| reserve.entries()[i].max)
-        .filter(|max| *max != u32::MAX)
-}
-
-/// Add up to `amount` (floored, clamped to `max`) of `resource_name` to a
-/// recipient carrying [`AmmoReserve`]. Never lowers a balance already above
-/// `max` (`items.md` §1).
-fn grant_resource_capped(
+/// Add `amount` (floored) of `resource_name` to a recipient carrying
+/// [`AmmoReserve`], up to its limit evaluated now, which holds from then on.
+/// Never lowers a balance already above the limit (`items.md` §1).
+pub fn grant_resource(
     registry: &mut EntityRegistry,
     recipient: EntityId,
     resource_name: &str,
     amount: f32,
-    max: u32,
 ) -> GrantOutcome {
     if !amount.is_finite() || amount < 0.0 {
         log::warn!("[Grant] grantResource: amount {amount} is negative or non-finite; no-op");
@@ -161,32 +125,28 @@ fn grant_resource_capped(
         return GrantOutcome::SkippedNoComponent;
     };
     let requested = amount.floor() as u32;
-    let current = reserve.available(resource_name);
-    if requested == 0 || current >= max {
+    if requested == 0 {
         return GrantOutcome::Unchanged;
     }
-    let mut updated = reserve.clone();
-    updated.credit_capped(resource_name, requested.min(max - current), max);
-    let _ = registry.set_component(recipient, updated);
-    GrantOutcome::Applied
-}
-
-/// Add `amount` of `resource_name` to `recipient`, evaluating `resource_name`'s
-/// limit on demand and clamping there (`items.md` §1).
-pub fn grant_resource(
-    registry: &mut EntityRegistry,
-    recipient: EntityId,
-    resource_name: &str,
-    amount: f32,
-) -> GrantOutcome {
-    let max =
-        evaluate_resource_max_on_demand(registry, recipient, resource_name).unwrap_or_else(|| {
-            registry.resources().get(resource_name).map_or(
-                postretro_foundation::resources::DEFAULT_RESOURCE_MAX,
-                |_| registry.resources().resolved_literal_max(resource_name),
-            )
-        });
-    grant_resource_capped(registry, recipient, resource_name, amount, max)
+    if !reserve.has_entry(resource_name) {
+        let vocabulary = registry.resources().clone();
+        if let Some(reserve) = reserve_mut(registry, recipient) {
+            reserve.add_declared(&vocabulary, resource_name);
+        }
+    }
+    let max = resource_max_now(registry, recipient, resource_name)
+        .unwrap_or_else(|| registry.resources().resolved_literal_max(resource_name));
+    let Some(reserve) = reserve_mut(registry, recipient) else {
+        return GrantOutcome::SkippedNoComponent;
+    };
+    if let Some(entry) = reserve.entry_mut(resource_name) {
+        entry.max = max;
+    }
+    if reserve.credit_capped(resource_name, requested, max) > 0 {
+        GrantOutcome::Applied
+    } else {
+        GrantOutcome::Unchanged
+    }
 }
 
 /// Remove up to `amount` (floored) of `resource_name` from `recipient`,
@@ -202,18 +162,11 @@ pub fn take_resource(
         log::warn!("[Grant] takeResource: amount {amount} is negative or non-finite; no-op");
         return GrantOutcome::SkippedInvalidAmount;
     }
-    let Ok(reserve) = registry.get_component::<AmmoReserve>(recipient) else {
+    let Some(reserve) = reserve_mut(registry, recipient) else {
         log::warn!("[Grant] takeResource: entity {recipient} has no AmmoReserve; skipping");
         return GrantOutcome::SkippedNoComponent;
     };
-    let requested = amount.floor() as u32;
-    if requested == 0 || reserve.available(resource_name) == 0 {
-        return GrantOutcome::Unchanged;
-    }
-    let mut updated = reserve.clone();
-    let taken = updated.take_without_spend(resource_name, requested);
-    let _ = registry.set_component(recipient, updated);
-    if taken > 0 {
+    if reserve.take_without_spend(resource_name, amount.floor() as u32) > 0 {
         GrantOutcome::Applied
     } else {
         GrantOutcome::Unchanged
@@ -232,21 +185,22 @@ pub fn spend_resource(
     if count == 0 {
         return true;
     }
-    let Ok(reserve) = registry.get_component::<AmmoReserve>(payer) else {
-        return false;
-    };
-    if reserve.available(resource_name) < count {
-        return false;
+    match reserve_mut(registry, payer) {
+        Some(reserve) if reserve.available(resource_name) >= count => {
+            reserve.spend(resource_name, count);
+            true
+        }
+        _ => false,
     }
-    let mut updated = reserve.clone();
-    updated.spend(resource_name, count);
-    let _ = registry.set_component(payer, updated);
-    true
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use postretro_foundation::NumberOrIr;
     use postretro_foundation::data_descriptors::HealthDescriptor;
+    use postretro_foundation::resources::{ResourceDeclaration, ResourceVocabulary};
 
     use super::*;
     use crate::components::health::{ContributorLedgerRecord, PendingKillCredit};
@@ -374,6 +328,35 @@ mod tests {
             take_resource(&mut registry, recipient, "cells", 10.0),
             GrantOutcome::Unchanged
         );
+    }
+
+    /// Regression: one grant gave an enemy every resource the mod declares, the
+    /// others at zero, which left a weapon that came to spend one empty.
+    #[test]
+    fn a_grant_adds_the_resource_it_names_alone_and_clamps_it_to_its_max() {
+        let limited = |name: &str, max| ResourceDeclaration {
+            name: name.to_string(),
+            max: NumberOrIr::Literal(max),
+            refill: None,
+        };
+        let mut registry = EntityRegistry::new();
+        registry.set_resource_vocabulary(Arc::new(ResourceVocabulary {
+            resources: vec![limited("slugs", 10.0), limited("shells", 50.0)],
+        }));
+        let enemy = registry.spawn(Transform::default());
+        registry.set_component(enemy, AmmoReserve::new()).unwrap();
+
+        assert_eq!(
+            grant_resource(&mut registry, enemy, "shells", 0.9),
+            GrantOutcome::Unchanged
+        );
+        assert_eq!(
+            grant_resource(&mut registry, enemy, "shells", 60.0),
+            GrantOutcome::Applied
+        );
+        let reserve = registry.get_component::<AmmoReserve>(enemy).unwrap();
+        assert_eq!(reserve.balances().collect::<Vec<_>>(), [("shells", 50)]);
+        assert_eq!(reserve.max_for("shells"), Some(50));
     }
 
     #[test]

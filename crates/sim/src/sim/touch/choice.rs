@@ -33,7 +33,8 @@ pub struct ItemChoice {
 /// What a press of each command would do for one player now.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PressChoice {
-    /// What `use` is for. While there is one, `use` works nothing else.
+    /// The item `use` is for. While there is one, `use` works no trigger or
+    /// seam; a press that would only trade names none beside one.
     pub by_use: Option<ItemChoice>,
     /// A trigger or seam in reach would answer `use`.
     pub world_use: bool,
@@ -65,6 +66,12 @@ impl Choosing<'_> {
         }
         let by_use = self.nearest_to_sight(|player, item| self.by_use(world, pawns, player, item));
         for (player, choice) in by_use {
+            // What is for sale has the look to itself even where it then yields:
+            // the press must not buy what stands beside it.
+            let yields = choice.price.is_some() && choice.trades;
+            if yields && self.world_use.contains(&player) {
+                continue;
+            }
             choices.entry(player).or_default().by_use = Some(choice);
         }
         let by_trade =
@@ -76,8 +83,8 @@ impl Choosing<'_> {
     }
 
     /// Whether `use` is for `item`, and if so whether it costs the weapon in
-    /// hand. A press that would only trade is for the trigger or seam in reach,
-    /// if there is one.
+    /// hand. A press that would only trade for a free item is for the trigger or
+    /// seam in reach, if there is one. [`Self::choose`] has one for sale yield.
     fn by_use(
         &self,
         world: &mut SettlementWorld<'_>,
@@ -85,17 +92,15 @@ impl Choosing<'_> {
         player: PlayerId,
         item: EntityId,
     ) -> Option<bool> {
-        let yields = self.world_use.contains(&player);
         let gives_up = self.trades.slot_by_use(player);
         if self.hand_outs.price_of(item).is_some() {
             let reach = self.reach(pawns, player, item, gives_up);
-            let trades = reach.only_trades(world, self.trades.may_by_use(player));
-            return (!trades || !yields).then_some(trades);
+            return Some(reach.only_trades(world, self.trades.may_by_use(player)));
         }
         if self.overlaps.modes.get(&item) != Some(&TouchMode::Press) {
             return None;
         }
-        let gives_up = gives_up.filter(|_| !yields);
+        let gives_up = gives_up.filter(|_| !self.world_use.contains(&player));
         let settled = self
             .reach(pawns, player, item, gives_up)
             .would_take(world)?;

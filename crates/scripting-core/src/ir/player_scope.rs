@@ -21,13 +21,14 @@ use postretro_foundation::defense::DefenseVocabulary;
 use postretro_foundation::resources::ResourceVocabulary;
 
 use crate::attack_mode_inputs::ATTACK_MODE_INPUT_PREFIX;
+use crate::components::limits::{layer_capacity_now, resource_max_now};
 use crate::ctx::ScriptCtx;
 use crate::ir::scope::{BindingScope, ResolvedInput, ResolvedOutput};
 use crate::ir::{IrType, IrValue};
 use crate::ir_scopes::{StoreHandle, StoreScope};
 use crate::life_state_inputs::LIFE_STATE_INPUT_PREFIX;
 use crate::player_event_scope::is_local_player_slot;
-use crate::player_slots::{PlayerSlot, player_slot_value};
+use crate::player_slots::{PlayerSlot, player_limit_now, player_slot_value};
 use crate::registry::{EntityId, EntityRegistry};
 use crate::slot_table::{SlotTable, SlotValue};
 
@@ -211,6 +212,37 @@ impl PlayerConditionScope {
                     }),
             }
         }));
+    }
+
+    /// [`Self::seed_player`] with each limit as its expression reads now. One
+    /// sale can raise a limit that the next, later in the tick, prices by.
+    pub fn seed_player_now(
+        &self,
+        registry: &EntityRegistry,
+        slot_table: &SlotTable,
+        pawn: EntityId,
+        seat: Option<Seat>,
+    ) {
+        self.seed_player(registry, slot_table, pawn, seat);
+        let inputs = self.inputs.borrow();
+        let mut values = self.values.borrow_mut();
+        for (input, value) in inputs.iter().zip(values.iter_mut()) {
+            let limit = match input {
+                PlayerInput::Engine(slot) => player_limit_now(registry, *slot, pawn),
+                PlayerInput::Defense {
+                    layer,
+                    capacity: true,
+                } => layer_capacity_now(registry, pawn, layer),
+                PlayerInput::Resource {
+                    resource,
+                    max: true,
+                } => resource_max_now(registry, pawn, resource).map(|max| max as f32),
+                _ => None,
+            };
+            if let Some(limit) = limit {
+                *value = Some(IrValue::Number(limit));
+            }
+        }
     }
 
     /// Whether the seeded player has a value for every listed input.

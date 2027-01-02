@@ -363,15 +363,31 @@ pub trait DefenseParameterSource {
         self.evaluate(registry, entity, component);
     }
 
-    /// Evaluate only layer `index`'s capacity, as a grant does: the result
-    /// becomes the capacity in force, and the entity's last good value.
+    /// The capacity of `entity`'s `layer` as `descriptor`'s expression reads
+    /// now. The one in force stands for a literal and for a fault.
+    fn capacity_now(
+        &self,
+        registry: &EntityRegistry,
+        entity: EntityId,
+        descriptor: Option<&str>,
+        layer: &DefenseLayer,
+    ) -> f32;
+
+    /// Evaluate only layer `index`'s capacity: the result becomes the capacity
+    /// in force, and the entity's last good value.
     fn evaluate_capacity(
         &self,
         registry: &EntityRegistry,
         entity: EntityId,
         component: &mut DefenseLayersComponent,
         index: usize,
-    );
+    ) {
+        let Some(layer) = component.layers.get(index) else {
+            return;
+        };
+        let capacity = self.capacity_now(registry, entity, component.descriptor.as_deref(), layer);
+        component.layers[index].capacity = capacity;
+    }
 
     /// Evaluate `components.health.max` for `entity` when authored as an
     /// expression, writing the clamped result into `max`.

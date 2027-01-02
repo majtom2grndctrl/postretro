@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 // re-exports have no in-crate consumer outside tests — `allow(unused_imports)`
 // holds the API stable until an adopter lands rather than deleting it now.
 #[allow(unused_imports)]
-pub use bind::{BindError, BoundNode, BoundProgram, bind};
+pub use bind::{BindError, BoundNode, BoundProgram, bind, bind_value};
 #[allow(unused_imports)]
 pub use eval::{IrEvalError, eval_and_write, eval_value, eval_value_checked};
 #[allow(unused_imports)]

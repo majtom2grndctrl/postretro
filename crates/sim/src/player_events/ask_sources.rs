@@ -26,14 +26,14 @@ impl BoundWhen {
 impl PlayerEventTable {
     /// Answer every waiting ask, oldest first. Each settles whole, the events of
     /// its sale included, before the next is read, so the next sees what it
-    /// changed. Returns what those events tried to buy themselves.
+    /// changed. Adds the sales to `heard`.
     pub(super) fn answer_asks(
         &self,
         script_ctx: &ScriptCtx,
+        heard: &mut Vec<SaleAttempt>,
         residuals: &mut Vec<PlayerEventResidual>,
-    ) -> Vec<SaleAttempt> {
+    ) {
         let asks = script_ctx.asks.borrow_mut().take();
-        let mut retries = Vec::new();
         for PlayerAsk { player, ask } in asks {
             // Gone since they asked.
             let Some(pawn) = player.pawn(&script_ctx.registry.borrow()) else {
@@ -48,9 +48,8 @@ impl PlayerEventTable {
                     self.answer_request(&ask.name, player, pawn, script_ctx, residuals);
                 }
             }
-            retries.extend(self.report_sales(script_ctx, residuals));
+            self.report_sales(script_ctx, heard, residuals);
         }
-        retries
     }
 
     /// Fire every `requested` of `request` whose `when` holds for who asked. All
@@ -82,7 +81,7 @@ impl PlayerEventTable {
             script_ctx.asks.borrow_mut().warnings.unheard(request);
             return;
         };
-        scope.seed_player(
+        scope.seed_player_now(
             &script_ctx.registry.borrow(),
             &script_ctx.slot_table.borrow(),
             pawn,

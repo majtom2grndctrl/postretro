@@ -29,6 +29,11 @@ pub struct SaleAttempt {
 #[derive(Debug, Default)]
 pub struct Sales {
     attempts: Vec<SaleAttempt>,
+    /// What reactions to a sale tried to buy, for the next tick to report.
+    carried: Vec<SaleAttempt>,
+    /// Nothing is sold: each ask waits in `put_off`.
+    closed: bool,
+    put_off: Vec<(EntityId, String)>,
     armed: Vec<EntityId>,
     pub warnings: SettlementWarnings,
 }
@@ -41,6 +46,43 @@ impl Sales {
     /// Every attempt nobody has been told of, oldest first.
     pub fn take_attempts(&mut self) -> Vec<SaleAttempt> {
         std::mem::take(&mut self.attempts)
+    }
+
+    /// Report `attempt` on the next tick, once however often it was tried. Two
+    /// reactions that each try again would otherwise double it every tick.
+    pub fn carry(&mut self, attempt: SaleAttempt) {
+        if !self.carried.contains(&attempt) {
+            self.carried.push(attempt);
+        }
+    }
+
+    /// What the last tick carried over, oldest first.
+    pub fn take_carried(&mut self) -> Vec<SaleAttempt> {
+        std::mem::take(&mut self.carried)
+    }
+
+    /// Sell nothing until [`Self::open`]. What is asked for meanwhile is asked for
+    /// again on the next tick, once.
+    pub fn close(&mut self) {
+        self.closed = true;
+    }
+
+    pub fn open(&mut self) {
+        self.closed = false;
+    }
+
+    /// Whether `pawn`'s ask for the transaction `name` has to wait.
+    pub fn puts_off(&mut self, pawn: EntityId, name: &str) -> bool {
+        let waits = |(other, wanted): &(EntityId, String)| *other == pawn && wanted == name;
+        if self.closed && !self.put_off.iter().any(waits) {
+            self.put_off.push((pawn, name.to_string()));
+        }
+        self.closed
+    }
+
+    /// The asks that waited, oldest first.
+    pub fn take_put_off(&mut self) -> Vec<(EntityId, String)> {
+        std::mem::take(&mut self.put_off)
     }
 
     /// Players a transaction handed a weapon.

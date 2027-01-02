@@ -157,6 +157,7 @@ impl App {
         run.watch().end_work("early_submit");
         self.enter_running_through_a_seam(run.watch().now());
         self.hold_swapped_level();
+        self.note_players_arrive();
 
         let mut swap = LevelSwap {
             run,

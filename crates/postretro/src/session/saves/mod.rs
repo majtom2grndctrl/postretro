@@ -83,6 +83,10 @@ pub(crate) struct SaveSlots {
     /// The one before it, on its way to disk. While it is, no save file is read
     /// or written but by it.
     in_flight: Option<writer::SaveInFlight>,
+    /// Characters whose file could not be written, at most one a slot. Their run's
+    /// file was, so each is tried again before any other write or reload, and is
+    /// read in the place of its file until then.
+    unwritten_characters: Vec<SlotWrite>,
     #[cfg(test)]
     pub(crate) writer_gate: Option<writer::WriterGate>,
     /// No thread can be started to write on.
@@ -99,6 +103,11 @@ impl SaveSlots {
     /// Whether the mod declared its character and run slots.
     pub(crate) fn declares_slots(&self) -> bool {
         self.declared.slots.is_some()
+    }
+
+    /// The mod's `saves.onQuit`, as it was last read.
+    pub(crate) fn set_on_quit(&mut self, on_quit: OnQuit) {
+        self.declared.on_quit = on_quit;
     }
 
     /// Whether what a quit just saved leaves the run and its character behind
@@ -220,10 +229,15 @@ impl SaveSlots {
         Self::selected_index(self.selection.run, &self.runs)
     }
 
-    /// The selected character's record.
+    /// The selected character's record, as last saved.
     pub(crate) fn selected_character(&self) -> Option<&SeatRecord> {
         let index = self.selected_character_index()?;
-        self.characters[index].document()?.seats.first()
+        let mut unwritten = self.unwritten_characters.iter();
+        let document = unwritten
+            .find(|write| write.slot == SlotKey::Character(index))
+            .map(|write| &write.document)
+            .or_else(|| self.characters[index].document())?;
+        document.seats.first()
     }
 
     /// The selected run's document.
@@ -485,7 +499,11 @@ impl SaveSlots {
         let Some(path) = self.dir.as_ref().map(|dir| dir.character_path(index)) else {
             return false;
         };
-        delete_slot_file(&path, &mut self.characters[index])
+        let deleted = delete_slot_file(&path, &mut self.characters[index]);
+        if deleted {
+            self.forget_unwritten(SlotKey::Character(index));
+        }
+        deleted
     }
 
     /// Delete a run slot's file, readable or not.

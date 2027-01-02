@@ -54,10 +54,12 @@ pub(crate) fn owe_save_on_level_start(
     session.saves.owed = collect_on_level_start(session, destination, seam);
 }
 
-/// Write the level start's save an earlier frame read, if one waits, and wait for
-/// one on its way to disk. Every save file is then as the slots say.
+/// Write the level start's save an earlier frame read, if one waits, wait for
+/// one on its way to disk, and try again what a failing disk refused. Every save
+/// file is then as the slots say.
 pub(crate) fn write_owed_save(session: &mut Session) {
-    if session.saves.owed.is_some() || session.saves.in_flight.is_some() {
+    let saves = &session.saves;
+    if saves.owed.is_some() || saves.in_flight.is_some() || saves.has_unwritten_characters() {
         session.saves.write_owed();
         publish_save_rows(session);
     }
@@ -133,6 +135,7 @@ impl SaveSlots {
         if let Some(writes) = self.owed.take() {
             self.write(*writes);
         }
+        self.retry_unwritten_characters();
     }
 
     /// Write `progress` for `point`. A write that fails warns.
@@ -203,8 +206,8 @@ pub(crate) fn return_run_to_its_file(session: &mut Session) {
 /// clear. With a selected character seat 0 keeps what it carries: the gear a
 /// played level's unload just harvested, which its save wrote, or the file's
 /// where quitting reverted to it or the run could not be saved. If the
-/// character's write alone failed, a level start or the exit writes it later; a
-/// verb that reloads the character takes the file's instead. With no character
+/// character's write alone failed, the next verb, save or reload tries it again,
+/// and every one reads the character as that save had it. With no character
 /// selected (or no saves at all) seat 0 carries nothing, so a level's pickups
 /// never reach the next level.
 pub(crate) fn end_run_at_frontend(session: &mut Session) {

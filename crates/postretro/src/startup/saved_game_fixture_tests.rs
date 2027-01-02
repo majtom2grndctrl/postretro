@@ -242,6 +242,14 @@ impl Playing<'_> {
         });
     }
 
+    pub(super) fn delete_character(&mut self, index: usize) {
+        self.verb(SystemReactionCommand::DeleteCharacter {
+            index,
+            dispatch_source: source(),
+            origin: origin(),
+        });
+    }
+
     pub(super) fn quit_to_menu(&mut self) {
         let app = &mut self.level.app;
         app.navigate_to_frontend();

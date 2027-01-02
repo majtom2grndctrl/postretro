@@ -153,6 +153,7 @@ mod traps_surface_tests;
 mod unload_table;
 #[cfg(test)]
 mod viewmodel_motion_surface_tests;
+mod waiting_sales;
 #[cfg(test)]
 mod weapon_clips_surface_tests;
 #[cfg(test)]

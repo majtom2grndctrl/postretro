@@ -8686,7 +8686,8 @@ The engine caps each count at 16 and warns when it clamps one. A mod that gives 
 count offers a single slot of the other kind. A mod that gives neither, with or
 without a `saves` block, gets one character and one run, created and selected
 automatically, and its run lasts the whole time the game runs. An `onQuit` that is
-neither of its two values fails load, and so does any other key.
+neither of its two values fails load, and so does any other key. A hot reload
+applies a changed `onQuit`; changed counts need a restart.
 
 **When saves happen.** The run and the character save together at every level start,
 every `checkpoint` and every `saveRun`, and when the player quits, unless the mod

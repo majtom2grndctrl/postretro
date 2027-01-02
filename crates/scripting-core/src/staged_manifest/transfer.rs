@@ -107,8 +107,8 @@ pub struct StagedManifest {
     /// Mod-wide loading-screen pool. Commits with this generation, like
     /// `frontend`; a failed or stale build leaves the committed pool alone.
     pub loading: ModLoading,
-    /// The `saves` block. Carried with the staged manifest; the app reads it
-    /// from the committed manifest at boot, not on a staged reload.
+    /// The `saves` block. The app reads its slot counts from the committed
+    /// manifest at boot alone, and `on_quit` as this generation commits too.
     pub saves: SavesManifest,
     pub store_declarations: StoreDeclarationSet,
     /// The registered damage vocabulary; see `ModManifestResult::defense`.

@@ -422,8 +422,8 @@ fn client_drain_control(app: &mut App, controls: Vec<ServerControlMessage>) {
                 app.received_final_character =
                     Some(crate::session::store_saves::ReceivedFinalCharacter { slots, loadout });
             }
-            // The latest loadout this client's host returned, at a level
-            // start or checkpoint: what its character saves carry.
+            // The latest loadout this client's host returned, at a level start,
+            // checkpoint or `saveRun`: what its character saves carry.
             ServerControlMessage::CharacterLoadout { loadout } => {
                 if let Some(session) = app.session.as_mut() {
                     crate::session::store_saves::save_client_character_loadout(session, &loadout);
@@ -1850,6 +1850,9 @@ impl App {
         // a pawn left bound by an earlier suspend (a suspend does not unload)
         // is not one the selected character holds.
         let harvest = self.played_level_present();
+        if harvest {
+            self.hear_waiting_sales();
+        }
         if let Some(session) = self.session.as_mut().filter(|_| harvest) {
             let registry = session.scripting.script_ctx.registry.borrow();
             if let Some(seats) = session.seat_table.as_mut() {

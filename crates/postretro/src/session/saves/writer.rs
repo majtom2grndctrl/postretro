@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::thread::JoinHandle;
 
 use postretro_sim::scripting::save_files::{
-    LedgerDocument, SaveFileError, SlotFile, write_document_bytes,
+    LedgerDocument, SaveFileError, SlotFile, write_document, write_document_bytes,
 };
 
 use super::{SavePoint, SaveSlots};
@@ -258,6 +258,7 @@ impl SaveSlots {
             self.run_unsaved = !saved;
         }
         let run_saved = run_saved != Some(false);
+        let has_character = character.is_some();
         let world_saved = world.is_none_or(|world| self.keep_one(world, written.world));
         let character_saved = if run_saved {
             character.is_none_or(|character| self.keep_one(character, written.character))
@@ -269,23 +270,54 @@ impl SaveSlots {
         if !(character_saved && world_saved) || left_out {
             log::warn!("[State] failed to save persistent slots; the previous saves are kept");
         } else if run_saved {
-            log::info!("[State] saved persistent slots to the world and character saves");
+            let saves = if has_character {
+                "world and character saves"
+            } else {
+                "world save"
+            };
+            log::info!("[State] saved persistent slots to the {saves}");
         }
     }
 
-    /// Whether `write` reached the disk.
+    /// Try again to write each character that could not be. One that still
+    /// cannot was warned of when it first failed.
+    pub(super) fn retry_unwritten_characters(&mut self) {
+        for write in std::mem::take(&mut self.unwritten_characters) {
+            match write_document(&write.path, &write.document) {
+                Ok(()) => {
+                    log::info!("[State] saved {} at last", write.path.display());
+                    self.keep_one(write, Some(Ok(())));
+                }
+                Err(_) => self.unwritten_characters.push(write),
+            }
+        }
+    }
+
+    pub(super) fn has_unwritten_characters(&self) -> bool {
+        !self.unwritten_characters.is_empty()
+    }
+
+    /// `slot`'s file is newer than what could not be written to it, or gone.
+    pub(super) fn forget_unwritten(&mut self, slot: SlotKey) {
+        self.unwritten_characters.retain(|write| write.slot != slot);
+    }
+
+    /// Whether `write` reached the disk. A character's that did not waits to be
+    /// tried again.
     pub(super) fn keep_one(
         &mut self,
         write: SlotWrite,
         written: Option<Result<(), SaveFileError>>,
     ) -> bool {
-        match written {
-            Some(Ok(())) => {}
-            Some(Err(error)) => {
+        self.forget_unwritten(write.slot);
+        if !matches!(written, Some(Ok(()))) {
+            if let Some(Err(error)) = written {
                 log::warn!("[State] failed to save {}: {error}", write.path.display());
-                return false;
             }
-            None => return false,
+            if matches!(write.slot, SlotKey::Character(_)) {
+                self.unwritten_characters.push(write);
+            }
+            return false;
         }
         let slot = match write.slot {
             SlotKey::Character(index) => self.characters.get_mut(index),

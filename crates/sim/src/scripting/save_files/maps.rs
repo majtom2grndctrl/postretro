@@ -80,6 +80,11 @@ impl MapRecord {
         self.emptied_points.is_empty() && self.dropped_weapons.is_empty()
     }
 
+    /// Forget who took or dropped something by `seat` alone.
+    pub fn forget_seat(&mut self, seat: Seat) {
+        self.forget(|taker| taker == TakerRecord::Seat(seat));
+    }
+
     fn forget(&mut self, gone: impl Fn(TakerRecord) -> bool) {
         self.emptied_points.retain_mut(|point| {
             let handed_to_each = !point.takers.is_empty();
@@ -92,10 +97,10 @@ impl MapRecord {
     }
 }
 
-/// Forget in `maps` who took or dropped something by `seat` alone.
+/// [`MapRecord::forget_seat`] in every one of `maps`.
 pub fn forget_seat(maps: &mut Vec<MapRecord>, seat: Seat) {
     for map in &mut *maps {
-        map.forget(|taker| taker == TakerRecord::Seat(seat));
+        map.forget_seat(seat);
     }
     maps.retain(|map| !map.is_empty());
 }

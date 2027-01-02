@@ -32,6 +32,9 @@ pub fn transact(registry: &mut EntityRegistry, ctx: &ScriptCtx, pawn: EntityId, 
         log::warn!("[Settlement] `{name}`: {pawn:?} is not a live player pawn; nothing is sold");
         return;
     }
+    if ctx.sales.borrow_mut().puts_off(pawn, name) {
+        return;
+    }
     let sold = sell(registry, ctx, &players, pawn, name);
     ctx.sales.borrow_mut().record(SaleAttempt {
         pawn,
@@ -100,8 +103,9 @@ pub fn validate_transaction_reference_args(
     vocabulary.check_name("transact.transaction", &transaction_name(args)?)
 }
 
-/// `transact` outside a tick: after a `wait`, or in a reaction that another
-/// one fires.
+/// `transact` at the end of a frame, for a step that names a tag or an entity.
+/// One on `on.player` or `on.activators` sells within its tick and is dropped
+/// here: a reaction that another one fires has neither.
 pub fn register_transaction_reaction_primitives(
     registry: &mut ReactionPrimitiveRegistry,
     ctx: ScriptCtx,

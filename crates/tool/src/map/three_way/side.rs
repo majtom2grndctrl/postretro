@@ -169,7 +169,8 @@ impl Framed {
     ) {
         let index = Index::build(&self.document);
         let none = Pairs::none(base, &index);
-        let pairs = with_entities(base, &index, std::mem::replace(&mut self.pairs, none));
+        let mut pairs = with_entities(base, &index, std::mem::replace(&mut self.pairs, none));
+        pair_lone(base, &index, &mut pairs);
         let mut back: HashMap<usize, Motion> = HashMap::new();
         for (from, to) in pairs.entities.forward.iter().enumerate() {
             let Some(to) = *to else {
@@ -177,18 +178,6 @@ impl Framed {
             };
             let (old, new) = (&base.view.entities[from], &index.view.entities[to]);
             if !old.is_brush_entity() || !new.is_brush_entity() {
-                continue;
-            }
-            let held = |index: &Index<'_>, entity: usize| {
-                let held = &index.view.entities[entity];
-                let brushes = &index.view.document.entities[held.source].brushes;
-                brushes
-                    .iter()
-                    .map(|brush| brush.reading().text.clone())
-                    .collect::<Vec<_>>()
-            };
-            let (stood, stands) = (held(base, from), held(&index, to));
-            if stood == stands {
                 continue;
             }
             let parts = [(base, from), (&index, to)]
@@ -227,6 +216,34 @@ impl Framed {
     }
 }
 
+/// Pair the one brush entity of a class that nothing else paired in either
+/// version, where most brushes of it are still there: one without a name that
+/// was mirrored.
+fn pair_lone(base: &Index<'_>, side: &Index<'_>, pairs: &mut Pairs) {
+    let lone = |index: &Index<'_>, pairs: &[Option<usize>]| {
+        let mut found: HashMap<String, Vec<usize>> = HashMap::new();
+        for (at, entity) in index.view.entities.iter().enumerate() {
+            if entity.is_brush_entity() && pairs[at].is_none() {
+                let class = index.view.entity(at).classname().to_string();
+                found.entry(class).or_default().push(at);
+            }
+        }
+        found
+    };
+    let stands = lone(side, &pairs.entities.back);
+    for (class, from) in lone(base, &pairs.entities.forward) {
+        let to = stands.get(&class).map(Vec::as_slice);
+        let (&[from], Some(&[to])) = (from.as_slice(), to) else {
+            continue;
+        };
+        let [stood, stands] = [(base, from), (side, to)]
+            .map(|(index, entity)| Parts::of(index, &[ObjectId::Entity(entity)]));
+        if stood.is_mostly_like(&stands) {
+            pairs.entities.join(from, to);
+        }
+    }
+}
+
 /// The motion of each group of `side`, and the groups of `base` in doubt.
 fn moved_groups(
     base: &Index<'_>,
@@ -250,9 +267,9 @@ fn moved_groups(
         let entities = [(base, from), (side, at)]
             .map(|(index, group)| &index.view.document.entities[index.view.groups[group].source]);
         let stated = motion::stated(entities[0], entities[1]);
-        if base_held.members[from] == side_held.members[at]
-            && stated.is_none_or(|motion| motion.is_still())
-        {
+        let is_still = base_held.members[from] == side_held.members[at]
+            || is_one_inside_stated(base, side, pairs, at);
+        if is_still && stated.is_none_or(|motion| motion.is_still()) {
             motions[at] = STILL;
             continue;
         }
@@ -265,6 +282,22 @@ fn moved_groups(
         }
     }
     (motions, unsure)
+}
+
+/// Whether the placement of a group in the one at `at` says that it moved. What
+/// wrote that would have written it of `at` too, had that moved: TrenchBroom
+/// writes it of linked groups.
+fn is_one_inside_stated(base: &Index<'_>, side: &Index<'_>, pairs: &Pairs, at: usize) -> bool {
+    let is_linked = |group: usize| side.view.groups[group].link_id.is_some();
+    side.view.groups[at].children.iter().any(|&child| {
+        let moved = pairs.groups.back[child].and_then(|from| {
+            let [old, new] = [(base, from), (side, child)].map(|(index, group)| {
+                &index.view.document.entities[index.view.groups[group].source]
+            });
+            motion::stated(old, new)
+        });
+        moved.is_some_and(|motion| !motion.is_still()) && (is_linked(at) || !is_linked(child))
+    })
 }
 
 fn held_by<'d>(index: &Index<'d>, held: &Contents, group: usize) -> Held<'d> {

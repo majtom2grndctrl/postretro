@@ -31,11 +31,24 @@ pub(in crate::map::three_way) fn of_group(
     }
     // Lamps say nothing of the rooms beside them.
     if !base.own.has_brushes() && base.all.has_brushes() {
-        return match all {
-            Moved::By(motion) if !base.inner.iter().all(|inner| takes(inner, side, &motion)) => {
-                Moved::Unsure
-            }
-            _ => all,
+        let Moved::By(motion) = all else {
+            // All that is left of its own lamps stayed: the rooms moved.
+            let mut left = side.own.all();
+            let is_left = all == Moved::Unsure
+                && side.own.count() > 0
+                && left.all(|part| base.own.holds(part, &around.inverse()));
+            return if is_left { stands } else { all };
+        };
+        if !base.inner.iter().all(|inner| takes(inner, side, &motion)) {
+            return Moved::Unsure;
+        }
+        if base.own.count() == 0 || base.own.lands_on(&side.own, &motion) {
+            return all;
+        }
+        // A hall whose own lamp stayed while the one room in it went.
+        return match base.own.all().any(|part| side.own.holds(part, around)) {
+            true => stands,
+            false => Moved::Unsure,
         };
     }
     let own = of(&base.own, &side.own, None, around, false);

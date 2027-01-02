@@ -263,18 +263,18 @@ fn a_floor_whose_lines_read_the_same_turned_and_mirrored_is_a_doubt() {
     merges(&base, &["move group:g 512,0,0"], &[WORK]);
 }
 
-// Regression: a generator states the lines of a turned floor anew, which then
-// read as of a shift, and its lamp, which told of the turn, went unheard.
+// A generator states the lines of a turned floor anew, which then read as of a
+// shift. A lamp slid in a room that was shifted looks the same.
 #[test]
-fn a_turned_floor_written_anew_is_told_by_its_lamp() {
+fn a_turned_floor_written_anew_is_a_doubt() {
     let lamp = "add light --origin 1045,10,90 light=10 _falloff_range=256 --into @g";
     let tiles = tiles(3, 3, [-1, -1]);
     let base = restated(&group(&[&words(&tiles)[..], &[lamp]].concat()));
-    let turn = ["rotate group:g 90 --about 0,0,0"];
-    let wanted = restated(&bare(&one_after_the_other(&base, &[WORK], &turn)));
-    let ours = restated(&bare(&edited(&Mod::new(), &base, &turn)));
+    let ours = edited(&Mod::new(), &base, &["rotate group:g 90 --about 0,0,0"]);
     let theirs = edited(&Mod::new(), &base, &[WORK]);
-    Trio::texts(Mod::new(), &base, &ours, &bare(&theirs)).holds(&wanted);
+    let trio = Trio::texts(Mod::new(), &base, &restated(&bare(&ours)), &bare(&theirs));
+    trio.refused();
+    trio.swapped().refused();
 }
 
 // Regression: the lines of a floor that was edited told nothing, so a mirror
@@ -439,4 +439,144 @@ fn a_floor_moved_under_lamps_that_stayed_leaves_the_room() {
     let base = group(&[FLOOR, LAMPS[0], LAMPS[1]]);
     let ours = ["move 'brush[1024,0,0..1280,192,16]' 64,0,0"];
     merges(&base, &ours, &[WORK]);
+}
+
+// Regression: one lamp that stood where one like it had stood outweighed all
+// else of a room that had moved.
+#[test]
+fn a_room_that_moved_but_for_one_lamp_is_a_doubt() {
+    let base = group(&[&[FLOOR], &WALLS[..], &LAMPS[..]].concat());
+    let lamp = "light=10 _falloff_range=256 --into group:g";
+    for after in [
+        "move light@1736,150,96 -512,0,0".to_string(),
+        format!("add light --origin 1088,48,96 {lamp}"),
+    ] {
+        is_doubt(&base, &["move group:g 512,0,0", &after], &[WORK]);
+    }
+}
+
+// Regression: a handle slid to the other edge of its door, which then moved,
+// read as a mirror of both, against each line of the door.
+#[test]
+fn a_part_slid_to_its_mirrored_place_makes_no_mirror() {
+    let door = |with: &[&str]| {
+        let parts = [
+            "a = brush box 1024,0,0..1088,8,128 --texture test/grid64",
+            "b = brush box 1076,8,56..1082,12,64 --texture test/plate32",
+            "add kinematic_mover @a @b name=gate",
+        ];
+        bare(&edited(&Mod::new(), &hall(), &[&parts[..], with].concat()))
+    };
+    let base = door(&[]);
+    let ours = [
+        "move 'brush[1076,8,56..1082,12,64]' -46,0,0",
+        "move name:gate 512,0,0",
+    ];
+    let sign = "brush box 1029,13,16..1045,20,32 --texture test/plate32 --into name:gate";
+    is_doubt(&base, &ours, &[sign]);
+    merges(&base, &ours[1..], &[sign]);
+}
+
+// Regression: a door that fills its old space was not looked at, and one with
+// a face pushed after a turn named no turn.
+#[test]
+fn a_door_turned_about_its_middle_is_no_door_that_stands() {
+    let parts = [
+        "a = brush box 1024,0,0..1152,128,16 --texture test/grid64",
+        "b = brush box 1024,0,16..1040,128,48 --texture test/plate32",
+        "c = brush box 1136,112,16..1152,128,48 --texture test/plate32",
+        "add kinematic_mover @a @b @c name=lift",
+    ];
+    let base = edited(&Mod::new(), &hall(), &parts);
+    let sign = "brush box 1060,13,16..1076,45,32 --texture test/plate32 --into name:lift";
+    merges(&base, &["rotate name:lift 90 --about 1088,64,0"], &[sign]);
+    let pad = "add kinematic_mover @a name=lift";
+    let slab = "a = brush box 1024,0,0..1152,64,16 --texture test/grid64";
+    let base = edited(&Mod::new(), &hall(), &[slab, pad]);
+    let ours = [
+        "rotate name:lift 90 --about 1088,32,0",
+        "push 'brush[1056,-32,0..1120,96,16]:+y' 8",
+    ];
+    is_doubt(&base, &ours, &[sign]);
+}
+
+// Regression: a room with a row in it, moved by the spacing of the row, was a
+// doubt as soon as one thing in it was edited too.
+#[test]
+fn a_room_moved_by_the_spacing_of_its_row_and_edited_goes_along() {
+    let lamp =
+        |at: i32| format!("add light --origin {at},96,64 light=10 _falloff_range=256 --into @g");
+    let lamps = [1064, 1128, 1192].map(lamp);
+    let base = group(&[&[FLOOR], &WALLS[..], &words(&lamps)].concat());
+    let floor = "retexture 'brush[1024,0,0..1280,192,16]' test/plate32";
+    merges(&base, &[floor, "move group:g 64,0,0"], &[WORK]);
+}
+
+// Regression: a hall that holds but lamps and a room went where the room did,
+// though its own lamp says otherwise.
+#[test]
+fn a_hall_of_lamps_does_not_go_with_the_room_in_it() {
+    let lamp = "light=10 _falloff_range=256";
+    let parts = [
+        "h = group --name hall",
+        &format!("add light --origin 1300,300,100 {lamp} --into @h"),
+        "g = group --name room",
+        "brush box 1024,0,0..1280,192,16 --texture test/grid64 --into @g",
+        "brush box 1024,0,16..1040,192,128 --texture test/plate32 --into @g",
+        &format!("add light --origin 1088,48,96 {lamp} --into @g"),
+        "put @g --into @h",
+    ];
+    let base = edited(&Mod::new(), &hall(), &parts);
+    let ours = ["move group:room 48,0,0", "move light@1300,300,100 0,0,-8"];
+    let work = format!("add light --origin 1320,300,100 {lamp} --into group:hall");
+    // The placement of the room says that it moved, and alone.
+    let wanted = one_after_the_other(&base, &[&work], &ours);
+    let [a, b] = [&ours[..], &[&work]].map(|steps| edited(&Mod::new(), &base, steps));
+    Trio::texts(Mod::new(), &base, &a, &b).holds(&wanted);
+    is_doubt(&bare(&base), &ours, &[&work]);
+    merges(&bare(&base), &ours[..1], &[&work]);
+}
+
+// Regression: a door without a name was mirrored whole and read as removed.
+#[test]
+fn a_door_without_a_name_is_still_that_door() {
+    let parts = [
+        "a = brush box 1024,0,0..1088,8,128 --texture test/grid64",
+        "b = brush box 1076,8,56..1082,12,64 --texture test/plate32",
+        "add kinematic_mover @a @b",
+    ];
+    let base = edited(&Mod::new(), &hall(), &parts);
+    let door = "kinematic_mover[1024,0,0..1088,12,128]";
+    let ours = [&format!("mirror '{door}' x --about 1200")[..]];
+    merges(&base, &ours, &[&format!("set '{door}' speed=7")]);
+}
+
+// Regression: a generator that counted anew, and moved and edited the one group
+// of a name, was said to have removed it.
+#[test]
+fn the_one_group_of_a_name_is_that_group_under_any_id() {
+    let base = group(&[&[FLOOR], &WALLS[..], &LAMPS[..]].concat());
+    let floor = "retexture 'brush[1024,0,0..1280,192,16]' test/plate32";
+    let ours = bare(&edited(
+        &Mod::new(),
+        &base,
+        &[floor, "move group:g 512,0,0"],
+    ));
+    let theirs = bare(&edited(&Mod::new(), &base, &[WORK]));
+    let anew = super::bench::renumbered(&ours, |id| if id == 0 { 0 } else { id + 7 });
+    let wanted = one_after_the_other(&base, &[WORK], &[floor, "move group:g 512,0,0"]);
+    Trio::texts(Mod::new(), &base, &anew, &theirs).holds(&bare(&wanted));
+}
+
+// Regression: a row moved by its spacing, one end of it gone, read as standing
+// because the other end stands where the next one stood.
+#[test]
+fn a_row_moved_by_its_spacing_that_lost_one_is_a_doubt() {
+    let lamp = "add light --origin 1248,176,96 light=10 _falloff_range=256 --into @g";
+    let base = group(&[&words(&tiles(3, 1, [-1, -1]))[..], &[lamp]].concat());
+    let ours = [
+        "remove 'brush[1088,0,0..1120,32,16]'",
+        "move group:g 32,0,0",
+    ];
+    is_doubt(&base, &ours, &[WORK]);
 }

@@ -208,6 +208,7 @@ impl Pairing<'_, '_> {
             |at| Some((b.groups[at].name.clone(), bounds_of(b, at))),
             false,
         );
+        self.by_lone_name(free(&self.pairs));
         self.by_ids(free(&self.pairs));
         let open = |pairs: &Pairs, doubts: &[Mixed]| {
             let [x, y] = free(pairs);
@@ -251,6 +252,31 @@ impl Pairing<'_, '_> {
                 }
             }
         }
+    }
+
+    /// Pair the one group of a name in the base with the one in the side,
+    /// whatever became of it and of its id.
+    fn by_lone_name(&mut self, [x, y]: [Vec<usize>; 2]) {
+        let (a, b) = (self.a, self.b);
+        let lone = |view: &View<'_>| -> HashSet<String> {
+            let mut count: HashMap<&str, usize> = HashMap::new();
+            for group in &view.groups {
+                *count.entry(&group.name).or_default() += 1;
+            }
+            let count = count.into_iter().filter(|(_, count)| *count == 1);
+            count.map(|(name, _)| name.to_string()).collect()
+        };
+        let (ours, theirs) = (lone(a), lone(b));
+        let name = |view: &View<'_>, lone: &HashSet<String>, at: usize| {
+            Some(view.groups[at].name.clone()).filter(|name| lone.contains(name))
+        };
+        self.join_by(
+            &x,
+            &y,
+            |at| name(a, &ours, at),
+            |at| name(b, &theirs, at),
+            false,
+        );
     }
 
     /// Whether each group in a pair has the id it had.

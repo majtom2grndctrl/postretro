@@ -77,7 +77,17 @@ pub(super) fn named(base: &Parts<'_>, side: &Parts<'_>, around: &Motion) -> Name
                 .filter(move |motion| fits(held, motion))
                 .map(move |motion| (held, motion))
         });
-        let mut motions: Vec<(&Part<'_>, Motion)> = square.collect();
+        // One with a face pushed has other lengths, and most of its lines.
+        let pushed = to
+            .iter()
+            .filter(|held| held.lengths() != part.lengths())
+            .flat_map(|&held| {
+                let turned = quarters
+                    .iter()
+                    .filter_map(move |&turn| part.turned_to(turn, held));
+                turned.map(move |motion| (held, motion))
+            });
+        let mut motions: Vec<(&Part<'_>, Motion)> = square.chain(pushed).collect();
         if part.is_brush() && free < FREE_TURNS_ASKED {
             free += 1;
             for &held in to {

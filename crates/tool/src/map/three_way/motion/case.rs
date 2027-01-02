@@ -77,7 +77,11 @@ impl<'c, 'd> Case<'c, 'd> {
         let as_well = |(fit, motion): Found<'_>| {
             fit.walls > 0 && fit.cost() <= self.still.cost() && self.leaves_none(motion)
         };
-        let has_more = |fit: Found<'_>| as_well(fit) && fit.0.lines > self.still.lines;
+        // Of a room that moved, one lamp may have been put back where it was.
+        let is_far_less = |fit: &Fit| fit.cost() + 1 < self.still.cost();
+        let has_more = |found: Found<'_>| {
+            (as_well(found) || is_far_less(&found.0)) && found.0.lines > self.still.lines
+        };
         !is_rewritten
             && (self.fits.iter().any(has_more)
                 || self.fits.iter().any(as_well)
@@ -140,11 +144,11 @@ impl<'c, 'd> Case<'c, 'd> {
         let edits = self.still.cost();
         let whole: Vec<Found<'_>> = self.fits.iter().filter(|(fit, _)| fit.is_whole()).collect();
         if whole.is_empty() {
-            if let Some(motion) = self.turned_with_edits() {
+            if let Some(motion) = self.turned_with_edits().or_else(|| self.slid_with_edits()) {
                 return Moved::by(&motion);
             }
             let is_better = |(fit, motion): Found<'_>| {
-                let most = match self.is_told(motion) {
+                let most = match self.is_told(motion) || self.is_shift(motion) {
                     true => edits,
                     // The lines of what stands say that it was no turn.
                     false => edits.saturating_sub(2),
@@ -193,6 +197,33 @@ impl<'c, 'd> Case<'c, 'd> {
         self.best(&fits)
     }
 
+    /// The one shift that leaves far fewer edits to explain, and that the lines
+    /// tell, where things in a row came to stand where the next one stood.
+    fn slid_with_edits(&self) -> Option<Motion> {
+        let least = self.fits.iter().map(|(fit, _)| fit.cost()).min()?;
+        let most = self.fits.iter().map(|(fit, _)| fit.lines).max()?;
+        let close = self.fits.iter().filter(|(fit, _)| fit.cost() <= least + 1);
+        let mut told = close.filter(|(fit, _)| fit.lines == most);
+        let (fit, motion) = told.next().filter(|_| told.next().is_none())?;
+        let is_told = self.is_shift(motion)
+            && fit.cost() + 2 < self.still.cost()
+            && most > self.still.lines
+            && self.leaves_none(motion)
+            && self.has_kind_moved(motion);
+        is_told.then_some(*motion)
+    }
+
+    /// Whether `motion` took along all of some kind, of which none stands. A
+    /// tiled floor that lost a row at one end and gained one at the other has
+    /// no such kind.
+    fn has_kind_moved(&self, motion: &Motion) -> bool {
+        self.base.all().any(|part| {
+            let like = || self.base.all().filter(|other| other.kind == part.kind);
+            like().all(|other| self.side.holds(other, motion))
+                && !like().any(|other| self.side.holds(other, &self.around))
+        })
+    }
+
     /// One with no part where one like it stood. `None` where the parts say
     /// nothing of a move.
     fn gone(&self) -> Option<Moved> {
@@ -204,7 +235,11 @@ impl<'c, 'd> Case<'c, 'd> {
         }
         let whole: Vec<Found<'_>> = self.fits.iter().filter(|(fit, _)| fit.is_whole()).collect();
         if !whole.is_empty() {
-            return Some(match self.best(&whole) {
+            // A handle slid to the other edge of its door looks like a mirror
+            // of both, and the lines of the door say otherwise.
+            let most = self.fits.iter().map(|(fit, _)| fit.lines).max();
+            let is_told = whole.iter().any(|(fit, _)| Some(fit.lines) == most);
+            return Some(match self.best(&whole).filter(|_| is_told) {
                 Some(motion) if self.whole || count > 1 => Moved::by(&motion),
                 _ => Moved::Unsure,
             });

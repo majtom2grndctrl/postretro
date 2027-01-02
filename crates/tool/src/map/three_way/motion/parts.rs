@@ -173,6 +173,26 @@ impl<'d> Part<'d> {
         2 * self.lines_to(motion, other) > self.lines()
     }
 
+    /// The motion with that rotation that takes most face lines of `self` onto
+    /// those of `other`, as a push of the faces between leaves them.
+    pub(super) fn turned_to(&self, rotation: DMat3, other: &Self) -> Option<Motion> {
+        let (What::Brush { points: a, .. }, What::Brush { points: b, .. }) =
+            (&self.what, &other.what)
+        else {
+            return None;
+        };
+        let shifts = a.iter().flat_map(|from| {
+            let from = rotation * from[0];
+            b.iter().map(move |to| to[0] - from)
+        });
+        shifts
+            .map(|translation| Motion {
+                rotation,
+                translation,
+            })
+            .find(|motion| self.is_mostly_traced(motion, other))
+    }
+
     fn lines(&self) -> usize {
         match &self.what {
             What::Brush { points, .. } => points.len(),
@@ -266,6 +286,22 @@ impl<'d> Parts<'d> {
 
     pub(super) fn has_brushes(&self) -> bool {
         self.all().any(Part::is_brush)
+    }
+
+    /// Whether more than half of what each holds has its like in the other, of
+    /// one kind and size.
+    pub(in crate::map::three_way) fn is_mostly_like(&self, other: &Self) -> bool {
+        let mut left: HashMap<(u64, [i64; 3]), usize> = HashMap::new();
+        for part in &other.parts {
+            *left.entry((part.kind, part.lengths())).or_default() += 1;
+        }
+        let like = self.parts.iter().filter(|part| {
+            let left = left.get_mut(&(part.kind, part.lengths()));
+            left.filter(|left| **left > 0)
+                .map(|left| *left -= 1)
+                .is_some()
+        });
+        2 * like.count() > self.parts.len().max(other.parts.len())
     }
 
     /// How many it holds of the kind of `part`.

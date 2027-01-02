@@ -1155,7 +1155,7 @@ What should happen when a player quits in the middle of a level? Pick one for th
 saves: { characterSlots: 4, runSlots: 3, onQuit: "keep" },
 ```
 
-**Retry freely.** A quit throws away everything since the last save. Players can leave a fight that went badly, and Continue finds them as they were at the last level start or checkpoint.
+**Retry freely.** A quit throws away everything since the last save. Players can leave a fight that went badly, and Continue finds them as they were at that save.
 
 ```typescript
 saves: { characterSlots: 4, runSlots: 3, onQuit: "revert" },

@@ -3,6 +3,8 @@
 use postretro_test_log_capture::LogCapture;
 
 use super::*;
+use crate::startup::layer_lifecycle_surface_tests::commit_staged;
+use crate::startup::lifecycle::tests::test_app;
 
 const LEVEL: &[Placed] = &[
     ("cash_stack", [-32, 0], &[]),
@@ -148,4 +150,27 @@ fn save_run_outside_a_played_level_changes_nothing_and_warns_once() {
         log::Level::Warn,
         "saveRun refused: a connected client saves no run",
     );
+}
+
+#[test]
+fn a_hot_reload_changes_what_quitting_does() {
+    let mut app = test_app();
+    app.session.as_mut().unwrap().saves.set_run_active(true);
+    let root = tempfile::tempdir().unwrap();
+    for (saves, goes_back) in [
+        (r#"saves: { onQuit: "revert" }"#, true),
+        (r#"saves: { onQuit: "keep" }"#, false),
+        (r#"saves: { onQuit: "revert" }"#, true),
+        ("", false),
+    ] {
+        let manifest = format!(r#"{{ name: "Saves", id: "saves", version: "1", {saves} }}"#);
+        std::fs::write(
+            root.path().join("start-script.js"),
+            format!("globalThis.__postretroModManifest = {manifest};"),
+        )
+        .unwrap();
+        commit_staged(&mut app, root.path());
+        let session = app.session.as_ref().unwrap();
+        assert_eq!(session.saves.quit_goes_back(), goes_back, "`{saves}`");
+    }
 }

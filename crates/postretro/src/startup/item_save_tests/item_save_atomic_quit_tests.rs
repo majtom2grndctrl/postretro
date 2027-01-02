@@ -68,6 +68,58 @@ fn a_death_between_the_writes_holds_no_take_twice() {
     assert!(!playing.there("cash_stack"));
 }
 
+// The run's file already says that the take happened, so the character must not
+// come back as it was before it: not from the menu, nor after the process ends.
+#[test]
+fn a_character_that_alone_failed_to_save_comes_back_with_what_its_run_says_it_took() {
+    for (keys, saves_at) in [(KEEP, Asks::Menu), (REVERT, Asks::Checkpoint)] {
+        for well_again in [false, true] {
+            let case = format!("{keys}, {saves_at:?}, the disk well again {well_again}");
+            let game = game(keys, LEVEL);
+            let dir = tempfile::tempdir().unwrap();
+            let mut playing = game.begin(dir.path());
+            playing.take_at([-32, 0]);
+            let character = playing.character_file();
+            let path = playing.files().character_path(0);
+            playing.block_writes_of(path.clone());
+            ask(&mut playing, saves_at);
+            assert_eq!(playing.character_file(), character, "{case}");
+            if well_again {
+                playing.let_writes_of(path.clone());
+            }
+            if !matches!(saves_at, Asks::Menu) {
+                playing.quit_to_menu();
+            }
+            playing.resume();
+            assert_eq!(playing.cash(), 100, "{case}");
+            assert!(!playing.there("cash_stack"), "{case}");
+
+            if !well_again {
+                playing.let_writes_of(path);
+            }
+            let mut playing = playing.exit();
+            playing.resume();
+            assert_eq!(playing.cash(), 100, "{case}, in the next process");
+            assert!(!playing.there("cash_stack"), "{case}, in the next process");
+        }
+    }
+}
+
+#[test]
+fn a_deleted_character_whose_save_had_failed_is_not_written_again() {
+    let game = game(KEEP, LEVEL);
+    let dir = tempfile::tempdir().unwrap();
+    let mut playing = game.begin(dir.path());
+    playing.take_at([-32, 0]);
+    let path = playing.files().character_path(0);
+    playing.block_writes_of(path.clone());
+    playing.quit_to_menu();
+    playing.delete_character(0);
+    playing.let_writes_of(path.clone());
+    playing.level.app.leave_end_and_save_for_exit();
+    assert!(!path.exists());
+}
+
 /// Everything that saves a run mid-play, and what becomes of the player next.
 #[derive(Clone, Copy, Debug)]
 enum Asks {

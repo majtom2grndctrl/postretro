@@ -66,6 +66,7 @@ Whoever a dropped `auto` weapon lies under when it lands, when they arrive, or w
 - **A sale is looked up by name when it is made.** One that a hot reload removed is refused, with one warning.
 - **Each attempt is reported once,** sold or refused, after every count moved. A player who loses a contest for a priced item is refused. A free item left lying is no attempt.
 - **What follows a purchase hangs off `transacted`,** and a refusal off `refused`.
+- **A save never holds a payment without what it fired.** A sale that a reaction to another sale made waits a tick to be heard. Every save and every level's end hears it first. While it is heard nothing is sold: a reaction that buys again is asked again on the next tick.
 - **The engine never tells a UI "cannot buy".** It exposes counts, limits and prices, and the UI works it out. The host still refuses.
 
 ## 5. Asking
@@ -105,7 +106,7 @@ A run save records which points were emptied and which weapons were dropped, in 
 - **What quitting does is the author's choice.** `saves.onQuit` is `"keep"` (default), which saves the run with the character, or `"revert"`, which saves neither. `saveRun()` saves at any moment without moving where the player returns (`scripting.md` §5).
 - **Two ways back into a level.** Continue finds all that its save remembered. A fresh start (`restartLevel`, or leaving and returning) finds only takes from a `keep_taken` point and weapons with `keep: "run"`. Each such start strips the rest from the run before it saves, so a crash while the level loads cannot bring it back.
 - **A player without a character is remembered for as long as their seat is kept,** in memory and never in the file. Their seat's release forgets them on every level of the run, and in every save a Continue in this process would read back.
-- **The level is read whole or not at all.** A save reads a level's takes and drops once the load has put back what the run remembers. Until then the run's record stands.
+- **The level is read whole or not at all.** A save reads a level's takes and drops once the load has put back what the run remembers. Until then the run's record stands. Past a seam swap players act before that, so a save adds to the record what they dropped since. Nothing there can be taken yet.
 - **One record, one place.** A record matches by item name and authored position, and one that matches nothing is dropped. So is a dropped weapon whose descriptor is gone. `respawn_ms` starts over on load, and `max` and the keep rules are the mod's latest.
 - **An enemy in a player's hands empties its place** (`entity_model.md` §2). That is remembered as a take is, so Continue never makes a second one.
 - **A quit can still split** a take that touches a `persist: true` world slot under `"revert"`, and a guest's under either rule, because a guest's character is on their own machine.

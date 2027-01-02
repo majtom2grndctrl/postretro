@@ -4,7 +4,7 @@
 
 use postretro_entities::DataRegistry;
 use postretro_foundation::Seat;
-use postretro_sim::level_memory::{forget_for_fresh_start, read_level};
+use postretro_sim::level_memory::{add_players_drops, forget_for_fresh_start, read_level};
 use postretro_sim::scripting::save_files::{
     LedgerDocument, LevelRecord, MapRecord, SeamCheckpointRecord, SlotFile, forget_seat,
 };
@@ -21,9 +21,20 @@ pub(crate) struct LiveRun {
     pub(super) level: Option<LevelRecord>,
     /// One per level that has anything to remember.
     pub(super) maps: Vec<MapRecord>,
-    /// The catalog id of the level being played, once everything the run remembers
-    /// of it is back in it. Until then the record is the truth, and the level not.
-    playing: Option<String>,
+    playing: Playing,
+}
+
+/// Where a save reads the items of the level being played.
+#[derive(Debug, Default)]
+enum Playing {
+    /// No level, or one no run remembers.
+    #[default]
+    Nothing,
+    /// The record the run entered it with, since not all of that is back in it
+    /// yet. Only what its players dropped there since is added.
+    Arriving(MapRecord),
+    /// The level of this catalog id, which holds all that the run remembers of it.
+    Whole(String),
 }
 
 impl LiveRun {
@@ -32,7 +43,7 @@ impl LiveRun {
         Self {
             level: document.level.clone(),
             maps: document.maps.clone(),
-            playing: None,
+            playing: Playing::Nothing,
         }
     }
 
@@ -81,7 +92,19 @@ impl LiveRun {
     /// `catalog_id`'s level now holds what the run remembers of it. `None` for a
     /// level no run remembers.
     pub(crate) fn play(&mut self, catalog_id: Option<String>) {
-        self.playing = catalog_id;
+        self.playing = catalog_id.map_or(Playing::Nothing, Playing::Whole);
+    }
+
+    /// Players act in `catalog_id`'s level before it holds all that the run
+    /// remembers of it. `None` for a level no run remembers.
+    pub(crate) fn arrive(&mut self, catalog_id: Option<String>) {
+        self.playing = catalog_id.map_or(Playing::Nothing, |catalog_id| {
+            let entered_with = self.map(&catalog_id).cloned();
+            Playing::Arriving(entered_with.unwrap_or_else(|| MapRecord {
+                catalog_id,
+                ..MapRecord::default()
+            }))
+        });
     }
 
     fn remember(&mut self, map: MapRecord) {
@@ -129,6 +152,9 @@ impl SaveSlots {
             .flatten()
             .filter_map(SaveWrites::run_mut);
         forget_seat(&mut self.live_run.maps, seat);
+        if let Playing::Arriving(entered_with) = &mut self.live_run.playing {
+            entered_with.forget_seat(seat);
+        }
         for document in saved.chain(unwritten) {
             forget_seat(&mut document.maps, seat);
         }
@@ -138,17 +164,24 @@ impl SaveSlots {
 /// Bring what the run remembers of the level being played up to the level as it
 /// is now.
 pub(crate) fn remember_level(session: &mut Session) {
-    let Some(catalog_id) = session.saves.live_run.playing.clone() else {
-        return;
-    };
     let ctx = &session.scripting.script_ctx;
-    let map = read_level(
-        catalog_id,
-        &ctx.registry.borrow(),
-        &session.touch_system,
-        &ctx.data_registry.borrow(),
-        &ctx.slot_table.borrow(),
-    );
+    let registry = ctx.registry.borrow();
+    let map = match &session.saves.live_run.playing {
+        Playing::Nothing => return,
+        Playing::Arriving(entered_with) => {
+            let mut map = entered_with.clone();
+            add_players_drops(&mut map, &registry, &session.touch_system);
+            map
+        }
+        Playing::Whole(catalog_id) => read_level(
+            catalog_id.clone(),
+            &registry,
+            &session.touch_system,
+            &ctx.data_registry.borrow(),
+            &ctx.slot_table.borrow(),
+        ),
+    };
+    drop(registry);
     session.saves.live_run.remember(map);
 }
 

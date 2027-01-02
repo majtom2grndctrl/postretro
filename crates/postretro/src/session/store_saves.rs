@@ -150,8 +150,8 @@ pub(crate) fn answer_final_character_requests(
     );
 }
 
-/// At a host level start or checkpoint, after its harvest: return each
-/// guest's carried loadout to that guest alone.
+/// At a host level start, checkpoint or `saveRun`, after its harvest: return
+/// each guest's carried loadout to that guest alone.
 pub(crate) fn send_character_loadouts(session: &mut super::Session) {
     if let Some(endpoint) = session.net_endpoint.as_mut() {
         endpoint.send_character_loadouts(session.seat_table.as_ref());

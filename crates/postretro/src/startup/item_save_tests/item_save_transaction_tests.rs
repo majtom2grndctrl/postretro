@@ -2,6 +2,7 @@
 
 use super::super::item_level_fixture_tests::carried;
 use super::*;
+use crate::startup::LevelSource;
 
 const LEVEL: &[Placed] = &[
     ("cash_stack", [-32, 0], &[]),
@@ -89,6 +90,83 @@ fn a_save_in_the_reaction_that_sells_saves_what_the_sale_fired() {
         playing.resume();
         assert_eq!(books(&playing), (50, 8, 0.0, 1.0), "{saves}");
     }
+}
+
+/// A sale of vigor that sells shells too, whose own event is due a tick later.
+fn one_sale_makes_another(keys: &str) -> Game {
+    let ending = format!(
+        r#"
+        const game = saveMod({{ {keys} }}) as any;
+        game.playerEvents = [
+          ...game.playerEvents, players().on(transacted(raiseVigor), [sellShells]),
+        ];
+        export default game;
+        "#
+    );
+    game_ending(&ending, LEVEL)
+}
+
+#[test]
+fn a_sale_made_by_a_reaction_to_another_is_saved_with_what_it_fired() {
+    for asks in [
+        "checkpoint",
+        "saveRun",
+        "level start",
+        "menu",
+        "exit",
+        "suspend",
+    ] {
+        let game = one_sale_makes_another(KEEP);
+        let dir = tempfile::tempdir().unwrap();
+        let mut playing = game.begin(dir.path());
+        playing.take_at([-32, 0]);
+        stand_on(&playing.level, [96, 0]);
+        playing.frame();
+        let (paid, heard) = ((0, 8, 1.0, 0.0), (0, 8, 1.0, 1.0));
+        assert_eq!(books(&playing), paid, "{asks}: not heard of yet");
+        match asks {
+            "checkpoint" => playing.checkpoint("counter"),
+            "saveRun" => playing.save_run(),
+            "level start" => playing.leave_for(LevelSource::Catalog("hall".into())),
+            "menu" => playing.quit_to_menu(),
+            "exit" => playing.level.app.leave_end_and_save_for_exit(),
+            _ => playing.level.app.suspend_platform(),
+        }
+        if matches!(asks, "checkpoint" | "saveRun") {
+            playing.run(3);
+            assert_eq!(books(&playing), heard, "{asks}: heard of once");
+        }
+        let mut playing = playing.crash();
+        playing.resume();
+        assert_eq!(books(&playing), heard, "{asks}");
+    }
+}
+
+// Nothing is bought while the save reads the player: not paid for and unheard of,
+// and not given up.
+#[test]
+fn a_reaction_that_tries_again_until_paid_goes_on_after_a_save() {
+    let ending = format!(
+        r#"
+        import {{ refused }} from "postretro";
+        const game = saveMod({{ {KEEP} }}) as any;
+        game.playerEvents = [
+          ...game.playerEvents, players().on(refused(buyShells), [sellShells]),
+        ];
+        export default game;
+        "#
+    );
+    let game = game_ending(&ending, LEVEL);
+    let dir = tempfile::tempdir().unwrap();
+    let mut playing = game.begin(dir.path());
+    playing.take_at([32, 0]);
+    playing.run(2);
+    playing.checkpoint("counter");
+    playing.run(2);
+    assert_eq!(books(&playing), (0, 0, 0.0, 0.0));
+    playing.take_at([-32, 0]);
+    playing.run(2);
+    assert_eq!(books(&playing), (50, 8, 0.0, 1.0));
 }
 
 // A quit loses what its reaction was still waiting to do, and nothing before it.

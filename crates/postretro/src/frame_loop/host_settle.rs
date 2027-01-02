@@ -150,9 +150,9 @@ pub(super) fn run(
     }
     // The tick has settled: every hit this tick authorized, its death
     // sweep and the accumulators have landed. This tick's assists,
-    // takes and shots apply first, so the snapshot sees their writes;
-    // player events then read that snapshot and apply their in-tick
-    // commands.
+    // takes, shots and sales apply first, then what its players asked
+    // for, so the snapshot sees their writes; player events then read
+    // that snapshot and apply their in-tick commands.
     {
         let _scope = sim_cpu.scope(SimStage::PlayerEvents);
         app.player_events.run_tick(

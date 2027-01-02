@@ -42,7 +42,7 @@ pub(super) const FULL: f32 = 100.0;
 
 /// A floor under all of `world`, a little below `height`: a body placed as if
 /// it stood there is clear of it, and lands on it.
-fn floored(mut world: LevelWorld, height: f32) -> LevelWorld {
+pub(super) fn floored(mut world: LevelWorld, height: f32) -> LevelWorld {
     const REACH: f32 = 400.0;
     let base = world.vertices.len() as u32;
     let mut corner = world.vertices[0];

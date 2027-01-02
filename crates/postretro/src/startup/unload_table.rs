@@ -116,6 +116,9 @@ use When::{Install, UnloadOrSuspend};
 
 /// Every item, in the order they go.
 const UNLOAD: &[Row] = &[
+    // While all that the players hold still stands, for the seats and the run to
+    // take it with what these do.
+    classic("what a sale still does", |app, _| app.hear_waiting_sales()),
     // While its seams still stand.
     keep(
         "sky controls",

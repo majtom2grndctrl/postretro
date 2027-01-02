@@ -5,7 +5,7 @@
 
 use postretro_foundation::SwitchingDescriptor;
 use postretro_scripting_core::runtime::{
-    ModAudioProfile, ModRenderProfile, StagedManifestCommitOutcome,
+    ModAudioProfile, ModRenderProfile, OnQuit, StagedManifestCommitOutcome,
 };
 use postretro_scripting_core::staged_manifest::{
     StagedManifestBuildResult, StagedManifestBuildStatus,
@@ -118,6 +118,22 @@ pub(crate) fn staged_switching(
     match &result.status {
         StagedManifestBuildStatus::Built(manifest) => Some(manifest.switching),
         StagedManifestBuildStatus::NoStartScript => Some(SwitchingDescriptor::default()),
+        StagedManifestBuildStatus::Failed => None,
+    }
+}
+
+/// What quitting does to the run in play from here on, by the same rule. The
+/// slots of the `saves` block are the ones the mod booted with.
+fn staged_on_quit(
+    result: &StagedManifestBuildResult,
+    outcome: &StagedManifestCommitOutcome,
+) -> Option<OnQuit> {
+    if !matches!(outcome, StagedManifestCommitOutcome::Committed { .. }) {
+        return None;
+    }
+    match &result.status {
+        StagedManifestBuildStatus::Built(manifest) => Some(manifest.saves.on_quit),
+        StagedManifestBuildStatus::NoStartScript => Some(OnQuit::default()),
         StagedManifestBuildStatus::Failed => None,
     }
 }
@@ -419,6 +435,11 @@ impl App {
                 && let Some(session) = self.session.as_mut()
             {
                 session.scripting.mover_auto_close_ms = mover_auto_close_ms;
+            }
+            if let Some(on_quit) = staged_on_quit(&result, &outcome)
+                && let Some(session) = self.session.as_mut()
+            {
+                session.saves.set_on_quit(on_quit);
             }
             self.commit_staged_ui_manifest(&result, &outcome);
             // Hot reload re-validates the input block; player overrides stay.

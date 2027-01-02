@@ -365,4 +365,13 @@ fn a_released_seat_is_forgotten_by_the_run_and_by_every_save_of_it() {
     for (index, slot) in saves.runs.iter().enumerate() {
         assert_eq!(slot.document().unwrap().maps, left, "run {index}");
     }
+
+    // Players act in the level, which is not whole yet: its record stands.
+    let mut app = app_with_store(dir.path());
+    let session = app.session.as_mut().unwrap();
+    session.saves.live_run = super::live_run::LiveRun::of(&run());
+    session.saves.live_run.arrive(Some("e1".into()));
+    session.saves.forget_seat(Seat(1));
+    super::remember_level(session);
+    assert_eq!(session.saves.live_run.maps, left);
 }

@@ -465,15 +465,29 @@ impl App {
     }
 
     /// The installed level holds all that the run remembers of it, so saves read
-    /// it from here on. Never a backdrop, nor a host's level on a client.
+    /// it from here on.
     pub(in crate::startup) fn note_level_plays(&mut self) {
+        let level = self.level_of_a_run();
+        if let Some(session) = self.session.as_mut() {
+            session.saves.live_run_mut().play(level);
+        }
+    }
+
+    /// Players act in the installed level, and it is not whole yet.
+    pub(super) fn note_players_arrive(&mut self) {
+        let level = self.level_of_a_run();
+        if let Some(session) = self.session.as_mut() {
+            session.saves.live_run_mut().arrive(level);
+        }
+    }
+
+    /// The installed level's catalog id, where a run remembers it: never a
+    /// backdrop, nor a host's level on a client.
+    fn level_of_a_run(&self) -> Option<String> {
         let of_a_run = !self.backdrop_installed
             && self.session_role() != crate::session::role_state::SessionRole::Client;
         let catalog_id = self.active_catalog_id().filter(|_| of_a_run);
-        let catalog_id = catalog_id.map(str::to_owned);
-        if let Some(session) = self.session.as_mut() {
-            session.saves.live_run_mut().play(catalog_id);
-        }
+        catalog_id.map(str::to_owned)
     }
 
     /// A level start on the host or in single player: a load beginning with
@@ -548,6 +562,7 @@ impl App {
         {
             return;
         }
+        self.hear_waiting_sales();
         let Some(session) = self.session.as_mut() else {
             return;
         };

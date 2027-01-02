@@ -331,6 +331,9 @@ mod spawn_pose_stand_in_fixtures;
 #[path = "spawn_pose_stand_in_tests.rs"]
 mod spawn_pose_stand_in_tests;
 #[cfg(test)]
+#[path = "swap_dropped_weapon_tests.rs"]
+mod swap_dropped_weapon_tests;
+#[cfg(test)]
 #[path = "swap_save_tests.rs"]
 mod swap_save_tests;
 

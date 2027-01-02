@@ -50,11 +50,28 @@ pub fn read_level(
     MapRecord {
         catalog_id,
         emptied_points: points.chain(enemies).collect(),
-        dropped_weapons: touch
-            .dropped_weapons()
-            .filter_map(|weapon| dropped_weapon(registry, weapon.item, weapon.dropper, weapon.rule))
-            .collect(),
+        dropped_weapons: dropped_weapons(registry, touch, |_| true).collect(),
     }
+}
+
+/// Add to `map` what players have dropped in its level while the level is held
+/// still, when nothing else of it can have changed.
+pub fn add_players_drops(map: &mut MapRecord, registry: &EntityRegistry, touch: &TouchSystem) {
+    let theirs = dropped_weapons(registry, touch, |item| !registry.is_held(item));
+    map.dropped_weapons.extend(theirs);
+}
+
+fn dropped_weapons(
+    registry: &EntityRegistry,
+    touch: &TouchSystem,
+    counts: impl Fn(EntityId) -> bool,
+) -> impl Iterator<Item = DroppedWeaponRecord> {
+    touch
+        .dropped_weapons()
+        .filter(move |weapon| counts(weapon.item))
+        .filter_map(move |weapon| {
+            dropped_weapon(registry, weapon.item, weapon.dropper, weapon.rule)
+        })
 }
 
 fn emptied_point(

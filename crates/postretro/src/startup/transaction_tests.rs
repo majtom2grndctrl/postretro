@@ -12,7 +12,9 @@ mod transaction_upgrade_tests;
 mod transaction_vault_tests;
 mod transaction_vending_tests;
 
-use postretro_entities::AmmoReserve;
+use postretro_entities::{AmmoReserve, PlayerKey};
+use postretro_foundation::Seat;
+use postretro_foundation::asks::Ask;
 use postretro_level_loader::LevelWorld;
 
 use super::item_level_fixture_tests::{AWAY, carried, install, mod_with, stand_on};
@@ -48,6 +50,7 @@ const raiseVigor = defineTransaction({
 });
 const openVault = defineTransaction({ cost: [cash.amount(500)], gives: [vault.open.amount(1)] });
 const penny = defineTransaction({ cost: [cash.amount(1)], gives: [xp.amount(1)] });
+const gift = defineTransaction({ gives: [xp.amount(1)] });
 
 const rackGun = defineEntity({
   canonicalName: "rack_gun",
@@ -79,7 +82,7 @@ const shopWith = (reactions: unknown[], playerEvents: unknown[], player = body([
   ...base,
   resources: [...base.resources, cash, slugs, xp, ...Object.values(tallies)],
   stores: [skills, vault],
-  transactions: [vend, raiseVigor, openVault, penny, sellBundle, atCounter],
+  transactions: [vend, raiseVigor, openVault, penny, gift, sellBundle, atCounter],
   entities: [...items, rackGun, bundle, player],
   reactions: [
     ...(Object.keys(tallies) as (keyof typeof tallies)[]).map(tally), ...reactions,
@@ -182,12 +185,11 @@ impl Shop {
     fn open_in(world: LevelWorld, rest: &str) -> Self {
         let source = mod_with(&format!("{SHOP_TS}\n{rest}"));
         let mut level = install(&source, world);
-        let seat = postretro_foundation::Seat(0);
         level
             .ctx
             .registry
             .borrow_mut()
-            .bind_pawn_seat(level.pawn, seat);
+            .bind_pawn_seat(level.pawn, Seat(0));
         level.run(5);
         Self { level }
     }
@@ -202,6 +204,16 @@ impl Shop {
 
     fn counts<const N: usize>(&self, resources: [&str; N]) -> [u32; N] {
         resources.map(|resource| self.count(resource))
+    }
+
+    /// The player's button asks `times` for the transaction `name`, for the next
+    /// tick to answer.
+    fn press(&self, name: &str, times: usize) {
+        let player = PlayerKey::Seat(Seat(0));
+        for _ in 0..times {
+            let ask = Ask::transaction(name);
+            self.level.ctx.asks.borrow_mut().push(player, ask);
+        }
     }
 
     /// Step off the plate if on it, then onto it.

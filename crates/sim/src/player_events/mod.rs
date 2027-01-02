@@ -195,8 +195,9 @@ impl PlayerEventTable {
     /// Apply this tick's assist completions, takes, shots and sales, then answer
     /// what its players asked for, then evaluate every condition against the
     /// settled tick, then apply every edge fire's in-tick commands and the sales
-    /// those made, appending frame-end residuals to `residuals` in that order.
-    /// Asks are answered where the level has no player event too.
+    /// those made, then the sales that the last tick's reactions to a sale made,
+    /// appending frame-end residuals to `residuals` in that order. Asks are
+    /// answered where the level has no player event too.
     ///
     /// Discrete sources apply before the snapshot, so this tick's conditions
     /// see their writes; no edge fire's writes are visible to this tick's
@@ -207,28 +208,28 @@ impl PlayerEventTable {
         tick: TickOccurrences<'_>,
         residuals: &mut Vec<PlayerEventResidual>,
     ) {
+        let mut heard = Vec::new();
+        let carried = script_ctx.sales.borrow_mut().take_carried();
         if self.events.is_empty() {
-            self.answer_asks(script_ctx, residuals);
-            script_ctx.sales.borrow_mut().take_attempts();
+            self.answer_asks(script_ctx, &mut heard, residuals);
+            let mut sales = script_ctx.sales.borrow_mut();
+            sales.take_attempts();
+            sales.take_put_off();
             return;
         }
         self.apply_assist_completions(script_ctx, tick.assist_completions, residuals);
         self.apply_takes_and_shots(script_ctx, &tick, residuals);
         // What the tick's triggers sold is heard before the first ask.
-        let mut retries = self.report_sales(script_ctx, residuals);
-        retries.extend(self.answer_asks(script_ctx, residuals));
+        self.report_sales(script_ctx, &mut heard, residuals);
+        self.answer_asks(script_ctx, &mut heard, residuals);
         {
             let registry = script_ctx.registry.borrow();
             let slot_table = script_ctx.slot_table.borrow();
             self.evaluate(&registry, &slot_table);
         }
         self.apply(script_ctx, residuals);
-        retries.extend(self.report_sales(script_ctx, residuals));
-        // A reaction to a sale that buys again is heard on the next tick, so it
-        // runs once a tick and the tick ends.
-        for retry in retries {
-            script_ctx.sales.borrow_mut().record(retry);
-        }
+        self.report_sales(script_ctx, &mut heard, residuals);
+        self.report_carried(script_ctx, carried, &heard, residuals);
     }
 
     fn apply(&self, script_ctx: &ScriptCtx, residuals: &mut Vec<PlayerEventResidual>) {

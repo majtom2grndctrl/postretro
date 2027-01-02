@@ -2,7 +2,7 @@
 
 > **Read this when:** working on what a player picks up, carries, spends, buys or drops: item descriptors, item points, limited counts, weapon slots, shops, menus that ask for something, or what a save keeps of a level.
 > **Key invariant:** the engine owns every count and every take; authors declare them and choose the policy. A player or a button asks, and the host decides.
-> **Status:** decided, not yet built, except where a line says otherwise. Built so far: resources, `gives` on items, item points and their events but for prices, what guests see and what a save keeps, weapon slots with `whenFull` and `trade_wieldable`, `droppedWieldables` but for what a save keeps, and what a button may run or write (§5, `ui.md` §4).
+> **Status:** decided, not yet built, except where a line says otherwise. Built so far: resources, `gives` on items, item points and their events but for prices, what guests see and what a save keeps, the action key and its prompts in single player and for the host (§5), weapon slots with `whenFull` and `trade_wieldable`, `droppedWieldables` but for what a save keeps, and what a button may run or write (§5, `ui.md` §4).
 > **Related:** [Entity Model](./entity_model.md) §2 (weapons, components) · [Scripting](./scripting.md) §5 (state, saves), §11 (expressions), §12 (events) · [Networking](./networking.md) (tuning, ledger) · [UI](./ui.md) §4 · [Input](./input.md) §2 · [Build Pipeline](./build_pipeline.md) §Custom FGD
 
 ---
@@ -45,7 +45,7 @@ An item is a descriptor with `touchable`. There is no second pickup system, and 
 - **`fire` is the one way an item comes back.** A timer, a kill count or a shot count are reactions that fire the point. `respawn_ms` is built in only because it is common.
 - **First player takes it,** unless `per_player` lets each take it once. Then nobody contests, and the item stays for the others: a weapon's taker carries it off and a fresh one stands in its place. What `credits` everyone is handed out once all the same.
 - **A point is empty by its takes.** Each take names its taker and counts its own wait, and a timer or a fire undoes takes. Whatever remembers a level reads and restores a point's takes, and finds the point by item name and authored position.
-- **A fresh item is judged when it is there.** One whose wait ends is there before that tick's takes. One that a take's own reaction puts back waits for the next tick, so a point gives a player at most one a tick.
+- **A fresh item is judged when it is there.** One whose wait ends is there before that tick's takes. A press that tick is not for it: the press chose before it was there (§5). One that a take's own reaction puts back waits for the next tick, so a point gives a player at most one a tick.
 - **Takers are recorded by character, never by connection or screen,** so rejoining earns no second item, and a bot can be a taker later. A seat's release forgets only takes whose slots went with it. Built so far: by seat, which no second character gets.
 
 **Dropped weapons** belong to no point. `droppedWieldables` says who sees one, when it despawns and how long it is remembered. A level holds at most 64 by default and removes the oldest first. `touchable.dropped` overrides it for one weapon. A weapon keeps the rule it was dropped under; `max` is always the mod's latest.
@@ -72,9 +72,14 @@ A button never does the thing. It asks for a transaction or a `definePlayerReque
 - **A shared slot is the host's.** A control may write one at the frontend, never in a level.
 - **`openMenu` and `showDialog` open for the players an event is about,** and travel reliably. A level seam closes menus an event opened and leaves a player's own pause menu.
 
-**Prompts are state, not a widget.** The host sends each player what their `use` and their trade press would do. A take is never predicted.
+**Prompts are state, not a widget.** The host sends each player what their `use` and their trade press would do. A take is never predicted. Prompt and press read one choice, so a press never does what the prompt did not say. Prompts are for display only: no condition, policy or amount may read one.
 
-**The action key.** One press of E does the first of these that applies: revive a teammate; take, buy or trade for an item; work a trigger or seam. A press that would only trade yields to a trigger or seam. The machine with the key decides on revive, at key-down.
+**The action key.** One press of E does the first of these that applies: revive a teammate; take, buy or trade for an item; work a trigger or seam. A press that would only trade yields to a trigger or seam. The machine with the key decides on revive, at key-down, and the press keeps that choice until release (`input.md` §2, Shared keys).
+
+- **One item per press:** of those in reach that the player would take, the one nearest their line of sight, by angle. Ties go to the lower entity id. A useless item is never chosen and never blocks.
+- **The choice comes before triggers and seams in the tick,** and a press that an item takes reaches neither. This holds too for the loser when two players press for one item. `trade_wieldable` never reaches them.
+- **The take judges the chosen item again.** If something in between made it useless, it stays, and nothing else is taken in its place.
+- **A player whose view the host does not know yet reaches for nothing.**
 
 ## 6. What a save keeps
 

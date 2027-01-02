@@ -21,6 +21,11 @@ someone holding the previous version's bundle takes.
 4. **Set TrenchBroom up again.** Run `bin/postretro trenchbroom install` from your
    project. It adds the seam keys `on_waiting`, `on_ready` and `on_cancelled`, and
    the `item_spawn` point with its keys.
+5. **Try a revive.** `assist` is now a `press` by default where it was a `hold`.
+   With a teammate in reach, E or gamepad west revives from the moment it goes
+   down, so a revive is 0.2 s shorter. Raise `assistable.holdMs` by 200 to keep the
+   old length, or bind `assist` as `hold` to keep the old rule. See "Assisting a
+   teammate" in `docs/scripting-reference.md`.
 
 ### Added
 
@@ -36,6 +41,14 @@ someone holding the previous version's bundle takes.
   `disabled` take a Bool expression over any slots, and a text or a bar can show a
   Number one. A shop button can turn itself off at the limit or short of cash. See
   "Expressions in widgets" in `docs/scripting-reference.md`.
+- **A HUD can say what the next press would do.** `player.action` names the item
+  `use` would take, or says that it would work a trigger or a seam. `player.trade`
+  does the same for `trade_wieldable`, and `player.assistAvailable` is true with a
+  teammate in reach to revive. On a co-op guest only the last works for now. See
+  "What the next press would do" in `docs/scripting-reference.md`.
+- **One key can take, trade and revive.** `assist` may share a key with a hold, so
+  `trade_wieldable` can be a one-second hold on E. See "Input
+  commands and the `input` block" in `docs/scripting-reference.md`.
 - **Cross into the next map with no loading screen.** Set a `level_seam`'s
   `mode` to `seamless` in both maps. The next map loads beside the running one as
   a player comes near, and takes over while nobody in the seam can see past it:
@@ -90,6 +103,10 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
+- **`use` takes the item you look at.** Of the items in reach it takes the one
+  nearest the line of sight, where before it took the nearest one, and it skips an
+  item that would change nothing. A press that takes an item no longer works a
+  trigger or a seam as well.
 - A crowd that appears all at once costs much less on its first frame. Enemies of
   one kind now share what their weapons compile to.
 

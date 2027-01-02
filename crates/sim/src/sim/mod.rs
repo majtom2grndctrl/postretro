@@ -452,7 +452,8 @@ pub struct RemoteProjectileFireRejection {
 
 /// Host-only inputs for the trigger stage. The system itself consumes the
 /// per-player map, never an action snapshot; local and remote use edges are
-/// keyed by `PlayerId` at this boundary.
+/// keyed by `PlayerId` at this boundary. One that an item takes works no
+/// trigger and no seam.
 pub struct TriggerTickContext<'a> {
     pub teleporters: Option<&'a crate::teleporter_system::TeleporterBindingTable>,
     /// The installed level's seams and `arrive` bindings; `None` for fixtures
@@ -2390,8 +2391,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn use_edge_activates_trigger_and_press_item_in_the_same_fixed_tick() {
-        assert_eq!(press_beside_trigger_and_weapon(true, false), (1, true));
+    fn a_use_press_takes_the_item_and_works_no_trigger() {
+        assert_eq!(press_beside_trigger_and_weapon(true, false), (0, true));
     }
 
     #[test]

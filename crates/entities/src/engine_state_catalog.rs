@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::components::action_prompt::ACTION_KIND_NAMES;
 use crate::components::weapon::MAX_EFFECTIVE_SPREAD_DEGREES;
 use crate::components::weapon_resource::WEAPON_FEED_KIND_NAMES;
 use crate::engine_state_collections::{
@@ -711,6 +712,85 @@ const BUILTIN_ENGINE_STATE: &[EngineStateCatalogEntry<'static>] = &[
         capability: EngineStateCapability::Readonly,
         // Which readout the weapon in hand uses; `none` for a resourceless
         // weapon or empty hands. Published locally on every role.
+        network: ReplicationScope::None,
+    },
+    EngineStateCatalogEntry {
+        wire_name: "player.action.kind",
+        sdk_path: &["player", "action", "kind"],
+        value_type: EngineStateValueType::Enum {
+            values: ACTION_KIND_NAMES,
+        },
+        default: EngineStateDefault::Enum("none"),
+        range: None,
+        persist: false,
+        capability: EngineStateCapability::Readonly,
+        // What a press of `use` would do for the local player.
+        network: ReplicationScope::None,
+    },
+    EngineStateCatalogEntry {
+        wire_name: "player.action.item",
+        sdk_path: &["player", "action", "item"],
+        value_type: EngineStateValueType::String,
+        default: EngineStateDefault::String(""),
+        range: None,
+        persist: false,
+        capability: EngineStateCapability::Readonly,
+        // Canonical name of the item that press would take.
+        network: ReplicationScope::None,
+    },
+    EngineStateCatalogEntry {
+        wire_name: "player.action.label",
+        sdk_path: &["player", "action", "label"],
+        value_type: EngineStateValueType::String,
+        default: EngineStateDefault::String(""),
+        range: None,
+        persist: false,
+        capability: EngineStateCapability::Readonly,
+        // That item's `label`, or else its canonical name.
+        network: ReplicationScope::None,
+    },
+    EngineStateCatalogEntry {
+        wire_name: "player.action.trades",
+        sdk_path: &["player", "action", "trades"],
+        value_type: EngineStateValueType::Boolean,
+        default: EngineStateDefault::Boolean(false),
+        range: None,
+        persist: false,
+        capability: EngineStateCapability::Readonly,
+        // The press would cost the weapon in hand.
+        network: ReplicationScope::None,
+    },
+    EngineStateCatalogEntry {
+        wire_name: "player.trade.available",
+        sdk_path: &["player", "trade", "available"],
+        value_type: EngineStateValueType::Boolean,
+        default: EngineStateDefault::Boolean(false),
+        range: None,
+        persist: false,
+        capability: EngineStateCapability::Readonly,
+        // `trade_wieldable` would give up the weapon in hand for another.
+        network: ReplicationScope::None,
+    },
+    EngineStateCatalogEntry {
+        wire_name: "player.trade.label",
+        sdk_path: &["player", "trade", "label"],
+        value_type: EngineStateValueType::String,
+        default: EngineStateDefault::String(""),
+        range: None,
+        persist: false,
+        capability: EngineStateCapability::Readonly,
+        // That weapon's `label`, or else its canonical name.
+        network: ReplicationScope::None,
+    },
+    EngineStateCatalogEntry {
+        wire_name: "player.assistAvailable",
+        sdk_path: &["player", "assistAvailable"],
+        value_type: EngineStateValueType::Boolean,
+        default: EngineStateDefault::Boolean(false),
+        range: None,
+        persist: false,
+        capability: EngineStateCapability::Readonly,
+        // A teammate is in reach of the local player to revive.
         network: ReplicationScope::None,
     },
     EngineStateCatalogEntry {
@@ -1878,9 +1958,14 @@ mod tests {
                 "options.uiVolume",
                 "options.viewFeelScale",
                 "options.windowMode",
+                "player.action.item",
+                "player.action.kind",
+                "player.action.label",
+                "player.action.trades",
                 "player.ammo",
                 "player.ammoReserve",
                 "player.ammoReserveMax",
+                "player.assistAvailable",
                 "player.assistProgress",
                 "player.assistReceivedProgress",
                 "player.attackMode",
@@ -1896,6 +1981,8 @@ mod tests {
                 "player.reloadProgress",
                 "player.spread",
                 "player.swimming",
+                "player.trade.available",
+                "player.trade.label",
                 "player.weapon.current",
                 "player.weapon.mode",
                 "player.weapon.modeIndex",
@@ -2333,6 +2420,13 @@ mod tests {
         for wire_name in [
             "player.spread",
             "player.weaponFeed",
+            "player.action.kind",
+            "player.action.item",
+            "player.action.label",
+            "player.action.trades",
+            "player.trade.available",
+            "player.trade.label",
+            "player.assistAvailable",
             "player.weapon.current",
             "player.weapon.pending",
             "player.weapon.switching",

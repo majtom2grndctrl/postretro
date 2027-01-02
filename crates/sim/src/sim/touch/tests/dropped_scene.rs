@@ -1,9 +1,14 @@
 //! Players with full hands, and weapons on the floor around them.
 
+use std::collections::HashMap;
+
 use glam::Vec3;
 use postretro_entities::components::inventory::Inventory;
+use postretro_entities::components::touchable::TouchableComponent;
 use postretro_entities::data_descriptors::{InventoryDescriptor, WhenFull};
-use postretro_entities::{ComponentKind, EntityId, EntityTypeDescriptor, ScriptCtx, TouchMode};
+use postretro_entities::{
+    ComponentKind, EntityId, EntityTypeDescriptor, ScriptCtx, TouchMode, Transform,
+};
 use postretro_foundation::{DroppedWieldables, GiveDescriptor};
 
 use super::super::*;
@@ -31,6 +36,8 @@ pub(super) struct Scene {
     pub(super) ctx: ScriptCtx,
     pub(super) descriptors: Vec<EntityTypeDescriptor>,
     pub(super) pawns: Vec<EntityId>,
+    /// Where each pawn looks. Level along -Z at first.
+    pub(super) looks: HashMap<EntityId, Look>,
     /// What item points make their items with.
     pub(super) spawns: SpawnContext,
 }
@@ -60,6 +67,7 @@ impl Scene {
                 untouchable,
             ],
             pawns: Vec::new(),
+            looks: HashMap::new(),
             spawns: SpawnContext::default(),
         };
         scene.add_player(Vec3::new(0.0, 1.3, 0.0), slots);
@@ -80,6 +88,7 @@ impl Scene {
         registry.set_component(pawn, inventory).unwrap();
         registry.set_component(pawn, provenance("player")).unwrap();
         self.pawns.push(pawn);
+        self.looks.insert(pawn, (0.0, 0.0));
         pawn
     }
 
@@ -131,6 +140,15 @@ impl Scene {
     }
 
     pub(super) fn tick(&mut self, pressed: &[(EntityId, Press)]) -> TouchTickEvents {
+        self.tick_through(pressed, |_| {})
+    }
+
+    /// A tick whose triggers do `triggers`.
+    pub(super) fn tick_through(
+        &mut self,
+        pressed: &[(EntityId, Press)],
+        triggers: impl FnOnce(&mut EntityRegistry),
+    ) -> TouchTickEvents {
         let mut presses = TouchPresses::default();
         for &(pawn, press) in pressed {
             presses.press(
@@ -148,22 +166,25 @@ impl Scene {
         let roster = players(&roster);
         let mut registry = self.ctx.registry.borrow_mut();
         let capabilities = TriggerStageCapabilities::capture(&registry, &roster);
-        self.system.run_authoritative_tick_with_capabilities(
-            &mut registry,
-            TouchInputs {
-                collision_world: &CombinedCollisionWorld::static_only(
-                    &floor_world(),
-                    MovingBody::Player,
-                ),
-                descriptors: &self.descriptors,
-                players: &roster,
-                presses: &presses,
-                capabilities: &capabilities,
-                scripts: Some(&self.ctx),
-                spawns: Some(&self.spawns),
-                tick_dt: TICK_DT,
+        let floor = floor_world();
+        let inputs = TouchInputs {
+            collision_world: &CombinedCollisionWorld::static_only(&floor, MovingBody::Player),
+            descriptors: &self.descriptors,
+            players: &roster,
+            presses: &presses,
+            capabilities: &capabilities,
+            looks: Looks {
+                local: None,
+                remote: &self.looks,
             },
-        )
+            scripts: Some(&self.ctx),
+            spawns: Some(&self.spawns),
+            tick_dt: TICK_DT,
+        };
+        self.system.choose(&mut registry, inputs, |_, _, _| false);
+        triggers(&mut registry);
+        self.system
+            .run_authoritative_tick_with_capabilities(&mut registry, inputs)
     }
 
     pub(super) fn drop_held(&mut self, pawn: EntityId) -> EntityId {
@@ -207,23 +228,22 @@ impl Scene {
             .unwrap_or(true)
     }
 
-    pub(super) fn use_prompts(&self, pawn: EntityId) -> Vec<EntityId> {
-        prompts_of(&self.system.prompts, pawn)
+    /// What a press of `use` would take.
+    pub(super) fn use_prompt(&self, pawn: EntityId) -> Option<EntityId> {
+        let choice = self.system.choice(PlayerId::Local(pawn));
+        choice.by_use.map(|choice| choice.item)
     }
 
-    pub(super) fn trade_prompts(&self, pawn: EntityId) -> Vec<EntityId> {
-        prompts_of(&self.system.trade_prompts, pawn)
+    /// What `trade_wieldable` would take for the weapon in hand.
+    pub(super) fn trade_prompt(&self, pawn: EntityId) -> Option<EntityId> {
+        let choice = self.system.choice(PlayerId::Local(pawn));
+        choice
+            .by_trade
+            .filter(|choice| choice.trades)
+            .map(|choice| choice.item)
     }
 
     pub(super) fn has(&self, item: EntityId, kind: ComponentKind) -> bool {
         self.ctx.registry.borrow().has_component_kind(item, kind) == Ok(true)
     }
-}
-
-fn prompts_of(prompts: &[(PlayerId, EntityId)], pawn: EntityId) -> Vec<EntityId> {
-    prompts
-        .iter()
-        .filter(|(player, _)| *player == PlayerId::Local(pawn))
-        .map(|&(_, item)| item)
-        .collect()
 }

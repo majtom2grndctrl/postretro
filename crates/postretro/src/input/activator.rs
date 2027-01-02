@@ -15,6 +15,9 @@ struct HeldInput {
     scale: f32,
     /// The hold binding(s) on this input have fired; the short partner never will.
     hold_fired: bool,
+    /// The press went to `assist`, to revive the teammate who was in reach. The
+    /// input's other bindings stay quiet until release.
+    reviving: bool,
     /// A rebuild changed this input's bindings while it was down. A resolution
     /// already made stands until release; nothing new fires on this press.
     stale: bool,
@@ -29,6 +32,10 @@ struct HeldInput {
 /// On a shared input the hold fires once its min elapses while the input is
 /// down, and the short binding fires only on a release before that min. A
 /// movement binding is a level read, not an edge, so it never waits on a hold.
+///
+/// A `press` of `assist` may share an input with any of these. The press goes
+/// to it alone when a teammate is in reach as the input goes down, and
+/// otherwise resolves as if `assist` were not bound there.
 #[derive(Debug, Default)]
 pub(super) struct ActivatorResolver {
     held: HashMap<PhysicalInput, HeldInput>,
@@ -43,6 +50,8 @@ pub(super) struct ActivatorResolver {
     /// Press edges per command since the last `take_frame`: two presses
     /// between snapshots count two, so a notch-read command steps twice.
     went_down: HashMap<Action, u32>,
+    /// A teammate is in reach to revive.
+    teammate_in_reach: bool,
 }
 
 impl ActivatorResolver {
@@ -53,6 +62,12 @@ impl ActivatorResolver {
         self.binding_down.resize(binding_count, false);
         self.command_down.clear();
         self.went_down.clear();
+    }
+
+    /// Whether a teammate is in reach, for the presses that follow. One already
+    /// down keeps what it chose.
+    pub(super) fn set_teammate_in_reach(&mut self, in_reach: bool) {
+        self.teammate_in_reach = in_reach;
     }
 
     pub(super) fn binding_down(&self, index: usize) -> bool {
@@ -127,18 +142,29 @@ impl ActivatorResolver {
         if self.held.contains_key(&input) || !bindings.iter().any(|b| b.input == input) {
             return;
         }
+        let reviving = self.teammate_in_reach && assist_takes_turns(bindings, input);
         self.held.insert(
             input,
             HeldInput {
                 down_at: t,
                 scale,
                 hold_fired: false,
+                reviving,
                 stale: false,
             },
         );
+        if reviving {
+            for (index, binding) in bindings.iter().enumerate() {
+                if binding.input == input && is_press_assist(binding) {
+                    self.set_down(bindings, index);
+                }
+            }
+            return;
+        }
         let shared = shares_hold(bindings, input);
         for (index, binding) in bindings.iter().enumerate() {
             if binding.input == input
+                && !sits_out(bindings, binding)
                 && binding.activator.kind == ActivatorKind::Press
                 && (!shared || reads_level(binding))
             {
@@ -153,7 +179,7 @@ impl ActivatorResolver {
             // resolves on this release.
             return;
         };
-        if held.stale {
+        if held.stale || held.reviving {
             for (index, binding) in bindings.iter().enumerate() {
                 if binding.input == input {
                     self.set_up(bindings, index);
@@ -170,7 +196,7 @@ impl ActivatorResolver {
         }
         let shared = shares_hold(bindings, input);
         for (index, binding) in bindings.iter().enumerate() {
-            if binding.input != input {
+            if binding.input != input || sits_out(bindings, binding) {
                 continue;
             }
             let threshold = f64::from(binding.activator.threshold * held.scale);
@@ -199,6 +225,7 @@ impl ActivatorResolver {
             .filter(|(input, held)| {
                 !held.hold_fired
                     && !held.stale
+                    && !held.reviving
                     && self.hold_threshold_passed(bindings, **input, held, now - held.down_at)
             })
             .map(|(input, _)| *input)
@@ -347,13 +374,33 @@ impl ActivatorResolver {
     }
 }
 
+fn is_press_assist(binding: &Binding) -> bool {
+    binding.action == Action::Assist && binding.activator.kind == ActivatorKind::Press
+}
+
+/// Whether a `press` of `assist` shares this input, so that each press goes to
+/// it or to the rest.
+fn assist_takes_turns(bindings: &[Binding], input: PhysicalInput) -> bool {
+    let on_input = || bindings.iter().filter(|binding| binding.input == input);
+    on_input().any(is_press_assist) && on_input().any(|binding| binding.action != Action::Assist)
+}
+
+/// Whether `binding` is an `assist` that shares its input and was not given the
+/// press.
+fn sits_out(bindings: &[Binding], binding: &Binding) -> bool {
+    is_press_assist(binding) && assist_takes_turns(bindings, binding.input)
+}
+
 /// Whether this input carries a hold beside a short binding, so the short
 /// binding waits for the release. A movement binding never waits, so it does
-/// not count as the short partner.
+/// not count as the short partner, and nor does an `assist` that sits out.
 fn shares_hold(bindings: &[Binding], input: PhysicalInput) -> bool {
     let mut has_hold = false;
     let mut has_short = false;
-    for binding in bindings.iter().filter(|b| b.input == input) {
+    for binding in bindings
+        .iter()
+        .filter(|b| b.input == input && !sits_out(bindings, b))
+    {
         match binding.activator.kind {
             ActivatorKind::Hold => has_hold = true,
             ActivatorKind::Press | ActivatorKind::Release | ActivatorKind::Tap => {

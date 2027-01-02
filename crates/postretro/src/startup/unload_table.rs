@@ -322,6 +322,8 @@ const UNLOAD: &[Row] = &[
                 session.gameplay_input_latch.clear();
                 let hud = &mut session.scripting.player_hud_state;
                 hud.set_pending_weapon_slot(None);
+                hud.set_press_prompts(Default::default());
+                session.input_system.set_teammate_in_reach(false);
             });
         },
         left_alone,

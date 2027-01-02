@@ -139,10 +139,56 @@ fn a_press_item_prompts_no_one_who_has_taken_it() {
 
     let standing = active_item(&scene, point).unwrap();
     for _ in 0..2 {
-        assert_eq!(scene.use_prompts(first), []);
-        assert_eq!(scene.use_prompts(second), [standing]);
+        assert_eq!(scene.use_prompt(first), None);
+        assert_eq!(scene.use_prompt(second), Some(standing));
         scene.tick(&[]);
     }
+}
+
+#[test]
+fn a_press_passes_over_what_the_player_has_taken_from_its_point() {
+    let mut scene = Scene::new(WhenFull::Leave, 2);
+    let first = scene.pawns[0];
+    let second = scene.add_player(Vec3::new(0.0, 1.3, 1.5), 2);
+    let point = point(&mut scene, "pistol", PER_PLAYER);
+    // Each looks down at the point, and the rifle is off to the side of both.
+    let rifle = scene.place("rifle", HERE + Vec3::new(1.5, 0.0, 0.0));
+    scene.looks.insert(first, (-1.0, std::f32::consts::PI));
+    scene.looks.insert(second, (-0.7, 0.0));
+    scene.tick(&[(first, Press::Use)]);
+    let standing = active_item(&scene, point).unwrap();
+    assert_ne!(scene.carried(first), [rifle], "fixture: the point's first");
+    assert_eq!(scene.use_prompt(first), Some(rifle));
+    assert_eq!(scene.use_prompt(second), Some(standing));
+
+    scene.tick(&[(first, Press::Use), (second, Press::Use)]);
+
+    assert!(scene.carried(first).contains(&rifle));
+    assert_eq!(scene.carried(second), [standing]);
+}
+
+#[test]
+fn a_press_item_prompts_its_taker_again_on_the_tick_their_wait_ends() {
+    let mut scene = Scene::new(WhenFull::Leave, 2);
+    let medkit = non_weapon_descriptor("medkit", TouchMode::Press, REACH, vec![health_give(10.0)]);
+    scene.descriptors.push(medkit);
+    let pawn = scene.pawns[0];
+    hurt(&scene, pawn);
+    let keys = ItemPointKeys {
+        respawn_ms: Some(10_000.0 / 60.0),
+        ..PER_PLAYER
+    };
+    let point = point(&mut scene, "medkit", keys);
+    scene.tick(&[(pawn, Press::Use)]);
+    assert_eq!(health(&scene, pawn), 60.0);
+    for tick in 1..10 {
+        scene.tick(&[(pawn, Press::Use)]);
+        assert_eq!(scene.use_prompt(pawn), None, "tick {tick}");
+    }
+    scene.tick(&[]);
+    assert_eq!(scene.use_prompt(pawn), active_item(&scene, point));
+    scene.tick(&[(pawn, Press::Use)]);
+    assert_eq!(health(&scene, pawn), 70.0);
 }
 
 #[test]

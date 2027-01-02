@@ -8717,16 +8717,24 @@ reload and on every level install. The healer expression above goes negative onc
 in `.clamp(500, 3000)` to keep it in range.
 
 **The `assist` command.** `assist` is an engine command like `use`. Its engine
-default is `hold` on `KeyE` and gamepad `west`, the same inputs Use takes by
-default; the two share the key by activator, so a quick tap fires Use and a hold
-past the threshold (0.2 s by default) fires `assist`. `assist` is relevant, and
-therefore bound, listed in the controls panel and drawn as a glyph, exactly when
-some player descriptor declares an `assistable` state, or, in co-op, when the
-installed host tuning declares one. A mod with none leaves E
-as an ordinary Use press. The hold begins when `assist` resolves, so the revive
-takes the hold threshold plus `holdMs`, not `holdMs` from key-down. A mod that
-wants a label in the controls panel adds an entry with `label` and `category`
-and no bindings, and inherits the default:
+default is `press` on `KeyE` and gamepad `west`, the same inputs Use takes by
+default. When such a key goes down with a teammate in reach to revive, it revives
+them until it is let go, and nothing else bound to it acts. With nobody in reach
+it acts as if `assist` were not there. What the press chose stays: a teammate who
+goes down while the key is held waits for the next press. The revive starts at
+key-down, so it takes `holdMs`.
+
+On a key of its own `assist` is a level: a player who holds it on the way starts
+the revive on arrival. `assist` bound as `press` may share a key with any command
+but `shoot`, `alt_fire` and `quick_melee`, a hold included. Bound as `hold` it
+follows the rule of every tap and hold on one key (see *Activators*), and the
+revive then takes the threshold plus `holdMs`.
+
+`assist` is relevant, and therefore bound, listed in the controls panel and drawn
+as a glyph, exactly when some player descriptor declares an `assistable` state,
+or, in co-op, when the installed host tuning declares one. A mod with none leaves
+E as an ordinary Use press. A mod that wants a label in the controls panel adds an
+entry with `label` and `category` and no bindings, and inherits the default:
 
 ```typescript
 input: { commands: [configureCommand("assist", { label: "Revive teammate", category: "COMBAT", order: 45 })] },
@@ -9011,6 +9019,48 @@ Bindings, visibility predicates, and a Bar's state-bound `max` read the same
 target. An authored tween eases toward that target; reduce motion shows it
 directly. Script reads and state-crossing reactions still see host samples.
 Host and single-player HUDs keep their existing values.
+
+### What the next press would do
+
+These readonly slots say what the local player's `use` and `trade_wieldable`
+would do if pressed now, so a HUD can prompt for it.
+
+| Slot | Value |
+|------|-------|
+| `player.action.kind` | `"item"`, `"use"` or `"none"`: `use` would take an item, work a trigger or a seam, or do nothing. |
+| `player.action.item` | The item's descriptor name, or `""`. |
+| `player.action.label` | The item's `touchable.label`, or its descriptor name without one, or `""`. |
+| `player.action.trades` | True when taking the item would put down the weapon in hand. |
+| `player.trade.available` | True when `trade_wieldable` would take a weapon for the one in hand. |
+| `player.trade.label` | That weapon's label, or `""`. |
+| `player.assistAvailable` | True when a teammate is in reach to revive. |
+
+`use` takes the item in reach nearest the player's line of sight, and skips one
+that would change nothing. An item comes before a trigger or a seam, except that a
+weapon that would cost the one in hand waits behind them.
+
+While `assistAvailable` is true and `assist` shares a key with `use` on the device
+in hand, `action.kind` reads `"none"`: the key would revive. A player who gave
+revive its own key sees both prompts. `player.trade` keeps its value, so a HUD for
+a trade on the revive key checks `assistAvailable` as well.
+
+```typescript
+const { player } = getGameState();
+
+HStack({ visibleWhen: stateEquals(player.assistAvailable, true) }, [
+  Glyph({ command: "assist" }),
+  Text({ content: "REVIVE" }),
+]);
+HStack({ visibleWhen: stateEquals(player.action.kind, "item") }, [
+  Glyph({ command: "use" }),
+  Text({ content: "", bind: bindState(player.action.label) }),
+]);
+```
+
+The names are the same in Luau. The slots are for display: a player-event
+condition, `when`, `takeWhen`, or an item's amounts and limits that read one fail
+the load. On a co-op guest `player.assistAvailable` works, and the other slots
+read `"none"`, `""` and false for now.
 
 ### The readonly weapon-resource slots
 
@@ -9824,7 +9874,8 @@ command carries how far the stick is pushed.
 `tap` (released within `threshold` seconds), or `hold` (still down after
 `threshold`). `threshold` defaults to 0.2 s, is clamped to 0.05–5 s, and
 scales with the player's HOLD TIMING accessibility setting. One key may carry a tap and a hold for two
-commands, as Shift does above; the engine resolves which fired. `shoot`,
+commands, as Shift does above; the engine resolves which fired. A `press` of
+`assist` may join them (see *Assisting a teammate*). `shoot`,
 `alt_fire`, `quick_melee` and analog commands accept only `press`; `sprint`, `crouch`, and
 the movement commands (`move_forward`, `move_back`, `move_left`,
 `move_right`) accept `press` and `hold`. A movement `hold` moves only once
@@ -9835,7 +9886,7 @@ descriptor carrying dash, `reload` with no magazine weapon — is unbound,
 missing from the controls panel, never part of a conflict, and draws no glyph.
 `show` overrides that. `assist` is relevant while any player descriptor
 declares an `assistable` life state, and in co-op while the installed host
-tuning declares one; its engine default is `hold` on `KeyE`
+tuning declares one; its engine default is `press` on `KeyE`
 and gamepad `west` (see *Assisting a teammate*). The attack-mode cycle commands are
 relevant while any weapon, NPC weapons included, lists two or more modes, and
 `select_attack_mode_N` while any lists N or more; `alt_fire` is relevant while
@@ -9844,9 +9895,19 @@ act (see [Attack modes](#attack-modes)). `quick_melee` is relevant while a
 player descriptor with an `inventory` leaves its `quickMelee` on, which it is by
 default, or while any weapon names one. The engine gives it no default input, so
 [bind it yourself](#quick-melee). `trade_wieldable` is relevant while any weapon
-has a `touchable` block. It takes the nearest weapon the player stands on and,
-when no slot is free, puts down the one they hold, whatever
-`inventory.whenFull` says. The engine gives it no default input either.
+has a `touchable` block. It takes the weapon in reach nearest the player's line of
+sight and, when no slot is free, puts down the one they hold, whatever
+`inventory.whenFull` says. It never works a trigger or a seam. The engine gives it
+no default input either. To trade on the key that takes items, bind it there as a
+long hold: a tap still takes what fits, and beside a downed teammate the key
+revives.
+
+```typescript
+configureCommand("trade_wieldable", {
+  keyboardMouse: [{ input: "KeyE", activator: "hold", threshold: 1 }],
+  gamepad: [{ input: "west", activator: "hold", threshold: 1 }],
+}),
+```
 
 **Validation.** Each command and device class is checked on its own.
 `commands` must be a list: anything else, the retired object keyed by command

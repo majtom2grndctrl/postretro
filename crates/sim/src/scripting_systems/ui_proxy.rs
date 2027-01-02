@@ -5,6 +5,7 @@
 
 use std::collections::HashSet;
 
+use super::press_prompts::PressPrompts;
 use crate::scripting::primitives::store::write_store_slot;
 use postretro_entities::AmmoReserve;
 use postretro_entities::components::inventory::Inventory;
@@ -235,6 +236,8 @@ pub struct PlayerHudStatePublisher {
     /// Input-layer cursor selection. It is local on every role and deliberately
     /// never enters `Inventory`, simulation, or replication.
     pending_weapon_slot: Option<usize>,
+    /// What the local player's next press would do.
+    press_prompts: PressPrompts,
     /// Presentation cancellation persists across zero-tick focus-return frames.
     /// Instance and token matching leaves a newer activation visible.
     charge_presentation_suppression: Option<(EntityId, ActivationToken)>,
@@ -248,6 +251,7 @@ impl PlayerHudStatePublisher {
             invalid_max_warned_for: None,
             write_failure_warned_slots: HashSet::new(),
             pending_weapon_slot: None,
+            press_prompts: PressPrompts::default(),
             charge_presentation_suppression: None,
         }
     }
@@ -255,6 +259,11 @@ impl PlayerHudStatePublisher {
     /// Set the input layer's local pending cursor for this frame's HUD publish.
     pub fn set_pending_weapon_slot(&mut self, pending_weapon_slot: Option<usize>) {
         self.pending_weapon_slot = pending_weapon_slot;
+    }
+
+    /// Set what this frame's HUD publish says of the local player's next press.
+    pub fn set_press_prompts(&mut self, press_prompts: PressPrompts) {
+        self.press_prompts = press_prompts;
     }
 
     /// Hide only the captured activation until fixed-tick cancellation settles.
@@ -624,6 +633,9 @@ impl PlayerHudStatePublisher {
     }
 
     fn publish_local_weapon_state(&mut self, values: &WeaponHudValues) {
+        for (name, value) in self.press_prompts.slots(&self.ctx) {
+            self.write_hud_slot(name, value);
+        }
         let (current, pending, switching) =
             weapon_state_values(&self.ctx.registry.borrow(), self.pending_weapon_slot);
         self.write_hud_slot("player.weapon.current", SlotValue::String(current));

@@ -94,7 +94,7 @@ fn forbid_touch_life_state_and_undeclared_zero_hp_take_nothing_and_show_no_promp
                 &[],
             );
             assert!(
-                system.prompts.is_empty(),
+                system.choice(PlayerId::Local(pawn)) == PressChoice::default(),
                 "forbid_by_life_state={forbid_by_life_state}, pressed={pressed}: expected no prompts"
             );
         }

@@ -15,8 +15,9 @@ pub(super) use triggers_and_touch::trigger_fire_context;
 use triggers_and_touch::{TriggersAndTouchInputs, run_triggers_and_touch_stage};
 
 /// Fixed-tick simulation. `presentation_camera_aim` is the local player's view as
-/// `(pitch, yaw)`, for the drawn pose of their body: play passes the live
-/// camera's, a headless run its runspec's aim.
+/// `(pitch, yaw)`, for the drawn pose of their body and for the item their
+/// press takes: play passes the live camera's, a headless run its runspec's
+/// aim.
 #[allow(clippy::too_many_arguments)]
 pub fn simulate_started_tick_with_presentation_aim<AiResult>(
     _started: StartedTick,
@@ -167,6 +168,8 @@ where
         TriggersAndTouchInputs {
             remote_present,
             remote_pawn_commands: &mut remote_pawn_commands,
+            remote_player_aims: &movement_out.remote_player_aims,
+            local_aim: presentation_camera_aim,
             command,
             touch_system,
             descriptors,

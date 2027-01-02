@@ -324,6 +324,39 @@ fn committed_sdk_types_contain_weapon_ammo_resource() {
     }
 }
 
+/// What the next press would do reads the same from both languages. It is for
+/// display, so none of it can be read for a player of the author's choice.
+#[test]
+fn committed_sdk_types_contain_the_press_prompts() {
+    use crate::scripting::typedef::register_all;
+    use postretro_entities::ctx::ScriptCtx;
+    use postretro_scripting_core::primitives_registry::PrimitiveRegistry;
+    use std::fs;
+
+    let mut registry = PrimitiveRegistry::new();
+    register_all(&mut registry, ScriptCtx::new());
+    let committed = |file: &str| {
+        fs::read_to_string(format!(
+            "{}/../../sdk/types/{file}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .expect("read committed SDK types")
+    };
+
+    for output in [generate_typescript(&registry), committed("postretro.d.ts")] {
+        assert!(output.contains("readonly kind: ComputedRef<\"none\" | \"item\" | \"use\">;"));
+        assert!(output.contains("readonly trades: ComputedRef<boolean>;"));
+        assert!(output.contains("readonly available: ComputedRef<boolean>;"));
+        assert!(output.contains("readonly assistAvailable: ComputedRef<boolean>;"));
+    }
+    for output in [generate_luau(&registry), committed("postretro.d.luau")] {
+        assert!(output.contains("kind: ComputedRef<\"none\" | \"item\" | \"use\">,"));
+        assert!(output.contains("trades: ComputedRef<boolean>,"));
+        assert!(output.contains("available: ComputedRef<boolean>,"));
+        assert!(output.contains("assistAvailable: ComputedRef<boolean>,"));
+    }
+}
+
 /// Guard the weapon ammo and heat surface and its HUD slots in both the
 /// generator and the committed files.
 #[test]

@@ -1,6 +1,15 @@
 // The windowed frame loop: one `RedrawRequested` frame from timing through present.
 // See: context/lib/rendering_pipeline.md §1 · context/lib/entity_model.md §5
 
+#[cfg(test)]
+mod action_key_recipe_tests;
+#[cfg(test)]
+mod action_key_revive_tests;
+#[cfg(test)]
+#[path = "fixtures/action_key_scene.rs"]
+mod action_key_scene;
+#[cfg(test)]
+mod action_prompt_hud_tests;
 mod client_tick;
 #[cfg(feature = "dev-tools")]
 mod dev_panels;

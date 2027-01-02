@@ -1,9 +1,8 @@
 //! The dev mod's Borderlands revive end to end on the two-seat production tick
 //! loop: a teammate's hold-`assist` stands the downed seat up (AC11), a kill made
 //! while down is a second wind (AC11), a completion the target's own second wind
-//! overtakes in the same tick fires no assist source (O3), and the engine-default
-//! hold-E resolves `assist` after the hold threshold, so completion follows
-//! `holdMs` after that point rather than after key-down (O27).
+//! overtakes in the same tick fires no assist source (O3), and E, the engine's
+//! default, completes a revive `holdMs` after key-down.
 //!
 //! See: context/lib/scripting.md §12 (Player events, Assist)
 use super::player_death_surface_tests::{Consumer, command};
@@ -181,13 +180,12 @@ fn player_revive_o3_self_revive_flush_drops_the_recorded_assist_completion() {
     assert_eq!(xp(&h, 1), 50.0);
 }
 
-/// O27: hold-E on the dev mod's effective table. Its input block authors a
-/// label for `assist` and no bindings, so the engine default (`hold` on E) is
-/// what resolves. `assist` resolves once the default hold threshold passes and
-/// the pair then needs `holdMs` of held ticks: completion follows the
-/// resolution point by 180 held ticks, not key-down by 3000 ms.
+/// E on the dev mod's effective table. Its input block authors a label for
+/// `assist` and no bindings, so the engine default (`press` on E) is what
+/// resolves. Beside a downed teammate `assist` is down from key-down, and the
+/// pair then needs `holdMs` of held ticks.
 #[test]
-fn player_revive_o27_hold_e_resolves_assist_after_the_threshold_then_holds_for_hold_ms() {
+fn player_revive_by_the_default_key_e_takes_hold_ms_from_key_down() {
     let mut h = Consumer::new();
     h._app.load_author_bindings(h.input_block.as_ref());
     h._app.refresh_effective_bindings();
@@ -205,21 +203,17 @@ fn player_revive_o27_hold_e_resolves_assist_after_the_threshold_then_holds_for_h
         assert!(
             row.inputs[0].contains(&(
                 crate::input::PhysicalInput::Key(KeyCode::KeyE),
-                crate::input::ActivatorKind::Hold
+                crate::input::ActivatorKind::Press
             )),
-            "the engine default hold-E, with no authored binding: {:?}",
+            "the engine default press of E, with no authored binding: {:?}",
             row.inputs
         );
     }
     down_the_other_seat_beside_the_host(&mut h);
 
-    let threshold = f64::from(crate::input::DEFAULT_ACTIVATOR_THRESHOLD);
-    h._app
-        .session
-        .as_mut()
-        .unwrap()
-        .input_system
-        .handle_keyboard_event_at(KeyCode::KeyE, true, 0.0);
+    let input_system = &mut h._app.session.as_mut().unwrap().input_system;
+    input_system.set_teammate_in_reach(true);
+    input_system.handle_keyboard_event_at(KeyCode::KeyE, true, 0.0);
     let (mut first_held, mut completed) = (None, None);
     for tick in 1..=(HOLD_TICKS + 40) {
         let at = f64::from(tick) * DT;
@@ -233,7 +227,7 @@ fn player_revive_o27_hold_e_resolves_assist_after_the_threshold_then_holds_for_h
         assert_ne!(
             snapshot.button(Action::Use),
             ButtonState::Pressed,
-            "a hold never fires Use"
+            "a revive never fires Use"
         );
         let mut input = command();
         input.assist_held = snapshot.button(Action::Assist).is_active();
@@ -245,24 +239,6 @@ fn player_revive_o27_hold_e_resolves_assist_after_the_threshold_then_holds_for_h
             completed = Some(tick);
         }
     }
-    let (first_held, completed) = (
-        first_held.expect("assist resolves"),
-        completed.expect("completes"),
-    );
-    let resolved_at = f64::from(first_held) * DT;
-    assert!(
-        resolved_at >= threshold && resolved_at - DT < threshold,
-        "assist resolves on the first tick past the {threshold} s threshold, not at key-down: {resolved_at}"
-    );
-    assert_eq!(
-        completed - first_held + 1,
-        HOLD_TICKS,
-        "completion is `holdMs` of held ticks after resolution"
-    );
-    let completed_at = f64::from(completed) * DT;
-    assert!(
-        completed_at >= threshold + 3.0 - DT,
-        "completion at {completed_at} s is the threshold plus 3 s, not 3 s after key-down"
-    );
+    assert_eq!((first_held, completed), (Some(1), Some(HOLD_TICKS)));
     assert_eq!(h.name(h.other), "alive");
 }

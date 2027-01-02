@@ -18,7 +18,7 @@ use postretro_foundation::{Capability, DroppedRule, GroundRef, PlayerMovementCom
 
 use super::super::drop_placement::{DropCarrier, Dropped, resolve_drop_position};
 use super::dropped::DroppedWeapons;
-use super::standing_on;
+use super::overlap::standing_on;
 use super::{PlayerCapsule, PlayerCapsules, TouchPresses, TouchSystem, TouchTickEvents};
 use crate::collision::CollisionCapsule;
 use crate::collision::moving::CombinedCollisionWorld;

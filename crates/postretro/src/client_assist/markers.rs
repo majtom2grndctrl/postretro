@@ -5,27 +5,25 @@
 
 use glam::Vec3;
 use postretro_entities::{EntityId, EntityRegistry, PresentationFact, Transform};
-use postretro_foundation::PlayerMovementComponent;
 use postretro_scripting_core::data_descriptors::ASSISTABLE_TEAMMATES_IN_RANGE_FACT;
-use postretro_scripting_core::group_resolution::extend_with_player_pawns;
 
-use super::glue::{gather_candidates, local_helper};
+use super::glue::{gather_candidates, gather_host_candidates, local_helper};
 use crate::impact_policy::AssistableTeammatesOverlayConfig;
 use crate::netcode::{self, ClientReplication};
 use crate::presentation_pool::{OverlayKind, PresentationPool};
 use crate::scripting_systems::hit_zones::HitZoneStore;
-use crate::sim::assist::{AssistCandidate, AssistHelper, AssistState, PawnLife, assist_candidate};
+use crate::sim::assist::{AssistCandidate, AssistHelper, AssistState, assist_candidate};
 
 const KIND: OverlayKind = OverlayKind::AssistableTeammates;
 
-/// Per-frame buffers, reused so the candidate lists and pair table keep their
-/// allocations across frames. Each marked pawn still clones its template handle.
+/// Per-frame buffers of the markers and the reach check, reused so the
+/// candidate lists and pair table keep their allocations across frames. Each marked pawn still clones its template handle.
 #[derive(Debug, Default)]
 pub(crate) struct MarkerScratch {
-    pawns: Vec<(EntityId, netcode::RemoteAssistFacts)>,
-    table: Vec<netcode::AssistPairEntry>,
-    group: Vec<EntityId>,
-    candidates: Vec<AssistCandidate>,
+    pub(super) pawns: Vec<(EntityId, netcode::RemoteAssistFacts)>,
+    pub(super) table: Vec<netcode::AssistPairEntry>,
+    pub(super) group: Vec<EntityId>,
+    pub(super) candidates: Vec<AssistCandidate>,
     marked: Vec<EntityId>,
 }
 
@@ -126,9 +124,7 @@ fn anchor_markers(
     }
 }
 
-/// The listen host's and single player's selection, over the `players()`
-/// group in its order: each pawn's `assistable` bool and the pair values the
-/// last assist pass evaluated for the local pawn. Reads registry transforms,
+/// The listen host's and single player's selection. Reads registry transforms,
 /// so it must run while they hold the authoritative pose the assist pass read.
 /// With no marker overlay declared, drops only markers.
 pub(crate) fn select_host_markers(
@@ -143,29 +139,13 @@ pub(crate) fn select_host_markers(
         return;
     };
     let helper = local_helper(registry, registry.local_player_movement_pawn());
-    let local = helper.as_ref().map(|helper| helper.id);
-    scratch.group.clear();
-    extend_with_player_pawns(registry, None, &mut scratch.group);
-    scratch.candidates.clear();
-    scratch
-        .candidates
-        .extend(scratch.group.iter().filter_map(|&id| {
-            if Some(id) == local {
-                return None;
-            }
-            let movement = registry.get_component::<PlayerMovementComponent>(id).ok()?;
-            let position = registry.get_component::<Transform>(id).ok()?.position;
-            Some(AssistCandidate {
-                id,
-                position,
-                life: PawnLife {
-                    life_state: movement.life_state,
-                    entry: Some(movement.life_state_entry),
-                },
-                assistable: movement.assistable,
-                pair: local.and_then(|helper| assist.pair_values(helper, id)),
-            })
-        }));
+    gather_host_candidates(
+        registry,
+        assist,
+        helper.as_ref().map(|helper| helper.id),
+        &mut scratch.group,
+        &mut scratch.candidates,
+    );
     select(
         pool,
         config,
@@ -335,4 +315,4 @@ impl crate::App {
 
 #[cfg(test)]
 #[path = "markers_tests.rs"]
-mod tests;
+pub(super) mod tests;

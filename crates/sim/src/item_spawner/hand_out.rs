@@ -23,13 +23,15 @@ pub(crate) fn ticks_last(ticks: u32, tick_dt: f32, ms: f32) -> bool {
 }
 
 /// Count one tick of every take's wait, and undo those whose `respawn_ms` is
-/// over. A point of a level held still waits with it.
+/// over. A point of a level held still waits with it. Returns whether it undid
+/// any.
 pub(crate) fn advance_item_points(
     registry: &mut EntityRegistry,
     context: &SpawnContext,
     game: ItemSpawns,
     tick_dt: f32,
-) {
+) -> bool {
+    let mut undone = false;
     let waiting: Vec<EntityId> = points(registry)
         .filter(|(id, point)| !point.takes.is_empty() && !registry.is_held(*id))
         .map(|(id, _)| id)
@@ -48,9 +50,11 @@ pub(crate) fn advance_item_points(
         // A full registry leaves the take as it was, to try again next tick.
         if point.takes.iter().any(due) && fill(registry, id, &mut point, context) {
             point.takes.retain(|take| !due(take));
+            undone = true;
         }
         let _ = registry.set_component(id, point);
     }
+    undone
 }
 
 fn points(registry: &EntityRegistry) -> impl Iterator<Item = (EntityId, &ItemSpawnComponent)> {

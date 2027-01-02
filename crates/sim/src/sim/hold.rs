@@ -124,6 +124,12 @@ hold_steps! {
         ],
         TeleportEvents: Skipped ["bindings.execute_evaluating_impacts"],
         Presence: Runs ["player_life::TriggerStageCapabilities::capture"],
+        /// Nothing of a held level answers a press.
+        PressChoice: Carried [
+            "touch_system.choose",
+            "a_trigger_answers_use",
+            "seams.stage.answers_use",
+        ],
         Triggers: Skipped [
             "trigger_context.system.run_authoritative_tick_with_capabilities",
             "trigger_context.bindings.execute_evaluating_impacts",

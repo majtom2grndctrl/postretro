@@ -137,6 +137,8 @@ postretro_sim::hold_steps! {
         ],
         /// They reach the players, the screen and the session.
         SystemCommands: Runs ["app.dispatch_system_commands"],
+        /// What the players are shown, and what their keys do by it.
+        PressPrompts: Runs ["app.settle_press_prompts"],
         /// The mod's own.
         Crossings: Runs ["frame_order::run_crossing_stage"],
         /// No seam of a held level activates.

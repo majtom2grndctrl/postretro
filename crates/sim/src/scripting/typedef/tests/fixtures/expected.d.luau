@@ -2600,9 +2600,16 @@ export type GameStateRefs = {
     windowMode: Ref<"windowed" | "borderless" | "exclusive">,
   },
   player: {
+    action: {
+      item: ComputedRef<string>,
+      kind: ComputedRef<"none" | "item" | "use">,
+      label: ComputedRef<string>,
+      trades: ComputedRef<boolean>,
+    },
     ammo: PlayerComputedRef<number>,
     ammoReserve: PlayerComputedRef<number>,
     ammoReserveMax: PlayerComputedRef<number>,
+    assistAvailable: ComputedRef<boolean>,
     assistProgress: PlayerComputedRef<number>,
     assistReceivedProgress: PlayerComputedRef<number>,
     attackMode: PlayerComputedRef<number>,
@@ -2618,6 +2625,10 @@ export type GameStateRefs = {
     reloadProgress: PlayerComputedRef<number>,
     spread: ComputedRef<number>,
     swimming: PlayerComputedRef<boolean>,
+    trade: {
+      available: ComputedRef<boolean>,
+      label: ComputedRef<string>,
+    },
     weapon: {
       current: ComputedRef<string>,
       mode: ComputedRef<string>,

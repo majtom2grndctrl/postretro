@@ -10,6 +10,8 @@ mod dropped_wieldables_override_tests;
 mod dropped_wieldables_visibility_tests;
 mod item_point_tests;
 mod pickup_tests;
+mod press_choice_tests;
+mod press_routing_tests;
 mod quick_melee_ownership_tests;
 mod touch_credits_tests;
 mod touch_life_gate_tests;
@@ -260,6 +262,12 @@ pub(super) fn tick_with_edges(
         &drop_pressed,
         None,
     )
+}
+
+/// What a press of `use` would take for the local player of `pawn`.
+pub(super) fn prompted(system: &TouchSystem, pawn: EntityId) -> Option<EntityId> {
+    let choice = system.choice(PlayerId::Local(pawn));
+    choice.by_use.map(|choice| choice.item)
 }
 
 /// A tick of `ctx`'s registry, whose items read and give its slots.

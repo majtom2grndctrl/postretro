@@ -2601,9 +2601,16 @@ declare module "postretro" {
       readonly windowMode: Ref<"windowed" | "borderless" | "exclusive">;
     };
     readonly player: {
+      readonly action: {
+        readonly item: ComputedRef<string>;
+        readonly kind: ComputedRef<"none" | "item" | "use">;
+        readonly label: ComputedRef<string>;
+        readonly trades: ComputedRef<boolean>;
+      };
       readonly ammo: PlayerComputedRef<number>;
       readonly ammoReserve: PlayerComputedRef<number>;
       readonly ammoReserveMax: PlayerComputedRef<number>;
+      readonly assistAvailable: ComputedRef<boolean>;
       readonly assistProgress: PlayerComputedRef<number>;
       readonly assistReceivedProgress: PlayerComputedRef<number>;
       readonly attackMode: PlayerComputedRef<number>;
@@ -2619,6 +2626,10 @@ declare module "postretro" {
       readonly reloadProgress: PlayerComputedRef<number>;
       readonly spread: ComputedRef<number>;
       readonly swimming: PlayerComputedRef<boolean>;
+      readonly trade: {
+        readonly available: ComputedRef<boolean>;
+        readonly label: ComputedRef<string>;
+      };
       readonly weapon: {
         readonly current: ComputedRef<string>;
         readonly mode: ComputedRef<string>;

@@ -93,9 +93,10 @@ fn exchange_until(
 /// the hint the client holds.
 fn follow_into_level(relay: &mut Relay, view: &mut ClientView) -> (u64, SpawnPoseHint) {
     exchange_until(relay, view, |_, view| {
-        view.app
-            .level_requests
-            .contains(&LevelRequest::HostLevel(LEVEL.to_string()))
+        view.app.level_requests.contains(&LevelRequest::HostLevel {
+            catalog_id: LEVEL.to_string(),
+            through_seam: false,
+        })
     });
     view.install();
     assert!(
@@ -178,9 +179,10 @@ fn in_app_join_cancels_a_backdrop_load_in_flight_and_installs_the_hosts_level_as
     assert!(view.app.frontend_menu_is_present());
 
     exchange_until(&mut relay, &mut view, |_, view| {
-        view.app
-            .level_requests
-            .contains(&LevelRequest::HostLevel(LEVEL.to_string()))
+        view.app.level_requests.contains(&LevelRequest::HostLevel {
+            catalog_id: LEVEL.to_string(),
+            through_seam: false,
+        })
     });
     // The host-named load dispatches as a client's: its model prediction and
     // install suppression read the role at dispatch and install.
@@ -1777,6 +1779,7 @@ fn wait_reason_names_each_hold() {
         vec![ServerControlMessage::Relevel {
             catalog_id: "not-in-this-catalog".into(),
             level_life: 1,
+            through_seam: false,
         }],
     );
     assert_eq!(wait_reason_of(&view.app), "levelDiffers");
@@ -1795,6 +1798,7 @@ fn wait_reason_names_each_hold() {
             ServerControlMessage::Relevel {
                 catalog_id: LEVEL.to_string(),
                 level_life: 9,
+                through_seam: false,
             },
             holding(HoldingCause::LevelIdentity {
                 expected: "next".into(),
@@ -1817,6 +1821,7 @@ fn wait_reason_names_each_hold() {
             ServerControlMessage::Relevel {
                 catalog_id: LEVEL.to_string(),
                 level_life: 9,
+                through_seam: false,
             },
         ],
     );
@@ -3205,9 +3210,11 @@ fn a_field_closed_another_way_is_dropped_with_its_text() {
     run(
         &mut view.app,
         [SystemReactionCommand::PushTree {
+            audience: None,
             tree: postretro_ui::keyboard_asset::KEYBOARD_TREE_NAME.to_string(),
             on_commit: None,
             commit_target: None,
+            by_event: false,
         }],
     );
     press(&mut view.app, "kbAppend_x");

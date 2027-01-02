@@ -28,9 +28,11 @@ impl EntityRegistry {
     /// Hold the level: every entity but the players, what they own and what
     /// they spawn stands still until [`Self::release_level_hold`] or the level's
     /// unload. A held entity takes no damage, status, push, death or pickup, and
-    /// no step of the tick runs it.
+    /// no step of the tick runs it. Nobody is inside a volume of it: whoever
+    /// stands in one when it is let go enters it then.
     pub fn hold_level(&mut self) {
         self.level_hold = Some(LevelHold::default());
+        self.forget_bodies_inside();
         let mut pawns: Vec<EntityId> = self
             .iter_with_kind(ComponentKind::PlayerMovement)
             .map(|(id, _)| id)

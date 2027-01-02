@@ -227,7 +227,7 @@ fn routes(commands: &[(Recipients, SystemReactionCommand)]) -> Vec<(&'static str
         .iter()
         .map(|(recipients, command)| {
             (
-                command.presentation_primitive().unwrap_or("other"),
+                command.audience_primitive().unwrap_or("other"),
                 recipients.clone(),
             )
         })

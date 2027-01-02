@@ -55,7 +55,10 @@ pub(crate) const FINAL_CHARACTER_WAIT: std::time::Duration =
 /// client's dropped tail steps: a mistake when this machine's own input or
 /// state fired it, routine when the host's timeline or a shared crossing did.
 pub(crate) fn refusal_is_own(origin: &FireOrigin) -> bool {
-    matches!(origin, FireOrigin::EveryMachine(MachineSource::OwnState))
+    matches!(
+        origin,
+        FireOrigin::EveryMachine(MachineSource::OwnState | MachineSource::Press)
+    )
 }
 
 impl App {

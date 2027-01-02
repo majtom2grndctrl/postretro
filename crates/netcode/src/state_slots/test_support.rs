@@ -3,6 +3,36 @@
 
 use super::{ClientStateApply, ReplicatedSlotIdentity};
 use postretro_entities::SlotTable;
+use postretro_net::transport::NetClient;
+
+/// Write to `table` the state records in every snapshot `client` holds, as a
+/// Running client's receive does. Nothing is acknowledged, so the host goes on
+/// sending each value whole. Returns whether the newest of them was written: a
+/// client refuses a whole batch whose schema is not its own, and keeps what it
+/// had.
+#[must_use]
+#[doc(hidden)]
+pub fn apply_received_state_for_test(
+    table: &mut SlotTable,
+    identity: &ReplicatedSlotIdentity<'_>,
+    client: &mut NetClient,
+) -> bool {
+    let mut state = ClientStateApply::new();
+    let mut written = false;
+    for bytes in client.drain_snapshots() {
+        let (snapshot, _) =
+            crate::decode_snapshot_for_recipient(&bytes).expect("the host sends what decodes");
+        let outcome = state.apply_snapshot_state(
+            table,
+            identity,
+            snapshot.sequence,
+            &snapshot.state_schema_fingerprint,
+            &snapshot.state_records,
+        );
+        written = outcome.state_batch_applied;
+    }
+    written
+}
 
 impl ClientStateApply {
     /// Drive already-accepted host records through the real state-apply/intake

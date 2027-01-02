@@ -1471,8 +1471,10 @@ declare function screenShake(amplitude: number, durationMs: number, frequency: n
 --- System reaction: push the dialog UI tree `tree` onto the modal stack,
 --- with an optional `onCommit` reaction (omitted when nil). An unknown tree name
 --- warns and no-ops at dispatch time. A commit is held to what a button's press
---- may run. Pure: returns a `SystemReactionStep`, no FFI.
-declare function showDialog(tree: string, onCommit: string?): SystemReactionStep
+--- may run. A trigger or player event opens it for the players who set it off,
+--- or for `options.audience`, once however often it runs. Pure: returns a
+--- `SystemReactionStep`, no FFI.
+declare function showDialog(tree: string, onCommit: string?, options: PresentationOptions?): SystemReactionStep
 
 --- The engine-shipped on-screen keyboard's registry name (M13 Text Entry).
 --- `openTextEntry` opens this tree; the engine loads its descriptor from
@@ -1518,10 +1520,11 @@ declare QUIT_TO_MENU_ACTION: "ui.quitToMenu"
 declare function openTextEntry(onCommit: string?, target: Ref<string>?): SystemReactionStep
 
 --- System reaction: push the menu UI tree `tree` onto the modal stack. A
---- v1 alias of `showDialog` (identical push behavior) without `onCommit`.
+--- v1 alias of `showDialog` (identical push behavior and audience) without
+--- `onCommit`.
 --- An unknown tree name warns and no-ops at dispatch time. Pure: returns a
 --- `SystemReactionStep`, no FFI.
-declare function openMenu(tree: string): SystemReactionStep
+declare function openMenu(tree: string, options: PresentationOptions?): SystemReactionStep
 
 --- System reaction: pop the top UI tree off the modal stack. An empty stack
 --- warns and no-ops at dispatch time. Pure: returns a `SystemReactionStep`,

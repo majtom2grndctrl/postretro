@@ -45,6 +45,8 @@ pub enum EntityInputHandle {
     OwnedDefense(usize),
     /// `r.current.byPlayer(impact.source)`: the source player's resource read.
     OwnedResource(usize),
+    /// `occupancy.<tag>.inside` by the impact's source, by bound index.
+    OwnedInside(usize),
 }
 
 /// A resolved output in an [`EntityScope`].
@@ -108,6 +110,8 @@ pub struct EntityScope {
     owner_resource: crate::components::ammo_reserve::ResourceReads,
     owner_resource_names: RefCell<Vec<String>>,
     warned_owned_resource: RefCell<Vec<usize>>,
+    owner_inside: crate::registry::InsideReads,
+    warned_owned_inside: RefCell<Vec<usize>>,
     /// Engine owner reads already warned about, one bit per
     /// `PlayerSlot::index()`: an absent value warns once per scope, not once
     /// per hit.
@@ -174,6 +178,8 @@ impl EntityScope {
             owner_resource: Default::default(),
             owner_resource_names: RefCell::new(Vec::new()),
             warned_owned_resource: RefCell::new(Vec::new()),
+            owner_inside: Default::default(),
+            warned_owned_inside: RefCell::new(Vec::new()),
             warned_owned_engine: std::cell::Cell::new(0),
             warned_owned_store: RefCell::new(Vec::new()),
         }
@@ -261,6 +267,7 @@ impl EntityScope {
             player_source.and_then(|source| player_life_state(registry, source));
         self.owner_defense.seed(registry, player_source);
         self.owner_resource.seed(registry, player_source);
+        self.owner_inside.seed(registry, player_source);
         for slot in PlayerSlot::ALL {
             self.owner_engine[slot.index()] = player_source.and_then(|source| {
                 StoreScope::project_slot_value(
@@ -320,6 +327,21 @@ impl EntityScope {
             );
         }
         IrValue::Number(0.0)
+    }
+
+    fn read_owned_inside(&self, index: usize) -> IrValue {
+        if let Some(value) = self.owner_inside.get(index) {
+            return IrValue::Bool(value);
+        }
+        let mut warned = self.warned_owned_inside.borrow_mut();
+        if !warned.contains(&index) {
+            warned.push(index);
+            let tag = self.owner_inside.tag(index).unwrap_or_default();
+            log::warn!(
+                "[Impact] owner read for slot `occupancy.{tag}.inside`: the impact source is not a player or has no value; using false"
+            );
+        }
+        IrValue::Bool(false)
     }
 
     fn bind_state_name(&self, name: &str) -> usize {
@@ -553,6 +575,12 @@ impl BindingScope for EntityScope {
                 ir_type: IrType::Number,
             });
         }
+        if let Some(tag) = crate::player_slots::inside_slot(name) {
+            return Some(ResolvedInput {
+                handle: EntityInputHandle::OwnedInside(self.owner_inside.bind(tag)),
+                ir_type: IrType::Bool,
+            });
+        }
         self.dispatch
             .store
             .resolve_owner_input(name)
@@ -623,6 +651,7 @@ impl BindingScope for EntityScope {
             }
             EntityInputHandle::OwnedDefense(index) => self.read_owned_defense(*index),
             EntityInputHandle::OwnedResource(index) => self.read_owned_resource(*index),
+            EntityInputHandle::OwnedInside(index) => self.read_owned_inside(*index),
         }
     }
 

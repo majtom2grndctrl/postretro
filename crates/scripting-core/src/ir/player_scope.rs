@@ -62,13 +62,19 @@ enum PlayerInput {
         resource: String,
         max: bool,
     },
+    /// `occupancy.<tag>.inside`: whether the evaluated player's body is.
+    Inside {
+        tag: String,
+    },
 }
 
 impl PlayerInput {
     fn ir_type(&self) -> IrType {
         match self {
             PlayerInput::Engine(slot) => slot.ir_type(),
-            PlayerInput::LifeState(_) | PlayerInput::AttackMode(_) => IrType::Bool,
+            PlayerInput::LifeState(_) | PlayerInput::AttackMode(_) | PlayerInput::Inside { .. } => {
+                IrType::Bool
+            }
             PlayerInput::Owned { ir_type, .. } => *ir_type,
             PlayerInput::Defense { .. } | PlayerInput::Resource { .. } => IrType::Number,
         }
@@ -189,6 +195,9 @@ impl PlayerConditionScope {
                             layer.value
                         })
                     }),
+                PlayerInput::Inside { tag } => {
+                    Some(IrValue::Bool(registry.is_body_inside_tag(pawn, tag)))
+                }
                 PlayerInput::Resource { resource, max } => registry
                     .get_component::<crate::components::ammo_reserve::AmmoReserve>(pawn)
                     .ok()
@@ -284,6 +293,15 @@ impl BindingScope for PlayerConditionScope {
             return Some(ResolvedInput {
                 handle: PlayerConditionHandle::Player(index),
                 ir_type: IrType::Number,
+            });
+        }
+        if let Some(tag) = crate::player_slots::inside_slot(name) {
+            let index = self.bind_player_input(PlayerInput::Inside {
+                tag: tag.to_string(),
+            });
+            return Some(ResolvedInput {
+                handle: PlayerConditionHandle::Player(index),
+                ir_type: IrType::Bool,
             });
         }
         if let Some(resolved) = self.store.resolve_owner_input(name) {

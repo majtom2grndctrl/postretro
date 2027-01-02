@@ -147,8 +147,9 @@ started over. These go on as if the map had not changed:
 - the sway, bob and tilt of the view, and any flash, vignette or shake
 - the tint and muffled sound of a view under water, where both maps have water
   there; with water on one side only, they fade from where they stood
-- your mod's HUD and menus, their animations, and the presentation cells they
-  use; an open menu keeps its cursor and goes on holding input
+- your mod's HUD, the menus the player opened, their animations, and the
+  presentation cells they use; an open menu keeps its cursor and goes on holding
+  input
 - your mod's own reactions, crossings and player events: a condition that was
   already met does not fire again. A crossing that reads a
   `session.playerCounts` value starts over instead, without firing: guests are
@@ -162,6 +163,7 @@ one that was met before it does not.
 
 These end with the map, as at any level change:
 
+- menus that an event opened, such as a shop's, with anything opened on top of them
 - UI trees registered by the map's own script (`setupLevel`), and an open menu's
   hold on input with them. Register a HUD that should stay up from your mod's
   script. The log warns when the next map's trees differ from this one's.

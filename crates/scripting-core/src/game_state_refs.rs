@@ -95,12 +95,13 @@ const LUAU_INSTALL_BY_PLAYER_TEMPLATE: &str = r#"return function(leaf)
 end"#;
 
 // A family node gains a non-enumerable accessor (`occupancy.tag(key)`)
-// returning frozen `{ field: { slot, kind } }` member refs for any string key;
+// returning frozen `{ field: { slot, kind } }` member refs for any string key,
+// each player's own among them with `byPlayer`;
 // a list is a frozen array of row refs carrying a non-enumerable `__list` wire
 // prefix, so `forEach` can tell an engine list from a plain array. Rows are
 // keyed from 0, as their slots are. script-compiler mirrors both installers.
 #[doc(hidden)]
-pub const QUICKJS_INSTALL_FAMILY: &str = r#"(node, accessor, prefix, fields) => {
+pub const QUICKJS_INSTALL_FAMILY: &str = r#"(node, accessor, prefix, fields, playerFields, installByPlayer) => {
   Object.defineProperty(node, accessor, {
     value: function (key) {
       if (typeof key !== "string") {
@@ -109,6 +110,11 @@ pub const QUICKJS_INSTALL_FAMILY: &str = r#"(node, accessor, prefix, fields) => 
       const member = {};
       for (const [name, kind] of fields) {
         member[name] = Object.freeze({ slot: prefix + "." + key + "." + name, kind });
+      }
+      for (const [name, kind] of playerFields) {
+        const leaf = { slot: prefix + "." + key + "." + name, kind };
+        installByPlayer(leaf);
+        member[name] = Object.freeze(leaf);
       }
       return Object.freeze(member);
     },
@@ -133,7 +139,7 @@ pub const QUICKJS_BUILD_LIST: &str = r#"(prefix, capacity, fields) => {
 // Luau reaches the accessor with a colon call (`game.occupancy:tag(key)`);
 // list rows sit at 1..capacity, row `i` holding slots keyed `i - 1`.
 #[doc(hidden)]
-pub const LUAU_INSTALL_FAMILY: &str = r#"return function(node, accessor, prefix, fields)
+pub const LUAU_INSTALL_FAMILY: &str = r#"return function(node, accessor, prefix, fields, playerFields, installByPlayer)
   local function access(_self, key)
     if type(key) ~= "string" then
       error(prefix .. ":" .. accessor .. "(key) takes a string key", 2)
@@ -141,6 +147,11 @@ pub const LUAU_INSTALL_FAMILY: &str = r#"return function(node, accessor, prefix,
     local member = {}
     for _, field in fields do
       member[field[1]] = table.freeze({ slot = prefix .. "." .. key .. "." .. field[1], kind = field[2] })
+    end
+    for _, field in playerFields do
+      local leaf = { slot = prefix .. "." .. key .. "." .. field[1], kind = field[2] }
+      installByPlayer(leaf)
+      member[field[1]] = table.freeze(leaf)
     end
     return table.freeze(member)
   end
@@ -329,6 +340,8 @@ fn build_quickjs_object<'js>(
                         family.accessor,
                         family.wire_prefix(),
                         quickjs_fields(ctx, family.fields)?,
+                        quickjs_fields(ctx, family.player_fields)?,
+                        installers.by_player.clone(),
                     ))
                     .map_err(|e| host_error("failed to install QuickJS family accessor", e))?;
                 freeze_quickjs_object(ctx, &node)?;
@@ -473,6 +486,8 @@ fn build_luau_table(
                         family.accessor,
                         family.wire_prefix(),
                         luau_fields(lua, family.fields)?,
+                        luau_fields(lua, family.player_fields)?,
+                        installers.by_player.clone(),
                     ))
                     .map_err(|e| host_error("failed to install Luau family accessor", e))?;
                 node.set_readonly(true);
@@ -794,6 +809,7 @@ mod tests {
                       return JSON.stringify([
                         hill,
                         Object.isFrozen(hill),
+                        [typeof hill.occupants.byPlayer, typeof hill.inside.byPlayer],
                         Object.keys(g.occupancy),
                         threw,
                         players.length,
@@ -813,8 +829,10 @@ mod tests {
                     {
                         "occupiedCount": { "slot": "occupancy.hill.occupiedCount", "kind": "number" },
                         "occupants": { "slot": "occupancy.hill.occupants", "kind": "number" },
+                        "inside": { "slot": "occupancy.hill.inside", "kind": "boolean" },
                     },
                     true,
+                    ["undefined", "function"],
                     [],
                     true,
                     postretro_foundation::seat::SESSION_PLAYER_CAPACITY,
@@ -828,7 +846,7 @@ mod tests {
 
         let lua = mlua::Lua::new();
         install_luau_bridge(&lua).unwrap();
-        let got: (String, String, bool, usize, String, String, bool) = lua
+        let got: (String, String, bool, usize, String, String, bool, String) = lua
             .load(
                 r#"
                 local g = __postretroGameStateRefs
@@ -836,7 +854,8 @@ mod tests {
                 local ok = pcall(function() return g.occupancy:tag(3) end)
                 local players = g.session.players
                 return hill.occupants.slot, hill.occupiedCount.kind, ok, #players,
-                  players.__list, players[1].present.slot, table.isfrozen(players)
+                  players.__list, players[1].present.slot, table.isfrozen(players),
+                  hill.inside:byPlayer({ __wire = "@player" }).owner
                 "#,
             )
             .eval()
@@ -851,6 +870,7 @@ mod tests {
                 "session.players".to_string(),
                 "session.players.0.present".to_string(),
                 true,
+                "@player".to_string(),
             )
         );
     }

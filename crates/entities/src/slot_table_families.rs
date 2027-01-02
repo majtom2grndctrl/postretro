@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{SlotTable, SlotValue};
+use super::{ReplicationScope, SlotTable, SlotValue};
 use crate::engine_state_collections::EngineStateFamily;
 
 /// What a family replace changed. A peer that adds or removes members must
@@ -34,16 +34,16 @@ impl SlotTable {
         let current = self.family_members(family);
         let mut change = FamilyMembersChange::default();
         for key in current.difference(keys) {
-            for field in family.fields {
+            for (field, _) in family.member_fields() {
                 self.slots.remove(&family.slot_name(key, field.name));
             }
             change.removed.push(key.clone());
         }
         for key in keys.difference(&current) {
-            for field in family.fields {
+            for (field, network) in family.member_fields() {
                 self.slots.insert(
                     family.slot_name(key, field.name),
-                    field.slot_record(family.network),
+                    field.slot_record(network),
                 );
             }
             change.added.push(key.clone());
@@ -62,8 +62,26 @@ impl SlotTable {
     /// Write every member field back to its declared default, as a level ends
     /// or installs: no member carries a value across levels.
     pub fn reset_family_values(&mut self, family: &EngineStateFamily<'_>) {
+        self.reset_fields(family, |_| true);
+    }
+
+    /// [`Self::reset_family_values`] for the fields that are each player's own.
+    pub fn reset_family_player_values(&mut self, family: &EngineStateFamily<'_>) {
+        self.reset_fields(family, |network| {
+            network == ReplicationScope::OwnerPrivatePlayer
+        });
+    }
+
+    fn reset_fields(
+        &mut self,
+        family: &EngineStateFamily<'_>,
+        which: impl Fn(ReplicationScope) -> bool,
+    ) {
         for key in self.family_members(family) {
-            for field in family.fields {
+            for (field, _) in family
+                .member_fields()
+                .filter(|(_, network)| which(*network))
+            {
                 let Some(slot) = self.slots.get_mut(&family.slot_name(&key, field.name)) else {
                     continue;
                 };

@@ -173,7 +173,7 @@ export function onStateCrossing(
   return descriptor;
 }
 
-/** A subject token scopes presentation to its source; everyone needs no subject. */
+/** A subject token scopes presentation or a menu to its source; everyone needs no subject. */
 export type PresentationAudience = import("../data_script/commands").ActivatorsTarget
   | import("../data_script/commands").TriggerTarget
   | import("../data_script/commands").PlayerTarget | "everyone";
@@ -332,14 +332,21 @@ export function screenShake<O extends PresentationOptions = {}>(
  * reaction (a body on its own or a step in a sequence or array body), no
  * engine side effect. `tree` names the UI tree to show; the
  * optional `onCommit` (omitted when undefined) names a reaction fired when the
- * dialog commits. An unknown tree name warns and no-ops at dispatch time.
+ * dialog commits, on the machine the dialog opened on. An unknown tree name
+ * warns and no-ops at dispatch time.
+ *
+ * In a trigger or player event it opens for the players who set it off; the
+ * optional `audience` names others. An event opens it once: run again while it
+ * is up, it changes nothing. A button opens it for the player who pressed.
  */
-export function showDialog(
+export function showDialog<O extends PresentationOptions = {}>(
   tree: string,
   onCommit?: string,
-): import("../data_script").SystemReactionStep {
+  options?: O,
+): PresentationBody<O> {
   const args: { tree: string; onCommit?: string } = { tree };
   if (onCommit !== undefined) args.onCommit = onCommit;
+  presentationAudience(args, options);
   return { primitive: "showDialog", args };
 }
 
@@ -464,13 +471,16 @@ export function openTextEntry(
  * Push a menu UI tree onto the modal stack. Pure — returns a system reaction
  * (a body on its own or a step in a sequence or array body), no engine side
  * effect. A v1 alias of `showDialog` (identical
- * push behavior) without the `onCommit` hook. An unknown tree name warns and
- * no-ops at dispatch time.
+ * push behavior and `audience`) without the `onCommit` hook. An unknown tree
+ * name warns and no-ops at dispatch time.
  */
-export function openMenu(
+export function openMenu<O extends PresentationOptions = {}>(
   tree: string,
-): import("../data_script").SystemReactionStep {
-  return { primitive: "openMenu", args: { tree } };
+  options?: O,
+): PresentationBody<O> {
+  const args: { tree: string } = { tree };
+  presentationAudience(args, options);
+  return { primitive: "openMenu", args };
 }
 
 /**

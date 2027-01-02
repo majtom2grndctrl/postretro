@@ -62,7 +62,7 @@ fn show_backdrop(app: &mut App, _: &TestExit) {
 
 pub(super) fn follow_the_host(app: &mut App, _: &TestExit) {
     connect_test_app_as_client(app);
-    app.follow_relevel_catalog("level".to_string(), 1);
+    app.follow_relevel_catalog("level".to_string(), 1, false);
 }
 
 /// Frames until the next redraw would commit.

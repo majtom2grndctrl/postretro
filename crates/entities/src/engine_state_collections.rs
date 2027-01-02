@@ -41,10 +41,24 @@ pub struct EngineStateFamily<'a> {
     /// Accessor method name on that node.
     pub accessor: &'a str,
     pub fields: &'a [EngineStateField<'a>],
+    /// How the host sends `fields`.
     pub network: ReplicationScope,
+    /// Fields that hold each player's own value, which reaches that player
+    /// alone and reads for another with `byPlayer`.
+    pub player_fields: &'a [EngineStateField<'a>],
 }
 
-impl EngineStateFamily<'_> {
+impl<'a> EngineStateFamily<'a> {
+    /// Every field a member carries, with how the host sends it.
+    pub fn member_fields(
+        &self,
+    ) -> impl Iterator<Item = (&'a EngineStateField<'a>, ReplicationScope)> + use<'a> {
+        let network = self.network;
+        let shared = self.fields.iter().map(move |field| (field, network));
+        let own = self.player_fields.iter();
+        shared.chain(own.map(|field| (field, ReplicationScope::OwnerPrivatePlayer)))
+    }
+
     pub fn wire_prefix(&self) -> String {
         self.sdk_path.join(".")
     }
@@ -62,9 +76,8 @@ impl EngineStateFamily<'_> {
         let prefix = self.wire_prefix();
         let rest = slot.strip_prefix(prefix.as_str())?.strip_prefix('.')?;
         let (key, field) = rest.rsplit_once('.')?;
-        self.fields
-            .iter()
-            .any(|f| f.name == field)
+        self.member_fields()
+            .any(|(f, _)| f.name == field)
             .then_some((key, field))
     }
 
@@ -133,6 +146,15 @@ const OCCUPANCY_FIELDS: &[EngineStateField<'static>] = &[
     },
 ];
 
+/// The one field of `occupancy` that is each player's own.
+pub const OCCUPANCY_INSIDE_FIELD: &str = "inside";
+
+const OCCUPANCY_PLAYER_FIELDS: &[EngineStateField<'static>] = &[EngineStateField {
+    name: OCCUPANCY_INSIDE_FIELD,
+    value_type: EngineStateValueType::Boolean,
+    default: EngineStateDefault::Boolean(false),
+}];
+
 const SESSION_PLAYER_FIELDS: &[EngineStateField<'static>] = &[
     EngineStateField {
         name: LIST_PRESENT_FIELD,
@@ -158,12 +180,14 @@ const SESSION_PLAYER_FIELDS: &[EngineStateField<'static>] = &[
     },
 ];
 
-/// Per-tag trigger-volume occupancy, host-computed and shared.
+/// Per-tag trigger-volume occupancy, host-computed: counts for everyone, and
+/// whether each player is inside.
 pub const OCCUPANCY_FAMILY: EngineStateFamily<'static> = EngineStateFamily {
     sdk_path: &["occupancy"],
     accessor: "tag",
     fields: OCCUPANCY_FIELDS,
     network: ReplicationScope::SharedGlobal,
+    player_fields: OCCUPANCY_PLAYER_FIELDS,
 };
 
 /// One display row per session seat. Each machine writes its own rows: the

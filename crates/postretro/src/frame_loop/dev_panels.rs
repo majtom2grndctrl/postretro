@@ -134,7 +134,6 @@ fn collect_overlays(app: &App, script_ctx: &ScriptCtx, view_proj: Mat4) -> Overl
                 trigger_diagnostics::collect_trigger_overlay_labels(
                     &registry,
                     &session.trigger_volume_bridge,
-                    &session.trigger_system,
                     view_proj,
                     viewport_size_points,
                 ),

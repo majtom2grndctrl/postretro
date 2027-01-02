@@ -80,8 +80,7 @@ impl App {
     }
 
     /// Ask for the level past seam `index` behind a loading screen, going on with
-    /// the load ahead of it of generation `held` if there is one. Unlike
-    /// `loadLevel`, a seam clears no pushed tree.
+    /// the load ahead of it of generation `held` if there is one.
     pub(crate) fn request_seam_change(&mut self, index: u16, held: Option<u64>) {
         let Some(record) = self.seam_stage.record(index) else {
             return;

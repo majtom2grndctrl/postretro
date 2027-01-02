@@ -22,9 +22,10 @@ pub(super) fn shared_source_value(slot_table: &SlotTable, name: &str) -> Option<
 /// `WeaponComponent`;
 /// ammo reserve reads the owning pawn's `AmmoReserve`; a defense-layer slot reads
 /// the pawn's layer, and a pawn without it yields `Unset`, which clears the
-/// owner's slot. Per-owner mod slots read the value for this pawn's seat before
-/// the global fallback. Any other
-/// owner-private slot falls back to the slot table's current global value.
+/// owner's slot; `occupancy.<tag>.inside` reads where the pawn's body is.
+/// Per-owner mod slots read the value for this pawn's seat before the global
+/// fallback. Any other owner-private slot falls back to the slot table's current
+/// global value.
 /// `None` when no source value exists.
 pub(super) fn owner_private_source_value(
     slot_table: &SlotTable,
@@ -52,6 +53,11 @@ pub(super) fn owner_private_source_value(
             Some(value) => slot_value_to_wire(&value),
             None => Some(WireSlotValue::Unset),
         };
+    }
+    if let Some(value) =
+        postretro_scripting_core::player_slots::inside_slot_value(registry, name, pawn)
+    {
+        return slot_value_to_wire(&value);
     }
     if let Some(value) = pawn_component_slot_for_pawn(registry, name, pawn) {
         // A pawn with no source sends nothing rather than falling through to

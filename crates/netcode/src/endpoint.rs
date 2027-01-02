@@ -352,6 +352,8 @@ impl MonotonicClock for EngineClock {
 pub struct ClientTimeSync {
     activation_outcomes: std::collections::VecDeque<postretro_net::wire::ActivationOutcome>,
     weapon_cues: VecDeque<wire::WeaponCue>,
+    /// Menus the host opened on this client, for the frame's command drain.
+    open_menus: Vec<wire::ServerOpenMenu>,
     /// Switch outcomes from this frame's Input drain, resolved against the
     /// pending declaration chain in arrival order before activation outcomes.
     switch_outcomes: VecDeque<SwitchOutcome>,
@@ -388,6 +390,7 @@ impl ClientTimeSync {
             },
             activation_outcomes: std::collections::VecDeque::new(),
             weapon_cues: VecDeque::new(),
+            open_menus: Vec::new(),
             switch_outcomes: VecDeque::new(),
             attack_mode_selections: Default::default(),
             accepts: Default::default(),
@@ -435,6 +438,14 @@ impl ClientTimeSync {
         self.weapon_cues.drain(..)
     }
 
+    pub(crate) fn retain_open_menu(&mut self, menu: wire::ServerOpenMenu) {
+        self.open_menus.push(menu);
+    }
+
+    pub fn drain_open_menus(&mut self) -> Vec<wire::ServerOpenMenu> {
+        std::mem::take(&mut self.open_menus)
+    }
+
     /// Facts retained by the real Input drain before owner settlement.
     #[cfg(any(test, feature = "test-support"))]
     pub fn switch_outcomes_for_test(&self) -> impl Iterator<Item = SwitchOutcome> + '_ {
@@ -455,6 +466,7 @@ impl ClientTimeSync {
     /// Drop Input facts that belong to a world or participation now gone.
     fn clear_retired_input_facts(&mut self) {
         self.weapon_cues.clear();
+        self.open_menus.clear();
         self.switch_outcomes.clear();
         self.attack_mode_selections.clear();
         self.accepts.clear();
@@ -776,6 +788,14 @@ impl NetEndpoint {
     pub fn set_relevel_catalog_id(&mut self, catalog_id: Option<String>) {
         if let Self::Host { server, .. } = self {
             server.set_relevel_catalog_id(catalog_id);
+        }
+    }
+
+    /// As [`Self::set_relevel_catalog_id`], for the level past the seam the
+    /// host left the last one by.
+    pub fn set_relevel_through_seam(&mut self, catalog_id: String) {
+        if let Self::Host { server, .. } = self {
+            server.set_relevel_through_seam(catalog_id);
         }
     }
 

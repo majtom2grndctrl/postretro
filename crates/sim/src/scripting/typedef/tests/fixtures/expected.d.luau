@@ -2571,6 +2571,7 @@ export type GameStateRefs = {
     tag: (self: any, key: string) -> {
       occupiedCount: ComputedRef<number>,
       occupants: ComputedRef<number>,
+      inside: PlayerComputedRef<boolean>,
     },
   },
   options: {
@@ -5373,10 +5374,10 @@ export type PostretroUiModule = {
   vignette: (strength: number, durationMs: number, color: {number}?, options: PresentationOptions?) -> SystemReactionStep,
   --- Shake the screen. `amplitude` is logical-reference px, `durationMs` is milliseconds, and optional `frequency` is Hz.
   screenShake: (amplitude: number, durationMs: number, frequency: number?, options: PresentationOptions?) -> SystemReactionStep,
-  --- Push UI tree `tree` as a modal; optional `onCommit` names a reaction fired on commit.
-  showDialog: (tree: string, onCommit: string?) -> SystemReactionStep,
-  --- Push a menu tree by registry name. Unknown tree names warn and no-op.
-  openMenu: (tree: string) -> SystemReactionStep,
+  --- Push UI tree `tree` as a modal; optional `onCommit` names a reaction fired on commit. A trigger or player event opens it for the players who set it off, or for `options.audience`, once however often it runs.
+  showDialog: (tree: string, onCommit: string?, options: PresentationOptions?) -> SystemReactionStep,
+  --- Push a menu tree by registry name, for the same players as `showDialog`. Unknown tree names warn and no-op.
+  openMenu: (tree: string, options: PresentationOptions?) -> SystemReactionStep,
   --- Pop the active modal. Empty stack warns and no-ops.
   closeDialog: () -> SystemReactionStep,
   --- Queue a catalog map load by committed `ModMapEntry.id`; unknown ids warn and no-op.

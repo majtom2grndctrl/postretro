@@ -10,7 +10,7 @@ use postretro_entities::{ComponentKind, EntityId, Transform};
 use postretro_foundation::Seat;
 use postretro_level_format::seams::SeamMode;
 use postretro_level_loader::LevelWorld;
-use postretro_net::wire::{CarriedLoadoutWire, ServerControlMessage};
+use postretro_net::wire::{CarriedLoadoutWire, ServerControlMessage, ServerOpenMenu};
 use postretro_sim::scripting::map_entity::MapEntity;
 
 use super::lifecycle_load_tests::TestExit;
@@ -26,6 +26,7 @@ use super::*;
 use std::time::Instant;
 
 use crate::frame_loop::offscreen_frame::OffscreenFrame;
+use crate::netcode::presentation_commands::ingest_open_menus;
 use crate::scripting_systems::reaction_scheduler::SchedulerRole;
 use crate::startup::level_loads::{ActivePhase, LoadOrder};
 use crate::startup::settle_decision::SETTLE_TIMEOUT;
@@ -139,10 +140,11 @@ impl Guest {
         }
     }
 
-    /// One frame of its engine: what the host said, then the level it loads.
-    fn frame(&mut self, said: Vec<ServerControlMessage>, levels: Levels) {
-        self.view.drain(said);
-        self.load_what_it_was_told(levels);
+    /// The end of a Running frame that read `menus`: its command drain.
+    fn open_menus(&mut self, menus: Vec<ServerOpenMenu>) {
+        let app = &mut self.view.app;
+        ingest_open_menus(menus, &script_ctx(app).system_commands);
+        app.dispatch_system_commands();
     }
 
     /// A frame of its loading screen, if it is behind one or was told to be.
@@ -324,7 +326,11 @@ impl Party {
         }
         self.relay.deliver_to_clients();
         for guest in &mut self.guests {
-            guest.frame(self.relay.forward(guest.id), self.levels);
+            guest.view.drain(self.relay.forward(guest.id));
+            if guest.view.app.boot_state == BootState::Running {
+                guest.open_menus(self.relay.opened_menus(guest.id));
+            }
+            guest.load_what_it_was_told(self.levels);
             if let Some(revealed) = guest.view.declared_reveal() {
                 let digest = guest.view.app.level.as_ref().map(|world| {
                     crate::runtime_movers::level_content_digest(&world.kinematic_geometry, world)

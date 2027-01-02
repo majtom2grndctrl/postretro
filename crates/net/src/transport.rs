@@ -360,16 +360,26 @@ impl NetServer {
     pub fn set_relevel_catalog_id(&mut self, catalog_id: Option<String>) {
         match catalog_id {
             None => self.relevel = None,
-            Some(catalog_id) => {
-                let level_life = self.next_level_life;
-                self.next_level_life += 1;
-                self.relevel = Some((catalog_id.clone(), level_life));
-                for client_id in self.relevel_recipients() {
-                    self.send_relevel(client_id, &catalog_id, level_life);
-                }
-            }
+            Some(catalog_id) => self.name_relevel(catalog_id, false),
         }
         let _ = self.reevaluate_parity(None);
+    }
+
+    /// As [`Self::set_relevel_catalog_id`], for the level past a seam the host
+    /// left the last one by. Only the clients told now learn that: one admitted
+    /// later crossed nothing.
+    pub fn set_relevel_through_seam(&mut self, catalog_id: String) {
+        self.name_relevel(catalog_id, true);
+        let _ = self.reevaluate_parity(None);
+    }
+
+    fn name_relevel(&mut self, catalog_id: String, through_seam: bool) {
+        let level_life = self.next_level_life;
+        self.next_level_life += 1;
+        for client_id in self.relevel_recipients() {
+            self.send_relevel(client_id, &catalog_id, level_life, through_seam);
+        }
+        self.relevel = Some((catalog_id, level_life));
     }
 
     /// Phase-2 compatibility shim. Its old close-on-change behavior is preserved;
@@ -791,7 +801,7 @@ impl NetServer {
         outcomes.push(HandshakeOutcome::Admitted { client_id });
         *declaration_moved |= self.parity_declarations.contains_key(&client_id);
         if let Some((catalog_id, level_life)) = self.relevel.clone() {
-            self.send_relevel(client_id, &catalog_id, level_life);
+            self.send_relevel(client_id, &catalog_id, level_life, false);
         }
     }
 
@@ -884,12 +894,19 @@ impl NetServer {
             .collect()
     }
 
-    fn send_relevel(&mut self, client_id: ClientId, catalog_id: &str, level_life: u64) {
+    fn send_relevel(
+        &mut self,
+        client_id: ClientId,
+        catalog_id: &str,
+        level_life: u64,
+        through_seam: bool,
+    ) {
         self.send_control(
             client_id,
             wire::encode(&ServerControlMessage::Relevel {
                 catalog_id: catalog_id.to_owned(),
                 level_life,
+                through_seam,
             }),
         );
     }
@@ -1132,6 +1149,40 @@ impl NetServer {
         self.send_input(
             client_id,
             wire::encode(&wire::ServerMessage::WeaponCues(message)),
+        );
+        true
+    }
+
+    /// Open a UI tree on one client's screen. Reliable, and dropped on arrival
+    /// if the client's participation has moved on. Returns whether it was sent:
+    /// not to a client out of participation, nor with a name over the bound.
+    pub fn send_open_menu(
+        &mut self,
+        client_id: ClientId,
+        tree: String,
+        on_commit: Option<String>,
+    ) -> bool {
+        if !self.is_participating(client_id) {
+            return false;
+        }
+        let Some(participation_epoch) = self.participation_epochs.get(&client_id).copied() else {
+            return false;
+        };
+        let message = wire::ServerOpenMenu {
+            participation_epoch,
+            tree,
+            on_commit,
+        };
+        if !message.is_valid() {
+            log::warn!(
+                "[Net] menu `{}` not opened on client {client_id}: a name is blank or too long",
+                message.tree
+            );
+            return false;
+        }
+        self.send_input(
+            client_id,
+            wire::encode(&wire::ServerMessage::OpenMenu(message)),
         );
         true
     }
@@ -1411,6 +1462,8 @@ pub struct NetClient {
     level_parity: Option<(String, [u8; 32])>,
     revealed_level: Option<RevealedLevel>,
     active_participation_epoch: Option<u64>,
+    /// Menus that overtook the marker of their participation, undecoded.
+    early_menus: Vec<Vec<u8>>,
     retired_participation_epoch: Option<u64>,
     legacy_kinematic_static_fingerprint: Option<[u8; 32]>,
     /// Relay the transport dials in place of `server_addr`, set by
@@ -1477,6 +1530,7 @@ impl NetClient {
             level_parity: None,
             revealed_level: None,
             active_participation_epoch: None,
+            early_menus: Vec::new(),
             retired_participation_epoch: None,
             legacy_kinematic_static_fingerprint: kinematic_static_fingerprint,
             #[cfg(feature = "dev-tools")]
@@ -1840,7 +1894,9 @@ impl NetClient {
     }
 
     pub fn drain_input(&mut self) -> Vec<Vec<u8>> {
-        drain_client_channel(&mut self.client, Channel::Input)
+        let mut messages = std::mem::take(&mut self.early_menus);
+        messages.extend(drain_client_channel(&mut self.client, Channel::Input));
+        messages
             .into_iter()
             .filter(|bytes| match wire::decode::<wire::ServerMessage>(bytes) {
                 Ok(wire::ServerMessage::WeaponCues(message)) => {
@@ -1848,9 +1904,29 @@ impl NetClient {
                         && self.active_participation_epoch == Some(message.participation_epoch)
                         && message.is_valid()
                 }
+                Ok(wire::ServerMessage::OpenMenu(message)) => {
+                    let opens = self.client.is_connected() && message.is_valid();
+                    if opens && self.awaits_its_marker(message.participation_epoch) {
+                        self.early_menus.push(bytes.clone());
+                        return false;
+                    }
+                    opens && self.active_participation_epoch == Some(message.participation_epoch)
+                }
                 _ => true,
             })
             .collect()
+    }
+
+    /// `epoch` is ahead of every one this client has been in: its marker, on
+    /// another channel, has yet to arrive.
+    fn awaits_its_marker(&self, epoch: u64) -> bool {
+        [
+            self.active_participation_epoch,
+            self.retired_participation_epoch,
+        ]
+        .into_iter()
+        .flatten()
+        .all(|known| epoch_is_newer(epoch, known))
     }
 
     pub fn drain_snapshots(&mut self) -> Vec<Vec<u8>> {
@@ -3141,6 +3217,98 @@ mod tests {
         assert!(client.drain_input().is_empty());
     }
 
+    fn opened_menus(client: &mut NetClient) -> Vec<String> {
+        client
+            .drain_input()
+            .into_iter()
+            .filter_map(
+                |bytes| match wire::decode::<wire::ServerMessage>(&bytes).unwrap() {
+                    wire::ServerMessage::OpenMenu(menu) => Some(menu.tree),
+                    _ => None,
+                },
+            )
+            .collect()
+    }
+
+    fn open_menu(server: &mut NetServer, tree: &str) -> bool {
+        server.send_open_menu(RELAY_CLIENT_ID, tree.to_owned(), None)
+    }
+
+    #[test]
+    fn an_open_menu_survives_a_lost_packet_and_arrives_once() {
+        let (mut server, mut client) = participate_relay_pair();
+        relay_server_to_client(&mut server, &mut client);
+        let _ = client.drain_control();
+        assert!(open_menu(&mut server, "shop"));
+        let lost = server.packets_to_send(RELAY_CLIENT_ID);
+        assert!(!lost.is_empty());
+        server.update_connections(Duration::from_millis(400));
+        for packet in server.packets_to_send(RELAY_CLIENT_ID).iter().chain(&lost) {
+            client.process_packet(packet);
+            client.process_packet(packet);
+        }
+        assert_eq!(opened_menus(&mut client), ["shop"]);
+        assert!(opened_menus(&mut client).is_empty());
+    }
+
+    // The marker rides Control and the menu Input, so a lost marker lets the
+    // menu past it.
+    #[test]
+    fn an_open_menu_ahead_of_its_participation_marker_waits_for_it() {
+        let (mut server, mut client) = participate_relay_pair();
+        relay_server_to_client(&mut server, &mut client);
+        let _ = client.drain_control();
+        assert!(open_menu(&mut server, "old"));
+        let late = server.packets_to_send(RELAY_CLIENT_ID);
+        server.set_level_parity(None);
+        let _ = server.poll_handshakes();
+        assert!(!open_menu(&mut server, "held"), "out of participation");
+        server.set_level_parity(Some(("test-level".into(), [9; 32])));
+        let _ = server.poll_handshakes();
+        let markers = server.packets_to_send(RELAY_CLIENT_ID);
+
+        assert!(open_menu(&mut server, "new"));
+        for packet in server.packets_to_send(RELAY_CLIENT_ID).iter().chain(&late) {
+            client.process_packet(packet);
+        }
+        let _ = client.drain_control();
+        // `old` arrives while its epoch still stands here: the level has not
+        // changed yet as far as this client knows.
+        assert_eq!(opened_menus(&mut client), ["old"]);
+        assert!(opened_menus(&mut client).is_empty(), "`new` waits");
+
+        for packet in markers {
+            client.process_packet(&packet);
+        }
+        let _ = client.drain_control();
+        assert_eq!(opened_menus(&mut client), ["new"]);
+        assert!(opened_menus(&mut client).is_empty());
+    }
+
+    #[test]
+    fn an_open_menu_of_an_ended_participation_opens_nothing() {
+        let (mut server, mut client) = participate_relay_pair();
+        relay_server_to_client(&mut server, &mut client);
+        let _ = client.drain_control();
+        assert!(open_menu(&mut server, "shop"));
+        let late = server.packets_to_send(RELAY_CLIENT_ID);
+        server.set_level_parity(None);
+        let _ = server.poll_handshakes();
+        relay_server_to_client(&mut server, &mut client);
+        let _ = client.drain_control();
+        for packet in late {
+            client.process_packet(&packet);
+        }
+        assert!(opened_menus(&mut client).is_empty(), "it is held");
+
+        server.set_level_parity(Some(("test-level".into(), [9; 32])));
+        let _ = server.poll_handshakes();
+        relay_server_to_client(&mut server, &mut client);
+        let _ = client.drain_control();
+        assert!(client.is_participating());
+        assert!(opened_menus(&mut client).is_empty(), "nor once it plays on");
+    }
+
     #[test]
     fn weapon_cues_ignore_retired_participation_and_malformed_payloads() {
         let (mut server, mut client) = participate_relay_pair();
@@ -3437,16 +3605,16 @@ mod tests {
     // overlay record, a wire-49 peer the space an entity takes up, a
     // wire-50 peer the switch declaration's durations, a wire-51 peer the weapon
     // action, a wire-52 peer the sky-control record, a wire-53 peer a cue's shot
-    // facts and the particle throw command, and a wire-54 peer the declared
-    // strike.
+    // facts and the particle throw command, a wire-54 peer the declared
+    // strike, and a wire-55 peer whether a `Relevel` is through a seam.
     // The admission gate refuses each declaration with a typed cause, logging
-    // the protocol mismatch, and admits a PRLH / 55 one; a PRLG peer predates
-    // the selection acknowledgement.
+    // the protocol mismatch, and admits a PRLI / 56 one; a PRLG peer predates
+    // the selection acknowledgement, and a PRLH peer the menu a host opens.
     #[test]
-    fn admission_refuses_prlb_to_prlg_or_wire_32_to_54_and_admits_prlh_55() {
+    fn admission_refuses_prlb_to_prlh_or_wire_32_to_55_and_admits_prli_56() {
         let current = wire::ProtocolVersion {
-            app_protocol_id: 0x_5052_4C48,
-            wire_version: 55,
+            app_protocol_id: 0x_5052_4C49,
+            wire_version: 56,
         };
         assert_eq!(protocol_version(), current);
         let cases = [
@@ -3649,6 +3817,20 @@ mod tests {
             (
                 wire::ProtocolVersion {
                     wire_version: 54,
+                    ..current
+                },
+                false,
+            ),
+            (
+                wire::ProtocolVersion {
+                    wire_version: 55,
+                    ..current
+                },
+                false,
+            ),
+            (
+                wire::ProtocolVersion {
+                    app_protocol_id: 0x_5052_4C48,
                     ..current
                 },
                 false,
@@ -4054,6 +4236,7 @@ mod tests {
             vec![ServerControlMessage::Relevel {
                 catalog_id: "e1m1".to_string(),
                 level_life: 1,
+                through_seam: false,
             }],
             "a client admitted after the host installed a catalog level must be told the current map"
         );
@@ -4081,6 +4264,7 @@ mod tests {
             vec![ServerControlMessage::Relevel {
                 catalog_id: "e1m2".to_string(),
                 level_life: 1,
+                through_seam: false,
             }],
             "a catalog install must announce the next map to admitted clients"
         );
@@ -4113,10 +4297,12 @@ mod tests {
                 ServerControlMessage::Relevel {
                     catalog_id: "e1m1".to_string(),
                     level_life: 1,
+                    through_seam: false,
                 },
                 ServerControlMessage::Relevel {
                     catalog_id: "e1m1".to_string(),
                     level_life: 2,
+                    through_seam: false,
                 },
             ],
             "the restart names the same map under a new life; unload sends nothing"
@@ -4150,6 +4336,7 @@ mod tests {
             vec![ServerControlMessage::Relevel {
                 catalog_id: "e1m1".to_string(),
                 level_life: 2,
+                through_seam: false,
             }],
             "a joiner admitted after the restart is told its life"
         );

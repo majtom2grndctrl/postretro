@@ -45,6 +45,8 @@ pub mod attack_budget_vocabulary;
 #[cfg(test)]
 mod defense_read_tests;
 pub mod defense_vocabulary;
+#[cfg(test)]
+mod inside_read_tests;
 pub mod resource_vocabulary;
 
 #[path = "ir/scopes.rs"]

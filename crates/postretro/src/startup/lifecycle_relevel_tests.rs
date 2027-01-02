@@ -100,10 +100,13 @@ fn host_restart_relevel_reinstalls_the_client_and_refires_level_load() {
     };
 
     // Admission names the life the client joins; the client loads it.
-    app.follow_relevel_catalog("e1m1".to_string(), 1);
+    app.follow_relevel_catalog("e1m1".to_string(), 1, false);
     assert_eq!(
         app.level_requests,
-        VecDeque::from([LevelRequest::HostLevel("e1m1".to_string())]),
+        VecDeque::from([LevelRequest::HostLevel {
+            catalog_id: "e1m1".to_string(),
+            through_seam: false
+        }]),
     );
     app.drain_level_requests();
     // The load cannot read a fixture path; install its payload directly.
@@ -123,17 +126,20 @@ fn host_restart_relevel_reinstalls_the_client_and_refires_level_load() {
     assert_eq!(scheduler.level_tick(), 3);
     assert_eq!(scheduler.join_host_tick(), Some(100));
 
-    app.follow_relevel_catalog("e1m1".to_string(), 1);
+    app.follow_relevel_catalog("e1m1".to_string(), 1, false);
     assert!(
         app.level_requests.is_empty(),
         "a duplicate of the joined life keeps the active map"
     );
 
     // The host restarts the same map: a new life of it.
-    app.follow_relevel_catalog("e1m1".to_string(), 2);
+    app.follow_relevel_catalog("e1m1".to_string(), 2, false);
     assert_eq!(
         app.level_requests,
-        VecDeque::from([LevelRequest::HostLevel("e1m1".to_string())]),
+        VecDeque::from([LevelRequest::HostLevel {
+            catalog_id: "e1m1".to_string(),
+            through_seam: false
+        }]),
         "a host restart reloads the active map"
     );
     app.drain_level_requests();
@@ -152,7 +158,7 @@ fn host_restart_relevel_reinstalls_the_client_and_refires_level_load() {
     assert_eq!(scheduler.level_tick(), 0, "the level clock restarts");
     assert_eq!(scheduler.join_host_tick(), None, "the join tick refixes");
     assert_eq!(declared_reveal(&app), None, "teardown retracts the reveal");
-    app.follow_relevel_catalog("e1m1".to_string(), 2);
+    app.follow_relevel_catalog("e1m1".to_string(), 2, false);
     assert!(
         app.level_requests.is_empty(),
         "a duplicate of the restart does not restart the reload"
@@ -186,13 +192,13 @@ fn host_restart_while_the_level_is_held_is_served_by_the_held_load() {
         .data_registry
         .borrow_mut()
         .replace_maps(vec![catalog_map("e1m1", "maps/e1m1.prl", "Entryway", &[])]);
-    app.follow_relevel_catalog("e1m1".to_string(), 1);
+    app.follow_relevel_catalog("e1m1".to_string(), 1, false);
     app.level_requests.clear();
     let started = Instant::now();
     let world = crate::runtime_movers::tests::single_cell_world(Default::default());
     hold_level(&mut app, load(), world, started);
 
-    app.follow_relevel_catalog("e1m1".to_string(), 2);
+    app.follow_relevel_catalog("e1m1".to_string(), 2, false);
     assert!(app.level_requests.is_empty(), "nothing to cancel it with");
     assert!(app.level_loads.held_bundle().is_some());
     app.advance_settle(SETTLED, started);

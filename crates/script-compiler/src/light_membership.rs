@@ -503,7 +503,7 @@ pub(crate) fn install_js_game_state(ctx: &JsCtx<'_>) -> Result<()> {
         }
         Ok(node)
     };
-    for (path, accessor, fields) in MIRRORED_GAME_STATE_FAMILIES {
+    for (path, accessor, fields, player_fields) in MIRRORED_GAME_STATE_FAMILIES {
         let (parents, name) = split_sdk_path(path);
         let node = JsObject::new(ctx.clone())?;
         install_family
@@ -512,6 +512,8 @@ pub(crate) fn install_js_game_state(ctx: &JsCtx<'_>) -> Result<()> {
                 *accessor,
                 *path,
                 json_to_js(ctx, &mirrored_fields_json(fields))?,
+                json_to_js(ctx, &mirrored_fields_json(player_fields))?,
+                install.clone(),
             ))
             .context("failed to install QuickJS family accessor")?;
         js_parent(&parents)?.set(name, node)?;
@@ -633,7 +635,7 @@ pub(crate) fn install_lua_game_state(lua: &Lua) -> mlua::Result<()> {
             }
             Ok(node)
         };
-        for (path, accessor, fields) in MIRRORED_GAME_STATE_FAMILIES {
+        for (path, accessor, fields, player_fields) in MIRRORED_GAME_STATE_FAMILIES {
             let (parents, name) = split_sdk_path(path);
             let node = lua.create_table()?;
             install_family.call::<()>((
@@ -641,6 +643,8 @@ pub(crate) fn install_lua_game_state(lua: &Lua) -> mlua::Result<()> {
                 *accessor,
                 *path,
                 json_to_lua(lua, &mirrored_fields_json(fields))?,
+                json_to_lua(lua, &mirrored_fields_json(player_fields))?,
+                install.clone(),
             ))?;
             lua_parent(&parents)?.set(name, node)?;
         }
@@ -1272,13 +1276,15 @@ end"#;
 type MirroredFields = &'static [(&'static str, &'static str)];
 
 /// The engine catalog's families, mirrored: SDK path of the accessor node,
-/// accessor name, and each member's `(field, kind)`. The drift guard in
+/// accessor name, each member's `(field, kind)`, and those of the fields each
+/// player has their own value of. The drift guard in
 /// `postretro-sim` compares them with the catalog.
 #[doc(hidden)]
-pub const MIRRORED_GAME_STATE_FAMILIES: &[(&str, &str, MirroredFields)] = &[(
+pub const MIRRORED_GAME_STATE_FAMILIES: &[(&str, &str, MirroredFields, MirroredFields)] = &[(
     "occupancy",
     "tag",
     &[("occupiedCount", "number"), ("occupants", "number")],
+    &[("inside", "boolean")],
 )];
 
 /// The engine catalog's lists, mirrored: SDK path, row capacity, and each
@@ -1322,7 +1328,7 @@ pub const MIRRORED_GAME_STATE_LISTS: &[(&str, usize, MirroredFields)] = &[
 
 /// Mirrors scripting-core's `QUICKJS_INSTALL_FAMILY`.
 #[doc(hidden)]
-pub const JS_INSTALL_FAMILY: &str = r#"(node, accessor, prefix, fields) => {
+pub const JS_INSTALL_FAMILY: &str = r#"(node, accessor, prefix, fields, playerFields, installByPlayer) => {
   Object.defineProperty(node, accessor, {
     value: function (key) {
       if (typeof key !== "string") {
@@ -1331,6 +1337,11 @@ pub const JS_INSTALL_FAMILY: &str = r#"(node, accessor, prefix, fields) => {
       const member = {};
       for (const [name, kind] of fields) {
         member[name] = Object.freeze({ slot: prefix + "." + key + "." + name, kind });
+      }
+      for (const [name, kind] of playerFields) {
+        const leaf = { slot: prefix + "." + key + "." + name, kind };
+        installByPlayer(leaf);
+        member[name] = Object.freeze(leaf);
       }
       return Object.freeze(member);
     },
@@ -1355,7 +1366,7 @@ pub const JS_BUILD_LIST: &str = r#"(prefix, capacity, fields) => {
 
 /// Mirrors scripting-core's `LUAU_INSTALL_FAMILY`.
 #[doc(hidden)]
-pub const LUAU_INSTALL_FAMILY: &str = r#"return function(node, accessor, prefix, fields)
+pub const LUAU_INSTALL_FAMILY: &str = r#"return function(node, accessor, prefix, fields, playerFields, installByPlayer)
   local function access(_self, key)
     if type(key) ~= "string" then
       error(prefix .. ":" .. accessor .. "(key) takes a string key", 2)
@@ -1363,6 +1374,11 @@ pub const LUAU_INSTALL_FAMILY: &str = r#"return function(node, accessor, prefix,
     local member = {}
     for _, field in fields do
       member[field[1]] = table.freeze({ slot = prefix .. "." .. key .. "." .. field[1], kind = field[2] })
+    end
+    for _, field in playerFields do
+      local leaf = { slot = prefix .. "." .. key .. "." .. field[1], kind = field[2] }
+      installByPlayer(leaf)
+      member[field[1]] = table.freeze(leaf)
     end
     return table.freeze(member)
   end
@@ -1958,6 +1974,9 @@ mod tests {
                   rumble(0.75, 200, undefined, { audience }),
                   vignette(0.5, 400, undefined, { audience }),
                   screenShake(3, 500, undefined, { audience }),
+                  openMenu("shop", { audience }),
+                  showDialog("offer", "offer.taken", { audience }),
+                  showDialog("offer", undefined, { audience }),
                 ])
               }}))] };
             }
@@ -1985,6 +2004,9 @@ mod tests {
                     ui.rumble(0.75, 200, nil, { audience = audience }),
                     ui.vignette(0.5, 400, nil, { audience = audience }),
                     ui.screenShake(3, 500, nil, { audience = audience }),
+                    ui.openMenu("shop", { audience = audience }),
+                    ui.showDialog("offer", "offer.taken", { audience = audience }),
+                    ui.showDialog("offer", nil, { audience = audience }),
                   }
                   for _, body in ipairs(batch) do table.insert(bodies, body) end
                 end
@@ -2006,8 +2028,8 @@ mod tests {
         .unwrap();
         assert_eq!(ts, lua);
         let bodies = ts["reactions"][0]["args"]["bodies"].as_array().unwrap();
-        assert_eq!(bodies.len(), 56);
-        for (batch, audience) in bodies.as_chunks::<8>().0.iter().zip([
+        assert_eq!(bodies.len(), 77);
+        for (batch, audience) in bodies.as_chunks::<11>().0.iter().zip([
             "@activators",
             "@trigger",
             "@player",
@@ -2029,6 +2051,9 @@ mod tests {
             assert!(batch[5]["args"].get("weak").is_none());
             assert!(batch[6]["args"].get("color").is_none());
             assert!(batch[7]["args"].get("frequency").is_none());
+            assert_eq!(batch[8]["primitive"], "openMenu");
+            assert_eq!(batch[9]["args"]["onCommit"], "offer.taken");
+            assert!(batch[10]["args"].get("onCommit").is_none());
         }
     }
 

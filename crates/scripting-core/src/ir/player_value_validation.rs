@@ -205,7 +205,9 @@ impl BindingScope for PlayerValueValidationScope<'_> {
         }
         if let Some((key, field)) = OCCUPANCY_FAMILY.split_slot_name(name)
             && EngineStateFamily::is_slot_safe_key(key)
-            && let Some(field_def) = OCCUPANCY_FAMILY.fields.iter().find(|f| f.name == field)
+            && let Some((field_def, _)) = OCCUPANCY_FAMILY
+                .member_fields()
+                .find(|(f, _)| f.name == field)
             && let Some(ir_type) = StoreScope::project(&field_def.value_type.slot_type())
         {
             return Some(ResolvedInput {

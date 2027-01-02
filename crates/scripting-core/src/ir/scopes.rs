@@ -243,6 +243,8 @@ pub enum EventPlayerHandle {
     Defense(usize),
     /// A resource read, `player.resource.<name>[.max]`, by bound index.
     Resource(usize),
+    /// `occupancy.<tag>.inside`, by bound index.
+    Inside(usize),
 }
 
 /// The event player a player-event fire seeds: their engine per-player values,
@@ -256,6 +258,8 @@ struct EventPlayerSnapshot {
     defense: crate::components::defense_layers::DefenseReads,
     /// The event player's resource reads.
     resource: crate::components::ammo_reserve::ResourceReads,
+    /// Where the event player's body is.
+    inside: crate::registry::InsideReads,
     /// Set when a read found no value; the caller skips the write.
     missing: std::cell::Cell<bool>,
 }
@@ -327,6 +331,7 @@ impl DispatchScope {
         }
         snapshot.defense.seed(registry, pawn);
         snapshot.resource.seed(registry, pawn);
+        snapshot.inside.seed(registry, pawn);
         snapshot.missing.set(false);
     }
 
@@ -358,6 +363,12 @@ impl DispatchScope {
                 self.event_player
                     .as_ref()
                     .and_then(|snapshot| snapshot.resource.get(*index).map(IrValue::Number)),
+            ),
+            EventPlayerHandle::Inside(index) => (
+                IrType::Bool,
+                self.event_player
+                    .as_ref()
+                    .and_then(|snapshot| snapshot.inside.get(*index).map(IrValue::Bool)),
             ),
             EventPlayerHandle::Store(handle) => {
                 let seat = self
@@ -501,6 +512,15 @@ impl BindingScope for DispatchScope {
                     snapshot.resource.bind(resource, max),
                 )),
                 ir_type: IrType::Number,
+            });
+        }
+        if let Some(tag) = crate::player_slots::inside_slot(name) {
+            let snapshot = self.event_player.as_ref()?;
+            return Some(ResolvedInput {
+                handle: DispatchInputHandle::EventPlayer(EventPlayerHandle::Inside(
+                    snapshot.inside.bind(tag),
+                )),
+                ir_type: IrType::Bool,
             });
         }
         self.store

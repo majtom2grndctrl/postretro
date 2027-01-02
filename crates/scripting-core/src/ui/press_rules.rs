@@ -291,7 +291,9 @@ impl<'a> PressRules<'a> {
             | SystemReactionKind::EndSession
             | SystemReactionKind::Checkpoint => None,
             _ => match kind.class() {
-                SystemReactionClass::Presentation | SystemReactionClass::MachineLocal => None,
+                SystemReactionClass::Presentation
+                | SystemReactionClass::OpensMenu
+                | SystemReactionClass::MachineLocal => None,
                 SystemReactionClass::HostConsequence | SystemReactionClass::SlotWrite => {
                     Some(CHANGES_GAME.to_string())
                 }

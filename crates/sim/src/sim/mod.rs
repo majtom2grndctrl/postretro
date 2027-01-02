@@ -82,6 +82,8 @@ pub mod frame_timing;
 pub mod hold;
 mod mesh_bindings;
 mod npc_equipment;
+#[cfg(test)]
+mod occupancy_inside_tests;
 pub mod player_life;
 mod respawn;
 mod settlement;
@@ -2642,14 +2644,14 @@ pub(crate) mod tests {
         };
 
         let dead_enter = tick(&mut trigger_system);
-        assert_eq!(trigger_system.occupancy(trigger), 1);
+        assert_eq!(registry.borrow().count_bodies_inside(trigger), 1);
         assert_eq!(dead_enter.trigger_residuals.len(), 1);
         assert!(dead_enter.trigger_residuals[0].3.is_empty());
         assert!(count().abs() <= 1.0e-5);
 
         move_pawn(live_pawn, Vec3::ZERO);
         let live_enter = tick(&mut trigger_system);
-        assert_eq!(trigger_system.occupancy(trigger), 2);
+        assert_eq!(registry.borrow().count_bodies_inside(trigger), 2);
         assert_eq!(live_enter.trigger_residuals.len(), 1);
         assert_eq!(
             live_enter.trigger_residuals[0].3,
@@ -2659,7 +2661,7 @@ pub(crate) mod tests {
 
         move_pawn(live_pawn, outside);
         let live_exit = tick(&mut trigger_system);
-        assert_eq!(trigger_system.occupancy(trigger), 1);
+        assert_eq!(registry.borrow().count_bodies_inside(trigger), 1);
         assert_eq!(
             live_exit.trigger_exit_fires,
             vec![(trigger, PlayerId::Local(live_pawn))]
@@ -2710,7 +2712,7 @@ pub(crate) mod tests {
             dead_exit.trigger_exit_fires,
             vec![(trigger, PlayerId::Remote(7))]
         );
-        assert_eq!(trigger_system.occupancy(trigger), 0);
+        assert_eq!(registry.borrow().count_bodies_inside(trigger), 0);
         assert!(
             !trigger_system
                 .paired_enters()

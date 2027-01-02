@@ -2,7 +2,7 @@
 
 > **Read this when:** working on what a player picks up, carries, spends, buys or drops: item descriptors, item points, limited counts, weapon slots, shops, menus that ask for something, or what a save keeps of a level.
 > **Key invariant:** the engine owns every count and every take; authors declare them and choose the policy. A player or a button asks, and the host decides.
-> **Status:** decided, not yet built, except where a line says otherwise. Built so far: resources, `gives` on items, item points and their events but for prices, what guests see and what a save keeps, the action key and its prompts in single player and for the host (§5), weapon slots with `whenFull` and `trade_wieldable`, `droppedWieldables` but for what a save keeps, and what a button may run or write (§5, `ui.md` §4).
+> **Status:** decided, not yet built, except where a line says otherwise. Built so far: resources, `gives` on items, item points and their events but for prices, what guests see and what a save keeps, the action key and its prompts in single player and for the host (§5), weapon slots with `whenFull` and `trade_wieldable`, `droppedWieldables` but for what a save keeps, what a button may run or write, whether a player is inside a tagged trigger, and menus opened for a player (§5, `ui.md` §1, §4).
 > **Related:** [Entity Model](./entity_model.md) §2 (weapons, components) · [Scripting](./scripting.md) §5 (state, saves), §11 (expressions), §12 (events) · [Networking](./networking.md) (tuning, ledger) · [UI](./ui.md) §4 · [Input](./input.md) §2 · [Build Pipeline](./build_pipeline.md) §Custom FGD
 
 ---

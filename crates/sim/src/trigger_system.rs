@@ -15,6 +15,7 @@ use postretro_scripting_core::sequence::SequencedPrimitiveRegistry;
 use crate::kinematic_mover::MoverAutoCloseTimers;
 use crate::mover_commands::MoverCommandDiagnostics;
 use crate::scripting_systems::trigger_volume_bridge::TriggerVolumeBridge;
+use crate::trigger_occupants::{Occupants, PlayerCapsules};
 
 /// Stable player identity for per-player trigger state and event ordering.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -106,7 +107,7 @@ impl TriggerFireReport {
 /// across otherwise equivalent authoritative input orderings.
 #[derive(Debug, Default)]
 pub struct TriggerSystem {
-    occupants: crate::trigger_occupants::TriggerOccupants,
+    occupants: Occupants,
     /// Counted occupants per volume after the last trigger stage, for the
     /// dev-tools Triggers tab; filled only in dev-tools builds.
     #[cfg(feature = "dev-tools")]
@@ -147,22 +148,24 @@ impl TriggerSystem {
         self.warned_duplicate_players.clear();
     }
 
-    /// Number of players currently overlapping `trigger`, independently of
-    /// whether the trigger was armed or its activation gate fired.
-    #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
-    pub fn occupancy(&self, trigger: EntityId) -> usize {
-        self.occupants.count(trigger)
-    }
-
-    /// After this tick's trigger stage: each volume the capture's counted
-    /// players occupy, with their pawns.
+    /// Each trigger volume and level seam the capture's counted players are
+    /// inside, as the trigger stage settled them, with their pawns.
     pub fn counted_volumes(
         &mut self,
+        registry: &EntityRegistry,
         capabilities: &crate::sim::player_life::TriggerStageCapabilities,
     ) -> Vec<(EntityId, Vec<EntityId>)> {
-        let volumes = self
-            .occupants
-            .counted_volumes(&capabilities.occupants, &capabilities.pawns);
+        let counted = capabilities.stage_pawns().counted;
+        let volumes: Vec<(EntityId, Vec<EntityId>)> = registry
+            .bodies_inside()
+            .filter_map(|(volume, pawns)| {
+                let inside = pawns.iter().copied();
+                let inside: Vec<EntityId> = inside
+                    .filter(|pawn| counted.binary_search(pawn).is_ok())
+                    .collect();
+                (!inside.is_empty()).then_some((volume, inside))
+            })
+            .collect();
         #[cfg(feature = "dev-tools")]
         {
             self.effective_counts.clear();
@@ -276,6 +279,13 @@ impl TriggerSystem {
             .collect();
         trigger_ids.sort_unstable();
 
+        // One with no extent holds nobody.
+        for &trigger in &trigger_ids {
+            if bridge.aabb(trigger).is_none() {
+                registry.settle_bodies_inside(trigger, []);
+            }
+        }
+
         // Removing a trigger deliberately drops any unmatched paired exits:
         // without its AABB, no valid edge remains to resolve them on. Revisit
         // this policy if runtime trigger despawn becomes supported.
@@ -284,16 +294,22 @@ impl TriggerSystem {
             .copied()
             .filter(|trigger| bridge.aabb(*trigger).is_some())
             .collect();
-        self.occupants.retain_triggers(&active_triggers);
         self.paired_enters
             .retain(|(trigger, _)| active_triggers.contains(trigger));
 
         let mut report = TriggerFireReport::default();
 
-        for trigger_id in trigger_ids {
-            let Some((aabb_min, aabb_max)) = bridge.aabb(trigger_id) else {
-                continue;
-            };
+        // All of them before any fires: a reaction may ask about a volume later
+        // in map order.
+        let volumes = trigger_ids.iter().filter_map(|&trigger| {
+            let (min, max) = bridge.aabb(trigger)?;
+            Some((trigger, move |center, radius, half_height| {
+                capsule_overlaps_aabb(center, radius, half_height, min, max)
+            }))
+        });
+        let crossings = self.occupants.settle(registry, &player_capsules, volumes);
+
+        for (trigger_id, crossing) in crossings {
             let Ok(mut trigger) = registry
                 .get_component::<TriggerVolumeComponent>(trigger_id)
                 .cloned()
@@ -307,30 +323,20 @@ impl TriggerSystem {
             trigger.touch_reactivation_pending = false;
             let _ = registry.set_component(trigger_id, trigger.clone());
 
-            let leaving_players = self.occupants.take_leaving(trigger_id, |player_id| {
-                player_capsules
-                    .get(&player_id)
-                    .is_some_and(|&(_, center, radius, half_height)| {
-                        capsule_overlaps_aabb(center, radius, half_height, aabb_min, aabb_max)
-                    })
-            });
-
-            let mut edges: Vec<(PlayerId, TriggerEventEdge)> = leaving_players
-                .into_iter()
-                .map(|player| (player, TriggerEventEdge::Exit))
+            let mut edges: Vec<(PlayerId, TriggerEventEdge)> = crossing
+                .left
+                .iter()
+                .map(|&player| (player, TriggerEventEdge::Exit))
                 .collect();
-            for (&player_id, &(_, center, radius, half_height)) in &player_capsules {
-                let overlapping =
-                    capsule_overlaps_aabb(center, radius, half_height, aabb_min, aabb_max);
-                let entered = overlapping && self.occupants.enter(trigger_id, player_id);
+            for &player_id in &crossing.inside {
+                let entered = crossing.entered.contains(&player_id);
                 let activated = match trigger.activation {
                     TriggerActivation::Touch => {
                         capabilities.permits_touch(player_id)
-                            && (entered || (touch_reactivation_pending && overlapping))
+                            && (entered || touch_reactivation_pending)
                     }
                     TriggerActivation::Use => {
                         capabilities.permits_use(player_id)
-                            && overlapping
                             && tick_inputs
                                 .use_pressed
                                 .get(&player_id)
@@ -343,6 +349,10 @@ impl TriggerSystem {
                 }
             }
             edges.sort_unstable_by_key(|(player, _)| *player);
+            let inside = crossing.inside.iter().copied();
+            let occupants: Vec<PlayerId> = inside
+                .filter(|player| dispatch_inputs.alive_players.contains(player))
+                .collect();
 
             for (player_id, edge) in edges {
                 match edge {
@@ -373,8 +383,6 @@ impl TriggerSystem {
                             },
                             edge,
                         };
-                        let occupants =
-                            self.effective_occupants(trigger_id, dispatch_inputs.alive_players);
                         dispatch(&event, occupants.len(), &occupants, registry);
                         report.fires.push(event);
                     }
@@ -422,8 +430,6 @@ impl TriggerSystem {
                             },
                             edge,
                         };
-                        let occupants =
-                            self.effective_occupants(trigger_id, dispatch_inputs.alive_players);
                         dispatch(&event, occupants.len(), &occupants, registry);
                         report.fires.push(event);
                     }
@@ -432,14 +438,6 @@ impl TriggerSystem {
         }
 
         report
-    }
-
-    fn effective_occupants(
-        &self,
-        trigger: EntityId,
-        alive_players: &HashSet<PlayerId>,
-    ) -> Vec<PlayerId> {
-        self.occupants.effective(trigger, alive_players)
     }
 
     #[cfg(test)]
@@ -457,7 +455,7 @@ pub(crate) fn canonical_player_capsules(
     registry: &EntityRegistry,
     players: &[AuthoritativePlayer],
     warned_duplicate_players: &mut HashSet<PlayerId>,
-) -> BTreeMap<PlayerId, (EntityId, Vec3, f32, f32)> {
+) -> PlayerCapsules {
     let canonical_pawns = canonical_player_pawns(registry, players);
     let mut seen_players = HashSet::new();
     for player in players {

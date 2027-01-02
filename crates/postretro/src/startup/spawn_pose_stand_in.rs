@@ -129,7 +129,7 @@ impl App {
         if self
             .level_requests
             .iter()
-            .any(|request| matches!(request, crate::startup::LevelRequest::HostLevel(_)))
+            .any(|request| matches!(request, crate::startup::LevelRequest::HostLevel { .. }))
         {
             return;
         }

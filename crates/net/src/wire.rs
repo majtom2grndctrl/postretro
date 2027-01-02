@@ -1435,10 +1435,31 @@ pub struct ShotVerdictsMessage {
     pub verdicts: Vec<ShotVerdict>,
 }
 
+/// A UI tree the host opens on one client's screen, by the name the client
+/// registered it under. Delivery is reliable, so the epoch is what drops one
+/// sent in a level the client has left.
+#[derive(Debug, Clone, PartialEq, Eq, Encode, Decode)]
+pub struct ServerOpenMenu {
+    pub participation_epoch: u64,
+    pub tree: String,
+    /// The reaction the client fires if the player commits the tree.
+    pub on_commit: Option<String>,
+}
+
+impl ServerOpenMenu {
+    /// Whether the names it carries are in the bound every name on the wire
+    /// keeps.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        presentation_name_fits(&self.tree)
+            && self.on_commit.as_deref().is_none_or(presentation_name_fits)
+    }
+}
+
 /// Server -> client reliable input-channel envelope. This wraps time-sync echoes,
-/// shot verdicts, activation outcomes, observer weapon cues, HIT refusals, and
-/// switch accepted/refused so clients can decode one tagged message family from
-/// `Channel::Input`.
+/// shot verdicts, activation outcomes, observer weapon cues, HIT refusals,
+/// switch accepted/refused and menus to open, so clients can decode one tagged
+/// message family from `Channel::Input`.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub enum ServerMessage {
     TimeSync(crate::timesync::TimeSyncEcho),
@@ -1458,6 +1479,9 @@ pub enum ServerMessage {
     /// The host applied or ignored the owner's selection presses through a
     /// client tick (`WIRE_VERSION` 47). Appended last.
     AttackModeAcknowledged(ServerAttackModeAcknowledged),
+    /// Something the host ran opens a UI tree on this client (`WIRE_VERSION`
+    /// 56). Appended last.
+    OpenMenu(ServerOpenMenu),
 }
 
 /// Wire codec failure. Today the only failure mode is a bitcode decode error
@@ -1987,6 +2011,26 @@ mod tests {
     fn hit_declaration_decode_failure_is_typed_error() {
         let err = decode::<ClientMessage>(&[0xFF, 0x00]).expect_err("garbage rejects");
         assert!(matches!(err, WireError::Decode(_)));
+    }
+
+    #[test]
+    fn an_open_menu_round_trips_and_refuses_a_name_over_the_bound() {
+        let menu = |tree: String, on_commit: Option<String>| ServerOpenMenu {
+            participation_epoch: u64::MAX - 1,
+            tree,
+            on_commit,
+        };
+        for message in [
+            menu("shop".into(), None),
+            menu("confirm".into(), Some("buyIt".into())),
+        ] {
+            assert!(message.is_valid());
+            assert!(round_trips(&ServerMessage::OpenMenu(message)));
+        }
+        let over = "a".repeat(MAX_WEAPON_CUE_NAME_BYTES + 1);
+        assert!(!menu(over.clone(), None).is_valid());
+        assert!(!menu("shop".into(), Some(over)).is_valid());
+        assert!(!menu(" ".into(), None).is_valid());
     }
 
     #[test]

@@ -21,6 +21,8 @@ use crate::trigger_pools::TriggerPoolInstallReport;
 pub(super) struct Leaving<'a> {
     /// The seam its players cross, if they left it by one.
     pub(super) seam: Option<&'a str>,
+    /// This machine's players or its host's left it by a seam.
+    pub(super) through_seam: bool,
     /// How they enter the next one.
     pub(super) next: LevelEntry,
     /// Its pawns are players', whose state their seats carry on.
@@ -310,6 +312,8 @@ const UNLOAD: &[Row] = &[
         in_session(app, |session| {
             session.trigger_volume_bridge.clear();
             session.trigger_system.clear();
+            let registry = &session.scripting.script_ctx.registry;
+            registry.borrow_mut().forget_bodies_inside();
             session.touch_system.clear();
         });
     })
@@ -550,7 +554,11 @@ const UNLOAD: &[Row] = &[
         |app, _| in_session(app, |session| session.presentation_cells.clear()),
         left_alone,
     ),
-    // Pushed ones too. The mod's trees stay up on any crossing.
+    // While the level's own trees still hold their place among them.
+    dropped("the menus over it", |app, leaving| {
+        app.close_menus_with_the_level(leaving.through_seam);
+    }),
+    // Pushed ones too. The mod's trees go as the row above says.
     dropped("the level's UI trees", |app, leaving| {
         if leaving.next == LevelEntry::SeamSwap {
             app.put_level_tree_names_by();
@@ -667,6 +675,7 @@ impl Leaving<'_> {
     fn none(next: LevelEntry) -> Self {
         Self {
             seam: None,
+            through_seam: false,
             next,
             harvest: false,
             retired: RetiredLevel::default(),

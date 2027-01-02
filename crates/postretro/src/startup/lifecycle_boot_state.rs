@@ -8,6 +8,7 @@ use winit::event_loop::ActiveEventLoop;
 
 use crate::App;
 use crate::seam_transition::PrefetchEnd;
+use crate::startup::commit_edge::LevelEntry;
 use crate::startup::{BootState, LevelRequest, LevelSource};
 
 #[cfg(feature = "dev-tools")]
@@ -185,7 +186,7 @@ impl App {
         }
 
         match &request {
-            LevelRequest::Load(_) | LevelRequest::HostLevel(_) | LevelRequest::Seam { .. } => {
+            LevelRequest::Load(_) | LevelRequest::HostLevel { .. } | LevelRequest::Seam { .. } => {
                 self.cancel_pending_entry("a level load");
                 for queued in &self.level_requests {
                     if let LevelRequest::Seam { seam, .. } = queued
@@ -198,7 +199,7 @@ impl App {
                     !matches!(
                         queued,
                         LevelRequest::Load(_)
-                            | LevelRequest::HostLevel(_)
+                            | LevelRequest::HostLevel { .. }
                             | LevelRequest::Seam { .. }
                     )
                 });
@@ -229,8 +230,14 @@ impl App {
     /// reinstall: the client reloads, so `levelLoad` fires again and teardown
     /// clears the previous life's level state. What the client loads here is
     /// host-named (`LevelRequest::HostLevel`). An id the client lacks leaves
-    /// a host-named level it was following.
-    pub(crate) fn follow_relevel_catalog(&mut self, catalog_id: String, level_life: u64) {
+    /// a host-named level it was following. `through_seam` says which menus the
+    /// change closes here.
+    pub(crate) fn follow_relevel_catalog(
+        &mut self,
+        catalog_id: String,
+        level_life: u64,
+        through_seam: bool,
+    ) {
         let catalog_has_id = self.session.as_ref().is_some_and(|session| {
             session
                 .scripting
@@ -248,9 +255,16 @@ impl App {
         }
 
         let previous = self.last_relevel.replace((catalog_id.clone(), level_life));
-        if previous.is_some_and(|(_, life)| life == level_life)
-            || self.adopt_selected_relevel_load(&catalog_id)
-        {
+        if previous.is_some_and(|(_, life)| life == level_life) {
+            return;
+        }
+        let through_seam = self.follows_through_seam(through_seam);
+        if !self.level_is_installed_state() {
+            // The level it changes from is gone already, and its unload may
+            // have kept what this change closes.
+            self.close_menus_with_the_level(through_seam);
+        }
+        if self.adopt_selected_relevel_load(&catalog_id, through_seam) {
             return;
         }
         let active = matches!(
@@ -271,7 +285,10 @@ impl App {
             );
         }
 
-        self.enqueue_level_request(LevelRequest::HostLevel(catalog_id));
+        self.enqueue_level_request(LevelRequest::HostLevel {
+            catalog_id,
+            through_seam,
+        });
     }
 
     #[cfg(feature = "dev-tools")]
@@ -355,9 +372,19 @@ impl App {
                 self.convert_held_prefetch(seam);
                 return;
             }
+            let through_seam = matches!(
+                &request,
+                LevelRequest::Seam { .. }
+                    | LevelRequest::HostLevel {
+                        through_seam: true,
+                        ..
+                    }
+            );
             let (source, host_named, seam) = match request {
                 LevelRequest::Load(source) => (Some(source), false, None),
-                LevelRequest::HostLevel(id) => (Some(LevelSource::Catalog(id)), true, None),
+                LevelRequest::HostLevel { catalog_id, .. } => {
+                    (Some(LevelSource::Catalog(catalog_id)), true, None)
+                }
                 LevelRequest::Seam {
                     catalog_id, seam, ..
                 } => (Some(LevelSource::Catalog(catalog_id)), false, Some(seam)),
@@ -389,7 +416,13 @@ impl App {
                     self.recording_level_ends();
                     self.end_prefetch(PrefetchEnd::LevelRequest);
                     if self.level_is_installed_state() {
-                        self.unload_level_crossing(seam.as_deref());
+                        self.release_level(
+                            seam.as_deref(),
+                            through_seam,
+                            LevelEntry::LoadingScreen,
+                        );
+                    } else {
+                        self.close_menus_with_the_level(through_seam);
                     }
                     self.save_on_level_start(&load, seam.as_deref());
                     self.begin_level_load(load);

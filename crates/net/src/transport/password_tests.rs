@@ -312,6 +312,7 @@ fn an_outstanding_challenge_meets_the_session_end_and_a_level_change() {
         received.contains(&ServerControlMessage::Relevel {
             catalog_id: "second".into(),
             level_life: 2,
+            through_seam: false,
         }),
         "admitted into the new level: {received:?}"
     );

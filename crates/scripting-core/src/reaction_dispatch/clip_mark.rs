@@ -49,7 +49,8 @@ fn step_presents(step: &SequenceStep) -> bool {
 fn system_reaction_presents(primitive: &str) -> bool {
     SystemReactionKind::from_primitive_name(primitive).is_some_and(|kind| match kind.class() {
         SystemReactionClass::Presentation => true,
-        SystemReactionClass::MachineLocal
+        SystemReactionClass::OpensMenu
+        | SystemReactionClass::MachineLocal
         | SystemReactionClass::HostConsequence
         | SystemReactionClass::SlotWrite => false,
     })

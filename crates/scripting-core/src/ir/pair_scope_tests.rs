@@ -295,6 +295,10 @@ fn refused_rows() -> Vec<(IrNode, &'static str)> {
             "cannot read a defense layer",
         ),
         (
+            input("occupancy.shop.inside", Some(TARGET)),
+            "cannot read who is inside a trigger",
+        ),
+        (
             input("player.assistReceivedProgress", Some(TARGET)),
             "depends on this pair evaluation",
         ),

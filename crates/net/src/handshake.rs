@@ -18,9 +18,10 @@ pub use crate::wire::{ClosingCause, DivergenceReason, HoldingCause};
 /// challenge, proof and closing cause advance it to protocol 15, "PRLF". The
 /// appended client final-character request and the per-seat character loadout
 /// message advance it to protocol 16, "PRLG". The host's attack-mode selection
-/// acknowledgement advances it to protocol 17, "PRLH".
+/// acknowledgement advances it to protocol 17, "PRLH". A menu the host opens on
+/// a client advances it to protocol 18, "PRLI".
 /// Independent of the baked PRL file format.
-pub const PROTOCOL_ID: u32 = 0x_5052_4C48; // "PRLH"
+pub const PROTOCOL_ID: u32 = 0x_5052_4C49; // "PRLI"
 /// E15's admission/parity envelopes and participation-framed traffic layouts.
 /// E17 adds `blocked` to `WireKinematicMoverState`; E16 consumed epoch 16 for
 /// `drop_pressed` on the Input channel and `JoinSeed` advances this to 18. The
@@ -94,7 +95,9 @@ pub const PROTOCOL_ID: u32 = 0x_5052_4C48; // "PRLH"
 /// button on Input, the envelope's quick-melee record, and on entity records the
 /// applied weapon mode and the `Strike` and `Charge` weapon actions advance it to 55
 /// (`SNAPSHOT_VERSION` 36).
-pub const WIRE_VERSION: u32 = 55;
+/// Whether the host crossed a seam, on `Relevel`, advances it to 56;
+/// `SNAPSHOT_VERSION` holds, since `Relevel` rides Control.
+pub const WIRE_VERSION: u32 = 56;
 
 #[must_use]
 pub const fn transport_protocol_id() -> u64 {
@@ -145,7 +148,11 @@ mod tests {
     enum PreRosterServerControlMessage {
         Divergence(DivergenceReason),
         Tuning(Vec<u8>),
-        Relevel { catalog_id: String, level_life: u64 },
+        Relevel {
+            catalog_id: String,
+            level_life: u64,
+            through_seam: bool,
+        },
     }
 
     /// Server Control variants before `SpawnPoseHint`, in the current layout.
@@ -153,7 +160,11 @@ mod tests {
     enum PreSpawnPoseHintServerControlMessage {
         Divergence(DivergenceReason),
         Tuning(Vec<u8>),
-        Relevel { catalog_id: String, level_life: u64 },
+        Relevel {
+            catalog_id: String,
+            level_life: u64,
+            through_seam: bool,
+        },
         SessionRoster(crate::wire::SessionRosterMessage),
     }
 
@@ -183,7 +194,11 @@ mod tests {
     enum PreSessionEndServerControlMessage {
         Divergence(PreSessionEndDivergenceReason),
         Tuning(Vec<u8>),
-        Relevel { catalog_id: String, level_life: u64 },
+        Relevel {
+            catalog_id: String,
+            level_life: u64,
+            through_seam: bool,
+        },
         SessionRoster(crate::wire::SessionRosterMessage),
         SpawnPoseHint(crate::wire::SpawnPoseHint),
     }
@@ -246,6 +261,7 @@ mod tests {
         Relevel {
             catalog_id: String,
             level_life: u64,
+            through_seam: bool,
         },
         SessionRoster(crate::wire::SessionRosterMessage),
         SpawnPoseHint(crate::wire::SpawnPoseHint),
@@ -374,10 +390,12 @@ mod tests {
                 PreRosterServerControlMessage::Relevel {
                     catalog_id: "campaign-test".to_owned(),
                     level_life: 3,
+                    through_seam: false,
                 },
                 ServerControlMessage::Relevel {
                     catalog_id: "campaign-test".to_owned(),
                     level_life: 3,
+                    through_seam: false,
                 },
             ),
         ];
@@ -422,10 +440,12 @@ mod tests {
                 PreSpawnPoseHintServerControlMessage::Relevel {
                     catalog_id: "campaign-test".to_owned(),
                     level_life: 9,
+                    through_seam: false,
                 },
                 ServerControlMessage::Relevel {
                     catalog_id: "campaign-test".to_owned(),
                     level_life: 9,
+                    through_seam: false,
                 },
             ),
             (
@@ -1539,6 +1559,42 @@ mod switch_tick_epoch_tests {
         );
     }
 
+    // A PRLH / wire-55 peer knows no menu the host opens on it, and its
+    // `Relevel` lacks whether the host crossed a seam: both gates refuse it
+    // before decode. The snapshot layout did not change.
+    #[test]
+    fn opened_menus_and_seam_relevels_refuse_prlh_and_wire_55_peers() {
+        const PRE_MENU_PROTOCOL_ID: u32 = 0x_5052_4C48; // "PRLH"
+        const PRE_MENU_WIRE_VERSION: u32 = 55;
+        const {
+            assert!(PROTOCOL_ID > PRE_MENU_PROTOCOL_ID);
+            assert!(WIRE_VERSION > PRE_MENU_WIRE_VERSION);
+        };
+        for (app_protocol_id, wire_version) in [
+            (PRE_MENU_PROTOCOL_ID, WIRE_VERSION),
+            (PROTOCOL_ID, PRE_MENU_WIRE_VERSION),
+            (PRE_MENU_PROTOCOL_ID, PRE_MENU_WIRE_VERSION),
+        ] {
+            let old_peer = ProtocolVersion {
+                app_protocol_id,
+                wire_version,
+            };
+            for (local, peer) in [
+                (protocol_version(), old_peer),
+                (old_peer, protocol_version()),
+            ] {
+                assert!(matches!(
+                    validate_handshake(local, peer),
+                    Err(ClosingCause::Protocol { .. })
+                ));
+            }
+            assert_ne!(
+                transport_protocol_id(),
+                (u64::from(app_protocol_id) << 32) | u64::from(wire_version)
+            );
+        }
+    }
+
     // A wire-43 peer encodes observer weapon cues without the host tick their
     // presentation waits on: both gates refuse it, and the shipped prefix no
     // longer decodes as the current cue.
@@ -1882,6 +1938,7 @@ mod server_vocabulary_tests {
                 ServerMessage::SwitchAccepted(_) => "SwitchAccepted",
                 ServerMessage::SwitchRefused(_) => "SwitchRefused",
                 ServerMessage::AttackModeAcknowledged(_) => "AttackModeAcknowledged",
+                ServerMessage::OpenMenu(_) => "OpenMenu",
             }
         }
         fn control(message: &ServerControlMessage) -> &'static str {
@@ -1932,8 +1989,8 @@ mod server_vocabulary_tests {
             "Rumble"
         );
 
-        assert_eq!(PROTOCOL_ID, 0x_5052_4C48, "PROTOCOL_ID is \"PRLH\"");
-        assert_eq!(WIRE_VERSION, 55);
+        assert_eq!(PROTOCOL_ID, 0x_5052_4C49, "PROTOCOL_ID is \"PRLI\"");
+        assert_eq!(WIRE_VERSION, 56);
         assert_eq!(crate::wire::SNAPSHOT_VERSION, 36);
     }
 }

@@ -40,7 +40,7 @@ mod sparse_overlay;
 #[cfg(test)]
 mod swim_slots_test;
 #[cfg(feature = "test-support")]
-mod test_support;
+pub(crate) mod test_support;
 mod timed_slot_targets;
 use owner_source::{WeaponSlotProjection, owner_private_source_value, shared_source_value};
 #[cfg(test)]

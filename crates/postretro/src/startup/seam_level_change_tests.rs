@@ -286,6 +286,7 @@ fn client_command(
             facing_yaw,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
             aim_pitch,
             firing_slot: 0,
         },

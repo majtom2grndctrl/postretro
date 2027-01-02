@@ -1051,6 +1051,7 @@ impl Loopback {
             &mut self.last_snapshot,
             &self.host.presentation_overrides.borrow(),
             &Default::default(),
+            None,
         );
         self.snapshot_due = false;
     }

@@ -13,7 +13,7 @@ use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::provenance::DescriptorProvenance;
 #[cfg(test)]
 use postretro_entities::provenance::DescriptorSpawnPath;
-use postretro_entities::{AmmoReserve, EntityId, EntityRegistry};
+use postretro_entities::{AmmoReserve, EntityId, EntityRegistry, Taker};
 use postretro_foundation::Seat;
 
 use crate::session_players::SeatStatus;
@@ -142,6 +142,13 @@ pub struct SeatTable {
     /// Seat 0's display name: the local player's selected character, which
     /// asserts no claim of its own.
     local_name: String,
+    /// The character each seat is played by, decided as the seat is made. One
+    /// character plays one seat: a second player who asserts the same id is
+    /// known by their seat alone for as long as they keep it.
+    characters: HashMap<Seat, [u8; 16]>,
+    /// The players whose seats were released and whom the world has yet to
+    /// forget.
+    released_players: Vec<Taker>,
     /// Seats that have bound a pawn: their per-owner values and carry are
     /// live, so a rejoin keeps them over a join seed. A seat held before it
     /// ever spawned has nothing live, and its rejoin seed applies.
@@ -207,6 +214,8 @@ impl SeatTable {
             level_spawn_placements: HashMap::new(),
             connect_claims: HashMap::new(),
             local_name: String::new(),
+            characters: HashMap::new(),
+            released_players: Vec::new(),
             live_seats: HashSet::new(),
             hold_deadlines: HashMap::new(),
             hold_order: HashMap::new(),
@@ -238,6 +247,7 @@ impl SeatTable {
         self.next_seat = 1;
         self.client_bindings.clear();
         self.connect_claims.clear();
+        self.characters.retain(|seat, _| *seat == Seat(0));
         self.live_seats.retain(|seat| *seat == Seat(0));
         self.hold_deadlines.clear();
         self.hold_order.clear();
@@ -417,7 +427,7 @@ impl SeatTable {
         self.carried.insert(seat, None);
         self.client_bindings.insert(seat, client_id);
         if let Some(claim) = claim {
-            self.connect_claims.insert(seat, claim);
+            self.assert_claim(seat, claim);
         }
         self.roster_dirty = true;
         Some(SeatAdmission {
@@ -426,6 +436,42 @@ impl SeatTable {
             reclaimed: false,
             keeps_live_state: false,
         })
+    }
+
+    /// Seat a new player under `claim`. Its character plays this seat unless
+    /// another player in the session already does.
+    fn assert_claim(&mut self, seat: Seat, claim: ConnectClaim) {
+        let character = claim.player_id.0;
+        let played = self
+            .characters
+            .iter()
+            .find_map(|(seat, taken)| (*taken == character).then_some(*seat));
+        let in_play =
+            played.is_some_and(|seat| seat == Seat(0) || self.client_bindings.contains_key(&seat));
+        if !in_play {
+            if let Some(left) = played {
+                // A hold still open would have given the seat back. This one is
+                // over, though the sweep has yet to release it.
+                self.characters.remove(&left);
+                self.released_players.push(Taker::Character(character));
+            }
+            self.characters.insert(seat, character);
+        }
+        self.connect_claims.insert(seat, claim);
+    }
+
+    /// Who the player of `seat` is to the items they take and drop, with or
+    /// without a pawn.
+    #[must_use]
+    pub fn taker(&self, seat: Seat) -> Taker {
+        self.characters
+            .get(&seat)
+            .map_or(Taker::Seat(seat), |character| Taker::Character(*character))
+    }
+
+    /// The players released since the last call, for the world to forget.
+    pub fn take_released_players(&mut self) -> Vec<Taker> {
+        std::mem::take(&mut self.released_players)
     }
 
     /// Visit every seat in ascending order without allocating. Seats are few
@@ -479,6 +525,7 @@ impl SeatTable {
             self.pawn_bindings.insert(seat, pawn);
             self.live_seats.insert(seat);
             registry.bind_pawn_seat(pawn, seat);
+            registry.set_pawn_character(pawn, self.characters.get(&seat).copied());
         }
     }
 
@@ -537,6 +584,8 @@ impl SeatTable {
 
     fn release_seat(&mut self, seat: Seat) -> Seat {
         debug_assert_ne!(seat, Seat(0), "the local seat is never held or released");
+        self.released_players.push(self.taker(seat));
+        self.characters.remove(&seat);
         self.carried.remove(&seat);
         self.client_bindings.remove(&seat);
         // A seat only reaches release from a hold, and `hold_disconnected_client`
@@ -628,6 +677,21 @@ impl SeatTable {
             self.local_name = name;
             self.roster_dirty = true;
         }
+    }
+
+    /// Say which character plays seat 0, as [`Self::set_local_display_name`]
+    /// says its name. `None` is a player with none. A pawn bound already keeps
+    /// the one it was bound with.
+    pub fn set_local_character(&mut self, character: Option<[u8; 16]>) {
+        match character {
+            Some(character) => {
+                // The local seat is made first, and is there as long as the
+                // session: its character is its own.
+                self.characters.retain(|_, taken| *taken != character);
+                self.characters.insert(Seat(0), character)
+            }
+            None => self.characters.remove(&Seat(0)),
+        };
     }
 
     /// Join capacity remaining after connected and held remote seats reserve
@@ -922,7 +986,7 @@ impl SeatTable {
         self.next_seat = self.next_seat.checked_add(1)?;
         self.carried.insert(seat, carried);
         if let Some(claim) = claim {
-            self.connect_claims.insert(seat, claim);
+            self.assert_claim(seat, claim);
         }
         self.roster_dirty = true;
         Some(seat)
@@ -1142,6 +1206,9 @@ mod life_state_harvest_test;
 mod placement_occupancy_tests;
 #[cfg(test)]
 mod roster_harness_test;
+#[cfg(test)]
+#[path = "seat/taker_tests.rs"]
+mod taker_tests;
 
 #[cfg(test)]
 mod tests {

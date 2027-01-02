@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use glam::Vec3;
 use postretro_entities::components::touchable::TouchableComponent;
-use postretro_entities::{ComponentKind, EntityId, EntityRegistry, TouchMode, Transform};
+use postretro_entities::{ComponentKind, EntityId, EntityRegistry, Taker, TouchMode, Transform};
 
 use super::dropped::DroppedWeapons;
 use super::sight::{Looks, Sight};
@@ -56,9 +56,10 @@ impl Overlaps {
                 standing_on(capsules, center, touchable.radius)
                     .into_iter()
                     .filter(|player| {
-                        weapon.is_none_or(|weapon| weapon.is_for(registry, capsules[player].0))
+                        let taker = Taker::of(registry, capsules[player].0);
+                        weapon.is_none_or(|weapon| weapon.is_for(taker))
+                            && hand_outs.is_for(item, taker)
                     })
-                    .filter(|player| hand_outs.is_for(registry, item, capsules[player].0))
                     .map(|player| {
                         let (_, capsule_center, _, half_height) = capsules[&player];
                         let overlap = OverlapPair {

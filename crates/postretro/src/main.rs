@@ -5062,6 +5062,11 @@ impl App {
                 last_emitted_snapshot_tick,
                 &script_ctx.presentation_overrides.borrow(),
                 &session.assist_state,
+                session.seat_table.as_ref().map(|seats| netcode::HostItems {
+                    touch: &session.touch_system,
+                    seats,
+                    data: &data_registry,
+                }),
             );
             // Ingesting the current presentation pose establishes which baseline
             // must eventually be acknowledged; it does not imply snapshot delivery.
@@ -9576,6 +9581,7 @@ mod tests {
                     facing_yaw: 0.0,
                     use_pressed: false,
                     drop_pressed: false,
+                    trade_pressed: false,
                     aim_pitch: 0.0,
                     firing_slot: 0,
                 },
@@ -9622,6 +9628,7 @@ mod tests {
                     facing_yaw: 0.0,
                     use_pressed: false,
                     drop_pressed: false,
+                    trade_pressed: false,
                     aim_pitch: 0.0,
                     firing_slot: 0,
                 },
@@ -9715,6 +9722,7 @@ mod tests {
                     facing_yaw: 0.0,
                     use_pressed: false,
                     drop_pressed: false,
+                    trade_pressed: false,
                     aim_pitch: 0.0,
                     firing_slot: 1,
                 },

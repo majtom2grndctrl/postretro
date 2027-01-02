@@ -750,6 +750,7 @@ impl Harness {
             &mut self.last,
             &ctx.presentation_overrides.borrow(),
             &session.assist_state,
+            None,
         );
     }
     fn step(&mut self) {

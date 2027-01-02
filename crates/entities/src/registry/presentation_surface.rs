@@ -52,7 +52,7 @@ impl<'a> PresentationSurface<'a> {
 
     fn drawn_index(&self, id: EntityId) -> Option<usize> {
         let index = self.registry.validate(id).ok()?;
-        (!self.registry.undrawn[index]).then_some(index)
+        (!self.registry.undrawn[index] && !self.registry.withheld.contains(&id)).then_some(index)
     }
 
     /// Whether `id` is live and drawn this frame.
@@ -115,9 +115,13 @@ impl<'a> PresentationSurface<'a> {
             kind != ComponentKind::Transform,
             "a draw path reads its pose through `transform` or `interpolated_transform`"
         );
-        let undrawn = &self.registry.undrawn;
+        let EntityRegistry {
+            undrawn, withheld, ..
+        } = self.registry;
         self.registry.iter_with_kind(kind).filter(move |(id, _)| {
-            kind != ComponentKind::Transform && !undrawn[id.index() as usize]
+            kind != ComponentKind::Transform
+                && !undrawn[id.index() as usize]
+                && !withheld.contains(id)
         })
     }
 
@@ -188,6 +192,34 @@ mod tests {
                 .position
         );
         assert_eq!(surface.transform(hidden).unwrap().position.x, 3.0);
+    }
+
+    #[test]
+    fn what_is_withheld_from_the_local_view_is_drawn_again_once_it_is_not() {
+        let mut registry = EntityRegistry::new();
+        let shown = registry.spawn(at(1.0));
+        let withheld = registry.spawn(at(2.0));
+        let drawn = |registry: &EntityRegistry| -> Vec<EntityId> {
+            let surface = registry.presentation();
+            let all = surface.iter_with_kind(ComponentKind::EntityState);
+            all.map(|(id, _)| id).collect()
+        };
+
+        registry.withhold_from_local_view([withheld].into());
+        let generation = registry.presentation().drawn_generation();
+        assert_eq!(drawn(&registry), [shown]);
+        assert!(registry.presentation().transform(withheld).is_err());
+        assert!(registry.exists(withheld));
+        registry.withhold_from_local_view([withheld].into());
+        assert_eq!(registry.presentation().drawn_generation(), generation);
+
+        // Showing an entity that is ready to draw does not hand it over.
+        registry.set_drawn(withheld, false).unwrap();
+        registry.set_drawn(withheld, true).unwrap();
+        assert!(!registry.presentation().draws(withheld));
+
+        registry.withhold_from_local_view(Default::default());
+        assert_eq!(drawn(&registry), [shown, withheld]);
     }
 
     // AC 17d (coop--remote-presentation-timeline, research O50, O55, O56): both

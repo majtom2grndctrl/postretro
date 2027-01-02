@@ -68,6 +68,7 @@ mod host;
 mod host_address;
 mod host_assist_facts;
 mod host_attack_mode;
+mod host_item_views;
 pub use host_attack_mode::host_acknowledge_attack_mode_selections;
 mod host_input;
 // The host returns each seat's loadout to its own client.
@@ -367,6 +368,7 @@ pub use lag_seed::seed_lag_profile_from_environment;
 // `ResolvedCommand` / `ResolutionSource` are produced by the command queue and consumed
 // via the submodule path only; not re-exported here.
 pub use host_address::{dialable_host_address, probe_lan_address};
+pub use host_item_views::HostItems;
 pub use interpolation::ObservedTeleport;
 pub use interpolation::RemoteInterpolationBuffer;
 pub(crate) use interpolation::{DemoMover, InterpolationDelayState};
@@ -474,6 +476,8 @@ use crate::weapon::{ActivationOutcome, WeaponImpact};
 use tuning_payload::decode_tuning_payload;
 #[cfg(test)]
 mod tuning_partial_update_tests;
+#[cfg(test)]
+mod version_gate_tests;
 #[cfg(test)]
 mod weapon_slot_ceiling_tests;
 
@@ -1204,7 +1208,9 @@ pub fn client_receive_and_apply(
         }
         // Registry-blind validation cannot see record classes. Reject the whole
         // snapshot here, before the clock below rebases on it.
-        if !client::attachments::snapshot_has_valid_npc_equipment_classes(&snapshot) {
+        if !client::attachments::snapshot_has_valid_npc_equipment_classes(&snapshot)
+            || !client::press_choice::snapshot_prices_name_resources(registry, &snapshot)
+        {
             continue;
         }
         // Rebase the clock on a newest snapshot before any of its records
@@ -4664,6 +4670,7 @@ mod tests {
             &mut last_emitted_snapshot_tick,
             &Default::default(),
             &Default::default(),
+            None,
         );
         assert_eq!(sampled, vec![weapon_id]);
         crate::sim::clear_owner_reload_feedback_for_weapons(&mut registry, &sampled);
@@ -4706,6 +4713,7 @@ mod tests {
             &mut last_emitted_snapshot_tick,
             &Default::default(),
             &Default::default(),
+            None,
         );
         assert!(sampled.is_empty());
         crate::sim::clear_owner_reload_feedback_for_weapons(&mut registry, &sampled);
@@ -4765,6 +4773,7 @@ mod tests {
             &mut last_emitted_snapshot_tick,
             &Default::default(),
             &Default::default(),
+            None,
         );
         assert_eq!(sampled, vec![weapon_id]);
         crate::sim::clear_owner_reload_feedback_for_weapons(&mut registry, &sampled);
@@ -6103,6 +6112,7 @@ mod tests {
                 facing_yaw: 0.0,
                 use_pressed: false,
                 drop_pressed: false,
+                trade_pressed: false,
                 aim_pitch: 0.0,
                 firing_slot: 0,
             },
@@ -6347,6 +6357,7 @@ mod tests {
                     facing_yaw: 0.0,
                     use_pressed: false,
                     drop_pressed: false,
+                    trade_pressed: false,
                     aim_pitch: 0.0,
                     firing_slot: 0,
                 },
@@ -8057,6 +8068,7 @@ mod tests {
     fn descriptor_class_snapshots_require_descriptor_table() {
         let classed = snapshot_with_record(EntityRecord::FullBaseline {
             assist_facts: None,
+            action_prompt: None,
             network_id: 7,
             baseline_id: 1,
             last_processed_client_tick: None,
@@ -8074,6 +8086,7 @@ mod tests {
         });
         let classless = snapshot_with_record(EntityRecord::FullBaseline {
             assist_facts: None,
+            action_prompt: None,
             network_id: 8,
             baseline_id: 1,
             last_processed_client_tick: None,
@@ -8276,6 +8289,7 @@ mod tests {
     fn client_sample_interpolation_reports_the_render_tick_remotes_were_sampled_at() {
         let record = |baseline_id, x: f32| EntityRecord::FullBaseline {
             assist_facts: None,
+            action_prompt: None,
             network_id: 7,
             baseline_id,
             last_processed_client_tick: None,
@@ -8372,6 +8386,7 @@ mod tests {
                 server_tick: 100,
                 records: vec![EntityRecord::FullBaseline {
                     assist_facts: None,
+                    action_prompt: None,
                     network_id: 7,
                     baseline_id: 1,
                     last_processed_client_tick: None,
@@ -8499,6 +8514,7 @@ mod tests {
         };
         let record = |baseline_id, transform_x, aim_pitch| EntityRecord::FullBaseline {
             assist_facts: None,
+            action_prompt: None,
             network_id: 7,
             baseline_id,
             last_processed_client_tick: None,
@@ -9102,6 +9118,7 @@ mod tests {
                     records: vec![
                         postretro_net::wire::EntityRecord::FullBaseline {
                             assist_facts: None,
+                            action_prompt: None,
                             network_id: 7,
                             baseline_id: 1,
                             last_processed_client_tick: None,
@@ -9148,6 +9165,7 @@ mod tests {
                         },
                         postretro_net::wire::EntityRecord::FullBaseline {
                             assist_facts: None,
+                            action_prompt: None,
                             network_id: 8,
                             baseline_id: 1,
                             last_processed_client_tick: None,

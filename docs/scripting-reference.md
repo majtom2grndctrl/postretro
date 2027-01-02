@@ -3131,6 +3131,59 @@ past a wall, a closed door or a
 [`blocking_volume`](level_design.md#invisible-walls-blocking-volumes) that stops
 players. With no clear spot there it stays in hand.
 
+### Dropped weapons
+
+A weapon that a player drops, or gives up in a trade, lies where it landed until
+somebody takes it. It belongs to no item point and has no price. By default every
+player sees it, and it never despawns. `droppedWieldables` in `defineMod` sets the
+rule for the whole game:
+
+```typescript
+defineMod({ /* … */ droppedWieldables: { max: 32, despawnMs: 60000 } });
+```
+
+```lua
+Postretro.defineMod({ --[[ … ]] droppedWieldables = { max = 32, despawnMs = 60000 } })
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `max` | `64` | The most dropped weapons a level keeps, a whole number from 1 to 1024. One more removes the one dropped longest ago. Weapons still at their item point do not count. |
+| `visibleTo` | `"everyone"` | Who sees the weapon, is prompted for it and can take it: `"everyone"`, or `"dropper"` for the player who dropped it alone. |
+| `despawnMs` | `0` | Milliseconds until the weapon is removed. `0` is never. Dropping it again starts over. |
+| `keep` | `"level"` | How long the weapon is remembered: `"never"`, `"level"` or `"run"`. Nothing acts on it yet. |
+
+`dropped` in a weapon's `touchable` block changes the rule for that weapon. It
+takes every field but `max`, and a field it leaves out keeps the game's rule:
+
+```typescript
+// The one weapon that never despawns.
+touchable: { mode: "press", radius: 2, dropped: { despawnMs: 0 } },
+```
+
+```lua
+touchable = { mode = "press", radius = 2, dropped = { despawnMs = 0 } },
+```
+
+- **`visibleTo: "dropper"`** hides the weapon from every other player in co-op,
+  the host included. It never stands in the way of an item beside it. It waits for
+  a player who leaves and comes back with the same character. To the host, a player
+  without a character who comes back is somebody new: their weapon is removed once
+  the 30 seconds that their place is kept run out.
+- **`keep`** is accepted and checked, but for now every level load removes all
+  dropped weapons, whatever it says: a level change, `restartLevel` and Continue.
+  Once saves remember them, `"level"` will let Continue find a weapon where it lay,
+  `"run"` will let a return to the level and `restartLevel` find it too, and
+  `"never"` will work as all three do now.
+- **A weapon keeps the rule it was dropped under** when a hot reload changes the
+  rule. A changed `max` applies at once.
+- **An `auto` weapon** that lands under a player is not picked up again until they
+  step off it.
+- **An enemy** that a player picked up and put down is no dropped weapon. None of
+  these fields applies to it, and it does not count towards `max`.
+
+A wrong value or an unknown field fails load and names the field, such as
+`droppedWieldables.max` or `components.touchable.dropped.keep`.
 
 ### Projectile weapons
 
@@ -6802,6 +6855,12 @@ defineMod({ /* … */ itemSpawns: { respawnMs: 30000, perPlayer: true } });
 
 An item that `credits` everyone is handed out once under `perPlayer` too.
 
+Under `perPlayer` a taken item disappears from its taker's screen and stays on the
+others'. A player who joins later may take it. One who leaves and comes back with
+the same character has still taken it, except an item whose `gives` are all
+per-player slots without `persist`, such as a key: when the 30 seconds that a
+player's place is kept run out, those slots are lost, and the item is there again.
+
 To bring items back after so many kills or shots, count them and fire the points
 at a crossing. `hunt` is a store you list in `defineMod({ stores: [hunt] })`. Its
 `kills` and `shots` are numbers with `network: "shared"`, without which a player
@@ -9243,8 +9302,8 @@ HStack({ visibleWhen: stateEquals(player.action.kind, "item") }, [
 
 The names are the same in Luau. The slots are for display: a player-event
 condition, `when`, `takeWhen`, or an item's amounts and limits that read one fail
-the load. On a co-op guest `player.assistAvailable` works, and the other slots
-read `"none"`, `""` and false for now.
+the load. On a co-op guest they say what the host would do for that guest's press,
+about a round trip late.
 
 ### The readonly weapon-resource slots
 

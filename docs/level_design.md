@@ -1068,7 +1068,7 @@ item placed by its own classname belongs to none.
 set its `command` to `fire`. Each fire puts a fresh item on an empty point, also
 while it waits out its `respawn_ms`, and does nothing while the item is still
 there. On a `per_player` point a fire lets everyone who took the item have it
-again.
+again. Until then it is gone from their own screen only.
 
 Nobody takes an item that would do nothing for them: a player at full health
 walks over a medkit and leaves it there. A weapon that a player drops belongs to

@@ -109,6 +109,8 @@ postretro_sim::hold_steps! {
         NpcProgress: Runs ["session.scripting.dispatch_npc_progress"],
         /// The mod's own.
         PlayerEvents: Runs ["app.player_events.run_tick"],
+        /// A released seat is the session's. What its player left there goes.
+        ReleasedPlayers: Runs ["app.forget_released_players"],
         TickCount: Runs ["app.host_advance_fixed_sim_tick"],
         /// The install registers the placements.
         Registration: Carried [
@@ -160,6 +162,7 @@ postretro_sim::hold_steps! {
             "app.host_present_client_pawns",
             "app.seed_emergence_offsets",
             "app.update_ghost_links",
+            "app.withhold_hidden_items",
         ],
         ReloadFeedback: Runs [
             "sim::clear_reload_feedback_for_weapon",

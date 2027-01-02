@@ -1027,3 +1027,38 @@ fn positioned_entity_sound_keeps_fire_time_origin_through_wire_and_real_relay() 
         "received weapon/contact anchors are not a forwarding source"
     );
 }
+
+#[test]
+fn a_sound_for_everyone_plays_once_on_every_machine_whoever_is_firing() {
+    let mut session = Session::new();
+    let queue = SystemCommandQueue::new();
+    let pickup = SystemReactionCommand::PlaySound {
+        audience: None,
+        sound: "pickup".into(),
+        bus: None,
+        at: Some(Emitter::Entity {
+            id: EntityId::from_raw(7),
+            origin: Vec3::new(1.0, 2.0, 3.0),
+        }),
+    };
+    // One player's event is being handled as the item is taken.
+    let previous = queue.replace_fire_context(SystemCommandFireContext {
+        source: "playerEvent".to_string(),
+        origin: FireOrigin::HostOnly(FireSubject::PlayerEvent {
+            player: Some(session.seat(CLIENT_A)),
+        }),
+        ..SystemCommandFireContext::default()
+    });
+    queue.push_to_everyone(pickup.clone());
+    queue.replace_fire_context(previous);
+
+    route_player_presentation(&queue, Some(&mut session.server), Some(&session.seats));
+    assert_eq!(queue.take(), vec![pickup.clone()]);
+    session.relay_to_clients();
+    let wire = presentation_command_to_wire(&pickup).unwrap();
+    let heard = presentation_command_from_wire(wire).unwrap();
+    assert_eq!(
+        session.client_frames(),
+        vec![(CLIENT_A, vec![heard.clone()]), (CLIENT_B, vec![heard])]
+    );
+}

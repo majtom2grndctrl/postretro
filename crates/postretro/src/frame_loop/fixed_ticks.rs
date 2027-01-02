@@ -117,6 +117,7 @@ pub(super) fn run(
     // Unconditional so it runs even on zero-tick / no-gameplay-snapshot frames —
     // serialization never ingests a delayed pose. A no-op off the host path.
     app.host_restore_client_pawn_authoritative_poses();
+    app.forget_released_players();
     if let Some(session) = app.session.as_ref()
         && HeldTick::of(&script_ctx.registry.borrow()).runs(HostStep::NpcLifeStates)
     {

@@ -361,6 +361,13 @@ impl ClientPredictedShots {
         self.shots.len()
     }
 
+    /// Of those, the ones shown as fired rather than as a click.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn shown_fired_for_test(&self) -> usize {
+        let shots = self.shots.values();
+        shots.filter(|shot| shot.muzzle_fx_visible).count()
+    }
+
     #[cfg(test)]
     fn get(&self, shot_id: postretro_foundation::ShotId) -> Option<&PredictedShotRecord> {
         self.shots.get(&shot_id)

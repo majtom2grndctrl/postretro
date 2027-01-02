@@ -215,7 +215,7 @@ Membership changes only through its own verbs (`scripting.md` §10.4). Navigatio
 
 ## What gates, and what replicates instead
 
-**Hash only what cannot be replicated.** A digest is a fallback, not a first instrument: replication makes two peers *agree*, where a digest only lets them refuse each other. Every value a client simulates against that the host can send is sent — the host resolves that slot's pawn tuning at the participation transition and resends it whenever it changes, and the client installs it instead of reading its own registry. Decided, not yet built: after a pawn's first whole payload, the host resends only the parts and weapon rows that changed.
+**Hash only what cannot be replicated.** A digest is a fallback, not a first instrument: replication makes two peers *agree*, where a digest only lets them refuse each other. Every value a client simulates against that the host can send is sent — the host resolves that slot's pawn tuning at the participation transition and resends it whenever it changes, and the client installs it instead of reading its own registry. After a pawn's first whole payload, the host resends only the parts and weapon rows that changed.
 
 The client predicts with the host's numbers, never its own, and the sites that resolve tuning keep **no fallback to the local registry** for a replicated value. A fallback fires only on the peers whose content differs, which is precisely the case replication exists to fix. This is a behavior semantic, not just a mechanism: a modder testing a movement change in co-op sees the host's values, not their own. First-person weapon placement also rides this payload because later fire authority consumes it. So does the slot the host composed the pawn's inventory active with (a carried selection after a level change or rejoin). The client composes its pawn's inventory only from the payload, starting on that slot, or on the first populated slot when it names none. That slot is fixed at spawn and never tracks a switch, so the whole-struct dedupe never resends tuning for one, and a later payload merges into the live inventory without moving the selection. The client drops its installed payload at demotion and at level unload. A pawn baseline that arms before the payload lands (the Control resend still in flight on a lossy link) holds no inventory until it installs, as its movement already waits; it never composes from the client's own descriptor or a previous level's payload. View feel and movement/weapon sound keys are stripped from tuning, so player view-feel settings survive a join and owners retain local sounds. Viewmodel motion (`movement.md` §1), every `glow`, and a projectile light's `followGlow` follow the same rule, and none of them enters the mod digest. A client takes glow from its own descriptor on every install, never from the installed weapon, so a host row that drops a projectile and a later one that restores it lose nothing. The pawn's evaluated weapon switch and attack speeds also ride this payload, outside the weapon rows, so a change to one rebuilds and cancels nothing. A speed can move every tick, and each resend costs a whole payload. So the first change after a quiet spell goes at once, a run of speed-only changes goes four times a second and ends on the last value, and any other change goes at once. A late speed is safe: the host times a switch from the durations its press declares (§Combat authority, Remote equip follows client ticks), and a swing from the speed its start declares. Activation programs, scaling bases, and action aliases come from the host. Observer cues separately carry frozen host fire/impact keys, resolved against local sound assets.
 
@@ -225,7 +225,7 @@ The client predicts with the host's numbers, never its own, and the sites that r
 
 **Life-state HUD time is continuous presentation.** Gameplay and owner-private `player.lifeStateMs` samples use exact elapsed ticks. The UI clock follows predicted elapsed plus render alpha through bounded strictly positive rate correction, advancing on every positive-duration frame, each frame's advance capped at the sim's catch-up cap (`MAX_ACCUMULATOR`) so a stall never runs the display ahead of gameplay, even through backwards prediction corrections or lost snapshots. Only a real pawn/state/teleport reset or an accepted authoritative elapsed decrease resets it. Accepted samples retain reset evidence before replay, including intermediate decreases within one frame; rejected or omitted samples supply none. A kept-name table remap is no transition. This UI value never feeds conditions, crossings, replay or the bleed-out deadline (`scripting.md` §5).
 
-**Timed weapon meters project from the host's samples.** On a connected client, reload progress, weapon cooldown, heat and cell arrive about 30 times a second as owner-private samples, each stamped with its snapshot's server tick. The display projects each between samples from the slope of the host's own samples, never local tuning, and only in the direction the host's fixed tick ramps it: reload progress and cell up, cooldown and heat down. A shot moves against that direction, so an interval that nets against it shows raw. With zero delay, an interval can still net in the timed direction and project, with error bounded by one shot's step. Projection advances only while the two newest intervals agree on slope, stops at the slot's bound, and holds once the newest sample is older than a cap, so an outage freezes the meter. It runs on the samples' own timeline, a smooth clock built from time sync that trails the host by the transit time, so the meter stays in step with the raw reload flag and its sounds. The reload meter and its flag go by the own pawn's weapon action instead (§Wire/codec invariants), placed on that same clock, so the meter, the reload clip and the procedural dip end on one frame; the samples stand in until a record of the pawn arrives. It is display only: UI reads of the slot see the projection, while the store, state crossings, reload sounds, fire gating and the cooldown reconcile see the samples. Nothing for it crosses the wire. Only accepted newest snapshots with valid state batches contribute samples, including held values omitted or resent at the held baseline; rejected batches and refresh-excluded records contribute none. Cell projection requires a capacity sample naming the same host weapon slot. Slot changes and resource absences clear that stream; unload, manifest rebuild, rejoin and demotion clear every history and its clock. Decided, not yet built: cell leaves these meters; a refilling count travels as a carrier's resource pair (`items.md` §1).
+**Timed weapon meters project from the host's samples.** On a connected client, reload progress, weapon cooldown and heat arrive about 30 times a second as owner-private samples, each stamped with its snapshot's server tick. The display projects each between samples from the slope of the host's own samples, never local tuning, and only in the direction the host's fixed tick ramps it: reload progress up, cooldown and heat down. A shot moves against that direction, so an interval that nets against it shows raw. With zero delay, an interval can still net in the timed direction and project, with error bounded by one shot's step. Projection advances only while the two newest intervals agree on slope, stops at the slot's bound, and holds once the newest sample is older than a cap, so an outage freezes the meter. It runs on the samples' own timeline, a smooth clock built from time sync that trails the host by the transit time, so the meter stays in step with the raw reload flag and its sounds. The reload meter and its flag go by the own pawn's weapon action instead (§Wire/codec invariants), placed on that same clock, so the meter, the reload clip and the procedural dip end on one frame; the samples stand in until a record of the pawn arrives. It is display only: UI reads of the slot see the projection, while the store, state crossings, reload sounds, fire gating and the cooldown reconcile see the samples. Nothing for it crosses the wire. Only accepted newest snapshots with valid state batches contribute samples, including held values omitted or resent at the held baseline; rejected batches and refresh-excluded records contribute none. Cell projection requires a capacity sample naming the same host weapon slot. Slot changes and resource absences clear that stream; unload, manifest rebuild, rejoin and demotion clear every history and its clock. Decided, not yet built: cell leaves these meters; a refilling count travels as a carrier's resource pair (`items.md` §1).
 
 **Assist bars are display-only prediction and projection.** The owning client predicts its own `player.assistProgress` with the host's accumulator step on forward-predicted ticks only, never in replay, after that tick's movement prediction, over interpolated remote pawns (the interpolation buffer's pose at the last frame's render tick, never the registry transform a snapshot apply overwrites), their retained facts and the host's pair table. A candidate with no table entry yet makes it abstain and show host samples. Each host sample is checked against the prediction recorded at that snapshot's acknowledged input tick, never against the current value: within one increment it stands, a 0 against a higher record drops the bar to 0 until a real release or a host sample above 0, and any other disagreement rebases. A host value the bar took while the step had no target of its own (a rebase onto a no-target tick, or the exit from that drop) carries across the step's next acquisition or switch, so the bar never falls below it. Only a change of armed pawn clears the step; every applied own-pawn record re-reports the same one. A record from before the hold's last reset does not exist, so a stale sample cannot touch a fresh hold. The step, records and correction live in `client_assist` (app side, since netcode's forward prediction takes no registry); the receive loop hands it one (acknowledged tick, committed sample) pair per applied state batch on `ClientApplyFrameOutcome`. The target's `player.assistReceivedProgress` projects between received samples at the slope the host's received required ticks give; its first nonzero sample and any decrease show at once. With received required ticks of 0 or 1 there is no slope to pace it: it never extrapolates, holds through samples at or above their predecessor, and shows a sample above the display at once. That stream sits beside the weapon `Ramp`s in `state_slots/timed_slot_targets`, outside their agreed-slope rule. Both reach only the UI display map (`ui.md` §3). The store, crossings and conditions see host samples alone, and success presentation plays only from the host's assist fire lists.
 
@@ -385,11 +385,23 @@ These metadata validity gates apply:
   - *Quick weapon.* The record names none. A peer finds it through the pawn's class and weapon in hand.
 - **NPC carried equipment**: an optional field with a presence flag, valid only on `descriptor:`-class records; netcode rejects the whole snapshot when another class carries it, as for misplaced active-weapon metadata. It holds the wielded weapon's canonical name (empty for none), then the carried weapons' canonical names and the worn gear names, each list sorted by name bytes with no duplicates. A false flag with any name, an unsorted or duplicated list, or a wielded name the carried list lacks is malformed. Each client composes the NPC's mounts from its own descriptors over these identities, wielded in hand and the rest holstered, as it composes a pawn's from `active_weapon_archetype`. A change draws when the render tick reaches its snapshot's tick, as enemy animation does (§Time sync); a newly materialized NPC draws its current lists at once. Absent, a client composes as for an NPC without equipment, from its own descriptors: a debug hot reload that repoints such an archetype's attack weapons reaches a client already showing the NPC only when it next materializes it. Layers, the attack gate and weapon resource state stay host-only, and the compatibility digest is unchanged: descriptors resolve locally by name.
 - **Assist facts** (`has_assist_facts` and the pair table and received required ticks it gates): valid only on a `local_player` record, empty or zero when the pawn is unflagged, and never on a despawn. Each pair radius lies in [0, 16] and each required tick count is at most 3600. The pair table is strictly ascending by network id, so no pawn has two entries; an unsorted or duplicate table fails validation.
+- **Action prompt.** An optional field, valid only on a `local_player` record: what the host would do for its owner's next press. It names the item `use` would take and whether that is a trade, whether `use` would work a trigger or a seam instead, the item `trade_wieldable` would trade for, and each item's price as a resource number and an amount. The host chooses (`items.md` §5), so the prompt and the press agree, and nobody else receives it. A prompt that names nothing is absent. A change alone resends the owner's still pawn until an ack confirms it. Net rejects a price without an item; netcode rejects the whole snapshot when a price names no resource of the mod. The client offers only an item it has mapped, and reads a held or lost one as nothing.
 - **Descriptor `entity_class`**: valid on any non-despawn entity record (`FullBaseline` or `Delta`) that carries at least one finite `Transform` payload — it no longer requires `PlayerMovementState`. On despawn records, `entity_class` (and all metadata) remains invalid.
 - **Rays-pass bit.** valid on any non-despawn entity record, and true only for a corpse whose state lets shots pass (§Combat authority). It changes only when a body enters or leaves such a state or a reload changes its rule, so an unchanged corpse sends no delta, and a late joiner's baseline carries it.
 - **Space taken up.** An optional field, valid on any non-despawn entity record that carries a `Transform`. Present while the host says the body takes up space (`movement.md` §6, Body spacing), the recipient's own pawn included: a client cannot tell a living NPC from a corpse, nor judge every life state. It holds the body's capsule radius, reach (`movement.md` §6) and half height, whether it is a player, and the host's order key. Sizes ride the wire because a client holds no agent for a remote NPC. The key decides which way two bodies on one spot part; network ids do not order as the host's own ids do. Sizes are finite and positive and the reach no less than the radius, else the snapshot is malformed. A change of this field alone sends a delta: an NPC dying, a player going down or crouching.
 
 Despawn records carry tombstone metadata only, never component payloads.
+
+### Per-recipient removal
+
+An item can be gone for one player and there for the others (`items.md` §3). The host keeps the entity and tells that client alone to remove it, with an ordinary `Despawn`.
+
+- **The host decides per snapshot.** Each tick it lists, for each client, the items that client's player may not see: what they have taken from a `per_player` point, and another's `visibleTo: "dropper"` weapon. Nothing else may be hidden this way.
+- **A removal repeats until it is acked,** and no record of the entity follows it. A client that never held the item is sent nothing.
+- **Giving it back is a full baseline with a new id,** sent whether or not the removal was acked. An ack of a copy sent before the removal counts for nothing, so a late one cannot make the host think the client holds the item.
+- **A hidden recipient holds no delivery gate open,** as an excluded one does not.
+- **The host's own player gets the same answer** without the wire: the registry withholds the item from the local view (`entity_model.md`, Per-Entity Transform Interpolation).
+- **The client learns only that the item is gone.** It never learns who took it.
 
 ## Role model
 
@@ -869,7 +881,7 @@ mid-tick is refused too, so every delivered start reaches a terminal. A lane ref
 reports the recovery of the weapon now in the start's own slot, or none when that slot
 is empty.
 
-**Inputs keep the client's order.** Reload, use and drop presses, cancels, and weapon
+**Inputs keep the client's order.** Reload, use, drop and trade presses, cancels, and weapon
 switches each name the client tick they were made on, and the host applies them in that
 order with retained starts:
 
@@ -885,7 +897,7 @@ order with retained starts:
   host tick and the execution ends after its last authored step, so the wait ends when
   the clock reaches t or the steps run out.
 - Presses of different client ticks never share a resolution, so the simulation's fixed
-  stage order (drop before use, reload after) cannot reorder them. A reload or drop
+  stage order (drop before use and trade, reload after) cannot reorder them. A reload, drop or trade
   applies to the slot it was pressed in, whatever slot the delivering command names.
   A frozen hold never replays the raw reload level of a press still held back.
 - A retained start's own release and cancel edges do not age while it waits.
@@ -1094,21 +1106,21 @@ client has predicted its last shot. Slot-only cooldown projection can seed an in
 before prediction starts, but cannot roll back its active prediction. No full weapon
 rollback.
 
-Client-side ammo, heat, cell, and reload prediction/reconciliation remain out of scope;
-connected clients never run the heat or cell update. Their heat and cell meters project the host's samples for display (§What gates, and what replicates instead), with no client heat state, overheat latch or gameplay read. Owner-private state-slot projection
+Client-side ammo, heat and reload prediction/reconciliation remain out of scope;
+connected clients never run the heat update. Their heat meters project the host's samples for display (§What gates, and what replicates instead), with no client heat state, overheat latch or gameplay read. Owner-private state-slot projection
 supplies each owner with the host's authoritative magazine, reserve, reload progress,
-reload-active, heat, overheat threshold, overheated latch, cell charge, and cell capacity,
+reload-active, heat, overheat threshold and overheated latch,
 each read from that owner's own pawn and beside the host wieldable slot it describes.
 
 Each owner-private weapon value — cooldown, magazine, reserve, reload progress,
-reload-active, heat, overheat threshold, overheated, cell charge, cell capacity — travels
+reload-active, heat, overheat threshold, overheated — travels
 as a `[host wieldable slot, value]` sample; the store keeps a plain number or boolean, so
 HUD and script readers never see the slot. The slot names the weapon a value describes:
 the host projects its own active weapon, which lags a local switch by a round trip, and
 state records arrive per slot rather than atomically. An active weapon without ammo sends
 its magazine and reserve as the `[slot]` absence instead, which the client applies as the
 same store clear the host HUD makes; presentation reads it as no magazine to run dry (a
-fire) and reload edges as no reload-capable weapon. Heat and cell numbers follow the same
+fire) and reload edges as no reload-capable weapon. Heat numbers follow the same
 rule for a weapon of another kind; the overheated latch has no absence and reads false
 there. Which resource the active weapon runs is not replicated: every role publishes it
 from its own active weapon, as it does the weapon name, so it leads the host-correlated
@@ -1123,8 +1135,8 @@ in a multi-tick frame. Stale resource samples cannot stop semantic attempts or
 declarations. The projection only chooses what a shot presents, trusting each value it
 reads only when that value names the client's own active slot; otherwise it presents a
 fire. An idle weapon whose magazine cannot pay the resolved shot cost presents a dry fire:
-the dry-fire sound, with no fire sound, muzzle FX or impact. So does a cell weapon whose
-charge cannot pay it. An overheated heat weapon presents nothing; the shot that crosses
+the dry-fire sound, with no fire sound, muzzle FX or impact. So does a weapon
+without a magazine whose carried count cannot pay it. An overheated heat weapon presents nothing; the shot that crosses
 the threshold presents a fire, since its latch arrives a round trip later. A magazine
 reload in progress, or a per-shell reload whose magazine cannot pay the cost, presents
 nothing; a per-shell reload the magazine covers presents a fire, since the shot cancels
@@ -1149,7 +1161,7 @@ Any other fall is a cancel and presents nothing (`audio.md` §4). The overheat c
 projected latch rising on the weapon the client holds in the named slot while that slot is
 its active one. Heat and threshold must name the same slot or the frame is held; a change
 of projected weapon resets the baseline, so a switch back to a weapon still locked out
-plays nothing. Presentation only; ammo, heat, and cell stay unpredicted.
+plays nothing. Presentation only; ammo and heat stay unpredicted.
 
 Projectile launch prediction is not rewind-synchronized. The firing client launches from
 its rendered local camera and rendered target state; the host later reconstructs from the
@@ -1357,7 +1369,7 @@ read the host's pawn. The victim's pose is still never compared.
 - **`ShotVerdict`** (server -> client, owner-private): the per-shot accept/reject fact,
   scoped to the declaring client only and never broadcast. Owner-private state slots carry
   the firing pawn's cooldown, magazine, reserve, reload progress, reload-active state, and
-  heat or cell values, each beside the host wieldable slot it describes, following the
+  heat values, each beside the host wieldable slot it describes, following the
   same per-owner projection pattern as `player.health`. The firing client reconciles
   predicted fire, flight, and hitmarker state against the verdict; activation outcomes own
   recovery correction. Ammo and reload remain authoritative projections rather than
@@ -1548,7 +1560,7 @@ The observer cue's weapon, damage type and shot origin (§Message family), the p
 
 Melee advances `WIRE_VERSION` to 55 and `SNAPSHOT_VERSION` to 36; wire 54 is refused at handshake. The wire gains the quick lane and its button, a start's strike and attack speed, and a hit declaration's client tick. The snapshot gains the running strike or held charge, the applied mode, and the recipient's own quick-melee state. The tuning payload gains resolved strikes, the quick-melee weapons, what names each, and the attack speed, which advances the tuning epoch to 25. The application protocol stays unchanged.
 
-Menus opened for a player advance the protocol to PRLI and `WIRE_VERSION` to 56: `ServerMessage` gains `OpenMenu` and `Relevel` gains whether it came through a seam, each last. Peers at PRLH or wire 55 are refused at handshake. `SNAPSHOT_VERSION` 36 and tuning epoch 25 stay.
+Menus opened for a player advance the protocol to PRLI and `WIRE_VERSION` to 56: `ServerMessage` gains `OpenMenu` and `Relevel` gains whether it came through a seam, each last. Peers at PRLH or wire 55 are refused at handshake. The command gains the `trade_wieldable` press, and the recipient's own quick-melee state loses a cell charge. Snapshot records gain the action prompt, which advances `SNAPSHOT_VERSION` to 37. The tuning payload's weapon ammo names a resource, with each slot's readings and no cell, which advances the tuning epoch to 26.
 
 ## Current contract
 

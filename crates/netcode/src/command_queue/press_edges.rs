@@ -1,8 +1,8 @@
-// Reload, use, drop and attack-mode selection presses retained beside movement
+// Reload, use, drop, trade and attack-mode selection presses retained beside movement
 // playout, and their delivery in the client's order.
 // See: context/lib/networking.md §Host input command queue
 //
-// Use and drop arrive as one-tick edges on the wire, so a catch-up trim or
+// Use, drop and trade arrive as one-tick edges on the wire, so a catch-up trim or
 // stale-drop of the carrying command would erase the press. Intake records each
 // edge from the reliable-ordered stream first; an advancing resolution delivers
 // each one once, in order, after its tick resolves and behind any older retained
@@ -103,8 +103,10 @@ pub(super) fn serial_oldest(ticks: impl IntoIterator<Item = u32>) -> Option<u32>
 pub(super) struct PressEdges {
     use_presses: VecDeque<Press>,
     drop_presses: VecDeque<Press>,
-    /// The client tick of the drop press the last resolution delivered.
-    pub(super) delivered_drop: Option<u32>,
+    trade_presses: VecDeque<Press>,
+    /// The client tick of the press the last resolution delivered that may put
+    /// the held weapon down: a drop, a trade, or a use, which can trade too.
+    pub(super) delivered_put_down: Option<u32>,
     /// Bounded like the other lanes: a press past the bound is dropped, newest
     /// first, and the owner converges on the host's mode at the acknowledgement.
     selection_presses: VecDeque<SelectionPress>,
@@ -131,6 +133,7 @@ impl PressEdges {
         for (pressed, presses) in [
             (command.movement.use_pressed, &mut self.use_presses),
             (command.movement.drop_pressed, &mut self.drop_presses),
+            (command.movement.trade_pressed, &mut self.trade_presses),
         ] {
             if pressed && presses.len() < MAX_RETAINED_PRESSES {
                 presses.push_back(press);
@@ -179,24 +182,30 @@ impl PressEdges {
         })
     }
 
-    /// Replace the resolved command's use and drop bits with the retained press
-    /// at the front of each lane stamped at `tick`. Returns the dropped press's
-    /// slot. Only advancing resolutions call this.
+    /// Replace the resolved command's use, drop and trade bits with the retained
+    /// press at the front of each lane stamped at `tick`. Returns the slot of the
+    /// drop or trade, which acts on the weapon held when it was pressed. Only
+    /// advancing resolutions call this.
     fn deliver(&mut self, tick: Option<u32>, command: &mut SimCommand) -> Option<u8> {
         let use_pressed = take_at(&mut self.use_presses, tick).is_some();
         let dropped = take_at(&mut self.drop_presses, tick);
         command.use_pressed = use_pressed;
         command.movement.use_pressed = use_pressed;
-        self.delivered_drop = dropped.map(|press| press.tick);
         command.drop_pressed = dropped.is_some();
         command.movement.drop_pressed = dropped.is_some();
-        dropped.map(|press| press.slot)
+        let traded = take_at(&mut self.trade_presses, tick);
+        command.trade_pressed = traded.is_some();
+        command.movement.trade_pressed = traded.is_some();
+        self.delivered_put_down =
+            tick.filter(|_| use_pressed || dropped.is_some() || traded.is_some());
+        dropped.or(traded).map(|press| press.slot)
     }
 
     fn fronts(&self) -> impl Iterator<Item = u32> + '_ {
         [
             self.use_presses.front(),
             self.drop_presses.front(),
+            self.trade_presses.front(),
             self.selection_presses.front().map(|press| &press.press),
         ]
         .into_iter()
@@ -214,7 +223,7 @@ fn take_at(presses: &mut VecDeque<Press>, tick: Option<u32>) -> Option<Press> {
 }
 
 impl ClientCommandState {
-    /// Oldest reload, use, drop or selection press whose tick has resolved.
+    /// Oldest reload, use, drop, trade or selection press whose tick has resolved.
     pub(super) fn oldest_due_press(&self, resolved_tick: u32) -> Option<u32> {
         serial_oldest(
             self.pending_reload_presses
@@ -338,9 +347,9 @@ mod tests {
         command
     }
 
-    // Regression: a use or drop press inside a catch-up trimmed range vanished.
+    // Regression: a press inside a catch-up trimmed range vanished.
     #[test]
-    fn use_and_drop_presses_inside_a_trimmed_range_each_deliver_exactly_once() {
+    fn use_drop_and_trade_presses_inside_a_trimmed_range_each_deliver_exactly_once() {
         let mut queues = HostCommandQueues::new();
         // Disarm the buildup latch with an ordinary stream, then let a host stall
         // pile up a backlog deep enough to trim.
@@ -352,6 +361,7 @@ mod tests {
             let mut command = command(tick);
             command.movement.use_pressed = tick == 3 || tick == 5;
             command.movement.drop_pressed = tick == 4;
+            command.movement.trade_pressed = tick == 5;
             assert!(queues.ingest(CLIENT, &command));
         }
         for _ in 0..30 {
@@ -379,11 +389,17 @@ mod tests {
             1,
             "the drop press survives the trim: {drops:?}"
         );
+        assert_eq!(
+            resolved.iter().filter(|r| r.command.trade_pressed).count(),
+            1,
+            "the trade press survives the trim"
+        );
         assert!(
             resolved
                 .iter()
                 .all(|r| r.command.use_pressed == r.command.movement.use_pressed
-                    && r.command.drop_pressed == r.command.movement.drop_pressed),
+                    && r.command.drop_pressed == r.command.movement.drop_pressed
+                    && r.command.trade_pressed == r.command.movement.trade_pressed),
             "full command and movement mirror carry the same edge"
         );
     }

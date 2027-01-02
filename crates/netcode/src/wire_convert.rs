@@ -45,6 +45,7 @@ pub(crate) fn sim_command_to_input(cmd: &SimCommand, client_tick: u32) -> InputC
             facing_yaw: cmd.movement.facing_yaw,
             use_pressed: cmd.use_pressed,
             drop_pressed: cmd.drop_pressed,
+            trade_pressed: cmd.trade_pressed,
             aim_pitch: cmd.movement.facing_pitch,
             firing_slot: cmd.firing_slot,
             assist_held: cmd.assist_held,
@@ -92,8 +93,7 @@ pub(crate) fn input_command_to_sim(input: &InputCommand) -> SimCommand {
             facing_pitch: input.movement.aim_pitch,
             use_pressed: input.movement.use_pressed,
             drop_pressed: input.movement.drop_pressed,
-            // The wire command carries no trade press yet.
-            trade_pressed: false,
+            trade_pressed: input.movement.trade_pressed,
         },
         fire_button: FireButtonState {
             pressed: input.fire_button.pressed,
@@ -104,7 +104,7 @@ pub(crate) fn input_command_to_sim(input: &InputCommand) -> SimCommand {
         select_slot: None,
         use_pressed: input.movement.use_pressed,
         drop_pressed: input.movement.drop_pressed,
-        trade_pressed: false,
+        trade_pressed: input.movement.trade_pressed,
         assist_held: input.movement.assist_held,
     }
 }
@@ -217,7 +217,7 @@ mod tests {
                 facing_pitch: -0.3,
                 use_pressed: true,
                 drop_pressed: true,
-                trade_pressed: false,
+                trade_pressed: true,
             },
             fire_button: FireButtonState {
                 pressed: true,
@@ -228,7 +228,7 @@ mod tests {
             select_slot: None,
             use_pressed: true,
             drop_pressed: true,
-            trade_pressed: false,
+            trade_pressed: true,
         }
     }
 
@@ -250,6 +250,8 @@ mod tests {
         assert_eq!(a.firing_slot, b.firing_slot);
         assert_eq!(a.use_pressed, b.use_pressed);
         assert_eq!(a.drop_pressed, b.drop_pressed);
+        assert_eq!(a.trade_pressed, b.trade_pressed);
+        assert_eq!(a.movement.trade_pressed, b.movement.trade_pressed);
     }
 
     #[test]

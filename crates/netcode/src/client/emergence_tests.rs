@@ -79,6 +79,7 @@ fn record(
     if baseline == 1 {
         EntityRecord::FullBaseline {
             assist_facts: None,
+            action_prompt: None,
             network_id,
             baseline_id: 1,
             last_processed_client_tick: None,
@@ -97,6 +98,7 @@ fn record(
     } else {
         EntityRecord::Delta {
             assist_facts: None,
+            action_prompt: None,
             network_id,
             baseline_ref: baseline - 1,
             new_baseline_id: baseline,

@@ -152,7 +152,10 @@ impl Guest {
         let app = &mut self.view.app;
         if !app.level_requests.is_empty() {
             app.drain_level_requests();
-            let load = app.level_load.clone().expect("the host's level loads");
+        }
+        // A whole frame of the guest's may have asked for the load itself.
+        let asked = app.level_load.clone();
+        if let Some(load) = asked.filter(|_| app.held_level().is_none()) {
             let id = load.entry.catalog_id.clone().expect("a catalog level");
             drop_in_flight_load(app);
             hold_level(app, load, levels(&id), Instant::now());

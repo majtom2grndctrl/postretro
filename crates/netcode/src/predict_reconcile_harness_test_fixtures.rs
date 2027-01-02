@@ -479,6 +479,7 @@ pub(crate) fn input_at(client_tick: u32, wish_forward: f32) -> InputCommand {
             facing_yaw: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
             aim_pitch: 0.0,
             firing_slot: 0,
         },

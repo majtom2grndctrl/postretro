@@ -85,6 +85,7 @@ impl Peer {
         let record = if self.sequence == 1 {
             EntityRecord::FullBaseline {
                 assist_facts: None,
+                action_prompt: None,
                 network_id: PAWN.0,
                 baseline_id: 1,
                 last_processed_client_tick: None,
@@ -103,6 +104,7 @@ impl Peer {
         } else {
             EntityRecord::Delta {
                 assist_facts: None,
+                action_prompt: None,
                 network_id: PAWN.0,
                 baseline_ref: self.sequence - 1,
                 new_baseline_id: self.sequence,

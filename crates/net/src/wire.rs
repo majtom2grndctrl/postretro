@@ -30,6 +30,8 @@ use std::collections::BTreeMap;
 
 use bitcode::{Decode, Encode};
 
+mod action_prompt;
+pub use action_prompt::{WireActionPrompt, WirePrice};
 mod assist;
 mod components;
 mod emissive;
@@ -466,7 +468,9 @@ impl WeaponCuesMessage {
 /// Bumped to 36 for the envelope's per-recipient quick-melee record, and on entity
 /// records the applied `weapon_mode` and the weapon action's `Strike` and `Charge`
 /// kinds.
-pub const SNAPSHOT_VERSION: u16 = 36;
+/// Bumped to 37 for the action prompt on the local-pawn record, and the cell
+/// charge that left the quick-melee record.
+pub const SNAPSHOT_VERSION: u16 = 37;
 
 /// The highest [`WirePresentationBinding::kind`] byte a binding may carry.
 pub const MAX_PRESENTATION_BINDING_KIND: u8 = 3;
@@ -532,6 +536,9 @@ pub struct RawEntityRecord {
     pub assist_pairs: WireAssistPairs,
     /// The required ticks the recipient's pawn receives as target.
     pub received_required_ticks: u32,
+    /// What the recipient's presses would do. Valid only on a `local_player`
+    /// record; `None` means no press does anything.
+    pub action_prompt: Option<WireActionPrompt>,
     /// Whether `entity_class` carries a real value (mirrors the `Option`-ness of the
     /// typed `EntityRecord::entity_class`). `false` ⇒ no class stamped (the typed
     /// value is `None`); `true` ⇒ the host stamped the descriptor class the pawn was
@@ -664,6 +671,9 @@ pub enum EntityRecord {
         local_player: bool,
         /// The recipient's assist facts, present only on its local-pawn record.
         assist_facts: Option<WireAssistFacts>,
+        /// What the recipient's presses would do, present only on its local-pawn
+        /// record and only when a press would do something.
+        action_prompt: Option<WireActionPrompt>,
         /// The opaque descriptor-class identifier the host materialized this entity
         /// from (e.g. `"player"`), or `None` for a record the host stamped no class
         /// for. `Some` only on a non-despawn record carrying a finite `Transform`
@@ -696,6 +706,8 @@ pub enum EntityRecord {
         local_player: bool,
         /// See `FullBaseline::assist_facts`.
         assist_facts: Option<WireAssistFacts>,
+        /// See `FullBaseline::action_prompt`.
+        action_prompt: Option<WireActionPrompt>,
         /// See `FullBaseline::entity_class`.
         entity_class: Option<String>,
         /// See `FullBaseline::active_weapon_archetype`.
@@ -873,6 +885,9 @@ pub enum ValidationError {
     /// `[0, WIRE_ASSIST_MAX_RADIUS]`, or a required tick count above
     /// `WIRE_ASSIST_MAX_REQUIRED_TICKS`.
     InvalidAssistFacts,
+    /// An action prompt on a record that is not the recipient's own pawn, or one
+    /// no choice could make: empty, a price with no item, or a price of nothing.
+    InvalidActionPrompt,
 }
 
 impl std::fmt::Display for ValidationError {
@@ -898,6 +913,9 @@ impl std::fmt::Display for ValidationError {
             ValidationError::NonFiniteScriptTime => write!(f, "non-finite server script time"),
             ValidationError::InvalidAssistFacts => {
                 write!(f, "assist facts unflagged or out of their wire bounds")
+            }
+            ValidationError::InvalidActionPrompt => {
+                write!(f, "action prompt misplaced or one no choice could make")
             }
             ValidationError::InvalidTeleporterState => {
                 write!(f, "teleporter state names the no-teleporter index")
@@ -1078,6 +1096,7 @@ pub struct WireMovementInput {
     pub facing_yaw: f32,
     pub use_pressed: bool,
     pub drop_pressed: bool,
+    pub trade_pressed: bool,
     /// Camera pitch, appended after the E17 input layout. It is replicated for
     /// remote-avatar presentation and does not participate in movement simulation.
     pub aim_pitch: f32,
@@ -1704,6 +1723,7 @@ mod tests {
             last_processed_client_tick: 0,
             local_player: false,
             has_assist_facts: false,
+            action_prompt: None,
             assist_pairs: Vec::new(),
             received_required_ticks: 0,
             has_entity_class: false,
@@ -1772,6 +1792,7 @@ mod tests {
                 facing_yaw: 1.234_5,
                 use_pressed: true,
                 drop_pressed: true,
+                trade_pressed: true,
                 aim_pitch: -0.45,
                 firing_slot: 3,
             },
@@ -2495,6 +2516,7 @@ mod tests {
             typed.records,
             vec![EntityRecord::FullBaseline {
                 assist_facts: None,
+                action_prompt: None,
                 network_id: 9,
                 baseline_id: 2,
                 last_processed_client_tick: None,
@@ -2546,6 +2568,7 @@ mod tests {
             typed.records,
             vec![EntityRecord::Delta {
                 assist_facts: None,
+                action_prompt: None,
                 network_id: 9,
                 baseline_ref: 2,
                 new_baseline_id: 3,
@@ -2940,6 +2963,7 @@ mod tests {
         let variants = [
             EntityRecord::FullBaseline {
                 assist_facts: None,
+                action_prompt: None,
                 network_id: 1,
                 baseline_id: 2,
                 last_processed_client_tick: None,
@@ -2960,6 +2984,7 @@ mod tests {
             },
             EntityRecord::Delta {
                 assist_facts: None,
+                action_prompt: None,
                 network_id: 1,
                 baseline_ref: 2,
                 new_baseline_id: 3,
@@ -3100,6 +3125,7 @@ mod tests {
             typed.records,
             vec![EntityRecord::FullBaseline {
                 assist_facts: None,
+                action_prompt: None,
                 network_id: 9,
                 baseline_id: 2,
                 last_processed_client_tick: Some(777),
@@ -3138,6 +3164,7 @@ mod tests {
             typed,
             EntityRecord::FullBaseline {
                 assist_facts: None,
+                action_prompt: None,
                 network_id: 9,
                 baseline_id: 2,
                 last_processed_client_tick: None,
@@ -3423,6 +3450,7 @@ mod tests {
             typed.records,
             vec![EntityRecord::FullBaseline {
                 assist_facts: None,
+                action_prompt: None,
                 network_id: 9,
                 baseline_id: 2,
                 last_processed_client_tick: Some(5),
@@ -3456,6 +3484,7 @@ mod tests {
             typed,
             EntityRecord::Delta {
                 assist_facts: None,
+                action_prompt: None,
                 network_id: 9,
                 baseline_ref: 2,
                 new_baseline_id: 3,
@@ -3498,6 +3527,7 @@ mod tests {
             typed,
             EntityRecord::FullBaseline {
                 assist_facts: None,
+                action_prompt: None,
                 network_id: 7,
                 baseline_id: 2,
                 last_processed_client_tick: None,

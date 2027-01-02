@@ -2269,6 +2269,7 @@ fn stale_snapshot_for(h: &LoopbackHarness) -> postretro_net::wire::SnapshotMessa
         server_tick: 0,
         records: vec![EntityRecord::Delta {
             assist_facts: None,
+            action_prompt: None,
             network_id: net,
             baseline_ref: 0,
             new_baseline_id: 0,

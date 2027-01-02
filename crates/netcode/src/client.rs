@@ -104,6 +104,7 @@ mod pawn_weapons;
 mod presentation_gate;
 #[cfg(test)]
 mod presentation_tests;
+pub(crate) mod press_choice;
 mod projectile_retirement;
 mod remote_presentation;
 mod replay_poses;
@@ -532,6 +533,8 @@ pub struct ClientReplication {
     /// Remote pawns' life-state id and `assistable` bool from their movement
     /// payloads; see [`Self::remote_assist_facts`].
     remote_assist: RemoteAssistRetention,
+    /// What the local player's presses would do.
+    press_prompt: press_choice::RetainedPrompt,
     /// The space each identity takes up; see [`Self::near_bodies`].
     taken_up_space: TakenUpSpace,
     /// Descriptor capsule radius per remote player avatar. The avatar carries no
@@ -883,6 +886,7 @@ impl ClientReplication {
         self.remote_presentation_complete.clear();
         self.remote_player_locomotion.clear();
         self.remote_assist.clear();
+        self.press_prompt.clear();
         self.taken_up_space.clear();
         self.remote_player_capsule_radii.clear();
         self.presented_player_inputs = ClientPresentationInputs::default();
@@ -952,6 +956,7 @@ impl ClientReplication {
         self.remote_presentation_complete.clear();
         self.remote_player_locomotion.clear();
         self.remote_assist.clear();
+        self.press_prompt.clear();
         self.taken_up_space.clear();
         self.remote_player_capsule_radii.clear();
         self.presented_player_inputs = ClientPresentationInputs::default();
@@ -1334,7 +1339,9 @@ impl ClientReplication {
     ) -> ApplyOutcome {
         // The receive pass already rejected such a snapshot before its clock
         // rebase; this backstop covers direct callers.
-        if !attachments::snapshot_has_valid_npc_equipment_classes(snapshot) {
+        if !attachments::snapshot_has_valid_npc_equipment_classes(snapshot)
+            || !press_choice::snapshot_prices_name_resources(registry, snapshot)
+        {
             return ApplyOutcome::default();
         }
         let mut outcome = self.apply_snapshot_records(
@@ -1610,6 +1617,7 @@ impl ClientReplication {
                     components,
                     local_player,
                     assist_facts,
+                    action_prompt,
                     last_processed_client_tick,
                     entity_class,
                     active_weapon_archetype,
@@ -1719,6 +1727,7 @@ impl ClientReplication {
                             *local_player,
                             assist_facts.as_ref(),
                         );
+                        self.press_prompt.retain(nid, *local_player, *action_prompt);
                     } else {
                         self.pawn_weapons.miss(nid, last_accepted);
                     }
@@ -1730,6 +1739,7 @@ impl ClientReplication {
                     components,
                     local_player,
                     assist_facts,
+                    action_prompt,
                     last_processed_client_tick,
                     entity_class,
                     active_weapon_archetype,
@@ -1853,6 +1863,7 @@ impl ClientReplication {
                     );
                     self.remote_assist
                         .retain_local(nid, *local_player, assist_facts.as_ref());
+                    self.press_prompt.retain(nid, *local_player, *action_prompt);
                 }
                 EntityRecord::Despawn {
                     network_id,
@@ -2432,6 +2443,7 @@ impl ClientReplication {
         self.remote_enemy_walk_playback.remove(&network_id);
         self.remote_player_locomotion.remove(&network_id);
         self.remote_assist.forget(network_id);
+        self.press_prompt.forget(network_id);
         self.taken_up_space.forget(network_id);
         self.remote_player_capsule_radii.remove(&network_id);
         self.presented_player_inputs.aim_pitches.remove(&network_id);
@@ -3403,6 +3415,7 @@ mod tests {
     ) -> EntityRecord {
         EntityRecord::FullBaseline {
             assist_facts: None,
+            action_prompt: None,
             network_id,
             baseline_id,
             // Generic non-local fixture: intentionally omits `local_player`/
@@ -3431,6 +3444,7 @@ mod tests {
     ) -> EntityRecord {
         EntityRecord::Delta {
             assist_facts: None,
+            action_prompt: None,
             network_id,
             baseline_ref,
             new_baseline_id,
@@ -4549,6 +4563,7 @@ mod tests {
     fn stale_mapping_repair_respawn_reuses_network_id_with_clean_presentation_state() {
         let baseline = |baseline_id, x, aim_pitch| EntityRecord::FullBaseline {
             assist_facts: None,
+            action_prompt: None,
             network_id: 7,
             baseline_id,
             last_processed_client_tick: None,
@@ -7396,6 +7411,7 @@ mod tests {
     ) -> EntityRecord {
         EntityRecord::FullBaseline {
             assist_facts: None,
+            action_prompt: None,
             network_id,
             baseline_id,
             last_processed_client_tick: None,
@@ -7424,6 +7440,7 @@ mod tests {
     ) -> EntityRecord {
         EntityRecord::Delta {
             assist_facts: None,
+            action_prompt: None,
             network_id,
             baseline_ref,
             new_baseline_id,
@@ -7660,6 +7677,7 @@ mod tests {
     ) -> EntityRecord {
         EntityRecord::FullBaseline {
             assist_facts: None,
+            action_prompt: None,
             network_id,
             baseline_id,
             last_processed_client_tick: None,
@@ -7686,6 +7704,7 @@ mod tests {
     ) -> EntityRecord {
         EntityRecord::Delta {
             assist_facts: None,
+            action_prompt: None,
             network_id,
             baseline_ref,
             new_baseline_id,

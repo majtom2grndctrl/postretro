@@ -30,8 +30,7 @@ impl crate::App {
                     &mut scratch.table,
                     &mut scratch.candidates,
                 );
-                // The host chooses items, and has not said which.
-                (helper, Default::default())
+                (helper, replication.press_choice())
             }
             _ => {
                 let pawn = registry.local_player_movement_pawn();

@@ -15,6 +15,7 @@ impl RawEntityRecord {
                 let entity_class = self.validate_entity_class(&components)?;
                 let active_weapon_archetype = self.validate_active_weapon_metadata(&components)?;
                 let assist_facts = self.validate_assist_facts()?;
+                let action_prompt = self.validate_action_prompt()?;
                 let npc_equipment = self.validate_npc_equipment()?;
                 let takes_up_space = self.validate_spaced_body(&components)?;
                 let weapon_action = self.validate_weapon_action(&components)?;
@@ -27,6 +28,7 @@ impl RawEntityRecord {
                     last_processed_client_tick,
                     local_player: self.local_player,
                     assist_facts,
+                    action_prompt,
                     entity_class,
                     active_weapon_archetype,
                     npc_equipment,
@@ -45,6 +47,7 @@ impl RawEntityRecord {
                 let entity_class = self.validate_entity_class(&components)?;
                 let active_weapon_archetype = self.validate_active_weapon_metadata(&components)?;
                 let assist_facts = self.validate_assist_facts()?;
+                let action_prompt = self.validate_action_prompt()?;
                 let npc_equipment = self.validate_npc_equipment()?;
                 let takes_up_space = self.validate_spaced_body(&components)?;
                 let weapon_action = self.validate_weapon_action(&components)?;
@@ -58,6 +61,7 @@ impl RawEntityRecord {
                     last_processed_client_tick,
                     local_player: self.local_player,
                     assist_facts,
+                    action_prompt,
                     entity_class,
                     active_weapon_archetype,
                     npc_equipment,
@@ -77,6 +81,7 @@ impl RawEntityRecord {
                     || self.last_processed_client_tick != 0
                     || self.local_player
                     || self.carries_assist_fields()
+                    || self.action_prompt.is_some()
                     || self.has_entity_class
                     || !self.entity_class.is_empty()
                     || self.has_active_weapon_archetype

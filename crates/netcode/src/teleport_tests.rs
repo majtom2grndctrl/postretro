@@ -35,6 +35,7 @@ pub(crate) fn command(tick: u32, yaw: f32, stamp: f32) -> InputCommand {
             facing_yaw: yaw,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
             aim_pitch: 0.0,
             firing_slot: 0,
         },

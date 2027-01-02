@@ -79,6 +79,7 @@ fn record(
         last_processed_client_tick: (network_id == LOCAL).then_some(0),
         local_player: network_id == LOCAL,
         assist_facts,
+        action_prompt: None,
         entity_class: None,
         active_weapon_archetype: None,
         npc_equipment: None,

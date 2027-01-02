@@ -242,6 +242,17 @@ impl Brush {
         self.block.is(&other.block)
     }
 
+    /// Whether the two state the same faces in the same order.
+    pub(crate) fn reads_as(&self, other: &Self) -> bool {
+        self.shares_block(other)
+            || self.faces.len() == other.faces.len()
+                && self
+                    .faces
+                    .iter()
+                    .zip(&other.faces)
+                    .all(|(a, b)| (a.points, &a.surface) == (b.points, &b.surface))
+    }
+
     /// Hold `other`'s faces, as it prints them.
     pub(crate) fn hold(&mut self, other: &Self) {
         self.block = other.block.clone();

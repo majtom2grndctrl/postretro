@@ -83,6 +83,9 @@ pub(super) fn find(
     let mut maybe = Vec::new();
     let mut puts = BTreeSet::new();
     for (gone, settled) in gone.iter().zip(settled) {
+        // Another instance elsewhere is no crate that moved, whatever its
+        // parts look like.
+        let settled = settled || lay_in_instance(subjects, gone.subject);
         let tied = adds.each_ref().map(|adds| {
             let tie = |thing: &&Thing<'_>| match settled {
                 true => thing.is_where(gone),
@@ -183,6 +186,16 @@ fn beside(subjects: &Subjects<'_>, plan: &Plan, settled: &[Conflict]) -> Vec<Rep
         }
     }
     found
+}
+
+/// Whether an instance of the base held `gone`.
+fn lay_in_instance(subjects: &Subjects<'_>, gone: usize) -> bool {
+    let view = &subjects.base.index.view;
+    let object = subjects.all[gone].base();
+    let mut around = object
+        .into_iter()
+        .flat_map(|object| view.enclosing_groups(object));
+    around.any(|group| InstanceName::read(&view.groups[group].name).is_some())
 }
 
 /// Which of `gone` both sides put back alike: each of `alike` settles one,

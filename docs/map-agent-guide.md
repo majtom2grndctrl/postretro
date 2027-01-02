@@ -1031,6 +1031,8 @@ Each side may be an author's work, so ask before you drop any of it.
 
 **While git is stopped,** every command that reads the map says so, until the `git add`. The file looks whole, but before the merge it holds `ours` alone.
 
+**A branch that goes on after its squash.** Merge the main branch into it right after the squash, before the next edit. Otherwise git knows of no common version with what the squash brought, so a room from the branch counts as new on both sides. If you move that room and merge again, the map holds it twice, and nothing warns.
+
 **What gets past the line.** Some ways to merge can pass without a stop:
 
 | What happened | What the map holds | What to do |

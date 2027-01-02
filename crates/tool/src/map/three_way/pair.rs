@@ -4,14 +4,15 @@
 //!
 //! See: context/lib/build_pipeline.md §Merge
 
+mod ids;
 mod links;
 mod place;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::Hash;
 
 use links::inside_links;
-use place::{bounds_of, place, shape};
+use place::{bounds_of, place};
 
 use super::contents::{Contents, hashed};
 use crate::map::index::Index;
@@ -44,6 +45,16 @@ pub(super) fn containers(
     side: &Index<'_>,
     held: (&Contents, &Contents),
 ) -> Containers {
+    let ids = [base, side].map(|index| -> HashSet<u64> {
+        let groups = index.view.groups.iter();
+        groups.map(|group| group.id).collect()
+    });
+    let strange = |index: &Index<'_>, others: &HashSet<u64>| -> Vec<bool> {
+        let groups = index.view.groups.iter();
+        let is = groups
+            .map(|group| InstanceName::read(&group.name).is_some() && !others.contains(&group.id));
+        is.collect()
+    };
     let mut pairing = Pairing {
         base,
         side,
@@ -52,6 +63,7 @@ pub(super) fn containers(
         held,
         pairs: Pairs::none(base, side),
         doubts: Vec::new(),
+        strange: [strange(base, &ids[1]), strange(side, &ids[0])],
     };
     pairing.layers();
     pairing.groups();
@@ -78,6 +90,9 @@ struct Pairing<'x, 'd> {
     held: (&'x Contents, &'x Contents),
     pairs: Pairs,
     doubts: Vec<Mixed>,
+    /// Per group of either file, whether it is an instance under an id that
+    /// the other file has not.
+    strange: [Vec<bool>; 2],
 }
 
 impl Pairing<'_, '_> {
@@ -175,6 +190,18 @@ impl Pairing<'_, '_> {
         self.by_id_and_shape(&free);
         let same = self.same_ids(free(&self.pairs));
         self.share_members(free(&self.pairs), true, &same);
+        // All instances of a prefab look alike. Where the ids are kept, one
+        // under a new id is another, and not the one that is gone, moved.
+        let parted = match self.ids_stand() {
+            true => self.strange.clone(),
+            false => Default::default(),
+        };
+        let free = |pairs: &Pairs| {
+            let [mut x, mut y] = free(pairs);
+            x.retain(|&at| !parted[0].get(at).is_some_and(|is| *is));
+            y.retain(|&at| !parted[1].get(at).is_some_and(|is| *is));
+            [x, y]
+        };
         let [x, y] = free(&self.pairs);
         self.join_by(
             &x,
@@ -185,23 +212,7 @@ impl Pairing<'_, '_> {
         );
         // What one holds wherever it stands says more than an id.
         let [x, y] = free(&self.pairs);
-        self.join_by(
-            &x,
-            &y,
-            |at| {
-                Some((
-                    a.groups[at].name.clone(),
-                    shape(self.base, ours, at, false)?,
-                ))
-            },
-            |at| {
-                Some((
-                    b.groups[at].name.clone(),
-                    shape(self.side, theirs, at, false)?,
-                ))
-            },
-            false,
-        );
+        let contested = self.by_shape(&x, &y);
         // So does where one stands that had a thing in it edited, but where
         // the ids are all there still.
         let same = self.same_ids(free(&self.pairs));
@@ -218,6 +229,18 @@ impl Pairing<'_, '_> {
             |at| Some((b.groups[at].name.clone(), bounds_of(b, at))),
             false,
         );
+        for (x, held) in contested {
+            let held = held.into_iter();
+            let side: Vec<usize> = held
+                .filter(|&y| self.pairs.groups.back[y].is_none())
+                .collect();
+            if self.pairs.groups.forward[x].is_none() && !side.is_empty() {
+                self.doubts.push(Mixed {
+                    base: vec![x],
+                    side,
+                });
+            }
+        }
         self.by_lone_name(free(&self.pairs));
         self.by_ids(free(&self.pairs));
         let open = |pairs: &Pairs, doubts: &[Mixed]| {
@@ -230,138 +253,6 @@ impl Pairing<'_, '_> {
             [loose(x, |doubt| &doubt.base), loose(y, |doubt| &doubt.side)]
         };
         self.share_members(open(&self.pairs, &self.doubts), false, &HashSet::new());
-    }
-
-    /// Pair the groups that hold the same as they did, wherever they stand,
-    /// under the id they had. A row of crates moved by its spacing puts each
-    /// where the next one stood. A generator that counts anew gives the ids of
-    /// crates to others like them, so either all the ids are there still, or
-    /// no other holds the same.
-    fn by_id_and_shape(&mut self, free: &dyn Fn(&Pairs) -> [Vec<usize>; 2]) {
-        let (ours, theirs) = self.held;
-        for with_ids in [true, false] {
-            let same = self.same_ids(free(&self.pairs));
-            let [x, y] = free(&self.pairs);
-            let moved = |index: &Index<'_>, held: &Contents, at: usize| {
-                let group = &index.view.groups[at];
-                let id = with_ids.then_some(group.id);
-                let is_told = !with_ids || same.contains(&group.name);
-                let shape = shape(index, held, at, true).filter(|_| is_told)?;
-                Some((group.name.clone(), id, shape))
-            };
-            let found = by_key(
-                &x,
-                &y,
-                |at| moved(self.base, ours, at),
-                |at| moved(self.side, theirs, at),
-                false,
-            );
-            for (x, y) in found {
-                if self.a.groups[x].id == self.b.groups[y].id {
-                    self.pairs.groups.join(x, y);
-                }
-            }
-        }
-    }
-
-    /// Pair the one group of a name in the base with the one in the side,
-    /// whatever became of it and of its id.
-    fn by_lone_name(&mut self, [x, y]: [Vec<usize>; 2]) {
-        let (a, b) = (self.a, self.b);
-        let lone = |view: &View<'_>| -> HashSet<String> {
-            let mut count: HashMap<&str, usize> = HashMap::new();
-            for group in &view.groups {
-                *count.entry(&group.name).or_default() += 1;
-            }
-            let count = count.into_iter().filter(|(_, count)| *count == 1);
-            count.map(|(name, _)| name.to_string()).collect()
-        };
-        let (ours, theirs) = (lone(a), lone(b));
-        let name = |view: &View<'_>, lone: &HashSet<String>, at: usize| {
-            Some(view.groups[at].name.clone()).filter(|name| lone.contains(name))
-        };
-        self.join_by(
-            &x,
-            &y,
-            |at| name(a, &ours, at),
-            |at| name(b, &theirs, at),
-            false,
-        );
-    }
-
-    /// Whether each group in a pair has the id it had.
-    fn ids_stand(&self) -> bool {
-        let paired = self.pairs.groups.forward.iter().enumerate();
-        let mut ids = paired.filter_map(|(x, y)| Some((x, (*y)?)));
-        ids.all(|(x, y)| self.a.groups[x].id == self.b.groups[y].id)
-    }
-
-    /// The names of the groups `x` and `y` of which the side has those ids
-    /// the base had, all of them and no other: such an id says which is which.
-    fn same_ids(&self, [x, y]: [Vec<usize>; 2]) -> HashSet<String> {
-        if !self.ids_stand() {
-            return HashSet::new();
-        }
-        let named = |view: &View<'_>, held: Vec<usize>| {
-            let mut named: HashMap<String, Vec<u64>> = HashMap::new();
-            for at in held {
-                let group = &view.groups[at];
-                named.entry(group.name.clone()).or_default().push(group.id);
-            }
-            named.values_mut().for_each(|ids| ids.sort_unstable());
-            named
-        };
-        let (ours, theirs) = (named(self.a, x), named(self.b, y));
-        let same = ours.into_iter().filter(|(name, ids)| {
-            let is_told = ids.windows(2).all(|pair| pair[0] != pair[1]);
-            is_told && theirs.get(name) == Some(ids)
-        });
-        same.map(|(name, _)| name).collect()
-    }
-
-    /// Pair groups by id and name, where the ids are those the base gave. A
-    /// generator that adds a group counts anew from it. So those of one name
-    /// have to have the ids they had, or, where a side has more or fewer of
-    /// them, a group after them has to have its own yet.
-    fn by_ids(&mut self, [x, y]: [Vec<usize>; 2]) {
-        let (a, b) = (self.a, self.b);
-        let paired = self.pairs.groups.forward.iter().enumerate();
-        let ids: Vec<[u64; 2]> = paired
-            .filter_map(|(x, y)| Some([a.groups[x].id, b.groups[(*y)?].id]))
-            .collect();
-        let last = ids.iter().map(|[a, _]| *a).max().unwrap_or_default();
-        let mut named: BTreeMap<&str, [Vec<usize>; 2]> = BTreeMap::new();
-        for (side, view, held) in [(0, a, x), (1, b, y)] {
-            for at in held {
-                let is_told = |doubt: &Mixed| [&doubt.base, &doubt.side][side].contains(&at);
-                if !self.doubts.iter().any(is_told) {
-                    named.entry(&view.groups[at].name).or_default()[side].push(at);
-                }
-            }
-        }
-        for [x, y] in named.into_values() {
-            let highest = x.iter().map(|&at| a.groups[at].id).max();
-            let Some(highest) = highest.filter(|_| !y.is_empty()) else {
-                continue;
-            };
-            let ids = |view: &View<'_>, held: &[usize]| -> BTreeSet<u64> {
-                held.iter().map(|&at| view.groups[at].id).collect()
-            };
-            let as_many = x.len() == y.len();
-            if self.ids_stand()
-                && (as_many && ids(a, &x) == ids(b, &y) || !as_many && last > highest)
-            {
-                self.join_by(
-                    &x,
-                    &y,
-                    |at| Some(a.groups[at].id),
-                    |at| Some(b.groups[at].id),
-                    false,
-                );
-            } else {
-                self.doubts.push(Mixed { base: x, side: y });
-            }
-        }
     }
 
     /// Pair groups that hold some of the same things, each the other's best,

@@ -45,8 +45,19 @@ pub(in crate::map::three_way) fn of_group(
 ) -> Moved {
     let all = of(&base.all, &side.all, stated, around, false);
     let stands = Moved::by(around);
-    if stated.is_some() || base.inner.is_empty() && side.inner.is_empty() || all == stands {
+    if stated.is_some() || base.inner.is_empty() && side.inner.is_empty() {
         return all;
+    }
+    if all == stands {
+        // Its own floor and walls went, and the rooms in it stayed.
+        let has_gone = || match of(&base.own, &side.own, None, around, false) {
+            own @ Moved::By(_) => own != stands,
+            _ => false,
+        };
+        return match base.own.has_brushes() && has_gone() {
+            true => Moved::Unsure,
+            false => all,
+        };
     }
     // Lamps say nothing of the rooms beside them.
     if !base.own.has_brushes() && base.all.has_brushes() {

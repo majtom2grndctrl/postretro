@@ -64,7 +64,11 @@ Gaps in the brief, each settled inside a Decision's meaning:
 - **A door that moved and lost half its parts** is a doubt. The file does not tell whether the part that stayed the same went with the door or moved by itself.
 - **A door turned or mirrored about its middle, with every brush of it reworked,** is a doubt: it fills the space it filled, and no line tells the turn.
 - **A thing both sides took out, with several common versions,** was replaced only where it stood in each of them. Against a version that lacks it, no side took it out.
-- **Groups in groups.** A group is told by the parts it holds itself, and by those of the groups in it only where its own say nothing. A group in one that moved is read as what it did besides. Where the placement of an inner group says that it moved, and the outer one's says nothing, the outer one stands.
+- **Groups in groups.** A group is told by the parts it holds itself, and by those of the groups in it only where its own say nothing. A group in one that moved is read as what it did besides. Where the placement of an inner group says that it moved, and the outer one's says nothing, the outer one stands. Where its own things went and the groups in it stayed, that is a doubt.
+- **A thing that is gone, and one like it elsewhere in another group,** are two: a lamp taken out of one room, and its twin in a new one. A name or a label says otherwise. Within one group or layer it is the same thing, moved.
+- **An instance under a new id elsewhere is another one,** where the other ids are kept. All instances of a prefab look alike, and the one that is gone is gone.
+- **A linked copy beside the group it was made of, turned since,** is a doubt: the ids name one, what they hold the other, and the link is the same.
+- **A link made a prefab, and a new copy of it,** refuses. The copy would stand under its old name, where no update reaches it.
 - **What a doubt refuses.** Only what hangs on a place. Another colour of the one lamp of its class in the group merges. Of several lamps nothing says which is which, so there it is a doubt too.
 - **Groups of one name, counted anew.** A generator that adds one shifts the ids of the rest, so an id alone names another group. Groups of one name pair by id where the side has those ids the base had, all of them and no other, and every pair found before kept its own. The one group of its name in both files is one group under any id. A group that holds just what it held, as no other does, pairs under its own id wherever it stands. Where the ids are not all there, one that still fills its old space pairs by that. What is left is a doubt, and so is a name whose ids say one thing and what stands in the groups another.
 - **Three more refusals, each over what has no one answer.** Each side put one group into the other. Each side made the same copy of a group, and one linked it. The versions are in two map formats, Valve and Standard, which no file holds both of.
@@ -92,6 +96,7 @@ The first round was seven readers, a lens each. Every later one was one fresh re
 | 8 | 1 silent wrong merge, 2 needless refusals, 2 untrue messages | fixed |
 | My own, after 8 | Random pairs in which one side also makes the group a prefab, or loses its placement: 3 silent wrong merges | fixed |
 | 9 | 3 silent wrong merges, 1 in the guide's steps, 1 untrue warning | fixed, but for the warning: under the base the guide's table gives for a map put back, a thing that `theirs` never had reads as removed by both |
+| 10 | 3 silent wrong merges, none of them new; 5 needless refusals or doubled things, most where a branch goes on after its squash | fixed, but for a copy made in a file that lost every placement, which `check` reports. The guide says to merge the main branch in right after a squash |
 
 Since round 4 nearly all of them turn on telling a whole move from edits, on maps whose groups state no place, or a place by another pivot.
 

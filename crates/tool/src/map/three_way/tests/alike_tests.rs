@@ -1,0 +1,186 @@
+//! What both sides did alike, and what only looks like the thing one of them
+//! took out.
+//!
+//! See: context/lib/testing_guide.md
+
+use super::bench::{Trio, edited, held, id_of, ids, one_after_the_other, trio};
+use super::instance_tests::made_a_prefab;
+use super::loose_tests::hall;
+use crate::map::prefab::test_mod::Mod;
+use crate::map::three_way::{Fault, Who};
+
+const ROOM: [&str; 5] = [
+    "r = group --name room",
+    "brush box 1024,0,0..1280,192,16 --texture test/grid64 --into @r",
+    "brush box 1024,0,16..1040,192,128 --texture test/wide128x32 --into @r",
+    "brush box 1100,50,16..1132,82,48 --texture test/plate32 --into @r",
+    "add light --origin 1144,100,100 light=9 _falloff_range=300 --into @r",
+];
+const FLOOR: &str = "brush[1024,0,0..1280,192,16]";
+
+fn room() -> String {
+    edited(&Mod::new(), &hall(), &ROOM)
+}
+
+// Regression: after a squash both sides hold an edit, and what a branch then
+// did besides, a prefab or a move, hid that it was one.
+#[test]
+fn an_edit_both_sides_have_is_one_though_one_side_went_on() {
+    let base = room();
+    for edit in [
+        "brush box 1200,100,16..1216,116,40 --texture test/plate32 --into group:room".to_string(),
+        format!("retexture '{FLOOR}' test/plate32"),
+        format!("push '{FLOOR}:+z' 16"),
+        "move 'brush[1100,50,16..1132,82,48]' 0,20,0".to_string(),
+    ] {
+        let edit = [edit.as_str()];
+        let ours = edited(&Mod::new(), &base, &edit);
+        for step in [
+            "move group:room 0,1000,0",
+            "move group:room 0,0,64",
+            "rotate group:room 90 --about 0,0,0",
+        ] {
+            let theirs = edited(&Mod::new(), &ours, &[step]);
+            Trio::texts(Mod::new(), &base, &ours, &theirs).holds(&theirs);
+        }
+        let mod_ = Mod::new();
+        let theirs = made_a_prefab(&mod_, &ours, &[], "room", "1024,0,0");
+        let trio = Trio::texts(mod_, &base, &ours, &theirs);
+        for trio in [trio.swapped(), trio] {
+            assert_eq!(held(&trio.merged()), held(&theirs), "{edit:?}");
+        }
+    }
+}
+
+// Regression: each read the post it took out as the one it placed.
+#[test]
+fn an_instance_under_a_new_id_is_not_the_one_that_is_gone() {
+    let mod_ = Mod::new();
+    let post = [
+        "p = group --name post",
+        "brush box 790,990,16..806,1006,80 --texture test/plate32 --into @p",
+        "add light --origin 814,998,56 light=5 _falloff_range=300 --into @p",
+    ];
+    let base = made_a_prefab(&mod_, &hall(), &post, "post", "800,1000,0");
+    let mut ids = ids(&base).into_iter();
+    let old = ids.find(|(name, _)| name.starts_with("prefab:post"));
+    let old = format!("remove group#{}", old.expect("an instance").1);
+    mod_.write("maps/side.map", &base);
+    let output = mod_.run("place", &["maps/side.map", "post", "--at", "2000,0,0"]);
+    assert_eq!(output.code, 0, "{}", output.stderr);
+    let placed = mod_.read("maps/side.map");
+    let [without, both] = [&base, &placed].map(|text| edited(&mod_, text, &[&old]));
+    // Both placed one, and one side then took out the old.
+    Trio::texts(Mod::new(), &base, &placed, &both).holds(&both);
+    // Both took out the old, and one placed another.
+    Trio::texts(Mod::new(), &base, &without, &both).holds(&both);
+}
+
+// Regression: a lamp like the one it took out, in a room it built, took what
+// the other side did to the old one.
+#[test]
+fn a_lamp_taken_out_is_not_one_like_it_in_a_new_room() {
+    let built = [
+        "remove light@1144,100,100",
+        "n = group --name new",
+        "brush box 6024,0,0..6280,192,16 --texture test/grid64 --into @n",
+        "add light --origin 6144,100,100 light=9 _falloff_range=300 --into @n",
+    ];
+    let set = ["set light@1144,100,100 light=77"];
+    let trio = trio(&room(), &built, &set);
+    let conflicts = trio.refused_over(&["light@1144,100,100"]);
+    let [conflict] = &conflicts[..] else {
+        panic!("{conflicts:#?}");
+    };
+    let faults: Vec<&Fault> = conflict.faults.iter().map(|(_, fault)| fault).collect();
+    assert_eq!(faults, [&Fault::Gone(Who::Ours)]);
+    trio.swapped().refused();
+    // Put in a group where it stands, or moved in its own, it is the same.
+    for step in [
+        "group light@1144,100,100 --name lit",
+        "move light@1144,100,100 0,40,0",
+    ] {
+        let wanted = one_after_the_other(&room(), &set, &[step]);
+        super::bench::trio(&room(), &[step], &set).holds(&wanted);
+    }
+}
+
+// Regression: the copy stood in for the group it was made of.
+#[test]
+fn a_copy_does_not_pass_for_the_group_that_turned() {
+    let room_id = format!("group#{}", id_of(&room(), "room"));
+    let turn = format!("rotate {room_id} 90 --about 1100,0,0");
+    let paint = format!("retexture '{FLOOR}' test/plate32");
+    for (linked, is_told) in [("", true), (" --linked", false)] {
+        let copy = format!("clone {room_id} --by 0,12000,0{linked}");
+        let trio = trio(&room(), &[&copy, &turn], &[&paint]);
+        if is_told {
+            trio.holds(&one_after_the_other(&room(), &[&copy], &[&paint, &turn]));
+        } else {
+            trio.refused();
+            trio.swapped().refused();
+        }
+    }
+}
+
+// Regression: a lamp put into a suite whose own floor moved stayed behind,
+// since the rooms in it had stayed.
+#[test]
+fn a_group_whose_own_things_moved_is_no_group_that_stood() {
+    for rooms in 1..4 {
+        let mut steps: Vec<String> = ROOM.map(String::from).to_vec();
+        for at in 1..=rooms {
+            let y = 400 * at;
+            let top = y + 64;
+            steps.push(format!("i{at} = group --name inner{at} --into @r"));
+            for x in [1100, 1200] {
+                let end = x + 32;
+                steps.push(format!(
+                    "brush box {x},{y},16..{end},{top},48 --texture test/plate32 --into @i{at}"
+                ));
+            }
+        }
+        let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
+        let base = edited(&Mod::new(), &hall(), &steps);
+        let moves = [
+            FLOOR,
+            "brush[1024,0,16..1040,192,128]",
+            "brush[1100,50,16..1132,82,48]",
+            "light@1144,100,100",
+        ]
+        .map(|held| format!("move '{held}' 0,640,0"));
+        let add = "add light --origin 1200,60,60 light=5 _falloff_range=256 --into group:room";
+        let trio = trio(&base, &moves.each_ref().map(String::as_str), &[add]);
+        trio.refused();
+        trio.swapped().refused();
+    }
+}
+
+// Regression: a new copy of a link that the other side made a prefab stood
+// under its old name, where no update reached it.
+#[test]
+fn a_copy_of_a_link_made_a_prefab_refuses() {
+    let base = edited(
+        &Mod::new(),
+        &room(),
+        &["clone group:room --linked --by 0,1000,0"],
+    );
+    let old = format!("group#{}", id_of(&base, "room"));
+    let copy = format!("clone {old} --linked --by 0,5000,0");
+    for pivot in ["0,0,0", "1024,0,0"] {
+        let mod_ = Mod::new();
+        mod_.write("maps/side.map", &base);
+        let words = ["maps/side.map", &old, "--name", "room", "--pivot", pivot];
+        let output = mod_.run("extract", &words);
+        assert_eq!(output.code, 0, "{}", output.stderr);
+        let ours = mod_.read("maps/side.map");
+        let trio = Trio::texts(
+            Mod::new(),
+            &base,
+            &ours,
+            &edited(&Mod::new(), &base, &[&copy]),
+        );
+        trio.refused_over(&["the copies of"]);
+        trio.swapped().refused();
+    }
+}

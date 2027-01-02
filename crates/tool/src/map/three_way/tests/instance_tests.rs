@@ -675,7 +675,13 @@ fn placements(text: &str) -> Vec<&str> {
 }
 
 /// `steps` on the map, then the group `name` made a prefab about `pivot`.
-fn made_a_prefab(mod_: &Mod, text: &str, steps: &[&str], name: &str, pivot: &str) -> String {
+pub(super) fn made_a_prefab(
+    mod_: &Mod,
+    text: &str,
+    steps: &[&str],
+    name: &str,
+    pivot: &str,
+) -> String {
     mod_.write("maps/side.map", &edited(mod_, text, steps));
     let group = format!("group:{name}");
     let words = ["maps/side.map", &group, "--name", name, "--pivot", pivot];

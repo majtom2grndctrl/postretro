@@ -360,7 +360,9 @@ impl<'t> Teller<'t> {
                 Some(link) => format!("the copies of `link:{link}` would no longer match"),
                 None => "the copies of its link would no longer match".to_string(),
             },
-            Fault::Replaced => "both took it out, and each put something else in".to_string(),
+            Fault::Replaced => {
+                "both took it out, and what was put in for it is not the same".to_string()
+            }
             Fault::AddedTwice => "both added one of this name here, and not alike".to_string(),
             Fault::Edited { missing } if missing.is_empty() => {
                 "it no longer holds what its name says, and both changed it".to_string()

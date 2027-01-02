@@ -21,6 +21,7 @@ mod realize;
 mod replaced;
 mod report;
 mod side;
+mod strangers;
 mod subject;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -160,7 +161,7 @@ fn over<T>(
     let base = Index::build(base.unwrap_or(&empty));
     let held = Contents::of(&base);
     let mut framed = [&files[0], &files[1]].map(|file| side::frame(&base, file, &held, carrier));
-    side::write_alike(&mut framed, files, carrier);
+    side::write_alike(&base, &mut framed, files, carrier);
     let indexes = [&framed[0], &framed[1]].map(|framed| Index::build(&framed.document));
     let contents = [&indexes[0], &indexes[1]].map(Contents::of);
     let sides = [0, 1].map(|at| Side {

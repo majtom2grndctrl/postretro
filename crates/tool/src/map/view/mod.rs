@@ -107,6 +107,14 @@ impl EntityView {
     pub(crate) fn is_brush_entity(&self) -> bool {
         self.origin.is_none()
     }
+
+    /// Its box, which for a point entity is its origin.
+    pub(crate) fn stands(&self) -> Bounds {
+        self.origin.map_or(self.bounds, |origin| Bounds {
+            min: origin,
+            max: origin,
+        })
+    }
 }
 
 pub(crate) struct BrushView<'d> {

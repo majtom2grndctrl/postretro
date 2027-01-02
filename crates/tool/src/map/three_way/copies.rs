@@ -12,7 +12,7 @@ use super::instance::Library;
 use super::plan::Plan;
 use super::subject::Who;
 use crate::map::index::Index;
-use crate::map::prefab::hold_alike;
+use crate::map::prefab::{InstanceName, hold_alike};
 use crate::map::view::ObjectId;
 
 /// The copies of each link that the result holds unlike, and no side did.
@@ -28,6 +28,12 @@ pub(super) fn unlike(after: &After<'_, '_>, plan: &Plan, library: &Library<'_>) 
     }
     let alike = |index: &Index<'_>, a: Option<ObjectId>, b: Option<ObjectId>| match (a, b) {
         (Some(ObjectId::Group(a)), Some(ObjectId::Group(b))) => {
+            // An instance beside a copy that no update would reach.
+            let names = [a, b].map(|group| &index.view.groups[group].name);
+            let is_instance = names.iter().any(|name| InstanceName::read(name).is_some());
+            if is_instance && names[0] != names[1] {
+                return Some(false);
+            }
             library.read(|reads| hold_alike(&index.view, a, b, reads))
         }
         _ => None,

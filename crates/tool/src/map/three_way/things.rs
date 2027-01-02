@@ -132,13 +132,7 @@ pub(super) fn things<'i>(
             },
             size: solids.as_deref().map(size).unwrap_or_default(),
             solids,
-            bounds: match entity.origin {
-                Some(origin) => Bounds {
-                    min: origin,
-                    max: origin,
-                },
-                None => entity.bounds,
-            },
+            bounds: entity.stands(),
         });
     }
     for (at, brush) in view.brushes.iter().enumerate() {

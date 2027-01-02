@@ -3,6 +3,7 @@
 //!
 //! See: context/lib/testing_guide.md
 
+mod alike_tests;
 pub(crate) mod bench;
 mod group_tests;
 mod instance_tests;

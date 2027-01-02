@@ -13,6 +13,7 @@ use super::contents::Contents;
 use super::motion::{self, Moved, Parts, STILL};
 use super::moved::moved_groups;
 use super::pair;
+use super::strangers::part_strangers;
 use crate::map::document::{Document, Entity, Surface};
 use crate::map::edit::facing::FACING_KEYS;
 use crate::map::index::Index;
@@ -88,8 +89,9 @@ pub(super) fn frame(
         if let Some(from) = *group
             && !groups[at].is_still()
         {
-            let (from, to) = (&base_held.inside[from], &side_held.inside[at]);
-            snap(&base.view, &side.view, (from, to), &mut document, &reads);
+            let from = (&base.view, base.view.document, &base_held.inside[from][..]);
+            let to = (&side.view, &side_held.inside[at][..]);
+            snap(from, to, &mut document, &reads);
         }
     }
     let mut framed = Framed {
@@ -108,6 +110,13 @@ pub(super) fn frame(
     framed.pair_entities(base, side, &reads, carrier);
     let index = Index::build(&framed.document);
     framed.pairs = with_brushes(base, &index, framed.pairs);
+    part_strangers(
+        base,
+        &index,
+        &mut framed.pairs,
+        |pairs| &mut pairs.brushes,
+        ObjectId::Brush,
+    );
     let redrawn = redrawn(base, &index, &framed.pairs);
     for ((entity, at), (from, held)) in redrawn {
         let like = &base.view.document.entities[from].brushes[held];
@@ -147,9 +156,16 @@ fn redrawn(
         .collect()
 }
 
-/// Write what both sides add to one place alike where one side then moved it
-/// whole: carried back, its numbers say the same otherwise.
-pub(super) fn write_alike(framed: &mut [Framed; 2], files: &[Index<'_>; 2], carrier: &Carrier<'_>) {
+/// Write what both sides add to one place, or edit there, alike: where one
+/// side then moved it whole, its numbers, carried back, say the same
+/// otherwise, and so does the rotation of a face that a locked move or
+/// `extract` turned.
+pub(super) fn write_alike(
+    base: &Index<'_>,
+    framed: &mut [Framed; 2],
+    files: &[Index<'_>; 2],
+    carrier: &Carrier<'_>,
+) {
     let wraps = |texture: &str| carrier.sizes.wraps(texture);
     let reads = Reads {
         definitions: carrier.definitions,
@@ -161,35 +177,50 @@ pub(super) fn write_alike(framed: &mut [Framed; 2], files: &[Index<'_>; 2], carr
             0 => (&mut first[0], &second[0]),
             _ => (&mut second[0], &first[0]),
         };
-        let file = &files[at];
-        let to: Vec<ObjectId> = moved
-            .added(file)
-            .filter(|&object| !moved.carried(file, object).is_still())
-            .collect();
+        let (file, others) = (&files[at], &files[1 - at]);
+        // Of what neither moved, a brush of theirs is written as ours has it.
+        let is_told = |&object: &ObjectId| {
+            at == 1 && matches!(object, ObjectId::Brush(_))
+                || !moved.carried(file, object).is_still()
+        };
+        let to: Vec<ObjectId> = moved.touched(base, file).filter(is_told).collect();
         if to.is_empty() {
             continue;
         }
-        let index = Index::build(&other.document);
-        let from: Vec<ObjectId> = other.added(&index).collect();
-        snap(
-            &index.view,
-            &file.view,
-            (&from, &to),
-            &mut moved.document,
-            &reads,
-        );
+        let from: Vec<ObjectId> = other.touched(base, others).collect();
+        let from = (&others.view, &other.document, &from[..]);
+        snap(from, (&file.view, &to), &mut moved.document, &reads);
     }
 }
 
 impl Framed {
-    /// The point entities and loose brushes that the base lacks, in `index`,
-    /// which reads the side or this.
-    fn added<'f>(&'f self, index: &'f Index<'_>) -> impl Iterator<Item = ObjectId> + 'f {
-        index.view.whole_objects().filter(|&object| match object {
-            ObjectId::Entity(entity) => self.pairs.entities.back[entity].is_none(),
-            ObjectId::Brush(brush) => self.pairs.brushes.back[brush].is_none(),
-            _ => false,
-        })
+    /// The entities and brushes of `side`, which this reads, that the base
+    /// lacks or that do not stand here as the base has them.
+    fn touched<'f>(
+        &'f self,
+        base: &'f Index<'_>,
+        side: &'f Index<'_>,
+    ) -> impl Iterator<Item = ObjectId> + 'f {
+        let base = &base.view;
+        let is_as = |from: usize, to: usize| {
+            let (from, to) = (base.brushes[from].source, side.view.brushes[to].source);
+            let held = &self.document.entities[to.0].brushes[to.1];
+            base.document.entities[from.0].brushes[from.1].reads_as(held)
+        };
+        side.view
+            .whole_objects()
+            .filter(move |&object| match object {
+                ObjectId::Entity(entity) => self.pairs.entities.back[entity].is_none_or(|from| {
+                    let to = side.view.entities[entity].source;
+                    let from = base.entities[from].source;
+                    base.document.entities[from].properties != self.document.entities[to].properties
+                }),
+                ObjectId::Brush(brush) => {
+                    let from = self.pairs.brushes.back[brush];
+                    from.is_none_or(|from| !is_as(from, brush))
+                }
+                _ => false,
+            })
     }
 
     /// The motion of what `object`, in no brush entity, stands in.
@@ -213,6 +244,13 @@ impl Framed {
         let none = Pairs::none(base, &index);
         let mut pairs = with_entities(base, &index, std::mem::replace(&mut self.pairs, none));
         pair_lone(base, &index, &mut pairs);
+        part_strangers(
+            base,
+            &index,
+            &mut pairs,
+            |pairs| &mut pairs.entities,
+            ObjectId::Entity,
+        );
         let mut back: HashMap<usize, Motion> = HashMap::new();
         for (from, to) in pairs.entities.forward.iter().enumerate() {
             let Some(to) = *to else {
@@ -245,13 +283,13 @@ impl Framed {
         });
         for (&entity, motion) in &back {
             let from = self.pairs.entities.back[entity].expect("it is paired");
-            snap(
+            let from = (
                 &base.view,
-                &side.view,
-                (&[ObjectId::Entity(from)], &[ObjectId::Entity(entity)]),
-                &mut document,
-                reads,
+                base.view.document,
+                &[ObjectId::Entity(from)][..],
             );
+            let to = (&side.view, &[ObjectId::Entity(entity)][..]);
+            snap(from, to, &mut document, reads);
             self.entities[entity] = self.entities[entity].after(motion).tidy();
         }
         self.document = document;
@@ -312,13 +350,12 @@ impl<K: Copy> Stands<K> {
     }
 }
 
-/// Write what `document` holds of `objects` of the side, carried back, as the
-/// base's `objects` write it, where the two are alike but for what rounding
-/// a motion leaves.
+/// Write what `document` holds of the objects `to` of the side, carried back,
+/// as the document of `from`, which `base` reads, writes its own, where the two
+/// are alike but for what rounding a motion leaves.
 fn snap(
-    base: &View<'_>,
-    side: &View<'_>,
-    (from, to): (&[ObjectId], &[ObjectId]),
+    (base, stood_in, from): (&View<'_>, &Document, &[ObjectId]),
+    (side, to): (&View<'_>, &[ObjectId]),
     document: &mut Document,
     reads: &Reads<'_>,
 ) {
@@ -339,14 +376,14 @@ fn snap(
     let stood = Stands::of(
         brushes(base, from)
             .into_iter()
-            .map(|at| (corner(base.document, at), at))
+            .map(|at| (corner(stood_in, at), at))
             .collect(),
     );
     for at in brushes(side, to) {
         let brush = &document.entities[at.0].brushes[at.1];
         let like = stood
             .near(corner(document, at))
-            .map(|(entity, held)| &base.document.entities[entity].brushes[held])
+            .map(|(entity, held)| &stood_in.entities[entity].brushes[held])
             .find(|held| same_brush(held, brush, reads));
         if let Some(like) = like {
             document.entities[at.0].edit().brushes[at.1].hold(like);
@@ -363,7 +400,7 @@ fn snap(
     let stood = Stands::of(
         entities(base, from)
             .into_iter()
-            .map(|at| (corner(&base.document.entities[at]), at))
+            .map(|at| (corner(&stood_in.entities[at]), at))
             .collect(),
     );
     for at in entities(side, to) {
@@ -371,7 +408,7 @@ fn snap(
         // Of several at one spot, the one that shares most of its keys.
         let like = stood
             .near(corner(entity))
-            .map(|held| &base.document.entities[held])
+            .map(|held| &stood_in.entities[held])
             .filter(|held| held.classname() == entity.classname())
             .max_by_key(|held| {
                 let keys = held.properties.iter();

@@ -84,7 +84,7 @@ impl MeshPass {
     /// `fades` holds the poses the draw collectors captured, read here only. An
     /// interrupted fade it holds nothing for draws its fallback.
     ///
-    /// Cull is the caller's job — see [`postretro_render_cpu::mesh_pass::mesh_model_visible`];
+    /// Cull is the caller's job — see [`postretro_render_cpu::mesh_pass::mesh_visible_in_views`];
     /// the plan already holds only surviving, in-budget instances.
     pub fn plan_and_upload(
         &mut self,

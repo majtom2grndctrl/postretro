@@ -77,6 +77,10 @@ someone holding the previous version's bundle takes.
 
 ### Fixed
 
+- **Characters no longer blink out when only their feet are hidden.** Before, the
+  spot under a model's feet decided for the whole body, so an enemy, a player or
+  a ghost could vanish in plain view: a shoulder past a doorway, a head above a
+  ledge, or a ghost with its feet inside a fallen slab.
 - **An auto-closing door opens again.** A door that `auto_close_ms` closed ignored
   its trigger's `start` from then on. A mover sent back to its first waypoint now
   ends unstarted, so `start` opens it each time. See "Block policy" in

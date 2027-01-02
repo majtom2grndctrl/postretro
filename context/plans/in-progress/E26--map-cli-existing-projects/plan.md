@@ -57,6 +57,8 @@ Gaps in the brief, each settled inside a Decision's meaning:
 - **Whole moves, refined.** A side may move a group or a door and edit parts of it too, and no key says so in a generator's file. So the parts name the motions that may have moved it, and each is weighed by how few edits it leaves to explain. The points that the face lines state settle what two explain alike. They tell a turned floor from one that stands, and a room stands where each of its brushes kept its place and most of its lines. It is a doubt where two still explain it alike: a floor of squares whose lines read the same turned and mirrored, or like parts moved by their own spacing with nothing unlike among them. So is a room none of whose brushes kept a line, where a motion explains it as well as standing still does, and one most of whose lines went along with a motion that one part of it did not take. One part that stands, or slid, never outweighs the lines of the rest: it makes a doubt. Lamps alone never say that the room around them moved. A group that states equal placements, or holds one thing alone, and moved all the same is a doubt.
 - **The placement of a new instance is no motion.** `extract` gives a group a `_tb_transformation` that says where its pivot is. So where a group took a prefab's name, what it holds tells its motion. Such a group that holds nothing any more is a doubt, and so is one that kept only a group in it that moved. Where most of its pieces then moved together too, both motions read as one: the file holds no trace of the first.
 - **Every other placement is taken at its word, but for one that is gone.** A group back where it was made states none. Neither does one taken apart and grouped anew, wherever it stands. So a lost placement counts only where it takes something the group holds to where the side has it.
+- **An instance's placement comes with its version.** It says where that version's pivot is. So it is taken from the side whose version is, and goes along with what moved.
+- **A copy does not pass for the group it was made beside.** Where a side has a group under another id, its placement says that it moved, and nothing it holds went so, that is a doubt. So is one of which everything still stands loose where the group stood.
 - **The rotation a Valve face states draws nothing.** A locked move there and back turns it, and `extract` writes it anew. Merge passes it over by the rule `diff` has; any other number is an edit.
 - **A door that moved and took another name or label** is another door, so the other side's edit of the old one refuses. A new door built there gives the same file.
 - **A door that moved and lost half its parts** is a doubt. The file does not tell whether the part that stayed the same went with the door or moved by itself.
@@ -73,6 +75,25 @@ Gaps in the brief, each settled inside a Decision's meaning:
 - **A locked region refuses under `--prefer` too.** `--force-lock` alone writes there, and flags each object.
 - **A common version without the map** counts as an empty base, so such a merge may refuse more than it must. Row 34 allows it.
 - **Asking git whether a map is stopped costs one `git ls-files -u` a repository a run**, not one a map, and any failure of git is silence.
+
+## Review of phase 4
+
+The first round was seven readers, a lens each. Every later one was one fresh reader with the brief, the code and a binary, and then also the scripts of those before. Each fix has a test. After each round the random pairs ran again, and a set of earlier cases was compared with the binary before.
+
+| Round | Found | Done |
+|---|---|---|
+| 1 | Guesses where a merge cannot know, an overflow over groups put into each other, mixed versions of an instance under `--prefer`, warnings and git steps: commit 15f64ffa lists them | fixed |
+| 2 | 7 findings | fixed |
+| 3 | 6 findings | fixed |
+| 4 | 5 silent wrong merges, 2 needless refusals, 2 minor | fixed |
+| 5 | 5 silent wrong merges, 3 needless refusals | fixed |
+| 6 | 2 silent wrong merges, 1 untrue refusal, 2 minor | fixed |
+| 7 | 5 silent wrong merges, 4 of them from round 6's fix; 3 needless refusals | fixed, and that fix replaced |
+| 8 | 1 silent wrong merge, 2 needless refusals, 2 untrue messages | fixed |
+| My own, after 8 | Random pairs in which one side also makes the group a prefab, or loses its placement: 3 silent wrong merges | fixed |
+| 9 | 3 silent wrong merges, 1 in the guide's steps, 1 untrue warning | fixed, but for the warning: under the base the guide's table gives for a map put back, a thing that `theirs` never had reads as removed by both |
+
+Since round 4 nearly all of them turn on telling a whole move from edits, on maps whose groups state no place, or a place by another pivot.
 
 ## Shared contracts
 
@@ -176,5 +197,5 @@ Rows are numbered in the brief's order. Paths are under `crates/tool/src/map/`; 
 | 14 | Locks, references and rides. Rows 28 and 44 | integrating executor | 13 | done: `three_way/{locks,reaches}`; `three_way/tests/{lock,reach}_tests` |
 | 15 | An instance as one unit. Rows 39 to 42 and 47 | integrating executor | 13 | done: `three_way/instance`; `three_way/tests/instance_tests`, `verbs/merge/tests/projects` |
 | 16 | `merge <map>` over a git stop, several common versions, and the notice in each command. Rows 29 to 37 | worker; executor integrates | 14, 15 | done: `git/` and its tests, `verbs/merge/versions`; `verbs/merge/tests/{git,projects}`. Limits: a shallow clone may list fewer common versions; a rename is told as git tells it; run on Linux with git 2.43 alone |
-| 17 | The harness at full width, and the stress figure. Rows 48 and 50 | integrating executor | 16 | done: `three_way/tests/random`, 180 pairs in each test run; by hand about 9,500 more. Four failed on what the harness holds against a merge, none on the merge: what counts as listed (seeds 61212 and 61604), a light put into a group that the same run then removed, which the file shows as removed alone (80035), and a removal that reached two linked copies, of which the preferred side brings back one (80625). Speed on the 69,066-brush fixture, release build, other work running beside it: 28.5 s with 1,000 lights changed by each side, 34.3 s with one side renumbered too; one `set` there took 5.1 s |
+| 17 | The harness at full width, and the stress figure. Rows 48 and 50 | integrating executor | 16 | done: `three_way/tests/random`, 180 pairs in each test run; by hand about 9,500 more. Four failed on what the harness holds against a merge, none on the merge: what counts as listed (seeds 61212 and 61604), a light put into a group that the same run then removed, which the file shows as removed alone (80035), and a removal that reached two linked copies, of which the preferred side brings back one (80625). One more failed on the merge: an unlink in a region the other side newly locked (120804), since refused. Speed on the 69,066-brush fixture, release build, other work running beside it: 28.5 s with 1,000 lights changed by each side, 34.3 s with one side renumbered too; one `set` there took 5.1 s |
 | 18 | The guide's part on merging, help, changelog, and the maps for row 55. Preflight and review of phase 4 | integrating executor | 17 | |

@@ -300,10 +300,10 @@ fn engine_defaults_bind_every_gameplay_command_but_the_ones_left_to_the_game() {
         if command.context() != CommandContext::Gameplay {
             continue;
         }
-        // Index mode commands and quick melee are each game's choice on both
-        // classes.
-        let is_games_choice =
-            command.id().starts_with("select_attack_mode_") || command == Command::QuickMelee;
+        // Index mode commands, quick melee and trading are each game's choice
+        // on both classes.
+        let is_games_choice = command.id().starts_with("select_attack_mode_")
+            || matches!(command, Command::QuickMelee | Command::TradeWieldable);
         assert_eq!(
             engine_default_inputs(command, DeviceClass::KeyboardMouse).is_empty(),
             is_games_choice,

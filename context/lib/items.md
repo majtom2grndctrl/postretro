@@ -66,7 +66,7 @@ Whoever a dropped `auto` weapon lies under when it lands, when they arrive, or w
 - **A sale is looked up by name when it is made.** One that a hot reload removed is refused, with one warning.
 - **Each attempt is reported once,** sold or refused, after every count moved. A player who loses a contest for a priced item is refused. A free item left lying is no attempt.
 - **What follows a purchase hangs off `transacted`,** and a refusal off `refused`.
-- **A save never holds a payment without what it fired.** A sale that a reaction to another sale made waits a tick to be heard. Equal ones that reactions make in one tick are all sold and heard once. Every save and every level's end hears it first. Until all that it leads to has run nothing is sold: a reaction that buys again, or fires one that does, is asked again on the next tick.
+- **A save never holds a payment without what it fired.** A sale that a reaction to another sale made waits a tick to be heard. Equal ones that reactions make in one tick are all sold and heard once. Every save and every level's end hears it first. Until all that it leads to has run, nothing is sold: a reaction that buys again, or fires one that does, is asked again on the next tick.
 - **The engine never tells a UI "cannot buy".** It exposes counts, limits and prices, and the UI works it out. The host still refuses.
 
 ## 5. Asking

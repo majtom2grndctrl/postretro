@@ -74,7 +74,7 @@ fn a_downed_players_request_is_heard_except_where_it_asks_that_they_stand() {
     }
 }
 
-// The limits in force are the ones the tick began with.
+// What a player's components store is still the limit the tick began with.
 #[test]
 fn a_requests_when_reads_a_limit_as_the_sale_before_it_on_the_tick_left_it() {
     for who in [Who::Host, Who::Guest(NEAR)] {

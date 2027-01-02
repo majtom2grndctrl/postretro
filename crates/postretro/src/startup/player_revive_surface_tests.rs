@@ -1,7 +1,7 @@
 //! The dev mod's Borderlands revive end to end on the two-seat production tick
-//! loop: a teammate's hold-`assist` stands the downed seat up (AC11), a kill made
-//! while down is a second wind (AC11), a completion the target's own second wind
-//! overtakes in the same tick fires no assist source (O3), and E, the engine's
+//! loop: a teammate's hold-`assist` stands the downed seat up, a kill made
+//! while down is a second wind, a completion the target's own second wind
+//! overtakes in the same tick fires no assist source, and E, the engine's
 //! default, completes a revive `holdMs` after key-down.
 //!
 //! See: context/lib/scripting.md §12 (Player events, Assist)

@@ -1,7 +1,7 @@
 // Expressions that set an entity's own numbers, shared by defense-layer and
-// resource parameters, weapon speeds and weapon slots: each binds once per descriptor and entry, at
-// install and hot reload; a literal binds to a constant and is never
-// evaluated. A fault keeps the value in force and warns once.
+// resource parameters, weapon speeds and weapon slots: each binds once per
+// descriptor and entry, at install and hot reload; a literal binds to a constant
+// and is never evaluated. A fault keeps the value in force and warns once.
 // See: context/lib/scripting.md §11 (Adopters)
 
 use std::cell::{Cell, RefCell};

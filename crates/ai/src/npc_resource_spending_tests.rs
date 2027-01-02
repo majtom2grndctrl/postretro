@@ -239,7 +239,7 @@ fn independent_enemy_pools_refill_mag_empty_stop_p9_blocked_sight_and_per_player
     let second =
         advance_weapon_activation_with_reserve(&mut mag, None, fire_cmd(20), 200.0, false, true);
     assert!(second.shot.is_none());
-    assert_eq!(mag.authorization_is_empty(&second), true);
+    assert!(mag.authorization_is_empty(&second));
 }
 
 trait AuthCheck {

@@ -18,6 +18,7 @@ const NUMBER_KEYS: [Action; 10] = [
 ];
 
 /// How many weapon slots a number key picks.
+#[cfg(any(feature = "observability", feature = "dev-tools"))]
 pub const NUMBER_KEY_SLOTS: usize = NUMBER_KEYS.len();
 
 /// Frame-local policy resolved by the App before it reaches the selector.

@@ -82,10 +82,9 @@ fn emptied_point(
     slots: &SlotTable,
 ) -> Option<EmptiedPointRecord> {
     // One whose item only waits for room to return empties nothing.
-    let takes = || point.takes.iter().filter(|take| !take.released);
-    if takes().next().is_none() {
-        return None;
-    }
+    let takes = point.takes.iter().filter(|take| !take.released);
+    let mut takes = takes.peekable();
+    takes.peek()?;
     let descriptor = find_descriptor(&data.entities, &point.item_name)?;
     let keep_taken = point.keys.over(data.item_spawns).keep_taken;
     let priced = matches!(point.price, PointPrice::Asks { .. });
@@ -94,7 +93,7 @@ fn emptied_point(
     }
     let mut takers = Vec::new();
     if hands_to_each(point, Some(descriptor), data.item_spawns) {
-        takers.extend(takes().filter_map(|take| remembered(take.taker)));
+        takers.extend(takes.filter_map(|take| remembered(take.taker)));
         // Nobody the next level could tell from the rest.
         if takers.is_empty() {
             return None;

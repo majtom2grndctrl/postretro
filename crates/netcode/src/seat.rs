@@ -956,7 +956,7 @@ impl SeatTable {
                 }
                 CarriedField::WarnOnClamp(warn_on_clamp) => {
                     // A harvested live pawn carries across a level change,
-                    // which clamps any mid-level excess silently (AC 11).
+                    // which clamps any mid-level excess silently.
                     *warn_on_clamp = false;
                 }
                 CarriedField::Wieldables(carried_wieldables) => {

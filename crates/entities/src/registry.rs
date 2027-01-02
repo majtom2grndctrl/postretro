@@ -166,7 +166,8 @@ pub enum ComponentKind {
     KinematicMover = 12,
     /// Engine-owned trigger configuration and mutable arming state.
     TriggerVolume = 13,
-    /// Pawn-owned ammunition balances pooled by authored ammo type.
+    /// Every count a player or an enemy carries (ammo, charge, cash, keys), one
+    /// per resource.
     AmmoReserve = 14,
     /// Map-authored, fixed-tick enemy-spawn configuration. The resolved
     /// descriptor remains in the session spawn context, not this serde value.

@@ -1,7 +1,7 @@
 // Player-event builders: the `becomes` / `ceases` edge words, the discrete
 // `assistReceived` / `assistGiven` / `pickedUp` / `shotFired` / `transacted` /
-// `refused` sources, and the `players().on` descriptor. Pure data; effective only when returned under a
-// manifest's `playerEvents`.
+// `refused` sources, and the `players().on` descriptor. Pure data; effective
+// only when returned under a manifest's `playerEvents`.
 // See: context/lib/scripting.md §12 (Player events)
 
 import type { RuntimeValue } from "postretro";

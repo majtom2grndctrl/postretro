@@ -61,6 +61,7 @@ const BY_TAG: &[(&str, Answer)] = &[
     ("setLightAnimation", ByTarget),
     ("spawnFromSpawner", ByTarget),
     ("takeResource", ByTarget),
+    ("transact", ByTarget),
     ("updateNpcState", ByTarget),
     ("wieldNpc", ByTarget),
 ];

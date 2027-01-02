@@ -107,7 +107,8 @@ fn a_shelf_shows_its_price_whether_or_not_the_player_can_pay() {
         })
     };
     let none = || (0.0, String::new());
-    let medkit = scene.place("medkit", AHEAD);
+    let shelf = scene.at_eye_height(AHEAD);
+    let medkit = scene.place("medkit", shelf);
     scene.frames(1);
     assert_eq!(prices(&scene), [none(), none()], "a free item");
 
@@ -119,7 +120,7 @@ fn a_shelf_shows_its_price_whether_or_not_the_player_can_pay() {
     assert!(scene.lies(medkit), "the player has no cash");
 
     scene.ctx.registry.borrow_mut().despawn(medkit).unwrap();
-    let axe = scene.place("axe", AHEAD);
+    let axe = scene.place("axe", shelf);
     for_sale(&scene, axe, "axe", 400);
     scene.frames(1);
     assert_eq!(action(&scene), says("item", "axe", "Fire Axe", true));

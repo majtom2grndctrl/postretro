@@ -210,6 +210,14 @@ impl Scene {
         scene
     }
 
+    /// `at`, raised to where the player's eye is.
+    pub(super) fn at_eye_height(&self, at: Vec3) -> Vec3 {
+        let registry = self.ctx.registry.borrow();
+        let position = registry.get_component::<Transform>(self.player).unwrap();
+        let movement = registry.get_component::<PlayerMovementComponent>(self.player);
+        at.with_y(position.position.y + movement.unwrap().capsule.eye_height)
+    }
+
     pub(super) fn enter(&mut self, pawn: EntityId, state: &str) {
         postretro_sim::life_state_commands::set_life_state(
             &self.ctx,

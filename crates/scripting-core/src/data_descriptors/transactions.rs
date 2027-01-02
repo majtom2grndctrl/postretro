@@ -1,5 +1,5 @@
-// `transactions` manifest drain: both runtimes convert the `transactions` list to
-// JSON and parse it through one foundation parser (`TransactionVocabulary`).
+// `transactions` manifest drain: both runtimes convert the list to JSON and parse
+// it through one foundation parser (`TransactionVocabulary`).
 // See: context/lib/items.md §4 · context/lib/scripting.md §2
 
 use super::*;
@@ -7,9 +7,9 @@ use postretro_foundation::transactions::TransactionVocabulary;
 
 const KEY: &str = "transactions";
 
-/// Drain the manifest's `transactions` array. Strict: a sale
-/// that could not be read would sell the wrong thing or nothing, so a malformed
-/// entry rejects the manifest naming its key path.
+/// Drain the manifest's `transactions` array. Strict: a sale that could not be
+/// read would sell the wrong thing or nothing, so a malformed entry rejects the
+/// manifest naming its key path.
 pub fn drain_transactions_js<'js>(
     ctx: &rquickjs::Ctx<'js>,
     obj: &Object<'js>,

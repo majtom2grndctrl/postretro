@@ -1,8 +1,8 @@
 --!nocheck
 -- Player-event builders: the `becomes` / `ceases` edge words, the discrete
 -- `assistReceived` / `assistGiven` / `pickedUp` / `shotFired` / `transacted` /
--- `refused` sources, and the `players():on` descriptor. Pure data; effective only when returned under a
--- manifest's `playerEvents`.
+-- `refused` sources, and the `players():on` descriptor. Pure data; effective
+-- only when returned under a manifest's `playerEvents`.
 -- Part chunk of `data_script.luau`: evaluated first, published through the
 -- temporary `__postretroDataScriptParts` bridge (`commands.luau` reads
 -- `playerEvent` from it for `players():on`), and its builders merged into the

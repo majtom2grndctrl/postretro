@@ -327,15 +327,12 @@ impl<'t> Teller<'t> {
             Fault::Link => "each put it on another link".to_string(),
             Fault::Moved => "each moved it elsewhere".to_string(),
             Fault::Gone(who) => {
-                let held = match self.subjects.all[subject].is_container() {
-                    true => "it or something in it",
-                    false => "it",
+                // A brush that was pushed reads as another.
+                let (gone, held) = match self.subjects.all[subject].is_container() {
+                    true => ("removed it", "it or something in it"),
+                    false => ("removed or reshaped it", "it"),
                 };
-                format!(
-                    "{} removed it, and {} changed {held}",
-                    who.word(),
-                    other(who)
-                )
+                format!("{} {gone}, and {} changed {held}", who.word(), other(who))
             }
             Fault::Elsewhere(who) => format!(
                 "{} moved it to another group, or took it out and has one like it there, and {} changed it",

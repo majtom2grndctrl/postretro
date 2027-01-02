@@ -4,7 +4,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Merge
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use glam::DVec3;
 
@@ -13,6 +13,7 @@ use super::contents::Contents;
 use super::motion::{self, Moved, Parts, STILL};
 use super::moved::moved_groups;
 use super::pair;
+use super::regrouped::{Went, went_along};
 use super::strangers::{maybe_others, part_instances};
 use crate::map::document::{Document, Entity, Surface};
 use crate::map::edit::facing::FACING_KEYS;
@@ -63,12 +64,14 @@ pub(super) fn around(groups: &[Motion], container: Container) -> Motion {
     }
 }
 
-/// Read `side` against `base`, of which `base_held` is the contents.
+/// Read `side` against `base`, of which `base_held` is the contents. The base
+/// has none of what is in `new`.
 pub(super) fn frame(
     base: &Index<'_>,
     side: &Index<'_>,
     base_held: &Contents,
     carrier: &Carrier<'_>,
+    new: &HashSet<ObjectId>,
 ) -> Framed {
     let side_held = Contents::of(side);
     let pair::Containers { pairs, doubts } = pair::containers(base, side, (base_held, &side_held));
@@ -107,7 +110,7 @@ pub(super) fn frame(
         mixed: doubts,
         others: Vec::new(),
     };
-    framed.pair_entities(base, side, carrier);
+    let went = framed.pair_entities((base, base_held), side, new, carrier);
     let index = Index::build(&framed.document);
     framed.pairs = with_brushes(base, &index, framed.pairs);
     part_instances(
@@ -117,7 +120,12 @@ pub(super) fn frame(
         |pairs| &mut pairs.brushes,
         ObjectId::Brush,
     );
-    framed.others = maybe_others(base, side, &framed.groups, &framed.pairs);
+    for &object in new {
+        if let ObjectId::Brush(brush) = object {
+            framed.pairs.brushes.part(brush);
+        }
+    }
+    framed.others = maybe_others(base, side, &framed.groups, &framed.pairs, &went);
     let redrawn = redrawn(base, &index, &framed.pairs);
     for ((entity, at), (from, held)) in redrawn {
         let like = &base.view.document.entities[from].brushes[held];
@@ -228,11 +236,23 @@ impl Framed {
         }
     }
 
-    /// Pair the entities, and put back each brush entity that moved whole.
-    fn pair_entities(&mut self, base: &Index<'_>, side: &Index<'_>, carrier: &Carrier<'_>) {
+    /// Pair the entities, and put each brush entity that moved whole back. What
+    /// went along with others from one container into another is told.
+    fn pair_entities(
+        &mut self,
+        (base, base_held): (&Index<'_>, &Contents),
+        side: &Index<'_>,
+        new: &HashSet<ObjectId>,
+        carrier: &Carrier<'_>,
+    ) -> Vec<Went> {
         let index = Index::build(&self.document);
         let none = Pairs::none(base, &index);
-        let mut pairs = with_entities(base, &index, std::mem::replace(&mut self.pairs, none));
+        let mut pairs = std::mem::replace(&mut self.pairs, none);
+        let went = went_along((base, base_held), &index, &pairs, new);
+        for &(from, to, _) in &went {
+            pairs.entities.join(from, to);
+        }
+        let mut pairs = with_entities(base, &index, pairs);
         pair_lone(base, &index, &mut pairs);
         part_instances(
             base,
@@ -241,6 +261,13 @@ impl Framed {
             |pairs| &mut pairs.entities,
             ObjectId::Entity,
         );
+        for &object in new {
+            if let ObjectId::Entity(entity) = object {
+                pairs.entities.part(entity);
+            }
+        }
+        let along: HashMap<usize, Motion> =
+            went.iter().map(|&(_, to, motion)| (to, motion)).collect();
         let mut back: HashMap<usize, Motion> = HashMap::new();
         for (from, to) in pairs.entities.forward.iter().enumerate() {
             let Some(to) = *to else {
@@ -252,7 +279,8 @@ impl Framed {
             }
             let parts = [(base, from), (&index, to)]
                 .map(|(index, entity)| Parts::of(index, &[ObjectId::Entity(entity)]));
-            match motion::of(&parts[0], &parts[1], None, &STILL, true) {
+            let along = along.get(&to).unwrap_or(&STILL);
+            match motion::of(&parts[0], &parts[1], None, along, true) {
                 Moved::Not => {}
                 Moved::Unsure => self.unsure.push(ObjectId::Entity(from)),
                 Moved::By(motion) => {
@@ -262,7 +290,7 @@ impl Framed {
         }
         self.pairs = pairs;
         if back.is_empty() {
-            return;
+            return went;
         }
         let sources: HashMap<usize, Motion> = back
             .iter()
@@ -283,6 +311,7 @@ impl Framed {
             self.entities[entity] = self.entities[entity].after(motion).tidy();
         }
         self.document = document;
+        went
     }
 }
 

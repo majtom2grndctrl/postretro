@@ -74,7 +74,7 @@ impl Bounds {
 }
 
 /// Where an object sits in TrenchBroom's tree.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Container {
     Group(usize),
     /// `0` is the default layer.

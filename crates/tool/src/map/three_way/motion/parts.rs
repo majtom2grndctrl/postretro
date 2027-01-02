@@ -23,6 +23,8 @@ const CELL: f64 = 8.0;
 
 /// One thing a container holds.
 pub(in crate::map::three_way) struct Part<'d> {
+    /// What it is of: itself, or the brush entity that owns the brush.
+    pub(super) object: ObjectId,
     /// The mean of a brush's corners, which a motion carries, or an origin.
     pub(super) centre: DVec3,
     low: DVec3,
@@ -45,7 +47,7 @@ pub(super) enum What<'d> {
 }
 
 impl<'d> Part<'d> {
-    fn of_brush(view: &View<'d>, brush: usize) -> Option<Self> {
+    fn of_brush(view: &View<'d>, brush: usize, object: ObjectId) -> Option<Self> {
         let held = &view.brushes[brush];
         let (entity, at) = held.source;
         let brush = &view.document.entities[entity].brushes[at];
@@ -57,6 +59,7 @@ impl<'d> Part<'d> {
             });
         let points = |face: &Face| face.points;
         Some(Self {
+            object,
             centre: sum / count,
             low: held.bounds.min,
             high: held.bounds.max,
@@ -241,9 +244,10 @@ impl<'d> Parts<'d> {
         let mut parts = Vec::new();
         for &object in objects {
             match object {
-                ObjectId::Brush(brush) => parts.extend(Part::of_brush(view, brush)),
+                ObjectId::Brush(brush) => parts.extend(Part::of_brush(view, brush, object)),
                 ObjectId::Entity(entity) => match view.entities[entity].origin {
                     Some(origin) => parts.push(Part {
+                        object,
                         centre: origin,
                         low: origin,
                         high: origin,
@@ -254,7 +258,7 @@ impl<'d> Parts<'d> {
                     }),
                     None => {
                         let held = view.entities[entity].brushes.clone();
-                        parts.extend(held.filter_map(|brush| Part::of_brush(view, brush)));
+                        parts.extend(held.filter_map(|brush| Part::of_brush(view, brush, object)));
                     }
                 },
                 _ => {}

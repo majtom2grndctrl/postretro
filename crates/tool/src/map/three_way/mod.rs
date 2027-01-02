@@ -18,6 +18,7 @@ mod piles;
 mod plan;
 mod reaches;
 mod realize;
+mod regrouped;
 mod replaced;
 mod report;
 mod side;
@@ -48,13 +49,13 @@ use realize::{Realized, Unwritable};
 use report::Teller;
 use subject::{Read, Side, Subjects};
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use crate::map::document::Document;
 use crate::map::fgd::Definitions;
 use crate::map::index::Index;
 use crate::map::query::diff::textures::TextureSizes;
-#[cfg(test)]
 use crate::map::view::ObjectId;
 
 /// The three maps, and what reading them takes beside.
@@ -160,7 +161,16 @@ fn over<T>(
     let empty = Document::empty();
     let base = Index::build(base.unwrap_or(&empty));
     let held = Contents::of(&base);
-    let mut framed = [&files[0], &files[1]].map(|file| side::frame(&base, file, &held, carrier));
+    let frame =
+        |at: usize, new: &HashSet<ObjectId>| side::frame(&base, &files[at], &held, carrier, new);
+    let mut framed = [0, 1].map(|at| frame(at, &HashSet::new()));
+    for at in [0, 1] {
+        let read = |at: usize| (&files[at], &framed[at]);
+        let new = strangers::added_by_both(&base, read(at), read(1 - at));
+        if !new.is_empty() {
+            framed[at] = frame(at, &new);
+        }
+    }
     side::write_alike(&base, &mut framed, files, carrier);
     let indexes = [&framed[0], &framed[1]].map(|framed| Index::build(&framed.document));
     let contents = [&indexes[0], &indexes[1]].map(Contents::of);

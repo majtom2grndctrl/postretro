@@ -9,6 +9,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Merge
 
+mod along;
 mod case;
 mod fit;
 mod group;
@@ -17,6 +18,7 @@ mod parts;
 
 use glam::DVec3;
 
+pub(super) use along::along;
 use case::Case;
 use fit::Fit;
 pub(super) use group::{Held, of_group};

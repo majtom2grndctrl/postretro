@@ -2,15 +2,19 @@
 //!
 //! See: context/lib/build_pipeline.md §Merge
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use glam::DVec3;
 
-use super::side::around;
+use super::contents::{hashed, sorted_textures};
+use super::motion::STILL;
+use super::regrouped::Went;
+use super::side::{Framed, around};
 use super::things::meets;
-use crate::map::index::Index;
+use crate::map::document::{Document, Entity};
+use crate::map::index::{Index, LABEL_KEY};
 use crate::map::merge_brushes::linked::Motion;
-use crate::map::prefab::{InstanceName, ORIGIN};
+use crate::map::prefab::InstanceName;
 use crate::map::query::diff::pair::{Matches, Pairs};
 use crate::map::view::{Bounds, Container, ObjectId, Owner, View};
 
@@ -44,108 +48,69 @@ pub(super) fn part_instances(
 
 /// The entities of the base that may be gone, and one like each added
 /// elsewhere in another group or layer: a lamp taken out of one room, and its
-/// twin in a new one. `groups` is how each group of `side` moved.
+/// twin in a new one. Not so of those in `told`. `groups` is how each group of
+/// `side` moved.
 pub(super) fn maybe_others(
     base: &Index<'_>,
     side: &Index<'_>,
     groups: &[Motion],
     pairs: &Pairs,
+    told: &[Went],
 ) -> Vec<usize> {
+    let told: HashSet<usize> = told.iter().map(|&(from, _, _)| from).collect();
     let paired = pairs.entities.forward.iter().enumerate();
     let paired = paired.filter_map(|(from, to)| Some((from, (*to)?)));
-    let mut far: Vec<(usize, usize)> = paired
+    paired
         .filter(|&(from, to)| {
             let (was, is) = (ObjectId::Entity(from), ObjectId::Entity(to));
-            !are_held_alike(&base.view, &side.view, (was, is), pairs)
-                && !is_named_alike((base, from), (side, to))
-                && !is_near((&base.view, was), (&side.view, is), groups)
+            !told.contains(&from)
+                && !are_held_alike(&base.view, &side.view, (was, is), pairs)
+                && !is_named_alike(base.view.entity(from), side.view.entity(to))
+                && !is_near((&base.view, was), (&side.view, is), groups, pairs)
         })
-        .collect();
-    if far.is_empty() {
-        return Vec::new();
-    }
-    // What goes along with others of its room is no twin.
-    let went = went(base, side, pairs);
-    far.retain(|&(from, to)| {
-        let (was, is) = (&base.view.entities[from], &side.view.entities[to]);
-        let others = went.get(&(was.container, is.container));
-        let (stood, stands) = (was.stands().center(), is.stands().center());
-        let is_gone = match was.container {
-            Container::Group(group) => pairs.groups.forward[group].is_none(),
-            Container::Layer(layer) => pairs.layers.forward[layer].is_none(),
-        };
-        let along = others.into_iter().flatten().filter(|(was, is)| {
-            (*is - *was).abs_diff_eq(stands - stood, ORIGIN)
-                // A group that is gone may have turned first.
-                || is_gone && (is.distance(stands) - was.distance(stood)).abs() <= ORIGIN
-        });
-        // It is among them itself.
-        along.count() < 2
-    });
-    far.into_iter().map(|(from, _)| from).collect()
+        .map(|(from, _)| from)
+        .collect()
 }
 
-/// The middle of each thing where it stood and where it stands, by what held
-/// it and what holds it.
-fn went(
-    base: &Index<'_>,
-    side: &Index<'_>,
-    pairs: &Pairs,
-) -> HashMap<(Container, Container), Vec<(DVec3, DVec3)>> {
-    let all = |matches: &Matches, object: fn(usize) -> ObjectId| {
-        let pairs = matches.forward.iter().enumerate();
-        let pairs = pairs.filter_map(|(from, to)| Some((object(from), object((*to)?))));
-        pairs.collect::<Vec<_>>()
-    };
-    let loose = all(&pairs.brushes, ObjectId::Brush).into_iter();
-    let loose = loose.filter(|(_, is)| match is {
-        ObjectId::Brush(brush) => matches!(side.view.brushes[*brush].owner, Owner::World),
-        _ => false,
-    });
-    let mut went: HashMap<_, Vec<_>> = HashMap::new();
-    for (was, is) in all(&pairs.entities, ObjectId::Entity)
-        .into_iter()
-        .chain(loose)
-    {
-        let held = (base.view.container_of(was), side.view.container_of(is));
-        if let (Some(from), Some(to)) = held {
-            let middles = (
-                stands(&base.view, was).center(),
-                stands(&side.view, is).center(),
-            );
-            went.entry((from, to)).or_default().push(middles);
-        }
-    }
-    went
-}
-
-/// Whether the one stands about where the other did, or in the room it was in,
-/// as the file has it or before what holds it moved.
+/// Whether the one stands about where the other did, or in the room it was in:
+/// as the file has it, or before what holds it moved, or as that room moved.
 fn is_near(
     (base, was): (&View<'_>, ObjectId),
     (side, is): (&View<'_>, ObjectId),
     groups: &[Motion],
+    pairs: &Pairs,
 ) -> bool {
     let (stood, now) = (stands(base, was), stands(side, is));
-    let room = match base.container_of(was) {
-        Some(Container::Group(group)) => base.groups[group].bounds,
-        _ => None,
-    };
     let held = side
         .container_of(is)
         .expect("it lies in a group or a layer");
-    let back = around(groups, held).inverse();
+    let (room, went) = match base.container_of(was) {
+        Some(Container::Group(group)) => {
+            let went = pairs.groups.forward[group].map(|at| groups[at]);
+            (base.groups[group].bounds, went.unwrap_or(STILL))
+        }
+        _ => (None, STILL),
+    };
+    let about = |motion: &Motion, stands: &Bounds| {
+        let room = room.map(|room| carried(&room, motion));
+        carried(&stood, motion).min.distance(stands.min) <= STEP
+            || room.is_some_and(|room| meets(&room, stands))
+    };
+    about(&STILL, &now)
+        || about(&STILL, &carried(&now, &around(groups, held).inverse()))
+        || about(&went, &now)
+}
+
+/// The space that what fills `bounds` may fill once carried by `motion`.
+fn carried(bounds: &Bounds, motion: &Motion) -> Bounds {
     let corners = (0..8).map(|corner| {
         let at = |bit: usize, axis: usize| match corner & bit {
-            0 => now.min[axis],
-            _ => now.max[axis],
+            0 => bounds.min[axis],
+            _ => bounds.max[axis],
         };
-        back.point(DVec3::new(at(1, 0), at(2, 1), at(4, 2)))
+        motion.point(DVec3::new(at(1, 0), at(2, 1), at(4, 2)))
     });
-    let before = Bounds::of_points(corners).expect("a box has corners");
-    [now, before].iter().any(|stands| {
-        stood.min.distance(stands.min) <= STEP || room.is_some_and(|room| meets(&room, stands))
-    })
+    Bounds::of_points(corners).expect("a box has corners")
 }
 
 /// Whether an instance of a prefab holds `object`, at any depth.
@@ -154,12 +119,19 @@ pub(super) fn is_in_instance(view: &View<'_>, object: ObjectId) -> bool {
     around.any(|group| InstanceName::read(&view.groups[group].name).is_some())
 }
 
-fn is_named_alike((base, was): (&Index<'_>, usize), (side, is): (&Index<'_>, usize)) -> bool {
-    let (was, is) = (base.view.entity(was), side.view.entity(is));
-    ["name", "label"].into_iter().any(|key| {
+const NAMES: [&str; 2] = ["name", LABEL_KEY];
+
+fn is_named_alike(was: &Entity, is: &Entity) -> bool {
+    NAMES.into_iter().any(|key| {
         let name = was.property(key).filter(|name| !name.is_empty());
         name.is_some() && name == is.property(key)
     })
+}
+
+/// Whether a name or a label says that the two are not one.
+pub(super) fn is_named_apart(was: &Entity, is: &Entity) -> bool {
+    let named = |entity: &Entity| NAMES.map(|key| entity.property(key).map(str::to_string));
+    named(was) != named(is)
 }
 
 /// Whether what holds the one pairs with what holds the other: its brush
@@ -188,5 +160,91 @@ fn stands(view: &View<'_>, object: ObjectId) -> Bounds {
         ObjectId::Entity(entity) => view.entities[entity].stands(),
         ObjectId::Brush(brush) => view.brushes[brush].bounds,
         _ => unreachable!("only entities and brushes pair so"),
+    }
+}
+
+/// What `side` holds that it seems to have moved, and that `other` added alike
+/// while it still has the one that was moved: both added it, and `side` took
+/// that one out.
+pub(super) fn added_by_both(
+    base: &Index<'_>,
+    (side, framed): (&Index<'_>, &Framed),
+    (other, other_framed): (&Index<'_>, &Framed),
+) -> HashSet<ObjectId> {
+    let mut added: HashMap<u64, usize> = HashMap::new();
+    let (pairs, document) = (&other_framed.pairs, &other_framed.document);
+    for object in other.view.whole_objects() {
+        let is_new = match object {
+            ObjectId::Entity(entity) => pairs.entities.back[entity].is_none(),
+            ObjectId::Brush(brush) => pairs.brushes.back[brush].is_none(),
+            _ => false,
+        };
+        if is_new && let Some(holds) = holds(&other.view, document, object) {
+            *added.entry(holds).or_default() += 1;
+        }
+    }
+    if added.is_empty() {
+        return HashSet::new();
+    }
+    let mut new = HashSet::new();
+    let paired = |matches: &Matches, still: &Matches| -> Vec<(usize, usize)> {
+        let paired = matches.forward.iter().zip(&still.forward).enumerate();
+        let paired = paired.filter(|(_, (_, still))| still.is_some());
+        paired
+            .filter_map(|(from, (to, _))| Some((from, (*to)?)))
+            .collect()
+    };
+    let entities = paired(&framed.pairs.entities, &pairs.entities).into_iter();
+    let entities = entities.map(|(a, b)| (ObjectId::Entity(a), ObjectId::Entity(b)));
+    let brushes = paired(&framed.pairs.brushes, &pairs.brushes).into_iter();
+    let brushes = brushes.map(|(a, b)| (ObjectId::Brush(a), ObjectId::Brush(b)));
+    for (was, is) in entities.chain(brushes) {
+        let Some(key) = holds(&side.view, &framed.document, is) else {
+            continue;
+        };
+        let Some(left) = added.get_mut(&key).filter(|left| **left > 0) else {
+            continue;
+        };
+        if holds(&base.view, base.view.document, was) == Some(key) {
+            continue;
+        }
+        *left -= 1;
+        new.insert(is);
+        if let ObjectId::Entity(entity) = is {
+            let brushes = side.view.entities[entity].brushes.clone();
+            new.extend(brushes.map(ObjectId::Brush));
+        }
+    }
+    new
+}
+
+/// What an entity, or a brush that none owns, holds in `document`, which has
+/// the nodes `view` reads, and where it stands there.
+fn holds(view: &View<'_>, document: &Document, object: ObjectId) -> Option<u64> {
+    let brush = |(entity, at): (usize, usize)| {
+        let brush = &document.entities[entity].brushes[at];
+        let bounds = brush.reading().bounds;
+        let corners = [bounds.min, bounds.max].map(|corner| {
+            let steps = (corner * 8.0).round().to_array();
+            steps.map(|step| step as i64)
+        });
+        hashed((corners, sorted_textures(&brush.faces)))
+    };
+    match object {
+        ObjectId::Entity(entity) => {
+            let held = &view.entities[entity];
+            let keys = document.entities[held.source].properties.iter();
+            let mut keys: Vec<&(String, String)> =
+                keys.filter(|(key, _)| !key.starts_with("_tb_")).collect();
+            keys.sort_unstable();
+            let brushes = held.brushes.clone();
+            let mut brushes: Vec<u64> = brushes.map(|at| brush(view.brushes[at].source)).collect();
+            brushes.sort_unstable();
+            Some(hashed((keys, brushes)))
+        }
+        ObjectId::Brush(at) if matches!(view.brushes[at].owner, Owner::World) => {
+            Some(brush(view.brushes[at].source))
+        }
+        _ => None,
     }
 }

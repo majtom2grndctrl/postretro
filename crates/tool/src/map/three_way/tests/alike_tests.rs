@@ -156,6 +156,126 @@ fn a_lamp_of_a_room_taken_out_is_not_one_like_it_in_another() {
     trio.swapped().refused();
 }
 
+// Regression: any other thing at the same distance told a door, here the floor.
+#[test]
+fn a_room_that_shares_a_floor_is_another_room() {
+    let lamp = "remove light@1144,100,100";
+    let door = |x: i32| {
+        [
+            format!(
+                "d = brush box {x},64,16..{},128,112 --texture test/plate64",
+                x + 8
+            ),
+            "add kinematic_mover @d speed=90".to_string(),
+        ]
+    };
+    let [slab, mover] = door(1272);
+    let mover = format!("{mover} --into group:room");
+    let base = edited(&Mod::new(), &room(), &[lamp, &slab, &mover]);
+    for x in [6000, 6248] {
+        let [slab, mover] = door(x);
+        let mover = format!("{mover} --into @n");
+        let built = [
+            "remove group:room",
+            "n = group --name new",
+            "brush box 6000,0,0..6256,192,16 --texture test/grid64 --into @n",
+            "brush box 6120,176,16..6250,192,128 --texture test/wide128x32 --into @n",
+            "brush box 6020,20,16..6084,84,80 --texture test/plate32 --into @n",
+            &slab,
+            &mover,
+        ];
+        let set = ["set kinematic_mover[1272,64,16..1280,128,112] speed=50"];
+        let trio = trio(&base, &built, &set);
+        trio.refused();
+        trio.swapped().refused();
+    }
+}
+
+// Regression: of several lamps alike, the nearest or the first was taken for
+// the one that the other side changed.
+#[test]
+fn a_room_moved_out_of_its_group_tells_its_lamps_apart() {
+    let second = "add light --origin 1224,60,100 light=9 _falloff_range=300 --into group:room";
+    let base = edited(&Mod::new(), &room(), &[second]);
+    let turns = [
+        "rotate group:room 180 --about 1152,96,0",
+        "rotate group:room 180 --about 1700,300,0",
+        "rotate group:room 90 --about 1152,96,0",
+        "mirror group:room x --about 1152",
+        "move group:room 80,-40,0",
+    ];
+    let set = ["set light@1144,100,100 light=77"];
+    for turn in turns {
+        let steps = [turn, "ungroup group:room"];
+        let wanted = one_after_the_other(&base, &set, &steps);
+        trio(&base, &steps, &set).holds(&wanted);
+        trio(&base, &set, &steps).holds(&wanted);
+    }
+    // Loose, and grouped.
+    let loose = edited(&Mod::new(), &base, &["ungroup group:room"]);
+    let wall = "brush[1024,0,16..1040,192,128]";
+    let group =
+        format!("n = group '{FLOOR}' '{wall}' light@1144,100,100 light@1224,60,100 --name new");
+    for turn in ["rotate @n 180 --about 1152,96,0", "move @n 80,-40,0"] {
+        let steps = [group.as_str(), turn];
+        let wanted = one_after_the_other(&loose, &set, &steps);
+        trio(&loose, &steps, &set).holds(&wanted);
+        trio(&loose, &set, &steps).holds(&wanted);
+    }
+}
+
+// Regression: a lamp that both sides hold passed on one for the like lamp it
+// took out elsewhere, so a merge run again wrote it twice.
+#[test]
+fn what_both_added_stands_once_though_one_took_out_its_like() {
+    let other = [
+        "o = group --name other",
+        "brush box 3000,0,0..3256,192,16 --texture test/grid64 --into @o",
+        "brush box 3100,50,16..3132,82,48 --texture test/plate32 --into @o",
+        "add light --origin 3144,100,100 light=9 _falloff_range=300 --into @o",
+    ];
+    let base = edited(&Mod::new(), &room(), &other);
+    let cases = [
+        (
+            "add light --origin 1200,60,90 light=9 _falloff_range=300 --into group:room",
+            "remove light@3144,100,100",
+        ),
+        (
+            "brush box 1200,50,16..1232,82,48 --texture test/plate32 --into group:room",
+            "remove 'brush[3100,50,16..3132,82,48]'",
+        ),
+    ];
+    for (add, remove) in cases {
+        let wanted = edited(&Mod::new(), &base, &[add, remove]);
+        trio(&base, &[add, remove], &[add]).holds(&wanted);
+        trio(&base, &[add], &[add, remove]).holds(&wanted);
+        let moved = "move group:room 0,640,0";
+        let wanted = edited(&Mod::new(), &base, &[add, remove, moved]);
+        trio(&base, &[add, remove, moved], &[add]).holds(&wanted);
+    }
+}
+
+// A door put elsewhere after its room moved is that door.
+#[test]
+fn a_door_put_elsewhere_from_a_room_that_moved_is_the_same_door() {
+    let base = edited(
+        &Mod::new(),
+        &room(),
+        &[
+            "d = brush box 1200,100,16..1216,164,112 --texture test/plate64",
+            "add kinematic_mover @d speed=90 --into group:room",
+        ],
+    );
+    let steps = [
+        "move group:room 0,2000,0",
+        "put 'kinematic_mover[1200,2100,16..1216,2164,112]' --into group:sconce",
+    ];
+    let set = ["set 'kinematic_mover[1200,100,16..1216,164,112]' speed=50"];
+    let wanted = one_after_the_other(&base, &set, &steps);
+    trio(&base, &steps, &set).holds(&wanted);
+    trio(&base, &set, &steps).holds(&wanted);
+}
+
 // Regression: with no file for the texture, offsets whole texels apart read as
 // one, and the one side's was lost.
 #[test]

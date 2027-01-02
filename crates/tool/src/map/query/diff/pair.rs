@@ -55,6 +55,13 @@ impl Matches {
         self.back[b] = Some(a);
     }
 
+    /// Part `b` from what it is paired with.
+    pub(crate) fn part(&mut self, b: usize) {
+        if let Some(a) = self.back[b].take() {
+            self.forward[a] = None;
+        }
+    }
+
     fn unpaired_a(&self) -> Vec<usize> {
         (0..self.forward.len())
             .filter(|&a| self.forward[a].is_none())

@@ -194,6 +194,14 @@ pub enum SystemReactionCommand {
         dispatch_source: String,
         origin: FireOrigin,
     },
+    /// `saveRun()`: as [`Self::Checkpoint`], with the run's level and
+    /// checkpoint left as they are.
+    SaveRun {
+        /// Stable identity of the firing source for once-per-source diagnostics.
+        /// It is runtime queue context only, never persistent or on the wire.
+        dispatch_source: String,
+        origin: FireOrigin,
+    },
     PopTree,
     /// A press's `fire` of a transaction or a player request: this machine's
     /// player asks the host for it.
@@ -744,6 +752,7 @@ pub enum SystemReactionKind {
     CreateCharacter,
     DeleteCharacter,
     Checkpoint,
+    SaveRun,
     SetState,
     SetSentiment,
     AdjustSentiment,
@@ -785,6 +794,7 @@ impl SystemReactionKind {
         Self::CreateCharacter,
         Self::DeleteCharacter,
         Self::Checkpoint,
+        Self::SaveRun,
         Self::SetState,
         Self::SetSentiment,
         Self::AdjustSentiment,
@@ -823,6 +833,7 @@ impl SystemReactionKind {
             Self::CreateCharacter => "createCharacter",
             Self::DeleteCharacter => "deleteCharacter",
             Self::Checkpoint => "checkpoint",
+            Self::SaveRun => "saveRun",
             Self::SetState => "setState",
             Self::SetSentiment => "setSentiment",
             Self::AdjustSentiment => "adjustSentiment",
@@ -872,6 +883,7 @@ impl SystemReactionKind {
             | Self::LeaveSession
             | Self::EndSession
             | Self::Checkpoint
+            | Self::SaveRun
             | Self::SetSentiment
             | Self::AdjustSentiment
             | Self::SetFriendlyFire
@@ -959,6 +971,7 @@ impl SystemReactionCommand {
             | Self::CreateCharacter { .. }
             | Self::DeleteCharacter { .. }
             | Self::Checkpoint { .. }
+            | Self::SaveRun { .. }
             | Self::SetState { .. }
             | Self::SetSentiment { .. }
             | Self::AdjustSentiment { .. }
@@ -1004,6 +1017,7 @@ impl SystemReactionCommand {
             | Self::LeaveSession { .. }
             | Self::EndSession { .. }
             | Self::Checkpoint { .. }
+            | Self::SaveRun { .. }
             | Self::SetSentiment { .. }
             | Self::AdjustSentiment { .. }
             | Self::SetFriendlyFire { .. }

@@ -351,7 +351,8 @@ impl<'a> PressRules<'a> {
             | SystemReactionKind::ReturnToFrontend
             | SystemReactionKind::LeaveSession
             | SystemReactionKind::EndSession
-            | SystemReactionKind::Checkpoint => None,
+            | SystemReactionKind::Checkpoint
+            | SystemReactionKind::SaveRun => None,
             _ => match kind.class() {
                 SystemReactionClass::Presentation
                 | SystemReactionClass::OpensMenu
@@ -374,12 +375,12 @@ pub(crate) fn fired_asks(reaction: &NamedReaction) -> impl Iterator<Item = (usiz
     steps.filter_map(|(index, step)| Some((index, step.fired_ask()?)))
 }
 
-pub(super) fn step_label(index: usize, primitive: &str) -> String {
+pub(crate) fn step_label(index: usize, primitive: &str) -> String {
     format!("step {} (`{primitive}`)", index + 1)
 }
 
 /// A reaction the author gave no name has only the one the SDK derived.
-pub(super) fn reaction_label(reaction: &NamedReaction) -> String {
+pub(crate) fn reaction_label(reaction: &NamedReaction) -> String {
     if reaction.unnamed {
         "an unnamed reaction".to_string()
     } else {

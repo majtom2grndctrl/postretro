@@ -53,10 +53,7 @@ fn write_v4_state(data_dir: &Path) -> std::path::PathBuf {
     path
 }
 
-const SAVES: Option<SavesManifest> = Some(SavesManifest {
-    character_slots: 2,
-    run_slots: 2,
-});
+const SAVES: Option<SavesManifest> = Some(SavesManifest::with_slots(2, 2));
 
 #[test]
 fn v4_state_migrates_to_character_and_world_once() {
@@ -286,13 +283,7 @@ fn selection_restores_from_save_dir_and_rejects_bad_slots() {
 fn saves_rows_match_declared_count() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app_with_store(dir.path());
-    boot(
-        &mut app,
-        Some(SavesManifest {
-            character_slots: 3,
-            run_slots: 2,
-        }),
-    );
+    boot(&mut app, Some(SavesManifest::with_slots(3, 2)));
     let table = script_ctx(&app).slot_table.clone();
     let table = table.borrow();
     let read = |name: String| table.get(&name).and_then(|slot| slot.value.clone());

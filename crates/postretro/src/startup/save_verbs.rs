@@ -1,4 +1,5 @@
-// The save verbs: select, create and delete characters; continue, start and delete runs.
+// The save verbs: select, create and delete characters; continue, start and delete runs;
+// save at a checkpoint or as the run stands.
 // See: context/lib/scripting.md §5 (Durable State Store)
 
 use postretro_entities::SystemReactionCommand;
@@ -8,9 +9,10 @@ use postretro_sim::scripting::save_files::SlotFile;
 use super::{LevelRequest, LevelSource};
 use crate::App;
 use crate::scripting::builtins::player_spawn::{active_spawn_set, warn_spawn_set_fallback};
+use crate::session::progress_save::save_progress;
 use crate::session::role_state::SessionRole;
 use crate::session::saves::{
-    collect_world_and_run, publish_save_rows, reload_store, set_seat_zero_from_selection,
+    SavePoint, collect_world_and_run, publish_save_rows, reload_store, set_seat_zero_from_selection,
 };
 
 /// The verbs a host at its frontend may run: they start or continue the
@@ -93,6 +95,12 @@ impl App {
             ),
             SystemReactionCommand::Checkpoint { name, .. } => {
                 self.checkpoint_step(&name);
+                return;
+            }
+            SystemReactionCommand::SaveRun {
+                dispatch_source, ..
+            } => {
+                self.save_run_step(&dispatch_source);
                 return;
             }
             _ => return,
@@ -358,10 +366,11 @@ impl App {
         session.saves.select_run(None);
         reload_store(session, false);
         set_seat_zero_from_selection(session);
+        session.saves.start_new_run(map);
         let (_, live) = collect_world_and_run(session);
         // The run file lands before its level load begins. A failed write
         // puts the previous selection and store back.
-        if !session.saves.write_new_run(index, claim, map, live) {
+        if !session.saves.write_new_run(index, claim, live) {
             session.saves.select_run(previous_run);
             session.saves.set_run_active(previous_active);
             reload_store(session, previous_active);
@@ -406,39 +415,54 @@ impl App {
             log::debug!("[State] checkpoint `{name}` ignored outside a played level");
             return;
         }
-        self.harvest_bound_pawns_for_save();
-        // Each guest's loadout, harvested just now, returns to it.
+        self.harvest_for_save_and_tell_guests();
+        self.apply_spawn_checkpoint(Some(name.to_owned()));
+        let catalog_id = self.active_catalog_id().map(str::to_owned);
+        if let Some(session) = self.session.as_mut() {
+            if let Some(catalog_id) = catalog_id {
+                let run = session.saves.live_run_mut();
+                run.reach_checkpoint(&catalog_id, name);
+            }
+            let _ = save_progress(session, SavePoint::Checkpoint(name.to_owned()));
+        }
+    }
+
+    /// A `saveRun()` step on the host or in single player: the active run, the
+    /// character and the world save as they are now, and the run goes on from
+    /// where it would have. Without an active run only the character and world
+    /// save. On a connected client, and with no level being played, it does
+    /// nothing and warns once.
+    fn save_run_step(&mut self, source: &str) {
+        let refused = if self.session_role() == SessionRole::Client {
+            Some("a connected client saves no run")
+        } else if !self.played_level_present() {
+            Some("no level is being played")
+        } else {
+            None
+        };
+        if let Some(why) = refused {
+            let first = self.session.as_mut().is_some_and(|session| {
+                let warned = &mut session.scripting.refused_verb_warnings;
+                warned.insert((why.to_owned(), "saveRun"))
+            });
+            if first {
+                log::warn!("[State] saveRun refused: {why} (from `{source}`)");
+            }
+            return;
+        }
+        self.harvest_for_save_and_tell_guests();
+        if let Some(session) = self.session.as_mut() {
+            let _ = save_progress(session, SavePoint::SaveRun);
+        }
+    }
+
+    /// Read the level and its players for a save mid-level. Each guest's loadout
+    /// returns to it.
+    fn harvest_for_save_and_tell_guests(&mut self) {
+        self.harvest_level_for_save();
         if let Some(session) = self.session.as_mut() {
             crate::session::store_saves::send_character_loadouts(session);
         }
-        self.apply_spawn_checkpoint(Some(name.to_owned()));
-        let catalog_id = match self.active_level_source.as_ref() {
-            Some(LevelSource::Catalog(id)) => Some(id.clone()),
-            _ => None,
-        };
-        let Some(session) = self.session.as_mut() else {
-            return;
-        };
-        if !session.state_store_lifecycle.can_save() {
-            return;
-        }
-        if session.saves.run_active()
-            && let Some(catalog_id) = catalog_id
-        {
-            let (_, live) = collect_world_and_run(session);
-            if !session.saves.save_run_progress(
-                &catalog_id,
-                crate::session::saves::RunCheckpoint::Set(name.to_owned()),
-                live,
-            ) {
-                log::warn!(
-                    "[State] the run did not save at checkpoint `{name}`; keeping the character as it was"
-                );
-                return;
-            }
-        }
-        let _ = crate::session::progress_save::save_world_and_character(session);
-        publish_save_rows(session);
     }
 
     /// Make `checkpoint`'s spawn set the level's active set. Placements made

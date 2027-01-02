@@ -162,6 +162,7 @@ export {
   createCharacter,
   deleteCharacter,
   checkpoint,
+  saveRun,
   appendText,
   backspaceText,
   clearText,

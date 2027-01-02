@@ -7,12 +7,6 @@ use super::super::*;
 use super::loading_manifest::authored_field_lua;
 
 /// Luau twin of [`drain_saves_js`].
-pub fn drain_saves_lua(
-    table: &Table,
-    scope: &str,
-) -> Result<Option<SavesManifest>, DescriptorError> {
-    Ok(resolve_saves(
-        scope,
-        authored_field_lua(table, scope, "saves", "saves")?,
-    ))
+pub fn drain_saves_lua(table: &Table, scope: &str) -> Result<SavesManifest, DescriptorError> {
+    resolve_saves(scope, authored_field_lua(table, scope, "saves", "saves")?)
 }

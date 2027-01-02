@@ -572,6 +572,7 @@ mod tests {
                 "createCharacter",
                 "deleteCharacter",
                 "checkpoint",
+                "saveRun",
                 "appendText",
                 "backspaceText",
                 "clearText",

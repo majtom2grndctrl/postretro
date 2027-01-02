@@ -15,6 +15,7 @@ use postretro_entities::{
 use postretro_foundation::{Credits, NavAgentParams};
 use postretro_scripting_core::sequence::SequencedPrimitiveRegistry;
 
+use crate::level_memory::{EmptiedPlaces, Gone};
 use crate::scripting::builtins::data_archetype::{
     DescriptorSpawnInputs, attach_descriptor_components, find_descriptor,
 };
@@ -24,7 +25,8 @@ use crate::spawner::SpawnContext;
 
 pub use hand_out::Price;
 pub(crate) use hand_out::{
-    HandOuts, advance_item_points, another_item, forget_takes_of, record_take, ticks_last,
+    HandOuts, advance_item_points, another_item, forget_takes_of, hands_to_each, record_take,
+    ticks_last,
 };
 
 /// Outcome of validating map-authored `item_spawn` points at level install.
@@ -58,6 +60,8 @@ pub fn item_remains_on_point(registry: &EntityRegistry, active_item: Option<Enti
 /// the item cache they fill.
 #[derive(Default)]
 pub struct ItemSpawnResolution {
+    /// The points whose items the run remembers as gone.
+    emptied: EmptiedPlaces,
     diagnostics: ItemSpawnInstallDiagnostics,
     resolved: HashMap<String, EntityTypeDescriptor>,
     warned_names: HashSet<(&'static str, String)>,
@@ -66,8 +70,16 @@ pub struct ItemSpawnResolution {
 }
 
 impl ItemSpawnResolution {
+    pub fn remembering(emptied: EmptiedPlaces) -> Self {
+        Self {
+            emptied,
+            ..Self::default()
+        }
+    }
+
     /// Resolve one point and, when `materialize_initial` and it does not start
-    /// empty, place its first item.
+    /// empty, place its first item. One whose item the run remembers as gone
+    /// starts as its takes left it.
     pub fn resolve(
         &mut self,
         registry: &mut EntityRegistry,
@@ -102,8 +114,13 @@ impl ItemSpawnResolution {
                     point.item_name
                 );
             }
-            if materialize_initial && !point.start_empty && spawn_context.runtime_spawn_authority()
-            {
+            let at = registry.get_component::<Transform>(id);
+            let gone = at.is_ok_and(|at| {
+                let gone = self.emptied.take_from(&mut point, descriptor, at.position);
+                gone == Gone::ForEveryone
+            });
+            let stands = !point.start_empty && !gone;
+            if materialize_initial && stands && spawn_context.runtime_spawn_authority() {
                 let known_weapons = self.known_weapons.get_or_insert_with(|| {
                     crate::scripting::builtins::npc_equipment::resolved_weapon_names(descriptors)
                 });
@@ -170,6 +187,7 @@ impl ItemSpawnResolution {
         agent_params: Option<NavAgentParams>,
         spawn_context: &SpawnContext,
     ) -> ItemSpawnInstallDiagnostics {
+        self.emptied.report_unplaced();
         spawn_context.replace_item_level_data(self.resolved, agent_params, descriptors);
         self.diagnostics
     }

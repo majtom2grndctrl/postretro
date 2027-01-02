@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
 use super::loadout::LoadoutRecord;
+use super::maps::{MapRecord, MapsSection};
 use super::{CURRENT_SAVE_VERSION, OLDEST_SUPPORTED_SAVE_VERSION, SaveFileError};
 use crate::scripting::state_persistence::{PersistedFriendlyFire, PersistedValue};
 
@@ -18,16 +19,17 @@ const SLOTS: &str = "slots";
 const FACTION_SENTIMENT: &str = "factionSentiment";
 const FRIENDLY_FIRE: &str = "friendlyFire";
 const SEATS: &str = "seats";
+const MAPS: &str = "maps";
 
 /// The durable part of the session-state ledger. A character file is a
 /// document holding one seat record; a world file holds global slots; a run
-/// file holds a level, run-scoped global slots, faction sentiment and live
-/// friendly-fire rows.
+/// file holds a level, run-scoped global slots, faction sentiment, live
+/// friendly-fire rows, and what was taken and dropped on its maps.
 /// Connections, holds and placement are live state and have no field here.
 ///
 /// Each top-level key is a named section. A section this build does not know
 /// is kept as its raw bytes and written back unchanged, so a later section
-/// (revisited-map state, a host-migration handoff) needs no version bump.
+/// (a host-migration handoff) needs no version bump.
 #[derive(Clone, Debug, Default)]
 pub struct LedgerDocument {
     pub level: Option<LevelRecord>,
@@ -39,6 +41,8 @@ pub struct LedgerDocument {
     /// Live friendly-fire rows, as `state.json` stores them.
     pub friendly_fire: PersistedFriendlyFire,
     pub seats: Vec<SeatRecord>,
+    /// What was taken and dropped, by map. A file without it has neither.
+    pub maps: Vec<MapRecord>,
     /// Sections this build does not know, kept as their raw bytes.
     pub unknown: BTreeMap<String, Box<RawValue>>,
 }
@@ -109,6 +113,7 @@ impl PartialEq for LedgerDocument {
             && self.faction_sentiment == other.faction_sentiment
             && self.friendly_fire == other.friendly_fire
             && self.seats == other.seats
+            && self.maps == other.maps
             && self.unknown.len() == other.unknown.len()
             && self
                 .unknown
@@ -138,6 +143,7 @@ impl LedgerDocument {
             faction_sentiment: section(&mut sections, FACTION_SENTIMENT)?.unwrap_or_default(),
             friendly_fire: section(&mut sections, FRIENDLY_FIRE)?.unwrap_or_default(),
             seats: section(&mut sections, SEATS)?.unwrap_or_default(),
+            maps: section(&mut sections, MAPS)?.map_or_else(Vec::new, |MapsSection(maps)| maps),
             unknown: sections,
         })
     }
@@ -164,6 +170,9 @@ impl LedgerDocument {
         }
         if !self.seats.is_empty() {
             sections.insert(SEATS.into(), raw(&self.seats)?);
+        }
+        if !self.maps.is_empty() {
+            sections.insert(MAPS.into(), raw(&self.maps)?);
         }
         Ok(serde_json::to_vec_pretty(&sections)?)
     }

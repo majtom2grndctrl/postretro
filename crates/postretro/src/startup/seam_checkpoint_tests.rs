@@ -14,18 +14,13 @@ use postretro_entities::reactions::system_commands::{FireOrigin, MachineSource};
 use postretro_entities::slot_table::SlotValue;
 use postretro_foundation::Seat;
 use postretro_physics::movement::seam_arrival::LandmarkRelative;
-use postretro_scripting_core::runtime::SavesManifest;
+use postretro_scripting_core::runtime::{OnQuit, SavesManifest};
 use postretro_sim::scripting::map_entity::MapEntity;
 use postretro_sim::scripting::save_files::{
     LedgerDocument, LevelRecord, SaveDir, SeamCheckpointRecord, SeamPoseRecord, read_document,
 };
 use postretro_test_log_capture::LogCapture;
 use std::path::Path;
-
-const SAVES: Option<SavesManifest> = Some(SavesManifest {
-    character_slots: 2,
-    run_slots: 2,
-});
 
 pub(super) const INSIDE: Vec3 = Vec3::new(21.0, 1.2, 1.0);
 const OUTSIDE: Vec3 = Vec3::new(-10.0, 1.2, -10.0);
@@ -82,9 +77,13 @@ fn continue_run(app: &mut App) {
 
 /// A booted mod with a `saves` block at its frontend, its catalog holding the
 /// seam levels, with character Vex selected.
-fn frontend(dir: &Path) -> App {
+fn frontend(dir: &Path, on_quit: OnQuit) -> App {
     let mut app = app_with_store(dir);
-    boot(&mut app, SAVES);
+    let saves = SavesManifest {
+        on_quit,
+        ..SavesManifest::with_slots(2, 2)
+    };
+    boot(&mut app, Some(saves));
     let ctx = script_ctx(&app);
     ctx.data_registry.borrow_mut().entities = descriptors();
     for id in [SOURCE, DESTINATION, THIRD] {
@@ -132,7 +131,11 @@ pub(super) fn destination_world(points: &[MapEntity]) -> postretro_level_loader:
 
 /// A run of Vex's started at the source and revealed there.
 pub(super) fn run_in_source(dir: &Path) -> App {
-    let mut app = frontend(dir);
+    run_in_source_quitting(dir, OnQuit::Keep)
+}
+
+fn run_in_source_quitting(dir: &Path, on_quit: OnQuit) -> App {
+    let mut app = frontend(dir, on_quit);
     app.handle_save_verb(verb("newRun", 0, SOURCE));
     drain_and_install(&mut app, source_world());
     app
@@ -249,6 +252,42 @@ fn seam_crossing_saves_its_pose_and_continue_arrives_there_twice() {
             seam_level(Some(saved_pose())),
             "{round}: Continue's level start keeps the seam checkpoint"
         );
+    }
+}
+
+// No checkpoint since the crossing: what a quit that keeps the run writes, and
+// what `saveRun` writes under either rule, still arrives by the seam.
+#[test]
+fn a_quit_and_save_run_leave_the_seams_pose_where_the_run_goes_on() {
+    for (on_quit, saves) in [
+        (OnQuit::Keep, false),
+        (OnQuit::Keep, true),
+        (OnQuit::Revert, false),
+        (OnQuit::Revert, true),
+    ] {
+        let case = format!("{on_quit:?}, saveRun {saves}");
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = run_in_source_quitting(dir.path(), on_quit);
+        cross(&mut app, INSIDE);
+        install(&mut app, DESTINATION, destination_world(&spawn_points(2)));
+        // Somewhere else by now.
+        let host = local_pawn(&app);
+        place(&app, host, OUTSIDE, 0.0, Vec3::ZERO);
+        if saves {
+            app.handle_save_verb(SystemReactionCommand::SaveRun {
+                dispatch_source: "named:test".into(),
+                origin: origin(),
+            });
+        }
+        quit(&mut app);
+        assert_eq!(
+            run_level(dir.path()),
+            seam_level(Some(saved_pose())),
+            "{case}"
+        );
+        continue_run(&mut app);
+        drain_and_install(&mut app, destination_world(&spawn_points(2)));
+        assert_host_at_saved_pose(&mut app, &case);
     }
 }
 
@@ -491,7 +530,7 @@ fn seam_crossing_without_a_run_still_selects_the_seam_set() {
         };
         // No run: a level loaded outside one.
         let dir = tempfile::tempdir().unwrap();
-        let mut app = frontend(dir.path());
+        let mut app = frontend(dir.path(), OnQuit::Keep);
         app.session.as_mut().unwrap().modal_stack.clear_pushed();
         app.enqueue_level_request(LevelRequest::Load(LevelSource::Catalog(SOURCE.into())));
         drain_and_install(&mut app, source_world());

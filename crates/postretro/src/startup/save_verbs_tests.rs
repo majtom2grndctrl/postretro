@@ -14,15 +14,13 @@ use postretro_sim::scripting::save_files::{
 
 use crate::App;
 use crate::session::role_state::SessionRole;
+use crate::session::saves::SavePoint;
 use crate::session::saves::test_fixtures::{
     GENERATOR, MOD_ID, SCORE, app_with_store, boot, number, present_frontend, xp,
 };
 use crate::startup::lifecycle::tests::script_ctx;
 
-const SAVES: Option<SavesManifest> = Some(SavesManifest {
-    character_slots: 2,
-    run_slots: 2,
-});
+const SAVES: Option<SavesManifest> = Some(SavesManifest::with_slots(2, 2));
 
 fn origin() -> FireOrigin {
     FireOrigin::EveryMachine(MachineSource::OwnState)
@@ -163,7 +161,7 @@ fn set_carry(app: &mut App, shells: u32) {
 /// Save the selected character and world, as a save point does.
 fn save(app: &mut App) {
     let session = app.session.as_mut().unwrap();
-    let _ = crate::session::progress_save::save_world_and_character(session);
+    let _ = crate::session::progress_save::save_progress(session, SavePoint::Quit);
 }
 
 /// Back at the frontend after a run's level was queued: the queued load

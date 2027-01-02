@@ -456,6 +456,26 @@ impl App {
                 .is_some_and(|session| session.session_players.session_level())
     }
 
+    /// The catalog id of the installed level. `None` for a path load.
+    pub(crate) fn active_catalog_id(&self) -> Option<&str> {
+        match self.active_level_source.as_ref()? {
+            crate::startup::LevelSource::Catalog(id) => Some(id),
+            crate::startup::LevelSource::Path(_) => None,
+        }
+    }
+
+    /// The installed level holds all that the run remembers of it, so saves read
+    /// it from here on. Never a backdrop, nor a host's level on a client.
+    pub(in crate::startup) fn note_level_plays(&mut self) {
+        let of_a_run = !self.backdrop_installed
+            && self.session_role() != crate::session::role_state::SessionRole::Client;
+        let catalog_id = self.active_catalog_id().filter(|_| of_a_run);
+        let catalog_id = catalog_id.map(str::to_owned);
+        if let Some(session) = self.session.as_mut() {
+            session.saves.live_run_mut().play(catalog_id);
+        }
+    }
+
     /// A level start on the host or in single player: a load beginning with
     /// the frontend menu cleared, so never a backdrop. Runs after the unload's
     /// harvest and life-state clear, before the next level installs.
@@ -517,11 +537,12 @@ impl App {
         }
     }
 
-    /// Harvest the live pawns into their seats' carry without unbinding
-    /// them, so a save point mid-level writes the loadout held now. Only a
+    /// Read the level for a save point mid-level: the live pawns into their
+    /// seats' carry, without unbinding them, and what lies in the level or is
+    /// gone from it into what the run remembers. Only a
     /// played level on the host or in single player: a backdrop's pawn is never
     /// harvested, and a client's carry comes from its host.
-    pub(crate) fn harvest_bound_pawns_for_save(&mut self) {
+    pub(crate) fn harvest_level_for_save(&mut self) {
         if !self.played_level_present()
             || self.session_role() == crate::session::role_state::SessionRole::Client
         {
@@ -537,11 +558,13 @@ impl App {
             // then carry what they hold now too.
             seats.harvest_bound_pawns(&registry, &ctx.data_registry.borrow().life_state_names);
         }
+        drop(registry);
+        crate::session::saves::remember_level(session);
     }
 
-    /// The frontend is entered: the character and world save after a played
-    /// level unloads, and the run in play ends. A connected client saves its
-    /// character on its own path.
+    /// The frontend is entered: a played level that unloaded saves as its player
+    /// quits, and the run in play ends. A connected client saves its character on
+    /// its own path.
     fn save_on_frontend_entry(&mut self, played: bool) {
         if self.session_role() == crate::session::role_state::SessionRole::Client {
             return;

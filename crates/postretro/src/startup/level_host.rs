@@ -33,9 +33,9 @@ use crate::coop_fixture_tests::{dev_mod_bundle, initialize_mod_at};
 use crate::frame_loop::event_moments::EventMoments;
 use crate::frame_loop::named_drains::{NamedFrameEvents, drain_frame_named_events};
 use crate::netcode::frame_order::ReplicatedStateFrame as _;
-use crate::startup::StartupTimings;
 use crate::startup::lifecycle::tests::{script_ctx, test_app};
-use crate::startup::lifecycle::{WorldInstallHandles, install_world_cpu};
+use crate::startup::lifecycle::{LevelMemory, WorldInstallHandles, install_world_cpu};
+use crate::startup::{BootState, LevelSource, StartupTimings};
 
 pub(super) const DT: f32 = 1.0 / 60.0;
 /// Frames that let a placed pawn settle onto the floor before it acts.
@@ -86,6 +86,9 @@ pub(super) struct Level {
     pub(super) select_slot: Option<usize>,
     /// The catalog tags the next `reinstall` loads its level under.
     pub(super) level_tags: Vec<String>,
+    /// The catalog id the next `reinstall` loads its level as, for the run in play
+    /// and the seated player to go on in. `None` plays it outside any run.
+    pub(super) level_id: Option<String>,
 }
 
 impl Level {
@@ -137,6 +140,7 @@ impl Level {
             fire_button: FireButtonState::default(),
             select_slot: None,
             level_tags: Vec::new(),
+            level_id: None,
         }
     }
 
@@ -145,6 +149,7 @@ impl Level {
     pub(super) fn reinstall(&mut self, world: LevelWorld) {
         self.app.unload_level();
         self.app.active_level_tags = self.level_tags.clone();
+        self.app.active_level_source = self.level_id.clone().map(LevelSource::Catalog);
         self.wire = Self::load(&mut self.app, &self.ctx, &self.captured, world, false);
         self.pawn = Self::boot_pawn(&self.ctx);
     }
@@ -222,6 +227,7 @@ impl Level {
 
         let content_root = workspace().join("content/dev");
         let active_level_tags = app.active_level_tags.clone();
+        let level_id = app.active_catalog_id().map(str::to_owned);
         let nav_graph = crate::startup::lifecycle::install_world_gravity_and_nav(&world, ctx);
         let products = {
             let session = app.session.as_mut().unwrap();
@@ -230,6 +236,14 @@ impl Level {
                 &mut ctx.registry.borrow_mut(),
                 0,
             );
+            let run_memory = match level_id.as_deref() {
+                Some(id) => Some(LevelMemory {
+                    touch_system: &mut session.touch_system,
+                    map: session.saves.live_run().map(id),
+                    owner: session.saves.selected_character_id(),
+                }),
+                None => None,
+            };
             let handles = WorldInstallHandles {
                 npc_volumes: Default::default(),
                 world: &world,
@@ -262,9 +276,10 @@ impl Level {
                 suppress_host_replicated: client,
                 suppress_boot_pawn: false,
                 frontend_backdrop: false,
-                seat_table: None,
+                seat_table: session.seat_table.as_mut().filter(|_| level_id.is_some()),
                 spawn_checkpoint: None,
                 spawn_checkpoint_seam: false,
+                run_memory,
             };
             install_world_cpu(handles, &mut StartupTimings::new(), |_models, _clips| {
                 crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
@@ -284,6 +299,18 @@ impl Level {
         app.teleporter_bindings = products.teleporter_bindings;
         app.item_points = products.item_points;
         app.rebuild_player_events(false);
+        if level_id.is_some() {
+            app.boot_state = BootState::Running;
+            app.note_level_plays();
+            let session = app.session.as_mut().unwrap();
+            session.session_players.begin_level(
+                true,
+                session.seat_table.as_mut(),
+                None,
+                &ctx.registry.borrow(),
+                &mut ctx.slot_table.borrow_mut(),
+            );
+        }
 
         captured
             .borrow_mut()

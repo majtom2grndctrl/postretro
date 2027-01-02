@@ -74,7 +74,7 @@ pub(crate) fn app_with_store(data_dir: &Path) -> App {
 
 pub(crate) fn boot(app: &mut App, declared: Option<SavesManifest>) {
     let session = app.session.as_mut().unwrap();
-    super::boot_restore_with(session, declared);
+    super::boot_restore_with(session, declared.unwrap_or_default());
     session.state_store_lifecycle.mark_restore_completed();
 }
 

@@ -101,6 +101,7 @@ impl Level {
                 fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
                 emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
                 spawn_checkpoint_seam: false,
+                run_memory: None,
                 trigger_volume_bridge: &mut session.trigger_volume_bridge,
                 classname_dispatch: &session.classname_dispatch,
                 script_runtime: &session.scripting.script_runtime,

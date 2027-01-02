@@ -152,6 +152,14 @@ fn save_verb_sdk_calls_queue_their_exact_command_in_both_runtimes_as_body_and_st
                 origin: press(),
             },
         ),
+        (
+            "saveRun()",
+            "UI.saveRun()",
+            SystemReactionCommand::SaveRun {
+                dispatch_source: source(),
+                origin: press(),
+            },
+        ),
     ];
     for (typescript, luau, expected) in cases {
         for (label, reaction) in [

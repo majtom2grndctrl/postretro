@@ -2,6 +2,7 @@
 // See: context/lib/scripting.md §5 (Durable State Store) · context/lib/networking.md §Session-state ledger
 
 mod boot;
+mod live_run;
 mod rows;
 mod save_points;
 mod store;
@@ -13,10 +14,12 @@ pub(crate) mod test_fixtures;
 mod tests;
 
 pub(crate) use boot::{BootInputs, load_save_slots};
+pub(crate) use live_run::{remember_level, remember_level_left};
 pub(crate) use rows::publish_save_rows;
 pub(crate) use save_points::{
-    SeamLevelStart, end_run_at_frontend, owe_save_on_level_start, save_on_frontend_entry,
-    save_on_level_start, step_owed_save, write_owed_save,
+    SavePoint, SeamLevelStart, end_run_at_frontend, owe_save_on_level_start,
+    return_run_to_its_file, save_on_frontend_entry, save_on_level_start, step_owed_save,
+    write_owed_save,
 };
 #[cfg(test)]
 pub(crate) use store::boot_restore_with;
@@ -24,10 +27,10 @@ pub(crate) use store::{
     boot_restore, collect_character_record, collect_world_and_run, reload_store,
     set_seat_zero_from_selection,
 };
-use writer::{SlotKey, SlotWrite};
+use writer::{RunWrite, SlotKey, SlotWrite};
 
 use postretro_combat_model::CarriedState;
-use postretro_scripting_core::runtime::SavesManifest;
+use postretro_scripting_core::runtime::{OnQuit, SavesManifest};
 use postretro_sim::scripting::save_files::{
     LedgerDocument, SaveDir, SeatRecord, Selection, SlotFile, write_document, write_selection,
 };
@@ -38,16 +41,22 @@ use postretro_sim::scripting::state_persistence::{PersistedState, decode_player_
 #[derive(Debug, Default)]
 pub(crate) struct SaveSlots {
     dir: Option<SaveDir>,
-    /// The mod's `saves` block; `None` is a mod without one, which gets one
-    /// character and one run, selected and active for the whole process.
-    declared: Option<SavesManifest>,
+    /// The mod's `saves` block. One that declares no slots gets one character
+    /// and one run, selected and active for the whole process.
+    declared: SavesManifest,
     characters: Vec<SlotFile>,
     runs: Vec<SlotFile>,
     world: Option<SlotFile>,
     selection: Selection,
     /// A run is active from Continue or `newRun` until the frontend is entered
-    /// again; always, for a mod without a `saves` block.
+    /// again; always, for a mod that declares no slots.
     run_active: bool,
+    /// What a save of the run writes beside the store's run slots.
+    live_run: live_run::LiveRun,
+    /// The run's last save did not reach its file, which so lacks something of
+    /// the run. Until a save gets there, or the run is its file's again, its
+    /// character is not written.
+    run_unsaved: bool,
     /// The catalog id Continue's level load is arriving at, until its level
     /// start writes the run.
     continue_arrival: Option<String>,
@@ -70,7 +79,7 @@ pub(crate) struct SaveSlots {
     /// character saves carry. `None` keeps the loadout it joined with.
     client_loadout: Option<postretro_sim::scripting::save_files::LoadoutRecord>,
     /// A level start's save not written yet. Every write here writes it first.
-    owed: Option<Box<save_points::LevelStartSave>>,
+    owed: Option<Box<writer::SaveWrites>>,
     /// The one before it, on its way to disk. While it is, no save file is read
     /// or written but by it.
     in_flight: Option<writer::SaveInFlight>,
@@ -87,9 +96,21 @@ impl SaveSlots {
         self.dir.is_some()
     }
 
-    /// Whether the mod declared a `saves` block.
-    pub(crate) fn has_saves_block(&self) -> bool {
-        self.declared.is_some()
+    /// Whether the mod declared its character and run slots.
+    pub(crate) fn declares_slots(&self) -> bool {
+        self.declared.slots.is_some()
+    }
+
+    /// Whether what a quit just saved leaves the run and its character behind
+    /// what they are in memory.
+    pub(crate) fn quit_goes_back(&self) -> bool {
+        self.quitting_reverts() || self.run_unsaved
+    }
+
+    /// Whether quitting now leaves the run and its character as they were last
+    /// saved.
+    fn quitting_reverts(&self) -> bool {
+        self.run_active && self.declared.on_quit == OnQuit::Revert
     }
 
     pub(crate) fn character_slots(&self) -> &[SlotFile] {
@@ -120,11 +141,8 @@ impl SaveSlots {
         &mut self,
         loadout: Option<postretro_sim::scripting::save_files::LoadoutRecord>,
     ) {
-        self.client_loadout = loadout.map(|mut loadout| {
-            loadout.life_state = None;
-            loadout.health = loadout.health.filter(|health| *health > 0.0);
-            loadout
-        });
+        self.client_loadout =
+            loadout.map(postretro_sim::scripting::save_files::LoadoutRecord::for_character_file);
     }
 
     pub(crate) fn spawn_checkpoint(&self) -> Option<&str> {
@@ -173,11 +191,6 @@ impl SaveSlots {
         self.continue_arrival = None;
     }
 
-    /// Whether a level start at `catalog_id` is Continue's own arrival.
-    pub(crate) fn is_continue_arrival(&self, catalog_id: Option<&str>) -> bool {
-        self.continue_arrival.is_some() && self.continue_arrival.as_deref() == catalog_id
-    }
-
     pub(crate) fn run_load_queued(&self) -> bool {
         self.run_load_queued
     }
@@ -187,8 +200,8 @@ impl SaveSlots {
     }
 
     pub(crate) fn set_run_active(&mut self, active: bool) {
-        // A mod without a `saves` block keeps its one run active throughout.
-        self.run_active = active || (self.declared.is_none() && self.selected_run().is_some());
+        // A mod that declares no slots keeps its one run active throughout.
+        self.run_active = active || (!self.declares_slots() && self.selected_run().is_some());
     }
 
     fn selected_index(index: i32, slots: &[SlotFile]) -> Option<usize> {
@@ -247,21 +260,22 @@ impl SaveSlots {
         self.world.as_ref().and_then(SlotFile::document)
     }
 
-    /// The store document the world, the selected character and, when
-    /// `with_run`, the selected run compose into.
-    pub(crate) fn store_document(&self, with_run: bool) -> PersistedState {
+    /// The store document `world`, the selected character and, when `with_run`,
+    /// the selected run compose into.
+    fn store_document(&self, world: Option<&LedgerDocument>, with_run: bool) -> PersistedState {
         PersistedState::from_ledger(
-            self.world_document(),
+            world,
             self.selected_run().filter(|_| with_run),
             self.selected_character(),
         )
     }
 
-    /// Write the selected character's file. Refused, changing nothing, with
-    /// no selected character or no save directory.
+    /// Write the selected character's file, as a guest in another's game does.
+    /// Refused, changing nothing, with no selected character or no save directory,
+    /// and while its run has something unsaved.
     pub(crate) fn save_selected_character(&mut self, record: SeatRecord) -> bool {
         self.write_owed();
-        let write = self.character_write(record);
+        let write = self.character_write(record, &RunWrite::None);
         self.write_one(write)
     }
 
@@ -280,8 +294,13 @@ impl SaveSlots {
         self.keep_one(write, Some(written))
     }
 
-    /// The selected character's file with `record` in it.
-    fn character_write(&self, record: SeatRecord) -> Option<SlotWrite> {
+    /// The selected character's file with `record` in it, to be written after
+    /// `run`. Every write of a character that has played is made here: `None`
+    /// where its run has something unsaved that `run` does not save.
+    fn character_write(&self, record: SeatRecord, run: &RunWrite) -> Option<SlotWrite> {
+        if self.run_unsaved && matches!(run, RunWrite::None) {
+            return None;
+        }
         let index = self.selected_character_index()?;
         Some(SlotWrite {
             slot: SlotKey::Character(index),
@@ -352,73 +371,29 @@ impl SaveSlots {
         self.continue_arrival = Some(catalog_id.to_owned());
     }
 
-    /// Whether this level start is Continue's own arrival at `catalog_id`.
-    fn take_continue_arrival(&mut self, catalog_id: &str) -> bool {
+    /// Whether this level start, at `catalog_id`, is Continue's own arrival.
+    fn take_continue_arrival(&mut self, catalog_id: Option<&str>) -> bool {
         self.continue_arrival
             .take()
-            .is_some_and(|arriving| arriving == catalog_id)
+            .is_some_and(|arriving| Some(arriving.as_str()) == catalog_id)
     }
 
-    /// Write the selected run at a level start or checkpoint: the level it
-    /// reached, the checkpoint, its live run-scoped globals, sentiment and
-    /// friendly-fire rows, and
-    /// the save time. Everything else the run file held, unknown sections
-    /// included, is kept.
-    pub(crate) fn save_run_progress(
-        &mut self,
-        catalog_id: &str,
-        checkpoint: RunCheckpoint,
-        live: LedgerDocument,
-    ) -> bool {
-        self.write_owed();
-        let write = self.run_progress_write(catalog_id, checkpoint, live);
-        self.write_one(write)
-    }
-
-    /// The selected run's file as [`Self::save_run_progress`] writes it.
-    fn run_progress_write(
-        &mut self,
-        catalog_id: &str,
-        checkpoint: RunCheckpoint,
-        live: LedgerDocument,
-    ) -> Option<SlotWrite> {
+    /// The selected run's file with `live` in it, and the save time. Everything
+    /// else the file held, unknown sections included, is kept.
+    fn run_write(&self, live: LedgerDocument) -> Option<SlotWrite> {
         let index = self.selected_run_index()?;
         let previous = self.selected_run()?.clone();
-        let keep_checkpoint = matches!(checkpoint, RunCheckpoint::LevelStart)
-            && self.take_continue_arrival(catalog_id);
-        let kept = || {
-            previous
-                .level
-                .as_ref()
-                .filter(|level| level.catalog_id == catalog_id)
-        };
-        let (checkpoint, seam) = match checkpoint {
-            RunCheckpoint::Set(name) => (Some(name), None),
-            RunCheckpoint::Seam { name, pose } => (
-                Some(name),
-                Some(postretro_sim::scripting::save_files::SeamCheckpointRecord { pose }),
-            ),
-            // Continue's own level start keeps the checkpoint, its seam mark
-            // and pose included, so a second Continue arrives there again.
-            _ if keep_checkpoint => kept().map_or((None, None), |level| {
-                (level.checkpoint.clone(), level.seam.clone())
-            }),
-            _ => (None, None),
-        };
         let run = previous.run.clone().map(|mut run| {
             run.saved_at = postretro_sim::scripting::save_files::now_unix_seconds();
             run
         });
         let document = LedgerDocument {
-            level: Some(postretro_sim::scripting::save_files::LevelRecord {
-                catalog_id: catalog_id.to_owned(),
-                checkpoint,
-                seam,
-            }),
             run,
+            level: live.level,
             slots: live.slots,
             faction_sentiment: live.faction_sentiment,
             friendly_fire: live.friendly_fire,
+            maps: live.maps,
             ..previous
         };
         Some(SlotWrite {
@@ -427,22 +402,6 @@ impl SaveSlots {
             document,
         })
     }
-}
-
-/// What a run write does to the run's checkpoint.
-#[derive(Debug)]
-pub(crate) enum RunCheckpoint {
-    /// A level start clears the checkpoint, except Continue's own arrival,
-    /// which keeps it.
-    LevelStart,
-    /// A `checkpoint(name)` step.
-    Set(String),
-    /// A seam crossing's level start: the checkpoint is the seam's name,
-    /// marked a seam's, with seat 0's landmark-relative pose if it crossed.
-    Seam {
-        name: String,
-        pose: Option<postretro_sim::scripting::save_files::SeamPoseRecord>,
-    },
 }
 
 /// Continue's seam pose for seat 0, for the level it is in.
@@ -466,10 +425,11 @@ impl SaveSlots {
         self.write_owed();
         self.selection.run = index.map_or(-1, |index| index as i32);
         if index.is_none() {
-            // No run is selected, so none is in play, also for a mod without
-            // a `saves` block: its save points then write the character and
+            // No run is selected, so none is in play, also for a mod that
+            // declares no slots: its save points then write the character and
             // world alone.
             self.run_active = false;
+            self.live_run = Default::default();
         }
         self.store_selection();
     }
@@ -537,13 +497,12 @@ impl SaveSlots {
         delete_slot_file(&path, &mut self.runs[index])
     }
 
-    /// Write a new run for `claim` into slot `index`, starting at `catalog_id`
-    /// with the live (just reset) run state.
+    /// Write a new run for `claim` into slot `index`, as it is live: just reset,
+    /// at the level it starts in.
     pub(crate) fn write_new_run(
         &mut self,
         index: usize,
         claim: String,
-        catalog_id: &str,
         live: LedgerDocument,
     ) -> bool {
         self.write_owed();
@@ -554,19 +513,11 @@ impl SaveSlots {
             &path,
             &mut self.runs[index],
             LedgerDocument {
-                level: Some(postretro_sim::scripting::save_files::LevelRecord {
-                    catalog_id: catalog_id.to_owned(),
-                    checkpoint: None,
-                    seam: None,
-                }),
                 run: Some(postretro_sim::scripting::save_files::RunRecord {
                     character: claim,
                     saved_at: postretro_sim::scripting::save_files::now_unix_seconds(),
                 }),
-                slots: live.slots,
-                faction_sentiment: live.faction_sentiment,
-                friendly_fire: live.friendly_fire,
-                ..LedgerDocument::default()
+                ..live
             },
         )
     }

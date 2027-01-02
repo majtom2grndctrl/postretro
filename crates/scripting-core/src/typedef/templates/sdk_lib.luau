@@ -1647,6 +1647,12 @@ declare function deleteCharacter(index: number): SystemReactionStep
 --- SystemReactionStep.
 declare function checkpoint(name: string): SystemReactionStep
 
+--- System reaction: save the run as it stands, then the character and the
+--- world file, without moving where the player returns. The host or single
+--- player runs it; outside a played level and on a connected client it changes
+--- nothing and warns once. Pure: returns a SystemReactionStep.
+declare function saveRun(): SystemReactionStep
+
 --- System reaction (M13 Text Entry): append `text` to the current string
 --- value of the writable String slot `slot` at the game-logic stage. Readonly-
 --- gated through the same writable-slot gate as `setState` -- a readonly slot

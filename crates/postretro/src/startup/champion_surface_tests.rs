@@ -136,6 +136,7 @@ impl Level {
                 seat_table: None,
                 spawn_checkpoint: None,
                 spawn_checkpoint_seam: false,
+                run_memory: None,
             };
             // The real models' clips, so a declared state without one warns.
             install_world_cpu(handles, &mut StartupTimings::new(), |models, clips| {

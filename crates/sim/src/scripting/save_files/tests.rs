@@ -137,6 +137,23 @@ fn empty_loadout_restores_no_carry() {
     assert!(LoadoutRecord::from_carried(None).is_empty());
 }
 
+// A player who died with nothing in hand is no fresh character, who would get the
+// mod's loadout again.
+#[test]
+fn a_character_file_of_empty_hands_restores_empty_hands() {
+    let fallen = CarriedState {
+        health_current: Some(0.0),
+        life_state: Some("down".into()),
+        ..CarriedState::default()
+    };
+    let record = LoadoutRecord::from_carried(Some(&fallen)).for_character_file();
+    let written = serde_json::to_vec(&record).unwrap();
+    let read: LoadoutRecord = serde_json::from_slice(&written).unwrap();
+    let carried = read.to_carried(&mut Vec::new()).expect("empty hands");
+    assert_eq!((carried.health_current, carried.life_state), (None, None));
+    assert!(carried.wieldables.iter().all(Option::is_none));
+}
+
 #[test]
 fn unknown_ledger_section_is_ignored_and_rewritten_byte_for_byte() {
     let section = r#"{"maps":{"e1m2":[1, 2.50, "x"]},  "note":"kept"}"#;
@@ -339,4 +356,84 @@ fn character_file_without_modes_reads_with_none_carried() {
     assert!(warnings.is_empty(), "{warnings:?}");
     let written = serde_json::to_value(LoadoutRecord::from_carried(Some(&carried))).unwrap();
     assert!(written.get("modes").is_none(), "no modes write no key");
+}
+
+fn run_with_maps() -> LedgerDocument {
+    let lava = MapRecord {
+        catalog_id: "lava".into(),
+        emptied_points: vec![
+            EmptiedPointRecord {
+                item: "cash_stack".into(),
+                position: [1.5, -0.25, 32.0],
+                ..EmptiedPointRecord::default()
+            },
+            EmptiedPointRecord {
+                item: "medkit".into(),
+                position: [0.1, 0.2, 0.3],
+                takers: vec![TakerRecord::Character([0xab; 16])],
+                keep_taken: true,
+            },
+        ],
+        dropped_weapons: vec![DroppedWeaponRecord {
+            item: "rifle".into(),
+            position: [4.0, 0.0, -1.0],
+            facing: [0.0, 0.5, 0.0, 0.75],
+            magazine: 7,
+            mode: Some("burst".into()),
+            dropper: Some(TakerRecord::Character([1; 16])),
+        }],
+    };
+    LedgerDocument {
+        maps: vec![lava],
+        ..LedgerDocument::default()
+    }
+}
+
+#[test]
+fn run_file_round_trips_what_was_taken_and_dropped() {
+    let run = run_with_maps();
+    let bytes = run.to_vec().unwrap();
+    assert_eq!(LedgerDocument::from_slice(&bytes).unwrap(), run);
+
+    let file: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let lava = &file["maps"][0];
+    assert_eq!(lava["catalogId"], "lava");
+    let taker = &lava["emptiedPoints"][1]["takers"][0]["character"];
+    assert_eq!(*taker, "ab".repeat(16));
+    // What says nothing is not written.
+    let plain = lava["emptiedPoints"][0].as_object().unwrap();
+    assert!(!plain.contains_key("takers") && !plain.contains_key("keepTaken"));
+}
+
+#[test]
+fn a_run_file_without_maps_remembers_nothing_and_writes_none() {
+    let before = LedgerDocument::from_slice(br#"{"version":1,"level":{"catalogId":"e1"}}"#);
+    let before = before.unwrap();
+    assert!(before.maps.is_empty());
+    let text = String::from_utf8(before.to_vec().unwrap()).unwrap();
+    assert!(!text.contains("maps"), "{text}");
+}
+
+// One entry a later build or a bad disk garbled must not cost the run.
+#[test]
+fn an_unreadable_taken_or_dropped_entry_is_dropped_alone() {
+    let mut file: serde_json::Value =
+        serde_json::from_slice(&run_with_maps().to_vec().unwrap()).unwrap();
+    let lava = &mut file["maps"][0];
+    lava["emptiedPoints"][0]["position"] = "nowhere".into();
+    lava["emptiedPoints"][1]["takers"][0] = serde_json::json!({ "character": "not hex" });
+    let good = lava["droppedWeapons"][0].clone();
+    lava["droppedWeapons"] = serde_json::json!([{ "item": 3 }, good]);
+    file["maps"]
+        .as_array_mut()
+        .unwrap()
+        .push("not a map".into());
+
+    let read = LedgerDocument::from_slice(&serde_json::to_vec(&file).unwrap()).unwrap();
+    assert_eq!(read.maps.len(), 1);
+    assert!(read.maps[0].emptied_points.is_empty());
+    assert_eq!(
+        read.maps[0].dropped_weapons,
+        run_with_maps().maps[0].dropped_weapons
+    );
 }

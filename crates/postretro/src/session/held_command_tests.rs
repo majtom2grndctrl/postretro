@@ -102,6 +102,7 @@ fn system(kind: SystemReactionKind) -> Answer {
         | S::CreateCharacter
         | S::DeleteCharacter
         | S::Checkpoint
+        | S::SaveRun
         | S::SetState
         | S::SetSentiment
         | S::AdjustSentiment

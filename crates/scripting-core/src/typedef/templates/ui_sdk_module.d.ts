@@ -418,6 +418,8 @@ declare module "postretro/ui" {
   export function deleteCharacter(index: number): SystemReactionStep;
   /** Reach checkpoint `name`: the host or single player saves the run at it, then the character and the world file (outside an active run, the character and world file only); a connected client changes nothing. The `player_spawn`s with `checkpoint=<name>` form its arrival set for Continue, respawns and late joiners. */
   export function checkpoint(name: string): SystemReactionStep;
+  /** Save the run as it stands, then the character and the world file, without moving where the player returns: Continue still arrives at the level and checkpoint last reached. Run by the host or single player; outside a played level and on a connected client it changes nothing and warns once. */
+  export function saveRun(): SystemReactionStep;
   export function appendText(ref: Ref<string>, text: string): SystemReactionStep;
   export function backspaceText(ref: Ref<string>): SystemReactionStep;
   export function clearText(ref: Ref<string>): SystemReactionStep;

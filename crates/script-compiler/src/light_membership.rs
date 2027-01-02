@@ -945,6 +945,7 @@ pub(crate) fn install_lua_prelude(lua: &Lua, mod_root: &Path) -> mlua::Result<()
             "createCharacter",
             "deleteCharacter",
             "checkpoint",
+            "saveRun",
             "appendText",
             "backspaceText",
             "clearText",

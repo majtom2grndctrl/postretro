@@ -400,11 +400,9 @@ pub struct ModManifestResult {
     /// field. Default (empty pool) when absent or malformed. Replaced whole by a
     /// successful staged mod-init commit, like [`Self::frontend`].
     pub loading: ModLoading,
-    /// Save-slot counts from the manifest's `saves` field. `None` when the
-    /// mod declares no block: it gets one implicit character and one implicit
-    /// run. Counts were clamped to the engine caps, or defaulted to 1, with a
-    /// warning at parse time.
-    pub saves: Option<SavesManifest>,
+    /// The manifest's `saves` block, its counts clamped to the engine caps, or
+    /// defaulted to 1, with a warning at parse time.
+    pub saves: SavesManifest,
     /// Font assets (family → files) from the mod manifest's `fonts` field.
     /// Default (empty) when absent. The boot caller registers them with the
     /// session's font system.

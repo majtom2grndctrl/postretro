@@ -295,6 +295,10 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
     world_units("spawners", None, FrameThenStepper, |handles, state| {
         archetypes::resolve_spawners(handles, state)
     }),
+    // Before the model tables, which see every mesh entity of the swap frame.
+    world("dropped_weapons", None, Frame, |handles, state| {
+        archetypes::put_back_dropped_weapons(handles, state);
+    }),
     world_units("traps", None, Stepper, |handles, state| {
         archetypes::resolve_traps(handles, state)
     }),
@@ -384,6 +388,11 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
     app("level_tick", None, World, Arming, |app, _| {
         let session = app.level_session_mut();
         session.scripting.scheduler.restart_level_clock();
+    }),
+    // Everything the run remembers of the level is back in it. Saves read it from
+    // the level from here on, `levelLoad`'s own among them.
+    app("run_memory", None, World, Arming, |app, _| {
+        app.note_level_plays();
     }),
     // What `levelLoad` spawns stands in slot order after the placements.
     world("free_slots", None, Arming, |handles, _| {

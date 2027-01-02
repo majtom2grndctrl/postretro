@@ -120,11 +120,23 @@ pub(super) struct WorldInstallRole {
 impl App {
     pub(super) fn world_stage_host(&mut self, role: WorldInstallRole) -> WorldStageHost<'_> {
         let agent_params = self.level_agent_params();
+        let played = !self.backdrop_installed && !role.suppress;
+        let catalog_id = self.active_catalog_id().map(str::to_owned);
         let session = self
             .session
             .as_mut()
             .expect("session installed before level install");
         let scripting = &mut session.scripting;
+        let run_memory = if played {
+            let map = catalog_id.and_then(|id| session.saves.live_run().map(&id));
+            Some(LevelMemory {
+                touch_system: &mut session.touch_system,
+                map,
+                owner: session.saves.selected_character_id(),
+            })
+        } else {
+            None
+        };
         WorldStageHost {
             handles: WorldInstallHandles {
                 npc_volumes: self.collision_world.npc_volumes(),
@@ -164,6 +176,7 @@ impl App {
                 seat_table: session.seat_table.as_mut(),
                 spawn_checkpoint: session.saves.spawn_checkpoint(),
                 spawn_checkpoint_seam: session.saves.spawn_checkpoint_is_seam(),
+                run_memory,
             },
             renderer: self.renderer.as_mut(),
             timings: &mut self.level_timings,

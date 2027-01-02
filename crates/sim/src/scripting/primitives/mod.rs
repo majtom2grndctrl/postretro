@@ -1148,16 +1148,29 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .finish();
     registry
         .register_type("SavesManifest")
-        .doc("Save slots declared via `ModManifest.saves`: how many characters and runs the frontend can keep. Each count is a whole number from 1 to the engine cap of 16; a larger count is clamped to 16 with a warning, and a missing, fractional or smaller count warns and uses 1.")
+        .doc("What a mod saves, declared via `ModManifest.saves`: how many characters and runs the frontend can keep, and what quitting does to a run. Each count is a whole number from 1 to the engine cap of 16; a larger count is clamped to 16 with a warning, and a fractional or smaller one warns and uses 1. A block that gives neither count keeps one automatic character and run, as a mod with no block does; one that gives a single count gets 1 of the other.")
         .field(
-            "characterSlots",
+            "characterSlots?",
             "u32",
-            "Character save slots. A character holds its per-owner `persist: true` slots, its name and its carried gear.",
+            "Character save slots. A character holds its per-owner `persist: true` slots, its name and its carried gear. Optional.",
         )
         .field(
-            "runSlots",
+            "runSlots?",
             "u32",
-            "Run save slots. A run holds its character, the level and checkpoint it reached, its `persist: \"run\"` slots and faction sentiment.",
+            "Run save slots. A run holds its character, the level and checkpoint it reached, its `persist: \"run\"` slots, faction sentiment, and what was taken and dropped in its levels. Optional.",
+        )
+        .field(
+            "onQuit?",
+            "OnQuit",
+            "What quitting does to the run in play. Quitting means the menu, joining another game and a clean exit. Under either rule Continue arrives at the level and checkpoint last reached, and `persist: true` globals save. Optional; defaults to `keep`. Any other value rejects the manifest.",
+        )
+        .finish();
+    registry
+        .register_enum("OnQuit")
+        .variant("keep", "The run saves as it stands, beside its character.")
+        .variant(
+            "revert",
+            "Neither saves: Continue finds both as they were at the last level start, `checkpoint` or `saveRun`.",
         )
         .finish();
     registry

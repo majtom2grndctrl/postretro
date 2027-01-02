@@ -60,7 +60,7 @@ pub(crate) fn advance_item_points(
 
 /// Whether every player may take `point`'s item once. What one take gives to
 /// everyone is there to take once.
-fn hands_to_each(
+pub(crate) fn hands_to_each(
     point: &ItemSpawnComponent,
     descriptor: Option<&EntityTypeDescriptor>,
     game: ItemSpawns,

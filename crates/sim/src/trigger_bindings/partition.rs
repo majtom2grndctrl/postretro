@@ -70,6 +70,7 @@ const LIFECYCLE_PRIMITIVES: &[&str] = &[
     "createCharacter",
     "deleteCharacter",
     "checkpoint",
+    "saveRun",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -372,7 +372,9 @@ pub(crate) use lifecycle_world_cpu::{
 pub(crate) use lifecycle_world_entities::level_spawn_points;
 #[cfg(any(test, feature = "observability"))]
 pub(crate) use lifecycle_world_handles::install_world_gravity_and_nav;
-pub(crate) use lifecycle_world_handles::{WorldInstallHandles, bind_installed_first_player};
+pub(crate) use lifecycle_world_handles::{
+    LevelMemory, WorldInstallHandles, bind_installed_first_player,
+};
 
 use std::path::{Component, Path, PathBuf};
 
@@ -526,7 +528,7 @@ impl App {
     /// and a runtime load enters Frontend. A load beside a running level
     /// takes the route's beside half instead: reported once, its stages
     /// retiring, and the running level left Running (pin P31).
-    fn finish_level_failure(&mut self, reason: String, event_loop: &impl LoopExit) {
+    pub(super) fn finish_level_failure(&mut self, reason: String, event_loop: &impl LoopExit) {
         if self.level_loads.beside_active() {
             self.finish_beside_level_failure(&reason);
             return;

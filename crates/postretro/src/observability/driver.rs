@@ -327,6 +327,7 @@ fn run_headless_inner(
             seat_table: Some(&mut seats),
             spawn_checkpoint: None,
             spawn_checkpoint_seam: false,
+            run_memory: None,
         };
         install_world_cpu(handles, &mut timings, |models, clip_tables| {
             #[cfg(feature = "capture")]

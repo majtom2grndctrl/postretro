@@ -124,6 +124,7 @@ fn fresh_install_and_staged_reload_keep_callers_of_surviving_same_address_bodies
             seat_table: None,
             spawn_checkpoint: None,
             spawn_checkpoint_seam: false,
+            run_memory: None,
         };
         let _ = install_world_cpu(handles, &mut StartupTimings::new(), |_, _| {
             crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide

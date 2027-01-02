@@ -9,6 +9,8 @@ use postretro_scripting_core::store_identity::StoreIdentityLedger;
 use super::*;
 use crate::netcode::SeatTable;
 use crate::session::saves::test_fixtures::{MOD_ID, PLAYER, boot, present_frontend};
+use crate::startup::map_groups_test_map::doors;
+use crate::startup::saved_game_fixture_tests::{Game, Playing};
 use crate::startup::{BootState, LevelRequest, LevelSource};
 
 const SEEN: [&str; 4] = ["cash", "opened", "sold", "denied"];
@@ -40,10 +42,7 @@ fn saving_shop(dir: &std::path::Path) -> Shop {
         };
         shop.level.ctx.data_registry.borrow_mut().maps.push(entry);
     }
-    let saves = SavesManifest {
-        character_slots: 1,
-        run_slots: 2,
-    };
+    let saves = SavesManifest::with_slots(1, 2);
     boot(app, Some(saves));
     present_frontend(app);
     app.handle_save_verb(SystemReactionCommand::CreateCharacter {
@@ -191,4 +190,93 @@ fn a_paid_door_opens_once_and_by_itself_on_return_with_nobody_paying_again() {
     assert_eq!(shop.counts(seen), [900, 1, 0, 0]);
     shop.step_on();
     assert_eq!(shop.counts(seen), [900, 1, 0, 1]);
+}
+
+/// The plate sells the door, and the door rises for as long as it is paid for.
+const VAULT_TS: &str = r#"
+import { becomes, defineReaction, defineStore, getMapEntities, players, read } from "postretro";
+import type { TriggerEventParams } from "postretro";
+const vault = defineStore("vault", {
+  open: { type: "number", default: 0, range: [0, 1], network: "shared", persist: "run" },
+});
+const pay = defineReaction((on: TriggerEventParams) =>
+  on.activators.transact({ kind: "transaction", name: "openVault" }));
+const raiseDoor = defineReaction(getMapEntities("mover", { tag: "vault_door" }).map((m) => m.start()));
+export function setupLevel() {
+  return {
+    reactions: [pay, raiseDoor],
+    triggerEvents: getMapEntities("trigger", { tag: "openVault" }).map((t) => t.on("enter", [pay])),
+    playerEvents: [players().on(becomes(read(vault.open).ge(1)), [raiseDoor])],
+  };
+}
+"#;
+
+fn vault_with_a_door() -> LevelWorld {
+    let mut map = RoomMap::for_copies(3);
+    add_plate(&mut map, "touch", "openVault");
+    map.door(1, "", "vault_door", false, 64);
+    map.script("vault.ts", VAULT_TS);
+    map.compile()
+}
+
+/// The cash in hand, and how high the door stands once it has had time to rise.
+fn cash_and_door(playing: &mut Playing<'_>) -> (u32, f32) {
+    playing.level.run(60);
+    let height = doors(&playing.level)[0].position.y;
+    (carried(&playing.level, "cash"), height)
+}
+
+fn step_onto_the_plate(playing: &mut Playing<'_>) {
+    stand_on(&playing.level, PLATE);
+    playing.level.run(1);
+    stand_on(&playing.level, AWAY);
+}
+
+// The player pays and quits at once: no level start saves the one without the other.
+#[test]
+fn p21_a_quit_straight_after_paying_keeps_the_payment_and_the_open_door_or_undoes_both() {
+    for (on_quit, keeps) in [("keep", true), ("revert", false)] {
+        for exits in [false, true] {
+            let case = format!("{on_quit}, exits {exits}");
+            let source = mod_with(&format!(
+                r#"{SHOP_TS}
+                const game = shopWith([], []) as any;
+                game.saves = {{ characterSlots: 1, runSlots: 1, onQuit: "{on_quit}" }};
+                export default game;"#
+            ));
+            let game = Game {
+                source,
+                levels: vec![("vault", Box::new(vault_with_a_door))],
+                run_slots: &["vault.open"],
+            };
+            let dir = tempfile::tempdir().unwrap();
+            let mut playing = game.begin(dir.path());
+            hold(&playing.level, "cash", 900);
+            playing.save_run();
+            let (_, shut) = cash_and_door(&mut playing);
+
+            step_onto_the_plate(&mut playing);
+            let (cash, open) = cash_and_door(&mut playing);
+            assert_eq!(cash, 400, "{case}");
+            assert!(open > shut + 1.0, "{case}: {shut} to {open}");
+
+            if exits {
+                playing = playing.exit();
+            } else {
+                playing.quit_to_menu();
+            }
+            playing.resume();
+            let (cash, door) = cash_and_door(&mut playing);
+            let (left, stands) = if keeps { (400, open) } else { (900, shut) };
+            assert_eq!(cash, left, "{case}");
+            assert!((door - stands).abs() < 1e-3, "{case}: {door}");
+
+            // What was undone is for sale again, and what was paid for is not.
+            hold(&playing.level, "cash", 900);
+            step_onto_the_plate(&mut playing);
+            let (cash, door) = cash_and_door(&mut playing);
+            assert_eq!(cash, if keeps { 900 } else { 400 }, "{case}");
+            assert!((door - open).abs() < 1e-3, "{case}: {door}");
+        }
+    }
 }

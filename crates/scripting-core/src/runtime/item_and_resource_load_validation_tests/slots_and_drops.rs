@@ -106,3 +106,29 @@ fn bad_item_point_rules_fail_load_naming_key_path() {
     }
     assert_both_reject(&with_points(json!(30_000)), "a bare number", "itemSpawns");
 }
+
+#[test]
+fn an_unknown_quit_rule_fails_load_naming_key_path() {
+    let with_saves = |saves: Value| {
+        let mut manifest = base_manifest();
+        manifest["saves"] = saves;
+        manifest
+    };
+    for rule in ["keep", "revert"] {
+        assert_both_load(&with_saves(json!({ "onQuit": rule })), rule);
+        let slots = json!({ "characterSlots": 2, "runSlots": 3, "onQuit": rule });
+        assert_both_load(&with_saves(slots), rule);
+    }
+    for rule in [
+        json!("discard"),
+        json!("Keep"),
+        json!(true),
+        json!(["keep"]),
+    ] {
+        assert_both_reject(
+            &with_saves(json!({ "onQuit": rule })),
+            &format!("onQuit {rule}"),
+            "saves.onQuit",
+        );
+    }
+}

@@ -1,4 +1,4 @@
-// Save verbs and `checkpoint`: the registry handlers that turn their wire args
+// Save verbs, `checkpoint` and `saveRun`: the registry handlers that turn their wire args
 // into typed commands for the app drain. What each does is the app's.
 // See: context/lib/scripting.md §10.4 · context/lib/scripting.md §5
 
@@ -12,7 +12,7 @@ use postretro_scripting_core::reaction_registry::{
 };
 
 /// Register `continueRun`, `newRun`, `deleteRun`, `selectCharacter`,
-/// `createCharacter`, `deleteCharacter` and `checkpoint`. Each carries its
+/// `createCharacter`, `deleteCharacter`, `checkpoint` and `saveRun`. Each carries its
 /// fire's source and origin so the app drain can refuse it by scene and role
 /// and log that once per source.
 pub(super) fn register_save_verb_primitives(registry: &mut SystemReactionRegistry) {
@@ -81,6 +81,14 @@ pub(super) fn register_save_verb_primitives(registry: &mut SystemReactionRegistr
         let context = queue.fire_context();
         queue.push(SystemReactionCommand::Checkpoint {
             name,
+            dispatch_source: context.source,
+            origin: context.origin,
+        });
+        Ok(())
+    });
+    registry.register("saveRun", |_args, queue| {
+        let context = queue.fire_context();
+        queue.push(SystemReactionCommand::SaveRun {
             dispatch_source: context.source,
             origin: context.origin,
         });

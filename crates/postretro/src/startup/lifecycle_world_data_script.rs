@@ -6,6 +6,7 @@ use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
 use crate::startup::commit_edge::LevelEntry;
 use postretro_scripting_core::data_descriptors::LevelManifest;
+use postretro_scripting_core::late_steps::steps_a_quit_can_lose;
 use postretro_scripting_core::occupancy_references::FamilyReferences;
 use postretro_scripting_core::runtime::LevelScriptVm;
 use std::collections::BTreeSet;
@@ -146,6 +147,14 @@ pub(super) fn compose_level_set(
         handles.modal_stack,
         handles.frontend_backdrop,
     );
+    let lost = steps_a_quit_can_lose(
+        &handles.script_ctx.data_registry.borrow(),
+        &handles.script_ctx.registry.borrow(),
+        &handles.script_ctx.slot_table.borrow(),
+    );
+    for message in lost {
+        log::warn!("[Items] {message}");
+    }
 }
 
 fn compose_set(

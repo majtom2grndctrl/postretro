@@ -479,7 +479,7 @@ impl App {
         let following = self
             .level_requests
             .iter()
-            .any(|request| matches!(request, LevelRequest::HostLevel(_)))
+            .any(|request| matches!(request, LevelRequest::HostLevel { .. }))
             || (self.level_load_in_flight()
                 && self.level_load.as_ref().is_some_and(|load| load.host_named));
         let reason = if waiting {

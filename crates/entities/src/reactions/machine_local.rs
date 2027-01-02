@@ -30,7 +30,9 @@ pub fn system_reaction_is_machine_local(
     role: MachineRole,
 ) -> bool {
     match kind.class() {
-        SystemReactionClass::Presentation | SystemReactionClass::MachineLocal => true,
+        SystemReactionClass::Presentation
+        | SystemReactionClass::OpensMenu
+        | SystemReactionClass::MachineLocal => true,
         SystemReactionClass::SlotWrite => args
             .get("slot")
             .and_then(serde_json::Value::as_str)

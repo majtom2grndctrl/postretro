@@ -193,7 +193,7 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
     // placement is registered.
     app("level_name", None, Level, Arming, |app, state| {
         if !state.named_when_ready {
-            app.name_installing_level(state.content_digest);
+            app.name_installing_level(state.content_digest, state.installed.entry);
         }
     }),
     app("planar_mirror", None, Level, Frame, |app, state| {

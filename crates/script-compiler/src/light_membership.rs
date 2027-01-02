@@ -1939,6 +1939,9 @@ mod tests {
                   rumble(0.75, 200, undefined, { audience }),
                   vignette(0.5, 400, undefined, { audience }),
                   screenShake(3, 500, undefined, { audience }),
+                  openMenu("shop", { audience }),
+                  showDialog("offer", "offer.taken", { audience }),
+                  showDialog("offer", undefined, { audience }),
                 ])
               }}))] };
             }
@@ -1966,6 +1969,9 @@ mod tests {
                     ui.rumble(0.75, 200, nil, { audience = audience }),
                     ui.vignette(0.5, 400, nil, { audience = audience }),
                     ui.screenShake(3, 500, nil, { audience = audience }),
+                    ui.openMenu("shop", { audience = audience }),
+                    ui.showDialog("offer", "offer.taken", { audience = audience }),
+                    ui.showDialog("offer", nil, { audience = audience }),
                   }
                   for _, body in ipairs(batch) do table.insert(bodies, body) end
                 end
@@ -1987,8 +1993,8 @@ mod tests {
         .unwrap();
         assert_eq!(ts, lua);
         let bodies = ts["reactions"][0]["args"]["bodies"].as_array().unwrap();
-        assert_eq!(bodies.len(), 56);
-        for (batch, audience) in bodies.as_chunks::<8>().0.iter().zip([
+        assert_eq!(bodies.len(), 77);
+        for (batch, audience) in bodies.as_chunks::<11>().0.iter().zip([
             "@activators",
             "@trigger",
             "@player",
@@ -2010,6 +2016,9 @@ mod tests {
             assert!(batch[5]["args"].get("weak").is_none());
             assert!(batch[6]["args"].get("color").is_none());
             assert!(batch[7]["args"].get("frequency").is_none());
+            assert_eq!(batch[8]["primitive"], "openMenu");
+            assert_eq!(batch[9]["args"]["onCommit"], "offer.taken");
+            assert!(batch[10]["args"].get("onCommit").is_none());
         }
     }
 

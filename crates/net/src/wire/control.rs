@@ -397,9 +397,14 @@ pub enum ServerControlMessage {
     /// names a catalog level, installed yet or not, a same-map restart
     /// included, so a client can tell a restart of its active map from a
     /// duplicate of the level it already follows.
+    ///
+    /// `through_seam` says the host left the level before by one of its seams,
+    /// so the client keeps the menus a seam keeps. It is false in the naming a
+    /// joiner is admitted with.
     Relevel {
         catalog_id: String,
         level_life: u64,
+        through_seam: bool,
     },
     /// Session-lifetime player roster. This stays deliberately registry-blind:
     /// seats are bare wire integers and carried seat contents remain host-local.
@@ -722,10 +727,13 @@ mod tests {
             }),
         )));
         assert!(round_trips(&ServerControlMessage::Tuning(vec![1, 2, 3])));
-        assert!(round_trips(&ServerControlMessage::Relevel {
-            catalog_id: "e1m1".to_string(),
-            level_life: 7,
-        }));
+        for through_seam in [false, true] {
+            assert!(round_trips(&ServerControlMessage::Relevel {
+                catalog_id: "e1m1".to_string(),
+                level_life: 7,
+                through_seam,
+            }));
+        }
         assert!(round_trips(&ServerControlMessage::SessionRoster(
             SessionRosterMessage {
                 session_id: SessionId([0x21; 16]),

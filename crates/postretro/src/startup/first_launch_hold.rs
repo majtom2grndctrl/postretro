@@ -181,14 +181,17 @@ mod tests {
         ] {
             let mut app = first_launch_app();
             app.enter_first_launch_hold(destination.clone());
-            app.follow_relevel_catalog("host_map".to_string(), 1);
+            app.follow_relevel_catalog("host_map".to_string(), 1, false);
             assert!(
                 app.level_load.is_none(),
                 "the hold drains no level requests"
             );
             assert_eq!(
                 app.level_requests,
-                [LevelRequest::HostLevel("host_map".to_string())]
+                [LevelRequest::HostLevel {
+                    catalog_id: "host_map".to_string(),
+                    through_seam: false
+                }]
             );
 
             close_panel(&mut app);
@@ -231,7 +234,7 @@ mod tests {
             .player_options
             .accessibility_panel_shown = true;
         // Splash frames poll the transport while waiting for the OS reader.
-        app.follow_relevel_catalog("host_map".to_string(), 1);
+        app.follow_relevel_catalog("host_map".to_string(), 1, false);
         app.start_boot_destination(BootDestination::Frontend);
         assert_eq!(loading_catalog_id(&app).as_deref(), Some("host_map"));
         stop_worker(&mut app);
@@ -259,14 +262,14 @@ mod tests {
             .player_options
             .accessibility_panel_shown = true;
         crate::startup::lifecycle::lifecycle_test_fixtures::connect_test_app_as_client(&mut splash);
-        splash.follow_relevel_catalog("missing_map".to_string(), 1);
+        splash.follow_relevel_catalog("missing_map".to_string(), 1, false);
         splash.start_boot_destination(BootDestination::Frontend);
         assert_at_menu_with_no_load(&splash, "splash clear");
 
         let mut hold = first_launch_app();
         crate::startup::lifecycle::lifecycle_test_fixtures::connect_test_app_as_client(&mut hold);
         hold.enter_first_launch_hold(BootDestination::Frontend);
-        hold.follow_relevel_catalog("missing_map".to_string(), 1);
+        hold.follow_relevel_catalog("missing_map".to_string(), 1, false);
         assert!(hold.level_requests.is_empty(), "nothing to load");
         close_panel(&mut hold);
         assert_at_menu_with_no_load(&hold, "hold exit");

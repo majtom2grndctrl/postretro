@@ -7692,9 +7692,9 @@ omitted from the emitted `args` entirely when not supplied — they are never se
 | `flashScreen(color, durationMs, { audience? }?)` | `{ primitive: "flashScreen", args: { color, durationMs, audience? } }` | Writes the engine-owned `screen.flash` RGBA slot, which decays back to transparent. `color` is `[r, g, b, a]` (0–1); `durationMs` is the decay time. |
 | `vignette(strength, durationMs, color?, { audience? }?)` | `{ primitive: "vignette", args: { color?, strength, durationMs, audience? } }` | Writes the engine-owned `screen.vignette` slot, which rises to peak then decays back to rest. `strength` is the peak edge-darken amount; `durationMs` is the total rise-plus-decay time. Optional `color` is an `[r, g, b]` linear-RGB tint (omitted → black, a pure strength-only edge-darken). |
 | `screenShake(amplitude, durationMs, frequency?, { audience? }?)` | `{ primitive: "screenShake", args: { amplitude, durationMs, frequency?, audience? } }` | Writes the engine-owned `screen.shake` offset slot, a decaying oscillation that fades to rest. `amplitude` is the peak displacement in logical-reference px; `durationMs` is the total decay time. Optional `frequency` is the oscillation rate in Hz (omitted → the engine applies its default frequency). |
-| `showDialog(tree, onCommit?)` | `{ primitive: "showDialog", args: { tree, onCommit? } }` | Pushes the dialog UI `tree` onto the modal stack; optional `onCommit` names a reaction fired on commit. |
+| `showDialog(tree, onCommit?, { audience? }?)` | `{ primitive: "showDialog", args: { tree, onCommit?, audience? } }` | Opens the dialog UI `tree` for its audience; optional `onCommit` names a reaction fired on commit, on the machine the dialog opened on. See [Opening a menu for a player](#opening-a-menu-for-a-player). |
 | `openTextEntry(onCommit?)` | `{ primitive: "showDialog", args: { tree: "keyboard", onCommit? } }` | Opens the engine-shipped on-screen keyboard (a capturing modal editing `ui.textEntry`). A `showDialog` wrapper targeting the `keyboard` tree. See the text-entry walkthrough below. |
-| `openMenu(tree)` | `{ primitive: "openMenu", args: { tree } }` | A v1 alias of `showDialog` (identical push behavior) without the `onCommit` hook. |
+| `openMenu(tree, { audience? }?)` | `{ primitive: "openMenu", args: { tree, audience? } }` | `showDialog` without the `onCommit` hook. |
 | `closeDialog()` | `{ primitive: "closeDialog", args: {} }` | Pops the top UI tree off the modal stack. |
 | `loadLevel(id)` | `{ primitive: "loadLevel", args: { map: id } }` | Queues a catalog map load by id. |
 | `restartLevel()` | `{ primitive: "restartLevel", args: {} }` | Requeues the currently-active level source. No-ops when no level is active. |
@@ -7720,10 +7720,10 @@ omitted from the emitted `args` entirely when not supplied — they are never se
 ### Presentation audience
 
 The six presentation builders (`playSound`, `spawnParticles`, `rumble`,
-`flashScreen`, `vignette`, `screenShake`) accept an optional `audience`. Omit it
-for the source's default:
+`flashScreen`, `vignette`, `screenShake`), `openMenu` and `showDialog` accept an
+optional `audience`. Omit it for the source's default:
 
-| Source that fires the reaction | Default sound and particle audience | Default flash, vignette, shake and rumble audience |
+| Source that fires the reaction | Default sound and particle audience | Default flash, vignette, shake, rumble and menu audience |
 |---|---|---|
 | Trigger enter or exit | Everyone | The players who activated that edge |
 | Teleport | Everyone | The player who teleported |
@@ -7767,6 +7767,46 @@ step reaches before it, but cannot name a source token; see
 The TypeScript surface and level install checks reject unsupported token sources.
 `"everyone"` works from any source; each-machine sources still present locally,
 so they do not multiply a cue across the network.
+
+### Opening a menu for a player
+
+A shop counter opens its menu for whoever used it, on their own screen:
+
+```typescript
+import { defineReaction, type TriggerEventParams } from "postretro";
+import { openMenu, showDialog } from "postretro/ui";
+
+// Bound to the counter's "enter": opens for the player who used it.
+const openShop = defineReaction("counter.shop", openMenu("shop"));
+// Opens for everyone standing in the trigger.
+const askAll = defineReaction("counter.ask", (on: TriggerEventParams) =>
+  showDialog("readyCheck", "ready.yes", { audience: on.trigger }));
+```
+
+```lua
+local Postretro = require("postretro")
+local Ui = require("postretro/ui")
+
+local openShop = Postretro.defineReaction("counter.shop", Ui.openMenu("shop"))
+local askAll = Postretro.defineReaction("counter.ask", function(on)
+  return Ui.showDialog("readyCheck", "ready.yes", { audience = on.trigger })
+end)
+```
+
+- A button opens a menu on its own machine. So does a level load or a crossing,
+  on every machine that runs it.
+- In co-op the menu always arrives, later if the connection is poor. A player who
+  left, or whose level changed on the way, gets nothing. The tree must be in the
+  mod or level of every machine.
+- An event does not open a menu that is already up, so using the counter twice
+  opens one.
+- A level seam closes the menus that events opened, with anything opened on top
+  of them. A menu the player opened, such as the pause menu, stays up. `loadLevel`
+  and `restartLevel` close every menu as the level ends. A menu opened by the next
+  level's `levelLoad`, or a seam's `arrive`, stays.
+- A menu opened through a named `fire` has no player to open for. Give it
+  `audience: "everyone"`, or open it in the reaction the event itself fires.
+- `openTextEntry` opens the keyboard on the machine running the reaction only.
 
 ### Throwing a particle effect
 
@@ -7871,17 +7911,15 @@ const pulseProp = defineReaction("prop.pulse", {
 });
 ```
 
-UI-stack verbs (`showDialog`, `openMenu`, `closeDialog`) and cell/text edits
-operate on the machine running them. They have no `audience` option and are
-not forwarded. A hosted session warns at install when a trigger can reach one,
+`closeDialog` and cell/text edits operate on the machine running them. They have
+no `audience` option and are not forwarded. A hosted session warns at install when a trigger can reach one,
 naming the reaction and binding; it still runs on the host. Use the presentation
 builders above for shared gameplay feedback. Client accessibility settings still apply to
 forwarded flashes and shakes.
 
 The three UI-stack helpers (`showDialog` / `openMenu` / `closeDialog`) route to
-the modal stack: `showDialog` and `openMenu` perform the identical `PushTree`
-operation (only `showDialog` carries the optional `onCommit`), and `closeDialog`
-pops. An unknown tree name warns and no-ops. A pop on an empty stack warns and
+the modal stack: `showDialog` and `openMenu` open a tree the same way (only
+`showDialog` carries the optional `onCommit`), and `closeDialog` closes the top one. An unknown tree name warns and no-ops. A pop on an empty stack warns and
 no-ops.
 
 `setSentiment`, `adjustSentiment` and `setFriendlyFire` take declared faction
@@ -8827,8 +8865,9 @@ export function setupLevel() {
   forms work only in reactions a player event fires, and only before any `wait`.
 - **Presentation plays on that player's machine.** `playSound`, `rumble`,
   `flashScreen`, `vignette` and `screenShake` in a fired body play only for the
-  player the event is about, on their own machine.
-  A machine-local effect that cannot be sent to another player — a UI-stack verb, a text edit, a cell write
+  player the event is about, on their own machine. `openMenu` and `showDialog`
+  open there too.
+  A machine-local effect that cannot be sent to another player — `closeDialog`, a text edit, a cell write
   (a `createLocalState` cell's `.set(…)`, `:set(…)` in Luau), or `setState` on a
   slot without `network` — is rejected at load.
 - **A player not yet seen counts as false.** When a player first appears, or

@@ -6,7 +6,7 @@
 use super::lifecycle_test_fixtures::{level_world, script_ctx, test_app};
 use super::lifecycle_world_handles::bind_installed_first_player;
 use super::*;
-use crate::netcode::{NetEndpoint, NetRole, SeatTable};
+use crate::netcode::{ClientTimeSync, NetEndpoint, NetRole, SeatTable, client_drive_time_sync};
 use crate::startup::commit_edge::LevelEntry;
 use glam::{EulerRot, Quat};
 use postretro_entities::{EntityId, EntityTypeDescriptor, Transform};
@@ -14,8 +14,8 @@ use postretro_foundation::{PlayerMovementComponent, Seat};
 use postretro_net::harness::{LinkConfig, PacketConditioner};
 use postretro_net::transport::{ControlArrival, NetClient, NetServer};
 use postretro_net::wire::{
-    ConnectClaim, PlayerClaimId, RevealedLevel, ServerControlMessage, SpawnPoseHint,
-    encode_connect_claim,
+    ConnectClaim, PlayerClaimId, RevealedLevel, ServerControlMessage, ServerOpenMenu,
+    SpawnPoseHint, encode_connect_claim,
 };
 use postretro_sim::scripting::builtins::data_archetype::spawn_from_player_starts;
 use postretro_sim::scripting::map_entity::MapEntity;
@@ -86,6 +86,7 @@ pub(super) enum Naming {
 pub(super) struct RelayClient {
     id: u64,
     client: NetClient,
+    time_sync: ClientTimeSync,
     log: Vec<ControlArrival>,
     /// How much of `log` [`Relay::forward`] has handed on.
     forwarded: usize,
@@ -239,6 +240,7 @@ impl Relay {
         self.clients.push(RelayClient {
             id: client_id,
             client,
+            time_sync: ClientTimeSync::new(),
             log: Vec::new(),
             forwarded: 0,
             link: None,
@@ -346,6 +348,18 @@ impl Relay {
             .find(|client| client.id == client_id)
             .unwrap()
             .client
+    }
+
+    /// The menus the host opened on `client_id` since the last call, out of the
+    /// Input drain a Running client's poll makes.
+    pub(super) fn opened_menus(&mut self, client_id: u64) -> Vec<ServerOpenMenu> {
+        let client = self
+            .clients
+            .iter_mut()
+            .find(|client| client.id == client_id)
+            .unwrap();
+        let _ = client_drive_time_sync(&mut client.client, &mut client.time_sync, 0);
+        client.time_sync.drain_open_menus()
     }
 
     /// `client_id`'s packets take `link` each way from now on.
@@ -512,7 +526,8 @@ impl Relay {
             host_named: false,
         });
         self.app.install_level_identity(&world);
-        self.app.name_installing_level(self.level_digest);
+        self.app
+            .name_installing_level(self.level_digest, LevelEntry::LoadingScreen);
         self.app.level_load = None;
         let ctx = script_ctx(&self.app);
         let geometry = &world.kinematic_geometry;
@@ -573,7 +588,8 @@ impl Relay {
             host_named: false,
         });
         self.app.install_level_identity(&world);
-        self.app.name_installing_level(self.level_digest);
+        self.app
+            .name_installing_level(self.level_digest, LevelEntry::LoadingScreen);
         self.app.level_load = None;
         let points = {
             let saves = &self.app.session.as_ref().unwrap().saves;

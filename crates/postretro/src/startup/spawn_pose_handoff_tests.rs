@@ -11,6 +11,7 @@ use super::spawn_pose_handoff_fixtures::{
 };
 use super::*;
 use crate::spawn_pose::{SpawnPose, UnbackedSpawn};
+use crate::startup::commit_edge::LevelEntry;
 use postretro_entities::provenance::DescriptorProvenance;
 use postretro_foundation::Seat;
 use postretro_net::wire::SpawnPoseHint;
@@ -405,7 +406,7 @@ fn a_connected_clients_backdrop_still_publishes_its_level_identity() {
     });
 
     app.install_level_identity(&level_world(LEVEL, 1));
-    app.name_installing_level([0; 32]);
+    app.name_installing_level([0; 32], LevelEntry::LoadingScreen);
 
     assert_eq!(app.published_level_identity.as_deref(), Some(LEVEL));
 }

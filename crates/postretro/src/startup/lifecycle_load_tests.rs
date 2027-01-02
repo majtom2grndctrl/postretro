@@ -1407,7 +1407,7 @@ fn same_frame_transport_relevel_cancels_the_held_load() {
         std::thread::sleep(Duration::from_millis(1));
     }
     app.level_loads.test.on_transport_poll = Some(Box::new(|app| {
-        app.follow_relevel_catalog("relevel".to_string(), 1);
+        app.follow_relevel_catalog("relevel".to_string(), 1, false);
     }));
     assert_eq!(frame(&mut app, &exit), Some(LoadingFrame::Paint));
     let held = app.level_loads.held_bundle().expect("the bundle was ready");
@@ -1415,7 +1415,10 @@ fn same_frame_transport_relevel_cancels_the_held_load() {
     assert!(!app.settle_release_decided(), "a queued request defers it");
     assert_eq!(
         app.level_requests.front(),
-        Some(&LevelRequest::HostLevel("relevel".into())),
+        Some(&LevelRequest::HostLevel {
+            catalog_id: "relevel".into(),
+            through_seam: false
+        }),
         "the relevel waits for the next frame's drain"
     );
     use_case(&mut app, &other, |_| {});

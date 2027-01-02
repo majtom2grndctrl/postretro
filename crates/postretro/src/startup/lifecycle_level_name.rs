@@ -56,19 +56,23 @@ impl App {
             return false;
         }
         let load = bundle.load;
-        self.publish_level_name(LevelName::of(
+        let name = LevelName::of(
             level_source_for_load_entry(&load.entry),
             &load.content_root,
             bundle.collision.content_digest,
-        ));
+        );
+        // Its crossing waits for the players this load spawns.
+        let through_seam = self.seam_crossing.is_some();
+        self.publish_level_name(name, through_seam);
         self.send_ready_spawn_pose_hints(bundle);
         true
     }
 
     /// The commit's net half, for a level [`Self::name_ready_level`] did not
     /// name: a client's join seed and parity declaration, or a host's whole
-    /// naming beside a running level. `digest` is its collision's.
-    pub(super) fn name_installing_level(&mut self, digest: [u8; 32]) {
+    /// naming beside a running level. `digest` is its collision's; `entry` is how
+    /// its players come in.
+    pub(super) fn name_installing_level(&mut self, digest: [u8; 32], entry: LevelEntry) {
         // A host's frontend backdrop names no level to its clients: no parity,
         // no Relevel and so no reveal, and no spawn-pose hint. Joiners wait at
         // their own menu until the host starts a level.
@@ -97,19 +101,21 @@ impl App {
             .clone()
             .expect("active level source retained before parity installation");
         let name = LevelName::of(source, &self.content_root, digest);
-        self.publish_level_name(name);
+        let through_seam = entry == LevelEntry::SeamSwap || self.seam_crossing.is_some();
+        self.publish_level_name(name, through_seam);
     }
 
     /// Parity first, then the relevel: a host's mints the install's one level
-    /// life and sends it.
-    fn publish_level_name(&mut self, name: LevelName) {
+    /// life and sends it, with whether the host left the last level by a seam.
+    fn publish_level_name(&mut self, name: LevelName, through_seam: bool) {
         self.published_level_identity = Some(name.identity.clone());
         if let Some(endpoint) = self.level_session_mut().net_endpoint.as_mut() {
             endpoint.set_level_parity(Some((name.identity, name.digest)));
-            endpoint.set_relevel_catalog_id(match name.source {
-                LevelSource::Catalog(id) => Some(id),
-                LevelSource::Path(_) => None,
-            });
+            match name.source {
+                LevelSource::Catalog(id) if through_seam => endpoint.set_relevel_through_seam(id),
+                LevelSource::Catalog(id) => endpoint.set_relevel_catalog_id(Some(id)),
+                LevelSource::Path(_) => endpoint.set_relevel_catalog_id(None),
+            }
         }
     }
 

@@ -55,6 +55,7 @@ pub enum SystemReactionCommand {
         at: ThrowSite,
     },
     PushTree {
+        audience: Option<Audience>,
         tree: String,
         on_commit: Option<String>,
         /// A text-entry tree's field: the writable String slot that receives
@@ -63,6 +64,9 @@ pub enum SystemReactionCommand {
         /// slot when the tree opens, copies it here on commit, and clears it
         /// on commit and on cancel.
         commit_target: Option<String>,
+        /// An event opened it, not the player's own press. Such a tree opens
+        /// once however often its event runs, and a level seam closes it.
+        by_event: bool,
     },
     LoadLevel {
         map: String,
@@ -276,7 +280,7 @@ pub enum FireOrigin {
 
 /// Why a source fires on every machine, which decides where and on which
 /// clock a `wait` tail it parks lands (`scripting.md` §12, Steps after a
-/// `wait`). Presentation routes the same for all three.
+/// `wait`). Presentation routes the same for all of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum MachineSource {
     /// `levelLoad`: every machine fires it at its own install, for a level
@@ -286,8 +290,11 @@ pub enum MachineSource {
     /// clock: a crossing over shared slots, a weapon event or observer cue.
     HostMirrored,
     /// Each machine fires for its own player: a crossing over own, owner-private
-    /// or local slots, a movement event, a UI press.
+    /// or local slots, a movement event.
     OwnState,
+    /// This machine's player pressed a button or committed an entry. Its tails
+    /// park and land as [`Self::OwnState`]'s do.
+    Press,
 }
 
 /// A fire with no stated source is a host decision observed on every machine.
@@ -433,7 +440,7 @@ impl SystemCommandQueue {
 
     pub fn push(&self, command: SystemReactionCommand) {
         let context = self.fire_context.borrow();
-        let recipients = if command.class() == SystemReactionClass::Presentation {
+        let recipients = if command.class().has_an_audience() {
             resolve_recipients(
                 &context.origin,
                 command.audience(),
@@ -443,15 +450,14 @@ impl SystemCommandQueue {
             Recipients::Local
         };
         if recipients == Recipients::Skip {
-            let key = (
-                context.source.clone(),
-                command.presentation_primitive().unwrap(),
-            );
+            let primitive = command
+                .audience_primitive()
+                .expect("only a command with an audience resolves to no one");
+            let key = (context.source.clone(), primitive);
             if self.warned_audiences.borrow_mut().insert(key) {
                 log::warn!(
-                    "[Scripting] source '{}' does not publish audience for {}; skipping",
+                    "[Scripting] source '{}' does not publish audience for {primitive}; skipping",
                     context.source,
-                    command.presentation_primitive().unwrap()
                 );
             }
             return;
@@ -561,6 +567,12 @@ impl SystemCommandQueue {
         self.fire_context.borrow().origin == FireOrigin::ClipMark
     }
 
+    /// Whether the dispatch running now came from this machine's player
+    /// pressing a button or committing an entry.
+    pub fn fired_by_press(&self) -> bool {
+        self.fire_context.borrow().origin == FireOrigin::EveryMachine(MachineSource::Press)
+    }
+
     pub fn take(&self) -> Vec<SystemReactionCommand> {
         let (local, routed): (Vec<_>, Vec<_>) = self
             .take_ordered()
@@ -662,6 +674,9 @@ pub enum SystemReactionClass {
     /// A one-shot effect whose audience is resolved from its fire origin and
     /// optional audience.
     Presentation,
+    /// Opens a UI tree for each player in an audience, resolved as a
+    /// presentation's is. Delivery to another machine is reliable.
+    OpensMenu,
     /// Changes the draining machine's own UI or text state. Nothing forwards
     /// it, so on the host it would land on the host's screen.
     MachineLocal,
@@ -671,6 +686,13 @@ pub enum SystemReactionClass {
     /// `setState`: a host consequence on a replicated slot, machine-local on
     /// any other.
     SlotWrite,
+}
+
+impl SystemReactionClass {
+    /// Whether the fire decides whose machines run it.
+    pub const fn has_an_audience(self) -> bool {
+        matches!(self, Self::Presentation | Self::OpensMenu)
+    }
 }
 
 /// Every system reaction primitive, by its registered name.
@@ -807,9 +829,8 @@ impl SystemReactionKind {
             | Self::Vignette
             | Self::ScreenShake
             | Self::SpawnParticles => SystemReactionClass::Presentation,
-            Self::ShowDialog
-            | Self::OpenMenu
-            | Self::CloseDialog
+            Self::ShowDialog | Self::OpenMenu => SystemReactionClass::OpensMenu,
+            Self::CloseDialog
             | Self::CellWrite
             | Self::AppendText
             | Self::BackspaceText
@@ -840,8 +861,11 @@ impl SystemReactionKind {
 }
 
 impl SystemReactionCommand {
-    pub fn presentation_primitive(&self) -> Option<&'static str> {
+    /// The primitive that queued this, where its fire has an audience. Named
+    /// for diagnostics: a tree's is `showDialog`'s, which `openMenu` shares.
+    pub fn audience_primitive(&self) -> Option<&'static str> {
         match self {
+            Self::PushTree { .. } => Some("showDialog/openMenu"),
             Self::PlaySound { .. } => Some("playSound"),
             Self::Rumble { .. } => Some("rumble"),
             Self::FlashScreen { .. } => Some("flashScreen"),
@@ -865,7 +889,8 @@ impl SystemReactionCommand {
             | Self::FlashScreen { audience, .. }
             | Self::Vignette { audience, .. }
             | Self::ScreenShake { audience, .. }
-            | Self::SpawnParticles { audience, .. } => *audience,
+            | Self::SpawnParticles { audience, .. }
+            | Self::PushTree { audience, .. } => *audience,
             _ => None,
         }
     }
@@ -876,7 +901,8 @@ impl SystemReactionCommand {
             | Self::FlashScreen { audience, .. }
             | Self::Vignette { audience, .. }
             | Self::ScreenShake { audience, .. }
-            | Self::SpawnParticles { audience, .. } => *audience = None,
+            | Self::SpawnParticles { audience, .. }
+            | Self::PushTree { audience, .. } => *audience = None,
             _ => {}
         }
     }
@@ -933,8 +959,8 @@ impl SystemReactionCommand {
             | Self::Vignette { .. }
             | Self::ScreenShake { .. }
             | Self::SpawnParticles { .. } => SystemReactionClass::Presentation,
-            Self::PushTree { .. }
-            | Self::PopTree
+            Self::PushTree { .. } => SystemReactionClass::OpensMenu,
+            Self::PopTree
             | Self::CellWrite { .. }
             | Self::AppendText { .. }
             | Self::BackspaceText { .. }
@@ -1003,11 +1029,20 @@ mod audience_tests {
                 },
             ]
         } else {
-            vec![SystemReactionCommand::FlashScreen {
-                audience,
-                color: [1.0; 4],
-                duration_ms: 100.0,
-            }]
+            vec![
+                SystemReactionCommand::FlashScreen {
+                    audience,
+                    color: [1.0; 4],
+                    duration_ms: 100.0,
+                },
+                SystemReactionCommand::PushTree {
+                    audience,
+                    tree: "shop".into(),
+                    on_commit: None,
+                    commit_target: None,
+                    by_event: true,
+                },
+            ]
         }
     }
 
@@ -1194,6 +1229,7 @@ mod audience_tests {
             MachineSource::HostTimeline,
             MachineSource::HostMirrored,
             MachineSource::OwnState,
+            MachineSource::Press,
         ] {
             assert_eq!(
                 FireOrigin::EveryMachine(source).follow_up(),

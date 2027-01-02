@@ -2,6 +2,7 @@
 //! connection's pawn, in a level that streams on a real renderer.
 //! See: context/lib/rendering_pipeline.md §4 (Seam windows)
 
+use crate::startup::commit_edge::LevelEntry;
 use postretro_entities::EntityId;
 
 use super::level::middle_of;
@@ -27,7 +28,7 @@ fn guest_of(walk: &mut Walk) -> EntityId {
     app.host_spawn_points = vec![player_spawn(in_cell(OUTSIDE), 0.0, 0.0)];
     let level = app.level.as_ref().unwrap();
     let digest = crate::runtime_movers::level_content_digest(&level.kinematic_geometry, level);
-    app.name_installing_level(digest);
+    app.name_installing_level(digest, LevelEntry::LoadingScreen);
     app.publish_net_reveal();
     relay.level_digest = digest;
     relay.admit(&[GUEST]);

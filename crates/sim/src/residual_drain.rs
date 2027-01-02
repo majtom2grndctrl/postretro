@@ -385,11 +385,11 @@ mod tests {
         world.install(
             vec![
                 NamedReaction {
-                    name: "dialog".to_string(),
+                    name: "shut".to_string(),
                     unnamed: false,
                     descriptor: ReactionDescriptor::Sequence(vec![
                         damage(),
-                        step(SequenceTarget::System, "showDialog", json!({ "tree": "d" })),
+                        step(SequenceTarget::System, "closeDialog", json!({})),
                     ]),
                 },
                 NamedReaction {
@@ -404,16 +404,16 @@ mod tests {
             vec![player_event(
                 PlayerEventEdge::Becomes,
                 lt(input("player.health"), number(50.0)),
-                &["dialog", "sting"],
+                &["shut", "sting"],
             )],
         );
         capture.assert_logged_once(
             log::Level::Error,
-            "drops address `dialog`: reaction `dialog` `showDialog` is machine-local",
+            "drops address `shut`: reaction `shut` `closeDialog` is machine-local",
         );
         capture.assert_not_logged(log::Level::Error, "drops address `sting`");
         world.tick();
-        // Only `sting`'s entity step lands: the dropped `dialog` address takes
+        // Only `sting`'s entity step lands: the dropped `shut` address takes
         // its own damage step with it, so 20 − 5, not 20 − 10.
         assert_eq!(
             world.health(pawn),

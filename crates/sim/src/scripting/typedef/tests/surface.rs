@@ -371,7 +371,9 @@ fn typescript_ui_module_declaration_is_generated() {
                 .contains("export function getDesignTokens<const T extends ThemeDefinition>")
             && ui_module.contains("export function createLocalState")
             && ui_module.contains("export const ui:")
-            && ui_module.contains("export function showDialog(")
+            && ui_module
+                .contains("export function showDialog<O extends PresentationOptions = {}>(")
+            && ui_module.contains("export function openMenu<O extends PresentationOptions = {}>(")
             && ui_module.contains("export function returnToFrontend(): SystemReactionStep;")
             && ui_module.contains("export function leaveSession(): SystemReactionStep;")
             && ui_module.contains("export function endSession(): SystemReactionStep;")

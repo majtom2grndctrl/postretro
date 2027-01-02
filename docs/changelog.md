@@ -18,11 +18,20 @@ someone holding the previous version's bundle takes.
    now stops a debug engine at boot, with an error naming the button and the step.
    A slot with `network: "shared"` can be set from a menu at the frontend only, no
    longer in a level. See "What a button may run" in `docs/scripting-reference.md`.
-4. **Set TrenchBroom up again.** Run `bin/postretro trenchbroom install` from your
+4. **Check the menus your triggers open.** In co-op, `openMenu` and `showDialog`
+   in a trigger reaction opened on the host's screen. Now they open for the player
+   who set it off. Add `audience: "everyone"` for all of them. A level seam also
+   closes a menu an event opened. `loadLevel` closes menus as the level ends, not
+   when it is asked for.
+5. **Set TrenchBroom up again.** Run `bin/postretro trenchbroom install` from your
    project. It adds the seam keys `on_waiting`, `on_ready` and `on_cancelled`.
 
 ### Added
 
+- **Open a menu for the player an event is about.** `openMenu` and `showDialog`
+  take an `audience`, and in a trigger or player event they open for the players
+  who set it off, on their own screens in co-op too. Using a counter twice opens
+  one menu. See "Opening a menu for a player" in `docs/scripting-reference.md`.
 - **Expressions in widgets.** `visibleWhen`, `selected`, `checked`, `valueText` and
   `disabled` take a Bool expression over any slots, and a text or a bar can show a
   Number one. A shop button can turn itself off at the limit or short of cash. See
@@ -38,8 +47,8 @@ someone holding the previous version's bundle takes.
   `docs/level-seams.md`.
 - **What a player is doing goes on across a seamless seam.** A reload, a charge or
   swing, a weapon switch, weapon heat, a dash's cooldown, burning, the numbers your
-  impact policies wrote on the player, a view under water, view motion and your
-  mod's own HUD and open menus do not stop or start over. A crossing behind a
+  impact policies wrote on the player, a view under water, view motion, your mod's
+  own HUD and the menus the player opened do not stop or start over. A crossing behind a
   loading screen still starts them over. A player who is dead crosses too, and
   stands up alive on the other side. See "What a seamless seam keeps" in
   `docs/level-seams.md`.

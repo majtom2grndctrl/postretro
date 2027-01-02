@@ -211,6 +211,15 @@ mod lifecycle_world_models;
 #[path = "lifecycle_world_placements.rs"]
 mod lifecycle_world_placements;
 #[cfg(test)]
+#[path = "open_menu_audience_tests.rs"]
+mod open_menu_audience_tests;
+#[cfg(test)]
+#[path = "open_menu_lifecycle_tests.rs"]
+mod open_menu_lifecycle_tests;
+#[cfg(test)]
+#[path = "open_menu_test_fixtures.rs"]
+mod open_menu_test_fixtures;
+#[cfg(test)]
 #[path = "save_verbs_tests.rs"]
 mod save_verbs_tests;
 #[cfg(test)]

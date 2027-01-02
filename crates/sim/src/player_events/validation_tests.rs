@@ -221,7 +221,7 @@ fn machine_local_effects_are_rejected_and_a_shared_slot_write_lands_on_the_host(
     let capture = LogCapture::start();
     world.install(
         vec![
-            system("dialog", "showDialog", json!({ "tree": "levelUp" })),
+            system("shut", "closeDialog", json!({})),
             system(
                 "note",
                 "setState",
@@ -232,7 +232,7 @@ fn machine_local_effects_are_rejected_and_a_shared_slot_write_lands_on_the_host(
         vec![player_event(
             PlayerEventEdge::Becomes,
             low_health(),
-            &["dialog", "note", "mark"],
+            &["shut", "note", "mark"],
         )],
     );
     world.tick();
@@ -244,7 +244,7 @@ fn machine_local_effects_are_rejected_and_a_shared_slot_write_lands_on_the_host(
     assert!(
         !errors_containing(
             &capture,
-            "drops address `dialog`: reaction `dialog` `showDialog` is machine-local"
+            "drops address `shut`: reaction `shut` `closeDialog` is machine-local"
         )
         .is_empty()
     );

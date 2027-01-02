@@ -187,9 +187,11 @@ pub fn register_system_reaction_primitives(registry: &mut SystemReactionRegistry
                 reason: format!("showDialog: failed to deserialize args: {e}"),
             })?;
         queue.push(SystemReactionCommand::PushTree {
+            audience: parsed.audience,
             tree: parsed.tree,
             on_commit: parsed.on_commit,
             commit_target: parsed.commit_target,
+            by_event: !queue.fired_by_press(),
         });
         Ok(())
     });
@@ -199,10 +201,12 @@ pub fn register_system_reaction_primitives(registry: &mut SystemReactionRegistry
                 reason: format!("openMenu: failed to deserialize args: {e}"),
             })?;
         queue.push(SystemReactionCommand::PushTree {
+            audience: parsed.audience,
             tree: parsed.tree,
             // A menu carries no commit payload; the alias never sets `on_commit`.
             on_commit: None,
             commit_target: None,
+            by_event: !queue.fired_by_press(),
         });
         Ok(())
     });
@@ -409,6 +413,8 @@ struct ScreenShakeArgs {
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ShowDialogArgs {
+    #[serde(default)]
+    audience: Option<postretro_entities::Audience>,
     tree: String,
     #[serde(default)]
     on_commit: Option<String>,
@@ -420,6 +426,8 @@ struct ShowDialogArgs {
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct OpenMenuArgs {
+    #[serde(default)]
+    audience: Option<postretro_entities::Audience>,
     tree: String,
 }
 

@@ -93,13 +93,20 @@ impl App {
     /// Unload, harvesting seam arrivals first when `seam` names the crossing
     /// a seam load carries (`boot_sequence.md` §4).
     pub(crate) fn unload_level_crossing(&mut self, seam: Option<&str>) {
-        self.release_level(seam, LevelEntry::LoadingScreen);
+        self.release_level(seam, seam.is_some(), LevelEntry::LoadingScreen);
     }
 
-    /// The one unload. `next` is how the players enter what follows it: a swap
-    /// keeps what its table says, and leaves what the level only held to be freed
-    /// off its frame. All the level did stops here either way.
-    pub(super) fn release_level(&mut self, seam: Option<&str>, next: LevelEntry) {
+    /// The one unload. `seam` names the crossing whose players this machine
+    /// carries; a client has none when its host goes `through_seam`. `next` is
+    /// how the players enter what follows it: a swap keeps what its table says,
+    /// and leaves what the level only held to be freed off its frame. All the
+    /// level did stops here either way.
+    pub(super) fn release_level(
+        &mut self,
+        seam: Option<&str>,
+        through_seam: bool,
+        next: LevelEntry,
+    ) {
         let unload_started = std::time::Instant::now();
         // A frontend backdrop's pawn is never harvested: seat 0 carries the
         // selected character outside play, not the backdrop's pawn.
@@ -109,6 +116,7 @@ impl App {
         self.harvest_seam_crossing(seam, harvest);
         let mut leaving = Leaving {
             seam,
+            through_seam,
             next,
             harvest,
             retired: RetiredLevel::default(),

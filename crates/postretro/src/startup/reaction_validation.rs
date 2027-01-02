@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use postretro_entities::reactions::system_commands::{SystemReactionClass, SystemReactionKind};
+use postretro_entities::reactions::system_commands::SystemReactionKind;
 use postretro_entities::{
     ComponentKind, EntityId, ScriptCtx, TriggerFireMode, TriggerVolumeComponent,
 };
@@ -84,13 +84,13 @@ fn throws_nowhere(primitive: &str, args: &serde_json::Value) -> bool {
         && args.get("at").is_none_or(|at| !at.is_string())
 }
 
-/// The audience is accepted only by the presentation builders. A present
+/// The audience is accepted only by the presentation and menu builders. A present
 /// null, number or object is malformed as well as an unknown string.
 fn invalid_audience(primitive: &str, args: &serde_json::Value) -> Option<String> {
     let value = args.get("audience")?;
-    let presentation = SystemReactionKind::from_primitive_name(primitive)
-        .is_some_and(|kind| kind.class() == SystemReactionClass::Presentation);
-    if presentation
+    let takes_one = SystemReactionKind::from_primitive_name(primitive)
+        .is_some_and(|kind| kind.class().has_an_audience());
+    if takes_one
         && matches!(
             value.as_str(),
             Some("@activators" | "@trigger" | "@player" | "everyone")
@@ -2175,7 +2175,7 @@ mod tests {
         );
     }
     #[test]
-    fn audience_pass_a_accepts_only_four_spellings_on_presentation_builders() {
+    fn audience_pass_a_accepts_only_four_spellings_on_builders_that_take_one() {
         for primitive in [
             "playSound",
             "rumble",
@@ -2183,6 +2183,8 @@ mod tests {
             "vignette",
             "screenShake",
             "spawnParticles",
+            "openMenu",
+            "showDialog",
         ] {
             for audience in ["@activators", "@trigger", "@player", "everyone"] {
                 let mut reaction = play_sound("legal", None, true);
@@ -2215,7 +2217,7 @@ mod tests {
                 capture.assert_logged_once(log::Level::Error, "reaction `bad`");
             }
         }
-        for primitive in ["openMenu", "setState", "setFogDensity", "applyDamage"] {
+        for primitive in ["closeDialog", "setState", "setFogDensity", "applyDamage"] {
             let mut reaction = play_sound("wrongBuilder", None, false);
             if let ReactionDescriptor::Primitive(p) = &mut reaction.descriptor {
                 p.primitive = primitive.into();
@@ -2269,16 +2271,16 @@ mod tests {
     // Regression: rejected roots borrowed another accepted address's trigger edge.
     #[test]
     fn hosted_trigger_ui_warning_uses_only_accepted_residual_bodies_after_recompose() {
-        let menu = |name: &str, target| NamedReaction {
+        let shut = |name: &str, target| NamedReaction {
             name: name.into(),
             unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
-                primitive: "openMenu".into(),
+                primitive: "closeDialog".into(),
                 target,
                 kind: None,
                 tag: None,
                 on_complete: None,
-                args: json!({"tree":"menu"}),
+                args: json!({}),
             }),
         };
         let mut wrong_player = play_sound("rejected", None, false);
@@ -2286,11 +2288,11 @@ mod tests {
             p.args["audience"] = json!("@player");
         }
         let ctx = ctx_with_reactions(vec![
-            menu("rejected", None),
+            shut("rejected", None),
             wrong_player,
             play_sound("partlyAccepted", None, false),
-            menu("partlyAccepted", Some("@trigger".into())),
-            menu("accepted", None),
+            shut("partlyAccepted", Some("@trigger".into())),
+            shut("accepted", None),
         ]);
         let trigger = spawn_trigger(&ctx, "rejected", "", TriggerFireMode::Multiple, &[]);
         let reactions = ctx.data_registry.borrow().reactions.clone();

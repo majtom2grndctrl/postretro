@@ -87,7 +87,7 @@ pub(super) fn primitive(
 pub(super) fn presented(commands: &Commands) -> Vec<&'static str> {
     let commands = commands.iter();
     commands
-        .map(|(_, command)| command.presentation_primitive().unwrap_or("other"))
+        .map(|(_, command)| command.audience_primitive().unwrap_or("other"))
         .collect()
 }
 

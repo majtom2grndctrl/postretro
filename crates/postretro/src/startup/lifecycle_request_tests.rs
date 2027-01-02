@@ -649,11 +649,11 @@ fn relevel_does_not_restart_the_followed_life_or_an_already_selected_catalog_loa
         .replace_maps(vec![catalog_map("e1m1", "maps/e1m1.prl", "Entryway", &[])]);
 
     // The followed life, installed as the host's level.
-    app.follow_relevel_catalog("e1m1".to_string(), 1);
+    app.follow_relevel_catalog("e1m1".to_string(), 1, false);
     app.level_requests.clear();
     app.active_level_source = Some(LevelSource::Catalog("e1m1".to_string()));
     app.active_level_host_named = true;
-    app.follow_relevel_catalog("e1m1".to_string(), 1);
+    app.follow_relevel_catalog("e1m1".to_string(), 1, false);
     assert!(
         app.level_requests.is_empty(),
         "a duplicate of the followed life must not restart the active map"
@@ -674,19 +674,22 @@ fn relevel_does_not_restart_the_followed_life_or_an_already_selected_catalog_loa
         host_named: false,
     });
     // Even a new life: the in-flight load installs a fresh one.
-    app.follow_relevel_catalog("e1m1".to_string(), 2);
+    app.follow_relevel_catalog("e1m1".to_string(), 2, false);
     assert!(
         app.level_requests.is_empty(),
         "a relevel naming the in-flight catalog map must not restart it"
     );
 
     app.level_load = None;
-    app.follow_relevel_catalog("e1m1".to_string(), 3);
-    app.follow_relevel_catalog("e1m1".to_string(), 3);
-    app.follow_relevel_catalog("e1m1".to_string(), 4);
+    app.follow_relevel_catalog("e1m1".to_string(), 3, false);
+    app.follow_relevel_catalog("e1m1".to_string(), 3, false);
+    app.follow_relevel_catalog("e1m1".to_string(), 4, false);
     assert_eq!(
         app.level_requests,
-        VecDeque::from([LevelRequest::HostLevel("e1m1".to_string())]),
+        VecDeque::from([LevelRequest::HostLevel {
+            catalog_id: "e1m1".to_string(),
+            through_seam: false
+        }]),
         "duplicate relevels queued before the lifecycle drain coalesce too"
     );
 }
@@ -695,7 +698,7 @@ fn relevel_does_not_restart_the_followed_life_or_an_already_selected_catalog_loa
 fn unknown_relevel_catalog_warns_and_does_not_queue_a_load() {
     let mut app = test_app();
     let logs = crate::scripting::reactions::log_capture::capture(|| {
-        app.follow_relevel_catalog("missing-map".to_string(), 1);
+        app.follow_relevel_catalog("missing-map".to_string(), 1, false);
     });
 
     assert!(
@@ -773,8 +776,12 @@ fn mod_id_closing_control_tells_the_client_how_to_relaunch_on_the_host_mod() {
 }
 
 #[test]
-fn load_level_system_command_queues_catalog_load_request() {
+fn load_level_system_command_queues_a_catalog_load_whose_start_closes_the_menus() {
     let mut app = test_app();
+    script_ctx(&app)
+        .data_registry
+        .borrow_mut()
+        .replace_maps(vec![catalog_map("e1m1", "maps/e1m1.prl", "Entryway", &[])]);
     app.session
         .as_mut()
         .unwrap()
@@ -801,10 +808,16 @@ fn load_level_system_command_queues_catalog_load_request() {
     app.dispatch_system_commands();
 
     assert_eq!(
-        app.level_requests.pop_front(),
-        Some(LevelRequest::Load(LevelSource::Catalog("e1m1".to_string())))
+        app.level_requests,
+        [LevelRequest::Load(LevelSource::Catalog("e1m1".to_string()))]
     );
-    assert!(app.level_requests.is_empty());
+    assert_eq!(
+        app.session.as_mut().unwrap().modal_stack.active_name(),
+        Some("deathScreen"),
+        "the level it is over has not ended",
+    );
+    app.drain_level_requests();
+    assert!(app.level_load.is_some());
     assert!(
         app.session.as_mut().unwrap().modal_stack.is_empty(),
         "starting gameplay clears the initiating modal before controls return",

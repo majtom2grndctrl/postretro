@@ -61,6 +61,8 @@ const PRLH_52: u64 = (0x_5052_4C48_u64 << 32) | 52;
 const PRLH_53: u64 = (0x_5052_4C48_u64 << 32) | 53;
 /// The build before the declared strike: PRLH / wire 54.
 const PRLH_54: u64 = (0x_5052_4C48_u64 << 32) | 54;
+/// The build before the menus a host opens: PRLH / wire 55.
+const PRLH_55: u64 = (0x_5052_4C48_u64 << 32) | 55;
 
 const STEP: Duration = Duration::from_millis(16);
 /// Polls before the matching peer must have connected.
@@ -175,7 +177,7 @@ fn poll_past_connect(mut poll: impl FnMut() -> bool) -> bool {
 // on the same host and the same polls connects: refusal, not a silent link.
 #[test]
 fn netcode_handshake_refuses_stale_protocol_clients_and_connects_a_matching_one() {
-    assert_eq!(transport_protocol_id(), (0x_5052_4C48_u64 << 32) | 55);
+    assert_eq!(transport_protocol_id(), (0x_5052_4C49_u64 << 32) | 56);
     let socket = loopback_socket();
     let server_addr = socket.local_addr().expect("server address");
     let mut server = NetServer::new(socket, server_addr, 8, Duration::from_secs(1), None)
@@ -219,6 +221,7 @@ fn netcode_handshake_refuses_stale_protocol_clients_and_connects_a_matching_one(
         (127, PRLH_52),
         (128, PRLH_53),
         (129, PRLH_54),
+        (130, PRLH_55),
     ]
     .into_iter()
     .map(|(id, protocol_id)| (protocol_id, RawClient::new(server_addr, id, protocol_id)))
@@ -233,7 +236,7 @@ fn netcode_handshake_refuses_stale_protocol_clients_and_connects_a_matching_one(
         matching.is_connected()
     });
 
-    assert!(reached, "the matching PRLH / 55 client connects");
+    assert!(reached, "the matching PRLI / 56 client connects");
     assert_eq!(server.connected_clients(), vec![7]);
     for (protocol_id, client) in &stale {
         assert!(
@@ -251,7 +254,7 @@ fn netcode_handshake_never_connects_to_a_stale_pair_host() {
     for stale in [
         PRLB_32, PRLC_33, PRLC_34, PRLC_35, PRLC_36, PRLC_37, PRLC_38, PRLC_39, PRLD_39, PRLE_39,
         PRLE_40, PRLF_40, PRLG_41, PRLG_42, PRLG_43, PRLG_44, PRLG_45, PRLG_46, PRLG_47, PRLH_47,
-        PRLH_48, PRLH_49, PRLH_50, PRLH_51, PRLH_52, PRLH_53, PRLH_54,
+        PRLH_48, PRLH_49, PRLH_50, PRLH_51, PRLH_52, PRLH_53, PRLH_54, PRLH_55,
     ] {
         let mut host = RawServer::new(stale);
         let mut current = NetClient::new(

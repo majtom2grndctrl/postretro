@@ -322,7 +322,8 @@ pub struct FloorBelow {
 
 /// The floor probe: a swept capsule down-cast within `max_down`, then a
 /// centre-ray fallback. Reads collision only, so it classifies a pose without
-/// moving it (a teleport arrival); [`snap_to_floor`] is the moving caller.
+/// moving it (a teleport arrival). [`snap_to_floor`] moves a body, by
+/// [`resting_floor`].
 pub fn floor_below(
     collision: &CombinedCollisionWorld<'_>,
     capsule: CollisionCapsule,
@@ -330,40 +331,31 @@ pub fn floor_below(
     max_down: f32,
     cos_walkable: f32,
 ) -> Option<FloorBelow> {
-    probe_floor(collision, capsule, position, max_down, cos_walkable).map(|(floor, _)| floor)
+    collision
+        .cast_capsule(position, &capsule.parry(), Vec3::NEG_Y, max_down)
+        .filter(|h| h.normal.y >= cos_walkable)
+        .map(|h| FloorBelow {
+            drop: h.time_of_impact,
+            normal: h.normal,
+            ground: ground_ref_from_hit(h),
+            on_volume: h.source() == CollisionSource::Volume,
+        })
+        .or_else(|| floor_under_centre(collision, capsule, position, max_down, cos_walkable))
 }
 
-/// Where a [`FloorBelow`] came from: the swept down-cast already proved its
-/// drop clear; the centre ray proved nothing beside the capsule.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FloorSource {
-    Sweep,
-    CentreRay,
-}
-
-fn probe_floor(
+/// Wall-normal preference fallback: when the capsule is pressed against a wall
+/// the swept down-cast may report the wall's normal first (n.y ≈ 0). Without a
+/// fallback that silently latches the body above the floor. A thin ray from the
+/// capsule centre straight down ignores wall geometry on the side and finds the
+/// floor below. It proves nothing beside the capsule, and measures the drop as
+/// over level floor: over a slope the body comes to rest before it.
+fn floor_under_centre(
     collision: &CombinedCollisionWorld<'_>,
     capsule: CollisionCapsule,
     position: Vec3,
     max_down: f32,
     cos_walkable: f32,
-) -> Option<(FloorBelow, FloorSource)> {
-    if let Some(h) = collision.cast_capsule(position, &capsule.parry(), Vec3::NEG_Y, max_down)
-        && h.normal.y >= cos_walkable
-    {
-        let floor = FloorBelow {
-            drop: h.time_of_impact,
-            normal: h.normal,
-            ground: ground_ref_from_hit(h),
-            on_volume: h.source() == CollisionSource::Volume,
-        };
-        return Some((floor, FloorSource::Sweep));
-    }
-    // Wall-normal preference fallback: when the capsule is pressed against a
-    // wall the swept down-cast may report the wall's normal first (n.y ≈ 0).
-    // Without a fallback that silently latches the body above the floor. A thin
-    // ray from the capsule centre straight down ignores wall geometry on the
-    // side and finds the floor below.
+) -> Option<FloorBelow> {
     let reach = capsule.half_height + capsule.radius;
     let h = collision.cast_ray(position, Vec3::NEG_Y, max_down + reach)?;
     if h.normal.y < cos_walkable {
@@ -373,15 +365,12 @@ fn probe_floor(
     // capsule rests with its lower hemisphere `reach` below centre, separated by
     // SKIN_DISTANCE.
     let drop = h.time_of_impact - (reach + SKIN_DISTANCE);
-    // Only downward, and only within the envelope the swept down-cast covered.
-    (drop > 0.0 && drop <= max_down).then(|| {
-        let floor = FloorBelow {
-            drop,
-            normal: h.normal,
-            ground: ground_ref_from_hit(h),
-            on_volume: h.source() == CollisionSource::Volume,
-        };
-        (floor, FloorSource::CentreRay)
+    // Only downward; the ray's length keeps it within `max_down`.
+    (drop > 0.0).then(|| FloorBelow {
+        drop,
+        normal: h.normal,
+        ground: ground_ref_from_hit(h),
+        on_volume: h.source() == CollisionSource::Volume,
     })
 }
 
@@ -412,9 +401,11 @@ pub fn snap_to_floor(
     Some((position - Vec3::Y * floor.drop, floor))
 }
 
-/// The floor [`snap_to_floor`] rests a pose on, without moving it: the
-/// [`floor_below`] probe, then the perched rule. Reads collision only, so a
-/// body that takes no sweep this tick is classified as one that does.
+/// The floor [`snap_to_floor`] rests a pose on, without moving it: as
+/// [`floor_below`], but beside an edge it is the edge that holds the body, and
+/// the floor under its centre may be a slope further down. The drop never passes
+/// `max_down`. Reads collision only, so a body that takes no sweep this tick is
+/// classified as one that does.
 pub fn resting_floor(
     collision: &CombinedCollisionWorld<'_>,
     capsule: CollisionCapsule,
@@ -422,28 +413,35 @@ pub fn resting_floor(
     max_down: f32,
     cos_walkable: f32,
 ) -> Option<FloorBelow> {
-    let (floor, source) = probe_floor(collision, capsule, position, max_down, cos_walkable)?;
-    match source {
-        FloorSource::Sweep => Some(floor),
-        // The ray found the floor past an edge the sweep met first, so the drop
-        // is swept: beside a riser the capsule rests on the edge instead of
-        // sinking its side into it. It still counts as grounded, as before, but
-        // on what stopped it: a body perched on a static edge must not ride a
-        // mover the ray found below it. The drop stops a skin short, like a
-        // slide sweep, so the next tick's casts start at the band's edge.
-        FloorSource::CentreRay => {
-            let stop = collision
-                .cast_capsule(position, &capsule.parry(), Vec3::NEG_Y, floor.drop)
-                .filter(|hit| hit.time_of_impact < floor.drop);
-            let Some(stop) = stop else {
-                return Some(floor);
-            };
-            Some(FloorBelow {
-                drop: stop.time_of_impact.clamp(0.0, floor.drop),
-                ground: ground_ref_from_hit(stop),
-                on_volume: stop.source() == CollisionSource::Volume,
-                ..floor
-            })
-        }
+    let met = collision.cast_capsule(position, &capsule.parry(), Vec3::NEG_Y, max_down);
+    if let Some(h) = met.filter(|h| h.normal.y >= cos_walkable) {
+        return Some(FloorBelow {
+            drop: h.time_of_impact,
+            normal: h.normal,
+            ground: ground_ref_from_hit(h),
+            on_volume: h.source() == CollisionSource::Volume,
+        });
+    }
+    // At rest the capsule stands this much higher over a face than over level
+    // floor, so the ray looks that much further for the same drop.
+    let stands_higher = |cos: f32| (capsule.radius + SKIN_DISTANCE) * (1.0 / cos - 1.0);
+    let ray_down = max_down + stands_higher(cos_walkable);
+    let floor = floor_under_centre(collision, capsule, position, ray_down, cos_walkable)
+        .filter(|floor| floor.drop + SKIN_DISTANCE <= max_down + stands_higher(floor.normal.y))?;
+    // The ray found the floor past an edge the sweep met first: beside a riser
+    // the capsule rests on the edge instead of sinking its side into it. It still
+    // counts as grounded, as before, but on what stopped it: a body perched on a
+    // static edge must not ride a mover the ray found below it. The drop stops a
+    // skin short, like a slide sweep, so the next tick's casts start at the
+    // band's edge.
+    match met.filter(|edge| edge.time_of_impact < floor.drop) {
+        Some(edge) => Some(FloorBelow {
+            drop: edge.time_of_impact.max(0.0),
+            ground: ground_ref_from_hit(edge),
+            on_volume: edge.source() == CollisionSource::Volume,
+            ..floor
+        }),
+        // Just past a crest the body would rest on the crest, not on the face.
+        None => (floor.drop <= max_down).then_some(floor),
     }
 }

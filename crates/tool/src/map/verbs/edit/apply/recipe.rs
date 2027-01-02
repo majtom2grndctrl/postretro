@@ -34,6 +34,7 @@ const ALONE: &[&str] = &[
     "apply",
     "extract",
     "update-prefabs",
+    "merge",
 ];
 
 /// Read the recipe at `path` for `map`, as the caller typed it. A malformed

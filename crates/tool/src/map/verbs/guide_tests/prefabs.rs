@@ -12,7 +12,7 @@ const GATE: &str = "maps/gate.map";
 
 /// Run one command of the project and require its exit status.
 #[track_caller]
-fn told(project: &Project, command: &[String], status: i32) -> String {
+pub(super) fn told(project: &Project, command: &[String], status: i32) -> String {
     let output = run(&resolved(command, project, project.root.path()));
     let line = command.join(" ");
     assert_eq!(
@@ -140,6 +140,40 @@ fn the_guides_gate_keeps_its_switch_beside_a_tag_of_its_own() {
     let listed = told(&format!("ls {GATE} --json"));
     let current = "\"state\":\"current\",\"link_state\":\"current\"";
     assert_eq!(listed.matches(current).count(), 2, "{listed}");
+}
+
+/// The gates the guide has a script make, by the lines the guide runs.
+#[test]
+fn the_guides_own_gates_are_adopted_with_their_names() {
+    const KEEP: &str = "maps/keep.map";
+    let project = Project::new();
+    let guide = std::fs::read_to_string(guide_path()).expect("the guide");
+    let commands = guide_commands(&guide).into_iter();
+    let of_gates = commands.filter(|(_, words, _)| words.iter().any(|word| word == KEEP));
+    for (_, command, status) in of_gates {
+        let out = told(&project, &command, status);
+        if command.iter().any(|word| word == "--adopt") {
+            assert!(out.contains("`update-prefabs gate_steel "), "{out}");
+        }
+    }
+    told(&project, &words("update-prefabs gate_steel maps/"), 0);
+    let listed = told(&project, &words(&format!("ls {KEEP} --json")), 0);
+    let listed: Value = serde_json::from_str(&listed).expect("one JSON object");
+    let groups = listed["files"][0]["groups"].as_array().expect("groups");
+    let states: Vec<_> = groups
+        .iter()
+        .map(|group| &group["instance"]["state"])
+        .collect();
+    assert_eq!(states, ["current"; 2]);
+    let names = told(
+        &project,
+        &words(&format!("get {KEEP} --all label:leaf name")),
+        0,
+    );
+    assert!(
+        names.contains("west_door") && names.contains("east_door"),
+        "{names}"
+    );
 }
 
 /// A lamp from an empty map to four current instances, by way of layers,

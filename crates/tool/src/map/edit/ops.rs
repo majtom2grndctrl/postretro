@@ -9,7 +9,7 @@ use super::{Post, Transaction};
 use super::{facing, transform, uv};
 use crate::map::document::{Brush, Entity, Face, NodeId, SurfaceField};
 use crate::map::fgd::Definitions;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::query::diff::textures::Size;
 use crate::map::style;
 use crate::map::vm;
@@ -156,6 +156,14 @@ impl Transaction<'_> {
             surface,
         });
         Ok(old)
+    }
+
+    /// Give brush `id` the faces of `other`, as it prints them.
+    pub(crate) fn hold_brush(&mut self, id: NodeId, other: &Brush) -> Result<(), Refused> {
+        let (entity, held) = self.brush_position(id).ok_or("the brush is gone")?;
+        self.doc.entities[entity].edit().brushes[held].hold(other);
+        self.require(Post::Present(id));
+        Ok(())
     }
 
     /// Remove brush `id` from its entity.

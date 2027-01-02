@@ -238,6 +238,7 @@ fn a_recipe_of_every_verb_writes_what_its_lines_write_run_singly() {
             "apply",
             "extract",
             "update-prefabs",
+            "merge",
         ]
         .contains(verb)
     });
@@ -736,6 +737,7 @@ fn a_map_changed_on_disk_during_the_run_is_not_written() {
         cache: None,
         detector: &Fixed(Detection::NotRunning),
         prl_build: None,
+        stops: Default::default(),
     };
     let how = How {
         dry_run: false,

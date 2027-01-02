@@ -13,7 +13,7 @@ use super::linked_proof::{Odd, Undeclared, odd, prove};
 use crate::map::blocked::Blocked;
 use crate::map::document::Document;
 use crate::map::fgd::Definitions;
-use crate::map::merge::linked::{FaceOrder, Motion};
+use crate::map::merge_brushes::linked::{FaceOrder, Motion};
 use crate::map::nesting::{self, Held};
 use crate::map::view::{Container, ObjectId, View};
 

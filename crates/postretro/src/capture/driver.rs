@@ -973,6 +973,59 @@ mod tests {
         );
     }
 
+    // Regression: capture collected with no model boxes, so a prop whose feet
+    // stand in a hidden cell was missing from a still that play would draw.
+    #[test]
+    fn capture_draws_a_prop_by_any_cell_its_box_reaches() {
+        use postretro_level_loader::{CellLocatorChild, CellLocatorNodeData};
+        let mut world = capture_receiver_test_world();
+        // The prop's feet, at y 5, stand in cell 1; its head, above y 6, is in cell 0.
+        world.cells.push(world.cells[0].clone());
+        world.cell_locator_nodes = vec![CellLocatorNodeData {
+            plane_normal: Vec3::Y,
+            plane_distance: 6.0,
+            front: CellLocatorChild::Cell(0),
+            back: CellLocatorChild::Cell(1),
+        }];
+        world.cell_locator_root = CellLocatorChild::Node(0);
+        let registry = spawn_capture_receiver_registry(&world)
+            .expect("valid capture receiver fixture must spawn without scripts");
+        let mut clip_tables = crate::scripting_systems::mesh_anim::MeshClipTables::new();
+        clip_tables.insert_with_bounds(
+            "models/capture-prop.gltf".to_string().into(),
+            &[],
+            postretro_render_data::cone_frustum::Aabb {
+                min: Vec3::new(-0.3, 0.0, -0.3),
+                max: Vec3::new(0.3, 1.8, 0.3),
+            },
+        );
+        let seen = VisibleCells::Culled(vec![0]);
+
+        let mut mesh_collector = MeshRenderCollector::new();
+        collect_capture_receiver_draws_with_mirror(
+            &registry,
+            &world,
+            CaptureCullViews {
+                main: &seen,
+                drawn: &seen,
+                mirror: None,
+            },
+            Vec3::ZERO,
+            &mut KinematicMoverRenderCollector::new(),
+            &mut mesh_collector,
+            &mut crate::ghost_links::GhostLinks::default(),
+            &mut crate::scripting_systems::ghost_render::GhostRenderCollector::new(),
+            &mut crate::scripting_systems::mover_ghost_render::MoverGhostRenderCollector::new(),
+            &clip_tables,
+            &mut Default::default(),
+            &crate::model_glow::ModelGlow::default(),
+        );
+
+        let drawn = mesh_collector.instances();
+        assert_eq!(drawn.len(), 1, "its head is in view");
+        assert!(drawn[0].forward_visible);
+    }
+
     // With the planar mirror drawing, a mover in a cell only the mirror draws
     // (the main view draws nothing here) still records for the beauty pass,
     // while the mover ghost cull reads the main view's cells alone.
@@ -999,6 +1052,7 @@ mod tests {
             &mut crate::ghost_links::GhostLinks::default(),
             &mut crate::scripting_systems::ghost_render::GhostRenderCollector::new(),
             &mut crate::scripting_systems::mover_ghost_render::MoverGhostRenderCollector::new(),
+            &Default::default(),
             &mut Default::default(),
             &crate::model_glow::ModelGlow::default(),
         );

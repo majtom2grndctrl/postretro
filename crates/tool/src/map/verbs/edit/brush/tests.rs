@@ -17,7 +17,7 @@ use super::super::tests::{Bench, json};
 use crate::map::document::{Brush, Document, Entity, SurfaceField};
 use crate::map::edit::transform::transform_brush;
 use crate::map::exact::{Plane, Point, Q, Solid, face_points, hull};
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::output::Output;
 use crate::map::query::diff::textures::NOT_FOUND;
 use crate::map::style::face_line;

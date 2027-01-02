@@ -57,6 +57,11 @@ someone holding the previous version's bundle takes.
     character, where it saved the character alone before. Set `saves: { onQuit:
     "revert" }` if a quit should lose everything since the last save, gear included.
     See "Quitting" in `docs/scripting-reference.md`.
+11. **Check scripts that read a prefab's version.** If a tool of your own named
+    groups `prefab:<name>@<number>`, the map tool takes those groups for instances
+    of a prefab. `update-prefabs` puts a version it computes from the prefab's
+    content, such as `@a49c5fef8`, in place of your number. So a script that reads a
+    number there breaks. Let it read the name up to the `@`.
 
 ### Added
 
@@ -173,6 +178,12 @@ someone holding the previous version's bundle takes.
   `--play-input-report` writes, under `cpu_stages`. The frame that changes maps
   has it too. CPU timing also has a new stage, `sim_ai_weapon_setup`: the time
   spent giving enemies their weapons.
+- **Bring your own prefab copies under the map tool.** `bin/postretro map extract
+  <map> <instance> --adopt` makes the missing prefab file from a group your own
+  tool named `prefab:<name>`, with any number or none. The pivot stays where the
+  instance has it, so no other copy moves. `update-prefabs` then brings the others
+  to the file, and each keeps its own values for the keys the file protects. See
+  "A project's own instances" in `docs/map-agent-guide.md`.
 - The Build Summary prints two more lines for each seamless seam: the lighting the
   map composes before a player can enter it there, and the time a player takes to
   cross the seam's prefetch region.
@@ -184,6 +195,29 @@ someone holding the previous version's bundle takes.
   change, and about a `classic` seam that sets `on_waiting`, `on_ready` or
   `on_cancelled`, which only a `seamless` seam runs. See "When the build warns"
   in `docs/level-seams.md`.
+- **Leave things out of a selection.** `not:` before a filter of `postretro map`
+  drops what the filter matches. `class:light 'not:members:prefab:*'` is every
+  light but those a prefab holds. A name the map lacks refuses. A wildcard or a
+  key's value that matches nothing, as with a misspelled value, still writes, and
+  a note says that it left nothing out. See "Selecting" in
+  `docs/map-agent-guide.md`.
+- **Say that a revert was meant.** After you put a map back to an older version,
+  `postretro map accept <map>` prints what the last edit lost and ends the
+  warning about it. See "Editing" in `docs/map-agent-guide.md`.
+- **Merge two branches that edit one map.** `postretro map merge <map>` joins them
+  by what the map holds, so two new groups no longer come out on one id. Commit
+  the line `*.map -merge` in your `.gitattributes`, and git stops over each map
+  both branches changed; `merge` finishes it. A conflict writes nothing and lists
+  both sides, and `--prefer ours` or `--prefer theirs` settles it. While git is
+  stopped, each command that reads the map says so. With three files and `-o`,
+  `merge` also mends a merge that is committed. See "Merging branches" in
+  `docs/map-agent-guide.md`.
+- **Pave a region from a script.** The map guide has a short Python script that
+  works out a layout from a region's size and writes it as one recipe. Resize the
+  region and run it again: the slabs follow. It stops, and lists what it found,
+  where someone edited the slabs. A slab you `put` outside the group keeps its
+  place. See "A layout a script computes" in
+  `docs/map-agent-guide.md`.
 
 ### Changed
 
@@ -197,9 +231,26 @@ someone holding the previous version's bundle takes.
   ignored, so a misspelt `runSlots` went unseen.
 - A crowd that appears all at once costs much less on its first frame. Enemies of
   one kind now share what their weapons compile to.
+- **`update-prefabs` keeps every value of an instance your own tool made.** It
+  keeps the value of each key the prefab protects, where the instance has no label
+  and protects nothing itself. Before, such an instance read as `edited`, and
+  `--overwrite` reset its door names to the prefab's.
+- **`update-prefabs` leaves an instance alone where it would have to guess.** When
+  nothing tells two entities apart and their values differ, the report lists both
+  and names the `set … label=` that settles it. `--overwrite` does not get past
+  that.
+- **`update-prefabs` names every value it drops,** whether or not the prefab
+  protects the key.
+- A message about a missing prefab file names git first, then `extract --adopt`.
+  Before, `check` and `update-prefabs` named an `extract` under a new name, which
+  left each script asking for the old one.
 
 ### Fixed
 
+- **Characters no longer blink out when only their feet are hidden.** Before, the
+  spot under a model's feet decided for the whole body, so an enemy, a player or
+  a ghost could vanish in plain view: a shoulder past a doorway, a head above a
+  ledge, or a ghost with its feet inside a fallen slab.
 - **An auto-closing door opens again.** A door that `auto_close_ms` closed ignored
   its trigger's `start` from then on. A mover sent back to its first waypoint now
   ends unstarted, so `start` opens it each time. See "Block policy" in
@@ -211,6 +262,23 @@ someone holding the previous version's bundle takes.
   seam arrived at a player start instead.
 - **A camera route on Windows quits when it ends.** The engine could stay open
   after the last pose of `--camera-route`, until something moved the window.
+- **The map tool keeps the fraction of a facing it turns.** `rotate`, `mirror`,
+  `place`, `update-prefabs` and `extract` turned an `angles` of `0 87.3 0` by 90
+  to `0 177 0`, as TrenchBroom rounds it. Now they write `0 177.3 0`. An instance
+  that holds the rounded facing, from the tool or from TrenchBroom, updates again
+  once its prefab changes, and takes the fraction back. Before, it read as
+  `edited` and was left alone. A turn also writes no `-0`, and adds no `angle` to
+  an entity whose class has none, such as a `kinematic_waypoint`.
+- **A prefab with many plain facings is told from its older self.** The map tool
+  named instances of a prefab with four or more whole `angle` values, or as many
+  waypoints, `@a00000000`, and they read as `edited` once the prefab changed. Run
+  `bin/postretro map update-prefabs --all <map>…` once before you change such a
+  prefab, and its instances get a version that works.
+- **`face set rotation=90` writes whole axes.** It left noise such as
+  `4.37e-08` in a Valve 220 face, and `merge-brushes` then took the face for
+  another than its like. So with 180, 270 and `rotation+=90`.
+- The note on a rebuilt instance that may read as `edited` names the facing or the
+  texture alignment behind it, and speaks of a Standard map only in one.
 - **An enemy with no `enabled_on_spawn` key logs no warning.** Leaving the key out
   was always allowed, and a crowd logged one line each. Unknown hit-zone tags are
   now one line for each kind of enemy.

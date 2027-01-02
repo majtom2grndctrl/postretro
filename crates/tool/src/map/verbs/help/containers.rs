@@ -134,7 +134,7 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
         "extract" => (
             "postretro map extract <map> <group> --name <name> --pivot <x,y,z> [--dry-run]\n      \
              [--resolve <note>] [--force-lock] [--json]\n  \
-             postretro map extract <map> <instance> --overwrite [--dry-run]\n      \
+             postretro map extract <map> <instance> --overwrite|--adopt [--dry-run]\n      \
              [--resolve <note>] [--force-lock] [--json]",
             "Make a prefab of a group. The run writes `prefabs/<name>.prefab.map` in the\n\
              mod, with --pivot at its origin, and makes the group and every copy on its\n\
@@ -145,6 +145,15 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              With --overwrite, save an edited instance over its own prefab, in that\n\
              prefab's frame. The prefab keeps its own value for each parameter. Other\n\
              links and maps then read as outdated.\n\
+             \n\
+             With --adopt, make the missing file of the prefab an instance is named for,\n\
+             from what the instance holds: one a project's own tool named\n\
+             `prefab:<name>`, or one whose file is lost and not in git. The pivot is\n\
+             where the instance has it, so no other instance will shift, and the report\n\
+             says where that lies. `protect` each key whose value is the instance's own\n\
+             first: only those become parameters. The instance and its copies take the\n\
+             new version, and the report names the `update-prefabs` that brings the\n\
+             others to the prefab, each with its own values.\n\
              \n\
              Groups linked to each other inside stay linked in a new prefab; in the map\n\
              that link is cut, and the report says so. The report also names each script\n\
@@ -158,13 +167,17 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              it; a protected key on an entity with no label of its own; a locked\n\
              region, without --force-lock. With --overwrite: a group that is no\n\
              instance; an outdated one, or one whose prefab changed since; a protected\n\
-             value that changes what a reference inside an instance reaches.",
+             value that changes what a reference inside an instance reaches. With\n\
+             --adopt: a group that is no instance; a prefab that has its file; a copy\n\
+             on the link named for another prefab.",
             "\x20 --name <name>\n\
              \x20            what the prefab is called: ASCII letters, digits, _ and -\n\
              \x20 --pivot <x,y,z>\n\
              \x20            the point of the map that `place` puts at its --at\n\
              \x20 --overwrite\n\
-             \x20            save an instance over its own prefab",
+             \x20            save an instance over its own prefab\n\
+             \x20 --adopt\n\
+             \x20            make the missing file of an instance's prefab",
         ),
         "ungroup" => (
             "postretro map ungroup <map> <term>… [--all] [--dry-run]\n      \

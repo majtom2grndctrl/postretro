@@ -6,9 +6,9 @@
 
 use std::fmt::Write as _;
 
-use super::super::super::many::{Ended, Error, strings};
+use super::super::super::many::{Ended, Error};
 use crate::map::output::Output;
-use crate::map::verbs::json::{Fields, Json};
+use crate::map::verbs::json::{Fields, Json, strings};
 
 /// One run over every map it read.
 pub(super) struct Run {

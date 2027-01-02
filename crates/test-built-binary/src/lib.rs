@@ -36,6 +36,7 @@ pub fn cargo_args(bin: &str) -> [&'static str; 6] {
     let (kind, target) = match bin {
         "prl-build" => ("--test", "reach_verify_env"),
         "scripts-build" => ("--test", "dep_json_cli"),
+        "postretro" => ("--test", "map_new"),
         "stand-in-encoder" => ("--example", "stand-in-encoder"),
         _ => panic!("no target is named for {bin}"),
     };

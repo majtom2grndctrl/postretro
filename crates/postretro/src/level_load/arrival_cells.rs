@@ -123,9 +123,10 @@ fn portal_graph(world: &LevelWorld) -> PortalGraphInput {
     }
 }
 
-/// The cell `placement` is drawn from ([`locate_mesh_cell`]'s rule, so a floor
+/// The cell `placement` stands in ([`locate_mesh_cell`]'s rule, so a floor
 /// plane it stands on does not put it in the solid below). `None` in solid or
-/// outside the level.
+/// outside the level. A model also draws by any cell its box reaches, so one that
+/// only reaches into a seen cell can show some frames after the swap.
 fn placement_cell(world: &LevelWorld, placement: &MapEntity) -> Option<u32> {
     let model = glam::Mat4::from_rotation_translation(placement.rotation_quat(), placement.origin);
     let cell = locate_mesh_cell(world, &model);

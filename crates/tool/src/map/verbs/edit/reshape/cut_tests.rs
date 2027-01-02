@@ -18,7 +18,7 @@ use crate::map::document::{Brush, Document, Face, Surface};
 use crate::map::edit::transform::{centres, transform_brush};
 use crate::map::edit::uv;
 use crate::map::exact::{ExactMotion, Plane, Point, Q, Solid, face_points};
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::output::Output;
 use crate::map::query::diff::textures::NOT_FOUND;
 use crate::map::style::face_line;

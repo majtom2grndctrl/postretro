@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use super::not;
 use super::term::{self, Scope, Term};
 use crate::map::document::NodeId;
 use crate::map::index::Index;
@@ -37,10 +38,14 @@ pub(crate) fn is_name(text: &str) -> bool {
             .all(|other| other.is_ascii_alphanumeric() || other == '_')
 }
 
-/// Read a word that starts with a bound name; `None` for any other word,
-/// and wherever no recipe runs.
+/// Read a word that starts with a bound name, or with `not:` and then one;
+/// `None` for any other word, and wherever no recipe runs.
 pub(super) fn read(index: &Index<'_>, word: &str) -> Option<Result<Term, Fault>> {
     let names = index.bound?;
+    if let Some(filter) = word.strip_prefix(not::PREFIX) {
+        let inner = read(index, filter)?;
+        return Some(inner.and_then(|inner| Ok(not::of(word, filter, inner)?)));
+    }
     let typed = word.strip_prefix('@')?;
     let end = typed.find(['/', ':']).unwrap_or(typed.len());
     let (name, rest) = typed.split_at(end);
@@ -49,12 +54,18 @@ pub(super) fn read(index: &Index<'_>, word: &str) -> Option<Result<Term, Fault>>
     }
     if index.unread {
         // A line before this one may bind it, to anything.
+        let none = || Term::Bound(Vec::new());
         let read = match rest.chars().next() {
-            None => Ok(()),
-            Some('/') => inner(index, word, &rest[1..]).map(drop),
-            Some(_) => descriptor::read_face(word, &rest[1..]).map(drop),
+            None => Ok(none()),
+            Some('/') => inner(index, word, &rest[1..]).map(|inner| Term::Scoped {
+                // No map has this one, so nothing lies in it.
+                scope: Scope::Held(usize::MAX),
+                typed: word[..word.len() - rest.len() + 1].to_string(),
+                inner: Box::new(inner),
+            }),
+            Some(_) => descriptor::read_face(word, &rest[1..]).map(|_| none()),
         };
-        return Some(read.map(|()| Term::Bound(Vec::new())).map_err(Fault::from));
+        return Some(read.map_err(Fault::from));
     }
     let Some(held) = names.get(name) else {
         return Some(Err(Fault::Refused(format!(
@@ -100,9 +111,7 @@ fn scoped(
 
 /// The term `rest` that `word` ends in, after its `@name/`.
 fn inner(index: &Index<'_>, word: &str, rest: &str) -> Result<Term, Malformed> {
-    // The error names the word as typed, scope and all.
-    term::read(rest, &|text| index.prints(text))
-        .map_err(|_| Malformed(format!("`{word}` is not a descriptor or selection term")))
+    term::read_inside(word, rest, &|text| index.prints(text))
 }
 
 /// `@name:<normal>`: that face of each brush `@name` holds.

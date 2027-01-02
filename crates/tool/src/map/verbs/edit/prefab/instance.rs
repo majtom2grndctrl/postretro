@@ -11,27 +11,17 @@ use super::super::Session;
 use super::super::group_ids::GroupIds;
 use super::super::rigid::warn_of_unsized;
 use super::super::session::inside_lock;
-use super::contents::{self, Contents, Goes, Ids, Kept, Wrote, give};
+use super::contents::{self, Goes, Ids, Kept, Wrote, give};
 use crate::map::document::{Entity, Face, NodeId};
 use crate::map::edit::Transaction;
 use crate::map::edit::lock::{Hit, shape_of};
 use crate::map::edit::ops::parse_vector;
 use crate::map::geometry::MAX_COORDINATE;
-use crate::map::merge::linked::Motion;
-use crate::map::prefab::LABEL;
+use crate::map::merge_brushes::linked::Motion;
+use crate::map::prefab::{Contents, Keeps, LABEL};
 use crate::map::protected;
 use crate::map::view::View;
 use crate::map::view::containers::GROUP_KEY;
-
-/// Which of its own values an entity keeps, where one with its label stood in
-/// its place.
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Keeps {
-    /// Those for the keys it and the prefab both protect.
-    Protected,
-    /// Those for every key the prefab protects, a missing one too.
-    Every,
-}
 
 /// Where one instance stands and what its groups are known by.
 pub(super) struct Stand<'s> {
@@ -131,8 +121,8 @@ pub(super) fn fill(
     Ok(())
 }
 
-/// Give entity `id` the values of `kept` that it `keeps`, where they have one
-/// label.
+/// Give entity `id` the values of `kept` that it `keeps`, unless a label says
+/// that is another.
 fn own_values(
     run: &mut Transaction<'_>,
     id: NodeId,
@@ -140,12 +130,13 @@ fn own_values(
     keeps: Keeps,
 ) -> Result<(), String> {
     let label = run.entity(id).and_then(|entity| entity.property(LABEL));
-    if label.is_none() || label != kept.property(LABEL) {
+    let stood = kept.property(LABEL).unwrap_or_default();
+    if label.is_none() || !stood.trim().is_empty() && label != Some(stood) {
         return Ok(());
     }
     let own = protected::keys(kept);
     let mut keys = run.entity(id).map(protected::keys).unwrap_or_default();
-    keys.retain(|key| keeps == Keeps::Every || own.contains(key));
+    keys.retain(|key| keeps.takes(own.contains(key)));
     for key in keys {
         give(run, id, &key, kept.property(&key))?;
     }

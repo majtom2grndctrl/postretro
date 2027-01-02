@@ -146,7 +146,7 @@ pub(crate) struct Face {
 /// texture axes here, so equal surfaces on one plane draw identically.
 /// Standard does not: the compiler picks the axes from each face's own
 /// normal, so equal surfaces draw alike only where both normals pick the same
-/// axis (`merge/rule.rs`).
+/// axis (`merge_brushes/rule.rs`).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Surface {
     /// The texture name, quotes stripped.
@@ -242,6 +242,22 @@ impl Brush {
         self.block.is(&other.block)
     }
 
+    /// Whether the two state the same faces in the same order.
+    pub(crate) fn reads_as(&self, other: &Self) -> bool {
+        self.shares_block(other)
+            || self.faces.len() == other.faces.len()
+                && self
+                    .faces
+                    .iter()
+                    .zip(&other.faces)
+                    .all(|(a, b)| (a.points, &a.surface) == (b.points, &b.surface))
+    }
+
+    /// Hold `other`'s faces, as it prints them.
+    pub(crate) fn hold(&mut self, other: &Self) {
+        self.block = other.block.clone();
+    }
+
     /// Whether the parser read the block and no edit changed it since.
     pub(crate) fn as_parsed(&self) -> bool {
         self.block.is_parsed()
@@ -274,6 +290,18 @@ impl Body {
 }
 
 impl Document {
+    /// A map of nothing, which no file holds: the base of a map that two
+    /// sides both added.
+    pub(crate) fn empty() -> Self {
+        Self {
+            entities: Vec::new(),
+            trailing: String::new(),
+            newline: "\n",
+            mixed_endings: false,
+            next_id: 0,
+        }
+    }
+
     /// Each entity by its node id, for an edit that pairs entities of two
     /// trees without a scan per entity.
     pub(crate) fn entities_by_id(&self) -> ById<'_> {

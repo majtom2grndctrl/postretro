@@ -4,33 +4,78 @@
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
 mod across;
+mod adopt;
+mod given;
 mod stood;
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use glam::DVec3;
 
 use super::content::stands_square;
 use super::library::{Library, Unusable};
-use super::name::InstanceName;
+use super::name::{InstanceName, Stamp};
 use super::reasons::Reason;
-use super::refused::{LABEL, refused_in};
+use super::refused::refused_in;
 use super::state::{Copy, Edit, InstanceLink, State};
-use super::values::Labelled;
+use super::unprotected::Unprotected;
+use super::{Keeps, Side, protected_keys, some_of};
 use crate::map::fgd::Definitions;
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
 use crate::map::index::number;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::view::{ObjectId, View};
 pub(crate) use across::Across;
+pub(crate) use adopt::{Adopt, apart, instance_around, placed};
+use given::Given;
 use stood::Stood;
 
 /// The map an instance is told of, as the message's reader finds it.
 pub(crate) struct Here<'h> {
-    pub(crate) index: &'h Index<'h>,
+    index: &'h Index<'h>,
     /// As a command names it.
     pub(crate) file: &'h str,
-    pub(crate) library: &'h Library,
-    pub(crate) definitions: &'h Definitions,
+    library: &'h Library,
+    definitions: &'h Rc<Definitions>,
+    /// What [`Here::adopt`] found, by prefab: each instance of one asks.
+    adopts: RefCell<HashMap<String, Option<Adopt>>>,
 }
 
-impl Here<'_> {
+impl<'h> Here<'h> {
+    pub(crate) fn new(
+        index: &'h Index<'h>,
+        file: &'h str,
+        library: &'h Library,
+        definitions: &'h Rc<Definitions>,
+    ) -> Self {
+        Self {
+            index,
+            file,
+            library,
+            definitions,
+            adopts: RefCell::default(),
+        }
+    }
+
+    /// What makes the missing file of `prefab`; `None` where no instance of it
+    /// in the mod will do.
+    fn adopt(&self, prefab: &str) -> Option<Adopt> {
+        let mut adopts = self.adopts.borrow_mut();
+        let adopt = adopts.entry(prefab.to_string()).or_insert_with(|| {
+            Adopt::of(
+                self.index,
+                self.file,
+                self.library,
+                self.definitions,
+                prefab,
+            )
+        });
+        adopt.clone()
+    }
+
     fn named(&self, group: usize) -> String {
         let named = self.index.shell_descriptor(ObjectId::Group(group));
         named.into_owned()
@@ -70,6 +115,12 @@ impl InstanceLink {
         let prefab = &self.prefab;
         match (&self.present, self.state) {
             (Err(unusable), _) => Some(self.without_prefab(here, across, unusable)),
+            (Ok(_), State::Outdated) if self.is_projects(&here.index.view) => Some(format!(
+                "outdated: no run of this tool made this instance, and it lacks labels or marks \
+                 of prefab `{prefab}`, or holds its own values for what that protects; \
+                 `update-prefabs {prefab} {}` gives it those in place and keeps its values",
+                shell_word(here.file)
+            )),
             (Ok(_), State::Outdated) => Some(format!(
                 "outdated: prefab `{prefab}` has changed since this instance was made; \
                  `update-prefabs {prefab} {}` rebuilds it in place and keeps its protected values",
@@ -78,6 +129,15 @@ impl InstanceLink {
             (Ok(_), State::Edited) => Some(self.edited(here, across)),
             (Ok(_), State::NoUsablePrefab | State::Current) => None,
         }
+    }
+
+    /// Whether a project's own hand made the copies that make the link what
+    /// it is.
+    fn is_projects(&self, view: &View<'_>) -> bool {
+        let at_fault = self.at_fault();
+        at_fault
+            .iter()
+            .all(|&group| Keeps::of(view, group) == Keeps::Every)
     }
 
     /// Whether `extract --overwrite` of `group` would save the edits in it.
@@ -90,7 +150,7 @@ impl InstanceLink {
     }
 
     fn names_present(&self, copy: &Copy) -> bool {
-        self.present.as_ref().ok() == copy.version.as_ref()
+        self.present.as_ref().ok().copied() == copy.stamp.and_then(Stamp::version)
     }
 
     fn without_prefab(
@@ -107,10 +167,17 @@ impl InstanceLink {
             anew.unwrap_or_else(|| self.started_anew(here))
         };
         let why = match unusable {
-            Unusable::Missing => format!(
-                "there is no file {path}. Get it back from git; failing that, {}",
-                anew()
-            ),
+            Unusable::Missing => {
+                let adopt = match across {
+                    Some(across) => across.adopt(self, here),
+                    None => here.adopt(prefab),
+                };
+                let made = adopt.map(|adopt| self.adopted(here, across, &adopt));
+                format!(
+                    "there is no file {path}. Get it back from git; failing that, {}",
+                    made.unwrap_or_else(anew)
+                )
+            }
             Unusable::BadName => {
                 let name = prefab.clone();
                 format!(
@@ -137,6 +204,22 @@ impl InstanceLink {
             "no usable prefab: the map builds as it is, but nothing can update an instance of \
              `{prefab}`: {why}"
         )
+    }
+
+    /// The way to the file `adopt` makes, and for this instance onto it.
+    fn adopted(&self, here: &Here<'_>, across: Option<&Across>, adopt: &Adopt) -> String {
+        let map = shell_word(here.file);
+        let is_own = |copy: &Copy| adopt.is_from(&map, &here.named(copy.group));
+        if self.copies.iter().any(is_own) {
+            return adopt.says("makes it from this instance");
+        }
+        let update = match across {
+            Some(across) => across.update(&self.prefab),
+            None => format!("update-prefabs {} {map}", self.prefab),
+        };
+        adopt.says(&format!(
+            "makes it from another instance, and `{update}` then brings this one to it"
+        ))
     }
 
     /// The way to a prefab made of this instance, with the others after it.
@@ -178,6 +261,7 @@ impl InstanceLink {
             Some(Edit::Content {
                 off_axes: doubts_axes,
                 no_file: doubts_file,
+                look,
             }) => {
                 let keep = self.keeping(here, &named);
                 let off_axes = " Off the quarter turns a Standard map does not keep every texture \
@@ -188,11 +272,24 @@ impl InstanceLink {
                 let doubts = [(off_axes, *doubts_axes), (no_file, *doubts_file)];
                 let doubts = doubts.iter().filter(|(_, holds)| *holds);
                 let doubt: String = doubts.map(|(says, _)| *says).collect();
-                format!(
-                    "edited: {named} holds what neither prefab `{prefab}` nor the version in its \
-                     name does. {keep}; {}.{doubt}",
-                    dropping()
-                )
+                let holds = match copy.stamp {
+                    Some(Stamp::Project) => {
+                        let look = match look.as_slice() {
+                            [] => String::new(),
+                            look => format!(": {}", named_textures(look)),
+                        };
+                        format!(
+                            "holds what prefab `{prefab}` does not{look}. Its name gives no \
+                             version this tool wrote, so nothing says what else it held{}{}",
+                            self.unprotected(here, copy.group),
+                            self.unplaced(here, copy.group)
+                        )
+                    }
+                    _ => format!(
+                        "holds what neither prefab `{prefab}` nor the version in its name does"
+                    ),
+                };
+                format!("edited: {named} {holds}. {keep}; {}.{doubt}", dropping())
             }
             Some(Edit::Renamed(name)) => format!(
                 "edited: {named} is named \"{name}\", which names no prefab, and is on a link of \
@@ -208,17 +305,70 @@ impl InstanceLink {
                 "edited: {named} is scaled or sheared, and no rebuild keeps that; {}",
                 self.replaced(here, copy)
             ),
-            Some(Edit::PlaceLost) | None => {
+            Some(Edit::PlaceLost(place)) => {
                 let bounds = here.index.view.groups[copy.group].bounds;
                 let spans = bounds.map_or("holds nothing drawn".to_string(), |bounds| {
                     format!("spans {}", number::bounds(&bounds))
                 });
+                let lost = match has_place(&here.index.view, copy.group) {
+                    true => format!(
+                        "the `_tb_transformation` of {named} no longer says where it stands, so a \
+                         rebuild would put it elsewhere"
+                    ),
+                    false => format!(
+                        "{named} has no `_tb_transformation`, which puts its pivot at the map's \
+                         origin, and it stands elsewhere, so a rebuild would move it"
+                    ),
+                };
+                let options = place.as_ref().and_then(|place| Stood::at(place).options());
+                let stands = match options {
+                    Some(options) => format!(
+                        "what it holds stands where `place` puts the prefab with `{}`",
+                        options.trim_start()
+                    ),
+                    None => "its pivot and turn are not known".to_string(),
+                };
                 format!(
-                    "edited: the `_tb_transformation` of {named} no longer says where it stands, \
-                     so a rebuild would put it elsewhere. It {spans}; its pivot and turn are not \
-                     known; {}",
+                    "edited: {lost}. It {spans}; {stands}; {}",
                     self.replaced(here, copy)
                 )
+            }
+            None => "edited".to_string(),
+        }
+    }
+
+    /// The keys that set the instance `group` of a project apart from the
+    /// prefab and are no parameters, and what makes them some.
+    fn unprotected(&self, here: &Here<'_>, group: usize) -> String {
+        let view = &here.index.view;
+        let document = here.library.read(&self.prefab, view.document.newline);
+        let (Ok(document), Some(stood)) = (document, Stood::of(view, group)) else {
+            return String::new();
+        };
+        let index = Index::build(&document);
+        let prefab = Side::prefab(&index.view);
+        let instance = Side::instance(view, group, &stood.motion());
+        let mut keys = Unprotected::default();
+        let protects = |at| protected_keys(index.view.entity(at));
+        keys.add(&prefab, &instance, &protects);
+        if keys.is_empty() {
+            return String::new();
+        }
+        format!(
+            ". It differs in {}, which the prefab does not protect: if each instance is to have \
+             its own, {} make that a parameter, and an update then keeps it",
+            keys.listed(&index),
+            keys.commands(&index, &here.library.shown(&self.prefab))
+        )
+    }
+
+    /// Where a rebuild puts a project's instance `group` that has no place of
+    /// its own.
+    fn unplaced(&self, here: &Here<'_>, group: usize) -> &'static str {
+        match has_place(&here.index.view, group) {
+            true => "",
+            false => {
+                ". It has no `_tb_transformation`, so a rebuild puts its pivot at the map's origin"
             }
         }
     }
@@ -242,16 +392,19 @@ impl InstanceLink {
                  turns alone"
             );
         }
+        let stood = match &copy.edit {
+            Some(Edit::PlaceLost(place)) => place.as_ref().map(Stood::at),
+            _ => Stood::of(view, copy.group),
+        };
         let kept = format!(
             "{parted}`extract {map} {named} --name <new name> --pivot {}` keeps what it holds",
-            pivot(view, copy.group)
+            pivot_text(stood.as_ref())
         );
         // `remove` in one of the rooms takes it from all, and `place` puts one
         // in none.
         if here.in_linked_room(copy.group) {
             return format!("{kept} in every copy of the group around it");
         }
-        let stood = Stood::of(view, copy.group);
         let at = match &stood {
             Some(stood) => stood.options(),
             None => Some(" --at <x,y,z>".to_string()),
@@ -264,15 +417,18 @@ impl InstanceLink {
         let name = InstanceName::read(&view.groups[copy.group].name);
         let prefab = name.map_or_else(|| self.prefab.clone(), |name| name.prefab);
         let newline = view.document.newline;
-        let values = here.library.read(&prefab, newline).map(|document| {
+        let given = here.library.read(&prefab, newline).map(|document| {
+            let still = Motion::shift(DVec3::ZERO);
+            let place = stood.as_ref().map_or(still, Stood::motion);
             let prefab = View::of(&document);
-            let prefab = Labelled::of(&prefab);
-            Stood::values(stood.as_ref(), view, copy.group, &prefab, here.definitions)
+            Given::of(here, copy.group, &Side::prefab(&prefab), &place)
         });
+        let given = given.unwrap_or_default();
         format!(
-            "{kept}, or `place {map} {prefab}{at}{}` puts a sound one there with its values and \
+            "{kept}, or `place {map} {prefab}{at}{}` puts a sound one there with its values{} and \
              `remove {map} {named}` takes this one away",
-            values.unwrap_or_default()
+            given.words,
+            given.left_out()
         )
     }
 
@@ -322,13 +478,30 @@ impl Edit {
     pub(crate) fn holds_back(&self) -> bool {
         match self {
             Self::Content { .. } | Self::Renamed(_) => false,
-            Self::OtherPrefab(_) | Self::Scaled | Self::PlaceLost => true,
+            Self::OtherPrefab(_) | Self::Scaled | Self::PlaceLost(_) => true,
         }
     }
 }
 
+/// Whether `group` says where it stands, rightly or not. One that does not
+/// stands at the map's origin.
+fn has_place(view: &View<'_>, group: usize) -> bool {
+    let entity = &view.document.entities[view.groups[group].source];
+    entity.property("_tb_transformation").is_some()
+}
+
+/// The textures `look`, the first few by name.
+fn named_textures(look: &[String]) -> String {
+    let each: Vec<String> = look.iter().map(|texture| format!("`{texture}`")).collect();
+    let s = if look.len() == 1 { "" } else { "s" };
+    format!("the texture{s} {}", some_of(&each))
+}
+
 /// Where `group` has its pivot, for the reader to fill in where it is lost.
 fn pivot(view: &View<'_>, group: usize) -> String {
-    let stood = Stood::of(view, group);
-    stood.map_or("<x,y,z>".to_string(), |stood| stood.pivot_text())
+    pivot_text(Stood::of(view, group).as_ref())
+}
+
+fn pivot_text(stood: Option<&Stood>) -> String {
+    stood.map_or("<x,y,z>".to_string(), Stood::pivot_text)
 }

@@ -15,7 +15,7 @@ use crate::map::edit::uv;
 use crate::map::exact::{ExactMotion, Point, Q, Solid};
 use crate::map::fgd::{ClassKind, Definitions};
 use crate::map::geometry::{Hull, Plane};
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::style::{face_line, origin_value};
 use crate::map::test_maps::{cuboid, entity, map, parse, worldspawn};
 use crate::map::vm;

@@ -52,6 +52,8 @@ pub(super) struct Session<'a> {
     pub(super) face_report: Option<FaceReport>,
     /// What the run's selections and options named, `--resolve` aside.
     named: RefCell<Vec<ObjectId>>,
+    /// A note for each `not:` term of its selection that left nothing out.
+    pub(super) idle: RefCell<Vec<String>>,
 }
 
 impl<'a> Session<'a> {
@@ -81,22 +83,26 @@ impl<'a> Session<'a> {
             placed: None,
             face_report: None,
             named: RefCell::default(),
+            idle: RefCell::default(),
         }
     }
 
     /// The objects `terms` select as read: one, or any number with `--all`
     /// or by descriptors that each name one.
     pub(super) fn select(&self, terms: &[String], all: bool) -> Result<Vec<ObjectId>, Refusal> {
-        let selected = select(&self.opening.input, &self.index, terms, Some(all))?;
-        self.named.borrow_mut().extend(&selected);
-        Ok(selected)
+        self.selected(terms, Some(all))
     }
 
     /// The one object the verb takes, for a verb with no `--all`.
     pub(super) fn select_one(&self, terms: &[String]) -> Result<ObjectId, Refusal> {
-        let selected = select(&self.opening.input, &self.index, terms, None)?;
+        Ok(self.selected(terms, None)?[0])
+    }
+
+    fn selected(&self, terms: &[String], all: Option<bool>) -> Result<Vec<ObjectId>, Refusal> {
+        let (selected, idle) = select(&self.opening.input, &self.index, terms, all)?;
         self.named.borrow_mut().extend(&selected);
-        Ok(selected[0])
+        self.idle.borrow_mut().extend(idle);
+        Ok(selected)
     }
 
     /// The one object an option's value selects as read (`--resolve`,
@@ -111,7 +117,7 @@ impl<'a> Session<'a> {
     ) -> Result<Option<ObjectId>, Refusal> {
         let terms = [typed.to_string()];
         match select(&self.opening.input, &self.index, &terms, None) {
-            Ok(objects) => {
+            Ok((objects, _)) => {
                 if option != "--resolve" {
                     self.named.borrow_mut().extend(&objects);
                 }

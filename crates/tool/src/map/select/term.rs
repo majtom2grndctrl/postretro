@@ -3,9 +3,9 @@
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
-use super::Kind;
 use super::bound::{self, Fault};
 use super::glob::Glob;
+use super::{Kind, not};
 use crate::map::index::Index;
 use crate::map::index::descriptor::{self, Address, GroupPath, Malformed, shell_word};
 use crate::map::index::number;
@@ -46,6 +46,12 @@ pub(crate) enum Term {
         typed: String,
         inner: Box<Term>,
     },
+    /// `not:<filter>`: every object but those the filter matches.
+    Not {
+        /// What follows `not:`, as typed.
+        filter: String,
+        inner: Box<Term>,
+    },
 }
 
 /// The group a scoped term looks in.
@@ -78,20 +84,26 @@ pub(super) type Printed<'p> = &'p dyn Fn(&str) -> Option<Vec<ObjectId>>;
 
 /// The first word at fault: one no map in `indices` reads, by printed text
 /// or grammar (exit status 2), or a recipe's `@name` that holds nothing the
-/// word can stand for (exit status 1).
+/// word can stand for (exit status 1). Words that only leave out are at fault
+/// too: a stray one would take the whole map.
 pub(crate) fn check(words: &[Word], indices: &[Index<'_>]) -> Result<(), Fault> {
     let printed = |text: &str| indices.iter().find_map(|index| index.prints(text));
+    let mut selects = words.is_empty();
     for word in words {
         // A recipe runs on one map.
-        match indices
+        let term = match indices
             .first()
             .and_then(|index| bound::read(index, &word.text))
         {
-            Some(read) => read.map(drop)?,
-            None => read(&word.text, &printed).map(drop)?,
-        }
+            Some(read) => read?,
+            None => read(&word.text, &printed)?,
+        };
+        selects |= !matches!(term, Term::Not { .. });
     }
-    Ok(())
+    match selects {
+        true => Ok(()),
+        false => Err(not::alone(words).into()),
+    }
 }
 
 /// The terms one map reads `words` as. Text equal to a descriptor the map
@@ -125,6 +137,9 @@ pub(super) fn read(word: &str, printed: Printed<'_>) -> Result<Term, Malformed> 
     if let Some(objects) = printed(word) {
         return Ok(Term::Printed(objects));
     }
+    if let Some(filter) = word.strip_prefix(not::PREFIX) {
+        return not::read(word, filter, printed);
+    }
     let malformed = || Malformed(format!("`{word}` is not a descriptor or selection term"));
     let is_term = |text: &str| printed(text).is_some();
     if let Some((path, rest)) = descriptor::split_group_path_where(word, &is_term)? {
@@ -133,8 +148,7 @@ pub(super) fn read(word: &str, printed: Printed<'_>) -> Result<Term, Malformed> 
             Some(rest) => Term::Scoped {
                 scope: Scope::Path(path),
                 typed: word[..word.len() - rest.len()].to_string(),
-                // The error names the word as typed, scope and all.
-                inner: Box::new(read(rest, printed).map_err(|_| malformed())?),
+                inner: Box::new(read_inside(word, rest, printed)?),
             },
         });
     }
@@ -201,6 +215,15 @@ pub(super) fn read(word: &str, printed: Printed<'_>) -> Result<Term, Malformed> 
             Some(terms) => Malformed(format!("{fault}; {terms}")),
             None => Malformed(fault),
         })
+}
+
+/// Read `rest`, the term `word` ends in. The error names the word as typed,
+/// what stands before the term and all.
+pub(super) fn read_inside(word: &str, rest: &str, printed: Printed<'_>) -> Result<Term, Malformed> {
+    read(rest, printed).map_err(|fault| match not::explains(rest) {
+        true => fault,
+        false => Malformed(format!("`{word}` is not a descriptor or selection term")),
+    })
 }
 
 /// What to type for a `word` that scopes by a group's name, as only a

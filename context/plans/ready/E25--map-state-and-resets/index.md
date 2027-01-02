@@ -1,6 +1,6 @@
 # E25--map-state-and-resets
 
-Brief · resumable · Epic 25 · reads: `context/lib/scripting.md` §1, §2, §5, §10.4, §12 · `context/lib/boot_sequence.md` §3, §4 · `context/lib/entity_model.md` §3, §5, §7b, §7e, §7f · `context/lib/networking.md` §Session-state ledger, §Presentation state · `context/lib/items.md` §3, §6 · `context/lib/build_pipeline.md` §Source-format neutrality · builds on `in-progress/E16--item-pickups`, `done/coop--character-and-run-saves`, `done/E25--seamless-seam` · read at 3c738255e · evidence: `research.md`
+Brief · resumable · Epic 25 · reads: `context/lib/scripting.md` §1, §2, §5, §10.4, §12 · `context/lib/boot_sequence.md` §3, §4 · `context/lib/entity_model.md` §3, §5, §7b, §7e, §7f · `context/lib/networking.md` §Session-state ledger, §Presentation state · `context/lib/items.md` §3, §6 · `context/lib/build_pipeline.md` §Source-format neutrality · builds on `in-progress/E16--item-pickups`, `done/coop--character-and-run-saves`, `done/E25--seamless-seam`, `ready/E25--seam-double-back` · read at 3c738255e · evidence: `research.md`
 
 ## Problem
 
@@ -54,6 +54,7 @@ Marked (owner): decided or accepted by the owner in session, 2026-12-31 and 2027
 - **A reset in play touches no slot, player or gear** (owner), but to free a player from a mover that came back onto them. The same reaction may write slots. After a whole reset, a door that follows a slot through `whenTrue` opens again. After `resetEntities` it stays shut, since its listener has already fired (`research.md` §Traps the docs name).
 - **A reset fired from `onStart` or `onResume` is done before the first tick and the first frame drawn,** so nobody sees enemies appear. A seamless swap draws frames before that, so there it is done before any door of the seam moves, and only what lies inside the seam can change in view (owner). A whole reset of its own map from `onStart` does nothing and warns once, since the map has just started.
 - **Both are host-only, as `restartLevel` is** (`scripting.md` §10.4): mechanism in the engine, policy in the reaction. A guest's own `onStart` and `onResume` pass over them without a warning.
+- **Both come from `postretro`, not `postretro/ui`** (owner): they change the world, not a screen. `loadLevel`, `restartLevel` and the other level, session and save verbs stay in `postretro/ui` here. Moving those breaks scripts that exist, and is a change of its own.
 
 **Continue**
 - **`saves.onContinue` declares what Continue does, as data and conditions over global slots** (owner). No script is alive at Continue, so a function cannot run there. Conditions are read once, after the saved slots are back and before the level loads.
@@ -64,14 +65,14 @@ Marked (owner): decided or accepted by the owner in session, 2026-12-31 and 2027
 
 **Item pickups**
 - **Where the two briefs differ, this one wins** (owner). Taken items and dropped weapons are as they were on return and after Continue, unless the weapon says `keep: "never"`. `research.md` §Item pickups' rules lists each.
-- **What the run itself holds outlasts everything but a new run:** a `persist: "run"` slot, a weapon with `keep: "run"` (owner), a take with `keep_taken`, and what a mod-level listener saw.
+- **What the run itself holds outlasts everything but a new run:** a `persist: "run"` slot, a weapon with `keep: "run"` (owner), a take with `keep_taken`, what a mod-level listener saw, and whose end of a seam is whose, which `ready/E25--seam-double-back` also forgets when a map is rebuilt.
 
 **Co-op**
 - **The host's record is the map's state for everyone.** A guest entering a resumed map runs `onResume`, never `onStart`, and sees the map as the host does.
 
 **Non-goals**
 - Loading a save during play, and resuming a fight exactly: roadmap *Live-state saves*.
-- Keeping both maps of a seam in memory: `ready/E25--seam-double-back`, which reads this record.
+- Keeping both maps of a seam in memory: `drafts/E25--players-apart`, which would read this record.
 - Slots that only one map can read (owner). `onStart` puts a map's own slots back when it starts over.
 - Merging `triggerEvents`, `npcEvents`, `crossings` and their siblings into one list, and shortening how each is written: a brief of its own.
 - Enemies that follow players between maps: only players cross a seam (`entity_model.md` §7e, Not supported).
@@ -97,9 +98,9 @@ export const options = defineStore("options", {
 });
 
 // resets.ts
-import { defineReaction, updateState } from "postretro";
+import { defineReaction, resetEntities, resetMaps, updateState } from "postretro";
 import type { EntityQuery, TriggerEventParams } from "postretro";
-import { openMenu, resetEntities, resetMaps } from "postretro/ui";
+import { openMenu } from "postretro/ui";
 import { docks, story } from "./stores";
 // What a rest brings back: regular enemies, and whatever the mapper tagged "world". All else stays as it was left.
 export const restored: EntityQuery[] = [{ kind: "npc", tag: "regular" }, { tag: "world" }];
@@ -246,6 +247,12 @@ A query's `kind` is `"npc"` or a kind `getMapEntities` takes. Luau spells every 
 - [ ] A map with `remember: false` starts on return and after Continue, and its neighbours resume. A weapon dropped there with `keep: "run"` is still found.
 - [ ] B's door of a seam is open when players leave B by another exit. Back through that seam, the swap happens as at a first visit, with the door shut. Then it opens by itself, though its slot has not changed, and a used-up trigger inside works again. It fires no `open_event` and no reward, and one that was waiting to close does so after the time it had left. A door left shut stays shut. By a loading screen or another seam, the door is open at once. One left half-way goes on to the stop it was heading for. A body or an enemy in its doorway traps nobody. A player who arrives inside that seam by a loading screen or Continue, its door shut and its trigger used up, can walk out.
 
+**Turning back in a seam** (`ready/E25--seam-double-back`)
+- [ ] There and back ten times without leaving the seam: each time the map entered is as it was left, `onResume` and `arrive` fire once, and the save names the map entered.
+- [ ] A whole reset of the running map in place leaves each player in a seam latched or not, as they were. (P12)
+- [ ] A player who continues inside the seam and turns back still activates it: in a map with `remember: false`, after a Continue that resets every map, after a whole reset from `onResume`, and resumed in place where a later checkpoint has taken the place of the seam's.
+- [ ] On a first approach a player walks in, outruns the load, quits in the seam or in the closed room behind its far end, and the mod resumes them in place. The seam still knows its ends: walking in from that room latches, and after a later crossing walking on reaches the other map's rooms. (P13)
+
 **Starting and resuming**
 - [ ] `onStart` runs once at a first visit, `restartLevel` and after a whole reset, and never when a map resumes. `onResume` is the reverse. Both find the map whole, and its first tick comes after them. Lists from `defineMod` and `setupLevel` both run, and a mod's reaction with `levels` runs only in those. (P2)
 - [ ] A slot changed in another map fires its listener once on return. A door it had opened before does not open again. A listener whose condition the script changed, past what a hot reload would match, starts as new. All of this holds for slot crossings, `whenTrue` and player events. (P3)
@@ -322,7 +329,6 @@ A query's `kind` is `"npc"` or a kind `getMapEntities` takes. Luau spells every 
 
 - How a guest receives a remembered wait's remaining steps. — **delegated**
 - How a guest, in play or still loading, learns of a whole reset in place. `resumed` rides a level change, and nothing loads. — **delegated**: it follows from which of Path's shapes for resetting the running map is built.
-- Whether `resetMaps`, `resetEntities` and their siblings move out of `postretro/ui`. — **delegated**: no, unless another brief moves them.
 
 ## Boundary inventory
 
@@ -330,10 +336,10 @@ A query's `kind` is `"npc"` or a kind `getMapEntities` takes. Luau spells every 
 |---|---|---|---|---|
 | Map opt-out | field on the catalog entry, default true | n/a | `remember` | n/a |
 | Start and resume lists | fields on the level and mod manifests | n/a | `onStart`, `onResume`: lists of reactions | n/a |
-| Entity reset | host-only system reaction | n/a | `resetEntities({ maps, match })`, from `postretro/ui`; `maps`: `"all"`, `"current"` or a list of catalog ids; `match`: a list of `EntityQuery`; neither list may be empty | n/a |
+| Entity reset | host-only system reaction | n/a | `resetEntities({ maps, match })`, from `postretro`; `maps`: `"all"`, `"current"` or a list of catalog ids; `match`: a list of `EntityQuery`; neither list may be empty | n/a |
 | Entity query | shared by the verb and Continue | n/a | type `EntityQuery`, from `postretro`: `{ kind?, tag? }`, with at least one; `kind`: `"npc"` or a `MapEntityKind` | the existing `_tags` and `spawned_tags` |
 | Entity type tags | descriptor field, joined to the entity's own tags | n/a | `tags`: a list of strings on `defineEntity` | n/a |
-| Whole reset | host-only system reaction | n/a | `resetMaps({ maps })`, from `postretro/ui`; `maps` as above | n/a |
+| Whole reset | host-only system reaction | n/a | `resetMaps({ maps })`, from `postretro`; `maps` as above | n/a |
 | Fact listener | host-only crossing form | n/a | `whenTrue(condition, reactions, { levels? })`, from `postretro`, in `crossings` | n/a |
 | Run-scoped slot | the existing persist scope, now allowed per player | n/a | `persist: "run"` with `perOwner: true` | n/a |
 | Continue | fields on the saves manifest | n/a | `saves.onContinue`: `resetMaps` and `resumeInPlace`, each a boolean or a condition; `resetEntities`, `{ match, when? }`, where `when` is one too | n/a |

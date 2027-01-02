@@ -7,9 +7,9 @@ use std::collections::{BTreeSet, HashMap};
 
 use glam::DVec3;
 
-use super::super::Session;
-use super::contents::Contents;
-use crate::map::merge::linked::{Motion, parse_placement};
+use super::super::{Links, Session};
+use crate::map::merge_brushes::linked::Motion;
+use crate::map::prefab::Contents;
 use crate::map::view::{ObjectId, View};
 
 /// One copy, the group itself first among them.
@@ -24,19 +24,9 @@ pub(super) struct Twin {
     pub(super) entities: Vec<usize>,
 }
 
-/// The prefab's frame onto the map, for an instance whose place reads.
-pub(super) fn standing(view: &View<'_>, group: usize) -> Option<Motion> {
-    let entity = &view.document.entities[view.groups[group].source];
-    match entity.property("_tb_transformation") {
-        Some(text) => Some(Motion::placed(&parse_placement(text)?)?.tidy()),
-        None => Some(Motion::shift(DVec3::ZERO)),
-    }
-}
-
 /// Group `group` and each of its copies. `Err` where they are not proved
 /// copies of each other, naming what to unlink.
-pub(super) fn twins(session: &Session<'_>, group: usize) -> Result<Vec<Twin>, String> {
-    let view = &session.index.view;
+pub(super) fn twins(view: &View<'_>, links: &Links, group: usize) -> Result<Vec<Twin>, String> {
     let contents = Contents {
         view,
         group: Some(group),
@@ -62,8 +52,8 @@ pub(super) fn twins(session: &Session<'_>, group: usize) -> Result<Vec<Twin>, St
             view.enclosing_groups(ObjectId::Group(from.group))
                 .map(|around| (around, &held[..])),
         );
-        for (around, members) in around.filter(|&(around, _)| session.links.is_instance(around)) {
-            let copies = session.links.in_each_copy(view.document, around, members)?;
+        for (around, members) in around.filter(|&(around, _)| links.is_instance(around)) {
+            let copies = links.in_each_copy(view.document, around, members)?;
             for copy in copies {
                 let (group, inside) = match copy.members.split_first() {
                     Some((group, inside)) if around != from.group => (by_source[group], inside),

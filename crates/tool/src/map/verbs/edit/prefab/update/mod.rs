@@ -6,7 +6,7 @@
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
 mod attempt;
-mod lost;
+mod notices;
 mod report;
 mod told;
 mod units;
@@ -38,7 +38,7 @@ use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::verbs::walk::maps_named;
 use crate::map::view::{ObjectId, View};
 use attempt::{Did, Job, write};
-use lost::Losses;
+use notices::Notices;
 use report::{Done, FileReport, Row, Run, maps};
 use units::{Act, Unit, units};
 
@@ -75,7 +75,7 @@ pub(in crate::map::verbs::edit) fn update_prefabs(
         warnings: Vec::new(),
     };
     // The front end warns of them on stderr.
-    let mut losses = Losses::new(seams.cache.as_deref().filter(|_| how.json));
+    let mut notices = Notices::new(how.json.then_some(seams));
     let mut planned = Vec::new();
     let mut names = BTreeSet::new();
     for map in maps_named(paths)? {
@@ -87,8 +87,8 @@ pub(in crate::map::verbs::edit) fn update_prefabs(
             }
         };
         names.extend(Library::of_map(Path::new(&map)).names());
-        let lost = losses.of_map(&map);
-        run.lost.extend(losses.of_prefabs(&map, &opened.text));
+        let lost = notices.of_map(&map);
+        run.lost.extend(notices.of_prefabs(&map, &opened.text));
         let held = plan(opened, first, prefab, overwrite, args, &mut names);
         planned.push(Planned { lost, ..held });
     }
@@ -336,15 +336,12 @@ impl Planned {
         if prefab_of_file(Path::new(file)).is_some() {
             return;
         }
-        let here = Here {
-            index: &Index::build(self.left(run).document()),
-            file,
-            library: &Library::of_map(Path::new(file)),
-            definitions: &self.first.definitions,
-        };
+        let index = Index::build(self.left(run).document());
+        let library = Library::of_map(Path::new(file));
+        let here = Here::new(&index, file, &library, &self.first.definitions);
         for (unit, did) in self.units.iter().zip(&self.did) {
             let rebuilt = !run.dry_run && matches!(did, Some(Did::Rebuilt(_)));
-            let link = unit.link_in(&here.index.view, &self.gone);
+            let link = unit.link_in(&index.view, &self.gone);
             if let Some(link) = link.filter(|_| !rebuilt) {
                 across.add(&link, &here);
             }
@@ -358,12 +355,7 @@ impl Planned {
         let file = self.first.input.typed.as_str();
         let library = Library::of_map(Path::new(file));
         let in_prefab = prefab_of_file(Path::new(file)).map(|_| refused(&index, file));
-        let here = Here {
-            index: &index,
-            file,
-            library: &library,
-            definitions: &self.first.definitions,
-        };
+        let here = Here::new(&index, file, &library, &self.first.definitions);
         let units = self.units.iter().zip(&self.did);
         let instances = units.map(|(unit, did)| {
             // One that is gone by the name it had.

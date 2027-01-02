@@ -228,7 +228,8 @@ pub struct ShDrainOutcome {
     pub whole_map_refused: Vec<u32>,
     /// Optional installs the pool had no room for. Nothing was evicted or
     /// grown for them; the payload and permit are released, and the cluster
-    /// yields until the horizon changes. Unlike `refused`, this is no failure.
+    /// yields until the horizon changes or a `pool_resized`. Unlike `refused`,
+    /// this is no failure.
     pub pool_refused: Vec<u32>,
     pub deferred: Vec<PreparedShCluster>,
     /// Ready clusters the drain's limits left unplaced: the one placement
@@ -301,6 +302,9 @@ pub struct ShDrainOutcome {
     /// whether or not mandatory work is ready, and the renderer evicts of
     /// them until the rest fits.
     pub victims_wanted: bool,
+    /// A planned resize of the pools is over, at its new size: what yielded
+    /// for want of room did so against a pool that is gone, and may ask again.
+    pub pool_resized: bool,
 }
 
 pub(super) fn validate_sorted_cluster_ids(

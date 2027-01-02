@@ -196,6 +196,7 @@ fn run_verb(bench: &Bench, verb: &str, rest: &[&str]) -> Output {
                 cache: None,
                 detector: &detector,
                 prl_build: None,
+                stops: Default::default(),
             };
             crate::map::verbs::execute_with(verb, args, &seams)
         }

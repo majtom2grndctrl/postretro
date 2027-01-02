@@ -9,7 +9,7 @@ use glam::{DMat3, DMat4, DVec3};
 use crate::map::document::{Brush, Entity};
 use crate::map::edit::facing;
 use crate::map::fgd::{ClassUse, Definitions};
-use crate::map::merge::linked::{Motion, is_square, parse_placement};
+use crate::map::merge_brushes::linked::{Motion, is_square, parse_placement};
 use crate::map::protected;
 use crate::map::query::diff::textures::Wraps;
 use crate::map::view::{Container, Owner, View};

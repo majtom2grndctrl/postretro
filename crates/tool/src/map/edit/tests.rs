@@ -8,7 +8,7 @@ use glam::DVec3;
 use super::{Post, Transaction};
 use crate::map::document::Document;
 use crate::map::fgd::Definitions;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::style;
 use crate::map::test_maps::{entity, map, parse, plain, worldspawn};
 

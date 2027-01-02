@@ -152,6 +152,7 @@ pub(super) fn show(args: &Args) -> Result<Output, Refusal> {
             0,
             Fields::new()
                 .with("objects", Json::Array(objects))
+                .with("suggestions", suggestions_json(&found.idle))
                 .build()
                 .to_json(),
             String::new(),
@@ -162,7 +163,7 @@ pub(super) fn show(args: &Args) -> Result<Output, Refusal> {
         .map(Json::to_text)
         .collect::<Vec<_>>()
         .join("\n");
-    Ok(printed(0, text, String::new()))
+    Ok(printed(0, text, suggestions_text(&found.idle)))
 }
 
 pub(super) fn get(args: &Args) -> Result<Output, Refusal> {
@@ -240,13 +241,14 @@ pub(super) fn get(args: &Args) -> Result<Output, Refusal> {
             .with("key", key.as_str())
             .with("values", Json::Array(values))
             .with("lacking", Json::Array(lacking))
+            .with("suggestions", suggestions_json(&found.idle))
             .build();
         return Ok(printed(code, out.to_json(), String::new()));
     }
     let mut out = String::new();
     if !several {
         let _ = writeln!(out, "{}", values[0].2);
-        return Ok(printed(0, out, String::new()));
+        return Ok(printed(0, out, suggestions_text(&found.idle)));
     }
     for (file, descriptor, value) in &values {
         let descriptor = shell_word(descriptor);
@@ -256,7 +258,7 @@ pub(super) fn get(args: &Args) -> Result<Output, Refusal> {
             let _ = writeln!(out, "{descriptor}: {value}");
         }
     }
-    let mut stderr = String::new();
+    let mut stderr = suggestions_text(&found.idle);
     for (file, descriptor, _) in &lacking {
         let _ = writeln!(
             stderr,
@@ -349,10 +351,12 @@ pub(super) fn measure(args: &Args) -> Result<Output, Refusal> {
     let (path, words) = path_and_terms(args, "measure", true)?;
     let input = loaded(&path, false)?;
     let indices = indices(&input);
-    let operand = |typed: &[String]| -> Result<ObjectId, Refusal> {
+    let mut idle = Vec::new();
+    let mut operand = |typed: &[String]| -> Result<ObjectId, Refusal> {
         let words = read_words(&input, &indices, typed)?;
         let found = find_all(&input, &indices, &words)?;
         exactly_one(&input, &indices, &found, typed, None)?;
+        idle.extend(found.idle);
         Ok(found.objects[0].1)
     };
     let a = operand(&words)?;
@@ -370,11 +374,12 @@ pub(super) fn measure(args: &Args) -> Result<Output, Refusal> {
             fields.push(&key, value);
         }
     }
-    let out = fields.build();
     if args.json {
+        let out = fields.with("suggestions", suggestions_json(&idle)).build();
         return Ok(printed(0, out.to_json(), String::new()));
     }
-    Ok(printed(0, out.to_text(), String::new()))
+    let text = fields.build().to_text();
+    Ok(printed(0, text, suggestions_text(&idle)))
 }
 
 pub(super) fn notes(args: &Args) -> Result<Output, Refusal> {

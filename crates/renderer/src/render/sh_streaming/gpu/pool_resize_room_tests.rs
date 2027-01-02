@@ -101,8 +101,11 @@ fn a_shrink_evicts_optional_residents_only_when_its_moves_find_no_room() {
         let mut gone: Vec<u32> = Vec::new();
         level.step_until("the shrink ended", |level, outcome| {
             gone.extend(&outcome.evicted);
-            level.f.state.take_pool_resize_end() == Some(ShPoolResizeEnd::Done)
+            let done = level.f.state.take_pool_resize_end() == Some(ShPoolResizeEnd::Done);
+            assert_eq!(outcome.pool_resized, done, "told as it ends");
+            done
         });
+        assert!(!level.step().pool_resized, "told once");
         assert_eq!(gone, evicted, "to {layers} layers");
         assert_eq!(level.shape(), brick_layers(layers));
         assert!(
@@ -393,7 +396,14 @@ fn a_shrink_ends_when_no_compose_will_make_the_landed_cluster_sampleable() {
     for frames in [Frames::None, Frames::Refused] {
         let mut level = shrink_beside_an_arrival(&device, &raw);
         level.frames = frames;
-        assert_eq!(level.step_to_end(), ShPoolResizeEnd::DoesNotFit);
+        let mut end = None;
+        level.step_until("the shrink ended", |level, outcome| {
+            end = level.f.state.take_pool_resize_end();
+            assert!(!outcome.pool_resized, "the pools kept their size");
+            end.is_some()
+        });
+        assert_eq!(end, Some(ShPoolResizeEnd::DoesNotFit));
+        assert!(!level.step().pool_resized);
         assert!(landed_unsampled(&level, 0), "it never turned sampleable");
         assert_eq!(level.shape(), brick_layers(6));
 

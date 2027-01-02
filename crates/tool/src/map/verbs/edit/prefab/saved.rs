@@ -6,15 +6,12 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use glam::DVec3;
-
-use super::contents::{self, Contents, Goes, Ids, Kept, empty, give};
-use super::pairs::{Pairs, Side};
+use super::contents::{self, Goes, Ids, Kept, empty, give};
 use crate::map::document::{Document, Entity, NodeId};
 use crate::map::edit::{Finished, Transaction};
 use crate::map::fgd::Definitions;
-use crate::map::merge::linked::Motion;
-use crate::map::prefab::LABEL;
+use crate::map::merge_brushes::linked::Motion;
+use crate::map::prefab::{Contents, LABEL, Pairs, Side};
 use crate::map::protected::{self, PROTECTED};
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::view::containers::{ID_KEY, LAYER_KEY, parse_id};
@@ -65,20 +62,8 @@ impl Made<'_, '_> {
         link: &mut dyn FnMut() -> String,
     ) -> Result<Saved, String> {
         let old = View::of(read);
-        let ours = Side {
-            contents: Contents {
-                view: self.view,
-                group: Some(self.group),
-            },
-            back: self.frame.inverse(),
-        };
-        let theirs = Side {
-            contents: Contents {
-                view: &old,
-                group: None,
-            },
-            back: Motion::shift(DVec3::ZERO),
-        };
+        let ours = Side::instance(self.view, self.group, &self.frame);
+        let theirs = Side::prefab(&old);
         let pairs = Pairs::of(&ours, &theirs);
         let kept = pairs.kept(&ours.contents, &theirs.contents);
         let ids = self.ids(&pairs, &old, link)?;

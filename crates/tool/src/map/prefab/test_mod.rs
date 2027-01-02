@@ -22,7 +22,11 @@ pub(crate) struct Mod {
 impl Mod {
     pub(crate) fn new() -> Self {
         let root = tempfile::tempdir().expect("a temp dir");
-        for (texture, width, height) in [("grid64", 64, 64), ("wide128x32", 128, 32)] {
+        for (texture, width, height) in [
+            ("grid64", 64, 64),
+            ("wide128x32", 128, 32),
+            ("plate32", 32, 32),
+        ] {
             let file = root.path().join(format!("textures/test/{texture}.png"));
             write_png(&file, width, height);
         }
@@ -61,6 +65,7 @@ impl Mod {
             detector: &Fixed(Detection::NotRunning),
             // No test here asks the compiler anything.
             prl_build: Some(self.path("no-prl-build")),
+            stops: Default::default(),
         };
         crate::map::verbs::execute_with(verb, words.iter().map(word).collect(), &seams)
     }
@@ -105,6 +110,25 @@ fn host_path(file: &str) -> PathBuf {
 /// prints. In a command the path is a shell word, which may end in a quote.
 pub(crate) fn as_printed(file: &str) -> String {
     host_path(file).display().to_string()
+}
+
+/// The words of a command whose only quotes are single ones. A mod's path may
+/// hold a space, as where a Windows user's name does, so no test splits at one.
+pub(crate) fn command_words(command: &str) -> Vec<String> {
+    let mut words = vec![String::new()];
+    for (at, part) in command.split('\'').enumerate() {
+        if at % 2 == 1 {
+            words.last_mut().expect("a word").push_str(part);
+            continue;
+        }
+        for (at, part) in part.split(' ').enumerate() {
+            if at > 0 {
+                words.push(String::new());
+            }
+            words.last_mut().expect("a word").push_str(part);
+        }
+    }
+    words
 }
 
 /// The map TrenchBroom saved as `name`, its made-up versions replaced by the

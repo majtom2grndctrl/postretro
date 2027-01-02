@@ -802,11 +802,10 @@ pub(crate) fn install_lua_prelude(lua: &Lua, mod_root: &Path) -> mlua::Result<()
     copy_lua_fields(&globals, &data, DATA_SCRIPT_FIELDS)?;
 
     // Keep the SDK's virtual-module construction in its runtime order. In
-    // particular, `onStateCrossing` captures the expression-ref bridge and
-    // widgets and layouts capture the temporary theme-token validator before
-    // each is hidden from author code.
+    // particular, `onStateCrossing`, widgets, and layouts capture the
+    // expression-ref bridge, and widgets and layouts the temporary theme-token
+    // validator, before each is hidden from author code.
     let ui_reactions = eval_lua_table(lua, UI_REACTIONS_LUAU, "sdk/lib/ui/reactions.luau")?;
-    globals.set("__postretroExpressionRefs", LuaValue::Nil)?;
     let ui_theme = eval_lua_table(lua, UI_THEME_LUAU, "sdk/lib/ui/theme.luau")?;
     globals.set(
         "__postretroUnwrapThemeToken",
@@ -818,6 +817,7 @@ pub(crate) fn install_lua_prelude(lua: &Lua, mod_root: &Path) -> mlua::Result<()
     )?;
     let ui_widgets = eval_lua_table(lua, UI_WIDGETS_LUAU, "sdk/lib/ui/widgets.luau")?;
     let ui_layout = eval_lua_table(lua, UI_LAYOUT_LUAU, "sdk/lib/ui/layout.luau")?;
+    globals.set("__postretroExpressionRefs", LuaValue::Nil)?;
     globals.set("__postretroUnwrapThemeToken", LuaValue::Nil)?;
     globals.set("__postretroReadTextShadowProp", LuaValue::Nil)?;
     let ui_tree = eval_lua_table(lua, UI_TREE_LUAU, "sdk/lib/ui/tree.luau")?;

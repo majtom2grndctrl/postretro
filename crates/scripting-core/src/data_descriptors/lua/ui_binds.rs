@@ -354,6 +354,26 @@ fn scalar_value_from_lua_value(
     }
 }
 
+/// Lua twin of [`ui_expression_from_js`].
+pub fn ui_expression_from_lua(table: &Table, field: &str) -> Result<UiExpression, DescriptorError> {
+    let json = conv::lua_to_json(LuaValue::Table(table.clone())).map_err(lua_err)?;
+    Ok(ir_node_from_json(json, field)?.into())
+}
+
+/// Lua twin of [`disabled_from_js`].
+pub fn disabled_from_lua(table: &Table) -> Result<Disabled, DescriptorError> {
+    match table.get::<LuaValue>("disabled").map_err(lua_err)? {
+        LuaValue::Nil => Ok(Disabled::default()),
+        LuaValue::Boolean(fixed) => Ok(Disabled::Fixed(fixed)),
+        LuaValue::Table(expression) => {
+            ui_expression_from_lua(&expression, "disabled").map(Disabled::When)
+        }
+        _ => Err(DescriptorError::InvalidShape {
+            reason: "`disabled` must be a boolean or a boolean expression".to_string(),
+        }),
+    }
+}
+
 /// Lua twin of [`bind_source_from_js`], with the same source precedence.
 pub fn bind_source_from_lua(bind: &Table) -> Result<BindSource, DescriptorError> {
     if let Some(slot) = get_optional_string_lua(bind, "slot")? {
@@ -365,8 +385,12 @@ pub fn bind_source_from_lua(bind: &Table) -> Result<BindSource, DescriptorError>
     if let Some(fact) = get_optional_string_lua(bind, "fact")? {
         return Ok(BindSource::Fact { fact });
     }
+    if bind.contains_key("op").map_err(lua_err)? {
+        return ui_expression_from_lua(bind, "bind").map(BindSource::Expression);
+    }
     Err(DescriptorError::InvalidShape {
-        reason: "a widget `bind` must carry `slot`, `local`, or `fact`".to_string(),
+        reason: "a widget `bind` must carry `slot`, `local`, or `fact`, or be an expression"
+            .to_string(),
     })
 }
 
@@ -379,6 +403,9 @@ pub fn bar_max_from_lua(table: &Table) -> Result<BarMax, DescriptorError> {
         LuaValue::Integer(value) => finite_bar_max_literal(value as f64),
         LuaValue::Number(value) => finite_bar_max_literal(value),
         LuaValue::Table(reference) => {
+            if reference.contains_key("op").map_err(lua_err)? {
+                return ui_expression_from_lua(&reference, "bar.max").map(BarMax::Expression);
+            }
             let slot = get_optional_string_lua(&reference, "slot")?.ok_or_else(|| {
                 DescriptorError::InvalidShape {
                     reason: "`bar.max` state reference must carry `slot`".to_string(),
@@ -389,7 +416,8 @@ pub fn bar_max_from_lua(table: &Table) -> Result<BarMax, DescriptorError> {
             }))
         }
         _ => Err(DescriptorError::InvalidShape {
-            reason: "`bar.max` must be a number or a `{ slot }` state reference".to_string(),
+            reason: "`bar.max` must be a number, a `{ slot }` state reference, or an expression"
+                .to_string(),
         }),
     }
 }

@@ -37,6 +37,7 @@ export type {
   FactBindRef,
   PredicateValue,
   Predicate,
+  WidgetCondition,
   WidgetRole,
   AnnouncePriority,
   StyleRangeEntry,
@@ -58,6 +59,7 @@ export type {
   RingProps,
   AnnounceProps,
 } from "./ui/widgets";
+export type { BoolExpression, NumberExpression } from "./ui/expressions";
 export { Text, Panel, Image, Spacer, Glyph, Button, Slider, Bar, Ring, Announce } from "./ui/widgets";
 
 export type {

@@ -248,6 +248,16 @@ pub struct NamedReaction {
     pub descriptor: ReactionDescriptor,
 }
 
+/// Something a player presses that fires a name: a button's `onPress`, or the
+/// `onCommit` of a dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PressSource {
+    /// What an error calls the control.
+    pub control: String,
+    /// The name its press fires.
+    pub address: String,
+}
+
 /// The condition half of a state-crossing watcher. Threshold conditions fire
 /// when their watched slot crosses a normalized edge. IR predicates fire on
 /// false-to-true transitions. Thresholds are fractions of `max`; absent `max`

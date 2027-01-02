@@ -174,7 +174,7 @@ impl LuauPrelude {
             }
             Unit::UiReactions => {
                 self.evaluate(lua, "ui/reactions.luau", UI_REACTIONS_LUAU_SRC)?;
-                set_global(globals, EXPRESSION_REFS_GLOBAL, Value::Nil)
+                Ok(())
             }
             Unit::UiTheme => {
                 let theme = self.evaluate(lua, "ui/theme.luau", UI_THEME_LUAU_SRC)?;
@@ -200,7 +200,7 @@ impl LuauPrelude {
                 for (_, bridge) in THEME_BRIDGES {
                     set_global(globals, bridge, Value::Nil)?;
                 }
-                Ok(())
+                set_global(globals, EXPRESSION_REFS_GLOBAL, Value::Nil)
             }
             Unit::ForRequire(path, source) => {
                 self.evaluate(lua, path, source)?;

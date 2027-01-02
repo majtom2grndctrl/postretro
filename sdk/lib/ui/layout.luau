@@ -240,12 +240,19 @@ local function applyRole(out: { [string]: any }, role: any, factory: string)
   out.role = role
 end
 
+local loweredValue = __postretroExpressionRefs.loweredValue
 local function buildPredicate(value: any, field: string, factory: string): any?
   if value == nil then
     return nil
   end
   if type(value) ~= "table" then
     error(`{factory}: \`{field}\` must be a table`)
+  end
+  -- A fluent ref or a raw `runtime.*` node is an expression: its wire form is the
+  -- bare IR node.
+  local node = loweredValue(value)
+  if type(node) == "table" and type(node.op) == "string" then
+    return node
   end
   local out: { [string]: any }
   if value.slot ~= nil then

@@ -15,7 +15,7 @@ use super::scroll::scroll_offset;
 use super::ui_tree::UiTree;
 use super::widget_meta::{
     authored_focus_neighbors, authored_role, container_focus_policy, container_local_scope,
-    focus_meta, is_interactive, widget_a11y_state, widget_children, widget_id, widget_interaction,
+    focus_meta, is_interactive, widget_a11y_state, widget_interaction,
 };
 
 impl UiTree {
@@ -127,7 +127,7 @@ impl UiTree {
             let (selected, checked, disabled) =
                 widget_a11y_state(widget, scope, slot_values, cell_values);
             out.rects.push(FocusRect {
-                id: id.clone(),
+                id: id.to_string(),
                 rect,
                 z: this_z,
                 group,
@@ -193,7 +193,8 @@ impl UiTree {
         };
         let dy = scroll_offset.unwrap_or(0.0);
 
-        if let Some(children) = widget_children(widget) {
+        let children = widget.children();
+        if !children.is_empty() {
             let taffy_children = self.taffy.children(node).expect("node children resolve");
             for (child_widget, child_node) in children.iter().zip(taffy_children) {
                 let child_layout = self.taffy.layout(child_node).expect("child has layout");
@@ -269,7 +270,7 @@ fn warn_hstack_scroll(widget: &Widget) {
     {
         warn_hstack_scroll_ignored(container.id.as_deref());
     }
-    for child in widget_children(widget).unwrap_or_default() {
+    for child in widget.children() {
         warn_hstack_scroll(child);
     }
 }
@@ -280,7 +281,7 @@ fn warn_hstack_scroll(widget: &Widget) {
 /// `focus_meta` also computes.
 fn collect_interactive_ids<'a>(tree_name: &str, widget: &'a Widget, out: &mut HashSet<&'a str>) {
     if is_interactive(widget) {
-        let id = widget_id(widget).map_or("", String::as_str);
+        let id = widget.id().unwrap_or_default();
         if id.is_empty() {
             log::warn!("[UI] tree '{tree_name}': an interactive widget has an empty id");
         } else if !out.insert(id) {
@@ -289,14 +290,14 @@ fn collect_interactive_ids<'a>(tree_name: &str, widget: &'a Widget, out: &mut Ha
             );
         }
     }
-    for child in widget_children(widget).unwrap_or_default() {
+    for child in widget.children() {
         collect_interactive_ids(tree_name, child, out);
     }
 }
 
 fn warn_neighbors(tree_name: &str, widget: &Widget, interactive: &HashSet<&str>) {
     if let Some(neighbors) = authored_focus_neighbors(widget).filter(|n| !n.is_empty()) {
-        let id = widget_id(widget).map_or("<no id>", String::as_str);
+        let id = widget.id().unwrap_or("<no id>");
         if is_interactive(widget) {
             let directions = [
                 ("up", &neighbors.up),
@@ -322,7 +323,7 @@ fn warn_neighbors(tree_name: &str, widget: &Widget, interactive: &HashSet<&str>)
             );
         }
     }
-    for child in widget_children(widget).unwrap_or_default() {
+    for child in widget.children() {
         warn_neighbors(tree_name, child, interactive);
     }
 }

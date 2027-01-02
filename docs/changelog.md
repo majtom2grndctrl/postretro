@@ -13,11 +13,20 @@ someone holding the previous version's bundle takes.
 2. **Check your `seamless` seams in play.** One crossed as a classic seam before.
    Now it crosses with no loading screen. See "Seamless seams" in
    `docs/level-seams.md`.
-3. **Set TrenchBroom up again.** Run `bin/postretro trenchbroom install` from your
+3. **Move game changes out of your buttons.** A button, or a dialog's `onCommit`,
+   that grants, damages, moves a door, changes factions or writes a per-player slot
+   now stops a debug engine at boot, with an error naming the button and the step.
+   A slot with `network: "shared"` can be set from a menu at the frontend only, no
+   longer in a level. See "What a button may run" in `docs/scripting-reference.md`.
+4. **Set TrenchBroom up again.** Run `bin/postretro trenchbroom install` from your
    project. It adds the seam keys `on_waiting`, `on_ready` and `on_cancelled`.
 
 ### Added
 
+- **Expressions in widgets.** `visibleWhen`, `selected`, `checked`, `valueText` and
+  `disabled` take a Bool expression over any slots, and a text or a bar can show a
+  Number one. A shop button can turn itself off at the limit or short of cash. See
+  "Expressions in widgets" in `docs/scripting-reference.md`.
 - **Cross into the next map with no loading screen.** Set a `level_seam`'s
   `mode` to `seamless` in both maps. The next map loads beside the running one as
   a player comes near, and takes over while nobody in the seam can see past it:

@@ -132,7 +132,7 @@ fn update_options(app: &mut App, backend: &mut FakeBackend, dt: f32, now: Instan
 /// shipped tree, and export the focus rectangles consumed by activation.
 pub(in crate::app) fn draw_data(app: &mut App) -> UiDrawData {
     let session = app.session.as_mut().unwrap();
-    let snapshot = App::build_ui_read_snapshot(
+    let mut snapshot = App::build_ui_read_snapshot(
         &session.modal_stack,
         &mut session.presentation_cells,
         &session.scripting.script_ctx.slot_table.borrow(),
@@ -144,6 +144,7 @@ pub(in crate::app) fn draw_data(app: &mut App) -> UiDrawData {
         None,
         None,
     );
+    crate::app::ui_snapshot::complete_ui_snapshot(&mut snapshot, session);
     let top = snapshot.trees.last().expect("a shipped modal is active");
     let mut ui = UiTree::from_descriptor(&top.descriptor, &UiTheme::engine_default());
     let drawn = ui.build_draw_data_retained(

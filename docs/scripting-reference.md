@@ -7903,6 +7903,34 @@ dispatch. Use `CLOSE_DIALOG_ACTION` for the reserved `"ui.closeDialog"` value,
 [The accessibility panel](#the-accessibility-panel-and-accessibility-slots))
 instead of spelling them by hand.
 
+#### What a button may run
+
+A button runs on the machine of the player who pressed it, so it cannot change
+the game for everyone. The same goes for a dialog's `onCommit`, whatever opened
+the dialog. From either, a reaction may:
+
+- play sounds and effects, and change lights, fog, emitters and emissive surfaces
+- open and close menus, and edit text
+- write a slot with no `network`
+- start or leave a level or session, and save or load
+
+It may not grant, damage, move a door, change factions or friendly fire, move a
+sky control, set the Ghost bus, or write a per-player slot. The engine follows
+every `fire`, every `onComplete` and the steps after a `wait`, and looks when your
+mod loads. A debug engine refuses to start with one error that names each button
+and each step, and a hot reload with such a button is refused while the last good
+version runs on. A release engine logs the error and the button does nothing.
+
+A level script's button is checked as its level loads. One that breaks the rule
+logs an error and does nothing when pressed, but the same reaction still runs
+from a trigger. Your mod's own buttons are checked again at each level load,
+since a level's reactions can share a name with yours.
+
+**Shared slots.** A slot with `network: "shared"` belongs to the host. A button,
+slider or text field can set one at the frontend, where it works as a game option.
+In a level, or on a machine that has joined a host, the write is refused with an
+error naming the widget and the slot, and the slot keeps its value.
+
 ### Game-flow reactions
 
 `loadLevel(id)`, `restartLevel()`, and `returnToFrontend()` are engine-owned
@@ -9857,12 +9885,15 @@ text some `padding`, or its last letter can be cut off.
 
 ### Interactive widgets
 
-- **`button`** — `{ kind: "button", id, label, onPress, focusNeighbors? }`.
+- **`button`** — `{ kind: "button", id, label, onPress, disabled?, focusNeighbors? }`.
   Focusable. Activation (a focus-engine confirm **or** a pointer click) resolves
   `onPress` the same way. Ordinary names fire through the named-reaction registry.
   Reserved `ui.*` actions, such as `CLOSE_DIALOG_ACTION`, are handled by the
   engine before named-reaction dispatch. `id` is required (activation resolves
-  the focused node id back to `onPress`).
+  the focused node id back to `onPress`). While `disabled` is true, no device
+  can move focus to the button or press it. Give it `true`, `false` or a
+  [Bool expression](#expressions-in-widgets). A slider takes `disabled` too. See
+  [What a button may run](#what-a-button-may-run).
 - **`slider`** — `{ kind: "slider", id, label, bind, min, max, step, capturesNav?, focusNeighbors? }`.
   Focusable. Pressing the track with the left mouse button sets the value there,
   and dragging keeps adjusting it until release. For keyboard and gamepad, list
@@ -10944,6 +10975,50 @@ VStack({ visibleWhen: stateCompare(player.assistProgress, "greaterThan", 0) }, [
 In Luau the constructor is `UI.stateCompare(ref, op, value)` from
 `require("postretro/ui")`, with the same ops and the same errors.
 
+#### Expressions in widgets
+
+Wherever a `Predicate` works (`visibleWhen`, `selected`, `checked`, a `valueText`
+case's `when`, a button's `bind`), a Bool expression works too. So it does in
+`disabled`, on a button or a slider. A `Text` `bind` and a `Bar`'s `bind` and `max`
+take a Number expression. Use one when a condition needs more than one slot:
+
+```typescript
+import { defineStore, read } from "postretro";
+import { Button, Text, getGameState } from "postretro/ui";
+
+const { player } = getGameState();
+const shop = defineStore({ price: { type: "number", default: 50 } });
+
+Button({
+  id: "buy",
+  label: "Buy",
+  onPress: "shop.buy",
+  disabled: read(player.health).ge(read(player.maxHealth)).or(read(player.health).lt(read(shop.price))),
+});
+Text({ content: "-", bind: read(player.maxHealth).minus(read(player.health)) });
+```
+
+```lua
+local player = UI.getGameState().player
+UI.Button({
+  id = "buy",
+  label = "Buy",
+  onPress = "shop.buy",
+  disabled = read(player.health):ge(read(player.maxHealth)),
+})
+UI.Text({ content = "-", bind = read(player.maxHealth):minus(read(player.health)) })
+```
+
+The engine works each one out once a frame. A per-player slot reads the value of
+the player at this machine, on a co-op client too. While a slot it reads has no
+value yet, a condition is false and a shown value looks like an unset bind. A tree
+whose expression reads an unknown slot, or gives a Number where a Bool belongs,
+does not load, and the error names the widget. Presentation templates, a panel's
+or slider's `bind` and a ring take no expressions.
+
+To format an expression, copy a `runtime` node and add the options:
+`bind: { ...runtime.mul(runtime.read("shop.price"), 2), format: "{} coins" }`.
+
 A `Predicate` is a valid **`bind` source for `styleRanges`-capable widgets**
 (`Text` / `Panel` / `Bar` / `Button`). The predicate resolves to a `0/1` number
 the existing `styleRanges` extractor consumes, so the author drives a highlight
@@ -11047,11 +11122,13 @@ repository (`content/dev/scripts/tabs-demo.ts`, not in the SDK bundle).
   containers→group, `Text`→none). The closed `Role` set adds the selection-aware
   roles `tab` / `tablist` / `checkbox` / `radio` / `listitem`. A `role` override
   does **not** introduce a name requirement.
-- **`disabled`.** A static `disabled: true` is the one a11y bit with teeth: a
-  disabled widget is skipped by focus navigation and initial-focus, ignored by the
-  pointer/hover paths, and cannot be activated. The visual dim is author-wired
-  (theme / `styleRanges`), not engine-drawn. Omitted (`false`) by default and
-  skip-serialized.
+- **`disabled`.** `disabled` is the one a11y bit with teeth: a disabled widget is
+  skipped by focus navigation and initial-focus, ignored by the pointer/hover
+  paths, and cannot be activated. Write `true`, or a
+  [Bool expression](#expressions-in-widgets) that turns it on and off with state.
+  The visual dim is author-wired (theme / `styleRanges`), not engine-drawn: give a
+  button's `bind` the same expression and a `styleRanges` band for 1. Omitted
+  (`false`) by default and skip-serialized.
 
 ```typescript
 Button({ id: "save", label: "Save", onPress: "save", disabled: true });

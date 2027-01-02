@@ -326,7 +326,7 @@ pub fn button(id: &str, on_press: &str) -> Widget {
         checked: None,
         bind: None,
         style_ranges: None,
-        disabled: false,
+        disabled: Default::default(),
         visible_when: None,
         role: None,
         value_text: Vec::new(),

@@ -77,7 +77,7 @@ fn every_weight_source() -> Vec<Widget> {
         value_display: None,
         captures_nav: Vec::new(),
         focus_neighbors: Default::default(),
-        disabled: false,
+        disabled: Default::default(),
         visible_when: None,
         role: None,
         text_shadow: None,

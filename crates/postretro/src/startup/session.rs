@@ -462,6 +462,7 @@ pub(crate) fn build_session() -> Result<BootSession> {
         backdrop_installed: false,
         pending_entry: None,
         text_entry_field: None,
+        refused_text_entry: None,
         join_facts: Default::default(),
         in_app_host_port: crate::netcode::DEFAULT_HOST_PORT,
         client_left_in_control_drain: false,

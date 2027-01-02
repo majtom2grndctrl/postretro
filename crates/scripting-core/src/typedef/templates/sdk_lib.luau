@@ -1411,8 +1411,8 @@ declare function screenShake(amplitude: number, durationMs: number, frequency: n
 
 --- System reaction: push the dialog UI tree `tree` onto the modal stack,
 --- with an optional `onCommit` reaction (omitted when nil). An unknown tree name
---- warns and no-ops at dispatch time. Pure: returns a `SystemReactionStep`,
---- no FFI.
+--- warns and no-ops at dispatch time. A commit is held to what a button's press
+--- may run. Pure: returns a `SystemReactionStep`, no FFI.
 declare function showDialog(tree: string, onCommit: string?): SystemReactionStep
 
 --- The engine-shipped on-screen keyboard's registry name (M13 Text Entry).
@@ -2258,6 +2258,16 @@ export type PredicateCompare = { op: PredicateCompareOp, value: number }
 --- Stamped facts are accepted only inside `definePresentationTemplate`; ordinary
 --- UI trees reject them during manifest validation.
 export type Predicate = (ComputedRef<PredicateValue> | LocalBindRef | FactBindRef) & { equals: PredicateValue?, compare: PredicateCompare? }
+--- A Bool expression, which stands wherever a `Predicate` does.
+export type BoolExpression = BoolRef | RuntimeValue
+--- A Number expression: a value a widget shows.
+export type NumberExpression = NumberRef | RuntimeValue
+--- What a widget condition takes: a `Predicate`, or a Bool expression such as
+--- `read(shells.current):ge(read(shells.max))`. A per-player slot in an
+--- expression reads this player's own value, and one that reads a value not
+--- there yet is false. An expression that reads an unknown slot fails its
+--- tree's load. Presentation templates take no expressions.
+export type WidgetCondition = Predicate | BoolExpression
 --- Accessibility role override. Valid values: `"tab"`, `"tablist"`,
 --- `"checkbox"`, `"radio"`, `"listitem"`, `"button"`, `"slider"`,
 --- `"progressbar"`, `"image"`, `"group"`, `"none"`. Omit to use the widget's
@@ -2268,8 +2278,9 @@ export type WidgetRole = "tab" | "tablist" | "checkbox" | "radio" | "listitem" |
 export type AnnouncePriority = "polite" | "assertive"
 --- State binding for a `Text` widget. Stamped facts are accepted only inside
 --- `definePresentationTemplate`; ordinary UI trees reject them during manifest
---- validation. `format` is a one-placeholder string such as `"HP {}"`.
-export type TextBindProp = (ComputedRef<ScalarStateValue> | LocalBindRef | FactBindRef) & { format: string?, decimalPlaces: number?, tween: NumberTween? }
+--- validation. `format` is a one-placeholder string such as `"HP {}"`. A Number
+--- expression works too; copy a raw `runtime.*` node to add the options to it.
+export type TextBindProp = NumberRef | (ComputedRef<ScalarStateValue> | LocalBindRef | FactBindRef | RuntimeValue) & { format: string?, decimalPlaces: number?, tween: NumberTween? }
 --- State binding for a `Panel` fill color. The source resolves to a numeric RGBA
 --- array; `tween` eases the displayed color and never writes back to state.
 export type PanelBindProp = (ComputedRef<NumericArrayStateValue> | LocalBindRef) & { tween: ColorTween? }
@@ -2310,58 +2321,58 @@ export type WidgetDescriptor = { [string]: any }
 --- `fontWeight` is a token from `getDesignTokens(theme)` or a whole number from 1 to 1000. Prefer a token: a
 --- theme cannot restyle a number. Omitted, the text draws at the theme's `regular` weight. `fontStyle` defaults
 --- to `"normal"`; a family with no italic file draws `"italic"` as its upright file slanted.
-export type TextProps = { content: LocalizedText, fontSize: number?, color: WidgetColor?, font: FontToken?, fontWeight: (FontWeightToken | number)?, fontStyle: ("normal" | "italic")?, textShadow: TextShadowProp?, bind: TextBindProp?, styleRanges: StyleRangesProp?, id: string?, focusNeighbors: FocusNeighborsProp?, visibleWhen: Predicate?, role: WidgetRole?, mask: boolean? }
+export type TextProps = { content: LocalizedText, fontSize: number?, color: WidgetColor?, font: FontToken?, fontWeight: (FontWeightToken | number)?, fontStyle: ("normal" | "italic")?, textShadow: TextShadowProp?, bind: TextBindProp?, styleRanges: StyleRangesProp?, id: string?, focusNeighbors: FocusNeighborsProp?, visibleWhen: WidgetCondition?, role: WidgetRole?, mask: boolean? }
 --- A `text` leaf. An optional `bind` resolves the rendered string from a store slot; `styleRanges` recolors by value.
 declare function Text(props: TextProps): WidgetDescriptor
 
 --- Props for `Panel`. `bind` is a `PanelBindProp` (color slot).
-export type PanelProps = { fill: WidgetColor, border: BorderProp?, bind: PanelBindProp?, styleRanges: StyleRangesProp?, id: string?, focusNeighbors: FocusNeighborsProp?, visibleWhen: Predicate?, role: WidgetRole? }
+export type PanelProps = { fill: WidgetColor, border: BorderProp?, bind: PanelBindProp?, styleRanges: StyleRangesProp?, id: string?, focusNeighbors: FocusNeighborsProp?, visibleWhen: WidgetCondition?, role: WidgetRole? }
 --- A `panel` leaf: a solid `fill` with an optional 9-slice `border`.
 declare function Panel(props: PanelProps): WidgetDescriptor
 
 --- Props for `Image`. No bind. Name-XOR-decorative (M13 G2): exactly one of `label` or `decorative = true` (the union narrows it; neither/both errors).
-export type ImageProps = { asset: string, width: number?, height: number?, id: string?, focusNeighbors: FocusNeighborsProp?, visibleWhen: Predicate?, role: WidgetRole? } & ({ label: string } | { decorative: true })
+export type ImageProps = { asset: string, width: number?, height: number?, id: string?, focusNeighbors: FocusNeighborsProp?, visibleWhen: WidgetCondition?, role: WidgetRole? } & ({ label: string } | { decorative: true })
 --- An `image` leaf referencing a texture asset by key. Without `width` / `height` (logical-reference px) it takes the asset's natural size; one keeps the source aspect; both give an exact box. Exactly one of `label` / `decorative = true` is required.
 declare function Image(props: ImageProps): WidgetDescriptor
 
 --- Props for `Spacer`. `flexGrow` defaults to 1. No bind.
-export type SpacerProps = { flexGrow: number?, id: string?, visibleWhen: Predicate?, role: WidgetRole? }
+export type SpacerProps = { flexGrow: number?, id: string?, visibleWhen: WidgetCondition?, role: WidgetRole? }
 --- A `spacer` leaf claiming a proportional share of leftover space.
 declare function Spacer(props: SpacerProps?): WidgetDescriptor
 
 --- Props for `Glyph`. `command` is a command ID. `textShadow` applies when the glyph draws as a text label, not as art.
-export type GlyphProps = { command: CommandId, id: string?, visibleWhen: Predicate?, textShadow: TextShadowProp? }
+export type GlyphProps = { command: CommandId, id: string?, visibleWhen: WidgetCondition?, textShadow: TextShadowProp? }
 
 --- The glyph for a command on the player's current device: the mod's art for the input bound to it, else that input's label, else nothing when it is unbound there or irrelevant. Follows rebinding and the confirm/cancel swap.
 declare function Glyph(props: GlyphProps): WidgetDescriptor
 
---- One `Button.valueText` case: `text` shows while every predicate in `when` holds. An absent or empty `when` always holds.
-export type ValueTextCase = { when: { Predicate }?, text: LocalizedText }
---- Props for `Button`. `onPress` is a reaction handle or a bare name string. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `selected`/`checked` are reactive predicates; `bind`+`styleRanges` drive the highlight; `disabled` makes it non-interactive. `valueText` makes the visible text follow state: the first case whose predicates all hold, else `label`.
-export type ButtonProps = { id: string, onPress: ReactionHandleRef | string, repeatOnHold: RepeatPolicyProp?, focusNeighbors: FocusNeighborsProp?, selected: Predicate?, checked: Predicate?, bind: Predicate?, styleRanges: StyleRangesProp?, disabled: boolean?, visibleWhen: Predicate?, role: WidgetRole?, valueText: { ValueTextCase }?, textShadow: TextShadowProp? } & ({ label: LocalizedText } | { labelledBy: string })
---- An interactive `button`. `id` is required. `onPress` accepts a `defineReaction` handle (its `.name` is read) or a bare reaction-name string, emitting the unchanged `onPress: string` wire form. Exactly one of `label` / `labelledBy` is required.
+--- One `Button.valueText` case: `text` shows while every condition in `when` holds. An absent or empty `when` always holds.
+export type ValueTextCase = { when: { WidgetCondition }?, text: LocalizedText }
+--- Props for `Button`. `onPress` is a reaction handle or a bare name string. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `selected`/`checked` are reactive conditions; `bind`+`styleRanges` drive the highlight; `disabled`, a boolean or a Bool expression, makes it non-interactive. `valueText` makes the visible text follow state: the first case whose conditions all hold, else `label`.
+export type ButtonProps = { id: string, onPress: ReactionHandleRef | string, repeatOnHold: RepeatPolicyProp?, focusNeighbors: FocusNeighborsProp?, selected: WidgetCondition?, checked: WidgetCondition?, bind: WidgetCondition?, styleRanges: StyleRangesProp?, disabled: (boolean | BoolExpression)?, visibleWhen: WidgetCondition?, role: WidgetRole?, valueText: { ValueTextCase }?, textShadow: TextShadowProp? } & ({ label: LocalizedText } | { labelledBy: string })
+--- An interactive `button`. `id` is required. `onPress` accepts a `defineReaction` handle (its `.name` is read) or a bare reaction-name string, emitting the unchanged `onPress: string` wire form. Exactly one of `label` / `labelledBy` is required. A press may not change the game or write a per-player slot; a debug engine refuses to load a button that would.
 declare function Button(props: ButtonProps): WidgetDescriptor
 
 export type SliderValueDisplay = { min: number, max: number, suffix: string?, decimalPlaces: number? }
---- Props for `Slider`. `bind` is a `SliderBindProp` (numeric slot); required. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `disabled` makes it non-interactive. `textShadow` covers the label and the value text.
-export type SliderProps = { id: string, bind: SliderBindProp, min: number, max: number, step: number, valueDisplay: SliderValueDisplay?, capturesNav: {string}?, focusNeighbors: FocusNeighborsProp?, disabled: boolean?, visibleWhen: Predicate?, role: WidgetRole?, textShadow: TextShadowProp? } & ({ label: LocalizedText } | { labelledBy: string })
+--- Props for `Slider`. `bind` is a `SliderBindProp` (numeric slot); required. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `disabled`, a boolean or a Bool expression, makes it non-interactive. `textShadow` covers the label and the value text.
+export type SliderProps = { id: string, bind: SliderBindProp, min: number, max: number, step: number, valueDisplay: SliderValueDisplay?, capturesNav: {string}?, focusNeighbors: FocusNeighborsProp?, disabled: (boolean | BoolExpression)?, visibleWhen: WidgetCondition?, role: WidgetRole?, textShadow: TextShadowProp? } & ({ label: LocalizedText } | { labelledBy: string })
 --- An interactive `slider`. Pressing or dragging the track with the left mouse button sets the value; list nav wires in `capturesNav` so keyboard and gamepad can step it too. Values land on `min` plus whole steps, or on `max`. A slider bound to a local cell displays it, but input cannot change it. Exactly one of `label` / `labelledBy` is required.
 declare function Slider(props: SliderProps): WidgetDescriptor
 
---- State binding for a readonly numeric `Bar`. Stamped facts are accepted only
+--- State binding for a readonly numeric `Bar`, or a Number expression. Stamped facts are accepted only
 --- inside `definePresentationTemplate`; ordinary UI trees reject them during
 --- manifest validation.
-export type BarBindProp = (ComputedRef<number> | LocalBindRef | FactBindRef) & { tween: NumberTween? }
+export type BarBindProp = NumberRef | (ComputedRef<number> | LocalBindRef | FactBindRef | RuntimeValue) & { tween: NumberTween? }
 --- Readonly numeric bind for `Ring` geometry. Presentation facts are unsupported.
 export type RingBindProp = (ComputedRef<number> | LocalBindRef) & { tween: NumberTween? }
---- Bar denominator: either a literal number or a readonly numeric state ref such
---- as `getGameState().player.maxHealth`.
-export type BarMaxProp = number | ComputedRef<number>
+--- Bar denominator: a literal number, a readonly numeric state ref such as
+--- `getGameState().player.maxHealth`, or a Number expression.
+export type BarMaxProp = number | ComputedRef<number> | NumberExpression
 --- Props for `Bar`. `bind` is a readonly numeric bind; `max` is a number or readonly numeric ref.
 --- Linear retained-UI exit fade for a `Bar` with `visibleWhen`.
 export type BarExitFade = { durationMs: number }
 --- Props for `Bar`. `width`/`height` are positive logical-reference px; `exitFade` requires `visibleWhen` and fades the retained terminal image linearly.
-export type BarProps = { bind: BarBindProp, max: BarMaxProp, fill: WidgetColor, background: WidgetColor, width: number?, height: number?, styleRanges: StyleRangesProp?, id: string?, visibleWhen: Predicate?, exitFade: BarExitFade?, role: WidgetRole? }
+export type BarProps = { bind: BarBindProp, max: BarMaxProp, fill: WidgetColor, background: WidgetColor, width: number?, height: number?, styleRanges: StyleRangesProp?, id: string?, visibleWhen: WidgetCondition?, exitFade: BarExitFade?, role: WidgetRole? }
 --- A passive `bar`: fill fraction is `value/max` clamped to `[0, 1]`. `styleRanges` recolors the fill from that displayed fraction.
 declare function Bar(props: BarProps): WidgetDescriptor
 
@@ -2369,12 +2380,12 @@ declare function Bar(props: BarProps): WidgetDescriptor
 --- angles are degrees with 0 at 12 o'clock and positive clockwise.
 --- `radiusRange` maps a bound source range into visible pixels after tweening.
 export type RingRadiusRange = { inputMax: number, min: number, max: number }
-export type RingProps = { diameter: number, radius: number | RingBindProp, radiusRange: RingRadiusRange?, thickness: number | RingBindProp, startAngle: (number | RingBindProp)?, sweep: (number | RingBindProp)?, fill: WidgetColor, track: WidgetColor?, id: string?, visibleWhen: Predicate?, role: WidgetRole? }
+export type RingProps = { diameter: number, radius: number | RingBindProp, radiusRange: RingRadiusRange?, thickness: number | RingBindProp, startAngle: (number | RingBindProp)?, sweep: (number | RingBindProp)?, fill: WidgetColor, track: WidgetColor?, id: string?, visibleWhen: WidgetCondition?, role: WidgetRole? }
 
 --- Build a passive annulus or angular arc descriptor.
 declare function Ring(props: RingProps): WidgetDescriptor
 --- Props for `Announce`. `text` is the POSITIONAL second argument; `priority` defaults to `"polite"` (round-trips to omission).
-export type AnnounceProps = { priority: AnnouncePriority?, visibleWhen: Predicate? }
+export type AnnounceProps = { priority: AnnouncePriority?, visibleWhen: WidgetCondition? }
 --- A non-visual `announce` widget (M13 G2): a live-region message routed to the platform a11y layer at the declared `priority`. `text` is a POSITIONAL second argument.
 declare function Announce(props: AnnounceProps, text: LocalizedText): WidgetDescriptor
 
@@ -2396,11 +2407,11 @@ export type ScrollProp = { maxHeight: number }
 --- pixels; optional `fill`/`border` draw a backdrop behind the
 --- arranged children. Stack containers may declare `localState`; stack and grid
 --- containers both accept `visibleWhen` and `role`.
-export type StackProps = { gap: WidgetSpacing?, padding: WidgetSpacing?, align: WidgetAlign?, width: number?, scroll: ScrollProp?, id: string?, focusNeighbors: FocusNeighborsProp?, focus: FocusPolicyProp?, fill: WidgetColor?, border: BorderProp?, localState: { scope: string, cells: { [string]: number | boolean | string | {number} } }?, visibleWhen: Predicate?, role: WidgetRole? }
+export type StackProps = { gap: WidgetSpacing?, padding: WidgetSpacing?, align: WidgetAlign?, width: number?, scroll: ScrollProp?, id: string?, focusNeighbors: FocusNeighborsProp?, focus: FocusPolicyProp?, fill: WidgetColor?, border: BorderProp?, localState: { scope: string, cells: { [string]: number | boolean | string | {number} } }?, visibleWhen: WidgetCondition?, role: WidgetRole? }
 --- Props for `Grid`. `cols` is required and must be an integer >= 1. Children
 --- flow row-major across columns; grid currently has no backdrop fill/border
 --- and no `localState`.
-export type GridProps = { gap: WidgetSpacing?, padding: WidgetSpacing?, align: WidgetAlign?, id: string?, focusNeighbors: FocusNeighborsProp?, focus: FocusPolicyProp?, cols: number, scroll: ScrollProp?, visibleWhen: Predicate?, role: WidgetRole? }
+export type GridProps = { gap: WidgetSpacing?, padding: WidgetSpacing?, align: WidgetAlign?, id: string?, focusNeighbors: FocusNeighborsProp?, focus: FocusPolicyProp?, cols: number, scroll: ScrollProp?, visibleWhen: WidgetCondition?, role: WidgetRole? }
 
 --- A vertical stack (`vstack`): `children` is a POSITIONAL second argument.
 declare function VStack(props: StackProps?, children: {WidgetDescriptor}?): WidgetDescriptor

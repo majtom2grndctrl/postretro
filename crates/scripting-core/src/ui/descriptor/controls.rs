@@ -6,10 +6,10 @@ use serde::{Deserialize, Serialize};
 
 use super::super::style_ranges::StyleRanges;
 use super::accessibility::Role;
+use super::expression::Disabled;
 use super::focus::{FocusNeighbors, RepeatPolicy};
 use super::text_shadow::TextShadowValue;
 use super::values::{BindSource, Predicate, TextTween};
-use super::widgets::is_false;
 
 /// Interactive button (M13 Goal F, Task 4). Focusable; activation — a focus-engine
 /// `confirm` on the focused button, or a pointer click — fires the `on_press`
@@ -72,10 +72,10 @@ pub struct ButtonWidget {
     /// shape. Meaningful alongside `bind`; passed through for round-trip here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style_ranges: Option<StyleRanges>,
-    /// Disabled state (M13 G2): a disabled button is non-interactive and a11y-
-    /// disabled. Skip-serialized when `false` so a pre-G2 button is byte-identical.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub disabled: bool,
+    /// Whether the button is non-interactive and a11y-disabled: a fixed flag or
+    /// an expression. Skip-serialized when `false`.
+    #[serde(default, skip_serializing_if = "Disabled::is_never")]
+    pub disabled: Disabled,
     /// Optional reactive visibility predicate (M13 G2). See `TextWidget::visible_when`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visible_when: Option<Predicate>,
@@ -152,8 +152,8 @@ pub struct SliderWidget {
     pub focus_neighbors: FocusNeighbors,
     /// Disabled state (M13 G2). See `ButtonWidget::disabled`. Skip-serialized when
     /// `false` so a pre-G2 slider is byte-identical.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub disabled: bool,
+    #[serde(default, skip_serializing_if = "Disabled::is_never")]
+    pub disabled: Disabled,
     /// Optional reactive visibility predicate (M13 G2). See `TextWidget::visible_when`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visible_when: Option<Predicate>,

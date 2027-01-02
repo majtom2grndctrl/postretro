@@ -90,6 +90,11 @@ pub(super) fn note(name: &str) -> NamedReaction {
     primitive(name, "note", (None, None))
 }
 
+/// A reaction a button may fire, which says its own name.
+pub(super) fn sound(name: &str) -> NamedReaction {
+    primitive(name, "playSound", (None, None))
+}
+
 /// A reaction on a group, which says its own name and how many it reached.
 pub(super) fn tell(name: &str, kind: GroupKind, tag: Option<&str>) -> NamedReaction {
     primitive(name, "tell", (Some(kind), tag))
@@ -401,15 +406,19 @@ fn class_of(registry: &postretro_entities::EntityRegistry, id: EntityId) -> &str
     &provenance.canonical_name
 }
 
-/// `note` says its `what`; `tell` says it with how many it reached.
+/// `note` and `playSound` say their `what`; `tell` says it with how many it reached.
 pub(super) fn register_what_reactions_say(app: &mut App, heard: &Heard) {
     let what = |args: &serde_json::Value| args["what"].as_str().unwrap().to_string();
     let scripting = &mut app.session.as_mut().unwrap().scripting;
-    let noted = heard.clone();
-    scripting.system_registry.register("note", move |args, _| {
-        noted.note(what(args));
-        Ok(())
-    });
+    for primitive in ["note", "playSound"] {
+        let noted = heard.clone();
+        scripting
+            .system_registry
+            .register(primitive, move |args, _| {
+                noted.note(what(args));
+                Ok(())
+            });
+    }
     let told = heard.clone();
     scripting
         .reaction_registry

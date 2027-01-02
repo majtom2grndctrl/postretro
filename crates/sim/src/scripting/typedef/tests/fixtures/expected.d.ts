@@ -4392,6 +4392,7 @@ declare module "postretro/ui" {
     CrossingDescriptor,
     NumberValue,
     BoolRef,
+    NumberRef,
     RuntimeValue,
     CommandId,
     Effect,
@@ -4499,17 +4500,23 @@ declare module "postretro/ui" {
   export type PredicateCompare = { op: PredicateCompareOp; value: number };
   /** Fact sources are accepted only inside `definePresentationTemplate`; ordinary UI trees reject them during manifest validation. */
   export type Predicate = ((ComputedRef<PredicateValue> & { local?: never }) | LocalBindRef | FactBindRef<PredicateValue>) & ({ equals?: PredicateValue; compare?: never } | { compare: PredicateCompare; equals?: never });
+  /** A Bool expression, which stands wherever a `Predicate` does. */
+  export type BoolExpression = BoolRef | RuntimeValue;
+  /** A Number expression: a value a widget shows. */
+  export type NumberExpression = NumberRef | RuntimeValue;
+  /** What a widget condition takes: a `Predicate`, or a Bool expression such as `read(shells.current).ge(read(shells.max))`. A per-player slot in an expression reads this player's own value, and one that reads a value not there yet is false. An expression that reads an unknown slot fails its tree's load. Presentation templates take no expressions. */
+  export type WidgetCondition = Predicate | BoolExpression;
   export type WidgetRole = "tab" | "tablist" | "checkbox" | "radio" | "listitem" | "button" | "slider" | "progressbar" | "image" | "group" | "none";
   export type AnnouncePriority = "polite" | "assertive";
-  /** Fact sources are accepted only inside `definePresentationTemplate`; ordinary UI trees reject them during manifest validation. */
-  export type TextBindProp = ((ComputedRef<ScalarStateValue> & { local?: never }) | LocalBindRef | FactBindRef<ScalarStateValue>) & { format?: string; decimalPlaces?: number; tween?: NumberTween };
+  /** A value source, or a Number expression. Spread a raw `runtime.*` node to add `format`, `decimalPlaces` or `tween` to it. Fact sources are accepted only inside `definePresentationTemplate`; ordinary UI trees reject them during manifest validation. */
+  export type TextBindProp = NumberRef | ((ComputedRef<ScalarStateValue> & { local?: never }) | LocalBindRef | FactBindRef<ScalarStateValue> | RuntimeValue) & { format?: string; decimalPlaces?: number; tween?: NumberTween };
   export type PanelBindProp = ((ComputedRef<NumericArrayStateValue> & { local?: never; format?: never }) | LocalBindRef) & { tween?: ColorTween };
   export type SliderBindProp = ((Ref<number> & { local?: never; format?: never }) | LocalBindRef) & { tween?: NumberTween };
-  /** Fact sources are accepted only inside `definePresentationTemplate`; ordinary UI trees reject them during manifest validation. */
-  export type BarBindProp = ((ComputedRef<number> & { local?: never; format?: never }) | LocalBindRef | FactBindRef<number>) & { tween?: NumberTween };
+  /** A value source, or a Number expression. Spread a raw `runtime.*` node to add `tween` to it. Fact sources are accepted only inside `definePresentationTemplate`; ordinary UI trees reject them during manifest validation. */
+  export type BarBindProp = NumberRef | ((ComputedRef<number> & { local?: never; format?: never }) | LocalBindRef | FactBindRef<number> | RuntimeValue) & { tween?: NumberTween };
   /** Readonly numeric bind for `Ring` geometry. Presentation facts are unsupported. */
   export type RingBindProp = ((ComputedRef<number> & { local?: never; format?: never }) | LocalBindRef) & { tween?: NumberTween };
-  export type BarMaxProp = number | ComputedRef<number>;
+  export type BarMaxProp = number | ComputedRef<number> | NumberExpression;
   export type StyleRangeEntry = { upTo?: number; color?: WidgetColor; pulse?: { periodMs: number }; flash?: { durationMs: number } };
   export type StyleRangesProp = { max: number; entries: StyleRangeEntry[] };
   /** 9-slice border descriptor. `texture` names a UI image; `slice` is `[left, top, right, bottom]` in texture pixels; `tint` multiplies every texel. `scale` is layout pixels per texture pixel, default 1. `drawCenter: false` skips the texture's middle region so `fill` shows. */
@@ -4601,53 +4608,53 @@ declare module "postretro/ui" {
     styleRanges?: StyleRangesProp;
     id?: string;
     focusNeighbors?: FocusNeighborsProp;
-    visibleWhen?: Predicate;
+    visibleWhen?: WidgetCondition;
     role?: WidgetRole;
     mask?: boolean;
   };
   /** Build a `text` widget descriptor. Pure: returns data retained by Rust after manifest/setup load. */
   export function Text(props: TextProps): WidgetDescriptor;
   /** Props for `Panel`. `fill` is required RGBA/token color; `border` is optional 9-slice data; `bind` may replace fill from a numeric RGBA state value. */
-  export type PanelProps = { fill: WidgetColor; border?: BorderProp; bind?: PanelBindProp; styleRanges?: StyleRangesProp; id?: string; focusNeighbors?: FocusNeighborsProp; visibleWhen?: Predicate; role?: WidgetRole };
+  export type PanelProps = { fill: WidgetColor; border?: BorderProp; bind?: PanelBindProp; styleRanges?: StyleRangesProp; id?: string; focusNeighbors?: FocusNeighborsProp; visibleWhen?: WidgetCondition; role?: WidgetRole };
   /** Build a solid panel widget descriptor. Pure; no engine side effect. */
   export function Panel(props: PanelProps): WidgetDescriptor;
   /** Props for `Image`. `asset` is a UI texture key. Exactly one accessible-name path is required: `label` for meaningful images or `decorative: true` for ignored imagery. */
-  export type ImageProps = { asset: string; width?: number; height?: number; id?: string; focusNeighbors?: FocusNeighborsProp; visibleWhen?: Predicate; role?: WidgetRole } & ({ label: string; decorative?: never } | { decorative: true; label?: never });
+  export type ImageProps = { asset: string; width?: number; height?: number; id?: string; focusNeighbors?: FocusNeighborsProp; visibleWhen?: WidgetCondition; role?: WidgetRole } & ({ label: string; decorative?: never } | { decorative: true; label?: never });
   /** Build an image widget descriptor. Without `width` / `height` (logical-reference px) it takes the texture asset's natural size; one keeps the source aspect; both give an exact box. */
   export function Image(props: ImageProps): WidgetDescriptor;
   /** Props for `Spacer`. `flexGrow` is a finite proportional share of leftover space; defaults to 1. */
-  export type SpacerProps = { flexGrow?: number; id?: string; visibleWhen?: Predicate; role?: WidgetRole };
+  export type SpacerProps = { flexGrow?: number; id?: string; visibleWhen?: WidgetCondition; role?: WidgetRole };
   /** Build a spacer widget descriptor. */
   export function Spacer(props?: SpacerProps): WidgetDescriptor;
   /** Props for `Glyph`. `command` is a command ID. `textShadow` applies when the glyph draws as a text label, not as art. */
-  export type GlyphProps = { command: CommandId; id?: string; visibleWhen?: Predicate; textShadow?: TextShadowProp };
+  export type GlyphProps = { command: CommandId; id?: string; visibleWhen?: WidgetCondition; textShadow?: TextShadowProp };
   /** The glyph for a command on the player's current device: the mod's art for the input bound to it, else that input's label, else nothing when it is unbound there or irrelevant. Follows rebinding and the confirm/cancel swap. */
   export function Glyph(props: GlyphProps): WidgetDescriptor;
-  /** One `Button.valueText` case: `text` shows while every predicate in `when` holds. An absent or empty `when` always holds. */
-  export type ValueTextCase = { when?: Predicate[]; text: LocalizedText };
-  /** Props for `Button`. `id` is required for focus/activation. `onPress` accepts a `defineReaction` handle, bare reaction name, or reserved `ui.*` action. Exactly one of `label` or `labelledBy` is required. `valueText` makes the visible text follow state: the first case whose predicates all hold, else `label`. */
-  export type ButtonProps = { id: string; onPress: ReactionHandleRef | string; repeatOnHold?: RepeatPolicyProp; focusNeighbors?: FocusNeighborsProp; selected?: Predicate; checked?: Predicate; bind?: Predicate; styleRanges?: StyleRangesProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole; valueText?: ValueTextCase[]; textShadow?: TextShadowProp } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
+  /** One `Button.valueText` case: `text` shows while every condition in `when` holds. An absent or empty `when` always holds. */
+  export type ValueTextCase = { when?: WidgetCondition[]; text: LocalizedText };
+  /** Props for `Button`. `id` is required for focus/activation. `onPress` accepts a `defineReaction` handle, bare reaction name, or reserved `ui.*` action. A press may not change the game or write a per-player slot; a debug engine refuses to load a button that would. Exactly one of `label` or `labelledBy` is required. `valueText` makes the visible text follow state: the first case whose conditions all hold, else `label`. `disabled`, a boolean or a Bool expression, makes it non-interactive. */
+  export type ButtonProps = { id: string; onPress: ReactionHandleRef | string; repeatOnHold?: RepeatPolicyProp; focusNeighbors?: FocusNeighborsProp; selected?: WidgetCondition; checked?: WidgetCondition; bind?: WidgetCondition; styleRanges?: StyleRangesProp; disabled?: boolean | BoolExpression; visibleWhen?: WidgetCondition; role?: WidgetRole; valueText?: ValueTextCase[]; textShadow?: TextShadowProp } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
   /** Build an interactive button descriptor. Pure; activation is resolved by the app at runtime. */
   export function Button(props: ButtonProps): WidgetDescriptor;
   export type SliderValueDisplay = { min: number; max: number; suffix?: string; decimalPlaces?: number };
   /** Props for `Slider`. `bind` is writable numeric state, or a local cell to display. `min`, `max`, and `step` are finite numbers. Exactly one of `label` or `labelledBy` is required. `textShadow` covers the label and the value text. */
-  export type SliderProps = { id: string; bind: SliderBindProp; min: number; max: number; step: number; valueDisplay?: SliderValueDisplay; capturesNav?: string[]; focusNeighbors?: FocusNeighborsProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole; textShadow?: TextShadowProp } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
-  /** Build an interactive slider descriptor. Pressing or dragging the track with the left mouse button sets the value; list nav wires in `capturesNav` so keyboard and gamepad can step it too. Values land on `min` plus whole steps, or on `max`. A slider bound to a local cell displays it, but input cannot change it. */
+  export type SliderProps = { id: string; bind: SliderBindProp; min: number; max: number; step: number; valueDisplay?: SliderValueDisplay; capturesNav?: string[]; focusNeighbors?: FocusNeighborsProp; disabled?: boolean | BoolExpression; visibleWhen?: WidgetCondition; role?: WidgetRole; textShadow?: TextShadowProp } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
+  /** Build an interactive slider descriptor. Pressing or dragging the track with the left mouse button sets the value; list nav wires in `capturesNav` so keyboard and gamepad can step it too. Values land on `min` plus whole steps, or on `max`. A slider bound to a local cell displays it, but input cannot change it. `disabled`, a boolean or a Bool expression, makes it non-interactive. */
   export function Slider(props: SliderProps): WidgetDescriptor;
   /** Linear retained-UI exit fade for a `Bar` with `visibleWhen`. */
   export type BarExitFade = { durationMs: number };
   /** Props for `Bar`. `width`/`height` are positive logical-reference px; `exitFade` requires `visibleWhen` and fades the retained terminal image linearly. */
-  export type BarProps = { bind: BarBindProp; max: BarMaxProp; fill: WidgetColor; background: WidgetColor; width?: number; height?: number; styleRanges?: StyleRangesProp; id?: string; visibleWhen?: Predicate; exitFade?: BarExitFade; role?: WidgetRole };
+  export type BarProps = { bind: BarBindProp; max: BarMaxProp; fill: WidgetColor; background: WidgetColor; width?: number; height?: number; styleRanges?: StyleRangesProp; id?: string; visibleWhen?: WidgetCondition; exitFade?: BarExitFade; role?: WidgetRole };
   /** Build a passive bar descriptor. Displayed fill is `value / max` clamped to `[0, 1]`. */
   export function Bar(props: BarProps): WidgetDescriptor;
   /** Presentation-only linear map from a bound `Ring.radius` source range into visible pixels after tweening. */
   export type RingRadiusRange = { inputMax: number; min: number; max: number };
   /** Props for `Ring`. Geometry is literal or a readonly state/local bind; angles are degrees with 0 at 12 o'clock and positive clockwise. */
-  export type RingProps = { diameter: number; radius: number | RingBindProp; radiusRange?: RingRadiusRange; thickness: number | RingBindProp; startAngle?: number | RingBindProp; sweep?: number | RingBindProp; fill: WidgetColor; track?: WidgetColor; id?: string; visibleWhen?: Predicate; role?: WidgetRole };
+  export type RingProps = { diameter: number; radius: number | RingBindProp; radiusRange?: RingRadiusRange; thickness: number | RingBindProp; startAngle?: number | RingBindProp; sweep?: number | RingBindProp; fill: WidgetColor; track?: WidgetColor; id?: string; visibleWhen?: WidgetCondition; role?: WidgetRole };
   /** Build a passive annulus or angular arc descriptor. */
   export function Ring(props: RingProps): WidgetDescriptor;
   /** Props for `Announce`. `priority` defaults to `"polite"`; `visibleWhen` gates whether the live-region message is active. */
-  export type AnnounceProps = { priority?: AnnouncePriority; visibleWhen?: Predicate };
+  export type AnnounceProps = { priority?: AnnouncePriority; visibleWhen?: WidgetCondition };
   /** Build a non-visual live-region announcement. `text` is positional display text. */
   export function Announce(props: AnnounceProps, text: LocalizedText): WidgetDescriptor;
 
@@ -4656,9 +4663,9 @@ declare module "postretro/ui" {
   /** A vertical scroll viewport for `VStack`/`Grid`: sizes to content up to `maxHeight`, then clips and scrolls. Ignored with a diagnostic on `HStack`. */
   export type ScrollProp = { maxHeight: number };
   /** Props for `VStack`/`HStack`. `gap`/`padding` default to 0, `align` defaults to `"start"`, `width` fixes the stack width in logical-reference pixels, and optional `localState` declares presentation-only cells scoped to this container. */
-  export type StackProps = { gap?: WidgetSpacing; padding?: WidgetSpacing; align?: WidgetAlign; width?: number; scroll?: ScrollProp; id?: string; focusNeighbors?: FocusNeighborsProp; focus?: FocusPolicyProp; fill?: WidgetColor; border?: BorderProp; localState?: { scope: string; cells: Record<string, CellInit> }; visibleWhen?: Predicate; role?: WidgetRole };
+  export type StackProps = { gap?: WidgetSpacing; padding?: WidgetSpacing; align?: WidgetAlign; width?: number; scroll?: ScrollProp; id?: string; focusNeighbors?: FocusNeighborsProp; focus?: FocusPolicyProp; fill?: WidgetColor; border?: BorderProp; localState?: { scope: string; cells: Record<string, CellInit> }; visibleWhen?: WidgetCondition; role?: WidgetRole };
   /** Props for `Grid`. `cols` is required and must be an integer >= 1; children flow row-major. */
-  export type GridProps = { gap?: WidgetSpacing; padding?: WidgetSpacing; align?: WidgetAlign; id?: string; focusNeighbors?: FocusNeighborsProp; focus?: FocusPolicyProp; cols: number; scroll?: ScrollProp; visibleWhen?: Predicate; role?: WidgetRole };
+  export type GridProps = { gap?: WidgetSpacing; padding?: WidgetSpacing; align?: WidgetAlign; id?: string; focusNeighbors?: FocusNeighborsProp; focus?: FocusPolicyProp; cols: number; scroll?: ScrollProp; visibleWhen?: WidgetCondition; role?: WidgetRole };
   /** Build a vertical stack descriptor. `children` is positional, not a prop. */
   export function VStack(props?: StackProps, children?: WidgetDescriptor[]): WidgetDescriptor;
   /** Build a horizontal stack descriptor. `children` is positional, not a prop. */
@@ -4721,7 +4728,7 @@ declare module "postretro/ui" {
   export function flashScreen<O extends PresentationOptions = {}>(color: [number, number, number, number], durationMs: number, options?: O): PresentationBody<O>;
   export function vignette<O extends PresentationOptions = {}>(strength: number, durationMs: number, color?: [number, number, number] | null, options?: O): PresentationBody<O>;
   export function screenShake<O extends PresentationOptions = {}>(amplitude: number, durationMs: number, frequency?: number | null, options?: O): PresentationBody<O>;
-  /** Push UI tree `tree` as a modal; optional `onCommit` names a reaction fired on commit. Unknown tree names warn and no-op. */
+  /** Push UI tree `tree` as a modal; optional `onCommit` names a reaction fired on commit, held to what a button's press may run. Unknown tree names warn and no-op. */
   export function showDialog(tree: string, onCommit?: string | null): SystemReactionStep;
   export const KEYBOARD_TREE: "keyboard";
   export const CLOSE_DIALOG_ACTION: "ui.closeDialog";

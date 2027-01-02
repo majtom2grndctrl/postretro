@@ -566,8 +566,14 @@ fn global_number(ctx: &ScriptCtx, slot: &str) -> f32 {
 #[test]
 fn ui_press_store_write_lands_before_that_frames_ticks() {
     use crate::input::{NavIntent, UiCaptureMode, UiIntentPayload};
-    let (mut app, ctx, pawns) =
-        install("Postretro.updateState(e16.cap, 150), Postretro.players():grantLayer(shield)");
+    let (mut app, ctx, pawns) = install("Postretro.updateState(e16.cap, 150)");
+    // A press in a level writes only this machine's own slots.
+    ctx.slot_table
+        .borrow_mut()
+        .get_mut("e16.cap")
+        .unwrap()
+        .schema
+        .network = ReplicationScope::None;
     export_press_button(&mut app, "e16.body");
 
     // Frame N's input stage captures the confirm on the focused button.
@@ -594,11 +600,11 @@ fn ui_press_store_write_lands_before_that_frames_ticks() {
         "the write is in the store when the press's dispatch returns"
     );
     for &pawn in &pawns {
-        assert_eq!(shield(&ctx, pawn), (150.0, 150.0));
+        assert_eq!(shield(&ctx, pawn).1, 100.0, "no tick has started yet");
     }
 
-    // That frame's fixed tick starts after the press: its capacity evaluation
-    // reads 150, so the full layer is not clamped back to 100.
+    // That frame's fixed tick starts after the press, so its capacity
+    // evaluation reads 150.
     {
         let mut registry = ctx.registry.borrow_mut();
         registry.advance_host_tick();
@@ -606,8 +612,8 @@ fn ui_press_store_write_lands_before_that_frames_ticks() {
     }
     for &pawn in &pawns {
         assert_eq!(
-            shield(&ctx, pawn),
-            (150.0, 150.0),
+            shield(&ctx, pawn).1,
+            150.0,
             "the tick start reads the press's write"
         );
     }

@@ -591,7 +591,8 @@ pub(crate) mod tests {
     pub(super) use super::lifecycle_test_fixtures::descriptor;
     pub(crate) use super::lifecycle_test_fixtures::{
         connect_test_app_as_client, declare_fluids, drop_in_flight_load, install_capture_world,
-        install_descriptor_world, level_world, runtime_audience_manifest, script_ctx, test_app,
+        install_capture_world_as, install_descriptor_world, level_world, runtime_audience_manifest,
+        script_ctx, test_app,
     };
     pub(crate) use super::seam_test_fixtures::load_entry;
 }

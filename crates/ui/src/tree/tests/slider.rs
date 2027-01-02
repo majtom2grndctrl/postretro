@@ -26,7 +26,7 @@ fn sensitivity_slider() -> Widget {
         }),
         captures_nav: vec!["nav.left".into(), "nav.right".into()],
         focus_neighbors: Default::default(),
-        disabled: false,
+        disabled: Default::default(),
         visible_when: None,
         role: None,
         text_shadow: None,

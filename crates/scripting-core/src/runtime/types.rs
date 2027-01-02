@@ -745,6 +745,40 @@ pub struct ScriptRuntimeConfig {
     /// Authoring tools may bypass the read-only identity gate while discovering
     /// declarations to mint. The default is deliberately enforcing.
     pub skip_identity_enforcement: bool,
+    pub press_faults: PressFaultPolicy,
+}
+
+/// What becomes of a manifest with a button or `onCommit` that would change the
+/// game. Either way the control does nothing when pressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PressFaultPolicy {
+    /// Refuse it: boot stops, and a reload leaves the last good version running.
+    Refuse,
+    /// Log it and run on.
+    LogAndRun,
+}
+
+impl Default for PressFaultPolicy {
+    fn default() -> Self {
+        if cfg!(debug_assertions) {
+            Self::Refuse
+        } else {
+            Self::LogAndRun
+        }
+    }
+}
+
+impl PressFaultPolicy {
+    pub(super) fn judge(self, fault: Option<String>) -> Result<(), String> {
+        match (self, fault) {
+            (_, None) => Ok(()),
+            (Self::Refuse, Some(fault)) => Err(fault),
+            (Self::LogAndRun, Some(fault)) => {
+                log::error!("[UI] {fault}");
+                Ok(())
+            }
+        }
+    }
 }
 
 pub struct ScriptRuntime {

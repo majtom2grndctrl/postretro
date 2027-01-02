@@ -16,7 +16,8 @@ pub(super) const PRESENTATION_FACT_SCOPE: &str = "\0postretro.presentation.fact"
 /// cell `(scope, name)` where `scope` is the nearest declaring ancestor resolved
 /// at tree-build time (`None` when the local bind had no enclosing scope, so it
 /// degrades to "absent" — the bind silently falls back to its literal). A
-/// `{ fact }` bind reads the passive instance's producer-stamped scalar. This is
+/// `{ fact }` bind reads the passive instance's producer-stamped scalar. An
+/// expression reads the value the app evaluated into the same slot map. This is
 /// the single seam every bind-resolution helper routes through.
 pub fn lookup_bound<'a>(
     source: &BindSource,
@@ -28,6 +29,7 @@ pub fn lookup_bound<'a>(
         BindSource::Slot { slot } => slots.get(slot),
         BindSource::Local { local } => scope.and_then(|scope| lookup_cell(cells, scope, local)),
         BindSource::Fact { fact } => lookup_cell(cells, PRESENTATION_FACT_SCOPE, fact),
+        BindSource::Expression(expression) => slots.get(expression.result_key()),
     }
 }
 

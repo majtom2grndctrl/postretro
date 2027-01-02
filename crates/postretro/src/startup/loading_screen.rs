@@ -450,7 +450,7 @@ impl App {
             None,
         );
         snapshot.reduce_motion = reduce_motion;
-        crate::app::glyph_art::resolve_snapshot_glyphs(&mut snapshot, session);
+        crate::app::ui_snapshot::complete_ui_snapshot(&mut snapshot, session);
         Some(snapshot)
     }
 

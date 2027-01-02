@@ -194,7 +194,7 @@ const BY_MOUSE: (InputFocus, InputMode, UiCaptureMode) =
 /// A player with a gun, and a menu open at `tier` that the mouse moves over.
 fn over_a_menu(tier: ScopeTier) -> Hold {
     let mod_set = ModSet {
-        reactions: vec![note("pressed")],
+        reactions: vec![sound("pressed")],
         ..Default::default()
     };
     let mut hold = Hold::in_source(mod_set, arm);

@@ -55,7 +55,7 @@ export type RingProps = {
   fill: WidgetColor,
   track: WidgetColor?,
   id: string?,
-  visibleWhen: Predicate?,
+  visibleWhen: WidgetCondition?,
   role: WidgetRole?,
 }
 
@@ -192,6 +192,28 @@ local function requireDecimalPlaces(value: any, field: string, factory: string)
   end
 end
 
+-- The IR node behind a fluent ref or a raw `runtime.*` node; nil for any other value.
+local loweredValue = __postretroExpressionRefs.loweredValue
+local function expressionNode(value: any): any?
+  local node = loweredValue(value)
+  return if type(node) == "table" and type(node.op) == "string" then node else nil
+end
+
+-- Build a control's `disabled`: `false` and nil are omitted.
+local function buildDisabled(value: any, factory: string): any?
+  if value == nil or value == false then
+    return nil
+  end
+  if value == true then
+    return true
+  end
+  local node = expressionNode(value)
+  if node == nil then
+    error(`{factory}: \`disabled\` must be a boolean or a boolean expression`)
+  end
+  return node
+end
+
 -- Resolve a bind prop to its wire source table. `slot`, `local`, and `fact` are
 -- checked in descriptor precedence order. `kind` selects optional members:
 -- text accepts `format`; panel's
@@ -205,7 +227,10 @@ local function buildBind(bind: any, factory: string, kind: string): any?
     error(`{factory}: \`bind\` must be a table`)
   end
   local out: { [string]: any }
-  if bind.slot ~= nil then
+  local node = if kind == "text" or kind == "bar" then expressionNode(bind) else nil
+  if node ~= nil then
+    out = table.clone(node)
+  elseif bind.slot ~= nil then
     requireNonemptyString(bind.slot, "bind.slot", factory)
     out = { slot = bind.slot }
   elseif bind["local"] ~= nil then
@@ -402,6 +427,10 @@ local function buildPredicate(value: any, field: string, factory: string): any?
   if type(value) ~= "table" then
     error(`{factory}: \`{field}\` must be a table`)
   end
+  local node = expressionNode(value)
+  if node ~= nil then
+    return node
+  end
   local out: { [string]: any }
   if value.slot ~= nil then
     requireNonemptyString(value.slot, `{field}.slot`, factory)
@@ -450,7 +479,11 @@ local function buildBarMax(value: any, factory: string): any
     return value
   end
   if type(value) ~= "table" then
-    error(`{factory}: \`max\` must be a finite number or a state reference`)
+    error(`{factory}: \`max\` must be a finite number, a state reference, or an expression`)
+  end
+  local node = expressionNode(value)
+  if node ~= nil then
+    return node
   end
   requireNonemptyString(value.slot, "max.slot", factory)
   return { slot = value.slot }
@@ -706,7 +739,7 @@ local function buildValueText(value: any, factory: string): any?
     local case: { [string]: any } = { text = raw.text }
     if raw.when ~= nil then
       if type(raw.when) ~= "table" then
-        error(`{factory}: \`valueText[{i}].when\` must be an array of predicates`)
+        error(`{factory}: \`valueText[{i}].when\` must be an array of conditions`)
       end
       local when = {}
       for j, p in ipairs(raw.when) do
@@ -731,7 +764,8 @@ end
 --- `checked` are reactive predicates; `bind`+`styleRanges` drive the reactive
 --- highlight; `disabled` makes it non-interactive. `valueText` makes the
 --- visible text follow state: the first `{ when?, text }` case whose predicates
---- all hold is shown, else `label`.
+--- all hold is shown, else `label`. A press may not change the game or write a
+--- per-player slot; a debug engine refuses to load a button that would.
 function UiWidgetsSdk.Button(props: any): WidgetDescriptor
   requireObject(props, "Button")
   requireNonemptyString(props.id, "id", "Button")
@@ -778,14 +812,7 @@ function UiWidgetsSdk.Button(props: any): WidgetDescriptor
   if styleRanges ~= nil then
     out.styleRanges = styleRanges
   end
-  if props.disabled ~= nil then
-    if type(props.disabled) ~= "boolean" then
-      error("Button: `disabled` must be a boolean")
-    end
-    if props.disabled then
-      out.disabled = true
-    end
-  end
+  out.disabled = buildDisabled(props.disabled, "Button")
   applyA11yFields(out, props, "Button")
   local valueText = buildValueText(props.valueText, "Button")
   if valueText ~= nil then
@@ -879,14 +906,7 @@ function UiWidgetsSdk.Slider(props: any): WidgetDescriptor
       out.focusNeighbors = neighbors
     end
   end
-  if props.disabled ~= nil then
-    if type(props.disabled) ~= "boolean" then
-      error("Slider: `disabled` must be a boolean")
-    end
-    if props.disabled then
-      out.disabled = true
-    end
-  end
+  out.disabled = buildDisabled(props.disabled, "Slider")
   applyA11yFields(out, props, "Slider")
   applyTextShadow(out, props, "Slider")
   return out
@@ -898,7 +918,7 @@ end
 --- `styleRanges` recolors the fill from that displayed fraction. `bind` is required.
 function UiWidgetsSdk.Bar(props: any): WidgetDescriptor
   requireObject(props, "Bar")
-  local bind = buildBind(props.bind, "Bar", "slider")
+  local bind = buildBind(props.bind, "Bar", "bar")
   if bind == nil then
     error("Bar: `bind` is required")
   end

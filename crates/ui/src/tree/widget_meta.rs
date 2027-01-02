@@ -9,7 +9,7 @@ use taffy::prelude::{NodeId, Size, Style, TaffyTree};
 use taffy::{LayoutInput, LayoutOutput};
 
 use super::super::descriptor::{
-    BindSource, FocusNeighbors as DescriptorFocusNeighbors, LocalState, Predicate, Widget,
+    Disabled, FocusNeighbors as DescriptorFocusNeighbors, LocalState, Predicate, Widget,
 };
 use super::super::layout::device_scale;
 use super::ImageSizes;
@@ -158,34 +158,15 @@ fn authored_image_size(natural: [f32; 2], width: Option<f32>, height: Option<f32
     }
 }
 
-/// A widget's authored id (borrowed), or `None` for a passive kind with no
-/// authored id. `button`/`slider` always carry one (required by the schema).
-pub fn widget_id(widget: &Widget) -> Option<&String> {
-    match widget {
-        Widget::Text(w) => w.id.as_ref(),
-        Widget::Panel(w) => w.id.as_ref(),
-        Widget::Image(w) => w.id.as_ref(),
-        Widget::Spacer(w) => w.id.as_ref(),
-        Widget::VStack(w) | Widget::HStack(w) => w.id.as_ref(),
-        Widget::Grid(w) => w.id.as_ref(),
-        Widget::Button(w) => Some(&w.id),
-        Widget::Slider(w) => Some(&w.id),
-        Widget::Bar(w) => w.id.as_ref(),
-        Widget::Ring(w) => w.id.as_ref(),
-        Widget::Glyph(w) => w.id.as_ref(),
-        Widget::Announce(_) => None,
-    }
-}
-
 /// A widget's authored id and exported neighbor overrides, for the focus-rect
 /// export. Whether a widget is a focus stop is decided by `widget_interaction`,
 /// not by an id: an interactive kind carries a required id, a passive id is only
 /// a reference target. `focus_neighbors` is honored only on interactive widgets.
-pub fn focus_meta(widget: &Widget) -> (Option<&String>, FocusNeighbors) {
+pub fn focus_meta(widget: &Widget) -> (Option<&str>, FocusNeighbors) {
     let neighbors = authored_focus_neighbors(widget)
         .map(Into::into)
         .unwrap_or_default();
-    (widget_id(widget), neighbors)
+    (widget.id(), neighbors)
 }
 
 /// The `focusNeighbors` a widget kind can author, or `None` for kinds with no
@@ -256,7 +237,7 @@ pub fn container_local_scope(widget: &Widget) -> Option<&str> {
 /// `(selected, checked, disabled)`. `selected`/`checked` are a button's optional
 /// `Predicate`s resolved against the frame snapshot to `1.0`/`0.0` (`None` when the
 /// widget declares no predicate or is not a button). `disabled` is the button's or
-/// slider's `disabled` bit (`false` for every other kind). The engine draws no
+/// slider's flag or expression (`false` for every other kind). The engine draws no
 /// highlight from selected/checked — they are a11y metadata only.
 pub fn widget_a11y_state(
     widget: &Widget,
@@ -265,19 +246,23 @@ pub fn widget_a11y_state(
     cell_values: &super::CellValues,
 ) -> (Option<f32>, Option<f32>, bool) {
     let resolve = |p: &Predicate| {
-        let predicate_scope = match &p.source {
-            BindSource::Local { .. } => scope,
-            BindSource::Slot { .. } | BindSource::Fact { .. } => None,
-        };
-        super::predicate::evaluate_predicate(p, predicate_scope, slot_values, cell_values)
+        super::predicate::evaluate_predicate(p, p.source.scoped(scope), slot_values, cell_values)
+    };
+    let disabled = |disabled: &Disabled| match disabled {
+        Disabled::Fixed(fixed) => *fixed,
+        // A value not there yet leaves the control enabled.
+        Disabled::When(expression) => matches!(
+            slot_values.get(expression.result_key()),
+            Some(postretro_entities::SlotValue::Boolean(true))
+        ),
     };
     match widget {
         Widget::Button(w) => (
             w.selected.as_ref().map(resolve),
             w.checked.as_ref().map(resolve),
-            w.disabled,
+            disabled(&w.disabled),
         ),
-        Widget::Slider(w) => (None, None, w.disabled),
+        Widget::Slider(w) => (None, None, disabled(&w.disabled)),
         _ => (None, None, false),
     }
 }
@@ -311,36 +296,6 @@ pub fn container_focus_policy(widget: &Widget) -> Option<&super::super::descript
     }
 }
 
-/// A container's `children` for the lockstep focus walk, or `None` for leaves.
-pub fn widget_children(widget: &Widget) -> Option<&[Widget]> {
-    match widget {
-        Widget::VStack(w) | Widget::HStack(w) => Some(&w.children),
-        Widget::Grid(w) => Some(&w.children),
-        _ => None,
-    }
-}
-
-/// A widget's optional `visibleWhen` reactive-visibility predicate.
-/// Lives on every widget variant; `None` means the node is always visible.
-/// Harvested in lockstep with the taffy tree (`harvest_visibility`) so the diff
-/// can toggle the matching node's taffy `Display`.
-fn widget_visible_when(widget: &Widget) -> Option<&Predicate> {
-    match widget {
-        Widget::Text(w) => w.visible_when.as_ref(),
-        Widget::Panel(w) => w.visible_when.as_ref(),
-        Widget::Image(w) => w.visible_when.as_ref(),
-        Widget::Spacer(w) => w.visible_when.as_ref(),
-        Widget::VStack(w) | Widget::HStack(w) => w.visible_when.as_ref(),
-        Widget::Grid(w) => w.visible_when.as_ref(),
-        Widget::Button(w) => w.visible_when.as_ref(),
-        Widget::Slider(w) => w.visible_when.as_ref(),
-        Widget::Bar(w) => w.visible_when.as_ref(),
-        Widget::Ring(w) => w.visible_when.as_ref(),
-        Widget::Glyph(w) => w.visible_when.as_ref(),
-        Widget::Announce(w) => w.visible_when.as_ref(),
-    }
-}
-
 /// Harvest reactive-visibility state in lockstep with the just-built taffy tree
 /// (M13 G2, Task 2b). `build_node` maps each descriptor widget to one outer taffy
 /// node, with descriptor children kept in order; a widget may privately compose
@@ -356,7 +311,7 @@ pub fn harvest_visibility(
     scope: Option<&str>,
     out: &mut HashMap<NodeId, VisibilityState>,
 ) {
-    if let Some(predicate) = widget_visible_when(widget) {
+    if let Some(predicate) = widget.visible_when() {
         // A `{ local }` predicate resolves against the nearest enclosing scope; a
         // `{ slot }` predicate reads the store and needs no scope.
         // Own-scope caveat: a container's own `visibleWhen` referencing its OWN
@@ -364,10 +319,7 @@ pub fn harvest_visibility(
         // is opened after this block). It silently resolves 0.0 (cell not found).
         // The intended pattern places the cell on a parent container, or uses
         // Switch which injects `visibleWhen` on children — neither hits this case.
-        let pred_scope = match &predicate.source {
-            BindSource::Local { .. } => scope.map(str::to_string),
-            BindSource::Slot { .. } | BindSource::Fact { .. } => None,
-        };
+        let pred_scope = predicate.source.scoped(scope).map(str::to_string);
         // Capture the authored `Display` (`Grid` for a grid, `Flex`/default
         // otherwise) so a hide→show flip restores the right one.
         let visible_display = taffy.style(node).expect("node has a style").display;
@@ -396,7 +348,8 @@ pub fn harvest_visibility(
     // (mirrors `build_stack`); children inherit otherwise.
     let child_scope = container_local_scope(widget).or(scope);
 
-    if let Some(children) = widget_children(widget) {
+    let children = widget.children();
+    if !children.is_empty() {
         let taffy_children = taffy.children(node).expect("node children resolve");
         for (child_widget, child_node) in children.iter().zip(taffy_children) {
             harvest_visibility(taffy, child_widget, child_node, child_scope, out);
@@ -417,7 +370,8 @@ pub fn harvest_image_nodes(
         out.push(node);
     }
 
-    if let Some(children) = widget_children(widget) {
+    let children = widget.children();
+    if !children.is_empty() {
         let taffy_children = taffy.children(node).expect("node children resolve");
         for (child_widget, child_node) in children.iter().zip(taffy_children) {
             harvest_image_nodes(taffy, child_widget, child_node, out);

@@ -28,7 +28,7 @@ export type PostretroUiModule = {
   Spacer: (props: SpacerProps?) -> WidgetDescriptor,
   --- Build a glyph for a command on the player's current device; follows rebinding and the confirm/cancel swap.
   Glyph: (props: GlyphProps) -> WidgetDescriptor,
-  --- Build an interactive button descriptor. `onPress` accepts a reaction handle, bare reaction name, or reserved `ui.*` action.
+  --- Build an interactive button descriptor. `onPress` accepts a reaction handle, bare reaction name, or reserved `ui.*` action. A press may not change the game or write a per-player slot; a debug engine refuses to load a button that would.
   Button: (props: ButtonProps) -> WidgetDescriptor,
   --- Build an interactive slider descriptor. Pressing or dragging the track with the left mouse button sets the value; list nav wires in `capturesNav` so keyboard and gamepad can step it too. Values land on `min` plus whole steps, or on `max`. A slider bound to a local cell displays it, but input cannot change it.
   Slider: (props: SliderProps) -> WidgetDescriptor,

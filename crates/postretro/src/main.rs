@@ -1354,6 +1354,10 @@ pub(crate) struct App {
     /// it opened at.
     text_entry_field: Option<app::ui_actions::TextEntryField>,
 
+    /// The text-entry tree whose own slot refused typing, so it is reported once
+    /// each time the tree opens.
+    refused_text_entry: Option<postretro_ui::modal_stack::ModalInstance>,
+
     /// What this client has learned of the session it joined: admission, the
     /// latest hold, whether its catalog lacks the host's level, and the
     /// address its join dialed. The password goes to the endpoint, never here.
@@ -2916,9 +2920,15 @@ impl App {
         let frontend_was_top = self.frontend_menu_is_top();
         let tree_count = ui_trees.len();
         if let Some(session) = self.session.as_mut() {
+            let ui_trees =
+                postretro_scripting_core::ui::expressions::retain_trees_with_bound_expressions(
+                    ui_trees,
+                    &session.scripting.script_ctx,
+                );
             session
                 .modal_stack
                 .replace_script_tree_tier(ui_trees, postretro_ui::modal_stack::ScopeTier::Mod);
+            session.ui_expressions.forget_bindings();
         }
         self.commit_mod_ui_theme(theme);
         if let Some(session) = self.session.as_mut() {
@@ -3288,7 +3298,7 @@ impl App {
             None,
         );
         ui_snapshot.wheel = self.ui_wheel.take();
-        crate::app::glyph_art::resolve_snapshot_glyphs(&mut ui_snapshot, session);
+        crate::app::ui_snapshot::complete_ui_snapshot(&mut ui_snapshot, session);
         self.present_world_less_frame(
             event_loop,
             frame_start,
@@ -9923,7 +9933,7 @@ mod tests {
     /// binary, and a copy older than the built one is replaced — a stale copy
     /// would silently keep old bundler behavior.
     #[cfg(debug_assertions)]
-    fn install_scripts_build_next_to_current_exe() -> bool {
+    pub(crate) fn install_scripts_build_next_to_current_exe() -> bool {
         static INSTALLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *INSTALLED.get_or_init(|| {
             let Ok(current_exe) = std::env::current_exe() else {
@@ -11046,7 +11056,10 @@ mod tests {
                 assert_eq!(button.on_press, action);
                 assert_eq!(button.visible_when, None);
                 assert_eq!(button.bind.as_ref(), Some(&visible_when));
-                assert_eq!(button.disabled, value == "borderless");
+                assert_eq!(
+                    button.disabled,
+                    postretro_ui::descriptor::Disabled::Fixed(value == "borderless")
+                );
                 let color = button.style_ranges.as_ref().unwrap().entries[0]
                     .color
                     .as_ref()
@@ -11070,7 +11083,10 @@ mod tests {
                 assert_eq!(button.on_press, "ui.displayMode.apply");
                 assert_eq!(button.visible_when, None);
                 assert_eq!(button.bind.as_ref(), Some(&visible_when));
-                assert_eq!(button.disabled, *disabled);
+                assert_eq!(
+                    button.disabled,
+                    postretro_ui::descriptor::Disabled::Fixed(*disabled)
+                );
                 assert_eq!(
                     button.style_ranges.as_ref().unwrap().entries[0]
                         .color

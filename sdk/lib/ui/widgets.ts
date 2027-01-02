@@ -14,10 +14,17 @@
 // accepts a reaction handle or a bare name string.
 // See: context/lib/ui.md · context/lib/scripting.md §7
 
-import type { CommandId } from "postretro";
+import type { CommandId, RuntimeValue } from "postretro";
+import type { NumberRef } from "../util/expression_refs";
 import type { LocalizedText } from "./text";
 import type { TextShadow } from "./text_shadow";
 import type { ColorToken, FontToken, FontWeightToken, SpacingToken, TextShadowToken } from "./theme";
+import {
+  buildDisabled,
+  expressionNode,
+  type BoolExpression,
+  type NumberExpression,
+} from "./expressions";
 import { buildPredicateCompare } from "./predicate_compare";
 import {
   requireColor,
@@ -141,6 +148,14 @@ export type Predicate = (
 ) &
   ({ equals?: PredicateValue; compare?: never } | { compare: PredicateCompare; equals?: never });
 
+/**
+ * What a widget condition takes: a `Predicate`, or a Bool expression such as
+ * `read(shells.current).ge(read(shells.max))`. A per-player slot in an
+ * expression reads this player's own value, and one that reads a value not there
+ * yet is false.
+ */
+export type WidgetCondition = Predicate | BoolExpression;
+
 /** A11y role override (M13 G2). Mirrors `descriptor.rs` `Role` (camelCase). */
 export type WidgetRole =
   | "tab"
@@ -163,17 +178,21 @@ export type AnnouncePriority = "polite" | "assertive";
  * stamped presentation fact;
  * `format` is an optional one-`{}` template; `decimalPlaces` rounds numeric
  * display text without changing its source; `tween` eases the resolved numeric
- * value. Mirrors `descriptor.rs` `TextBind`.
+ * value. A Number expression works too; spread a raw `runtime.*` node to add the
+ * options to it. Mirrors `descriptor.rs` `TextBind`.
  */
-export type TextBindProp = (
-  | (ComputedRef<ScalarStateValue> & { local?: never })
-  | LocalBindRef
-  | FactBindRef<ScalarStateValue>
-) & {
-  format?: string;
-  decimalPlaces?: number;
-  tween?: NumberTween;
-};
+export type TextBindProp =
+  | NumberRef
+  | ((
+      | (ComputedRef<ScalarStateValue> & { local?: never })
+      | LocalBindRef
+      | FactBindRef<ScalarStateValue>
+      | RuntimeValue
+    ) & {
+      format?: string;
+      decimalPlaces?: number;
+      tween?: NumberTween;
+    });
 
 /**
  * State binding for a `panel` widget. The source resolves a length-4 linear-RGBA
@@ -198,13 +217,16 @@ export type SliderBindProp = (
   tween?: NumberTween;
 };
 
-export type BarBindProp = (
-  | (ComputedRef<number> & { local?: never; format?: never })
-  | LocalBindRef
-  | FactBindRef<number>
-) & {
-  tween?: NumberTween;
-};
+export type BarBindProp =
+  | NumberRef
+  | ((
+      | (ComputedRef<number> & { local?: never; format?: never })
+      | LocalBindRef
+      | FactBindRef<number>
+      | RuntimeValue
+    ) & {
+      tween?: NumberTween;
+    });
 
 /** Readonly numeric bind for `Ring` geometry. Presentation facts are unsupported. */
 export type RingBindProp = (
@@ -214,7 +236,7 @@ export type RingBindProp = (
   tween?: NumberTween;
 };
 
-export type BarMaxProp = number | ComputedRef<number>;
+export type BarMaxProp = number | ComputedRef<number> | NumberExpression;
 
 /** Linear retained-UI exit fade for a `Bar` with `visibleWhen`. */
 export type BarExitFade = { durationMs: number };
@@ -314,9 +336,21 @@ function requireDecimalPlaces(value: unknown, field: string, factory: string): a
   }
 }
 
+/** A bind's wire form: one source key or a flat IR node, then its options. */
+type WireBind = {
+  slot?: string;
+  local?: string;
+  fact?: string;
+  op?: string;
+  format?: string;
+  decimalPlaces?: number;
+  tween?: unknown;
+};
+
 /**
  * Resolve a bind prop to its wire source form. Values may come from an
- * authoritative slot, retained local cell, or stamped presentation fact.
+ * authoritative slot, retained local cell, or stamped presentation fact; a text
+ * or bar may also show a Number expression.
  * Validates the optional `tween`; the panel path expects a color-shape `from`,
  * the number path a numeric `from`. Returns `undefined` when no bind was authored
  * so the factory omits the `bind` key (wire identity).
@@ -324,8 +358,8 @@ function requireDecimalPlaces(value: unknown, field: string, factory: string): a
 function buildBind(
   bind: unknown,
   factory: string,
-  kind: "text" | "panel" | "slider" | "scalar",
-): { slot?: string; local?: string; fact?: string; format?: string; decimalPlaces?: number; tween?: unknown } | undefined {
+  kind: "text" | "panel" | "slider" | "bar" | "scalar",
+): WireBind | undefined {
   if (bind === undefined) return undefined;
   if (bind === null || typeof bind !== "object") {
     throw new Error(`${factory}: \`bind\` must be an object`);
@@ -333,8 +367,11 @@ function buildBind(
   const b = bind as Record<string, unknown>;
   // Source precedence matches the descriptor bridge. Authored SDK refs carry
   // exactly one source key.
-  let out: { slot?: string; local?: string; fact?: string; format?: string; decimalPlaces?: number; tween?: unknown };
-  if (b.slot !== undefined) {
+  let out: WireBind;
+  const node = kind === "text" || kind === "bar" ? expressionNode(bind) : undefined;
+  if (node !== undefined) {
+    out = { ...node } as WireBind;
+  } else if (b.slot !== undefined) {
     requireNonemptyString(b.slot, "bind.slot", factory);
     out = { slot: b.slot as string };
   } else if (b.local !== undefined) {
@@ -507,12 +544,15 @@ function applyRole(out: WidgetDescriptor, role: unknown, factory: string): void 
 }
 
 /**
- * Validate + clone a `Predicate` prop (`visibleWhen`/`selected`/`checked`, or a
- * Button `bind`), or `undefined` when absent. `equals` is an optional scalar
- * comparand. Source precedence is slot, local, then fact.
+ * Validate + clone a condition prop (`visibleWhen`/`selected`/`checked`, or a
+ * Button `bind`), or `undefined` when absent. An expression lowers to its IR
+ * node; in a `Predicate`, `equals` is an optional scalar comparand and source
+ * precedence is slot, local, then fact.
  */
-function buildPredicate(value: unknown, field: string, factory: string): Predicate | undefined {
+function buildPredicate(value: unknown, field: string, factory: string): Predicate | RuntimeValue | undefined {
   if (value === undefined) return undefined;
+  const node = expressionNode(value);
+  if (node !== undefined) return node;
   if (value === null || typeof value !== "object") {
     throw new Error(`${factory}: \`${field}\` must be an object`);
   }
@@ -548,14 +588,16 @@ function buildPredicate(value: unknown, field: string, factory: string): Predica
   return out;
 }
 
-function buildBarMax(value: unknown, factory: string): number | { slot: string } {
+function buildBarMax(value: unknown, factory: string): number | { slot: string } | RuntimeValue {
   if (typeof value === "number") {
     requireFiniteNumber(value, "max", factory);
     return value;
   }
   if (value === null || typeof value !== "object") {
-    throw new Error(`${factory}: \`max\` must be a finite number or a state reference`);
+    throw new Error(`${factory}: \`max\` must be a finite number, a state reference, or an expression`);
   }
+  const node = expressionNode(value);
+  if (node !== undefined) return node;
   const ref = value as Record<string, unknown>;
   requireNonemptyString(ref.slot, "max.slot", factory);
   return { slot: ref.slot as string };
@@ -611,7 +653,7 @@ export type TextProps = {
   styleRanges?: StyleRangesProp;
   id?: string;
   focusNeighbors?: FocusNeighborsProp;
-  visibleWhen?: Predicate;
+  visibleWhen?: WidgetCondition;
   role?: WidgetRole;
   /** Draw one `*` per character in place of the content: a password field. */
   mask?: boolean;
@@ -673,7 +715,7 @@ export type PanelProps = {
   styleRanges?: StyleRangesProp;
   id?: string;
   focusNeighbors?: FocusNeighborsProp;
-  visibleWhen?: Predicate;
+  visibleWhen?: WidgetCondition;
   role?: WidgetRole;
 };
 
@@ -755,7 +797,7 @@ export type ImageProps = {
   height?: number;
   id?: string;
   focusNeighbors?: FocusNeighborsProp;
-  visibleWhen?: Predicate;
+  visibleWhen?: WidgetCondition;
   role?: WidgetRole;
 } & ({ label: string; decorative?: never } | { decorative: true; label?: never });
 
@@ -808,7 +850,7 @@ export function Image(props: ImageProps): WidgetDescriptor {
 export type SpacerProps = {
   flexGrow?: number;
   id?: string;
-  visibleWhen?: Predicate;
+  visibleWhen?: WidgetCondition;
   role?: WidgetRole;
 };
 
@@ -835,7 +877,7 @@ export function Spacer(props: SpacerProps = {}): WidgetDescriptor {
 export type GlyphProps = {
   command: CommandId;
   id?: string;
-  visibleWhen?: Predicate;
+  visibleWhen?: WidgetCondition;
   /** Applies when the glyph draws as a text label, not as art. */
   textShadow?: TextShadowProp;
 };
@@ -863,20 +905,20 @@ export function Glyph(props: GlyphProps): WidgetDescriptor {
 // --- Button -----------------------------------------------------------------
 
 /**
- * One `Button.valueText` case: `text` shows while every predicate in `when`
+ * One `Button.valueText` case: `text` shows while every condition in `when`
  * holds. An absent or empty `when` always holds, so a last case can be the
  * default.
  */
-export type ValueTextCase = { when?: Predicate[]; text: LocalizedText };
+export type ValueTextCase = { when?: WidgetCondition[]; text: LocalizedText };
 
 /**
  * Props for `Button`. `onPress` is a reaction handle or a bare name string.
  * Name-XOR (M13 G2): exactly one of `label` (inline accessible name) or
  * `labelledBy` (a node id whose text names this button) is required — neither or
  * both throws, and the union narrows it at compile time. `selected`/`checked` are
- * reactive `Predicate`s; `bind`+`styleRanges` drive the reactive highlight;
- * `disabled` makes it non-interactive. `valueText` makes the visible text follow
- * state: the first case whose predicates all hold is shown, else `label`. A
+ * reactive conditions; `bind`+`styleRanges` drive the reactive highlight;
+ * `disabled`, a boolean or a Bool expression, makes it non-interactive.
+ * `valueText` makes the visible text follow state: the first case whose conditions all hold is shown, else `label`. A
  * toggle's one control shows its value ("ON") while `labelledBy` names the field.
  */
 export type ButtonProps = {
@@ -884,12 +926,12 @@ export type ButtonProps = {
   onPress: ReactionHandleRef | string;
   repeatOnHold?: RepeatPolicyProp;
   focusNeighbors?: FocusNeighborsProp;
-  selected?: Predicate;
-  checked?: Predicate;
-  bind?: Predicate;
+  selected?: WidgetCondition;
+  checked?: WidgetCondition;
+  bind?: WidgetCondition;
   styleRanges?: StyleRangesProp;
-  disabled?: boolean;
-  visibleWhen?: Predicate;
+  disabled?: boolean | BoolExpression;
+  visibleWhen?: WidgetCondition;
   role?: WidgetRole;
   valueText?: ValueTextCase[];
   /** The label's shadow. */
@@ -911,11 +953,11 @@ function buildValueText(value: unknown, factory: string): ValueTextCase[] | unde
     const out: ValueTextCase = { text: c.text as string };
     if (c.when !== undefined) {
       if (!Array.isArray(c.when)) {
-        throw new Error(`${factory}: \`valueText[${i}].when\` must be an array of predicates`);
+        throw new Error(`${factory}: \`valueText[${i}].when\` must be an array of conditions`);
       }
       const when = c.when.map(
         (p: unknown, j: number) =>
-          buildPredicate(p, `valueText[${i}].when[${j}]`, factory) as Predicate,
+          buildPredicate(p, `valueText[${i}].when[${j}]`, factory) as WidgetCondition,
       );
       if (when.length > 0) out.when = when;
     }
@@ -928,7 +970,9 @@ function buildValueText(value: unknown, factory: string): ValueTextCase[] | unde
  * An interactive `button`. `id` is required (activation resolves the focused
  * node id back to `onPress`). `onPress` accepts a reaction handle (the `.name`
  * is read) or a bare reaction-name string. Exactly one of `label` / `labelledBy`
- * is required (the bridge enforces the same precondition).
+ * is required (the bridge enforces the same precondition). A press may not
+ * change the game or write a per-player slot; a debug engine refuses to load a
+ * button that would.
  */
 export function Button(props: ButtonProps): WidgetDescriptor {
   requireObject(props, "Button");
@@ -967,12 +1011,8 @@ export function Button(props: ButtonProps): WidgetDescriptor {
   if (bind !== undefined) out.bind = bind;
   const styleRanges = buildStyleRanges(props.styleRanges, "Button");
   if (styleRanges !== undefined) out.styleRanges = styleRanges;
-  if (props.disabled !== undefined) {
-    if (typeof props.disabled !== "boolean") {
-      throw new Error("Button: `disabled` must be a boolean");
-    }
-    if (props.disabled) out.disabled = true;
-  }
+  const disabled = buildDisabled(props.disabled, "Button");
+  if (disabled !== undefined) out.disabled = disabled;
   applyA11yFields(out, props, "Button");
   const valueText = buildValueText(props.valueText, "Button");
   if (valueText !== undefined) out.valueText = valueText;
@@ -1013,7 +1053,7 @@ export type SliderValueDisplay = {
 /**
  * Props for `Slider`. `bind` is a `SliderBindProp` (numeric slot). Name-XOR
  * (M13 G2): exactly one of `label` / `labelledBy` is required, mirroring
- * `Button`. `disabled` makes it non-interactive.
+ * `Button`. `disabled`, a boolean or a Bool expression, makes it non-interactive.
  */
 export type SliderProps = {
   id: string;
@@ -1025,8 +1065,8 @@ export type SliderProps = {
   valueDisplay?: SliderValueDisplay;
   capturesNav?: string[];
   focusNeighbors?: FocusNeighborsProp;
-  disabled?: boolean;
-  visibleWhen?: Predicate;
+  disabled?: boolean | BoolExpression;
+  visibleWhen?: WidgetCondition;
   role?: WidgetRole;
   /** The shadow of the label and the value text. */
   textShadow?: TextShadowProp;
@@ -1105,12 +1145,8 @@ export function Slider(props: SliderProps): WidgetDescriptor {
     const neighbors = buildFocusNeighbors(props.focusNeighbors, "Slider");
     if (neighbors !== undefined) out.focusNeighbors = neighbors;
   }
-  if (props.disabled !== undefined) {
-    if (typeof props.disabled !== "boolean") {
-      throw new Error("Slider: `disabled` must be a boolean");
-    }
-    if (props.disabled) out.disabled = true;
-  }
+  const disabled = buildDisabled(props.disabled, "Slider");
+  if (disabled !== undefined) out.disabled = disabled;
   applyA11yFields(out, props, "Slider");
   applyTextShadow(out, props, "Slider");
   return out;
@@ -1130,7 +1166,7 @@ export type BarProps = {
   height?: number;
   styleRanges?: StyleRangesProp;
   id?: string;
-  visibleWhen?: Predicate;
+  visibleWhen?: WidgetCondition;
   /** Requires `visibleWhen`; the retained UI fades the terminal bar linearly. */
   exitFade?: BarExitFade;
   role?: WidgetRole;
@@ -1142,7 +1178,7 @@ export type BarProps = {
  */
 export function Bar(props: BarProps): WidgetDescriptor {
   requireObject(props, "Bar");
-  const bind = buildBind(props.bind, "Bar", "slider");
+  const bind = buildBind(props.bind, "Bar", "bar");
   if (bind === undefined) {
     throw new Error("Bar: `bind` is required");
   }
@@ -1202,7 +1238,7 @@ export type RingProps = {
   fill: WidgetColor;
   track?: WidgetColor;
   id?: string;
-  visibleWhen?: Predicate;
+  visibleWhen?: WidgetCondition;
   role?: WidgetRole;
 };
 
@@ -1280,7 +1316,7 @@ export function Ring(props: RingProps): WidgetDescriptor {
  */
 export type AnnounceProps = {
   priority?: AnnouncePriority;
-  visibleWhen?: Predicate;
+  visibleWhen?: WidgetCondition;
 };
 
 /**

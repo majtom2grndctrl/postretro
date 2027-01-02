@@ -148,6 +148,9 @@ pub(crate) struct Session {
     /// system that captures a `ScriptCtx` clone.
     pub(crate) scripting: ScriptingCore,
 
+    /// Evaluates the widgets' own expressions beside each frame's slot snapshot.
+    pub(crate) ui_expressions: postretro_scripting_core::ui::expressions::UiExpressionEvaluator,
+
     /// Presentation-cell store for `ui.createLocalState()`. Presentation-only —
     /// NEVER the authoritative store. See: context/lib/ui.md §3/§6.
     pub(crate) presentation_cells: scripting_systems::presentation_cells::PresentationCellStore,
@@ -737,6 +740,9 @@ impl Session {
             ui_input_mode: input::InputMode::default(),
             modal_stack,
             font_system: postretro_ui::text::build_font_system(),
+            ui_expressions: postretro_scripting_core::ui::expressions::UiExpressionEvaluator::new(
+                scripting.script_ctx.clone(),
+            ),
             scripting,
             presentation_cells: scripting_systems::presentation_cells::PresentationCellStore::new(),
             presentation_pool: crate::presentation_pool::PresentationPool::default(),

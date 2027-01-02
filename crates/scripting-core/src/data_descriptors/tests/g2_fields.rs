@@ -72,7 +72,7 @@ fn js_bridge_reads_all_g2_fields() {
     assert!(b.checked.is_some(), "checked predicate must arrive");
     assert!(b.bind.is_some(), "styleRanges bind predicate must arrive");
     assert!(b.style_ranges.is_some(), "styleRanges must arrive");
-    assert!(b.disabled, "disabled must arrive");
+    assert_eq!(b.disabled, Disabled::Fixed(true), "disabled must arrive");
     assert!(b.visible_when.is_some(), "visibleWhen must arrive");
     assert_eq!(b.role, Some(Role::Tab));
 
@@ -80,7 +80,11 @@ fn js_bridge_reads_all_g2_fields() {
         panic!("child 1 must be slider");
     };
     assert_eq!(s.labelled_by.as_deref(), Some("volLabel"));
-    assert!(s.disabled, "slider disabled must arrive");
+    assert_eq!(
+        s.disabled,
+        Disabled::Fixed(true),
+        "slider disabled must arrive"
+    );
 
     let Widget::Image(deco) = &root.children[2] else {
         panic!("child 2 must be image");
@@ -158,7 +162,7 @@ fn lua_bridge_reads_all_g2_fields() {
     assert!(b.checked.is_some());
     assert!(b.bind.is_some());
     assert!(b.style_ranges.is_some());
-    assert!(b.disabled);
+    assert_eq!(b.disabled, Disabled::Fixed(true));
     assert!(b.visible_when.is_some());
     assert_eq!(b.role, Some(Role::Tab));
 
@@ -166,7 +170,7 @@ fn lua_bridge_reads_all_g2_fields() {
         panic!("child 1 must be slider");
     };
     assert_eq!(s.labelled_by.as_deref(), Some("volLabel"));
-    assert!(s.disabled);
+    assert_eq!(s.disabled, Disabled::Fixed(true));
 
     let Widget::Image(deco) = &root.children[2] else {
         panic!("child 2 must be image");

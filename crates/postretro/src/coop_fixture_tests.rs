@@ -223,7 +223,7 @@ fn fixture_world() -> postretro_level_loader::LevelWorld {
     world
 }
 
-fn registries(app: &mut crate::App, ctx: &ScriptCtx) {
+pub(crate) fn registries(app: &mut crate::App, ctx: &ScriptCtx) {
     use postretro_sim::scripting::reactions::registry::*;
     let session = app.session.as_mut().unwrap();
     crate::scripting::builtins::register_builtins(&mut session.classname_dispatch);

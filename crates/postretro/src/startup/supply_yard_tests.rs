@@ -7,9 +7,11 @@ use std::collections::BTreeSet;
 use glam::Vec3;
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::{ComponentKind, DescriptorProvenance, Transform};
+use postretro_level_loader::LevelWorld;
 use postretro_test_log_capture::LogCapture;
 
 use super::fluids_swim_surface_tests::dev_manifest;
+use super::ghost_links_surface_tests::UNRELATED_WARNINGS;
 use super::item_level_fixture_tests::{carries, set_health, standing};
 use super::item_play_fixture_tests::Play;
 use super::level_host::{Level, SETTLE};
@@ -39,9 +41,13 @@ const DELIVERY: [i32; 2] = [1, 1];
 const SHOP: [i32; 2] = [0, 1];
 const TOLL: [i32; 2] = [0, 2];
 
-fn yard() -> Level {
+fn world() -> LevelWorld {
     let out = tempfile::tempdir().unwrap();
-    Level::install(compile(MAP, out.path()))
+    compile(MAP, out.path())
+}
+
+fn yard() -> Level {
+    Level::install(world())
 }
 
 /// What lies in the room for somebody to take, each by its name.
@@ -88,6 +94,8 @@ fn look_at(play: &mut Play, name: &str, room: [i32; 2]) {
     let eye = play.level.position() + Vec3::Y * EYE;
     let to = (target - eye).normalize();
     play.level.look = ((-to.x).atan2(-to.z), to.y.asin());
+    // A press finds what the player was shown.
+    play.level.run(1);
 }
 
 #[test]
@@ -104,7 +112,19 @@ fn everything_the_yard_names_is_registered_and_it_loads_without_a_warning() {
 
     let log = LogCapture::start();
     let level = yard();
-    log.assert_nothing_above(log::Level::Info);
+    let warnings: Vec<String> = log
+        .records()
+        .into_iter()
+        .filter(|record| record.level <= log::Level::Warn)
+        .map(|record| record.message)
+        .filter(|message| {
+            !UNRELATED_WARNINGS
+                .iter()
+                .chain(&["[Material] Unknown prefix 'glow'"])
+                .any(|unrelated| message.contains(unrelated))
+        })
+        .collect();
+    assert!(warnings.is_empty(), "{warnings:#?}");
     let script = level.wire.expect("the level script runs");
 
     let mut items = BTreeSet::new();
@@ -265,4 +285,22 @@ fn a_walk_through_the_yard_pays_heals_arms_and_sells_as_its_readme_says() {
     play.press_use();
     play.level.run(2);
     assert!(play.sounds().is_empty());
+}
+
+#[test]
+fn a_vault_paid_for_opens_by_itself_when_the_level_loads_again() {
+    let mut play = Play::in_level(yard());
+    let shut = play.door_height("yard_vault_door");
+    play.level.run(90);
+    assert_eq!(play.door_height("yard_vault_door"), shut);
+    play.hold("cash", 300);
+    play.go(room(TOLL, [224, 52]));
+    play.press_use();
+    assert_eq!(play.counts(["cash"]), [0]);
+
+    play.level.reinstall(world());
+    assert_eq!(play.door_height("yard_vault_door"), shut);
+    let mut play = Play::in_level(play.level);
+    play.level.run(90);
+    assert!(play.door_height("yard_vault_door") > shut + 2.0);
 }

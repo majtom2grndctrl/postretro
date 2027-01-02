@@ -34,7 +34,9 @@ use crate::frame_loop::event_moments::EventMoments;
 use crate::frame_loop::named_drains::{NamedFrameEvents, drain_frame_named_events};
 use crate::netcode::frame_order::ReplicatedStateFrame as _;
 use crate::startup::lifecycle::tests::{script_ctx, test_app};
-use crate::startup::lifecycle::{LevelMemory, WorldInstallHandles, install_world_cpu};
+use crate::startup::lifecycle::{
+    LevelMemory, WorldInstallHandles, install_world_cpu, level_spawn_points,
+};
 use crate::startup::{BootState, LevelSource, StartupTimings};
 
 pub(super) const DT: f32 = 1.0 / 60.0;
@@ -196,6 +198,10 @@ impl Level {
             ctx.clone(),
             scripting.spawn_context.clone(),
         );
+        postretro_sim::respawn_commands::register_sequenced_respawn_primitives(
+            &mut scripting.sequence_registry,
+            ctx.clone(),
+        );
         postretro_sim::transactions::register_transaction_reaction_primitives(
             &mut scripting.reaction_registry,
             ctx.clone(),
@@ -299,6 +305,8 @@ impl Level {
         app.teleporter_bindings = products.teleporter_bindings;
         app.item_points = products.item_points;
         app.rebuild_player_events(false);
+        app.host_spawn_points = level_spawn_points(&world);
+        app.refresh_respawn_placements();
         if level_id.is_some() {
             app.boot_state = BootState::Running;
             app.note_level_plays();
@@ -459,7 +467,7 @@ impl Level {
             postretro_collision::EnvironmentView::level_only(ctx.gravity.get()),
             false,
             self.anim_time,
-            self.look,
+            (self.look.1, self.look.0),
             &mut session.progress_tracker,
             |_, _, _, _| AiTickResult {
                 events: Vec::new(),

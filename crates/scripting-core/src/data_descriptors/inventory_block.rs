@@ -11,6 +11,12 @@ pub(crate) fn inventory_from_json(
     mut block: Value,
 ) -> Result<InventoryDescriptor, DescriptorError> {
     lower_quick_melee(&mut block, "components.inventory")?;
+    // Luau's empty table converts to an empty object.
+    if let Some(loadout) = block.get_mut("loadout")
+        && loadout.as_object().is_some_and(serde_json::Map::is_empty)
+    {
+        *loadout = Value::Array(Vec::new());
+    }
     let descriptor: InventoryDescriptor =
         serde_json::from_value(block).map_err(|error| DescriptorError::InvalidShape {
             reason: format!("`components.inventory` invalid: {error}"),

@@ -1022,7 +1022,12 @@ const runReactions: NamedReactionDescriptor[] = slotIndices(RUN_SLOTS).flatMap((
   defineReaction(runReaction("delete", i), [deleteRun(i), closeDialog()]),
 ]);
 
+/// A new run in the last slot on the item map, whose vault stays open for the
+/// run that pays for it. LEVEL SELECT starts no run.
+export const newYardRun = defineReaction("frontend.run.newSupplyYard", newRun(RUN_SLOTS - 1, "supply-yard"));
+
 const sessionReactions: NamedReactionDescriptor[] = [
+  newYardRun,
   ...keyboardReactions,
   editPassword,
   editHostPassword,

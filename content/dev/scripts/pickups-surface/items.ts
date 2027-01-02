@@ -1,9 +1,10 @@
 // DEV FIXTURE: items, ammo and money, the worked scripting-surface example as
 // a mod of its own. `items` declares what can be carried and taken, `shop`
 // what is for sale, `hud` what the player sees, `mod` lists them all, and
-// `level` is its level script. Each file has a Luau twin that lowers to the same
-// descriptors; `startup::scripting_surface_parity_tests` runs both. No map or
-// mod loads these files.
+// `level` is its level script; `identity.json` is the mod's ledger. Each script
+// has a Luau twin that lowers to the same descriptors;
+// `startup::scripting_surface_parity_tests` runs both. No map or mod loads
+// these files.
 // See: docs/scripting-reference.md (Items)
 
 import {

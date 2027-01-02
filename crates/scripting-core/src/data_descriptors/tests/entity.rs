@@ -1218,3 +1218,30 @@ fn lua_weapon_descriptor_rejects_invalid_credit_source() {
         "unexpected error: {err}"
     );
 }
+
+#[test]
+fn an_empty_loadout_is_no_weapons_in_both_languages() {
+    let empty_handed = |descriptor: EntityTypeDescriptor| {
+        descriptor
+            .inventory
+            .expect("the block reads")
+            .loadout
+            .is_empty()
+    };
+    let lua = mlua::Lua::new();
+    let table = lua
+        .load("return { components = { inventory = { loadout = {} } } }")
+        .eval()
+        .unwrap();
+    assert!(empty_handed(entity_descriptor_from_lua(table).unwrap()));
+
+    let rt = rquickjs::Runtime::new().unwrap();
+    rquickjs::Context::full(&rt).unwrap().with(|ctx| {
+        let value = ctx
+            .eval("({ components: { inventory: { loadout: [] } } })")
+            .unwrap();
+        assert!(empty_handed(
+            entity_descriptor_from_js(&ctx, value).unwrap()
+        ));
+    });
+}

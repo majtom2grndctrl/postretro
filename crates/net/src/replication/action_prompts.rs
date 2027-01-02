@@ -40,7 +40,7 @@ pub(super) fn stamp_action_prompt(
 ) {
     let mut stamped = false;
     for record in records.iter_mut().filter(|record| record.local_player) {
-        record.action_prompt = current.copied();
+        record.action_prompt = current.cloned();
         stamped = true;
     }
     if stamped {

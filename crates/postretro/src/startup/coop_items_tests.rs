@@ -322,6 +322,26 @@ impl Coop {
         self.until("the friend plays again", |coop| coop.plays(who));
     }
 
+    /// `who`'s engine dies without a word, and they join again while the host
+    /// still takes their old connection for live. Its client id.
+    #[track_caller]
+    fn crash_and_rejoin(&mut self, who: usize) -> u64 {
+        let seat = self.seat(who);
+        let old = self.party.relay.seats().client_for_seat(seat);
+        self.rejoin(who);
+        old.expect("the host has not missed them")
+    }
+
+    /// The host finds that the connection of `client` is dead, which takes it
+    /// longer than a test may.
+    fn find_dead(&mut self, client: u64) {
+        let ctx = script_ctx(&self.party.relay.app);
+        let seats = self.party.relay.seats_mut();
+        let seat = seats.hold_disconnected_client(&mut ctx.registry.borrow_mut(), client);
+        assert!(seat.is_some());
+        self.frames(ROUND_TRIP);
+    }
+
     /// The host takes everyone to another level: the same map again.
     #[track_caller]
     fn change_level(&mut self) {

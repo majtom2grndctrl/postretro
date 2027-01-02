@@ -26,6 +26,7 @@ impl HostItems<'_> {
     /// nothing to press for has no entry.
     pub(crate) fn action_prompts(
         self,
+        registry: &EntityRegistry,
         allocator: &NetworkIdAllocator,
         participating: &[u64],
     ) -> HashMap<u64, WireActionPrompt> {
@@ -33,7 +34,7 @@ impl HostItems<'_> {
             .iter()
             .filter_map(|&client_id| {
                 let choice = self.touch.choice(PlayerId::Remote(client_id));
-                Some((client_id, action_prompt(choice, allocator)?))
+                Some((client_id, action_prompt(choice, registry, allocator)?))
             })
             .collect()
     }
@@ -64,7 +65,11 @@ impl HostItems<'_> {
 
 /// `choice` as its player is shown it. A trade press that would only take an
 /// item, as `use` does, is no trade to offer.
-fn action_prompt(choice: PressChoice, allocator: &NetworkIdAllocator) -> Option<WireActionPrompt> {
+fn action_prompt(
+    choice: PressChoice,
+    registry: &EntityRegistry,
+    allocator: &NetworkIdAllocator,
+) -> Option<WireActionPrompt> {
     let named =
         |choice: ItemChoice| Some((allocator.network_id_for_entity(choice.item)?.0, choice));
     let by_use = choice.by_use.and_then(named);
@@ -73,9 +78,12 @@ fn action_prompt(choice: PressChoice, allocator: &NetworkIdAllocator) -> Option<
         .filter(|choice| choice.trades)
         .and_then(named);
     let price = |chosen: Option<(u32, ItemChoice)>| {
-        chosen
-            .and_then(|(_, choice)| choice.price)
-            .map(|Price { amount, resource }| WirePrice { resource, amount })
+        let Price { amount, resource } = chosen?.1.price?;
+        let listed = &registry.resources().resources;
+        Some(WirePrice {
+            resource: listed.get(usize::from(resource))?.name.clone(),
+            amount,
+        })
     };
     let prompt = WireActionPrompt {
         use_item: by_use.map(|(item, _)| item),

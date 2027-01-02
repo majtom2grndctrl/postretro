@@ -78,44 +78,46 @@ impl Host {
     }
 }
 
-fn priced(item: u32, resource: u16) -> WireActionPrompt {
+fn priced(item: u32, resource: &str) -> WireActionPrompt {
+    let price = Some(WirePrice {
+        resource: resource.into(),
+        amount: 50,
+    });
     WireActionPrompt {
         use_item: Some(item),
         use_trades: true,
-        price: Some(WirePrice {
-            resource,
-            amount: 50,
-        }),
+        price: price.clone(),
         world_use: false,
         trade_item: Some(item),
-        trade_price: Some(WirePrice {
-            resource,
-            amount: 50,
-        }),
+        trade_price: price,
     }
 }
 
-/// A registry whose mod declares one resource.
-fn registry() -> EntityRegistry {
+/// A registry whose mod lists `resources`.
+fn listing(resources: &[&str]) -> EntityRegistry {
     let mut registry = EntityRegistry::new();
-    let cash = ResourceDeclaration {
-        name: "cash".into(),
+    let resources = resources.iter().map(|&name| ResourceDeclaration {
+        name: name.into(),
         max: NumberOrIr::Literal(999.0),
         refill: None,
-    };
+    });
     registry.set_resource_vocabulary(std::sync::Arc::new(ResourceVocabulary {
-        resources: vec![cash],
+        resources: resources.collect(),
     }));
     registry
+}
+
+fn registry() -> EntityRegistry {
+    listing(&["cash"])
 }
 
 #[test]
 fn a_client_offers_what_its_host_chose_until_the_host_says_otherwise() {
     let mut host = Host::new(&[ITEM]);
     let (mut client, mut registry) = (ClientReplication::new(), registry());
-    assert_eq!(client.press_choice(), PressChoice::default());
+    assert_eq!(client.press_choice(&registry), PressChoice::default());
 
-    host.tell(&mut client, &mut registry, 1, Some(priced(ITEM, 0)));
+    host.tell(&mut client, &mut registry, 1, Some(priced(ITEM, "cash")));
     let item = client.entity_for_network_id(NetworkId(ITEM)).unwrap();
     let price = Some(Price {
         amount: 50,
@@ -131,31 +133,46 @@ fn a_client_offers_what_its_host_chose_until_the_host_says_otherwise() {
         world_use: false,
         by_trade: offered,
     };
-    assert_eq!(client.press_choice(), expected);
+    assert_eq!(client.press_choice(&registry), expected);
 
     host.tell(&mut client, &mut registry, 2, None);
-    assert_eq!(client.press_choice(), PressChoice::default());
+    assert_eq!(client.press_choice(&registry), PressChoice::default());
 }
 
 #[test]
 fn an_item_this_client_does_not_have_is_not_offered() {
     let mut host = Host::new(&[ITEM]);
     let (mut client, mut registry) = (ClientReplication::new(), registry());
-    host.tell(&mut client, &mut registry, 1, Some(priced(77, 0)));
-    assert_eq!(client.press_choice(), PressChoice::default());
+    host.tell(&mut client, &mut registry, 1, Some(priced(77, "cash")));
+    assert_eq!(client.press_choice(&registry), PressChoice::default());
 
-    host.tell(&mut client, &mut registry, 2, Some(priced(ITEM, 0)));
-    assert!(client.press_choice().by_use.is_some());
+    host.tell(&mut client, &mut registry, 2, Some(priced(ITEM, "cash")));
+    assert!(client.press_choice(&registry).by_use.is_some());
     host.tick(&[]);
-    host.tell(&mut client, &mut registry, 3, Some(priced(ITEM, 0)));
-    assert_eq!(client.press_choice(), PressChoice::default(), "just lost");
+    host.tell(&mut client, &mut registry, 3, Some(priced(ITEM, "cash")));
+    assert_eq!(
+        client.press_choice(&registry),
+        PressChoice::default(),
+        "just lost"
+    );
 }
 
 #[test]
-fn a_price_in_a_resource_the_mod_does_not_have_refuses_the_whole_snapshot() {
-    let mut host = Host::new(&[ITEM]);
-    let (mut client, mut registry) = (ClientReplication::new(), registry());
-    host.tell(&mut client, &mut registry, 1, Some(priced(ITEM, 1)));
-    assert_eq!(client.entity_for_network_id(NetworkId(PAWN)), None);
-    assert_eq!(client.press_choice(), PressChoice::default());
+fn a_price_is_in_the_resource_the_host_means_wherever_this_mod_lists_it() {
+    for (listed, place) in [
+        (&["cash", "shells"][..], Some(0)),
+        (&["shells", "cash"][..], Some(1)),
+        (&["shells"][..], None),
+    ] {
+        let mut host = Host::new(&[ITEM]);
+        let (mut client, mut registry) = (ClientReplication::new(), listing(listed));
+        host.tell(&mut client, &mut registry, 1, Some(priced(ITEM, "cash")));
+        assert!(
+            client.entity_for_network_id(NetworkId(PAWN)).is_some(),
+            "the snapshot counts, whatever the price is in"
+        );
+        let offered = client.press_choice(&registry).by_use;
+        let resource = offered.map(|choice| choice.price.expect("no free item").resource);
+        assert_eq!(resource, place, "{listed:?}");
+    }
 }

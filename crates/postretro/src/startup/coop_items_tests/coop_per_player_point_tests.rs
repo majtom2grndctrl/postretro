@@ -111,6 +111,45 @@ fn a_key_kept_in_an_unsaved_slot_can_be_taken_again_once_the_seat_that_held_it_i
 }
 
 #[test]
+fn a_player_who_was_back_before_the_host_missed_them_has_taken_what_they_took() {
+    let mut coop = one_each(&[("shell_box", AT), ("red_key", ALSO)], &[], &[Some(1)]);
+    visit(&mut coop, 1, AT);
+    visit(&mut coop, 1, ALSO);
+    let old = coop.crash_and_rejoin(1);
+    let seat = coop.seat(1);
+
+    coop.find_dead(old);
+    assert_eq!(coop.seat(1), seat, "they play on where they are");
+    assert_eq!(coop.who_sees("shell_box", AT), [0]);
+    assert_eq!(coop.number(1, "keys.red"), 0.0);
+    let who_sees_key = coop.who_sees("red_key", ALSO);
+    assert_eq!(who_sees_key, [0, 1], "theirs went with the old seat");
+    visit(&mut coop, 1, AT);
+    assert_eq!(coop.takes("shell_box"), 1);
+}
+
+#[test]
+fn the_only_key_is_there_for_the_others_once_the_seat_that_held_it_is_gone() {
+    let mut coop = one_each(&[("red_key", AT)], &[("per_player", "0")], &[Some(1)]);
+    visit(&mut coop, 1, AT);
+    assert!(coop.who_sees("red_key", AT).is_empty());
+
+    coop.leave(1);
+    coop.rejoin(1);
+    coop.frames(ROUND_TRIP);
+    assert_eq!(coop.number(1, "keys.red"), 1.0, "their seat was kept");
+    assert!(coop.who_sees("red_key", AT).is_empty());
+
+    coop.leave(1);
+    coop.outlast_the_holds();
+    coop.rejoin(1);
+    coop.frames(ROUND_TRIP);
+    assert_eq!(coop.who_sees("red_key", AT), [0, 1]);
+    visit(&mut coop, HOST, AT);
+    assert_eq!(coop.number(HOST, "keys.red"), 1.0);
+}
+
+#[test]
 fn an_item_comes_back_for_each_taker_by_their_own_wait() {
     let keys = [("respawn_ms", "3000")];
     let mut coop = one_each(&[("shell_box", AT)], &keys, &[Some(1), Some(2)]);

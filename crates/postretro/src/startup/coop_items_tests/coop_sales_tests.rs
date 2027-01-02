@@ -1,6 +1,10 @@
 //! Sales a guest is part of: who pays, who gets, who is refused, and what each
 //! screen then says.
 
+use log::Level;
+use postretro_foundation::asks::Ask;
+use postretro_test_log_capture::LogCapture;
+
 use super::super::menu_ask_tests::{press_at, shown_numbers};
 use super::*;
 
@@ -90,4 +94,15 @@ fn a_menus_price_follows_its_readers_own_level_and_the_host_refuses_past_the_las
     coop.frames(ROUND_TRIP);
     assert_eq!(coop.carries(1, "cash").0, 999, "the last there is");
     assert_eq!(coop.number(1, "player.resource.buzzed"), 1.0);
+}
+
+#[test]
+fn what_a_friend_asks_for_before_the_host_lets_them_in_warns_once_and_is_not_sent() {
+    let coop = Coop::hosting(mod_of("{ loadout: [pistol] }", ""), room());
+    let mut friend = coop.friend_joining(Some(1), None);
+    let log = LogCapture::start();
+    for _ in 0..3 {
+        friend.guest.view.app.raise_ask(Ask::transaction("vend"));
+    }
+    log.assert_logged_once(Level::Warn, "transaction `vend` sold nothing");
 }

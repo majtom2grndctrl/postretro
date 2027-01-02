@@ -32,7 +32,7 @@ pub fn loadout_record_to_wire(record: &LoadoutRecord) -> CarriedLoadoutWire {
         reserve: record
             .reserve
             .iter()
-            .map(|(ammo, amount)| (ammo.clone(), *amount))
+            .map(|(resource, amount)| (resource.clone(), *amount))
             .collect(),
         wieldables: record.wieldables.clone(),
         magazines: record.magazines.clone(),
@@ -46,8 +46,8 @@ pub fn loadout_record_to_wire(record: &LoadoutRecord) -> CarriedLoadoutWire {
     }
 }
 
-/// The loadout record a wire loadout names, before any check. Duplicate ammo
-/// names keep the last balance.
+/// The loadout record a wire loadout names, before any check. Duplicate
+/// resource names keep the last balance.
 #[must_use]
 pub fn loadout_record_from_wire(wire: &CarriedLoadoutWire) -> LoadoutRecord {
     LoadoutRecord {
@@ -128,8 +128,8 @@ impl<'a> HostGear<'a> {
     }
 
     /// The magazine size of a weapon this mod defines: its ammo block's
-    /// magazine, or 0 for a direct-ammo, heat or resourceless weapon. `None`
-    /// when the mod does not define the weapon.
+    /// magazine, or 0 for a weapon that loads none. `None` when the mod does not
+    /// define the weapon.
     fn weapon_magazine(&self, name: &str) -> Option<u32> {
         let weapon = find_descriptor(self.descriptors, name)?.weapon.as_ref()?;
         Some(
@@ -186,17 +186,17 @@ pub fn check_join_loadout(
 
     record
         .reserve
-        .retain(|ammo, count| match gear.resource_limit(ammo) {
+        .retain(|resource, count| match gear.resource_limit(resource) {
             None => {
                 warnings.push(format!(
-                    "dropped ammo `{ammo}`: this mod registers no such resource"
+                    "dropped resource `{resource}`: this mod registers no such resource"
                 ));
                 false
             }
             Some(Some(limit)) => {
                 if *count > limit {
                     warnings.push(format!(
-                        "clamped resource `{ammo}` from {count} to its maximum {limit}"
+                        "clamped resource `{resource}` from {count} to its maximum {limit}"
                     ));
                     *count = limit;
                 }

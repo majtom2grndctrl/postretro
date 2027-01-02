@@ -129,6 +129,7 @@ pub(crate) fn test_app() -> App {
                 ),
                 refused_verb_warnings: Default::default(),
             },
+            offered_asks: Default::default(),
             ui_expressions: postretro_scripting_core::ui::expressions::UiExpressionEvaluator::new(
                 script_ctx.clone(),
             ),

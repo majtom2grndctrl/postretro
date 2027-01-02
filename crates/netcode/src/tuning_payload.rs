@@ -3,11 +3,9 @@
 //! The net crate carries these bytes opaquely. Keeping the JSON codec here
 //! avoids a wire mirror that would make the transport registry-aware.
 
-use std::collections::BTreeSet;
-
 use postretro_combat_model::{TUNING_PAYLOAD_EPOCH, TuningPayload};
 use postretro_entities::EntityTypeDescriptor;
-use postretro_foundation::{UNDECLARED_LIFE_STATE, WEAPON_SPEED_RANGE};
+use postretro_foundation::{LifeStateProfile, UNDECLARED_LIFE_STATE, WEAPON_SPEED_RANGE};
 use serde::Deserialize;
 use thiserror::Error;
 
@@ -47,23 +45,38 @@ struct PayloadEpoch {
     epoch: u32,
 }
 
-/// Keep the host table's ids but omit names that no player archetype declares.
-pub(crate) fn project_player_life_state_names(
-    descriptors: &[EntityTypeDescriptor],
-    life_state_names: &[String],
-) -> Vec<(u8, String)> {
-    let player_names: BTreeSet<&str> = descriptors
-        .iter()
-        .filter(|descriptor| descriptor.movement.is_some())
-        .filter_map(|descriptor| descriptor.life_states.as_ref())
-        .flat_map(|block| block.states.keys().map(String::as_str))
-        .collect();
+/// The host table's ids and names, without the names that no player archetype
+/// declares.
+pub(crate) fn player_life_state_names<'a>(
+    descriptors: &'a [EntityTypeDescriptor],
+    life_state_names: &'a [String],
+) -> impl Iterator<Item = (u8, &'a String)> {
+    let a_player_declares = move |name: &String| {
+        descriptors
+            .iter()
+            .filter(|descriptor| descriptor.movement.is_some())
+            .filter_map(|descriptor| descriptor.life_states.as_ref())
+            .any(|block| block.states.contains_key(name))
+    };
     life_state_names
         .iter()
         .enumerate()
-        .filter(|(_, name)| player_names.contains(name.as_str()))
-        .map(|(id, name)| (id as u8, name.clone()))
-        .collect()
+        .filter(move |(_, name)| a_player_declares(name))
+        .map(|(id, name)| (id as u8, name))
+}
+
+/// The profiles of `descriptor`'s own life states, by their ids in the host's
+/// table.
+pub(crate) fn life_state_profiles(
+    descriptor: Option<&EntityTypeDescriptor>,
+) -> impl Iterator<Item = (u8, &LifeStateProfile)> {
+    descriptor
+        .and_then(|descriptor| descriptor.life_states.as_ref())
+        .into_iter()
+        .flat_map(|states| {
+            let ids = states.state_ids.iter();
+            ids.filter_map(move |(name, &id)| Some((id, states.states.get(name)?)))
+        })
 }
 
 fn payload_json_error(source: serde_json::Error) -> TuningPayloadError {
@@ -264,6 +277,7 @@ mod tests {
     mod clips;
     mod glow;
     mod melee_bytes;
+    mod resend;
     mod strikes;
 
     use std::fs;
@@ -839,14 +853,28 @@ mod tests {
 
         let mut json: serde_json::Value =
             serde_json::from_slice(&encode_tuning_payload(&payload)).unwrap();
-        json["wieldables"]
-            .as_array_mut()
-            .unwrap()
-            .push(serde_json::Value::Null);
-        assert!(matches!(
-            decode_tuning_payload(&serde_json::to_vec(&json).unwrap()),
-            Err(TuningPayloadError::Malformed { .. })
-        ));
+        let rows = json["wieldables"].as_array_mut().unwrap();
+        rows.push(serde_json::Value::Null);
+        assert_stops_past_the_last_slot(&json);
+
+        // Nothing after the row that is one too many is read.
+        json["wieldables"].as_array_mut().unwrap().push(1.into());
+        assert_stops_past_the_last_slot(&json);
+        let mut rows: Vec<_> = (0..=WIELDABLE_SLOT_CAPACITY)
+            .map(|slot| serde_json::json!([slot, null]))
+            .collect();
+        rows.push(1.into());
+        let update = serde_json::json!({ "epoch": TUNING_PAYLOAD_EPOCH, "rows": rows });
+        assert_stops_past_the_last_slot(&update);
+    }
+
+    #[track_caller]
+    fn assert_stops_past_the_last_slot(json: &serde_json::Value) {
+        let bytes = serde_json::to_vec(json).unwrap();
+        let refusal = decode_and_apply_tuning(Some(&full_payload()), &bytes).unwrap_err();
+        assert!(matches!(refusal, TuningPayloadError::Malformed { .. }));
+        let refusal = refusal.to_string();
+        assert!(refusal.contains("invalid length 65"), "{refusal}");
     }
 
     #[test]

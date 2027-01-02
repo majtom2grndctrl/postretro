@@ -92,6 +92,7 @@ impl TieredRegisteredTree {
 #[derive(Debug, Default)]
 pub struct UiTreeRegistry {
     trees: std::collections::HashMap<String, TieredRegisteredTree>,
+    generation: u64,
 }
 
 impl UiTreeRegistry {
@@ -128,6 +129,7 @@ impl UiTreeRegistry {
             );
             return;
         }
+        self.generation += 1;
         // Registration is the one build-time point that knows the tree's name, so
         // focus-authoring diagnostics fire here rather than per push or per frame.
         crate::tree::warn_focus_authoring(&name, &tree);
@@ -152,6 +154,7 @@ impl UiTreeRegistry {
         tier: ScopeTier,
         trees: impl IntoIterator<Item = RegisteredUiTree>,
     ) {
+        self.generation += 1;
         for entry in self.trees.values_mut() {
             entry.remove(tier);
         }
@@ -165,6 +168,12 @@ impl UiTreeRegistry {
         {
             self.register_with_presentation(name, tree, tier, always_on, hide_below);
         }
+    }
+
+    /// Identity of the registered trees: another after each that is added,
+    /// replaced or removed.
+    pub(super) fn generation(&self) -> u64 {
+        self.generation
     }
 
     /// Resolve a registered tree by name, or `None` if no such name is registered.

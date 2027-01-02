@@ -856,6 +856,9 @@ pub struct DataRegistry {
     /// Consumers of derived descriptor data use this to refresh once per
     /// registry change without fingerprinting descriptors in a hot path.
     entity_types_generation: u64,
+    /// Generation identity for the active `reactions`, as
+    /// `entity_types_generation` is for the descriptors.
+    reactions_generation: u64,
     /// Manifest-authored named faction registry. Engine-global like entity
     /// descriptors: level unload clears no faction declarations or indices.
     pub factions: FactionRegistry,
@@ -1108,6 +1111,7 @@ impl DataRegistry {
         }));
 
         self.reactions = reactions;
+        self.reactions_generation += 1;
         self.crossings = crossings;
         self.trigger_events = trigger_events;
         self.trigger_pools = trigger_pools;
@@ -1275,6 +1279,11 @@ impl DataRegistry {
         self.entity_types_generation
     }
 
+    /// Identity of the current active reactions.
+    pub fn reactions_generation(&self) -> u64 {
+        self.reactions_generation
+    }
+
     /// Replace the engine-global map catalog snapshot as one complete commit.
     /// Used by startup and successful staged mod-init commits.
     pub fn replace_maps(&mut self, maps: Vec<ModMapEntry>) {
@@ -1366,6 +1375,7 @@ impl DataRegistry {
     /// See [`Self::upsert_entity_type`].
     pub fn clear(&mut self) {
         self.reactions.clear();
+        self.reactions_generation += 1;
         self.crossings.clear();
         self.trigger_events.clear();
         self.trigger_pools.clear();

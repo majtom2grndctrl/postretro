@@ -99,6 +99,41 @@ impl PlayerMovementDescriptor {
     /// when the descriptor omits them so existing scripts keep working.
     pub const DEFAULT_STUCK_STOP_ENABLED: bool = true;
     pub const DEFAULT_STUCK_STOP_THRESHOLD: f32 = 1.0e-3;
+
+    /// Whether `other` moves a pawn the same way, whatever either's view feel
+    /// and sounds, which are presentation.
+    pub fn same_simulation(&self, other: &Self) -> bool {
+        let Self {
+            shared,
+            capsule,
+            ground,
+            air,
+            fall,
+            stuck_stop_enabled,
+            stuck_stop_threshold,
+            dash,
+            forgiveness,
+            crouch,
+            slide,
+            swim,
+            vault,
+            view_feel: _,
+            sounds: _,
+        } = self;
+        *shared == other.shared
+            && *capsule == other.capsule
+            && *ground == other.ground
+            && *air == other.air
+            && *fall == other.fall
+            && *stuck_stop_enabled == other.stuck_stop_enabled
+            && *stuck_stop_threshold == other.stuck_stop_threshold
+            && *dash == other.dash
+            && *forgiveness == other.forgiveness
+            && *crouch == other.crouch
+            && *slide == other.slide
+            && *swim == other.swim
+            && *vault == other.vault
+    }
 }
 
 /// Input-forgiveness tuning: coyote time (a grounded jump permitted for a window

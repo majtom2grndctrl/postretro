@@ -8,7 +8,8 @@ use postretro_entities::{DataRegistry, EntityId, EntityRegistry, ScriptCtx, Take
 use postretro_foundation::DroppedVisibility;
 
 use super::{DroppedWeapon, TouchSystem, mod_rules};
-use crate::item_spawner::{forget_takes_of, taken_items};
+use crate::item_spawner::{forget_takes_of, reattribute_takes, taken_items};
+use crate::spawner::SpawnContext;
 
 /// The items that some player cannot see: another's dropped weapon, and what
 /// they have taken from a point that hands one to each. The same facts decide
@@ -51,11 +52,12 @@ impl TouchSystem {
 
     /// `player`'s seat is released: they will not be back in it. A character's
     /// own weapons wait for them, and what they took stays taken, but for a key
-    /// whose slots went with the seat.
+    /// whose slots went with the seat: that is there again.
     pub fn forget_player(
         &mut self,
         registry: &mut EntityRegistry,
         scripts: &ScriptCtx,
+        spawns: &SpawnContext,
         player: Taker,
     ) {
         if !matches!(player, Taker::Character(_)) {
@@ -76,10 +78,18 @@ impl TouchSystem {
         let (_, points) = mod_rules(Some(scripts));
         forget_takes_of(
             registry,
+            spawns,
             &scripts.data_registry.borrow().entities,
             &scripts.slot_table.borrow(),
             points,
             player,
         );
+    }
+
+    /// The player known as `from` is `to`: what they took and dropped in this
+    /// level is `to`'s, beside what `to` has already.
+    pub fn recognize_player(&mut self, registry: &mut EntityRegistry, from: Taker, to: Taker) {
+        self.dropped.reattribute(from, to);
+        reattribute_takes(registry, from, to);
     }
 }

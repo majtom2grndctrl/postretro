@@ -68,15 +68,15 @@ impl NetEndpoint {
 
 impl HostCommandQueues {
     /// Keep what a client asked for until the host takes it. One whose name
-    /// breaks the wire's bound is dropped.
+    /// breaks the wire's bound is dropped, with one warning a client.
     pub(crate) fn keep_ask(&mut self, client_id: u64, ask: wire::WireAsk) {
         if self.leaving.contains(&client_id) {
             return;
         }
         if ask.is_valid() {
             self.asks.push((client_id, ask_from_wire(ask)));
-        } else {
-            log::warn!("[Net] dropping an ask from {client_id}: its name is blank or too long");
+        } else if self.malformed_askers.insert(client_id) {
+            log::warn!("[Net] dropping asks from {client_id} whose name is blank or too long");
         }
     }
 
@@ -91,5 +91,37 @@ impl HostCommandQueues {
     /// each arrived.
     pub fn take_asks(&mut self) -> Vec<(u64, Ask)> {
         std::mem::take(&mut self.asks)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use log::Level;
+    use postretro_test_log_capture::LogCapture;
+
+    use super::*;
+
+    #[test]
+    fn a_client_whose_asks_are_malformed_is_warned_of_once_a_connection() {
+        let ask = |name: &str| wire::WireAsk {
+            kind: wire::WireAskKind::Transaction,
+            name: name.to_string(),
+        };
+        let mut queues = HostCommandQueues::default();
+        let log = LogCapture::start();
+        for _ in 0..3 {
+            queues.keep_ask(7, ask(""));
+            queues.keep_ask(7, ask("vend"));
+            queues.keep_ask(8, ask(" "));
+        }
+        log.assert_logged_once(Level::Warn, "dropping asks from 7");
+        log.assert_logged_once(Level::Warn, "dropping asks from 8");
+        let kept = queues.take_asks();
+        assert_eq!(kept, vec![(7, Ask::transaction("vend")); 3]);
+
+        queues.remove_client(7);
+        log.clear();
+        queues.keep_ask(7, ask(""));
+        log.assert_logged_once(Level::Warn, "dropping asks from 7");
     }
 }

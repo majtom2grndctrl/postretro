@@ -212,7 +212,11 @@ pub fn host_replicate(
         &participating,
     ));
     if let Some(items) = items {
-        replication.ingest_action_prompts(items.action_prompts(allocator, &participating));
+        replication.ingest_action_prompts(items.action_prompts(
+            registry,
+            allocator,
+            &participating,
+        ));
         // A client joining with this snapshot needs its state before what is
         // hidden from it, or its first baseline would show it all.
         for client_id in &participating {

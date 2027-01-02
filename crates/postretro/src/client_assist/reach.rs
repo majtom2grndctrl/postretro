@@ -30,7 +30,7 @@ impl crate::App {
                     &mut scratch.table,
                     &mut scratch.candidates,
                 );
-                (helper, replication.press_choice())
+                (helper, replication.press_choice(&registry))
             }
             _ => {
                 let pawn = registry.local_player_movement_pawn();

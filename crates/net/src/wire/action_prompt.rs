@@ -6,17 +6,17 @@ use bitcode::{Decode, Encode};
 
 use super::{RawEntityRecord, ValidationError};
 
-/// What taking an item costs: an amount of one resource, by registration order.
-/// This crate knows no resources, so `postretro-netcode` refuses an index past
-/// the mod's own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Encode, Decode)]
+/// What taking an item costs: an amount of one resource. It goes by name, since
+/// two machines may list their resources in another order: one of them has
+/// reloaded its mod, or plays another version of it.
+#[derive(Debug, Clone, PartialEq, Eq, Encode, Decode)]
 pub struct WirePrice {
-    pub resource: u16,
+    pub resource: String,
     pub amount: u32,
 }
 
 /// What the recipient's presses would do. An item is named by its network id.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Encode, Decode)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Encode, Decode)]
 pub struct WireActionPrompt {
     /// The item a use press would take.
     pub use_item: Option<u32>,
@@ -36,13 +36,15 @@ impl WireActionPrompt {
     /// and a trade or a price comes with the item it is about.
     #[must_use]
     pub fn is_valid(&self) -> bool {
-        let price_valid = |item: Option<u32>, price: Option<WirePrice>| {
-            price.is_none_or(|price| item.is_some() && price.amount > 0)
+        let price_valid = |item: Option<u32>, price: &Option<WirePrice>| {
+            price.as_ref().is_none_or(|price| {
+                item.is_some() && price.amount > 0 && !price.resource.is_empty()
+            })
         };
         (self.use_item.is_some() || self.world_use || self.trade_item.is_some())
             && (self.use_item.is_some() || !self.use_trades)
-            && price_valid(self.use_item, self.price)
-            && price_valid(self.trade_item, self.trade_price)
+            && price_valid(self.use_item, &self.price)
+            && price_valid(self.trade_item, &self.trade_price)
     }
 }
 
@@ -52,11 +54,11 @@ impl RawEntityRecord {
     pub(super) fn validate_action_prompt(
         &self,
     ) -> Result<Option<WireActionPrompt>, ValidationError> {
-        match self.action_prompt {
+        match &self.action_prompt {
             Some(prompt) if !self.local_player || !prompt.is_valid() => {
                 Err(ValidationError::InvalidActionPrompt)
             }
-            prompt => Ok(prompt),
+            prompt => Ok(prompt.clone()),
         }
     }
 }

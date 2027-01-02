@@ -93,6 +93,23 @@ impl Coop {
         (name, magazine.unwrap().magazine)
     }
 
+    /// The slot in `who`'s hand: their own engine's, then the host's.
+    pub(super) fn slots_in_hand(&self, who: usize) -> [usize; 2] {
+        let own = script_ctx(self.app_ref(who));
+        let own = own.registry.borrow();
+        let host = script_ctx(&self.party.relay.app);
+        let host = host.registry.borrow();
+        let pawn = own
+            .local_player_movement_pawn()
+            .expect("a pawn of their own");
+        [(&own, pawn), (&host, self.pawn(who))].map(|(registry, pawn)| {
+            registry
+                .get_component::<Inventory>(pawn)
+                .unwrap()
+                .active_slot
+        })
+    }
+
     /// The items named `item` that `who`'s machine draws, and where.
     pub(super) fn drawn(&self, who: usize, item: &str) -> Vec<Vec3> {
         let ctx = script_ctx(self.app_ref(who));

@@ -59,6 +59,15 @@ impl DroppedWeapons {
         });
     }
 
+    /// What `from` dropped was `to`'s all along.
+    pub(super) fn reattribute(&mut self, from: Taker, to: Taker) {
+        for weapon in &mut self.0 {
+            if weapon.dropper == from {
+                weapon.dropper = to;
+            }
+        }
+    }
+
     pub(super) fn forget(&mut self, item: EntityId) {
         self.0.retain(|weapon| weapon.item != item);
     }

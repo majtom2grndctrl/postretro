@@ -418,7 +418,7 @@ pub use replication::{
     host_register_loaded_teleporters, host_register_presentation_overrides,
     keep_placement_overrides, log_registered_descriptor_entities,
 };
-pub use seat::{HOLD_WINDOW, SeatTable, SessionIdSource, finish_host_poll};
+pub use seat::{HOLD_WINDOW, PlayerNews, SeatTable, SessionIdSource, finish_host_poll};
 pub(crate) use wire_convert::sim_command_to_input;
 
 pub const PROJECTILE_CONTACT_DESPAWN_REASON: postretro_net::replication::DespawnReason = 1;
@@ -1211,9 +1211,7 @@ pub fn client_receive_and_apply(
         }
         // Registry-blind validation cannot see record classes. Reject the whole
         // snapshot here, before the clock below rebases on it.
-        if !client::attachments::snapshot_has_valid_npc_equipment_classes(&snapshot)
-            || !client::press_choice::snapshot_prices_name_resources(registry, &snapshot)
-        {
+        if !client::attachments::snapshot_has_valid_npc_equipment_classes(&snapshot) {
             continue;
         }
         // Rebase the clock on a newest snapshot before any of its records
@@ -2165,15 +2163,6 @@ pub fn client_sample_interpolation_at(
     }
 }
 
-/// Resolve the host-authoritative prediction values for one spawned slot pawn.
-/// The wieldable rows come from its live inventory, not the authored loadout: a
-/// descriptor refresh retunes existing instances, while loadout changes wait for
-/// the next pawn install. `environment` is the host's current level state
-/// ([`host_environment_tuning`]), shared by every pawn's payload. The payload's
-/// `spawn_active_slot` is the inventory's composition-time selection, and its
-/// weapon speeds the ones last evaluated for the pawn: never the reload speed,
-/// because a client predicts no reload. The net crate carries the
-/// resulting JSON bytes without learning this vocabulary.
 /// Build one host-resolved wieldable row from a live weapon entity.
 pub(crate) fn build_wieldable_row(
     registry: &EntityRegistry,
@@ -2244,6 +2233,15 @@ pub(crate) fn build_wieldable_row(
     Some(row)
 }
 
+/// Resolve the host-authoritative prediction values for one spawned slot pawn.
+/// The wieldable rows come from its live inventory, not the authored loadout: a
+/// descriptor refresh retunes existing instances, while loadout changes wait for
+/// the next pawn install. `environment` is the host's current level state
+/// ([`host_environment_tuning`]), shared by every pawn's payload. The payload's
+/// `spawn_active_slot` is the inventory's composition-time selection, and its
+/// weapon speeds the ones last evaluated for the pawn: never the reload speed,
+/// because a client predicts no reload. The net crate carries the
+/// resulting JSON bytes without learning this vocabulary.
 pub fn tuning_payload_for_pawn(
     registry: &EntityRegistry,
     pawn: EntityId,
@@ -2302,7 +2300,7 @@ pub fn tuning_payload_for_pawn(
         }
     }
     // The composition-time selection, not the live active slot: a switch must
-    // never read as changed tuning under the whole-struct dedupe.
+    // never read as changed tuning.
     let spawn_active_slot = registry
         .get_component::<Inventory>(pawn)
         .map_or(0, |inventory| inventory.spawn_active_slot);
@@ -2316,18 +2314,13 @@ pub fn tuning_payload_for_pawn(
             registry, pawn,
         ));
     payload.life_state_names =
-        tuning_payload::project_player_life_state_names(descriptors, life_state_names);
+        tuning_payload::player_life_state_names(descriptors, life_state_names)
+            .map(|(id, name)| (id, name.clone()))
+            .collect();
     payload.life_state_table_revision = life_state_table_revision;
-    payload.life_state_profiles = descriptor
-        .and_then(|descriptor| descriptor.life_states.as_ref())
-        .map(|states| {
-            states
-                .state_ids
-                .values()
-                .filter_map(|id| states.profile(*id).cloned().map(|profile| (*id, profile)))
-                .collect()
-        })
-        .unwrap_or_default();
+    payload.life_state_profiles = tuning_payload::life_state_profiles(descriptor)
+        .map(|(id, profile)| (id, profile.clone()))
+        .collect();
     payload
 }
 

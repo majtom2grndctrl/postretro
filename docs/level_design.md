@@ -1083,7 +1083,9 @@ of shells, a shotgun. An `item_spawn` point entity names one and hands it out.
 | `angles` | Facing of the item. |
 
 The mod's rule is [`itemSpawns`](scripting-reference.md#item-points). With none,
-a taken item never returns and the first player gets it.
+a taken item never returns and the first player gets it. A key that only its taker
+held is the exception, once they have
+[left for good](scripting-reference.md#item-points).
 
 **Or place the item itself.** A point entity whose classname is the item's name
 works the same way: it is there when the level starts, and it reads the same

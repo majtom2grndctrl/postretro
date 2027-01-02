@@ -52,6 +52,75 @@ fn a_guests_use_leaves_a_weapon_that_does_not_fit_and_trade_takes_it() {
     assert_eq!(coop.dropped_count(), 1);
 }
 
+/// Well past the second after which a guest tells the host what is in their hand.
+const RESYNCED: usize = 120;
+
+/// What `who` carries and holds, on their own screen and in the host's world,
+/// then and once the two have had time to settle.
+#[track_caller]
+fn assert_holds(coop: &mut Coop, who: usize, arms: [&str; 2], slot: usize, when: &str) {
+    for later in [0, RESYNCED] {
+        coop.frames(later);
+        let when = format!("{when}, {later} frames later");
+        assert_eq!(coop.arms(who), arms, "{when}");
+        assert_eq!(coop.slots_in_hand(who), [slot; 2], "{when}");
+        assert_eq!(coop.in_hand(who).0, arms[slot], "{when}");
+        let own = coop.text(who, "player.weapon.current");
+        assert_eq!(own, arms[slot], "{when}: their own screen");
+    }
+}
+
+#[test]
+fn a_guest_with_two_weapons_holds_what_they_trade_for_in_either_slot() {
+    let mut coop = armory(r#"{ loadout: [pistol, plasma], slots: 2, whenFull: "trade" }"#);
+    coop.face(1, GUN);
+    coop.tap(1, KeyCode::KeyE);
+    assert_holds(&mut coop, 1, ["shotgun", "plasma"], 0, "the first slot");
+
+    let pistol = coop.spot_of(coop.dropped());
+    coop.tap(1, KeyCode::Digit2);
+    assert_holds(&mut coop, 1, ["shotgun", "plasma"], 1, "switched");
+    coop.face(1, pistol);
+    coop.tap(1, KeyCode::KeyE);
+    assert_holds(&mut coop, 1, ["shotgun", "pistol"], 1, "the second slot");
+}
+
+/// The trade gives up the weapon in hand, which is still the one going down.
+#[test]
+fn a_trade_over_a_switch_leaves_a_guest_and_the_host_with_one_weapon_in_hand() {
+    for between in [0, 6] {
+        let source = mod_ending(
+            r#"
+            const heavy = defineEntity({
+              canonicalName: "heavy",
+              components: {
+                weapon: {
+                  damage: 1, range: 64, resolution: "hitscan", primary: shot, lowerMs: 400,
+                },
+                touchable: { mode: "press", radius: 2 },
+              },
+            });
+            export default defineMod({
+              ...base, entities: [...items, heavy, body({ loadout: [heavy, plasma], slots: 2 })],
+            });
+            "#,
+        );
+        let mut map = room();
+        add_point(&mut map, "shotgun", GUN, &[]);
+        let mut coop = Coop::with(source, map, &[Some(1)]);
+        coop.face(1, GUN);
+        coop.set_key(1, KeyCode::Digit2, true);
+        coop.frames(between);
+        coop.set_key(1, KeyCode::KeyT, true);
+        coop.frames(4);
+        coop.set_key(1, KeyCode::Digit2, false);
+        coop.set_key(1, KeyCode::KeyT, false);
+        coop.frames(ROUND_TRIP);
+        let when = format!("{between} frames into the switch");
+        assert_holds(&mut coop, 1, ["shotgun", "plasma"], 0, &when);
+    }
+}
+
 #[test]
 fn a_guests_trade_press_fills_a_free_slot_and_gives_nothing_up() {
     let mut coop = armory("{ loadout: [pistol], slots: 2 }");

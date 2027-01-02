@@ -9,6 +9,7 @@ use std::collections::HashSet;
 
 use postretro_combat_model::{
     EnvironmentTuning, TUNING_PAYLOAD_EPOCH, TuningPayload, WieldableTuningPayload,
+    deserialize_slot_list,
 };
 use postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY;
 use postretro_foundation::{LifeStateProfile, PlayerMovementDescriptor};
@@ -83,7 +84,11 @@ pub(crate) struct TuningUpdate {
     pub quick_melee: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub quick_weapons: Vec<WieldableTuningPayload>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "deserialize_slot_list"
+    )]
     pub rows: Vec<(usize, Option<WieldableTuningPayload>)>,
 }
 

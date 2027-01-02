@@ -74,6 +74,22 @@ fn a_downed_players_request_is_heard_except_where_it_asks_that_they_stand() {
     }
 }
 
+// The limits in force are the ones the tick began with.
+#[test]
+fn a_requests_when_reads_a_limit_as_the_sale_before_it_on_the_tick_left_it() {
+    for who in [Who::Host, Who::Guest(NEAR)] {
+        let mut party = open_as(WITH_GROWTH, market, &[NEAR]);
+        hold(&party, who, "xp", 100);
+        press_shop(&mut party, who, "callOut");
+        on_machine_of(&mut party, who, |app| press_at(app, "gym", "raiseVigor"));
+        press_shop(&mut party, who, "callOut");
+        party.frames(4);
+        assert_eq!(own(&party, who, "skills.vigor"), 1.0, "{who:?}");
+        let heard = counts(&party, who, ["called", "calledUp"]);
+        assert_eq!(heard, [2, 1], "{who:?}: the second call alone");
+    }
+}
+
 #[test]
 fn a_request_nothing_listens_for_warns_once_naming_it() {
     let mut party = open(&[NEAR]);

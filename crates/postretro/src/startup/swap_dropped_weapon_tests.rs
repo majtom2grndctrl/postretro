@@ -33,7 +33,8 @@ fn arm_with_droppable_guns(app: &App) {
     let mut data = ctx.data_registry.borrow_mut();
     data.dropped_wieldables.rule.keep = DroppedKeep::Run;
     for gun in &mut data.entities {
-        if [RIFLE, BLASTER, CELLS].contains(&gun.canonical_name.as_str()) {
+        let name = gun.canonical_name.as_deref();
+        if name.is_some_and(|name| [RIFLE, BLASTER, CELLS].contains(&name)) {
             gun.touchable = Some(touchable.clone());
         }
     }

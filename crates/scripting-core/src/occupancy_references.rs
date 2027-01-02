@@ -144,6 +144,8 @@ impl FamilyReferences {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
     use crate::data_descriptors::{
         InventoryDescriptor, NamedReaction, PlayerEventEdge, PlayerEventTrigger,

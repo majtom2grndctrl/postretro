@@ -197,6 +197,17 @@ export default shopWith([...events, standing], defineEntity({
 }) as never);
 "#;
 
+/// A player whose vigor raises their health, and a request heard only by who has
+/// more than they began with.
+const WITH_GROWTH: &str = r#"
+const plain = body([]);
+const grown = players().on(requested(callOut, { when: read(player.maxHealth).gt(100) }), [tally("calledUp")]);
+export default shopWith([...events, grown], defineEntity({
+  ...plain,
+  components: { ...plain.components, health: { max: read(skills.vigor).times(50).plus(100) } },
+}) as never);
+"#;
+
 /// `setupLevel` of the source level.
 const LEVEL_LUAU: &str = r#"
 local Postretro = require('postretro')

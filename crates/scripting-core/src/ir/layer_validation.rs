@@ -1,13 +1,15 @@
-// Value-free scope for the expressions that set one entity's own values, its
-// defense-layer parameters, weapon speeds, weapon slot limit and resource
-// limits, and the load gate that binds every one against it before a mod commits.
+// Value-free scope for the expressions that set one entity's own values:
+// `health.max`, its defense-layer parameters, weapon speeds and weapon slots,
+// and a resource's limit and refill. And the load gates that bind every one of
+// them, and every expression of an offer or a player event, before a mod commits.
 // See: context/lib/scripting.md §11 (Defense layers, Adopters)
 
 // Such an expression reads global store values, the two `occupancy` counts, the
-// entity's own `@state.*`, and, on the player entity only, its seat's per-owner
-// store values, all as plain reads. Engine per-player slots, layer reads
+// entity's own `@state.*`, and, for a player only, its seat's per-owner store
+// values, all as plain reads. Engine per-player slots, layer reads
 // (`@defense.*`, the player's `player.defense.*` pair) and every other `@` fact
-// are refused, so a bad expression fails load at its authored key path.
+// are refused, so a bad expression fails load at its authored key path. An offer's expression
+// reads the player it is for, through `ir_player_value_validation`.
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;

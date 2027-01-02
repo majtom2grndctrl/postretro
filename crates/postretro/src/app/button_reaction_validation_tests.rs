@@ -391,6 +391,31 @@ fn show_dialog_on_commit_validated_and_routes_requests_and_transactions_for_gues
         "a press did nothing: `onCommit` of dialog `confirm`: `applyDamage` of reaction `hurt`",
     );
 
+    // The mod's own commit stays dead in a level that leaves the bad reaction
+    // out, as its button does.
+    let mut elsewhere = damage.clone();
+    elsewhere["levels"] = json!(["boss"]);
+    let scoped = [
+        dialog("ask", "hurt"),
+        sequence("hurt", vec![set_state("game.nick", json!("Ada"))]),
+        elsewhere,
+    ];
+    let mut app = boot(&mod_root(&trees, &scoped), LogAndRun).unwrap();
+    load_level(&mut app, json!({}), true);
+    log.clear();
+    press(&mut app, "ask");
+    press(&mut app, "ok");
+    assert_eq!(active_tree(&app), Some(MENU.to_string()));
+    log.assert_logged_once(
+        Level::Error,
+        "a press did nothing: `onCommit` of dialog `confirm`: `applyDamage` of reaction `hurt`",
+    );
+    assert_eq!(
+        slot(&app, "game.nick"),
+        Some(SlotValue::String(String::new())),
+        "no step of it ran"
+    );
+
     // A commit that may run does, on a guest too.
     let allowed = [
         dialog("ask", "rename"),

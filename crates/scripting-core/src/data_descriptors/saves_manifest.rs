@@ -2,7 +2,8 @@
 // QuickJS and Luau drains so both runtimes clamp and warn identically. The
 // drains only classify raw VM values into `AuthoredValue`; every rule and
 // warning lives here. A bad slot count never rejects the manifest; an unknown
-// `onQuit` does, since a quit would do what the author did not ask for.
+// key or `onQuit` does, since the engine would do what the author did not ask
+// for.
 // See: context/lib/scripting.md §5 (Durable State Store)
 
 use super::DescriptorError;
@@ -34,7 +35,13 @@ pub(crate) fn resolve_saves(
             "characterSlots" => character_slots = value,
             "runSlots" => run_slots = value,
             "onQuit" => on_quit = value,
-            _ => {}
+            _ => {
+                return Err(DescriptorError::InvalidShape {
+                    reason: format!(
+                        "`saves.{key}` is not a key of this block; expected `characterSlots`, `runSlots` or `onQuit`"
+                    ),
+                });
+            }
         }
     }
     let characters = resolve_slot_count(

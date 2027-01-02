@@ -330,7 +330,7 @@ export type EntityTypeComponents = EntityCommonComponents & { behavior: Behavior
 export type InventoryDescriptor = {
   --- Ordered references returned by `defineEntity` for descriptors declaring a weapon block. Omission is an empty loadout.
   loadout: {WeaponEntityDescriptor}?,
-  --- Maximum carried weapons, from 1 to 64 (default 10). A literal must be a whole number in that range; an expression floors and clamps with one warning, and lowering it drops nothing.
+  --- Maximum carried weapons, from 1 to 64 (default 10). A literal must be a whole number in that range; an expression floors and clamps with one warning, and lowering it drops nothing. It reads stores, the player's own per-owner slots among them, but no engine `player.*` slot.
   slots: NumberValue?,
   --- What `use` does on a `press` weapon while no slot is free. Optional; defaults to `leave`. Under either rule `trade_wieldable` trades, and an `auto` weapon stays where it is under both.
   whenFull: WhenFull?,
@@ -1182,9 +1182,9 @@ export type TouchableDescriptor = {
   radius: number?,
   --- Display label surfaced to `player.action.label` and `player.trade.label`. Optional; defaults to `canonicalName`.
   label: string?,
-  --- What the item gives: `.amount(n)` of `player.health`, a resource, a defense layer or a number slot, or a weapon by itself. When any entry would change a credited player, every entry applies in list order, each up to its limit, and the item is used up; otherwise the item stays. Optional; an item with neither `gives` nor `weapon` is always taken. Refused beside `weapon`, which gives itself.
+  --- What the item gives: `.amount(n)` of `player.health`, a resource, a defense layer or a number slot, or a weapon by itself. When any entry would change a credited player, every entry applies in list order, each up to its limit, and the item is used up; otherwise the item stays. A resource is given in whole units, rounded down. Optional; an item with neither `gives` nor `weapon` is always taken. Refused beside `weapon`, which gives itself.
   gives: {GiveEntry}?,
-  --- Whether the player who would take it may, in place of the rule in `gives`: a Bool expression over that player. It never puts a weapon into full slots, and without `ifOwned` it can allow a second copy of an owned weapon. Optional.
+  --- Whether the player who would take it may, in place of the rule in `gives`: a Bool expression over that player. On an item with a price it can only refuse: nobody pays for what does nothing for them. It never puts a weapon into full slots, and without `ifOwned` it can allow a second copy of an owned weapon. Optional.
   takeWhen: BoolValue?,
   --- Beside `weapon` only: what a player who already owns one gets instead, by the rule in `gives`. It cannot list a weapon. Optional; without it an owned weapon stays where it is.
   ifOwned: {AmountEntry}?,
@@ -1206,7 +1206,7 @@ export type HitboxDescriptor = {
 
 --- Authored health component preset attached to `EntityTypeDescriptor.components.health`. `max` is the entity's hit-point ceiling. The optional `hitbox` supplies a world-aligned AABB to the shared hitscan/projectile target query; a zone-bearing skinned model can supply target shapes without it. Materializes into a Health component with `current == max` at spawn.
 export type HealthDescriptor = {
-  --- Maximum hit points: a literal >= 1.0 or a Number expression under layer-capacity rules (clamped to >= 1.0; lowering clamps current HP without damage or death events; raising heals nothing).
+  --- Maximum hit points: a literal >= 1.0 or a Number expression under layer-capacity rules (clamped to >= 1.0; lowering clamps current HP without damage or death events; raising heals nothing). It reads stores and, on the player, its per-owner slots, but no engine `player.*` slot.
   max: NumberValue,
   --- Optional direct-impact AABB. Present participates in the shared hitscan/projectile query; absent requires usable model hit zones for targetability.
   hitbox: HitboxDescriptor?,
@@ -4217,7 +4217,8 @@ export type PlayerComputedRef<T> = ComputedRef<T> & { byPlayer: (self: PlayerCom
 export type PlayerRef<T> = Ref<T> & { byPlayer: (self: PlayerRef<T>, owner: PlayerOwner) -> OwnerAddressedRef<T> }
 type StoreComputedRef<T> = ComputedRef<T> & { byPlayer: (self: StoreComputedRef<T>, owner: PlayerOwner) -> OwnerAddressedComputedRef<T> }
 --- Something the engine counts for a player. `amount` makes an entry for
---- `gives` and `ifOwned`: a literal or a Number expression over the player it is
+--- `gives`, `ifOwned` and a transaction's `cost`, which takes resources and
+--- number slots alone: a literal or a Number expression over the player it is
 --- read for. On a store slot it exists for `type = "number"` only.
 export type Countable = { amount: (self: any, amount: NumberValue) -> AmountEntry }
 type StoreRef<T> = Ref<T> & { byPlayer: (self: StoreRef<T>, owner: PlayerOwner) -> OwnerAddressedRef<T> } & Countable
@@ -4344,6 +4345,9 @@ export type ResourceRefillOptions = {
   perSecond: NumberValue,
   delayMs: NumberValue?,
 }
+--- Options for `defineResource`: `max` defaults to 250 (1..=16,777,216);
+--- `refill` is optional. An expression in either reads stores, the player's own
+--- per-owner slots among them, but no engine `player.*` slot.
 export type ResourceOptions = {
   max: NumberValue?,
   refill: ResourceRefillOptions?,
@@ -4372,6 +4376,7 @@ declare function defineResource(name: string, options: ResourceOptions?): Resour
 --- What a `defineTransaction` sells and for how much.
 export type TransactionOptions = {
   --- What the player pays: `amount` of resources and number slots, each once.
+  --- Health and a defense layer have the same entry type, and fail load here.
   --- A literal is above zero, and whole for a resource; an expression's
   --- fraction rounds up there, zero is free, and one below zero refuses the
   --- sale. A slot pays only down to the bottom of its range. Optional; defaults

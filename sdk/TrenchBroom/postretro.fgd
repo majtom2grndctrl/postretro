@@ -649,7 +649,7 @@
         "fire" : "Fire"
     ]
     command_arg(string) : "Command argument (path node for go_to_path_node)" : ""
-    fire_mode(choices) : "Fire mode" : "once" =
+    fire_mode(choices) : "Fire mode" : "once" : "Once works a single time, and a press the script refused uses it up. A vending machine, paid door or shop counter needs multiple." =
     [
         "once" : "Once"
         "multiple" : "Multiple"
@@ -758,7 +758,7 @@
         "fire" : "Fire"
     ]
     command_arg(string) : "Command argument (path node for go_to_path_node)" : ""
-    fire_mode(choices) : "Fire mode" : "once" =
+    fire_mode(choices) : "Fire mode" : "once" : "Once works a single time, and a press the script refused uses it up. A vending machine, paid door or shop counter needs multiple." =
     [
         "once" : "Once"
         "multiple" : "Multiple"

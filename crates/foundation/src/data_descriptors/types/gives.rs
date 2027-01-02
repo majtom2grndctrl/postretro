@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use serde::de::{Error, SeqAccess, Visitor};
+use serde::de::{Error, IgnoredAny, MapAccess, SeqAccess, Unexpected, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::data_descriptors::{AuthoredHandle, DescriptorError, NumberOrIr};
@@ -133,7 +133,7 @@ pub(super) fn validate_player_expression_size(
 pub(super) fn deserialize_gives<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Vec<GiveDescriptor>, D::Error> {
-    deserializer.deserialize_seq(GiveList("gives"))
+    deserializer.deserialize_any(GiveList("gives"))
 }
 
 /// Read `ifOwned` as `gives` is read.
@@ -143,7 +143,7 @@ pub(super) fn deserialize_if_owned<'de, D: Deserializer<'de>>(
     struct IfOwned(Vec<GiveDescriptor>);
     impl<'de> Deserialize<'de> for IfOwned {
         fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-            deserializer.deserialize_seq(GiveList("ifOwned")).map(Self)
+            deserializer.deserialize_any(GiveList("ifOwned")).map(Self)
         }
     }
     Ok(Option::<IfOwned>::deserialize(deserializer)?.map(|list| list.0))
@@ -169,6 +169,14 @@ impl<'de> Visitor<'de> for GiveList {
             list.push(entry);
         }
         Ok(list)
+    }
+
+    /// An empty Luau table has no sequence/map distinction.
+    fn visit_map<A: MapAccess<'de>>(self, mut entries: A) -> Result<Self::Value, A::Error> {
+        if entries.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {
+            return Err(A::Error::invalid_type(Unexpected::Map, &self));
+        }
+        Ok(Vec::new())
     }
 }
 

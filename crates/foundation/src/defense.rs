@@ -528,6 +528,8 @@ pub(crate) fn list_entries<'a>(
     match value {
         None | Some(serde_json::Value::Null) => Ok(&[]),
         Some(serde_json::Value::Array(entries)) => Ok(entries),
+        // An empty Luau table has no sequence/map distinction.
+        Some(serde_json::Value::Object(fields)) if fields.is_empty() => Ok(&[]),
         Some(_) => Err(format!("`{key}` must be an array of handles")),
     }
 }

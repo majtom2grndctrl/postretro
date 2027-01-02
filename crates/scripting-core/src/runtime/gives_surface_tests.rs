@@ -267,3 +267,40 @@ return defineMod({{ name = "Items", id = "items", version = "1", entities = {{ p
         }
     }
 }
+
+#[test]
+fn resource_options_that_are_no_object_are_refused_in_ts_and_luau() {
+    let ts = |options: &str| {
+        bundled(&format!(
+            r#"import {{ defineMod, defineResource }} from "postretro";
+const shells = defineResource("shells", {options} as never);
+export default defineMod({{ name: "Items", id: "items", version: "1", resources: [shells] }});"#
+        ))
+    };
+    let lua = |options: &str| {
+        luau(&format!(
+            r#"local shells = defineResource("shells", {options})
+return defineMod({{ name = "Items", id = "items", version = "1", resources = {{ shells }} }})"#
+        ))
+    };
+    for root in [ts("50"), ts("[50]"), ts("\"50\""), lua("50"), lua("\"50\"")] {
+        let error = runtime(&ScriptCtx::new())
+            .run_mod_init(&root.0)
+            .expect_err("a limit is not options")
+            .to_string();
+        assert!(
+            error.contains("defineResource") && error.contains("options must be"),
+            "{error}"
+        );
+    }
+    for root in [
+        ts("undefined"),
+        ts("{ max: 50 }"),
+        lua("nil"),
+        lua("{ max = 50 }"),
+    ] {
+        runtime(&ScriptCtx::new())
+            .run_mod_init(&root.0)
+            .unwrap_or_else(|error| panic!("{error}"));
+    }
+}

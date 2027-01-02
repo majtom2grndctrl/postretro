@@ -4,6 +4,7 @@
 //! See: context/lib/items.md §1 · context/lib/scripting.md §2, §5, §11
 
 use postretro_entities::ScriptCtx;
+use postretro_test_log_capture::LogCapture;
 use serde_json::{Value, json};
 
 use super::mod_root_test_fixtures::{ModRoot, runtime};
@@ -440,6 +441,78 @@ fn every_kind_of_give_and_each_touchable_rule_loads() {
         })),
         "a full weapon",
     );
+}
+
+#[test]
+fn an_empty_list_loads_in_both_languages_and_a_keyed_one_does_not() {
+    for key in [
+        "resources",
+        "transactions",
+        "playerRequests",
+        "defenseLayers",
+        "damageTypes",
+        "attackTokens",
+    ] {
+        let mut manifest = json!({ "name": "empty", "id": "empty", "version": "1" });
+        manifest[key] = json!([]);
+        assert_both_load(&manifest, key);
+        manifest[key] = json!({ "first": shells() });
+        assert_both_reject(&manifest, key, key);
+    }
+    assert_both_load(&item(json!({ "gives": [] })), "an item that gives nothing");
+    assert_both_load(&rifle(json!({ "ifOwned": [] })), "nothing for an owner");
+    let keyed = json!({ "first": shells() });
+    assert_both_reject(&item(json!({ "gives": keyed.clone() })), "gives", "gives");
+    assert_both_reject(&rifle(json!({ "ifOwned": keyed })), "ifOwned", "ifOwned");
+}
+
+#[test]
+fn a_literal_part_of_a_resource_warns_that_it_gives_nothing() {
+    let some = |amount: f32| {
+        let mut entry = shells();
+        entry["amount"] = json!(amount);
+        json!([entry])
+    };
+    let sale = |gives: Value| {
+        let sale = transactions::sale("vend", json!({ "cost": [], "gives": gives }));
+        transactions::selling(vec![sale])
+    };
+    for (manifest, path) in [
+        (
+            item(json!({ "gives": some(0.5) })),
+            "components.touchable.gives[0].amount` is 0.5",
+        ),
+        (
+            rifle(json!({ "ifOwned": some(0.5) })),
+            "components.touchable.ifOwned[0].amount` is 0.5",
+        ),
+        (sale(some(0.5)), "`transactions[0].gives[0].amount` is 0.5"),
+    ] {
+        let log = LogCapture::start();
+        assert_both_load(&manifest, path);
+        let warned = log
+            .records()
+            .iter()
+            .filter(|record| record.level == log::Level::Warn && record.message.contains(path))
+            .count();
+        assert_eq!(
+            warned,
+            2,
+            "{path}, once in each language: {:?}",
+            log.records()
+        );
+    }
+    for amount in [0.0, 1.0, 2.5] {
+        let log = LogCapture::start();
+        assert_both_load(&item(json!({ "gives": some(amount) })), "a count");
+        assert!(
+            !log.records()
+                .iter()
+                .any(|record| record.message.contains("gives nothing")),
+            "{amount}: {:?}",
+            log.records()
+        );
+    }
 }
 
 #[test]

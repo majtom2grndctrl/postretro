@@ -373,14 +373,61 @@ fn compiles_without_project_fgd_start_empty_fire_idempotent_while_full_and_unkno
     );
 }
 
+#[test]
+fn a_price_resource_with_no_price_warns_once_naming_its_point_and_the_item_is_free() {
+    let mut map = RoomMap::for_copies(4);
+    let spot = |index: usize| [index as i32 * 128, 0];
+    let resource = ("price_resource", "shells");
+    let item = ("item", "medkit");
+    let shelves = [
+        ("item_spawn", vec![item, resource, ("_tags", "shelf0")]),
+        (
+            "item_spawn",
+            vec![item, resource, ("price", ""), ("_tags", "shelf1")],
+        ),
+        ("medkit", vec![resource, ("_tags", "shelf2")]),
+    ];
+    for (index, (classname, keys)) in shelves.iter().enumerate() {
+        place(&mut map, classname, spot(index), keys);
+    }
+    let world = map.compile();
+    let log = LogCapture::start();
+    let mut level = install(&mod_of(""), world);
+
+    for index in 0..shelves.len() {
+        let point = point(&level, &format!("shelf{index}"));
+        let at = level
+            .ctx
+            .registry
+            .borrow()
+            .get_component::<Transform>(point)
+            .unwrap()
+            .position;
+        log.assert_logged_once(
+            log::Level::Warn,
+            &format!(
+                "@ ({:.3}, {:.3}, {:.3}): `price_resource` `shells` is set but `price` is blank; the item `medkit` is free",
+                at.x, at.y, at.z
+            ),
+        );
+
+        assert!(holds(&level, point), "shelf{index}");
+        set_health(&level, 50.0);
+        stand_on(&level, spot(index));
+        level.run(3);
+        assert!(!holds(&level, point), "shelf{index} is taken");
+        assert!(health(&level) > 50.0, "shelf{index} gives");
+    }
+}
+
 /// A price nobody can be asked for, and what the warning says of it.
 const BAD_PRICES: [(&str, &str, &str); 7] = [
     ("0", "shells", "`price` value `0`"),
     ("-5", "shells", "`price` value `-5`"),
     ("1.5", "shells", "`price` value `1.5`"),
     ("cheap", "shells", "`price` value `cheap`"),
-    ("50", "gold", "`price_resource` `gold`"),
-    ("50", "", "`price_resource` ``"),
+    ("50", "gold", "`price_resource` `gold` of `medkit`"),
+    ("50", "", "`price` 50 of `medkit` needs a `price_resource`"),
     // By classname it is the same point.
     ("half", "shells", "`price` value `half`"),
 ];

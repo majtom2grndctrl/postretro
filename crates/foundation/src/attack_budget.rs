@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 
-use crate::defense::validate_defense_name;
+use crate::defense::{list_entries, validate_defense_name};
 
 mod references;
 
@@ -276,19 +276,6 @@ fn handle_name_of_declaration(path: &str, entry: &serde_json::Value) -> Result<S
         .ok_or_else(|| format!("`{path}.name` must be a string"))?;
     validate_defense_name(name).map_err(|error| format!("`{path}.name`: {error}"))?;
     Ok(name.to_string())
-}
-
-fn list_entries<'a>(
-    key: &str,
-    value: Option<&'a serde_json::Value>,
-) -> Result<&'a [serde_json::Value], String> {
-    match value {
-        None | Some(serde_json::Value::Null) => Ok(&[]),
-        Some(serde_json::Value::Array(entries)) => Ok(entries),
-        // An empty Luau table crosses as `{}`.
-        Some(serde_json::Value::Object(map)) if map.is_empty() => Ok(&[]),
-        Some(_) => Err(format!("`{key}` must be an array of attack token handles")),
-    }
 }
 
 /// `attackBudgets`: `{ [profile]: [token reference] }`.

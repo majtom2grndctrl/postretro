@@ -1704,7 +1704,8 @@ export type PlayerComputedRef<T> = ComputedRef<T> & { byPlayer: (self: PlayerCom
 export type PlayerRef<T> = Ref<T> & { byPlayer: (self: PlayerRef<T>, owner: PlayerOwner) -> OwnerAddressedRef<T> }
 type StoreComputedRef<T> = ComputedRef<T> & { byPlayer: (self: StoreComputedRef<T>, owner: PlayerOwner) -> OwnerAddressedComputedRef<T> }
 --- Something the engine counts for a player. `amount` makes an entry for
---- `gives` and `ifOwned`: a literal or a Number expression over the player it is
+--- `gives`, `ifOwned` and a transaction's `cost`, which takes resources and
+--- number slots alone: a literal or a Number expression over the player it is
 --- read for. On a store slot it exists for `type = "number"` only.
 export type Countable = { amount: (self: any, amount: NumberValue) -> AmountEntry }
 type StoreRef<T> = Ref<T> & { byPlayer: (self: StoreRef<T>, owner: PlayerOwner) -> OwnerAddressedRef<T> } & Countable
@@ -1831,6 +1832,9 @@ export type ResourceRefillOptions = {
   perSecond: NumberValue,
   delayMs: NumberValue?,
 }
+--- Options for `defineResource`: `max` defaults to 250 (1..=16,777,216);
+--- `refill` is optional. An expression in either reads stores, the player's own
+--- per-owner slots among them, but no engine `player.*` slot.
 export type ResourceOptions = {
   max: NumberValue?,
   refill: ResourceRefillOptions?,
@@ -1859,6 +1863,7 @@ declare function defineResource(name: string, options: ResourceOptions?): Resour
 --- What a `defineTransaction` sells and for how much.
 export type TransactionOptions = {
   --- What the player pays: `amount` of resources and number slots, each once.
+  --- Health and a defense layer have the same entry type, and fail load here.
   --- A literal is above zero, and whole for a resource; an expression's
   --- fraction rounds up there, zero is free, and one below zero refuses the
   --- sale. A slot pays only down to the bottom of its range. Optional; defaults

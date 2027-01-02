@@ -155,6 +155,14 @@ fn keys_from_entity(entity: &MapEntity) -> ItemPointKeys {
 /// resolution.
 fn price_from_entity(entity: &MapEntity) -> PointPrice {
     let Some(raw) = authored(entity, "price") else {
+        if let (Some(item), Some(resource)) =
+            (authored_item(entity), authored(entity, "price_resource"))
+        {
+            log::warn!(
+                "[Loader] {}: `price_resource` `{resource}` is set but `price` is blank; the item `{item}` is free",
+                entity.diagnostic_origin()
+            );
+        }
         return PointPrice::Free;
     };
     let whole = parse_f32(raw)

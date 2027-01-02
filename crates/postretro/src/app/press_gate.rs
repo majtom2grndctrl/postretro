@@ -6,7 +6,7 @@
 use postretro_entities::PressSource;
 use postretro_foundation::asks::PressTarget;
 use postretro_scripting_core::ui::press_rules::{
-    PressRules, SharedSlotWrites, SlotOwner, live_slot_owner,
+    PressRules, SharedSlotWrites, SlotOwner, commit_sources, live_slot_owner,
 };
 use postretro_ui::modal_stack::ScopeTier;
 use postretro_ui::tree::FocusRectOwner;
@@ -40,8 +40,6 @@ impl App {
             .as_ref()
             .and_then(|session| session.ui_focus_rects.as_ref())
             .and_then(|rects| rects.owner.as_ref());
-        // The mod's own button was judged over every reaction the mod has, so
-        // one at fault stays dead where a level does not compose the reaction.
         let whole_mod = owner.is_some_and(|owner| owner.tier == ScopeTier::Mod);
         let source = PressSource {
             control: widget_in_tree("button", id, owner),
@@ -56,9 +54,19 @@ impl App {
             control: format!("`onCommit` of dialog `{dialog}`"),
             target: on_commit.clone(),
         };
-        self.press_is_refused(&source, false)
+        let whole_mod = self.session.as_ref().is_some_and(|session| {
+            let registry = session.scripting.script_ctx.data_registry.borrow();
+            let own = registry.global_reactions.iter();
+            commit_sources(own.map(|scoped| &scoped.reaction))
+                .iter()
+                .any(|commit| commit.target == *on_commit)
+        });
+        self.press_is_refused(&source, whole_mod)
     }
 
+    /// `whole_mod` says the mod itself made this press. Its load judged it over
+    /// every reaction the mod has, so one at fault stays dead where a level does
+    /// not compose the reaction.
     fn press_is_refused(&self, source: &PressSource, whole_mod: bool) -> bool {
         let Some(session) = self.session.as_ref() else {
             return false;

@@ -303,8 +303,8 @@ pub fn player_slot_value(
 /// - every weapon slot needs a live weapon in the active wieldable slot;
 /// - `attackMode` needs an `Inventory`, and reads the active weapon's applied
 ///   mode number, or 0 for an empty hand or a weapon listing no modes;
-/// - ammo and reserve need an ammo weapon, heat numbers a heat weapon.
-///   `overheated` is false for any other weapon;
+/// - ammo and reserve need a weapon that spends a resource, heat numbers a heat
+///   weapon. `overheated` is false for any other weapon;
 /// - a non-finite cooldown is absent.
 pub fn player_slot_value_with(
     registry: &EntityRegistry,

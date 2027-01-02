@@ -38,6 +38,8 @@ fn every_step_of_the_tick_says_what_it_does_while_the_level_is_held() {
             "HeldTick::of",
             "registry.get_component",
             "registry.local_player_movement_pawn",
+            // Only asks whose selection goes first.
+            "may_give_up_weapon",
             // Their bodies are part of `source`.
             "run_player_movement_stage",
             "run_triggers_and_touch_stage",

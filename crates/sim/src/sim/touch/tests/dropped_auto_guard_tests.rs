@@ -52,6 +52,40 @@ fn overlapping_pawns_at_drop_or_level_load_must_exit_before_auto_retakes() {
     assert_eq!(scene.carried(pawn), [item]);
 }
 
+/// A level may be held still for a while after its players are in it.
+#[test]
+fn a_weapon_in_a_held_level_neither_ages_nor_forgets_who_arrived_on_it() {
+    let mut scene = Scene::new(WhenFull::Leave, 1);
+    let leaves = scene.pawns.pop().unwrap();
+    scene.move_to(leaves, AWAY);
+    let item = scene.place("auto", Vec3::new(0.0, 1.0, 0.5));
+    let descriptor = scene.descriptor_mut("auto").clone();
+    let rule = DroppedRule {
+        despawn_ms: 100.0,
+        ..DroppedRule::default()
+    };
+    scene.system.restore_dropped(
+        &mut scene.ctx.registry.borrow_mut(),
+        item,
+        &descriptor,
+        Dropper::Seat(Seat(0)),
+        rule,
+    );
+    scene.ctx.registry.borrow_mut().hold_level();
+    scene.ctx.registry.borrow_mut().set_players_spawn(true);
+    let pawn = scene.add_player(HERE, 1);
+    for _ in 0..10 {
+        scene.tick(&[]);
+    }
+    scene.ctx.registry.borrow_mut().release_level_hold();
+    for _ in 0..5 {
+        scene.tick(&[]);
+        assert!(scene.on_floor(item) && scene.carried(pawn).is_empty());
+    }
+    scene.tick(&[]);
+    assert!(scene.removed(item), "its 100 ms began as the level did");
+}
+
 #[test]
 fn a_player_who_joins_on_one_must_leave_it_first() {
     let mut scene = Scene::new(WhenFull::Leave, 1);

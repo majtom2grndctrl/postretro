@@ -210,5 +210,16 @@ Rows are numbered in the brief's order. Paths are under `crates/tool/src/map/`; 
 | 14 | Locks, references and rides. Rows 28 and 44 | integrating executor | 13 | done: `three_way/{locks,reaches}`; `three_way/tests/{lock,reach}_tests` |
 | 15 | An instance as one unit. Rows 39 to 42 and 47 | integrating executor | 13 | done: `three_way/instance`; `three_way/tests/instance_tests`, `verbs/merge/tests/projects` |
 | 16 | `merge <map>` over a git stop, several common versions, and the notice in each command. Rows 29 to 37 | worker; executor integrates | 14, 15 | done: `git/` and its tests, `verbs/merge/versions`; `verbs/merge/tests/{git,projects}`. Limits: a shallow clone may list fewer common versions; a rename is told as git tells it; run on Linux with git 2.43 alone |
-| 17 | The harness at full width, and the stress figure. Rows 48 and 50 | integrating executor | 16 | done: `three_way/tests/random`, 180 pairs in each test run; by hand about 9,500 more. Four failed on what the harness holds against a merge, none on the merge: what counts as listed (seeds 61212 and 61604), a light put into a group that the same run then removed, which the file shows as removed alone (80035), and a removal that reached two linked copies, of which the preferred side brings back one (80625). One more failed on the merge: an unlink in a region the other side newly locked (120804), since refused. Speed on the 69,066-brush fixture, release build, other work running beside it: 28.5 s with 1,000 lights changed by each side, 34.3 s with one side renumbered too; one `set` there took 5.1 s |
-| 18 | The guide's part on merging, help, changelog, and the maps for row 55. Preflight and review of phase 4 | integrating executor | 17 | |
+| 17 | The harness at full width, and the stress figure. Rows 48 and 50 | integrating executor | 16 | done: `three_way/tests/random`, 180 pairs in each test run; by hand about 9,500 more. Four failed on what the harness holds against a merge, none on the merge: what counts as listed (seeds 61212 and 61604), a light put into a group that the same run then removed, which the file shows as removed alone (80035), and a removal that reached two linked copies, of which the preferred side brings back one (80625). One more failed on the merge: an unlink in a region the other side newly locked (120804), since refused. Speed on the 69,066-brush fixture, release build at fe509a3e, nothing running beside it: 28.2 s with 1,000 lights changed by each side, 31.9 s with one side renumbered too; one `set` there took 4.6 s |
+| 18 | The guide's part on merging, help, changelog, and the maps for row 55. Preflight and review of phase 4 | integrating executor | 17 | done: the guide, the help and the changelog, held by `verbs/guide_tests`. Three maps and two prefabs for row 55, made by the tool's own commands and handed to the owner, not committed. Review of phase 4 as above. Preflight at fe509a3e as below |
+
+## Verification
+
+The gate at fe509a3e, in the cloud container, on Linux:
+
+- `cargo fmt`, clippy with warnings denied, the crate graph, both Python suites: pass.
+- Workspace tests without the renderer: 24,786 passed, 0 failed.
+- Renderer tests, one thread: 2,419 passed, 0 failed, 38 ignored.
+- Release checks, plain and with `dev-tools,observability,observe-live,capture`: pass.
+
+Not run: `xtask sdk-check`, anything on Windows or macOS, git other than 2.43, and the maps in TrenchBroom.

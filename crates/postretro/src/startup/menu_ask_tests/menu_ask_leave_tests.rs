@@ -8,7 +8,7 @@ fn saved_cash(party: &Party, id: u64) -> Option<u32> {
     let loadout = received.iter().rev().find_map(|message| match message {
         ServerControlMessage::FinalCharacter { loadout, .. } => Some(loadout.clone()),
         _ => None,
-    })?;
+    })??;
     let cash = loadout.reserve.iter().find(|(name, _)| name == "cash");
     Some(cash.map_or(0, |(_, count)| *count))
 }

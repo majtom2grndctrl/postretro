@@ -545,7 +545,7 @@ mod tests {
         assert_eq!(names(&stack), ["shop", "confirm"]);
 
         // Committed, it would run something else: another dialog.
-        stack.push_for_event("shop", Some("buy".to_string()));
+        stack.push_for_event("shop", Some("buy".into()));
         assert_eq!(names(&stack), ["shop", "confirm", "shop"]);
 
         stack.clear_pushed();

@@ -5,7 +5,8 @@
 use std::collections::BTreeSet;
 
 use postretro_entities::engine_state_collections::{EngineStateFamily, OCCUPANCY_FAMILY};
-use postretro_foundation::IrNode;
+use postretro_foundation::transactions::TransactionDescriptor;
+use postretro_foundation::{GiveDescriptor, IrNode, NumberOrIr, TouchableDescriptor};
 
 use crate::data_descriptors::{
     CrossingCondition, CrossingDescriptor, PlayerEventDescriptor, ReactionDescriptor,
@@ -68,6 +69,27 @@ impl FamilyReferences {
         }
     }
 
+    pub fn note_transaction(&mut self, transaction: &TransactionDescriptor) {
+        self.note_gives(&transaction.cost);
+        self.note_gives(&transaction.gives);
+        transaction.when.iter().for_each(|when| self.note_ir(when));
+    }
+
+    pub fn note_touchable(&mut self, touchable: &TouchableDescriptor) {
+        self.note_gives(&touchable.gives);
+        self.note_gives(touchable.if_owned.as_deref().unwrap_or_default());
+        let take_when = touchable.take_when.iter();
+        take_when.for_each(|when| self.note_ir(when));
+    }
+
+    fn note_gives(&mut self, gives: &[GiveDescriptor]) {
+        for give in gives {
+            if let Some(NumberOrIr::Ir(amount)) = give.amount() {
+                self.note_ir(amount);
+            }
+        }
+    }
+
     pub fn note_reaction(&mut self, reaction: &ReactionDescriptor) {
         match reaction {
             ReactionDescriptor::Progress(_) => {}
@@ -111,6 +133,7 @@ mod tests {
     use crate::data_descriptors::{
         NamedReaction, PlayerEventEdge, PlayerEventTrigger, PrimitiveDescriptor,
     };
+    use postretro_foundation::Credits;
 
     #[test]
     fn references_collect_from_crossings_reactions_player_events_ir_and_ui_binds() {
@@ -178,5 +201,33 @@ mod tests {
                 .map(str::to_string)
                 .collect()
         );
+    }
+
+    #[test]
+    fn references_collect_from_every_expression_of_sales_and_items() {
+        let input = |tag: &str| IrNode::Input {
+            name: format!("occupancy.{tag}.occupants"),
+            owner: None,
+        };
+        let give = |tag: &str| GiveDescriptor::Health {
+            amount: NumberOrIr::Ir(input(tag)),
+        };
+        let mut refs = FamilyReferences::default();
+        refs.note_transaction(&TransactionDescriptor {
+            name: "vend".to_string(),
+            cost: vec![give("cost")],
+            gives: vec![give("gives")],
+            when: Some(input("when")),
+            credits: Credits::default(),
+        });
+        refs.note_touchable(&TouchableDescriptor {
+            gives: vec![give("item-gives")],
+            if_owned: Some(vec![give("item-owned")]),
+            take_when: Some(input("item-when")),
+            ..TouchableDescriptor::default()
+        });
+        let keys: Vec<&str> = refs.keys.iter().map(String::as_str).collect();
+        let tags = ["cost", "gives", "item-gives", "item-owned", "item-when"];
+        assert_eq!(keys, [&tags[..], &["when"]].concat());
     }
 }

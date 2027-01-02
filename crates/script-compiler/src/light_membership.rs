@@ -119,9 +119,10 @@ const DATA_SCRIPT_LUAU: &str = include_str!("../../../sdk/lib/data_script.luau")
 /// published through the temporary `__postretroDataScriptParts` bridge,
 /// mirroring scripting-core's `evaluate_data_script_sdk`.
 /// `equipment` comes first: `entityReferences` and `commands` read its
-/// builders at load. `playerRequests` comes after `impactEvents` and before
-/// `playerEvents` and `reactions`, which read it. Both event chunks come before `commands`, which reads
-/// their builders at load. Order must match scripting-core's
+/// builders at load. `transactions` comes after `entityReferences` and
+/// `impactEvents`, `playerRequests` after `impactEvents`, and both before
+/// `playerEvents` and `reactions`, which read them. Both event chunks come
+/// before `commands`, which reads their builders at load. Order must match scripting-core's
 /// `DATA_SCRIPT_PART_SOURCES`; a test enforces it.
 const DATA_SCRIPT_PART_LUAU: &[(&str, &str, &str)] = &[
     (
@@ -158,6 +159,11 @@ const DATA_SCRIPT_PART_LUAU: &[(&str, &str, &str)] = &[
         "particles",
         include_str!("../../../sdk/lib/data_script/particles.luau"),
         "sdk/lib/data_script/particles.luau",
+    ),
+    (
+        "transactions",
+        include_str!("../../../sdk/lib/data_script/transactions.luau"),
+        "sdk/lib/data_script/transactions.luau",
     ),
     (
         "playerRequests",
@@ -726,6 +732,8 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "assistGiven",
     "pickedUp",
     "shotFired",
+    "transacted",
+    "refused",
     "requested",
     "entersLifeState",
     "wait",
@@ -751,6 +759,7 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "defineEquipment",
     "defineDamageType",
     "defineStatus",
+    "defineTransaction",
     "definePlayerRequest",
     "defineAttackToken",
     "defaultToken",
@@ -1123,8 +1132,12 @@ pub const MIRRORED_GAME_STATE_LEAVES: &[(&str, &str, bool)] = &[
     ("player.action.item", "string", false),
     ("player.action.label", "string", false),
     ("player.action.trades", "boolean", false),
+    ("player.action.price", "number", false),
+    ("player.action.priceResource", "string", false),
     ("player.trade.available", "boolean", false),
     ("player.trade.label", "string", false),
+    ("player.trade.price", "number", false),
+    ("player.trade.priceResource", "string", false),
     ("player.assistAvailable", "boolean", false),
     ("player.weaponSlots.current", "number", true),
     ("player.weaponSlots.max", "number", true),

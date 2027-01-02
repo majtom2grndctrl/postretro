@@ -2420,7 +2420,7 @@ export type ModManifest = {
   crossings: {CrossingDescriptor}?,
   --- Mod-global trigger events, each a standing rule keyed by tag: build each with `defineTriggerEvent({ tag, event, fire, levels? })`. Optional; `levels` selects the map tags it binds in. A volume-keyed entry (a trigger member's `on`) belongs in `setupLevel` and is rejected here.
   triggerEvents: {TriggerEventDescriptor}?,
-  --- Mod-global player events, each a player event built with `players().on` (Luau: `players():on`) from `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)` or `shotFired(weapon?)`, a `fire` list and `{ levels? }`. Optional; evaluated on the host once per player per tick, and `levels` selects the map tags it installs in. Mod-global entries compose before a level's own; a repeated condition, edge and reaction, or a repeated source and reaction, binds once.
+  --- Mod-global player events, each a player event built with `players().on` (Luau: `players():on`) from `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)`, `shotFired(weapon?)`, `transacted(transaction?)`, `refused(what?)` or `requested(request, { when? })`, a `fire` list and `{ levels? }`. Optional; evaluated on the host once per player per tick, and `levels` selects the map tags it installs in. Mod-global entries compose before a level's own; a repeated condition, edge and reaction, or a repeated source and reaction, binds once.
   playerEvents: {PlayerEventDescriptor}?,
   --- Mod-global NPC entry events built with npcs().on and entersLifeState. The host dispatches matches in entry order.
   npcEvents: {NpcEventDescriptor}?,
@@ -2440,6 +2440,10 @@ export type ModManifest = {
   attackBudgets: { [string]: {AttackToken | AttackTokenRef} }?,
   --- Carried resource declarations from `defineResource(...)`, in registration order. Optional; at most 256. Weapons, items, grants and HUD bindings reference only a listed resource; two entries with one name, a 257th resource, an entry that is not a resource handle, or an out-of-range literal `max` or `refill` fails load naming its key path.
   resources: {Resource}?,
+  --- What the mod sells: transactions from `defineTransaction(...)`. Optional; at most 256. `transact`, `transacted`, `refused`, a button's `onPress`, a dialog's `onCommit` and `fire` reference only a listed one; two entries with one name, a 257th transaction, an entry that is not a transaction handle, one that gives nothing, or a cost no player can pay fails load naming its key path.
+  transactions: {Transaction}?,
+  --- What a player may ask for from a menu besides a sale: requests from `definePlayerRequest()`. Optional; at most 256. A button's `onPress`, a dialog's `onCommit`, `fire` and `requested` reference only a listed one; two entries with one name, a 257th request, or an entry that is not a request handle fails load naming its key path.
+  playerRequests: {PlayerRequest}?,
   --- Engine-global state-store declarations resolved from `defineStore(...)` handles by `defineMod`. Optional; commit atomically only after manifest validation and required durable-identity validation succeed, and preserve existing values when the schema is identical.
   stores: {StoreDeclaration}?,
 }
@@ -2605,6 +2609,8 @@ export type GameStateRefs = {
       item: ComputedRef<string>,
       kind: ComputedRef<"none" | "item" | "use">,
       label: ComputedRef<string>,
+      price: ComputedRef<number>,
+      priceResource: ComputedRef<string>,
       trades: ComputedRef<boolean>,
     },
     ammo: PlayerComputedRef<number>,
@@ -2629,6 +2635,8 @@ export type GameStateRefs = {
     trade: {
       available: ComputedRef<boolean>,
       label: ComputedRef<string>,
+      price: ComputedRef<number>,
+      priceResource: ComputedRef<string>,
     },
     weapon: {
       current: ComputedRef<string>,
@@ -3343,7 +3351,7 @@ export type StopAttackPoolStep = {
 --- when omitted by the author.
 export type WaitArgs = { durationMs: number, interruptible: boolean }
 --- Control-step payload for `FireStep`: the resolved reaction dispatch address.
-export type FireArgs = { event: string }
+export type FireArgs = { event: string } | { ask: Transaction | PlayerRequest }
 
 --- Control step: enrolls the rest of the sequence body with the host
 --- scheduler and stops; the remaining steps resume after `durationMs`
@@ -3417,6 +3425,9 @@ export type ActivatorsTarget = {
   clearStatus: (self: ActivatorsTarget, status: Status) -> SubjectTokenCommand,
   --- Add `delta` to this fire's activators' value of a per-owner numeric slot.
   addSlot: (self: ActivatorsTarget, slot: StateRef<number>, delta: number) -> SubjectTokenCommand,
+  --- Sell `transaction` to each of this fire's activators, one after the
+  --- other: each pays and gets all of it, or is refused.
+  transact: (self: ActivatorsTarget, transaction: Transaction) -> SubjectTokenCommand,
 }
 --- The trigger volume that fired the current edge (`on.trigger`). Legal only
 --- before any `wait`. Call its verbs with `:`.
@@ -3487,6 +3498,9 @@ export type PlayerTarget = {
   clearStatus: (self: PlayerTarget, status: Status) -> SubjectTokenCommand,
   --- Add `delta` to this event's player's value of a per-owner numeric slot.
   addSlot: (self: PlayerTarget, slot: StateRef<number>, delta: number) -> SubjectTokenCommand,
+  --- Sell `transaction` to this event's player, who pays and gets all of it
+  --- or is refused.
+  transact: (self: PlayerTarget, transaction: Transaction) -> SubjectTokenCommand,
 }
 --- Dispatch values published by a player event (`players():on`): the player
 --- it fired for.
@@ -4010,23 +4024,27 @@ export type PlayerGroup = {
   --- Fire `fire` once per player whenever `edge`'s condition crosses for that
   --- player, or, for `assistReceived()` / `assistGiven()`, once per completed
   --- assist on its target or helper, or, for `pickedUp(item?)`, once per item
-  --- taken, or, for `shotFired(weapon?)`, once per shot. Evaluated on the host
+  --- taken, or, for `shotFired(weapon?)`, once per shot, or, for
+  --- `transacted(transaction?)` / `refused(what?)`, once per try at buying,
+  --- or, for `requested(request)`, once per ask. Evaluated on the host
   --- (and in single player) once per authoritative tick, after the tick settles; a connected
   --- client registers nothing. Effective only when returned under a
   --- manifest's `playerEvents`; `options.levels` scopes a `ModManifest` entry.
   on: (self: PlayerGroup, edge: PlayerEventEdge, fire: {Reaction<any> | string}, options: PlayerEventOptions?) -> PlayerEventDescriptor,
 }
 --- What a player event fires on. Build it with `becomes(cond)`,
---- `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)` or
---- `shotFired(weapon?)`.
+--- `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)`,
+--- `shotFired(weapon?)`, `transacted(transaction?)`, `refused(what?)` or
+--- `requested(request)`.
 export type PlayerEventEdge = { __playerEventEdge: true }
 --- `levels` scopes a `ModManifest` entry to matching map tags; a level
 --- script's entry must omit it.
 export type PlayerEventOptions = { levels: {string}? }
 --- One `playerEvents` entry, as `players():on` builds it. A discrete source
---- (`assistReceived` / `assistGiven` / `pickedUp` / `shotFired`) carries no
---- condition.
-export type PlayerEventDescriptor = { edge: "becomes" | "ceases" | "assistReceived" | "assistGiven" | "pickedUp" | "shotFired", condition: RuntimeValue?, item: string?, weapon: string?, fire: {string}, levels: {string}? }
+--- (`assistReceived` / `assistGiven` / `pickedUp` / `shotFired` /
+--- `transacted` / `refused` / `requested`) carries no condition; `requested`
+--- may carry a `when`.
+export type PlayerEventDescriptor = { edge: "becomes" | "ceases" | "assistReceived" | "assistGiven" | "pickedUp" | "shotFired" | "transacted" | "refused" | "requested", condition: RuntimeValue?, item: string?, weapon: string?, transaction: string?, request: string?, when: RuntimeValue?, fire: {string}, levels: {string}? }
 --- Test the evaluated player in player events, or the local player in crossings.
 declare function inLifeState(name: string): BoolRef
 --- Fire when `cond` turns true for a player. Inside `cond`, a plain read of a
@@ -4056,6 +4074,23 @@ declare function pickedUp(item: EntityTypeDescriptor?): PlayerEventEdge
 --- shot. `weapon` hears that weapon alone; omit it to hear every one. No
 --- condition.
 declare function shotFired(weapon: WeaponEntityDescriptor?): PlayerEventEdge
+--- Fire on a player once per sale that went through, after everyone's counts
+--- moved: `on.player` is who paid. `transaction` hears that one alone; omit it
+--- to hear every sale, an item bought off its point among them, which fires
+--- `pickedUp` too. A reaction that buys again is heard on the next tick. No
+--- condition.
+declare function transacted(transaction: Transaction?): PlayerEventEdge
+--- Fire on a player who tried to buy and was sold nothing: short of the price,
+--- no use for it, dead, or beaten to it. `what` hears one transaction or one
+--- item for sale alone; omit it to hear every refusal. A free item left lying
+--- fires nothing. No condition.
+declare function refused(what: (Transaction | EntityTypeDescriptor)?): PlayerEventEdge
+--- Fire on a player who asked for `request` from a button or a text entry:
+--- `on.player` is the asker. `when` is a condition over them that must hold; of
+--- two events that hear one press, both read theirs before either reaction
+--- runs. A dead or downed player's request is heard too, so refuse it with
+--- `when` where that is wrong.
+declare function requested(request: PlayerRequest, options: { when: BoolRef? }?): PlayerEventEdge
 --- Address NPCs, optionally narrowed to those carrying `tag`. Resolved when
 --- each command takes effect, sequence steps included.
 declare function npcs(filter: NpcGroupFilter?): NpcGroup
@@ -4071,8 +4106,11 @@ declare function wait(durationMs: number, opts: { interruptible: boolean? }?): {
 --- Dispatch a named reaction by handle or name from inside a sequence body,
 --- resolved exactly as a trigger member's `on` resolves its `fire` entries. Luau
 --- has no phantom-typed scope gate; a scoped reaction fired this way is
---- rejected at install (V4b), not at author time.
-declare function fire(reaction: Reaction<any> | string): {SequenceStep}
+--- rejected at install (V4b), not at author time. Given a transaction or a
+--- player request it asks the host for it, for the player who pressed, and the
+--- body goes on without waiting for the answer; only what a button or a text
+--- entry runs may ask.
+declare function fire(reaction: Reaction<any> | Transaction | PlayerRequest | string): {SequenceStep}
 
 --- Stamp a shared map-tag scope onto each reaction in a plain list. `tags` are
 --- matched against `ModMapEntry.tags`; omit scoping for every level.
@@ -4259,8 +4297,10 @@ export type ModManifestInput = {
   defaultDamageType: DamageType?,
   statuses: {Status}?,
   attackTokens: {AttackToken}?,
+  playerRequests: {PlayerRequest}?,
   attackBudgets: { [string]: {AttackToken | AttackTokenRef} }?,
   resources: {Resource}?,
+  transactions: {Transaction}?,
 }
 
 --- Build a frozen state-store handle. Pure: calling it performs no FFI and
@@ -4320,6 +4360,33 @@ export type Resource = Countable & {
 --- Declare a carried resource. Luau passes the name explicitly. Register it
 --- with `defineMod({ resources = { resource } })`.
 declare function defineResource(name: string, options: ResourceOptions?): Resource
+--- What a `defineTransaction` sells and for how much.
+export type TransactionOptions = {
+  --- What the player pays: `amount` of resources and number slots, each once.
+  --- A literal is above zero, and whole for a resource; an expression's
+  --- fraction rounds up there, zero is free, and one below zero refuses the
+  --- sale. A slot pays only down to the bottom of its range. Optional; defaults
+  --- to free.
+  cost: {AmountEntry}?,
+  --- What it gives, in list order, each up to its limit: the same entries as a
+  --- touchable's `gives`, and at least one.
+  gives: {GiveEntry},
+  --- A Bool expression over the player who pays that must hold. Optional.
+  when: BoolValue?,
+  --- Who gets what `gives` lists. Optional; defaults to `taker`, who is the one
+  --- who pays. With `everyone` one player pays and every player gets it, a
+  --- weapon each.
+  credits: Credits?,
+}
+--- A registered transaction. It crosses the manifest as `{ kind, name }`.
+export type Transaction = { kind: "transaction", name: string }
+--- Declare what a player pays and what they get, for a button, a vending
+--- machine or a paid door to share. All of it happens or none: it is refused,
+--- and costs nothing, when they are short of any part of `cost`, when nothing
+--- in `gives` would change a credited player, or when `when` is false. Luau
+--- passes the name explicitly. Register it with
+--- `defineMod({ transactions = { transaction } })`.
+declare function defineTransaction(name: string, options: TransactionOptions): Transaction
 --- Declare a damage type by its matrix. Luau passes the name explicitly.
 --- Register it with `defineMod({ damageTypes = { type } })`. `options` is reserved.
 declare function defineDamageType(name: string, matrix: DamageTypeMatrix, options: {}?): DamageType
@@ -4474,6 +4541,15 @@ export type Status = { kind: "status", name: string, active: ComputedRef<boolean
 --- Declare a status kind. Luau passes the name explicitly. Register it with
 --- `defineMod({ statuses = { status } })`.
 declare function defineStatus(name: string, options: StatusOptions): Status
+--- Something a player may ask the host for. It crosses the manifest as
+--- `{ kind, name }`.
+export type PlayerRequest = { kind: "playerRequest", name: string }
+--- Declare something a player may ask for from a button or a text entry: name
+--- it in `onPress` or `onCommit`, or in `fire(request)` among the steps a press
+--- runs. Nothing happens until an event hears it, as
+--- `players():on(requested(request), { ... })`. Luau passes the name explicitly.
+--- Register it with `defineMod({ playerRequests = { request } })`.
+declare function definePlayerRequest(name: string): PlayerRequest
 --- A token's default budget on one target. `limit`: how much of it may be
 --- drawn on one target at once, an integer of at least 1 (default 3).
 --- `refreshMs`: how long a spent draw stays counted after its turn ends, a
@@ -4905,8 +4981,8 @@ declare function Glyph(props: GlyphProps): WidgetDescriptor
 
 --- One `Button.valueText` case: `text` shows while every condition in `when` holds. An absent or empty `when` always holds.
 export type ValueTextCase = { when: { WidgetCondition }?, text: LocalizedText }
---- Props for `Button`. `onPress` is a reaction handle or a bare name string. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `selected`/`checked` are reactive conditions; `bind`+`styleRanges` drive the highlight; `disabled`, a boolean or a Bool expression, makes it non-interactive. `valueText` makes the visible text follow state: the first case whose conditions all hold, else `label`.
-export type ButtonProps = { id: string, onPress: ReactionHandleRef | string, repeatOnHold: RepeatPolicyProp?, focusNeighbors: FocusNeighborsProp?, selected: WidgetCondition?, checked: WidgetCondition?, bind: WidgetCondition?, styleRanges: StyleRangesProp?, disabled: (boolean | BoolExpression)?, visibleWhen: WidgetCondition?, role: WidgetRole?, valueText: { ValueTextCase }?, textShadow: TextShadowProp? } & ({ label: LocalizedText } | { labelledBy: string })
+--- Props for `Button`. `onPress` is a reaction handle or a bare name string, or the transaction or player request the press asks the host for. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `selected`/`checked` are reactive conditions; `bind`+`styleRanges` drive the highlight; `disabled`, a boolean or a Bool expression, makes it non-interactive. `valueText` makes the visible text follow state: the first case whose conditions all hold, else `label`.
+export type ButtonProps = { id: string, onPress: ReactionHandleRef | Transaction | PlayerRequest | string, repeatOnHold: RepeatPolicyProp?, focusNeighbors: FocusNeighborsProp?, selected: WidgetCondition?, checked: WidgetCondition?, bind: WidgetCondition?, styleRanges: StyleRangesProp?, disabled: (boolean | BoolExpression)?, visibleWhen: WidgetCondition?, role: WidgetRole?, valueText: { ValueTextCase }?, textShadow: TextShadowProp? } & ({ label: LocalizedText } | { labelledBy: string })
 
 export type SliderValueDisplay = { min: number, max: number, suffix: string?, decimalPlaces: number? }
 --- Props for `Slider`. `bind` is a `SliderBindProp` (numeric slot); required. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `disabled`, a boolean or a Bool expression, makes it non-interactive. `textShadow` covers the label and the value text.
@@ -5374,8 +5450,8 @@ export type PostretroUiModule = {
   vignette: (strength: number, durationMs: number, color: {number}?, options: PresentationOptions?) -> SystemReactionStep,
   --- Shake the screen. `amplitude` is logical-reference px, `durationMs` is milliseconds, and optional `frequency` is Hz.
   screenShake: (amplitude: number, durationMs: number, frequency: number?, options: PresentationOptions?) -> SystemReactionStep,
-  --- Push UI tree `tree` as a modal; optional `onCommit` names a reaction fired on commit. A trigger or player event opens it for the players who set it off, or for `options.audience`, once however often it runs.
-  showDialog: (tree: string, onCommit: string?, options: PresentationOptions?) -> SystemReactionStep,
+  --- Push UI tree `tree` as a modal; optional `onCommit` names a reaction fired on commit, or is the transaction or player request the commit asks the host for. A trigger or player event opens it for the players who set it off, or for `options.audience`, once however often it runs.
+  showDialog: (tree: string, onCommit: (string | Transaction | PlayerRequest)?, options: PresentationOptions?) -> SystemReactionStep,
   --- Push a menu tree by registry name, for the same players as `showDialog`. Unknown tree names warn and no-op.
   openMenu: (tree: string, options: PresentationOptions?) -> SystemReactionStep,
   --- Pop the active modal. Empty stack warns and no-ops.
@@ -5408,8 +5484,8 @@ export type PostretroUiModule = {
   deleteCharacter: (index: number) -> SystemReactionStep,
   --- Reach checkpoint `name`: the host or single player saves the run at it, then the character and the world file (outside an active run, the character and world file only); a connected client changes nothing. The `player_spawn`s with `checkpoint=<name>` form its arrival set for Continue, respawns and late joiners.
   checkpoint: (name: string) -> SystemReactionStep,
-  --- Open the engine keyboard modal. Optional `onCommit` fires when text entry commits. Optional `target` is the writable String slot the entry is for: the keyboard opens with its text, and commit copies the entry into it.
-  openTextEntry: (onCommit: string?, target: Ref<string>?) -> SystemReactionStep,
+  --- Open the engine keyboard modal. Optional `onCommit` names a reaction fired when text entry commits, or is the transaction or player request the commit asks the host for. Optional `target` is the writable String slot the entry is for: the keyboard opens with its text, and commit copies the entry into it.
+  openTextEntry: (onCommit: (string | Transaction | PlayerRequest)?, target: Ref<string>?) -> SystemReactionStep,
   KEYBOARD_TREE: "keyboard",
   CLOSE_DIALOG_ACTION: "ui.closeDialog",
   EXIT_TO_DESKTOP_ACTION: "ui.exitToDesktop",
@@ -5596,6 +5672,12 @@ export type PostretroModule = {
   pickedUp: typeof(pickedUp),
   --- Discrete player-event source: the player fired a shot or swung, with any weapon or the one named.
   shotFired: typeof(shotFired),
+  --- Discrete player-event source: the player bought something, or the one transaction named.
+  transacted: typeof(transacted),
+  --- Discrete player-event source: the player tried to buy and was sold nothing, or the one thing named.
+  refused: typeof(refused),
+  --- Discrete player-event source: the player asked for the request from a button or a text entry.
+  requested: typeof(requested),
   --- Fire when an NPC enters the named life state through an impact policy.
   entersLifeState: typeof(entersLifeState),
   wait: typeof(wait),
@@ -5638,6 +5720,10 @@ export type PostretroModule = {
   defineEquipment: typeof(defineEquipment),
   defineDamageType: typeof(defineDamageType),
   defineStatus: typeof(defineStatus),
+  --- Declare what a player pays and what they get.
+  defineTransaction: typeof(defineTransaction),
+  --- Declare something a player may ask for from a button or a text entry.
+  definePlayerRequest: typeof(definePlayerRequest),
   --- Declare an attack token by its default budget.
   defineAttackToken: typeof(defineAttackToken),
   --- The SDK's attack token at the default budget; every mod has it.

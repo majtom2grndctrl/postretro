@@ -365,7 +365,7 @@ impl<'a> PressRules<'a> {
 }
 
 /// Each `fire` step of a body that asks the host for something, by its index.
-pub(super) fn fired_asks(reaction: &NamedReaction) -> impl Iterator<Item = (usize, Ask)> {
+pub(crate) fn fired_asks(reaction: &NamedReaction) -> impl Iterator<Item = (usize, Ask)> {
     let steps = match &reaction.descriptor {
         ReactionDescriptor::Sequence(steps) => steps.as_slice(),
         _ => &[],

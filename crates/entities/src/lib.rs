@@ -20,6 +20,7 @@ pub mod presentation_overrides;
 pub mod provenance;
 pub mod reactions;
 pub mod registry;
+pub mod sales;
 pub mod scripting;
 pub mod slot_table;
 pub mod taker;
@@ -83,6 +84,7 @@ pub use registry::{
     NpcEquipmentSpawn, NpcEquipmentSwitch, NpcEquipmentSwitchPhase, NpcWeaponOperation,
     NpcWieldPace, NpcWieldSource, RegistryError, ReservedSlot, Transform,
 };
+pub use sales::{SaleAttempt, SaleOf, Sales, SettlementWarnings};
 pub use scripting::error::ScriptError;
 pub use slot_table::*;
 pub use taker::Taker;

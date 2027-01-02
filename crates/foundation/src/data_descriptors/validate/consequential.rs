@@ -23,6 +23,7 @@ pub fn is_consequential_primitive(primitive: &str) -> bool {
             | "addSlot"
             | "setLifeState"
             | "respawn"
+            | "transact"
     )
 }
 
@@ -84,6 +85,16 @@ pub fn validate_consequential_args(
             return Err(fail("`respawn` `args.health` must be a number".to_string()));
         }
         return Ok(());
+    }
+    if primitive == "transact" {
+        // Whether a mod registers it is checked with the manifest, and for a
+        // level script at install.
+        let handle = object
+            .get("transaction")
+            .ok_or_else(|| fail("`transact` `args.transaction` is missing".to_string()))?;
+        return crate::defense::HandleRef::from_json(handle)
+            .and_then(|handle| handle.expect_transaction().map(drop))
+            .map_err(|error| fail(format!("`transact` `args.transaction`: {error}")));
     }
     if primitive == "addSlot" {
         if object

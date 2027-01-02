@@ -27,6 +27,7 @@ const CONSEQUENTIAL_PRIMITIVES: &[&str] = &[
     "grantResource",
     "takeResource",
     "grantLayer",
+    crate::transactions::TRANSACT,
     crate::status_commands::APPLY_STATUS,
     crate::status_commands::CLEAR_STATUS,
     "armTrigger",

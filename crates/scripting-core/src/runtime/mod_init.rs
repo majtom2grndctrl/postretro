@@ -220,6 +220,7 @@ impl ScriptRuntime {
         })?;
         crate::ir_layer_validation::validate_resource_and_give_expressions(
             &manifest.resources,
+            &manifest.transactions,
             &manifest.defense,
             &manifest.entities,
             manifest.default_npc_life_states.as_ref(),

@@ -211,7 +211,7 @@ mod lifecycle_world_models;
 #[path = "lifecycle_world_placements.rs"]
 mod lifecycle_world_placements;
 #[cfg(test)]
-#[path = "menu_ask_tests/mod.rs"]
+#[path = "menu_ask_tests.rs"]
 mod menu_ask_tests;
 #[cfg(test)]
 #[path = "occupancy_inside_tests.rs"]

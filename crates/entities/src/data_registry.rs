@@ -771,6 +771,9 @@ pub struct DataRegistry {
     /// The mod's registered carried resource declarations (`defineResource`).
     /// Engine-global; a staged reload replaces it whole.
     pub resources: std::sync::Arc<postretro_foundation::resources::ResourceVocabulary>,
+    /// What the mod sells (`defineTransaction`), looked up by name when a sale
+    /// is asked for. A staged reload replaces it whole.
+    pub transactions: std::sync::Arc<postretro_foundation::transactions::TransactionVocabulary>,
     /// What a menu may ask for besides a sale (`definePlayerRequest`). A staged
     /// reload replaces it whole.
     pub player_requests:
@@ -1426,6 +1429,7 @@ impl DataRegistry {
             && self.default_weapon_placement.is_none()
             && self.dropped_wieldables == DroppedWieldables::default()
             && self.item_spawns == ItemSpawns::default()
+            && self.transactions.transactions.is_empty()
             && self.player_requests.requests.is_empty()
             && self.default_viewmodel_motion.is_none()
             && self.npc_events.is_empty()

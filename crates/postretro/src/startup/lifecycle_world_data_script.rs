@@ -192,6 +192,9 @@ fn compose_set(
     // its store writes apply at dispatch and must meet this install's
     // table, not the previous one.
     postretro_sim::npc_lifecycle::warn_unknown_event_states(script_ctx);
+    crate::startup::transaction_validation::validate_sold_transactions(
+        &mut script_ctx.data_registry.borrow_mut(),
+    );
     crate::startup::reaction_validation::validate_reaction_bodies_pass_a(script_ctx);
     handles
         .system_reaction_ir_bindings

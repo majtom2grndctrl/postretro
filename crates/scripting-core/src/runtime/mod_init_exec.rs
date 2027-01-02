@@ -27,9 +27,10 @@ use crate::data_descriptors::{
     drain_presentation_templates_js, drain_presentation_templates_lua, drain_render_profile_js,
     drain_render_profile_lua, drain_resources_js, drain_resources_lua, drain_saves_js,
     drain_saves_lua, drain_switching_js, drain_switching_lua, drain_theme_js, drain_theme_lua,
-    drain_trigger_pools_js, drain_trigger_pools_lua, drain_ui_images_js, drain_ui_images_lua,
-    drain_ui_trees_js, drain_ui_trees_lua, entity_descriptor_from_js, entity_descriptor_from_lua,
-    entity_faction_name_from_js, entity_faction_name_from_lua,
+    drain_transactions_js, drain_transactions_lua, drain_trigger_pools_js, drain_trigger_pools_lua,
+    drain_ui_images_js, drain_ui_images_lua, drain_ui_trees_js, drain_ui_trees_lua,
+    entity_descriptor_from_js, entity_descriptor_from_lua, entity_faction_name_from_js,
+    entity_faction_name_from_lua,
 };
 use crate::error::ScriptError;
 use crate::primitives_registry::ScriptPrimitive;
@@ -38,6 +39,7 @@ use crate::store_bridge::{drain_store_declarations_js, drain_store_declarations_
 
 use super::engine_weapons::register_engine_weapons;
 use super::entity_checks::{check_entity_defense_references, check_manifest_resource_references};
+use super::transaction_checks::IncomingTransactions;
 use super::types::{ModManifestResult, validate_mod_manifest_id, validate_mod_manifest_version};
 
 pub(super) fn run_mod_init_quickjs(
@@ -264,6 +266,17 @@ pub(super) fn run_mod_init_quickjs(
                 out = Err(ScriptError::InvalidArgument {
                     reason: format!(
                         "mod-init: `{source_path}` default mod manifest export resources invalid: {error}"
+                    ),
+                });
+                return;
+            }
+        };
+        let transactions = match drain_transactions_js(&ctx, &obj) {
+            Ok(transactions) => transactions,
+            Err(error) => {
+                out = Err(ScriptError::InvalidArgument {
+                    reason: format!(
+                        "mod-init: `{source_path}` default mod manifest export invalid: {error}"
                     ),
                 });
                 return;
@@ -723,6 +736,23 @@ pub(super) fn run_mod_init_quickjs(
             }
         };
 
+        let incoming = IncomingTransactions {
+            transactions: &transactions,
+            entities: &entities,
+            defense: &defense,
+            resources: &resources,
+            reactions: &reactions,
+            player_events: &player_events,
+        };
+        if let Err(error) = incoming.check() {
+            out = Err(ScriptError::InvalidArgument {
+                reason: format!(
+                    "mod-init: `{source_path}` default mod manifest export invalid: {error}"
+                ),
+            });
+            return;
+        }
+
         out = Ok(ModManifestResult {
             name,
             id,
@@ -769,6 +799,7 @@ pub(super) fn run_mod_init_quickjs(
             defense,
             attack_budgets,
             resources,
+            transactions,
             player_requests,
         });
     });
@@ -898,6 +929,10 @@ pub(super) fn run_mod_init_luau(
             "mod-init: `{source_path}` returned mod manifest resources invalid: {error}"
         ),
     })?;
+    let transactions =
+        drain_transactions_lua(&table).map_err(|error| ScriptError::InvalidArgument {
+            reason: format!("mod-init: `{source_path}` returned mod manifest invalid: {error}"),
+        })?;
     let player_requests =
         drain_player_requests_lua(&table).map_err(|error| ScriptError::InvalidArgument {
             reason: format!("mod-init: `{source_path}` returned mod manifest invalid: {error}"),
@@ -1199,6 +1234,19 @@ pub(super) fn run_mod_init_luau(
             },
         )?;
 
+    IncomingTransactions {
+        transactions: &transactions,
+        entities: &entities,
+        defense: &defense,
+        resources: &resources,
+        reactions: &reactions,
+        player_events: &player_events,
+    }
+    .check()
+    .map_err(|error| ScriptError::InvalidArgument {
+        reason: format!("mod-init: `{source_path}` returned mod manifest invalid: {error}"),
+    })?;
+
     Ok(ModManifestResult {
         name,
         id,
@@ -1245,6 +1293,7 @@ pub(super) fn run_mod_init_luau(
         defense,
         attack_budgets,
         resources,
+        transactions,
         player_requests,
     })
 }

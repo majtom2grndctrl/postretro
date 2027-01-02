@@ -302,6 +302,12 @@ const UNLOAD: &[Row] = &[
         });
     })
     .at(UnloadOrSuspend),
+    classic("sales not yet reported", |app, _| {
+        in_session(app, |session| {
+            session.scripting.script_ctx.sales.borrow_mut().clear();
+        });
+    })
+    .at(UnloadOrSuspend),
     // A press as the level ends asks nothing of the next one.
     classic("what players asked for", |app, _| {
         in_session(app, |session| {

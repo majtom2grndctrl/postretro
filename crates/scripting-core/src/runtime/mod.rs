@@ -21,6 +21,7 @@ mod staged_commit;
 #[cfg(debug_assertions)]
 mod staged_preflight;
 mod strike_attacks;
+mod transaction_checks;
 mod types;
 #[cfg(debug_assertions)]
 mod visual_deferral;
@@ -33,6 +34,7 @@ pub use input_block::{ModInputBinding, ModInputBlock, ModInputCommand, ModInputG
 pub use level_vm::LevelScriptVm;
 pub use loading_screen::ModLoading;
 pub use saves_manifest::{MAX_CHARACTER_SLOTS, MAX_RUN_SLOTS, SavesManifest};
+pub(crate) use transaction_checks::IncomingTransactions;
 pub use types::{
     Frontend, MenuCamera, ModAttenuation, ModAttenuationCurve, ModAudioProfile, ModBloomProfile,
     ModBloomResolution, ModGhostAudio, ModGhostTransparency, ModManifestResult, ModMapEntry,
@@ -82,6 +84,9 @@ mod strike_attack_load_tests;
 #[cfg(all(test, debug_assertions))]
 #[path = "strike_field_load_tests.rs"]
 mod strike_field_load_tests;
+#[cfg(all(test, debug_assertions))]
+#[path = "transactions_surface_tests.rs"]
+mod transactions_surface_tests;
 #[cfg(all(test, debug_assertions))]
 #[path = "ui_expression_validation_tests.rs"]
 mod ui_expression_validation_tests;

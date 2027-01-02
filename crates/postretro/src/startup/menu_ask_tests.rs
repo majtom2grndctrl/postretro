@@ -3,20 +3,34 @@
 //! connection.
 //! See: context/lib/testing_guide.md §4 · context/lib/items.md §5 · context/lib/ui.md §4
 
+#[path = "menu_ask_tests/menu_ask_commit_tests.rs"]
 mod menu_ask_commit_tests;
+#[path = "menu_ask_tests/menu_ask_crossing_tests.rs"]
 mod menu_ask_crossing_tests;
+#[path = "menu_ask_tests/menu_ask_fire_step_tests.rs"]
 mod menu_ask_fire_step_tests;
+#[path = "menu_ask_tests/menu_ask_leave_tests.rs"]
 mod menu_ask_leave_tests;
+#[path = "menu_ask_tests/menu_ask_place_tests.rs"]
 mod menu_ask_place_tests;
+#[path = "menu_ask_tests/menu_ask_queue_tests.rs"]
 mod menu_ask_queue_tests;
+#[path = "menu_ask_tests/menu_ask_rate_tests.rs"]
 mod menu_ask_rate_tests;
+#[path = "menu_ask_tests/menu_ask_shop_tests.rs"]
 mod menu_ask_shop_tests;
+#[path = "menu_ask_tests/menu_ask_stock_tests.rs"]
 mod menu_ask_stock_tests;
+#[path = "menu_ask_tests/menu_transaction_tests.rs"]
 mod menu_transaction_tests;
+#[path = "menu_ask_tests/player_request_tests.rs"]
 mod player_request_tests;
+#[path = "menu_ask_tests/shared_plate_tests.rs"]
+mod shared_plate_tests;
+#[path = "menu_ask_tests/taken_menu_tests.rs"]
 mod taken_menu_tests;
 
-use postretro_entities::{AmmoReserve, SlotValue};
+use postretro_entities::{AmmoReserve, EntityId, SlotValue};
 use postretro_level_format::data_script::DataScriptSection;
 use postretro_level_format::map_entity::MapEntityRecord;
 use postretro_level_loader::LevelWorld;
@@ -205,6 +219,9 @@ function setupLevel()
   plate("machine", function(on)
     return on.activators:transact({ kind = "transaction", name = "snack" })
   end)
+  plate("gate", function(on)
+    return on.activators:transact({ kind = "transaction", name = "pass" })
+  end)
   plate("drain", function(on)
     return on.activators:takeResource({ kind = "resource", name = "slugs" }, 1)
   end)
@@ -217,7 +234,7 @@ end
 "#;
 
 /// The source level's plates, in map order.
-const PLATES: [&str; 4] = ["counter", "desk", "machine", "drain"];
+const PLATES: [&str; 5] = ["counter", "desk", "machine", "drain", "gate"];
 
 /// A plate's middle, where a body stands on it.
 fn on_plate(tag: &str) -> Vec3 {

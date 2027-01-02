@@ -103,6 +103,7 @@ mod tests {
             | Kind::GrantLayer
             | Kind::ApplyStatus
             | Kind::ClearStatus
+            | Kind::Transact
             | Kind::Arm
             | Kind::Disarm
             | Kind::TeleporterArmed

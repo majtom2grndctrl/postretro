@@ -2421,7 +2421,7 @@ declare module "postretro" {
     crossings?: ReadonlyArray<CrossingDescriptor>;
     /** Mod-global trigger events, each a standing rule keyed by tag: build each with `defineTriggerEvent({ tag, event, fire, levels? })`. Optional; `levels` selects the map tags it binds in. A volume-keyed entry (a trigger member's `on`) belongs in `setupLevel` and is rejected here. */
     triggerEvents?: ReadonlyArray<TriggerEventDescriptor>;
-    /** Mod-global player events, each a player event built with `players().on` (Luau: `players():on`) from `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)` or `shotFired(weapon?)`, a `fire` list and `{ levels? }`. Optional; evaluated on the host once per player per tick, and `levels` selects the map tags it installs in. Mod-global entries compose before a level's own; a repeated condition, edge and reaction, or a repeated source and reaction, binds once. */
+    /** Mod-global player events, each a player event built with `players().on` (Luau: `players():on`) from `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)`, `shotFired(weapon?)`, `transacted(transaction?)`, `refused(what?)` or `requested(request, { when? })`, a `fire` list and `{ levels? }`. Optional; evaluated on the host once per player per tick, and `levels` selects the map tags it installs in. Mod-global entries compose before a level's own; a repeated condition, edge and reaction, or a repeated source and reaction, binds once. */
     playerEvents?: ReadonlyArray<PlayerEventDescriptor>;
     /** Mod-global NPC entry events built with npcs().on and entersLifeState. The host dispatches matches in entry order. */
     npcEvents?: ReadonlyArray<NpcEventDescriptor>;
@@ -2441,6 +2441,10 @@ declare module "postretro" {
     attackBudgets?: { readonly [profile: string]: ReadonlyArray<AttackToken | AttackTokenRef> };
     /** Carried resource declarations from `defineResource(...)`, in registration order. Optional; at most 256. Weapons, items, grants and HUD bindings reference only a listed resource; two entries with one name, a 257th resource, an entry that is not a resource handle, or an out-of-range literal `max` or `refill` fails load naming its key path. */
     resources?: ReadonlyArray<Resource>;
+    /** What the mod sells: transactions from `defineTransaction(...)`. Optional; at most 256. `transact`, `transacted`, `refused`, a button's `onPress`, a dialog's `onCommit` and `fire` reference only a listed one; two entries with one name, a 257th transaction, an entry that is not a transaction handle, one that gives nothing, or a cost no player can pay fails load naming its key path. */
+    transactions?: ReadonlyArray<Transaction>;
+    /** What a player may ask for from a menu besides a sale: requests from `definePlayerRequest()`. Optional; at most 256. A button's `onPress`, a dialog's `onCommit`, `fire` and `requested` reference only a listed one; two entries with one name, a 257th request, or an entry that is not a request handle fails load naming its key path. */
+    playerRequests?: ReadonlyArray<PlayerRequest>;
     /** Engine-global state-store declarations resolved from `defineStore(...)` handles by `defineMod`. Optional; commit atomically only after manifest validation and required durable-identity validation succeed, and preserve existing values when the schema is identical. */
     stores?: ReadonlyArray<StoreDeclaration>;
   };
@@ -2606,6 +2610,8 @@ declare module "postretro" {
         readonly item: ComputedRef<string>;
         readonly kind: ComputedRef<"none" | "item" | "use">;
         readonly label: ComputedRef<string>;
+        readonly price: ComputedRef<number>;
+        readonly priceResource: ComputedRef<string>;
         readonly trades: ComputedRef<boolean>;
       };
       readonly ammo: PlayerComputedRef<number>;
@@ -2630,6 +2636,8 @@ declare module "postretro" {
       readonly trade: {
         readonly available: ComputedRef<boolean>;
         readonly label: ComputedRef<string>;
+        readonly price: ComputedRef<number>;
+        readonly priceResource: ComputedRef<string>;
       };
       readonly weapon: {
         readonly current: ComputedRef<string>;
@@ -3120,7 +3128,7 @@ declare module "postretro" {
   /** Control-step payload for `WaitStep`. `interruptible` defaults to `false` when omitted by the author. */
   export interface WaitArgs { readonly durationMs: number; readonly interruptible: boolean; }
   /** Control-step payload for `FireStep`: the resolved reaction dispatch address. */
-  export interface FireArgs { readonly event: string; }
+  export type FireArgs = { readonly event: string } | { readonly ask: Transaction | PlayerRequest };
 
   /** Control step: enrolls the rest of the sequence body with the host scheduler and stops; the remaining steps resume after `durationMs` (rounded up to whole authoritative ticks). */
   export type WaitStep = { id: "@wait"; primitive: "wait"; args: WaitArgs };
@@ -3218,6 +3226,8 @@ declare module "postretro" {
     clearStatus(status: Status): SubjectTokenCommand;
     /** Add `delta` to this fire's activators' value of a per-owner numeric slot. */
     addSlot(slot: StateRef<number>, delta: number): SubjectTokenCommand;
+    /** Sell `transaction` to each of this fire's activators, one after the other: each pays and gets all of it, or is refused. */
+    transact(transaction: Transaction): SubjectTokenCommand;
   }
   /** The trigger volume that fired the current edge (`on.trigger`). Legal only before any `wait`. */
   export interface TriggerTarget {
@@ -3274,6 +3284,8 @@ declare module "postretro" {
     clearStatus(status: Status): SubjectTokenCommand;
     /** Add `delta` to this event's player's value of a per-owner numeric slot. */
     addSlot(slot: StateRef<number>, delta: number): SubjectTokenCommand;
+    /** Sell `transaction` to this event's player, who pays and gets all of it or is refused. */
+    transact(transaction: Transaction): SubjectTokenCommand;
   }
   /** Dispatch values published by a player event (`players().on`): the player it fired for. */
   export type PlayerEventParams = Readonly<{ player: PlayerTarget }>;
@@ -3637,24 +3649,24 @@ declare module "postretro" {
     clearStatus(status: Status): GroupCommand;
     /** Add `delta` to each player's value of a per-owner numeric slot. */
     addSlot(slot: StateRef<number>, delta: number): GroupCommand;
-    /** Fire `fire` once per player whenever `edge`'s condition crosses for that player, or, for `assistReceived()` / `assistGiven()`, once per completed assist on its target or helper, or, for `pickedUp(item?)`, once per item taken, or, for `shotFired(weapon?)`, once per shot. Evaluated on the host (and in single player) once per authoritative tick, after the tick settles; a connected client registers nothing. Effective only when returned under a manifest's `playerEvents`; `options.levels` scopes a `ModManifest` entry. */
+    /** Fire `fire` once per player whenever `edge`'s condition crosses for that player, or, for `assistReceived()` / `assistGiven()`, once per completed assist on its target or helper, or, for `pickedUp(item?)`, once per item taken, or, for `shotFired(weapon?)`, once per shot, or, for `transacted(transaction?)` / `refused(what?)`, once per try at buying, or, for `requested(request)`, once per ask. Evaluated on the host (and in single player) once per authoritative tick, after the tick settles; a connected client registers nothing. Effective only when returned under a manifest's `playerEvents`; `options.levels` scopes a `ModManifest` entry. */
     on(edge: PlayerEventEdge, fire: PlayerEventReaction[], options?: PlayerEventOptions): PlayerEventDescriptor;
   }
   /** The edge a player event fires on: `becomes` (false → true) or `ceases` (true → false). */
   export type PlayerEventEdgeWord = "becomes" | "ceases";
-  /** A discrete player-event source: an assist completed on this player (`assistReceived`) or by this player (`assistGiven`), an item this player took (`pickedUp`), or a shot or melee swing this player made (`shotFired`). */
-  export type PlayerEventDiscreteWord = "assistReceived" | "assistGiven" | "pickedUp" | "shotFired";
+  /** A discrete player-event source: an assist completed on this player (`assistReceived`) or by this player (`assistGiven`), an item this player took (`pickedUp`), a shot or melee swing this player made (`shotFired`), something they bought (`transacted`) or could not buy (`refused`), or something they asked for (`requested`). */
+  export type PlayerEventDiscreteWord = "assistReceived" | "assistGiven" | "pickedUp" | "shotFired" | "transacted" | "refused" | "requested";
   const playerEventEdgeBrand: unique symbol;
-  /** What a player event fires on. Build it with `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)` or `shotFired(weapon?)`. */
+  /** What a player event fires on. Build it with `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)`, `shotFired(weapon?)`, `transacted(transaction?)`, `refused(what?)` or `requested(request)`. */
   export type PlayerEventEdge = Readonly<{ readonly [playerEventEdgeBrand]: true }>;
   /** A reaction a player event fires: a sourceless or player-event-scoped handle, or a bare name. */
   export type PlayerEventReaction = Reaction<{}> | Reaction<PlayerEventParams> | string;
   /** `levels` scopes a `ModManifest` entry to matching map tags; a level script's entry must omit it. */
   export type PlayerEventOptions = { levels?: string[] };
-  /** One `playerEvents` entry, as `players().on` builds it. A discrete source carries no condition; `pickedUp` and `shotFired` may name the one item or weapon they hear. */
+  /** One `playerEvents` entry, as `players().on` builds it. A discrete source carries no condition; `pickedUp`, `shotFired`, `transacted` and `refused` may name the one item, weapon or transaction they hear, and `requested` names its request and may carry a `when`. */
   export type PlayerEventDescriptor =
     | { edge: PlayerEventEdgeWord; condition: RuntimeValue; fire: string[]; levels?: string[] }
-    | { edge: PlayerEventDiscreteWord; item?: string; weapon?: string; fire: string[]; levels?: string[] };
+    | { edge: PlayerEventDiscreteWord; item?: string; weapon?: string; transaction?: string; request?: string; when?: RuntimeValue; fire: string[]; levels?: string[] };
   /** Test the evaluated player in player events, or the local player in crossings. */
   export function inLifeState(name: string): BoolRef;
   /** Fire when `cond` turns true for a player. Inside `cond`, a plain read of a per-player slot (an engine player slot or a mod per-owner slot) means the player being evaluated. A player first observed while `cond` holds fires too, so guard a milestone with a condition its fire makes false. */
@@ -3669,14 +3681,20 @@ declare module "postretro" {
   export function pickedUp(item?: EntityTypeDescriptor): PlayerEventEdge;
   /** Fire on a player once per shot, however many pellets, and once per melee swing, hit or miss: `on.player` is the shooter. An empty gun's click is no shot. `weapon` hears that weapon alone; omit it to hear every one. No condition. */
   export function shotFired(weapon?: WeaponEntityDescriptor): PlayerEventEdge;
+  /** Fire on a player once per sale that went through, after everyone's counts moved: `on.player` is who paid. `transaction` hears that one alone; omit it to hear every sale, an item bought off its point among them, which fires `pickedUp` too. A reaction that buys again is heard on the next tick. No condition. */
+  export function transacted(transaction?: Transaction): PlayerEventEdge;
+  /** Fire on a player who tried to buy and was sold nothing: short of the price, no use for it, dead, or beaten to it. `what` hears one transaction or one item for sale alone; omit it to hear every refusal. A free item left lying fires nothing. No condition. */
+  export function refused(what?: Transaction | EntityTypeDescriptor): PlayerEventEdge;
+  /** Fire on a player who asked for `request` from a button or a text entry: `on.player` is the asker. `when` is a condition over them that must hold; of two events that hear one press, both read theirs before either reaction runs. A dead or downed player's request is heard too, so refuse it with `when` where that is wrong. */
+  export function requested(request: PlayerRequest, options?: { when?: BoolRef }): PlayerEventEdge;
   /** Address NPCs, optionally narrowed to those carrying `tag`. Resolved when each command takes effect, sequence steps included. */
   export function npcs(filter?: NpcGroupFilter): NpcGroup;
   /** Address every seat-bound player pawn. Resolved when each command takes effect, sequence steps included. */
   export function players(): PlayerGroup;
   /** Enroll the rest of this sequence body with the host scheduler and stop; the remaining steps resume after `durationMs` (rounded up to whole authoritative ticks). `interruptible` (default `false`) lets the reaction's paired trigger Exit edge cancel the remaining steps while parked. */
   export function wait(durationMs: number, opts?: { interruptible?: boolean }): SequenceStep[];
-  /** Dispatch a named reaction by handle or name from inside a sequence body, resolved exactly as a trigger member's `on` resolves its `fire` entries. `Reaction<{}>` (not `Reaction<S>`) makes firing a scoped reaction a compile-time error. */
-  export function fire(reaction: Reaction<{}> | string): SequenceStep[];
+  /** Dispatch a named reaction by handle or name from inside a sequence body, resolved exactly as a trigger member's `on` resolves its `fire` entries. `Reaction<{}>` (not `Reaction<S>`) makes firing a scoped reaction a compile-time error. Given a transaction or a player request it asks the host for it, for the player who pressed, and the body goes on without waiting for the answer; only what a button or a text entry runs may ask. */
+  export function fire(reaction: Reaction<{}> | Transaction | PlayerRequest | string): SequenceStep[];
 
   /** Stamp a shared map-tag scope onto each reaction in a plain list. `tags` are matched against `ModMapEntry.tags`; omit scoping for every level. */
   export function scopeReactions<S>(
@@ -3812,6 +3830,22 @@ declare module "postretro" {
   /** Declare a carried resource. Omit `name` only in a TypeScript direct top-level binding declaration; scripts-build names it by its binding. Register it with `defineMod({ resources: [resource] })`. */
   export function defineResource(options?: ResourceOptions): Resource;
   export function defineResource(name: string, options?: ResourceOptions): Resource;
+  /** What a `defineTransaction` sells and for how much. */
+  export type TransactionOptions = {
+    /** What the player pays: `.amount(n)` of resources and number slots, each once. A literal is above zero, and whole for a resource; an expression's fraction rounds up there, zero is free, and one below zero refuses the sale. A slot pays only down to the bottom of its range. Optional; defaults to free. */
+    readonly cost?: ReadonlyArray<AmountEntry>;
+    /** What it gives, in list order, each up to its limit: the same entries as a touchable's `gives`, and at least one. */
+    readonly gives: ReadonlyArray<GiveEntry>;
+    /** A Bool expression over the player who pays that must hold. Optional. */
+    readonly when?: BoolValue;
+    /** Who gets what `gives` lists. Optional; defaults to `taker`, who is the one who pays. With `everyone` one player pays and every player gets it, a weapon each. */
+    readonly credits?: Credits;
+  };
+  /** A registered transaction. It crosses the manifest as `{ kind, name }`. */
+  export type Transaction = { readonly kind: "transaction"; readonly name: string };
+  /** Declare what a player pays and what they get, for a button, a vending machine or a paid door to share. All of it happens or none: it is refused, and costs nothing, when they are short of any part of `cost`, when nothing in `gives` would change a credited player, or when `when` is false. Omit `name` only in a TypeScript direct top-level binding declaration whose only argument is an object literal; scripts-build names it by its binding. Register it with `defineMod({ transactions: [transaction] })`. */
+  export function defineTransaction(options: TransactionOptions): Transaction;
+  export function defineTransaction(name: string, options: TransactionOptions): Transaction;
   /** Declare a damage type by its matrix. Omit `name` only in a TypeScript direct top-level binding declaration whose first argument is an object literal; scripts-build names it by its binding. Register it with `defineMod({ damageTypes: [type] })`. */
   export function defineDamageType(matrix: DamageTypeMatrix, options?: DamageTypeOptions): DamageType;
   export function defineDamageType(name: string, matrix: DamageTypeMatrix, options?: DamageTypeOptions): DamageType;
@@ -3953,6 +3987,11 @@ declare module "postretro" {
   /** Declare a status kind. Omit `name` only in a TypeScript direct top-level binding declaration whose only argument is an object literal; scripts-build names it by its binding. Register it with `defineMod({ statuses: [status] })`. */
   export function defineStatus(options: StatusOptions): Status;
   export function defineStatus(name: string, options: StatusOptions): Status;
+  /** Something a player may ask the host for. It crosses the manifest as `{ kind, name }`. */
+  export type PlayerRequest = { readonly kind: "playerRequest"; readonly name: string };
+  /** Declare something a player may ask for from a button or a text entry: name it in `onPress` or `onCommit`, or in `fire(request)` among the steps a press runs. Nothing happens until an event hears it, as `players().on(requested(request), [...])`. Omit `name` only in a TypeScript direct top-level binding declaration; scripts-build names it by its binding. Register it with `defineMod({ playerRequests: [request] })`. */
+  export function definePlayerRequest(): PlayerRequest;
+  export function definePlayerRequest(name: string): PlayerRequest;
 
   /** A token's default budget on one target. `limit`: how much of it may be drawn on one target at once, an integer of at least 1 (default 3). `refreshMs`: how long a spent draw stays counted after its turn ends, a finite number of at least 0 (default 0). */
   export type AttackTokenBudget = { readonly limit?: number; readonly refreshMs?: number };
@@ -4501,6 +4540,8 @@ declare module "postretro/ui" {
     EmitterTarget,
     ActivatorsTarget, TriggerTarget, PlayerTarget, TriggerEventParams, PlayerEventParams, EmitterParams,
     Reaction,
+    Transaction,
+    PlayerRequest,
     CrossingDescriptor,
     NumberValue,
     BoolRef,
@@ -4745,7 +4786,7 @@ declare module "postretro/ui" {
   /** One `Button.valueText` case: `text` shows while every condition in `when` holds. An absent or empty `when` always holds. */
   export type ValueTextCase = { when?: WidgetCondition[]; text: LocalizedText };
   /** Props for `Button`. `id` is required for focus/activation. `onPress` accepts a `defineReaction` handle, bare reaction name, or reserved `ui.*` action. A press may not change the game or write a per-player slot; a debug engine refuses to load a button that would. Exactly one of `label` or `labelledBy` is required. `valueText` makes the visible text follow state: the first case whose conditions all hold, else `label`. `disabled`, a boolean or a Bool expression, makes it non-interactive. */
-  export type ButtonProps = { id: string; onPress: ReactionHandleRef | string; repeatOnHold?: RepeatPolicyProp; focusNeighbors?: FocusNeighborsProp; selected?: WidgetCondition; checked?: WidgetCondition; bind?: WidgetCondition; styleRanges?: StyleRangesProp; disabled?: boolean | BoolExpression; visibleWhen?: WidgetCondition; role?: WidgetRole; valueText?: ValueTextCase[]; textShadow?: TextShadowProp } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
+  export type ButtonProps = { id: string; onPress: ReactionHandleRef | Transaction | PlayerRequest | string; repeatOnHold?: RepeatPolicyProp; focusNeighbors?: FocusNeighborsProp; selected?: WidgetCondition; checked?: WidgetCondition; bind?: WidgetCondition; styleRanges?: StyleRangesProp; disabled?: boolean | BoolExpression; visibleWhen?: WidgetCondition; role?: WidgetRole; valueText?: ValueTextCase[]; textShadow?: TextShadowProp } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
   /** Build an interactive button descriptor. Pure; activation is resolved by the app at runtime. */
   export function Button(props: ButtonProps): WidgetDescriptor;
   export type SliderValueDisplay = { min: number; max: number; suffix?: string; decimalPlaces?: number };
@@ -4840,8 +4881,8 @@ declare module "postretro/ui" {
   export function flashScreen<O extends PresentationOptions = {}>(color: [number, number, number, number], durationMs: number, options?: O): PresentationBody<O>;
   export function vignette<O extends PresentationOptions = {}>(strength: number, durationMs: number, color?: [number, number, number] | null, options?: O): PresentationBody<O>;
   export function screenShake<O extends PresentationOptions = {}>(amplitude: number, durationMs: number, frequency?: number | null, options?: O): PresentationBody<O>;
-  /** Push UI tree `tree` as a modal; optional `onCommit` names a reaction fired on commit, held to what a button's press may run. A trigger or player event opens it for the players who set it off, or for `audience`, once however often it runs. Unknown tree names warn and no-op. */
-  export function showDialog<O extends PresentationOptions = {}>(tree: string, onCommit?: string | null, options?: O): PresentationBody<O>;
+  /** Push UI tree `tree` as a modal; optional `onCommit` names a reaction fired on commit, held to what a button's press may run, or is the transaction or player request the commit asks the host for. A trigger or player event opens it for the players who set it off, or for `audience`, once however often it runs. Unknown tree names warn and no-op. */
+  export function showDialog<O extends PresentationOptions = {}>(tree: string, onCommit?: string | Transaction | PlayerRequest | null, options?: O): PresentationBody<O>;
   export const KEYBOARD_TREE: "keyboard";
   export const CLOSE_DIALOG_ACTION: "ui.closeDialog";
   export const EXIT_TO_DESKTOP_ACTION: "ui.exitToDesktop";
@@ -4866,8 +4907,8 @@ declare module "postretro/ui" {
   /** The reserved `onPress` action for one accessibility field. Toggles `cycle`; numeric fields `increase` or `decrease`. */
   export function accessibilityAction<F extends AccessibilityToggleField>(field: F, op: "cycle"): `ui.accessibility.cycle.${F}`;
   export function accessibilityAction<F extends AccessibilityNumericField, O extends "increase" | "decrease">(field: F, op: O): `ui.accessibility.${O}.${F}`;
-  /** Open the engine keyboard modal. Optional `onCommit` names a reaction fired when text entry commits. Optional `target` is the writable String slot the entry is for: the keyboard opens with its text, and commit copies the entry into it. */
-  export function openTextEntry(onCommit?: string | null, target?: Ref<string>): SystemReactionStep;
+  /** Open the engine keyboard modal. Optional `onCommit` names a reaction fired when text entry commits, or is the transaction or player request the commit asks the host for. Optional `target` is the writable String slot the entry is for: the keyboard opens with its text, and commit copies the entry into it. */
+  export function openTextEntry(onCommit?: string | Transaction | PlayerRequest | null, target?: Ref<string>): SystemReactionStep;
   /** Push a menu tree by registry name, for the same players as `showDialog`. Unknown tree names warn and no-op. */
   export function openMenu<O extends PresentationOptions = {}>(tree: string, options?: O): PresentationBody<O>;
   /** Pop the active modal. Empty stack warns and no-ops. */

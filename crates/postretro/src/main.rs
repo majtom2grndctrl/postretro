@@ -11542,6 +11542,7 @@ mod tests {
                     defense: Default::default(),
                     attack_budgets: Default::default(),
                     resources: Default::default(),
+                    transactions: Default::default(),
                     player_requests: Default::default(),
                     dependency_paths: Vec::new(),
                 },
@@ -12683,7 +12684,7 @@ mod tests {
         );
         assert_eq!(
             snapshot.len(),
-            95 + list_slots,
+            99 + list_slots,
             "only value-bearing player, screen, input, loading, session, saves, UI, options, accessibility and window slots appear, plus the explicitly set player.health",
         );
     }

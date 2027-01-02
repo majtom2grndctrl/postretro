@@ -66,6 +66,9 @@ pub enum HandleRef {
     /// A carried resource (`resources.rs`).
     #[serde(rename = "resource")]
     Resource { name: String },
+    /// A transaction (`transactions.rs`).
+    #[serde(rename = "transaction")]
+    Transaction { name: String },
     /// A player request (`player_requests.rs`).
     #[serde(rename = "playerRequest")]
     PlayerRequest { name: String },
@@ -79,6 +82,7 @@ impl HandleRef {
             | HandleRef::AttackToken { name }
             | HandleRef::Status { name }
             | HandleRef::Resource { name }
+            | HandleRef::Transaction { name }
             | HandleRef::PlayerRequest { name } => name,
         }
     }
@@ -91,6 +95,7 @@ impl HandleRef {
             HandleRef::AttackToken { name } => format!("attack token `{name}`"),
             HandleRef::Status { name } => format!("status `{name}`"),
             HandleRef::Resource { name } => format!("resource `{name}`"),
+            HandleRef::Transaction { name } => format!("transaction `{name}`"),
             HandleRef::PlayerRequest { name } => format!("player request `{name}`"),
         }
     }
@@ -145,6 +150,17 @@ impl HandleRef {
             HandleRef::Resource { name } => Ok(name),
             other => Err(format!(
                 "expected a resource handle, got {}",
+                other.describe()
+            )),
+        }
+    }
+
+    /// The transaction name, or a diagnostic naming what was found instead.
+    pub fn expect_transaction(&self) -> Result<&str, String> {
+        match self {
+            HandleRef::Transaction { name } => Ok(name),
+            other => Err(format!(
+                "expected a transaction handle, got {}",
                 other.describe()
             )),
         }

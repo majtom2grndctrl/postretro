@@ -2,7 +2,8 @@
 //! once per authoritative tick after the tick settles, and the discrete
 //! sources, applied before that evaluation: `assistReceived` / `assistGiven`
 //! from the tick's assist completions, `pickedUp` from its takes, `shotFired`
-//! from its shots, and `requested` from what its players asked for.
+//! from its shots, `transacted` and `refused` from its sales, and `requested`
+//! from what its players asked for.
 //! See: context/lib/scripting.md §12 (Player events, Assist)
 
 mod ask_sources;
@@ -20,6 +21,7 @@ pub(crate) mod life_state_ordering_tests;
 mod play_sources;
 #[cfg(test)]
 mod play_sources_tests;
+mod sale_sources;
 #[cfg(test)]
 mod semantics_tests;
 #[cfg(test)]
@@ -113,6 +115,13 @@ enum BoundTrigger {
     PickedUp { item: Option<String> },
     /// `shotFired(weapon?)`: fired per shot or swing, for who made it.
     ShotFired { weapon: Option<String> },
+    /// `transacted(transaction?)`: fired per sale, for who paid.
+    Transacted { transaction: Option<String> },
+    /// `refused(what?)`: fired per try that sold nothing, for who tried.
+    Refused {
+        transaction: Option<String>,
+        item: Option<String>,
+    },
     /// `requested(request, { when? })`: fired as the ask is handled, for who
     /// asked.
     Requested {

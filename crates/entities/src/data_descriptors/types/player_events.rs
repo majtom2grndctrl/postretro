@@ -51,6 +51,15 @@ pub enum PlayerEventTrigger {
     /// `shotFired(weapon?)`: this player shot or swung. `None` hears every
     /// weapon.
     ShotFired { weapon: Option<String> },
+    /// `transacted(transaction?)`: this player paid, and a sale went through.
+    /// `None` hears every sale, one off a shelf among them.
+    Transacted { transaction: Option<String> },
+    /// `refused(what?)`: this player tried to buy and nothing was sold. At most
+    /// one of the two is set; with neither it hears every refusal.
+    Refused {
+        transaction: Option<String>,
+        item: Option<String>,
+    },
     /// `requested(request, { when? })`: this player asked for it from a button
     /// or a text entry.
     Requested {
@@ -78,6 +87,8 @@ impl PlayerEventTrigger {
             Self::AssistGiven => "assistGiven",
             Self::PickedUp { .. } => "pickedUp",
             Self::ShotFired { .. } => "shotFired",
+            Self::Transacted { .. } => "transacted",
+            Self::Refused { .. } => "refused",
             Self::Requested { .. } => "requested",
         }
     }
@@ -89,6 +100,8 @@ impl std::fmt::Display for PlayerEventTrigger {
         let of = match self {
             Self::PickedUp { item } => item.as_deref(),
             Self::ShotFired { weapon } => weapon.as_deref(),
+            Self::Transacted { transaction } => transaction.as_deref(),
+            Self::Refused { transaction, item } => transaction.as_deref().or(item.as_deref()),
             Self::Requested { request, .. } => Some(request.as_str()),
             Self::Edge { .. } | Self::AssistReceived | Self::AssistGiven => None,
         };
@@ -100,8 +113,10 @@ impl std::fmt::Display for PlayerEventTrigger {
 /// `playerEvents` manifest key. Wire: `{ edge, condition, fire, levels? }`
 /// for `becomes` / `ceases`; `{ edge, fire, levels? }` for a discrete source,
 /// which takes no condition, with `item?` beside it for `pickedUp` and
-/// `weapon?` for `shotFired`: a descriptor's canonical name. `requested` carries
-/// `request`, its request's name, and `when?`. `levels` scopes a `ModManifest`
+/// `weapon?` for `shotFired`: a descriptor's canonical name. `transaction?` is
+/// beside `transacted`, and `transaction?` or `item?` beside `refused`, so that
+/// one name on both does not confuse them. `requested` carries `request`, its
+/// request's name, and `when?`. `levels` scopes a `ModManifest`
 /// entry; a level script's entry carrying it is skipped at parse with a
 /// warning, and its siblings install.
 #[derive(Debug, Clone, PartialEq)]

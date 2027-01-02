@@ -35,7 +35,11 @@ fn two_presses_on_sixty_cash_sell_once_and_p15_repeat_on_hold_asks_per_repeat() 
             hold_the_button(app, false, 0.3);
             hold_the_button(app, false, 0.15);
             hold_the_button(app, false, 0.1);
-            app.session.as_mut().unwrap().ui_focus.release_repeat();
+            app.session
+                .as_mut()
+                .unwrap()
+                .ui_focus
+                .release_confirm_repeat();
             hold_the_button(app, false, 1.0);
         });
         party.frames(4);

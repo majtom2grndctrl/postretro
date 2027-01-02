@@ -4,11 +4,12 @@
 
 use std::collections::BTreeMap;
 
-use postretro_entities::components::item_spawn::{ItemSpawnComponent, ItemTake};
+use postretro_entities::components::item_spawn::{ItemSpawnComponent, ItemTake, PointPrice};
 use postretro_entities::{
     ComponentKind, ComponentValue, EntityId, EntityRegistry, EntityTypeDescriptor, Taker,
 };
-use postretro_foundation::{Credits, ItemSpawns};
+use postretro_foundation::defense::HandleRef;
+use postretro_foundation::{AuthoredHandle, Credits, GiveDescriptor, ItemSpawns, NumberOrIr};
 
 use super::{fill, item_remains_on_point, make_item};
 use crate::scripting::builtins::data_archetype::find_descriptor;
@@ -66,7 +67,15 @@ fn points(registry: &EntityRegistry) -> impl Iterator<Item = (EntityId, &ItemSpa
         })
 }
 
-/// The items that stand on a point, and whom each is still for.
+/// What a point asks for its item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Price {
+    pub amount: u32,
+    /// The place of its resource in the mod's list.
+    pub resource: u16,
+}
+
+/// The items that stand on a point, whom each is still for, and its price.
 #[derive(Debug, Default)]
 pub(crate) struct HandOuts(BTreeMap<EntityId, HandOut>);
 
@@ -76,6 +85,11 @@ struct HandOut {
     /// Every player may take it once.
     per_player: bool,
     takers: Vec<Taker>,
+    price: Option<Price>,
+    /// The price as a sale pays it; empty for a free item.
+    cost: Vec<GiveDescriptor>,
+    /// A hot reload took away the resource it costs. Nobody can have it.
+    unpayable: bool,
 }
 
 impl HandOuts {
@@ -99,12 +113,16 @@ impl HandOuts {
             } else {
                 Vec::new()
             };
+            let (price, cost) = priced(registry, &point.price);
             Some((
                 item,
                 HandOut {
                     point: id,
                     per_player,
                     takers,
+                    unpayable: price.is_none() && point.price != PointPrice::Free,
+                    price,
+                    cost,
                 },
             ))
         });
@@ -114,8 +132,23 @@ impl HandOuts {
     /// Whether the player of `pawn` may still have `item`.
     pub(crate) fn is_for(&self, registry: &EntityRegistry, item: EntityId, pawn: EntityId) -> bool {
         self.0.get(&item).is_none_or(|hand_out| {
-            hand_out.takers.is_empty() || !hand_out.takers.contains(&Taker::of(registry, pawn))
+            !hand_out.unpayable
+                && (hand_out.takers.is_empty()
+                    || !hand_out.takers.contains(&Taker::of(registry, pawn)))
         })
+    }
+
+    /// What `item` costs where it stands; `None` when it is free, as it is
+    /// anywhere but on its point.
+    pub(crate) fn price_of(&self, item: EntityId) -> Option<Price> {
+        self.0.get(&item)?.price
+    }
+
+    /// [`Self::price_of`] as a sale pays it.
+    pub(crate) fn cost_of(&self, item: EntityId) -> &[GiveDescriptor] {
+        self.0
+            .get(&item)
+            .map_or(&[], |hand_out| hand_out.cost.as_slice())
     }
 
     pub(crate) fn point_of(&self, item: EntityId) -> Option<EntityId> {
@@ -129,6 +162,27 @@ impl HandOuts {
             .filter(|hand_out| hand_out.per_player)
             .map(|hand_out| hand_out.point)
     }
+}
+
+fn priced(registry: &EntityRegistry, price: &PointPrice) -> (Option<Price>, Vec<GiveDescriptor>) {
+    let PointPrice::Asks { amount, resource } = price else {
+        return (None, Vec::new());
+    };
+    let Some(index) = registry.resources().index_of(resource) else {
+        return (None, Vec::new());
+    };
+    let price = Price {
+        amount: *amount,
+        // `MAX_DECLARED_RESOURCES` fits.
+        resource: index as u16,
+    };
+    let cost = GiveDescriptor::Resource {
+        resource: AuthoredHandle::from_handle(&HandleRef::Resource {
+            name: resource.clone(),
+        }),
+        amount: NumberOrIr::Literal(*amount as f32),
+    };
+    (Some(price), vec![cost])
 }
 
 /// Another of `point`'s item, for the players who have yet to take theirs.

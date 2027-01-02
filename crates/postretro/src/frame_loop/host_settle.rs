@@ -160,6 +160,8 @@ pub(super) fn run(
             (&tick_events).into(),
             &mut outcome.player_event_residuals,
         );
+        let armed = script_ctx.sales.borrow_mut().take_armed();
+        outcome.repointed_pawns.extend(armed);
     }
     // A `spawnFromSpawner` in a player event's fire list runs at the
     // seam above, after the drains earlier in this tick. Repeat them

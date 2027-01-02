@@ -766,7 +766,7 @@ end
 --- zero (hold), and an individual sentiment row may override it with `decay`.
 --- `friendlyFireDefaults` holds the `sameFaction` and `crossFaction` rows a
 --- pair without its own `friendlyFire` row takes.
-function DataScriptSdk.defineMod<T>(config: T & { stores: any?, defenseLayers: any?, resources: any?, damageTypes: any?, statuses: any?, attackTokens: any? }): T
+function DataScriptSdk.defineMod<T>(config: T & { stores: any?, defenseLayers: any?, resources: any?, damageTypes: any?, statuses: any?, attackTokens: any?, transactions: any? }): T
   if
     config.stores == nil
     and config.defenseLayers == nil
@@ -774,6 +774,7 @@ function DataScriptSdk.defineMod<T>(config: T & { stores: any?, defenseLayers: a
     and config.damageTypes == nil
     and config.statuses == nil
     and config.attackTokens == nil
+    and config.transactions == nil
   then
     return config
   end
@@ -804,6 +805,13 @@ function DataScriptSdk.defineMod<T>(config: T & { stores: any?, defenseLayers: a
       resolved[key] = dataScriptParts.attackBudget.attackTokenDeclarationOf(entry)
     end
     manifest.attackTokens = resolved
+  end
+  if config.transactions ~= nil then
+    local resolved = {}
+    for key, entry in pairs(config.transactions) do
+      resolved[key] = dataScriptParts.transactions.transactionDeclarationOf(entry)
+    end
+    manifest.transactions = resolved
   end
   return manifest
 end
@@ -1160,6 +1168,7 @@ end
 for _, part in ipairs({
   dataScriptParts.impactEvents,
   dataScriptParts.attackBudget,
+  dataScriptParts.transactions,
   dataScriptParts.fists,
   dataScriptParts.attacks,
   dataScriptParts.particles,

@@ -11,7 +11,7 @@ use super::MapEntity;
 use super::data_archetype::find_descriptor;
 use super::host_replicated::descriptor_materializes_ai_enemy;
 use postretro_entities::EntityTypeDescriptor;
-use postretro_entities::components::item_spawn::{ItemPointKeys, ItemSpawnComponent};
+use postretro_entities::components::item_spawn::{ItemPointKeys, ItemSpawnComponent, PointPrice};
 use postretro_entities::provenance::{parse_bool, parse_f32};
 use postretro_entities::registry::{EntityId, EntityRegistry, ReservedSlot, Transform};
 
@@ -151,6 +151,29 @@ fn keys_from_entity(entity: &MapEntity) -> ItemPointKeys {
     }
 }
 
+/// What the point asks. Whether the mod registers the resource is known only at
+/// resolution.
+fn price_from_entity(entity: &MapEntity) -> PointPrice {
+    let Some(raw) = authored(entity, "price") else {
+        return PointPrice::Free;
+    };
+    let whole = parse_f32(raw)
+        .filter(|price| *price >= 1.0 && price.fract() == 0.0 && *price <= u32::MAX as f32);
+    let Some(amount) = whole else {
+        log::warn!(
+            "[Loader] {}: `price` value `{raw}` is not a whole number of at least 1; the point stays empty",
+            entity.diagnostic_origin()
+        );
+        return PointPrice::Unreadable;
+    };
+    PointPrice::Asks {
+        amount: amount as u32,
+        resource: authored(entity, "price_resource")
+            .unwrap_or_default()
+            .to_string(),
+    }
+}
+
 /// Spawn an unresolved `item_spawn` point configuration. Level install resolves
 /// `item_name` against the active descriptor table and materializes the initial
 /// item when `!start_empty`.
@@ -167,6 +190,7 @@ pub fn handle(entity: &MapEntity, registry: &mut EntityRegistry, slot: ReservedS
             item_name: item_from_entity(entity),
             start_empty: start_empty_from_entity(entity),
             keys: keys_from_entity(entity),
+            price: price_from_entity(entity),
             on_taken: authored(entity, "on_taken").unwrap_or_default().to_string(),
             ..ItemSpawnComponent::default()
         },
@@ -210,6 +234,8 @@ mod tests {
                 ("per_player", "1"),
                 ("keep_taken", ""),
                 ("on_taken", " ambush "),
+                ("price", "400"),
+                ("price_resource", "cash"),
             ]),
             &mut registry,
         )
@@ -224,6 +250,10 @@ mod tests {
                     respawn_ms: Some(0.0),
                     per_player: Some(true),
                     keep_taken: None,
+                },
+                price: PointPrice::Asks {
+                    amount: 400,
+                    resource: "cash".into(),
                 },
                 on_taken: "ambush".into(),
                 ..ItemSpawnComponent::default()
@@ -244,6 +274,23 @@ mod tests {
         assert_eq!(keys, ItemPointKeys::default());
         for (key, value) in wrong {
             log.assert_logged_once(log::Level::Warn, &format!("`{key}` value `{value}`"));
+        }
+    }
+
+    #[test]
+    fn a_price_is_a_whole_number_of_at_least_one_and_a_blank_one_is_free() {
+        let price = |raw: &str| {
+            price_from_entity(&entity_with_kvps(&[
+                ("price", raw),
+                ("price_resource", "cash"),
+            ]))
+        };
+        assert_eq!(price(" "), PointPrice::Free);
+        assert!(matches!(price("1"), PointPrice::Asks { amount: 1, .. }));
+        for wrong in ["0", "-5", "1.5", "cheap", "inf"] {
+            let log = postretro_test_log_capture::LogCapture::start();
+            assert_eq!(price(wrong), PointPrice::Unreadable, "{wrong}");
+            log.assert_logged_once(log::Level::Warn, &format!("`price` value `{wrong}`"));
         }
     }
 }

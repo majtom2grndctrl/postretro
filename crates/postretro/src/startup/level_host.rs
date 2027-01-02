@@ -178,6 +178,14 @@ impl Level {
             ctx.clone(),
             scripting.spawn_context.clone(),
         );
+        postretro_sim::transactions::register_transaction_reaction_primitives(
+            &mut scripting.reaction_registry,
+            ctx.clone(),
+        );
+        postretro_sim::transactions::register_sequenced_transaction_primitives(
+            &mut scripting.sequence_registry,
+            ctx.clone(),
+        );
         session.trigger_system =
             TriggerSystem::with_mover_auto_close_timers(scripting.auto_close_timers.clone())
                 .with_spawn_context(scripting.spawn_context.clone());

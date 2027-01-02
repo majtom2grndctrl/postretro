@@ -448,6 +448,10 @@ pub struct ModManifestResult {
     pub attack_budgets: postretro_foundation::attack_budget::AttackBudgetVocabulary,
     /// The registered carried resources (`defineMod({ resources })`).
     pub resources: postretro_foundation::resources::ResourceVocabulary,
+    /// What the mod sells (`defineMod({ transactions })`). Everything a
+    /// transaction names, and everything that names one, was checked before this
+    /// result was returned.
+    pub transactions: postretro_foundation::transactions::TransactionVocabulary,
     /// What a menu may ask for besides a sale (`defineMod({ playerRequests })`).
     pub player_requests: postretro_foundation::player_requests::PlayerRequestVocabulary,
 }

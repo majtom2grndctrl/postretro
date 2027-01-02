@@ -119,6 +119,8 @@ pub struct StagedManifest {
     pub attack_budgets: postretro_foundation::attack_budget::AttackBudgetVocabulary,
     /// The registered carried resources; see `ModManifestResult::resources`.
     pub resources: postretro_foundation::resources::ResourceVocabulary,
+    /// What the mod sells; see `ModManifestResult::transactions`.
+    pub transactions: postretro_foundation::transactions::TransactionVocabulary,
     /// What its menus may ask for; see `ModManifestResult::player_requests`.
     pub player_requests: postretro_foundation::player_requests::PlayerRequestVocabulary,
     /// Canonical mod-init source dependencies carried across the worker→main

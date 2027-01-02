@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::mod_root_test_fixtures::{ModRoot, runtime};
 
 mod slots_and_drops;
+mod transactions;
 
 fn base_manifest() -> Value {
     json!({

@@ -703,6 +703,9 @@ export type ActivatorsTarget = {
   clearStatus: (self: ActivatorsTarget, status: Status) -> SubjectTokenCommand,
   --- Add `delta` to this fire's activators' value of a per-owner numeric slot.
   addSlot: (self: ActivatorsTarget, slot: StateRef<number>, delta: number) -> SubjectTokenCommand,
+  --- Sell `transaction` to each of this fire's activators, one after the
+  --- other: each pays and gets all of it, or is refused.
+  transact: (self: ActivatorsTarget, transaction: Transaction) -> SubjectTokenCommand,
 }
 --- The trigger volume that fired the current edge (`on.trigger`). Legal only
 --- before any `wait`. Call its verbs with `:`.
@@ -773,6 +776,9 @@ export type PlayerTarget = {
   clearStatus: (self: PlayerTarget, status: Status) -> SubjectTokenCommand,
   --- Add `delta` to this event's player's value of a per-owner numeric slot.
   addSlot: (self: PlayerTarget, slot: StateRef<number>, delta: number) -> SubjectTokenCommand,
+  --- Sell `transaction` to this event's player, who pays and gets all of it
+  --- or is refused.
+  transact: (self: PlayerTarget, transaction: Transaction) -> SubjectTokenCommand,
 }
 --- Dispatch values published by a player event (`players():on`): the player
 --- it fired for.
@@ -1297,7 +1303,8 @@ export type PlayerGroup = {
   --- player, or, for `assistReceived()` / `assistGiven()`, once per completed
   --- assist on its target or helper, or, for `pickedUp(item?)`, once per item
   --- taken, or, for `shotFired(weapon?)`, once per shot, or, for
-  --- `requested(request)`, once per ask. Evaluated on the host
+  --- `transacted(transaction?)` / `refused(what?)`, once per try at buying,
+  --- or, for `requested(request)`, once per ask. Evaluated on the host
   --- (and in single player) once per authoritative tick, after the tick settles; a connected
   --- client registers nothing. Effective only when returned under a
   --- manifest's `playerEvents`; `options.levels` scopes a `ModManifest` entry.
@@ -1305,15 +1312,17 @@ export type PlayerGroup = {
 }
 --- What a player event fires on. Build it with `becomes(cond)`,
 --- `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)`,
---- `shotFired(weapon?)` or `requested(request)`.
+--- `shotFired(weapon?)`, `transacted(transaction?)`, `refused(what?)` or
+--- `requested(request)`.
 export type PlayerEventEdge = { __playerEventEdge: true }
 --- `levels` scopes a `ModManifest` entry to matching map tags; a level
 --- script's entry must omit it.
 export type PlayerEventOptions = { levels: {string}? }
 --- One `playerEvents` entry, as `players():on` builds it. A discrete source
 --- (`assistReceived` / `assistGiven` / `pickedUp` / `shotFired` /
---- `requested`) carries no condition; `requested` may carry a `when`.
-export type PlayerEventDescriptor = { edge: "becomes" | "ceases" | "assistReceived" | "assistGiven" | "pickedUp" | "shotFired" | "requested", condition: RuntimeValue?, item: string?, weapon: string?, request: string?, when: RuntimeValue?, fire: {string}, levels: {string}? }
+--- `transacted` / `refused` / `requested`) carries no condition; `requested`
+--- may carry a `when`.
+export type PlayerEventDescriptor = { edge: "becomes" | "ceases" | "assistReceived" | "assistGiven" | "pickedUp" | "shotFired" | "transacted" | "refused" | "requested", condition: RuntimeValue?, item: string?, weapon: string?, transaction: string?, request: string?, when: RuntimeValue?, fire: {string}, levels: {string}? }
 --- Test the evaluated player in player events, or the local player in crossings.
 declare function inLifeState(name: string): BoolRef
 --- Fire when `cond` turns true for a player. Inside `cond`, a plain read of a
@@ -1343,6 +1352,17 @@ declare function pickedUp(item: EntityTypeDescriptor?): PlayerEventEdge
 --- shot. `weapon` hears that weapon alone; omit it to hear every one. No
 --- condition.
 declare function shotFired(weapon: WeaponEntityDescriptor?): PlayerEventEdge
+--- Fire on a player once per sale that went through, after everyone's counts
+--- moved: `on.player` is who paid. `transaction` hears that one alone; omit it
+--- to hear every sale, an item bought off its point among them, which fires
+--- `pickedUp` too. A reaction that buys again is heard on the next tick. No
+--- condition.
+declare function transacted(transaction: Transaction?): PlayerEventEdge
+--- Fire on a player who tried to buy and was sold nothing: short of the price,
+--- no use for it, dead, or beaten to it. `what` hears one transaction or one
+--- item for sale alone; omit it to hear every refusal. A free item left lying
+--- fires nothing. No condition.
+declare function refused(what: (Transaction | EntityTypeDescriptor)?): PlayerEventEdge
 --- Fire on a player who asked for `request` from a button or a text entry:
 --- `on.player` is the asker. `when` is a condition over them that must hold; of
 --- two events that hear one press, both read theirs before either reaction
@@ -1770,6 +1790,7 @@ export type ModManifestInput = {
   playerRequests: {PlayerRequest}?,
   attackBudgets: { [string]: {AttackToken | AttackTokenRef} }?,
   resources: {Resource}?,
+  transactions: {Transaction}?,
 }
 
 --- Build a frozen state-store handle. Pure: calling it performs no FFI and
@@ -1829,6 +1850,33 @@ export type Resource = Countable & {
 --- Declare a carried resource. Luau passes the name explicitly. Register it
 --- with `defineMod({ resources = { resource } })`.
 declare function defineResource(name: string, options: ResourceOptions?): Resource
+--- What a `defineTransaction` sells and for how much.
+export type TransactionOptions = {
+  --- What the player pays: `amount` of resources and number slots, each once.
+  --- A literal is above zero, and whole for a resource; an expression's
+  --- fraction rounds up there, zero is free, and one below zero refuses the
+  --- sale. A slot pays only down to the bottom of its range. Optional; defaults
+  --- to free.
+  cost: {AmountEntry}?,
+  --- What it gives, in list order, each up to its limit: the same entries as a
+  --- touchable's `gives`, and at least one.
+  gives: {GiveEntry},
+  --- A Bool expression over the player who pays that must hold. Optional.
+  when: BoolValue?,
+  --- Who gets what `gives` lists. Optional; defaults to `taker`, who is the one
+  --- who pays. With `everyone` one player pays and every player gets it, a
+  --- weapon each.
+  credits: Credits?,
+}
+--- A registered transaction. It crosses the manifest as `{ kind, name }`.
+export type Transaction = { kind: "transaction", name: string }
+--- Declare what a player pays and what they get, for a button, a vending
+--- machine or a paid door to share. All of it happens or none: it is refused,
+--- and costs nothing, when they are short of any part of `cost`, when nothing
+--- in `gives` would change a credited player, or when `when` is false. Luau
+--- passes the name explicitly. Register it with
+--- `defineMod({ transactions = { transaction } })`.
+declare function defineTransaction(name: string, options: TransactionOptions): Transaction
 --- Declare a damage type by its matrix. Luau passes the name explicitly.
 --- Register it with `defineMod({ damageTypes = { type } })`. `options` is reserved.
 declare function defineDamageType(name: string, matrix: DamageTypeMatrix, options: {}?): DamageType

@@ -296,9 +296,10 @@ impl<'a> TickLoop<'a> {
             });
         }
 
-        // No stage here runs script commands, so a long run would only pile
-        // them up.
+        // No stage here runs script commands or player events, so a long run
+        // would only pile up what waits for them.
         script_ctx.system_commands.discard_all();
+        script_ctx.sales.borrow_mut().take_attempts();
         // In play the frame that draws this tick stamps the states it entered,
         // at the tick's own clock. Without the stamp a clip never leaves its
         // first frame, and the hit zones posed from it never move.

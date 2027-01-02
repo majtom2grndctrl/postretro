@@ -42,7 +42,17 @@ export type {
   SeamTarget,
   ItemSpawnTarget,
 } from "./data_script/commands";
-export { assistGiven, assistReceived, becomes, ceases, pickedUp, requested, shotFired } from "./data_script/player_events";
+export {
+  assistGiven,
+  assistReceived,
+  becomes,
+  ceases,
+  pickedUp,
+  refused,
+  requested,
+  shotFired,
+  transacted,
+} from "./data_script/player_events";
 export type {
   PlayerEventDescriptor,
   PlayerEventDiscreteWord,
@@ -61,6 +71,8 @@ export { assist, defineImpactEvent, fromRuntime, inLifeState, present, read, set
 export type { Assist, AssistSide, Effect, EffectOrGroup, GatedEffect, Impact, ImpactEvent, ImpactEventFilter, ImpactEventOverrideFilter, SourceHandle, TargetHandle } from "./data_script/impact_events";
 import { attackTokenDeclarationOf } from "./data_script/attack_budget";
 export { defaultToken, defineAttackToken } from "./data_script/attack_budget";
+import { transactionDeclarationOf } from "./data_script/transactions";
+export { defineTransaction } from "./data_script/transactions";
 export { fists } from "./data_script/fists";
 export { defineGear, defineEquipment } from "./data_script/equipment";
 export { attackMode, defineAttack, defineAttackMode, defineStance, defineStrike } from "./data_script/attacks";
@@ -452,6 +464,9 @@ export function defineMod(
   }
   if (config.attackTokens !== undefined) {
     manifest.attackTokens = config.attackTokens.map(attackTokenDeclarationOf);
+  }
+  if (config.transactions !== undefined) {
+    manifest.transactions = config.transactions.map(transactionDeclarationOf);
   }
   return manifest as import("postretro").ModManifest;
 }

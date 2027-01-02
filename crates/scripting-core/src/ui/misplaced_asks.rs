@@ -4,13 +4,12 @@
 // See: context/lib/ui.md §4
 
 use crate::data_descriptors::{
-    CrossingDescriptor, Firing, NpcEventDescriptor, PlayerEventDescriptor, ReactionDescriptor,
-    TriggerEventDescriptor,
+    CrossingDescriptor, PlayerEventDescriptor, ReactionDescriptor, TriggerEventDescriptor,
 };
 use crate::data_registry::DataRegistry;
 use crate::registry::{ComponentKind, ComponentValue, EntityRegistry};
 
-use postretro_entities::SeamReactions;
+use postretro_entities::{Firing, NpcEventDescriptor, SeamReactions};
 
 use super::press_rules::{PressRules, fired_asks, reaction_label, step_label};
 

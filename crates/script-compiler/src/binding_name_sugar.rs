@@ -37,7 +37,9 @@ pub(super) fn apply_binding_name_sugar(var: &mut swc_ecma_ast::VarDecl) {
             "defineDamageType" => {
                 (1..=2).contains(&call.args.len()) && first_arg_is_object_literal(&call.args)
             }
-            "defineStatus" => call.args.len() == 1 && first_arg_is_object_literal(&call.args),
+            "defineStatus" | "defineTransaction" => {
+                call.args.len() == 1 && first_arg_is_object_literal(&call.args)
+            }
             "defineGear" | "definePlayerRequest" => call.args.is_empty(),
             "defineDefenseLayer" | "defineResource" | "defineAttackToken" | "defineEquipment"
             | "defineSky" | "defineSkyControl" => {

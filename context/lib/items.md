@@ -2,7 +2,7 @@
 
 > **Read this when:** working on what a player picks up, carries, spends, buys or drops: item descriptors, item points, limited counts, weapon slots, shops, menus that ask for something, or what a save keeps of a level.
 > **Key invariant:** the engine owns every count and every take; authors declare them and choose the policy. A player or a button asks, and the host decides.
-> **Status:** decided, not yet built, except where a line says otherwise. Built so far: resources, `gives` on items, item points and their events but for prices, what guests see and what a save keeps, the action key and its prompts in single player and for the host (§5), weapon slots with `whenFull` and `trade_wieldable`, `droppedWieldables` but for what a save keeps, what a button may run or write, whether a player is inside a tagged trigger, menus opened for a player, and player requests and asking from a menu (§5, `ui.md` §1, §4).
+> **Status:** decided, not yet built, except where a line says otherwise. Built so far: resources, `gives` on items, item points and their events, transactions and priced items, what guests see and what a save keeps, the action key and its prompts in single player and for the host (§5), weapon slots with `whenFull` and `trade_wieldable`, `droppedWieldables` but for what a save keeps, what a button may run or write, whether a player is inside a tagged trigger, menus opened for a player, and player requests and asking from a menu (§5, `ui.md` §1, §4).
 > **Related:** [Entity Model](./entity_model.md) §2 (weapons, components) · [Scripting](./scripting.md) §5 (state, saves), §11 (expressions), §12 (events) · [Networking](./networking.md) (tuning, ledger) · [UI](./ui.md) §4 · [Input](./input.md) §2 · [Build Pipeline](./build_pipeline.md) §Custom FGD
 
 ---
@@ -58,7 +58,11 @@ Whoever a dropped `auto` weapon lies under when it lands, when they arrive, or w
 
 - **All or nothing on the cost.** A player who cannot pay all of it pays none.
 - **Never sold when nothing would help.** When any part would, the sale goes through and every part applies as far as it can.
-- **A priced item follows the same rule.** Its price belongs to the place, so a bought gun that is dropped is free.
+- **A priced item follows the same rule.** Its price belongs to the place, so a bought gun that is dropped is free. It is never taken by overlap, `auto` or not.
+- **A `price` no player could pay leaves the point empty.** It never gives its item away, at load or after a hot reload that drops the resource.
+- **One entry on the host sells,** whoever asks: a trigger, a player event, a button's ask. It settles one player's whole sale before the next, so stock that runs out is sold once.
+- **A sale is looked up by name when it is made.** One that a hot reload removed is refused, with one warning.
+- **Each attempt is reported once,** sold or refused, after every count moved. A player who loses a contest for a priced item is refused. A free item left lying is no attempt.
 - **What follows a purchase hangs off `transacted`,** and a refusal off `refused`.
 - **The engine never tells a UI "cannot buy".** It exposes counts, limits and prices, and the UI works it out. The host still refuses.
 
@@ -82,6 +86,7 @@ A button never does the thing. It asks for a transaction or a `definePlayerReque
 **The action key.** One press of E does the first of these that applies: revive a teammate; take, buy or trade for an item; work a trigger or seam. A press that would only trade yields to a trigger or seam. The machine with the key decides on revive, at key-down, and the press keeps that choice until release (`input.md` §2, Shared keys).
 
 - **One item per press:** of those in reach that the player would take, the one nearest their line of sight, by angle. Ties go to the lower entity id. A useless item is never chosen and never blocks.
+- **A priced item comes first within 20 degrees of the line of sight,** payable or not, and a press for it reaches nothing else. Beyond that it is not for sale to this press.
 - **The choice comes before triggers and seams in the tick,** and a press that an item takes reaches neither. This holds too for the loser when two players press for one item. `trade_wieldable` never reaches them.
 - **The take judges the chosen item again.** If something in between made it useless, it stays, and nothing else is taken in its place.
 - **A player whose view the host does not know yet reaches for nothing.**

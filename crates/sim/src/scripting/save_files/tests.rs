@@ -453,6 +453,26 @@ fn forgetting_a_seat_leaves_every_other_taker_and_dropper() {
     assert_eq!(run, run_with_maps(), "the map that had only theirs is gone");
 }
 
+// The character had taken from one of the points already, which counts once.
+#[test]
+fn what_a_seat_took_and_dropped_is_the_characters_it_turns_out_to_be() {
+    let mut run = run_with_seats([1, 2]);
+    for map in &mut run.maps {
+        map.recognize_seat(Seat(1), [0xab; 16]);
+    }
+    let theirs = TakerRecord::Character([0xab; 16]);
+    let mut expected = run_with_seats([1, 2]);
+    let [lava, ice] = expected.maps.as_mut_slice() else {
+        panic!("two maps");
+    };
+    lava.emptied_points[1].takers = vec![TakerRecord::Seat(Seat(2)), theirs];
+    for point in [&mut lava.emptied_points[2], &mut ice.emptied_points[0]] {
+        point.takers = vec![theirs];
+    }
+    lava.dropped_weapons[1].dropper = Some(theirs);
+    assert_eq!(run, expected);
+}
+
 #[test]
 fn a_run_file_without_maps_remembers_nothing_and_writes_none() {
     let before = LedgerDocument::from_slice(br#"{"version":1,"level":{"catalogId":"e1"}}"#);

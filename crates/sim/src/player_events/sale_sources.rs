@@ -71,8 +71,9 @@ impl PlayerEventTable {
 
     /// The players are about to be saved, or their level to end: report now every
     /// sale they have paid for and not heard of, so what `transacted` does is saved
-    /// with the payment. A reaction that buys again waits for the next tick, if the
-    /// level has one.
+    /// with the payment. The caller keeps the sales closed until all that these
+    /// reactions lead to has run: one that buys again waits for the next tick, if
+    /// the level has one.
     pub fn report_waiting_sales(
         &self,
         script_ctx: &ScriptCtx,
@@ -82,14 +83,12 @@ impl PlayerEventTable {
             let mut sales = script_ctx.sales.borrow_mut();
             (sales.take_attempts(), sales.take_carried())
         };
-        script_ctx.sales.borrow_mut().close();
         self.report(&fresh, script_ctx, residuals);
         let unheard: Vec<_> = carried
             .into_iter()
             .filter(|attempt| !fresh.contains(attempt))
             .collect();
         self.report(&unheard, script_ctx, residuals);
-        script_ctx.sales.borrow_mut().open();
     }
 
     fn report(

@@ -313,26 +313,26 @@ fn saves_rows_match_declared_count() {
     assert_eq!(read("saves.run".into()), Some(SlotValue::Number(-1.0)));
 }
 
-// A save keeps the run it wrote in memory, seats and all, and Continue reads that:
-// wherever the run is when a seat goes, its player's take goes too.
-#[test]
-fn a_released_seat_is_forgotten_by_the_run_and_by_every_save_of_it() {
-    let taken_by = |seats: &[u16]| MapRecord {
+/// A level with one point, which `takers` took from.
+fn taken_by(takers: &[TakerRecord]) -> MapRecord {
+    MapRecord {
         catalog_id: "e1".into(),
         emptied_points: vec![EmptiedPointRecord {
             item: "medkit".into(),
-            takers: seats
-                .iter()
-                .map(|&seat| TakerRecord::Seat(Seat(seat)))
-                .collect(),
+            takers: takers.to_vec(),
             keep_taken: true,
             ..EmptiedPointRecord::default()
         }],
         ..MapRecord::default()
-    };
+    }
+}
+
+/// Wherever the run is as `change` learns something of seat 1, whom it knows
+/// beside seat 2, only `left` are its takers after.
+fn every_record_changes(change: impl Fn(&mut SaveSlots), left: &[TakerRecord]) {
     let dir = tempfile::tempdir().unwrap();
     let run = || LedgerDocument {
-        maps: vec![taken_by(&[1, 2])],
+        maps: vec![taken_by(&[1, 2].map(|seat| TakerRecord::Seat(Seat(seat))))],
         ..LedgerDocument::default()
     };
     let save = |index: usize| SaveWrites {
@@ -358,9 +358,9 @@ fn a_released_seat_is_forgotten_by_the_run_and_by_every_save_of_it() {
     saves.write_aside(save(1));
     saves.owed = Some(Box::new(save(2)));
 
-    saves.forget_seat(Seat(1));
+    change(&mut saves);
     saves.write_owed();
-    let left = [taken_by(&[2])];
+    let left = [taken_by(left)];
     assert_eq!(saves.live_run.maps, left);
     for (index, slot) in saves.runs.iter().enumerate() {
         assert_eq!(slot.document().unwrap().maps, left, "run {index}");
@@ -371,7 +371,21 @@ fn a_released_seat_is_forgotten_by_the_run_and_by_every_save_of_it() {
     let session = app.session.as_mut().unwrap();
     session.saves.live_run = super::live_run::LiveRun::of(&run());
     session.saves.live_run.arrive(Some("e1".into()));
-    session.saves.forget_seat(Seat(1));
+    change(&mut session.saves);
     super::remember_level(session);
     assert_eq!(session.saves.live_run.maps, left);
+}
+
+// A save keeps the run it wrote in memory, seats and all, and Continue reads that:
+// wherever the run is when a seat goes, its player's take goes too.
+#[test]
+fn a_released_seat_is_forgotten_by_the_run_and_by_every_save_of_it() {
+    let other = TakerRecord::Seat(Seat(2));
+    every_record_changes(|saves| saves.forget_seat(Seat(1)), &[other]);
+}
+
+#[test]
+fn a_seat_known_for_a_character_is_it_in_the_run_and_in_every_save_of_it() {
+    let left = [TakerRecord::Seat(Seat(2)), TakerRecord::Character(OTHER)];
+    every_record_changes(|saves| saves.recognize_seat(Seat(1), OTHER), &left);
 }

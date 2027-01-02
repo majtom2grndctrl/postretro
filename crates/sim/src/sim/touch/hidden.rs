@@ -87,7 +87,8 @@ impl TouchSystem {
     }
 
     /// The player known as `from` is `to`: what they took and dropped in this
-    /// level is `to`'s, beside what `to` has already.
+    /// level is `to`'s, beside what `to` has already. What the run remembers of
+    /// its levels is its saves' to change.
     pub fn recognize_player(&mut self, registry: &mut EntityRegistry, from: Taker, to: Taker) {
         self.dropped.reattribute(from, to);
         reattribute_takes(registry, from, to);

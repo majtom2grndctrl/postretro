@@ -54,7 +54,7 @@ pub(crate) use reasons::Unfit;
 pub(crate) use rebuilt::Rebuilt;
 pub(crate) use refused::{LABEL, Refused, label_wanted, refused, refused_in};
 pub(crate) use renamed::{Behind, Rename, Renamed};
-pub(crate) use same::{ORIGIN, same_brush, same_entity, same_facing};
+pub(crate) use same::{ORIGIN, may_be_wrapped, same_brush, same_entity, same_facing};
 pub(crate) use state::{
     Changes, Copy, Edit, InstanceLink, Source, State, holds_instance, instance_links,
     instance_links_with, instances,

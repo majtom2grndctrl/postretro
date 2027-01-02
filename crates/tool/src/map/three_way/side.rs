@@ -18,10 +18,11 @@ use crate::map::document::{Document, Entity, Surface};
 use crate::map::edit::facing::FACING_KEYS;
 use crate::map::index::Index;
 use crate::map::merge_brushes::linked::Motion;
-use crate::map::prefab::{ORIGIN, Reads, same_brush, same_facing};
+use crate::map::prefab::{ORIGIN, Reads, may_be_wrapped, same_brush, same_facing};
 use crate::map::query::diff::content::brush_faces;
 use crate::map::query::diff::lock::{Alignment, same_in_place};
 use crate::map::query::diff::pair::{Pairs, with_brushes, with_entities};
+use crate::map::query::diff::textures::NOT_FOUND;
 use crate::map::view::{Container, ObjectId, View};
 
 /// A face: its normal, how far out it stands, and its surface.
@@ -83,18 +84,13 @@ pub(super) fn frame(
         }
         carried(view.document, carrier, |at| motions[at])
     };
-    let wraps = |texture: &str| carrier.sizes.wraps(texture);
-    let reads = Reads {
-        definitions: carrier.definitions,
-        wraps: &wraps,
-    };
     for (at, group) in pairs.groups.back.iter().enumerate() {
         if let Some(from) = *group
             && !groups[at].is_still()
         {
             let from = (&base.view, base.view.document, &base_held.inside[from][..]);
             let to = (&side.view, &side_held.inside[at][..]);
-            snap(from, to, &mut document, &reads);
+            snap(from, to, &mut document, carrier);
         }
     }
     let mut framed = Framed {
@@ -111,7 +107,7 @@ pub(super) fn frame(
         mixed: doubts,
         others: Vec::new(),
     };
-    framed.pair_entities(base, side, &reads, carrier);
+    framed.pair_entities(base, side, carrier);
     let index = Index::build(&framed.document);
     framed.pairs = with_brushes(base, &index, framed.pairs);
     part_instances(
@@ -121,7 +117,7 @@ pub(super) fn frame(
         |pairs| &mut pairs.brushes,
         ObjectId::Brush,
     );
-    framed.others = maybe_others(base, side, &index, &framed.pairs);
+    framed.others = maybe_others(base, side, &framed.groups, &framed.pairs);
     let redrawn = redrawn(base, &index, &framed.pairs);
     for ((entity, at), (from, held)) in redrawn {
         let like = &base.view.document.entities[from].brushes[held];
@@ -171,11 +167,6 @@ pub(super) fn write_alike(
     files: &[Index<'_>; 2],
     carrier: &Carrier<'_>,
 ) {
-    let wraps = |texture: &str| carrier.sizes.wraps(texture);
-    let reads = Reads {
-        definitions: carrier.definitions,
-        wraps: &wraps,
-    };
     for at in [1, 0] {
         let (first, second) = framed.split_at_mut(1);
         let (moved, other) = match at {
@@ -194,7 +185,7 @@ pub(super) fn write_alike(
         }
         let from: Vec<ObjectId> = other.touched(base, others).collect();
         let from = (&others.view, &other.document, &from[..]);
-        snap(from, (&file.view, &to), &mut moved.document, &reads);
+        snap(from, (&file.view, &to), &mut moved.document, carrier);
     }
 }
 
@@ -238,13 +229,7 @@ impl Framed {
     }
 
     /// Pair the entities, and put back each brush entity that moved whole.
-    fn pair_entities(
-        &mut self,
-        base: &Index<'_>,
-        side: &Index<'_>,
-        reads: &Reads<'_>,
-        carrier: &Carrier<'_>,
-    ) {
+    fn pair_entities(&mut self, base: &Index<'_>, side: &Index<'_>, carrier: &Carrier<'_>) {
         let index = Index::build(&self.document);
         let none = Pairs::none(base, &index);
         let mut pairs = with_entities(base, &index, std::mem::replace(&mut self.pairs, none));
@@ -294,7 +279,7 @@ impl Framed {
                 &[ObjectId::Entity(from)][..],
             );
             let to = (&side.view, &[ObjectId::Entity(entity)][..]);
-            snap(from, to, &mut document, reads);
+            snap(from, to, &mut document, carrier);
             self.entities[entity] = self.entities[entity].after(motion).tidy();
         }
         self.document = document;
@@ -362,8 +347,20 @@ fn snap(
     (base, stood_in, from): (&View<'_>, &Document, &[ObjectId]),
     (side, to): (&View<'_>, &[ObjectId]),
     document: &mut Document,
-    reads: &Reads<'_>,
+    carrier: &Carrier<'_>,
 ) {
+    let wraps = |texture: &str| carrier.sizes.wraps(texture);
+    let reads = Reads {
+        definitions: carrier.definitions,
+        wraps: &wraps,
+    };
+    // TrenchBroom and the edit verbs wrap a moved face's offsets by one texel
+    // where they find no file. Any other offset is the author's.
+    let stated = |texture: &str| wraps(texture).stated();
+    let as_stated = Reads {
+        wraps: &stated,
+        ..reads
+    };
     let brushes = |view: &View<'_>, objects: &[ObjectId]| -> Vec<(usize, usize)> {
         let of = |object: &ObjectId| match *object {
             ObjectId::Brush(brush) => vec![view.brushes[brush].source],
@@ -386,6 +383,15 @@ fn snap(
     );
     for at in brushes(side, to) {
         let brush = &document.entities[at.0].brushes[at.1];
+        let file = &side.document.entities[at.0].brushes[at.1];
+        let is_wrapped = !file.reads_as(brush)
+            && file.faces.iter().all(|face| {
+                wraps(&face.surface.texture).locked != NOT_FOUND || may_be_wrapped(face)
+            });
+        let reads = match is_wrapped {
+            true => &reads,
+            false => &as_stated,
+        };
         let like = stood
             .near(corner(document, at))
             .map(|(entity, held)| &stood_in.entities[entity].brushes[held])
@@ -427,7 +433,7 @@ fn snap(
         if entity.brushes.is_empty() {
             keys.push("origin");
         }
-        if same_facing(like, entity, reads) {
+        if same_facing(like, entity, &reads) {
             keys.extend(FACING_KEYS);
         }
         let keys: Vec<&str> = keys

@@ -65,7 +65,8 @@ Gaps in the brief, each settled inside a Decision's meaning:
 - **A door turned or mirrored about its middle, with every brush of it reworked,** is a doubt: it fills the space it filled, and no line tells the turn.
 - **A thing both sides took out, with several common versions,** was replaced only where it stood in each of them. Against a version that lacks it, no side took it out.
 - **Groups in groups.** A group is told by the parts it holds itself, and by those of the groups in it only where its own say nothing. A group in one that moved is read as what it did besides. Where the placement of an inner group says that it moved, and the outer one's says nothing, the outer one stands. Where its own things went and the groups in it stayed, that is a doubt.
-- **A lamp that is gone, and one like it elsewhere in another group or layer,** may be one lamp moved or two. It is the same where a name or label says so, where it stands within 128 units or in the room it was in, and where other things of its group went along. Else it is a doubt, and refuses where the other side changed it.
+- **A lamp that is gone, and one like it elsewhere in another group or layer,** may be one lamp moved or two. It is the same where a name or label says so, where it stands within 128 units or in the room it was in, and where other things of its group went along by the same motion. Else it is a doubt, and refuses where the other side changed it.
+- **An offset on a texture with no file is what the author stated,** and two whole texels apart are two edits. A side that moved the brush may have wrapped an offset of at most one, and that is no edit.
 - **An instance under a new id elsewhere is another one,** where some group of the map shows that the ids were kept. All instances of a prefab look alike, and the one that is gone is gone.
 - **A linked copy beside the group it was made of, turned since,** is a doubt: the ids name one, what they hold the other, and the link is the same.
 - **A link made a prefab, and a new copy of it,** refuses. The copy would stand under its old name, where no update reaches it.
@@ -98,6 +99,7 @@ The first round was seven readers, a lens each. Every later one was one fresh re
 | 9 | 3 silent wrong merges, 1 in the guide's steps, 1 untrue warning | fixed, but for the warning: under the base the guide's table gives for a map put back, a thing that `theirs` never had reads as removed by both |
 | 10 | 3 silent wrong merges, none of them new; 5 needless refusals or doubled things, most where a branch goes on after its squash | fixed, but for a copy made in a file that lost every placement, which `check` reports. The guide says to merge the main branch in right after a squash |
 | 11 | 1 silent wrong merge, 2 needless refusals and 1 untrue warning, all from round 10's fix, and 1 minor refusal | fixed, and that fix narrowed, but for the minor one: where a suite's own floor and only own lamp moved and the rooms in it stayed, another colour of that lamp refuses |
+| 12 | 3 silent wrong merges: an unnamed door or trigger, and a lamp of a room taken out whole, passed for one like it in a new room; and unlike offsets on a texture with no file read as one | fixed |
 
 Since round 4 nearly all of them turn on telling a whole move from edits, on maps whose groups state no place, or a place by another pivot.
 

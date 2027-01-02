@@ -40,6 +40,20 @@ pub(crate) struct Wraps {
     pub(crate) drawn: Size,
 }
 
+impl Wraps {
+    /// The same, where offsets apart are apart if no file says otherwise.
+    pub(crate) fn stated(self) -> Self {
+        let stated = |size| match size {
+            NOT_FOUND => UNKNOWN,
+            _ => size,
+        };
+        Self {
+            locked: stated(self.locked),
+            drawn: stated(self.drawn),
+        }
+    }
+}
+
 /// One content tree's textures, keyed by lowercased `<collection>/<name>`.
 pub(crate) struct TextureSizes {
     files: HashMap<String, PathBuf>,

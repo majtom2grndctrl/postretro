@@ -105,6 +105,85 @@ fn a_lamp_taken_out_is_not_one_like_it_in_a_new_room() {
     }
 }
 
+// Regression: a door that stood elsewhere read as moved there, and so as near.
+#[test]
+fn a_door_taken_out_is_not_one_like_it_in_a_new_room() {
+    let door = |at: i32, into: &str| {
+        let (x, to) = (at + 200, at + 216);
+        [
+            format!("d = brush box {x},100,16..{to},164,112 --texture test/plate64"),
+            format!("add kinematic_mover @d speed=90 --into {into}"),
+        ]
+    };
+    let base = edited(
+        &Mod::new(),
+        &room(),
+        &door(1000, "group:room").each_ref().map(String::as_str),
+    );
+    let new = door(5900, "@n");
+    let taken = [
+        "remove kinematic_mover[1200,100,16..1216,164,112]",
+        "remove group:room",
+    ];
+    for gone in taken {
+        let built = [
+            gone,
+            "n = group --name new",
+            "brush box 6024,0,0..6280,192,16 --texture test/grid64 --into @n",
+            &new[0],
+            &new[1],
+        ];
+        let set = ["set kinematic_mover[1200,100,16..1216,164,112] speed=50"];
+        let trio = trio(&base, &built, &set);
+        trio.refused();
+        trio.swapped().refused();
+    }
+}
+
+// Regression: with the old room gone, any two things in both rooms made the
+// new one's lamp the old one's.
+#[test]
+fn a_lamp_of_a_room_taken_out_is_not_one_like_it_in_another() {
+    let built = [
+        "remove group:room",
+        "n = group --name new",
+        "brush box 6024,0,0..6280,192,16 --texture test/grid64 --into @n",
+        "brush box 6200,20,16..6232,52,48 --texture test/plate64 --into @n",
+        "add light --origin 6044,150,100 light=9 _falloff_range=300 --into @n",
+    ];
+    let trio = trio(&room(), &built, &["set light@1144,100,100 light=77"]);
+    trio.refused();
+    trio.swapped().refused();
+}
+
+// Regression: with no file for the texture, offsets whole texels apart read as
+// one, and the one side's was lost.
+#[test]
+fn offsets_apart_on_a_texture_with_no_file_are_apart() {
+    let wall = "brush[1024,0,16..1040,192,128]";
+    let gone = format!("retexture '{wall}' test/gone");
+    let base = edited(&Mod::new(), &room(), &[&gone]);
+    let slide = |by: i32| format!("face set '{wall}:+z' offset={by},0");
+    let trio = super::bench::trio(&base, &[&slide(8)], &[&slide(16)]);
+    trio.refused();
+    trio.swapped().refused();
+    let one = super::bench::trio(&base, &[&slide(8)], &[&slide(8)]);
+    one.holds(&edited(&Mod::new(), &base, &[&slide(8)]));
+    // The move wraps the offsets of each face, and the slide comes after.
+    let moved = "brush[1024,640,16..1040,832,128]";
+    let steps = [
+        "move group:room 0,640,0",
+        &format!("face set '{moved}:+x' offset=8,0"),
+    ];
+    let other = format!("retexture '{wall}:+z' test/grid64");
+    let trio = super::bench::trio(&base, &steps, &[&other]);
+    trio.refused();
+    trio.swapped().refused();
+    let trio = super::bench::trio(&base, &steps[..1], &[&slide(8)]);
+    trio.merged();
+    trio.swapped().merged();
+}
+
 // Regression: the copy stood in for the group it was made of.
 #[test]
 fn a_copy_does_not_pass_for_the_group_that_turned() {
@@ -119,6 +198,12 @@ fn a_copy_does_not_pass_for_the_group_that_turned() {
         } else {
             trio.refused();
             trio.swapped().refused();
+            let why = trio.conflicts().1.conflicts;
+            let why: Vec<&String> = why.iter().flat_map(|stuck| &stuck.why).collect();
+            assert!(
+                !why.iter().any(|line| line.contains("removed it")),
+                "{why:?}"
+            );
         }
     }
 }

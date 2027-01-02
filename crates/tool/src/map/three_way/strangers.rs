@@ -6,8 +6,10 @@ use std::collections::HashMap;
 
 use glam::DVec3;
 
+use super::side::around;
 use super::things::meets;
 use crate::map::index::Index;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::prefab::{InstanceName, ORIGIN};
 use crate::map::query::diff::pair::{Matches, Pairs};
 use crate::map::view::{Bounds, Container, ObjectId, Owner, View};
@@ -42,12 +44,11 @@ pub(super) fn part_instances(
 
 /// The entities of the base that may be gone, and one like each added
 /// elsewhere in another group or layer: a lamp taken out of one room, and its
-/// twin in a new one. `side` is as its file has it, and `framed` with what it
-/// moved whole put back.
+/// twin in a new one. `groups` is how each group of `side` moved.
 pub(super) fn maybe_others(
     base: &Index<'_>,
     side: &Index<'_>,
-    framed: &Index<'_>,
+    groups: &[Motion],
     pairs: &Pairs,
 ) -> Vec<usize> {
     let paired = pairs.entities.forward.iter().enumerate();
@@ -57,9 +58,7 @@ pub(super) fn maybe_others(
             let (was, is) = (ObjectId::Entity(from), ObjectId::Entity(to));
             !are_held_alike(&base.view, &side.view, (was, is), pairs)
                 && !is_named_alike((base, from), (side, to))
-                && ![side, framed]
-                    .iter()
-                    .any(|side| is_near(&base.view, &side.view, (was, is)))
+                && !is_near((&base.view, was), (&side.view, is), groups)
         })
         .collect();
     if far.is_empty() {
@@ -70,27 +69,29 @@ pub(super) fn maybe_others(
     far.retain(|&(from, to)| {
         let (was, is) = (&base.view.entities[from], &side.view.entities[to]);
         let others = went.get(&(was.container, is.container));
-        let way = is.stands().min - was.stands().min;
+        let (stood, stands) = (was.stands().center(), is.stands().center());
         let is_gone = match was.container {
             Container::Group(group) => pairs.groups.forward[group].is_none(),
             Container::Layer(layer) => pairs.layers.forward[layer].is_none(),
         };
+        let along = others.into_iter().flatten().filter(|(was, is)| {
+            (*is - *was).abs_diff_eq(stands - stood, ORIGIN)
+                // A group that is gone may have turned first.
+                || is_gone && (is.distance(stands) - was.distance(stood)).abs() <= ORIGIN
+        });
         // It is among them itself.
-        let along = others.into_iter().flatten();
-        along
-            .filter(|other| is_gone || other.abs_diff_eq(way, ORIGIN))
-            .count()
-            < 2
+        along.count() < 2
     });
     far.into_iter().map(|(from, _)| from).collect()
 }
 
-/// How far each thing went, by what held it and what holds it.
+/// The middle of each thing where it stood and where it stands, by what held
+/// it and what holds it.
 fn went(
     base: &Index<'_>,
     side: &Index<'_>,
     pairs: &Pairs,
-) -> HashMap<(Container, Container), Vec<DVec3>> {
+) -> HashMap<(Container, Container), Vec<(DVec3, DVec3)>> {
     let all = |matches: &Matches, object: fn(usize) -> ObjectId| {
         let pairs = matches.forward.iter().enumerate();
         let pairs = pairs.filter_map(|(from, to)| Some((object(from), object((*to)?))));
@@ -101,28 +102,50 @@ fn went(
         ObjectId::Brush(brush) => matches!(side.view.brushes[*brush].owner, Owner::World),
         _ => false,
     });
-    let mut went: HashMap<(Container, Container), Vec<DVec3>> = HashMap::new();
+    let mut went: HashMap<_, Vec<_>> = HashMap::new();
     for (was, is) in all(&pairs.entities, ObjectId::Entity)
         .into_iter()
         .chain(loose)
     {
         let held = (base.view.container_of(was), side.view.container_of(is));
         if let (Some(from), Some(to)) = held {
-            let way = stands(&side.view, is).min - stands(&base.view, was).min;
-            went.entry((from, to)).or_default().push(way);
+            let middles = (
+                stands(&base.view, was).center(),
+                stands(&side.view, is).center(),
+            );
+            went.entry((from, to)).or_default().push(middles);
         }
     }
     went
 }
 
-/// Whether the one stands about where the other did, or in the room it was in.
-fn is_near(base: &View<'_>, side: &View<'_>, (was, is): (ObjectId, ObjectId)) -> bool {
-    let (stood, stands) = (stands(base, was), stands(side, is));
+/// Whether the one stands about where the other did, or in the room it was in,
+/// as the file has it or before what holds it moved.
+fn is_near(
+    (base, was): (&View<'_>, ObjectId),
+    (side, is): (&View<'_>, ObjectId),
+    groups: &[Motion],
+) -> bool {
+    let (stood, now) = (stands(base, was), stands(side, is));
     let room = match base.container_of(was) {
         Some(Container::Group(group)) => base.groups[group].bounds,
         _ => None,
     };
-    stood.min.distance(stands.min) <= STEP || room.is_some_and(|room| meets(&room, &stands))
+    let held = side
+        .container_of(is)
+        .expect("it lies in a group or a layer");
+    let back = around(groups, held).inverse();
+    let corners = (0..8).map(|corner| {
+        let at = |bit: usize, axis: usize| match corner & bit {
+            0 => now.min[axis],
+            _ => now.max[axis],
+        };
+        back.point(DVec3::new(at(1, 0), at(2, 1), at(4, 2)))
+    });
+    let before = Bounds::of_points(corners).expect("a box has corners");
+    [now, before].iter().any(|stands| {
+        stood.min.distance(stands.min) <= STEP || room.is_some_and(|room| meets(&room, stands))
+    })
 }
 
 /// Whether an instance of a prefab holds `object`, at any depth.

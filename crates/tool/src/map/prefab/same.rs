@@ -116,7 +116,13 @@ fn slid(face: &Face, frame: &Motion, wraps: Wraps) -> bool {
     !frame.is_still()
         && wraps.drawn == NOT_FOUND
         && uv::wraps(&face.surface)
-        && offsets(face).iter().any(|&offset| offset > 1.0)
+        && !may_be_wrapped(face)
+}
+
+/// Whether a motion that found no file for the texture of `face` may have left
+/// its offsets.
+pub(crate) fn may_be_wrapped(face: &Face) -> bool {
+    offsets(face).iter().all(|&offset| offset <= 1.0)
 }
 
 /// How far from none each offset of `face` is.
@@ -334,8 +340,10 @@ fn alike(a: &Projection, b: &Projection, normal: DVec3, at: DVec3, size: Size) -
     let (along_a, along_b) = (a.drawn(normal), b.drawn(normal));
     let texels = a.at(at) - b.at(at);
     (0..2).all(|axis| {
-        let size = f64::from(size[axis]);
-        let apart = texels[axis] - size * (texels[axis] / size).round();
+        let apart = match f64::from(size[axis]) {
+            0.0 => texels[axis],
+            size => texels[axis] - size * (texels[axis] / size).round(),
+        };
         apart.abs() <= TEXEL && along_a[axis].abs_diff_eq(along_b[axis], GRADIENT)
     })
 }

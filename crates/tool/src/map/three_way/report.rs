@@ -182,6 +182,12 @@ impl<'t> Teller<'t> {
         let told = conflicts.iter().zip(&each).map(|(conflict, held)| {
             let mut why: Vec<String> = Vec::new();
             for (subject, fault) in &conflict.faults {
+                // Where nothing says what it became, nor is it told gone.
+                if let Fault::Gone(who) = fault
+                    && conflict.faults.contains(&(*subject, Fault::Mixed(*who)))
+                {
+                    continue;
+                }
                 let line = self.fault(*subject, fault);
                 if !why.contains(&line) {
                     why.push(line);

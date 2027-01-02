@@ -330,7 +330,7 @@ pub(crate) struct ShResidencyController {
     /// named none: each is the departure order's member at the hand-off.
     departures_requested: Option<usize>,
     /// This drain's hand-off named the victim order. Evicted victims yield
-    /// until the horizon changes; departures have no such wait.
+    /// until `lift_suppression`; departures have no such wait.
     victims_requested: bool,
     /// The latest outcome's report that every pool holds the whole map and
     /// has never released a range: the next drain evicts nothing.
@@ -361,7 +361,7 @@ pub(crate) struct ShResidencyController {
     /// are an optional demand; and those of them with an open miss episode.
     mirror_only: BTreeSet<u32>,
     open_mirror_misses: BTreeSet<u32>,
-    /// Mirror clusters optional residents left for since the horizon changed.
+    /// Mirror clusters optional residents left for since `lift_suppression`.
     mirror_made_room: BTreeSet<u32>,
     /// Clusters this frame's drain made sampleable, after its misses counted.
     sampleable_this_frame: Vec<u32>,

@@ -206,6 +206,53 @@ fn a_mirror_cluster_never_takes_another_ones_place() {
     assert!(level.c.is_targeted(5) && level.c.is_targeted(6));
 }
 
+// Regression: a shrink evicts victims one by one until what is left fits, so
+// one may go that the new size has room for. It stayed out while the view held
+// still.
+#[test]
+fn what_yielded_to_a_pool_resized_since_is_read_again_once() {
+    let mut level = Level::settled();
+    let view = |level: &mut Level| level.view(PORTAL, &[0, 5, 6], Some(&[0]));
+    view(&mut level);
+    // The shrink takes the band, then both of the mirror's.
+    let wanting = ShDrainOutcome {
+        victims_wanted: true,
+        ..ShDrainOutcome::default()
+    };
+    level.c.take_async_drain_batch().unwrap();
+    level.c.apply_drain_outcome(wanting).unwrap();
+    let batch = level.c.take_async_drain_batch().unwrap();
+    assert_eq!(batch.victims, [3, 2, 5, 6]);
+    let shrunk = ShDrainOutcome {
+        evicted: batch.victims,
+        ..ShDrainOutcome::default()
+    };
+    level.c.apply_drain_outcome(shrunk).unwrap();
+    for _ in 0..3 {
+        view(&mut level);
+        assert!(level.read().is_empty(), "the pool it yielded to stands");
+        level.drain(&[]);
+    }
+
+    level.c.take_async_drain_batch().unwrap();
+    let resized = ShDrainOutcome {
+        pool_resized: true,
+        ..ShDrainOutcome::default()
+    };
+    level.c.apply_drain_outcome(resized).unwrap();
+    view(&mut level);
+    assert_eq!(level.read(), [5, 6, 2, 3]);
+    // No room for 6, nor in the band's place: it yields to this size too.
+    level.drain(&[2, 3, 6]);
+    for _ in 0..3 {
+        view(&mut level);
+        assert!(level.read().is_empty());
+        level.drain(&[]);
+    }
+    assert!(level.c.is_targeted(5) && !level.c.is_targeted(6));
+    assert_eq!(level.c.state(5), Some(ClusterResidencyState::Sampleable));
+}
+
 #[test]
 fn an_optional_mirrors_misses_are_counted_apart() {
     let mut level = Level::settled();

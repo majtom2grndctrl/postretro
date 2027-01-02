@@ -291,3 +291,33 @@ fn of_a_mirrors_clusters_those_the_windows_size_has_room_for_are_resident() {
     assert_eq!(walk.sizes_now(), sizes.window);
     assert_eq!(warnings(&capture), NONE);
 }
+
+// Regression: a shrink takes optional clusters one by one until what is left
+// fits, and one that left ahead of the dense one came back only once the eye
+// moved.
+#[test]
+fn a_mirrors_cluster_a_shrink_evicted_comes_back_where_the_windows_size_has_room() {
+    const ROOMS: [u32; 2] = [4, 6];
+    let test = "a_mirrors_cluster_a_shrink_evicted_comes_back_where_the_windows_size_has_room";
+    let (left, entered) = (left_case(), entered_case(OTHER_SEAM));
+    let Some(mut walk) = Walk::start(test, &left, HOP_RING) else {
+        return;
+    };
+    let sizes = SeamSizes::left(walk.world(), OTHER_SEAM);
+    walk.pair.mirrored = super::super::mirror::mirror_rooms(ROOMS);
+    // Both are there before the shrink, so it has to choose.
+    walk.until("the mirror's clusters", |walk| {
+        ROOMS.iter().all(|&room| walk.cluster_is_sampled(room))
+    });
+    let capture = LogCapture::start();
+    assert!(walk.pair.begin_through(OTHER_SEAM, &entered));
+    let running = walk.pair.running();
+    walk.until("its window's size", |walk| {
+        walk.sizes_now() == sizes.window && walk.changing(running) == 0
+    });
+    walk.until("the cluster that fits", |walk| walk.cluster_is_sampled(4));
+    walk.frames(LONG_WAIT);
+    assert!(walk.cluster_is_sampled(4) && !walk.cluster_is_sampled(6));
+    assert_eq!(walk.sizes_now(), sizes.window);
+    assert_eq!(warnings(&capture), NONE);
+}

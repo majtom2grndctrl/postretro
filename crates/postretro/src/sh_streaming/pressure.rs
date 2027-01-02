@@ -62,8 +62,9 @@ impl ShResidencyController {
     }
 
     /// A cluster that lost its place to capacity leaves the targets until the
-    /// horizon changes, so it cannot thrash at the render cadence. Its
-    /// hysteresis ends here too: the room it held is what was wanted.
+    /// horizon changes or a planned resize of the pool is over, so it cannot
+    /// thrash at the render cadence. Its hysteresis ends here too: the room it
+    /// held is what was wanted.
     pub(super) fn yield_capacity_victim(&mut self, cluster_id: u32) {
         self.set_suppressed(cluster_id, true);
         self.set_hysteresis_start(cluster_id, None);
@@ -78,12 +79,24 @@ impl ShResidencyController {
         }
     }
 
+    /// Every cluster that yielded to capacity may be targeted again, and a
+    /// mirror's may make room again. Returns those that had yielded, for the
+    /// caller to reclassify.
+    pub(super) fn lift_suppression(&mut self) -> std::collections::BTreeSet<u32> {
+        self.mirror_made_room.clear();
+        let yielded = std::mem::take(&mut self.index.suppressed);
+        for &cluster_id in &yielded {
+            self.states[cluster_id as usize].suppressed = false;
+        }
+        yielded
+    }
+
     /// The pool had no room for these clusters, which only the mirror draws.
     /// For each, optional residents that serve no pixel depart, in victim
     /// order, until their bytes cover its own, and it is read again. Where all
     /// of them hold less, it yields as any optional cluster does. Each cluster
-    /// gets one such try a horizon, so a pool too broken up to seat it does
-    /// not empty.
+    /// gets one such try a horizon, or a planned size of the pool, so a pool
+    /// too broken up to seat it does not empty.
     pub(super) fn make_room_for_mirror(&mut self, refused: Vec<u32>) {
         for cluster_id in refused {
             self.refresh_index();

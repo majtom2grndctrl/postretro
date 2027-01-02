@@ -103,6 +103,7 @@ impl ShResidencyState {
         // generation is still held here, so the footprint peak keeps it.
         self.observe_pool_high_water();
         outcome.pool_holds_whole_map = self.pool_holds_whole_map();
+        outcome.pool_resized = self.take_pool_resized();
         // Every install whose batch landed this drain, placed in it or
         // earlier: its permit and ready charge go back now.
         outcome.installed = self.take_landed_installs();

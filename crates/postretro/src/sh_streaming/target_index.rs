@@ -123,7 +123,8 @@ pub(super) struct TargetIndex {
     /// Targeted whole-map-cap refusals, by their refusal time: each retries
     /// one hysteresis window after it.
     cap_retries: BTreeSet<(Seen, u32)>,
-    /// Clusters whose suppression a horizon change lifts.
+    /// Clusters whose suppression a horizon change, or a planned resize of the
+    /// pool, lifts.
     pub(super) suppressed: BTreeSet<u32>,
     /// Running hysteresis timers by start, on the hysteresis clock.
     pub(super) hysteresis: BTreeSet<(Seen, u32)>,

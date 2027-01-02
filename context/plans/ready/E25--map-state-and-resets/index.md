@@ -54,6 +54,7 @@ Marked (owner): decided or accepted by the owner in session, 2026-12-31 and 2027
 - **A reset in play touches no slot, player or gear** (owner), but to free a player from a mover that came back onto them. The same reaction may write slots. After a whole reset, a door that follows a slot through `whenTrue` opens again. After `resetEntities` it stays shut, since its listener has already fired (`research.md` §Traps the docs name).
 - **A reset fired from `onStart` or `onResume` is done before the first tick and the first frame drawn,** so nobody sees enemies appear. A seamless swap draws frames before that, so there it is done before any door of the seam moves, and only what lies inside the seam can change in view (owner). A whole reset of its own map from `onStart` does nothing and warns once, since the map has just started.
 - **Both are host-only, as `restartLevel` is** (`scripting.md` §10.4): mechanism in the engine, policy in the reaction. A guest's own `onStart` and `onResume` pass over them without a warning.
+- **Both come from `postretro`, not `postretro/ui`** (owner): they change the world, not a screen. `loadLevel`, `restartLevel` and the other level, session and save verbs stay in `postretro/ui` here. Moving those breaks scripts that exist, and is a change of its own.
 
 **Continue**
 - **`saves.onContinue` declares what Continue does, as data and conditions over global slots** (owner). No script is alive at Continue, so a function cannot run there. Conditions are read once, after the saved slots are back and before the level loads.
@@ -97,9 +98,9 @@ export const options = defineStore("options", {
 });
 
 // resets.ts
-import { defineReaction, updateState } from "postretro";
+import { defineReaction, resetEntities, resetMaps, updateState } from "postretro";
 import type { EntityQuery, TriggerEventParams } from "postretro";
-import { openMenu, resetEntities, resetMaps } from "postretro/ui";
+import { openMenu } from "postretro/ui";
 import { docks, story } from "./stores";
 // What a rest brings back: regular enemies, and whatever the mapper tagged "world". All else stays as it was left.
 export const restored: EntityQuery[] = [{ kind: "npc", tag: "regular" }, { tag: "world" }];
@@ -322,7 +323,6 @@ A query's `kind` is `"npc"` or a kind `getMapEntities` takes. Luau spells every 
 
 - How a guest receives a remembered wait's remaining steps. — **delegated**
 - How a guest, in play or still loading, learns of a whole reset in place. `resumed` rides a level change, and nothing loads. — **delegated**: it follows from which of Path's shapes for resetting the running map is built.
-- Whether `resetMaps`, `resetEntities` and their siblings move out of `postretro/ui`. — **delegated**: no, unless another brief moves them.
 
 ## Boundary inventory
 
@@ -330,10 +330,10 @@ A query's `kind` is `"npc"` or a kind `getMapEntities` takes. Luau spells every 
 |---|---|---|---|---|
 | Map opt-out | field on the catalog entry, default true | n/a | `remember` | n/a |
 | Start and resume lists | fields on the level and mod manifests | n/a | `onStart`, `onResume`: lists of reactions | n/a |
-| Entity reset | host-only system reaction | n/a | `resetEntities({ maps, match })`, from `postretro/ui`; `maps`: `"all"`, `"current"` or a list of catalog ids; `match`: a list of `EntityQuery`; neither list may be empty | n/a |
+| Entity reset | host-only system reaction | n/a | `resetEntities({ maps, match })`, from `postretro`; `maps`: `"all"`, `"current"` or a list of catalog ids; `match`: a list of `EntityQuery`; neither list may be empty | n/a |
 | Entity query | shared by the verb and Continue | n/a | type `EntityQuery`, from `postretro`: `{ kind?, tag? }`, with at least one; `kind`: `"npc"` or a `MapEntityKind` | the existing `_tags` and `spawned_tags` |
 | Entity type tags | descriptor field, joined to the entity's own tags | n/a | `tags`: a list of strings on `defineEntity` | n/a |
-| Whole reset | host-only system reaction | n/a | `resetMaps({ maps })`, from `postretro/ui`; `maps` as above | n/a |
+| Whole reset | host-only system reaction | n/a | `resetMaps({ maps })`, from `postretro`; `maps` as above | n/a |
 | Fact listener | host-only crossing form | n/a | `whenTrue(condition, reactions, { levels? })`, from `postretro`, in `crossings` | n/a |
 | Run-scoped slot | the existing persist scope, now allowed per player | n/a | `persist: "run"` with `perOwner: true` | n/a |
 | Continue | fields on the saves manifest | n/a | `saves.onContinue`: `resetMaps` and `resumeInPlace`, each a boolean or a condition; `resetEntities`, `{ match, when? }`, where `when` is one too | n/a |

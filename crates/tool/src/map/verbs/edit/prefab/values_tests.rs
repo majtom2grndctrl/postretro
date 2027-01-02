@@ -7,7 +7,7 @@ mod cases;
 
 use crate::map::fgd::Definitions;
 use crate::map::index::descriptor::shell_word;
-use crate::map::prefab::test_mod::Mod;
+use crate::map::prefab::test_mod::{Mod, command_words};
 use crate::map::prefab::{Rebuilt, mends};
 use crate::map::test_maps::{map, parse, worldspawn};
 use crate::map::verbs::edit::refs_scope_tests::{Keys, held};
@@ -121,25 +121,7 @@ pub(super) fn twice(parts: &[String]) -> Mod {
 /// The commands `text` quotes, in order, each as its words.
 pub(in crate::map::verbs::edit) fn commands(text: &str) -> Vec<Vec<String>> {
     let quoted = text.split('`').skip(1).step_by(2);
-    quoted.map(words).collect()
-}
-
-/// The words of a command whose only quotes are single ones.
-fn words(command: &str) -> Vec<String> {
-    let mut words = vec![String::new()];
-    for (at, part) in command.split('\'').enumerate() {
-        if at % 2 == 1 {
-            words.last_mut().expect("a word").push_str(part);
-            continue;
-        }
-        for (at, part) in part.split(' ').enumerate() {
-            if at > 0 {
-                words.push(String::new());
-            }
-            words.last_mut().expect("a word").push_str(part);
-        }
-    }
-    words
+    quoted.map(command_words).collect()
 }
 
 /// Run each command, then `place` the second instance with the parameters

@@ -1,7 +1,8 @@
 // Connected-client assist presentation: the helper's predicted progress, its
 // records and their correction toward host samples at the acknowledged input
 // tick, and the `player.assistProgress` display projection on every role.
-// Also owns the world-anchored teammate revive markers (`markers`), on every role.
+// Also owns, on every role, the world-anchored teammate revive markers
+// (`markers`) and whether a teammate is in reach to revive (`reach`).
 // See: context/lib/networking.md §What gates, and what replicates instead · context/lib/ui.md §1, §3
 //
 // The prediction never writes the slot store: host samples land there as they
@@ -13,6 +14,7 @@
 mod display;
 mod glue;
 mod markers;
+mod reach;
 
 #[cfg(test)]
 pub(crate) use display::ClientDisplay;
@@ -93,7 +95,8 @@ pub(crate) struct ClientAssist {
     armed_pawn: Option<EntityId>,
     /// Per-tick candidate buffers; kept across resets.
     scratch: glue::Scratch,
-    /// The revive markers' per-frame buffers; kept across resets.
+    /// The per-frame buffers of the revive markers and the reach check; kept
+    /// across resets.
     markers: markers::MarkerScratch,
 }
 

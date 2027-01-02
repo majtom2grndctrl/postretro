@@ -452,7 +452,8 @@ pub struct RemoteProjectileFireRejection {
 
 /// Host-only inputs for the trigger stage. The system itself consumes the
 /// per-player map, never an action snapshot; local and remote use edges are
-/// keyed by `PlayerId` at this boundary.
+/// keyed by `PlayerId` at this boundary. One that an item takes works no
+/// trigger and no seam.
 pub struct TriggerTickContext<'a> {
     pub teleporters: Option<&'a crate::teleporter_system::TeleporterBindingTable>,
     /// The installed level's seams and `arrive` bindings; `None` for fixtures

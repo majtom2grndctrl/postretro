@@ -213,6 +213,7 @@ pub(super) fn settle_slots(
     // pawn, and samples a materialized local weapon so reload-feedback
     // acknowledgement cannot accumulate. A missing local weapon is a
     // safe no-op.
+    app.settle_press_prompts();
     let is_connected_client = app.is_connected_client();
     let client_life_state_name = app.session.as_ref().and_then(|session| {
         let netcode::NetEndpoint::Client {

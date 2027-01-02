@@ -1,11 +1,14 @@
 //! Host-authoritative touch evaluation for world items.
 //! See: context/lib/entity_model.md §7 · context/lib/items.md §2
 
+mod choice;
 mod drop;
 mod dropped;
 mod geometry;
+mod overlap;
 mod policy;
 mod presses;
+mod sight;
 mod trade;
 
 #[cfg(test)]
@@ -13,20 +16,20 @@ use std::collections::HashMap;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use glam::Vec3;
-use postretro_entities::components::touchable::TouchableComponent;
-use postretro_entities::{
-    ComponentKind, EntityId, EntityRegistry, EntityTypeDescriptor, ScriptCtx, TouchMode, Transform,
-};
+use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor, ScriptCtx, TouchMode};
 use postretro_foundation::{DroppedRule, DroppedWieldables};
 
+use choice::Choosing;
+pub use choice::{ItemChoice, PressChoice};
 use drop::{Floor, place_in_world};
 use dropped::DroppedWeapons;
 pub use dropped::{DroppedWeapon, Dropper};
 pub(crate) use geometry::{sphere_capsule_distance_squared, sphere_overlaps_capsule};
-use policy::{OverlapPair, Overlaps, nearest, take, would_hand_over, would_take};
+use overlap::{Overlaps, is_world_item, lying, standing_on, world_items};
+use policy::{take, would_hand_over, would_take};
 pub use presses::TouchPresses;
+pub(crate) use sight::{Look, Looks};
 use trade::Trades;
-pub(crate) use trade::may_give_up_weapon;
 
 use super::settlement::{SettlementWarnings, SettlementWorld};
 use crate::collision::moving::CombinedCollisionWorld;
@@ -37,13 +40,15 @@ use crate::trigger_system::{AuthoritativePlayer, PlayerId, canonical_player_caps
 type PlayerCapsule = (EntityId, Vec3, f32, f32);
 type PlayerCapsules = BTreeMap<PlayerId, PlayerCapsule>;
 
-/// What one fixed tick's touch pass reads beside the registry.
+/// What one fixed tick's choosing and touch passes read beside the registry.
+#[derive(Clone, Copy)]
 pub(crate) struct TouchInputs<'a> {
     pub(crate) collision_world: &'a CombinedCollisionWorld<'a>,
     pub(crate) descriptors: &'a [EntityTypeDescriptor],
     pub(crate) players: &'a [AuthoritativePlayer],
     pub(crate) presses: &'a TouchPresses,
     pub(crate) capabilities: &'a super::player_life::TriggerStageCapabilities,
+    pub(crate) looks: Looks<'a>,
     /// The slots and expressions items read and give, and the mod's rule for
     /// what is dropped.
     pub(crate) scripts: Option<&'a ScriptCtx>,
@@ -55,8 +60,6 @@ struct TouchEvaluation {
     player: PlayerId,
     pawn: EntityId,
     distance_squared: f32,
-    /// A `press` of `use` would take it, were this player to get it.
-    prompted: bool,
     /// They reach for it this tick, and would take it: for the weapon in this
     /// slot, where there is one. Who would not take it never contests, and so
     /// cannot keep it from another.
@@ -70,7 +73,8 @@ pub(crate) struct TouchTickEvents {
     pub(crate) dropped_item_meshes: Vec<EntityId>,
 }
 
-/// Per-level state for deterministic item touch, touch edges, and prompts.
+/// Per-level state for deterministic item touch, touch edges, and what a press
+/// would do.
 ///
 /// Sorted occupancy keys make edge emission stable across equivalent input
 /// orderings. The pass takes an item only after reducing its contestants to at
@@ -85,10 +89,9 @@ pub struct TouchSystem {
     warned_duplicate_players: HashSet<PlayerId>,
     warned_non_touchable_descriptors: HashSet<String>,
     warnings: SettlementWarnings,
-    /// What `use` would take for each player.
-    pub(crate) prompts: Vec<(PlayerId, EntityId)>,
-    /// What `trade_wieldable` would take for each player's weapon in hand.
-    pub(crate) trade_prompts: Vec<(PlayerId, EntityId)>,
+    /// What each player's presses would do. A player without an entry has
+    /// nothing to press for.
+    choices: BTreeMap<PlayerId, PressChoice>,
 }
 
 impl TouchSystem {
@@ -99,8 +102,30 @@ impl TouchSystem {
         self.warned_duplicate_players.clear();
         self.warned_non_touchable_descriptors.clear();
         self.warnings.clear();
-        self.prompts.clear();
-        self.trade_prompts.clear();
+        self.choices.clear();
+    }
+
+    /// What `player`'s presses would do, as of the last tick.
+    pub fn choice(&self, player: PlayerId) -> PressChoice {
+        self.choices.get(&player).copied().unwrap_or_default()
+    }
+
+    /// Whether `player`'s press of `use` is for an item, and so for no trigger
+    /// or seam.
+    pub(crate) fn takes_use(&self, player: PlayerId) -> bool {
+        self.choice(player).by_use.is_some()
+    }
+
+    /// Whether what `player` pressed this tick may put the weapon in hand on
+    /// the floor. A selection pressed with it must reach that weapon first.
+    pub(crate) fn may_give_up_weapon(&self, presses: &TouchPresses, player: PlayerId) -> bool {
+        presses.drops(player)
+            || presses.trades(player)
+            || (presses.uses(player)
+                && self
+                    .choice(player)
+                    .by_use
+                    .is_some_and(|choice| choice.trades))
     }
 
     /// The level's dropped weapons, the one dropped longest ago first.
@@ -126,7 +151,8 @@ impl TouchSystem {
         self.dropped.push(item, dropper, rule.with(over), true);
     }
 
-    /// Run a tick with every player's capabilities as they stand now.
+    /// Run a tick with every player's capabilities as they stand now, each of
+    /// them looking level along -Z.
     #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn run_authoritative_tick(
@@ -145,18 +171,82 @@ impl TouchSystem {
             ..TouchPresses::default()
         };
         let capabilities = super::player_life::TriggerStageCapabilities::capture(registry, players);
-        self.run_authoritative_tick_with_capabilities(
-            registry,
-            TouchInputs {
-                collision_world,
-                descriptors,
-                players,
-                presses: &presses,
-                capabilities: &capabilities,
-                scripts,
-                tick_dt: 1.0 / 60.0,
+        let remote = players.iter().map(|player| (player.pawn, (0.0, 0.0)));
+        let inputs = TouchInputs {
+            collision_world,
+            descriptors,
+            players,
+            presses: &presses,
+            capabilities: &capabilities,
+            looks: Looks {
+                local: None,
+                remote: &remote.collect(),
             },
-        )
+            scripts,
+            tick_dt: 1.0 / 60.0,
+        };
+        self.choose(registry, inputs, |_, _, _| false);
+        self.run_authoritative_tick_with_capabilities(registry, inputs)
+    }
+
+    /// Decide what each player's presses would do, from what lies there now.
+    /// Runs before triggers and seams, so that a press an item takes reaches
+    /// neither. `world_use` says whether one of them would answer a player.
+    pub(crate) fn choose(
+        &mut self,
+        registry: &mut EntityRegistry,
+        inputs: TouchInputs<'_>,
+        world_use: impl Fn(&EntityRegistry, PlayerId, &PlayerCapsule) -> bool,
+    ) {
+        let capsules =
+            canonical_player_capsules(registry, inputs.players, &mut self.warned_duplicate_players);
+        let world_use = capsules
+            .iter()
+            .filter(|&(&player, capsule)| world_use(registry, player, capsule))
+            .map(|(&player, _)| player)
+            .collect();
+        self.choices = self.choices_now(registry, inputs, &capsules, &world_use);
+    }
+
+    fn choices_now(
+        &mut self,
+        registry: &mut EntityRegistry,
+        inputs: TouchInputs<'_>,
+        capsules: &PlayerCapsules,
+        world_use: &BTreeSet<PlayerId>,
+    ) -> BTreeMap<PlayerId, PressChoice> {
+        let items = world_items(registry);
+        let overlaps = Overlaps::of(
+            registry,
+            &items,
+            capsules,
+            &self.dropped,
+            &self.occupants,
+            inputs.looks,
+        );
+        let trades = Trades::of(
+            registry,
+            inputs.collision_world,
+            inputs.descriptors,
+            capsules,
+            &overlaps,
+            |_| true,
+        );
+        let pawns: Vec<EntityId> = capsules.values().map(|&(pawn, ..)| pawn).collect();
+        let mut world = SettlementWorld {
+            registry,
+            descriptors: inputs.descriptors,
+            scripts: inputs.scripts,
+            warnings: &mut self.warnings,
+        };
+        Choosing {
+            capsules,
+            capabilities: inputs.capabilities,
+            overlaps: &overlaps,
+            trades: &trades,
+            world_use,
+        }
+        .choose(&mut world, &pawns)
     }
 
     /// Runs after trigger dispatch and before AI on every host/single-player
@@ -173,11 +263,10 @@ impl TouchSystem {
             players,
             presses,
             capabilities,
+            looks,
             scripts,
             tick_dt,
         } = inputs;
-        self.prompts.clear();
-        self.trade_prompts.clear();
         let rules = scripts.map_or_else(DroppedWieldables::default, |ctx| {
             ctx.data_registry.borrow().dropped_wieldables
         });
@@ -196,10 +285,26 @@ impl TouchSystem {
             presses,
             rules.rule,
         );
-        let (modes, overlaps) = self.overlaps(registry, &items, &capsules);
+        self.guard_dropped(registry, &items, &capsules);
+        let overlaps = Overlaps::of(
+            registry,
+            &items,
+            &capsules,
+            &self.dropped,
+            &self.occupants,
+            looks,
+        );
 
         let pawns: Vec<EntityId> = capsules.values().map(|&(pawn, ..)| pawn).collect();
-        let mut trades = Trades::of(registry, collision_world, descriptors, &capsules, &overlaps);
+        let mut trades = Trades::of(
+            registry,
+            collision_world,
+            descriptors,
+            &capsules,
+            &overlaps,
+            |player| presses.uses(player) || presses.trades(player),
+        );
+        let mut changed = presses.drop_pressed.values().any(|&pressed| pressed);
         let mut floor = Floor {
             occupants: &mut self.occupants,
             dropped: &mut self.dropped,
@@ -213,60 +318,38 @@ impl TouchSystem {
             scripts,
             warnings: &mut self.warnings,
         };
-        let claims = nearest(&overlaps, &capsules, |player, pawn, item| {
-            modes.get(&item) == Some(&TouchMode::Press)
-                && presses.uses(player)
-                && capabilities.permits_seam_touch(player)
-                && would_take(&mut world, &pawns, pawn, item, trades.slot_by_use(player))
-        });
-        let targets = trades.targets(
-            &mut world,
-            &pawns,
-            capabilities,
-            &modes,
-            &overlaps,
-            &capsules,
-        );
-        for (&player, &item) in &targets {
-            let (pawn, ..) = capsules[&player];
-            let slot = trades.slot(player);
-            if would_hand_over(&mut world, &pawns, pawn, item, slot)
-                .is_some_and(|settled| settled.given_up.is_some())
-            {
-                self.trade_prompts.push((player, item));
-            }
-        }
-
-        for (item, item_overlaps) in &overlaps {
-            let mode = modes[item];
+        for (item, item_overlaps) in &overlaps.players {
+            let auto = overlaps.modes[item] == TouchMode::Auto;
             let mut evaluations = Vec::with_capacity(item_overlaps.len());
             for (&player, overlap) in item_overlaps {
                 let (pawn, ..) = capsules[&player];
-                let by_use = match mode {
-                    TouchMode::Auto => None,
-                    TouchMode::Press => trades.slot_by_use(player),
-                };
-                let reaches = match mode {
-                    TouchMode::Auto => !overlap.drop_guarded,
-                    TouchMode::Press => claims.get(&player) == Some(item),
-                };
-                // A `press` item prompts whoever it would serve.
-                let wants = (reaches || mode == TouchMode::Press)
-                    && capabilities.permits_seam_touch(player)
-                    && would_take(&mut world, &pawns, pawn, *item, by_use);
-                let contests = if reaches && wants {
-                    Some(by_use)
-                } else if presses.trades(player) && targets.get(&player) == Some(item) {
-                    let slot = trades.slot(player);
-                    would_hand_over(&mut world, &pawns, pawn, *item, slot).map(|_| slot)
-                } else {
-                    None
-                };
+                let chosen = self.choices.get(&player).copied().unwrap_or_default();
+                let used = chosen
+                    .by_use
+                    .filter(|choice| choice.item == *item && presses.uses(player));
+                let traded = chosen
+                    .by_trade
+                    .filter(|choice| choice.item == *item && presses.trades(player));
+                // What was chosen is judged again: a trigger may have changed
+                // what the player can have.
+                let mut contests = None;
+                if capabilities.permits_seam_touch(player) {
+                    if (auto && !overlap.drop_guarded) || used.is_some() {
+                        let slot = used
+                            .filter(|choice| choice.trades)
+                            .and_then(|_| trades.slot_by_use(player));
+                        contests = would_take(&mut world, &pawns, pawn, *item, slot).map(|_| slot);
+                    }
+                    if contests.is_none() && traded.is_some() {
+                        let slot = trades.slot(player);
+                        contests =
+                            would_hand_over(&mut world, &pawns, pawn, *item, slot).map(|_| slot);
+                    }
+                }
                 evaluations.push(TouchEvaluation {
                     player,
                     pawn,
                     distance_squared: overlap.distance_squared,
-                    prompted: wants && mode == TouchMode::Press,
                     contests,
                 });
             }
@@ -282,17 +365,11 @@ impl TouchSystem {
             let taken = winner.and_then(|(winner, slot)| {
                 take(&mut world, &pawns, winner.pawn, *item, slot).map(|settled| (winner, settled))
             });
-            // An item that was taken is gone, and prompts nobody.
             let Some((winner, settled)) = taken else {
-                let prompted = evaluations.iter().filter(|evaluation| evaluation.prompted);
-                self.prompts
-                    .extend(prompted.map(|evaluation| (evaluation.player, *item)));
                 continue;
             };
+            changed = true;
             floor.dropped.forget(*item);
-            self.trade_prompts.retain(|&(player, prompted)| {
-                prompted != *item && (settled.given_up.is_none() || player != winner.player)
-            });
             if settled.given_up.is_some()
                 && let Some(put_down) = trades.close(winner.player)
             {
@@ -306,14 +383,23 @@ impl TouchSystem {
         for gone in self.dropped.clear_floor(usize::from(rules.max), tick_dt) {
             let _ = registry.mark_for_end_of_frame_removal(gone);
             self.occupants.remove(&gone);
-            self.prompts.retain(|&(_, item)| item != gone);
-            self.trade_prompts.retain(|&(_, item)| item != gone);
+            changed = true;
         }
         self.dropped.mark_seen(registry);
         self.known_pawns = pawns.into_iter().collect();
 
         // A weapon can reach a pawn by other routes than a touch.
         settle_picked_up(registry, descriptors);
+        if changed {
+            // What the players are shown now is what their next press finds.
+            let world_use = self
+                .choices
+                .iter()
+                .filter(|(_, choice)| choice.world_use)
+                .map(|(&player, _)| player)
+                .collect();
+            self.choices = self.choices_now(registry, inputs, &capsules, &world_use);
+        }
         events.repointed_pawns.sort_unstable();
         events.repointed_pawns.dedup();
         events.dropped_item_meshes.sort_unstable();
@@ -321,28 +407,25 @@ impl TouchSystem {
         events
     }
 
-    /// Who is on each of `items`, leaving out those hidden from them.
-    fn overlaps(
+    /// Keep count of who was on each dropped weapon before it was there.
+    fn guard_dropped(
         &mut self,
         registry: &EntityRegistry,
         items: &[EntityId],
         capsules: &PlayerCapsules,
-    ) -> (BTreeMap<EntityId, TouchMode>, Overlaps) {
+    ) {
         let dropped = self.dropped.by_item();
         self.occupants
             .retain(|item, _| is_world_item(registry, *item));
-        let mut modes = BTreeMap::new();
-        let mut overlaps = Overlaps::new();
         for item in items {
-            let (true, Ok(touchable), Ok(transform)) = (
-                is_world_item(registry, *item),
-                registry.get_component::<TouchableComponent>(*item),
-                registry.get_component::<Transform>(*item),
-            ) else {
+            let weapon = dropped.get(item);
+            if weapon.is_none() && !self.occupants.contains_key(item) {
+                continue;
+            }
+            let Some((touchable, center)) = lying(registry, *item) else {
                 continue;
             };
-            let weapon = dropped.get(item);
-            let on_it = standing_on(capsules, transform.position, touchable.radius);
+            let on_it = standing_on(capsules, center, touchable.radius);
             if let Some(weapon) = weapon {
                 // Whoever it lay under when they arrived was there before it.
                 let arrived = on_it.iter().filter(|player| {
@@ -356,67 +439,8 @@ impl TouchSystem {
                     self.occupants.remove(item);
                 }
             }
-
-            let guarded = self.occupants.get(item);
-            let item_overlaps: BTreeMap<PlayerId, OverlapPair> = on_it
-                .into_iter()
-                .filter(|player| weapon.is_none_or(|it| it.is_for(registry, capsules[player].0)))
-                .map(|player| {
-                    let (_, center, _, half_height) = capsules[&player];
-                    let overlap = OverlapPair {
-                        drop_guarded: guarded.is_some_and(|guarded| guarded.contains(&player)),
-                        distance_squared: sphere_capsule_distance_squared(
-                            transform.position,
-                            center,
-                            half_height,
-                        ),
-                    };
-                    (player, overlap)
-                })
-                .collect();
-            if !item_overlaps.is_empty() {
-                modes.insert(*item, touchable.mode);
-                overlaps.insert(*item, item_overlaps);
-            }
         }
-        (modes, overlaps)
     }
-}
-
-/// What lies in the world to be touched, in entity order.
-fn world_items(registry: &EntityRegistry) -> Vec<EntityId> {
-    let mut items: Vec<EntityId> = registry
-        .iter_with_kind(ComponentKind::Touchable)
-        .map(|(id, _)| id)
-        .filter(|id| !registry.is_held(*id))
-        .collect();
-    items.sort_unstable();
-    items
-}
-
-fn is_world_item(registry: &EntityRegistry, item: EntityId) -> bool {
-    registry.has_component_kind(item, ComponentKind::Touchable) == Ok(true)
-        && !registry.is_held(item)
-        && !registry
-            .is_marked_for_end_of_frame_removal(item)
-            .unwrap_or(true)
-}
-
-/// The players whose capsule meets a sphere.
-fn standing_on(capsules: &PlayerCapsules, center: Vec3, radius: f32) -> BTreeSet<PlayerId> {
-    capsules
-        .iter()
-        .filter(|(_, (_, capsule_center, capsule_radius, half_height))| {
-            sphere_overlaps_capsule(
-                center,
-                radius,
-                *capsule_center,
-                *capsule_radius,
-                *half_height,
-            )
-        })
-        .map(|(player, _)| *player)
-        .collect()
 }
 
 #[cfg(test)]

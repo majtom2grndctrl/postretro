@@ -12639,6 +12639,11 @@ mod tests {
         ] {
             assert_eq!(snapshot.get(name), Some(&SlotValue::Number(count)));
         }
+        // What a press would do defaults to nothing.
+        assert_eq!(
+            snapshot.get("player.action.kind"),
+            Some(&SlotValue::Enum("none".to_string()))
+        );
         // The particle quality option defaults to a tier and is value-bearing.
         assert!(snapshot.contains_key("options.particleQuality"));
         // Every player-list row field has a default, so each row slot appears.
@@ -12654,7 +12659,7 @@ mod tests {
         );
         assert_eq!(
             snapshot.len(),
-            88 + list_slots,
+            95 + list_slots,
             "only value-bearing player, screen, input, loading, session, saves, UI, options, accessibility and window slots appear, plus the explicitly set player.health",
         );
     }

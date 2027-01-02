@@ -33,11 +33,14 @@ fn fifo_eviction_prompt_clear_re_drop_order_spawn_immunity_default_64_and_p1_old
 
     let [first, second] = drop_in_turn(&mut scene, ["pistol", "shotgun"]);
     scene.tick(&[]);
-    assert!(scene.use_prompts(pawn).contains(&first));
+    // The rifle lies where the pistol was put down, and is no nearer the sight.
+    scene.move_to(at_its_point, Vec3::new(0.0, 1.0, 2.0));
+    scene.tick(&[]);
+    assert_eq!(scene.use_prompt(pawn), Some(first));
 
     let [third] = drop_in_turn(&mut scene, ["auto"]);
     assert!(scene.removed(first));
-    assert!(!scene.use_prompts(pawn).contains(&first));
+    assert_ne!(scene.use_prompt(pawn), Some(first));
     assert!(scene.on_floor(second) && scene.on_floor(third));
     assert!(scene.on_floor(at_its_point), "nobody dropped that one");
 }

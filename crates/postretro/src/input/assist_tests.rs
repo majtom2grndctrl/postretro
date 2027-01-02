@@ -1,7 +1,6 @@
-// The `assist` command: relevance, its `hold` engine default on Use's inputs,
-// shared-key resolution, the rebuild rule, and the level reaching `SimCommand`.
+// The `assist` command: relevance, its engine default on Use's inputs, how a
+// teammate in reach decides a shared key, the rebuild rule, and the level reaching `SimCommand`.
 // See: context/lib/input.md §2 (Relevance, Activators, Shared keys)
-// Spec: E18--player-revive-assist AC7, AC8, O26, O52, O53.
 
 use gilrs::Button as GilrsButton;
 use winit::keyboard::KeyCode;
@@ -83,25 +82,7 @@ fn pressed_count(states: &[ButtonState]) -> usize {
         .count()
 }
 
-// --- Default activator ---
-
-#[test]
-fn default_activator_is_press_for_every_command_but_assist() {
-    for command in Command::ALL {
-        let expected = if command == Command::Assist {
-            Activator::new(ActivatorKind::Hold)
-        } else {
-            Activator::PRESS
-        };
-        assert_eq!(command.default_activator(), expected, "{}", command.id());
-    }
-    assert_eq!(
-        Command::Assist.default_activator().threshold,
-        DEFAULT_ACTIVATOR_THRESHOLD
-    );
-}
-
-// --- AC7: relevance, listing, glyphs ---
+// --- Relevance, listing, glyphs ---
 
 #[test]
 fn irrelevant_assist_is_unbound_unlisted_and_draws_no_glyph() {
@@ -138,7 +119,7 @@ fn irrelevant_assist_is_unbound_unlisted_and_draws_no_glyph() {
 }
 
 #[test]
-fn relevant_assist_binds_hold_on_key_e_and_west_beside_use_press_with_no_conflict() {
+fn relevant_assist_presses_on_key_e_and_west_beside_use_with_no_conflict() {
     let table = engine_table(true);
     assert_eq!(table.relevance(Command::Assist), Relevance::Relevant);
     for input in [KEY_E, WEST] {
@@ -146,26 +127,17 @@ fn relevant_assist_binds_hold_on_key_e_and_west_beside_use_press_with_no_conflic
             on_input(&table, input),
             [
                 (Command::Use, ActivatorKind::Press),
-                (Command::Assist, ActivatorKind::Hold),
+                (Command::Assist, ActivatorKind::Press),
             ],
             "{input:?}"
         );
     }
-    let assist = table
-        .entries()
-        .iter()
-        .find(|entry| entry.command == Command::Assist)
-        .unwrap();
-    assert_eq!(assist.activator.threshold, DEFAULT_ACTIVATOR_THRESHOLD);
-    assert_eq!(assist.origin, BindingOrigin::Engine);
     assert_eq!(table.conflicting_pairs(), []);
     assert!(table.suppressed().is_empty());
 
-    // Every other engine default stays `press`.
     for entry in table.entries() {
-        if entry.origin == BindingOrigin::Engine && entry.command != Command::Assist {
-            assert_eq!(entry.activator, Activator::PRESS, "{}", entry.command.id());
-        }
+        assert_eq!(entry.origin, BindingOrigin::Engine);
+        assert_eq!(entry.activator, Activator::PRESS, "{}", entry.command.id());
     }
 
     // Both glyphs draw the shared input.
@@ -183,78 +155,125 @@ fn relevant_assist_binds_hold_on_key_e_and_west_beside_use_press_with_no_conflic
 }
 
 #[test]
-fn a_player_row_binding_use_on_key_e_drops_the_engine_assist_hold_there() {
+fn a_player_row_binding_use_on_key_e_keeps_the_engine_assist_there() {
     let player = PlayerLayer {
         rows: [((Command::Use, KBM), vec![Some(KEY_E)])]
             .into_iter()
             .collect(),
     };
     let table = table_with(&AuthorLayer::default(), &player, true);
-    assert_eq!(
-        on_input(&table, KEY_E),
-        [(Command::Use, ActivatorKind::Press)]
-    );
-    assert!(table.inputs(Command::Assist, KBM).is_empty());
-    assert!(table.displaced().contains(&(Command::Assist, KBM)));
-    // The gamepad keeps its engine pair, and Use on E fires on press again.
+    assert_eq!(table.inputs(Command::Assist, KBM), [KEY_E]);
     assert_eq!(table.inputs(Command::Assist, PAD), [WEST]);
-    let mut sys = InputSystem::new(table.gameplay_bindings());
-    sys.handle_keyboard_event_at(KeyCode::KeyE, true, 0.0);
-    assert_eq!(
-        sys.snapshot_at(0.01).button(Action::Use),
-        ButtonState::Pressed
-    );
+    assert!(table.displaced().is_empty());
 }
 
-// --- AC8: shared-key resolution ---
-
-#[test]
-fn holding_key_e_or_west_past_the_threshold_drives_assist_and_never_use() {
-    let table = engine_table(true);
-    for pad in [false, true] {
-        let mut sys = InputSystem::new(table.gameplay_bindings());
-        let edge = |sys: &mut InputSystem, down: bool, t: f64| {
-            if pad {
-                sys.handle_gamepad_button_event_at(GilrsButton::West, down, t);
-            } else {
-                sys.handle_keyboard_event_at(KeyCode::KeyE, down, t);
-            }
+fn author(rows: &[(Command, PhysicalInput, ActivatorKind)]) -> AuthorLayer {
+    let mut author = AuthorLayer::default();
+    for &(command, input, kind) in rows {
+        author.manifest_order.push(command);
+        let binding = AuthorBinding {
+            input,
+            activator: Activator::new(kind),
         };
-        edge(&mut sys, true, 0.0);
-        let mut use_states = Vec::new();
-        let mut held = Vec::new();
-        for t in [0.05, 0.1, PAST_HOLD, PAST_HOLD + 0.1] {
-            let snap = sys.snapshot_at(t);
-            use_states.push(snap.button(Action::Use));
-            held.push(sim_command(&snap).assist_held);
-        }
-        assert_eq!(held, [false, false, true, true], "pad: {pad}");
-        edge(&mut sys, false, PAST_HOLD + 0.2);
-        for t in [PAST_HOLD + 0.25, PAST_HOLD + 0.3] {
-            let snap = sys.snapshot_at(t);
-            use_states.push(snap.button(Action::Use));
-            assert!(!sim_command(&snap).assist_held, "release clears the level");
-        }
-        assert_eq!(pressed_count(&use_states), 0, "pad: {pad}: {use_states:?}");
+        author
+            .defaults
+            .insert((command, DeviceClass::of(input)), vec![binding]);
     }
+    author
 }
 
 #[test]
-fn releasing_key_e_before_the_threshold_fires_use_once_and_never_assist() {
-    let table = engine_table(true);
-    let mut sys = InputSystem::new(table.gameplay_bindings());
-    sys.handle_keyboard_event_at(KeyCode::KeyE, true, 0.0);
-    let before = states(&mut sys, Action::Use, &[0.05]);
-    sys.handle_keyboard_event_at(KeyCode::KeyE, false, 0.1);
-    let mut after = Vec::new();
-    for t in [0.11, 0.2, PAST_HOLD + 0.1] {
-        let snap = sys.snapshot_at(t);
-        after.push(snap.button(Action::Use));
-        assert!(!sim_command(&snap).assist_held);
-        assert!(!snap.button(Action::Assist).is_active());
+fn a_press_of_assist_shares_a_key_only_with_commands_that_can_share_one() {
+    const KEY_V: PhysicalInput = PhysicalInput::Key(KeyCode::KeyV);
+    for (other, kind, shares) in [
+        (Command::Use, ActivatorKind::Press, true),
+        (Command::Jump, ActivatorKind::Press, true),
+        (Command::Crouch, ActivatorKind::Hold, true),
+        (Command::Drop, ActivatorKind::Tap, true),
+        (Command::Shoot, ActivatorKind::Press, false),
+    ] {
+        let author = author(&[
+            (Command::Assist, KEY_V, ActivatorKind::Press),
+            (other, KEY_V, kind),
+        ]);
+        let facts = RelevanceFacts {
+            crouch: true,
+            ..facts(true)
+        };
+        let table = EffectiveTable::build(&author, &PlayerLayer::default(), facts, false);
+        let both = on_input(&table, KEY_V).len() == 2;
+        assert_eq!(both, shares, "{} {kind:?}", other.id());
     }
-    assert_eq!(before, [ButtonState::Inactive], "Use waits for the release");
-    assert_eq!(pressed_count(&after), 1, "{after:?}");
+
+    // As a hold it follows the rule of every hold: one short command beside it.
+    let holds = [
+        (Command::Assist, KEY_V, ActivatorKind::Hold),
+        (Command::Drop, KEY_V, ActivatorKind::Hold),
+    ];
+    let table = table_with(&author(&holds), &PlayerLayer::default(), true);
+    assert_eq!(on_input(&table, KEY_V).len(), 1);
+
+    // A wheel notch has no moment at which to choose.
+    let wheel = PhysicalInput::MouseWheelUp;
+    let notches = [
+        (Command::Assist, wheel, ActivatorKind::Press),
+        (Command::Jump, wheel, ActivatorKind::Press),
+    ];
+    let table = table_with(&author(&notches), &PlayerLayer::default(), true);
+    assert_eq!(on_input(&table, wheel).len(), 1);
+}
+
+// Regression: a hold the author put on a key left when the player moved revive
+// there, as if revive had to wait for it.
+#[test]
+fn a_player_may_put_revive_on_a_key_where_the_author_holds_something() {
+    const KEY_V: PhysicalInput = PhysicalInput::Key(KeyCode::KeyV);
+    let author = author(&[(Command::Drop, KEY_V, ActivatorKind::Hold)]);
+    let player = PlayerLayer {
+        rows: [((Command::Assist, KBM), vec![Some(KEY_V)])]
+            .into_iter()
+            .collect(),
+    };
+    let table = table_with(&author, &player, true);
+    assert_eq!(table.inputs(Command::Assist, KBM), [KEY_V]);
+    assert_eq!(table.inputs(Command::Drop, KBM), [KEY_V]);
+}
+
+// --- Shared-key resolution ---
+
+#[test]
+fn a_teammate_in_reach_gives_the_key_to_assist_and_none_gives_it_to_use() {
+    for reviving in [true, false] {
+        for pad in [false, true] {
+            let mut sys = InputSystem::new(engine_table(true).gameplay_bindings());
+            let edge = |sys: &mut InputSystem, down: bool, t: f64| {
+                if pad {
+                    sys.handle_gamepad_button_event_at(GilrsButton::West, down, t);
+                } else {
+                    sys.handle_keyboard_event_at(KeyCode::KeyE, down, t);
+                }
+            };
+            sys.set_teammate_in_reach(reviving);
+            edge(&mut sys, true, 0.0);
+            let mut use_states = Vec::new();
+            for t in [0.01, PAST_HOLD, PAST_HOLD + 0.1] {
+                let snap = sys.snapshot_at(t);
+                use_states.push(snap.button(Action::Use));
+                assert_eq!(sim_command(&snap).assist_held, reviving, "pad: {pad}");
+                // What changes while the key is down changes nothing here.
+                sys.set_teammate_in_reach(!reviving);
+            }
+            edge(&mut sys, false, PAST_HOLD + 0.2);
+            for t in [PAST_HOLD + 0.25, PAST_HOLD + 0.3] {
+                let snap = sys.snapshot_at(t);
+                use_states.push(snap.button(Action::Use));
+                assert!(!sim_command(&snap).assist_held, "release clears the level");
+            }
+            let pressed = usize::from(!reviving);
+            assert_eq!(pressed_count(&use_states), pressed, "{use_states:?}");
+            assert_eq!(use_states[0] == ButtonState::Pressed, !reviving);
+        }
+    }
 }
 
 #[test]
@@ -268,7 +287,7 @@ fn irrelevant_assist_leaves_use_firing_on_press() {
     assert!(!sim_command(&snap).assist_held);
 }
 
-// --- AC7: any binding sets the level ---
+// --- Any binding sets the level ---
 
 #[test]
 fn an_author_press_or_hold_row_sets_assist_held_while_down_and_clears_on_release() {
@@ -304,12 +323,13 @@ fn an_author_press_or_hold_row_sets_assist_held_while_down_and_clears_on_release
 
 // --- Orderings ---
 
-/// O52: relevance gained while `KeyE` is held. Use fired on the press; the
-/// rebuild that adds `assist` waits for a fresh press, so the held key never
-/// sets `assist_held` and its release fires nothing.
+/// Relevance gained while `KeyE` is held. Use fired on the press; the rebuild
+/// that adds `assist` waits for a fresh press, so the held key never sets
+/// `assist_held` and its release fires nothing.
 #[test]
-fn o52_relevance_gained_mid_press_waits_for_a_fresh_press() {
+fn relevance_gained_mid_press_waits_for_a_fresh_press() {
     let mut sys = InputSystem::new(engine_table(false).gameplay_bindings());
+    sys.set_teammate_in_reach(true);
     sys.handle_keyboard_event_at(KeyCode::KeyE, true, 0.0);
     let mut use_states = states(&mut sys, Action::Use, &[0.01]);
     assert_eq!(use_states, [ButtonState::Pressed]);
@@ -330,21 +350,22 @@ fn o52_relevance_gained_mid_press_waits_for_a_fresh_press() {
 
     // A fresh press resolves against the new table.
     sys.handle_keyboard_event_at(KeyCode::KeyE, true, 2.0);
-    assert!(sim_command(&sys.snapshot_at(2.0 + PAST_HOLD)).assist_held);
+    assert!(sim_command(&sys.snapshot_at(2.01)).assist_held);
 }
 
-/// O53: relevance lost while `assist` is down. The rebuild lifts it at once,
-/// the next command carries `assist_held` false as a release does, and Use
-/// does not fire on the release.
+/// Relevance lost while `assist` is down. The rebuild lifts it at once, the
+/// next command carries `assist_held` false as a release does, and Use does
+/// not fire on the release.
 #[test]
-fn o53_relevance_lost_mid_hold_lifts_assist_at_once() {
+fn relevance_lost_mid_revive_lifts_assist_at_once() {
     let mut sys = InputSystem::new(engine_table(true).gameplay_bindings());
+    sys.set_teammate_in_reach(true);
     sys.handle_keyboard_event_at(KeyCode::KeyE, true, 0.0);
-    assert!(sim_command(&sys.snapshot_at(PAST_HOLD)).assist_held);
+    assert!(sim_command(&sys.snapshot_at(0.01)).assist_held);
 
-    sys.set_bindings_at(engine_table(false).gameplay_bindings(), PAST_HOLD + 0.05);
+    sys.set_bindings_at(engine_table(false).gameplay_bindings(), 0.05);
     let mut use_states = Vec::new();
-    for t in [PAST_HOLD + 0.06, PAST_HOLD + 0.2] {
+    for t in [0.06, 0.2] {
         let snap = sys.snapshot_at(t);
         use_states.push(snap.button(Action::Use));
         assert!(!sim_command(&snap).assist_held, "t = {t}");
@@ -354,26 +375,36 @@ fn o53_relevance_lost_mid_hold_lifts_assist_at_once() {
     assert_eq!(pressed_count(&use_states), 0, "{use_states:?}");
 }
 
-/// O26: focus loss mid-hold. `clear_all` lifts `assist` without a pulse, the
-/// next command carries `assist_held` false, and Use does not fire, whether
-/// the hold had resolved or was still pending.
+/// A rebuild that leaves the key's bindings as they were leaves its choice.
 #[test]
-fn o26_focus_loss_mid_hold_lifts_assist_without_a_pulse_and_fires_no_use() {
-    for resolved in [true, false] {
-        let mut sys = InputSystem::new(engine_table(true).gameplay_bindings());
-        sys.handle_keyboard_event_at(KeyCode::KeyE, true, 0.0);
-        let clear_at = if resolved { PAST_HOLD } else { 0.1 };
-        assert_eq!(
-            sim_command(&sys.snapshot_at(clear_at)).assist_held,
-            resolved
-        );
-        sys.clear_all_at(clear_at + 0.01);
-        let snap = sys.snapshot_at(clear_at + 0.02);
-        assert_eq!(snap.button(Action::Assist), ButtonState::Inactive);
-        assert!(!sim_command(&snap).assist_held);
-        let mut use_states = vec![snap.button(Action::Use)];
-        sys.handle_keyboard_event_at(KeyCode::KeyE, false, 1.0);
-        use_states.extend(states(&mut sys, Action::Use, &[1.01, 1.1]));
-        assert_eq!(pressed_count(&use_states), 0, "resolved: {resolved}");
-    }
+fn a_rebuild_that_changes_nothing_on_the_key_keeps_it_reviving() {
+    let mut sys = InputSystem::new(engine_table(true).gameplay_bindings());
+    sys.set_teammate_in_reach(true);
+    sys.handle_keyboard_event_at(KeyCode::KeyE, true, 0.0);
+    sys.snapshot_at(0.01);
+    sys.set_bindings_at(engine_table(true).gameplay_bindings(), 0.05);
+    let snap = sys.snapshot_at(0.1);
+    assert!(sim_command(&snap).assist_held && !snap.button(Action::Use).is_active());
+    sys.handle_keyboard_event_at(KeyCode::KeyE, false, 0.2);
+    let snap = sys.snapshot_at(0.25);
+    assert!(!sim_command(&snap).assist_held);
+    assert_eq!(snap.button(Action::Use), ButtonState::Inactive);
+}
+
+/// Focus lost mid-revive. `clear_all` lifts `assist` without a pulse, the next
+/// command carries `assist_held` false, and Use does not fire.
+#[test]
+fn focus_loss_mid_revive_lifts_assist_without_a_pulse_and_fires_no_use() {
+    let mut sys = InputSystem::new(engine_table(true).gameplay_bindings());
+    sys.set_teammate_in_reach(true);
+    sys.handle_keyboard_event_at(KeyCode::KeyE, true, 0.0);
+    assert!(sim_command(&sys.snapshot_at(0.1)).assist_held);
+    sys.clear_all_at(0.11);
+    let snap = sys.snapshot_at(0.12);
+    assert_eq!(snap.button(Action::Assist), ButtonState::Inactive);
+    assert!(!sim_command(&snap).assist_held);
+    let mut use_states = vec![snap.button(Action::Use)];
+    sys.handle_keyboard_event_at(KeyCode::KeyE, false, 1.0);
+    use_states.extend(states(&mut sys, Action::Use, &[1.01, 1.1]));
+    assert_eq!(pressed_count(&use_states), 0);
 }

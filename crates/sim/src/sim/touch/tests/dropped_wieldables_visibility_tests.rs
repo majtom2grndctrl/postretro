@@ -40,8 +40,8 @@ fn dropper_only_hides_prompts_and_takes() {
         for press in [Press::Use, Press::Trade] {
             scene.tick(&[(other, press)]);
             assert!(scene.on_floor(item));
-            assert!(scene.use_prompts(other).is_empty());
-            assert!(scene.trade_prompts(other).is_empty());
+            assert!(scene.use_prompt(other).is_none());
+            assert!(scene.trade_prompt(other).is_none());
         }
 
         scene.move_to(dropper, Vec3::new(0.0, 1.3, 0.0));

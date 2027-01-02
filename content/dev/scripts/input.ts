@@ -42,8 +42,8 @@ export const devInput: ModInput = {
     configureCommand("reload", { label: "Reload", category: "Combat", order: 42 }),
     configureCommand("use", { label: "Use", category: "Combat", order: 43 }),
     configureCommand("drop", { label: "Drop weapon", category: "Combat", order: 44 }),
-    // Label and category only: `assist` inherits the engine default (hold on E /
-    // gamepad west), bound while this mod declares an `assistable` state.
+    // Label and category only: `assist` inherits the engine default (E or
+    // gamepad west, beside `use`), bound while this mod declares an `assistable` state.
     configureCommand("assist", { label: "Revive teammate", category: "Combat", order: 45 }),
     configureCommand("cycle_wieldable_next", { label: "Next weapon", category: "Weapons", order: 50 }),
     configureCommand("cycle_wieldable_previous", {

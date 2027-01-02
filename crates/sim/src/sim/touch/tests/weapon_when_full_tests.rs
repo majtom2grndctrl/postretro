@@ -33,8 +33,8 @@ fn trade_vs_leave_preserves_magazine_and_mode_auto_stays_and_untouchable_held_ne
     let shotgun = scene.place("shotgun", HERE);
 
     scene.tick(&[]);
-    assert_eq!(scene.use_prompts(pawn), [shotgun]);
-    assert_eq!(scene.trade_prompts(pawn), [shotgun]);
+    assert_eq!(scene.use_prompt(pawn), Some(shotgun));
+    assert_eq!(scene.trade_prompt(pawn), Some(shotgun));
 
     let events = scene.tick(&[(pawn, Press::Use)]);
     assert_eq!(scene.in_hand(pawn), Some(shotgun));
@@ -68,8 +68,8 @@ fn a_press_leaves_the_weapon_and_only_the_trade_prompt_shows_unless_the_author_s
 
     assert_eq!(scene.in_hand(pawn), pistol);
     assert!(scene.on_floor(shotgun));
-    assert!(scene.use_prompts(pawn).is_empty());
-    assert_eq!(scene.trade_prompts(pawn), [shotgun]);
+    assert!(scene.use_prompt(pawn).is_none());
+    assert_eq!(scene.trade_prompt(pawn), Some(shotgun));
 }
 
 #[test]
@@ -80,8 +80,8 @@ fn with_a_slot_free_no_trade_prompt_shows() {
         scene.give(pawn, "pistol");
         let shotgun = scene.place("shotgun", HERE);
         scene.tick(&[]);
-        assert_eq!(scene.use_prompts(pawn), [shotgun]);
-        assert!(scene.trade_prompts(pawn).is_empty());
+        assert_eq!(scene.use_prompt(pawn), Some(shotgun));
+        assert!(scene.trade_prompt(pawn).is_none());
     }
 }
 
@@ -96,8 +96,8 @@ fn an_auto_weapon_stays_under_both_rules_until_the_player_trades_for_it() {
         scene.tick(&[(pawn, Press::Use)]);
         assert_eq!(scene.in_hand(pawn), Some(pistol));
         assert!(scene.on_floor(auto));
-        assert!(scene.use_prompts(pawn).is_empty());
-        assert_eq!(scene.trade_prompts(pawn), [auto]);
+        assert!(scene.use_prompt(pawn).is_none());
+        assert_eq!(scene.trade_prompt(pawn), Some(auto));
 
         scene.tick(&[(pawn, Press::Trade)]);
         assert_eq!(scene.in_hand(pawn), Some(auto));
@@ -117,6 +117,6 @@ fn a_held_weapon_without_touchable_is_not_traded_and_prompts_nothing() {
 
     assert_eq!(scene.in_hand(pawn), Some(held));
     assert!(scene.on_floor(shotgun));
-    assert!(scene.use_prompts(pawn).is_empty());
-    assert!(scene.trade_prompts(pawn).is_empty());
+    assert!(scene.use_prompt(pawn).is_none());
+    assert!(scene.trade_prompt(pawn).is_none());
 }

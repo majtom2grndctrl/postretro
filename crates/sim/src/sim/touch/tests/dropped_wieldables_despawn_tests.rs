@@ -43,10 +43,10 @@ fn timer_boundary_reset_on_retake_and_p44_take_wins_tie_tick() {
     scene.drop_held(pawn);
     wait(&mut scene, LAST_TICK - 1);
     assert!(scene.on_floor(pistol), "one tick before");
-    assert_eq!(scene.use_prompts(pawn), [pistol]);
+    assert_eq!(scene.use_prompt(pawn), Some(pistol));
     wait(&mut scene, 1);
     assert!(scene.removed(pistol), "at its time");
-    assert!(scene.use_prompts(pawn).is_empty());
+    assert!(scene.use_prompt(pawn).is_none());
     assert_eq!(scene.system.dropped_weapons().count(), 0);
 }
 

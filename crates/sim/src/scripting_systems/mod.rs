@@ -14,6 +14,7 @@ pub(crate) mod hittable_lookup;
 pub mod mesh_anim;
 pub mod muzzle_pose;
 pub mod particle_sim;
+pub mod press_prompts;
 pub mod reaction_scheduler;
 #[cfg(test)]
 mod reaction_scheduler_ordering_tests;

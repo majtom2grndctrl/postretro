@@ -1,9 +1,9 @@
 //! Binary-side frame bridges plus the fixed-tick scripting handlers in sim.
 
 pub(crate) use postretro_sim::scripting_systems::{
-    flash_decay, hit_zones, mesh_anim, particle_sim, reaction_scheduler, shake_decay,
-    slot_accumulators, system_reactions, trigger_volume_bridge, ui_proxy, vignette_decay,
-    weapon_mounts,
+    flash_decay, hit_zones, mesh_anim, particle_sim, press_prompts, reaction_scheduler,
+    shake_decay, slot_accumulators, system_reactions, trigger_volume_bridge, ui_proxy,
+    vignette_decay, weapon_mounts,
 };
 
 #[path = "scripting/frame_systems/action_layer.rs"]

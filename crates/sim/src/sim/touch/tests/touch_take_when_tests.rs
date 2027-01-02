@@ -141,6 +141,7 @@ fn a_press_item_prompts_only_the_players_its_rule_lets_take_it() {
 
     tick_scripted(&mut system, &ctx, &[shells], &[low, high], &[high]);
 
-    assert_eq!(system.prompts, [(PlayerId::Local(low), item)]);
+    assert_eq!(prompted(&system, low), Some(item));
+    assert_eq!(prompted(&system, high), None);
     assert!(lies_in_world(&ctx, item), "the press came from the other");
 }

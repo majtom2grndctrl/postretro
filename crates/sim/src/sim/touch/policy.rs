@@ -1,74 +1,35 @@
-//! What a world item offers the player who touches it, which pressed item each
-//! player claims, and the item's removal once taken.
+//! What a world item offers the player who touches it, and its removal once
+//! taken.
 //! See: context/lib/items.md §2
-
-use std::collections::BTreeMap;
 
 use postretro_entities::{
     ComponentKind, DeferredEffectComponent, DescriptorProvenance, EntityId, EntityRegistry,
     EntityTypeDescriptor,
 };
 
-use super::PlayerCapsules;
 use crate::scripting::builtins::data_archetype::find_descriptor;
 use crate::scripting::builtins::world_attachments::remove_world_attachments;
 use crate::sim::settlement::{Accept, Lot, Offer, Settled, SettlementWorld, preview, settle};
-use crate::trigger_system::PlayerId;
 
-#[derive(Debug, Clone, Copy)]
-pub(super) struct OverlapPair {
-    pub(super) drop_guarded: bool,
-    pub(super) distance_squared: f32,
-}
-
-/// Who overlaps each item, and how closely.
-pub(super) type Overlaps = BTreeMap<EntityId, BTreeMap<PlayerId, OverlapPair>>;
-
-/// Each player's nearest item of those that `serves` them.
-pub(super) fn nearest(
-    overlaps: &Overlaps,
-    capsules: &PlayerCapsules,
-    mut serves: impl FnMut(PlayerId, EntityId, EntityId) -> bool,
-) -> BTreeMap<PlayerId, EntityId> {
-    let mut chosen: BTreeMap<PlayerId, (EntityId, f32)> = BTreeMap::new();
-    for (&item, item_overlaps) in overlaps {
-        for (&player, overlap) in item_overlaps {
-            let Some(&(pawn, ..)) = capsules.get(&player) else {
-                continue;
-            };
-            // Items come in entity order, so an equal distance keeps the first.
-            let nearer = chosen
-                .get(&player)
-                .is_none_or(|(_, distance)| overlap.distance_squared.total_cmp(distance).is_lt());
-            if nearer && serves(player, pawn, item) {
-                chosen.insert(player, (item, overlap.distance_squared));
-            }
-        }
-    }
-    chosen
-        .into_iter()
-        .map(|(player, (item, _))| (player, item))
-        .collect()
-}
-
-/// Whether `pawn` would get `item` now. With no slot free, a weapon comes only
-/// for the one in the slot `gives_up`.
+/// What becomes of the payer's weapons if `pawn` gets `item` now, or `None` if
+/// they would not. With no slot free, a weapon comes only for the one in the
+/// slot `gives_up`.
 pub(super) fn would_take(
     world: &mut SettlementWorld<'_>,
     players: &[EntityId],
     pawn: EntityId,
     item: EntityId,
     gives_up: Option<usize>,
-) -> bool {
-    item_offer(
+) -> Option<Settled> {
+    let offer = item_offer(
         world.registry,
         world.descriptors,
         players,
         pawn,
         item,
         gives_up,
-    )
-    .is_some_and(|offer| preview(world, &offer).is_ok())
+    )?;
+    preview(world, &offer).ok()
 }
 
 /// What becomes of the payer's weapons, if `item` is a weapon they would hold.

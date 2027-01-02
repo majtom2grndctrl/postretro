@@ -58,7 +58,7 @@ the manifest lacks any required field.
 - TypeScript: standard ES module `import` of relative paths. The script compiler bundles all relative imports into `start-script.js` at build time. Bare-specifier imports of `"postretro"`, `"postretro/ui"`, `"postretro/audio"`, `"postretro/combat"` and `"postretro/sky"` symbols are stripped (the symbols arrive as runtime globals).
 - Luau: `require("./path")` resolves relative to the mod root. `require("./actors/player")` reads `content/<mod>/actors/player.luau` (the `.luau` extension is appended automatically). `require("postretro")`, `require("postretro/ui")`, `require("postretro/audio")`, `require("postretro/combat")` and `require("postretro/sky")` return engine-owned SDK module tables before file lookup. `..` traversal and absolute paths are rejected. Module caching, init-file conventions, and upward search are not implemented.
 
-**Names from `const` bindings.** In TypeScript, `defineStore`, `definePresentationTemplate`, `defineImpactEvent`, `defineDamageType`, `defineDefenseLayer`, `defineAttackToken`, `defineAttack`, `defineAttackMode`, `defineStance`, `defineStatus`, `defineTransaction`, `definePlayerRequest`, `defineSky`, `defineSkyControl` and `defineSkyLayer` take their name from the binding they initialize: `export const progression = defineStore({ ... })` names the store `progression`. Prefer this form, so the name a map or another script uses is the identifier you import. It needs the call to be the whole initializer of a top-level `const`, `let` or `var`, exported or not. For `defineDamageType`, `defineAttack`, `defineAttackMode`, `defineStance`, `defineStatus` and `defineTransaction` the first argument must also be an object literal (exactly one object-literal argument; `const held = { ... }; export const wet = defineStatus(held)` stays unnamed and throws); `defineDefenseLayer`, `defineAttackToken`, `defineSky` and `defineSkyControl` take the binding when called with no arguments or with an object literal, `defineSkyLayer` when called with its function alone, `definePlayerRequest` with no arguments, so a variable passed as the options takes no name from the binding. `defineStore`, `definePresentationTemplate` and `defineImpactEvent` need only the call shape. Otherwise pass the name as the first argument. Inside an array, a function, a destructuring pattern or a re-export, pass the name as the first argument. Luau always passes it.
+**Names from `const` bindings.** In TypeScript, `defineStore`, `definePresentationTemplate`, `defineImpactEvent`, `defineDamageType`, `defineDefenseLayer`, `defineResource`, `defineAttackToken`, `defineAttack`, `defineAttackMode`, `defineStance`, `defineStatus`, `defineTransaction`, `definePlayerRequest`, `defineSky`, `defineSkyControl` and `defineSkyLayer` take their name from the binding they initialize: `export const progression = defineStore({ ... })` names the store `progression`. Prefer this form, so the name a map or another script uses is the identifier you import. It needs the call to be the whole initializer of a top-level `const`, `let` or `var`, exported or not. For `defineDamageType`, `defineAttack`, `defineAttackMode`, `defineStance`, `defineStatus` and `defineTransaction` the first argument must also be an object literal (exactly one object-literal argument; `const held = { ... }; export const wet = defineStatus(held)` stays unnamed and throws); `defineDefenseLayer`, `defineResource`, `defineAttackToken`, `defineSky` and `defineSkyControl` take the binding when called with no arguments or with an object literal, `defineSkyLayer` when called with its function alone, `definePlayerRequest` with no arguments, so a variable passed as the options takes no name from the binding. `defineStore`, `definePresentationTemplate` and `defineImpactEvent` need only the call shape. Otherwise pass the name as the first argument. Inside an array, a function, a destructuring pattern or a re-export, pass the name as the first argument. Luau always passes it.
 
 **Lifecycle.** Entity types returned from `ModManifest.entities` survive level
 loads — they live in the engine-global type registry. Reactions are not
@@ -851,7 +851,7 @@ until raising ends; built-in weapons and an attack's own `strike` still work.
 Switching takes no attack turn. Requests follow player switching rules: the weapon in hand and
 the current target start nothing; another target mid-lower keeps that lower's
 remaining time, while another request mid-raise lowers the incoming weapon anew.
-Holstered weapons keep ammo/heat/cell state and passive cooling/refill, with
+Holstered weapons keep their magazine and heat, and go on cooling, with
 recovery frozen.
 
 ### Runtime equip and lifecycle
@@ -952,7 +952,7 @@ defineEntity({
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `max` | `number` | Hit-point ceiling. Must be finite and `>= 1.0` — otherwise the descriptor is rejected at load with a descriptive error. The component materializes with `current == max` at spawn. |
+| `max` | `number` or a Number expression | Hit-point ceiling. A number must be finite and `>= 1.0`, or the descriptor is rejected at load. An expression, such as `read(skills.vigor).times(25).plus(100)`, is held to at least 1: when it rises nobody is healed, and when it falls health above it is cut to it, which is not damage. The component materializes with `current == max` at spawn. |
 | `hitbox` | `{ halfExtents, offset? }` (optional) | One world-aligned direct-impact AABB. **Present ⇒ both hitscan rays and swept projectiles can target it** through the shared hit-zone query (projectile radius expands the tested shape). **Absent ⇒ a zone-bearing skinned model can still be targeted; otherwise it cannot.** Fixed per archetype. |
 | `hitbox.halfExtents` | `[x, y, z]` | Box half-size on each axis, in meters. The engine is Y-up, so the middle component is the vertical half-height. Each element must be finite and `> 0`. |
 | `hitbox.offset` | `[x, y, z]` (optional) | Shifts the box center. Each element must be finite. A descriptor with `behavior` measures it from the feet, so lifting the box by its half-height (e.g. `offset: [0, 0.9, 0]` for a `0.9` vertical half-extent) makes it span the body. Anything else measures it from the entity's transform position. For a pawn with `components.movement` that is its movement capsule's centre, so a box spanning the standing capsule has `offset: [0, 0, 0]` and a vertical half-extent of `halfHeight + radius`. |
@@ -1550,11 +1550,14 @@ read, and says it "names no attack in this archetype's `behavior.attacks`").
 Attach a `weapon` block to an entity descriptor to define a weapon archetype.
 A weapon can be equipped by name in a loadout or placed by its canonical
 classname as a world item. Add `components.mesh` for its world appearance and
-`components.touchable` for pickup; its `mode` selects automatic or use-button pickup.
+[`components.touchable`](#items-componentstouchable) so a player can pick it up.
 How a character holds the weapon in third person belongs to the character, not
 the weapon: see [Character weapon mounts](#character-weapon-mounts).
 
 ```typescript
+// Also list it in defineMod({ resources: [bullets] }).
+const bullets = defineResource({ max: 120 });
+
 defineEntity({
   canonicalName: "reference_pistol",
   components: {
@@ -1564,9 +1567,8 @@ defineEntity({
       primary: { trigger: "press", recoveryMs: 180, steps: [activation.shot()] },
       resolution: "hitscan",
       creditSource: "player.reference-pistol:primary",
-      resource: {
-        kind: "ammo",
-        type: "bullets.light",
+      ammo: {
+        resource: bullets,
         magazine: 12,
         costPerShot: 1,
         reserve: 48,
@@ -1584,13 +1586,14 @@ defineEntity({
 | `damageType` | damage-type handle (optional) | The type each hit deals. Omitted, the hit takes the mod's `defaultDamageType`. |
 | `range` | `number` | Maximum hitscan distance in meters, the second travel cap for a projectile, or the reach of a strike. Must be finite and `> 0.0`. |
 | `primary` | `WeaponActivationDescriptor` | Required primary action: trigger, recovery, and a bounded shot/wait program, or a melee weapon's strikes. |
-| `secondary` | `WeaponActivationDescriptor` or alt-fire route (optional) | Alternate-fire action. Both actions share weapon tuning, resource storage, and recovery. A route from `attackMode.cycle()` or `attackMode.select(mode)` changes the weapon's mode instead; see [Attack modes](#attack-modes). |
+| `secondary` | `WeaponActivationDescriptor` or alt-fire route (optional) | Alternate-fire action. Both actions share weapon tuning, ammo or heat, and recovery. A route from `attackMode.cycle()` or `attackMode.select(mode)` changes the weapon's mode instead; see [Attack modes](#attack-modes). |
 | `resolution` | `"hitscan" \| "projectile" \| "melee"` | How the weapon's actions hit. A projectile requires the descriptor-owned `projectile` block below. A melee weapon swings: see [Strikes and melee weapons](#strikes-and-melee-weapons). |
 | `projectile` | `ProjectileDescriptor` (conditional) | Required exactly when `resolution` is `"projectile"`; omit it for hitscan and melee. This is descriptor-owned tuning, never an FGD KVP. |
 | `knockback` | `{ speed, upwardBias? }` or `{ speed, direction? }` (optional) | Direct-hit push independent of damage. Applies per pellet, projectile entity contact or entity a strike hits. See [Hit and blast knockback](#hit-and-blast-knockback). Composes with `splash.knockback` when both are authored. |
 | `splash` | `{ radius, minFraction?, selfDamage?, knockback? }` (optional) | Radial damage at a projectile's impact point. It is currently valid only with `resolution: "projectile"`; hitscan and melee weapons must omit it. |
 | `creditSource` | `string` (optional) | Combat attribution source id for damage caused by this weapon. Must be non-empty ASCII, at most 64 bytes, and use only `A-Z`, `a-z`, `0-9`, `_`, `.`, `:`, or `-`. If omitted, the engine uses the resolved canonical weapon name; if no canonical name is available, it uses a stable engine fallback. |
-| `resource` | `{ kind: "ammo", … }`, `{ kind: "heat", … }`, or `{ kind: "cell", … }` (optional) | What each shot spends. Omit the block for unlimited fire. The three kinds are described below the table. |
+| `ammo` | `{ resource, magazine?, costPerShot?, reserve?, reloadMs?, reloadStyle? }` (optional) | What each shot spends: a [resource](#resources) the player carries, through a magazine or directly. See [Ammo and heat](#ammo-and-heat). |
+| `heat` | `{ perShot, overheatAt, coolPerSecond, coolDelayMs?, overheatBehavior? }` (optional) | How each shot heats the weapon. A weapon has `ammo` or `heat`, never both. Omit both for unlimited fire. See [Ammo and heat](#ammo-and-heat). |
 | `lowerMs` | `number` (optional) | Whole milliseconds this weapon takes to leave the hand in a switch, `0..=60000`. Default `150`; `0` swaps at once. A larger value fails load. A baseline: the wielder's [`weaponSpeed.switch`](#componentsweaponspeed) divides it. See [Switching time](#switching-time). |
 | `raiseMs` | `number` (optional) | Whole milliseconds this weapon takes to come up before it can fire. Default `200`; `0` is ready on the next tick. Same range and divisor as `lowerMs`. |
 | `modes`, `defaultMode`, `modeSwitchMs` | attack modes (optional) | The configurations the player switches this weapon between. See [Attack modes](#attack-modes). |
@@ -1600,7 +1603,7 @@ defineEntity({
 | `viewmodelMotion` | `ViewmodelMotionDescriptor` (optional) | How the first-person weapon moves. See [First-person weapon motion](#first-person-weapon-motion). |
 | `quickMelee` | melee weapon entity or `false` (optional) | What quick melee swings while this weapon is in hand. Omitted, the player's own. See [Quick melee](#quick-melee). |
 | `impact` | `{ particles }` (optional) | What this weapon's hits add to, or throw instead of, their target's own effect: `{ add: effect }` or `{ replace: effect }`. See [Particles](particles.md#weapons). |
-| `glow` | `WeaponGlow` (optional) | What the weapon's glowing materials do, in the hand and on a character. It can follow heat, a held charge or the cell. See [Model glow](#model-glow). |
+| `glow` | `WeaponGlow` (optional) | What the weapon's glowing materials do, in the hand and on a character. It can follow heat, a held charge or ammo. See [Model glow](#model-glow). |
 
 ### Weapon activations
 
@@ -1643,7 +1646,7 @@ secondary: {
   ],
 },
 
-// reference_plasma_bolt: base damage 10 and cell cost 5.
+// reference_plasma_bolt: base damage 10, and `costPerShot: 5` straight from a resource.
 secondary: {
   trigger: "press",
   recoveryMs: 400,
@@ -1690,10 +1693,10 @@ builder; Rust checks their result type and input scope when content installs.
 | `projectileRadius` | `(0, 64]` | Multiplies swept collision radius. |
 | `projectileSize` | `(0, 64]` | Multiplies visual size independently of collision and splash radius. |
 | `knockbackSpeed` | `[0, 64]` | Multiplies direct and splash knockback speed. |
-| `resourceCost` | `(0, 64]` | Multiplies ammo, heat, or cell cost per shot. Positive scaled ammo cost rounds up to an integer; heat and cell keep fractional cost. |
+| `resourceCost` | `(0, 64]` | Multiplies the ammo or heat cost per shot. A scaled ammo cost rounds up to a whole number; heat keeps its fraction. |
 
 Omitted scales use 1. Damage, resource cost, and visual size are independent.
-The full plasma example reaches 100 damage, 50 cell cost, and twice the visual
+The full plasma example reaches 100 damage, a cost of 50, and twice the visual
 size; the 10× multiplier is authored content, not an engine charge rule.
 Changing only damage to `activation.charge.times(2).plus(1)` yields 3× damage,
 or `activation.charge.times(5).plus(1)` yields 6×, with the other scales unchanged.
@@ -1941,8 +1944,8 @@ How a selection plays out:
   already started finishes in the mode it started in: a burst keeps its
   program, reach and damage type to its last shot, and a projectile in flight
   keeps its mode's projectile and splash. The next start uses the new mode.
-  A selection never refunds or clears recovery, and leaves ammo, heat, cell,
-  bloom and reload progress as they were.
+  A selection never refunds or clears recovery, and leaves ammo, heat, bloom
+  and reload progress as they were.
 - **It swallows that tick's fresh trigger press.** A trigger pressed on the
   tick a selection changes the mode fires nothing until it is released and
   pressed again. Alt-fire held after selecting stays idle until released, so
@@ -2114,10 +2117,12 @@ second and clicks.
 
 ```typescript
 // scripts/selector-rifle.ts
-import { activation, attackMode, defineAttackMode, defineEntity } from "postretro";
+import { activation, attackMode, defineAttackMode, defineEntity, defineResource } from "postretro";
 
 const shot = activation.shot();
 const pause = activation.wait;
+// Also list it in defineMod({ resources: [bulletsRifle] }).
+export const bulletsRifle = defineResource({ max: 300 });
 
 export const semi = defineAttackMode({ label: "SEMI" });
 export const burst = defineAttackMode({
@@ -2151,7 +2156,7 @@ export const selectorRifle = defineEntity({
       defaultMode: semi,
       modeSwitchMs: 250,
       sounds: { fire: "weapons/rifle_fire", modeSelect: "weapons/selector_click" },
-      resource: { kind: "ammo", type: "bullets.rifle", magazine: 30, reserve: 120 },
+      ammo: { resource: bulletsRifle, magazine: 30, reserve: 120 },
     },
   },
 });
@@ -2166,6 +2171,8 @@ local pause = activation.wait
 
 local M = {}
 
+-- Also list it in defineMod({ resources = { M.bulletsRifle } }).
+M.bulletsRifle = Postretro.defineResource("bulletsRifle", { max = 300 })
 M.semi = Postretro.defineAttackMode("semi", { label = "SEMI" })
 M.burst = Postretro.defineAttackMode("burst", {
   label = "BURST",
@@ -2198,7 +2205,7 @@ M.selectorRifle = Postretro.defineEntity({
       defaultMode = M.semi,
       modeSwitchMs = 250,
       sounds = { fire = "weapons/rifle_fire", modeSelect = "weapons/selector_click" },
-      resource = { kind = "ammo", type = "bullets.rifle", magazine = 30, reserve = 120 },
+      ammo = { resource = M.bulletsRifle, magazine = 30, reserve = 120 },
     },
   },
 })
@@ -2475,7 +2482,8 @@ inventory: { loadout: [rifle], quickMelee: false } // no quick melee
 
 `fists` comes with the SDK: 15 damage at 2 m, one short punch. Every mod has it,
 so never list it in `entities`, and never name an entity `fists`. Your own weapon
-must be a melee weapon with no `ammo`, listed in `entities` like any other.
+must be a melee weapon, listed in `entities` like any other. Its `ammo`, if it has
+one, may not have a `magazine`.
 
 **A weapon can bring its own.** Set `quickMelee` on a weapon, and it replaces the
 player's for as long as that weapon is in hand. It takes the same values. `false`
@@ -2518,8 +2526,9 @@ How it plays:
 - It is refused wherever firing is: a life state without `fire`, a climb with
   `movement.vault.allowFire` off, and a weapon going down.
 - Its weapon takes no slot. No number key, cycle, drop or pickup reaches it.
-- It keeps its own recovery, heat and cell while the player carries whatever names
-  it. Two weapons that name the same one share it.
+- It keeps its own recovery and heat while the player carries whatever names it.
+  Two weapons that name the same one share it. A swing with `ammo` spends the
+  carried resource directly.
 
 **What the player sees** depends on the quick weapon's `viewmodel`:
 
@@ -2864,8 +2873,10 @@ lets go of the weapon in between:
 The weapon then names a clip for each action, and says what the marks do:
 
 ```typescript
-import { activation, defineEntity, defineMod, defineReaction } from "postretro";
+import { activation, defineEntity, defineMod, defineReaction, defineResource } from "postretro";
 import { rumble } from "postretro/ui";
+
+const bullets = defineResource();
 
 // Runs on the reloading player's machine alone.
 const magSeated = defineReaction("magSeated", rumble(0.3, 60));
@@ -2878,7 +2889,7 @@ const rifle = defineEntity({
       range: 64,
       resolution: "hitscan",
       primary: { trigger: "hold", recoveryMs: 110, steps: [activation.shot()] },
-      resource: { kind: "ammo", type: "bullets", magazine: 30, reserve: 120, reloadMs: 1500 },
+      ammo: { resource: bullets, magazine: 30, reserve: 120, reloadMs: 1500 },
       viewmodel: "models/rifle/view.gltf",
       clips: {
         view: {
@@ -2907,6 +2918,7 @@ export default defineMod({
   name: "My Mod",
   id: "my-mod",
   version: "1",
+  resources: [bullets],
   entities: [rifle],
   reactions: [magSeated],
 });
@@ -3076,49 +3088,83 @@ On hot reload an edited `placement` applies at once, so you can tune it while yo
 play. An edited `model` waits for the next level load, as does adding or removing
 `arms`.
 
-### Weapon resources
+### Ammo and heat
 
-A weapon carries at most one resource. Its `kind` picks one of three:
+A weapon has one of two blocks, or neither:
 
-- **Ammo** is spent from a magazine and reloaded from a reserve.
-- **Heat** builds with each shot and cools over time.
-- **Cell** charge is spent with each shot and refills over time.
+- **`ammo`** spends a [resource](#resources) the player carries, such as shells.
+- **`heat`** builds up in the weapon with each shot and cools over time.
 
-Heat and cell weapons have no reserve and never reload. The reload button does nothing on them.
+A weapon with neither fires for free. One with both fails load. A weapon never
+holds its own reserve: two guns on one resource drain the same count, and dropping
+a gun leaves the player's ammo with the player.
 
-**Ammo** — `{ kind: "ammo", type, magazine, costPerShot?, reserve, reloadMs?, reloadStyle? }`
-- `type` is the reserve pool this weapon draws from. It follows the same identifier rules as `creditSource`.
-- `magazine`, `costPerShot` and `reloadMs` accept `1..=4,294,967,295`. `reserve` accepts `0..=4,294,967,295`.
-- `costPerShot` defaults to `1`, `reloadMs` to `1000`, and `reloadStyle` to `"magazine"`.
-- With `"magazine"`, `reloadMs` times the whole reload. With `"perShell"`, it times one shell. It is a baseline: the wielder's [`weaponSpeed.reload`](#componentsweaponspeed) divides it.
-- A pull the magazine cannot pay for dry-fires.
+```typescript
+const shells = defineResource({ max: 50 });
+const plasma = defineResource({ max: 100, refill: { perSecond: 25, delayMs: 600 } });
 
-**Heat** — `{ kind: "heat", heatPerShot, overheatAt, coolPerSecond, coolDelayMs?, overheatBehavior? }`
-- Heat starts at `0` and rises by `heatPerShot` with each shot.
-- Once no shot has been fired for `coolDelayMs` milliseconds (default `0`), heat falls by `coolPerSecond` every second.
-- The shot that raises heat to `overheatAt` still fires. It then locks the weapon out and fires the `overheat` event.
-- While locked out, heat cools at `coolPerSecond` with no delay. The trigger does nothing, and makes no sound, until heat is back at `0`.
-- Switching away and back does not clear the lockout.
-- `overheatBehavior` defaults to `"lockout"`, which is currently its only value.
-- `overheatAt` and `coolPerSecond` must be greater than `0`. `heatPerShot` must be greater than `0` and no more than `overheatAt`.
+// A shotgun loads 8 from the shells the player carries.
+ammo: { resource: shells, magazine: 8, reserve: 16, reloadMs: 400, reloadStyle: "perShell" },
+// A plasma rifle has no magazine: each shot takes 5 straight from the plasma.
+ammo: { resource: plasma, costPerShot: 5 },
+// A coil rifle overheats instead.
+heat: { perShot: 6, overheatAt: 100, coolPerSecond: 40 },
+```
 
-**Cell** — `{ kind: "cell", capacity, costPerShot, regenPerSecond, regenDelayMs? }`
-- The cell starts full at `capacity`.
-- Each shot spends `costPerShot`. A pull the charge cannot pay for dry-fires, the same as an empty magazine.
-- Once no shot has been fired for `regenDelayMs` milliseconds (default `0`), charge refills by `regenPerSecond` every second, up to `capacity`.
-- `regenPerSecond: 0` makes a battery that never refills.
-- `capacity` must be greater than `0`. `costPerShot` must be greater than `0` and no more than `capacity`.
+```lua
+local shells = Postretro.defineResource("shells", { max = 50 })
+local plasma = Postretro.defineResource("plasma", { max = 100, refill = { perSecond = 25, delayMs = 600 } })
 
-Heat and charge use whatever scale you choose. Rates are per second, and delays are in milliseconds. A weapon in the inventory keeps cooling or refilling while it is holstered, so a player can swap away to let a gun cool down. The engine source repository's dev mod (not in the SDK bundle) has a worked cell weapon, `reference_plasma_bolt`.
+ammo = { resource = shells, magazine = 8, reserve = 16, reloadMs = 400, reloadStyle = "perShell" },
+ammo = { resource = plasma, costPerShot = 5 },
+heat = { perShot = 6, overheatAt = 100, coolPerSecond = 40 },
+```
+
+**`ammo`**
+
+| Field | Default | Meaning |
+|---|---|---|
+| `resource` | required | The handle from `defineResource`. Its name as a string fails load. |
+| `magazine` | none | How much the weapon holds between reloads. Leave it out and every shot spends the carried count directly: there is no reload, and the reload button does nothing. |
+| `costPerShot` | `1` | What one shot spends. |
+| `reserve` | `0` | What a player who starts the game with this weapon in their `loadout` carries for it. A weapon found in the level brings its full magazine alone. A resource with a `refill` starts full and ignores this. |
+| `reloadMs` | `1000` | Length of a reload, or of one shell with `"perShell"`. Needs a `magazine`. The wielder's [`weaponSpeed.reload`](#componentsweaponspeed) divides it. |
+| `reloadStyle` | `"magazine"` | `"magazine"` reloads in one go; `"perShell"` loads one at a time. Needs a `magazine`. |
+
+`magazine`, `costPerShot` and `reloadMs` are whole numbers of at least 1. A pull the
+weapon cannot pay for dry-fires.
+
+**`heat`**
+
+| Field | Default | Meaning |
+|---|---|---|
+| `perShot` | required | Heat each shot adds. Above `0` and no more than `overheatAt`. |
+| `overheatAt` | required | The heat that locks the weapon. Above `0`. |
+| `coolPerSecond` | required | Heat lost each second. Above `0`. |
+| `coolDelayMs` | `0` | Milliseconds after the last shot before cooling starts. |
+| `overheatBehavior` | `"lockout"` | What overheating does. `"lockout"` is the only value. |
+
+- The shot that reaches `overheatAt` still fires. It then locks the weapon and fires
+  the `overheat` event.
+- A locked weapon cools at once, with no delay. The trigger does nothing, and makes
+  no sound, until heat is back at `0`.
+- A weapon keeps cooling while it is put away. Switching away and back does not
+  clear the lockout.
+
+A gun that recharges is a gun without a `magazine` on a resource with a `refill`. See
+[A weapon with a battery of its own](items-and-shops.md#a-weapon-with-a-battery-of-its-own).
+
+An enemy whose weapon has no `magazine` carries a count of its own, full when it
+spawns. A limit that reads a per-player slot reads that slot's default for an enemy.
 
 ### Held ownership and retained state
 
 A picked-up weapon belongs to its player's inventory, including while holstered.
 It leaves world interaction and replication: other players cannot hit it, pick it
 up, or see its old ground copy. Health and behavior components stay on the item;
-pickup does not rebuild the item from its descriptor. Health, ammo, heat and cell
-state survive holstering, re-equipping and dropping. Heat and cell resources keep
-cooling or refilling while held or holstered.
+pickup does not rebuild the item from its descriptor. Its health, magazine and heat
+survive holstering, re-equipping and dropping. Heat keeps cooling while held or
+holstered. Ammo outside the magazine is the player's, and stays with them.
 
 Dropping returns that same item to world participation at its drop pose. Its
 current state reaches peers again. A `health`-bearing weapon therefore keeps its
@@ -3469,6 +3515,296 @@ the old state's exit address before the new state's entry address, so a
 
 ---
 
+## Resources
+
+A resource is something a player carries a limited number of: shells, charge, cash,
+scrap. Declare it with `defineResource` and list it in `defineMod({ resources })`.
+Weapons spend it, items give it, shops take it, and the HUD shows it.
+
+```typescript
+import { defineMod, defineResource, read } from "postretro";
+import { skills } from "./skills"; // `belt` is a per-player number slot
+
+export const bullets = defineResource(); // up to 250
+export const cash = defineResource({ max: 999999 });
+// 50, and 10 more for each level of the belt upgrade.
+export const shells = defineResource({ max: read(skills.belt).times(10).plus(50) });
+// Refills itself, starting 600 ms after the player last spent any.
+export const plasma = defineResource({ max: 100, refill: { perSecond: 25, delayMs: 600 } });
+
+export default defineMod({ /* … */ stores: [skills], resources: [bullets, cash, shells, plasma] });
+```
+
+```lua
+local cash = Postretro.defineResource("cash", { max = 999999 })
+local plasma = Postretro.defineResource("plasma", { max = 100, refill = { perSecond = 25, delayMs = 600 } })
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `max` | `250` | The most a player can carry: a whole number from 1 to 16,777,216, or a Number expression. There is no unlimited setting. |
+| `refill.perSecond` | none | How much comes back each second. Above `0`. |
+| `refill.delayMs` | `0` | Milliseconds after the player last spent any before the refill starts. |
+
+A mod can have 256 resources. Each belongs to one player; for a count the whole
+party shares, use a store slot with `network: "shared"`.
+
+**The handle** reads and names the count:
+
+| Expression | What it is |
+|---|---|
+| `shells.current`, `shells.max` | The local player's count and limit, for a HUD. Inside a player event's condition, a `when` or an amount they read the player in question. |
+| `shells.amount(8)` | 8 shells, for a `gives`, `ifOwned` or `cost` list. The amount may be a Number expression. |
+| `shells.current.byPlayer(on.player)` | One player's count, in a player-event reaction. |
+
+- **Nothing goes above the limit.** An item, a grant, a refill and a starting
+  `reserve` all stop there. A loadout whose `reserve` is higher logs a warning.
+- **When a limit drops, a player keeps the extra** until a level next starts.
+- **A new player starts with none,** except that a resource with a `refill` starts
+  full and a [loadout weapon's `reserve`](#ammo-and-heat) is added.
+- **The refill does not care what is in hand.** It belongs to the count, so it runs
+  while another weapon is out. Firing, reloading and buying restart its delay;
+  `takeResource` does not.
+- **The count goes with the player** to the next level and into their save.
+
+To change a count from a reaction, use
+[`grantResource` and `takeResource`](#granthealth-grantresource-and-takeresource).
+
+## Items: `components.touchable`
+
+An item is an entity with a `touchable` block: a medkit, a box of shells, a shotgun.
+The script says what it gives and how it is taken. The map says where it lies, how
+often it comes back and what it costs.
+
+```typescript
+import { defineEntity, getGameState, read } from "postretro";
+import { armor } from "./defenses";
+import { cash, shells } from "./resources";
+
+const { player } = getGameState();
+
+// Walk over it. It stays on the floor for a player at full health.
+export const medkit = defineEntity({
+  canonicalName: "medkit",
+  components: {
+    mesh: { model: "models/items/medkit.gltf" },
+    touchable: { gives: [player.health.amount(25)], sound: "items/medkit" },
+  },
+});
+
+// One player walks over it, and everyone is paid.
+export const cashStack = defineEntity({
+  canonicalName: "cash_stack",
+  components: {
+    mesh: { model: "models/items/cash.gltf" },
+    touchable: { gives: [cash.amount(10)], credits: "everyone" },
+  },
+});
+
+// Press use. Offered only below half health.
+export const fieldKit = defineEntity({
+  canonicalName: "field_kit",
+  components: {
+    mesh: { model: "models/items/field_kit.gltf" },
+    touchable: {
+      mode: "press", label: "Field kit", radius: 1.2,
+      gives: [player.health.amount(100), armor.amount(50)],
+      takeWhen: read(player.health).lt(50),
+    },
+  },
+});
+
+// A weapon gives itself. A player who has one gets 8 shells instead.
+export const shotgun = defineEntity({
+  canonicalName: "shotgun",
+  components: {
+    weapon: { /* … */ ammo: { resource: shells, magazine: 8, reserve: 16 } },
+    mesh: { model: "models/shotgun.gltf" },
+    touchable: { mode: "press", label: "Shotgun", ifOwned: [shells.amount(8)] },
+  },
+});
+```
+
+```lua
+local player = Postretro.getGameState().player
+local medkit = Postretro.defineEntity({
+  canonicalName = "medkit",
+  components = {
+    mesh = { model = "models/items/medkit.gltf" },
+    touchable = { gives = { player.health:amount(25) }, sound = "items/medkit" },
+  },
+})
+```
+
+Register items in `defineMod({ entities })` like any other entity.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `mode` | `"auto"` | `"auto"` is taken by walking over it, `"press"` with the [action key](#the-action-key). |
+| `radius` | `1` | How far it reaches, in metres, from where it lies to the player's body. It reaches through walls. |
+| `label` | the item's `canonicalName` | What a prompt calls it: `player.action.label`. |
+| `gives` | none | What the taker gets: `.amount(n)` of `player.health`, a resource, a defense layer or a number slot, or a weapon's `defineEntity` value. Not beside `weapon`, which gives itself. |
+| `takeWhen` | none | A Bool expression over the player that decides whether they may take it, in place of the rule below. |
+| `ifOwned` | none | Beside `weapon` only: what a player gets who has that weapon already. Any `gives` entry but a weapon. Without it they leave it there. |
+| `credits` | `"taker"` | `"everyone"` gives to every player in the game, each up to their own limit. Not beside `weapon`. |
+| `sound` | none | Sound cue played where the item lay, for everyone in earshot. |
+| `dropped` | the mod's rule | Beside `weapon` only: what becomes of it once a player drops it. See [Dropped weapons](#dropped-weapons). |
+
+- **An item that would change nothing stays.** When any part of `gives` would help,
+  the player gets every part, each up to its limit, and the item is used up.
+- **`takeWhen` replaces that rule.** False refuses a useful item, and true takes a
+  useless one. It can also let a player take a second copy of a weapon they own. It
+  never makes room in full weapon slots.
+- **An item with neither `gives` nor `weapon` is always taken.** Hang what it does
+  on [`pickedUp`](#per-player-events) or on its
+  [point's `taken`](#item-points).
+- **An `auto` item is checked all the time,** so a player standing on a medkit gets
+  it the moment they are hurt.
+- **A player at zero health takes nothing,** and no item heals one.
+- **A number slot in `gives`** must be writable and have a `range`. It must also be
+  `perOwner: true`, or `network: "shared"` for a count the party shares. Any such
+  slot has `.amount(n)`: `gives: [skills.xp.amount(10)]`.
+- **An amount may be an expression,** such as
+  `player.health.amount(read(player.maxHealth).times(0.5))`. It reads the player who
+  gets it.
+
+Load fails and names the field for a resource or layer the mod does not register, an
+entry in `gives` that is an entity but no weapon, a slot that breaks the rule above,
+a negative amount, and a key beside the wrong kind of item.
+
+### From no item to one in your level
+
+This takes a mod with nothing in it to a medkit on the floor. You need the SDK, a mod
+of your own or the starter, and a glTF model for the medkit.
+
+1. **Put the model in your mod,** as `models/items/medkit.gltf`. Then bake its
+   textures, or it shows a placeholder:
+
+   ```bash
+   bin/postretro bake-model-textures <mod-root>/models/items/medkit.gltf
+   ```
+
+   With no model yet, leave `mesh` out below and write
+   `light: { color: [0.3, 1, 0.3], range: 3, intensity: 2, is_dynamic: true }`
+   instead. The item then shows as a green glow.
+
+2. **Declare the item and a player who can pick it up,** in `start-script.ts` or a
+   file it imports. Skip the player if your mod has one:
+
+   ```typescript
+   import { defineEntity, defineMod, getGameState } from "postretro";
+
+   const { player: my } = getGameState();
+
+   const medkit = defineEntity({
+     canonicalName: "medkit",
+     components: {
+       mesh: { model: "models/items/medkit.gltf" },
+       touchable: { label: "Medkit", gives: [my.health.amount(25)] },
+     },
+   });
+
+   const player = defineEntity({
+     canonicalName: "player",
+     components: {
+       health: { max: 100 },
+       movement: {
+         capsule: { radius: 0.2, halfHeight: 0.8, eyeHeight: 0.5 },
+         ground: { speed: { walk: 7, run: 11, crouch: 3 }, accel: 15, stepHeight: 0.5 },
+         air: {
+           forwardSteer: 0.5, accel: 10, maxControlSpeed: 2,
+           bunnyHop: true, jumps: 0, jumpVelocity: 6.86, jumpCeiling: 0,
+         },
+         fall: { terminalVelocity: 40 },
+       },
+     },
+   });
+
+   export default defineMod({
+     name: "My Mod", id: "my-mod", version: "1.0.0",
+     entities: [player, medkit],
+   });
+   ```
+
+   In Luau, the same as `start-script.luau`. A mod has one or the other, so delete
+   `start-script.ts` and `start-script.js`:
+
+   ```lua
+   local Postretro = require("postretro")
+   local my = Postretro.getGameState().player
+
+   local medkit = Postretro.defineEntity({
+     canonicalName = "medkit",
+     components = {
+       mesh = { model = "models/items/medkit.gltf" },
+       touchable = { label = "Medkit", gives = { my.health:amount(25) } },
+     },
+   })
+
+   local player = Postretro.defineEntity({
+     canonicalName = "player",
+     components = {
+       health = { max = 100 },
+       movement = {
+         capsule = { radius = 0.2, halfHeight = 0.8, eyeHeight = 0.5 },
+         ground = { speed = { walk = 7, run = 11, crouch = 3 }, accel = 15, stepHeight = 0.5 },
+         air = {
+           forwardSteer = 0.5, accel = 10, maxControlSpeed = 2,
+           bunnyHop = true, jumps = 0, jumpVelocity = 6.86, jumpCeiling = 0,
+         },
+         fall = { terminalVelocity = 40 },
+       },
+     },
+   })
+
+   return Postretro.defineMod({
+     name = "My Mod", id = "my-mod", version = "1.0.0",
+     entities = { player, medkit },
+   })
+   ```
+
+3. **Place it, compile the map and play.** An `item_spawn` point entity with `item`
+   set to `medkit` is all the map needs. [level_design.md](level_design.md#placing-your-first-item)
+   goes through it from an empty map.
+
+4. **See it work.** At full health you walk over the medkit and it stays. To see it
+   taken, get hurt first, or give the item `takeWhen: read(my.health).le(100)` while
+   you test (import `read` from `"postretro"`), which lets anyone take it.
+
+If the item is not there, read the log: a level load warns about a point whose `item`
+names nothing, or an entity without a `touchable` block.
+
+From here, [items-and-shops.md](items-and-shops.md) has recipes for bringing items
+back, selling them and building a shop.
+
+## Weapon slots: `components.inventory`
+
+A player's `inventory` says what weapons they start with and how many they can carry.
+
+```typescript
+inventory: {
+  loadout: [pistol, shotgun],
+  // 4, and one more for each level of the holster upgrade.
+  slots: read(skills.holster).plus(4),
+  whenFull: "trade",
+},
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `loadout` | none | The weapons they start with, as `defineEntity` values. One that does not fit in `slots` is left out, with a warning. |
+| `slots` | `10` | How many weapons they can carry: a whole number from 1 to 64, or a Number expression, which is rounded down and held to that range. |
+| `whenFull` | `"leave"` | What `use` does with a `press` weapon when no slot is free. `"leave"` leaves it. `"trade"` takes it in hand and puts down the weapon they held. |
+| `quickMelee` | the SDK's fists | See [Quick melee](#quick-melee). |
+
+- **`trade_wieldable` trades under either rule.** It is a command of its own, with no
+  key until you [bind one](#the-action-key).
+- **An `auto` weapon waits for a free slot.** Walking over one never costs a weapon.
+- **A weapon without a `touchable` block is never put down,** dropped or traded.
+- **When `slots` goes down, nothing is dropped.** The player picks up no more weapons
+  until they are below the limit.
+- **A HUD** reads `player.weaponSlots.current` and `player.weaponSlots.max`.
+
 ## Particle effects
 
 `defineParticles(name, layers)` declares an effect: 1 to 64 layers, thrown together.
@@ -3524,7 +3860,7 @@ no burst repeated.
 A model glows where its `_e` map is painted, at the strength its glTF material
 sets (see "Glow strength" in [`docs/level_design.md`](level_design.md)). That
 glow is steady. Declare a `glow` to pulse it, flicker it, recolor it, or make a
-weapon's glow show its heat, charge or cell.
+weapon's glow show its heat, charge or ammo.
 
 ```typescript
 import { defineEntity, glow } from "postretro";
@@ -3558,7 +3894,7 @@ local sentryGlow = glow.pulse({ min = 0.4, max = 1, periodMs = 2000 })
 | `glow.curve` | `strength` (a list), `periodMs`, `playCount?`, `color?` | Runs through your own values, blending between neighbours. It loops, or plays `playCount` times and holds the last value. |
 | `glow.byHeat` | `cold`, `hot`, and `overheated?` or `visualHeat` | Weapon only. Blends from `cold` to `hot` as heat rises. |
 | `glow.byCharge` | `idle` (a level, or any other weapon glow), `full` | Weapon only. Blends as the player holds a charged shot. |
-| `glow.byCell` | `empty`, `full` | Weapon only. Blends as the cell drains and refills. |
+| `glow.byAmmo` | `empty`, `full` | Weapon only. Blends as the magazine empties and is reloaded. Without a magazine it follows the count the player carries, up to the resource's `max`. |
 
 | Field | Range | Notes |
 |---|---|---|
@@ -3622,7 +3958,7 @@ defineEntity({
       range: 60,
       primary: { trigger: "hold", recoveryMs: 90, steps: [activation.shot()] },
       resolution: "hitscan",
-      resource: { kind: "heat", heatPerShot: 6, overheatAt: 100, coolPerSecond: 40 },
+      heat: { perShot: 6, overheatAt: 100, coolPerSecond: 40 },
       glow: glow.byHeat({
         cold: { strength: 0.2, color: [1, 0.3, 0.1] },
         hot: { strength: 1.5, color: [1, 0.9, 0.7] },
@@ -3638,7 +3974,7 @@ locked out. It starts at its beginning when the weapon overheats, without the
 offset that sets other looping copies out of step. Leave it out and the glow
 blends back down as the weapon cools.
 
-A weapon without a `heat` resource, such as one that spends ammo, can still glow
+A weapon without a `heat` block, such as one that spends ammo, can still glow
 hotter as it fires. Give the glow a `visualHeat`:
 
 ```typescript
@@ -3668,7 +4004,7 @@ glow = glow.byHeat({
   an `"easeOut"` glow stays bright at first, then drops quickly.
 - **It is only for show.** It never overheats the weapon or stops a shot, and
   scripts and the HUD cannot read it. The load fails if it sits beside
-  `overheated`, or on a weapon that has a `heat` resource.
+  `overheated`, or on a weapon that has a `heat` block.
 
 A charge can build on another glow. Give `byCharge` a built glow as its `idle`,
 and the weapon shows that glow until the player holds a shot:
@@ -3702,16 +4038,16 @@ glow = glow.byCharge({
   to `full`. When the shot leaves, the weapon shows `idle` again, warmed by that
   shot.
 
-`byHeat` needs a `heat` resource or a `visualHeat`, `byCell` needs a `cell`
-resource, and `byCharge` needs a charge on the weapon or one of its modes.
+`byHeat` needs a `heat` block or a `visualHeat`, `byAmmo` needs an `ammo`
+block, and `byCharge` needs a charge on the weapon or one of its modes.
 Without it, the load fails and names the field.
 
 **Co-op.** Glow is presentation: each machine uses its own content's, and
 players whose glow differs can still play together. A client sees its own
-weapon's heat, charge and cell. Weapons other characters carry show their
+weapon's heat, charge and ammo. Weapons other characters carry show their
 resting level there: `cold`, `idle` or `full`. The host sees them all live. For
 a moment after a client draws a weapon, before the host's values arrive, its heat
-or cell glow stays where that client last saw it.
+or ammo glow stays where that client last saw it.
 
 Visual heat is the exception: every machine warms it from the shots it sees, so
 it shows on other characters' weapons too. A player who joins late sees each one
@@ -6394,6 +6730,7 @@ Per-level data scripts export a `setupLevel(ctx)` function to register reactions
 import { defineReaction, getMapEntities, npcs, players, wait } from "postretro";
 import type { TriggerEventParams } from "postretro";
 import { playSound } from "postretro/ui";
+import { shells } from "./resources";
 
 const patchUp = defineReaction((on: TriggerEventParams) => [
   on.activators.grantHealth(25),
@@ -6411,7 +6748,7 @@ export function setupLevel() {
     closets.map((s) => s.fire()),
     closet.update({ aggro: true }), // whoever exists when this step runs
     closet.damage(5),
-    players().grantAmmo("shells.buck", 8),
+    players().grantResource(shells, 8),
   ]);
 
   return {
@@ -6425,6 +6762,7 @@ export function setupLevel() {
 ```lua
 local Postretro = require("postretro")
 local UI = require("postretro/ui")
+local shells = require("./resources").shells
 
 local patchUp = Postretro.defineReaction(function(on)
   return { on.activators:grantHealth(25), UI.playSound("sfx/test_tone") }
@@ -6445,7 +6783,7 @@ function setupLevel(_ctx)
     map(Postretro.getMapEntities("spawner", { tag = "closet_spawner" }), function(s) return s:fire() end),
     closet:update({ aggro = true }),
     closet:damage(5),
-    Postretro.players():grantAmmo("shells.buck", 8),
+    Postretro.players():grantResource(shells, 8),
   })
 
   local triggerEvents = {}
@@ -6607,9 +6945,9 @@ Every command is a method on its target. In TypeScript call it as `target.verb(�
 | attack pool member | `getMapEntities("attackPool")` | `start`, `stop` |
 | emitter member | `getMapEntities("emitter")` | none — snapshot fields only |
 | NPC group | `npcs({ tag? })` | `update`, `damage`, `applyStatus`, `clearStatus` |
-| player group | `players()` | `damage`, `grantHealth`, `grantLayer`, `grantAmmo`, `addSlot`, `setLifeState`, `respawn`, `applyStatus`, `clearStatus` |
-| `on.activators` | trigger-, teleport-, seam- or item-event reaction param | `damage`, `grantHealth`, `grantLayer`, `grantAmmo`, `addSlot`, `setLifeState`, `respawn`, `applyStatus`, `clearStatus`, `transact` |
-| `on.player` | player-event reaction param | `damage`, `grantHealth`, `grantLayer`, `grantAmmo`, `addSlot`, `setLifeState`, `respawn`, `applyStatus`, `clearStatus`, `transact` |
+| player group | `players()` | `damage`, `grantHealth`, `grantLayer`, `grantResource`, `takeResource`, `addSlot`, `setLifeState`, `respawn`, `applyStatus`, `clearStatus` |
+| `on.activators` | trigger-, teleport-, seam- or item-event reaction param | `damage`, `grantHealth`, `grantLayer`, `grantResource`, `takeResource`, `addSlot`, `setLifeState`, `respawn`, `applyStatus`, `clearStatus`, `transact` |
+| `on.player` | player-event reaction param | `damage`, `grantHealth`, `grantLayer`, `grantResource`, `takeResource`, `addSlot`, `setLifeState`, `respawn`, `applyStatus`, `clearStatus`, `transact` |
 | `on.trigger` | trigger-event reaction param | `arm`, `disarm` |
 | `on.teleporter` | teleport-event reaction param | `arm`, `disarm` |
 | `on.seam` | seam-event reaction param | `arm`, `disarm` |
@@ -6861,40 +7199,8 @@ the same character has still taken it, except an item whose `gives` are all
 per-player slots without `persist`, such as a key: when the 30 seconds that a
 player's place is kept run out, those slots are lost, and the item is there again.
 
-To bring items back after so many kills or shots, count them and fire the points
-at a crossing. `hunt` is a store you list in `defineMod({ stores: [hunt] })`. Its
-`kills` and `shots` are numbers with `network: "shared"`, without which a player
-event may not write them:
-
-```typescript
-import {
-  defineReaction, entersLifeState, getMapEntities, npcs, players, read, shotFired, updateState,
-} from "postretro";
-import { onStateCrossing } from "postretro/ui";
-import { hunt } from "./hunt";
-
-const medkits = getMapEntities("itemSpawn", { tag: "arena_health" });
-const countKill = defineReaction("hunt.countKill", updateState(hunt.kills, read(hunt.kills).plus(1)));
-const countShot = defineReaction("hunt.countShot", updateState(hunt.shots, read(hunt.shots).plus(1)));
-const restock = defineReaction("hunt.restock", [
-  updateState(hunt.kills, 0), updateState(hunt.shots, 0), medkits.map((m) => m.fire()),
-]);
-
-export function setupLevel() {
-  return {
-    reactions: [countKill, countShot, restock],
-    npcEvents: [npcs().on(entersLifeState("dead"), [countKill])],
-    playerEvents: [players().on(shotFired(), [countShot])],
-    crossings: [
-      onStateCrossing(read(hunt.kills).ge(20), [restock]),
-      onStateCrossing(read(hunt.shots).ge(200), [restock]),
-    ],
-  };
-}
-```
-
-Counting kills this way needs an impact policy that sets the `dead` life state
-(see [NPC life states](#npc-life-states)).
+To bring items back after so many kills or shots, when a door opens or when a player
+runs out, see [Bringing items back](items-and-shops.md#bringing-items-back).
 
 ### Transactions
 
@@ -6992,6 +7298,9 @@ never hangs the game.
 
 **Price an item where it lies** with `price` and `price_resource` on its point
 (see [level_design.md](level_design.md#items)).
+
+[items-and-shops.md](items-and-shops.md) has whole recipes for a vending machine, a
+shelf, a shop menu, paid doors and an upgrade.
 
 ### Projectile trap members
 
@@ -7668,7 +7977,7 @@ fires an event of the same name. The engine source repository's
 `content/dev/maps/combat-demo.README.md` walks through one; it is not part of
 the SDK bundle.
 
-### `grantHealth` and `grantAmmo`
+### `grantHealth`, `grantResource` and `takeResource`
 
 For defense layers, `grantLayer(layer, amount?)` takes the same targets: see
 [Grants](#grants).
@@ -7676,34 +7985,36 @@ For defense layers, `grantLayer(layer, amount?)` takes the same targets: see
 ```typescript
 import { defineReaction, players } from "postretro";
 import type { TriggerEventParams } from "postretro";
+import { cash, shells } from "./resources";
 
-const ammoPickup = defineReaction((on: TriggerEventParams) =>
-  on.activators.grantAmmo("bullets.light", 24),
-);
-
+const ammoStation = defineReaction((on: TriggerEventParams) => on.activators.grantResource(shells, 24));
+const toll = defineReaction((on: TriggerEventParams) => on.activators.takeResource(cash, 10));
 const healStation = defineReaction("healStation", players().grantHealth(25));
 ```
 
 ```lua
-local ammoPickup = Postretro.defineReaction(function(on)
-  return on.activators:grantAmmo("bullets.light", 24)
+local ammoStation = Postretro.defineReaction(function(on)
+  return on.activators:grantResource(shells, 24)
 end)
 local healStation = Postretro.defineReaction("healStation", Postretro.players():grantHealth(25))
 ```
 
-`grantHealth(amount)` adds health through the engine's shared resource grant
-chokepoint. `grantAmmo(type, amount)` credits the named ammo reserve pool
-through that same chokepoint. On `players()` they credit every player once; on
-`on.activators` they credit only the players whose trigger edge fired.
+On `players()` they reach every player once. On `on.activators` they reach only the
+players whose trigger edge fired, and on `on.player` the player of the event.
 
-Amounts are finite `f32`-representable numbers declared at load. A negative
-amount is a warn-and-no-op at the chokepoint, never a subtraction path.
-`grantAmmo` pool keys must use the same ASCII identifier grammar as weapon
-resource types; a well-formed pool does not need a weapon to exist yet. Missing
-health or ammo-reserve components warn and skip that recipient while sibling
-targets continue. These reaction grants are separate from impact policies, so a
-trigger pickup grants resources directly. Script damage has no damager, so
-`impact.source` grants on it reach no one (see
+- **`grantHealth(amount)`** adds health, up to the player's maximum.
+- **`grantResource(resource, amount)`** adds a [resource](#resources), up to the
+  player's limit. Pass the handle, not its name.
+- **`takeResource(resource, amount)`** takes what is there and stops at zero. It is a
+  toll, not a price: a player with 4 cash loses 4. To refuse a player who cannot pay,
+  sell with a [transaction](#transactions).
+
+Amounts are plain finite numbers, and a negative one does nothing. A player without
+the part a grant fills is skipped with a warning, and the others still get theirs.
+A resource the mod does not register fails load in a mod's reaction.
+
+These reaction grants are separate from impact policies. Script damage has no
+damager, so `impact.source` grants on it reach no one (see
 [Impact policies](#impact-policies)).
 
 ### `addSlot`
@@ -7737,7 +8048,7 @@ On a living enemy, `playAnim` is a short flinch, as a reaction's `setAnimationSt
 
 `setHealth` clamps its evaluated value to `[0, maxHealth]`. A finite positive stored result re-arms HP death detection and clears pending and live kill credit from the recovered down. A value stored as zero preserves the latch and credit. An NPC with no named states refuses a write that would revive it after its death settles. Health writes leave any named life state in place. Numeric literals must be finite. If IR arithmetic produces a non-finite result, the evaluator converts it to zero before `setHealth` runs.
 
-`impact.source.grantHealth(amount)` and `impact.source.grantAmmo(type, amount)` add a resource to the damager. `impact.target.grantHealth(amount)` adds health to the entity that was hit, through the same chokepoint, so a weapon can heal allies while it damages foes: under a friendly-fire row that lets mend hits register but deal nothing, `when(impact.type(mend).and(impact.damageScale.eq(0)), [impact.target.grantHealth(impact.raw)])` heals by the hit's amount. Health is the only target grant: a `grantAmmo` or `grantLayer` addressed to `@impact.target` is rejected while the policy binds. A target grant follows `players().grantHealth`: it clamps to max health, a dead player without life states comes back through health, a player's or NPC's named life state stays where it is, and a settled NPC without life states refuses revival. Amount expressions still read the impact target's snapshot (`@impact.*` and `target.state(...)`), plus the damager's own per-player values: `impact.source.inLifeState(name)` and `slot.byPlayer(impact.source)`. An absent or stale source skips that one effect, and a source without the required health or ammo-reserve component warns and skips it without aborting sibling effects. Ammo pool keys use the same identifier grammar as weapon resource types.
+`impact.source.grantHealth(amount)` and `impact.source.grantResource(resource, amount)` credit the damager; `impact.source.takeResource(resource, amount)` takes from them. `impact.target.grantHealth(amount)` adds health to the entity that was hit, through the same chokepoint, so a weapon can heal allies while it damages foes: under a friendly-fire row that lets mend hits register but deal nothing, `when(impact.type(mend).and(impact.damageScale.eq(0)), [impact.target.grantHealth(impact.raw)])` heals by the hit's amount. Health is the only target grant: a `grantResource` or `grantLayer` addressed to `@impact.target` is rejected while the policy binds. A target grant follows `players().grantHealth`: it clamps to max health, a dead player without life states comes back through health, a player's or NPC's named life state stays where it is, and a settled NPC without life states refuses revival. Amount expressions still read the impact target's snapshot (`@impact.*` and `target.state(...)`), plus the damager's own per-player values: `impact.source.inLifeState(name)` and `slot.byPlayer(impact.source)`. An absent or stale source skips that one effect, and a source that cannot hold what it is given warns and skips it without aborting sibling effects.
 
 `impact.source.inLifeState(name)` is a Boolean read that holds while the damager's pawn is in state `name`; it reads `false`, without a warning, for a damager that is not a player. `impact.source.setLifeState(name)` puts the damager's pawn into that state in the same tick, exactly as `on.player.setLifeState(name)` does: elapsed time restarts, and naming the current state does nothing. A state name absent from the mod skips that policy when it binds, with a warning naming the policy and the state; the mod's other policies still bind. The effect applies in order with its sibling effects, so one row can revive its damager and then `grantHealth` it. A kill made by a downed player is the natural use; see *Assisting a teammate* below for the full recipe.
 
@@ -7770,7 +8081,7 @@ authored baseline.
 landed. See [Throwing a particle effect](#throwing-a-particle-effect).
 
 Source grants credit whoever dealt the damage. Script damage has no damager, so
-`impact.source.grantHealth` and `impact.source.grantAmmo` on it reach no one.
+`impact.source.grantHealth` and `impact.source.grantResource` on it reach no one.
 A status tick credits its applier: an `impact.source.grantHealth` row on a burn
 tick heals the applier. Weapon, AI and crush impacts credit their damager.
 
@@ -8444,10 +8755,8 @@ const reachBridge = defineReaction("level.bridge", checkpoint("bridge"));
 ```
 
 **Co-op.** A joining player brings their character's gear. The host keeps each
-weapon, ammo type and defense layer only if this mod defines it (an ammo type
-counts as defined only when one of the mod's weapons uses it as its ammo
-resource; ammo only a pickup grants is dropped from a joiner's gear), clamps
-magazines and health to their maximums, drops the rest with a warning, and never
+weapon, resource and defense layer only if this mod registers it, clamps
+resources, magazines and health to their maximums, drops the rest with a warning, and never
 saves a guest's gear or progress. It sends each player their gear back at every
 level start and checkpoint and when they leave or the host ends the session,
 and the player's own machine saves it.
@@ -8757,16 +9066,16 @@ it never opens.
 | Fog reaction primitive targets an entity lacking `FogVolumeComponent` | Skipped with `log::warn!` (tag-typo guard). |
 | `applyDamage` `amount` is negative or non-finite | The whole dispatch is a `log::warn!` no-op — no target takes damage (healing is out of scope). |
 | `applyDamage` targets an entity lacking a health component | Skipped with `log::warn!` (tag-typo guard); other matched targets still take damage. |
-| A `grantHealth` / `grantAmmo` / `grantLayer` / `addSlot` reaction body names not exactly one recipient: a group `kind` (with or without a tag), a non-empty tag, or the `@activators` target | Rejected with its whole manifest while its descriptors load: the setup manifest in a level script, the mod manifest in a mod-global reaction. |
-| `grantHealth` / `grantAmmo` amount, a given `grantLayer` amount, or `addSlot` delta, is not a finite `f32`-representable JSON number | Rejected while its descriptor loads (see below). |
-| `grantAmmo` pool key is malformed | Rejected while its descriptor loads, using the weapon-resource identifier grammar (see below). |
+| A `grantHealth` / `grantResource` / `takeResource` / `grantLayer` / `addSlot` reaction body names not exactly one recipient: a group `kind` (with or without a tag), a non-empty tag, or the `@activators` target | Rejected with its whole manifest while its descriptors load: the setup manifest in a level script, the mod manifest in a mod-global reaction. |
+| `grantHealth` / `grantResource` / `takeResource` amount, a given `grantLayer` amount, or `addSlot` delta, is not a finite `f32`-representable JSON number | Rejected while its descriptor loads (see below). |
+| `grantResource` / `takeResource` names a resource the mod does not register | A mod-global reaction fails load, naming it. |
 | A grant recipient lacks the required component | The chokepoint emits one `log::warn!` and skips that recipient; sibling targets still receive their grants. |
 | A `setLifeState` / `respawn` state name is malformed, or `respawn` `health` is not a number | Rejects the manifest while the descriptor loads. |
 | A `setLifeState` / `respawn` reaction names a state no player descriptor declares | Logs an error at load and the reaction becomes an empty no-op. |
 
-The amount and pool-key rules apply to the command whether it is a reaction body or a sequence step, for group and subject-token commands alike. What a failure rejects depends on where the command sits:
+The amount rule applies to the command whether it is a reaction body or a sequence step, for group and subject-token commands alike. What a failure rejects depends on where the command sits:
 
-- A bad `grantHealth`, `grantAmmo`, `grantLayer` or `addSlot` **reaction body** rejects its whole manifest: the setup manifest in a level script, the mod manifest in a mod-global reaction.
+- A bad `grantHealth`, `grantResource`, `takeResource`, `grantLayer` or `addSlot` **reaction body** rejects its whole manifest: the setup manifest in a level script, the mod manifest in a mod-global reaction.
 - A bad **sequence step** in a level script skips that one reaction, with a warning naming it; the level's other reactions install.
 - In a **mod-global** reaction, any failing step rejects the whole mod manifest.
 
@@ -9020,10 +9329,11 @@ default. When such a key goes down with a teammate in reach to revive, it revive
 them until it is let go, and nothing else bound to it acts. With nobody in reach
 it acts as if `assist` were not there. What the press chose stays: a teammate who
 goes down while the key is held waits for the next press. The revive starts at
-key-down, so it takes `holdMs`.
+key-down, so it takes `holdMs`. [The action key](#the-action-key) has the whole
+order.
 
-On a key of its own `assist` is a level: a player who holds it on the way starts
-the revive on arrival. `assist` bound as `press` may share a key with any command
+On a [key of its own](#giving-revive-its-own-key) `assist` is a level: a player who
+holds it on the way starts the revive on arrival. `assist` bound as `press` may share a key with any command
 but `shoot`, `alt_fire` and `quick_melee`, a hold included. Bound as `hold` it
 follows the rule of every tap and hold on one key (see *Activators*), and the
 revive then takes the threshold plus `holdMs`.
@@ -9285,7 +9595,7 @@ after those.
 
 `player.health` is a readonly, engine-owned HUD store slot. The engine publishes
 the live pawn HP into it every frame, and the slot's range is `[0, max]`, where
-`max` is the player descriptor's authored `health.max`. A HUD widget binds to it
+`max` is the player's current `health.max`, also published as `player.maxHealth`. A HUD widget binds to it
 to draw the health readout; the slot follows automatically as the player takes
 damage (e.g. from an `applyDamage` reaction). It is **read-only from scripts** —
 the engine is its sole producer, so a script reads it to drive UI but cannot
@@ -9307,9 +9617,8 @@ if production outruns a consumer's bounded backlog, older samples may be dropped
 so stale feedback does not replay indefinitely. Ammo always publishes the latest
 authoritative count.
 
-On connected co-op clients, UI reads of `player.weaponCooldownMs`,
-`player.heat`, and `player.cell` use display targets that ramp smoothly between
-host samples: cell charge rises, while cooldown and heat fall. Existing HUD
+On connected co-op clients, UI reads of `player.weaponCooldownMs` and
+`player.heat` use display targets that fall smoothly between host samples. Existing HUD
 bindings need no changes. The engine derives the rate from agreeing host samples
 and holds after a bounded gap. A weapon switch retargets to the host's new sample.
 
@@ -9335,20 +9644,17 @@ would do if pressed now, so a HUD can prompt for it.
 | `player.action.item` | The item's descriptor name, or `""`. |
 | `player.action.label` | The item's `touchable.label`, or its descriptor name without one, or `""`. |
 | `player.action.trades` | True when taking the item would put down the weapon in hand. |
-| `player.action.price` | What that item costs, or `0` when it is free. It shows whether or not the player can pay. |
+| `player.action.price` | What that item costs, or `0` when it is free. |
 | `player.action.priceResource` | Name of the resource the price is in, or `""`. |
 | `player.trade.available` | True when `trade_wieldable` would take a weapon for the one in hand. |
 | `player.trade.label` | That weapon's label, or `""`. |
 | `player.trade.price`, `player.trade.priceResource` | What that weapon costs, as for `player.action`. |
 | `player.assistAvailable` | True when a teammate is in reach to revive. |
 
-`use` takes the item in reach nearest the player's line of sight, and skips one
-that would change nothing. An item comes before a trigger or a seam, except that a
-weapon that would cost the one in hand waits behind them.
+[The action key](#the-action-key) says which item a press takes, and when a switch or
+a revive comes first.
 
-An item for sale comes before every free one while it is within 20 degrees of the
-line of sight, and a press for it that buys nothing takes nothing else and works no
-switch. Further off than that, `use` passes it by. To show a player short of cash,
+A price shows whether or not the player can pay. To show a player short of cash,
 compare `player.action.price` with the resource it names.
 
 While `assistAvailable` is true and `assist` shares a key with `use` on the device
@@ -9374,40 +9680,47 @@ condition, `when`, `takeWhen`, or an item's amounts and limits that read one fai
 the load. On a co-op guest they say what the host would do for that guest's press,
 about a round trip late.
 
-### The readonly weapon-resource slots
+### The readonly ammo and heat slots
 
-`player.weaponCharging` is a local readonly boolean for the active weapon's
-charging action. `player.weaponChargeProgress` is its readonly progress from `0`
-to `1`, sampled from fixed simulation ticks on both host and connected client.
-Bind a `Bar` to the progress with `max: 1` and show it with
-`visibleWhen: stateEquals(player.weaponCharging, true)`. Release, cancellation,
-switching, death, and becoming unarmed clear both values. Input suspension hides
-the captured charge immediately even when a rendered frame runs no simulation
-tick; render-only frames never advance progress. These facts describe action
-charging separately from the weapon's cell resource below.
-
-These slots describe the resource of the weapon you're holding. They are readonly, engine-owned, and visible only to the owning player. They follow the pattern the health bar uses: a raw value plus a companion maximum, so a `Bar` binds the value and takes its `max` from the capacity slot.
+These slots describe the weapon in hand, for its owner's HUD. Show the readout that
+fits with `visibleWhen` on `player.weaponFeed`.
 
 | Slot | Type | Meaning |
 |---|---|---|
-| `player.weaponResource` | `"none" \| "ammo" \| "heat" \| "cell"` | The held weapon's resource kind. Use it with `visibleWhen: stateEquals(...)` to show the right readout. |
+| `player.weaponFeed` | `"none" \| "magazine" \| "direct" \| "heat"` | How the weapon is fed: nothing, or empty hands; a magazine; the carried count directly; heat. |
+| `player.ammo` | `number` | Rounds in the magazine. Empty for a weapon without one. |
+| `player.ammoReserve` | `number` | How much the player carries of the weapon's resource. |
+| `player.ammoReserveMax` | `number` | The player's limit for that resource. |
 | `player.heat` | `number` | Current heat, from `0` to `overheatAt`. |
 | `player.overheatAt` | `number` | The held heat weapon's `overheatAt`. |
-| `player.overheated` | `boolean` | True from the overheating shot until heat has cooled back to `0`. |
-| `player.cell` | `number` | Current cell charge, from `0` to `capacity`. It changes smoothly while refilling, so format it with `decimalPlaces`. |
-| `player.cellCapacity` | `number` | The held cell weapon's `capacity`. |
+| `player.overheated` | `boolean` | True from the overheating shot until heat is back at `0`. |
 
-When the held weapon uses a different resource, the number slots for heat and cell are cleared and `player.overheated` reads `false`. `player.ammo` and `player.ammoReserve` are cleared the same way.
+The slots that do not apply to the weapon in hand are cleared, and `overheated` reads
+`false`. For one resource whatever weapon is in hand, bind its handle:
+`shells.current` and `shells.max`.
 
 ```typescript
-const cellBar = Bar({
-  bind: bindState(player.cell),
-  max: player.cellCapacity,
-  visibleWhen: stateEquals(player.weaponResource, "cell"),
+const chargeBar = Bar({
+  bind: bindState(player.ammoReserve),
+  max: player.ammoReserveMax,
+  visibleWhen: stateEquals(player.weaponFeed, "direct"),
   fill: color.ok,
   background: color.hud.panel,
 });
 ```
+
+`player.weaponSlots.current` and `player.weaponSlots.max` count the weapons the
+player carries and how many they can.
+
+**Charging.** `player.weaponCharging` is a local readonly boolean for the active
+weapon's charging action. `player.weaponChargeProgress` is its readonly progress from
+`0` to `1`, sampled from fixed simulation ticks on both host and connected client.
+Bind a `Bar` to the progress with `max: 1` and show it with
+`visibleWhen: stateEquals(player.weaponCharging, true)`. Release, cancellation,
+switching, death, and becoming unarmed clear both values. Input suspension hides
+the captured charge immediately even when a rendered frame runs no simulation
+tick; render-only frames never advance progress. A charging shot has nothing to do
+with a resource that refills.
 
 ### The readonly `player.weapon.*` slots
 
@@ -10210,16 +10523,7 @@ default, or while any weapon names one. The engine gives it no default input, so
 has a `touchable` block. It takes the weapon in reach nearest the player's line of
 sight and, when no slot is free, puts down the one they hold, whatever
 `inventory.whenFull` says. It never works a trigger or a seam. The engine gives it
-no default input either. To trade on the key that takes items, bind it there as a
-long hold: a tap still takes what fits, and beside a downed teammate the key
-revives.
-
-```typescript
-configureCommand("trade_wieldable", {
-  keyboardMouse: [{ input: "KeyE", activator: "hold", threshold: 1 }],
-  gamepad: [{ input: "west", activator: "hold", threshold: 1 }],
-}),
-```
+no default input either: see [Hold to trade](#hold-to-trade).
 
 **Validation.** Each command and device class is checked on its own.
 `commands` must be a list: anything else, the retired object keyed by command
@@ -10267,6 +10571,94 @@ invert Y, hold or toggle sprint, and a confirm/cancel swap for pads with
 confirm on the right. Mods read them as `options.gamepadLookSensitivity`,
 `options.gamepadLookDeadZone`, `options.gamepadInvertY`, `options.sprintMode`
 and `options.swapConfirmCancel`, and may offer them in their own menus.
+
+### The action key
+
+E on a keyboard, and the west button on a gamepad, is the key for everything in
+reach. Two commands share it by default: `assist`, which revives, and `use`, which
+does the rest.
+
+**What a press does.** It does the first of these that applies, and only that one:
+
+1. **Revive a teammate** in reach who is down. Hold the key until it is done. The
+   revive starts as the key goes down, not after a hold, so it takes exactly the
+   state's `holdMs`.
+2. **Take, buy or trade for an item** in reach. Of several it takes the one nearest
+   the centre of the player's view, and passes over any that would change nothing.
+3. **Use a switch or a use-activated trigger or level seam** the player stands in.
+
+Three things bend that order:
+
+- **An item for sale that the player looks at comes before every free item.** "Looks
+  at" means within 20 degrees of the centre of the view. That press buys it or does
+  nothing. It never falls through to a free item or a switch, so a player short of
+  cash cannot open a door by mistake. A player who looks further away than that
+  cannot buy it.
+- **A trade waits.** With full weapon slots and `whenFull: "trade"`, a weapon that
+  would cost the one in hand comes after a switch, trigger or seam in reach.
+- **The press decides.** What it chose stays until the key is let go. A teammate who
+  goes down while the key is held needs a new press.
+
+In a [life state](#player-life-states) with `touch: false` a player takes no items,
+and in one with `use: false` they work no switches and revive nobody. An `auto` item
+needs no key.
+
+To show what the key would do, bind a prompt to
+[`player.action`](#what-the-next-press-would-do).
+
+#### Giving revive its own key
+
+A mod can move `assist` off the shared key. A player can do the same in the controls
+panel.
+
+```typescript
+import { configureCommand } from "postretro";
+
+export const revive = configureCommand("assist", {
+  label: "Revive teammate", category: "COMBAT", order: 45,
+  keyboardMouse: [{ input: "KeyF" }],
+  gamepad: [{ input: "dpad_down" }],
+});
+```
+
+```lua
+local revive = Postretro.configureCommand("assist", {
+  label = "Revive teammate", category = "COMBAT", order = 45,
+  keyboardMouse = { { input = "KeyF" } },
+  gamepad = { { input = "dpad_down" } },
+})
+```
+
+List it in `defineMod({ input: { commands: [revive] } })`. E then takes items and
+works switches beside a downed teammate too. On its own key a revive also starts for
+a player who was already holding the key as they arrived.
+
+#### Hold to trade
+
+To tap for what fits and hold to swap weapons, bind `trade_wieldable` to the same key
+as a long hold:
+
+```typescript
+import { configureCommand } from "postretro";
+
+export const trade = configureCommand("trade_wieldable", {
+  label: "Trade weapon", category: "COMBAT", order: 46,
+  keyboardMouse: [{ input: "KeyE", activator: "hold", threshold: 1 }],
+  gamepad: [{ input: "west", activator: "hold", threshold: 1 }],
+});
+```
+
+```lua
+local trade = Postretro.configureCommand("trade_wieldable", {
+  label = "Trade weapon", category = "COMBAT", order = 46,
+  keyboardMouse = { { input = "KeyE", activator = "hold", threshold = 1 } },
+  gamepad = { { input = "west", activator = "hold", threshold = 1 } },
+})
+```
+
+The tap acts as the key goes down. The trade follows once the key has been down for a
+second. Beside a downed teammate the key revives and never trades. Leave
+`inventory.whenFull` at `"leave"`, or the tap trades as well.
 
 ## Operable UI
 

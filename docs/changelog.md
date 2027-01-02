@@ -13,20 +13,42 @@ someone holding the previous version's bundle takes.
 2. **Check your `seamless` seams in play.** One crossed as a classic seam before.
    Now it crosses with no loading screen. See "Seamless seams" in
    `docs/level-seams.md`.
-3. **Move game changes out of your buttons.** A button, or a dialog's `onCommit`,
+3. **Declare what your weapons spend.** A weapon's `resource` block is gone, and an
+   ammo name in quotes with it. Write `const shells = defineResource({ max: 50 })`,
+   list it in `defineMod({ resources: [shells] })`, and change each weapon. See "Ammo
+   and heat" and "Resources" in `docs/scripting-reference.md`.
+
+   | Before | Now |
+   |---|---|
+   | `resource: { kind: "ammo", type: "shells", magazine: 8, … }` | `ammo: { resource: shells, magazine: 8, … }` |
+   | `resource: { kind: "heat", heatPerShot: 6, … }` | `heat: { perShot: 6, … }` |
+   | `resource: { kind: "cell", capacity: 100, costPerShot: 5, regenPerSecond: 25, regenDelayMs: 600 }` | `ammo: { resource: plasma, costPerShot: 5 }`, with `plasma = defineResource({ max: 100, refill: { perSecond: 25, delayMs: 600 } })` |
+
+   A player now carries at most 250 of a resource unless its `max` says otherwise. A
+   recharging weapon's charge belongs to the player, so two guns on one resource share
+   it: declare one for each gun that should have its own.
+4. **Rename what grants and shows ammo.** `grantAmmo` is `grantResource`, in
+   impact policies too, and takes the resource itself: `grantResource(shells, 8)`.
+   `glow.byCell` is `glow.byAmmo`. In the HUD, `player.weaponResource` is `player.weaponFeed`, whose
+   values are `"none"`, `"magazine"`, `"direct"` and `"heat"`. For a recharging
+   weapon, `player.cell` is `player.ammoReserve` and `player.cellCapacity` is
+   `player.ammoReserveMax`.
+5. **Check how far your pickups reach.** `touchable.radius` is 1 metre where you leave
+   it out. It was 40.
+6. **Move game changes out of your buttons.** A button, or a dialog's `onCommit`,
    that grants, damages, moves a door, changes factions or writes a per-player slot
    now stops a debug engine at boot, with an error naming the button and the step.
    A slot with `network: "shared"` can be set from a menu at the frontend only, no
    longer in a level. See "What a button may run" in `docs/scripting-reference.md`.
-4. **Check the menus your triggers open.** In co-op, `openMenu` and `showDialog`
+7. **Check the menus your triggers open.** In co-op, `openMenu` and `showDialog`
    in a trigger reaction opened on the host's screen. Now they open for the player
    who set it off. Add `audience: "everyone"` for all of them. A level seam also
    closes a menu an event opened. `loadLevel` closes menus as the level ends, not
    when it is asked for.
-5. **Set TrenchBroom up again.** Run `bin/postretro trenchbroom install` from your
+8. **Set TrenchBroom up again.** Run `bin/postretro trenchbroom install` from your
    project. It adds the seam keys `on_waiting`, `on_ready` and `on_cancelled`, and
    the `item_spawn` point with its keys.
-6. **Try a revive.** `assist` is now a `press` by default where it was a `hold`.
+9. **Try a revive.** `assist` is now a `press` by default where it was a `hold`.
    With a teammate in reach, E or gamepad west revives from the moment it goes
    down, so a revive is 0.2 s shorter. Raise `assistable.holdMs` by 200 to keep the
    old length, or bind `assist` as `hold` to keep the old rule. See "Assisting a
@@ -34,6 +56,23 @@ someone holding the previous version's bundle takes.
 
 ### Added
 
+- **Recipes for items and shops.** `docs/items-and-shops.md` has whole scripts and map
+  keys for items that come back, a shelf, a vending machine, a shop menu, paid doors,
+  a recharging gun and an upgrade whose price rises. Its last section says what a
+  level keeps when a player quits, for anyone placing keys and rewards.
+- **Items that give anything.** `touchable.gives` lists health, armor, ammo, cash, a
+  skill point or a weapon, and the item stays on the floor for a player it would do
+  nothing for. `takeWhen`, `ifOwned`, `credits` and `label` say who may take it, what
+  an owner of the weapon gets, who is paid and what a prompt calls it. See "Items" in
+  `docs/scripting-reference.md`.
+- **Resources.** `defineResource({ max, refill })` declares something a player carries:
+  ammo, charge, cash. Its limit can grow with an upgrade, and it can refill itself. The
+  handle shows it in a HUD and prices a sale, and `grantResource` and `takeResource`
+  change it. See "Resources" in `docs/scripting-reference.md`.
+- **Limits that grow.** `health.max` and `inventory.slots` take an expression over the
+  player's own slots. A player can carry up to 64 weapons, and `inventory.whenFull:
+  "trade"` swaps the weapon in hand for the one on the floor. See "Weapon slots" in
+  `docs/scripting-reference.md`.
 - **Items that come back.** An `item_spawn` has `respawn_ms`, `per_player` and
   `on_taken`, `itemSpawns` in `defineMod` sets them for the whole game, and an item
   placed by its own classname reads them too. A level script reaches the points as
@@ -137,7 +176,9 @@ someone holding the previous version's bundle takes.
 - **`use` takes the item you look at.** Of the items in reach it takes the one
   nearest the line of sight, where before it took the nearest one, and it skips an
   item that would change nothing. A press that takes an item no longer works a
-  trigger or a seam as well.
+  trigger or a seam as well. See "The action key" in `docs/scripting-reference.md`.
+- **An `auto` item is checked all the time,** not only as a player walks up to it. One
+  standing on a medkit gets it the moment they are hurt.
 - A crowd that appears all at once costs much less on its first frame. Enemies of
   one kind now share what their weapons compile to.
 

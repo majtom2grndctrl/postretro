@@ -43,7 +43,7 @@ rotation = 0
 | Key | Default | What it does |
 |-----|---------|-------------|
 | `game` | `Postretro` | The game's name in TrenchBroom, and in each map's `// Game:` line. It is a display name: changing it moves no player's saves. TrenchBroom's folder for it keeps the name's ASCII letters, digits, `-` and `_`, so `My Game!` lives in `MyGame`. A name TrenchBroom ships a game under, such as `Quake`, is refused. |
-| `definitions` | none | Your own FGD files, as paths from the project root with `/`. Their classes join Postretro's in TrenchBroom's entity browser, and `postretro map` checks their keys and turns their entities as it does Postretro's. See [Labels and your own entity classes](#labels-and-your-own-entity-classes). |
+| `definitions` | none | Your own FGD files, as paths from the project root with `/`. Their classes join Postretro's in TrenchBroom's entity browser, and `postretro map` checks their keys and turns their entities as it does Postretro's. See "Labels and your own entity classes" below. |
 | `face_defaults` | TrenchBroom's | What a new brush face takes: `scale` (two numbers, neither zero), `offset` (two numbers) and `rotation` (degrees). A face `postretro map` makes first takes the scale the map already uses for its texture; see "New-face alignment" in `docs/map-agent-guide.md`. |
 
 `postretro.toml` refuses a key it does not know, naming it and the key it is closest to, so a misspelling never falls back to a default without a word.
@@ -1043,6 +1043,13 @@ trigger or a script. Scripting:
 An item is an entity whose script gives it a `touchable` block: a medkit, a box
 of shells, a shotgun. An `item_spawn` point entity names one and hands it out.
 
+- **No items yet?** [Placing your first item](#placing-your-first-item) goes from an
+  empty map to a medkit on the floor.
+- **Recipes** for shops, paid doors, weapons that restock and more are in
+  [items-and-shops.md](items-and-shops.md).
+- **Keys and once-only rewards** need care: a player can quit at any moment. See
+  [What quitting keeps](items-and-shops.md#what-quitting-keeps).
+
 | Key | Meaning |
 |---|---|
 | `item` | Canonical name of the item, such as `medkit`. |
@@ -1087,6 +1094,63 @@ has no `touchable` block, or whose `price` is no whole number of at least 1 or n
 no resource of the mod, and the point stays empty. An enemy that players can
 pick up is still an enemy: none of these keys does anything on one, and the load
 says so.
+
+### Placing your first item
+
+The map places an item that a script has declared. So first declare a `medkit`, and a
+player who can pick it up:
+[From no item to one in your level](scripting-reference.md#from-no-item-to-one-in-your-level)
+has both, ready to paste. Then:
+
+1. **Make a room,** unless you have a map. These commands write a sealed room with a
+   light and a place to start. Run them from your project root, with your mod's folder
+   for `<mod-root>`:
+
+   ```bash
+   bin/postretro map new <mod-root>/maps/first.map
+   bin/postretro map brush room <mod-root>/maps/first.map 0,0,0..512,512,192 --wall 16 --texture concrete/wall_03
+   bin/postretro map add <mod-root>/maps/first.map player_spawn --origin 64,64,24
+   bin/postretro map add <mod-root>/maps/first.map light --origin 256,256,144 light=300 _falloff_range=512
+   ```
+
+   Name a texture of your own after `--texture`. Without one the walls show a
+   placeholder, and the map still builds.
+
+2. **Add the item's point.** In TrenchBroom, place an `item_spawn` from the entity
+   browser on the floor, and set its `item` key to `medkit`. Or from the command line:
+
+   ```bash
+   bin/postretro map add <mod-root>/maps/first.map item_spawn --origin 256,256,16 item=medkit
+   ```
+
+   `item` is the item's `canonicalName`, spelled the same.
+
+3. **Compile the map:**
+
+   ```bash
+   bin/prl-build <mod-root>/maps/first.map \
+     --baked-root baked --cache-dir .build-caches/prl-cache \
+     -o <mod-root>/maps/first.prl
+   ```
+
+4. **Play it:**
+
+   ```bash
+   bin/postretro run <mod-root>/maps/first.prl
+   ```
+
+   The medkit lies in the middle of the room. Walk over it at full health and it
+   stays, since it would do nothing for you.
+
+The script can change while the game runs, and a saved change shows at once. A change
+to the map needs steps 3 and 4 again.
+
+**Nothing there?** Look in the log for a warning that names the point. The usual
+causes are an `item` that does not match a `canonicalName`, and an item missing from
+`entities` in `defineMod`.
+
+**Flying, not walking?** Your mod has no entity named `player`, so the level gave you a
+free camera. Add the one from the script half.
 
 ---
 

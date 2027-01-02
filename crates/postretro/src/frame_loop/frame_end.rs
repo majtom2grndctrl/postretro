@@ -110,6 +110,7 @@ pub(super) fn send_and_present(
     // Every presented pose is written: ghost membership reads them, ahead of the
     // render collectors.
     app.update_ghost_links(alpha, now);
+    app.withhold_hidden_items();
 
     // Advance each reload-endpoint consumer only after it sampled
     // this frame. Catch-up endpoints remain queued in tick order.

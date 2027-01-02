@@ -13,7 +13,8 @@ const LOCAL: u32 = 3;
 const REMOTE: u32 = 7;
 const UNMAPPED: u32 = 9;
 
-fn components() -> Vec<ComponentPayload> {
+/// A player's pawn on the wire.
+pub(super) fn components() -> Vec<ComponentPayload> {
     vec![
         ComponentPayload::Transform(WireTransform {
             position: [0.0; 3],
@@ -76,6 +77,7 @@ fn baseline(
         last_processed_client_tick: None,
         local_player: network_id == LOCAL,
         assist_facts,
+        action_prompt: None,
         entity_class: None,
         active_weapon_archetype: None,
         npc_equipment: None,
@@ -97,6 +99,7 @@ fn resend(baseline_id: u32, assist_facts: Option<WireAssistFacts>) -> EntityReco
         last_processed_client_tick: None,
         local_player: true,
         assist_facts,
+        action_prompt: None,
         entity_class: None,
         active_weapon_archetype: None,
         npc_equipment: None,

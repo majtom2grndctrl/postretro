@@ -10,7 +10,9 @@ mod melee_press_tests;
 use crate::{sim, weapon};
 use glam::Vec3;
 use postretro_entities::components::{
-    health::HealthComponent, inventory::Inventory, weapon::WeaponComponent,
+    health::HealthComponent,
+    inventory::{Inventory, WIELDABLE_SLOT_CAPACITY},
+    weapon::WeaponComponent,
 };
 use postretro_entities::{EntityId, EntityRegistry, Transform};
 use postretro_foundation::{
@@ -1900,35 +1902,9 @@ fn released(token: ActivationToken, tick: u32) -> sim::SimCommand {
 // `vault: true`, vault entry cancels the charge as before.
 #[test]
 fn client_weapon_a_charge_the_vault_spares_fires_its_mid_vault_release_after_exit() {
-    let (mut registry, pawn, id) = fixture(vault_charge(Some(false), 1), false);
-    let mut frame = ClientWeaponFrame::default();
-    let mut start = command(true, true);
-    predict(&mut frame, &mut registry, &mut start, 0);
-    let token = start.activation.initiation.unwrap();
-    set_vault(&mut registry, pawn, Some((16.0, false)));
-    predict(&mut frame, &mut registry, &mut command(false, true), 1);
-    assert!(charging(&registry, id), "vault entry spares the charge");
-    let mut release = released(token, 2);
-    predict(&mut frame, &mut registry, &mut release, 2);
-    assert!(
-        release.activation.release.is_none(),
-        "a mid-vault release is held, not sent"
-    );
-    predict(&mut frame, &mut registry, &mut command(false, false), 3);
-    assert!(frame.due.is_empty() && charging(&registry, id));
-    set_vault(&mut registry, pawn, None);
-    let mut exit = command(false, false);
-    predict(&mut frame, &mut registry, &mut exit, 4);
-    assert_eq!(
-        exit.activation.release,
-        Some(postretro_foundation::ActivationRelease {
-            token,
-            release_tick: 4,
-        }),
-        "the held release is sent stamped on the first tick after the vault"
-    );
-    assert_eq!(frame.due.len(), 1, "the charged shot fires on exit");
-    assert!((frame.due[0].shot.activation.charge - 4.0 / 6.0).abs() < 1e-6);
+    for slot in [0, WIELDABLE_SLOT_CAPACITY - 1] {
+        spared_charge_fires_its_mid_vault_release(slot);
+    }
 
     // Pressed again before the exit: still charging after it, until released.
     let (mut registry, pawn, id) = fixture(vault_charge(Some(false), 1), false);
@@ -1961,6 +1937,42 @@ fn client_weapon_a_charge_the_vault_spares_fires_its_mid_vault_release_after_exi
         predict(&mut frame, &mut registry, &mut command(false, false), 3);
         assert!(frame.due.is_empty(), "{interrupts:?}: nothing fires");
     }
+}
+
+fn spared_charge_fires_its_mid_vault_release(slot: usize) {
+    let (mut registry, pawn, id) = fixture(vault_charge(Some(false), 1), false);
+    let mut inventory = registry.get_component::<Inventory>(pawn).unwrap().clone();
+    inventory.wieldables.swap(0, slot);
+    inventory.active_slot = slot;
+    registry.set_component(pawn, inventory).unwrap();
+    let mut frame = ClientWeaponFrame::default();
+    let mut start = command(true, true);
+    predict(&mut frame, &mut registry, &mut start, 0);
+    let token = start.activation.initiation.unwrap();
+    set_vault(&mut registry, pawn, Some((16.0, false)));
+    predict(&mut frame, &mut registry, &mut command(false, true), 1);
+    assert!(charging(&registry, id), "vault entry spares the charge");
+    let mut release = released(token, 2);
+    predict(&mut frame, &mut registry, &mut release, 2);
+    assert!(
+        release.activation.release.is_none(),
+        "a mid-vault release is held, not sent"
+    );
+    predict(&mut frame, &mut registry, &mut command(false, false), 3);
+    assert!(frame.due.is_empty() && charging(&registry, id));
+    set_vault(&mut registry, pawn, None);
+    let mut exit = command(false, false);
+    predict(&mut frame, &mut registry, &mut exit, 4);
+    assert_eq!(
+        exit.activation.release,
+        Some(postretro_foundation::ActivationRelease {
+            token,
+            release_tick: 4,
+        }),
+        "the held release is sent stamped on the first tick after the vault"
+    );
+    assert_eq!(frame.due.len(), 1, "the charged shot fires on exit");
+    assert!((frame.due[0].shot.activation.charge - 4.0 / 6.0).abs() < 1e-6);
 }
 
 // The opt-out covers the charge phase only: once a spared charge's shot fires

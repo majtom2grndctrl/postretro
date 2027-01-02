@@ -302,6 +302,7 @@ impl EntityRegistry {
         if slot.retired || !slot.live || slot.generation != id.generation() {
             return Err(RegistryError::GenerationMismatch(id));
         }
+        slot.live = false;
 
         for column in &mut self.components {
             column[index] = None;
@@ -329,12 +330,11 @@ impl EntityRegistry {
         // Seat ownership is a property of a live pawn. Clearing it here is also
         // what keeps `clear_for_level_unload` — which despawns every live
         // entity — from leaving an entry behind for a recycled slot index.
-        self.pawn_seats.remove(&id);
+        self.clear_pawn_seat(id);
         self.health_pending_settle.remove(&id);
         if self.local_player_pawn == Some(id) {
             self.local_player_pawn = None;
         }
-        slot.live = false;
         self.forget_in_hold(id);
         self.recycle(id.index());
         Ok(())

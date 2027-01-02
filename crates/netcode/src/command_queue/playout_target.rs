@@ -355,6 +355,7 @@ mod tests {
                 facing_yaw: 0.5,
                 use_pressed: false,
                 drop_pressed: false,
+                trade_pressed: false,
                 aim_pitch: 0.0,
                 firing_slot: 0,
             },

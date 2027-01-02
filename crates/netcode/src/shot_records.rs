@@ -142,9 +142,9 @@ impl OpenAuthorizedShots {
             if stands {
                 continue;
             }
-            // A drop is the host's to apply, on the tick its press was made, which
+            // A drop or a trade is the host's to apply, on the tick its press was made, which
             // the stream may have jumped past since.
-            if let Some(cut) = queues.delivered_drop(owner) {
+            if let Some(cut) = queues.delivered_put_down(owner) {
                 melee.cut_at(cut);
             }
             // Once the window's last tick resolved, any other cut comes after it.
@@ -427,6 +427,7 @@ mod activation_tests {
                         facing_yaw: 0.0,
                         use_pressed: false,
                         drop_pressed: false,
+                        trade_pressed: false,
                         aim_pitch: 0.0,
                         firing_slot: 0,
                     },

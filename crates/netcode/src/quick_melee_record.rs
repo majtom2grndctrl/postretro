@@ -16,7 +16,6 @@ pub(crate) fn of_pawn(registry: &EntityRegistry, pawn: EntityId) -> Option<WireQ
         instance: entity.to_raw(),
         cooldown_ms: weapon.cooldown_remaining_ms,
         overheated: weapon.heat.is_some_and(|heat| heat.overheated),
-        cell: None,
     };
     record.is_valid().then_some(record)
 }
@@ -52,7 +51,6 @@ mod tests {
                 instance: quick.to_raw(),
                 cooldown_ms: 250.0,
                 overheated: false,
-                cell: None,
             })
         );
         assert_eq!(of_pawn(&registry, bare), None);

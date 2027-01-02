@@ -796,3 +796,6 @@ mod struck_body;
 
 #[path = "enemy_presentation_tests.rs"]
 mod enemy_presentation;
+
+#[path = "returned_item_tests.rs"]
+mod returned_item;

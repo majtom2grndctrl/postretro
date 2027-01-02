@@ -36,10 +36,13 @@ mod weapon_action_tests;
 #[cfg(test)]
 mod weapon_strike_tests;
 
+mod action_prompts;
 mod assist_facts;
 mod cursor_delivery;
 mod encode;
 mod ingest;
+mod owner_delivery;
+mod recipient_hiding;
 use encode::ClientReplicationState;
 
 /// Pending FullBaseline bytes per snapshot beyond the first pending record.
@@ -208,6 +211,9 @@ pub struct ServerReplication {
     /// Each recipient's current assist facts, keyed by owner client id
     /// ([`ServerReplication::ingest_assist_facts`]).
     assist_facts: HashMap<u64, crate::wire::WireAssistFacts>,
+    /// What each recipient's presses would do, keyed by owner client id
+    /// ([`ServerReplication::ingest_action_prompts`]).
+    action_prompts: HashMap<u64, crate::wire::WireActionPrompt>,
 }
 
 impl Default for ServerReplication {
@@ -223,6 +229,7 @@ impl Default for ServerReplication {
             pending_despawn_reasons: HashMap::new(),
             clients: HashMap::new(),
             assist_facts: HashMap::new(),
+            action_prompts: HashMap::new(),
         }
     }
 }
@@ -244,6 +251,7 @@ impl ServerReplication {
         self.pending_despawn_reasons.clear();
         self.clients.clear();
         self.assist_facts.clear();
+        self.action_prompts.clear();
     }
 
     /// Forget a bound map presentation identity while clients retain their own
@@ -259,6 +267,7 @@ impl ServerReplication {
             client.excluded_entities.remove(&network_id);
             client.in_flight_baselines.remove(&network_id);
             client.cursors.remove(&network_id);
+            client.hiding.forget(network_id);
         }
     }
 
@@ -286,13 +295,16 @@ impl ServerReplication {
     }
 
     /// Whether every registered recipient of `network_id` has acknowledged at
-    /// least `baseline_id`. Clients excluded from the entity never receive or map
-    /// it, so they do not participate in this delivery gate.
+    /// least `baseline_id`. A client excluded from the entity, or that may not see
+    /// it now, is sent no baseline, so it does not participate in this delivery
+    /// gate.
     #[must_use]
     pub fn baseline_acked_by_all_recipients(&self, network_id: u32, baseline_id: u32) -> bool {
         self.clients
             .values()
-            .filter(|client| !client.excluded_entities.contains(&network_id))
+            .filter(|client| {
+                !client.excluded_entities.contains(&network_id) && !client.hiding.hides(network_id)
+            })
             .all(|client| {
                 client
                     .acked_baselines
@@ -423,6 +435,7 @@ impl ServerReplication {
             state.last_acked_sequence = latest_snapshot_sequence;
         }
         state.assist.confirm(latest_snapshot_sequence);
+        state.action_prompt.confirm(latest_snapshot_sequence);
         for delivery in state.cursors.values_mut() {
             delivery.confirm(latest_snapshot_sequence);
         }
@@ -441,6 +454,14 @@ impl ServerReplication {
             if baseline_id > highest_baseline {
                 // Forged/buggy: server never issued this baseline id. Ignore it
                 // entirely — no state advance, no refresh satisfaction.
+                continue;
+            }
+            if !state
+                .hiding
+                .admits_ack(network_id, latest_snapshot_sequence)
+            {
+                // Of a copy this client was told to remove: counting it would
+                // leave the entity out of every later snapshot.
                 continue;
             }
             let entry = state.acked_baselines.entry(network_id).or_insert(0);

@@ -39,6 +39,12 @@ someone holding the previous version's bundle takes.
   placed by its own classname reads them too. A level script reaches the points as
   `getMapEntities("itemSpawn")`, fires them, and hears `on("taken", …)`. See "Items"
   in `docs/level_design.md` and "Item points" in `docs/scripting-reference.md`.
+- **Say what becomes of a dropped weapon.** `droppedWieldables` in `defineMod` sets
+  how many a level keeps, who sees one and when it despawns, and
+  `touchable.dropped` changes that for one weapon. See "Dropped weapons" in
+  `docs/scripting-reference.md`.
+- **Items sound when taken.** `touchable.sound` plays where the item lay, for every
+  player in the session. Before, the field was read and never played.
 - **Sell things.** `defineTransaction({ cost, gives })` says what a player pays and
   gets, and `on.activators.transact(…)` or `on.player.transact(…)` sells it: all of
   it, or nothing at no cost. `transacted` and `refused` are the player events that
@@ -69,7 +75,7 @@ someone holding the previous version's bundle takes.
 - **A HUD can say what the next press would do.** `player.action` names the item
   `use` would take, or says that it would work a trigger or a seam. `player.trade`
   does the same for `trade_wieldable`, and `player.assistAvailable` is true with a
-  teammate in reach to revive. On a co-op guest only the last works for now. See
+  teammate in reach to revive. All of them work for co-op guests too. See
   "What the next press would do" in `docs/scripting-reference.md`.
 - **One key can take, trade and revive.** `assist` may share a key with a hold, so
   `trade_wieldable` can be a one-second hold on E. See "Input

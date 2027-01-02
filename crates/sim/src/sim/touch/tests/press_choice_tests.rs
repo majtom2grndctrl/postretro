@@ -96,3 +96,23 @@ fn an_item_a_trigger_made_useless_since_it_was_chosen_stays() {
     assert_eq!(scene.carried(pawn), [given]);
     assert!(scene.on_floor(chosen));
 }
+
+#[test]
+fn behind_the_menu_nothing_is_offered_or_taken() {
+    let mut scene = Scene::new(WhenFull::Leave, 3);
+    let pawn = scene.pawns[0];
+    let pressed = scene.place("rifle", Vec3::new(0.0, EYE_Y, -0.5));
+    let walked_over = scene.place("auto", Vec3::new(0.0, 1.0, 0.0));
+    scene.ctx.registry.borrow_mut().set_backdrop(true);
+    for _ in 0..2 {
+        scene.tick(&[(pawn, Press::Use)]);
+        assert_eq!(scene.use_prompt(pawn), None);
+    }
+    assert!(scene.carried(pawn).is_empty());
+
+    scene.ctx.registry.borrow_mut().set_backdrop(false);
+    scene.tick(&[(pawn, Press::Use)]);
+    let mut carried = scene.carried(pawn);
+    carried.sort_unstable();
+    assert_eq!(carried, [pressed, walked_over]);
+}

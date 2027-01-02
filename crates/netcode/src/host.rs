@@ -118,7 +118,9 @@ pub fn host_drive_demo_mover(
 /// if a caller reaches this path more than once before another fixed tick
 /// completes. `assist` is the session's assist state, which the snapshot's
 /// per-owner pair tables and received counts are built from; a caller with no
-/// session passes a default, which yields empty tables and a count of 0.
+/// session passes a default, which yields empty tables and a count of 0. `items`
+/// is what the prompts and the per-client removals come from; a caller without
+/// items passes none.
 #[allow(clippy::too_many_arguments)]
 pub fn host_replicate(
     registry: &EntityRegistry,
@@ -145,6 +147,7 @@ pub fn host_replicate(
     last_emitted_snapshot_tick: &mut Option<u32>,
     presentation_overrides: &postretro_entities::presentation_overrides::PresentationOverrides,
     assist: &postretro_sim::sim::assist::AssistState,
+    items: Option<crate::HostItems<'_>>,
 ) -> Vec<EntityId> {
     // Owned post-tick snapshot rule: copy replicable state into owned mirrors keyed
     // by NetworkId while borrowing the registry, then release before the net call.
@@ -208,6 +211,15 @@ pub fn host_replicate(
         allocator,
         &participating,
     ));
+    if let Some(items) = items {
+        replication.ingest_action_prompts(items.action_prompts(allocator, &participating));
+        // A client joining with this snapshot needs its state before what is
+        // hidden from it, or its first baseline would show it all.
+        for client_id in &participating {
+            replication.register_client(*client_id);
+        }
+        replication.ingest_hidden_entities(&items.hidden(registry, allocator, &participating));
+    }
     // One sequence shared across all clients in this 30 Hz batch — and shared with the
     // state tracker's `produce_for_client` so one ack describes one server frame.
     let sequence = replication.begin_batch();

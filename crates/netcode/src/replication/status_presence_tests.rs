@@ -163,6 +163,7 @@ fn enemy_components(presence: Option<u64>) -> Vec<ComponentPayload> {
 fn baseline(network_id: u32, baseline_id: u32, presence: Option<u64>) -> EntityRecord {
     EntityRecord::FullBaseline {
         assist_facts: None,
+        action_prompt: None,
         network_id,
         baseline_id,
         last_processed_client_tick: None,
@@ -183,6 +184,7 @@ fn baseline(network_id: u32, baseline_id: u32, presence: Option<u64>) -> EntityR
 fn delta(network_id: u32, baseline_ref: u32, presence: Option<u64>) -> EntityRecord {
     EntityRecord::Delta {
         assist_facts: None,
+        action_prompt: None,
         network_id,
         baseline_ref,
         new_baseline_id: baseline_ref + 1,

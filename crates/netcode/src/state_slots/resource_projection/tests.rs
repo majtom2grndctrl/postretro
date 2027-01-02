@@ -339,7 +339,7 @@ fn a_kind_switch_clears_the_outgoing_values_on_the_client() {
 }
 
 #[test]
-fn no_live_active_weapon_sends_no_heat_or_cell_value() {
+fn no_live_active_weapon_sends_no_heat_value() {
     let weapon = heat_weapon(10.0, false);
     let empty_slot = ResourceSlotProjection::of(Some(1), None);
     let no_inventory = ResourceSlotProjection::of(None, Some(&weapon));

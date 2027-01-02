@@ -696,6 +696,7 @@ mod tests {
                 last_processed_client_tick: 0,
                 local_player: false,
                 has_assist_facts: false,
+                action_prompt: None,
                 assist_pairs: Vec::new(),
                 received_required_ticks: 0,
                 has_entity_class: false,

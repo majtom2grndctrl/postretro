@@ -340,7 +340,7 @@ fn on_machine_of<R>(party: &mut Party, who: Who, act: impl FnOnce(&mut App) -> R
 
 /// Press the button `id` of the menu `tree` at `app`, drawn and laid out. The
 /// menu opens first where it is not on top.
-fn press_at(app: &mut App, tree: &str, id: &str) {
+pub(super) fn press_at(app: &mut App, tree: &str, id: &str) {
     let stack = &mut app.session.as_mut().unwrap().modal_stack;
     if stack.active_name() != Some(tree) {
         stack.push_named(tree, None);
@@ -351,6 +351,20 @@ fn press_at(app: &mut App, tree: &str, id: &str) {
     assert!(drawn, "`{id}` is on the menu `{tree}`");
     app.fire_focused_button_activation(Some(id));
     app.dispatch_system_commands();
+}
+
+/// The numbers the menu `tree` shows at `app`, which opens it where it is not on
+/// top.
+pub(super) fn shown_numbers(app: &mut App, tree: &str) -> String {
+    let stack = &mut app.session.as_mut().unwrap().modal_stack;
+    if stack.active_name() != Some(tree) {
+        stack.push_named(tree, None);
+    }
+    let texts = draw_data(app).texts.into_iter().map(|text| text.content);
+    texts
+        .filter(|text| text.trim().parse::<f32>().is_ok())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// `who` presses the button `id` of the shop on their own screen.

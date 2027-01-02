@@ -95,8 +95,9 @@ pub const PROTOCOL_ID: u32 = 0x_5052_4C49; // "PRLI"
 /// button on Input, the envelope's quick-melee record, and on entity records the
 /// applied weapon mode and the `Strike` and `Charge` weapon actions advance it to 55
 /// (`SNAPSHOT_VERSION` 36).
-/// Whether the host crossed a seam, on `Relevel`, advances it to 56;
-/// `SNAPSHOT_VERSION` holds, since `Relevel` rides Control.
+/// Whether the host crossed a seam, on `Relevel`, the trade press on Input, the
+/// action prompt on the local-pawn record, and the quick-melee record without a
+/// cell charge advance it to 56 (`SNAPSHOT_VERSION` 37).
 pub const WIRE_VERSION: u32 = 56;
 
 #[must_use]
@@ -1991,6 +1992,6 @@ mod server_vocabulary_tests {
 
         assert_eq!(PROTOCOL_ID, 0x_5052_4C49, "PROTOCOL_ID is \"PRLI\"");
         assert_eq!(WIRE_VERSION, 56);
-        assert_eq!(crate::wire::SNAPSHOT_VERSION, 36);
+        assert_eq!(crate::wire::SNAPSHOT_VERSION, 37);
     }
 }

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use postretro_entities::components::item_spawn::{ItemSpawnComponent, ItemTake, PointPrice};
 use postretro_entities::{
-    ComponentKind, ComponentValue, EntityId, EntityRegistry, EntityTypeDescriptor, Taker,
+    ComponentKind, ComponentValue, EntityId, EntityRegistry, EntityTypeDescriptor, SlotTable, Taker,
 };
 use postretro_foundation::defense::HandleRef;
 use postretro_foundation::{AuthoredHandle, Credits, GiveDescriptor, ItemSpawns, NumberOrIr};
@@ -58,6 +58,68 @@ pub(crate) fn advance_item_points(
     undone
 }
 
+/// Whether every player may take `point`'s item once. What one take gives to
+/// everyone is there to take once.
+fn hands_to_each(
+    point: &ItemSpawnComponent,
+    descriptor: Option<&EntityTypeDescriptor>,
+    game: ItemSpawns,
+) -> bool {
+    let credits_everyone = descriptor
+        .and_then(|descriptor| descriptor.touchable.as_ref())
+        .is_some_and(|touchable| touchable.credits == Credits::Everyone);
+    point.keys.over(game).per_player && !credits_everyone
+}
+
+/// Forget what `player` took from the points that hand one to each, now that
+/// their seat is released. One with no character cannot be known again, so all
+/// of it goes. A character's takes stand, except where the item gave only slots
+/// that went with the seat: without the take they could never have those again.
+/// Where the first player has the item, a take says that it is gone, and stays.
+pub(crate) fn forget_takes_of(
+    registry: &mut EntityRegistry,
+    descriptors: &[EntityTypeDescriptor],
+    slots: &SlotTable,
+    game: ItemSpawns,
+    player: Taker,
+) {
+    let known = matches!(player, Taker::Character(_));
+    let forgotten: Vec<EntityId> = points(registry)
+        .filter(|(_, point)| point.takes.iter().any(|take| take.taker == player))
+        .filter(|(_, point)| {
+            let descriptor = find_descriptor(descriptors, &point.item_name);
+            hands_to_each(point, descriptor, game)
+                && (!known
+                    || (!point.keys.over(game).keep_taken
+                        && descriptor.is_some_and(|item| gives_go_with_the_seat(item, slots))))
+        })
+        .map(|(id, _)| id)
+        .collect();
+    for id in forgotten {
+        if let Ok(mut point) = registry.get_component::<ItemSpawnComponent>(id).cloned() {
+            point.takes.retain(|take| take.taker != player);
+            let _ = registry.set_component(id, point);
+        }
+    }
+}
+
+/// Whether all that `item` gives are values a released seat loses: per-player
+/// slots that no save keeps.
+fn gives_go_with_the_seat(item: &EntityTypeDescriptor, slots: &SlotTable) -> bool {
+    let gives = item
+        .touchable
+        .as_ref()
+        .map_or(&[][..], |touchable| touchable.gives.as_slice());
+    item.weapon.is_none()
+        && !gives.is_empty()
+        && gives.iter().all(|give| match give {
+            GiveDescriptor::Slot { slot, .. } => slots
+                .get(slot)
+                .is_some_and(|record| record.schema.per_owner && !record.schema.persist),
+            _ => false,
+        })
+}
+
 fn points(registry: &EntityRegistry) -> impl Iterator<Item = (EntityId, &ItemSpawnComponent)> {
     registry
         .iter_with_kind(ComponentKind::ItemSpawn)
@@ -103,11 +165,8 @@ impl HandOuts {
             if !item_remains_on_point(registry, Some(item)) {
                 return None;
             }
-            // What one take gives to everyone is there to take once.
-            let credits_everyone = find_descriptor(descriptors, &point.item_name)
-                .and_then(|descriptor| descriptor.touchable.as_ref())
-                .is_some_and(|touchable| touchable.credits == Credits::Everyone);
-            let per_player = point.keys.over(game).per_player && !credits_everyone;
+            let descriptor = find_descriptor(descriptors, &point.item_name);
+            let per_player = hands_to_each(point, descriptor, game);
             let takers = if per_player {
                 point.takes.iter().map(|take| take.taker).collect()
             } else {
@@ -129,13 +188,20 @@ impl HandOuts {
         Self(standing.collect())
     }
 
-    /// Whether the player of `pawn` may still have `item`.
-    pub(crate) fn is_for(&self, registry: &EntityRegistry, item: EntityId, pawn: EntityId) -> bool {
-        self.0.get(&item).is_none_or(|hand_out| {
-            !hand_out.unpayable
-                && (hand_out.takers.is_empty()
-                    || !hand_out.takers.contains(&Taker::of(registry, pawn)))
-        })
+    /// Whether `player` may still have `item`.
+    pub(crate) fn is_for(&self, item: EntityId, player: Taker) -> bool {
+        self.0
+            .get(&item)
+            .is_none_or(|hand_out| !hand_out.unpayable && !hand_out.takers.contains(&player))
+    }
+
+    /// Every item that is gone for somebody who took it, and stands there for
+    /// the others.
+    pub(crate) fn taken(&self) -> impl Iterator<Item = (EntityId, &[Taker])> {
+        self.0
+            .iter()
+            .filter(|(_, hand_out)| !hand_out.takers.is_empty())
+            .map(|(&item, hand_out)| (item, hand_out.takers.as_slice()))
     }
 
     /// What `item` costs where it stands; `None` when it is free, as it is

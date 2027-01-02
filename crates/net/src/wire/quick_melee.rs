@@ -15,16 +15,13 @@ pub struct WireQuickMelee {
     /// Recovery left, in milliseconds.
     pub cooldown_ms: f32,
     pub overheated: bool,
-    /// Cell charge; `None` for a weapon that runs none.
-    pub cell: Option<f32>,
 }
 
 impl WireQuickMelee {
-    /// Whether every value is a finite, non-negative amount.
+    /// Whether the recovery is a finite, non-negative amount.
     #[must_use]
     pub fn is_valid(&self) -> bool {
-        let amount = |value: f32| value.is_finite() && value >= 0.0;
-        amount(self.cooldown_ms) && self.cell.is_none_or(amount)
+        self.cooldown_ms.is_finite() && self.cooldown_ms >= 0.0
     }
 }
 
@@ -38,7 +35,6 @@ mod tests {
             instance: 41,
             cooldown_ms: 125.5,
             overheated: true,
-            cell: Some(3.0),
         };
         let decoded: WireQuickMelee = crate::wire::decode(&crate::wire::encode(&record)).unwrap();
         assert_eq!(decoded, record);
@@ -48,11 +44,7 @@ mod tests {
                 cooldown_ms: amount,
                 ..record
             };
-            let cell = WireQuickMelee {
-                cell: Some(amount),
-                ..record
-            };
-            assert!(!cooldown.is_valid() && !cell.is_valid(), "{amount}");
+            assert!(!cooldown.is_valid(), "{amount}");
         }
     }
 }

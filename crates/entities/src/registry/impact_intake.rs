@@ -140,6 +140,14 @@ impl EntityRegistry {
         Some(self.impacts.names.intern(&name))
     }
 
+    /// [`Self::body_name`] without sharing it.
+    pub fn descriptor_name(&self, id: EntityId) -> Option<&str> {
+        match self.get_component::<DescriptorProvenance>(id) {
+            Ok(provenance) => Some(&provenance.canonical_name),
+            Err(_) => self.impacts.replicated_bodies.get(&id).map(AsRef::as_ref),
+        }
+    }
+
     /// The name of the damage type a hit typed `index` deals: that type, else
     /// the mod's default. `None` without either.
     pub fn dealt_damage_type_name(&mut self, index: Option<u16>) -> Option<Arc<str>> {

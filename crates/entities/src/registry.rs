@@ -1023,6 +1023,10 @@ pub struct EntityRegistry {
     /// clears it, so a recycled slot does too.
     /// See: context/lib/entity_model.md §5.
     undrawn: Vec<bool>,
+    /// Entities this machine's player may not see, apart from `undrawn`: one
+    /// says an entity is not ready to draw, the other whose eyes it is not for.
+    /// See [`EntityRegistry::withhold_from_local_view`].
+    withheld: HashSet<EntityId>,
     /// Bumped on every drawn-flag change, so stateful draw bridges (lights)
     /// re-pack on a flip without scanning every frame.
     drawn_generation: u64,
@@ -1081,6 +1085,9 @@ pub struct EntityRegistry {
     /// live pawn: `despawn` removes it, so a recycled slot never inherits one.
     /// See: context/lib/networking.md §Session-state ledger.
     pawn_seats: HashMap<EntityId, Seat>,
+    /// The character each seated pawn is played by, where its player has one.
+    /// Written and cleared with `pawn_seats`.
+    pawn_characters: HashMap<EntityId, [u8; 16]>,
     /// Derived from live Inventory slots; never a separate ownership authority.
     inventory_owners: HashMap<EntityId, (EntityId, usize)>,
     health_pending_settle: HashMap<EntityId, crate::components::health::HealthPendingSettle>,
@@ -1159,6 +1166,7 @@ impl EntityRegistry {
             presentation_corrections: Vec::new(),
             projectile_presentation_ages: Vec::new(),
             undrawn: Vec::new(),
+            withheld: HashSet::new(),
             drawn_generation: 0,
             emergence_offsets: Vec::new(),
             light_membership_generation: 0,
@@ -1171,6 +1179,7 @@ impl EntityRegistry {
             backdrop: false,
             local_player_pawn: None,
             pawn_seats: HashMap::new(),
+            pawn_characters: HashMap::new(),
             inventory_owners: HashMap::new(),
             health_pending_settle: HashMap::new(),
             impact_dispatches: Vec::new(),
@@ -1224,7 +1233,9 @@ impl EntityRegistry {
     /// resolve to the same owner. Callers reach this only through the seat
     /// table's single binding path, which keeps its own seat→pawn map in step.
     pub fn bind_pawn_seat(&mut self, pawn: EntityId, seat: Seat) {
-        self.pawn_seats.retain(|_, owner| *owner != seat);
+        if let Some(outgoing) = self.pawn_for_seat(seat).filter(|was| *was != pawn) {
+            self.clear_pawn_seat(outgoing);
+        }
         self.pawn_seats.insert(pawn, seat);
         self.carry_through_hold(pawn);
         // Maximum health, layer capacities, and resource limits that read the
@@ -1248,6 +1259,20 @@ impl EntityRegistry {
     /// unbinding paths run for seats that may never have carried a pawn.
     pub fn clear_pawn_seat(&mut self, pawn: EntityId) {
         self.pawn_seats.remove(&pawn);
+        self.pawn_characters.remove(&pawn);
+    }
+
+    /// Record which character the player of `pawn` plays. The seat table calls
+    /// this as it binds the pawn; `None` is a player without one.
+    pub fn set_pawn_character(&mut self, pawn: EntityId, character: Option<[u8; 16]>) {
+        match character {
+            Some(character) => self.pawn_characters.insert(pawn, character),
+            None => self.pawn_characters.remove(&pawn),
+        };
+    }
+
+    pub(crate) fn character_of_pawn(&self, pawn: EntityId) -> Option<[u8; 16]> {
+        self.pawn_characters.get(&pawn).copied()
     }
 
     /// Mark whether the level runs behind the frontend menu. Nothing in one is
@@ -1492,6 +1517,16 @@ impl EntityRegistry {
             self.drawn_generation = self.drawn_generation.wrapping_add(1);
         }
         Ok(())
+    }
+
+    /// Draw everything but `withheld` for this machine's player: the whole set
+    /// each time, so an entity no longer in it is drawn again. Like
+    /// [`Self::set_drawn`], only [`PresentationSurface`] skips them.
+    pub fn withhold_from_local_view(&mut self, withheld: HashSet<EntityId>) {
+        if self.withheld != withheld {
+            self.withheld = withheld;
+            self.drawn_generation = self.drawn_generation.wrapping_add(1);
+        }
     }
 
     /// Set a live entity's emergence offset: `current` pairs with its
@@ -2011,6 +2046,7 @@ impl EntityRegistry {
         self.free_slots_in_order();
         self.map_groups = MapGroups::default();
         self.hidden_from_scripts.clear();
+        self.withheld.clear();
         self.level_hold = None;
         self.backdrop = false;
         self.forget_bodies_inside();

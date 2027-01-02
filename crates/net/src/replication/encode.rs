@@ -5,11 +5,14 @@ use std::collections::{HashMap, HashSet};
 
 use crate::wire::{
     ComponentPayload, RECORD_KIND_DELTA, RECORD_KIND_DESPAWN, RECORD_KIND_FULL_BASELINE,
-    RawEntityRecord, RawSnapshotMessage, SNAPSHOT_VERSION,
+    RawEntityRecord, RawSnapshotMessage, SNAPSHOT_VERSION, WireActionPrompt, WireAssistFacts,
 };
 
-use super::assist_facts::{AssistDelivery, own_assist_facts_changed, stamp_assist_facts};
-use super::cursor_delivery::{CursorDelivery, own_cursor_unconfirmed};
+use super::action_prompts::{own_action_prompt_changed, stamp_action_prompt};
+use super::assist_facts::{own_assist_facts_changed, stamp_assist_facts};
+use super::cursor_delivery::own_cursor_unconfirmed;
+use super::owner_delivery::OwnerDelivery;
+use super::recipient_hiding::RecipientHiding;
 use super::{EntityState, JOIN_BASELINE_BUDGET_BYTES, ServerReplication, raw_from_payload};
 
 /// Per-client replication state the server tracks: how far this client has acked,
@@ -46,9 +49,13 @@ pub(super) struct ClientReplicationState {
     /// pawn records. An own pawn whose cursor differs from the newest acked one
     /// is sent in every snapshot, at its held baseline or as an in-flight
     /// resend, so a snapshot without it means the cursor has not moved.
-    pub(super) cursors: HashMap<u32, CursorDelivery>,
+    pub(super) cursors: HashMap<u32, OwnerDelivery<u32>>,
     /// Delivery of this client's own assist facts, confirmed by snapshot ack.
-    pub(super) assist: AssistDelivery,
+    pub(super) assist: OwnerDelivery<WireAssistFacts>,
+    /// Delivery of what this client's presses would do.
+    pub(super) action_prompt: OwnerDelivery<WireActionPrompt>,
+    /// Live entities this client may not see now, and those given back.
+    pub(super) hiding: RecipientHiding,
 }
 
 /// One entity's first `FullBaseline` awaiting acknowledgement, and the resends
@@ -90,46 +97,35 @@ impl ServerReplication {
             .collect();
         let mut records = Vec::new();
 
-        let mut tombstones: Vec<_> = self.tombstones.iter().collect();
-        tombstones.sort_unstable_by_key(|(network_id, _)| **network_id);
-        for (&network_id, tombstone) in tombstones {
-            if client.excluded_entities.contains(&network_id)
-                || client
-                    .acked_tombstones
-                    .get(&network_id)
-                    .copied()
-                    .unwrap_or(0)
-                    >= tombstone.tombstone_id
-            {
-                continue;
-            }
-            records.push(RawEntityRecord {
-                record_kind: RECORD_KIND_DESPAWN,
-                network_id,
-                baseline_id_or_ref: 0,
-                new_baseline_id_or_tombstone_id: tombstone.tombstone_id,
-                reason: tombstone.reason,
-                has_last_processed_client_tick: false,
-                last_processed_client_tick: 0,
-                local_player: false,
-                has_assist_facts: false,
-                assist_pairs: Vec::new(),
-                received_required_ticks: 0,
-                has_entity_class: false,
-                entity_class: String::new(),
-                has_active_weapon_archetype: false,
-                active_weapon_archetype: String::new(),
-                has_npc_equipment: false,
-                npc_equipment: crate::wire::WireNpcEquipment::default(),
-                projectile_presentation: None,
-                presentation_binding: None,
-                rays_pass: false,
-                takes_up_space: None,
-                weapon_action: None,
-                weapon_mode: 0,
-                components: Vec::new(),
-            });
-        }
+        // The world's removals, and the ones only this client is owed.
+        let mut removals: Vec<(u32, u32, u8)> = self
+            .tombstones
+            .iter()
+            .filter(|(network_id, tombstone)| {
+                !client.excluded_entities.contains(network_id)
+                    && client
+                        .acked_tombstones
+                        .get(network_id)
+                        .copied()
+                        .unwrap_or(0)
+                        < tombstone.tombstone_id
+            })
+            .map(|(&network_id, tombstone)| (network_id, tombstone.tombstone_id, tombstone.reason))
+            .chain(
+                client
+                    .hiding
+                    .owed(&client.acked_tombstones)
+                    .map(|(network_id, tombstone_id)| (network_id, tombstone_id, 0)),
+            )
+            .collect();
+        removals.sort_unstable();
+        records.extend(
+            removals
+                .into_iter()
+                .map(|(network_id, tombstone_id, reason)| {
+                    removal_record(network_id, tombstone_id, reason)
+                }),
+        );
 
         // Sort references before constructing records: deferred entities retain only
         // their latest tracker state, rather than allocating unsent wire payloads.
@@ -137,7 +133,7 @@ impl ServerReplication {
         let mut pending = Vec::new();
         let mut resends = Vec::new();
         for (&network_id, entity) in &self.entities {
-            if client.excluded_entities.contains(&network_id) {
+            if client.excluded_entities.contains(&network_id) || client.hiding.hides(network_id) {
                 continue;
             }
             if let Some(flight) = client.in_flight_baselines.get(&network_id) {
@@ -161,6 +157,12 @@ impl ServerReplication {
                         || own_cursor_unconfirmed(client, network_id, entity, client_id)
                         || own_assist_facts_changed(
                             self.assist_facts.get(&client_id),
+                            client,
+                            entity,
+                            client_id,
+                        )
+                        || own_action_prompt_changed(
+                            self.action_prompts.get(&client_id),
                             client,
                             entity,
                             client_id,
@@ -252,13 +254,19 @@ impl ServerReplication {
             &mut records,
             sequence,
         );
+        stamp_action_prompt(
+            self.action_prompts.get(&client_id),
+            client,
+            &mut records,
+            sequence,
+        );
         for record in &records {
             if record.local_player && record.has_last_processed_client_tick {
                 client
                     .cursors
                     .entry(record.network_id)
                     .or_default()
-                    .record_sent(sequence, record.last_processed_client_tick);
+                    .record_sent(sequence, Some(&record.last_processed_client_tick));
             }
         }
 
@@ -284,6 +292,37 @@ impl ServerReplication {
             // Per recipient: the host sets it after this encode.
             input_playout: None,
         })
+    }
+}
+
+/// A `Despawn` record: an identity and its tombstone, and nothing else.
+fn removal_record(network_id: u32, tombstone_id: u32, reason: u8) -> RawEntityRecord {
+    RawEntityRecord {
+        record_kind: RECORD_KIND_DESPAWN,
+        network_id,
+        baseline_id_or_ref: 0,
+        new_baseline_id_or_tombstone_id: tombstone_id,
+        reason,
+        has_last_processed_client_tick: false,
+        last_processed_client_tick: 0,
+        local_player: false,
+        has_assist_facts: false,
+        action_prompt: None,
+        assist_pairs: Vec::new(),
+        received_required_ticks: 0,
+        has_entity_class: false,
+        entity_class: String::new(),
+        has_active_weapon_archetype: false,
+        active_weapon_archetype: String::new(),
+        has_npc_equipment: false,
+        npc_equipment: crate::wire::WireNpcEquipment::default(),
+        projectile_presentation: None,
+        presentation_binding: None,
+        rays_pass: false,
+        takes_up_space: None,
+        weapon_action: None,
+        weapon_mode: 0,
+        components: Vec::new(),
     }
 }
 
@@ -314,6 +353,7 @@ fn entity_record(
         last_processed_client_tick: authority.tick,
         local_player: authority.local_player,
         has_assist_facts: false,
+        action_prompt: None,
         assist_pairs: Vec::new(),
         received_required_ticks: 0,
         has_entity_class: authority.has_entity_class,

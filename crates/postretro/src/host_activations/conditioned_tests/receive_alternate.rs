@@ -620,6 +620,7 @@ impl Fixture {
             &mut receive.last_snapshot_tick,
             &Default::default(),
             &Default::default(),
+            None,
         );
         // As the frame loop does, or a reload's projection would stay on its
         // start for good.

@@ -4,7 +4,6 @@
 
 use postretro_entities::components::action_prompt::ActionKind;
 use postretro_entities::ctx::ScriptCtx;
-use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::registry::EntityId;
 use postretro_entities::slot_table::SlotValue;
 
@@ -93,10 +92,9 @@ fn price_slots(ctx: &ScriptCtx, choice: Option<ItemChoice>) -> (SlotValue, SlotV
 /// An item's canonical name, and its label or else that name.
 fn item_names(ctx: &ScriptCtx, item: EntityId) -> (String, String) {
     let registry = ctx.registry.borrow();
-    let Ok(provenance) = registry.get_component::<DescriptorProvenance>(item) else {
+    let Some(name) = registry.descriptor_name(item).map(str::to_string) else {
         return Default::default();
     };
-    let name = provenance.canonical_name.clone();
     let label = find_descriptor(&ctx.data_registry.borrow().entities, &name)
         .and_then(|descriptor| descriptor.touchable.as_ref()?.label.clone())
         .unwrap_or_else(|| name.clone());

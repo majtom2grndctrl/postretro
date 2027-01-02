@@ -92,6 +92,7 @@ fn snapshot(sequence: u32, server_tick: u32, records: Vec<EntityRecord>) -> Snap
 fn baseline(components: Vec<ComponentPayload>) -> EntityRecord {
     EntityRecord::FullBaseline {
         assist_facts: None,
+        action_prompt: None,
         network_id: NET_ID,
         baseline_id: 1,
         last_processed_client_tick: None,
@@ -112,6 +113,7 @@ fn baseline(components: Vec<ComponentPayload>) -> EntityRecord {
 fn delta(baseline_ref: u32, components: Vec<ComponentPayload>) -> EntityRecord {
     EntityRecord::Delta {
         assist_facts: None,
+        action_prompt: None,
         network_id: NET_ID,
         baseline_ref,
         new_baseline_id: baseline_ref + 1,

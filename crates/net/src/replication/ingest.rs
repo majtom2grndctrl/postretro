@@ -115,6 +115,7 @@ impl ServerReplication {
             // for that client instead of sending an unknown-id despawn forever.
             for client in self.clients.values_mut() {
                 client.in_flight_baselines.remove(&id);
+                client.settle_hidden_despawn(id, tombstone_id);
                 if client.excluded_entities.contains(&id) {
                     client.acked_tombstones.insert(id, tombstone_id);
                 }

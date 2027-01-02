@@ -5,6 +5,7 @@ mod choice;
 mod drop;
 mod dropped;
 mod geometry;
+mod hidden;
 mod overlap;
 mod policy;
 mod presses;
@@ -17,8 +18,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use glam::Vec3;
 use postretro_entities::{
-    DescriptorProvenance, EntityId, EntityRegistry, EntityTypeDescriptor, SaleAttempt, SaleOf,
-    ScriptCtx, SettlementWarnings, Taker, TouchMode,
+    DescriptorProvenance, Emitter, EntityId, EntityRegistry, EntityTypeDescriptor, SaleAttempt,
+    SaleOf, ScriptCtx, SettlementWarnings, SystemReactionCommand, Taker, TouchMode, Transform,
 };
 use postretro_foundation::{DroppedRule, DroppedWieldables, ItemSpawns};
 
@@ -28,6 +29,7 @@ use drop::{Floor, is_enemy, place_in_world};
 pub use dropped::DroppedWeapon;
 use dropped::DroppedWeapons;
 pub(crate) use geometry::{sphere_capsule_distance_squared, sphere_overlaps_capsule};
+pub use hidden::HiddenItems;
 use overlap::{Overlaps, is_world_item, lying, standing_on, world_items};
 use policy::Reach;
 pub use presses::TouchPresses;
@@ -37,6 +39,7 @@ use trade::Trades;
 use super::settlement::SettlementWorld;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::item_spawner::{HandOuts, advance_item_points, another_item, record_take};
+use crate::scripting::builtins::data_archetype::find_descriptor;
 use crate::scripting::builtins::wieldable_inventory::settle_picked_up;
 use crate::spawner::SpawnContext;
 use crate::trigger_system::{AuthoritativePlayer, PlayerId, canonical_player_capsules};
@@ -456,6 +459,7 @@ impl TouchSystem {
                     record_take(world.registry, point, winner.pawn, standing);
                 }
                 if let Some(item_name) = &name {
+                    play_take(world.registry, descriptors, scripts, offered, item_name);
                     events.taken.push(ItemTaken {
                         player: winner.player,
                         pawn: winner.pawn,
@@ -557,6 +561,37 @@ fn item_name(registry: &EntityRegistry, item: EntityId) -> Option<String> {
     }
     let provenance = registry.get_component::<DescriptorProvenance>(item).ok()?;
     Some(provenance.canonical_name.clone())
+}
+
+/// Play the sound of the take of `item`, a `name`, where it lay, for everyone.
+/// Where it lay is read now: the item may go this frame, or into somebody's
+/// hands.
+fn play_take(
+    registry: &EntityRegistry,
+    descriptors: &[EntityTypeDescriptor],
+    scripts: Option<&ScriptCtx>,
+    item: EntityId,
+    name: &str,
+) {
+    let Some(scripts) = scripts else {
+        return;
+    };
+    let sound = find_descriptor(descriptors, name)
+        .and_then(|descriptor| descriptor.touchable.as_ref()?.sound.clone());
+    let (Some(sound), Ok(at)) = (sound, registry.get_component::<Transform>(item)) else {
+        return;
+    };
+    scripts
+        .system_commands
+        .push_to_everyone(SystemReactionCommand::PlaySound {
+            audience: None,
+            sound,
+            bus: None,
+            at: Some(Emitter::Entity {
+                id: item,
+                origin: at.position,
+            }),
+        });
 }
 
 /// The mod's rules for dropped weapons and for item points.

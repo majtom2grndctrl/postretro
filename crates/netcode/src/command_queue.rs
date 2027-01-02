@@ -667,7 +667,7 @@ impl HostCommandQueues {
         let state = self.clients.get_mut(&client_id)?;
         state.host_tick = state.host_tick.wrapping_add(1);
         state.delivered_reload_tick = None;
-        state.press_edges.delivered_drop = None;
+        state.press_edges.delivered_put_down = None;
 
         // Diagnostics-only: whether this resolution performed a catch-up trim and how
         // many trimmed commands carried a pressed jump. Pure observability.
@@ -1039,10 +1039,10 @@ impl HostCommandQueues {
         self.clients.get(&client_id).and_then(|s| s.simulated_tick)
     }
 
-    /// The client tick of the drop press the last resolution delivered. It may
-    /// have waited behind the cursor.
-    pub(crate) fn delivered_drop(&self, client_id: u64) -> Option<u32> {
-        self.clients.get(&client_id)?.press_edges.delivered_drop
+    /// The client tick of the press the last resolution delivered that may have
+    /// put the held weapon down. It may have waited behind the cursor.
+    pub(crate) fn delivered_put_down(&self, client_id: u64) -> Option<u32> {
+        self.clients.get(&client_id)?.press_edges.delivered_put_down
     }
 
     /// The input-playout record for the next snapshot to `client_id`: its mean
@@ -1333,6 +1333,7 @@ mod tests {
                 facing_yaw: 0.5,
                 use_pressed: false,
                 drop_pressed: false,
+                trade_pressed: false,
                 aim_pitch: 0.0,
                 firing_slot: 0,
             },

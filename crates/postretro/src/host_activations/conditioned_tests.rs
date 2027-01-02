@@ -853,6 +853,7 @@ impl Fixture {
                 facing_yaw: command.movement.facing_yaw,
                 use_pressed: command.movement.use_pressed,
                 drop_pressed: command.movement.drop_pressed,
+                trade_pressed: command.movement.trade_pressed,
                 aim_pitch: self.aim_pitch,
                 firing_slot: command.firing_slot,
             },

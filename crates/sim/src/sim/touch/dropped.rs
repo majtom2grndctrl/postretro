@@ -26,10 +26,9 @@ impl DroppedWeapon {
         self.unseen
     }
 
-    /// Whether the player of `pawn` sees it and may take it.
-    pub fn is_for(&self, registry: &EntityRegistry, pawn: EntityId) -> bool {
-        self.rule.visible_to == DroppedVisibility::Everyone
-            || self.dropper == Taker::of(registry, pawn)
+    /// Whether `player` sees it and may take it.
+    pub fn is_for(&self, player: Taker) -> bool {
+        self.rule.visible_to == DroppedVisibility::Everyone || self.dropper == player
     }
 
     fn is_due(&self, tick_dt: f32) -> bool {

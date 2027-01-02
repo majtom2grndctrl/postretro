@@ -65,6 +65,7 @@ impl Host {
             &mut self.last_sent,
             &Default::default(),
             &Default::default(),
+            None,
         );
         session.relay_to_client();
     }

@@ -482,6 +482,14 @@ impl SystemCommandQueue {
             .push((Recipients::Peers, command));
     }
 
+    /// Queue a command for this machine and every peer. Like
+    /// [`Self::push_to_peers`], it asks no fire context.
+    pub fn push_to_everyone(&self, command: SystemReactionCommand) {
+        self.commands
+            .borrow_mut()
+            .push((Recipients::Everyone, command));
+    }
+
     /// Drain the whole queue for ordered delivery at the app boundary.
     pub fn take_ordered(&self) -> Vec<(Recipients, SystemReactionCommand)> {
         std::mem::take(&mut self.commands.borrow_mut())

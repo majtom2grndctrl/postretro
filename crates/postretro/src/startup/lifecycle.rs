@@ -18,6 +18,9 @@ mod bundle_reservation_tests;
 #[path = "character_loadout_wire_tests.rs"]
 mod character_loadout_wire_tests;
 #[cfg(test)]
+#[path = "coop_items_tests.rs"]
+mod coop_items_tests;
+#[cfg(test)]
 #[path = "held_script_vm_tests.rs"]
 mod held_script_vm_tests;
 #[path = "host_named_level.rs"]

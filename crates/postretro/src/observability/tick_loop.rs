@@ -4,7 +4,6 @@
 // See: context/lib/entity_model.md §5 · context/lib/boot_sequence.md §3
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use postretro_collision::EnvironmentVolumes;

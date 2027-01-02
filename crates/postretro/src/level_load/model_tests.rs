@@ -630,6 +630,7 @@ fn predict_and_sweep_dev_map(
         seat_table: None,
         spawn_checkpoint: None,
         spawn_checkpoint_seam: false,
+        run_memory: None,
     };
     let _ = install_world_cpu(
         handles,

@@ -2724,10 +2724,7 @@ mod tests {
             );
             assert_eq!(
                 manifest.saves,
-                Some(crate::runtime::SavesManifest {
-                    character_slots: 4,
-                    run_slots: 3,
-                }),
+                crate::runtime::SavesManifest::with_slots(4, 3),
                 "{file}"
             );
         }

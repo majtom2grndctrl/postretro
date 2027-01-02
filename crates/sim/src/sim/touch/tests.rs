@@ -9,6 +9,7 @@ mod dropped_wieldables_despawn_tests;
 mod dropped_wieldables_override_tests;
 mod dropped_wieldables_visibility_tests;
 mod item_point_tests;
+mod level_memory_tests;
 mod pickup_sound_tests;
 mod pickup_tests;
 mod player_release_tests;

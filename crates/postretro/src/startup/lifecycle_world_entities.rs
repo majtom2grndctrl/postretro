@@ -14,6 +14,8 @@ use crate::scripting::map_entity::MapEntity;
 use crate::startup::commit_edge::LevelEntry;
 use postretro_level_format::assemblies::AssemblyTable;
 use postretro_level_loader::LevelWorld;
+use postretro_sim::item_spawner::ItemSpawnResolution;
+use postretro_sim::level_memory::{EmptiedByKind, EmptiedPlaces};
 
 pub(super) fn reset_presentation_context(handles: &WorldInstallHandles<'_>, entry: LevelEntry) {
     let script_ctx = handles.script_ctx;
@@ -136,7 +138,7 @@ pub(super) fn spawn_movers(handles: &mut WorldInstallHandles<'_>, state: &mut Wo
 /// the active spawn set among them. Every other placement gets its slot here,
 /// before the first of them spawns.
 pub(super) fn partition_placements(
-    handles: &WorldInstallHandles<'_>,
+    handles: &mut WorldInstallHandles<'_>,
     state: &mut WorldInstallState,
 ) {
     let level_spawn_points = level_spawn_points(handles.world);
@@ -178,6 +180,34 @@ pub(super) fn partition_placements(
         handles.suppress_host_replicated,
         &mut registry,
     );
+    drop(registry);
+    remember_emptied_places(handles, state);
+}
+
+/// Leave out what the run remembers as gone: the enemies now, for the sweep to
+/// pass over, the item points' items as each point resolves.
+fn remember_emptied_places(handles: &mut WorldInstallHandles<'_>, state: &mut WorldInstallState) {
+    let Some(memory) = handles.run_memory.as_mut() else {
+        return;
+    };
+    let Some(map) = memory.map else {
+        return;
+    };
+    let data = handles.script_ctx.data_registry.borrow();
+    let EmptiedByKind {
+        mut enemies,
+        points,
+    } = EmptiedPlaces::of(map, memory.owner, &data);
+    state.placements.leave_out(|entity| {
+        let held = enemies.claims(&entity.classname, entity.origin);
+        if held {
+            let placed = memory.touch_system.placed_enemies_mut();
+            placed.is_held(&entity.classname, entity.origin);
+        }
+        held
+    });
+    enemies.report_unplaced();
+    state.item_spawns = ItemSpawnResolution::remembering(points);
 }
 
 /// Every `player_spawn` of `world`, in map order: what a pose resolves over

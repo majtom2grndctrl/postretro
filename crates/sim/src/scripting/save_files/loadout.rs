@@ -77,6 +77,20 @@ impl LoadoutRecord {
         }
     }
 
+    /// What a character's file keeps of a player who has played: never downed
+    /// or dead. Whoever holds nothing keeps one empty slot, or the record would be
+    /// a fresh character's, who gets the mod's loadout while what this one put
+    /// down still lies in the run.
+    #[must_use]
+    pub fn for_character_file(mut self) -> Self {
+        self.life_state = None;
+        self.health = self.health.filter(|health| *health > 0.0);
+        if self.is_empty() {
+            self.wieldables.push(None);
+        }
+        self
+    }
+
     /// The carried state this record restores, or `None` for an empty record,
     /// so a fresh character arrives exactly as a fresh seat does. Entries past
     /// this build's wieldable capacity drop with a warning each kind; an

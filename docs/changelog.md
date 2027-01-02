@@ -31,17 +31,31 @@ someone holding the previous version's bundle takes.
    down, so a revive is 0.2 s shorter. Raise `assistable.holdMs` by 200 to keep the
    old length, or bind `assist` as `hold` to keep the old rule. See "Assisting a
    teammate" in `docs/scripting-reference.md`.
+7. **Choose what quitting keeps.** A quit mid-level now saves the run beside the
+   character, where it saved the character alone before. Set `saves: { onQuit:
+   "revert" }` if a quit should lose everything since the last save, gear included.
+   See "Quitting" in `docs/scripting-reference.md`.
 
 ### Added
 
+- **Saves remember items.** After Continue, a taken medkit, weapon or cash stack stays
+  gone and a dropped weapon lies where it lay. `keep_taken` on a point and
+  `keep: "run"` on a dropped weapon hold through `restartLevel` and a return to the
+  level too. Saves from before still load, with nothing taken. See "What a save
+  remembers of items" in `docs/scripting-reference.md`.
+- **Save at any moment.** `saveRun()` saves the run and the character without moving
+  where Continue arrives. See "Characters, runs and checkpoints" in
+  `docs/scripting-reference.md`.
+- **`saves` without slot counts.** A mod with the automatic character and run can give
+  `saves: { onQuit }` alone.
 - **Items that come back.** An `item_spawn` has `respawn_ms`, `per_player` and
   `on_taken`, `itemSpawns` in `defineMod` sets them for the whole game, and an item
   placed by its own classname reads them too. A level script reaches the points as
   `getMapEntities("itemSpawn")`, fires them, and hears `on("taken", …)`. See "Items"
   in `docs/level_design.md` and "Item points" in `docs/scripting-reference.md`.
 - **Say what becomes of a dropped weapon.** `droppedWieldables` in `defineMod` sets
-  how many a level keeps, who sees one and when it despawns, and
-  `touchable.dropped` changes that for one weapon. See "Dropped weapons" in
+  how many a level keeps, who sees one, when it despawns and how long a run
+  remembers it, and `touchable.dropped` changes that for one weapon. See "Dropped weapons" in
   `docs/scripting-reference.md`.
 - **Items sound when taken.** `touchable.sound` plays where the item lay, for every
   player in the session. Before, the field was read and never played.

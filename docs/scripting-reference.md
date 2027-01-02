@@ -3151,7 +3151,7 @@ Postretro.defineMod({ --[[ … ]] droppedWieldables = { max = 32, despawnMs = 60
 | `max` | `64` | The most dropped weapons a level keeps, a whole number from 1 to 1024. One more removes the one dropped longest ago. Weapons still at their item point do not count. |
 | `visibleTo` | `"everyone"` | Who sees the weapon, is prompted for it and can take it: `"everyone"`, or `"dropper"` for the player who dropped it alone. |
 | `despawnMs` | `0` | Milliseconds until the weapon is removed. `0` is never. Dropping it again starts over. |
-| `keep` | `"level"` | How long the weapon is remembered: `"never"`, `"level"` or `"run"`. Nothing acts on it yet. |
+| `keep` | `"level"` | How long the weapon is remembered: `"never"`, `"level"` or `"run"`. |
 
 `dropped` in a weapon's `touchable` block changes the rule for that weapon. It
 takes every field but `max`, and a field it leaves out keeps the game's rule:
@@ -3170,11 +3170,12 @@ touchable = { mode = "press", radius = 2, dropped = { despawnMs = 0 } },
   a player who leaves and comes back with the same character. To the host, a player
   without a character who comes back is somebody new: their weapon is removed once
   the 30 seconds that their place is kept run out.
-- **`keep`** is accepted and checked, but for now every level load removes all
-  dropped weapons, whatever it says: a level change, `restartLevel` and Continue.
-  Once saves remember them, `"level"` will let Continue find a weapon where it lay,
-  `"run"` will let a return to the level and `restartLevel` find it too, and
-  `"never"` will work as all three do now.
+- **`keep`** says which ways back into the level find the weapon where it lay, with
+  its magazine and its mode. With `"level"` Continue does. With `"run"`,
+  `restartLevel` and a return to the level do too. With `"never"` none does. A
+  weapon somebody picked up is not on the floor to be found. Under
+  `visibleTo: "dropper"`, one dropped by a player without a character is never
+  remembered.
 - **A weapon keeps the rule it was dropped under** when a hot reload changes the
   rule. A changed `max` applies at once.
 - **An `auto` weapon** that lands under a player is not picked up again until they
@@ -6851,7 +6852,7 @@ defineMod({ /* … */ itemSpawns: { respawnMs: 30000, perPlayer: true } });
 |---|---|---|
 | `respawnMs` | `0` | Milliseconds from a take to the item's return. `0` is never. |
 | `perPlayer` | `false` | Every player may take the item once, and it stays for the others. With `respawnMs`, each player waits out their own time. |
-| `keepTaken` | `false` | A take is remembered for the whole run. Nothing acts on it yet. |
+| `keepTaken` | `false` | A take is remembered for the whole run: the item is still gone after `restartLevel` and when players return to the level. See [What a save remembers of items](#what-a-save-remembers-of-items). |
 
 An item that `credits` everyone is handed out once under `perPlayer` too.
 
@@ -7966,6 +7967,7 @@ omitted from the emitted `args` entirely when not supplied — they are never se
 | `selectCharacter(i)` | `{ primitive: "selectCharacter", args: { index } }` | Selects character slot `i` and reloads its progress. Frontend only, not while hosting. |
 | `createCharacter(i)` | `{ primitive: "createCharacter", args: { index } }` | Creates a character in empty slot `i`, named from `ui.textEntry` when the step fires, and selects it. Frontend only, not while hosting. |
 | `deleteCharacter(i)` | `{ primitive: "deleteCharacter", args: { index } }` | Deletes character slot `i`. Frontend only, not while hosting. |
+| `saveRun()` | `{ primitive: "saveRun", args: {} }` | Saves the active run, then the character and the world file, without moving where Continue arrives. Outside an active run it saves the character and the world file only. Run by the host or a single player in a played level. Anywhere else it does nothing and warns once. |
 | `checkpoint(name)` | `{ primitive: "checkpoint", args: { name } }` | Saves the active run at checkpoint `name`, then the character and the world file. Outside an active run it saves the character and the world file only. Run by the host or a single player; does nothing on a connected client or in the frontend backdrop. |
 | `leaveSession()` | `{ primitive: "leaveSession", args: {} }` | Leaves the co-op session on a connected client, which lands at the frontend as single-player. Membership only. See [Session membership](#session-membership). |
 | `endSession()` | `{ primitive: "endSession", args: {} }` | Ends the co-op session on a host, which stays in its level as single-player. Membership only. See [Session membership](#session-membership). |
@@ -8331,7 +8333,8 @@ holds the player's per-owner `persist: true` slots, their display name and
 everything they carry: health, weapons, magazines, ammo and defense layers. Gear
 always belongs to the character, so it goes with them into any run and to any
 co-op host. A run holds the level and checkpoint it last reached, the
-`persist: "run"` global slots, faction sentiment and live friendly-fire rows.
+`persist: "run"` global slots, faction sentiment, live friendly-fire rows, and the
+items taken and weapons dropped in each level.
 A run ended at the frontend keeps its live sentiment and friendly-fire rows
 until the next new run, Continue, or the end of the session. The mod's world file holds
 `persist: true` global slots, which no run resets.
@@ -8351,19 +8354,22 @@ return defineMod({
 })
 ```
 
-The engine caps each count at 16 and warns when it clamps one. A mod without a
-`saves` block gets one character and one run, created and selected
-automatically, and its run lasts the whole time the game runs. Every existing
-mod keeps its progress that way, faction sentiment and live friendly-fire rows
-included. Such a mod saves its run-scoped globals, faction sentiment and live
-friendly-fire rows at level starts and checkpoints
-only; changes since the last of them are lost at quit or return to the
-frontend.
+| Field | Default | Meaning |
+|---|---|---|
+| `characterSlots` | none | How many characters the menu offers. |
+| `runSlots` | none | How many runs the menu offers. |
+| `onQuit` | `"keep"` | What quitting does to the run in play. See [Quitting](#quitting). |
 
-**When saves happen.** The run saves at every level start and every
-`checkpoint`. The character saves at those too, and also at a clean exit, a
-join, a leave and every return to the frontend, holding exactly what the player
-carries at that moment. A run is active from `continueRun` or `newRun` until the frontend is entered
+The engine caps each count at 16 and warns when it clamps one. A mod that gives one
+count offers a single slot of the other kind. A mod that gives neither, with or
+without a `saves` block, gets one character and one run, created and selected
+automatically, and its run lasts the whole time the game runs. An `onQuit` that is
+neither of its two values fails load.
+
+**When saves happen.** The run and the character save together at every level start,
+every `checkpoint` and every `saveRun`, and when the player quits, unless the mod
+says otherwise ([Quitting](#quitting)). The character also saves at a leave. It
+holds exactly what the player carries at that moment. A run is active from `continueRun` or `newRun` until the frontend is entered
 again by any path. `loadLevel` starts no run, so its level starts save the
 character and world but no run. A crash loses only the play since the last of
 them. A
@@ -8433,6 +8439,12 @@ level start clears it. A checkpoint outside an active run saves the character an
 never a run. A level seam crossing is a checkpoint too, at the destination seam,
 holding where the host crossed (see [level-seams.md](level-seams.md#seam-checkpoints)).
 
+**Saving at any moment.** `saveRun()` saves what `checkpoint(name)` does and leaves
+the checkpoint alone: Continue still arrives where the run last started a level or
+reached a checkpoint, with everything as it was when `saveRun` ran. Use it for a
+save station, a save button in a pause menu, or after something the player must not
+lose.
+
 ```typescript
 import { defineStore, defineReaction } from "postretro";
 import { continueRun, newRun, deleteRun, checkpoint } from "postretro/ui";
@@ -8443,13 +8455,82 @@ const run = defineStore("run", {
 const reachBridge = defineReaction("level.bridge", checkpoint("bridge"));
 ```
 
+#### Quitting
+
+Quitting is a return to the menu, joining another game, or a clean exit. What it does
+to the run in play is the mod's choice:
+
+```typescript
+export default defineMod({
+  saves: { characterSlots: 4, runSlots: 3, onQuit: "revert" },
+});
+```
+
+```lua
+return defineMod({
+  saves = { characterSlots = 4, runSlots = 3, onQuit = "revert" },
+})
+```
+
+- **`"keep"`**, the default, saves the run and the character as they stand. Continue
+  arrives at the last level start or checkpoint, but with the cash, gear, slots, taken
+  items and dropped weapons of the moment the player quit.
+- **`"revert"`** saves neither. Continue finds both as the last save left them, and
+  the menu shows nothing of what was lost. Call `saveRun()` or `checkpoint(name)`
+  wherever progress should stick.
+
+Under either rule a crash goes back to the last save, and the world file is saved, so
+a `persist: true` global slot keeps its change. The run is written first. If it cannot
+be written, the character is not written either, so what a player paid and what they
+got for it stay together. A player who quits while the run could not be written finds
+both as the last save left them.
+
+Two things can still come apart. Under `"revert"`, a pickup or a purchase that also
+writes a `persist: true` global slot keeps that write and loses the rest. Under either
+rule, a guest's character is on their own machine and saves there, so a guest may keep
+what the host's run has forgotten.
+
+#### What a save remembers of items
+
+Continue loads the level fresh, with its doors shut and its enemies back. The run adds
+what the engine remembers of the items:
+
+- **A taken item stays gone** when it lists something a save holds in its `gives`
+  (health, a resource, a defense layer, a weapon, or a slot with `persist`), when it is
+  a weapon itself, or when it had a price. Otherwise Continue would hand it out twice.
+- **Any other item is back.** A key whose reaction opens a door is there again, and so
+  is the shut door.
+- **A dropped weapon** lies where it was, by its rule
+  (see [Dropped weapons](#dropped-weapons)).
+
+`restartLevel`, and leaving a level and coming back, start it over: every item is at its
+point again. A point with `keep_taken` is the exception. Its item stays gone for the
+whole run, whatever it gives, until something fires the point, its `respawn_ms` passes
+or a new run begins. `respawn_ms` starts over when the level loads.
+
+A `per_player` point remembers which characters took from it. The engine knows a point
+by its item and its place in the map, so moving one in a later version of your map
+fills it in players' saves.
+
+**Keep a pickup's steps before any `wait`.** A quit saves the take and every step that
+ran so far, and loses the steps still waiting. The level load warns about a reaction that
+a pickup or a sale runs and that, after a `wait`, writes a slot with `persist` or changes
+what a player carries:
+
+```typescript
+// Warns: quit in the two seconds, and the key is gone with the door still locked.
+defineReaction("takeKey", [wait(2000), updateState(run.hasKey, true)]);
+// Does not: the slot is written with the take, and only the message waits.
+defineReaction("takeKey", [updateState(run.hasKey, true), wait(2000), showDialog(opened)]);
+```
+
 **Co-op.** A joining player brings their character's gear. The host keeps each
 weapon, ammo type and defense layer only if this mod defines it (an ammo type
 counts as defined only when one of the mod's weapons uses it as its ammo
 resource; ammo only a pickup grants is dropped from a joiner's gear), clamps
 magazines and health to their maximums, drops the rest with a warning, and never
 saves a guest's gear or progress. It sends each player their gear back at every
-level start and checkpoint and when they leave or the host ends the session,
+level start, checkpoint and `saveRun` and when they leave or the host ends the session,
 and the player's own machine saves it.
 
 ### Session membership

@@ -3,7 +3,7 @@
 //! See: context/lib/items.md §2 (Enemies are never items)
 
 use postretro_entities::components::health::set_health_absolute;
-use postretro_entities::{ComponentKind, DescriptorProvenance, EntityId};
+use postretro_entities::{ComponentKind, DescriptorProvenance, EntityId, Transform};
 use postretro_test_log_capture::LogCapture;
 
 use super::item_level_fixture_tests::{
@@ -11,15 +11,20 @@ use super::item_level_fixture_tests::{
 };
 use super::level_host::Level;
 use super::map_groups_test_map::RoomMap;
+use super::saved_game_fixture_tests::Game;
 
 const BEAST: [i32; 2] = [-32, 0];
 const GUN: [i32; 2] = [64, 0];
 /// Half a second over `despawnMs` and `respawnMs`.
 const LONG: usize = 90;
 
-fn strict_mod() -> String {
-    mod_with(
-        r#"
+fn strict_mod(keys: &str) -> String {
+    mod_with(&format!(
+        "{STRICT}\nexport default defineMod({{ ...strict, {keys} }} as never);"
+    ))
+}
+
+const STRICT: &str = r#"
         const beast = defineEntity({
           canonicalName: "beast",
           components: {
@@ -30,17 +35,15 @@ fn strict_mod() -> String {
           },
         });
         const took = defineReaction((on: PlayerEventParams) => on.player.grantResource(tokens, 1));
-        export default defineMod({
+        const strict = {
           ...base,
           entities: [...items, beast, body([])],
           reactions: [took],
           playerEvents: [players().on(pickedUp(), [took])],
           droppedWieldables: { max: 1, visibleTo: "dropper", despawnMs: 1000 },
           itemSpawns: { respawnMs: 1000, perPlayer: true, keepTaken: true },
-        });
-        "#,
-    )
-}
+        };
+"#;
 
 fn beasts(level: &Level) -> Vec<EntityId> {
     let registry = level.ctx.registry.borrow();
@@ -81,7 +84,7 @@ fn enemy_ignores_item_spawn_and_dropped_rules_warns_on_point_keys_and_p46_contin
     place(&mut map, "item_spawn", GUN, &[("item", "shotgun")]);
     place(&mut map, "item_spawn", [64, 96], &[("item", "beast")]);
     let log = LogCapture::start();
-    let mut level = install(&strict_mod(), map.compile());
+    let mut level = install(&strict_mod(""), map.compile());
     let warn = log::Level::Warn;
     log.assert_logged_once(
         warn,
@@ -128,4 +131,84 @@ fn enemy_ignores_item_spawn_and_dropped_rules_warns_on_point_keys_and_p46_contin
         1,
         "the shotgun alone was an item"
     );
+}
+
+/// How many beasts there are, in the world or in hand, and how many lie for
+/// somebody to take.
+fn count(level: &Level) -> (usize, usize) {
+    (beasts(level).len(), standing(level, "beast"))
+}
+
+fn stands_at(level: &Level, [x, y]: [i32; 2]) -> bool {
+    let metres = super::map_groups_test_map::METRES_PER_MAP_UNIT;
+    let beast = beasts(level)[0];
+    let registry = level.ctx.registry.borrow();
+    let at = registry.get_component::<Transform>(beast).unwrap().position;
+    (at.z + x as f32 * metres).abs() < 0.1 && (at.x + y as f32 * metres).abs() < 0.1
+}
+
+#[test]
+fn a_saved_run_finds_it_at_its_place_or_in_hand_and_never_twice() {
+    let game = Game {
+        source: strict_mod("saves: { characterSlots: 1, runSlots: 1 }"),
+        levels: vec![
+            (
+                "den",
+                Box::new(|| {
+                    let mut map = RoomMap::for_copies(1);
+                    place(&mut map, "beast", BEAST, &[]);
+                    map.compile()
+                }),
+            ),
+            ("field", Box::new(|| RoomMap::for_copies(1).compile())),
+        ],
+        run_slots: &[],
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut playing = game.begin(dir.path());
+    let again = |playing: &mut super::saved_game_fixture_tests::Playing<'_>| {
+        playing.quit_to_menu();
+        playing.resume();
+    };
+    let take = |level: &mut Level, at| {
+        stand_on(level, at);
+        level.frame();
+        stand_on(level, AWAY);
+        level.frame();
+        assert_eq!(carries(level, "beast"), 1);
+    };
+    again(&mut playing);
+    assert_eq!(count(&playing.level), (1, 1));
+
+    // Carried off and put down elsewhere, it is back where the map put it.
+    take(&mut playing.level, BEAST);
+    drop_at(&mut playing.level, AWAY);
+    assert!(!stands_at(&playing.level, BEAST));
+    again(&mut playing);
+    assert_eq!(count(&playing.level), (1, 1));
+    assert!(stands_at(&playing.level, BEAST));
+
+    // In hand as the run saves, it is in hand, and nowhere else.
+    take(&mut playing.level, BEAST);
+    for _ in 0..2 {
+        again(&mut playing);
+        assert_eq!(carries(&playing.level, "beast"), 1);
+        assert_eq!(count(&playing.level), (1, 0));
+    }
+
+    // Put down after that Continue, and saved again.
+    drop_at(&mut playing.level, AWAY);
+    again(&mut playing);
+    assert_eq!(carries(&playing.level, "beast"), 0);
+    assert_eq!(count(&playing.level), (1, 1));
+    assert!(stands_at(&playing.level, BEAST));
+
+    // Carried into another level and put down there, it is nobody's.
+    take(&mut playing.level, BEAST);
+    playing.go("field");
+    assert_eq!(carries(&playing.level, "beast"), 1);
+    drop_at(&mut playing.level, AWAY);
+    assert_eq!(count(&playing.level), (1, 1));
+    again(&mut playing);
+    assert_eq!(count(&playing.level), (0, 0));
 }

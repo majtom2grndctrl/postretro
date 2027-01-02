@@ -4,7 +4,7 @@
 /// Every system reaction primitive. `entities`' `SystemReactionKind::ALL` is
 /// the source of truth; its drift test keeps this list equal to it. The
 /// script compiler's light pass reads it to admit a system sequence step.
-pub const SYSTEM_REACTION_PRIMITIVES: [&str; 34] = [
+pub const SYSTEM_REACTION_PRIMITIVES: [&str; 35] = [
     "playSound",
     "rumble",
     "flashScreen",
@@ -28,6 +28,7 @@ pub const SYSTEM_REACTION_PRIMITIVES: [&str; 34] = [
     "createCharacter",
     "deleteCharacter",
     "checkpoint",
+    "saveRun",
     "setState",
     "setSentiment",
     "adjustSentiment",

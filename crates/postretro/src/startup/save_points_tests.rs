@@ -188,21 +188,24 @@ fn dropped_app_loses_only_play_since_last_save_point() {
 }
 
 #[test]
-fn path_load_leaves_run_file_untouched_and_writes_character() {
+fn a_path_load_saves_the_run_where_it_was_then_the_character() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = booted(dir.path());
-    let run_before = std::fs::read(saves_dir(dir.path()).run_path(0)).unwrap();
+    load(&mut app, LevelSource::Catalog("next".into()));
+    let level = run(dir.path()).level;
+    assert_eq!(level.as_ref().unwrap().catalog_id, "next");
+    let by_path = || LevelSource::Path(std::path::PathBuf::from("maps/never-read.prl"));
+
     install(&mut app, true, 40.0, 9);
+    load(&mut app, by_path());
+    assert_eq!(run(dir.path()).level, level);
+    assert_eq!(character(dir.path()).health, Some(40.0));
 
-    load(
-        &mut app,
-        LevelSource::Path(std::path::PathBuf::from("maps/never-read.prl")),
-    );
-
-    assert_eq!(
-        std::fs::read(saves_dir(dir.path()).run_path(0)).unwrap(),
-        run_before
-    );
+    // Without the run, the character does not save either.
+    install(&mut app, true, 20.0, 9);
+    let blocker = saves_dir(dir.path()).run_path(0).with_extension("json.tmp");
+    std::fs::create_dir_all(&blocker).unwrap();
+    load(&mut app, by_path());
     assert_eq!(character(dir.path()).health, Some(40.0));
 }
 

@@ -10,6 +10,7 @@ use super::*;
 use crate::netcode::{NetEndpoint, NetRole};
 use crate::session::net_entry::enter_role;
 use crate::session::role_state::{RoleBoundState, SessionRole, apply_role};
+use crate::session::saves::SavePoint;
 use crate::startup::{BootState, LevelRequest};
 use postretro_entities::slot_table::SlotValue;
 use postretro_foundation::Seat;
@@ -510,9 +511,9 @@ fn with_saves(view: &mut ClientView, data_dir: &std::path::Path) {
     );
     crate::session::saves::boot_restore(session);
     session.state_store_lifecycle.mark_restore_completed();
-    let boot = crate::session::progress_save::save_world_and_character(session)
+    let boot = crate::session::progress_save::save_progress(session, SavePoint::Quit)
         .expect("fixture: saves are allowed");
-    session.persisted_state = Some(boot.state);
+    session.persisted_state = Some(boot);
 }
 
 fn write_world(app: &App, value: f32) {
@@ -642,7 +643,7 @@ fn save_character_with_shells(view: &mut ClientView, shells: u32) {
         .as_mut()
         .unwrap()
         .set_carried_state(Seat(0), Some(carried));
-    crate::session::progress_save::save_world_and_character(session).unwrap();
+    crate::session::progress_save::save_progress(session, SavePoint::Quit).unwrap();
 }
 
 /// The character saved in slot `index`, read from its file.
@@ -2964,10 +2965,7 @@ fn the_dev_menu_creates_a_character_named_as_typed() {
     // character fills slot 0; the dev mod's block gives slot 1 to create in.
     crate::session::saves::boot_restore_with(
         view.app.session.as_mut().unwrap(),
-        Some(postretro_scripting_core::runtime::SavesManifest {
-            character_slots: 4,
-            run_slots: 3,
-        }),
+        postretro_scripting_core::runtime::SavesManifest::with_slots(4, 3),
     );
 
     press(&mut view.app, "frontend.characters.name.1");

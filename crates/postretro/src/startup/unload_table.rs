@@ -321,6 +321,12 @@ const UNLOAD: &[Row] = &[
         });
     })
     .at(UnloadOrSuspend),
+    // While its items and the weapons on its floor still stand, for the run's next
+    // save.
+    classic("what the run remembers of it", |app, _| {
+        in_session(app, crate::session::saves::remember_level_left);
+    })
+    .at(UnloadOrSuspend),
     classic("trigger volumes and touches", |app, _| {
         in_session(app, |session| {
             session.trigger_volume_bridge.clear();

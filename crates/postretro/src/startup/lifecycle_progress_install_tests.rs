@@ -129,6 +129,7 @@ fn install_captures_map_placed_descriptor_npcs_and_excludes_later_spawner_output
             seat_table: None,
             spawn_checkpoint: None,
             spawn_checkpoint_seam: false,
+            run_memory: None,
         };
         let _ = install_world_cpu(handles, &mut timings, |_models, _clip_tables| {
             crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide

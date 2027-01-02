@@ -16,6 +16,8 @@ use super::lifecycle_test_fixtures::script_ctx;
 use super::seam_checkpoint_tests::*;
 use super::seam_test_fixtures::*;
 use super::*;
+use crate::session::progress_save::save_progress;
+use crate::session::saves::SavePoint;
 use crate::session::saves::test_fixtures::MOD_ID;
 use crate::startup::LevelRequest;
 
@@ -111,9 +113,9 @@ fn a_swap_saves_what_its_player_left_with_from_the_frame_after() {
 
     // Nothing is left to write a second time.
     hurt(&app, 25.0);
-    app.harvest_bound_pawns_for_save();
+    app.harvest_level_for_save();
     let session = app.session.as_mut().unwrap();
-    crate::session::progress_save::save_world_and_character(session).unwrap();
+    save_progress(session, SavePoint::SaveRun).unwrap();
     assert_eq!(saved_health(dir.path()), Some(25.0));
     app.change_levels();
     assert_eq!(saved_health(dir.path()), Some(25.0));

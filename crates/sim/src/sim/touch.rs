@@ -7,6 +7,7 @@ mod dropped;
 mod geometry;
 mod hidden;
 mod overlap;
+mod placed_enemies;
 mod policy;
 mod presses;
 mod sight;
@@ -31,6 +32,7 @@ use dropped::DroppedWeapons;
 pub(crate) use geometry::{sphere_capsule_distance_squared, sphere_overlaps_capsule};
 pub use hidden::HiddenItems;
 use overlap::{Overlaps, is_world_item, lying, standing_on, world_items};
+pub use placed_enemies::PlacedEnemies;
 use policy::Reach;
 pub use presses::TouchPresses;
 pub(crate) use sight::{Look, Looks};
@@ -109,6 +111,7 @@ pub struct TouchSystem {
     /// Who was on a dropped item before it was there, and has not left since.
     occupants: BTreeMap<EntityId, BTreeSet<PlayerId>>,
     dropped: DroppedWeapons,
+    placed_enemies: PlacedEnemies,
     /// The pawns of the last pass. Another has only now arrived.
     known_pawns: BTreeSet<EntityId>,
     warned_duplicate_players: HashSet<PlayerId>,
@@ -123,6 +126,7 @@ impl TouchSystem {
     pub fn clear(&mut self) {
         self.occupants.clear();
         self.dropped.clear();
+        self.placed_enemies.clear();
         self.known_pawns.clear();
         self.warned_duplicate_players.clear();
         self.warned_non_touchable_descriptors.clear();
@@ -156,6 +160,15 @@ impl TouchSystem {
     /// The level's dropped weapons, the one dropped longest ago first.
     pub fn dropped_weapons(&self) -> impl Iterator<Item = &DroppedWeapon> {
         self.dropped.iter()
+    }
+
+    /// The enemies a player can pick up, as the map placed them.
+    pub fn placed_enemies(&self) -> &PlacedEnemies {
+        &self.placed_enemies
+    }
+
+    pub fn placed_enemies_mut(&mut self) -> &mut PlacedEnemies {
+        &mut self.placed_enemies
     }
 
     /// Put `item` back on the floor where it stands, as the latest dropped. A
@@ -305,6 +318,7 @@ impl TouchSystem {
             tick_dt,
         } = inputs;
         let (rules, points) = mod_rules(scripts);
+        self.placed_enemies.meet_held(registry);
 
         let capsules =
             canonical_player_capsules(registry, players, &mut self.warned_duplicate_players);

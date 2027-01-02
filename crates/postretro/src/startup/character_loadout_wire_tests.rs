@@ -482,13 +482,7 @@ fn loadout_messages_reach_only_their_owner() {
 fn device_characters(dir: &std::path::Path, names: &[&str]) -> Vec<ConnectClaim> {
     use crate::session::saves::test_fixtures::{app_with_store, boot};
     let mut app = app_with_store(dir);
-    boot(
-        &mut app,
-        Some(SavesManifest {
-            character_slots: names.len(),
-            run_slots: 1,
-        }),
-    );
+    boot(&mut app, Some(SavesManifest::with_slots(names.len(), 1)));
     let session = app.session.as_mut().unwrap();
     names
         .iter()

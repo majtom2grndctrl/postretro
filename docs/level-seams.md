@@ -751,7 +751,7 @@ after Continue from one, respawns, late joiners and players who were outside
 the seam use the `player_spawn`s keyed `checkpoint <seam name>`. Most seams key
 none, and then the level-start spawns apply with no warning. A later
 `checkpoint(name)` replaces the seam's set and its saved place, and the next
-level start clears both.
+level start clears both. `saveRun()` and quitting save the run without moving either.
 
 ---
 

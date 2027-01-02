@@ -94,6 +94,7 @@ pub mod conv;
 pub mod data_descriptors;
 pub mod game_state_refs;
 pub mod group_resolution;
+pub mod late_steps;
 pub mod level_data_context;
 mod life_state_remap;
 pub mod luau;

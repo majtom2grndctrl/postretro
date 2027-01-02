@@ -26,10 +26,13 @@ const runXp = defineStore("bad", {
   xp: { type: "number", default: 0, perOwner: true, persist: "run" },
 });
 
-// @ts-expect-error A saves block declares both counts.
-const missingRuns: SavesManifest = { characterSlots: 2 };
+const oneCount: SavesManifest = { characterSlots: 2 };
+const quitAlone: SavesManifest = { onQuit: "revert" };
+
+// @ts-expect-error A quit keeps the run or reverts it.
+const unknownQuit: SavesManifest = { onQuit: "discard" };
 
 // @ts-expect-error Slot counts are numbers.
 const textCount: SavesManifest = { characterSlots: "2", runSlots: 1 };
 
-export { manifest, missingRuns, runXp, textCount };
+export { manifest, oneCount, quitAlone, runXp, textCount, unknownQuit };

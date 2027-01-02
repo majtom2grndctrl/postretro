@@ -95,10 +95,7 @@ fn saves_surface_fixture_ts_and_luau_load() {
         &std::fs::read(scripts.join("saves-surface-fixture.luau")).expect("the Luau fixture reads"),
     );
 
-    let saves = Some(SavesManifest {
-        character_slots: 4,
-        run_slots: 3,
-    });
+    let saves = SavesManifest::with_slots(4, 3);
     assert_eq!(ts.manifest.saves, saves);
     assert_eq!(luau.manifest.saves, saves);
 

@@ -33,7 +33,8 @@ const MAX_SHAKE_AMPLITUDE_PX: f32 = 1280.0;
 /// - Session membership: `leaveSession`, `endSession`, `hostSession`,
 ///   `joinSession`
 /// - Save verbs and checkpoints: `continueRun`, `newRun`, `deleteRun`,
-///   `selectCharacter`, `createCharacter`, `deleteCharacter`, `checkpoint`
+///   `selectCharacter`, `createCharacter`, `deleteCharacter`, `checkpoint`,
+///   `saveRun`
 /// - Slot write: `setState`
 /// - Live allegiance writes: `setSentiment`, `adjustSentiment`, `setFriendlyFire`
 /// - Ghost bus override: `setGhostAudio`

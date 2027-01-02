@@ -57,6 +57,8 @@ mod item_events_tests;
 #[cfg(test)]
 mod item_level_fixture_tests;
 #[cfg(test)]
+mod item_save_tests;
+#[cfg(test)]
 mod item_spawn_classname_tests;
 #[cfg(test)]
 mod item_spawn_respawn_tests;
@@ -100,6 +102,8 @@ mod player_revive_surface_tests;
 mod player_spawn_surface_tests;
 pub(crate) mod presented_pose;
 mod press_validation;
+#[cfg(test)]
+mod reaction_post_wait_save_warning_tests;
 pub(crate) mod reaction_validation;
 pub(crate) mod render_profile;
 #[cfg(test)]
@@ -107,6 +111,8 @@ mod revive_marker_surface_tests;
 #[cfg(test)]
 mod save_points_tests;
 pub(crate) mod save_verbs;
+#[cfg(test)]
+mod saved_game_fixture_tests;
 #[cfg(test)]
 mod script_impact_surface_tests;
 mod seam_level_change;

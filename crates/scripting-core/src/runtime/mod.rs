@@ -33,7 +33,9 @@ pub(crate) use entity_checks::{
 pub use input_block::{ModInputBinding, ModInputBlock, ModInputCommand, ModInputGlyphs};
 pub use level_vm::LevelScriptVm;
 pub use loading_screen::ModLoading;
-pub use saves_manifest::{MAX_CHARACTER_SLOTS, MAX_RUN_SLOTS, SavesManifest};
+pub use saves_manifest::{
+    MAX_CHARACTER_SLOTS, MAX_RUN_SLOTS, OnQuit, SaveSlotCounts, SavesManifest,
+};
 pub(crate) use transaction_checks::IncomingTransactions;
 pub use types::{
     Frontend, MenuCamera, ModAttenuation, ModAttenuationCurve, ModAudioProfile, ModBloomProfile,

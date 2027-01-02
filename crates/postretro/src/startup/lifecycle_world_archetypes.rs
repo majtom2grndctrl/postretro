@@ -3,7 +3,7 @@
 //! See: context/lib/boot_sequence.md §3
 
 use postretro_entities::components::item_spawn::ItemSpawnComponent;
-use postretro_entities::{EntityId, EntityRegistry};
+use postretro_entities::{EntityId, EntityRegistry, ScriptCtx};
 
 use super::lifecycle_commit_stages::StageShare;
 use super::lifecycle_commit_units::StageProgress;
@@ -18,6 +18,7 @@ use crate::scripting::builtins::{
 };
 use crate::startup::commit_edge::LevelEntry;
 use postretro_sim::item_spawner::map_item_spawns;
+use postretro_sim::level_memory::put_back_weapons;
 use postretro_sim::traps::install::resolve_trap;
 use postretro_sim::trigger_direct_commands::{triggers_to_check, warn_unaccepted_trigger_command};
 
@@ -62,18 +63,25 @@ pub(super) fn read_descriptors(handles: &WorldInstallHandles<'_>, state: &mut Wo
 /// Materialize the next map placement a descriptor claims and the built-in
 /// dispatch did not handle.
 pub(super) fn sweep_archetypes(
-    handles: &WorldInstallHandles<'_>,
+    handles: &mut WorldInstallHandles<'_>,
     state: &mut WorldInstallState,
 ) -> StageProgress {
     let script_ctx = handles.script_ctx;
     let entry = state.entry;
+    let mut memory = handles.run_memory.as_mut();
     state.placements.sweep_next(
         state.share,
         &state.descriptors,
         state.agent_params,
         &handles.npc_volumes,
         &mut script_ctx.registry.borrow_mut(),
-        |registry, placed| keep_as_placed(handles, entry, registry, placed),
+        |registry, entity, placed| {
+            keep_as_placed(script_ctx, entry, registry, placed);
+            if let Some(memory) = memory.as_mut() {
+                let enemies = memory.touch_system.placed_enemies_mut();
+                enemies.stands(registry, &entity.classname, entity.origin, placed);
+            }
+        },
     )
 }
 
@@ -81,7 +89,7 @@ pub(super) fn sweep_archetypes(
 /// writes a light's and an emitter's components: what a joining peer is sent of
 /// them is kept here, as placed.
 fn keep_as_placed(
-    handles: &WorldInstallHandles<'_>,
+    script_ctx: &ScriptCtx,
     entry: LevelEntry,
     registry: &EntityRegistry,
     placed: EntityId,
@@ -90,7 +98,7 @@ fn keep_as_placed(
         crate::netcode::keep_placement_overrides(
             registry,
             placed,
-            &mut handles.script_ctx.presentation_overrides.borrow_mut(),
+            &mut script_ctx.presentation_overrides.borrow_mut(),
         );
     }
 }
@@ -198,7 +206,7 @@ pub(super) fn resolve_spawners(
         );
         let item = registry.get_component::<ItemSpawnComponent>(point);
         if let Some(item) = item.ok().and_then(|point| point.active_item) {
-            keep_as_placed(handles, state.entry, &registry, item);
+            keep_as_placed(handles.script_ctx, state.entry, &registry, item);
             state.placements.note_item(point, item, &mut registry);
         }
     }
@@ -225,6 +233,29 @@ pub(super) fn resolve_spawners(
         }
     }
     progress
+}
+
+/// Put the run's dropped weapons back where they lay. One under an arriving
+/// player counts as there before them.
+pub(super) fn put_back_dropped_weapons(
+    handles: &mut WorldInstallHandles<'_>,
+    state: &WorldInstallState,
+) {
+    let script_ctx = handles.script_ctx;
+    let Some(memory) = handles.run_memory.as_mut() else {
+        return;
+    };
+    let Some(map) = memory.map else {
+        return;
+    };
+    put_back_weapons(
+        &mut script_ctx.registry.borrow_mut(),
+        memory.touch_system,
+        &script_ctx.data_registry.borrow(),
+        &map.dropped_weapons,
+        memory.owner,
+        |registry, placed| keep_as_placed(script_ctx, state.entry, registry, placed),
+    );
 }
 
 /// Resolve the next trap, then, past the last, check the next trigger's command.

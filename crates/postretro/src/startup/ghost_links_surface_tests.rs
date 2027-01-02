@@ -317,6 +317,7 @@ impl Level {
                 seat_table: Some(&mut seats),
                 spawn_checkpoint: None,
                 spawn_checkpoint_seam: false,
+                run_memory: None,
             };
             // The clip tables the windowed upload fills: an enemy whose own
             // animations never resolve does not aim, so it would never shoot.

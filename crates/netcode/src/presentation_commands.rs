@@ -110,6 +110,7 @@ pub fn presentation_command_to_wire(
         | SystemReactionCommand::CreateCharacter { .. }
         | SystemReactionCommand::DeleteCharacter { .. }
         | SystemReactionCommand::Checkpoint { .. }
+        | SystemReactionCommand::SaveRun { .. }
         | SystemReactionCommand::PopTree
         | SystemReactionCommand::Ask(_)
         | SystemReactionCommand::SetState { .. }

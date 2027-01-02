@@ -154,6 +154,17 @@ fn sells_by_plate(mut map: RoomMap) -> LevelWorld {
     map.compile()
 }
 
+/// Put the player's count of `resource` at `count`.
+fn hold(level: &Level, resource: &str, count: u32) {
+    let mut registry = level.ctx.registry.borrow_mut();
+    let mut reserve = registry
+        .get_component::<AmmoReserve>(level.pawn)
+        .unwrap()
+        .clone();
+    reserve.set_exact(resource, count);
+    registry.set_component(level.pawn, reserve).unwrap();
+}
+
 struct Shop {
     level: Level,
 }
@@ -182,11 +193,7 @@ impl Shop {
     }
 
     fn hold(&self, resource: &str, count: u32) {
-        let mut registry = self.level.ctx.registry.borrow_mut();
-        let pawn = self.level.pawn;
-        let mut reserve = registry.get_component::<AmmoReserve>(pawn).unwrap().clone();
-        reserve.set_exact(resource, count);
-        registry.set_component(pawn, reserve).unwrap();
+        hold(&self.level, resource, count);
     }
 
     fn count(&self, resource: &str) -> u32 {

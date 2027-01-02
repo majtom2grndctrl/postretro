@@ -68,6 +68,7 @@ fn allowed_reactions() -> Vec<Value> {
                 set_state("game.difficulty", json!(3)),
                 wait(),
                 system("checkpoint", json!({ "name": "door" })),
+                system("saveRun", json!({})),
                 system("leaveSession", json!({})),
                 system("loadLevel", json!({ "map": "one" })),
             ],

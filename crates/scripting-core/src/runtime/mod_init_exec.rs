@@ -1431,18 +1431,25 @@ mod tests {
 
     #[test]
     fn mod_init_saves_match_in_both_runtimes() {
+        use crate::runtime::SavesManifest;
+
         let registry = PrimitiveRegistry::new();
         let quickjs = QuickJsSubsystem::new(&registry, &crate::quickjs::QuickJsConfig::default())
             .expect("QuickJS subsystem should initialize");
         let cases = [
-            ("", "", None),
+            ("", "", SavesManifest::default()),
             (
                 "saves: { characterSlots: 4, runSlots: 40 },",
                 "saves = { characterSlots = 4, runSlots = 40 },",
-                Some(crate::runtime::SavesManifest {
-                    character_slots: 4,
-                    run_slots: crate::runtime::MAX_RUN_SLOTS,
-                }),
+                SavesManifest::with_slots(4, crate::runtime::MAX_RUN_SLOTS),
+            ),
+            (
+                "saves: { onQuit: 'revert' },",
+                "saves = { onQuit = 'revert' },",
+                SavesManifest {
+                    on_quit: crate::runtime::OnQuit::Revert,
+                    ..SavesManifest::default()
+                },
             ),
         ];
         for (js_field, luau_field, expected) in cases {

@@ -2,14 +2,15 @@
 // See: context/lib/scripting.md §5 (Durable State Store)
 
 use postretro_foundation::Seat;
-use postretro_sim::scripting::save_files::{LoadoutRecord, SaveDir, SeatRecord};
+use postretro_sim::scripting::save_files::{LedgerDocument, LoadoutRecord, SaveDir, SeatRecord};
 use postretro_sim::scripting::state_persistence::{
     collect_seat_per_owner_values, overlay_persisted_faction_sentiment,
     overlay_persisted_friendly_fire, overlay_persisted_state, project_seat_per_owner_values,
     reset_mod_slots_for_reload, run_scoped_durable_keys, state_path,
 };
 
-use super::{BootInputs, load_save_slots, publish_save_rows};
+use super::live_run::LiveRun;
+use super::{BootInputs, SaveSlots, load_save_slots, publish_save_rows};
 use crate::session::Session;
 
 /// Load the mod's saves once its declarations commit: migrate, select, set seat 0's carry, overlay the
@@ -20,14 +21,15 @@ pub(crate) fn boot_restore(session: &mut Session) {
         .scripting
         .script_runtime
         .mod_manifest()
-        .and_then(|manifest| manifest.saves);
+        .map(|manifest| manifest.saves)
+        .unwrap_or_default();
     boot_restore_with(session, declared);
 }
 
 /// [`boot_restore`] with the mod's `saves` block given.
 pub(crate) fn boot_restore_with(
     session: &mut Session,
-    declared: Option<postretro_scripting_core::runtime::SavesManifest>,
+    declared: postretro_scripting_core::runtime::SavesManifest,
 ) {
     let Some((mod_id, _)) = session.scripting.script_runtime.committed_mod_identity() else {
         return;
@@ -61,6 +63,7 @@ pub(crate) fn boot_restore_with(
     );
     overlay_selection(
         session,
+        None,
         session.saves.run_active() && !is_client,
         !is_client,
     );
@@ -87,32 +90,46 @@ pub(crate) fn set_seat_zero_from_selection(session: &mut Session) {
 
 /// Reset every mod-owned slot to its default, then overlay the world file,
 /// the selected character and, when `with_run`, the selected run. While
-/// hosting only seat 0's per-owner values reload. Crossing watchers re-arm on
+/// hosting only seat 0's per-owner values reload. The run and its character are
+/// then what was last saved of both. Crossing watchers re-arm on
 /// the reloaded values without firing.
 pub(crate) fn reload_store(session: &mut Session, with_run: bool) {
     // The world file holds progress that outlives any run: a world slot
     // written at the frontend since the last save point (a difficulty
     // toggle before New game) saves before the reset discards it.
+    let mut unsaved_world = None;
     if session.state_store_lifecycle.can_save() {
         let (world, _) = collect_world_and_run(session);
-        session.saves.save_world(world);
+        if !session.saves.save_world(world.clone()) {
+            unsaved_world = Some(world);
+        }
     }
     {
         let script_ctx = session.scripting.script_ctx.clone();
         reset_mod_slots_for_reload(&mut script_ctx.slot_table.borrow_mut(), Seat(0));
     }
-    overlay_selection(session, with_run, true);
+    overlay_selection(session, unsaved_world.as_ref(), with_run, true);
+    session.saves.run_unsaved = false;
     let script_ctx = session.scripting.script_ctx.clone();
     session
         .crossing_detector
         .rebaseline(&script_ctx.slot_table.borrow());
 }
 
+/// `unsaved_world` is the world as it is where its file could not be written.
 /// A connected client (`with_owner_state` false) overlays only its world
 /// here: its character's rows reach its session seat once seated, and the
 /// host owns the shared sentiment and friendly-fire rows.
-fn overlay_selection(session: &mut Session, with_run: bool, with_owner_state: bool) {
-    let document = session.saves.store_document(with_run);
+fn overlay_selection(
+    session: &mut Session,
+    unsaved_world: Option<&LedgerDocument>,
+    with_run: bool,
+    with_owner_state: bool,
+) {
+    let store_document = |saves: &SaveSlots, with_run| {
+        saves.store_document(unsaved_world.or(saves.world_document()), with_run)
+    };
+    let document = store_document(&session.saves, with_run);
     let identity = session.scripting.script_runtime.store_identity().cloned();
     let committed = session
         .scripting
@@ -163,8 +180,13 @@ fn overlay_selection(session: &mut Session, with_run: bool, with_owner_state: bo
     session.persisted_state = Some(if with_run || !session.saves.run_active() {
         document
     } else {
-        session.saves.store_document(true)
+        store_document(&session.saves, true)
     });
+    // So does what the run has besides its slots.
+    let run = session.saves.selected_run();
+    session.saves.live_run = run
+        .filter(|_| with_run || session.saves.run_active())
+        .map_or_else(LiveRun::default, LiveRun::of);
 }
 
 /// The selected character's record as it is now: its per-owner values on
@@ -184,33 +206,26 @@ pub(crate) fn collect_character_record(session: &Session) -> Option<SeatRecord> 
     for warning in warnings {
         log::warn!("[State] {warning}");
     }
-    let mut carried = session
+    let carried = session
         .seat_table
         .as_ref()
-        .and_then(|seats| seats.carried_state(Seat(0)).cloned());
-    if let Some(carried) = carried.as_mut() {
-        carried.life_state = None;
-        carried.health_current = carried.health_current.filter(|health| *health > 0.0);
-    }
+        .and_then(|seats| seats.carried_state(Seat(0)));
+    let loadout = carried.map(|carried| LoadoutRecord::from_carried(Some(carried)));
     Some(SeatRecord {
         claim: selected.claim.clone(),
         name: selected.name.clone(),
         per_owner,
-        loadout: LoadoutRecord::from_carried(carried.as_ref()),
+        loadout: loadout
+            .map(LoadoutRecord::for_character_file)
+            .unwrap_or_default(),
     })
 }
 
 /// The live world and run state: persisted globals split by scope into a
-/// world document and a run document, the run's holding faction sentiment
-/// and live friendly-fire rows.
-/// The run document has no level or run record; a save point fills those.
-pub(crate) fn collect_world_and_run(
-    session: &Session,
-) -> (
-    postretro_sim::scripting::save_files::LedgerDocument,
-    postretro_sim::scripting::save_files::LedgerDocument,
-) {
-    use postretro_sim::scripting::save_files::LedgerDocument;
+/// world document and a run document, the run's holding faction sentiment,
+/// live friendly-fire rows, the level it is at and what it remembers of each.
+/// The run document has no run record; its write keeps the file's.
+pub(crate) fn collect_world_and_run(session: &Session) -> (LedgerDocument, LedgerDocument) {
     use postretro_sim::scripting::state_persistence::{
         collect_persisted_faction_sentiment, collect_persisted_friendly_fire,
         collect_persisted_state, split_world_and_run,
@@ -255,6 +270,8 @@ pub(crate) fn collect_world_and_run(
             slots: run_slots,
             faction_sentiment: collected.state.faction_sentiment().clone(),
             friendly_fire: collected.state.friendly_fire().clone(),
+            level: session.saves.live_run.level.clone(),
+            maps: session.saves.live_run.maps.clone(),
             ..LedgerDocument::default()
         },
     )

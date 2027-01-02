@@ -110,6 +110,7 @@ impl Installed {
                 seat_table: None,
                 spawn_checkpoint: None,
                 spawn_checkpoint_seam: false,
+                run_memory: None,
             };
             install_world_cpu(handles, &mut StartupTimings::new(), |_models, _clips| {
                 crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide

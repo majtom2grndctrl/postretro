@@ -432,6 +432,7 @@ fn installed_with_reactions(
             seat_table: None,
             spawn_checkpoint: None,
             spawn_checkpoint_seam: false,
+            run_memory: None,
         },
         &mut crate::startup::StartupTimings::new(),
         |models, tables| {

@@ -354,7 +354,7 @@ Clear-on-unload contract:
 | Level sounds, sprite collections | Entity-type registry and mod map catalog |
 | The level's streaming state, SH, lightmap and probes, at the unload itself: no later frame clears it | The read issuer and decode pool; the streaming state of a load beside the level |
 | Active per-level reactions/crossings and accumulator bindings, level-local reaction/crossing definitions, UI registrations, and presentation cells | Mod-global reaction/crossing definitions and persisted-state save path |
-| Progress tracker, frame-end death-event carryover, active wieldable, camera pose | Rust-side primitive/classname registries |
+| Progress tracker, frame-end death-event carryover, active wieldable, camera pose | Rust-side primitive/classname registries; what the run remembers of each map, read off the level before it clears (`items.md` §6) |
 
 **One table.** Every item an unload clears is a row in `crates/postretro/src/startup/unload_table.rs`, beside when it clears and what a seam's swap does with it: keep, keep for a player on their feet, drop, or as behind a loading screen. The unload runs the table, so a clear outside it fails a test. The columns above are a summary. What a swap keeps is `entity_model.md` §7e.
 
@@ -375,7 +375,7 @@ The mod frontend hub is the player-facing menu flow. A committed `frontend` mani
 ## 5. Shutdown
 
 - A close request or Escape exits the event loop. In a session, a client leaves and a host ends it first (`networking.md` §Slot lifecycle).
-- On clean exit, teardown first flushes any pending `PlayerOptions` debounce, then harvests a played level's pawns and saves the character and world files (`scripting.md` §5), releases level sounds (mirrors texture release on unload), shuts the engine load pool down without waiting on a running task, and drops renderer and window.
+- On clean exit, teardown first flushes any pending `PlayerOptions` debounce, then harvests a played level, its pawns and what the run remembers of it, and saves as `saves.onQuit` says (`scripting.md` §5), releases level sounds (mirrors texture release on unload), shuts the engine load pool down without waiting on a running task, and drops renderer and window.
 - Abnormal termination may lose writes made since the last successful save.
 - `App` holds `App.session` (which owns `script_ctx`, the scripting registries, audio, and all session-lifetime state) until the event loop returns and the process ends.
 

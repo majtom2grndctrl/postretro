@@ -215,7 +215,7 @@ player teleports, after the move. Its reactions receive `TeleportEventParams`:
 
 | Field | What it is |
 |-------|------------|
-| `on.activators` | The player who teleported: `damage`, `grantHealth`, `grantAmmo`, `addSlot`, `setLifeState`, `respawn`. |
+| `on.activators` | The player who teleported: `damage`, `grantHealth`, `grantLayer`, `grantResource`, `takeResource`, `addSlot`, `setLifeState`, `respawn`, `applyStatus`, `clearStatus`, `transact`. |
 | `on.teleporter` | The teleporter that fired: `arm`, `disarm`. |
 
 There is no `on.occupancy`. Like other subject tokens, `on.activators` and

@@ -217,6 +217,8 @@ If you want to type-check your scripts, run `tsc --noEmit` yourself;
 - `docs/level_design.md` — TrenchBroom entities, lights, fog volumes, textures
   (including specular and Surface Depth height maps), map sealing.
 - `docs/scripting-reference.md` — the scripting API surface.
+- `docs/items-and-shops.md` — recipes for pickups, shops, paid doors and upgrades, and
+  what a level keeps when a player quits.
 - `docs/skies.md` — painting a sky, putting it in a level and changing it from
   scripts.
 - `docs/particles.md` — particle effects: layers field by field, what hits on each

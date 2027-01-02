@@ -9,6 +9,7 @@ The docs are Markdown files in the SDK install's `docs/` folder, beside the `bin
 - `modding.md`: what a mod is and how its pieces fit. Start here.
 - `scripting-reference.md`: the TypeScript API in `start-script.ts` and `scripts/`.
 - `level_design.md`: `.map` authoring, entities, lights, compiler flags.
+- `items-and-shops.md`: recipes for pickups, shops, paid doors and upgrades, and what a level keeps when a player quits. Read its last section before placing keys or rewards.
 - `map-agent-guide.md`: reading and editing a `.map` with `postretro map` (also printed by `postretro map --agent-guide`).
 - `agent-runs.md`: headless runs, their pictures, videos and contact sheets, frame capture and the live channel. Use these to check your work.
 - `external-projects.md`: project layout, the authoring loop, `--baked-root`.

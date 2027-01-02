@@ -61,6 +61,15 @@ pub(super) fn containers(
     }
 }
 
+/// What tells a group in a linked one from the next of its name.
+#[derive(Clone, Copy)]
+enum By {
+    /// What it holds, where that stands.
+    Place,
+    Id,
+    Name,
+}
+
 struct Pairing<'x, 'd> {
     base: &'x Index<'d>,
     side: &'x Index<'d>,
@@ -421,7 +430,7 @@ impl Pairing<'_, '_> {
             if !is(&a.groups[x]) && !is(&b.groups[y]) {
                 continue;
             }
-            for ids in [true, false] {
+            for by in [By::Place, By::Id, By::Name] {
                 let children = |held: &[usize], pairs: &[Option<usize>]| -> Vec<usize> {
                     let held = held.iter().copied();
                     held.filter(|&at| pairs[at].is_none()).collect()
@@ -429,13 +438,34 @@ impl Pairing<'_, '_> {
                 let left = children(&a.groups[x].children, &self.pairs.groups.forward);
                 let right = children(&b.groups[y].children, &self.pairs.groups.back);
                 // An update gives an instance a name with another version.
-                let key = |view: &View<'_>, at: usize| {
-                    let group = &view.groups[at];
-                    let prefab = InstanceName::read(&group.name).map(|name| name.prefab);
-                    let name = prefab.unwrap_or_else(|| group.name.clone());
-                    Some((name, ids.then_some(group.id)))
+                let name = |view: &View<'_>, at: usize| {
+                    let name = &view.groups[at].name;
+                    InstanceName::read(name).map_or_else(|| name.clone(), |name| name.prefab)
                 };
-                let found = by_key(&left, &right, |at| key(a, at), |at| key(b, at), true);
+                let key = |view: &View<'_>, held: &Contents, at: usize| {
+                    let told = match by {
+                        By::Place => Some(held.groups[at]),
+                        By::Id => Some(hashed(view.groups[at].id)),
+                        By::Name => None,
+                    };
+                    Some((name(view, at), told))
+                };
+                // One of a name that is gone may be any of them.
+                let count = |view: &View<'_>, held: &[usize], like: &str| {
+                    held.iter().filter(|&&at| name(view, at) == like).count()
+                };
+                let (base, side) = self.held;
+                let found = by_key(
+                    &left,
+                    &right,
+                    |at| key(a, base, at),
+                    |at| key(b, side, at),
+                    true,
+                );
+                let found = found.into_iter().filter(|&(x, _)| {
+                    let like = name(a, x);
+                    !matches!(by, By::Name) || count(a, &left, &like) == count(b, &right, &like)
+                });
                 for (x, y) in found {
                     self.pairs.groups.join(x, y);
                     queue.push_back((x, y));

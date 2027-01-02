@@ -245,3 +245,21 @@ fn a_brush_moved_there_and_back_has_not_changed() {
         trio.swapped().holds(&theirs);
     }
 }
+
+// Regression: a texture with no file has no size to wrap an offset by, and an
+// edit of one read as none.
+#[test]
+fn an_offset_on_a_texture_with_no_file_is_an_edit() {
+    let wall = "brush[0,0,0..16,256,128]";
+    let base = edited(
+        &Mod::new(),
+        &hall(),
+        &[&format!("retexture '{wall}' gone/wall")],
+    );
+    let offset = "face set texture:gone/wall kind:face --all offset=16,0";
+    let post = "brush box 900,0,0..916,16,128 --texture test/grid64";
+    let wanted = edited(&Mod::new(), &base, &[offset, post]);
+    assert_ne!(wanted, edited(&Mod::new(), &base, &[post]));
+    trio(&base, &[offset], &[post]).holds(&wanted);
+    trio(&base, &[post], &[offset]).holds(&wanted);
+}

@@ -12,13 +12,18 @@ use super::carry::{Carrier, carried};
 use super::contents::Contents;
 use super::motion::{self, Held, Moved, Parts, STILL};
 use super::pair;
-use crate::map::document::{Document, Entity};
+use crate::map::document::{Document, Entity, Surface};
 use crate::map::edit::facing::FACING_KEYS;
 use crate::map::index::Index;
 use crate::map::merge_brushes::linked::Motion;
 use crate::map::prefab::{ORIGIN, Reads, same_brush, same_facing};
+use crate::map::query::diff::content::brush_faces;
+use crate::map::query::diff::lock::{Alignment, same_in_place};
 use crate::map::query::diff::pair::{Pairs, with_brushes, with_entities};
 use crate::map::view::{Container, ObjectId, View};
+
+/// A face: its normal, how far out it stands, and its surface.
+type Line<'d> = (DVec3, f64, &'d Surface);
 
 pub(super) struct Framed {
     /// The side, with each group and brush entity it moved whole back where
@@ -102,7 +107,7 @@ pub(super) fn frame(
     framed.pair_entities(base, side, &reads, carrier);
     let index = Index::build(&framed.document);
     framed.pairs = with_brushes(base, &index, framed.pairs);
-    let redrawn = redrawn(base, &index, &framed.pairs, &reads);
+    let redrawn = redrawn(base, &index, &framed.pairs);
     for ((entity, at), (from, held)) in redrawn {
         let like = &base.view.document.entities[from].brushes[held];
         framed.document.entities[entity].edit().brushes[at].hold(like);
@@ -110,39 +115,35 @@ pub(super) fn frame(
     framed
 }
 
-/// The brushes of `side` that draw as the base's do, in the same place, and
-/// state it otherwise, each by where it lies in its document, with the base's.
-/// A move with textures locked, there and back, turns the rotation that a
-/// Valve face states, and `extract` writes its faces so too.
+/// The brushes of `side` that stand as the base's do but for the rotation that
+/// a Valve face states, each by where it lies in its document, with the base's.
+/// A move with textures locked, there and back, turns that rotation, and so
+/// does `extract`; nothing draws by it, and `diff` does not tell it.
 fn redrawn(
     base: &Index<'_>,
     side: &Index<'_>,
     pairs: &Pairs,
-    reads: &Reads<'_>,
 ) -> Vec<((usize, usize), (usize, usize))> {
     let pairs = pairs.brushes.forward.iter().enumerate();
-    let pairs = pairs.filter_map(|(from, to)| {
-        let [from, to] = [(base, from), (side, (*to)?)].map(|(index, brush)| {
-            let (entity, at) = index.view.brushes[brush].source;
-            (
-                (entity, at),
-                &index.view.document.entities[entity].brushes[at],
-            )
-        });
-        Some((from, to))
+    let pairs = pairs.filter_map(|(from, to)| Some((from, (*to)?)));
+    let redrawn = pairs.filter(|&(from, to)| {
+        let (from, to) = (brush_faces(base, from), brush_faces(side, to));
+        let is_same = |((normal, at, was), (facing, stands, is)): (&Line<'_>, &Line<'_>)| {
+            let [was, is] = [was, is].map(|surface| (&surface.texture, surface));
+            (normal, at, was.0) == (facing, stands, is.0)
+                && match (Alignment::of(was.1, *normal), Alignment::of(is.1, *normal)) {
+                    (Some(was), Some(is)) => same_in_place(&was, &is, *normal),
+                    _ => was.1 == is.1,
+                }
+        };
+        from.len() == to.len()
+            && from.iter().zip(&to).any(|(was, is)| was.2 != is.2)
+            && from.iter().zip(&to).all(is_same)
     });
-    let redrawn = pairs.filter(|((_, from), (_, to))| {
-        let mut faces = from.faces.iter().zip(&to.faces);
-        from.faces.len() == to.faces.len()
-            && from
-                .faces
-                .iter()
-                .zip(&to.faces)
-                .any(|(a, b)| a.surface != b.surface)
-            && faces.all(|(a, b)| a.points == b.points)
-            && same_brush(from, to, reads)
-    });
-    redrawn.map(|((from, _), (to, _))| (to, from)).collect()
+    let source = |index: &Index<'_>, brush: usize| index.view.brushes[brush].source;
+    redrawn
+        .map(|(from, to)| (source(side, to), source(base, from)))
+        .collect()
 }
 
 /// Write what both sides add to one place alike where one side then moved it
@@ -313,7 +314,7 @@ fn moved_groups(
         let stated = motion::stated(entities[0], entities[1]);
         let is_still = base_held.members[from] == side_held.members[at]
             || is_one_inside_stated(base, side, pairs, at);
-        if is_still && stated.is_none_or(|stated| stated.motion.is_still()) {
+        if is_still && stated.is_none_or(|motion| motion.is_still()) {
             motions[at] = STILL;
             continue;
         }
@@ -340,8 +341,7 @@ fn is_one_inside_stated(base: &Index<'_>, side: &Index<'_>, pairs: &Pairs, at: u
             });
             motion::stated(old, new)
         });
-        moved.is_some_and(|stated| !stated.motion.is_still())
-            && (is_linked(at) || !is_linked(child))
+        moved.is_some_and(|motion| !motion.is_still()) && (is_linked(at) || !is_linked(child))
     })
 }
 

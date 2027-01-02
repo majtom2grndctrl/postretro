@@ -4,7 +4,7 @@
 //!
 //! See: context/lib/testing_guide.md
 
-use super::bench::{Trio, edited, one_after_the_other, words};
+use super::bench::{Trio, edited, ids, one_after_the_other, renumbered, trio, words};
 use super::loose_tests::hall;
 use crate::map::document::{Document, Entity};
 use crate::map::prefab::test_mod::Mod;
@@ -599,9 +599,10 @@ fn a_door_of_another_name_is_another_door() {
     }
 }
 
-// Regression: a door of two parts moved, and one of them was taken out.
+// A door of two parts moved, and one was taken out. Which of the two stayed
+// the door, the file does not tell.
 #[test]
-fn a_door_that_moved_and_lost_its_handle_is_that_door() {
+fn a_door_that_moved_and_lost_its_handle_is_a_doubt() {
     let parts = [
         "a = brush box 1024,0,0..1088,8,128 --texture test/grid64",
         "b = brush box 1076,8,56..1082,12,64 --texture test/plate32",
@@ -613,5 +614,98 @@ fn a_door_that_moved_and_lost_its_handle_is_that_door() {
         "move name:gate 200,0,0",
     ];
     let sign = "brush box 1029,13,16..1045,20,32 --texture test/plate32 --into name:gate";
-    merges(&base, &ours, &[sign]);
+    for ours in [
+        &ours[..],
+        // Regression: the slab was reworked and the handle moved on it.
+        &[
+            "push 'brush[1024,0,0..1088,8,128]:+z' 32",
+            "retexture 'brush[1024,0,0..1088,8,160]' test/wide128x32",
+            "move 'brush[1076,8,56..1082,12,64]' 0,0,16",
+        ],
+    ] {
+        trio(&base, ours, &[sign]).refused();
+        trio(&base, &[sign], ours).refused();
+    }
+}
+
+// Regression: a motion that the placements state was passed over for one that
+// more of the parts told.
+#[test]
+fn a_stated_motion_holds_whatever_moved_in_the_room_besides() {
+    let crates = [
+        "brush box 1084,50,16..1116,82,48 --texture test/plate32 --into @g",
+        "brush box 1184,50,16..1216,82,48 --texture test/plate32 --into @g",
+    ];
+    let floor = "brush box 1024,0,0..1280,192,16 --texture test/grid64 --into @g";
+    let room = [&["g = group --name room", floor][..], &crates].concat();
+    let base = edited(&Mod::new(), &hall(), &room);
+    let moved = edited(&Mod::new(), &base, &["move group:room 0,1024,0"]);
+    let nested = [
+        "m = group --name mach",
+        "brush box 1100,100,16..1108,108,40 --texture test/plate32 --into @m",
+        "brush box 1112,100,16..1120,108,48 --texture test/plate32 --into @m",
+        "brush box 1124,100,16..1132,108,56 --texture test/plate32 --into @m",
+        "r = group --name room",
+        "brush box 1024,0,0..1280,192,16 --texture test/grid64 --into @r",
+        "put @m --into @r",
+    ];
+    let nested = edited(&Mod::new(), &hall(), &nested);
+    let pad = [
+        "g = group --name room",
+        "brush box 1024,0,0..1088,64,16 --texture test/grid64 --into @g",
+    ];
+    let pad = edited(&Mod::new(), &hall(), &pad);
+    let nudge = "move texture:test/plate32 --all 16,0,0";
+    let shift = "move group:room 500,0,0";
+    let reworked = [
+        "push 'brush[1024,0,0..1088,64,16]:+z' 8",
+        "retexture 'brush[1024,0,0..1088,64,24]' test/plate32",
+    ];
+    let turned = [&reworked[..], &["rotate group:room 90 --about 1056,32,0"]].concat();
+    let gone = [&reworked[..], &[shift]].concat();
+    for (base, ours, lamp) in [
+        (&moved, &[shift, nudge][..], "1144,1120,100"),
+        (&base, &[shift, nudge], "1144,96,100"),
+        (&nested, &[shift, "move group:mach 0,20,0"], "1074,60,90"),
+        (&pad, &turned, "1074,60,90"),
+        (&pad, &gone, "1074,60,90"),
+    ] {
+        let lamp =
+            format!("add light --origin {lamp} light=77 _falloff_range=300 --into group:room");
+        let wanted = one_after_the_other(base, &[&lamp], ours);
+        trio(base, ours, &[&lamp]).holds(&wanted);
+        trio(base, &[&lamp], ours).holds(&wanted);
+    }
+}
+
+// Regression: TrenchBroom gives the groups in a linked copy new ids, and with
+// one of two gone, the one left was read as the other.
+#[test]
+fn one_of_two_like_groups_in_a_linked_room_is_told_by_its_place() {
+    let recipe = [
+        "a = group --name post",
+        "brush box 1024,0,0..1040,16,64 --texture test/grid64 --into @a",
+        "add light --origin 1048,8,40 light=33 _falloff_range=200 --into @a",
+        "b = group --name post",
+        "brush box 1424,0,0..1440,16,64 --texture test/grid64 --into @b",
+        "add light --origin 1448,8,40 light=33 _falloff_range=200 --into @b",
+        "r = group --name room",
+        "brush box 1000,-50,-16..1500,100,0 --texture test/grid64 --into @r",
+        "put @a @b --into @r",
+        "clone @r --linked --by 0,1024,0",
+    ];
+    let base = edited(&Mod::new(), &hall(), &recipe);
+    let gone = ["remove group:post 'bounds:1000,-50,0..1100,50,90'"];
+    let posts: Vec<u64> = ids(&base)
+        .into_iter()
+        .filter_map(|(name, id)| (name == "post").then_some(id))
+        .collect();
+    let anew = |id: u64| if posts.contains(&id) { id + 500 } else { id };
+    let ours = renumbered(&edited(&Mod::new(), &base, &gone), anew);
+    let lamp = ["set light@1448,8,40 light=77"];
+    let theirs = edited(&Mod::new(), &base, &lamp);
+    let wanted = one_after_the_other(&base, &lamp, &gone);
+    let merge = Trio::texts(Mod::new(), &base, &ours, &theirs);
+    merge.holds(&wanted);
+    merge.swapped().holds(&wanted);
 }

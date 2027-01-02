@@ -317,6 +317,34 @@ fn extracted(parts: &[&str], before: &[&str], after: &[&str], lamp: [&str; 2]) {
     }
 }
 
+// Regression: of a group that held a placement already, and whose one brush was
+// reworked, the pivot was read as the motion.
+#[test]
+fn a_group_moved_before_and_made_an_instance_has_not_moved() {
+    let mod_ = Mod::new();
+    let recipe = [
+        "g = group --name box",
+        "brush box 0,0,0..64,64,16 --texture test/grid64 --into @g",
+        "move @g 0,1128,0",
+    ];
+    let base = edited(&mod_, &hall(), &recipe);
+    let reworked = [
+        "push 'brush[0,1128,0..64,1192,16]:+z' 8",
+        "retexture 'brush[0,1128,0..64,1192,24]' test/plate32",
+    ];
+    mod_.write("maps/side.map", &edited(&mod_, &base, &reworked));
+    let pivot = ["--name", "box", "--pivot", "0,1000,0"];
+    let words = [&["maps/side.map", "group:box"][..], &pivot].concat();
+    assert_eq!(mod_.run("extract", &words).code, 0);
+    let ours = mod_.read("maps/side.map");
+    let add = "add light --origin 50,1188,90 light=8 _falloff_range=300 --into group:box";
+    let theirs = edited(&mod_, &base, &[add]);
+    let trio = Trio::texts(mod_, &base, &ours, &theirs);
+    for trio in [trio.swapped(), trio] {
+        assert!(trio.merged().contains("\"origin\" \"50 1188 90\""));
+    }
+}
+
 // Regression: `extract` writes the faces of the group anew, and that read as an
 // edit of each brush in it.
 #[test]

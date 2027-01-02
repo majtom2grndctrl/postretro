@@ -1027,13 +1027,55 @@ and set its `command`: `fire` shoots once each time a player enters, `start`
 and `stop` switch the repeats. One trigger can drive movers, traps, spawners
 and attack pools sharing a tag; each takes only the commands it understands
 (movers `start`, `stop`, `reverse`, `go_to_path_node`; traps `fire`, `start`,
-`stop`; spawners `fire`, one batch each; attack pools `start`, `stop`). A tag
-that only reaches things that ignore the command warns at level load. Set
+`stop`; spawners `fire`, one batch each; item points `fire`; attack pools
+`start`, `stop`). A tag that only reaches things that ignore the command warns at
+level load. Set
 `target_scope` to `group` to keep the tag inside the trigger's own map group (see
 [Copying a Group](#copying-a-group)). Triggers
 act when a player enters; to stop a trap when the player leaves, use a second
 trigger or a script. Scripting:
 [scripting-reference.md](scripting-reference.md#projectile-trap-members).
+
+---
+
+## Items
+
+An item is an entity whose script gives it a `touchable` block: a medkit, a box
+of shells, a shotgun. An `item_spawn` point entity names one and hands it out.
+
+| Key | Meaning |
+|---|---|
+| `item` | Canonical name of the item, such as `medkit`. |
+| `start_empty` | `1` leaves the point empty until something fires it. Default `0`. |
+| `respawn_ms` | Milliseconds from a take to the item's return. `0` is never. Blank takes the mod's rule. |
+| `per_player` | `1` lets every player take the item once; it stays for the others. `0` gives it to whoever comes first. Blank takes the mod's rule. |
+| `on_taken` | Name of a reaction to run each time the item is taken. |
+| `_tags` | Tags a trigger or script addresses it by. Each item it makes carries them too. |
+| `angles` | Facing of the item. |
+
+The mod's rule is [`itemSpawns`](scripting-reference.md#item-points). With none,
+a taken item never returns and the first player gets it.
+
+**Or place the item itself.** A point entity whose classname is the item's name
+works the same way: it is there when the level starts, and it reads the same
+keys but `item` and `start_empty`. Use an `item_spawn` for a
+point that waits empty, and for one that a script finds by its map group: an
+item placed by its own classname belongs to none.
+
+**Without a script**, point a `trigger_volume` or `switch` at the point's tag and
+set its `command` to `fire`. Each fire puts a fresh item on an empty point, also
+while it waits out its `respawn_ms`, and does nothing while the item is still
+there. On a `per_player` point a fire lets everyone who took the item have it
+again.
+
+Nobody takes an item that would do nothing for them: a player at full health
+walks over a medkit and leaves it there. A weapon that a player drops belongs to
+no point and never returns to one.
+
+The level load warns once about a point whose `item` is unknown, is an enemy, or
+has no `touchable` block, and the point stays empty. An enemy that players can
+pick up is still an enemy: none of these keys does anything on one, and the load
+says so.
 
 ---
 

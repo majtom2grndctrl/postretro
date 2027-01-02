@@ -91,6 +91,18 @@ pub(super) fn drain_events(
             script_ctx,
             &mut pending_trigger_follow_ups,
         );
+        postretro_sim::item_taken::drain_item_taken_residuals(
+            &outcome.item_taken_residuals,
+            &app.item_points,
+            &session.scripting.scheduler,
+            postretro_sim::residual_drain::ResidualRegistries {
+                sequence: &session.scripting.sequence_registry,
+                reaction: &session.scripting.reaction_registry,
+                system: &session.scripting.system_registry,
+            },
+            script_ctx,
+            &mut pending_trigger_follow_ups,
+        );
         postretro_sim::seam_system::drain_seam_door_events(
             &outcome.seam_door_events,
             &app.seam_bindings,

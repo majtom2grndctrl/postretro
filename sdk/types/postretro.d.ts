@@ -1949,6 +1949,16 @@ declare module "postretro" {
     autoCloseMs?: number;
   };
 
+  /** How the item points of every map hand out their items. A point's own `respawn_ms`, `per_player` or `keep_taken` key wins over it. Malformed values reject the manifest. */
+  export type ItemSpawns = {
+    /** How long after a take the item returns, in milliseconds. On a per-player point each taker waits apart. Optional; defaults to 0, which never returns it. */
+    respawnMs?: number;
+    /** Every player may take the item once, rather than the first one to reach it. Optional; defaults to false. */
+    perPlayer?: boolean;
+    /** A take outlasts its level, for the run. Optional; defaults to false. */
+    keepTaken?: boolean;
+  };
+
   /** What becomes of a weapon that a player drops or trades away. A weapon overrides any key but `max` for itself through `touchable.dropped`. Weapons the map placed, and enemies, are never counted or removed by it. Malformed values reject the manifest. */
   export type DroppedWieldables = {
     /** The most dropped weapons a level keeps, a whole number from 1 to 1024. One more removes the weapon dropped longest ago. Optional; defaults to 64. */
@@ -2345,6 +2355,8 @@ declare module "postretro" {
     movers?: MoverDefaults;
     /** What becomes of a weapon that a player drops or trades away. Optional; by default everyone sees it and it lies there until the level is left. */
     droppedWieldables?: DroppedWieldables;
+    /** How item points hand out their items. Optional; by default the first player to reach an item takes it, and it does not return. */
+    itemSpawns?: ItemSpawns;
     /** Static audio preferences for the entire mod. Optional; defaults to 2 to 60 metre linear attenuation and the floor ghost bus profile. */
     audio?: AudioProfile;
     /** The game's commands, default bindings, and glyph art. Optional; omission keeps the engine's default bindings. Malformed entries warn and fall back per command and device class; they never reject the manifest. */
@@ -2409,7 +2421,7 @@ declare module "postretro" {
     crossings?: ReadonlyArray<CrossingDescriptor>;
     /** Mod-global trigger events, each a standing rule keyed by tag: build each with `defineTriggerEvent({ tag, event, fire, levels? })`. Optional; `levels` selects the map tags it binds in. A volume-keyed entry (a trigger member's `on`) belongs in `setupLevel` and is rejected here. */
     triggerEvents?: ReadonlyArray<TriggerEventDescriptor>;
-    /** Mod-global player events, each a player event built with `players().on` (Luau: `players():on`) from `becomes(cond)`, `ceases(cond)`, `assistReceived()` or `assistGiven()`, a `fire` list and `{ levels? }`. Optional; evaluated on the host once per player per tick, and `levels` selects the map tags it installs in. Mod-global entries compose before a level's own; a repeated condition, edge and reaction, or a repeated assist source and reaction, binds once. */
+    /** Mod-global player events, each a player event built with `players().on` (Luau: `players():on`) from `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)` or `shotFired(weapon?)`, a `fire` list and `{ levels? }`. Optional; evaluated on the host once per player per tick, and `levels` selects the map tags it installs in. Mod-global entries compose before a level's own; a repeated condition, edge and reaction, or a repeated source and reaction, binds once. */
     playerEvents?: ReadonlyArray<PlayerEventDescriptor>;
     /** Mod-global NPC entry events built with npcs().on and entersLifeState. The host dispatches matches in entry order. */
     npcEvents?: ReadonlyArray<NpcEventDescriptor>;
@@ -2799,6 +2811,20 @@ declare module "postretro" {
   /** What a seam member's `on` accepts: a sourceless or seam-scoped reaction, or a reaction's name. */
   export type SeamEventReaction = Reaction<{}> | Reaction<SeamEventParams> | string;
 
+  /** Snapshot of a map-placed item point: id, position and tags. */
+  export type ItemSpawnEntity = { id: EntityId; position: Vec3; tags: ReadonlyArray<string> };
+  /** Item point member returned by `getMapEntities("itemSpawn")`: an `item_spawn`, or an item placed by its own classname. Host-only. */
+  export interface ItemSpawnHandle extends ItemSpawnEntity {
+    /** Put a fresh item on this point, and on no sibling sharing its tag. Does nothing while its item is there. During a `respawn_ms` wait it fills the point at once. On a per-player point it returns the item to everyone who took it. */
+    fire(): SequenceStep[];
+    /** Fire `fire` once each time this point's item is taken, after the item gave. A refused item fires nothing. Return the entry from `setupLevel`'s `itemEvents`. */
+    on(event: "taken", fire: ItemEventReaction[]): ItemEventDescriptor;
+  }
+  /** An item point member binding: the reactions named by `fire` run when the point's item is taken. */
+  export type ItemEventDescriptor = { itemSpawn: EntityId; event: "taken"; fire: string[] };
+  /** What an item point member's `on` accepts: a sourceless or item-scoped reaction, or a reaction's name. */
+  export type ItemEventReaction = Reaction<{}> | Reaction<ItemTakenParams> | string;
+
   /** Snapshot of a map-placed ghost link: id, position and tags. */
   export type GhostLinkEntity = { id: EntityId; position: Vec3; tags: ReadonlyArray<string> };
   /** Ghost-link member returned by `getMapEntities("ghostLink")`. Armed state, member categories and colour filter are host-authoritative and replicated; each method builds closed command steps that apply on the host at its next tick, in call order, and do nothing on a connected client. An out-of-range argument warns and drops that step when it runs; a non-finite argument (NaN or Infinity) drops the whole reaction when the level loads. */
@@ -2854,7 +2880,7 @@ declare module "postretro" {
   }
 
   /** Map-placed kinds `getMapEntities` accepts. NPCs and players are groups (`npcs`, `players`), not members. */
-  export type MapEntityKind = "mover" | "trigger" | "teleporter" | "ghostLink" | "light" | "fog" | "emissive" | "emitter" | "spawner" | "trap" | "attackPool" | "seam";
+  export type MapEntityKind = "mover" | "trigger" | "teleporter" | "ghostLink" | "light" | "fog" | "emissive" | "emitter" | "spawner" | "trap" | "attackPool" | "seam" | "itemSpawn";
 
   /** The member handle each map kind yields. `"emitter"` yields the snapshot only (id, position, tags, and the `BillboardEmitterComponent` under `component`); it has no verbs. */
   export type MapEntityForKind<K extends MapEntityKind> =
@@ -2870,6 +2896,7 @@ declare module "postretro" {
     K extends "trap" ? TrapEntityHandle :
     K extends "attackPool" ? AttackPoolEntityHandle :
     K extends "seam" ? SeamHandle :
+    K extends "itemSpawn" ? ItemSpawnHandle :
     never;
 
   /** Narrows a member query to instances carrying `tag`. */
@@ -3065,6 +3092,8 @@ declare module "postretro" {
   export type DisarmTriggerStep = { id: EntityId; primitive: "disarmTrigger"; args: DisarmTriggerArgs };
   /** Sequence step that spawns one batch from one spawner member (`s.fire()`). */
   export type SpawnFromSpawnerStep = { id: EntityId; primitive: "spawnFromSpawner"; args?: never };
+  /** Sequence step that puts a fresh item on one item point (`s.fire()`). */
+  export type FireItemSpawnStep = { id: EntityId; primitive: "fireItemSpawn"; args?: never };
   /** Sequence step that fires one projectile trap member (`t.fire()`). */
   export type FireTrapStep = { id: EntityId; primitive: "fireTrap"; args?: never };
   /** Sequence step that starts one projectile trap member repeating (`t.start(options)`). */
@@ -3115,6 +3144,7 @@ declare module "postretro" {
     | ArmTriggerStep
     | DisarmTriggerStep
     | SpawnFromSpawnerStep
+    | FireItemSpawnStep
     | FireTrapStep
     | StartTrapStep
     | StopTrapStep
@@ -3193,6 +3223,15 @@ declare module "postretro" {
   export interface SeamTarget { readonly [seamTargetBrand]: true; arm(): SubjectTokenCommand; disarm(): SubjectTokenCommand; }
   /** Dispatch values published by a level seam's event: the seam it fired on, and the players it fired for. `arrive` carries the arriving pawn. `waiting`, `ready` and `cancelled` carry every player inside the seam, which is nobody when a wait is given up because the seam emptied. */
   export type SeamEventParams = Readonly<{ activators: ActivatorsTarget; seam: SeamTarget }>;
+  const itemSpawnTargetBrand: unique symbol;
+  /** The item point whose item was taken (`on.itemSpawn`). Legal only before any `wait`. */
+  export interface ItemSpawnTarget {
+    readonly [itemSpawnTargetBrand]: true;
+    /** Put a fresh item on the point. Does nothing while its item is there. */
+    fire(): SubjectTokenCommand;
+  }
+  /** Dispatch values published when an item point's item is taken: the taker, and the point it was taken from. */
+  export type ItemTakenParams = Readonly<{ activators: ActivatorsTarget; itemSpawn: ItemSpawnTarget }>;
   export type TriggerEventParams = Readonly<{ activators: ActivatorsTarget; trigger: TriggerTarget; occupancy: RuntimeRead }>;
   const emitterTargetBrand: unique symbol;
   /** Opaque anchor for where the current named gameplay event happened. Legal only as the `at` of `playSound` and `spawnParticles`. */
@@ -3455,6 +3494,8 @@ declare module "postretro" {
     teleportEvents?: TeleportEventDescriptor[];
     /** Level seam events, keyed by seam: build each with a seam member's `on`. */
     seamEvents?: SeamEventDescriptor[];
+    /** Item point events, keyed by point: build each with an item point member's `on`. */
+    itemEvents?: ItemEventDescriptor[];
     triggerPools?: TriggerPoolDescriptor[];
     /** Per-player events, built with `players().on`. A level's entries belong to that level; an entry carrying `levels` is skipped with a warning (its siblings install). */
     playerEvents?: PlayerEventDescriptor[];
@@ -3483,6 +3524,7 @@ declare module "postretro" {
   export function defineReaction(tracer: (params: TriggerEventParams) => ReactionBody<TriggerEventParams>): Reaction<TriggerEventParams>;
   export function defineReaction(tracer: (params: TeleportEventParams) => ReactionBody<TeleportEventParams>): Reaction<TeleportEventParams>;
   export function defineReaction(tracer: (params: SeamEventParams) => ReactionBody<SeamEventParams>): Reaction<SeamEventParams>;
+  export function defineReaction(tracer: (params: ItemTakenParams) => ReactionBody<ItemTakenParams>): Reaction<ItemTakenParams>;
   export function defineReaction(tracer: (params: EmitterParams) => ReactionBody<EmitterParams>): Reaction<EmitterParams>;
   export function defineReaction(tracer: (params: PlayerEventParams) => ReactionBody<PlayerEventParams>): Reaction<PlayerEventParams>;
   /** Define a pure impact-policy descriptor. Omit `id` only in a TypeScript direct top-level binding declaration; scripts-build supplies that binding's name. Register it only by returning it through `events`. */
@@ -3500,6 +3542,7 @@ declare module "postretro" {
   export function defineReaction(name: string, tracer: (params: TriggerEventParams) => ReactionBody<TriggerEventParams>): Reaction<TriggerEventParams>;
   export function defineReaction(name: string, tracer: (params: TeleportEventParams) => ReactionBody<TeleportEventParams>): Reaction<TeleportEventParams>;
   export function defineReaction(name: string, tracer: (params: SeamEventParams) => ReactionBody<SeamEventParams>): Reaction<SeamEventParams>;
+  export function defineReaction(name: string, tracer: (params: ItemTakenParams) => ReactionBody<ItemTakenParams>): Reaction<ItemTakenParams>;
   export function defineReaction(name: string, tracer: (params: EmitterParams) => ReactionBody<EmitterParams>): Reaction<EmitterParams>;
   export function defineReaction(name: string, tracer: (params: PlayerEventParams) => ReactionBody<PlayerEventParams>): Reaction<PlayerEventParams>;
 
@@ -3520,9 +3563,9 @@ declare module "postretro" {
   export type GroupKind = "npc" | "player";
   /** One group command: a primitive descriptor carrying `kind` (and an optional `tag` filter) instead of a target. Legal both as a reaction body and directly as a sequence entry; the group resolves when the command takes effect, so NPCs spawned or players joined before then are included. */
   export type GroupCommand = { primitive: string; kind: GroupKind; tag?: string; args: Record<string, unknown> };
-  /** The subject a token command addresses: this fire's activators, the volume that fired, or the event's player. */
-  export type SubjectTokenTarget = "@activators" | "@trigger" | "@teleporter" | "@seam" | "@player";
-  /** One subject-token command (`on.activators`, `on.trigger`, `on.teleporter`, `on.player`): a primitive descriptor whose `target` names the fire's subject. Legal both as a reaction body and directly as a sequence entry, but only before any `wait`, because the fire context does not survive one. */
+  /** The subject a token command addresses: this fire's activators, the volume that fired, the teleporter that fired, the seam or item point it fired on, or the event's player. */
+  export type SubjectTokenTarget = "@activators" | "@trigger" | "@teleporter" | "@seam" | "@itemSpawn" | "@player";
+  /** One subject-token command (`on.activators`, `on.trigger`, `on.teleporter`, `on.seam`, `on.itemSpawn`, `on.player`): a primitive descriptor whose `target` names the fire's subject. Legal both as a reaction body and directly as a sequence entry, but only before any `wait`, because the fire context does not survive one. */
   export type SubjectTokenCommand = { primitive: string; target: SubjectTokenTarget; args: Record<string, unknown> };
   /** Selects the NPCs a group command reaches. Omit `tag` for every NPC. */
   export type NpcGroupFilter = { tag?: string };
@@ -3582,24 +3625,24 @@ declare module "postretro" {
     clearStatus(status: Status): GroupCommand;
     /** Add `delta` to each player's value of a per-owner numeric slot. */
     addSlot(slot: StateRef<number>, delta: number): GroupCommand;
-    /** Fire `fire` once per player whenever `edge`'s condition crosses for that player, or, for `assistReceived()` / `assistGiven()`, once per completed assist on its target or helper. Evaluated on the host (and in single player) once per authoritative tick, after the tick settles; a connected client registers nothing. Effective only when returned under a manifest's `playerEvents`; `options.levels` scopes a `ModManifest` entry. */
+    /** Fire `fire` once per player whenever `edge`'s condition crosses for that player, or, for `assistReceived()` / `assistGiven()`, once per completed assist on its target or helper, or, for `pickedUp(item?)`, once per item taken, or, for `shotFired(weapon?)`, once per shot. Evaluated on the host (and in single player) once per authoritative tick, after the tick settles; a connected client registers nothing. Effective only when returned under a manifest's `playerEvents`; `options.levels` scopes a `ModManifest` entry. */
     on(edge: PlayerEventEdge, fire: PlayerEventReaction[], options?: PlayerEventOptions): PlayerEventDescriptor;
   }
   /** The edge a player event fires on: `becomes` (false → true) or `ceases` (true → false). */
   export type PlayerEventEdgeWord = "becomes" | "ceases";
-  /** A discrete player-event source: an assist completed on this player (`assistReceived`) or by this player (`assistGiven`). */
-  export type PlayerEventDiscreteWord = "assistReceived" | "assistGiven";
+  /** A discrete player-event source: an assist completed on this player (`assistReceived`) or by this player (`assistGiven`), an item this player took (`pickedUp`), or a shot or melee swing this player made (`shotFired`). */
+  export type PlayerEventDiscreteWord = "assistReceived" | "assistGiven" | "pickedUp" | "shotFired";
   const playerEventEdgeBrand: unique symbol;
-  /** What a player event fires on. Build it with `becomes(cond)`, `ceases(cond)`, `assistReceived()` or `assistGiven()`. */
+  /** What a player event fires on. Build it with `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)` or `shotFired(weapon?)`. */
   export type PlayerEventEdge = Readonly<{ readonly [playerEventEdgeBrand]: true }>;
   /** A reaction a player event fires: a sourceless or player-event-scoped handle, or a bare name. */
   export type PlayerEventReaction = Reaction<{}> | Reaction<PlayerEventParams> | string;
   /** `levels` scopes a `ModManifest` entry to matching map tags; a level script's entry must omit it. */
   export type PlayerEventOptions = { levels?: string[] };
-  /** One `playerEvents` entry, as `players().on` builds it. A discrete source carries no condition. */
+  /** One `playerEvents` entry, as `players().on` builds it. A discrete source carries no condition; `pickedUp` and `shotFired` may name the one item or weapon they hear. */
   export type PlayerEventDescriptor =
     | { edge: PlayerEventEdgeWord; condition: RuntimeValue; fire: string[]; levels?: string[] }
-    | { edge: PlayerEventDiscreteWord; fire: string[]; levels?: string[] };
+    | { edge: PlayerEventDiscreteWord; item?: string; weapon?: string; fire: string[]; levels?: string[] };
   /** Test the evaluated player in player events, or the local player in crossings. */
   export function inLifeState(name: string): BoolRef;
   /** Fire when `cond` turns true for a player. Inside `cond`, a plain read of a per-player slot (an engine player slot or a mod per-owner slot) means the player being evaluated. A player first observed while `cond` holds fires too, so guard a milestone with a condition its fire makes false. */
@@ -3610,6 +3653,10 @@ declare module "postretro" {
   export function assistReceived(): PlayerEventEdge;
   /** Fire when a player completes an assist: `on.player` is the helper. Fires right after the target's `assistReceived()` subscriptions. No condition. */
   export function assistGiven(): PlayerEventEdge;
+  /** Fire on a player who took an item, once per take and after the item gave: `on.player` is the taker. A refused item, and an enemy picked up, fire nothing. `item` hears that item alone; omit it to hear every one. No condition. */
+  export function pickedUp(item?: EntityTypeDescriptor): PlayerEventEdge;
+  /** Fire on a player once per shot, however many pellets, and once per melee swing, hit or miss: `on.player` is the shooter. An empty gun's click is no shot. `weapon` hears that weapon alone; omit it to hear every one. No condition. */
+  export function shotFired(weapon?: WeaponEntityDescriptor): PlayerEventEdge;
   /** Address NPCs, optionally narrowed to those carrying `tag`. Resolved when each command takes effect, sequence steps included. */
   export function npcs(filter?: NpcGroupFilter): NpcGroup;
   /** Address every seat-bound player pawn. Resolved when each command takes effect, sequence steps included. */

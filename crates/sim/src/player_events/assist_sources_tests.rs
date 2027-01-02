@@ -123,9 +123,14 @@ pub(super) fn record(world: &World, helper: EntityId, target: EntityId) -> Assis
 }
 
 pub(super) fn run_pass(world: &mut World, completions: &[AssistCompletion]) {
-    world
-        .table
-        .run_tick(&world.script_ctx, completions, &mut world.residuals);
+    world.table.run_tick(
+        &world.script_ctx,
+        TickOccurrences {
+            assist_completions: completions,
+            ..TickOccurrences::default()
+        },
+        &mut world.residuals,
+    );
 }
 
 /// This tick's frame-end residuals as (reaction, pawn), in drain order, then

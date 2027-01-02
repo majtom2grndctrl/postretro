@@ -1,5 +1,8 @@
-//! Install-time resolution and runtime `fire` execution for `item_spawn` points.
+//! Item points: install-time resolution, the item a point makes, and `fire`.
+//! What a take leaves behind, and when it is undone, is `hand_out`'s.
 //! See: context/lib/items.md §3 · context/lib/boot_sequence.md §3
+
+mod hand_out;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -7,9 +10,10 @@ use glam::Vec3;
 use postretro_entities::components::item_spawn::ItemSpawnComponent;
 use postretro_entities::provenance::DescriptorSpawnPath;
 use postretro_entities::{
-    ComponentKind, EntityId, EntityRegistry, EntityTypeDescriptor, Transform,
+    ComponentKind, EntityId, EntityRegistry, EntityTypeDescriptor, ScriptCtx, Transform,
 };
-use postretro_foundation::NavAgentParams;
+use postretro_foundation::{Credits, NavAgentParams};
+use postretro_scripting_core::sequence::SequencedPrimitiveRegistry;
 
 use crate::scripting::builtins::data_archetype::{
     DescriptorSpawnInputs, attach_descriptor_components, find_descriptor,
@@ -17,6 +21,8 @@ use crate::scripting::builtins::data_archetype::{
 use crate::scripting::builtins::{descriptor_materializes_ai_enemy, descriptor_mesh_models};
 use crate::scripting::map_entity::MapEntity;
 use crate::spawner::SpawnContext;
+
+pub(crate) use hand_out::{HandOuts, advance_item_points, another_item, record_take, ticks_last};
 
 /// Outcome of validating map-authored `item_spawn` points at level install.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -73,27 +79,34 @@ impl ItemSpawnResolution {
         };
         point.resolved = false;
         point.active_item = None;
+        point.takes.clear();
         if let Some(descriptor) = self.item_for(descriptors, id, &point.item_name) {
             self.resolved
                 .insert(point.item_name.clone(), descriptor.clone());
             point.resolved = true;
+            let everyone = descriptor
+                .touchable
+                .as_ref()
+                .is_some_and(|touchable| touchable.credits == Credits::Everyone);
+            if everyone && point.keys.per_player == Some(true) {
+                log::warn!(
+                    "[Loader] item_spawn {id}: `per_player` does nothing for `{}`, which `credits` everyone; the point hands it out once",
+                    point.item_name
+                );
+            }
             if materialize_initial && !point.start_empty && spawn_context.runtime_spawn_authority()
             {
-                let point_transform = *registry
-                    .get_component::<Transform>(id)
-                    .expect("item_spawn carries Transform");
                 let known_weapons = self.known_weapons.get_or_insert_with(|| {
                     crate::scripting::builtins::npc_equipment::resolved_weapon_names(descriptors)
                 });
                 point.active_item = spawn_item_instance(
                     registry,
-                    point_transform,
+                    id,
                     descriptor,
                     agent_params,
                     known_weapons,
                     DescriptorSpawnPath::MapPlacement,
                     spawn_context,
-                    false,
                 );
             }
         }
@@ -210,8 +223,9 @@ pub fn resolved_item_spawn_mesh_models(
     models
 }
 
-/// Fire one `item_spawn` point (`TriggerCommand::Fire` or script `s.fire()`).
-/// While its item remains in the world, `fire` does nothing.
+/// Fire one item point: a trigger's `fire`, a script's `s.fire()` or
+/// `on.itemSpawn.fire()`. It undoes every take: an empty point gets a fresh
+/// item, and everyone who took one that still stands may have it again.
 pub fn fire_item_spawn_member(registry: &mut EntityRegistry, id: EntityId, context: &SpawnContext) {
     if !context.runtime_spawn_authority() {
         return;
@@ -220,61 +234,93 @@ pub fn fire_item_spawn_member(registry: &mut EntityRegistry, id: EntityId, conte
         log::warn!("[ItemSpawn] fire target {id:?} is not an item_spawn; skipping");
         return;
     };
-    if !point.resolved || item_remains_on_point(registry, point.active_item) {
+    if !point.resolved || !fill(registry, id, &mut point, context) {
         return;
     }
-    let Ok(point_transform) = registry.get_component::<Transform>(id).copied() else {
-        return;
-    };
-    let Some((descriptor, agent_params, known_weapons)) =
-        context.item_spawn_inputs(&point.item_name)
-    else {
-        return;
-    };
-    if let Some(spawned) = spawn_item_instance(
+    point.takes.clear();
+    let _ = registry.set_component(id, point);
+}
+
+/// Register the id-keyed `fireItemSpawn` sequence step that a point member's
+/// `fire()` emits.
+pub fn register_sequenced_item_spawn_primitives(
+    registry: &mut SequencedPrimitiveRegistry,
+    ctx: ScriptCtx,
+    context: SpawnContext,
+) {
+    registry.register("fireItemSpawn", move |id, _args| {
+        fire_item_spawn_member(&mut ctx.registry.borrow_mut(), id, &context);
+        Ok(())
+    });
+}
+
+/// See that `point`, at the entity `id`, has an item standing on it. Returns
+/// whether it does: a full registry has no room for one.
+fn fill(
+    registry: &mut EntityRegistry,
+    id: EntityId,
+    point: &mut ItemSpawnComponent,
+    context: &SpawnContext,
+) -> bool {
+    if !item_remains_on_point(registry, point.active_item) {
+        point.active_item = make_item(registry, id, &point.item_name, context);
+    }
+    point.active_item.is_some()
+}
+
+/// A fresh one of the point's item, in the running level.
+fn make_item(
+    registry: &mut EntityRegistry,
+    id: EntityId,
+    item_name: &str,
+    context: &SpawnContext,
+) -> Option<EntityId> {
+    let (descriptor, agent_params, known_weapons) = context.item_spawn_inputs(item_name)?;
+    let item = spawn_item_instance(
         registry,
-        point_transform,
+        id,
         &descriptor,
         agent_params,
         &known_weapons,
         DescriptorSpawnPath::RuntimeSpawn,
         context,
-        true,
-    ) {
-        point.active_item = Some(spawned);
-        let _ = registry.set_component(id, point);
+    )?;
+    if registry.has_component_kind(item, ComponentKind::Mesh) == Ok(true) {
+        context.queue_mesh_clip_resolve(item);
     }
+    Some(item)
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Spawn `descriptor` where the point `id` stands. Every item it makes carries
+/// the point's tags and has its `initial_*` keys.
 fn spawn_item_instance(
     registry: &mut EntityRegistry,
-    point_transform: Transform,
+    id: EntityId,
     descriptor: &EntityTypeDescriptor,
     agent_params: Option<NavAgentParams>,
     known_weapons: &BTreeSet<String>,
     spawn_path: DescriptorSpawnPath,
     context: &SpawnContext,
-    queue_runtime_mesh_resolve: bool,
 ) -> Option<EntityId> {
-    let canonical_name = descriptor.canonical_name.clone().unwrap_or_default();
-    let Some(item_id) = registry.try_spawn(point_transform, &[]) else {
+    let transform = *registry.get_component::<Transform>(id).ok()?;
+    let tags = registry.get_tags(id).ok()?.to_vec();
+    let Some(item_id) = registry.try_spawn(transform, &tags) else {
         context.warn_capacity_exhaustion_once();
         return None;
     };
-    let synthetic_map_entity = MapEntity {
+    let placement = MapEntity {
         map_ordinal: None,
-        classname: canonical_name,
-        origin: point_transform.position,
+        classname: descriptor.canonical_name.clone().unwrap_or_default(),
+        origin: transform.position,
         angles: Vec3::ZERO,
-        key_values: HashMap::new(),
-        tags: Vec::new(),
+        key_values: registry.map_kvps(id).cloned().unwrap_or_default(),
+        tags,
     };
     attach_descriptor_components(
         registry,
         item_id,
         descriptor,
-        &synthetic_map_entity,
+        &placement,
         DescriptorSpawnInputs {
             attach_weapon: descriptor.weapon.is_some(),
             spawn_path,
@@ -284,13 +330,5 @@ fn spawn_item_instance(
             spawner: None,
         },
     );
-    if queue_runtime_mesh_resolve
-        && matches!(
-            registry.has_component_kind(item_id, ComponentKind::Mesh),
-            Ok(true)
-        )
-    {
-        context.queue_mesh_clip_resolve(item_id);
-    }
     Some(item_id)
 }

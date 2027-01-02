@@ -969,7 +969,7 @@ fn conditioned_trigger_audiences_player_residual_wait_and_positioned_mover_sound
     ctx.data_registry.borrow_mut().recompose(&[]);
     let mut table = PlayerEventTable::build(&ctx, Default::default(), Default::default(), None);
     let mut residuals = Vec::new();
-    table.run_tick(&ctx, &[], &mut residuals);
+    table.run_tick(&ctx, Default::default(), &mut residuals);
     assert_eq!(residuals.len(), 3);
     let session = h.host.session.as_ref().unwrap();
     let mut follow = Vec::new();

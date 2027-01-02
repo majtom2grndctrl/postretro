@@ -170,7 +170,7 @@ impl World {
 
     pub(crate) fn tick(&mut self) {
         self.table
-            .run_tick(&self.script_ctx, &[], &mut self.residuals);
+            .run_tick(&self.script_ctx, Default::default(), &mut self.residuals);
     }
 }
 

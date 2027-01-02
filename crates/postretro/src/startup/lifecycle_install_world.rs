@@ -273,6 +273,7 @@ impl App {
         self.trigger_bindings = std::mem::take(&mut state.trigger_bindings);
         self.teleporter_bindings = std::mem::take(&mut state.teleporter_bindings);
         self.seam_bindings = std::mem::take(&mut state.seam_bindings);
+        self.item_points = std::mem::take(&mut state.item_points);
         self.trigger_pool_report = std::mem::take(&mut state.trigger_pool_report);
     }
 

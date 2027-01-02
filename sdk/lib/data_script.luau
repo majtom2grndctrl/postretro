@@ -105,8 +105,9 @@ export type GroupCommand = {
 }
 
 --- The subject a token command addresses: this fire's activators, the volume
---- that fired, the teleporter that fired, or the event's player.
-export type SubjectTokenTarget = "@activators" | "@trigger" | "@teleporter" | "@seam" | "@player"
+--- that fired, the teleporter that fired, the seam or item point it
+--- fired on, or the event's player.
+export type SubjectTokenTarget = "@activators" | "@trigger" | "@teleporter" | "@seam" | "@itemSpawn" | "@player"
 
 --- One subject-token command (`on.activators`, `on.trigger`, `on.teleporter`,
 --- `on.player`): a primitive
@@ -169,7 +170,8 @@ export type PlayerGroup = {
 }
 
 --- What a player event fires on. Build it with `becomes(cond)`,
---- `ceases(cond)`, `assistReceived()` or `assistGiven()`.
+--- `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)` or
+--- `shotFired(weapon?)`.
 export type PlayerEventEdge = { __playerEventEdge: true }
 
 --- `levels` scopes a `ModManifest` entry to matching map tags; a level
@@ -177,10 +179,13 @@ export type PlayerEventEdge = { __playerEventEdge: true }
 export type PlayerEventOptions = { levels: {string}? }
 
 --- One `playerEvents` entry, as `players():on` builds it. A discrete source
---- (`assistReceived` / `assistGiven`) carries no condition.
+--- (`assistReceived` / `assistGiven` / `pickedUp` / `shotFired`) carries no
+--- condition.
 export type PlayerEventDescriptor = {
-  edge: "becomes" | "ceases" | "assistReceived" | "assistGiven",
+  edge: "becomes" | "ceases" | "assistReceived" | "assistGiven" | "pickedUp" | "shotFired",
   condition: RuntimeValue?,
+  item: string?,
+  weapon: string?,
   fire: {string},
   levels: {string}?,
 }
@@ -313,6 +318,12 @@ export type SpawnFromSpawnerStep = {
   primitive: "spawnFromSpawner",
 }
 
+--- Sequence step that puts a fresh item on one item point (`s:fire()`).
+export type FireItemSpawnStep = {
+  id: EntityId,
+  primitive: "fireItemSpawn",
+}
+
 --- Member steps on one projectile trap (`t:fire()`, `t:start(options)`,
 --- `t:stop()`). Every trap step is host-only.
 export type FireTrapStep = {
@@ -367,7 +378,7 @@ export type FireStep = {
 --- Ordered member, group, subject-token, system and control steps. Steps
 --- begin in array order; `fire` queues a named dispatch, while `wait` stops
 --- the current drain and resumes the remaining tail after its delay.
-export type SequenceStep = SetLightAnimationStep | SetFogDensityStep | SetFogGlowStep | SetFogEdgeSoftnessStep | SetFogFalloffStep | SetFogParamsStep | SetFogAnimationStep | SetEmissiveBrightnessStep | SetEmissiveColorStep | SetEmissiveAnimationStep | MoverStartStep | MoverStopStep | MoverReverseStep | MoverGoToPathNodeStep | MoverSetSpinRateStep | MoverSetBlockPolicyStep | ArmTeleporterStep | DisarmTeleporterStep | ArmSeamStep | DisarmSeamStep | ArmGhostLinkStep | DisarmGhostLinkStep | SetGhostLinkMembersStep | SetGhostLinkColorFilterStep | ArmTriggerStep | DisarmTriggerStep | SpawnFromSpawnerStep | FireTrapStep | StartTrapStep | StopTrapStep | StartAttackPoolStep | StopAttackPoolStep | GroupCommand | SubjectTokenCommand | SystemReactionStep | WaitStep | FireStep
+export type SequenceStep = SetLightAnimationStep | SetFogDensityStep | SetFogGlowStep | SetFogEdgeSoftnessStep | SetFogFalloffStep | SetFogParamsStep | SetFogAnimationStep | SetEmissiveBrightnessStep | SetEmissiveColorStep | SetEmissiveAnimationStep | MoverStartStep | MoverStopStep | MoverReverseStep | MoverGoToPathNodeStep | MoverSetSpinRateStep | MoverSetBlockPolicyStep | ArmTeleporterStep | DisarmTeleporterStep | ArmSeamStep | DisarmSeamStep | ArmGhostLinkStep | DisarmGhostLinkStep | SetGhostLinkMembersStep | SetGhostLinkColorFilterStep | ArmTriggerStep | DisarmTriggerStep | SpawnFromSpawnerStep | FireItemSpawnStep | FireTrapStep | StartTrapStep | StopTrapStep | StartAttackPoolStep | StopAttackPoolStep | GroupCommand | SubjectTokenCommand | SystemReactionStep | WaitStep | FireStep
 
 --- Steps in authored order. Nested tables of steps flatten at any depth, so the
 --- tables member methods, `wait()` and `fire()` return need no `append`. A
@@ -446,6 +457,16 @@ export type SeamTarget = {
 --- when a wait is given up because the seam emptied.
 export type SeamEventParams = { activators: ActivatorsTarget, seam: SeamTarget }
 export type SeamEventDescriptor = { seam: EntityId, event: "arrive" | "waiting" | "ready" | "cancelled", fire: {string} }
+--- The item point whose item was taken (`on.itemSpawn`). Legal only before any
+--- `wait`.
+export type ItemSpawnTarget = {
+  --- Put a fresh item on the point. Does nothing while its item is there.
+  fire: (self: ItemSpawnTarget) -> SubjectTokenCommand,
+}
+--- Dispatch values published when an item point's item is taken: the taker, and
+--- the point it was taken from.
+export type ItemTakenParams = { activators: ActivatorsTarget, itemSpawn: ItemSpawnTarget }
+export type ItemEventDescriptor = { itemSpawn: EntityId, event: "taken", fire: {string} }
 export type TriggerEventParams = {
   activators: ActivatorsTarget,
   trigger: TriggerTarget,
@@ -622,6 +643,9 @@ export type LevelManifest = {
   teleportEvents: {TeleportEventDescriptor}?,
   -- Level seam events, keyed by seam: build each with a seam member's `on`.
   seamEvents: {SeamEventDescriptor}?,
+  -- Item point events, keyed by point: build each with an item point member's
+  -- `on`.
+  itemEvents: {ItemEventDescriptor}?,
   triggerPools: {TriggerPoolDescriptor}?,
   -- Per-player events, built with `players():on`. A level's entries belong to
   -- that level; an entry carrying `levels` is skipped with a warning (its

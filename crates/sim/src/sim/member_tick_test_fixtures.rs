@@ -377,6 +377,7 @@ impl Rig {
             Some(TriggerTickContext {
                 teleporters: Some(&self.teleports),
                 seams: None,
+                item_points: None,
                 system: &mut self.system,
                 bridge: &self.bridge,
                 bindings: &self.triggers,

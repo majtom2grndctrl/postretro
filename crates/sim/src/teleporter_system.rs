@@ -5,15 +5,13 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 
 use postretro_entities::{
-    ComponentKind, ComponentValue, EntityId, FireOrigin, FireSubject, ReactionDescriptor,
-    ScriptCtx, SequenceTarget, SystemCommandFireContext, TeleporterComponent,
+    ComponentKind, ComponentValue, EntityId, FireOrigin, FireSubject, ScriptCtx,
+    SystemCommandFireContext, TeleporterComponent,
 };
 use postretro_foundation::Seat;
+use postretro_scripting_core::data_descriptors::SubjectToken;
 use postretro_scripting_core::group_resolution::group_commands_apply_here;
 use postretro_scripting_core::ir_scopes::DispatchScope;
-use postretro_scripting_core::player_event_scope::{
-    reaction_uses_event_player, reads_dispatch_input,
-};
 use postretro_scripting_core::reaction_dispatch::{
     PrepartitionedReactionStep, ResidualOrigin, fire_prepartitioned_reactions_with_sequences,
 };
@@ -22,6 +20,7 @@ use crate::mover_commands::MoverCommandDiagnostics;
 use crate::residual_drain::ResidualRegistries;
 use crate::scripting_systems::reaction_scheduler::ReactionScheduler;
 use crate::spawner::SpawnContext;
+use crate::subject_fire::reads_beyond_its_fire;
 use crate::trigger_bindings::{BindSite, partition_direct_reaction};
 use crate::trigger_commands::{BoundTriggerCommand, TriggerFireContext};
 use crate::trigger_system::PlayerId;
@@ -54,65 +53,6 @@ pub struct TeleportResidual {
     pub player: PlayerId,
     /// `None` for a pawn nobody holds a seat for. A single player holds one.
     pub seat: Option<Seat>,
-}
-
-pub(crate) fn reaction_uses_teleporter(descriptor: &ReactionDescriptor) -> bool {
-    match descriptor {
-        ReactionDescriptor::Primitive(p) => p.target.as_deref() == Some("@teleporter"),
-        ReactionDescriptor::Sequence(steps) => steps
-            .iter()
-            .any(|s| matches!(s.id, SequenceTarget::FiredTeleporter)),
-        ReactionDescriptor::Progress(_) => false,
-    }
-}
-
-fn invalid_scope(descriptor: &ReactionDescriptor) -> bool {
-    // A positioned `at` is not rejected here: a teleport event publishes no
-    // emitter, so `playSound` skips it at dispatch with one warning per
-    // source and sound (scripting.md §12) and the rest of the reaction runs.
-    fn invalid_args(args: &serde_json::Value) -> bool {
-        ["@occupancy", "@rising", "@dt"]
-            .iter()
-            .any(|name| reads_dispatch_input(args, name))
-            || matches!(
-                args.get("audience").and_then(serde_json::Value::as_str),
-                Some("@trigger" | "@player")
-            )
-    }
-    if reaction_uses_event_player(descriptor) {
-        return true;
-    }
-    match descriptor {
-        ReactionDescriptor::Primitive(p) => {
-            matches!(p.target.as_deref(), Some("@trigger" | "@seam")) || invalid_args(&p.args)
-        }
-        ReactionDescriptor::Sequence(steps) => {
-            let mut waited = false;
-            steps.iter().any(|step| {
-                if matches!(step.id, SequenceTarget::Wait) {
-                    waited = true;
-                    return step
-                        .args
-                        .get("interruptible")
-                        .and_then(serde_json::Value::as_bool)
-                        == Some(true);
-                }
-                invalid_args(&step.args)
-                    || matches!(
-                        step.id,
-                        SequenceTarget::FiredTrigger
-                            | SequenceTarget::FiredSeam
-                            | SequenceTarget::EventPlayer
-                    )
-                    || (waited
-                        && matches!(
-                            step.id,
-                            SequenceTarget::Activators | SequenceTarget::FiredTeleporter
-                        ))
-            })
-        }
-        ReactionDescriptor::Progress(_) => false,
-    }
 }
 
 impl TeleporterBindingTable {
@@ -176,7 +116,7 @@ impl TeleporterBindingTable {
                     data.reactions.iter().filter(|r| r.name == name).enumerate()
                 {
                     found = true;
-                    if invalid_scope(&reaction.descriptor) {
+                    if reads_beyond_its_fire(&reaction.descriptor, SubjectToken::FiredTeleporter) {
                         log::warn!(
                             "[Teleport] reaction `{name}` reads an input this teleport event does not publish or retains a token after wait; not binding"
                         );
@@ -342,7 +282,7 @@ mod tests {
     use super::*;
     use crate::teleporter_commands::apply_pending_teleporter_mutations;
     use postretro_entities::{
-        NamedReaction, PrimitiveDescriptor, Recipients, SystemReactionCommand,
+        NamedReaction, PrimitiveDescriptor, ReactionDescriptor, Recipients, SystemReactionCommand,
         TeleportEventDescriptor, Transform,
     };
     fn presentation(name: &str, primitive: &str, args: serde_json::Value) -> NamedReaction {
@@ -440,7 +380,10 @@ mod tests {
             tag: None,
             on_complete: None,
         });
-        assert!(!invalid_scope(&positioned));
+        assert!(!reads_beyond_its_fire(
+            &positioned,
+            SubjectToken::FiredTeleporter
+        ));
         let (ctx, bindings, pawn) = presentation_rig(Seat(4));
         let residual = bindings
             .execute(&ctx, 0, pawn, PlayerId::Remote(9))
@@ -549,7 +492,7 @@ mod tests {
             tag: None,
             on_complete: None,
         });
-        assert!(invalid_scope(&bad));
+        assert!(reads_beyond_its_fire(&bad, SubjectToken::FiredTeleporter));
         ctx.owner_slot_writes_enabled.set(false);
         bindings.execute(&ctx, 0, pawn, PlayerId::Local(pawn));
         assert!(ctx.pending_teleporter_mutations.borrow().is_empty());

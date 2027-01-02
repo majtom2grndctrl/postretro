@@ -31,6 +31,8 @@ pub(super) struct Scene {
     pub(super) ctx: ScriptCtx,
     pub(super) descriptors: Vec<EntityTypeDescriptor>,
     pub(super) pawns: Vec<EntityId>,
+    /// What item points make their items with.
+    pub(super) spawns: SpawnContext,
 }
 
 impl Scene {
@@ -58,6 +60,7 @@ impl Scene {
                 untouchable,
             ],
             pawns: Vec::new(),
+            spawns: SpawnContext::default(),
         };
         scene.add_player(Vec3::new(0.0, 1.3, 0.0), slots);
         scene
@@ -157,6 +160,7 @@ impl Scene {
                 presses: &presses,
                 capabilities: &capabilities,
                 scripts: Some(&self.ctx),
+                spawns: Some(&self.spawns),
                 tick_dt: TICK_DT,
             },
         )

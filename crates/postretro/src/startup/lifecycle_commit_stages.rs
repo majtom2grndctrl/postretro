@@ -292,7 +292,7 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
     world("boot_pawn", None, Frame, |handles, state| {
         archetypes::spawn_boot_pawn(handles, state);
     }),
-    world_units("spawners", None, Stepper, |handles, state| {
+    world_units("spawners", None, FrameThenStepper, |handles, state| {
         archetypes::resolve_spawners(handles, state)
     }),
     world_units("traps", None, Stepper, |handles, state| {

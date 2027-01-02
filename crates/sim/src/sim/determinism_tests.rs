@@ -759,6 +759,7 @@ impl SimHarness {
             Some(super::TriggerTickContext {
                 teleporters: None,
                 seams: None,
+                item_points: None,
                 system: &mut self.trigger_system,
                 bridge: &self.trigger_bridge,
                 bindings: &self.trigger_bindings,

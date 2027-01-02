@@ -4,7 +4,8 @@
 // See: context/lib/scripting.md §12 (Per-member sources)
 
 use super::super::trigger_events::{
-    TriggerEventEntry, level_trigger_event, mod_trigger_event, seam_event, trigger_event_key_shape,
+    TriggerEventEntry, item_event, level_trigger_event, mod_trigger_event, seam_event,
+    trigger_event_key_shape,
 };
 use super::super::*;
 use postretro_entities::data_descriptors::VolumeTriggerEventDescriptor;
@@ -171,6 +172,46 @@ pub fn drain_level_seam_events_lua(
             Ok(event) => events.push(event),
             Err(error) => log::warn!(
                 "[Scripting] {scope}: seamEvents[{i}] is malformed and was skipped: {error}"
+            ),
+        }
+    }
+    Ok(events)
+}
+
+/// Luau twin of the level-only item-event drain.
+pub fn drain_level_item_events_lua(
+    table: &Table,
+    scope: &str,
+) -> Result<Vec<ItemEventDescriptor>, DescriptorError> {
+    let Some(arr) = optional_manifest_array_lua(table, "itemEvents", scope)? else {
+        return Ok(Vec::new());
+    };
+    let len = validate_dense_lua_array(&arr, "`itemEvents` field")?;
+    let mut events = Vec::with_capacity(len);
+    for i in 0..len {
+        let parsed = (|| -> Result<ItemEventDescriptor, DescriptorError> {
+            let item = lua_table(
+                arr.get::<LuaValue>(i + 1).map_err(lua_err)?,
+                "item-event entry",
+            )?;
+            if item.contains_key("tag").map_err(lua_err)?
+                || item.contains_key("levels").map_err(lua_err)?
+            {
+                return Err(DescriptorError::InvalidShape {
+                    reason: "itemEvents accepts only item point member ids, without tag or levels"
+                        .into(),
+                });
+            }
+            item_event(&get_required_string_lua(&item, "event")?)?;
+            Ok(ItemEventDescriptor {
+                item_spawn: EntityId::from_raw(get_required_u32_lua(&item, "itemSpawn")?),
+                fire: string_array_from_lua(&item, "fire")?,
+            })
+        })();
+        match parsed {
+            Ok(event) => events.push(event),
+            Err(error) => log::warn!(
+                "[Scripting] {scope}: itemEvents[{i}] is malformed and was skipped: {error}"
             ),
         }
     }

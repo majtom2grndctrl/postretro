@@ -81,7 +81,8 @@ fn player_event_from_json(
             reason: "player-event entry must be an object".into(),
         });
     };
-    const EXPECTED: &str = "`becomes`, `ceases`, `assistReceived` or `assistGiven`";
+    const EXPECTED: &str =
+        "`becomes`, `ceases`, `assistReceived`, `assistGiven`, `pickedUp` or `shotFired`";
     let word = match entry.get("edge") {
         Some(serde_json::Value::String(word)) => word.clone(),
         _ => {
@@ -99,7 +100,7 @@ fn player_event_from_json(
                 "player-event entry `condition`",
             )?,
         },
-        ("assistReceived" | "assistGiven", None) => {
+        ("assistReceived" | "assistGiven" | "pickedUp" | "shotFired", None) => {
             // A discrete source has no condition to filter it; one authored
             // anyway would read as a filter the engine never applies.
             if condition.is_some_and(|value| !value.is_null()) {
@@ -107,10 +108,15 @@ fn player_event_from_json(
                     reason: format!("`{word}` takes no condition"),
                 });
             }
-            if word == "assistReceived" {
-                PlayerEventTrigger::AssistReceived
-            } else {
-                PlayerEventTrigger::AssistGiven
+            match word.as_str() {
+                "assistReceived" => PlayerEventTrigger::AssistReceived,
+                "assistGiven" => PlayerEventTrigger::AssistGiven,
+                "pickedUp" => PlayerEventTrigger::PickedUp {
+                    item: descriptor_name(entry.remove("item"), "item")?,
+                },
+                _ => PlayerEventTrigger::ShotFired {
+                    weapon: descriptor_name(entry.remove("weapon"), "weapon")?,
+                },
             }
         }
         _ => {
@@ -133,6 +139,21 @@ fn player_event_from_json(
         levels: levels.unwrap_or_default(),
         authored_index: index,
     }))
+}
+
+/// The canonical name a discrete source is narrowed to; `None` when the field
+/// is absent or null.
+fn descriptor_name(
+    value: Option<serde_json::Value>,
+    field: &str,
+) -> Result<Option<String>, DescriptorError> {
+    match value {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::String(name)) if !name.is_empty() => Ok(Some(name)),
+        Some(_) => Err(DescriptorError::InvalidShape {
+            reason: format!("`{field}` must be an entity descriptor's canonical name"),
+        }),
+    }
 }
 
 /// `None` when the field is absent or null.

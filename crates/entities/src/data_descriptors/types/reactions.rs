@@ -78,6 +78,14 @@ pub struct SeamEventDescriptor {
     pub fire: Vec<String>,
 }
 
+/// Level-local item-point member event (`s.on("taken", …)`); bound only to its
+/// installed point. Wire: `{ itemSpawn: <id>, event, fire }`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ItemEventDescriptor {
+    pub item_spawn: EntityId,
+    pub fire: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct TriggerPoolDescriptor {
     pub tag: String,
@@ -167,6 +175,8 @@ pub enum SequenceTarget {
     FiredTeleporter,
     /// `on.seam`: the level seam whose event fired.
     FiredSeam,
+    /// `on.itemSpawn`: the item point whose item was taken.
+    FiredItemSpawn,
     /// `on.player`: the player a player event fires for.
     EventPlayer,
     /// Control step: `wait`. Enrolls the remainder of the body with the reaction

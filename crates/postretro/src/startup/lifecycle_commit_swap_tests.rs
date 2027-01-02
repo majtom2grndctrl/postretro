@@ -275,6 +275,57 @@ fn a_placed_mesh_is_drawn_from_the_unit_that_binds_it() {
     assert!(undrawn_meshes(&app).is_empty());
 }
 
+// An item placed in the arrival cells is there on the swap frame, as any other
+// placement is, by its own classname or from an `item_spawn`.
+#[test]
+fn the_swap_frame_fills_the_item_points_of_the_arrival_cells_and_no_spawner() {
+    const KIT: &str = "stage_kit";
+    let mut app = crowded_app();
+    {
+        let ctx = script_ctx(&app);
+        let mut data = ctx.data_registry.borrow_mut();
+        let mut kit = data.entities[1].clone();
+        kit.behavior = None;
+        kit.canonical_name = Some(KIT.to_string());
+        kit.touchable = Some(serde_json::from_value(serde_json::json!({})).unwrap());
+        data.entities.push(kit);
+    }
+    let mut world = crowd_in_cells(&reporting_script());
+    world.map_entities.extend([
+        placement(KIT, 62.25, &["kit"], &[]),
+        placement(KIT, 20.0, &["kit"], &[]),
+        placement("item_spawn", 62.5, &["kit"], &[("item", KIT)]),
+        placement("item_spawn", 21.0, &["kit"], &[("item", KIT)]),
+    ]);
+    let kits = |app: &App| {
+        let ctx = script_ctx(app);
+        let registry = ctx.registry.borrow();
+        let mut kits: Vec<f32> = registry
+            .query_by_component_and_tag(ComponentKind::Touchable, Some("kit"))
+            .map(|(id, _)| registry.get_component::<Transform>(id).unwrap().position.x)
+            .collect();
+        kits.sort_by(f32::total_cmp);
+        kits
+    };
+    let mut run = swap_run(&app, world, &[ARRIVAL]);
+    run.run_swap_frame(&mut app);
+    assert_eq!(kits(&app), [62.25, 62.5]);
+    assert!(undrawn_meshes(&app).is_empty(), "and it bound them");
+    {
+        let ctx = script_ctx(&app);
+        let registry = ctx.registry.borrow();
+        let spawners = registry.iter_with_kind(ComponentKind::Spawner);
+        let mut spawners = spawners
+            .map(|(id, _)| registry.get_component::<SpawnerComponent>(id).unwrap())
+            .peekable();
+        assert!(spawners.peek().is_some());
+        assert!(spawners.all(|spawner| !spawner.resolved));
+    }
+    run.run_all(&mut app);
+    assert_eq!(kits(&app), [20.0, 21.0, 62.25, 62.5]);
+    assert!(undrawn_meshes(&app).is_empty());
+}
+
 // A shot that netcode hid at its contact stays hidden, bound or not.
 #[test]
 fn a_swap_shows_only_what_it_hid() {

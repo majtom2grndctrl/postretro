@@ -3,7 +3,8 @@
 // See: context/lib/scripting.md §12 (Per-member sources)
 
 use super::super::trigger_events::{
-    TriggerEventEntry, level_trigger_event, mod_trigger_event, seam_event, trigger_event_key_shape,
+    TriggerEventEntry, item_event, level_trigger_event, mod_trigger_event, seam_event,
+    trigger_event_key_shape,
 };
 use super::super::*;
 use postretro_entities::data_descriptors::VolumeTriggerEventDescriptor;
@@ -179,6 +180,46 @@ pub fn drain_level_seam_events_js<'js>(
             Ok(event) => events.push(event),
             Err(error) => log::warn!(
                 "[Scripting] {scope}: seamEvents[{i}] is malformed and was skipped: {error}"
+            ),
+        }
+    }
+    Ok(events)
+}
+
+/// Level-only item-point events (`s.on("taken", …)`). Invalid entries degrade
+/// independently, as seam events do.
+pub fn drain_level_item_events_js<'js>(
+    obj: &Object<'js>,
+    scope: &str,
+) -> Result<Vec<ItemEventDescriptor>, DescriptorError> {
+    let Some(arr) = optional_manifest_array_js(obj, "itemEvents", scope)? else {
+        return Ok(Vec::new());
+    };
+    let mut events = Vec::with_capacity(arr.len());
+    for i in 0..arr.len() {
+        let parsed = (|| -> Result<ItemEventDescriptor, DescriptorError> {
+            let item =
+                Object::from_value(arr.get::<JsValue>(i).map_err(js_err)?).map_err(|_| {
+                    DescriptorError::InvalidShape {
+                        reason: "item-event entry must be an object".into(),
+                    }
+                })?;
+            if field_present_js(&item, "tag")? || field_present_js(&item, "levels")? {
+                return Err(DescriptorError::InvalidShape {
+                    reason: "itemEvents accepts only item point member ids, without tag or levels"
+                        .into(),
+                });
+            }
+            item_event(&get_required_string_js(&item, "event")?)?;
+            Ok(ItemEventDescriptor {
+                item_spawn: EntityId::from_raw(get_required_u32_js(&item, "itemSpawn")?),
+                fire: string_array_from_js(&item, "fire")?,
+            })
+        })();
+        match parsed {
+            Ok(event) => events.push(event),
+            Err(error) => log::warn!(
+                "[Scripting] {scope}: itemEvents[{i}] is malformed and was skipped: {error}"
             ),
         }
     }

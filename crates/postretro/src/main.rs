@@ -1177,6 +1177,8 @@ pub(crate) struct App {
     /// The installed level's seam event bindings: brush reaction keys and
     /// script `seamEvents`, host-only.
     seam_bindings: postretro_sim::seam_system::SeamBindingTable,
+    /// The installed level's item points and what their takes fire, host-only.
+    item_points: postretro_sim::item_taken::ItemPointTable,
     /// Arrivals a seam load's unload harvested, for the next level's first
     /// spawns. Cleared by the next unload, suspend, and a failed, cancelled
     /// or superseded load.
@@ -11475,6 +11477,7 @@ mod tests {
                     switching: Default::default(),
                     default_weapon_placement: None,
                     dropped_wieldables: Default::default(),
+                    item_spawns: Default::default(),
                     default_viewmodel_motion: None,
                     entities: Vec::new(),
                     factions: Default::default(),

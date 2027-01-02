@@ -19,6 +19,7 @@ pub(super) fn apply_npc_state(
         | BoundTarget::FiredTrigger
         | BoundTarget::FiredTeleporter
         | BoundTarget::FiredSeam
+        | BoundTarget::FiredItemSpawn
         | BoundTarget::EventPlayer => {
             log::warn!(
                 "[Trigger] updateNpcState requires a tag or group target; special target is invalid; skipping"

@@ -1,4 +1,5 @@
-//! Built-in classname handler for `item_spawn` map entities.
+//! Built-in classname handler for `item_spawn` map entities, and the rewrite of
+//! an item placed by its own classname into one.
 //! See: context/lib/items.md §3 · context/lib/build_pipeline.md §Custom FGD
 //!
 //! Descriptor validation and initial item materialization run after classname
@@ -7,23 +8,81 @@
 use glam::Vec3;
 
 use super::MapEntity;
-use postretro_entities::components::item_spawn::ItemSpawnComponent;
-use postretro_entities::provenance::parse_bool;
+use super::data_archetype::find_descriptor;
+use super::host_replicated::descriptor_materializes_ai_enemy;
+use postretro_entities::EntityTypeDescriptor;
+use postretro_entities::components::item_spawn::{ItemPointKeys, ItemSpawnComponent};
+use postretro_entities::provenance::{parse_bool, parse_f32};
 use postretro_entities::registry::{EntityId, EntityRegistry, ReservedSlot, Transform};
 
 /// FGD `classname` this handler binds to.
 pub const CLASSNAME: &str = "item_spawn";
 
+/// The keys by which a point hands its item out, which an item placed by its
+/// own classname reads too.
+const POINT_KEYS: [&str; 6] = [
+    "respawn_ms",
+    "per_player",
+    "keep_taken",
+    "price",
+    "price_resource",
+    "on_taken",
+];
+
+/// An item placed by its own classname is an `item_spawn` naming it that starts
+/// filled; every other placement stays as it is. An enemy a player can pick up
+/// is no item, and the point keys do nothing on it.
+pub fn placed_item_as_point(
+    mut entity: MapEntity,
+    descriptors: &[EntityTypeDescriptor],
+) -> MapEntity {
+    let Some(descriptor) = find_descriptor(descriptors, &entity.classname) else {
+        return entity;
+    };
+    if descriptor_materializes_ai_enemy(descriptor) {
+        let keys: Vec<&str> = POINT_KEYS
+            .into_iter()
+            .filter(|key| authored(&entity, key).is_some())
+            .collect();
+        if !keys.is_empty() {
+            log::warn!(
+                "[Loader] {}: `{}` is an enemy, never an item; `{}` does nothing on it",
+                entity.diagnostic_origin(),
+                entity.classname,
+                keys.join("`, `"),
+            );
+        }
+        return entity;
+    }
+    if is_item(descriptor) {
+        let item = std::mem::replace(&mut entity.classname, CLASSNAME.to_string());
+        entity.key_values.insert("item".to_string(), item);
+        entity.key_values.remove("start_empty");
+    }
+    entity
+}
+
+/// An enemy a player can pick up is never one.
+fn is_item(descriptor: &EntityTypeDescriptor) -> bool {
+    descriptor.touchable.is_some() && !descriptor_materializes_ai_enemy(descriptor)
+}
+
+/// Whether a placement under `classname` is an item point.
+pub fn is_item_point(classname: &str, descriptors: &[EntityTypeDescriptor]) -> bool {
+    classname == CLASSNAME || find_descriptor(descriptors, classname).is_some_and(is_item)
+}
+
+/// The value under `key`; `None` where the mapper left it blank.
+fn authored<'e>(entity: &'e MapEntity, key: &str) -> Option<&'e str> {
+    let value = entity.key_values.get(key)?.trim();
+    (!value.is_empty()).then_some(value)
+}
+
 /// The item canonical name an `item_spawn` placement names: its non-empty
 /// `item` key. Silent, for model prediction; [`handle`] warns on an absent or
 /// empty key.
 pub fn authored_item(entity: &MapEntity) -> Option<&str> {
-    entity
-        .key_values
-        .get("item")
-        .map(String::as_str)
-        .map(str::trim)
-        .filter(|item| !item.is_empty())
+    authored(entity, "item")
 }
 
 fn item_from_entity(entity: &MapEntity) -> String {
@@ -49,20 +108,47 @@ fn item_from_entity(entity: &MapEntity) -> String {
 }
 
 fn start_empty_from_entity(entity: &MapEntity) -> bool {
-    let Some(raw) = entity.key_values.get("start_empty") else {
+    let Some(raw) = authored(entity, "start_empty") else {
         return false;
     };
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return false;
-    }
-    parse_bool(trimmed).unwrap_or_else(|| {
+    parse_bool(raw).unwrap_or_else(|| {
         log::warn!(
             "[Loader] {}: `start_empty` value `{raw}` is not 0 or 1; starting filled",
             entity.diagnostic_origin()
         );
         false
     })
+}
+
+/// What the point says for itself; a blank key, or a wrong one after its
+/// warning, is the game's to say.
+fn keys_from_entity(entity: &MapEntity) -> ItemPointKeys {
+    fn read<T>(
+        entity: &MapEntity,
+        key: &str,
+        expected: &str,
+        parse: impl Fn(&str) -> Option<T>,
+    ) -> Option<T> {
+        let raw = authored(entity, key)?;
+        let value = parse(raw);
+        if value.is_none() {
+            log::warn!(
+                "[Loader] {}: `{key}` value `{raw}` is not {expected}; using the mod's default",
+                entity.diagnostic_origin()
+            );
+        }
+        value
+    }
+    ItemPointKeys {
+        respawn_ms: read(
+            entity,
+            "respawn_ms",
+            "a number of milliseconds, 0 or more",
+            |raw| parse_f32(raw).filter(|ms| *ms >= 0.0),
+        ),
+        per_player: read(entity, "per_player", "0 or 1", parse_bool),
+        keep_taken: read(entity, "keep_taken", "0 or 1", parse_bool),
+    }
 }
 
 /// Spawn an unresolved `item_spawn` point configuration. Level install resolves
@@ -80,8 +166,9 @@ pub fn handle(entity: &MapEntity, registry: &mut EntityRegistry, slot: ReservedS
         ItemSpawnComponent {
             item_name: item_from_entity(entity),
             start_empty: start_empty_from_entity(entity),
-            active_item: None,
-            resolved: false,
+            keys: keys_from_entity(entity),
+            on_taken: authored(entity, "on_taken").unwrap_or_default().to_string(),
+            ..ItemSpawnComponent::default()
         },
     );
     id
@@ -113,10 +200,17 @@ mod tests {
     }
 
     #[test]
-    fn handler_preserves_item_start_empty_and_tags() {
+    fn handler_reads_every_point_key_and_keeps_the_tags() {
         let mut registry = EntityRegistry::new();
         let id = handle(
-            &entity_with_kvps(&[("item", "medkit"), ("start_empty", "1")]),
+            &entity_with_kvps(&[
+                ("item", "medkit"),
+                ("start_empty", "1"),
+                ("respawn_ms", "0"),
+                ("per_player", "1"),
+                ("keep_taken", ""),
+                ("on_taken", " ambush "),
+            ]),
             &mut registry,
         )
         .expect("item_spawn should fit");
@@ -126,10 +220,30 @@ mod tests {
             &ItemSpawnComponent {
                 item_name: "medkit".into(),
                 start_empty: true,
-                active_item: None,
-                resolved: false,
+                keys: ItemPointKeys {
+                    respawn_ms: Some(0.0),
+                    per_player: Some(true),
+                    keep_taken: None,
+                },
+                on_taken: "ambush".into(),
+                ..ItemSpawnComponent::default()
             }
         );
         assert_eq!(registry.get_tags(id).unwrap(), &["cache"]);
+    }
+
+    #[test]
+    fn a_wrong_point_key_warns_naming_it_and_reads_as_blank() {
+        let log = postretro_test_log_capture::LogCapture::start();
+        let wrong = [
+            ("respawn_ms", "-1"),
+            ("per_player", "maybe"),
+            ("keep_taken", "2"),
+        ];
+        let keys = keys_from_entity(&entity_with_kvps(&wrong));
+        assert_eq!(keys, ItemPointKeys::default());
+        for (key, value) in wrong {
+            log.assert_logged_once(log::Level::Warn, &format!("`{key}` value `{value}`"));
+        }
     }
 }

@@ -1448,7 +1448,7 @@ fn a_player_event_sees_a_remote_hit_flushed_after_the_sim_on_the_same_tick() {
     );
     let _ = crate::sim::run_death_sweep(&registry);
     // Then the tick settles and player events evaluate.
-    player_events.run_tick(&script_ctx, &[], &mut residuals);
+    player_events.run_tick(&script_ctx, Default::default(), &mut residuals);
 
     assert_eq!(
         registry

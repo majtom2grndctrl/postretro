@@ -15,11 +15,13 @@ import type {
   SequenceStep,
   TriggerEventParams,
   TeleportEventParams,
+  ItemTakenParams,
   SeamEventParams,
 } from "../data_script";
 import {
   ACTIVATORS_TARGET,
   PLAYER_TARGET,
+  ITEM_SPAWN_TARGET,
   SEAM_TARGET,
   TRIGGER_TARGET,
   TELEPORTER_TARGET,
@@ -41,6 +43,7 @@ export const DISPATCH_PARAMS = Object.freeze({
   trigger: TRIGGER_TARGET,
   teleporter: TELEPORTER_TARGET,
   seam: SEAM_TARGET,
+  itemSpawn: ITEM_SPAWN_TARGET,
   occupancy: Object.freeze({ op: "input", name: "@occupancy" } as const),
   emitter: EMITTER_TARGET,
   player: PLAYER_TARGET,
@@ -218,6 +221,7 @@ export function defineReaction(tracer: ReactionTracer<CrossingParams>): Reaction
 export function defineReaction(tracer: ReactionTracer<TriggerEventParams>): Reaction<TriggerEventParams>;
 export function defineReaction(tracer: ReactionTracer<TeleportEventParams>): Reaction<TeleportEventParams>;
 export function defineReaction(tracer: ReactionTracer<SeamEventParams>): Reaction<SeamEventParams>;
+export function defineReaction(tracer: ReactionTracer<ItemTakenParams>): Reaction<ItemTakenParams>;
 export function defineReaction(tracer: ReactionTracer<EmitterParams>): Reaction<EmitterParams>;
 export function defineReaction(tracer: ReactionTracer<PlayerEventParams>): Reaction<PlayerEventParams>;
 export function defineReaction<S = {}>(
@@ -234,6 +238,7 @@ export function defineReaction(
 ): Reaction<TriggerEventParams>;
 export function defineReaction(name: string, tracer: ReactionTracer<TeleportEventParams>): Reaction<TeleportEventParams>;
 export function defineReaction(name: string, tracer: ReactionTracer<SeamEventParams>): Reaction<SeamEventParams>;
+export function defineReaction(name: string, tracer: ReactionTracer<ItemTakenParams>): Reaction<ItemTakenParams>;
 export function defineReaction(
   name: string,
   tracer: ReactionTracer<EmitterParams>,

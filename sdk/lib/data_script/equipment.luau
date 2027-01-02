@@ -20,6 +20,18 @@ local function weaponName(value, path)
   return value.canonicalName
 end
 
+-- The name of an item: a weapon, or an entity with a `touchable` block.
+local function itemName(value, path)
+  local components = if type(value) == "table" then rawget(value, "components") else nil
+  if type(components) ~= "table" or rawget(value, "kind") ~= nil
+    or not (type(rawget(components, "weapon")) == "table" or type(rawget(components, "touchable")) == "table")
+    or type(rawget(value, "canonicalName")) ~= "string" or value.canonicalName == ""
+  then
+    error(path .. ": pass the defineEntity value of a weapon or a touchable, never a string", 3)
+  end
+  return value.canonicalName
+end
+
 local function identity(value, kind, path)
   if type(value) ~= "table" or rawget(value, "kind") ~= kind
     or type(rawget(value, "name")) ~= "string" or value.name == ""
@@ -110,4 +122,4 @@ function builders.defineEquipment(name, options)
   return table.freeze(fields)
 end
 
-return { builders = builders, weaponName = weaponName, gearName = gearName, equipmentName = equipmentName }
+return { builders = builders, weaponName = weaponName, itemName = itemName, gearName = gearName, equipmentName = equipmentName }

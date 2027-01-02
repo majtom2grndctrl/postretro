@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use postretro_foundation::DroppedWieldables;
+use postretro_foundation::{DroppedWieldables, ItemSpawns};
 
 use super::super::data_descriptors::{
     EntityTypeDescriptor, FluidRegistry, GhostStyleRegistry, ImpactDefaults, ImpactEventDescriptor,
@@ -64,6 +64,8 @@ pub struct StagedManifest {
     pub default_weapon_placement: Option<WeaponPlacementDescriptor>,
     /// What becomes of weapons players drop.
     pub dropped_wieldables: DroppedWieldables,
+    /// How item points hand their items out, where a point's own key is blank.
+    pub item_spawns: ItemSpawns,
     pub default_viewmodel_motion: Option<ViewmodelMotionDescriptor>,
     pub entities: Vec<EntityTypeDescriptor>,
     pub factions: FactionRegistry,

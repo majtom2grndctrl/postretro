@@ -60,10 +60,10 @@ pub fn is_trap_primitive(primitive: &str) -> bool {
     matches!(primitive, "fireTrap" | "startTrap" | "stopTrap")
 }
 
-/// Reject `spawnFromSpawner`, the trap verbs, the ghost-link member steps and
-/// the attack-pool verbs beside a group `kind`: a spawner is addressed by
-/// `tag` or member id, and a trap, a ghost link or an attack pool by member
-/// id, so the `kind` would be silently dropped.
+/// Reject `spawnFromSpawner`, `fireItemSpawn`, the trap verbs, the ghost-link
+/// member steps and the attack-pool verbs beside a group `kind`: a spawner is
+/// addressed by `tag` or member id, and an item point, a trap, a ghost link or
+/// an attack pool by member id, so the `kind` would be silently dropped.
 /// Life-state verbs accept only the player group. Every other primitive passes;
 /// the handler decides what a group applies to.
 pub fn validate_group_kind_primitive(
@@ -80,6 +80,11 @@ pub fn validate_group_kind_primitive(
     if primitive == "spawnFromSpawner" {
         return Err(format!(
             "reaction `{reaction}` {site}: `spawnFromSpawner` addresses spawners, so it cannot carry a group `kind`"
+        ));
+    }
+    if primitive == "fireItemSpawn" {
+        return Err(format!(
+            "reaction `{reaction}` {site}: `{primitive}` addresses one item point, so it cannot carry a group `kind`"
         ));
     }
     if is_trap_primitive(primitive) {
@@ -111,6 +116,8 @@ pub enum SubjectToken {
     FiredTeleporter,
     /// `on.seam`: the level seam whose event fired.
     FiredSeam,
+    /// `on.itemSpawn`: the item point whose item was taken.
+    FiredItemSpawn,
     /// `on.player`: the player a player event fires for.
     EventPlayer,
 }
@@ -124,6 +131,7 @@ impl SubjectToken {
             "@trigger" => Some(Self::FiredTrigger),
             "@teleporter" => Some(Self::FiredTeleporter),
             "@seam" => Some(Self::FiredSeam),
+            "@itemSpawn" => Some(Self::FiredItemSpawn),
             "@player" => Some(Self::EventPlayer),
             _ => None,
         }
@@ -135,6 +143,7 @@ impl SubjectToken {
             Self::FiredTrigger => "@trigger",
             Self::FiredTeleporter => "@teleporter",
             Self::FiredSeam => "@seam",
+            Self::FiredItemSpawn => "@itemSpawn",
             Self::EventPlayer => "@player",
         }
     }
@@ -146,6 +155,7 @@ impl SubjectToken {
             SequenceTarget::FiredTrigger => Some(Self::FiredTrigger),
             SequenceTarget::FiredTeleporter => Some(Self::FiredTeleporter),
             SequenceTarget::FiredSeam => Some(Self::FiredSeam),
+            SequenceTarget::FiredItemSpawn => Some(Self::FiredItemSpawn),
             SequenceTarget::EventPlayer => Some(Self::EventPlayer),
             _ => None,
         }
@@ -157,6 +167,7 @@ impl SubjectToken {
             Self::FiredTrigger => SequenceTarget::FiredTrigger,
             Self::FiredTeleporter => SequenceTarget::FiredTeleporter,
             Self::FiredSeam => SequenceTarget::FiredSeam,
+            Self::FiredItemSpawn => SequenceTarget::FiredItemSpawn,
             Self::EventPlayer => SequenceTarget::EventPlayer,
         }
     }
@@ -180,12 +191,12 @@ pub fn validate_authored_subject_token(
         AuthoredText::Absent => return Ok(None),
         AuthoredText::Text(spelling) => SubjectToken::from_wire(&spelling).ok_or_else(|| {
             format!(
-                "reaction `{reaction}` {site}: `target` must be \"@activators\", \"@trigger\", \"@teleporter\", \"@seam\" or \"@player\", got \"{spelling}\""
+                "reaction `{reaction}` {site}: `target` must be \"@activators\", \"@trigger\", \"@teleporter\", \"@seam\", \"@itemSpawn\" or \"@player\", got \"{spelling}\""
             )
         })?,
         AuthoredText::NonString(type_name) => {
             return Err(format!(
-                "reaction `{reaction}` {site}: `target` must be \"@activators\", \"@trigger\", \"@teleporter\", \"@seam\" or \"@player\", got a {type_name}"
+                "reaction `{reaction}` {site}: `target` must be \"@activators\", \"@trigger\", \"@teleporter\", \"@seam\", \"@itemSpawn\" or \"@player\", got a {type_name}"
             ));
         }
     };
@@ -241,6 +252,13 @@ pub fn validate_subject_token_primitive(
             token.as_wire()
         ));
     }
+    let fires_an_item_point = primitive == "fireItemSpawn";
+    if fires_an_item_point && token != SubjectToken::FiredItemSpawn {
+        return Err(format!(
+            "reaction `{reaction}` {site}: `{primitive}` takes `@itemSpawn` (`on.itemSpawn`), not `{}`",
+            token.as_wire()
+        ));
+    }
     match token {
         SubjectToken::Activators | SubjectToken::EventPlayer if arms_a_trigger => Err(format!(
             "reaction `{reaction}` {site}: `{primitive}` targets a trigger volume, so it takes `@trigger` (`on.trigger`), not `{}`",
@@ -251,6 +269,9 @@ pub fn validate_subject_token_primitive(
         )),
         SubjectToken::FiredSeam if !arms_a_seam => Err(format!(
             "reaction `{reaction}` {site}: `@seam` (`on.seam`) carries only `armSeam` and `disarmSeam`, not `{primitive}`"
+        )),
+        SubjectToken::FiredItemSpawn if !fires_an_item_point => Err(format!(
+            "reaction `{reaction}` {site}: `@itemSpawn` (`on.itemSpawn`) carries only `fireItemSpawn`, not `{primitive}`"
         )),
         SubjectToken::FiredTrigger if !arms_a_trigger => Err(format!(
             "reaction `{reaction}` {site}: `@trigger` (`on.trigger`) carries only `armTrigger` and `disarmTrigger`, not `{primitive}`"

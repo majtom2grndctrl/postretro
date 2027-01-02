@@ -536,9 +536,7 @@ mod tests {
             ComponentKind::ItemSpawn => ComponentValue::ItemSpawn(
                 postretro_entities::components::item_spawn::ItemSpawnComponent {
                     item_name: "medkit".to_string(),
-                    start_empty: false,
-                    resolved: false,
-                    active_item: None,
+                    ..Default::default()
                 },
             ),
             ComponentKind::Immersion => ComponentValue::Immersion(

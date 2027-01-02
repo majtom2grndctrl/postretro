@@ -8,7 +8,7 @@ use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
 use crate::scripting::builtins::player_spawn::{active_spawn_set, warn_spawn_set_fallback};
 use crate::scripting::builtins::{
-    PLAYER_START_CLASSNAME, suppressed_client_host_replicated_mesh_models,
+    PLAYER_START_CLASSNAME, placed_item_as_point, suppressed_client_host_replicated_mesh_models,
 };
 use crate::scripting::map_entity::MapEntity;
 use crate::startup::commit_edge::LevelEntry;
@@ -163,6 +163,10 @@ pub(super) fn partition_placements(
         state.suppressed_host_replicated_models =
             suppressed_client_host_replicated_mesh_models(&entities, &state.descriptors);
     }
+    let entities = entities
+        .into_iter()
+        .map(|entity| placed_item_as_point(entity, &state.descriptors))
+        .collect();
     let mut registry = script_ctx.registry.borrow_mut();
     if let Some(view) = &mut state.script_view {
         view.admit_sections(&registry);

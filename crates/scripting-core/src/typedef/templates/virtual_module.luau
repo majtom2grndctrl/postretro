@@ -289,7 +289,7 @@ export type PostretroModule = {
   activation: Activation,
   --- Builders for what a model's glowing materials do.
   glow: GlowBuilders,
-  --- Map-placed members of one kind (`mover`, `trigger`, `light`, `fog`, `emissive`, `emitter`, `spawner`, `trap`, `attackPool`), as handles.
+  --- Map-placed members of one kind (`mover`, `trigger`, `light`, `fog`, `emissive`, `emitter`, `spawner`, `trap`, `attackPool`, `seam`, `itemSpawn`), as handles.
   --- Callable only inside a level's data script (module evaluation or `setupLevel`).
   getMapEntities: typeof(getMapEntities),
   --- Map groups with a name, one for each copy; `group:getMapEntities(...)` answers for one group alone. Callable where `getMapEntities` is.
@@ -317,6 +317,10 @@ export type PostretroModule = {
   assistReceived: typeof(assistReceived),
   --- Discrete player-event source: the player completed an assist (the helper).
   assistGiven: typeof(assistGiven),
+  --- Discrete player-event source: the player took an item, or the one named.
+  pickedUp: typeof(pickedUp),
+  --- Discrete player-event source: the player fired a shot or swung, with any weapon or the one named.
+  shotFired: typeof(shotFired),
   --- Fire when an NPC enters the named life state through an impact policy.
   entersLifeState: typeof(entersLifeState),
   wait: typeof(wait),

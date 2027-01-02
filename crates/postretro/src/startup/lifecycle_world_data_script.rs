@@ -164,6 +164,7 @@ fn compose_set(
         data_registry.level_npc_events = std::mem::take(&mut manifest.npc_events);
         data_registry.set_level_teleport_events(std::mem::take(&mut manifest.teleport_events));
         data_registry.set_level_seam_events(std::mem::take(&mut manifest.seam_events));
+        data_registry.set_level_item_events(std::mem::take(&mut manifest.item_events));
         data_registry.populate_level_with_trigger_events(
             manifest.reactions,
             manifest.crossings,

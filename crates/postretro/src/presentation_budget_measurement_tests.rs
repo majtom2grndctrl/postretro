@@ -228,6 +228,7 @@ fn presentation_budget_fresh_stress_map_cpu_install_and_host_capture_measurement
             &TriggerFireContext {
                 fired_teleporter: None,
                 fired_seam: None,
+                fired_item_spawn: None,
                 seam_players: Vec::new(),
                 fired_trigger: Some(trigger),
                 activator: Some(pawn),

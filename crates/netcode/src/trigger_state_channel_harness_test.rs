@@ -562,6 +562,7 @@ impl PersistentAtmosphereHarness {
             Some(TriggerTickContext {
                 teleporters: None,
                 seams: None,
+                item_points: None,
                 system: &mut self.host_trigger_system,
                 bridge: &self.host_trigger_bridge,
                 bindings: &self.host_bindings,

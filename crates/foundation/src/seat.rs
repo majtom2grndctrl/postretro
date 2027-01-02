@@ -2,7 +2,9 @@
 ///
 /// This type lives in foundation so both the engine and future floor-level
 /// per-seat storage can name it. The network wire carries only a bare `u16`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct Seat(pub u16);
 
 /// Remote clients a listen host accepts at once. The host's own seat is extra.

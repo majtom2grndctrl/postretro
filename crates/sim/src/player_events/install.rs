@@ -1,7 +1,7 @@
 //! Install-time binding of the composed player events: conditions bind once
 //! against the player condition scope, fire lists partition into in-tick
 //! commands and a frame-end residual as trigger fire lists do. The discrete
-//! assist sources bind no condition and keep no edge memory.
+//! sources bind no condition and keep no edge memory.
 //! See: context/lib/scripting.md §12 (Player events)
 
 use std::cell::RefCell;
@@ -102,6 +102,10 @@ impl PlayerEventTable {
             }
             PlayerEventTrigger::AssistReceived => BoundTrigger::AssistReceived,
             PlayerEventTrigger::AssistGiven => BoundTrigger::AssistGiven,
+            PlayerEventTrigger::PickedUp { item } => BoundTrigger::PickedUp { item: item.clone() },
+            PlayerEventTrigger::ShotFired { weapon } => BoundTrigger::ShotFired {
+                weapon: weapon.clone(),
+            },
         };
 
         let mut commands = Vec::new();
@@ -115,7 +119,7 @@ impl PlayerEventTable {
                 } else {
                     let shared = match descriptor.trigger {
                         PlayerEventTrigger::Edge { .. } => "one condition and edge".to_string(),
-                        _ => format!("`{}()`", descriptor.trigger.as_wire()),
+                        _ => format!("`{}`", descriptor.trigger),
                     };
                     log::warn!(
                         "[Scripting] player event: reaction `{address}` is bound by both {first} and {source} on {shared}; it binds once"
@@ -244,7 +248,7 @@ fn bind_condition(
 /// Every (trigger, address) bound so far, in composed order. Two entries
 /// reaching one pair bind it once: running the reaction twice would double its
 /// effects. An edge trigger matches on edge and structural condition; a
-/// discrete one on its kind alone.
+/// discrete one on its kind and the descriptor it names.
 #[derive(Default)]
 struct BoundAddresses {
     entries: Vec<(PlayerEventTrigger, String, PlayerEventSource)>,

@@ -1,4 +1,4 @@
-//! First-slice `item_spawn` compilation (without a project FGD), TS & Luau
+//! `item_spawn` compilation (without a project FGD), TS & Luau
 //! manifest parity (`defineResource`, `player.health.amount`, `<res>.amount`),
 //! `start_empty` / `TriggerCommand::Fire` idempotence while full, once-warnings
 //! on unknown/untouchable/enemy items, and end-to-end single-player take/refuse.
@@ -17,7 +17,7 @@ use super::item_level_fixture_tests::{
 use super::level_host::Level;
 use super::map_groups_test_map::{RoomMap, box_brush, load};
 
-const TS_FIRST_SLICE_MOD: &str = r#"
+const TS_ITEM_MOD: &str = r#"
 import { defineEntity, defineMod, defineResource, getGameState } from "postretro";
 
 const { player } = getGameState();
@@ -61,15 +61,15 @@ export const playerPawn = defineEntity({
 });
 
 export default defineMod({
-  id: "first-slice-items",
-  name: "First Slice Items",
+  id: "item-spawn-points",
+  name: "Item Spawn Points",
   version: "0.1.0",
   resources: [shells],
   entities: [medkit, shellBox, crateProp, playerPawn],
 });
 "#;
 
-const LUAU_FIRST_SLICE_MOD: &str = r#"
+const LUAU_ITEM_MOD: &str = r#"
 local Postretro = require("postretro")
 local player = Postretro.getGameState().player
 
@@ -112,8 +112,8 @@ local playerPawn = Postretro.defineEntity({
 })
 
 return Postretro.defineMod({
-  id = "first-slice-items",
-  name = "First Slice Items",
+  id = "item-spawn-points",
+  name = "Item Spawn Points",
   version = "0.1.0",
   resources = { shells },
   entities = { medkit, shellBox, crateProp, playerPawn },
@@ -125,11 +125,10 @@ fn compiles_without_project_fgd_start_empty_fire_idempotent_while_full_and_unkno
  {
     let ts_dir = tempfile::tempdir().unwrap();
     let ts_entry = ts_dir.path().join("start-script.ts");
-    std::fs::write(&ts_entry, TS_FIRST_SLICE_MOD).unwrap();
+    std::fs::write(&ts_entry, TS_ITEM_MOD).unwrap();
     let bundled_js = postretro_script_compiler::bundle_entry(&ts_entry).expect("TS mod bundles");
     let ts_manifest = run_manifest("start-script.js", &bundled_js).expect("TS mod runs");
-    let luau_manifest =
-        run_manifest("start-script.luau", LUAU_FIRST_SLICE_MOD).expect("Luau mod runs");
+    let luau_manifest = run_manifest("start-script.luau", LUAU_ITEM_MOD).expect("Luau mod runs");
     assert_eq!(
         ts_manifest.resources, luau_manifest.resources,
         "TS and Luau defineResource lower identically"
@@ -154,7 +153,7 @@ fn compiles_without_project_fgd_start_empty_fire_idempotent_while_full_and_unkno
 
     for (start_script, source) in [
         ("start-script.js", bundled_js.as_str()),
-        ("start-script.luau", LUAU_FIRST_SLICE_MOD),
+        ("start-script.luau", LUAU_ITEM_MOD),
     ] {
         let world = load(&single_prl_bytes);
         let mut level = Level::install_mod(start_script, source, world, false);

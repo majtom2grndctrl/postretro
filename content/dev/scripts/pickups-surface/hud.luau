@@ -95,7 +95,7 @@ local deathScreen = UI.defineUiTree({
   tree = UI.Tree(
     { anchor = "center", offset = { 0, 0 }, captureMode = "capture", initialFocus = "respawn" },
     UI.VStack({ gap = 8, focus = { policy = "linear" } }, {
-      UI.Button({ id = "respawn", label = "Respawn", onPress = Shop.respawnMe }),
+      UI.Button({ id = "respawn", label = "Respawn", onPress = Shop.askRespawn }),
     })
   ),
 })

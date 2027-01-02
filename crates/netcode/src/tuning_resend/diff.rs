@@ -135,38 +135,73 @@ fn row_matches_live(
     weapon: &WeaponComponent,
     authored: Option<&postretro_foundation::WeaponDescriptor>,
     default_weapon_placement: Option<&WeaponPlacementDescriptor>,
-    quick_melee: LiveQuickMelee<'_>,
+    live_quick_melee: LiveQuickMelee<'_>,
     sent: &WieldableTuningPayload,
 ) -> bool {
+    // Exhaustive, so a new field joins the compare.
+    let WieldableTuningPayload {
+        canonical_name: sent_name,
+        placement,
+        muzzle_offset,
+        range,
+        primary,
+        secondary,
+        damage,
+        knockback,
+        projectile,
+        splash,
+        ammo,
+        heat,
+        pellet_count,
+        spread_degrees,
+        bloom_per_shot_degrees,
+        bloom_max_degrees,
+        bloom_decay_degrees_per_second,
+        bloom_decay_delay_ms,
+        movement_spread_degrees,
+        spread_vertical_bias,
+        resolution,
+        lower_ms,
+        raise_ms,
+        block_during_reload,
+        secondary_route,
+        modes,
+        mode_numbers,
+        default_mode,
+        mode_switch_ms,
+        quick_melee,
+        instance,
+        applied_mode,
+    } = sent;
     // stat-seam: a tuning row carries the base fields with the mode table
     // beside them, so each is compared as it stands and no mode is resolved.
-    if sent.instance != weapon_id.to_raw()
-        || sent.canonical_name != canonical_name
-        || sent.applied_mode
+    if *instance != weapon_id.to_raw()
+        || sent_name != canonical_name
+        || *applied_mode
             != postretro_scripting_core::player_slots::applied_attack_mode_number(weapon)
-        || !quick_melee.matches(&sent.quick_melee)
-        || sent.range != weapon.range
-        || sent.damage != weapon.damage
-        || sent.knockback != weapon.knockback
-        || sent.splash != weapon.splash
-        || sent.pellet_count != weapon.pellet_count
-        || sent.spread_degrees != weapon.spread_degrees
-        || sent.bloom_per_shot_degrees != weapon.bloom_per_shot_degrees
-        || sent.bloom_max_degrees != weapon.bloom_max_degrees
-        || sent.bloom_decay_degrees_per_second != weapon.bloom_decay_degrees_per_second
-        || sent.bloom_decay_delay_ms != weapon.bloom_decay_delay_ms
-        || sent.movement_spread_degrees != weapon.movement_spread_degrees
-        || sent.spread_vertical_bias != weapon.spread_vertical_bias
-        || sent.resolution != weapon.resolution
-        || sent.lower_ms != weapon.lower_ms
-        || sent.raise_ms != weapon.raise_ms
-        || sent.block_during_reload != weapon.block_during_reload
-        || sent.secondary_route != weapon.secondary_route
-        || sent.mode_switch_ms != weapon.mode_switch_ms
-        || sent.muzzle_offset != weapon.muzzle_offset.map(|offset| offset.to_array())
-        || sent.heat != weapon.heat.as_ref().map(|heat| heat.tuning)
-        || !ammo_matches_live(weapon, sent.ammo.as_ref())
-        || !projectile_matches_stripped(weapon.projectile.as_ref(), sent.projectile.as_ref())
+        || !live_quick_melee.matches(quick_melee)
+        || *range != weapon.range
+        || *damage != weapon.damage
+        || *knockback != weapon.knockback
+        || *splash != weapon.splash
+        || *pellet_count != weapon.pellet_count
+        || *spread_degrees != weapon.spread_degrees
+        || *bloom_per_shot_degrees != weapon.bloom_per_shot_degrees
+        || *bloom_max_degrees != weapon.bloom_max_degrees
+        || *bloom_decay_degrees_per_second != weapon.bloom_decay_degrees_per_second
+        || *bloom_decay_delay_ms != weapon.bloom_decay_delay_ms
+        || *movement_spread_degrees != weapon.movement_spread_degrees
+        || *spread_vertical_bias != weapon.spread_vertical_bias
+        || *resolution != weapon.resolution
+        || *lower_ms != weapon.lower_ms
+        || *raise_ms != weapon.raise_ms
+        || *block_during_reload != weapon.block_during_reload
+        || *secondary_route != weapon.secondary_route
+        || *mode_switch_ms != weapon.mode_switch_ms
+        || *muzzle_offset != weapon.muzzle_offset.map(|offset| offset.to_array())
+        || *heat != weapon.heat.as_ref().map(|heat| heat.tuning)
+        || !ammo_matches_live(weapon, ammo.as_ref())
+        || !projectile_matches_stripped(weapon.projectile.as_ref(), projectile.as_ref())
     {
         return false;
     }
@@ -176,38 +211,36 @@ fn row_matches_live(
         authored.and_then(|w| w.placement.as_ref()),
         None,
     );
-    if sent.placement != expected_placement {
+    if *placement != expected_placement {
         return false;
     }
     let expected_default = authored
         .and_then(|w| w.default_mode.as_deref())
         .filter(|name| weapon.attack_modes.iter().any(|m| &*m.name == *name));
-    if sent.default_mode.as_deref() != expected_default {
+    if default_mode.as_deref() != expected_default {
         return false;
     }
     if !weapon
         .primary
-        .matches_stripped(&sent.primary, weapon.activation_programs.primary.as_deref())
+        .matches_stripped(primary, weapon.activation_programs.primary.as_deref())
     {
         return false;
     }
-    match (weapon.secondary.as_deref(), sent.secondary.as_ref()) {
+    match (weapon.secondary.as_deref(), secondary.as_ref()) {
         (None, None) => {}
         (Some(live), Some(sent_sec))
             if live.matches_stripped(sent_sec, weapon.activation_programs.secondary.as_deref()) => {
         }
         _ => return false,
     }
-    if weapon.attack_modes.len() != sent.modes.len()
-        || sent.mode_numbers.len() != weapon.attack_modes.len()
-    {
+    if weapon.attack_modes.len() != modes.len() || mode_numbers.len() != weapon.attack_modes.len() {
         return false;
     }
     for (index, ((live_mode, sent_mode), &sent_num)) in weapon
         .attack_modes
         .iter()
-        .zip(&sent.modes)
-        .zip(&sent.mode_numbers)
+        .zip(modes)
+        .zip(mode_numbers)
         .enumerate()
     {
         if live_mode.number != sent_num

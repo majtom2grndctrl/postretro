@@ -69,6 +69,8 @@ mod item_spawn_return_rules_tests;
 #[cfg(test)]
 mod item_spawn_tests;
 #[cfg(test)]
+mod items_docs_tests;
+#[cfg(test)]
 mod layer_lifecycle_surface_tests;
 mod level_change_menus;
 #[cfg(test)]

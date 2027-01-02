@@ -659,6 +659,17 @@ pub fn reserve_mut(registry: &mut EntityRegistry, id: EntityId) -> Option<&mut A
     }
 }
 
+/// `carrier`'s limit of `resource` in force: the declared literal where it has
+/// none of its own yet.
+pub fn resource_max_in_force(registry: &EntityRegistry, carrier: EntityId, resource: &str) -> u32 {
+    registry
+        .get_component::<AmmoReserve>(carrier)
+        .ok()
+        .and_then(|reserve| reserve.max_for(resource))
+        .filter(|max| *max != u32::MAX)
+        .unwrap_or_else(|| registry.resources().resolved_literal_max(resource))
+}
+
 /// Evaluate `id`'s resource parameters now and settle any pending spawn/carry
 /// initialization.
 pub fn settle_resources_now(
@@ -820,6 +831,31 @@ mod tests {
             AmmoReserve::from_value(&value).cloned().as_ref(),
             Some(&reserve)
         );
+    }
+
+    #[test]
+    fn a_carrier_with_no_limit_of_its_own_reads_the_declared_literal() {
+        use crate::registry::Transform;
+
+        let vocabulary = ResourceVocabulary::from_manifest(Some(&serde_json::json!([
+            { "kind": "resource", "name": "shells", "max": 50 }
+        ])))
+        .unwrap();
+        let mut registry = EntityRegistry::new();
+        registry.set_resource_vocabulary(vocabulary.clone().into());
+        let carrier = registry.spawn(Transform::default());
+        assert_eq!(resource_max_in_force(&registry, carrier, "shells"), 50);
+
+        // Counted before any limit reached it, as a raw carry is built.
+        let mut reserve = AmmoReserve::new();
+        reserve.credit("shells", 3);
+        registry.set_component(carrier, reserve).unwrap();
+        assert_eq!(resource_max_in_force(&registry, carrier, "shells"), 50);
+
+        let mut reserve = AmmoReserve::from_vocabulary(&vocabulary);
+        reserve.entry_mut("shells").unwrap().max = 80;
+        registry.set_component(carrier, reserve).unwrap();
+        assert_eq!(resource_max_in_force(&registry, carrier, "shells"), 80);
     }
 
     #[test]

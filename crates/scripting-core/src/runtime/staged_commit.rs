@@ -10,7 +10,7 @@ use crate::sequence::SequencedPrimitiveRegistry;
 use crate::slot_table::StoreDeclarationSet;
 use crate::staged_manifest::StagedManifestBuildResult;
 #[cfg(debug_assertions)]
-use crate::staged_manifest::StagedManifestBuildStatus;
+use crate::staged_manifest::{StagedManifest, StagedManifestBuildStatus};
 #[cfg(debug_assertions)]
 use crate::ui::misplaced_asks::event_firings;
 
@@ -23,6 +23,19 @@ use super::types::ActiveModInitDependencies;
 use super::types::{ScriptRuntime, StagedManifestCommitOutcome};
 #[cfg(debug_assertions)]
 use super::visual_deferral::defer_visual_asset_descriptor_refreshes;
+
+/// What `read` takes from the built manifest; a mod without a start script
+/// declares nothing.
+#[cfg(debug_assertions)]
+fn built_or_default<T: Default>(
+    result: &StagedManifestBuildResult,
+    read: impl FnOnce(&StagedManifest) -> T,
+) -> T {
+    match &result.status {
+        StagedManifestBuildStatus::Built(manifest) => read(manifest),
+        _ => T::default(),
+    }
+}
 
 impl ScriptRuntime {
     /// Commit a completed staged manifest result on the main thread.
@@ -250,18 +263,12 @@ impl ScriptRuntime {
                     };
                 }
             };
-            let next_defense_for_validation = match &result.status {
-                StagedManifestBuildStatus::Built(manifest) => manifest.defense.clone(),
-                _ => Default::default(),
-            };
-            let next_resources_for_validation = match &result.status {
-                StagedManifestBuildStatus::Built(manifest) => manifest.resources.clone(),
-                _ => Default::default(),
-            };
-            let next_transactions = match &result.status {
-                StagedManifestBuildStatus::Built(manifest) => manifest.transactions.clone(),
-                _ => Default::default(),
-            };
+            let next_defense_for_validation =
+                built_or_default(result, |manifest| manifest.defense.clone());
+            let next_resources_for_validation =
+                built_or_default(result, |manifest| manifest.resources.clone());
+            let next_transactions =
+                built_or_default(result, |manifest| manifest.transactions.clone());
             // Pair expressions read per-owner store values, which only meet the
             // descriptors here: bind them against the incoming schemas before
             // any registry or store change.
@@ -493,39 +500,27 @@ impl ScriptRuntime {
             // Commit the defense vocabulary first: it replaces the layer slot
             // family and the registry copy whole, so a removed layer's slots go
             // with it before the descriptor snapshot below is applied.
-            let next_defense = match &result.status {
-                StagedManifestBuildStatus::Built(manifest) => manifest.defense.clone(),
-                _ => Default::default(),
-            };
+            let next_defense = built_or_default(result, |manifest| manifest.defense.clone());
             crate::defense_vocabulary::commit_defense_vocabulary(ctx, next_defense);
-            let next_attack_budgets = match &result.status {
-                StagedManifestBuildStatus::Built(manifest) => manifest.attack_budgets.clone(),
-                _ => Default::default(),
-            };
+            let next_attack_budgets =
+                built_or_default(result, |manifest| manifest.attack_budgets.clone());
             crate::attack_budget_vocabulary::commit_attack_budgets(ctx, next_attack_budgets);
-            let next_resources = match &result.status {
-                StagedManifestBuildStatus::Built(manifest) => manifest.resources.clone(),
-                _ => Default::default(),
-            };
+            let next_resources = built_or_default(result, |manifest| manifest.resources.clone());
             crate::resource_vocabulary::commit_resource_vocabulary(ctx, next_resources);
-            let (next_particles, next_surfaces, next_impact_defaults) = match &result.status {
-                StagedManifestBuildStatus::Built(manifest) => (
-                    manifest.particles.clone(),
-                    manifest.surfaces.clone(),
-                    manifest.impact_defaults.clone(),
-                ),
-                _ => Default::default(),
-            };
-            let (next_dropped_wieldables, next_item_spawns) = match &result.status {
-                StagedManifestBuildStatus::Built(manifest) => {
+            let (next_particles, next_surfaces, next_impact_defaults) =
+                built_or_default(result, |manifest| {
+                    (
+                        manifest.particles.clone(),
+                        manifest.surfaces.clone(),
+                        manifest.impact_defaults.clone(),
+                    )
+                });
+            let (next_dropped_wieldables, next_item_spawns) =
+                built_or_default(result, |manifest| {
                     (manifest.dropped_wieldables, manifest.item_spawns)
-                }
-                _ => Default::default(),
-            };
-            let next_player_requests = match &result.status {
-                StagedManifestBuildStatus::Built(manifest) => manifest.player_requests.clone(),
-                _ => Default::default(),
-            };
+                });
+            let next_player_requests =
+                built_or_default(result, |manifest| manifest.player_requests.clone());
             let previous_life_state_names = ctx.data_registry.borrow().life_state_names.clone();
             // One mutable registry borrow commits the staged whole snapshot, so
             // a render frame cannot observe new descriptors without their

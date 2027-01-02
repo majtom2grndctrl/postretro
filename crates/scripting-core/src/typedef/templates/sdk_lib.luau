@@ -833,7 +833,7 @@ export type ActivationShotScale = {
   projectileSize: NumberValue?,
   --- Direct and splash knockback-speed multiplier. Finite range: [0, 64].
   knockbackSpeed: NumberValue?,
-  --- Per-shot ammo, heat, or cell-cost multiplier. Finite range: (0, 64]; positive ammo costs round up.
+  --- Per-shot ammo or heat cost multiplier. Finite range: (0, 64]; positive ammo costs round up.
   resourceCost: NumberValue?,
 }
 

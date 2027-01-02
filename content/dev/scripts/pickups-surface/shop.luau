@@ -60,8 +60,13 @@ local openVault = Postretro.defineTransaction("openVault", {
   gives = { vault.open:amount(1) },
 })
 
--- Not a purchase, so a request: the death screen's button asks for it.
+-- Not a purchase, so a request. Dying opens the death screen, whose button asks
+-- for it and closes the screen: a respawn leaves open menus alone.
 local respawnMe = Postretro.definePlayerRequest("respawnMe")
+local askRespawn = Postretro.defineReaction("player.askRespawn", { Postretro.fire(respawnMe), UI.closeDialog() })
+local died = Postretro.defineReaction("player.died", function(on)
+  return UI.openMenu("death", { audience = on.player })
+end)
 local respawn = Postretro.defineReaction("player.respawn", function(on)
   return on.player:respawn()
 end)
@@ -92,8 +97,13 @@ return {
   vendShells = vendShells,
   openVault = openVault,
   respawnMe = respawnMe,
+  askRespawn = askRespawn,
+  died = died,
   respawn = respawn,
-  respawnEvents = { Postretro.players():on(Postretro.requested(respawnMe, { when = isDead }), { respawn }) },
+  respawnEvents = {
+    Postretro.players():on(Postretro.becomes(isDead), { died }),
+    Postretro.players():on(Postretro.requested(respawnMe, { when = isDead }), { respawn }),
+  },
   hunt = hunt,
   npcLifeStates = {
     initial = "alive",

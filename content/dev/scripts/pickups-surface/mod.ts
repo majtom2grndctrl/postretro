@@ -9,8 +9,8 @@ import {
   skills,
 } from "./items";
 import {
-  buyFieldKit, buyShells, buyShotgun, buzz, hunt, huntDeath, npcLifeStates, openVault, raiseVigor, respawn,
-  respawnEvents, respawnMe, sellShells, shopEvents, vault, vendShells,
+  askRespawn, buyFieldKit, buyShells, buyShotgun, buzz, died, hunt, huntDeath, npcLifeStates, openVault, raiseVigor,
+  respawn, respawnEvents, respawnMe, sellShells, shopEvents, vault, vendShells,
 } from "./shop";
 
 export default defineMod({
@@ -23,7 +23,7 @@ export default defineMod({
   entities: [medkit, cashStack, fieldKit, shotgun, plasmaRifle, hero],
   transactions: [buyShells, sellShells, buyShotgun, buyFieldKit, raiseVigor, vendShells, openVault],
   playerRequests: [respawnMe],
-  reactions: [healed, learned, buzz, respawn],
+  reactions: [healed, learned, buzz, askRespawn, died, respawn],
   playerEvents: [...pickupEvents, ...shopEvents, ...respawnEvents],
   events: [huntDeath],
   defaultNpcLifeStates: npcLifeStates,

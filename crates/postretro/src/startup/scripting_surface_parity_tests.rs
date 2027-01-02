@@ -474,17 +474,17 @@ fn enemies(play: &Play) -> Vec<EntityId> {
         .collect()
 }
 
-/// The player deals `enemy` more than it can take.
-fn kill(play: &Play, enemy: EntityId) {
+/// `attacker` deals `victim` more than it can take, armour and all.
+fn kill(play: &Play, victim: EntityId, attacker: Option<EntityId>) {
     let mut from = DamageContext::new("test", DamageProducer::InTick);
-    from.attacker = Some(play.level.pawn);
+    from.attacker = attacker;
     let blow = DamagePayload {
-        amount: 100.0,
+        amount: 1000.0,
         impulse: Vec3::ZERO,
         damage_type: None,
     };
     let mut registry = play.level.ctx.registry.borrow_mut();
-    apply_damage_with_context(&mut registry, enemy, &blow, from);
+    apply_damage_with_context(&mut registry, victim, &blow, from);
 }
 
 #[test]
@@ -514,13 +514,14 @@ fn enough_shots_or_kills_bring_the_arenas_medkit_back() {
 
         take(&mut play);
         let prey = enemies(&play);
+        let player = Some(play.level.pawn);
         assert_eq!(prey.len(), 2, "{language:?}");
-        kill(&play, prey[0]);
+        kill(&play, prey[0], player);
         play.level.run(2);
         assert_eq!(play.slot("pickups.hunt.kills"), 1.0, "{language:?}");
         assert!(!play.lies_at("arena_health"), "{language:?}");
         play.set_slot("pickups.hunt.kills", 19.0);
-        kill(&play, prey[1]);
+        kill(&play, prey[1], player);
         assert!(
             frames_until_back(&mut play.level, medkit, 5).is_some(),
             "{language:?}"
@@ -530,19 +531,33 @@ fn enough_shots_or_kills_bring_the_arenas_medkit_back() {
 }
 
 #[test]
-fn a_dead_players_respawn_button_brings_them_back_and_a_living_ones_does_nothing() {
+fn dying_opens_a_screen_whose_button_brings_the_player_back_and_closes_it() {
     for language in BOTH {
         let mut play = start(language);
         set_health(&play.level, 40.0);
         play.press_button("death", "respawn");
         play.level.run(5);
-        assert_eq!(play.health(), 40.0, "{language:?}");
+        assert_eq!(play.health(), 40.0, "{language:?}: living");
+        assert_eq!(play.menu(), None, "{language:?}: nobody died");
 
-        set_health(&play.level, 0.0);
-        play.level.run(5);
-        assert_eq!(play.health(), 0.0, "{language:?}");
-        play.press_button("death", "respawn");
-        play.level.run(5);
-        assert_eq!(play.health(), 100.0, "{language:?}");
+        for death in 1..=2 {
+            kill(&play, play.level.pawn, None);
+            play.level.run(5);
+            play.level.app.dispatch_system_commands();
+            assert_eq!(play.health(), 0.0, "{language:?}: death {death}");
+            let menu = play.menu();
+            assert_eq!(
+                menu.as_deref(),
+                Some("death"),
+                "{language:?}: death {death}"
+            );
+
+            play.press_button("death", "respawn");
+            assert_eq!(play.menu(), None, "{language:?}: death {death}");
+            play.level.run(5);
+            play.level.app.dispatch_system_commands();
+            assert_eq!(play.health(), 100.0, "{language:?}: death {death}");
+            assert_eq!(play.menu(), None, "{language:?}: death {death}");
+        }
     }
 }

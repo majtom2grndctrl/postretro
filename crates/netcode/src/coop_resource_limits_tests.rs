@@ -1,6 +1,6 @@
 // Co-op resource limits: mid-level belt upgrade raises one player's shell max
 // on the next tick, replicates owner-privately to that player alone, unblocks a
-// pickup, and survives save/restore round-trip (AC 13).
+// pickup, and survives save/restore round-trip.
 // See: context/lib/items.md §1 · context/lib/networking.md
 
 use std::sync::Arc;

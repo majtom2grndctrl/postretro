@@ -7,8 +7,9 @@ use std::collections::{HashMap, HashSet};
 use super::ServerReplication;
 use super::encode::ClientReplicationState;
 
-/// A removal owed to one recipient: a live entity's own `Despawn`, resent until
-/// the recipient acknowledges this id.
+/// The live entities one recipient may not see now, and those given back to it.
+/// Each hidden one is removed there by its own `Despawn`, resent until the
+/// recipient acknowledges its tombstone.
 #[derive(Debug, Default)]
 pub(super) struct RecipientHiding {
     /// `network_id -> tombstone_id` of each entity hidden now.

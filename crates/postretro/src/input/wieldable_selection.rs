@@ -3,6 +3,23 @@
 
 use super::{Action, ActionSnapshot, ButtonState};
 
+/// The number keys in slot order: the 0 key is the last.
+const NUMBER_KEYS: [Action; 10] = [
+    Action::SelectWieldable1,
+    Action::SelectWieldable2,
+    Action::SelectWieldable3,
+    Action::SelectWieldable4,
+    Action::SelectWieldable5,
+    Action::SelectWieldable6,
+    Action::SelectWieldable7,
+    Action::SelectWieldable8,
+    Action::SelectWieldable9,
+    Action::SelectWieldable10,
+];
+
+/// How many weapon slots a number key picks.
+pub const NUMBER_KEY_SLOTS: usize = NUMBER_KEYS.len();
+
 /// Frame-local policy resolved by the App before it reaches the selector.
 /// Preferences and mod policy stop here; simulation receives only a slot index
 /// after [`WieldableSelection::take_pending_commit`] accepts it.
@@ -231,20 +248,9 @@ impl WieldableSelection {
 }
 
 fn direct_select_slot(snapshot: &ActionSnapshot) -> Option<usize> {
-    [
-        Action::SelectWieldable1,
-        Action::SelectWieldable2,
-        Action::SelectWieldable3,
-        Action::SelectWieldable4,
-        Action::SelectWieldable5,
-        Action::SelectWieldable6,
-        Action::SelectWieldable7,
-        Action::SelectWieldable8,
-        Action::SelectWieldable9,
-        Action::SelectWieldable10,
-    ]
-    .into_iter()
-    .position(|action| matches!(snapshot.button(action), ButtonState::Pressed))
+    NUMBER_KEYS
+        .into_iter()
+        .position(|action| matches!(snapshot.button(action), ButtonState::Pressed))
 }
 
 fn is_occupied(occupied: &[bool], slot: usize) -> bool {

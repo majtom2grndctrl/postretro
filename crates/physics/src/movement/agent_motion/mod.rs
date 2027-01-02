@@ -875,6 +875,8 @@ mod overlap_tests;
 
 #[cfg(test)]
 mod slope_edge_tests;
+#[cfg(test)]
+mod step_from_slope_tests;
 
 #[cfg(test)]
 mod tests {

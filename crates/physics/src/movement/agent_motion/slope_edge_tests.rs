@@ -12,20 +12,22 @@ use postretro_foundation::{GroundRef, SlopeParams};
 
 const DT: f32 = 1.0 / 60.0;
 const ENV: EnvironmentView<'static> = EnvironmentView::level_only(-20.0);
-const STRIDES: [u32; 3] = [1, 4, 12];
-const SPEED: f32 = 4.0;
+pub(super) const STRIDES: [u32; 3] = [1, 4, 12];
+pub(super) const SPEED: f32 = 4.0;
 
 /// A default enemy, 1.8 m tall.
-struct Enemy {
+pub(super) struct Enemy {
     slopes: SlopeParams,
-    at: SlideResult,
+    pub(super) step_height: f32,
+    pub(super) at: SlideResult,
     knockback: Vec3,
 }
 
 impl Enemy {
-    fn standing(position: Vec3) -> Self {
+    pub(super) fn standing(position: Vec3) -> Self {
         Self {
             slopes: SlopeParams::default(),
+            step_height: 0.4,
             at: SlideResult {
                 position,
                 ground: GroundRef::World,
@@ -43,16 +45,22 @@ impl Enemy {
         AgentCapsule {
             radius: 0.35,
             half_height: 0.55,
-            step_height: 0.4,
+            step_height: self.step_height,
             cos_footing: self.slopes.cos_footing(),
         }
     }
 
-    fn step(&mut self, world: &CollisionWorld, steering: Vec3, stride: u32) {
+    pub(super) fn step(&mut self, world: &CollisionWorld, steering: Vec3, stride: u32) {
         self.step_in_parts(world, steering, stride, stride);
     }
 
-    fn step_in_parts(&mut self, world: &CollisionWorld, steering: Vec3, stride: u32, parts: u32) {
+    pub(super) fn step_in_parts(
+        &mut self,
+        world: &CollisionWorld,
+        steering: Vec3,
+        stride: u32,
+        parts: u32,
+    ) {
         let motion = AgentMotion {
             steering,
             thrown: self.knockback,
@@ -79,7 +87,7 @@ impl Enemy {
 }
 
 /// The centre of an enemy at rest on a slope of `deg` whose surface is at `y`.
-fn rest_over(deg: f32, y: f32) -> f32 {
+pub(super) fn rest_over(deg: f32, y: f32) -> f32 {
     y + 0.55 + (0.35 + SKIN_DISTANCE) / deg.to_radians().cos()
 }
 

@@ -32,8 +32,10 @@ impl Mod {
         Self { root }
     }
 
+    /// `file` of the mod in the host's own separators, as a directory walk
+    /// reports it, so a test can look for the path in what a verb prints.
     pub(crate) fn path(&self, file: &str) -> PathBuf {
-        self.root.path().join(file)
+        self.root.path().join(host_path(file))
     }
 
     pub(crate) fn write(&self, file: &str, text: &str) {
@@ -92,6 +94,17 @@ impl Mod {
             })
             .collect()
     }
+}
+
+/// `file`, written with `/`, in the host's own separators.
+fn host_path(file: &str) -> PathBuf {
+    file.split('/').collect()
+}
+
+/// `file` of a mod, such as `maps/hall.map`, as the end of a path a verb
+/// prints. In a command the path is a shell word, which may end in a quote.
+pub(crate) fn as_printed(file: &str) -> String {
+    host_path(file).display().to_string()
 }
 
 /// The map TrenchBroom saved as `name`, its made-up versions replaced by the

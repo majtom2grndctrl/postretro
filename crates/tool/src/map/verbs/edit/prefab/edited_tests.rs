@@ -5,7 +5,7 @@
 use super::place_tests::value;
 use super::values_tests::commands;
 use crate::map::index::descriptor::shell_word;
-use crate::map::prefab::test_mod::Mod;
+use crate::map::prefab::test_mod::{Mod, as_printed};
 use crate::map::test_maps::{entity, map, plain, worldspawn};
 
 const PREFAB: &str = "prefabs/lamp.prefab.map";
@@ -71,10 +71,10 @@ const PROTECTS: (&str, &str) = ("_tb_protected_properties", "light");
 
 #[test]
 fn an_edit_in_an_instance_names_the_prefab_file() {
-    let file = "prefabs/lamp.prefab.map does not hold this edit";
+    let file = format!("{} does not hold this edit", as_printed(PREFAB));
     let hall1 = hall(&[LABEL]);
     let told = warned(&hall1, "push", &[MAP, SHELF_TOP, "8"]);
-    assert!(told.contains(file), "{told}");
+    assert!(told.contains(&file), "{told}");
     assert!(told.contains("--overwrite` saves it there"), "{told}");
     assert!(!told.contains("`protect"), "{told}");
 
@@ -174,14 +174,20 @@ fn a_recipe_warns_once_of_an_instance() {
     assert_eq!(told.matches("instance of prefab").count(), 1, "{told}");
 }
 
-/// What a recipe of `lines` says of the instances it leaves edited.
+/// What a recipe of `lines` says of the instances it leaves edited, each file
+/// of the mod named as [`Mod::run`] takes it.
 fn applied(hall: &Mod, lines: &[&str]) -> String {
     hall.write("maps/hall.recipe", &(lines.join("\n") + "\n"));
     let told = warned(hall, "apply", &[MAP, "maps/hall.recipe"]);
     let warnings = told.lines().filter(|line| line.contains(" warning: "));
     let root = hall.path("").display().to_string();
-    let warnings = warnings.map(|line| line.replace(&root, "") + "\n");
-    warnings.collect()
+    let within = |line: &str| {
+        let files = [MAP, PREFAB].into_iter();
+        files.fold(line.replace(&root, ""), |line, file| {
+            line.replace(&as_printed(file), file)
+        })
+    };
+    warnings.map(|line| within(line) + "\n").collect()
 }
 
 /// A recipe that places an instance and edits it says what the edit alone

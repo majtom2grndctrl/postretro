@@ -26,6 +26,7 @@ impl App {
             let player = match news {
                 PlayerNews::Released(player) => player,
                 PlayerNews::Recognized { seat, character } => {
+                    session.saves.recognize_seat(seat, character);
                     session.touch_system.recognize_player(
                         &mut script_ctx.registry.borrow_mut(),
                         Taker::Seat(seat),

@@ -13,6 +13,7 @@ use postretro_combat_model::{
 };
 use postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY;
 use postretro_foundation::{LifeStateProfile, PlayerMovementDescriptor};
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{
@@ -140,10 +141,13 @@ pub(crate) fn encode_tuning_update(update: &TuningUpdate) -> Vec<u8> {
 /// Whether raw JSON bytes represent a full tuning payload (carries `"wieldables"`)
 /// rather than a partial update.
 pub(crate) fn is_full_payload_json(data: &[u8]) -> Result<bool, TuningPayloadError> {
-    let value: serde_json::Value = serde_json::from_slice(data).map_err(payload_json_error)?;
-    Ok(value
-        .as_object()
-        .is_some_and(|map| map.contains_key("wieldables")))
+    // The decode that follows reads the values.
+    #[derive(Deserialize)]
+    struct Keys {
+        wieldables: Option<IgnoredAny>,
+    }
+    let keys: Keys = serde_json::from_slice(data).map_err(payload_json_error)?;
+    Ok(keys.wieldables.is_some())
 }
 
 /// Decode a partial update JSON message.

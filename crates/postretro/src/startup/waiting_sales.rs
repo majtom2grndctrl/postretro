@@ -17,6 +17,9 @@ impl App {
         };
         let scripting = &session.scripting;
         let ctx = &scripting.script_ctx;
+        // A reaction may fire another that buys, and nobody would hear of that
+        // sale before the save.
+        ctx.sales.borrow_mut().close();
         let mut residuals = Vec::new();
         self.player_events.report_waiting_sales(ctx, &mut residuals);
         let mut follow_ups = Vec::new();
@@ -46,5 +49,6 @@ impl App {
                 ctx,
             );
         }
+        ctx.sales.borrow_mut().open();
     }
 }

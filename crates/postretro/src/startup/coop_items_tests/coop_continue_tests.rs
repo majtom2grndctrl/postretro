@@ -130,11 +130,9 @@ impl Coop {
     }
 }
 
-// The guest without a character had the seat the next such player is given: what
-// they took must not count against a stranger.
-#[test]
-fn after_the_hosts_continue_what_was_taken_and_dropped_is_still_each_players_own() {
-    let [host_saves, guest_saves] = [(); 2].map(|()| tempfile::tempdir().unwrap());
+/// A mod that keeps what each player took and dropped for the run, and a level
+/// with a box for each at [`BOX`].
+fn kept_for_each() -> (String, RoomMap) {
     let mut map = room();
     let keys = [("per_player", "1"), ("keep_taken", "1")];
     add_point(&mut map, "shell_box", BOX, &keys);
@@ -143,6 +141,15 @@ fn after_the_hosts_continue_what_was_taken_and_dropped_is_still_each_players_own
         r#"saves: { characterSlots: 1, runSlots: 1, onQuit: "keep" },
            droppedWieldables: { visibleTo: "dropper", keep: "run" }"#,
     );
+    (source, map)
+}
+
+// The guest without a character had the seat the next such player is given: what
+// they took must not count against a stranger.
+#[test]
+fn after_the_hosts_continue_what_was_taken_and_dropped_is_still_each_players_own() {
+    let [host_saves, guest_saves] = [(); 2].map(|()| tempfile::tempdir().unwrap());
+    let (source, map) = kept_for_each();
     let mut coop = Coop::hosting_a_run(source, map, host_saves.path());
     let guest = coop.join_saving(None, Some(guest_saves.path().to_path_buf()));
     let nameless = coop.join(None);
@@ -178,4 +185,33 @@ fn after_the_hosts_continue_what_was_taken_and_dropped_is_still_each_players_own
     coop.tap(guest, KeyCode::KeyE);
     assert_eq!(coop.arms(guest), ["pistol"]);
     assert_eq!(coop.dropped_count(), 0);
+}
+
+// A guest who crashed was known by their new seat until the host missed them, and
+// by then the run was a level further on.
+#[test]
+fn whoever_is_given_a_guests_old_seat_number_after_a_continue_has_nothing_of_theirs() {
+    let host_saves = tempfile::tempdir().unwrap();
+    let (source, map) = kept_for_each();
+    let mut coop = Coop::hosting_a_run(source, map, host_saves.path());
+    let guest = coop.join(Some(1));
+    coop.stand_aside();
+    let old = coop.crash_and_rejoin(guest);
+    let seat = coop.seat(guest);
+    visit(&mut coop, guest, BOX);
+    let lies = drop_here(&mut coop, guest);
+    coop.go_to(DESTINATION);
+    coop.find_dead(old);
+
+    let mut coop = coop.quit_and_continue();
+    coop.friends.clear();
+    let first = coop.join(Some(3));
+    let stranger = coop.join(None);
+    assert_eq!(coop.seat(stranger), seat, "the same number");
+    coop.go_to(SOURCE);
+    assert_eq!(coop.who_sees("shell_box", BOX), [HOST, first, stranger]);
+    assert!(coop.who_sees("pistol", lies).is_empty());
+    assert_eq!(coop.dropped_count(), 1, "it waits for the guest");
+    visit(&mut coop, stranger, BOX);
+    assert_eq!(coop.carries(stranger, "shells").0, 8);
 }

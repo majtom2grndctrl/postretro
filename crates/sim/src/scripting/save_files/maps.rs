@@ -85,6 +85,23 @@ impl MapRecord {
         self.forget(|taker| taker == TakerRecord::Seat(seat));
     }
 
+    /// The player known by `seat` is `character`: what they took and dropped is
+    /// the character's, beside what it has already.
+    pub fn recognize_seat(&mut self, seat: Seat, character: [u8; 16]) {
+        let (from, to) = (TakerRecord::Seat(seat), TakerRecord::Character(character));
+        for point in &mut self.emptied_points {
+            if point.takers.contains(&from) {
+                point.takers.retain(|taker| ![from, to].contains(taker));
+                point.takers.push(to);
+            }
+        }
+        for weapon in &mut self.dropped_weapons {
+            if weapon.dropper == Some(from) {
+                weapon.dropper = Some(to);
+            }
+        }
+    }
+
     fn forget(&mut self, gone: impl Fn(TakerRecord) -> bool) {
         self.emptied_points.retain_mut(|point| {
             let handed_to_each = !point.takers.is_empty();

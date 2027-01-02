@@ -3,7 +3,7 @@
 use postretro_test_log_capture::LogCapture;
 
 use super::*;
-use crate::session::saves::collect_character_record;
+use crate::session::saves::{boot_restore, collect_character_record};
 use crate::startup::LevelSource;
 
 const LEVEL: &[Placed] = &[("cash_stack", [-32, 0], &[])];
@@ -103,6 +103,20 @@ fn a_character_that_alone_failed_to_save_comes_back_with_what_its_run_says_it_to
             assert!(!playing.there("cash_stack"), "{case}, in the next process");
         }
     }
+}
+
+#[test]
+fn a_character_that_failed_to_save_outlasts_its_saves_being_read_again() {
+    let game = game(KEEP, LEVEL);
+    let dir = tempfile::tempdir().unwrap();
+    let mut playing = game.begin(dir.path());
+    playing.take_at([-32, 0]);
+    playing.block_writes_of(playing.files().character_path(0));
+    playing.quit_to_menu();
+    boot_restore(playing.level.app.session.as_mut().unwrap());
+    playing.resume();
+    assert_eq!(playing.cash(), 100);
+    assert!(!playing.there("cash_stack"));
 }
 
 #[test]

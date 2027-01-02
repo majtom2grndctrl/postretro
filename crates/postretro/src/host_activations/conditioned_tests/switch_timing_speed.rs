@@ -190,11 +190,18 @@ fn speeds_at_one_change_no_tick() {
                 300 => selecting(0),
                 _ => neutral(),
             });
-            // The client switched at a speed the host sent it.
-            assert!(fixture.receive.as_ref().unwrap().control_installs > installs);
+            // The client switched at the speed the host sent it on joining,
+            // which the new weapons' rows did not say again.
+            let receive = fixture.receive.as_ref().unwrap();
+            assert!(receive.control_installs > installs);
             assert_eq!(fixture.client_switch_speed(), 1.0);
-            let sent = String::from_utf8(fixture.last_received_tuning()).unwrap();
-            assert!(sent.contains("\"weapon_switch_speed\":1.0"));
+            let [joined, .., rows] = &receive.received_tuning[..] else {
+                panic!("a whole payload, then the new rows")
+            };
+            let [joined, rows] =
+                [joined, rows].map(|sent| String::from_utf8(sent.clone()).unwrap());
+            assert!(joined.contains("\"weapon_switch_speed\":1.0"));
+            assert!(!rows.contains("weapon_switch_speed"));
             let reloads: Vec<_> = fixture
                 .reloads
                 .iter()

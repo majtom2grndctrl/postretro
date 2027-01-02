@@ -337,7 +337,7 @@ fn lockout_trace(
 ) -> Vec<(usize, WieldableState, bool)> {
     let registry = Rc::new(RefCell::new(EntityRegistry::new()));
     let fields = format!(
-        r#"resource = {{ kind = "ammo", type = "rounds", magazine = 10, reserve = 0 }},
+        r#"ammo = {{ resource = {{ kind = "resource", name = "rounds" }}, magazine = 10, reserve = 0 }},
         primary = {{ trigger = "hold", recoveryMs = 100, steps = {{ {{ kind = "shot" }} }} }},
         {fields}"#
     );

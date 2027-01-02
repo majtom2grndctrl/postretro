@@ -178,9 +178,13 @@ fn bind_resource(
 
 /// Run at tick start alongside `recharge_defense_layers`: evaluate expression
 /// `max` and `refill` parameters and settle pending spawn/carry initialization.
+/// A held carrier's wait with its level.
 pub fn evaluate_resource_parameters(registry: &mut EntityRegistry) {
     let source = registry.resource_parameters().cloned();
     registry.for_each_ammo_reserve_lent(|registry, id, reserve| {
+        if registry.is_held(id) {
+            return;
+        }
         reserve.resolve_pending_before_eval();
         if let Some(source) = &source {
             source.evaluate_at_tick_start(registry, id, reserve);

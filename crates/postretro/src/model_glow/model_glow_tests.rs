@@ -371,7 +371,7 @@ fn a_weapon_in_the_world_shows_its_mesh_glow_or_its_weapon_glow_at_rest() {
     let dressed = spawn(Some(steady(0.5)), DescriptorSpawnPath::MapPlacement);
     let bolt = spawn(None, DescriptorSpawnPath::ProjectilePresentation);
     stage.frame();
-    assert_eq!(stage.body(dropped), 1.0, "a full cell");
+    assert_eq!(stage.body(dropped), 1.0, "a full magazine");
     assert_eq!(stage.body(dressed), 0.5);
     assert_eq!(
         stage.glow.body(bolt),
@@ -403,7 +403,7 @@ fn a_clients_copy_of_a_weapon_in_the_world_glows_as_the_hosts_does() {
         );
     }
     stage.frame();
-    assert_eq!(stage.body(lying), 1.0, "a full cell");
+    assert_eq!(stage.body(lying), 1.0, "a full magazine");
     assert_eq!(stage.body(dressed), 0.5);
 }
 

@@ -76,11 +76,10 @@ fn heat_a_refill_wait_and_recovery_stand_where_they_stood_past_a_swap_alone() {
             let mut charge = resources(&hold.app);
             charge.spend(CHARGE, 33);
             charge.advance_refill(250.0);
+            let pawn = local_pawn(&hold.app);
             let ctx = script_ctx(&hold.app);
             let mut registry = ctx.registry.borrow_mut();
-            registry
-                .set_component(local_pawn(&hold.app), charge)
-                .unwrap();
+            registry.set_component(pawn, charge).unwrap();
         }
         let waited = |app: &App| {
             let resources = resources(app);

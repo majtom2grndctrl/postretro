@@ -221,8 +221,8 @@ pub enum ClientPullPresentation {
 ///
 /// - An overheated heat weapon is refused silently. The crossing shot itself
 ///   fires: the latch it sets arrives a round trip later.
-/// - A cell weapon whose charge cannot pay for a shot dry fires.
-///
+/// - A weapon without a magazine dry fires when the carried count cannot pay
+///   for a shot.
 /// - An idle weapon whose magazine cannot pay for a shot dry fires; with ammo
 ///   it fires.
 /// - During a magazine reload the host refuses every pull. During a per-shell

@@ -31,7 +31,7 @@ pub(super) fn register_types(registry: &mut PrimitiveRegistry) {
         .field("damage?", "NumberValue", "Damage multiplier. 0 to 64.")
         .field("reach?", "NumberValue", "Reach multiplier. Above 0, at most 64.")
         .field("knockbackSpeed?", "NumberValue", "Knockback speed multiplier. 0 to 64.")
-        .field("resourceCost?", "NumberValue", "Ammo, heat or cell cost multiplier. Above 0, at most 64; ammo costs round up.")
+        .field("resourceCost?", "NumberValue", "Ammo or heat cost multiplier. Above 0, at most 64; ammo costs round up.")
         .finish();
     registry
         .register_type("WeaponSteps")

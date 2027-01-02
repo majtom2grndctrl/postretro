@@ -781,7 +781,7 @@ mod tests {
         assert_eq!(slopes["falloff"][1]["degrees_past"], 12.5);
         assert_eq!(slopes["falloff"][1]["speed_scale"], 0.25);
         let wieldables = json["wieldables"].as_array().unwrap();
-        assert_eq!(wieldables.len(), WIELDABLE_SLOT_CAPACITY);
+        assert_eq!(wieldables.len(), 3, "rows end at the last filled slot");
         assert_eq!(wieldables[0]["canonical_name"], "reference_pistol");
         assert_eq!(
             wieldables[0]["placement"]["positionFromCenter"]["right"],
@@ -818,6 +818,35 @@ mod tests {
         assert_eq!(dash.boost_speed, NumberOrIr::Literal(18.0));
         assert!(matches!(dash.momentum_retention, NumberOrIr::Ir(_)));
         assert_eq!(movement.slide.unwrap().entry_boost, 2.0);
+    }
+
+    // Empty slots past the last weapon cost nothing on the wire, and a row past
+    // the ceiling is refused rather than dropped.
+    #[test]
+    fn rows_end_at_the_last_filled_slot_and_never_pass_the_ceiling() {
+        let mut payload = full_payload();
+        for last in [None, Some(0), Some(WIELDABLE_SLOT_CAPACITY - 1)] {
+            payload.wieldables = TuningPayload::empty_wieldables();
+            if let Some(slot) = last {
+                payload.wieldables[slot] = weapon_slots()[0].take();
+            }
+            let encoded = encode_tuning_payload(&payload);
+            let json: serde_json::Value = serde_json::from_slice(&encoded).unwrap();
+            let rows = json["wieldables"].as_array().unwrap();
+            assert_eq!(rows.len(), last.map_or(0, |slot| slot + 1));
+            assert_eq!(decode_tuning_payload(&encoded).unwrap(), payload);
+        }
+
+        let mut json: serde_json::Value =
+            serde_json::from_slice(&encode_tuning_payload(&payload)).unwrap();
+        json["wieldables"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::Value::Null);
+        assert!(matches!(
+            decode_tuning_payload(&serde_json::to_vec(&json).unwrap()),
+            Err(TuningPayloadError::Malformed { .. })
+        ));
     }
 
     #[test]

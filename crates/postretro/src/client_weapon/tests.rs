@@ -606,7 +606,7 @@ fn client_weapon_hidden_stale_resource_flights_still_contact_after_history_evict
     let resources = [
         (
             Some(
-                serde_json::json!({"resource":{"kind":"resource","name":"bullets.test"},"magazine":10,"reserve":10,"reloadMs":100}),
+                serde_json::json!({"resource":{"kind":"resource","name":"bullets_test"},"magazine":10,"reserve":10,"reloadMs":100}),
             ),
             None,
             weapon::ReplicatedWeaponProjection {

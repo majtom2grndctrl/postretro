@@ -128,12 +128,13 @@ pub(super) fn arm(app: &App) {
             feed: block,
         })
     };
+    let handle = |name: &str| json!({ "kind": "resource", "name": name });
     let weapons = [
         (
             RIFLE,
             gun(
                 "ammo",
-                json!({ "resource": "rounds", "magazine": 8, "reserve": 40,
+                json!({ "resource": handle("rounds"), "magazine": 8, "reserve": 40,
                 "reloadMs": 500 }),
             ),
         ),
@@ -147,7 +148,10 @@ pub(super) fn arm(app: &App) {
         ),
         (
             CELLS,
-            gun("ammo", json!({ "resource": CHARGE, "costPerShot": 4 })),
+            gun(
+                "ammo",
+                json!({ "resource": handle(CHARGE), "costPerShot": 4 }),
+            ),
         ),
         (
             KNIFE,

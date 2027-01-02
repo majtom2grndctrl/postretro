@@ -619,8 +619,8 @@ fn assert_fixture_descriptors(manifest: &postretro_scripting_core::runtime::ModM
     let retained = descriptor("coop_health_weapon");
     assert!(retained.health.is_some() && retained.weapon.is_some() && retained.touchable.is_some());
     let heat = serde_json::to_value(descriptor("coop_heat_test").weapon.as_ref().unwrap()).unwrap();
-    assert_eq!(heat["resource"]["kind"], "heat");
-    assert!((heat["resource"]["overheatAt"].as_f64().unwrap() - 100.0).abs() < 1e-6);
+    assert!(heat["ammo"].is_null());
+    assert!((heat["heat"]["overheatAt"].as_f64().unwrap() - 100.0).abs() < 1e-6);
     let override_event = manifest
         .events
         .iter()

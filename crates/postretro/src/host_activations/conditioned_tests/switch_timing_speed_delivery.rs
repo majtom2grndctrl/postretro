@@ -36,7 +36,7 @@ fn numbers(value: &Value, out: &mut Vec<f32>) {
     }
 }
 
-/// Every key a tuning payload has. One added for a speed's source, or for a
+/// Every key a whole tuning payload has. One added for a speed's source, or for a
 /// reload speed, is a change to what a client learns.
 const TUNING_KEYS: [&str; 12] = [
     "environment",
@@ -53,17 +53,29 @@ const TUNING_KEYS: [&str; 12] = [
     "wieldables",
 ];
 
-/// The tuning bytes a client received, each checked to hold [`TUNING_KEYS`]
-/// alone, to name no slot and no authored block, and to hold none of `secrets`.
+/// Every key of an update a speed alone causes.
+const SPEED_UPDATE_KEYS: [&str; 3] = ["epoch", "weapon_attack_speed", "weapon_switch_speed"];
+
+/// The tuning bytes a client received, whole payloads first and then updates:
+/// each checked to hold [`TUNING_KEYS`] or [`SPEED_UPDATE_KEYS`] alone, to name
+/// no slot and no authored block, and to hold none of `secrets`.
 fn assert_tuning_names_no_source(tunings: &[Vec<u8>], secrets: &[f32]) {
-    assert!(!tunings.is_empty());
+    let whole = |bytes: &Vec<u8>| contains(bytes, b"\"wieldables\"");
+    assert!(tunings.is_sorted_by_key(|bytes| !whole(bytes)));
+    assert!(whole(&tunings[0]) && !whole(tunings.last().unwrap()));
     for bytes in tunings {
         for name in ["skills", "quickHands", "weaponSpeed"] {
             assert!(!contains(bytes, name.as_bytes()), "{name} was sent");
         }
         let payload: Value = serde_json::from_slice(bytes).unwrap();
         let keys: BTreeSet<_> = payload.as_object().unwrap().keys().collect();
-        assert!(keys.into_iter().eq(&TUNING_KEYS), "{payload}");
+        let mut keys = keys.into_iter();
+        if whole(bytes) {
+            assert!(keys.eq(&TUNING_KEYS), "{payload}");
+        } else {
+            let of_a_speed = |key: &String| SPEED_UPDATE_KEYS.contains(&key.as_str());
+            assert!(keys.all(of_a_speed), "{payload}");
+        }
         let mut sent = Vec::new();
         numbers(&payload, &mut sent);
         for secret in secrets {
@@ -335,19 +347,20 @@ fn a_clients_own_authored_speed_never_times_its_switch() {
 }
 
 #[test]
-fn speed_change_leaves_weapon_rows_byte_equal() {
+fn a_speed_change_sends_the_speed_and_no_weapon_row() {
     let mut fixture = Fixture::with_switch_stat([equip(600, 200); 4], LinkConfig::perfect());
     let mut next = 90;
-    let before = String::from_utf8(fixture.last_received_tuning()).unwrap();
-    let field = "\"weapon_switch_speed\":1.0,";
-    assert_eq!(before.matches(field).count(), 1);
-    for (stat, changed) in [
-        (0.25, "\"weapon_switch_speed\":1.25,"),
-        (9.0, "\"weapon_switch_speed\":10.0,"),
-    ] {
+    let whole: Value = serde_json::from_slice(&fixture.last_received_tuning()).unwrap();
+    assert_eq!(whole["weapon_switch_speed"], json!(1.0));
+    assert!(whole["wieldables"][0].is_object());
+    for (stat, speed) in [(0.25, 1.25), (9.0, 10.0)] {
         next = fixture.settle_switch_stat(stat, next);
-        let after = String::from_utf8(fixture.last_received_tuning()).unwrap();
-        assert_eq!(after, before.replace(field, changed), "nothing else moved");
+        let sent: Value = serde_json::from_slice(&fixture.last_received_tuning()).unwrap();
+        let epoch = postretro_combat_model::TUNING_PAYLOAD_EPOCH;
+        assert_eq!(
+            sent,
+            json!({ "epoch": epoch, "weapon_switch_speed": speed })
+        );
     }
 }
 

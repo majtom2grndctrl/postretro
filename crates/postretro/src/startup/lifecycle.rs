@@ -35,6 +35,9 @@ mod lifecycle_boot_state;
 #[path = "lifecycle_bundle_ready.rs"]
 mod lifecycle_bundle_ready;
 #[cfg(test)]
+#[path = "lifecycle_carrier_limits_tests.rs"]
+mod lifecycle_carrier_limits_tests;
+#[cfg(test)]
 #[path = "lifecycle_client_assist_tests.rs"]
 mod lifecycle_client_assist_tests;
 #[path = "lifecycle_commit.rs"]

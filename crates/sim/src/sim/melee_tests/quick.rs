@@ -42,8 +42,9 @@ pub(super) fn rifle() -> Value {
     json!({
         "damage": 5, "range": 20, "resolution": "hitscan",
         "primary": { "trigger": "press", "recoveryMs": 100, "steps": [{ "kind": "shot" }] },
-        "resource": {
-            "kind": "ammo", "type": "rounds", "magazine": 10, "reserve": 50, "reloadMs": 500,
+        "ammo": {
+            "resource": { "kind": "resource", "name": "rounds" },
+            "magazine": 10, "reserve": 50, "reloadMs": 500,
         },
         "lowerMs": 0, "raiseMs": 0,
     })

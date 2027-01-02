@@ -349,3 +349,28 @@ fn falling_max_keeps_excess_blocks_grants_and_refill_and_rising_max_adds_nothing
         assert_eq!(r.available("shells"), 75);
     }
 }
+
+// Production change this catches: a limit step that visits what a level holds
+// still.
+#[test]
+fn a_held_enemys_limits_evaluate_once_the_level_is_let_go() {
+    let ctx = make_ctx();
+    let mut reg = ctx.registry.borrow_mut();
+    let enemy = reg.spawn(Transform::default());
+    let vocab = reg.resources().clone();
+    reg.set_component(enemy, AmmoReserve::from_vocabulary(&vocab))
+        .unwrap();
+    let max = |reg: &EntityRegistry| {
+        let resources = reg.get_component::<AmmoReserve>(enemy).unwrap();
+        resources.max_for("shells")
+    };
+    reg.hold_level();
+    reg.advance_host_tick();
+    evaluate_resource_parameters(&mut reg);
+    assert_eq!(max(&reg), Some(DEFAULT_RESOURCE_MAX));
+
+    reg.release_level_hold();
+    reg.advance_host_tick();
+    evaluate_resource_parameters(&mut reg);
+    assert_eq!(max(&reg), Some(50), "ten a belt and fifty, with no belt");
+}

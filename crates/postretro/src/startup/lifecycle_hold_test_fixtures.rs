@@ -40,7 +40,7 @@ use crate::session::occupancy_families::mod_scope_references;
 use crate::startup::LoopExit;
 
 /// A slot of the mod's: neither level touches it, and a swap keeps it.
-const ALARM: &str = "hold.alarm";
+pub(super) const ALARM: &str = "hold.alarm";
 /// Where the arrival door's floor centre is, among the crowd.
 const LANDMARK: Vec3 = Vec3::new(62.5, 0.0, 0.0);
 

@@ -64,6 +64,8 @@ postretro_sim::hold_steps! {
             "app.seam_stage.latch_spawned_in",
         ],
         DefenseLayers: Carried ["postretro_sim::sim::defense_layers::recharge_defense_layers"],
+        /// An enemy's limits wait with its level.
+        CarrierLimits: Carried ["postretro_sim::sim::evaluate_carrier_limits"],
         WeaponSpeeds: Runs ["postretro_sim::sim::weapon_speeds::evaluate_weapon_speeds"],
         /// Its steps answer for themselves.
         Simulation: Runs ["sim::simulate_started_tick_with_presentation_aim"],

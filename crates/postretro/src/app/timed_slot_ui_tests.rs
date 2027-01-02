@@ -165,7 +165,7 @@ fn timed_slot_ui_snapshot_drives_binding_predicate_max_focus_and_accessibility()
             {"kind":"text", "content":"raw", "fontSize":18.0,
              "color":[1.0,1.0,1.0,1.0],
              "bind":{"slot":"player.reloadProgress", "decimalPlaces":4}},
-            bar(json!({"slot":"player.heat"}), json!({"slot":"player.weaponCooldownMs"})),
+            bar(json!({"slot":"player.weaponCooldownMs"}), json!({"slot":"player.heat"})),
             {"kind":"button", "id":"projected", "label":"Projected", "onPress":"noop",
              "visibleWhen":{"slot":"player.heat", "equals":heat},
              "checked":{"slot":"player.heat", "equals":heat}}
@@ -182,7 +182,8 @@ fn timed_slot_ui_snapshot_drives_binding_predicate_max_focus_and_accessibility()
                 == format!("{:.4}", number(&projected, "player.reloadProgress")))
     );
     let expected_width =
-        128.0 * number(&projected, "player.heat") / number(&projected, "player.weaponCooldownMs");
+        128.0 * number(&projected, "player.weaponCooldownMs") / number(&projected, "player.heat");
+    assert!(expected_width < 128.0, "short of a full bar");
     assert!(
         (drawn.quads.instances[1].rect[2] - expected_width.round()).abs() < 1e-3,
         "Bar numerator and state-bound maximum must both read the projection"
@@ -205,7 +206,7 @@ fn timed_slot_ui_snapshot_drives_binding_predicate_max_focus_and_accessibility()
     );
     assert!(button.rect[2] > 0.0 && button.rect[3] > 0.0);
 
-    // Every other slot remains sampled; the four projected values never feed
+    // Every other slot remains sampled; the three projected values never feed
     // back into the store used by gameplay and crossing detection.
     let session = app.session.as_ref().unwrap();
     let raw = App::build_ui_slot_snapshot(&session.scripting.script_ctx.slot_table.borrow());
@@ -479,7 +480,7 @@ fn timed_slot_ui_full_reload_target_keeps_raw_pull_and_near_full_cancel_silent()
     );
     assert_eq!(raw_weapon(&app), raw);
     let weapon = ammo_weapon(json!({
-        "resource":{"kind":"resource", "name":"bullets.test"}, "magazine":8,
+        "resource":{"kind":"resource", "name":"bullets_test"}, "magazine":8,
         "reserve":24, "reloadMs":1000,
     }));
     assert_eq!(

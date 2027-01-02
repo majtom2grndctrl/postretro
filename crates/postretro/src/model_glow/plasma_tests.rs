@@ -15,7 +15,7 @@ use super::visual_heat_tests::shot;
 const PLASMA: &str = "reference_plasma_bolt";
 /// The primary's recovery.
 const BOLT_GAP: f64 = 0.13;
-/// Bolts in a full cell. The fourteenth brings the vents to full heat.
+/// Bolts in a full count of plasma. The fourteenth brings the vents to full heat.
 const FULL_BURST: u32 = 20;
 /// The secondary's full charge, in seconds and in fixed ticks.
 const CHARGE_S: f64 = 2.0;
@@ -152,7 +152,7 @@ fn level_at(frames: &[Frame], at: f64) -> f32 {
     frame.expect("a frame so late").shown
 }
 
-// Every frame, of a tap, a short burst and a full cell, with and without a
+// Every frame, of a tap, a short burst and a full count, with and without a
 // charge after it, follows the heat the shots left and the charge held over it.
 #[test]
 fn the_dev_plasma_follows_its_shots_and_its_charge() {
@@ -185,7 +185,7 @@ fn the_dev_plasma_follows_its_shots_and_its_charge() {
 }
 
 #[test]
-fn the_dev_plasma_builds_late_in_a_cell_then_holds_and_fades() {
+fn the_dev_plasma_builds_late_in_a_burst_then_holds_and_fades() {
     let frames = play(60, false, FULL_BURST, false);
     let after = |bolts: u32| level_at(&frames, f64::from(bolts - 1) * BOLT_GAP);
     near(after(5), 0.0527, "after 5 bolts");
@@ -200,7 +200,7 @@ fn the_dev_plasma_builds_late_in_a_cell_then_holds_and_fades() {
     assert_eq!(level_at(&frames, last_shot + 3.6), 0.0, "faded");
 }
 
-// The heat goes on cooling under a charge. After a full cell the vents dip a
+// The heat goes on cooling under a charge. After a full burst the vents dip a
 // little before they climb. The shot adds one bolt's heat to what is left, so a
 // charge that began hot leaves them faintly lit.
 #[test]

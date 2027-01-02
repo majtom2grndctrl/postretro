@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use postretro_combat_model::CarriedState;
 use postretro_entities::AmmoReserve;
+use postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY;
 
 use super::*;
 use crate::scripting::state_persistence::PersistedValue;
@@ -183,11 +184,12 @@ fn unsupported_or_unparsable_documents_are_errors() {
 #[test]
 fn character_file_past_capacity_loads_in_range_part() {
     let mut record = LoadoutRecord::from_carried(Some(&full_carried()));
-    record.wieldables.resize(12, None);
+    let past = WIELDABLE_SLOT_CAPACITY + 2;
+    record.wieldables.resize(past, None);
     record.wieldables.push(Some("railgun".into()));
-    record.magazines.resize(11, None);
+    record.magazines.resize(past - 1, None);
     record.magazines.push(Some(9));
-    record.active_slot = 12;
+    record.active_slot = past;
 
     let mut warnings = Vec::new();
     let carried = record.to_carried(&mut warnings).unwrap();

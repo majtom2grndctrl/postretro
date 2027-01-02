@@ -1,10 +1,13 @@
 //! The shared front end for the read and edit verbs: the verb list, dispatch,
-//! and the lost-write warning. `input` holds which maps a run reads, `found`
-//! what a selection names in them, `refusal` how a run fails. The edit verbs'
-//! writes live in `edit/`.
+//! and the warnings on the maps a run reads. `input` holds which maps those
+//! are, `found` what a selection names in them, `refusal` how a run fails.
+//! The edit verbs' writes live in `edit/`.
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
+mod accept;
+#[cfg(test)]
+mod accept_tests;
 pub(crate) mod args;
 #[cfg(test)]
 mod args_tests;
@@ -19,9 +22,10 @@ pub(crate) mod help;
 mod input;
 pub(crate) mod json;
 mod leaks;
+mod merge;
 mod new;
 mod prl_build;
-mod read;
+pub(crate) mod read;
 #[cfg(test)]
 mod refs_tests;
 mod refusal;
@@ -41,14 +45,14 @@ use crate::map::lost_write::lost_on_disk;
 use crate::map::output::{Failure, Output};
 use crate::map::prefab::{Library, named_in};
 
-/// Every read verb, for dispatch and help. Edit verbs are in
+/// Every verb that writes no map, for dispatch and help. Edit verbs are in
 /// [`edit::EDIT_VERBS`].
 pub(crate) const VERBS: &[&str] = &[
     "ls", "show", "get", "find", "textures", "stats", "measure", "notes", "refs", "diff",
-    "changes", "render", "leaks", "check",
+    "changes", "render", "leaks", "check", "accept",
 ];
 
-/// Run one read or edit verb.
+/// Run one verb.
 pub(crate) fn execute(verb: &str, args: Vec<OsString>) -> Output {
     execute_with(verb, args, &edit::Seams::system())
 }
@@ -75,11 +79,13 @@ pub(crate) fn execute_with(verb: &str, args: Vec<OsString>, seams: &edit::Seams<
             stderr: String::new(),
         };
     }
-    // A lost write is reported before the run reads anything, so a refusal
-    // carries it too, and a write cannot hide it.
-    let lost = lost_writes(verb, &args, seams);
+    // Said before the run reads anything, so a refusal carries them too, and
+    // a write cannot hide a lost one.
+    seams.stops.forget();
+    let warnings = map_warnings(verb, &args, seams);
     let result = match verb {
         "new" => new::new(&args, seams),
+        "merge" => merge::merge(&args, seams),
         verb if edit::EDIT_VERBS.contains(&verb) => edit::execute(verb, args, seams),
         "ls" => read::ls(&args),
         "find" => read::find(&args),
@@ -95,6 +101,7 @@ pub(crate) fn execute_with(verb: &str, args: Vec<OsString>, seams: &edit::Seams<
         "render" => render::render(&args),
         "leaks" => leaks::leaks(&args, seams),
         "check" => check::check(&args, seams),
+        "accept" => accept::accept(&args, seams),
         _ => Err(Refusal::failure(
             None,
             Failure::Usage(format!("unknown map command `{verb}`")),
@@ -104,39 +111,62 @@ pub(crate) fn execute_with(verb: &str, args: Vec<OsString>, seams: &edit::Seams<
         Ok(output) => output,
         Err(refusal) => refusal.output(json),
     };
-    output.stderr.insert_str(0, &lost);
+    output.stderr.insert_str(0, &warnings);
     output
 }
 
-/// The lost-write warning for each map the run names, as stderr lines; for a
-/// verb that reads the prefabs of its instances, for each of those too.
-fn lost_writes(verb: &str, args: &Args, seams: &edit::Seams<'_>) -> String {
-    let Some(root) = &seams.cache else {
-        return String::new();
-    };
+/// What a run is told first of each map it reads, as stderr lines: the last
+/// write to it is lost, or git is stopped over it.
+fn map_warnings(verb: &str, args: &Args, seams: &edit::Seams<'_>) -> String {
+    let mut out = String::new();
+    for (path, shown) in maps_read(verb, args) {
+        // `accept` reports what was lost, and `merge` what of it no side holds.
+        if !matches!(verb, "accept" | "merge")
+            && let Some(root) = &seams.cache
+            && let Some(loss) = lost_on_disk(root, &path)
+        {
+            out.push_str(&loss.warning(&shown));
+        }
+        out.push_str(&seams.stops.warning(&path, &shown));
+    }
+    out
+}
+
+/// Each map the run names, once, with the name its reports give it; for a
+/// verb that reads the prefabs of its instances, each of those too.
+fn maps_read(verb: &str, args: &Args) -> Vec<(PathBuf, String)> {
+    let mut named: Vec<&str> = args.positionals.iter().map(String::as_str).collect();
     let paths = match verb {
-        // It reads each map's record itself, once per map however many
+        // It says all this of each map itself, once per map however many
         // paths reach it; its first two words are texture names.
-        "rename-texture" => return String::new(),
-        "diff" => &args.positionals[..args.positionals.len().min(2)],
-        "update-prefabs" => &args.positionals[args.positionals.len().min(usize::from(!args.all))..],
+        "rename-texture" => return Vec::new(),
+        // Over three files it may be what ends git's stop, which over a map
+        // alone it is always.
+        "merge" => match args.value("-o") {
+            Some(out) => {
+                named.push(out);
+                &named[..]
+            }
+            None => return Vec::new(),
+        },
+        "accept" => &named[..],
+        "diff" => &named[..named.len().min(2)],
+        "update-prefabs" => &named[named.len().min(usize::from(!args.all))..],
         _ => {
-            let words = args.positionals.len();
+            let words = named.len();
             let place = args::map_place(verb).min(words);
-            &args.positionals[place..words.min(place + 1)]
+            &named[place..words.min(place + 1)]
         }
     };
     let reads_prefabs = matches!(
         verb,
         "ls" | "check" | "place" | "extract" | "update-prefabs"
     );
-    let mut out = String::new();
+    let mut read = Vec::new();
     let mut told = BTreeSet::new();
-    let mut tell = |path: &Path, shown: String| {
-        if told.insert(std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()))
-            && let Some(loss) = lost_on_disk(root, path)
-        {
-            out.push_str(&loss.warning(&shown));
+    let mut tell = |path: PathBuf, shown: String| {
+        if told.insert(std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone())) {
+            read.push((path, shown));
         }
     };
     for typed in paths {
@@ -147,7 +177,7 @@ fn lost_writes(verb: &str, args: &Args, seams: &edit::Seams<'_>) -> String {
             vec![path.to_path_buf()]
         };
         for map in maps {
-            tell(&map, map.display().to_string());
+            tell(map.clone(), map.display().to_string());
             if !reads_prefabs {
                 continue;
             }
@@ -158,11 +188,11 @@ fn lost_writes(verb: &str, args: &Args, seams: &edit::Seams<'_>) -> String {
             }
             let library = Library::of_map(&map);
             for prefab in prefabs {
-                tell(&library.path(&prefab), library.shown(&prefab));
+                tell(library.path(&prefab), library.shown(&prefab));
             }
         }
     }
-    out
+    read
 }
 
 fn spec(verb: &str) -> Spec {
@@ -197,6 +227,12 @@ fn spec(verb: &str) -> Spec {
         "new" => Spec {
             switches: new::SWITCHES,
             valued: new::VALUED,
+            ..Spec::default()
+        },
+        // It takes whole maps.
+        "merge" => Spec {
+            switches: merge::SWITCHES,
+            valued: merge::VALUED,
             ..Spec::default()
         },
         // Every face named the old name is renamed, a new layer is empty,

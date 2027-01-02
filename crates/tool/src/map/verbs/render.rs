@@ -11,7 +11,7 @@ use std::path::Path;
 use glam::DVec3;
 
 use super::args::Args;
-use super::found::{find_all, read_words};
+use super::found::{find_all, read_words, suggestions_json, suggestions_text};
 use super::input::{Input, loaded, path_and_terms};
 use super::json::{Fields, Json};
 use super::printed;
@@ -46,10 +46,11 @@ pub(super) fn render(args: &Args) -> Result<Output, Refusal> {
     let file = input.maps[0].file.clone();
     let words = read_words(&input, std::slice::from_ref(&index), &typed)?;
     let terms = term::terms(&index, &words);
-    let objects = if words.is_empty() {
-        None
+    let (objects, idle) = if words.is_empty() {
+        (None, Vec::new())
     } else {
-        Some(selected(&input, &index, &words, &typed)?)
+        let (objects, idle) = selected(&input, &index, &words, &typed)?;
+        (Some(objects), idle)
     };
     let selection = objects
         .as_deref()
@@ -104,13 +105,14 @@ pub(super) fn render(args: &Args) -> Result<Output, Refusal> {
         }
         let out = out
             .with("colours", colours_json(&drawing))
+            .with("suggestions", suggestions_json(&idle))
             .with("warnings", warnings)
             .build();
         return Ok(printed(0, out.to_json(), String::new()));
     }
     let mut text = header.with("warnings", warnings).build().to_text();
     legend_text(&index, &drawing, &mut text);
-    let mut stderr = String::new();
+    let mut stderr = suggestions_text(&idle);
     for warning in &index.view.warnings {
         let _ = writeln!(stderr, "postretro map: {file}: {warning}");
     }
@@ -224,7 +226,7 @@ fn selected(
     index: &Index<'_>,
     words: &[Word],
     typed: &[String],
-) -> Result<Vec<ObjectId>, Refusal> {
+) -> Result<(Vec<ObjectId>, Vec<String>), Refusal> {
     let found = find_all(input, std::slice::from_ref(index), words)?;
     if found.objects.is_empty() {
         return Err(Refusal::failure(
@@ -232,7 +234,8 @@ fn selected(
             Failure::Refused(found.nothing_matches(typed)),
         ));
     }
-    Ok(found.objects.iter().map(|&(_, object)| object).collect())
+    let objects = found.objects.iter().map(|&(_, object)| object);
+    Ok((objects.collect(), found.idle))
 }
 
 /// The one view the arguments ask for.

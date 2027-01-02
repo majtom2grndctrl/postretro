@@ -11,8 +11,10 @@ use super::super::update_ways_tests::{PLACEMENT, scaled, stated};
 use super::inside::ORIGIN;
 use super::*;
 use crate::map::dialect::Dialect;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::prefab::test_mod::saved_at;
 use crate::map::prefab::{Edit, State, Unusable, version_of};
+use glam::DVec3;
 
 /// Every kind a run of `after` leads through from `first`: each arm there
 /// names the next, so a new kind does not compile until it has a place.
@@ -116,12 +118,12 @@ fn missing() -> Vec<Walk> {
     const GONE: &str = "back from git";
     let git = || from_git(LAMP, lamp());
     // Alone, then with another of its own turn and value beside it.
-    let alone: fn() -> Mod = || {
+    fn alone() -> Mod {
         let hall = hall("valve");
         place(&hall, &["lamp", "--at", "64,0,0", "--rotate", "90"]);
         std::fs::remove_file(hall.path(LAMP)).expect("removes");
         hall
-    };
+    }
     let two: fn() -> Mod = || {
         let hall = hall_with_lamp();
         let turned = ["lamp", "--at", "0,512,0", "--rotate", "90"];
@@ -129,38 +131,43 @@ fn missing() -> Vec<Walk> {
         std::fs::remove_file(hall.path(LAMP)).expect("removes");
         hall
     };
-    let made = move || {
-        let made = way(&["extract"]).gap(NEW_NAME.0, NEW_NAME.1).done();
-        vec![git(), made.asked(as_before(alone))]
-    };
+    let adopted = move |before| way(&["extract"]).asked(as_before(before));
+    let made = move || vec![git(), adopted(alone)];
     let mut walks = told("no file", alone, &LAMPS, made, GONE);
+    let made = move || vec![git(), adopted(two)];
+    walks.extend(told("no file, for two", two, &LAMPS, made, GONE));
 
-    let steps = |hall: &Mod, verb: &str, run: &dyn Fn(&[&str])| match verb {
-        "place" => {
-            let turned = ["--at", "0,512,0", "--rotate", "90", "bulb.light=450"];
-            run(&[&[MAP, NEW_NAME.1][..], &turned].concat());
-        }
-        _ => run(&[MAP, &named(hall, MAP, "prefab:lamp")[0]]),
+    // As a project's own hand leaves it, with no label.
+    let own: fn() -> Mod = || {
+        let hall = alone();
+        let text = hall.read(MAP).replace("\"label\" \"bulb\"\n", "");
+        hall.write(MAP, &text);
+        stated(&hall, 0, "_tb_name", |_| "prefab:lamp@1".to_string());
+        hall
     };
-    let each = way(&["extract", "place…", "remove…"])
-        .gap(NEW_NAME.0, NEW_NAME.1)
-        .described(steps)
-        .done()
-        .asked(as_before(two));
-    let ways = vec![from_git(LAMP, lamp()), each];
-    walks.push(walk("no file, for two", two, First::Finds, ways));
-    // The run's second row goes on from the prefab its first has made.
-    let first = way(&["extract"]).done().asked(move |hall| {
-        let told = &left(&two(), &LAMPS)[1];
-        let mut steps = commands(told);
-        steps.retain(|words| printed(words));
-        let verbs: Vec<&str> = steps.iter().map(|words| words[0].as_str()).collect();
-        assert_eq!(verbs, ["place", "remove"], "{told}");
-        steps.iter().for_each(|words| run(hall, &here(words)));
-        as_before(two)(hall);
-    });
-    let ways = vec![from_git(LAMP, lamp()), first];
-    walks.push(walk("no file, for two", two, leaves(&LAMPS), ways));
+    // What the file then makes of the instance has ways out of its own.
+    let back = |state: &'static str| {
+        git().done().asked(move |hall| {
+            assert_eq!(hall.alike(MAP), [state]);
+        })
+    };
+    let labelled = move || {
+        let labelled = way(&["set", "extract"]).gap("<name>", "bulb");
+        vec![back("outdated"), labelled.asked(as_before(alone))]
+    };
+    walks.extend(told("no file, no label", own, &LAMPS, labelled, GONE));
+
+    // One `--adopt` takes nothing from.
+    let stretched: fn() -> Mod = || {
+        let hall = alone();
+        stated(&hall, 0, PLACEMENT, scaled);
+        hall
+    };
+    let kept = move || {
+        let kept = way(&["extract"]).gap(NEW_NAME.0, NEW_NAME.1).done();
+        vec![back("edited"), kept.asked(as_before(stretched))]
+    };
+    walks.extend(told("no file, scaled", stretched, &LAMPS, kept, GONE));
 
     let turned: fn() -> Mod = || {
         let hall = door("F_door-rot45_valve");
@@ -193,18 +200,47 @@ fn bad_name() -> Vec<Walk> {
         hall.write(MAP, &text.replace("prefab:lamp@", "prefab:hall lamp@"));
         hall
     };
+    let two: fn() -> Mod = || {
+        let hall = hall_with_lamp();
+        let turned = ["lamp", "--at", "0,512,0", "--rotate", "90"];
+        place(&hall, &[&turned[..], &["bulb.light=450"]].concat());
+        let text = hall.read(MAP);
+        hall.write(MAP, &text.replace("prefab:lamp@", "prefab:hall lamp@"));
+        hall
+    };
     let made = move || {
         let made = way(&["extract"]).gap(NEW_NAME.0, NEW_NAME.1).done();
         vec![made.asked(as_before(misnamed))]
     };
+    const ALL: [&str; 2] = ["--all", MAP];
     let says = "`hall lamp` names no prefab";
-    told(
-        "a name none may have",
-        misnamed,
-        &["--all", MAP],
-        made,
-        says,
-    )
+    let mut walks = told("a name none may have", misnamed, &ALL, made, says);
+
+    let steps = |hall: &Mod, verb: &str, run: &dyn Fn(&[&str])| match verb {
+        "place" => {
+            let turned = ["--at", "0,512,0", "--rotate", "90", "bulb.light=450"];
+            run(&[&[MAP, NEW_NAME.1][..], &turned].concat());
+        }
+        _ => run(&[MAP, &named(hall, MAP, "prefab:hall lamp")[0]]),
+    };
+    let each = way(&["extract", "place…", "remove…"])
+        .gap(NEW_NAME.0, NEW_NAME.1)
+        .described(steps)
+        .done()
+        .asked(as_before(two));
+    walks.push(walk("two of it", two, First::Finds, vec![each]));
+    // The run's second row goes on from the prefab its first has made.
+    let first = way(&["extract"]).done().asked(move |hall| {
+        let told = &left(&two(), &ALL)[1];
+        let mut steps = commands(told);
+        steps.retain(|words| printed(words));
+        let verbs: Vec<&str> = steps.iter().map(|words| words[0].as_str()).collect();
+        assert_eq!(verbs, ["place", "remove"], "{told}");
+        steps.iter().for_each(|words| run(hall, &here(words)));
+        as_before(two)(hall);
+    });
+    walks.push(walk("two of it", two, leaves(&ALL), vec![first]));
+    walks
 }
 
 /// `update-prefabs` leaves none: it is what `check` and a save name.
@@ -229,12 +265,14 @@ fn edits() -> Vec<Walk> {
         } => Some(Edit::Content {
             off_axes: true,
             no_file: false,
+            look: Vec::new(),
         }),
         Edit::Content { off_axes: true, .. } => Some(Edit::Renamed(String::new())),
         Edit::Renamed(_) => Some(Edit::OtherPrefab(String::new())),
         Edit::OtherPrefab(_) => Some(Edit::Scaled),
-        Edit::Scaled => Some(Edit::PlaceLost),
-        Edit::PlaceLost => None,
+        Edit::Scaled => Some(Edit::PlaceLost(None)),
+        Edit::PlaceLost(None) => Some(Edit::PlaceLost(Some(Motion::shift(DVec3::ZERO)))),
+        Edit::PlaceLost(Some(_)) => None,
     };
     let walks = |edit| match edit {
         Edit::Content {
@@ -244,12 +282,14 @@ fn edits() -> Vec<Walk> {
         Edit::Renamed(_) => renamed(),
         Edit::OtherPrefab(_) => other_prefab(),
         Edit::Scaled => scaled_apart(),
-        Edit::PlaceLost => place_lost(),
+        Edit::PlaceLost(None) => place_lost(),
+        Edit::PlaceLost(Some(_)) => place_found(),
     };
     every(
         Edit::Content {
             off_axes: false,
             no_file: false,
+            look: Vec::new(),
         },
         after,
     )
@@ -505,6 +545,66 @@ fn scaled_apart() -> Vec<Walk> {
     .into_iter()
     .flatten()
     .collect()
+}
+
+/// A lamp on a post at the map's origin, and one of a project `to` there,
+/// which its own script gave no place, label nor mark.
+fn unplaced(to: &[&str]) -> Mod {
+    let hall = hall("valve");
+    hall.write(LAMP, &lamp_on_a_post());
+    place(&hall, &["lamp", "--at", "0,0,0"]);
+    place(&hall, &[&["lamp"], to, &["bulb.light=450"]].concat());
+    let text = hall.read(MAP);
+    let at = text.rfind("prefab:lamp@").expect("the second");
+    let (before, own) = text.split_at(at);
+    let (_, own) = own.split_once('"').expect("the end of its name");
+    let lines = own.split_inclusive('\n').filter(|line| {
+        let keys = ["_tb_transformation", "_tb_protected_properties", "label"];
+        !keys
+            .iter()
+            .any(|key| line.starts_with(&format!("\"{key}\"")))
+    });
+    let own: String = lines.collect();
+    hall.write(MAP, &format!("{before}prefab:lamp@1\"{own}"));
+    hall
+}
+
+fn place_found() -> Vec<Walk> {
+    type Hall = fn() -> Mod;
+    fn near() -> Mod {
+        unplaced(&["--at", "0,64,0"])
+    }
+    let far: Hall = || unplaced(&["--at", "640,1024,8", "--rotate", "90"]);
+    // Another value for a key that is no parameter.
+    let keyed: Hall = || {
+        let hall = near();
+        let bulb = [MAP, "group#2/class:light", "_falloff_range=99"];
+        done(&hall, "set", &bulb);
+        hall
+    };
+    let sound = |hall: fn() -> Mod| {
+        let sound = way(&["place", "remove"]).done().asked(move |walked| {
+            current(walked);
+            for key in ["light", "origin"] {
+                let held = |hall: &Mod| value(hall, MAP, "light", key);
+                assert_eq!(held(walked), held(&hall()));
+            }
+        });
+        let kept = way(&["extract"]).gap(NEW_NAME.0, NEW_NAME.1).done();
+        vec![kept.asked(as_before(hall)), sound]
+    };
+    let at = |at: &str| format!("where `place` puts the prefab with `{at}`; `extract");
+    let (beside, turned) = (at("--at 0,64,0"), at("--at 640,1024,8 --rotate 90"));
+    let lost = "but for `_falloff_range=99` of ";
+    let walks: [(&str, Hall, &str); 3] = [
+        ("no place, near", near, &beside[..]),
+        ("no place, far and turned", far, &turned),
+        ("no place, and edited", keyed, lost),
+    ];
+    let walks = walks.into_iter();
+    walks
+        .flat_map(|(name, hall, says)| told(name, hall, &LAMPS, || sound(hall), says))
+        .collect()
 }
 
 fn place_lost() -> Vec<Walk> {

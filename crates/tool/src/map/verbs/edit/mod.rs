@@ -38,6 +38,8 @@ mod face_carry;
 #[cfg(test)]
 mod face_carry_tests;
 mod faces;
+#[cfg(test)]
+mod fraction_tests;
 mod grid_test;
 mod group_ids;
 mod light;
@@ -67,6 +69,8 @@ mod names;
 mod new_face_report;
 #[cfg(test)]
 mod new_face_tests;
+#[cfg(test)]
+mod not_tests;
 mod opening;
 mod pivot;
 #[cfg(test)]
@@ -131,6 +135,7 @@ use super::input::Input;
 use super::refusal::{NOTHING_WRITTEN, Refusal, usage};
 use crate::map::document::NodeId;
 use crate::map::editor::{self, Detector};
+use crate::map::git::Stops;
 use crate::map::index::Index;
 use crate::map::lost_write;
 use crate::map::output::{Failure, Output};
@@ -140,11 +145,12 @@ use chain::{Chain, How};
 pub(in crate::map::verbs) use face::COMMANDS as FACE_COMMANDS;
 pub(in crate::map::verbs) use linked::Links;
 use opening::{Map, Opening, open};
+pub(crate) use prefab::extract::Takes;
 use session::{Notes, Session};
-pub(crate) use written::record_write;
+pub(crate) use written::{record_rewrite, record_write};
 
 /// Every verb that writes a map but `merge-brushes`, for dispatch and help.
-/// `new` lives beside this module: it opens no map and edits none.
+/// `new` and `merge` live beside this module: neither edits an open map.
 pub(crate) const EDIT_VERBS: &[&str] = &[
     "new",
     "set",
@@ -163,6 +169,7 @@ pub(crate) const EDIT_VERBS: &[&str] = &[
     "place",
     "extract",
     "update-prefabs",
+    "merge",
     "protect",
     "unprotect",
     "retexture",
@@ -177,13 +184,15 @@ pub(crate) const EDIT_VERBS: &[&str] = &[
 ];
 
 /// What a run reaches outside the map: where lost-write records live, how
-/// it asks whether TrenchBroom runs, and the `prl-build` `leaks` runs when
-/// no `--prl-build` names one. Tests pass their own.
+/// it asks whether TrenchBroom runs, the `prl-build` `leaks` runs when no
+/// `--prl-build` names one, and the maps git is stopped over. Tests pass
+/// their own.
 pub(crate) struct Seams<'a> {
     pub(crate) cache: Option<PathBuf>,
     pub(crate) detector: &'a dyn Detector,
     /// `None` finds it beside this tool.
     pub(crate) prl_build: Option<PathBuf>,
+    pub(crate) stops: Stops,
 }
 
 impl Seams<'static> {
@@ -194,6 +203,7 @@ impl Seams<'static> {
             cache: lost_write::cache_root(),
             detector: &editor::System,
             prl_build: None,
+            stops: Stops::default(),
         }
     }
 }
@@ -204,7 +214,8 @@ pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
         "set" | "add" => &["--dry-run", "--undeclared", "--force-lock", "--with-refs"],
         "clone" => &["--dry-run", "--force-lock", "--linked"],
         "protect" => &["--dry-run", "--undeclared", "--force-lock"],
-        "extract" | "update-prefabs" => &["--dry-run", "--force-lock", "--overwrite"],
+        "extract" => &["--dry-run", "--force-lock", "--overwrite", "--adopt"],
+        "update-prefabs" => &["--dry-run", "--force-lock", "--overwrite"],
         // Every other flag belongs to a line of the recipe.
         "apply" => &["--dry-run"],
         "rotate" | "mirror" | "retexture" | "rename-texture" | "face" | "brush" | "push"
@@ -311,22 +322,20 @@ fn plan<'a>(verb: &str, args: &Args, map: &'a Map<'_>) -> Result<Session<'a>, Re
 
 /// The objects `terms` select: one, or any number with `--all` or by
 /// descriptors that each name one. `all` is `None` for an option's value,
-/// which takes one object.
+/// which takes one object. With them, a note for each `not:` term that left
+/// nothing out.
 pub(super) fn select(
     input: &Input,
     index: &Index<'_>,
     terms: &[String],
     all: Option<bool>,
-) -> Result<Vec<ObjectId>, Refusal> {
+) -> Result<(Vec<ObjectId>, Vec<String>), Refusal> {
     let indices = std::slice::from_ref(index);
     let words = read_words(input, indices, terms)?;
     let found = find_all(input, indices, &words)?;
     exactly_one(input, indices, &found, terms, all)?;
-    Ok(found
-        .objects
-        .into_iter()
-        .map(|(_, object)| object)
-        .collect())
+    let objects = found.objects.into_iter().map(|(_, object)| object);
+    Ok((objects.collect(), found.idle))
 }
 
 /// The entity node an object stands for, if it is one entity.

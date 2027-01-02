@@ -50,6 +50,7 @@ impl Bench {
             cache: Some(self.cache.path().to_path_buf()),
             detector: &detector,
             prl_build: None,
+            stops: Default::default(),
         };
         crate::map::verbs::execute_with(verb, args, &seams)
     }
@@ -62,6 +63,7 @@ impl Bench {
             cache: Some(self.cache.path().to_path_buf()),
             detector: &detector,
             prl_build: None,
+            stops: Default::default(),
         };
         crate::map::verbs::execute_with(verb, args, &seams)
     }
@@ -75,6 +77,7 @@ impl Bench {
             cache: Some(self.cache.path().to_path_buf()),
             detector: &detector,
             prl_build: None,
+            stops: Default::default(),
         };
         crate::map::verbs::execute_with("brush", args, &seams)
     }
@@ -88,6 +91,7 @@ impl Bench {
             cache: Some(self.cache.path().to_path_buf()),
             detector: &detector,
             prl_build: None,
+            stops: Default::default(),
         };
         crate::map::verbs::execute_with("face", args, &seams)
     }
@@ -100,6 +104,11 @@ impl Bench {
         let mut words = vec![path.as_str()];
         words.extend(rest);
         self.run("apply", &words)
+    }
+
+    /// The cache root its runs keep their lost-write records under.
+    pub(crate) fn cache(&self) -> PathBuf {
+        self.cache.path().to_path_buf()
     }
 
     pub(crate) fn text(&self) -> String {
@@ -120,8 +129,9 @@ impl Bench {
             cache: Some(self.cache.path().to_path_buf()),
             detector: &detector,
             prl_build: None,
+            stops: Default::default(),
         };
-        crate::map::merge::execute_with(args, &seams)
+        crate::map::merge_brushes::execute_with(args, &seams)
     }
 
     #[allow(dead_code)]

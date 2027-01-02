@@ -8,16 +8,21 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::content::{Content, Misplaced, Reads};
-use super::digest::{Version, matches_version, version};
+use super::contents::Contents;
+use super::digest::{Version, is_past_telling, matches_version, version};
+use super::facing::Aims;
+use super::fit::Fit;
+use super::keeps::Keeps;
 use super::library::{Library, Unusable};
-use super::name::InstanceName;
+use super::name::{InstanceName, Stamp};
+use super::places::Boxes;
 use super::refused::refused;
-use super::same::{holds_slid, holds_unfound, same};
+use super::same::{adoptable, built_alike, holds_slid, holds_unfound, same, textures};
 use crate::map::dialect::Dialect;
 use crate::map::document::Document;
 use crate::map::fgd::Definitions;
 use crate::map::index::Index;
-use crate::map::merge::linked::is_square;
+use crate::map::merge_brushes::linked::{Motion, is_square};
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::view::{Bounds, View};
 
@@ -28,7 +33,9 @@ pub(crate) enum State {
     NoUsablePrefab,
     /// It holds what the prefab holds now.
     Current,
-    /// It holds what the version in its name held.
+    /// It holds what the version in its name held; or a project's own hand
+    /// made it, and nothing but labels, marks and values the prefab protects
+    /// sets it apart from what the prefab holds now.
     Outdated,
     Edited,
 }
@@ -46,20 +53,28 @@ impl State {
 
 /// What makes a copy edited. The last three hold back its link whatever a
 /// caller asks for: nothing says where a rebuild would stand, or as what.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Edit {
     /// It holds something else. `off_axes` where that may be rounding alone:
     /// a Standard map loses some alignments off the quarter turns. `no_file`
-    /// where a texture in it has none, whose size is then not known.
-    Content { off_axes: bool, no_file: bool },
+    /// where a texture in it has none, whose size is then not known. `look`
+    /// gives the textures the prefab lacks, of one a project's own hand made:
+    /// it may keep several looks under one name.
+    Content {
+        off_axes: bool,
+        no_file: bool,
+        look: Vec<String>,
+    },
     /// Its name, given here, names no prefab.
     Renamed(String),
     /// Its name names another prefab than its link's, given here.
     OtherPrefab(String),
     /// The author scaled or sheared it.
     Scaled,
-    /// Its `_tb_transformation` does not say where it stands.
-    PlaceLost,
+    /// Its `_tb_transformation` does not say where it stands, or it has none
+    /// and does not stand at the map's origin. Where it stands by what it
+    /// holds, if that tells.
+    PlaceLost(Option<Motion>),
 }
 
 /// One group of an instance's link.
@@ -69,8 +84,8 @@ pub(crate) struct Copy {
     pub(crate) state: State,
     /// Why it is edited, when it is.
     pub(crate) edit: Option<Edit>,
-    /// The version its name gives.
-    pub(crate) version: Option<Version>,
+    /// What its name gives for a version; `None` for a name of no prefab.
+    pub(crate) stamp: Option<Stamp>,
 }
 
 /// An instance alone, or every copy on its link.
@@ -241,7 +256,7 @@ fn judged(
                 .iter()
                 .map(|&group| {
                     let name = InstanceName::read(&view.groups[group].name);
-                    let version = name.as_ref().and_then(|name| name.version);
+                    let stamp = name.as_ref().map(|name| name.stamp);
                     let (state, edit) = match prefab {
                         Err(_) => (State::NoUsablePrefab, None),
                         Ok(prefab) => prefab.judge(view, group, name, &link.prefab, reads),
@@ -250,7 +265,7 @@ fn judged(
                         group,
                         state,
                         edit,
-                        version,
+                        stamp,
                     }
                 })
                 .collect();
@@ -299,25 +314,31 @@ impl Source {
         format!("prefab:{prefab}@{}", self.version)
     }
 
-    /// Whether each of `groups` of `view`, of the map at `file`, holds what
-    /// this does and matches its version too, as a rebuild leaves an
-    /// instance. One that only holds the same, its faces stated by other
-    /// corners, would read as edited once the prefab changes.
+    /// What each of `groups` of `view`, of the map at `file`, lacks of how a
+    /// rebuild leaves an instance: holding what this does, and its version
+    /// too. One that only holds the same, its faces stated by other corners,
+    /// would read as edited once the prefab changes.
     pub(crate) fn as_rebuilt(
         &self,
         view: &View<'_>,
         groups: &[usize],
         file: &Path,
         definitions: &Definitions,
-    ) -> Vec<bool> {
+    ) -> Vec<Fit> {
         let prefab = View::of(&self.document);
         let content = Content::of_prefab(&prefab);
         reading(file, definitions, |reads| {
+            let aims = Aims::of(&content, reads);
             let rebuilt = |&group: &usize| {
-                Content::of_instance(view, group).is_ok_and(|instance| {
-                    same(&content, &instance, reads)
-                        && matches_version(&instance, self.version, reads)
-                })
+                let Ok(instance) = Content::of_instance(view, group) else {
+                    return Fit::default();
+                };
+                Fit {
+                    sound: same(&content, &instance, reads)
+                        && matches_version(&instance, self.version, &aims, reads),
+                    past_telling: is_past_telling(&instance, &aims, reads),
+                    rounded: aims.rounded(&instance, reads),
+                }
             };
             groups.iter().map(rebuilt).collect()
         })
@@ -362,7 +383,7 @@ impl Source {
         definitions: &Definitions,
     ) -> bool {
         let name = InstanceName::read(&view.groups[group].name);
-        if name.and_then(|name| name.version) == Some(self.version) {
+        if name.and_then(|name| name.version()) == Some(self.version) {
             return true;
         }
         let prefab = View::of(&self.document);
@@ -397,8 +418,10 @@ fn usable(library: &Library, prefab: &str, map: &Document) -> Result<Document, U
 /// A prefab ready to be held against its instances.
 struct Compared<'d> {
     content: Content<'d>,
+    aims: Aims,
     version: Version,
     bounds: Option<Bounds>,
+    boxes: Boxes,
     dialect: Option<Dialect>,
 }
 
@@ -408,8 +431,13 @@ impl<'d> Compared<'d> {
         let content = Content::of_prefab(&view);
         Self {
             version: version(&content, reads),
+            aims: Aims::of(&content, reads),
             content,
             bounds: super::bounds(&view),
+            boxes: Boxes::of(&Contents {
+                view: &view,
+                group: None,
+            }),
             dialect: Dialect::of(document).ok(),
         }
     }
@@ -427,14 +455,28 @@ impl<'d> Compared<'d> {
         let instance = match Content::of_instance(view, group) {
             Ok(instance) => instance,
             Err(Misplaced::Scaled) => return edited(Edit::Scaled),
-            Err(Misplaced::Unread) => return edited(Edit::PlaceLost),
+            Err(Misplaced::Unread) => return edited(Edit::PlaceLost(None)),
         };
         let holds = same(&self.content, &instance, reads);
-        let held = |version| matches_version(&instance, version, reads);
-        let version = name.as_ref().and_then(|name| name.version);
-        let known = holds || version.is_some_and(held);
-        if !known && self.is_lost(&instance, view.groups[group].bounds) {
-            return edited(Edit::PlaceLost);
+        let held = |version| matches_version(&instance, version, &self.aims, reads);
+        let stamp = name.as_ref().map(|name| name.stamp);
+        let by_project = Keeps::of(view, group) == Keeps::Every;
+        let known = holds
+            || stamp.and_then(Stamp::version).is_some_and(held)
+            || by_project && adoptable(&self.content, &instance, reads);
+        if !known {
+            let marker = &view.document.entities[view.groups[group].source];
+            let unplaced = by_project && marker.property("_tb_transformation").is_none();
+            let lost = self.is_lost(&instance, view.groups[group].bounds);
+            let places = match lost || unplaced {
+                true => self.elsewhere(view, group, &instance, reads),
+                false => Vec::new(),
+            };
+            if lost || !places.is_empty() {
+                // Of several its turn is not told, nor then its pivot.
+                let one = <[Motion; 1]>::try_from(places).ok();
+                return edited(Edit::PlaceLost(one.map(|[place]| place)));
+            }
         }
         match name {
             None => edited(Edit::Renamed(view.groups[group].name.clone())),
@@ -445,7 +487,58 @@ impl<'d> Compared<'d> {
                 off_axes: self.dialect == Some(Dialect::Standard)
                     && !is_square(&instance.frame.rotation),
                 no_file: holds_unfound(&instance, reads),
+                look: match by_project {
+                    true => {
+                        let own = textures(&self.content);
+                        let held = textures(&instance).into_iter();
+                        let lacks = held.filter(|texture| !own.contains(texture));
+                        lacks.map(str::to_string).collect()
+                    }
+                    false => Vec::new(),
+                },
             }),
+        }
+    }
+
+    /// The places `instance`, the group `group`, may stand at by what it
+    /// holds: the one where that is the prefab's, or is but for its keys, else
+    /// each where only the boxes fit. None where it is the place it has.
+    fn elsewhere(
+        &self,
+        view: &View<'_>,
+        group: usize,
+        instance: &Content<'_>,
+        reads: &Reads<'_>,
+    ) -> Vec<Motion> {
+        let contents = Contents {
+            view,
+            group: Some(group),
+        };
+        let places = self.boxes.onto(&Boxes::of(&contents));
+        let stays = |place: &Motion| {
+            let own = &instance.frame;
+            place.rotation.abs_diff_eq(own.rotation, STILL)
+                && place.translation.abs_diff_eq(own.translation, STILL)
+        };
+        let told = |alike: fn(&Content<'_>, &Content<'_>, &Reads<'_>) -> bool| {
+            places.iter().copied().find(|place| {
+                let moved = Content::of_instance(view, group).map(|held| Content {
+                    frame: *place,
+                    ..held
+                });
+                moved.is_ok_and(|moved| alike(&self.content, &moved, reads))
+            })
+        };
+        if let Some(place) = told(adoptable) {
+            return vec![place];
+        }
+        let there = match told(built_alike) {
+            Some(place) => vec![place],
+            None => places.clone(),
+        };
+        match !self.boxes.tell() || there.iter().any(stays) {
+            true => Vec::new(),
+            false => there,
         }
     }
 
@@ -474,3 +567,7 @@ impl<'d> Compared<'d> {
 /// How far, at least, an edit may put all of an instance from its place and
 /// still be an edit: two of the 64-unit tiles levels are laid out in.
 const NEAR: f64 = 128.0;
+
+/// How far off a place may be and still be the same: what TrenchBroom's six
+/// digits lose.
+const STILL: f64 = 1e-3;

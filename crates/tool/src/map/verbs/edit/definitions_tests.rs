@@ -121,12 +121,12 @@ fn a_project_class_has_its_own_keys_and_facing() {
     ok(&bench.run("rotate", &["sconce@64,0,0", "90"]));
     assert_eq!(
         value(&bench.text(), 1, "angles").as_deref(),
-        Some("-0 120 0")
+        Some("0 120 0")
     );
     ok(&bench.run("mirror", &["sconce@64,0,0", "y"]));
     assert_eq!(
         value(&bench.text(), 1, "angles").as_deref(),
-        Some("-0 240 0")
+        Some("0 240 0")
     );
 
     // The same map outside the project.
@@ -147,7 +147,7 @@ fn a_project_class_has_its_own_keys_and_facing() {
 fn a_project_light_that_names_a_target_keeps_its_angles() {
     let spot = "@PointClass = light_beam [ aim(target_destination) : \"Aim\" angles(angles) ]\n";
     for (keys, angles) in [
-        (&[("angles", "0 30 0")][..], "-0 120 0"),
+        (&[("angles", "0 30 0")][..], "0 120 0"),
         (&[("angles", "0 30 0"), ("aim", "altar")], "0 30 0"),
     ] {
         let bench = Bench::new(&map(&[

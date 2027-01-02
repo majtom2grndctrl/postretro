@@ -4,6 +4,7 @@
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
 use std::path::Path;
+use std::rc::Rc;
 
 use glam::{DMat3, DVec3};
 
@@ -14,7 +15,7 @@ use super::super::group_ids::GroupIds;
 use super::super::set::{suggest, unwritable};
 use super::super::{Map, Opening, Session};
 use super::contents::Kept;
-use super::instance::{self, Keeps, Stand};
+use super::instance::{self, Stand};
 use super::protect::{undeclared, unprotectable};
 use super::steps::Steps;
 use crate::map::document::{Document, NodeId};
@@ -22,10 +23,10 @@ use crate::map::exact::ExactMotion;
 use crate::map::fgd::{Definitions, ValueCheck, check_value};
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
-use crate::map::merge::linked::{Motion, parse_placement};
+use crate::map::merge_brushes::linked::{Motion, parse_placement};
 use crate::map::prefab::{
-    Edit, Holders, InstanceLink, InstanceName, Library, Parameter, Reason, Source, State, Unusable,
-    instance_links_with, is_allowed, listed, parameters, prefab_of_file,
+    Adopt, Edit, Holders, InstanceLink, InstanceName, Keeps, Library, Parameter, Reason, Source,
+    State, Unusable, instance_links_with, is_allowed, listed, parameters, prefab_of_file,
 };
 use crate::map::select::suggest::close_matches;
 use crate::map::verbs::args::Args;
@@ -114,7 +115,7 @@ pub(in crate::map::verbs::edit) fn place<'a>(
     let mut source = match source {
         Ok(source) => source,
         Err(unusable) => {
-            let reason = unused(&library, prefab, &typed, unusable);
+            let reason = unused(&library, &opening.definitions, prefab, &typed, unusable);
             session.problems.push(reason.to_string());
             return Ok(session);
         }
@@ -166,7 +167,13 @@ pub(in crate::map::verbs::edit) fn place<'a>(
 }
 
 /// Why `prefab` places nothing in the map typed as `map`.
-fn unused(library: &Library, prefab: &str, map: &str, unusable: Unusable) -> Reason {
+fn unused(
+    library: &Library,
+    definitions: &Rc<Definitions>,
+    prefab: &str,
+    map: &str,
+    unusable: Unusable,
+) -> Reason {
     let path = shell_word(&library.shown(prefab)).into_owned();
     match unusable {
         Unusable::Missing => {
@@ -186,7 +193,7 @@ fn unused(library: &Library, prefab: &str, map: &str, unusable: Unusable) -> Rea
                 prefab: prefab.to_string(),
                 path,
                 close,
-                way: way_to_one(library, prefab),
+                way: way_to_one(library, definitions, prefab),
             }
         }
         Unusable::BadName => Reason::BadName {
@@ -204,21 +211,28 @@ fn unused(library: &Library, prefab: &str, map: &str, unusable: Unusable) -> Rea
 }
 
 /// How there comes to be a prefab `prefab`, which has no file.
-fn way_to_one(library: &Library, prefab: &str) -> String {
+fn way_to_one(library: &Library, definitions: &Rc<Definitions>, prefab: &str) -> String {
+    const GIT: &str = "back from git; where git has none,";
     // What keeps the mod's maps from being read is `extract`'s to refuse.
-    let holders = Holders::of(library);
-    let maps = holders.map_or_else(|_| Vec::new(), |holders| holders.of_prefab(prefab));
-    match maps.first() {
+    let holders = Holders::of(library).ok();
+    let maps = holders.as_ref().map(|holders| holders.of_prefab(prefab));
+    let maps = maps.unwrap_or_default();
+    let Some(first) = maps.first() else {
+        return format!(
+            "Get it {GIT} `extract <map> <group> --name {prefab} --pivot <x,y,z>` makes one from a \
+             group"
+        );
+    };
+    let adopt = holders.and_then(|holders| Adopt::in_mod(&holders, definitions, prefab));
+    let made = match adopt {
+        Some(adopt) => adopt.says("makes it from one of them"),
         None => format!(
-            "`extract <map> <group> --name {prefab} --pivot <x,y,z>` makes one from a group"
-        ),
-        Some(first) => format!(
-            "Instances of it stand in {}, so get that file back from git; where git has none, \
-             `check {}` names the `extract` that keeps what they hold",
-            maps.join(" and "),
+            "`check {}` names the `extract` that keeps what they hold",
             shell_word(first)
         ),
-    }
+    };
+    let maps = maps.join(" and ");
+    format!("Instances of it stand in {maps}. Get that file {GIT} {made}")
 }
 
 /// Refuse a second instance of `prefab` at `frame`: nothing drawn tells two
@@ -234,7 +248,7 @@ fn refuse_standing(
     let stands = links
         .iter()
         .flat_map(|link| &link.copies)
-        .filter(|copy| !matches!(copy.edit, Some(Edit::Scaled | Edit::PlaceLost)))
+        .filter(|copy| !matches!(copy.edit, Some(Edit::Scaled | Edit::PlaceLost(_))))
         .map(|copy| copy.group)
         .filter(|&group| {
             let name = InstanceName::read(&view.groups[group].name);

@@ -49,6 +49,7 @@ impl Folder {
             cache: Some(self.path("cache")),
             detector: &Fixed(Detection::NotRunning),
             prl_build: None,
+            stops: Default::default(),
         };
         crate::map::verbs::execute_with(verb, args, &seams)
     }

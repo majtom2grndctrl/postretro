@@ -15,7 +15,7 @@ use crate::map::document::{Document, Face, Node, Surface, SurfaceField};
 use crate::map::edit::new_face::BUILT_IN;
 use crate::map::exact::new_surface;
 use crate::map::geometry::{Hull, Plane};
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::query::diff::textures::{NOT_FOUND, Size};
 use crate::map::style::face_line;
 use crate::map::vm::{self, Mat4, Quat};

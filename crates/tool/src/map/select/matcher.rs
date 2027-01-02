@@ -8,7 +8,7 @@ use std::collections::{BTreeSet, HashSet};
 use super::glob::{Glob, holds_wildcard};
 use super::suggest::close_matches;
 use super::term::{Scope, Term};
-use super::{Kind, Suggestion};
+use super::{Idle, Kind, Suggestion, not};
 use crate::map::geometry::{Hull, ON_PLANE_EPSILON};
 use crate::map::index::descriptor::{self, Address};
 use crate::map::index::{Ambiguous, Index, LABEL_KEY, NAME_KEY, Several};
@@ -44,7 +44,16 @@ pub(super) enum Matcher {
         inner: Box<Matcher>,
         holders: HashSet<ObjectId>,
     },
+    /// What the filter of a `not:` does not match.
+    Not(Box<Matcher>),
     Nothing,
+}
+
+/// What making terms ready finds to say of them.
+#[derive(Default)]
+pub(super) struct Told {
+    pub(super) suggestions: Vec<Suggestion>,
+    pub(super) idle: Vec<Idle>,
 }
 
 impl Matcher {
@@ -81,11 +90,11 @@ pub(super) fn prepare(
     term: &Term,
     scope: Option<usize>,
     holders: bool,
-    suggestions: &mut Vec<Suggestion>,
+    told: &mut Told,
 ) -> Result<Matcher, Ambiguous> {
     let view = &index.view;
     let mut suggest = |what: &'static str, typed: &str, known: Vec<&str>| {
-        suggestions.push(Suggestion {
+        told.suggestions.push(Suggestion {
             what,
             typed: typed.to_string(),
             close: close_matches(typed, known),
@@ -115,7 +124,7 @@ pub(super) fn prepare(
                 };
                 match address {
                     Address::Label(label) if holds_wildcard(label) => {
-                        suggestions.push(Suggestion {
+                        told.suggestions.push(Suggestion {
                             what: "label",
                             typed: label.clone(),
                             close: Vec::new(),
@@ -218,9 +227,9 @@ pub(super) fn prepare(
             inner,
         } => match one_group(index, path)? {
             Some(group) => {
-                let outside = suggestions.len();
-                let inner = prepare(index, inner, Some(group), holders, suggestions)?;
-                for suggestion in &mut suggestions[outside..] {
+                let outside = told.suggestions.len();
+                let inner = prepare(index, inner, Some(group), holders, told)?;
+                for suggestion in &mut told.suggestions[outside..] {
                     if let Some(term) = &mut suggestion.by_glob {
                         term.insert_str(0, typed);
                     }
@@ -232,6 +241,13 @@ pub(super) fn prepare(
             }
             None => Matcher::Nothing,
         },
+        Term::Not { filter, inner } => {
+            let mut of_filter = Told::default();
+            let held = prepare(index, inner, scope, holders, &mut of_filter)?;
+            let idle = not::idle(index, filter, (inner, &held), &of_filter.suggestions);
+            told.idle.extend(idle);
+            Matcher::Not(Box::new(held))
+        }
     })
 }
 
@@ -376,6 +392,7 @@ pub(super) fn matches(index: &Index<'_>, matcher: &Matcher, object: ObjectId) ->
         Matcher::OrHolding { inner, holders } => {
             holders.contains(&object) || matches(index, inner, object)
         }
+        Matcher::Not(filter) => !matches(index, filter, object),
         Matcher::Nothing => false,
     }
 }

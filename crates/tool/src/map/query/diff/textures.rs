@@ -26,6 +26,10 @@ pub(crate) type Size = [u32; 2];
 
 pub(crate) const NOT_FOUND: Size = [1, 1];
 
+/// Wraps no offset: for a face carried while nothing finds its texture's file,
+/// so that it draws as it did once the file is back.
+pub(crate) const UNKNOWN: Size = [0, 0];
+
 /// What the offsets of a face wrap by, by the texture it names. The two differ
 /// where the build finds a texture that TrenchBroom does not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +38,20 @@ pub(crate) struct Wraps {
     pub(crate) locked: Size,
     /// What offsets apart draw the same in the level.
     pub(crate) drawn: Size,
+}
+
+impl Wraps {
+    /// The same, where offsets apart are apart if no file says otherwise.
+    pub(crate) fn stated(self) -> Self {
+        let stated = |size| match size {
+            NOT_FOUND => UNKNOWN,
+            _ => size,
+        };
+        Self {
+            locked: stated(self.locked),
+            drawn: stated(self.drawn),
+        }
+    }
 }
 
 /// One content tree's textures, keyed by lowercased `<collection>/<name>`.

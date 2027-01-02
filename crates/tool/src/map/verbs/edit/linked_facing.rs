@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 
 use super::Session;
-use super::linked_keys::{Differed, in_frame, protected_keys};
+use super::linked_keys::{Differed, in_frame, protected_keys, same};
 use super::rigid::{Lead, Part};
 use crate::map::document::{Entity, NodeId};
 use crate::map::edit::facing;
@@ -91,15 +91,25 @@ pub(super) fn of(
     };
     let alone = |key: &str| copy.property(key).is_some() && source.property(key).is_none();
     let turns = led.is_some() || !matches!(own, Ok(None));
+    // An `angle` TrenchBroom gave one of the two alone stays with that one.
+    let held_by = |entity: &Entity, key: &str| entity.property(key).is_some();
+    let apart =
+        |key: &str| facing::means_nothing(class, key) && held_by(copy, key) != held_by(source, key);
+    if let Ok(Some((key, value))) = &own
+        && apart(key)
+        && !protected.contains(key)
+    {
+        facing.keys.push((key.clone(), Some(value.clone())));
+    }
     let turning = facing::FACING_KEYS
         .into_iter()
-        .filter(|key| turned(key) || (turns && alone(key)))
+        .filter(|key| !apart(key) && (turned(key) || (turns && alone(key))))
         .filter(|key| !protected.iter().any(|held| held == key));
     for key in turning {
         let wanted = in_frame(class, &result, key, lead.frame.rotation)?;
         let had = in_frame(class, &source.properties, key, lead.frame.rotation)?;
         let held = copy.property(key);
-        if !same(held, had.as_deref()) {
+        if !same(key, held, had.as_deref()) {
             facing.differing.push(Differing {
                 node: part.id,
                 copy: part.object,
@@ -199,12 +209,4 @@ fn is_chosen(session: &Session<'_>, chosen: &HashSet<ObjectId>, object: ObjectId
             .take_while(|&group| !session.links.is_instance(group))
             .any(|group| chosen.contains(&ObjectId::Group(group)))
         || by_brush()
-}
-
-/// Whether two facing values are one: the same text, or the same numbers.
-fn same(a: Option<&str>, b: Option<&str>) -> bool {
-    let numbers = |text: &str| -> Option<Vec<f64>> {
-        text.split_whitespace().map(|t| t.parse().ok()).collect()
-    };
-    a == b || matches!((a.and_then(numbers), b.and_then(numbers)), (Some(a), Some(b)) if a == b)
 }

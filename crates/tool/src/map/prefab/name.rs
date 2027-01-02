@@ -17,8 +17,42 @@ pub(crate) const FOLDER: &str = "prefabs";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct InstanceName {
     pub(crate) prefab: String,
-    /// `None` where the name gives none, or one this tool does not read.
-    pub(crate) version: Option<Version>,
+    pub(crate) stamp: Stamp,
+}
+
+/// What stands for the version in an instance's name, by who wrote it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stamp {
+    /// This tool, by the method it uses now.
+    Tool(Version),
+    /// This tool by another method, whose versions it does not read.
+    OtherMethod,
+    /// The project, before it used this tool: a number of its own, or none.
+    Project,
+}
+
+impl Stamp {
+    fn read(text: &str) -> Self {
+        let digit = |byte: u8| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte);
+        match (Version::read(text), text.as_bytes()) {
+            (Some(version), _) => Self::Tool(version),
+            (None, [method, digits @ ..])
+                if method.is_ascii_lowercase()
+                    && digits.len() == 8
+                    && digits.iter().copied().all(digit) =>
+            {
+                Self::OtherMethod
+            }
+            _ => Self::Project,
+        }
+    }
+
+    pub(crate) fn version(self) -> Option<Version> {
+        match self {
+            Self::Tool(version) => Some(version),
+            Self::OtherMethod | Self::Project => None,
+        }
+    }
 }
 
 impl InstanceName {
@@ -30,8 +64,12 @@ impl InstanceName {
         let prefab = prefab.trim();
         (!prefab.is_empty()).then(|| Self {
             prefab: prefab.to_string(),
-            version: Version::read(version),
+            stamp: Stamp::read(version),
         })
+    }
+
+    pub(crate) fn version(&self) -> Option<Version> {
+        self.stamp.version()
     }
 }
 
@@ -97,10 +135,18 @@ mod tests {
         ] {
             assert_eq!(InstanceName::read(raw), None, "{raw:?}");
         }
-        let version = |raw| InstanceName::read(raw).and_then(|name| name.version);
-        assert!(version("prefab:lamp@a00f3e2d3").is_some());
-        assert_eq!(version("prefab:lamp@b00f3e2d3"), None);
-        assert_eq!(version("prefab:lamp"), None);
+        let stamp = |raw| InstanceName::read(raw).expect("an instance").stamp;
+        let own = stamp("prefab:lamp@a00f3e2d3");
+        assert!(matches!(own, Stamp::Tool(_)), "{own:?}");
+        assert_eq!(stamp("prefab:lamp@b00f3e2d3"), Stamp::OtherMethod);
+        for raw in [
+            "prefab:lamp",
+            "prefab:lamp@2",
+            "prefab:lamp@b1",
+            "prefab:lamp@A00F3E2D3",
+        ] {
+            assert_eq!(stamp(raw), Stamp::Project, "{raw}");
+        }
     }
 
     #[test]

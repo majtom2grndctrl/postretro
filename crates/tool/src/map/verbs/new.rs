@@ -60,7 +60,8 @@ pub(super) fn new(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         create::create(path, &empty_map(&game, dialect))
             .map_err(|reason| fail(uncreated(reason)))?;
         if let Some(root) = &seams.cache {
-            lost_write::forget(root, path);
+            // A map that once had the name may have left a record; few did.
+            let _ = lost_write::forget(root, path);
         }
     }
 

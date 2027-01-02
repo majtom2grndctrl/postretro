@@ -8,6 +8,7 @@ use crate::map::document::Document;
 use crate::map::edit::report;
 use crate::map::index::Index;
 use crate::map::lost_write::{self, Change, ObjectText, WrittenObject};
+use crate::map::query::diff;
 use crate::map::query::diff::report::{Entry, Sizes};
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::view::ObjectId;
@@ -27,6 +28,19 @@ pub(crate) fn record_write(root: &Path, map: &Path, before: &Document, after: &D
             new: &sizes,
         },
     );
+    lost_write::store(root, map, after, written_objects(&old, &new, &entries));
+}
+
+/// [`record_write`] for a write that is no edit of `before`, whose objects
+/// `after` does not hold as such: they pair as `diff` pairs them.
+pub(crate) fn record_rewrite(root: &Path, map: &Path, before: &Document, after: &Document) {
+    let (old, new) = (Index::build(before), Index::build(after));
+    let sizes = TextureSizes::for_map(map);
+    let sizes = Sizes {
+        old: &sizes,
+        new: &sizes,
+    };
+    let entries = diff::diff(&old, &new, &sizes);
     lost_write::store(root, map, after, written_objects(&old, &new, &entries));
 }
 

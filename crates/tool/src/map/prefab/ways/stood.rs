@@ -1,18 +1,12 @@
-//! An instance as `place` would put another in its stead: its pivot, its turn
-//! and the values it holds.
+//! Where an instance stands, as `place` would put another in its stead.
 //!
 //! See: context/lib/build_pipeline.md §Checks and prefabs
 
 use glam::{DMat3, DVec3};
 
-use crate::map::document::Entity;
-use crate::map::edit::facing;
-use crate::map::fgd::Definitions;
-use crate::map::index::descriptor::shell_word;
 use crate::map::index::number;
-use crate::map::merge::linked::{is_square, parse_placement};
-use crate::map::prefab::content::protected_keys;
-use crate::map::prefab::values::{Labelled, protecting};
+use crate::map::merge_brushes::linked::{Motion, is_square, parse_placement};
+use crate::map::prefab::places::quarters;
 use crate::map::view::View;
 
 /// Slack on a cosine between two axes that a shear would part.
@@ -57,6 +51,22 @@ impl Stood {
         })
     }
 
+    pub(super) fn at(place: &Motion) -> Self {
+        Self {
+            pivot: place.translation,
+            turn: Some(place.rotation),
+        }
+    }
+
+    /// From the frame of its prefab to here, its scale left out, and its turn
+    /// too where that is sheared.
+    pub(super) fn motion(&self) -> Motion {
+        Motion {
+            rotation: self.turn.unwrap_or(DMat3::IDENTITY),
+            translation: self.pivot,
+        }
+    }
+
     /// The same place, for a prefab made of what stands at `other`, in the
     /// map's own axes.
     pub(super) fn beside(&self, other: &Self) -> Self {
@@ -75,16 +85,11 @@ impl Stood {
     /// sheared, mirrored or off the quarter turns about the vertical.
     pub(super) fn options(&self) -> Option<String> {
         let turn = self.turn?;
-        let about = [
-            (DVec3::X, ""),
-            (DVec3::Y, " --rotate 90"),
-            (DVec3::NEG_X, " --rotate 180"),
-            (DVec3::NEG_Y, " --rotate 270"),
-        ];
-        let (_, turned) = about.into_iter().find(|&(x, _)| {
-            let quarter = DMat3::from_cols(x, DVec3::Z.cross(x), DVec3::Z);
-            turn.abs_diff_eq(quarter, UPRIGHT)
-        })?;
+        let quarter = |(held, _): &(DMat3, u32)| turn.abs_diff_eq(*held, UPRIGHT);
+        let turned = match quarters().into_iter().find(quarter)?.1 {
+            0 => String::new(),
+            degrees => format!(" --rotate {degrees}"),
+        };
         // `place` holds a prefab's corners to whole units unless told not to.
         let grid = match self.pivot == self.pivot.round() {
             true => "",
@@ -92,49 +97,4 @@ impl Stood {
         };
         Some(format!(" --at {}{turned}{grid}", self.pivot_text()))
     }
-
-    /// The values the instance `group` holds that are not the ones `prefab`
-    /// has, as words after a `place`, in the prefab's frame. One given no
-    /// place holds its facings as they stand.
-    pub(super) fn values(
-        this: Option<&Self>,
-        view: &View<'_>,
-        group: usize,
-        prefab: &Labelled<'_>,
-        definitions: &Definitions,
-    ) -> String {
-        let back = this.and_then(|stood| stood.turn);
-        let back = back.map_or(DMat3::IDENTITY, |turn| turn.transpose());
-        let entities = protecting(view).remove(&group).unwrap_or_default();
-        let mut words = String::new();
-        for entity in entities {
-            let Some(own) = prefab.get(entity) else {
-                continue;
-            };
-            let turned = facing::turned(&definitions.of_entity(entity), &entity.properties, back);
-            let turned = turned.ok().flatten();
-            let given = protected_keys(own);
-            for key in protected_keys(entity) {
-                let held = match &turned {
-                    Some((facing, value)) if *facing == key => Some(value.as_str()),
-                    _ => entity.property(&key),
-                };
-                let Some(held) = held.filter(|_| given.contains(&key)) else {
-                    continue;
-                };
-                if own.property(&key) != Some(held) {
-                    let label = entity.property(super::LABEL).unwrap_or_default();
-                    words.push(' ');
-                    words.push_str(&shell_word(&format!("{label}.{key}={held}")));
-                }
-            }
-        }
-        words
-    }
-}
-
-/// The entities of the instance `group` that protect a key.
-pub(super) fn protectors(view: &View<'_>, group: usize) -> Vec<Entity> {
-    let protectors = protecting(view).remove(&group).unwrap_or_default();
-    protectors.into_iter().cloned().collect()
 }

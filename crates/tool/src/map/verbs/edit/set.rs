@@ -6,7 +6,7 @@
 use std::fmt::Write as _;
 
 use super::linked::{Counterpart, Place};
-use super::linked_keys::{Differed, in_frame, protected_keys};
+use super::linked_keys::{Differed, in_frame, protected_keys, same};
 use super::{Map, Notes, Opening, Session, entity_node};
 use crate::map::blocked::Blocked;
 use crate::map::document::{Document, Entity};
@@ -506,7 +506,7 @@ fn mirror(
                 }
             }
             let held = copy.property(key);
-            if held != earlier.as_deref() {
+            if !same(key, held, earlier.as_deref()) {
                 let differed = Differed {
                     copy: &name,
                     source: &source_name,

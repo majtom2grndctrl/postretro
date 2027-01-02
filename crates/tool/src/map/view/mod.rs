@@ -74,7 +74,7 @@ impl Bounds {
 }
 
 /// Where an object sits in TrenchBroom's tree.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Container {
     Group(usize),
     /// `0` is the default layer.
@@ -106,6 +106,14 @@ pub(crate) struct EntityView {
 impl EntityView {
     pub(crate) fn is_brush_entity(&self) -> bool {
         self.origin.is_none()
+    }
+
+    /// Its box, which for a point entity is its origin.
+    pub(crate) fn stands(&self) -> Bounds {
+        self.origin.map_or(self.bounds, |origin| Bounds {
+            min: origin,
+            max: origin,
+        })
     }
 }
 

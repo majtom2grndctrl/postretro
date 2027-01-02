@@ -86,6 +86,7 @@ impl<'a> Session<'a> {
             return Err(self.problems);
         }
         let worked = worked::Edit::of(&self);
+        self.notes.notes.splice(0..0, self.idle.take());
         let doc = self.run.settle().map_err(|message| vec![message])?;
         let used = self.opening.new_faces.used();
         let step = Step {

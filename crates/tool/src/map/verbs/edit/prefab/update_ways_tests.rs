@@ -124,7 +124,7 @@ fn a_bad_copy_holds_its_link_and_names_its_way_out() {
 }
 
 #[test]
-fn a_prefab_with_no_file_is_made_anew_once_for_the_run() {
+fn a_prefab_no_file_can_be_of_is_made_anew_once_for_the_run() {
     // A spot whose aim is a parameter, so a turned instance's values have to
     // be turned into the new prefab's frame.
     let spot = map(&[
@@ -146,13 +146,12 @@ fn a_prefab_with_no_file_is_made_anew_once_for_the_run() {
     let hall = hall("valve");
     hall.write("prefabs/spot.prefab.map", &spot);
     // One name that only a prefab file has, and one only an instance does.
-    hall.write("prefabs/spot_2.prefab.map", &lamp());
+    hall.write("prefabs/my_spot_2.prefab.map", &lamp());
     place(&hall, &["spot", "--at", "0,0,0", "--rotate", "90"]);
     place(&hall, &["spot", "--at", "0,512,0", "bulb.light=450"]);
-    hall.write(
-        YARD,
-        &hall.read(MAP).replace("prefab:spot@", "prefab:spot_3@"),
-    );
+    let text = hall.read(MAP);
+    hall.write(YARD, &text.replace("prefab:spot@", "prefab:my_spot_3@"));
+    hall.write(MAP, &text.replace("prefab:spot@", "prefab:my spot@"));
     let ls = |hall: &Mod| {
         let files = [MAP, YARD].into_iter();
         let held = files.flat_map(|file| {
@@ -163,32 +162,23 @@ fn a_prefab_with_no_file_is_made_anew_once_for_the_run() {
             .collect::<Vec<_>>()
     };
     let mut before = ls(&hall);
-    std::fs::remove_file(hall.path("prefabs/spot.prefab.map")).expect("removes");
 
-    let ran = rows(&hall, &["spot", "maps/"]);
+    let ran = rows(&hall, &["my spot", "maps/"]);
     assert_eq!(ran.len(), 2, "{ran:?}");
     let told: Vec<String> = ran.into_iter().map(|row| row.2).collect();
-    assert!(
-        told.iter().all(|told| told.contains("from git")),
-        "{told:?}"
-    );
     let verbs = ["extract", "place", "remove"];
     let ways = [0, 1].map(|at| named_ways(&told[at], &verbs));
     let named =
         |ways: &[Vec<String>]| -> Vec<String> { ways.iter().map(|way| way[0].clone()).collect() };
     assert_eq!(named(&ways[0]), ["extract"], "{told:?}");
     assert_eq!(named(&ways[1]), ["place", "remove"], "{told:?}");
-    assert!(ways[0][0].contains(&"spot_4".to_string()), "{told:?}");
+    assert!(ways[0][0].contains(&"my_spot_4".to_string()), "{told:?}");
     for way in ways.iter().flatten() {
         run(&hall, way);
     }
     assert_eq!(hall.alike(MAP), ["current"; 2]);
     let mut after = ls(&hall);
     for values in before.iter_mut().chain(&mut after) {
-        // A turn writes `-0` as TrenchBroom does.
-        values
-            .iter_mut()
-            .for_each(|value| *value = value.replace("-0 ", "0 "));
         values.sort_unstable();
     }
     assert_eq!(after, before);
@@ -252,9 +242,19 @@ fn a_mod_reached_two_ways_is_one() {
     std::os::unix::fs::symlink(hall.path("."), &link).expect("a link");
     let yard = link.join(YARD).display().to_string();
     let ran = rows(&hall, &["lamp", MAP, &yard]);
+    assert!(ran[0].2.contains("makes it from this instance"), "{ran:?}");
+    assert!(
+        ran[1].2.contains("makes it from another instance"),
+        "{ran:?}"
+    );
+    for file in [MAP, YARD] {
+        let text = hall.read(file);
+        hall.write(file, &text.replace("prefab:lamp@", "prefab:a lamp@"));
+    }
+    let ran = rows(&hall, &["a lamp", MAP, &yard]);
     let made = |row: &&(String, String, String)| row.2.contains("makes a prefab of this instance");
     assert_eq!(ran.iter().filter(made).count(), 1, "{ran:?}");
-    assert!(ran[1].2.contains("has made prefab `lamp_2`"), "{ran:?}");
+    assert!(ran[1].2.contains("has made prefab `a_lamp_2`"), "{ran:?}");
 }
 
 #[test]
@@ -405,4 +405,83 @@ fn updates_on_two_branches_part_no_group_from_its_id() {
     assert_eq!(names[0].len(), 1);
     assert_eq!(names[0], names[1]);
     assert!(!base.contains(&names[0][0]));
+}
+
+/// An instance at 45 degrees, where a facing is rounded: the note names the
+/// facing, and only it, in a map that is no Standard one.
+#[test]
+fn a_rebuild_off_the_quarter_turns_names_the_facing_it_rounds() {
+    let hall = hall("valve");
+    let class = "\"classname\" \"light\"\n";
+    let aimed = |yaw: &str, range: &str| {
+        let spot = format!("\"classname\" \"light_spot\"\n\"angles\" \"0 {yaw} 0\"\n");
+        let lamp = lamp().replace(class, &spot);
+        lamp.replace("\"256\"", &format!("\"{range}\""))
+    };
+    let placed = "1 0 0 64 0 1 0 0 0 0 1 0 0 0 0 1";
+    let turned = "0.7071067811865476 -0.7071067811865475 0 64 0.7071067811865475 \
+                  0.7071067811865476 0 0 0 0 1 0 0 0 0 1";
+    for (yaw, held, named) in [("87.3", "0 132 0", true), ("87", "0 132 0", false)] {
+        hall.write(MAP, &map(&[worldspawn(&[])]));
+        hall.write(LAMP, &aimed(yaw, "256"));
+        place(&hall, &["lamp", "--at", "64,0,0"]);
+        let text = hall.read(MAP);
+        assert!(text.contains(placed), "{text}");
+        let text = text.replace(&format!("0 {yaw} 0"), held);
+        hall.write(MAP, &text.replace(placed, turned));
+        assert_eq!(hall.alike(MAP), ["current"], "{yaw}");
+        hall.write(LAMP, &aimed(yaw, "512"));
+        assert_eq!(hall.alike(MAP), ["outdated"], "{yaw}");
+        let told = update(&hall, &["lamp", "maps/"]);
+        assert!(!told.contains("Standard"), "{told}");
+        assert!(!told.contains("alignment"), "{told}");
+        assert_eq!(told.contains("rounded to whole degrees"), named, "{told}");
+        assert_eq!(told.contains("`angles` of "), named, "{told}");
+        // As the note says, only another facing in the prefab makes an edit
+        // of it.
+        hall.write(LAMP, &aimed(yaw, "256"));
+        assert_eq!(hall.alike(MAP), ["outdated"], "{yaw}");
+        hall.write(LAMP, &aimed("40", "512"));
+        let parted = if named { "edited" } else { "outdated" };
+        assert_eq!(hall.alike(MAP), [parted], "{yaw}");
+    }
+}
+
+/// Off the quarter turns only a map in the Standard format may lose a texture
+/// alignment, so no command speaks of one over a Valve map, whether its
+/// instance is outdated or edited.
+#[test]
+fn a_valve_map_is_told_nothing_of_a_standard_one() {
+    let door = super::place_tests::DOOR;
+    for (format, edit, state) in [
+        ("valve", false, "outdated"),
+        ("valve", true, "edited"),
+        ("standard", false, "edited"),
+    ] {
+        let hall = hall(format);
+        let turned = saved_at(&format!("F_door-rot45_{format}"), &hall.read(door));
+        hall.write(MAP, &turned);
+        if edit {
+            done(&hall, "set", &[MAP, "group#3/label:bulb", "light=77"]);
+        }
+        done(&hall, "set", &[door, "label:bulb", "_falloff_range=99"]);
+        assert_eq!(hall.alike(MAP), [state], "{format}");
+
+        let commands: [(&str, &[&str]); 6] = [
+            ("ls", &[MAP]),
+            ("check", &[MAP]),
+            ("update-prefabs", &["door", MAP, "--dry-run"]),
+            ("extract", &[MAP, "group#3", "--overwrite", "--dry-run"]),
+            ("update-prefabs", &["door", MAP, "--overwrite"]),
+            ("check", &[MAP]),
+        ];
+        let told = commands.map(|(verb, words)| {
+            let output = hall.run(verb, words);
+            output.stdout + &output.stderr
+        });
+        assert!(told[1].contains(&format!("'group#3': {state}")), "{told:?}");
+        assert!(told[4].contains("rebuilt"), "{told:?}");
+        let speaks = told.iter().any(|told| told.contains("Standard map"));
+        assert_eq!(speaks, format == "standard", "{told:#?}");
+    }
 }

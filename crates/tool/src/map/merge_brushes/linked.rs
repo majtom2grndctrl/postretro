@@ -421,6 +421,15 @@ impl Motion {
             })
     }
 
+    /// Whether brush `copy` lands on brush `reference`, face on face.
+    pub(crate) fn carries_brush(&self, copy: &BrushFaces, reference: &BrushFaces) -> bool {
+        copy.planes.len() == reference.planes.len()
+            && pair_faces(reference.planes.len(), copy.planes.len(), |onto, face| {
+                self.carries(copy, face, reference, onto)
+            })
+            .is_some()
+    }
+
     /// The face correspondence under this motion, or `None` when some face
     /// of the reference has no face of the copy on it with its texture.
     fn face_order(&self, reference: &Instance, copy: &Instance) -> Option<FaceOrder> {
@@ -506,6 +515,29 @@ fn solved_motions<'a>(
         std::iter::once(basis)
             .chain(choices)
             .filter_map(move |chosen| motion_between(to, basis, from, chosen))
+    })
+}
+
+/// Each rigid motion that carries brush `from` onto brush `to`, face on face
+/// with its texture; a box of one texture has several.
+pub(crate) fn motions_between<'a>(
+    from: &'a BrushFaces<'a>,
+    to: &'a BrushFaces<'a>,
+) -> impl Iterator<Item = Motion> + 'a {
+    let faces = 0..from.planes.len();
+    let choices = faces.clone().flat_map(move |first| {
+        let faces = faces.clone();
+        faces
+            .clone()
+            .flat_map(move |second| faces.clone().map(move |third| [first, second, third]))
+    });
+    let alike = from.planes.len() == to.planes.len();
+    let basis = independent_faces(&to.planes).filter(|_| alike);
+    basis.into_iter().flat_map(move |basis| {
+        std::iter::once(basis)
+            .chain(choices.clone())
+            .filter_map(move |chosen| motion_between(to, basis, from, chosen))
+            .filter(|motion| motion.carries_brush(from, to))
     })
 }
 

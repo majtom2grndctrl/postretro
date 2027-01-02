@@ -17,7 +17,7 @@ use crate::map::document::{Document, Face, Surface, SurfaceField};
 use crate::map::edit::transform::centres;
 use crate::map::edit::uv;
 use crate::map::index::Index;
-use crate::map::merge::linked::Motion;
+use crate::map::merge_brushes::linked::Motion;
 use crate::map::query::diff::textures::{Lookup, Size, TextureSizes};
 use crate::map::view::ObjectId;
 use crate::map::vm;

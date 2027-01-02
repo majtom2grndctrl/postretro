@@ -1,6 +1,6 @@
 # E26--map-cli-existing-projects
 
-Brief · resumable · Epic 26 · reads: `context/lib/build_pipeline.md` §Map editing, §Read surface, §Edit verbs, §Checks and prefabs, §Existing maps and merging · `context/research/map-editor-cli.md` §5, §8, §9 · read at c561de2f
+Brief · resumable · Epic 26 · reads: `context/lib/build_pipeline.md` §Map editing, §Read surface, §Edit verbs, §Checks and prefabs, §Merge · `context/research/map-editor-cli.md` §5, §8, §9 · read at c561de2f
 
 **Sequence:** ninth stride of Epic 26, after `done/E26--map-cli-authoring`. Phases, in order: turns and texture axes; adoption; selection and accepted writes; merge. Each lands alone, with its part of the guide and the changelog.
 

@@ -144,14 +144,11 @@ fn face_set_rotation_turns_a_valve_face_and_sets_a_standard_field() {
     let (old, polygon) = face_facing(&parse(&before), DVec3::Z);
     let (new, _) = face_facing(&parse(&bench.text()), DVec3::Z);
     assert_eq!(alignment(&new).attributes.rotation, 90.0);
-    // TrenchBroom turns by the `f32` difference in `f32` radians, a few
-    // 1e-8 off a quarter: some 1e-6 texels at 64 units, within the
-    // precision a face line is written at.
     for vertex in polygon {
         let [u, v] = coordinate(&old, vertex);
         let turned = coordinate(&new, vertex);
         assert!(
-            (turned[0] - v).abs() < 1e-4 && (turned[1] + u).abs() < 1e-4,
+            turned[0] == v && turned[1] == -u,
             "at {vertex}: {turned:?} from {:?}",
             [u, v]
         );
@@ -227,32 +224,21 @@ fn face_edits_leave_a_rotation_they_do_not_set() {
 
 /// An edit that sets the rotation puts it into `[0, 360)`, as TrenchBroom's
 /// face attributes update does (`UpdateBrushFaceAttributes.cpp`
-/// `evaluate`), and turns a Valve 220 face's axes by the change, in `f32`
-/// radians (`ParallelUVCoordSystem::setRotation`): `rotation+=0` and
-/// `rotation=-90` on a face held at -90 write 270, the axes a hair off a
-/// full turn; `rotation=450` writes 90. On a Standard face only the field.
+/// `evaluate`), and turns a Valve 220 face's axes by the change:
+/// `rotation+=0` and `rotation=-90` on a face held at -90 write 270, a full
+/// turn that leaves the axes alone; `rotation=450` writes 90. On a Standard face only the field.
 #[test]
 fn face_set_rotation_normalises_what_it_sets() {
     let held = held_at_minus_90();
     let (old_top, _) = face_facing(&parse(&held), DVec3::Z);
     let old_axes = alignment(&old_top).axes.expect("Valve axes");
     let turned = crate::map::edit::uv::parallel::set_rotation(old_axes, -90.0, 270.0);
-    assert_ne!(
-        turned, old_axes,
-        "a turn of 360 in f32 radians is not exact"
-    );
-    for axis in 0..2 {
-        assert!(turned[axis].abs_diff_eq(old_axes[axis], 1e-6));
-    }
+    assert_eq!(turned, old_axes);
     for typed in ["rotation+=0", "rotation=-90"] {
         let bench = Bench::new(&held);
         let output = bench.run_face("set", &[TOP, typed, "--json"]);
         ok(&output);
-        assert_eq!(
-            field_counts(&output),
-            named(&[("axes", 1), ("rotation", 1)]),
-            "{typed}"
-        );
+        assert_eq!(field_counts(&output), named(&[("rotation", 1)]), "{typed}");
         let (top, _) = face_facing(&parse(&bench.text()), DVec3::Z);
         let top = alignment(&top);
         assert_eq!(top.attributes.rotation, 270.0, "{typed}");

@@ -137,7 +137,7 @@ pub struct Price {
     pub resource: u16,
 }
 
-/// The items that stand on a point, whom each is still for, and its price.
+/// Items that stand on a point, whom each is still for, and its price.
 #[derive(Debug, Default)]
 pub(crate) struct HandOuts(BTreeMap<EntityId, HandOut>);
 
@@ -155,13 +155,25 @@ struct HandOut {
 }
 
 impl HandOuts {
+    /// Of every item that stands on a point.
     pub(crate) fn of(
         registry: &EntityRegistry,
         descriptors: &[EntityTypeDescriptor],
         game: ItemSpawns,
     ) -> Self {
+        Self::among(registry, descriptors, game, |_| true)
+    }
+
+    /// Of the items on a point that are among `wanted`. Another costs no
+    /// allocation.
+    pub(crate) fn among(
+        registry: &EntityRegistry,
+        descriptors: &[EntityTypeDescriptor],
+        game: ItemSpawns,
+        wanted: impl Fn(EntityId) -> bool,
+    ) -> Self {
         let standing = points(registry).filter_map(|(id, point)| {
-            let item = point.active_item?;
+            let item = point.active_item.filter(|&item| wanted(item))?;
             if !item_remains_on_point(registry, Some(item)) {
                 return None;
             }

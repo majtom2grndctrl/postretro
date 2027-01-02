@@ -46,6 +46,6 @@ export const referencePistolEntity = defineEntity({
     // The dev pistol doubles as a visible world item for the E16 fixture and
     // gives the default player loadout a recoverable drop path.
     mesh: { model: "models/cyberpunk_weapons/pistol/model.gltf" },
-    touchable: { mode: "auto", radius: 1.0 },
+    touchable: { mode: "auto", label: "Pistol", radius: 1.0 },
   },
 });

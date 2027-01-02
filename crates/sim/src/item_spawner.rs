@@ -97,7 +97,7 @@ impl ItemSpawnResolution {
         point.takes.clear();
         let for_sale = can_ask(registry, id, &point.price);
         if let Some(descriptor) = self
-            .item_for(descriptors, id, &point.item_name)
+            .item_for(descriptors, registry, id, &point.item_name)
             .filter(|_| for_sale)
         {
             self.resolved
@@ -109,7 +109,8 @@ impl ItemSpawnResolution {
                 .is_some_and(|touchable| touchable.credits == Credits::Everyone);
             if everyone && point.keys.per_player == Some(true) {
                 log::warn!(
-                    "[Loader] item_spawn {id}: `per_player` does nothing for `{}`, which `credits` everyone; the point hands it out once",
+                    "[Loader] {}: `per_player` does nothing for `{}`, which `credits` everyone; the point hands it out once",
+                    point_label(registry, id),
                     point.item_name
                 );
             }
@@ -142,6 +143,7 @@ impl ItemSpawnResolution {
     fn item_for<'d>(
         &mut self,
         descriptors: &'d [EntityTypeDescriptor],
+        registry: &EntityRegistry,
         id: EntityId,
         name: &str,
     ) -> Option<&'d EntityTypeDescriptor> {
@@ -149,7 +151,8 @@ impl ItemSpawnResolution {
             self.diagnostics.missing_item += 1;
             if !name.is_empty() && self.warned_names.insert(("missing", name.to_string())) {
                 log::warn!(
-                    "[Loader] item_spawn {id}: unknown item `{name}`; it will yield nothing"
+                    "[Loader] {}: unknown item `{name}`; it will yield nothing",
+                    point_label(registry, id)
                 );
             }
             return None;
@@ -158,7 +161,8 @@ impl ItemSpawnResolution {
             self.diagnostics.enemy_item += 1;
             if self.warned_names.insert(("enemy", name.to_string())) {
                 log::warn!(
-                    "[Loader] item_spawn {id}: `{name}` is an AI enemy; use entity_spawner instead"
+                    "[Loader] {}: `{name}` is an AI enemy; use entity_spawner instead",
+                    point_label(registry, id)
                 );
             }
             return None;
@@ -167,7 +171,8 @@ impl ItemSpawnResolution {
             self.diagnostics.non_touchable_item += 1;
             if self.warned_names.insert(("untouchable", name.to_string())) {
                 log::warn!(
-                    "[Loader] item_spawn {id}: `{name}` has no `touchable` component; it will yield nothing"
+                    "[Loader] {}: `{name}` has no `touchable` component; it will yield nothing",
+                    point_label(registry, id)
                 );
             }
             return None;
@@ -188,6 +193,15 @@ impl ItemSpawnResolution {
     }
 }
 
+/// What a warning calls the point `id`: where it stands, which is how an author
+/// finds it in their map.
+fn point_label(registry: &EntityRegistry, id: EntityId) -> String {
+    let at = registry
+        .get_component::<Transform>(id)
+        .map_or(Vec3::ZERO, |transform| transform.position);
+    format!("item_spawn @ ({:.3}, {:.3}, {:.3})", at.x, at.y, at.z)
+}
+
 /// Whether the point `id` can hand its item out for `price`. One whose resource
 /// the mod does not register warns, and the point stays empty.
 fn can_ask(registry: &EntityRegistry, id: EntityId, price: &PointPrice) -> bool {
@@ -198,7 +212,8 @@ fn can_ask(registry: &EntityRegistry, id: EntityId, price: &PointPrice) -> bool 
             let registered = registry.resources().index_of(resource).is_some();
             if !registered {
                 log::warn!(
-                    "[Loader] item_spawn {id}: `price_resource` `{resource}` names no resource registered in `defineMod({{ resources }})`; the point stays empty"
+                    "[Loader] {}: `price_resource` `{resource}` names no resource registered in `defineMod({{ resources }})`; the point stays empty",
+                    point_label(registry, id)
                 );
             }
             registered

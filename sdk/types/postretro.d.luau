@@ -334,7 +334,7 @@ export type InventoryDescriptor = {
   slots: NumberValue?,
   --- What `use` does on a `press` weapon while no slot is free. Optional; defaults to `leave`. Under either rule `trade_wieldable` trades, and an `auto` weapon stays where it is under both.
   whenFull: WhenFull?,
-  --- This player's own quick melee, which the `quick_melee` command swings unless the weapon in hand names another: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Defaults to the SDK's `fists`. It takes no slot, so no switch, drop or pickup reaches it, and it always runs its default mode. The command has no engine default input: bind `quick_melee` in the mod's `input` block.
+  --- This player's own quick melee, which the `quick_melee` command swings unless the weapon in hand names another: a `defineEntity` value whose `resolution` is `melee` and whose `ammo`, if it has any, names no `magazine`, or `false` for none. Defaults to the SDK's `fists`. It takes no slot, so no switch, drop or pickup reaches it, and it always runs its default mode. The command has no engine default input: bind `quick_melee` in the mod's `input` block.
   quickMelee: QuickMeleeChoice?,
 }
 
@@ -357,7 +357,7 @@ export type ActivationTrigger =
 
 --- Valid values: `auto`, `press`.
 export type TouchMode =
-  --- Take automatically when the touch policy accepts an overlap entry.
+  --- Taken by touch: checked on every tick of the overlap, so an item left lying is taken once it would help.
   "auto"
   --- Require an explicit use press while overlapping before touch policy can take the item.
   | "press"

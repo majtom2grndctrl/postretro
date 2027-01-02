@@ -127,7 +127,7 @@ const LUAU_CAPTURE: &str = "\ndo\n  local original = setupLevel\n  setupLevel = 
 /// install fills, so the AI tick cannot switch a monster's animation state
 /// either (`[AI] enemy animation state`). The teleporter fixture's install
 /// logs the same set.
-const UNRELATED_WARNINGS: [&str; 6] = [
+pub(super) const UNRELATED_WARNINGS: [&str; 6] = [
     // The dev hammer's sweep clip has no `hit` span on purpose.
     "[Strikes] `dev_hammer` primary strike 1 (`sweep`)",
     "[HitZones] archetype",

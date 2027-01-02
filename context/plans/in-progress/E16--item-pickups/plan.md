@@ -165,4 +165,20 @@ In order on feature branch `E16--item-pickups`. Each completed task commits with
 | 6 | UI expressions, `occupancy.tag(...).inside`, asking from a menu, and widget safety: UI `BoolRef` / `RuntimeValue` evaluator and strict widget load errors, live body-overlap `inside` across triggers and seams, `definePlayerRequest` / `requested` / ask queue (`onPress`, `onCommit`, `fire(handle)`), boot/reload/level button & `onCommit` game-change rejection, frontend-only shared-slot writes, and audience-routed `openMenu` / `showDialog` with seam modal closing | bounded worker (`ui-and-asks`) or integrating executor | 5 | done — widget expressions and widget safety (`ui_expression_button_tests`, `ui_expression_validation_tests`, `button_reaction_validation_tests`, `shared_slot_ui_write_tests`); menus opened for a player, when menus close, and `inside` (`open_menu_audience_tests`, `open_menu_lifecycle_tests`, `occupancy_inside_tests`), which brought `WIRE_VERSION` 56, `PRLI` and `ServerMessage::OpenMenu` forward from Task 7; player requests and asks from a menu, a guest's included (`menu_ask_tests/`, `menu_transaction_tests`, `misplaced_ask_tests`), with `ClientMessage::Ask` brought forward from Task 7 |
 | 7 | Co-op wire and replication: `PROTOCOL_ID = "PRLI"`, `WIRE_VERSION = 56`, `SNAPSHOT_VERSION = 37`; `trade_pressed`, local-pawn action/trade prompt facts, owner-private resource/slot/inside projections and client dry-fire prediction, `ClientMessage::Ask`, `ServerMessage::OpenMenu`, `Relevel::through_seam`, pickup `sound` observer cue, and per-taker `Despawn` / host hiding for `per_player` points and `"dropper"` weapons | integrating executor | 5, 6 | done — bounded worker; `startup/coop_items_tests/` (43 tests over the real host and guest path), net `recipient_hiding_tests` and `action_prompts_tests`, netcode `press_choice_tests`, `version_gate_tests`. Save and Continue halves of rows 11, 13, 14, 18, 27, 39, 41 and 109 belong to Task 8 |
 | 8 | Saves and durable ledger: `saves.onQuit` (`"keep"` vs `"revert"`, optional slot counts), `saveRun()`, per-map takes-and-drops section in `LedgerDocument`, atomic run-before-character quit writes, seam harvest integration, and load warnings for post-`wait` persisted writes or grants on take/sale reactions | integrating executor | 4, 5, 7 |  done — bounded worker; the rows' tests as named, in `startup/item_save_tests/`, `item_save_atomic_quit_tests`, `dropped_wieldables_persistence_tests` and `coop_items_tests/` |
-| 9 | Full TS & Luau example parity and load-error sweep, dev items/shop showcase map, Capacity measurements (AC 117–119), human-facing `docs/` recipes and *What quitting keeps* guide (AC 122–125), and `sdk-check` | integrating executor | 7, 8 | |
+| 9 | Full TS & Luau example parity and load-error sweep, dev items/shop showcase map, Capacity measurements (AC 117–119), human-facing `docs/` recipes and *What quitting keeps* guide (AC 122–125), and `sdk-check` | integrating executor | 7, 8 | done — bounded workers; `scripting_surface_parity_tests`, `supply_yard_tests`, `item_and_resource_load_validation_tests/`, the three stress tests, `xtask sdk-check`, and every doc recipe loaded in both languages. Measured: [Capacity](#capacity-measurements) |
+
+## Capacity measurements
+
+Release build in the cloud container, two runs each, nothing tuned. Measured before the review fixes.
+
+| Row | Case | Result |
+|---|---|---|
+| 117 | Touch pass, 4 players, no items | 2.1 / 2.3 µs a tick, 24 allocations |
+| 117 | 1,000 items, nobody on one | 122.5 / 121.7 µs, 24 allocations |
+| 117 | 1,000 items, each player on one | 130.4 / 126.5 µs, 95 allocations |
+| 118 | Refill, 4 players and 200 enemies, 3 resources each, literal `max` | 46.3 / 46.0 µs, 0 allocations |
+| 118 | The same, `max` read per player | 64.5 / 65.4 µs, 0 allocations |
+| 119 | First tuning send to a client, 10 / 64 weapons | 11,750 / 73,688 bytes |
+| 119 | One pickup, 10 / 64 weapons | 1,171 / 1,173 bytes |
+| 119 | Switch speed changing every tick | 173 bytes a second |
+| 119 | Host compare a frame, 10 / 64 weapons | 3.7 / 25.6 µs |

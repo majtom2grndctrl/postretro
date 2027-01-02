@@ -23,6 +23,7 @@ mod touch_life_gate_tests;
 mod touch_medkit_tests;
 mod touch_radius_tests;
 mod touch_resource_tests;
+mod touch_stress_tests;
 mod touch_take_when_tests;
 mod trade_wieldable_tests;
 mod weapon_if_owned_tests;

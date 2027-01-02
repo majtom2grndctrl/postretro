@@ -31,7 +31,7 @@ pub use dropped::DroppedWeapon;
 use dropped::DroppedWeapons;
 pub(crate) use geometry::{sphere_capsule_distance_squared, sphere_overlaps_capsule};
 pub use hidden::HiddenItems;
-use overlap::{Overlaps, is_world_item, lying, standing_on, world_items};
+use overlap::{Overlaps, TouchedItems, find_world_items, is_world_item, lying, standing_on};
 pub use placed_enemies::PlacedEnemies;
 use policy::Reach;
 pub use presses::TouchPresses;
@@ -120,6 +120,9 @@ pub struct TouchSystem {
     /// What each player's presses would do. A player without an entry has
     /// nothing to press for.
     choices: BTreeMap<PlayerId, PressChoice>,
+    /// What lies in the world, as a pass finds it: kept between them for its
+    /// room alone.
+    world_items: Vec<EntityId>,
 }
 
 impl TouchSystem {
@@ -257,12 +260,15 @@ impl TouchSystem {
         capsules: &PlayerCapsules,
         world_use: &BTreeSet<PlayerId>,
     ) -> BTreeMap<PlayerId, PressChoice> {
-        let items = world_items(registry);
+        find_world_items(registry, &mut self.world_items);
+        let touched = TouchedItems::of(registry, &self.world_items, capsules);
         let (_, points) = mod_rules(inputs.scripts);
-        let hand_outs = HandOuts::of(registry, inputs.descriptors, points);
+        let hand_outs = HandOuts::among(registry, inputs.descriptors, points, |item| {
+            touched.has(item)
+        });
         let overlaps = Overlaps::of(
             registry,
-            &items,
+            touched,
             capsules,
             &self.dropped,
             &hand_outs,
@@ -327,7 +333,7 @@ impl TouchSystem {
             spawns.is_some_and(|spawns| advance_item_points(registry, spawns, points, tick_dt));
         // A press acts on what lay there when the tick began: nothing dropped
         // now is taken now.
-        let items = world_items(registry);
+        find_world_items(registry, &mut self.world_items);
         self.dropped.start_tick(registry);
         let mut events = self.drop_wieldables(
             registry,
@@ -337,11 +343,12 @@ impl TouchSystem {
             presses,
             rules.rule,
         );
-        self.guard_dropped(registry, &items, &capsules);
-        let hand_outs = HandOuts::of(registry, descriptors, points);
+        self.guard_dropped(registry, &capsules);
+        let touched = TouchedItems::of(registry, &self.world_items, &capsules);
+        let hand_outs = HandOuts::among(registry, descriptors, points, |item| touched.has(item));
         let overlaps = Overlaps::of(
             registry,
-            &items,
+            touched,
             &capsules,
             &self.dropped,
             &hand_outs,
@@ -531,39 +538,39 @@ impl TouchSystem {
         events
     }
 
-    /// Keep count of who was on each dropped weapon before it was there.
-    fn guard_dropped(
-        &mut self,
-        registry: &EntityRegistry,
-        items: &[EntityId],
-        capsules: &PlayerCapsules,
-    ) {
-        let dropped = self.dropped.by_item();
-        self.occupants
-            .retain(|item, _| is_world_item(registry, *item));
-        for item in items {
-            let weapon = dropped.get(item);
-            if weapon.is_none() && !self.occupants.contains_key(item) {
-                continue;
-            }
-            let Some((touchable, center)) = lying(registry, *item) else {
-                continue;
-            };
-            let on_it = standing_on(capsules, center, touchable.radius);
-            if let Some(weapon) = weapon {
-                // Whoever it lay under when they arrived was there before it.
-                let arrived = on_it.iter().filter(|player| {
-                    weapon.is_unseen() || !self.known_pawns.contains(&capsules[*player].0)
-                });
-                self.occupants.entry(*item).or_default().extend(arrived);
-            }
-            if let Some(guarded) = self.occupants.get_mut(item) {
-                guarded.retain(|player| on_it.contains(player));
-                if guarded.is_empty() {
-                    self.occupants.remove(item);
-                }
+    /// Keep count of who was on each dropped weapon before it was there, of those
+    /// that lay there when the tick began.
+    fn guard_dropped(&mut self, registry: &EntityRegistry, capsules: &PlayerCapsules) {
+        let Self {
+            occupants,
+            dropped,
+            known_pawns,
+            world_items,
+            ..
+        } = self;
+        occupants.retain(|item, _| is_world_item(registry, *item));
+        let standing_on_it = |item: EntityId| {
+            world_items.binary_search(&item).ok()?;
+            let (touchable, center) = lying(registry, item)?;
+            Some(standing_on(capsules, center, touchable.radius))
+        };
+        for weapon in dropped.iter() {
+            // Whoever it lay under when they arrived was there before it.
+            let arrived: BTreeSet<PlayerId> = standing_on_it(weapon.item)
+                .into_iter()
+                .flatten()
+                .filter(|player| weapon.is_unseen() || !known_pawns.contains(&capsules[player].0))
+                .collect();
+            if !arrived.is_empty() {
+                occupants.entry(weapon.item).or_default().extend(arrived);
             }
         }
+        for (&item, guarded) in occupants.iter_mut() {
+            if let Some(on_it) = standing_on_it(item) {
+                guarded.retain(|player| on_it.contains(player));
+            }
+        }
+        occupants.retain(|_, guarded| !guarded.is_empty());
     }
 }
 

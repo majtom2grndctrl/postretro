@@ -57,6 +57,8 @@ mod item_events_tests;
 #[cfg(test)]
 mod item_level_fixture_tests;
 #[cfg(test)]
+mod item_play_fixture_tests;
+#[cfg(test)]
 mod item_save_tests;
 #[cfg(test)]
 mod item_spawn_classname_tests;
@@ -115,6 +117,8 @@ pub(crate) mod save_verbs;
 mod saved_game_fixture_tests;
 #[cfg(test)]
 mod script_impact_surface_tests;
+#[cfg(test)]
+mod scripting_surface_parity_tests;
 mod seam_level_change;
 #[cfg(test)]
 mod seam_pair_scripts_surface_tests;
@@ -133,6 +137,8 @@ mod starter_template_tests;
 mod status_content_tests;
 #[cfg(test)]
 mod stress_gate_harness_tests;
+#[cfg(test)]
+mod supply_yard_tests;
 pub(crate) mod surface_report;
 #[cfg(test)]
 mod teleporter_unload_tests;

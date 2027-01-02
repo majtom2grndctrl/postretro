@@ -130,6 +130,17 @@ pub fn js_to_json<'js>(ctx: &Ctx<'js>, v: JsValue<'js>) -> rquickjs::Result<serd
     js_to_json_inner(ctx, v, 0, None)
 }
 
+/// [`js_to_json`] for the value a descriptor holds under `key`: an error's path
+/// starts there.
+pub(crate) fn js_field_to_json<'js>(
+    ctx: &Ctx<'js>,
+    key: &str,
+    v: JsValue<'js>,
+) -> rquickjs::Result<serde_json::Value> {
+    let root = ConvPath::child(None, PathSeg::Key(key));
+    js_to_json_inner(ctx, v, 0, Some(&root))
+}
+
 #[allow(clippy::only_used_in_recursion)]
 fn js_to_json_inner<'js>(
     ctx: &Ctx<'js>,
@@ -253,6 +264,12 @@ pub fn json_to_lua(lua: &Lua, v: &serde_json::Value) -> mlua::Result<LuaValue> {
 
 pub fn lua_to_json(value: LuaValue) -> mlua::Result<serde_json::Value> {
     lua_to_json_inner(value, 0, None)
+}
+
+/// Luau twin of [`js_field_to_json`].
+pub(crate) fn lua_field_to_json(key: &str, value: LuaValue) -> mlua::Result<serde_json::Value> {
+    let root = ConvPath::child(None, PathSeg::Key(key));
+    lua_to_json_inner(value, 0, Some(&root))
 }
 
 fn lua_to_json_inner(

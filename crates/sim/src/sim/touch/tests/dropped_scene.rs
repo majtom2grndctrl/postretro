@@ -16,7 +16,7 @@ use super::{
     drop_descriptor, floor_world, non_weapon_descriptor, players, provenance, spawn_give_item,
     spawn_item, spawn_player,
 };
-use crate::collision::MovingBody;
+use crate::collision::{CollisionWorld, MovingBody};
 use crate::scripting::builtins::wieldable_inventory::acquire_wieldable;
 use crate::sim::player_life::TriggerStageCapabilities;
 
@@ -40,6 +40,7 @@ pub(super) struct Scene {
     pub(super) looks: HashMap<EntityId, Look>,
     /// What item points make their items with.
     pub(super) spawns: SpawnContext,
+    floor: CollisionWorld,
 }
 
 impl Scene {
@@ -69,6 +70,7 @@ impl Scene {
             pawns: Vec::new(),
             looks: HashMap::new(),
             spawns: SpawnContext::default(),
+            floor: floor_world(),
         };
         scene.add_player(Vec3::new(0.0, 1.3, 0.0), slots);
         scene
@@ -166,9 +168,8 @@ impl Scene {
         let roster = players(&roster);
         let mut registry = self.ctx.registry.borrow_mut();
         let capabilities = TriggerStageCapabilities::capture(&registry, &roster);
-        let floor = floor_world();
         let inputs = TouchInputs {
-            collision_world: &CombinedCollisionWorld::static_only(&floor, MovingBody::Player),
+            collision_world: &CombinedCollisionWorld::static_only(&self.floor, MovingBody::Player),
             descriptors: &self.descriptors,
             players: &roster,
             presses: &presses,

@@ -340,7 +340,7 @@ fn on_machine_of<R>(party: &mut Party, who: Who, act: impl FnOnce(&mut App) -> R
 
 /// Press the button `id` of the menu `tree` at `app`, drawn and laid out. The
 /// menu opens first where it is not on top.
-pub(super) fn press_at(app: &mut App, tree: &str, id: &str) {
+pub(in crate::startup) fn press_at(app: &mut App, tree: &str, id: &str) {
     let stack = &mut app.session.as_mut().unwrap().modal_stack;
     if stack.active_name() != Some(tree) {
         stack.push_named(tree, None);

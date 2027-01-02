@@ -933,7 +933,8 @@ fn dev_map_declares_families_and_matches_across_runtimes() {
             ctx.slot_table
                 .borrow()
                 .family_members(&postretro_entities::engine_state_collections::OCCUPANCY_FAMILY),
-            ["airlock", "hill", "vault-plates"]
+            // `yard_shop` is in the mod's own sales, on every map.
+            ["airlock", "hill", "vault-plates", "yard_shop"]
                 .into_iter()
                 .map(str::to_string)
                 .collect::<BTreeSet<_>>(),

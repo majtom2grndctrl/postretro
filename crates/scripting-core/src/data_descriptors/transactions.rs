@@ -19,7 +19,7 @@ pub fn drain_transactions_js<'js>(
         if raw.is_undefined() {
             None
         } else {
-            Some(conv::js_to_json(ctx, raw).map_err(|error| unreadable(&error))?)
+            Some(conv::js_field_to_json(ctx, KEY, raw).map_err(js_err)?)
         }
     } else {
         None
@@ -33,16 +33,8 @@ pub fn drain_transactions_lua(table: &Table) -> Result<TransactionVocabulary, De
     let raw: LuaValue = table.get(KEY).map_err(lua_err)?;
     let value = match raw {
         LuaValue::Nil => None,
-        other => Some(conv::lua_to_json(other).map_err(|error| unreadable(&error))?),
+        other => Some(conv::lua_field_to_json(KEY, other).map_err(lua_err)?),
     };
     TransactionVocabulary::from_manifest(value.as_ref())
         .map_err(|reason| DescriptorError::InvalidShape { reason })
-}
-
-/// A value JSON cannot hold, such as an infinite amount. The conversion names
-/// it from the top of the list.
-fn unreadable(error: &impl std::fmt::Display) -> DescriptorError {
-    DescriptorError::InvalidShape {
-        reason: format!("`{KEY}`: {error}"),
-    }
 }

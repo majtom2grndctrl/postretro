@@ -65,6 +65,6 @@ export const referenceShotgunEntity = defineEntity({
     // A press-mode drop makes the fixture exercise deliberate re-acquisition
     // as well as the pistol's automatic enter-edge path.
     mesh: { model: "models/cyberpunk_weapons/shotgun/model.gltf" },
-    touchable: { mode: "press", radius: 1.0 },
+    touchable: { mode: "press", label: "Shotgun", radius: 1.0 },
   },
 });

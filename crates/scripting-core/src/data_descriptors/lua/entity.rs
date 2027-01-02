@@ -158,7 +158,7 @@ pub fn entity_descriptor_from_lua(
             {
                 let raw: LuaValue = components_table.get("touchable").map_err(lua_err)?;
                 if !matches!(raw, LuaValue::Nil) {
-                    let json = conv::lua_to_json(raw).map_err(lua_err)?;
+                    let json = conv::lua_field_to_json("touchable", raw).map_err(lua_err)?;
                     let descriptor: TouchableDescriptor =
                         serde_json::from_value(json).map_err(|e| {
                             DescriptorError::InvalidShape {

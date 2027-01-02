@@ -121,6 +121,6 @@ export const referenceRifleEntity = defineEntity({
       },
     },
     mesh: { model: "models/cyberpunk_weapons/rifle/model.gltf" },
-    touchable: { mode: "auto", radius: 1.0 },
+    touchable: { mode: "auto", label: "Rifle", radius: 1.0 },
   },
 });

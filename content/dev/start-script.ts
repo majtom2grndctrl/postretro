@@ -71,6 +71,8 @@ import { armCannonEntity, cannonBruteEntity } from "./scripts/arm-cannon";
 import { cannonChampionEntity, closetChampionEntity, poise } from "./scripts/cannon-champion";
 import { shadowHunterEntity } from "./scripts/shadow-hunter";
 import { climberPlayerEntity, slopeBruteEntity } from "./scripts/slope-course";
+import { yardEntities, yardStore, yardTransactions } from "./scripts/supply-yard-items";
+import { itemPrompts } from "./scripts/supply-yard-hud";
 import {
   RIFLE_TOLERANCE,
   RIFLE_TROOPERS_FACTION,
@@ -229,6 +231,7 @@ export default defineMod({
     hud,
     xpReadout,
     ammoReadout,
+    itemPrompts,
     openSeatsReadout,
     dockLampReadout,
     playerListReadout,
@@ -310,8 +313,10 @@ export default defineMod({
     poise,
   ],
   triggerEvents: [...factionSentimentTriggerEvents, boosterPads, burnTraps],
-  stores: [runCounter, progression, closetStore, dockStore, leveling, a11yStrobeStore, swimStats, kingHill, waves],
+  stores: [runCounter, progression, closetStore, dockStore, leveling, a11yStrobeStore, swimStats, kingHill, waves, yardStore],
   resources: devResources,
+  // What the supply yard sells (scripts/supply-yard-items.ts).
+  transactions: yardTransactions,
   // Registration lists each handle, as `stores` does; the default is one of
   // them, dealt by anything that names no type.
   defenseLayers: [shield, armor],
@@ -512,6 +517,9 @@ export default defineMod({
     // (scripts/slope-course.ts), placed in maps/slope-course.map.
     climberPlayerEntity,
     slopeBruteEntity,
+    // DEV FIXTURE: items to take and buy, and a player class with four weapon
+    // slots and armour (scripts/supply-yard-items.ts), for maps/supply-yard.map.
+    ...yardEntities,
     // Rifle squads: `"classname" "rifle_trooper"` / `"rifle_warrior"`.
     rifleTrooperEntity,
     rifleWarriorEntity,

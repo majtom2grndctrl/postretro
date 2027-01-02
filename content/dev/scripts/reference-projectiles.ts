@@ -109,7 +109,7 @@ export const referencePlasmaBoltEntity = defineEntity({
       creditSource: "player.reference-plasma:primary",
     },
     mesh: { model: PLASMA_RIFLE_MODEL },
-    touchable: { mode: "auto", radius: 1.0 },
+    touchable: { mode: "auto", label: "Plasma rifle", radius: 1.0 },
   },
 });
 
@@ -179,6 +179,6 @@ export const referenceRocketEntity = defineEntity({
       creditSource: "player.reference-rocket:primary",
     },
     mesh: { model: ROCKET_LAUNCHER_MODEL },
-    touchable: { mode: "press", radius: 1.0 },
+    touchable: { mode: "press", label: "Rocket launcher", radius: 1.0 },
   },
 });

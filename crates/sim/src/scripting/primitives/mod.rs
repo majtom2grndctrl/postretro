@@ -259,7 +259,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("loadout?", "Vec<WeaponEntityDescriptor>", "Ordered references returned by `defineEntity` for descriptors declaring a weapon block. Omission is an empty loadout.")
         .field("slots?", "NumberValue", "Maximum carried weapons, from 1 to 64 (default 10). A literal must be a whole number in that range; an expression floors and clamps with one warning, and lowering it drops nothing.")
         .field("whenFull?", "WhenFull", "What `use` does on a `press` weapon while no slot is free. Optional; defaults to `leave`. Under either rule `trade_wieldable` trades, and an `auto` weapon stays where it is under both.")
-        .field("quickMelee?", "QuickMeleeChoice", "This player's own quick melee, which the `quick_melee` command swings unless the weapon in hand names another: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Defaults to the SDK's `fists`. It takes no slot, so no switch, drop or pickup reaches it, and it always runs its default mode. The command has no engine default input: bind `quick_melee` in the mod's `input` block.")
+        .field("quickMelee?", "QuickMeleeChoice", "This player's own quick melee, which the `quick_melee` command swings unless the weapon in hand names another: a `defineEntity` value whose `resolution` is `melee` and whose `ammo`, if it has any, names no `magazine`, or `false` for none. Defaults to the SDK's `fists`. It takes no slot, so no switch, drop or pickup reaches it, and it always runs its default mode. The command has no engine default input: bind `quick_melee` in the mod's `input` block.")
         .finish();
     registry
         .register_enum("WhenFull")
@@ -281,7 +281,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .finish();
     registry
         .register_enum("TouchMode")
-        .variant("auto", "Take automatically when the touch policy accepts an overlap entry.")
+        .variant("auto", "Taken by touch: checked on every tick of the overlap, so an item left lying is taken once it would help.")
         .variant("press", "Require an explicit use press while overlapping before touch policy can take the item.")
         .finish();
     registry

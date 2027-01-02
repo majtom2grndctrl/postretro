@@ -24,7 +24,7 @@ use crate::tuning_resend::{
 };
 use crate::{replace_client_tuning, tuning_payload_for_pawn};
 
-fn empty_desc(name: &str) -> EntityTypeDescriptor {
+pub(crate) fn empty_desc(name: &str) -> EntityTypeDescriptor {
     EntityTypeDescriptor {
         faction: None,
         tolerance: None,
@@ -47,7 +47,7 @@ fn empty_desc(name: &str) -> EntityTypeDescriptor {
     }
 }
 
-fn provenance(name: &str, spawn_path: DescriptorSpawnPath) -> DescriptorProvenance {
+pub(crate) fn provenance(name: &str, spawn_path: DescriptorSpawnPath) -> DescriptorProvenance {
     DescriptorProvenance {
         canonical_name: name.to_string(),
         owned_components: Default::default(),
@@ -56,7 +56,11 @@ fn provenance(name: &str, spawn_path: DescriptorSpawnPath) -> DescriptorProvenan
     }
 }
 
-fn weapon_desc(name: &str, quick_melee: QuickMeleeChoice, damage: f32) -> EntityTypeDescriptor {
+pub(crate) fn weapon_desc(
+    name: &str,
+    quick_melee: QuickMeleeChoice,
+    damage: f32,
+) -> EntityTypeDescriptor {
     let mut desc = empty_desc(name);
     desc.weapon = Some(WeaponDescriptor {
         secondary_route: None,
@@ -99,7 +103,7 @@ fn weapon_desc(name: &str, quick_melee: QuickMeleeChoice, damage: f32) -> Entity
     desc
 }
 
-fn spawn_weapon(reg: &mut EntityRegistry, desc: &EntityTypeDescriptor) -> EntityId {
+pub(crate) fn spawn_weapon(reg: &mut EntityRegistry, desc: &EntityTypeDescriptor) -> EntityId {
     let name = desc.canonical_name.as_deref().unwrap();
     let id = reg.spawn(Transform::default());
     reg.set_component(
@@ -112,7 +116,7 @@ fn spawn_weapon(reg: &mut EntityRegistry, desc: &EntityTypeDescriptor) -> Entity
     id
 }
 
-fn env(gravity: f32) -> EnvironmentTuning {
+pub(crate) fn env(gravity: f32) -> EnvironmentTuning {
     EnvironmentTuning {
         level_gravity: gravity,
         fluids: Default::default(),
@@ -120,7 +124,7 @@ fn env(gravity: f32) -> EnvironmentTuning {
     }
 }
 
-fn unwrap_tuning_bytes(message: Vec<u8>) -> Vec<u8> {
+pub(crate) fn unwrap_tuning_bytes(message: Vec<u8>) -> Vec<u8> {
     match wire::decode::<ServerControlMessage>(&message).unwrap() {
         ServerControlMessage::Tuning(bytes) => bytes,
         other => panic!("expected Tuning control message, got {other:?}"),

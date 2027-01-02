@@ -16,4 +16,5 @@ return {
   fixtureAutoBullets = Postretro.defineResource("fixtureAutoBullets"),
   fixturePressShells = Postretro.defineResource("fixturePressShells"),
   mendCells = Postretro.defineResource("mendCells"),
+  cash = Postretro.defineResource("cash", { max = 999999 }),
 }

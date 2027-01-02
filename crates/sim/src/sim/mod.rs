@@ -56,6 +56,8 @@ mod layer_stress_tests;
 #[cfg(test)]
 mod npc_hit_tick_tests;
 #[cfg(test)]
+mod refill_stress_tests;
+#[cfg(test)]
 mod resource_limits_tests;
 pub mod resource_parameters;
 #[cfg(test)]

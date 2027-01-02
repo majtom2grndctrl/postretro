@@ -198,6 +198,15 @@ local function lowerWeaponSpeedReferences(descriptor: EntityTypeDescriptor)
   end
 end
 
+-- Replace a fluent ref in `inventory.slots` with its IR, as `assistable` does.
+local function lowerInventoryReferences(descriptor: EntityTypeDescriptor)
+  local components = (descriptor :: any).components
+  local inventory = if type(components) == "table" then components.inventory else nil
+  if type(inventory) == "table" and inventory.slots ~= nil then
+    inventory.slots = loweredValue(inventory.slots)
+  end
+end
+
 -- Weapon entries this builder made, which a later `defineEntity` passes
 -- through; an authored one names its weapon by string, so it rejects.
 local loweredWeaponGives = setmetatable({}, { __mode = "k" })
@@ -281,6 +290,7 @@ return {
   lowerAssistableReferences = lowerAssistableReferences,
   lowerDefenseLayerReferences = lowerDefenseLayerReferences,
   lowerWeaponSpeedReferences = lowerWeaponSpeedReferences,
+  lowerInventoryReferences = lowerInventoryReferences,
   lowerGives = lowerGives,
   lowerTouchableReferences = lowerTouchableReferences,
 }

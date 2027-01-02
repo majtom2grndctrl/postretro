@@ -5,8 +5,8 @@ use glam::Vec3;
 use postretro_entities::components::item_spawn::{ItemPointKeys, ItemSpawnComponent};
 use postretro_entities::data_descriptors::WhenFull;
 use postretro_entities::{
-    EntityId, ReplicationScope, SlotOwnership, SlotRecord, SlotSchema, SlotType, SlotValue, Taker,
-    TouchMode, Transform,
+    EntityId, NumericRange, ReplicationScope, SlotOwnership, SlotRecord, SlotSchema, SlotType,
+    SlotValue, Taker, TouchMode, Transform,
 };
 use postretro_foundation::{
     DroppedRule, DroppedVisibility, DroppedWieldables, GiveDescriptor, NumberOrIr, Seat,
@@ -39,7 +39,7 @@ fn with_key(scene: &mut Scene, persist: bool) {
     let record = SlotRecord::new(SlotSchema {
         slot_type: SlotType::Number,
         default: Some(SlotValue::Number(0.0)),
-        range: None,
+        range: Some(NumericRange { min: 0.0, max: 1.0 }),
         persist,
         readonly: false,
         ownership: SlotOwnership::Mod,

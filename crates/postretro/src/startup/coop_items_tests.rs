@@ -3,8 +3,8 @@
 //! own keys take, and what their own screen then says.
 //! See: context/lib/testing_guide.md §4 · context/lib/items.md §3, §5
 
-#[path = "coop_items_tests/content.rs"]
-mod content;
+#[path = "coop_items_tests/content_fixture_tests.rs"]
+mod content_fixture_tests;
 #[path = "coop_items_tests/coop_action_key_tests.rs"]
 mod coop_action_key_tests;
 #[path = "coop_items_tests/coop_action_prompt_tests.rs"]
@@ -30,12 +30,15 @@ mod guest_screen_tests;
 mod returned_item_over_loss_tests;
 #[path = "coop_items_tests/save_run_verb_tests.rs"]
 mod save_run_verb_tests;
-#[path = "coop_items_tests/world.rs"]
-mod world;
+#[path = "coop_items_tests/world_fixture_tests.rs"]
+mod world_fixture_tests;
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::f32::consts::FRAC_PI_2;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use glam::Vec3;
@@ -49,11 +52,14 @@ use postretro_entities::{ComponentKind, EntityId, Transform};
 use postretro_foundation::Seat;
 use postretro_level_loader::LevelWorld;
 use postretro_scripting_core::primitives_registry::PrimitiveRegistry;
+use postretro_scripting_core::store_identity::StoreIdentityLedger;
+use postretro_scripting_core::ui::expressions::retain_trees_with_bound_expressions;
 use postretro_sim::life_state_commands::set_life_state;
+use postretro_ui::modal_stack::ScopeTier;
 use winit::event::{MouseButton, MouseScrollDelta};
 use winit::keyboard::KeyCode;
 
-use self::content::*;
+use self::content_fixture_tests::*;
 use super::lifecycle_load_tests::TestExit;
 use super::lifecycle_test_fixtures::script_ctx;
 use super::seam_party_test_fixtures::{Guest, Party};
@@ -69,7 +75,7 @@ use crate::frame_loop::offscreen_frame::OffscreenFrame;
 use crate::input::{
     Activator, ActivatorKind, AuthorBinding, AuthorLayer, Command, DeviceClass, PhysicalInput,
 };
-use crate::netcode::{HOLD_WINDOW, NetEndpoint};
+use crate::netcode::{ClientTimeSync, HOLD_WINDOW, NetEndpoint};
 use crate::startup::map_groups_test_map::{METRES_PER_MAP_UNIT, RoomMap, load};
 use crate::startup::teleporters_surface_tests::register_teleporter_and_trigger_primitives;
 use crate::startup::{LevelRequest, LevelSource};
@@ -128,6 +134,8 @@ struct Coop {
     /// The height a standing player's body has over the floor.
     floor: f32,
     now: f64,
+    /// `now` in microseconds, which each friend's engine measures the host by.
+    clock: Arc<AtomicU64>,
 }
 
 /// `app` runs the mod `source` is.
@@ -135,9 +143,13 @@ fn run_mod(app: &mut App, source: &str) {
     let ctx = script_ctx(app);
     let mut primitives = PrimitiveRegistry::new();
     crate::scripting::primitives::register_all(&mut primitives, ctx.clone());
-    initialize_mod(app, &primitives, "start-script.js", source);
+    let manifest = initialize_mod(app, &primitives, "start-script.js", source);
+    let trees = retain_trees_with_bound_expressions(manifest.ui_trees, &ctx);
     register_teleporter_and_trigger_primitives(app, &ctx);
     let session = app.session.as_mut().unwrap();
+    session
+        .modal_stack
+        .register_script_trees(trees, ScopeTier::Mod);
     let scripting = &mut session.scripting;
     postretro_sim::item_spawner::register_sequenced_item_spawn_primitives(
         &mut scripting.sequence_registry,
@@ -156,11 +168,23 @@ fn run_mod(app: &mut App, source: &str) {
         TriggerSystem::with_mover_auto_close_timers(scripting.auto_close_timers.clone())
             .with_spawn_context(scripting.spawn_context.clone());
     // The id every relay host in these tests answers for.
-    scripting
-        .script_runtime
-        .commit_mod_identity_for_test(MOD_ID, "1");
+    let runtime = &mut scripting.script_runtime;
+    runtime.commit_mod_identity_for_test(MOD_ID, "1");
+    let slots = runtime.committed_store_slots().clone();
+    runtime.commit_store_identity_for_test(slot_ledger(&slots), slots);
     list_seam_levels(app);
     bind_trade(app, ActivatorKind::Press, KeyCode::KeyT);
+}
+
+/// The durable keys of `slots`, without which none reaches a guest.
+fn slot_ledger(slots: &BTreeSet<String>) -> StoreIdentityLedger {
+    let keyed: Vec<String> = slots
+        .iter()
+        .enumerate()
+        .map(|(index, slot)| format!(r#""{slot}": "k{index:016x}""#))
+        .collect();
+    let json = format!(r#"{{ "version": 1, "slots": {{ {} }} }}"#, keyed.join(", "));
+    StoreIdentityLedger::parse(&json).unwrap()
 }
 
 /// `trade_wieldable` on `key`; the engine binds it to nothing.
@@ -196,6 +220,7 @@ impl Coop {
             source,
             floor: 0.0,
             now: 0.0,
+            clock: Arc::default(),
         };
         coop.frames(30);
         coop.floor = coop.position(HOST).y;
@@ -224,15 +249,14 @@ impl Coop {
     /// [`Self::join`], from a machine that saves to `saves`.
     #[track_caller]
     fn join_saving(&mut self, character: Option<u8>, saves: Option<PathBuf>) -> usize {
-        let mut friend = self.friend_at_menu(character, saves);
-        assert!(friend.guest.view.app.join_from_frontend(self.address()));
+        let friend = self.friend_joining(character, saves);
         self.friends.push(friend);
         let who = self.friends.len();
         self.until("the friend plays", |coop| coop.plays(who));
         who
     }
 
-    fn friend_at_menu(&self, character: Option<u8>, saves: Option<PathBuf>) -> Friend {
+    fn friend_joining(&self, character: Option<u8>, saves: Option<PathBuf>) -> Friend {
         let mut view = single_player_at_menu(Vec::new());
         run_mod(&mut view.app, &self.source);
         let session = view.app.session.as_mut().unwrap();
@@ -242,15 +266,19 @@ impl Coop {
             crate::session::saves::boot_restore(session);
             session.state_store_lifecycle.mark_restore_completed();
         }
+        let address = self.party.relay.address();
+        assert!(view.app.join_from_frontend(address));
+        // Frames here take no time at all, and a round trip is measured in it.
+        let endpoint = view.app.session.as_mut().unwrap().net_endpoint.as_mut();
+        let Some(NetEndpoint::Client { time_sync, .. }) = endpoint else {
+            panic!("a friend's engine is a client's");
+        };
+        **time_sync = ClientTimeSync::with_virtual_clock(self.clock.clone());
         Friend {
             guest: Guest::running(0, view),
             character,
             saves,
         }
-    }
-
-    fn address(&self) -> std::net::SocketAddr {
-        self.party.relay.address()
     }
 
     /// `who` leaves the session, and the host has noticed.
@@ -280,9 +308,7 @@ impl Coop {
         let Friend {
             character, saves, ..
         } = &self.friends[who - 1];
-        let mut friend = self.friend_at_menu(*character, saves.clone());
-        assert!(friend.guest.view.app.join_from_frontend(self.address()));
-        self.friends[who - 1] = friend;
+        self.friends[who - 1] = self.friend_joining(*character, saves.clone());
         self.until("the friend plays again", |coop| coop.plays(who));
     }
 
@@ -372,9 +398,15 @@ impl Coop {
         self.pawn_of(self.seat(who)).expect("a pawn")
     }
 
+    fn advance_clocks(&mut self) {
+        self.now += FRAME_S;
+        let micros = (self.now * 1e6) as u64;
+        self.clock.store(micros, Ordering::Relaxed);
+    }
+
     /// One frame of everybody's.
     fn frame(&mut self) {
-        self.now += FRAME_S;
+        self.advance_clocks();
         for who in 0..=self.friends.len() {
             let now = self.now;
             let session = self.app(who).session.as_mut().unwrap();
@@ -390,7 +422,7 @@ impl Coop {
 
     /// A frame of `who`'s alone. Nobody else's engine runs, the host's neither.
     fn frame_of(&mut self, who: usize) {
-        self.now += FRAME_S;
+        self.advance_clocks();
         let now = self.now;
         let session = self.app(who).session.as_mut().unwrap();
         session.input_system.stop_clock_at(now);

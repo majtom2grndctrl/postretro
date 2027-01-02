@@ -2,26 +2,13 @@
 
 use super::*;
 
-/// The price the gym's menu shows on the host's screen.
-fn shown_price(app: &mut App) -> String {
-    let stack = &mut app.session.as_mut().unwrap().modal_stack;
-    if stack.active_name() != Some("gym") {
-        stack.push_named("gym", None);
-    }
-    let texts = draw_data(app).texts.into_iter().map(|text| text.content);
-    texts
-        .filter(|text| text.trim().parse::<f32>().is_ok())
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 #[test]
 fn a_menu_shows_what_the_next_level_costs_and_the_host_refuses_past_the_last() {
     let host = Who::Host;
     let mut party = open(&[]);
     hold(&party, host, "xp", 350);
     for (price, left, vigor) in [("100", 250, 1.0), ("200", 50, 2.0)] {
-        assert_eq!(shown_price(party.app()), price);
+        assert_eq!(shown_numbers(party.app(), "gym"), price);
         press_at(party.app(), "gym", "raiseVigor");
         party.frames(2);
         assert_eq!(counts(&party, host, ["xp"]), [left]);

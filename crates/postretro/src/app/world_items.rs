@@ -2,6 +2,7 @@
 // and what the world forgets of a player whose seat is released.
 // See: context/lib/items.md §3
 
+use postretro_entities::Taker;
 use postretro_foundation::Seat;
 
 use crate::App;
@@ -24,6 +25,9 @@ impl App {
                 script_ctx,
                 player,
             );
+            if let Taker::Seat(seat) = player {
+                session.saves.forget_seat(seat);
+            }
         }
     }
 

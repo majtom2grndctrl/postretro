@@ -6,7 +6,7 @@ const HERE: Spot = [160, 0];
 const ONE: &str = "{ loadout: [pistol], slots: 2 }";
 
 /// `who` lets go of what they hold at [`HERE`] and steps away. Where it lies.
-fn drop_here(coop: &mut Coop, who: usize) -> Spot {
+pub(super) fn drop_here(coop: &mut Coop, who: usize) -> Spot {
     coop.stand(who, HERE);
     coop.frames(ROUND_TRIP);
     coop.tap(who, KeyCode::KeyG);
@@ -110,22 +110,34 @@ fn a_guest_who_drops_a_weapon_leaves_and_rejoins_finds_it_there_once() {
     }
 }
 
+const KEPT_FOR_ITS_DROPPER: &str = r#"droppedWieldables: { visibleTo: "dropper", keep: "run" }"#;
+
 // Kept for the run, it is still theirs alone when the level is back.
 #[test]
 fn a_droppers_kept_weapon_is_on_their_screen_alone_after_a_return() {
-    let source = mod_of(
-        ONE,
-        r#"droppedWieldables: { visibleTo: "dropper", keep: "run" }"#,
-    );
-    for dropper in [HOST, 1] {
-        let mut coop = Coop::with(source.clone(), room(), &[Some(1)]);
+    let source = mod_of(ONE, KEPT_FOR_ITS_DROPPER);
+    for (dropper, character) in [(HOST, Some(1)), (1, Some(1)), (1, None)] {
+        let mut coop = Coop::with(source.clone(), room(), &[character]);
         let lies = drop_here(&mut coop, dropper);
         coop.go_to(DESTINATION);
         assert_eq!(coop.dropped_count(), 0, "it lies in the other level");
         coop.go_to(SOURCE);
-        assert_eq!(coop.dropped_count(), 1);
-        assert_eq!(coop.who_sees("pistol", lies), [dropper]);
+        assert_eq!(coop.dropped_count(), 1, "{dropper}, {character:?}");
+        assert_eq!(coop.who_sees("pistol", lies), [dropper], "{character:?}");
     }
+}
+
+#[test]
+fn a_kept_weapon_dropped_without_a_character_goes_with_their_seat_from_every_level() {
+    let source = mod_of(ONE, KEPT_FOR_ITS_DROPPER);
+    let mut coop = Coop::with(source, room(), &[None]);
+    drop_here(&mut coop, 1);
+    coop.go_to(DESTINATION);
+    coop.leave(1);
+    coop.outlast_the_holds();
+    coop.friends.pop();
+    coop.go_to(SOURCE);
+    assert_eq!(coop.dropped_count(), 0);
 }
 
 #[test]

@@ -3,11 +3,13 @@
 // See: context/lib/scripting.md §5 (Durable State Store) · context/lib/items.md §6
 
 use postretro_entities::DataRegistry;
+use postretro_foundation::Seat;
 use postretro_sim::level_memory::{forget_for_fresh_start, read_level};
 use postretro_sim::scripting::save_files::{
-    LedgerDocument, LevelRecord, MapRecord, SeamCheckpointRecord,
+    LedgerDocument, LevelRecord, MapRecord, SeamCheckpointRecord, SlotFile, forget_seat,
 };
 
+use super::writer::{SaveInFlight, SaveWrites};
 use super::{SaveSlots, SeamLevelStart};
 use crate::session::Session;
 
@@ -110,6 +112,26 @@ impl SaveSlots {
 
     pub(crate) fn live_run_mut(&mut self) -> &mut LiveRun {
         &mut self.live_run
+    }
+
+    /// `seat` is released: forget what its player took and dropped, on every
+    /// level. A save read back in this process would bring it back with the run,
+    /// so the saves forget it too.
+    pub(crate) fn forget_seat(&mut self, seat: Seat) {
+        let saved = self.runs.iter_mut().filter_map(|slot| match slot {
+            SlotFile::Occupied(document) => Some(&mut **document),
+            SlotFile::Empty | SlotFile::Unreadable => None,
+        });
+        let in_flight = self.in_flight.as_mut().and_then(SaveInFlight::writes_mut);
+        let unwritten = [self.owed.as_deref_mut(), in_flight];
+        let unwritten = unwritten
+            .into_iter()
+            .flatten()
+            .filter_map(SaveWrites::run_mut);
+        forget_seat(&mut self.live_run.maps, seat);
+        for document in saved.chain(unwritten) {
+            forget_seat(&mut document.maps, seat);
+        }
     }
 }
 

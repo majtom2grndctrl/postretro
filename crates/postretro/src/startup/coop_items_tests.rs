@@ -9,6 +9,8 @@ mod content_fixture_tests;
 mod coop_action_key_tests;
 #[path = "coop_items_tests/coop_action_prompt_tests.rs"]
 mod coop_action_prompt_tests;
+#[path = "coop_items_tests/coop_continue_tests.rs"]
+mod coop_continue_tests;
 #[path = "coop_items_tests/coop_dropped_weapon_tests.rs"]
 mod coop_dropped_weapon_tests;
 #[path = "coop_items_tests/coop_hud_slots_tests.rs"]
@@ -269,6 +271,10 @@ impl Coop {
             session.data_dir.clone_from(&saves);
             crate::session::saves::boot_restore(session);
             session.state_store_lifecycle.mark_restore_completed();
+            let saves = &session.saves;
+            if saves.declares_slots() && saves.selected_character().is_none() {
+                coop_continue_tests::make_a_character(&mut view.app);
+            }
         }
         let address = self.party.relay.address();
         assert!(view.app.join_from_frontend(address));

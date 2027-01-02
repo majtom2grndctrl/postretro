@@ -133,17 +133,20 @@ fn a_take_is_remembered_where_its_item_lists_what_a_save_holds_or_had_a_price() 
 }
 
 #[test]
-fn a_point_for_each_names_the_characters_who_took_and_nobody_else() {
+fn a_point_for_each_names_who_took_by_character_or_by_seat() {
     let ctx = mod_of(vec![item(vec![raises("keys.saved")])]);
     let each = ItemPointKeys {
         per_player: Some(true),
         ..ItemPointKeys::default()
     };
-    let takers = [GUEST, Taker::Character(RUNNER)];
+    let pawn = Taker::Pawn(EntityRegistry::new().spawn(Transform::default()));
+    let takers = [GUEST, pawn, Taker::Character(RUNNER)];
     let map = remembered(&ctx, each, PointPrice::Free, &takers);
     let named = &map.emptied_points[0].takers;
-    assert_eq!(*named, [TakerRecord::Character(RUNNER)]);
-    assert!(remembered(&ctx, each, PointPrice::Free, &[GUEST]).is_empty());
+    let seat = TakerRecord::Seat(Seat(1));
+    assert_eq!(*named, [seat, TakerRecord::Character(RUNNER)]);
+    // No pawn is there again in the next level.
+    assert!(remembered(&ctx, each, PointPrice::Free, &[pawn]).is_empty());
 
     // One that credits everyone gives one take, whatever the point says.
     let mut team = item(vec![raises("keys.saved")]);

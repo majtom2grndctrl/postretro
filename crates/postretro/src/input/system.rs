@@ -18,7 +18,7 @@ use super::scroll::{
 };
 use super::snapshot::ActionSnapshot;
 use super::types::{
-    Action, AxisHalf, AxisSource, Binding, ButtonState, HALF_AXIS_PRESS_THRESHOLD,
+    Action, ActivatorKind, AxisHalf, AxisSource, Binding, ButtonState, HALF_AXIS_PRESS_THRESHOLD,
     HALF_AXIS_RELEASE_THRESHOLD, PhysicalInput, hysteresis_level,
 };
 
@@ -78,6 +78,9 @@ pub struct InputSystem {
 
     /// Time origin for edge timestamps.
     epoch: Instant,
+    /// The time every edge and snapshot reads, in place of the clock's.
+    #[cfg(test)]
+    clock_stopped_at: Option<f64>,
 
     /// Multiplier on every activator threshold, captured per press.
     hold_timing_scale: f32,
@@ -149,6 +152,8 @@ impl InputSystem {
             resolver,
             binding_active,
             epoch: Instant::now(),
+            #[cfg(test)]
+            clock_stopped_at: None,
             hold_timing_scale: 1.0,
             prev_button_states: HashMap::with_capacity(button_action_count),
             mouse_delta: (0.0, 0.0),
@@ -250,8 +255,37 @@ impl InputSystem {
         };
     }
 
+    /// Whether a teammate is in reach to revive. An `assist` that shares its key
+    /// takes the presses of the next snapshot while one is.
+    pub fn set_teammate_in_reach(&mut self, in_reach: bool) {
+        self.resolver.set_teammate_in_reach(in_reach);
+    }
+
+    /// Whether a press of `use` on `class` would revive a teammate in reach
+    /// instead, because the two share a key.
+    pub fn assist_shares_use(&self, class: DeviceClass) -> bool {
+        self.bindings.iter().any(|assist| {
+            assist.action == Action::Assist
+                && assist.activator.kind == ActivatorKind::Press
+                && DeviceClass::of(assist.input) == class
+                && self
+                    .bindings
+                    .iter()
+                    .any(|binding| binding.action == Action::Use && binding.input == assist.input)
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn stop_clock_at(&mut self, t: f64) {
+        self.clock_stopped_at = Some(t);
+    }
+
     /// Seconds since this input system's epoch: the timebase for edges.
     pub(crate) fn now(&self) -> f64 {
+        #[cfg(test)]
+        if let Some(t) = self.clock_stopped_at {
+            return t;
+        }
         self.epoch.elapsed().as_secs_f64()
     }
 

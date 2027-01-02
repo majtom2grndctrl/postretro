@@ -1,6 +1,7 @@
 // Component barrel for script-facing structs and engine-owned runtime state.
 // Governing context: context/lib/entity_model.md
 
+pub mod action_prompt;
 pub mod agent;
 pub mod allegiance;
 pub mod ammo_reserve;

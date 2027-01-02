@@ -2,11 +2,10 @@
 // or the host path, and what the ticks leave for the later stages.
 // See: context/lib/entity_model.md §5
 
-use std::collections::HashMap;
-
 use glam::Vec3;
 use postretro_entities::{EntityId, ScriptCtx};
 use postretro_sim::sim::hold::HeldTick;
+use postretro_sim::sim::touch::TouchPresses;
 use postretro_sim::trigger_bindings::TriggerResidualHandle;
 use postretro_sim::trigger_system::PlayerId;
 use postretro_stage_timing::StageFrame;
@@ -19,7 +18,7 @@ use crate::sim_intents::SimIntents;
 use crate::{
     App, apply_mover_yaw_carry, build_sim_command, camera, cpu_timing, followed_player_pawn,
     has_player_pawn, local_player_ground, local_wieldable_occupancy, netcode,
-    resolve_crouch_intent, resolve_sprint_intent, sim, trigger_system, view_feel,
+    resolve_crouch_intent, resolve_sprint_intent, sim, view_feel,
 };
 
 /// App-side residual and post-tick events accumulated across all ticks;
@@ -40,6 +39,7 @@ pub(super) struct TickOutcome {
     pub(super) trigger_residuals: Vec<(TriggerResidualHandle, EntityId, PlayerId, Vec<PlayerId>)>,
     pub(super) teleport_residuals: Vec<postretro_sim::teleporter_system::TeleportResidual>,
     pub(super) seam_residuals: Vec<postretro_sim::seam_system::SeamArriveResidual>,
+    pub(super) item_taken_residuals: Vec<postretro_sim::item_taken::ItemTakenResidual>,
     /// What the seams' doors told, asked once after the frame's last tick.
     pub(super) seam_door_events: Vec<postretro_sim::seam_system::SeamDoorEvent>,
     pub(super) player_event_residuals: Vec<postretro_sim::player_events::PlayerEventResidual>,
@@ -71,8 +71,7 @@ pub(super) struct TickCommand {
     pub(super) index: u32,
     pub(super) command: sim::SimCommand,
     pub(super) has_player_pawn: bool,
-    pub(super) trigger_use_edges: HashMap<PlayerId, bool>,
-    pub(super) touch_drop_edges: HashMap<PlayerId, bool>,
+    pub(super) presses: TouchPresses,
 }
 
 /// Runs the frame's fixed ticks on `gameplay_snapshot` and sums their CPU
@@ -274,19 +273,15 @@ pub(super) fn build_tick_command(
         tick_index == 0 && matches!(snapshot.button(Action::Use), ButtonState::Pressed);
     let drop_pressed =
         tick_index == 0 && matches!(snapshot.button(Action::Drop), ButtonState::Pressed);
-    let mut trigger_use_edges = HashMap::new();
-    if use_pressed {
-        let registry = script_ctx.registry.borrow();
-        if let Some(pawn) = followed_player_pawn(&registry) {
-            trigger_use_edges.insert(trigger_system::PlayerId::Local(pawn), true);
-        }
-    }
-    let mut touch_drop_edges = HashMap::new();
-    if drop_pressed {
-        let registry = script_ctx.registry.borrow();
-        if let Some(pawn) = followed_player_pawn(&registry) {
-            touch_drop_edges.insert(trigger_system::PlayerId::Local(pawn), true);
-        }
+    let trade_pressed = tick_index == 0
+        && matches!(
+            snapshot.button(Action::TradeWieldable),
+            ButtonState::Pressed
+        );
+    let mut presses = TouchPresses::default();
+    if let Some(pawn) = followed_player_pawn(&script_ctx.registry.borrow()) {
+        let player = PlayerId::Local(pawn);
+        presses.press(player, use_pressed, drop_pressed, trade_pressed);
     }
     {
         let registry = script_ctx.registry.borrow();
@@ -321,6 +316,7 @@ pub(super) fn build_tick_command(
             shoot: shoot_pressed,
             use_: use_pressed,
             drop: drop_pressed,
+            trade: trade_pressed,
             ..held
         },
     );
@@ -357,14 +353,13 @@ pub(super) fn build_tick_command(
         if command.use_pressed
             && let Some(pawn) = followed_player_pawn(&script_ctx.registry.borrow())
         {
-            trigger_use_edges.insert(trigger_system::PlayerId::Local(pawn), true);
+            presses.press(PlayerId::Local(pawn), true, false, false);
         }
         return TickCommand {
             index: tick_index,
             command,
             has_player_pawn,
-            trigger_use_edges,
-            touch_drop_edges,
+            presses,
         };
     }
     command.input_tick = input_tick;
@@ -377,7 +372,6 @@ pub(super) fn build_tick_command(
         index: tick_index,
         command,
         has_player_pawn,
-        trigger_use_edges,
-        touch_drop_edges,
+        presses,
     }
 }

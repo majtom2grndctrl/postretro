@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor};
@@ -10,23 +10,26 @@ use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor};
 #[cfg(test)]
 use super::super::TriggerCommandFire;
 use super::super::hold::{HeldTick, TickStep};
-use super::super::touch::{TouchInputs, TouchSystem, TouchTickEvents};
+use super::super::touch::{Look, Looks, TouchInputs, TouchPresses, TouchSystem, TouchTickEvents};
 use super::super::{RemotePawnCommand, SimCommand, TriggerTickContext, player_life, weapon_stage};
 use crate::collision::moving::CombinedCollisionWorld;
+use crate::item_taken::ItemPointTable;
+use crate::seam_stage::SeamCapsule;
 use crate::trigger_bindings::TriggerResidualHandle;
 use crate::trigger_commands::TriggerFireContext;
 #[cfg(test)]
 use crate::trigger_system::TriggerEvent;
-use crate::trigger_system::{AuthoritativePlayer, PlayerId};
+use crate::trigger_system::{AuthoritativePlayer, PlayerId, a_trigger_answers_use};
 
 pub(super) struct TriggersAndTouchInputs<'a, 'b> {
     pub(super) remote_present: &'a [(u64, EntityId)],
     pub(super) remote_pawn_commands: &'a mut Cow<'b, [RemotePawnCommand]>,
+    pub(super) remote_player_aims: &'a HashMap<EntityId, Look>,
+    pub(super) local_aim: Look,
     pub(super) command: &'a SimCommand,
     pub(super) touch_system: &'a mut TouchSystem,
     pub(super) descriptors: &'a [EntityTypeDescriptor],
-    pub(super) use_pressed: &'a HashMap<PlayerId, bool>,
-    pub(super) drop_pressed: &'a HashMap<PlayerId, bool>,
+    pub(super) presses: &'a TouchPresses,
     pub(super) trigger_context: Option<TriggerTickContext<'a>>,
     pub(super) hold: HeldTick,
     pub(super) tick_dt: f32,
@@ -43,6 +46,7 @@ pub(super) struct TriggersAndTouchOutput {
     /// cue.
     pub(super) drop_tick_selection: Option<Option<crate::emission::WeaponEmission>>,
     pub(super) touch_events: TouchTickEvents,
+    pub(super) item_taken_residuals: Vec<crate::item_taken::ItemTakenResidual>,
     #[cfg(test)]
     pub(super) trigger_fires: Vec<TriggerEvent>,
     #[cfg(test)]
@@ -58,11 +62,12 @@ pub(super) fn run_triggers_and_touch_stage(
     let TriggersAndTouchInputs {
         remote_present,
         remote_pawn_commands,
+        remote_player_aims,
+        local_aim,
         command,
         touch_system,
         descriptors,
-        use_pressed,
-        drop_pressed,
+        presses,
         mut trigger_context,
         hold,
         tick_dt,
@@ -118,10 +123,58 @@ pub(super) fn run_triggers_and_touch_stage(
     if let Some(seams) = seam_context.as_mut() {
         seams.stage.settle(&mut registry.borrow_mut(), &players);
     }
+    let item_points = trigger_context
+        .as_ref()
+        .and_then(|context| context.item_points);
     let script_ctx = trigger_context
         .as_ref()
         .and_then(|context| context.script_ctx.clone());
-    let seam_use_edges = trigger_context.as_ref().map(|context| context.use_edges);
+    let touch_inputs = TouchInputs {
+        collision_world: combined_collision,
+        descriptors,
+        players: &players,
+        presses,
+        capabilities: &stage_capabilities,
+        looks: Looks {
+            local: local_player.map(|pawn| (pawn, local_aim)),
+            remote: remote_player_aims,
+        },
+        scripts: script_ctx.as_ref(),
+        spawns: item_points.map(ItemPointTable::spawn_context),
+        tick_dt,
+    };
+    let trigger_bridge = trigger_context
+        .as_ref()
+        .filter(|_| hold.runs(TickStep::Triggers))
+        .map(|context| context.bridge);
+    touch_system.choose(
+        &mut registry.borrow_mut(),
+        touch_inputs,
+        |registry, player, capsule| {
+            let &(pawn, center, radius, half_height) = capsule;
+            let triggers = stage_capabilities.permits_use(player)
+                && trigger_bridge.is_some_and(|bridge| {
+                    a_trigger_answers_use(registry, bridge, capsule, tick_dt)
+                });
+            triggers
+                || (stage_capabilities.permits_seam_use(player)
+                    && seam_context.as_ref().is_some_and(|seams| {
+                        let capsule = SeamCapsule {
+                            center,
+                            radius,
+                            half_height,
+                        };
+                        seams.stage.answers_use(registry, pawn, capsule)
+                    }))
+        },
+    );
+    // A press that is for an item works nothing else, whoever gets the item.
+    let use_edges: HashMap<PlayerId, bool> = trigger_context
+        .iter()
+        .flat_map(|context| context.use_edges)
+        .filter(|&(&player, _)| !touch_system.takes_use(player))
+        .map(|(&player, &pressed)| (player, pressed))
+        .collect();
     if let Some(trigger_context) = trigger_context.filter(|_| hold.runs(TickStep::Triggers)) {
         let canonical_player_pawns = &stage_capabilities.pawns;
         let alive_players = &stage_capabilities.occupants;
@@ -139,7 +192,7 @@ pub(super) fn run_triggers_and_touch_stage(
                     trigger_context.bridge,
                     crate::trigger_system::TriggerTickInputs {
                         players: &players,
-                        use_pressed: trigger_context.use_edges,
+                        use_pressed: &use_edges,
                         tick_dt,
                     },
                     dispatch_inputs,
@@ -198,7 +251,7 @@ pub(super) fn run_triggers_and_touch_stage(
                     trigger_context.bridge,
                     crate::trigger_system::TriggerTickInputs {
                         players: &players,
-                        use_pressed: trigger_context.use_edges,
+                        use_pressed: &use_edges,
                         tick_dt,
                     },
                     dispatch_inputs,
@@ -263,16 +316,13 @@ pub(super) fn run_triggers_and_touch_stage(
             }
         }
         if hold.runs(TickStep::SeamActivations) {
-            let empty = HashMap::new();
-            seams.stage.run_tick(
-                &registry.borrow(),
-                &stage_capabilities,
-                seam_use_edges.unwrap_or(&empty),
-            );
+            seams
+                .stage
+                .run_tick(&registry.borrow(), &stage_capabilities, &use_edges);
         }
     }
-    // A selection pressed on a drop tick applies to the instance the drop
-    // takes, before the touch stage below releases it (research O5). That
+    // A selection pressed on a tick that drops or trades the weapon in hand
+    // applies to that weapon, before the touch stage below releases it. That
     // pre-pass, when it runs, owns the tick's selection: the weapon stage gets
     // none.
     let mut local_activation = crate::weapon::execution::ActivationCommand {
@@ -285,29 +335,28 @@ pub(super) fn run_triggers_and_touch_stage(
         secondary: command.secondary_button,
         quick: command.quick_button,
     };
+    let giving_up: BTreeSet<PlayerId> = players
+        .iter()
+        .map(|player| player.id)
+        .filter(|&player| touch_system.may_give_up_weapon(presses, player))
+        .collect();
     let drop_tick_selection = weapon_stage::apply_selections_before_drop(
         &mut registry.borrow_mut(),
         local_player.map(|pawn| (pawn, command.attack_mode_selector)),
         &mut local_activation,
         remote_pawn_commands,
-        drop_pressed,
+        &giving_up,
         tick_dt,
     );
-    let touch_events = {
+    let touch_events = touch_system
+        .run_authoritative_tick_with_capabilities(&mut registry.borrow_mut(), touch_inputs);
+    let mut item_taken_residuals = Vec::new();
+    if let (Some(points), Some(ctx)) = (item_points, script_ctx.as_ref()) {
         let mut registry = registry.borrow_mut();
-        touch_system.run_authoritative_tick_with_capabilities(
-            &mut registry,
-            TouchInputs {
-                collision_world: combined_collision,
-                descriptors,
-                players: &players,
-                use_pressed,
-                drop_pressed,
-                capabilities: &stage_capabilities,
-                scripts: script_ctx.as_ref(),
-            },
-        )
-    };
+        for taken in &touch_events.taken {
+            item_taken_residuals.extend(points.execute(&mut registry, ctx, taken, on_impact));
+        }
+    }
 
     TriggersAndTouchOutput {
         players,
@@ -318,6 +367,7 @@ pub(super) fn run_triggers_and_touch_stage(
         local_activation,
         drop_tick_selection,
         touch_events,
+        item_taken_residuals,
         #[cfg(test)]
         trigger_fires,
         #[cfg(test)]
@@ -344,6 +394,7 @@ pub(in crate::sim) fn trigger_fire_context(
         fired_trigger: Some(event.fire.trigger),
         fired_teleporter: None,
         fired_seam: None,
+        fired_item_spawn: None,
         activator,
         seam_players: Vec::new(),
         occupancy,

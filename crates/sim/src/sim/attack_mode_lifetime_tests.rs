@@ -4,7 +4,6 @@
 // See: context/lib/entity_model.md §Components (Attack modes)
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use glam::{Quat, Vec3};
@@ -25,7 +24,7 @@ use crate::weapon::execution::{ActivationCommand, advance_weapon_activation};
 use crate::weapon::mode_selection::{AttackModePress, AttackModeSelectorInput};
 
 const DT: f32 = 1.0 / 60.0;
-const CLIENT: u64 = 9;
+pub(super) const CLIENT: u64 = 9;
 
 fn action(recovery: f32, shots: usize) -> Value {
     let mut steps = Vec::new();
@@ -85,7 +84,7 @@ fn rifle_type(switch_ms: u32) -> EntityTypeDescriptor {
     }
 }
 
-fn spawn_rifle(registry: &mut EntityRegistry, switch_ms: u32) -> EntityId {
+pub(super) fn spawn_rifle(registry: &mut EntityRegistry, switch_ms: u32) -> EntityId {
     let weapon = registry.spawn(Transform::default());
     registry
         .set_component(
@@ -108,7 +107,7 @@ fn spawn_rifle(registry: &mut EntityRegistry, switch_ms: u32) -> EntityId {
 }
 
 /// A pawn standing on the floor at `x`, holding `held` from slot 0.
-fn spawn_pawn(registry: &mut EntityRegistry, x: f32, held: &[EntityId]) -> EntityId {
+pub(super) fn spawn_pawn(registry: &mut EntityRegistry, x: f32, held: &[EntityId]) -> EntityId {
     let pawn = registry.spawn(Transform {
         position: Vec3::new(x, 1.2, 0.0),
         rotation: Quat::IDENTITY,
@@ -133,14 +132,14 @@ fn floor_world() -> CollisionWorld {
     CollisionWorld::from_triangles_for_test(points, vec![[0, 1, 2], [0, 2, 3]])
 }
 
-fn mode(registry: &EntityRegistry, weapon: EntityId) -> Option<String> {
+pub(super) fn mode(registry: &EntityRegistry, weapon: EntityId) -> Option<String> {
     let component = registry.get_component::<WeaponComponent>(weapon).unwrap();
     component
         .attack_mode(component.applied_mode)
         .map(|(_, mode)| mode.name.to_string())
 }
 
-fn held(registry: &EntityRegistry, pawn: EntityId, slot: usize) -> Option<EntityId> {
+pub(super) fn held(registry: &EntityRegistry, pawn: EntityId, slot: usize) -> Option<EntityId> {
     registry
         .get_component::<Inventory>(pawn)
         .unwrap()
@@ -148,7 +147,7 @@ fn held(registry: &EntityRegistry, pawn: EntityId, slot: usize) -> Option<Entity
 }
 
 /// A remote owner's command for `pawn`, bound to its slot-0 instance.
-fn remote_command(
+pub(super) fn remote_command(
     registry: &EntityRegistry,
     pawn: EntityId,
     press: Option<AttackModePress>,
@@ -173,14 +172,14 @@ fn remote_command(
     }
 }
 
-struct World {
-    registry: Rc<RefCell<EntityRegistry>>,
-    descriptors: Vec<EntityTypeDescriptor>,
+pub(super) struct World {
+    pub(super) registry: Rc<RefCell<EntityRegistry>>,
+    pub(super) descriptors: Vec<EntityTypeDescriptor>,
     touch: TouchSystem,
 }
 
 impl World {
-    fn new(switch_ms: u32) -> Self {
+    pub(super) fn new(switch_ms: u32) -> Self {
         Self {
             registry: Rc::new(RefCell::new(EntityRegistry::new())),
             descriptors: vec![rifle_type(switch_ms)],
@@ -196,10 +195,22 @@ impl World {
         use_pressed: &[PlayerId],
         drop_pressed: &[PlayerId],
     ) -> TickEvents {
-        let use_pressed: HashMap<PlayerId, bool> =
-            use_pressed.iter().map(|player| (*player, true)).collect();
-        let drop_pressed: HashMap<PlayerId, bool> =
-            drop_pressed.iter().map(|player| (*player, true)).collect();
+        let mut presses = TouchPresses::default();
+        for &player in use_pressed {
+            presses.press(player, true, false, false);
+        }
+        for &player in drop_pressed {
+            presses.press(player, false, true, false);
+        }
+        self.tick_pressing(command, remote, &presses)
+    }
+
+    pub(super) fn tick_pressing(
+        &mut self,
+        command: &SimCommand,
+        remote: &[RemotePawnCommand],
+        presses: &TouchPresses,
+    ) -> TickEvents {
         let mut ai = postretro_ai::AiRuntime::new();
         simulate_tick_with_presentation_aim(
             self.registry.clone(),
@@ -229,8 +240,7 @@ impl World {
             &RefCell::new(FactionSentimentState::default()),
             &Default::default(),
             None,
-            &use_pressed,
-            &drop_pressed,
+            presses,
             None,
             |_, _, _| {},
             |_| {},
@@ -239,7 +249,7 @@ impl World {
     }
 }
 
-fn select(index: u8) -> SimCommand {
+pub(super) fn select(index: u8) -> SimCommand {
     let mut command = sim_command(false, false);
     command.attack_mode_selector = AttackModeSelectorInput {
         index: Some(index),
@@ -519,7 +529,7 @@ fn fired(events: &TickEvents) -> bool {
         .any(|emission| emission.address == "activate")
 }
 
-fn cues(events: &TickEvents) -> usize {
+pub(super) fn cues(events: &TickEvents) -> usize {
     events
         .weapon
         .iter()

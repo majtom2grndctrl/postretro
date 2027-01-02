@@ -40,6 +40,7 @@ export type { MoverEntityHandle } from "./entities/movers";
 export type { TriggerVolumeHandle } from "./entities/triggers";
 export type { TeleporterEntity, TeleporterHandle, TeleportEventDescriptor, TeleportEventReaction } from "./entities/teleporters";
 export type { SeamEntity, SeamHandle, SeamEventDescriptor, SeamEventReaction } from "./entities/seams";
+export type { ItemSpawnEntity, ItemSpawnHandle, ItemEventDescriptor, ItemEventReaction } from "./entities/item_spawns";
 export type { GhostLinkEntity, GhostLinkHandle } from "./entities/ghost_links";
 
 export type { SpawnerEntityHandle } from "./entities/spawners";
@@ -95,6 +96,9 @@ export type {
   SeamTarget,
   ArmSeamStep,
   DisarmSeamStep,
+  ItemTakenParams,
+  ItemSpawnTarget,
+  FireItemSpawnStep,
   ArmGhostLinkStep,
   DisarmGhostLinkStep,
   SetGhostLinkMembersStep,
@@ -202,6 +206,8 @@ export {
   ceases,
   assistReceived,
   assistGiven,
+  pickedUp,
+  shotFired,
   entersLifeState,
   assist,
 } from "./data_script";

@@ -285,6 +285,7 @@ mod tests {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         for down in [true, false] {
             registry.set_component(pawn, component.clone()).unwrap();

@@ -600,6 +600,7 @@ mod tests {
             quick_melee: Default::default(),
             loadout: loadout.iter().map(|weapon| (*weapon).to_string()).collect(),
             slots: None,
+            when_full: Default::default(),
         });
         descriptor
     }

@@ -2,6 +2,10 @@
 //! data-archetype sweep, the boot pawn, spawners, traps and trigger pools.
 //! See: context/lib/boot_sequence.md §3
 
+use postretro_entities::components::item_spawn::ItemSpawnComponent;
+use postretro_entities::{EntityId, EntityRegistry};
+
+use super::lifecycle_commit_stages::StageShare;
 use super::lifecycle_commit_units::StageProgress;
 use super::lifecycle_spawners::map_spawners;
 use super::lifecycle_world_cpu::WorldInstallState;
@@ -57,32 +61,38 @@ pub(super) fn read_descriptors(handles: &WorldInstallHandles<'_>, state: &mut Wo
 
 /// Materialize the next map placement a descriptor claims and the built-in
 /// dispatch did not handle.
-///
-/// On a swap, frames draw it before the host registers it, and a draw writes a
-/// light's and an emitter's components: what a joining peer is sent of them is
-/// kept here, as placed.
 pub(super) fn sweep_archetypes(
     handles: &WorldInstallHandles<'_>,
     state: &mut WorldInstallState,
 ) -> StageProgress {
     let script_ctx = handles.script_ctx;
-    let drawn_first = state.entry == LevelEntry::SeamSwap;
+    let entry = state.entry;
     state.placements.sweep_next(
         state.share,
         &state.descriptors,
         state.agent_params,
         &handles.npc_volumes,
         &mut script_ctx.registry.borrow_mut(),
-        |registry, placed| {
-            if drawn_first {
-                crate::netcode::keep_placement_overrides(
-                    registry,
-                    placed,
-                    &mut script_ctx.presentation_overrides.borrow_mut(),
-                );
-            }
-        },
+        |registry, placed| keep_as_placed(handles, entry, registry, placed),
     )
+}
+
+/// On a swap, frames draw `placed` before the host registers it, and a draw
+/// writes a light's and an emitter's components: what a joining peer is sent of
+/// them is kept here, as placed.
+fn keep_as_placed(
+    handles: &WorldInstallHandles<'_>,
+    entry: LevelEntry,
+    registry: &EntityRegistry,
+    placed: EntityId,
+) {
+    if entry == LevelEntry::SeamSwap {
+        crate::netcode::keep_placement_overrides(
+            registry,
+            placed,
+            &mut handles.script_ctx.presentation_overrides.borrow_mut(),
+        );
+    }
 }
 
 /// Spawn the boot pawn from the active spawn set, then seed the camera at the
@@ -156,15 +166,21 @@ pub(super) fn bind_first_player(handles: &mut WorldInstallHandles<'_>, state: &W
 }
 
 /// Resolve the next map spawner, then, past the last, the next item point; the
-/// last of all fills the session's spawn caches.
+/// last of all fills the session's spawn caches. A swap's frame fills the item
+/// points in the cells it draws, and no more.
 pub(super) fn resolve_spawners(
     handles: &WorldInstallHandles<'_>,
     state: &mut WorldInstallState,
 ) -> StageProgress {
     let mut registry = handles.script_ctx.registry.borrow_mut();
     let (point, progress) = state.pass.next(|| {
-        let mut points = map_spawners(&registry);
-        points.extend(map_item_spawns(&registry));
+        let mut points = match state.share {
+            StageShare::SwapFrame => Vec::new(),
+            StageShare::Whole | StageShare::Rest => map_spawners(&registry),
+        };
+        let mut items = map_item_spawns(&registry);
+        items.retain(|&point| state.placements.fills(point, state.share));
+        points.extend(items);
         points
     });
     if let Some(point) = point {
@@ -180,8 +196,13 @@ pub(super) fn resolve_spawners(
             !handles.suppress_host_replicated,
             point,
         );
+        let item = registry.get_component::<ItemSpawnComponent>(point);
+        if let Some(item) = item.ok().and_then(|point| point.active_item) {
+            keep_as_placed(handles, state.entry, &registry, item);
+            state.placements.note_item(point, item, &mut registry);
+        }
     }
-    if progress == StageProgress::Done {
+    if progress == StageProgress::Done && state.share != StageShare::SwapFrame {
         let unresolved = std::mem::take(&mut state.spawners)
             .finish(
                 &state.descriptors,

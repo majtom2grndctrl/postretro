@@ -5,7 +5,7 @@
 use postretro_entities::{
     ComponentKind, EntityId, EntityRegistry, ScriptCtx, SlotTable, TriggerVolumeComponent,
 };
-use postretro_scripting_core::data_descriptors::NamedReaction;
+use postretro_scripting_core::data_descriptors::{NamedReaction, SubjectToken};
 use postretro_scripting_core::data_registry::DataRegistry;
 use postretro_scripting_core::ir_scopes::DispatchScope;
 use postretro_scripting_core::player_event_scope::reaction_uses_event_player;
@@ -18,6 +18,7 @@ use super::{
     TriggerResidualHandle,
 };
 use crate::mover_commands::MoverCommandDiagnostics;
+use crate::subject_fire::reaction_targets;
 use crate::trigger_commands::BoundTriggerCommand;
 use crate::trigger_system::TriggerEventEdge;
 
@@ -135,14 +136,17 @@ impl TriggerBindingTable {
         // `on.player` as a target, read owner or presentation audience exists
         // only in a player event's fire; a trigger publishes no event player.
         // `on.teleporter` likewise exists only in a teleport event's fire, and
-        // `on.seam` only in a seam `arrive` event's fire.
+        // `on.seam` only in a seam `arrive` event's fire, and `on.itemSpawn` only
+        // in a take's.
         if let Some((reaction, token, source)) = matched.iter().find_map(|reaction| {
             if reaction_uses_event_player(&reaction.descriptor) {
                 Some((reaction, "on.player", "a player event"))
-            } else if crate::teleporter_system::reaction_uses_teleporter(&reaction.descriptor) {
+            } else if reaction_targets(&reaction.descriptor, SubjectToken::FiredTeleporter) {
                 Some((reaction, "on.teleporter", "a teleport event"))
-            } else if crate::seam_system::reaction_uses_seam(&reaction.descriptor) {
+            } else if reaction_targets(&reaction.descriptor, SubjectToken::FiredSeam) {
                 Some((reaction, "on.seam", "a seam arrive event"))
+            } else if reaction_targets(&reaction.descriptor, SubjectToken::FiredItemSpawn) {
+                Some((reaction, "on.itemSpawn", "an item taken event"))
             } else {
                 None
             }

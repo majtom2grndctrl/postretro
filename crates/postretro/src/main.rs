@@ -1178,6 +1178,8 @@ pub(crate) struct App {
     /// The installed level's seam event bindings: brush reaction keys and
     /// script `seamEvents`, host-only.
     seam_bindings: postretro_sim::seam_system::SeamBindingTable,
+    /// The installed level's item points and what their takes fire, host-only.
+    item_points: postretro_sim::item_taken::ItemPointTable,
     /// Arrivals a seam load's unload harvested, for the next level's first
     /// spawns. Cleared by the next unload, suspend, and a failed, cancelled
     /// or superseded load.
@@ -1560,6 +1562,7 @@ fn build_sim_command(
         select: select_pressed,
         use_: use_pressed,
         drop: drop_pressed,
+        trade: trade_pressed,
         assist: assist_held,
     } = intents;
     let shoot = snapshot.button(Action::Shoot);
@@ -1609,6 +1612,7 @@ fn build_sim_command(
             facing_pitch: camera.pitch,
             use_pressed,
             drop_pressed,
+            trade_pressed,
         },
         fire_button: weapon::FireButtonState {
             pressed: shoot_pressed,
@@ -1619,6 +1623,7 @@ fn build_sim_command(
         select_slot,
         use_pressed,
         drop_pressed,
+        trade_pressed,
         assist_held,
     }
 }
@@ -8568,6 +8573,7 @@ mod tests {
                 facing_pitch: 0.0,
                 use_pressed: false,
                 drop_pressed: false,
+                trade_pressed: false,
             },
             fire_button: weapon::FireButtonState {
                 pressed: false,
@@ -8578,6 +8584,7 @@ mod tests {
             select_slot: None,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
 
         let mut pushed_states = Vec::new();
@@ -9793,6 +9800,7 @@ mod tests {
                 facing_pitch: 0.0,
                 use_pressed: false,
                 drop_pressed: false,
+                trade_pressed: false,
             },
             fire_button: weapon::FireButtonState {
                 pressed: true,
@@ -9803,6 +9811,7 @@ mod tests {
             select_slot: None,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let mut resolved_aim_origin = None;
 
@@ -10008,6 +10017,7 @@ mod tests {
             magazine: true,
             secondary: true,
             assistable: true,
+            weapon_pickup: true,
         };
         let table = EffectiveTable::build(&author, &Default::default(), facts, false);
         let shift = PhysicalInput::Key(winit::keyboard::KeyCode::ShiftLeft);
@@ -11473,6 +11483,8 @@ mod tests {
                     audio: Default::default(),
                     switching: Default::default(),
                     default_weapon_placement: None,
+                    dropped_wieldables: Default::default(),
+                    item_spawns: Default::default(),
                     default_viewmodel_motion: None,
                     entities: Vec::new(),
                     factions: Default::default(),
@@ -12637,6 +12649,11 @@ mod tests {
         ] {
             assert_eq!(snapshot.get(name), Some(&SlotValue::Number(count)));
         }
+        // What a press would do defaults to nothing.
+        assert_eq!(
+            snapshot.get("player.action.kind"),
+            Some(&SlotValue::Enum("none".to_string()))
+        );
         // The particle quality option defaults to a tier and is value-bearing.
         assert!(snapshot.contains_key("options.particleQuality"));
         // Every player-list row field has a default, so each row slot appears.
@@ -12652,7 +12669,7 @@ mod tests {
         );
         assert_eq!(
             snapshot.len(),
-            88 + list_slots,
+            95 + list_slots,
             "only value-bearing player, screen, input, loading, session, saves, UI, options, accessibility and window slots appear, plus the explicitly set player.health",
         );
     }

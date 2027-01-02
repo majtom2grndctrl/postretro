@@ -161,6 +161,7 @@ impl Level {
                         occupancy,
                         fired_teleporter: None,
                         fired_seam: None,
+                        fired_item_spawn: None,
                         seam_players: Vec::new(),
                         event_player: None,
                     },

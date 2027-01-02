@@ -126,6 +126,12 @@ hold_steps! {
         Presence: Runs ["player_life::TriggerStageCapabilities::capture"],
         /// Clears the latch of a player who leaves, and no more.
         SeamLatches: Runs ["seams.stage.settle"],
+        /// Nothing of a held level answers a press.
+        PressChoice: Carried [
+            "touch_system.choose",
+            "a_trigger_answers_use",
+            "seams.stage.answers_use",
+        ],
         Triggers: Skipped [
             "trigger_context.system.run_authoritative_tick_with_capabilities",
             "trigger_context.system.counted_volumes",
@@ -137,6 +143,8 @@ hold_steps! {
         SeamActivations: Skipped ["seams.stage.run_tick"],
         DropSelection: Runs ["weapon_stage::apply_selections_before_drop"],
         Touch: Carried ["touch_system.run_authoritative_tick_with_capabilities"],
+        /// Nothing is taken from a held level, and a command to it waits.
+        ItemTakenEvents: Runs ["points.execute"],
         RemoteHits: Runs ["ingest_ready_remote_hits"],
         Projectiles: Runs ["projectile_stage::advance", "projectile_stage::finish_spawn_tick"],
         NpcTiers: Skipped [

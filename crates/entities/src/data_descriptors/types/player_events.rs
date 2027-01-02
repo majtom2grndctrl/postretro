@@ -30,7 +30,7 @@ impl PlayerEventEdge {
 }
 
 /// What a player event fires on: an edge of a per-player condition, or a
-/// discrete assist source. Discrete sources carry no condition and keep no
+/// discrete source. Discrete sources carry no condition and keep no
 /// edge memory.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PlayerEventTrigger {
@@ -45,6 +45,12 @@ pub enum PlayerEventTrigger {
     AssistReceived,
     /// `assistGiven()`: this player completed an assist, the helper.
     AssistGiven,
+    /// `pickedUp(item?)`: this player took an item, after its gives landed.
+    /// `None` hears every item.
+    PickedUp { item: Option<String> },
+    /// `shotFired(weapon?)`: this player shot or swung. `None` hears every
+    /// weapon.
+    ShotFired { weapon: Option<String> },
 }
 
 impl PlayerEventTrigger {
@@ -54,14 +60,29 @@ impl PlayerEventTrigger {
             Self::Edge { edge, .. } => edge.as_wire(),
             Self::AssistReceived => "assistReceived",
             Self::AssistGiven => "assistGiven",
+            Self::PickedUp { .. } => "pickedUp",
+            Self::ShotFired { .. } => "shotFired",
         }
+    }
+}
+
+/// As a script spells it, for diagnostics.
+impl std::fmt::Display for PlayerEventTrigger {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let of = match self {
+            Self::PickedUp { item } => item.as_deref(),
+            Self::ShotFired { weapon } => weapon.as_deref(),
+            Self::Edge { .. } | Self::AssistReceived | Self::AssistGiven => None,
+        };
+        write!(formatter, "{}({})", self.as_wire(), of.unwrap_or_default())
     }
 }
 
 /// `players().on(trigger, fire, { levels? })`, returned under a
 /// `playerEvents` manifest key. Wire: `{ edge, condition, fire, levels? }`
-/// for `becomes` / `ceases`; `{ edge, fire, levels? }` for `assistReceived` /
-/// `assistGiven`, which take no condition. `levels` scopes a `ModManifest`
+/// for `becomes` / `ceases`; `{ edge, fire, levels? }` for a discrete source,
+/// which takes no condition, with `item?` beside it for `pickedUp` and
+/// `weapon?` for `shotFired`: a descriptor's canonical name. `levels` scopes a `ModManifest`
 /// entry; a level script's entry carrying it is skipped at parse with a
 /// warning, and its siblings install.
 #[derive(Debug, Clone, PartialEq)]

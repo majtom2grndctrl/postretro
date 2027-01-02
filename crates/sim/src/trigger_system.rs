@@ -626,6 +626,38 @@ fn warn_duplicate_player_once(warned_players: &mut HashSet<PlayerId>, player: Pl
     }
 }
 
+/// Whether a press of `use` by the player of `capsule` would work a trigger on
+/// a tick of `tick_dt` that has yet to run.
+pub(crate) fn a_trigger_answers_use(
+    registry: &EntityRegistry,
+    bridge: &TriggerVolumeBridge,
+    &(_, center, radius, half_height): &(EntityId, Vec3, f32, f32),
+    tick_dt: f32,
+) -> bool {
+    registry
+        .iter_with_kind(ComponentKind::TriggerVolume)
+        .any(|(id, _)| {
+            let Ok(trigger) = registry.get_component::<TriggerVolumeComponent>(id) else {
+                return false;
+            };
+            trigger.activation == TriggerActivation::Use
+                && bridge.aabb(id).is_some_and(|(min, max)| {
+                    capsule_overlaps_aabb(center, radius, half_height, min, max)
+                })
+                && {
+                    let mut trigger = trigger.clone();
+                    decrement_rearm(&mut trigger, tick_dt);
+                    may_fire(&trigger)
+                }
+        })
+}
+
+fn may_fire(state: &TriggerVolumeComponent) -> bool {
+    state.armed
+        && !matches!(state.fire_mode, TriggerFireMode::Once if state.latched)
+        && state.rearm_remaining_ms <= 0.0
+}
+
 /// The sole activation decision point for touch and use routes.
 fn evaluate_trigger_activation(
     state: &TriggerVolumeComponent,
@@ -636,10 +668,7 @@ fn evaluate_trigger_activation(
     #[cfg(feature = "dev-tools")]
     log::debug!("[Trigger] activation candidate from {activator:?}");
 
-    let fire = state.armed
-        && !matches!(state.fire_mode, TriggerFireMode::Once if state.latched)
-        && state.rearm_remaining_ms <= 0.0;
-    if fire {
+    if may_fire(state) {
         TriggerActivationDecision::Fire
     } else {
         TriggerActivationDecision::Suppress

@@ -20,6 +20,8 @@ pub struct RelevanceFacts {
     pub quick_melee: bool,
     /// Any life-state profile declares `assistable`.
     pub assistable: bool,
+    /// A weapon can lie in the world to be picked up.
+    pub weapon_pickup: bool,
     /// The most attack modes any weapon lists.
     pub attack_modes: u8,
 }
@@ -34,6 +36,7 @@ impl RelevanceFacts {
         secondary: true,
         quick_melee: true,
         assistable: true,
+        weapon_pickup: true,
         attack_modes: postretro_foundation::MAX_ATTACK_MODES as u8,
     };
 
@@ -47,6 +50,7 @@ impl RelevanceFacts {
             secondary: self.secondary || other.secondary,
             quick_melee: self.quick_melee || other.quick_melee,
             assistable: self.assistable || other.assistable,
+            weapon_pickup: self.weapon_pickup || other.weapon_pickup,
             attack_modes: self.attack_modes.max(other.attack_modes),
         }
     }
@@ -74,6 +78,7 @@ pub const fn derived_relevance(command: Command, facts: RelevanceFacts) -> Relev
         Command::AltFire => facts.secondary,
         Command::QuickMelee => facts.quick_melee,
         Command::Assist => facts.assistable,
+        Command::TradeWieldable => facts.weapon_pickup,
         Command::CycleAttackModeNext | Command::CycleAttackModePrevious => facts.attack_modes >= 2,
         Command::SelectAttackMode1 => facts.attack_modes >= 1,
         Command::SelectAttackMode2 => facts.attack_modes >= 2,
@@ -172,6 +177,7 @@ mod tests {
             secondary: true,
             quick_melee: true,
             assistable: true,
+            weapon_pickup: true,
         };
         for command in [
             Command::Dash,

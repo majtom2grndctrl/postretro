@@ -213,6 +213,7 @@ impl Host {
             }),
             loadout: vec!["blade".to_string(), "gun".to_string()],
             slots: None,
+            when_full: Default::default(),
         });
         let ctx = ScriptCtx::new();
         {
@@ -370,8 +371,10 @@ impl Host {
             &RefCell::new(FactionSentimentState::default()),
             &Default::default(),
             None,
-            &HashMap::new(),
-            &drop_pressed,
+            &crate::sim::touch::TouchPresses {
+                drop_pressed,
+                ..Default::default()
+            },
             None,
             |_, _, _| {},
             |_| {},

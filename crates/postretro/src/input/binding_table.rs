@@ -127,10 +127,28 @@ fn is_hold(binding: &EffectiveBinding) -> bool {
     binding.activator.kind == ActivatorKind::Hold
 }
 
+fn is_wheel(input: PhysicalInput) -> bool {
+    matches!(
+        input,
+        PhysicalInput::MouseWheelUp | PhysicalInput::MouseWheelDown
+    )
+}
+
+/// Whether `a` is a `press` of `assist` and `b` a command that can share a key.
+/// The teammate in reach then says which of them a press is for. A wheel notch
+/// resolves no activator, so nothing could choose there.
+fn assist_shares_with(a: &EffectiveBinding, b: &EffectiveBinding) -> bool {
+    a.command == Command::Assist
+        && a.activator.kind == ActivatorKind::Press
+        && !press_only(b.command)
+        && !is_wheel(a.input)
+}
+
 /// Whether two bindings conflict: one input, two commands live in a shared
-/// context, and not the one legal pairing (a short binding plus a `hold`,
-/// neither press-only). Menu and cancel on one input are not a conflict: under
-/// a capturing tree the input acts as cancel, which closes an open menu too.
+/// context, and no legal pairing. The legal ones are a short binding beside a
+/// `hold`, neither press-only, and a `press` of `assist` beside a command that
+/// is not press-only. Menu and cancel on one input are not a conflict: under a
+/// capturing tree the input acts as cancel, which closes an open menu too.
 /// Menu and a gameplay command always conflict: UI nav reads presses, never
 /// activators, so no hold pairing keeps them apart.
 pub fn conflicts(a: &EffectiveBinding, b: &EffectiveBinding) -> bool {
@@ -152,13 +170,17 @@ pub fn conflicts(a: &EffectiveBinding, b: &EffectiveBinding) -> bool {
     if a.command.context() != b.command.context() {
         return true;
     }
+    if assist_shares_with(a, b) || assist_shares_with(b, a) {
+        return false;
+    }
     let one_hold = is_hold(a) != is_hold(b);
     !(one_hold && !press_only(a.command) && !press_only(b.command))
 }
 
 /// Whether `candidate` must give way to an already-kept binding. Beyond a
 /// conflict, a lower layer's `hold` landing on a player's short binding would
-/// newly delay the player's press to its release, so it collides too.
+/// newly delay the player's press to its release, so it collides too. An
+/// `assist` beside it waits for nothing, and so does not.
 fn collides(kept: &EffectiveBinding, candidate: &EffectiveBinding) -> bool {
     if conflicts(kept, candidate) {
         return true;
@@ -169,6 +191,7 @@ fn collides(kept: &EffectiveBinding, candidate: &EffectiveBinding) -> bool {
         && kept.command != candidate.command
         && !is_hold(kept)
         && is_hold(candidate)
+        && !assist_shares_with(kept, candidate)
         && live_contexts(kept.command)
             .iter()
             .any(|context| live_contexts(candidate.command).contains(context))
@@ -510,7 +533,7 @@ fn engine_slots(command: Command, class: DeviceClass) -> Vec<(AuthorBinding, Bin
             (
                 AuthorBinding {
                     input: *input,
-                    activator: command.default_activator(),
+                    activator: Activator::PRESS,
                 },
                 BindingOrigin::Engine,
             )

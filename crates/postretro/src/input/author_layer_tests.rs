@@ -66,6 +66,7 @@ fn all_facts() -> RelevanceFacts {
         magazine: true,
         secondary: true,
         assistable: true,
+        weapon_pickup: true,
         attack_modes: 0,
     }
 }

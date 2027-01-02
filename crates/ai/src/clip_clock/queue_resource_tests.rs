@@ -59,6 +59,7 @@ fn command() -> SimCommand {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         },
         fire_button: crate::weapon::FireButtonState {
             pressed: false,
@@ -69,6 +70,7 @@ fn command() -> SimCommand {
         select_slot: None,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     }
 }
 
@@ -96,6 +98,7 @@ fn full_tick_with_trigger(
     let trigger_context = trigger.map(|trigger| TriggerTickContext {
         teleporters: None,
         seams: None,
+        item_points: None,
         system: &mut trigger.system,
         bridge: &trigger.bridge,
         bindings: &trigger.bindings,
@@ -143,8 +146,7 @@ fn full_tick_with_trigger(
         &RefCell::new(FactionSentimentState::default()),
         &Default::default(),
         None,
-        &HashMap::new(),
-        &HashMap::new(),
+        &Default::default(),
         trigger_context,
         |_, _, _| {},
         |_| {},

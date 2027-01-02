@@ -73,6 +73,11 @@ const MEMBER_WRAPPER_SOURCES: &[(&str, &str, &str)] = &[
         include_str!("../../../sdk/lib/entities/seams.luau"),
         "entities/seams.luau",
     ),
+    (
+        "wrapItemSpawnEntity",
+        include_str!("../../../sdk/lib/entities/item_spawns.luau"),
+        "entities/item_spawns.luau",
+    ),
 ];
 
 /// SDK library prelude — `map_entities.luau` returns `getMapEntities`, which
@@ -270,6 +275,8 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "ceases",
     "assistReceived",
     "assistGiven",
+    "pickedUp",
+    "shotFired",
     "entersLifeState",
     "wait",
     "fire",
@@ -545,6 +552,8 @@ pub const POSTRETRO_ROOT_MODULE_EXPORTS: &[&str] = &[
     "ceases",
     "assistReceived",
     "assistGiven",
+    "pickedUp",
+    "shotFired",
     "entersLifeState",
     "wait",
     "fire",

@@ -326,7 +326,6 @@ impl Fight {
             pressed: shot.is_some(),
             active: shot.is_some(),
         };
-        let edges = HashMap::new();
         let Self {
             ctx,
             policies,
@@ -382,6 +381,7 @@ impl Fight {
                     facing_pitch: 0.0,
                     use_pressed: false,
                     drop_pressed: false,
+                    trade_pressed: false,
                 },
                 fire_button: button,
                 reload: false,
@@ -389,6 +389,7 @@ impl Fight {
                 select_slot: None,
                 use_pressed: false,
                 drop_pressed: false,
+                trade_pressed: false,
             },
             |_| PostMovementCommand {
                 aim_origin: origin,
@@ -403,8 +404,7 @@ impl Fight {
             &RefCell::new(FactionSentimentState::default()),
             &Default::default(),
             None,
-            &edges,
-            &edges,
+            &Default::default(),
             None,
             |_, _, _| {},
             |registry| policies.evaluate_pending_in_registry(registry),

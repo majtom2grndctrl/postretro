@@ -91,6 +91,7 @@ fn neutral() -> sim::SimCommand {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         },
         fire_button: weapon::FireButtonState {
             pressed: false,
@@ -106,6 +107,7 @@ fn neutral() -> sim::SimCommand {
         select_slot: None,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     }
 }
 
@@ -1336,8 +1338,10 @@ impl Fixture {
             &sentiment,
             &Default::default(),
             None,
-            &std::collections::HashMap::new(),
-            &drops,
+            &postretro_sim::sim::touch::TouchPresses {
+                drop_pressed: drops,
+                ..Default::default()
+            },
             None,
             |_, _, _| {},
             |_| {},

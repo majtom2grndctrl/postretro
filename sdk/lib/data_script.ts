@@ -18,6 +18,7 @@ import type {
   TriggerTarget,
   TeleporterTarget,
   SeamTarget,
+  ItemSpawnTarget,
 } from "./data_script/commands";
 import type { VolumeTriggerEventDescriptor, TriggerPoolDescriptor } from "./data_script/trigger_events";
 import type { PlayerEventDescriptor } from "./data_script/player_events";
@@ -39,8 +40,9 @@ export type {
   TriggerTarget,
   TeleporterTarget,
   SeamTarget,
+  ItemSpawnTarget,
 } from "./data_script/commands";
-export { assistGiven, assistReceived, becomes, ceases } from "./data_script/player_events";
+export { assistGiven, assistReceived, becomes, ceases, pickedUp, shotFired } from "./data_script/player_events";
 export type {
   PlayerEventDescriptor,
   PlayerEventDiscreteWord,
@@ -102,6 +104,9 @@ export type TeleportEventParams = Readonly<{ activators: ActivatorsTarget; telep
 /** Dispatch values published by a level seam's event: the seam it fired on, and the players it fired for. `arrive` carries the arriving pawn. `waiting`, `ready` and `cancelled` carry every player inside the seam, which is nobody when a wait is given up because the seam emptied. */
 export type SeamEventParams = Readonly<{ activators: ActivatorsTarget; seam: SeamTarget }>;
 
+/** Dispatch values published when an item point's item is taken: the taker, and the point it was taken from. */
+export type ItemTakenParams = Readonly<{ activators: ActivatorsTarget; itemSpawn: ItemSpawnTarget }>;
+
 /** Dispatch values published by a player event (`players().on`): the player it fired for. */
 export type PlayerEventParams = Readonly<{
   player: PlayerTarget;
@@ -119,12 +124,12 @@ export type ReactionBodyScope<S> = {
   readonly [reactionBodyScopeBrand]?: (scope: S) => void;
 };
 
-/** Invokes a named Rust primitive. A group command (`npcs(...)`, `players()`) carries `kind` and an optional `tag` filter; a subject-token command (`on.activators`, `on.trigger`, `on.teleporter`, `on.player`) carries `target: "@activators"`, `"@trigger"`, `"@teleporter"` or `"@player"`. A raw descriptor with only a non-empty `tag` resolves over every entity carrying it (fog, emitter and animation primitives have no typed builder). True system reactions carry neither and enqueue typed engine commands such as `playSound`, `rumble`, `flashScreen`, and the UI-stack reactions. `args` carries the primitive's typed payload. */
+/** Invokes a named Rust primitive. A group command (`npcs(...)`, `players()`) carries `kind` and an optional `tag` filter; a subject-token command (`on.activators`, `on.trigger`, `on.teleporter`, `on.seam`, `on.itemSpawn`, `on.player`) carries `target: "@activators"`, `"@trigger"`, `"@teleporter"`, `"@seam"`, `"@itemSpawn"` or `"@player"`. A raw descriptor with only a non-empty `tag` resolves over every entity carrying it (fog, emitter and animation primitives have no typed builder). True system reactions carry neither and enqueue typed engine commands such as `playSound`, `rumble`, `flashScreen`, and the UI-stack reactions. `args` carries the primitive's typed payload. */
 export type PrimitiveReactionDescriptor<S = {}> = ReactionBodyScope<S> & {
   primitive: string;
   kind?: "npc" | "player";
   tag?: string;
-  target?: "@activators" | "@trigger" | "@teleporter" | "@seam" | "@player";
+  target?: "@activators" | "@trigger" | "@teleporter" | "@seam" | "@itemSpawn" | "@player";
   args?: Record<string, unknown> | null;
   onComplete?: string;
 };
@@ -188,6 +193,7 @@ export type SetGhostLinkColorFilterStep = { id: import("postretro").EntityId; pr
 export type ArmTriggerStep = import("postretro").ArmTriggerStep;
 export type DisarmTriggerStep = import("postretro").DisarmTriggerStep;
 export type SpawnFromSpawnerStep = import("postretro").SpawnFromSpawnerStep;
+export type FireItemSpawnStep = import("postretro").FireItemSpawnStep;
 export type FireTrapStep = import("postretro").FireTrapStep;
 export type StartTrapStep = import("postretro").StartTrapStep;
 export type StopTrapStep = import("postretro").StopTrapStep;
@@ -227,6 +233,7 @@ export type SequenceStep =
   | ArmTriggerStep
   | DisarmTriggerStep
   | SpawnFromSpawnerStep
+  | FireItemSpawnStep
   | FireTrapStep
   | StartTrapStep
   | StopTrapStep
@@ -288,6 +295,8 @@ export type LevelManifest = {
   teleportEvents?: import("./entities/teleporters").TeleportEventDescriptor[];
   /** Level seam events, keyed by seam: build each with a seam member's `on`. */
   seamEvents?: import("./entities/seams").SeamEventDescriptor[];
+  /** Item point events, keyed by point: build each with an item point member's `on`. */
+  itemEvents?: import("./entities/item_spawns").ItemEventDescriptor[];
   triggerPools?: TriggerPoolDescriptor[];
   /** Per-player events, built with `players().on`. A level's entries belong to that level; an entry carrying `levels` is skipped with a warning (its siblings install). */
   playerEvents?: PlayerEventDescriptor[];

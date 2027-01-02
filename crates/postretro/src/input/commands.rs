@@ -1,7 +1,7 @@
 // Bindable commands: stable IDs, contexts, accepted inputs and activators.
 // See: context/lib/input.md §2 (Commands, activators, and layering)
 
-use super::types::{Action, Activator, ActivatorKind};
+use super::types::{Action, ActivatorKind};
 
 /// A bindable command. The set is engine-closed: gameplay commands come from
 /// the `Action` set, UI commands from the nav intents. Every per-command
@@ -24,6 +24,7 @@ pub enum Command {
     Use,
     Assist,
     Drop,
+    TradeWieldable,
     Shoot,
     AltFire,
     QuickMelee,
@@ -91,7 +92,7 @@ pub enum CommandKind {
 }
 
 impl Command {
-    pub const ALL: [Command; 59] = [
+    pub const ALL: [Command; 60] = [
         Command::MoveForward,
         Command::MoveBack,
         Command::MoveLeft,
@@ -107,6 +108,7 @@ impl Command {
         Command::Use,
         Command::Assist,
         Command::Drop,
+        Command::TradeWieldable,
         Command::Shoot,
         Command::AltFire,
         Command::QuickMelee,
@@ -173,6 +175,7 @@ impl Command {
             Command::Use => "use",
             Command::Assist => "assist",
             Command::Drop => "drop",
+            Command::TradeWieldable => "trade_wieldable",
             Command::Shoot => "shoot",
             Command::AltFire => "alt_fire",
             Command::QuickMelee => "quick_melee",
@@ -242,6 +245,7 @@ impl Command {
             | Command::Use
             | Command::Assist
             | Command::Drop
+            | Command::TradeWieldable
             | Command::Shoot
             | Command::AltFire
             | Command::QuickMelee
@@ -308,6 +312,7 @@ impl Command {
             | Command::Use
             | Command::Assist
             | Command::Drop
+            | Command::TradeWieldable
             | Command::Shoot
             | Command::AltFire
             | Command::QuickMelee
@@ -380,75 +385,6 @@ impl Command {
         }
     }
 
-    /// The activator every engine default of this command carries: `hold` at
-    /// the default threshold for `assist`, so it shares Use's keys beside
-    /// Use's `press` (`input.md` §Shared keys), and `press` for every other
-    /// command. Both engine-default sites read it (`default_bindings_for`,
-    /// `engine_slots`).
-    pub const fn default_activator(self) -> Activator {
-        match self {
-            Command::Assist => Activator::new(ActivatorKind::Hold),
-            Command::MoveForward
-            | Command::MoveBack
-            | Command::MoveLeft
-            | Command::MoveRight
-            | Command::MoveUp
-            | Command::MoveDown
-            | Command::LookX
-            | Command::LookY
-            | Command::Sprint
-            | Command::Jump
-            | Command::Dash
-            | Command::Crouch
-            | Command::Use
-            | Command::Drop
-            | Command::Shoot
-            | Command::AltFire
-            | Command::QuickMelee
-            | Command::Reload
-            | Command::SelectWieldable1
-            | Command::SelectWieldable2
-            | Command::SelectWieldable3
-            | Command::SelectWieldable4
-            | Command::SelectWieldable5
-            | Command::SelectWieldable6
-            | Command::SelectWieldable7
-            | Command::SelectWieldable8
-            | Command::SelectWieldable9
-            | Command::SelectWieldable10
-            | Command::CycleWieldableNext
-            | Command::CycleWieldablePrevious
-            | Command::ToggleLastWieldable
-            | Command::CycleAttackModeNext
-            | Command::CycleAttackModePrevious
-            | Command::SelectAttackMode1
-            | Command::SelectAttackMode2
-            | Command::SelectAttackMode3
-            | Command::SelectAttackMode4
-            | Command::SelectAttackMode5
-            | Command::SelectAttackMode6
-            | Command::SelectAttackMode7
-            | Command::SelectAttackMode8
-            | Command::SelectAttackMode9
-            | Command::SelectAttackMode10
-            | Command::NavUp
-            | Command::NavDown
-            | Command::NavLeft
-            | Command::NavRight
-            | Command::NavNext
-            | Command::NavPrev
-            | Command::NavTabNext
-            | Command::NavTabPrev
-            | Command::NavConfirm
-            | Command::NavCancel
-            | Command::NavMenu
-            | Command::NavOptions
-            | Command::TextBackspace
-            | Command::TextSpace
-            | Command::TextCommit => Activator::PRESS,
-        }
-    }
-
     /// The gameplay action and signed contribution this command drives. A
     /// digital movement command is one direction of its axis action; an
     /// analog command maps a physical direction (right, up) onto the engine's
@@ -471,6 +407,7 @@ impl Command {
             Command::Use => (Action::Use, 1.0),
             Command::Assist => (Action::Assist, 1.0),
             Command::Drop => (Action::Drop, 1.0),
+            Command::TradeWieldable => (Action::TradeWieldable, 1.0),
             Command::Shoot => (Action::Shoot, 1.0),
             Command::AltFire => (Action::AltFire, 1.0),
             Command::QuickMelee => (Action::QuickMelee, 1.0),

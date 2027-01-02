@@ -479,11 +479,11 @@ impl Host {
             &RefCell::new(Default::default()),
             &Default::default(),
             None,
-            &edges,
-            &edges,
+            &Default::default(),
             Some(TriggerTickContext {
                 teleporters: None,
                 seams: None,
+                item_points: None,
                 system: &mut self.triggers,
                 bridge: &self.bridge,
                 bindings: &bindings,

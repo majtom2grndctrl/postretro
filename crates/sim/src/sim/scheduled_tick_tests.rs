@@ -118,7 +118,6 @@ impl Host {
             hit_zones,
         } = self;
         let mut progress = ProgressTracker::new();
-        let edges = HashMap::new();
         let _ = simulate_tick_scheduled(
             registry.clone(),
             world,
@@ -156,8 +155,7 @@ impl Host {
             &RefCell::new(FactionSentimentState::default()),
             &Default::default(),
             None,
-            &edges,
-            &edges,
+            &Default::default(),
             None,
             |registry, _, _| {
                 if let Some(npc) = before_ai {

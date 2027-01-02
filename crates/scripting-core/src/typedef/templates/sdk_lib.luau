@@ -169,6 +169,29 @@ export type SeamEventDescriptor = { seam: EntityId, event: "arrive" | "waiting" 
 --- seam-scoped reaction, or a reaction's name.
 export type SeamEventReaction = Reaction<{}> | Reaction<SeamEventParams> | string
 
+--- Snapshot of a map-placed item point: id, position and tags.
+export type ItemSpawnEntity = { id: EntityId, position: Vec3, tags: {string} }
+--- Item point member returned by `getMapEntities("itemSpawn")`: an
+--- `item_spawn`, or an item placed by its own classname. Host-only.
+export type ItemSpawnHandle = {
+  id: EntityId, position: Vec3, tags: {string},
+  --- Put a fresh item on this point, and on no sibling sharing its tag. Does
+  --- nothing while its item is there. During a `respawn_ms` wait it fills the
+  --- point at once. On a per-player point it returns the item to everyone who
+  --- took it.
+  fire: (self: ItemSpawnHandle) -> {FireItemSpawnStep},
+  --- Fire `fire` once each time this point's item is taken, after the item
+  --- gave. A refused item fires nothing. Return the entry from `setupLevel`'s
+  --- `itemEvents`.
+  on: (self: ItemSpawnHandle, event: "taken", fire: {Reaction<any> | string}) -> ItemEventDescriptor,
+}
+--- An item point member binding: the reactions named by `fire` run when the
+--- point's item is taken.
+export type ItemEventDescriptor = { itemSpawn: EntityId, event: "taken", fire: {string} }
+--- What an item point member's `on` accepts: a sourceless or item-scoped
+--- reaction, or a reaction's name.
+export type ItemEventReaction = Reaction<{}> | Reaction<ItemTakenParams> | string
+
 --- Snapshot of a map-placed ghost link: id, position and tags.
 export type GhostLinkEntity = { id: EntityId, position: Vec3, tags: {string} }
 --- Ghost-link member returned by `getMapEntities("ghostLink")`. Armed state,
@@ -261,7 +284,7 @@ export type AttackPoolEntityHandle = {
 
 --- Map-placed kinds `getMapEntities` accepts. NPCs and players are groups
 --- (`npcs`, `players`), not members.
-export type MapEntityKind = "mover" | "trigger" | "teleporter" | "ghostLink" | "light" | "fog" | "emissive" | "emitter" | "spawner" | "trap" | "attackPool" | "seam"
+export type MapEntityKind = "mover" | "trigger" | "teleporter" | "ghostLink" | "light" | "fog" | "emissive" | "emitter" | "spawner" | "trap" | "attackPool" | "seam" | "itemSpawn"
 
 --- Narrows a member query to instances carrying `tag`.
 export type MapEntityFilter = { tag: string? }
@@ -284,6 +307,7 @@ declare getMapEntities: ((kind: "mover", filter: MapEntityFilter?) -> {MoverEnti
   & ((kind: "trap", filter: MapEntityFilter?) -> {TrapEntityHandle})
   & ((kind: "attackPool", filter: MapEntityFilter?) -> {AttackPoolEntityHandle})
   & ((kind: "seam", filter: MapEntityFilter?) -> {SeamHandle})
+  & ((kind: "itemSpawn", filter: MapEntityFilter?) -> {ItemSpawnHandle})
 
 --- One map group: a group the author made in the map editor, returned by
 --- `getMapGroups`. `group:getMapEntities(kind, filter)` is `getMapEntities`,
@@ -302,7 +326,8 @@ export type MapGroupHandle = {
     & ((self: MapGroupHandle, kind: "spawner", filter: MapEntityFilter?) -> {SpawnerEntityHandle})
     & ((self: MapGroupHandle, kind: "trap", filter: MapEntityFilter?) -> {TrapEntityHandle})
     & ((self: MapGroupHandle, kind: "attackPool", filter: MapEntityFilter?) -> {AttackPoolEntityHandle})
-    & ((self: MapGroupHandle, kind: "seam", filter: MapEntityFilter?) -> {SeamHandle}),
+    & ((self: MapGroupHandle, kind: "seam", filter: MapEntityFilter?) -> {SeamHandle})
+    & ((self: MapGroupHandle, kind: "itemSpawn", filter: MapEntityFilter?) -> {ItemSpawnHandle}),
 }
 
 --- Return every map group named `name`, in map order, groups inside other
@@ -561,6 +586,12 @@ export type SpawnFromSpawnerStep = {
   primitive: "spawnFromSpawner",
 }
 
+--- Sequence step that puts a fresh item on one item point (`s:fire()`).
+export type FireItemSpawnStep = {
+  id: EntityId,
+  primitive: "fireItemSpawn",
+}
+
 --- Sequence step that fires one projectile trap member (`t:fire()`).
 export type FireTrapStep = {
   id: EntityId,
@@ -618,7 +649,7 @@ export type FireStep = {
 
 --- Union of every supported sequence step shape. New sequenced primitives
 --- extend this union.
-export type SequenceStep = SetLightAnimationStep | SetFogDensityStep | SetFogGlowStep | SetFogEdgeSoftnessStep | SetFogFalloffStep | SetFogParamsStep | SetFogAnimationStep | SetEmissiveBrightnessStep | SetEmissiveColorStep | SetEmissiveAnimationStep | MoverStartStep | MoverStopStep | MoverReverseStep | MoverGoToPathNodeStep | MoverSetSpinRateStep | MoverSetBlockPolicyStep | ArmTeleporterStep | DisarmTeleporterStep | ArmSeamStep | DisarmSeamStep | ArmGhostLinkStep | DisarmGhostLinkStep | SetGhostLinkMembersStep | SetGhostLinkColorFilterStep | ArmTriggerStep | DisarmTriggerStep | SpawnFromSpawnerStep | FireTrapStep | StartTrapStep | StopTrapStep | StartAttackPoolStep | StopAttackPoolStep | GroupCommand | SubjectTokenCommand | SystemReactionStep | WaitStep | FireStep
+export type SequenceStep = SetLightAnimationStep | SetFogDensityStep | SetFogGlowStep | SetFogEdgeSoftnessStep | SetFogFalloffStep | SetFogParamsStep | SetFogAnimationStep | SetEmissiveBrightnessStep | SetEmissiveColorStep | SetEmissiveAnimationStep | MoverStartStep | MoverStopStep | MoverReverseStep | MoverGoToPathNodeStep | MoverSetSpinRateStep | MoverSetBlockPolicyStep | ArmTeleporterStep | DisarmTeleporterStep | ArmSeamStep | DisarmSeamStep | ArmGhostLinkStep | DisarmGhostLinkStep | SetGhostLinkMembersStep | SetGhostLinkColorFilterStep | ArmTriggerStep | DisarmTriggerStep | SpawnFromSpawnerStep | FireItemSpawnStep | FireTrapStep | StartTrapStep | StopTrapStep | StartAttackPoolStep | StopAttackPoolStep | GroupCommand | SubjectTokenCommand | SystemReactionStep | WaitStep | FireStep
 
 --- Steps in authored order. Nested tables of steps flatten at any depth, so the
 --- tables member methods, `wait()` and `fire()` return need no `append`. A
@@ -697,6 +728,15 @@ export type SeamTarget = {
 --- `ready` and `cancelled` carry every player inside the seam, which is nobody
 --- when a wait is given up because the seam emptied.
 export type SeamEventParams = { activators: ActivatorsTarget, seam: SeamTarget }
+--- The item point whose item was taken (`on.itemSpawn`). Legal only before any
+--- `wait`. Call its verb with `:`.
+export type ItemSpawnTarget = {
+  --- Put a fresh item on the point. Does nothing while its item is there.
+  fire: (self: ItemSpawnTarget) -> SubjectTokenCommand,
+}
+--- Dispatch values published when an item point's item is taken: the taker, and
+--- the point it was taken from.
+export type ItemTakenParams = { activators: ActivatorsTarget, itemSpawn: ItemSpawnTarget }
 export type TriggerEventParams = { activators: ActivatorsTarget, trigger: TriggerTarget, occupancy: RuntimeRead }
 --- Opaque anchor for where the current named gameplay event happened. Legal
 --- only as the `at` of `playSound` and `spawnParticles`.
@@ -1097,6 +1137,9 @@ export type LevelManifest = {
   teleportEvents: {TeleportEventDescriptor}?,
   --- Level seam events, keyed by seam: build each with a seam member's `on`.
   seamEvents: {SeamEventDescriptor}?,
+  --- Item point events, keyed by point: build each with an item point
+  --- member's `on`.
+  itemEvents: {ItemEventDescriptor}?,
   triggerPools: {TriggerPoolDescriptor}?,
   --- Per-player events, built with `players():on`. A level's entries belong
   --- to that level; an entry carrying `levels` is skipped with a warning (its
@@ -1130,6 +1173,8 @@ declare defineReaction: (
   & ((name: string, tracer: (TeleportEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<TeleportEventParams>)
   & ((tracer: (SeamEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<SeamEventParams>)
   & ((name: string, tracer: (SeamEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<SeamEventParams>)
+  & ((tracer: (ItemTakenParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<ItemTakenParams>)
+  & ((name: string, tracer: (ItemTakenParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<ItemTakenParams>)
   & ((tracer: (TriggerEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<TriggerEventParams>)
   & ((name: string, tracer: (TriggerEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<TriggerEventParams>)
   & ((tracer: (EmitterParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<EmitterParams>)
@@ -1166,8 +1211,9 @@ export type GroupKind = "npc" | "player"
 --- effect, so NPCs spawned or players joined before then are included.
 export type GroupCommand = { primitive: string, kind: GroupKind, tag: string?, args: { [string]: any } }
 --- The subject a token command addresses: this fire's activators, the volume
---- that fired, the teleporter that fired, or the event's player.
-export type SubjectTokenTarget = "@activators" | "@trigger" | "@teleporter" | "@seam" | "@player"
+--- that fired, the teleporter that fired, the seam or item point it fired on, or
+--- the event's player.
+export type SubjectTokenTarget = "@activators" | "@trigger" | "@teleporter" | "@seam" | "@itemSpawn" | "@player"
 --- One subject-token command (`on.activators`, `on.trigger`, `on.teleporter`,
 --- `on.player`): a primitive
 --- descriptor whose `target` names the fire's subject. Legal both as a reaction
@@ -1249,21 +1295,24 @@ export type PlayerGroup = {
   addSlot: (self: PlayerGroup, slot: StateRef<number>, delta: number) -> GroupCommand,
   --- Fire `fire` once per player whenever `edge`'s condition crosses for that
   --- player, or, for `assistReceived()` / `assistGiven()`, once per completed
-  --- assist on its target or helper. Evaluated on the host (and in single
-  --- player) once per authoritative tick, after the tick settles; a connected
+  --- assist on its target or helper, or, for `pickedUp(item?)`, once per item
+  --- taken, or, for `shotFired(weapon?)`, once per shot. Evaluated on the host
+  --- (and in single player) once per authoritative tick, after the tick settles; a connected
   --- client registers nothing. Effective only when returned under a
   --- manifest's `playerEvents`; `options.levels` scopes a `ModManifest` entry.
   on: (self: PlayerGroup, edge: PlayerEventEdge, fire: {Reaction<any> | string}, options: PlayerEventOptions?) -> PlayerEventDescriptor,
 }
 --- What a player event fires on. Build it with `becomes(cond)`,
---- `ceases(cond)`, `assistReceived()` or `assistGiven()`.
+--- `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)` or
+--- `shotFired(weapon?)`.
 export type PlayerEventEdge = { __playerEventEdge: true }
 --- `levels` scopes a `ModManifest` entry to matching map tags; a level
 --- script's entry must omit it.
 export type PlayerEventOptions = { levels: {string}? }
 --- One `playerEvents` entry, as `players():on` builds it. A discrete source
---- (`assistReceived` / `assistGiven`) carries no condition.
-export type PlayerEventDescriptor = { edge: "becomes" | "ceases" | "assistReceived" | "assistGiven", condition: RuntimeValue?, fire: {string}, levels: {string}? }
+--- (`assistReceived` / `assistGiven` / `pickedUp` / `shotFired`) carries no
+--- condition.
+export type PlayerEventDescriptor = { edge: "becomes" | "ceases" | "assistReceived" | "assistGiven" | "pickedUp" | "shotFired", condition: RuntimeValue?, item: string?, weapon: string?, fire: {string}, levels: {string}? }
 --- Test the evaluated player in player events, or the local player in crossings.
 declare function inLifeState(name: string): BoolRef
 --- Fire when `cond` turns true for a player. Inside `cond`, a plain read of a
@@ -1283,6 +1332,16 @@ declare function assistReceived(): PlayerEventEdge
 --- Fire when a player completes an assist: `on.player` is the helper. Fires
 --- right after the target's `assistReceived()` subscriptions. No condition.
 declare function assistGiven(): PlayerEventEdge
+--- Fire on a player who took an item, once per take and after the item gave:
+--- `on.player` is the taker. A refused item, and an enemy picked up, fire
+--- nothing. `item` hears that item alone; omit it to hear every one. No
+--- condition.
+declare function pickedUp(item: EntityTypeDescriptor?): PlayerEventEdge
+--- Fire on a player once per shot, however many pellets, and once per melee
+--- swing, hit or miss: `on.player` is the shooter. An empty gun's click is no
+--- shot. `weapon` hears that weapon alone; omit it to hear every one. No
+--- condition.
+declare function shotFired(weapon: WeaponEntityDescriptor?): PlayerEventEdge
 --- Address NPCs, optionally narrowed to those carrying `tag`. Resolved when
 --- each command takes effect, sequence steps included.
 declare function npcs(filter: NpcGroupFilter?): NpcGroup
@@ -1654,6 +1713,8 @@ export type ModManifestInput = {
   version: string,
   render: RenderProfile?,
   movers: MoverDefaults?,
+  droppedWieldables: DroppedWieldables?,
+  itemSpawns: ItemSpawns?,
   audio: AudioProfile?,
   input: ModInput?,
   switching: SwitchingDescriptor?,

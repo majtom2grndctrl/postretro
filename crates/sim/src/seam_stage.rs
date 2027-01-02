@@ -211,6 +211,24 @@ impl SeamStage {
             .any(|capsule| self.contains(index, capsule))
     }
 
+    /// Whether a press of `use` by `pawn` would work a seam on the next run.
+    pub(crate) fn answers_use(
+        &self,
+        registry: &EntityRegistry,
+        pawn: EntityId,
+        capsule: SeamCapsule,
+    ) -> bool {
+        !self.inert
+            && !self.records.is_empty()
+            && !registry.is_level_held()
+            && self.containing(capsule).any(|index| {
+                self.record(index)
+                    .is_some_and(|record| record.activation == SeamActivation::Use)
+                    && self.armed(registry, index)
+                    && !self.is_latched(pawn, index)
+            })
+    }
+
     /// Settle who is inside each seam, armed or not, and clear the latches of
     /// those who left. It runs before the trigger stage: a trigger that fires
     /// may ask who is inside a seam.

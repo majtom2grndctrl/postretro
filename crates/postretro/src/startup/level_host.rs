@@ -2,7 +2,6 @@
 // See: context/lib/testing_guide.md
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use glam::Vec3;
@@ -16,16 +15,23 @@ use postretro_scripting_core::primitives_registry::{ContextScope, PrimitiveRegis
 use postretro_scripting_core::reaction_dispatch::dispatch_deferred_named_events_with_sequences;
 use postretro_sim::ai_host::AiTickResult;
 use postretro_sim::residual_drain::ResidualRegistries;
-use postretro_sim::sim::{PostMovementCommand, SimCommand, TriggerTickContext, simulate_tick};
+use postretro_sim::sim::touch::TouchPresses;
+use postretro_sim::sim::{
+    PostMovementCommand, SimCommand, TimingGate, TriggerTickContext,
+    simulate_tick_with_presentation_aim,
+};
 use postretro_sim::trigger_system::PlayerId;
+use postretro_sim::trigger_system::TriggerSystem;
+use postretro_sim::weapon::FireButtonState;
 use serde_json::Value;
 
 use super::teleporters_surface_tests::{
     JS_CAPTURE, LUAU_CAPTURE, canonical, register_teleporter_and_trigger_primitives, workspace,
 };
-use crate::coop_fixture_tests::initialize_dev_mod;
+use crate::coop_fixture_tests::{dev_mod_bundle, initialize_mod};
 use crate::frame_loop::event_moments::EventMoments;
 use crate::frame_loop::named_drains::{NamedFrameEvents, drain_frame_named_events};
+use crate::netcode::frame_order::ReplicatedStateFrame as _;
 use crate::startup::StartupTimings;
 use crate::startup::lifecycle::tests::{script_ctx, test_app};
 use crate::startup::lifecycle::{WorldInstallHandles, install_world_cpu};
@@ -67,6 +73,12 @@ pub(super) struct Level {
     pub(super) own_shots: u32,
     /// Presses Use on the next frame.
     pub(super) use_pressed: bool,
+    /// Presses drop on the next frame.
+    pub(super) drop_pressed: bool,
+    /// The fire button, until the test changes it.
+    pub(super) fire_button: FireButtonState,
+    /// Take the weapon of this slot in hand on the next frame.
+    pub(super) select_slot: Option<usize>,
     /// The catalog tags the next `reinstall` loads its level under.
     pub(super) level_tags: Vec<String>,
 }
@@ -79,10 +91,20 @@ impl Level {
     /// Install `world` as a host, or as a connected client's install does
     /// when `client` is set.
     pub(super) fn install_as(world: LevelWorld, client: bool) -> Self {
+        Self::install_mod("start-script.js", dev_mod_bundle(), world, client)
+    }
+
+    /// Install `world` in the mod whose start script is `source`.
+    pub(super) fn install_mod(
+        start_script: &str,
+        source: &str,
+        world: LevelWorld,
+        client: bool,
+    ) -> Self {
         let mut app = test_app();
         let ctx = script_ctx(&app);
         let captured: Rc<RefCell<Option<Value>>> = Rc::new(RefCell::new(None));
-        Self::prepare(&mut app, &ctx, &captured);
+        Self::prepare(&mut app, &ctx, &captured, start_script, source);
         let wire = Self::load(&mut app, &ctx, &captured, world, client);
         let pawn = Self::boot_pawn(&ctx);
         Self {
@@ -97,6 +119,9 @@ impl Level {
             fire_cues: Vec::new(),
             own_shots: 0,
             use_pressed: false,
+            drop_pressed: false,
+            fire_button: FireButtonState::default(),
+            select_slot: None,
             level_tags: Vec::new(),
         }
     }
@@ -110,18 +135,20 @@ impl Level {
         self.pawn = Self::boot_pawn(&self.ctx);
     }
 
-    pub(super) fn boot_pawn(ctx: &ScriptCtx) -> EntityId {
+    fn boot_pawn(ctx: &ScriptCtx) -> EntityId {
         ctx.registry
             .borrow()
             .local_player_pawn()
             .expect("the boot pawn spawned at player_spawn")
     }
 
-    /// The production dev mod and the session registrars, once per app.
-    pub(super) fn prepare(
+    /// The mod and the session registrars, once per app.
+    fn prepare(
         app: &mut crate::App,
         ctx: &ScriptCtx,
         captured: &Rc<RefCell<Option<Value>>>,
+        start_script: &str,
+        source: &str,
     ) {
         let mut primitives = PrimitiveRegistry::new();
         crate::scripting::primitives::register_all(&mut primitives, ctx.clone());
@@ -137,17 +164,27 @@ impl Level {
             .doc("test capture of the raw setupLevel return")
             .param("value", "unknown")
             .finish();
-        initialize_dev_mod(app, &primitives);
+        initialize_mod(app, &primitives, start_script, source);
         register_teleporter_and_trigger_primitives(app, ctx);
-        // `test_app` builds empty registries; `Session::build` adds this one.
+        // `test_app` builds empty registries; `Session::build` adds these.
+        let session = app.session.as_mut().unwrap();
+        let scripting = &mut session.scripting;
         postretro_sim::traps::commands::register_sequenced_trap_primitives(
-            &mut app.session.as_mut().unwrap().scripting.sequence_registry,
+            &mut scripting.sequence_registry,
             ctx.clone(),
         );
+        postretro_sim::item_spawner::register_sequenced_item_spawn_primitives(
+            &mut scripting.sequence_registry,
+            ctx.clone(),
+            scripting.spawn_context.clone(),
+        );
+        session.trigger_system =
+            TriggerSystem::with_mover_auto_close_timers(scripting.auto_close_timers.clone())
+                .with_spawn_context(scripting.spawn_context.clone());
     }
 
     /// Install `world` as level load does; returns the captured `setupLevel` wire.
-    pub(super) fn load(
+    fn load(
         app: &mut crate::App,
         ctx: &ScriptCtx,
         captured: &Rc<RefCell<Option<Value>>>,
@@ -224,6 +261,7 @@ impl Level {
         app.kinematic_mover_tick_states = products.mover_tick_states;
         app.trigger_bindings = products.trigger_bindings;
         app.teleporter_bindings = products.teleporter_bindings;
+        app.item_points = products.item_points;
         app.rebuild_player_events(false);
 
         captured
@@ -322,7 +360,9 @@ impl Level {
         session.scripting.scheduler.begin_frame();
         let mut deaths = std::mem::take(&mut session.pending_death_events);
         let use_pressed = std::mem::take(&mut self.use_pressed);
-        let use_edges = HashMap::from([(PlayerId::Local(self.pawn), use_pressed)]);
+        let drop_pressed = std::mem::take(&mut self.drop_pressed);
+        let mut presses = TouchPresses::default();
+        presses.press(PlayerId::Local(self.pawn), use_pressed, drop_pressed, false);
         let command = SimCommand {
             attack_mode_selector: Default::default(),
             attack_mode_press: None,
@@ -335,36 +375,37 @@ impl Level {
                 running: false,
                 crouch_intent: false,
                 use_pressed,
-                drop_pressed: false,
+                drop_pressed,
+                trade_pressed: false,
                 facing_yaw: 0.0,
                 facing_pitch: 0.0,
             },
-            fire_button: postretro_sim::weapon::FireButtonState {
-                pressed: false,
-                active: false,
-            },
+            fire_button: self.fire_button,
             reload: false,
-            secondary_button: postretro_sim::weapon::FireButtonState {
-                pressed: false,
-                active: false,
-            },
+            secondary_button: Default::default(),
             quick_button: Default::default(),
             activation: postretro_foundation::ActivationInput::default(),
             firing_slot: 0,
-            select_slot: None,
+            select_slot: self.select_slot.take(),
             use_pressed,
-            drop_pressed: false,
+            drop_pressed,
+            trade_pressed: false,
         };
         let auto_close = session.scripting.auto_close_timers.clone();
         let scripting = &mut session.scripting;
-        let tick = simulate_tick(
+        // A press lasts one tick; the button stays down until the test lets go.
+        self.fire_button.pressed = false;
+        let data_registry = ctx.data_registry.borrow();
+        let friendly_fire = ctx.friendly_fire.borrow();
+        let tick = simulate_tick_with_presentation_aim(
             ctx.registry.clone(),
             &app.collision_world,
             &session.hit_zone_store,
             None,
             postretro_collision::EnvironmentView::level_only(ctx.gravity.get()),
-            None,
+            false,
             self.anim_time,
+            (0.0, 0.0),
             &mut session.progress_tracker,
             |_, _, _, _| AiTickResult {
                 events: Vec::new(),
@@ -379,19 +420,32 @@ impl Level {
                 aim_direction: Vec3::NEG_Z,
             },
             DT,
+            &mut session.touch_system,
+            &mut session.assist_state,
+            &data_registry.entities,
+            data_registry.entity_types_generation(),
+            &data_registry.factions,
+            ctx.faction_sentiment.as_ref(),
+            &friendly_fire,
+            None,
+            &presses,
             Some(TriggerTickContext {
                 teleporters: Some(&app.teleporter_bindings),
                 seams: None,
+                item_points: Some(&app.item_points),
                 system: &mut session.trigger_system,
                 bridge: &session.trigger_volume_bridge,
                 bindings: &app.trigger_bindings,
                 slot_table: ctx.slot_table.clone(),
                 script_ctx: Some(ctx.clone()),
                 auto_close_timers: Some(auto_close),
-                use_edges: &use_edges,
+                use_edges: &presses.use_pressed,
             }),
+            |_, _, _| {},
             |registry| scripting.evaluate_pending_in_tick_impacts(registry),
+            TimingGate::OFF,
         );
+        drop((data_registry, friendly_fire));
         self.anim_time += f64::from(DT);
         let shots: Vec<Shot> = tick
             .trap_projectile_spawns
@@ -425,6 +479,11 @@ impl Level {
             .evaluate(&tick.trigger_exit_fires);
         deaths.extend(tick.death.iter().cloned());
 
+        session.scripting.dispatch_npc_life_state_entries();
+        let mut player_event_residuals = Vec::new();
+        app.player_events
+            .run_tick(&ctx, (&tick).into(), &mut player_event_residuals);
+
         let registries = || ResidualRegistries {
             sequence: &session.scripting.sequence_registry,
             reaction: &session.scripting.reaction_registry,
@@ -447,7 +506,7 @@ impl Level {
             &tick.trigger_residuals,
             &app.trigger_bindings,
             &session.trigger_system,
-            &[],
+            &player_event_residuals,
             &app.player_events,
             &session.scripting.scheduler,
             registries(),
@@ -461,6 +520,14 @@ impl Level {
         postretro_sim::teleporter_system::drain_teleport_residuals(
             &tick.teleport_residuals,
             &app.teleporter_bindings,
+            &session.scripting.scheduler,
+            registries(),
+            &ctx,
+            &mut follow_ups,
+        );
+        postretro_sim::item_taken::drain_item_taken_residuals(
+            &tick.item_taken_residuals,
+            &app.item_points,
             &session.scripting.scheduler,
             registries(),
             &ctx,
@@ -491,6 +558,7 @@ impl Level {
                 session.pending_death_events.extend(fired);
             },
         );
+        app.dispatch_state_crossings();
         self.tick += 1;
         shots
     }

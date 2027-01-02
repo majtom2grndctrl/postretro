@@ -86,6 +86,7 @@ fn vaults_in_a_test_world(movement: &PlayerMovementDescriptor) -> bool {
         facing_pitch: 0.0,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     };
     let mut vaulted = false;
     for _ in 0..60 {
@@ -266,6 +267,7 @@ fn peak_dev_focus(movement: &PlayerMovementDescriptor, top_y: f32, gap: f32) -> 
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         position = tick_with_immersion_and_armed(
             &mut component,

@@ -1,27 +1,27 @@
-// A selection pressed on the tick its pawn drops: the touch stage, which drops,
-// runs before the weapon stage, so the selection applies here first, to the
-// instance the drop takes (research O5).
+// A selection pressed on the tick its pawn drops or trades its weapon: the touch
+// stage, which takes the weapon out of hand, runs before the weapon stage, so
+// the selection applies here first, to the instance that goes.
 // See: context/lib/entity_model.md §Components (Attack modes)
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::BTreeSet;
 
 use super::*;
 use crate::trigger_system::PlayerId;
 
-/// Apply each selection pressed on a drop tick to the instance its pawn's drop
-/// takes, before the touch stage releases it. `local` is the local pawn and its
-/// selector. `Some` when this pass owns that pawn's selection for the tick, so
+/// Apply each selection pressed by a player in `giving_up` to the instance they
+/// may let go of, before the touch stage releases it. `local` is the local pawn
+/// and its selector. `Some` when this pass owns that pawn's selection for the tick, so
 /// the weapon stage gets no selector; the inner value is its cue.
 pub(in crate::sim) fn apply_selections_before_drop(
     registry: &mut EntityRegistry,
     local: Option<(EntityId, weapon::mode_selection::AttackModeSelectorInput)>,
     activation: &mut weapon::execution::ActivationCommand,
     remote_pawn_commands: &mut Cow<'_, [RemotePawnCommand]>,
-    drop_pressed: &HashMap<PlayerId, bool>,
+    giving_up: &BTreeSet<PlayerId>,
     tick_dt: f32,
 ) -> Option<Option<WeaponEmission>> {
-    let drops = |player: PlayerId| drop_pressed.get(&player).copied().unwrap_or(false);
+    let drops = |player: PlayerId| giving_up.contains(&player);
     let owned = local
         .filter(|(pawn, _)| drops(PlayerId::Local(*pawn)))
         .and_then(|(pawn, selector)| {

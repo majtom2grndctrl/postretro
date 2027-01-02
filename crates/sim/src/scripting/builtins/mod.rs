@@ -27,6 +27,7 @@ pub(crate) mod prop_mesh;
 #[cfg(test)]
 mod real_dummy_hit_tests;
 pub(crate) mod wieldable_inventory;
+pub(crate) mod world_attachments;
 pub use wieldable_inventory::refresh_quick_melee;
 
 // Shared descriptor/placement builders used by both `data_archetype`'s own
@@ -63,7 +64,10 @@ pub use host_replicated::{
     filter_out_client_host_replicated_placements, suppressed_client_host_replicated_mesh_models,
 };
 #[allow(unused_imports)]
-pub use item_spawn::{CLASSNAME as ITEM_SPAWN_CLASSNAME, authored_item as item_spawn_item};
+pub use item_spawn::{
+    CLASSNAME as ITEM_SPAWN_CLASSNAME, authored_item as item_spawn_item, is_item_point,
+    placed_item_as_point,
+};
 #[allow(unused_imports)]
 pub use prop_mesh::{CLASSNAME as PROP_MESH_CLASSNAME, authored_model as prop_mesh_model};
 

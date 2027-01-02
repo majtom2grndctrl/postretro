@@ -4,7 +4,6 @@
 // See: context/lib/entity_model.md §5 · context/lib/boot_sequence.md §3
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use postretro_collision::EnvironmentVolumes;
@@ -27,8 +26,10 @@ use crate::scene_presentation::PresentationState;
 use crate::scripted_input::{CommandEntry, CommandTick, HeldTriggers};
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::scripting_systems::mesh_anim::MeshClipTables;
+use crate::scripting_systems::press_prompts::PressPrompts;
 use crate::session::ScriptingCore;
 use crate::sim::{TickEvents, simulate_tick_with_presentation_aim};
+use crate::trigger_system::PlayerId;
 
 /// Fixed game-logic tick length. Pinned to `1/60` s exactly (NOT
 /// `TICK_DURATION.as_secs_f32()`, whose rounded value diverges) so headless runs
@@ -162,7 +163,6 @@ impl<'a> TickLoop<'a> {
         let command = scripted.sim_command(camera_aim, tick, &mut self.activation);
 
         // A runspec refuses a use press and has no drop verb.
-        let no_player_edges = HashMap::new();
         // The mod's own declarations and live overlays, as the windowed tick reads
         // them: both borrows span the tick and end before its reactions run.
         let data_registry = script_ctx.data_registry.borrow();
@@ -192,8 +192,7 @@ impl<'a> TickLoop<'a> {
             script_ctx.faction_sentiment.as_ref(),
             &friendly_fire,
             data_registry.default_weapon_placement.as_ref(),
-            &no_player_edges,
-            &no_player_edges,
+            &Default::default(),
             // No trigger context headless: trigger volumes are populated but the
             // host-authoritative trigger stage is not driven (no use/overlap
             // routing), so triggers stay inert. The tick also takes script respawns,
@@ -238,6 +237,13 @@ impl<'a> TickLoop<'a> {
             CaptureRun::present_statuses(TICK_DT, presentation, script_ctx);
         }
         // Ahead of the frame-end impacts and removals, as in play.
+        let pawn = registry.borrow().local_player_movement_pawn();
+        let choice = pawn.map(|pawn| self.touch_system.choice(PlayerId::Local(pawn)));
+        let prompts = PressPrompts {
+            choice: choice.unwrap_or_default(),
+            ..PressPrompts::default()
+        };
+        self.scripting.player_hud_state.set_press_prompts(prompts);
         publish_player_slots(self.scripting);
         // Script impacts that landed after the tick evaluate before the
         // removal pass, as the frame loop's do.

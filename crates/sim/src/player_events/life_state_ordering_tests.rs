@@ -64,6 +64,7 @@ fn neutral_command() -> crate::sim::SimCommand {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         },
         fire_button: crate::weapon::FireButtonState {
             pressed: false,
@@ -79,6 +80,7 @@ fn neutral_command() -> crate::sim::SimCommand {
         select_slot: None,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     }
 }
 

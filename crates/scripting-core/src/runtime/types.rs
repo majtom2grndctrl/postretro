@@ -14,6 +14,8 @@ use super::input_block::ModInputBlock;
 use super::loading_screen::ModLoading;
 use super::saves_manifest::SavesManifest;
 use crate::ctx::ScriptCtx;
+use postretro_foundation::{DroppedWieldables, ItemSpawns};
+
 use crate::data_descriptors::{
     EntityTypeDescriptor, FluidRegistry, GhostStyleRegistry, ImpactDefaults, ImpactEventDescriptor,
     ModFontAssets, ModThemeTokens, ParticleEffectRegistry, PlayerEventDescriptor,
@@ -323,6 +325,10 @@ pub struct ModManifestResult {
     /// overrides this whole descriptor at the render seam; no field merging is
     /// performed.
     pub default_weapon_placement: Option<WeaponPlacementDescriptor>,
+    /// What becomes of weapons players drop.
+    pub dropped_wieldables: DroppedWieldables,
+    /// How item points hand their items out, where a point's own key is blank.
+    pub item_spawns: ItemSpawns,
     /// Optional mod-global first-person motion profile. Each weapon's own
     /// groups override it one by one where the profile resolves.
     pub default_viewmodel_motion: Option<ViewmodelMotionDescriptor>,

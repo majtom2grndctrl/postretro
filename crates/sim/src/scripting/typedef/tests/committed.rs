@@ -324,6 +324,39 @@ fn committed_sdk_types_contain_weapon_ammo_resource() {
     }
 }
 
+/// What the next press would do reads the same from both languages. It is for
+/// display, so none of it can be read for a player of the author's choice.
+#[test]
+fn committed_sdk_types_contain_the_press_prompts() {
+    use crate::scripting::typedef::register_all;
+    use postretro_entities::ctx::ScriptCtx;
+    use postretro_scripting_core::primitives_registry::PrimitiveRegistry;
+    use std::fs;
+
+    let mut registry = PrimitiveRegistry::new();
+    register_all(&mut registry, ScriptCtx::new());
+    let committed = |file: &str| {
+        fs::read_to_string(format!(
+            "{}/../../sdk/types/{file}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .expect("read committed SDK types")
+    };
+
+    for output in [generate_typescript(&registry), committed("postretro.d.ts")] {
+        assert!(output.contains("readonly kind: ComputedRef<\"none\" | \"item\" | \"use\">;"));
+        assert!(output.contains("readonly trades: ComputedRef<boolean>;"));
+        assert!(output.contains("readonly available: ComputedRef<boolean>;"));
+        assert!(output.contains("readonly assistAvailable: ComputedRef<boolean>;"));
+    }
+    for output in [generate_luau(&registry), committed("postretro.d.luau")] {
+        assert!(output.contains("kind: ComputedRef<\"none\" | \"item\" | \"use\">,"));
+        assert!(output.contains("trades: ComputedRef<boolean>,"));
+        assert!(output.contains("available: ComputedRef<boolean>,"));
+        assert!(output.contains("assistAvailable: ComputedRef<boolean>,"));
+    }
+}
+
 /// Guard the weapon ammo and heat surface and its HUD slots in both the
 /// generator and the committed files.
 #[test]
@@ -672,8 +705,9 @@ fn raw_world_query_is_hidden_and_get_map_entities_selects_member_handles() {
             && ts.contains("K extends \"attackPool\" ? AttackPoolEntityHandle :")
             && ts.contains("K extends \"emissive\" ? EmissiveVolumeHandle :")
             && ts.contains("K extends \"seam\" ? SeamHandle :")
+            && ts.contains("K extends \"itemSpawn\" ? ItemSpawnHandle :")
             && ts.contains(
-                "export type MapEntityKind = \"mover\" | \"trigger\" | \"teleporter\" | \"ghostLink\" | \"light\" | \"fog\" | \"emissive\" | \"emitter\" | \"spawner\" | \"trap\" | \"attackPool\" | \"seam\";"
+                "export type MapEntityKind = \"mover\" | \"trigger\" | \"teleporter\" | \"ghostLink\" | \"light\" | \"fog\" | \"emissive\" | \"emitter\" | \"spawner\" | \"trap\" | \"attackPool\" | \"seam\" | \"itemSpawn\";"
             ),
         "TypeScript must select each member handle by map kind:\n{ts}"
     );
@@ -697,7 +731,9 @@ fn raw_world_query_is_hidden_and_get_map_entities_selects_member_handles() {
             && luau.contains(
                 "((kind: \"emissive\", filter: MapEntityFilter?) -> {EmissiveVolumeHandle})"
             )
-            && luau.contains("((kind: \"seam\", filter: MapEntityFilter?) -> {SeamHandle})"),
+            && luau.contains("((kind: \"seam\", filter: MapEntityFilter?) -> {SeamHandle})")
+            && luau
+                .contains("((kind: \"itemSpawn\", filter: MapEntityFilter?) -> {ItemSpawnHandle})"),
         "Luau must select each member handle by map kind:\n{luau}"
     );
 }
@@ -723,7 +759,7 @@ fn seam_member_event_and_token_types_are_emitted_in_both_sdk_surfaces() {
         "export type DisarmSeamStep = { id: EntityId; primitive: \"disarmSeam\"; args: Record<string, never> };",
         "    | ArmSeamStep\n    | DisarmSeamStep\n",
         "seamEvents?: SeamEventDescriptor[];",
-        "export type SubjectTokenTarget = \"@activators\" | \"@trigger\" | \"@teleporter\" | \"@seam\" | \"@player\";",
+        "export type SubjectTokenTarget = \"@activators\" | \"@trigger\" | \"@teleporter\" | \"@seam\" | \"@itemSpawn\" | \"@player\";",
         "export function defineReaction(name: string, tracer: (params: SeamEventParams) => ReactionBody<SeamEventParams>): Reaction<SeamEventParams>;",
     ] {
         assert!(ts.contains(needle), "TypeScript lacks `{needle}`");
@@ -736,8 +772,44 @@ fn seam_member_event_and_token_types_are_emitted_in_both_sdk_surfaces() {
         "export type ArmSeamStep = { id: EntityId, primitive: \"armSeam\", args: {} }",
         "| ArmSeamStep | DisarmSeamStep |",
         "seamEvents: {SeamEventDescriptor}?,",
-        "export type SubjectTokenTarget = \"@activators\" | \"@trigger\" | \"@teleporter\" | \"@seam\" | \"@player\"",
+        "export type SubjectTokenTarget = \"@activators\" | \"@trigger\" | \"@teleporter\" | \"@seam\" | \"@itemSpawn\" | \"@player\"",
         "& ((name: string, tracer: (SeamEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<SeamEventParams>)",
+    ] {
+        assert!(luau.contains(needle), "Luau lacks `{needle}`");
+    }
+}
+
+/// So do the item point's.
+#[test]
+fn item_point_member_event_and_token_types_are_emitted_in_both_sdk_surfaces() {
+    use crate::scripting::typedef::register_all;
+    use postretro_entities::ctx::ScriptCtx;
+
+    let mut r = PrimitiveRegistry::new();
+    register_all(&mut r, ScriptCtx::new());
+    let ts = generate_typescript(&r);
+    let luau = generate_luau(&r);
+    for needle in [
+        "export type ItemSpawns = {",
+        "itemSpawns?: ItemSpawns;",
+        "itemEvents?: ItemEventDescriptor[];",
+        "on(event: \"taken\", fire: ItemEventReaction[]): ItemEventDescriptor;",
+        "export type ItemTakenParams = Readonly<{ activators: ActivatorsTarget; itemSpawn: ItemSpawnTarget }>;",
+        "    | FireItemSpawnStep\n",
+        "export function pickedUp(item?: EntityTypeDescriptor): PlayerEventEdge;",
+        "export function shotFired(weapon?: WeaponEntityDescriptor): PlayerEventEdge;",
+    ] {
+        assert!(ts.contains(needle), "TypeScript lacks `{needle}`");
+    }
+    for needle in [
+        "export type ItemSpawns = {",
+        "itemSpawns: ItemSpawns?,",
+        "itemEvents: {ItemEventDescriptor}?,",
+        "on: (self: ItemSpawnHandle, event: \"taken\", fire: {Reaction<any> | string}) -> ItemEventDescriptor,",
+        "export type ItemTakenParams = { activators: ActivatorsTarget, itemSpawn: ItemSpawnTarget }",
+        "| FireItemSpawnStep |",
+        "declare function pickedUp(item: EntityTypeDescriptor?): PlayerEventEdge",
+        "declare function shotFired(weapon: WeaponEntityDescriptor?): PlayerEventEdge",
     ] {
         assert!(luau.contains(needle), "Luau lacks `{needle}`");
     }

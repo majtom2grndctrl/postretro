@@ -236,6 +236,7 @@ impl World {
                 facing_pitch: 0.0,
                 use_pressed: false,
                 drop_pressed: false,
+                trade_pressed: false,
             },
             &self.collision,
             EnvironmentView::level_only(-20.0),

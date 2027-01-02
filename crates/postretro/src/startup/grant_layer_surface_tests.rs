@@ -206,7 +206,8 @@ fn trip(ctx: &ScriptCtx) {
 fn player_event_frame(app: &mut crate::App) {
     let ctx = script_ctx(app);
     let mut residuals = Vec::new();
-    app.player_events.run_tick(&ctx, &[], &mut residuals);
+    app.player_events
+        .run_tick(&ctx, Default::default(), &mut residuals);
     let session = app.session.as_ref().expect("test app session installed");
     drain_frame_residuals(
         &[],

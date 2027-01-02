@@ -258,7 +258,13 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .doc("Ordered weapon descriptor references composed beside a player pawn at spawn. The SDK lowers them to canonical wieldable archetype names before the manifest crosses FFI. `slots` defaults to 10 (max 64) and longer authored loadouts truncate with one warning.")
         .field("loadout?", "Vec<WeaponEntityDescriptor>", "Ordered references returned by `defineEntity` for descriptors declaring a weapon block. Omission is an empty loadout.")
         .field("slots?", "NumberValue", "Maximum carried weapons, from 1 to 64 (default 10). A literal must be a whole number in that range; an expression floors and clamps with one warning, and lowering it drops nothing.")
+        .field("whenFull?", "WhenFull", "What `use` does on a `press` weapon while no slot is free. Optional; defaults to `leave`. Under either rule `trade_wieldable` trades, and an `auto` weapon stays where it is under both.")
         .field("quickMelee?", "QuickMeleeChoice", "This player's own quick melee, which the `quick_melee` command swings unless the weapon in hand names another: a `defineEntity` value whose `resolution` is `melee` and which holds no `ammo`, or `false` for none. Defaults to the SDK's `fists`. It takes no slot, so no switch, drop or pickup reaches it, and it always runs its default mode. The command has no engine default input: bind `quick_melee` in the mod's `input` block.")
+        .finish();
+    registry
+        .register_enum("WhenFull")
+        .variant("leave", "The weapon stays where it is.")
+        .variant("trade", "The player takes it in hand and puts down the weapon they held, with its magazine and attack mode. A weapon without `touchable` is never put down.")
         .finish();
     registry
         .register_type("QuickMeleeChoice")
@@ -583,6 +589,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("ifOwned?", "Vec<AmountEntry>", "Beside `weapon` only: what a player who already owns one gets instead, by the rule in `gives`. It cannot list a weapon. Optional; without it an owned weapon stays where it is.")
         .field("credits?", "Credits", "Who gets what `gives` lists. Optional; defaults to `taker`. `everyone` is refused beside `weapon`.")
         .field("sound?", "String", "Sound cue played at the item's world position on pickup. Optional.")
+        .field("dropped?", "DroppedOverrides", "Beside `weapon` only: this weapon's own rule for when a player drops or trades it away, over the mod's `droppedWieldables`. Optional.")
         .finish();
     registry
         .register_type("HitboxDescriptor")

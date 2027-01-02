@@ -67,6 +67,7 @@ const BY_TAG: &[(&str, Answer)] = &[
 
 /// The primitives a step on one entity runs and a tag or a group cannot.
 const BY_ENTITY_ALONE: &[(&str, Answer)] = &[
+    ("fireItemSpawn", ByTarget),
     ("fireTrap", ByTarget),
     ("startTrap", ByTarget),
     ("stopTrap", ByTarget),

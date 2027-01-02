@@ -4,20 +4,15 @@
 //! on unknown/untouchable/enemy items, and end-to-end single-player take/refuse.
 //! See: context/lib/items.md §1–§3 · context/plans/in-progress/E16--item-pickups/index.md (AC 91)
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use postretro_entities::components::health::{HealthComponent, set_health_absolute};
 use postretro_entities::components::item_spawn::ItemSpawnComponent;
-use postretro_entities::{AmmoReserve, ComponentKind, DescriptorProvenance, Transform};
-use postretro_level_loader::LevelWorld;
-use postretro_scripting_core::runtime::ModManifestResult;
+use postretro_entities::{AmmoReserve, ComponentKind, Transform};
 use postretro_sim::item_spawner::fire_item_spawn_member;
 use postretro_test_log_capture::LogCapture;
 
 use super::fluids_swim_surface_tests::run_manifest;
+use super::item_level_fixture_tests::standing;
 use super::level_host::Level;
-use super::lifecycle::tests::{script_ctx, test_app};
 use super::map_groups_test_map::{RoomMap, box_brush, load};
 
 const TS_FIRST_SLICE_MOD: &str = r#"
@@ -123,58 +118,6 @@ return Postretro.defineMod({
 })
 "#;
 
-fn install_first_slice_level(manifest: &ModManifestResult, world: LevelWorld) -> Level {
-    let mut app = test_app();
-    let ctx = script_ctx(&app);
-    let captured = Rc::new(RefCell::new(None));
-    Level::prepare(&mut app, &ctx, &captured);
-    {
-        let session = app.session.as_mut().unwrap();
-        let spawn_context = session.scripting.spawn_context.clone();
-        let auto_close = session.scripting.auto_close_timers.clone();
-        session.trigger_system =
-            postretro_sim::trigger_system::TriggerSystem::with_mover_auto_close_timers(auto_close)
-                .with_spawn_context(spawn_context);
-    }
-    postretro_scripting_core::resource_vocabulary::commit_resource_vocabulary(
-        &ctx,
-        manifest.resources.clone(),
-    );
-    ctx.data_registry
-        .borrow_mut()
-        .replace_entity_types(manifest.entities.clone());
-    let wire = Level::load(&mut app, &ctx, &captured, world, false);
-    let pawn = Level::boot_pawn(&ctx);
-    Level {
-        app,
-        ctx,
-        pawn,
-        wire,
-        captured,
-        tick: 0,
-        anim_time: 0.0,
-        shots: Vec::new(),
-        fire_cues: Vec::new(),
-        own_shots: 0,
-        use_pressed: false,
-        level_tags: Vec::new(),
-    }
-}
-
-fn count_touchables_named(registry: &postretro_entities::EntityRegistry, name: &str) -> usize {
-    registry
-        .iter_with_kind(ComponentKind::Touchable)
-        .filter(|&(id, _)| {
-            !registry
-                .is_marked_for_end_of_frame_removal(id)
-                .unwrap_or(true)
-                && registry
-                    .get_component::<DescriptorProvenance>(id)
-                    .is_ok_and(|provenance| provenance.canonical_name == name)
-        })
-        .count()
-}
-
 #[test]
 fn compiles_without_project_fgd_start_empty_fire_idempotent_while_full_and_unknown_or_untouchable_warns_once()
  {
@@ -207,20 +150,21 @@ fn compiles_without_project_fgd_start_empty_fire_idempotent_while_full_and_unkno
     );
     let single_prl_bytes = single_map.compile_bytes();
 
-    for manifest in [&ts_manifest, &luau_manifest] {
-        let mut level = install_first_slice_level(manifest, load(&single_prl_bytes));
+    for (start_script, source) in [
+        ("start-script.js", bundled_js.as_str()),
+        ("start-script.luau", LUAU_FIRST_SLICE_MOD),
+    ] {
+        let world = load(&single_prl_bytes);
+        let mut level = Level::install_mod(start_script, source, world, false);
         assert_eq!(
-            count_touchables_named(&level.ctx.registry.borrow(), "medkit"),
+            standing(&level, "medkit"),
             1,
             "the single item_spawn yields its medkit at level start"
         );
 
         // At 100/100 HP, standing on the medkit refuses it and leaves it in the world.
         level.frame();
-        assert_eq!(
-            count_touchables_named(&level.ctx.registry.borrow(), "medkit"),
-            1
-        );
+        assert_eq!(standing(&level, "medkit"), 1);
 
         // Hurt the player to 60/100 and tick once without moving: the medkit heals to 85 and is removed.
         set_health_absolute(&mut level.ctx.registry.borrow_mut(), level.pawn, 60.0);
@@ -233,10 +177,7 @@ fn compiles_without_project_fgd_start_empty_fire_idempotent_while_full_and_unkno
             .unwrap()
             .current;
         assert!((hp - 85.0).abs() < 1.0e-5, "expected 85.0 HP, got {hp}");
-        assert_eq!(
-            count_touchables_named(&level.ctx.registry.borrow(), "medkit"),
-            0
-        );
+        assert_eq!(standing(&level, "medkit"), 0);
     }
 
     // 2. `start_empty "1"`, `fire` idempotence while item remains, trigger-driven `fire`,
@@ -287,7 +228,7 @@ fn compiles_without_project_fgd_start_empty_fire_idempotent_while_full_and_unkno
     let rules_world = rules_map.compile();
 
     let logs = LogCapture::start();
-    let mut level = install_first_slice_level(&ts_manifest, rules_world);
+    let mut level = Level::install_mod("start-script.js", &bundled_js, rules_world, false);
     let captured_records = logs.records();
 
     let unknown_warnings = captured_records
@@ -309,7 +250,7 @@ fn compiles_without_project_fgd_start_empty_fire_idempotent_while_full_and_unkno
         "duplicate points naming a non-touchable descriptor warn once: {captured_records:?}"
     );
     assert_eq!(
-        count_touchables_named(&level.ctx.registry.borrow(), "shell_box"),
+        standing(&level, "shell_box"),
         0,
         "start_empty point yields nothing until fired"
     );
@@ -353,7 +294,7 @@ fn compiles_without_project_fgd_start_empty_fire_idempotent_while_full_and_unkno
     }
     level.frame();
     assert_eq!(
-        count_touchables_named(&level.ctx.registry.borrow(), "shell_box"),
+        standing(&level, "shell_box"),
         1,
         "one trigger fire produces one item"
     );
@@ -373,7 +314,7 @@ fn compiles_without_project_fgd_start_empty_fire_idempotent_while_full_and_unkno
         &spawn_context,
     );
     assert_eq!(
-        count_touchables_named(&level.ctx.registry.borrow(), "shell_box"),
+        standing(&level, "shell_box"),
         1,
         "firing while the item remains on the point spawns no second copy"
     );
@@ -416,10 +357,7 @@ fn compiles_without_project_fgd_start_empty_fire_idempotent_while_full_and_unkno
             .available("shells"),
         8
     );
-    assert_eq!(
-        count_touchables_named(&level.ctx.registry.borrow(), "shell_box"),
-        0
-    );
+    assert_eq!(standing(&level, "shell_box"), 0);
 
     fire_item_spawn_member(
         &mut level.ctx.registry.borrow_mut(),
@@ -427,7 +365,7 @@ fn compiles_without_project_fgd_start_empty_fire_idempotent_while_full_and_unkno
         &spawn_context,
     );
     assert_eq!(
-        count_touchables_named(&level.ctx.registry.borrow(), "shell_box"),
+        standing(&level, "shell_box"),
         1,
         "firing after the item is taken spawns a fresh item"
     );

@@ -3,9 +3,36 @@
 
 pub use postretro_foundation::QuickMeleeChoice;
 use postretro_foundation::{FISTS_NAME, NumberOrIr};
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::components::inventory::{DEFAULT_WIELDABLE_SLOTS, WIELDABLE_SLOT_CAPACITY};
+
+/// What `use` does with a `press` weapon when every slot is full.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WhenFull {
+    /// Leaves it.
+    #[default]
+    Leave,
+    /// Takes it for the weapon in hand.
+    Trade,
+}
+
+impl WhenFull {
+    fn is_leave(&self) -> bool {
+        *self == WhenFull::Leave
+    }
+}
+
+fn deserialize_when_full<'de, D: Deserializer<'de>>(deserializer: D) -> Result<WhenFull, D::Error> {
+    let authored = Option::<WhenFull>::deserialize(deserializer).map_err(|error| {
+        D::Error::custom(format!(
+            "`components.inventory.whenFull` must be \"leave\" or \"trade\": {error}"
+        ))
+    })?;
+    Ok(authored.unwrap_or_default())
+}
 
 /// Author-side player inventory composition. SDK builders validate typed
 /// descriptor references, then lower them to canonical archetype names for
@@ -21,6 +48,12 @@ pub struct InventoryDescriptor {
     /// Defaults to [`DEFAULT_WIELDABLE_SLOTS`] (`10`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slots: Option<NumberOrIr>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_when_full",
+        skip_serializing_if = "WhenFull::is_leave"
+    )]
+    pub when_full: WhenFull,
 }
 
 impl InventoryDescriptor {

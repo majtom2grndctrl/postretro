@@ -251,6 +251,7 @@ fn idle_command() -> SimCommand {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         },
         fire_button: FireButtonState {
             pressed: false,
@@ -261,6 +262,7 @@ fn idle_command() -> SimCommand {
         select_slot: None,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     }
 }
 
@@ -560,6 +562,7 @@ impl PersistentAtmosphereHarness {
             Some(TriggerTickContext {
                 teleporters: None,
                 seams: None,
+                item_points: None,
                 system: &mut self.host_trigger_system,
                 bridge: &self.host_trigger_bridge,
                 bindings: &self.host_bindings,

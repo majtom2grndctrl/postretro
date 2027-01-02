@@ -3,6 +3,7 @@
 // See: context/lib/entity_model.md §7
 
 use postretro_collision::EnvironmentView;
+use postretro_entities::Transform;
 use postretro_entities::components::agent::AgentComponent;
 use postretro_foundation::GroundRef;
 use postretro_level_format::blocking_volumes::BlockedBodies;

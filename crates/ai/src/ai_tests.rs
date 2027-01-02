@@ -2706,6 +2706,7 @@ fn peer_projectile_tick(factions: &FactionRegistry, peer_faction: f32) -> PeerPr
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         },
         fire_button: crate::weapon::FireButtonState {
             pressed: false,
@@ -2716,8 +2717,8 @@ fn peer_projectile_tick(factions: &FactionRegistry, peer_faction: f32) -> PeerPr
         select_slot: None,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     };
-    let no_edges = HashMap::new();
     let events = crate::sim::simulate_tick_with_presentation_aim(
         registry.clone(),
         &world,
@@ -2746,8 +2747,7 @@ fn peer_projectile_tick(factions: &FactionRegistry, peer_faction: f32) -> PeerPr
         &RefCell::new(FactionSentimentState::default()),
         &Default::default(),
         None,
-        &no_edges,
-        &no_edges,
+        &Default::default(),
         None,
         |_, _, _| {},
         |_| {},
@@ -3008,7 +3008,6 @@ impl FactionSentimentHarness {
     }
 
     fn tick(&mut self, tick_dt: f32) -> crate::sim::TickEvents {
-        let no_edges = HashMap::new();
         let policies = &mut self.policies;
         crate::sim::simulate_tick_with_presentation_aim(
             self.ctx.registry.clone(),
@@ -3045,6 +3044,7 @@ impl FactionSentimentHarness {
                     facing_pitch: 0.0,
                     use_pressed: false,
                     drop_pressed: false,
+                    trade_pressed: false,
                 },
                 fire_button: crate::weapon::FireButtonState {
                     pressed: false,
@@ -3055,6 +3055,7 @@ impl FactionSentimentHarness {
                 select_slot: None,
                 use_pressed: false,
                 drop_pressed: false,
+                trade_pressed: false,
             },
             |_| PostMovementCommand {
                 aim_origin: Vec3::ZERO,
@@ -3069,8 +3070,7 @@ impl FactionSentimentHarness {
             self.ctx.faction_sentiment.as_ref(),
             &Default::default(),
             None,
-            &no_edges,
-            &no_edges,
+            &Default::default(),
             None,
             |_, _, _| {},
             |registry| policies.evaluate_pending_in_registry(registry),
@@ -3429,7 +3429,6 @@ fn lethal_ready_remote_hit_quiesces_brain_before_same_tick_ai_outcomes() {
     let mut runtime = AiRuntime::deciding_every_tick();
     let mut mover_states = MoverTickStateTable::default();
     let mut touch_system = TouchSystem::default();
-    let no_edges = HashMap::new();
 
     let events = crate::sim::simulate_tick_with_presentation_aim(
         registry.clone(),
@@ -3466,6 +3465,7 @@ fn lethal_ready_remote_hit_quiesces_brain_before_same_tick_ai_outcomes() {
                 facing_pitch: 0.0,
                 use_pressed: false,
                 drop_pressed: false,
+                trade_pressed: false,
             },
             fire_button: crate::weapon::FireButtonState {
                 pressed: false,
@@ -3476,6 +3476,7 @@ fn lethal_ready_remote_hit_quiesces_brain_before_same_tick_ai_outcomes() {
             select_slot: None,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         },
         |_| PostMovementCommand {
             aim_origin: Vec3::ZERO,
@@ -3490,8 +3491,7 @@ fn lethal_ready_remote_hit_quiesces_brain_before_same_tick_ai_outcomes() {
         &RefCell::new(FactionSentimentState::default()),
         &Default::default(),
         None,
-        &no_edges,
-        &no_edges,
+        &Default::default(),
         None,
         |registry, _, on_impact| {
             apply_damage_with_context(

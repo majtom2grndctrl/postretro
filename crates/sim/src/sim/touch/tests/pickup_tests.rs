@@ -51,7 +51,7 @@ fn auto_touch_acquires_and_removes_world_item_components() {
     assert!(deferred.pending.is_empty());
     assert!(!deferred.overflow_reported);
     assert!(!deferred.inert);
-    assert!(system.prompts.is_empty());
+    assert_eq!(system.choice(PlayerId::Local(pawn)), PressChoice::default());
 }
 
 // Production change this catches: a player who takes an item the level holds
@@ -204,7 +204,9 @@ fn duplicate_or_full_press_item_is_not_prompt_eligible() {
         &[],
     );
 
-    assert!(system.prompts.is_empty());
+    for player in [PlayerId::Local(duplicate_owner), PlayerId::Remote(9)] {
+        assert_eq!(system.choice(player), PressChoice::default());
+    }
     assert!(
         registry
             .has_component_kind(duplicate, ComponentKind::Touchable)
@@ -263,7 +265,7 @@ fn auto_items_resolve_in_entity_id_order_and_later_items_see_the_filled_slot() {
 }
 
 #[test]
-fn press_prompts_until_claim_and_only_claimed_item_is_acquired() {
+fn a_press_prompts_one_item_takes_it_and_prompts_the_next() {
     let mut registry = EntityRegistry::new();
     let pawn = spawn_player(&mut registry, Vec3::ZERO);
     let near = spawn_item(
@@ -284,10 +286,7 @@ fn press_prompts_until_claim_and_only_claimed_item_is_acquired() {
     let mut system = TouchSystem::default();
 
     tick(&mut system, &mut registry, &players, &[]);
-    assert_eq!(
-        system.prompts,
-        vec![(PlayerId::Local(pawn), near), (PlayerId::Local(pawn), far)]
-    );
+    assert_eq!(prompted(&system, pawn), Some(near));
 
     tick(
         &mut system,
@@ -302,11 +301,11 @@ fn press_prompts_until_claim_and_only_claimed_item_is_acquired() {
             .wieldables[0],
         Some(near)
     );
-    assert_eq!(system.prompts, vec![(PlayerId::Local(pawn), far)]);
+    assert_eq!(prompted(&system, pawn), Some(far));
 }
 
 #[test]
-fn press_claim_tie_prefers_the_lower_item_entity_id() {
+fn of_two_press_items_as_near_the_line_of_sight_the_lower_entity_id_is_taken() {
     let mut registry = EntityRegistry::new();
     let pawn = spawn_player(&mut registry, Vec3::ZERO);
     let lower_id_item = spawn_item(
@@ -339,7 +338,7 @@ fn press_claim_tie_prefers_the_lower_item_entity_id() {
             .unwrap()
             .wieldables[0],
         Some(lower_id_item),
-        "one press claims only the lower EntityId of equal-distance items"
+        "one press takes only the lower EntityId of items as near the line of sight"
     );
     assert!(
         registry
@@ -357,7 +356,7 @@ fn touch_tick_applies_a_latched_press_and_clears_the_prompt() {
     let mut system = TouchSystem::default();
 
     tick(&mut system, &mut registry, &players, &[]);
-    assert_eq!(system.prompts, vec![(PlayerId::Local(pawn), item)]);
+    assert_eq!(prompted(&system, pawn), Some(item));
 
     tick(
         &mut system,
@@ -517,7 +516,7 @@ fn marked_item_is_skipped_and_prunes_occupancy() {
     );
 
     assert!(!system.occupants.contains_key(&item));
-    assert!(system.prompts.is_empty());
+    assert_eq!(prompted(&system, pawn), None);
     assert!(
         registry
             .get_component::<Inventory>(pawn)

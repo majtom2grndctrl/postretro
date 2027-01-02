@@ -6,11 +6,13 @@
 
 use super::*;
 use crate::seam_commands::apply_pending_seam_mutations;
+use crate::subject_fire::reaction_targets;
 use crate::teleporter_system::TeleporterBindingTable;
 use postretro_entities::components::health::HealthComponent;
 use postretro_entities::{
-    NamedReaction, PrimitiveDescriptor, Recipients, SeamEventDescriptor, SeamReactions,
-    SequenceStep, SystemReactionCommand, TeleportEventDescriptor, TeleporterComponent, Transform,
+    NamedReaction, PrimitiveDescriptor, ReactionDescriptor, Recipients, SeamEventDescriptor,
+    SeamReactions, SequenceStep, SequenceTarget, SystemReactionCommand, TeleportEventDescriptor,
+    TeleporterComponent, Transform,
 };
 use postretro_test_log_capture::LogCapture;
 
@@ -446,7 +448,10 @@ fn arrive_rejects_what_a_teleport_event_rejects() {
         ReactionDescriptor::Sequence(vec![wait(true)]),
     ];
     for descriptor in &rejected {
-        assert!(invalid_scope(descriptor), "must reject {descriptor:?}");
+        assert!(
+            reads_beyond_its_fire(descriptor, SubjectToken::FiredSeam),
+            "must reject {descriptor:?}"
+        );
     }
     let accepted = [
         primitive("s", "disarmSeam", Some("@seam"), serde_json::json!({})).descriptor,
@@ -467,11 +472,15 @@ fn arrive_rejects_what_a_teleport_event_rejects() {
         ]),
     ];
     for descriptor in &accepted {
-        assert!(!invalid_scope(descriptor), "must accept {descriptor:?}");
+        assert!(
+            !reads_beyond_its_fire(descriptor, SubjectToken::FiredSeam),
+            "must accept {descriptor:?}"
+        );
     }
-    assert!(reaction_uses_seam(&accepted[0]));
-    assert!(reaction_uses_seam(&accepted[2]));
-    assert!(!reaction_uses_seam(&accepted[1]));
+    let uses_seam = |descriptor| reaction_targets(descriptor, SubjectToken::FiredSeam);
+    assert!(uses_seam(&accepted[0]));
+    assert!(uses_seam(&accepted[2]));
+    assert!(!uses_seam(&accepted[1]));
 
     // A rejected reaction binds nothing: executing the seam leaves the
     // teleporter it names untouched.

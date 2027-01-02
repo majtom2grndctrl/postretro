@@ -49,6 +49,9 @@ pub(crate) enum BindSite {
     /// A level seam's event: publishes `activators` and `seam`, no
     /// dispatch input, as a teleport event does.
     Seam,
+    /// An item point's `taken`: publishes `activators` and `itemSpawn`, and no
+    /// dispatch input either.
+    ItemTaken,
 }
 
 pub(super) fn bind_primitive(
@@ -76,6 +79,7 @@ pub(super) fn bind_primitive(
             "@trigger" => Some(BoundTarget::FiredTrigger),
             "@teleporter" => Some(BoundTarget::FiredTeleporter),
             "@seam" => Some(BoundTarget::FiredSeam),
+            "@itemSpawn" => Some(BoundTarget::FiredItemSpawn),
             "@player" => Some(BoundTarget::EventPlayer),
             spelling => {
                 log::warn!("[Trigger] illegal primitive target sentinel `{spelling}`; not binding");
@@ -128,6 +132,7 @@ pub(super) fn bind_sequence_step(
         SequenceTarget::FiredTrigger => BoundTarget::FiredTrigger,
         SequenceTarget::FiredTeleporter => BoundTarget::FiredTeleporter,
         SequenceTarget::FiredSeam => BoundTarget::FiredSeam,
+        SequenceTarget::FiredItemSpawn => BoundTarget::FiredItemSpawn,
         SequenceTarget::EventPlayer => BoundTarget::EventPlayer,
         // Control steps never bind to an in-tick command: `BoundTarget` has no
         // analogue for them. The amended `partition_direct_reaction` (Task 3)
@@ -529,6 +534,17 @@ pub(super) fn bind_command_at(
                 None
             }
         },
+        "fireItemSpawn" => match target_from_context {
+            Some(target @ (BoundTarget::Entity(_) | BoundTarget::FiredItemSpawn)) => {
+                Some(BoundTriggerCommand::ItemSpawnFire { target })
+            }
+            _ => {
+                log::warn!(
+                    "[Trigger] fireItemSpawn requires an item point member or `on.itemSpawn`; not binding"
+                );
+                None
+            }
+        },
         _ => None,
     }
 }
@@ -581,7 +597,9 @@ fn bind_store_slot(
         };
         let scope = match site {
             BindSite::Trigger => DispatchScope::script(script_ctx.clone(), TRIGGER_EVENT_INPUTS),
-            BindSite::Teleport | BindSite::Seam => DispatchScope::script(script_ctx.clone(), &[]),
+            BindSite::Teleport | BindSite::Seam | BindSite::ItemTaken => {
+                DispatchScope::script(script_ctx.clone(), &[])
+            }
             BindSite::PlayerEvent => {
                 DispatchScope::player_event(script_ctx.clone(), TRIGGER_EVENT_INPUTS)
             }

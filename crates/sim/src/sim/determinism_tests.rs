@@ -157,6 +157,7 @@ impl RecordedCommand {
                 facing_pitch: 0.0,
                 use_pressed: false,
                 drop_pressed: false,
+                trade_pressed: false,
             },
             fire_button: FireButtonState {
                 pressed: self.fire_pressed,
@@ -167,6 +168,7 @@ impl RecordedCommand {
             select_slot: None,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         }
     }
 
@@ -757,6 +759,7 @@ impl SimHarness {
             Some(super::TriggerTickContext {
                 teleporters: None,
                 seams: None,
+                item_points: None,
                 system: &mut self.trigger_system,
                 bridge: &self.trigger_bridge,
                 bindings: &self.trigger_bindings,
@@ -2137,6 +2140,7 @@ pub(super) fn run_driven_agent_sim_tick(
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         },
         fire_button: FireButtonState {
             pressed: false,
@@ -2147,6 +2151,7 @@ pub(super) fn run_driven_agent_sim_tick(
         select_slot: None,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     };
     let _ = simulate_tick(
         registry,
@@ -4446,6 +4451,7 @@ fn run_movement_tick_applies_local_command_only_to_marked_pawn() {
         facing_pitch: 0.0,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     };
 
     let bodies = crate::body_spacing::BodySnapshot::take(&registry.borrow());
@@ -4524,6 +4530,7 @@ fn run_movement_tick_no_marker_fallback_drives_first_movement_pawn_only() {
         facing_pitch: 0.0,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     };
 
     let bodies = crate::body_spacing::BodySnapshot::take(&registry.borrow());
@@ -4599,6 +4606,7 @@ fn run_movement_tick_invalid_marker_fallback_drives_first_movement_pawn_only() {
         facing_pitch: 0.0,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     };
 
     let bodies = crate::body_spacing::BodySnapshot::take(&registry.borrow());
@@ -4677,6 +4685,7 @@ fn simulate_tick_uses_sim_command_fire_button_with_callback_aim() {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         },
         fire_button: FireButtonState {
             pressed: false,
@@ -4687,6 +4696,7 @@ fn simulate_tick_uses_sim_command_fire_button_with_callback_aim() {
         select_slot: None,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     };
 
     let events = simulate_tick(
@@ -4764,6 +4774,7 @@ fn simulate_tick_normalizes_callback_aim_direction_before_weapon_fire() {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         },
         fire_button: FireButtonState {
             pressed: true,
@@ -4774,6 +4785,7 @@ fn simulate_tick_normalizes_callback_aim_direction_before_weapon_fire() {
         select_slot: None,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     };
 
     let events = simulate_tick(
@@ -4857,6 +4869,7 @@ fn simulate_tick_noops_weapon_fire_for_invalid_callback_aim_direction() {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         },
         fire_button: FireButtonState {
             pressed: true,
@@ -4867,6 +4880,7 @@ fn simulate_tick_noops_weapon_fire_for_invalid_callback_aim_direction() {
         select_slot: None,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     };
 
     let events = simulate_tick(
@@ -4955,6 +4969,7 @@ fn simulate_tick_noops_weapon_fire_for_non_finite_callback_aim_origin() {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         },
         fire_button: FireButtonState {
             pressed: true,
@@ -4965,6 +4980,7 @@ fn simulate_tick_noops_weapon_fire_for_non_finite_callback_aim_origin() {
         select_slot: None,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     };
 
     let events = simulate_tick(

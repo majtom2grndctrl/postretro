@@ -27,7 +27,7 @@ export const setupLevel = () => ({{
 }
 
 /// Every kind `getMapEntities` answers, and whether the build answers it too.
-const KINDS: [(&str, bool); 12] = [
+const KINDS: [(&str, bool); 13] = [
     ("mover", true),
     ("trigger", true),
     ("teleporter", true),
@@ -37,6 +37,7 @@ const KINDS: [(&str, bool); 12] = [
     ("emissive", false),
     ("emitter", false),
     ("spawner", true),
+    ("itemSpawn", true),
     ("trap", true),
     ("attackPool", true),
     ("seam", true),
@@ -70,7 +71,7 @@ fn one_of_each(map: &mut RoomMap, copy: i32, id: &str, tag: &str) {
         );
     }
     let origin = format!("{x} 96 96");
-    let points: [(&str, &[(&str, &str)]); 5] = [
+    let points: [(&str, &[(&str, &str)]); 6] = [
         (
             "light",
             &[
@@ -81,6 +82,7 @@ fn one_of_each(map: &mut RoomMap, copy: i32, id: &str, tag: &str) {
         ),
         ("billboard_emitter", &[]),
         ("entity_spawner", &[("archetype", "reference_enemy")]),
+        ("item_spawn", &[("item", "reference_shotgun")]),
         ("projectile_trap", &[("weapon", "enemy_rifle")]),
         ("ai_attack_pool", &[("member_tag", tag)]),
     ];

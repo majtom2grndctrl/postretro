@@ -3,11 +3,11 @@
 //! condition snapshot, so that tick's conditions see their writes.
 //! See: context/lib/scripting.md §12 (Player events, Assist)
 
-use postretro_entities::{EntityId, EntityRegistry, ScriptCtx};
+use postretro_entities::{EntityRegistry, ScriptCtx};
 use postretro_foundation::PlayerMovementComponent;
 use postretro_scripting_core::group_resolution::extend_with_player_pawns;
 
-use super::{BoundTrigger, PlayerEventResidual, PlayerEventTable, PlayerKey};
+use super::{BoundTrigger, PlayerEventResidual, PlayerEventTable, player_key};
 use crate::sim::assist::AssistCompletion;
 
 /// Which side of a completion a discrete source binds `on.player` to.
@@ -112,11 +112,4 @@ fn still_assistable(registry: &EntityRegistry, completion: &AssistCompletion) ->
                 && movement.life_state_entry == completion.life_state_entry
                 && movement.assistable
         })
-}
-
-/// The player identity a fire's residual routes to, as the edge pass keys it.
-fn player_key(registry: &EntityRegistry, pawn: EntityId) -> PlayerKey {
-    registry
-        .seat_for_pawn(pawn)
-        .map_or(PlayerKey::Unseated(pawn), PlayerKey::Seat)
 }

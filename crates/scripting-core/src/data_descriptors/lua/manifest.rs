@@ -54,6 +54,7 @@ impl LevelManifest {
         let trigger_events = drain_level_trigger_events_lua(&table, "setupLevel")?;
         let teleport_events = drain_level_teleport_events_lua(&table, "setupLevel")?;
         let seam_events = drain_level_seam_events_lua(&table, "setupLevel")?;
+        let item_events = drain_level_item_events_lua(&table, "setupLevel")?;
         let trigger_pools = drain_trigger_pools_lua(&table, "setupLevel")?;
         let player_events = drain_player_events_lua(&table, PlayerEventSite::Level, "setupLevel")?;
 
@@ -66,6 +67,7 @@ impl LevelManifest {
             trigger_events,
             teleport_events,
             seam_events,
+            item_events,
             trigger_pools,
             player_events,
             npc_events: npc_manifest::drain_npc_events_lua(&table)?,

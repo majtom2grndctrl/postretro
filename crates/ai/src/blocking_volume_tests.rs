@@ -40,6 +40,7 @@ fn idle_command() -> SimCommand {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         },
         fire_button: released,
         reload: false,
@@ -47,6 +48,7 @@ fn idle_command() -> SimCommand {
         select_slot: None,
         use_pressed: false,
         drop_pressed: false,
+        trade_pressed: false,
     }
 }
 
@@ -80,7 +82,6 @@ fn player_health_after_fight(
     let mut runtime = AiRuntime::deciding_every_tick();
     let mut mover_states = MoverTickStateTable::default();
     let mut touch_system = TouchSystem::default();
-    let no_edges = HashMap::new();
     for _ in 0..30 {
         crate::sim::simulate_tick_with_presentation_aim(
             registry.clone(),
@@ -110,8 +111,7 @@ fn player_health_after_fight(
             &RefCell::new(FactionSentimentState::default()),
             &Default::default(),
             None,
-            &no_edges,
-            &no_edges,
+            &Default::default(),
             None,
             |_, _, _| {},
             |_| {},

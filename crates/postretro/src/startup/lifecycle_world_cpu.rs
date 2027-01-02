@@ -108,6 +108,7 @@ pub(crate) struct WorldInstallState {
     pub(crate) trigger_bindings: TriggerBindingTable,
     pub(crate) teleporter_bindings: postretro_sim::teleporter_system::TeleporterBindingTable,
     pub(crate) seam_bindings: postretro_sim::seam_system::SeamBindingTable,
+    pub(crate) item_points: postretro_sim::item_taken::ItemPointTable,
     /// The composed descriptors every placement stage reads, taken once.
     pub(super) descriptors: Vec<postretro_scripting_core::data_descriptors::EntityTypeDescriptor>,
     /// `None` when the map has no navmesh.

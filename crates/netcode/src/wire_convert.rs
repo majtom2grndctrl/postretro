@@ -92,6 +92,8 @@ pub(crate) fn input_command_to_sim(input: &InputCommand) -> SimCommand {
             facing_pitch: input.movement.aim_pitch,
             use_pressed: input.movement.use_pressed,
             drop_pressed: input.movement.drop_pressed,
+            // The wire command carries no trade press yet.
+            trade_pressed: false,
         },
         fire_button: FireButtonState {
             pressed: input.fire_button.pressed,
@@ -102,6 +104,7 @@ pub(crate) fn input_command_to_sim(input: &InputCommand) -> SimCommand {
         select_slot: None,
         use_pressed: input.movement.use_pressed,
         drop_pressed: input.movement.drop_pressed,
+        trade_pressed: false,
         assist_held: input.movement.assist_held,
     }
 }
@@ -214,6 +217,7 @@ mod tests {
                 facing_pitch: -0.3,
                 use_pressed: true,
                 drop_pressed: true,
+                trade_pressed: false,
             },
             fire_button: FireButtonState {
                 pressed: true,
@@ -224,6 +228,7 @@ mod tests {
             select_slot: None,
             use_pressed: true,
             drop_pressed: true,
+            trade_pressed: false,
         }
     }
 

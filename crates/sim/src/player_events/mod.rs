@@ -1,7 +1,8 @@
 //! Host-only player events (`players().on`): per-player state edges, evaluated
 //! once per authoritative tick after the tick settles, and the discrete
-//! `assistReceived` / `assistGiven` sources, applied from the tick's assist
-//! completions before that evaluation.
+//! sources, applied before that evaluation: `assistReceived` / `assistGiven`
+//! from the tick's assist completions, `pickedUp` from its takes and
+//! `shotFired` from its shots.
 //! See: context/lib/scripting.md §12 (Player events, Assist)
 
 #[cfg(test)]
@@ -15,6 +16,9 @@ mod evaluate;
 mod install;
 #[cfg(test)]
 pub(crate) mod life_state_ordering_tests;
+mod play_sources;
+#[cfg(test)]
+mod play_sources_tests;
 #[cfg(test)]
 mod semantics_tests;
 #[cfg(test)]
@@ -32,7 +36,7 @@ mod validation_tests;
 
 use std::cell::RefCell;
 
-use postretro_entities::{EntityId, ScriptCtx};
+use postretro_entities::{EntityId, EntityRegistry, ScriptCtx, WeaponEmission};
 use postretro_foundation::{BoundProgram, IrNode, Seat};
 use postretro_scripting_core::data_descriptors::{PlayerEventEdge, PlayerEventSource};
 use postretro_scripting_core::ir_player_scope::PlayerConditionScope;
@@ -40,7 +44,9 @@ use postretro_scripting_core::ir_scopes::DispatchScope;
 use postretro_scripting_core::reaction_dispatch::PrepartitionedReactionStep;
 
 use crate::mover_commands::MoverCommandDiagnostics;
+use crate::sim::TickEvents;
 use crate::sim::assist::AssistCompletion;
+use crate::sim::touch::ItemTaken;
 use crate::spawner::SpawnContext;
 use crate::trigger_commands::{BoundTriggerCommand, TriggerFireContext};
 
@@ -51,6 +57,32 @@ use crate::trigger_commands::{BoundTriggerCommand, TriggerFireContext};
 pub enum PlayerKey {
     Seat(Seat),
     Unseated(EntityId),
+}
+
+/// The player identity a fire's residual routes to.
+fn player_key(registry: &EntityRegistry, pawn: EntityId) -> PlayerKey {
+    registry
+        .seat_for_pawn(pawn)
+        .map_or(PlayerKey::Unseated(pawn), PlayerKey::Seat)
+}
+
+/// What happened in one tick that a discrete source fires on.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TickOccurrences<'a> {
+    pub assist_completions: &'a [AssistCompletion],
+    pub items_taken: &'a [ItemTaken],
+    /// The tick's weapon events, its players' shots among them.
+    pub weapon: &'a [WeaponEmission],
+}
+
+impl<'a> From<&'a TickEvents> for TickOccurrences<'a> {
+    fn from(events: &'a TickEvents) -> Self {
+        Self {
+            assist_completions: &events.assist_completions,
+            items_taken: &events.items_taken,
+            weapon: &events.weapon,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -92,6 +124,10 @@ enum BoundTrigger {
     AssistReceived,
     /// `assistGiven()`: fired per applied completion on its helper.
     AssistGiven,
+    /// `pickedUp(item?)`: fired per take, for the taker.
+    PickedUp { item: Option<String> },
+    /// `shotFired(weapon?)`: fired per shot or swing, for who made it.
+    ShotFired { weapon: Option<String> },
 }
 
 /// The installed player events of one level, with their edge memory.
@@ -136,7 +172,7 @@ impl PlayerEventTable {
             .iter()
             .map(|event| match &event.trigger {
                 BoundTrigger::Edge { memory, .. } => memory.len(),
-                BoundTrigger::AssistReceived | BoundTrigger::AssistGiven => 0,
+                _ => 0,
             })
             .sum()
     }
@@ -149,23 +185,25 @@ impl PlayerEventTable {
         self.residuals.get(handle.0).map(Vec::as_slice)
     }
 
-    /// Apply this tick's assist completions, then evaluate every condition
-    /// against the settled tick, then apply every edge fire's in-tick
-    /// commands, appending frame-end residuals to `residuals` in that order.
+    /// Apply this tick's assist completions, takes and shots, then evaluate
+    /// every condition against the settled tick, then apply every edge fire's
+    /// in-tick commands, appending frame-end residuals to `residuals` in that
+    /// order.
     ///
-    /// Completions apply before the snapshot, so this tick's conditions see
-    /// their writes; no edge fire's writes are visible to this tick's
-    /// evaluation. With no completions this is the edge pass alone.
+    /// Discrete sources apply before the snapshot, so this tick's conditions
+    /// see their writes; no edge fire's writes are visible to this tick's
+    /// evaluation. With none this is the edge pass alone.
     pub fn run_tick(
         &mut self,
         script_ctx: &ScriptCtx,
-        assist_completions: &[AssistCompletion],
+        tick: TickOccurrences<'_>,
         residuals: &mut Vec<PlayerEventResidual>,
     ) {
         if self.events.is_empty() {
             return;
         }
-        self.apply_assist_completions(script_ctx, assist_completions, residuals);
+        self.apply_assist_completions(script_ctx, tick.assist_completions, residuals);
+        self.apply_takes_and_shots(script_ctx, &tick, residuals);
         {
             let registry = script_ctx.registry.borrow();
             let slot_table = script_ctx.slot_table.borrow();

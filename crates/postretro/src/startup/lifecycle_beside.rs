@@ -14,6 +14,8 @@ use std::sync::Arc;
 
 use postretro_level_loader::{LevelLoadProgress, LevelWorld};
 use postretro_render_cpu::seam_window::SeamWindow;
+use postretro_scripting_core::data_descriptors::EntityTypeDescriptor;
+use postretro_sim::scripting::builtins::is_item_point;
 
 use super::lifecycle_bundle_ready::BundlePoll;
 use super::*;
@@ -42,9 +44,13 @@ pub(crate) enum BesideLoadStep {
 /// shots, and what its scripts spawn as it starts.
 const SLOTS_BESIDE_A_LEVELS_OWN: usize = 64;
 
-/// At most how many entities `world`'s own sections and placements become.
-fn entities_placed_by(world: &LevelWorld) -> usize {
+/// At most how many entities `world`'s own sections and placements become. An
+/// item point makes its item too.
+fn entities_placed_by(world: &LevelWorld, descriptors: &[EntityTypeDescriptor]) -> usize {
+    let placed = world.map_entities.iter();
+    let items = placed.filter(|record| is_item_point(&record.classname, descriptors));
     world.map_entities.len()
+        + items.count()
         + world.lights.len()
         + world.fog_volumes.len()
         + world.trigger_volumes.len()
@@ -196,9 +202,12 @@ impl App {
         let Some(bundle) = self.level_loads.held_bundle() else {
             return;
         };
-        let slots = entities_placed_by(&bundle.world) + SLOTS_BESIDE_A_LEVELS_OWN;
         if let Some(session) = self.session.as_ref() {
-            let mut registry = session.scripting.script_ctx.registry.borrow_mut();
+            let script_ctx = &session.scripting.script_ctx;
+            let data = script_ctx.data_registry.borrow();
+            let slots =
+                entities_placed_by(&bundle.world, &data.entities) + SLOTS_BESIDE_A_LEVELS_OWN;
+            let mut registry = script_ctx.registry.borrow_mut();
             registry.make_room_step(slots);
         }
     }

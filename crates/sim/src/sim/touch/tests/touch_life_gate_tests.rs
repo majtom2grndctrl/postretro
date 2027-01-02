@@ -66,8 +66,7 @@ fn forbid_touch_life_state_and_undeclared_zero_hp_take_nothing_and_show_no_promp
                 ItemSpawnComponent {
                     item_name: "shotgun_auto".to_string(),
                     start_empty: true,
-                    resolved: false,
-                    active_item: None,
+                    ..ItemSpawnComponent::default()
                 },
             )
             .unwrap();
@@ -95,7 +94,7 @@ fn forbid_touch_life_state_and_undeclared_zero_hp_take_nothing_and_show_no_promp
                 &[],
             );
             assert!(
-                system.prompts.is_empty(),
+                system.choice(PlayerId::Local(pawn)) == PressChoice::default(),
                 "forbid_by_life_state={forbid_by_life_state}, pressed={pressed}: expected no prompts"
             );
         }

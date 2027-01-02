@@ -53,6 +53,16 @@ mod ghost_links_surface_tests;
 mod grant_layer_surface_tests;
 mod held_frame;
 #[cfg(test)]
+mod item_events_tests;
+#[cfg(test)]
+mod item_level_fixture_tests;
+#[cfg(test)]
+mod item_spawn_classname_tests;
+#[cfg(test)]
+mod item_spawn_respawn_tests;
+#[cfg(test)]
+mod item_spawn_return_rules_tests;
+#[cfg(test)]
 mod item_spawn_tests;
 #[cfg(test)]
 mod layer_lifecycle_surface_tests;
@@ -78,6 +88,8 @@ mod movement_names_gate_tests;
 mod movement_vault_surface_tests;
 #[cfg(test)]
 mod particles_surface_tests;
+#[cfg(test)]
+mod pickupable_enemy_exclusion_tests;
 #[cfg(test)]
 mod player_death_surface_tests;
 #[cfg(test)]

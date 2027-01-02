@@ -171,11 +171,11 @@ impl Fixture {
             &RefCell::new(FactionSentimentState::default()),
             &Default::default(),
             None,
-            &edges,
-            &edges,
+            &Default::default(),
             Some(TriggerTickContext {
                 teleporters: None,
                 seams: None,
+                item_points: None,
                 system: &mut self.trigger_system,
                 bridge: &self.bridge,
                 bindings: &bindings,

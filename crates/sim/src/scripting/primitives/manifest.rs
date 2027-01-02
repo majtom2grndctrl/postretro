@@ -109,6 +109,73 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
         )
         .finish();
     registry
+        .register_type("ItemSpawns")
+        .doc("How the item points of every map hand out their items. A point's own `respawn_ms`, `per_player` or `keep_taken` key wins over it. Malformed values reject the manifest.")
+        .field(
+            "respawnMs?",
+            "f32",
+            "How long after a take the item returns, in milliseconds. On a per-player point each taker waits apart. Optional; defaults to 0, which never returns it.",
+        )
+        .field(
+            "perPlayer?",
+            "bool",
+            "Every player may take the item once, rather than the first one to reach it. Optional; defaults to false.",
+        )
+        .field(
+            "keepTaken?",
+            "bool",
+            "A take outlasts its level, for the run. Optional; defaults to false.",
+        )
+        .finish();
+    registry
+        .register_type("DroppedWieldables")
+        .doc("What becomes of a weapon that a player drops or trades away. A weapon overrides any key but `max` for itself through `touchable.dropped`. Weapons the map placed, and enemies, are never counted or removed by it. Malformed values reject the manifest.")
+        .field(
+            "max?",
+            "u16",
+            "The most dropped weapons a level keeps, a whole number from 1 to 1024. One more removes the weapon dropped longest ago. Optional; defaults to 64.",
+        )
+        .field(
+            "visibleTo?",
+            "DroppedVisibility",
+            "Who sees a dropped weapon, is prompted for it and can take it. Optional; defaults to `everyone`.",
+        )
+        .field(
+            "despawnMs?",
+            "f32",
+            "How long a dropped weapon lies before it is removed, in milliseconds. Dropping it again starts over. Optional; defaults to 0, which never removes it.",
+        )
+        .field(
+            "keep?",
+            "DroppedKeep",
+            "How long a dropped weapon is remembered. Optional; defaults to `level`.",
+        )
+        .finish();
+    registry
+        .register_type("DroppedOverrides")
+        .doc("One weapon's own `droppedWieldables` rule. Only the keys given here differ from the mod's.")
+        .field("visibleTo?", "DroppedVisibility", "Who sees it, is prompted for it and can take it. Optional.")
+        .field("despawnMs?", "f32", "How long it lies before it is removed, in milliseconds; 0 never removes it. Optional.")
+        .field("keep?", "DroppedKeep", "How long it is remembered. Optional.")
+        .finish();
+    registry
+        .register_enum("DroppedVisibility")
+        .variant("everyone", "Every player.")
+        .variant("dropper", "Only the player who dropped it.")
+        .finish();
+    registry
+        .register_enum("DroppedKeep")
+        .variant("never", "Any load removes it.")
+        .variant(
+            "level",
+            "Continue finds it where it lay. Leaving the level or restarting it removes it.",
+        )
+        .variant(
+            "run",
+            "Returning to the level and `restartLevel` find it too.",
+        )
+        .finish();
+    registry
         .register_enum("AttenuationCurve")
         .doc("How a positional sound's level falls off between `minDistance` and `maxDistance`.")
         .variant(
@@ -299,6 +366,16 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
             "Static kinematic-mover defaults. Optional; authored mover auto_close_ms overrides this delay.",
         )
         .field(
+            "droppedWieldables?",
+            "DroppedWieldables",
+            "What becomes of a weapon that a player drops or trades away. Optional; by default everyone sees it and it lies there until the level is left.",
+        )
+        .field(
+            "itemSpawns?",
+            "ItemSpawns",
+            "How item points hand out their items. Optional; by default the first player to reach an item takes it, and it does not return.",
+        )
+        .field(
             "audio?",
             "AudioProfile",
             "Static audio preferences for the entire mod. Optional; defaults to 2 to 60 metre linear attenuation and the floor ghost bus profile.",
@@ -461,7 +538,7 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
         .field(
             "playerEvents?",
             "Vec<PlayerEventDescriptor>",
-            "Mod-global player events, each a player event built with `players().on` (Luau: `players():on`) from `becomes(cond)`, `ceases(cond)`, `assistReceived()` or `assistGiven()`, a `fire` list and `{ levels? }`. Optional; evaluated on the host once per player per tick, and `levels` selects the map tags it installs in. Mod-global entries compose before a level's own; a repeated condition, edge and reaction, or a repeated assist source and reaction, binds once.",
+            "Mod-global player events, each a player event built with `players().on` (Luau: `players():on`) from `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)` or `shotFired(weapon?)`, a `fire` list and `{ levels? }`. Optional; evaluated on the host once per player per tick, and `levels` selects the map tags it installs in. Mod-global entries compose before a level's own; a repeated condition, edge and reaction, or a repeated source and reaction, binds once.",
         )
         .field(
             "npcEvents?",
@@ -569,6 +646,10 @@ const COMMAND_IDS: &[(&str, &str)] = &[
         "Assist a teammate (revive). Accepts `press` or `hold`; the engine default is `hold` on Use's inputs. Relevant only when a life state declares `assistable`.",
     ),
     ("drop", "Drop the wielded item."),
+    (
+        "trade_wieldable",
+        "Trade the weapon in hand for one in reach, whatever `inventory.whenFull` says; with a free slot, take it and give nothing up. Relevant only when a weapon has a `touchable`; unbound by default.",
+    ),
     ("shoot", "Primary fire. Accepts only `press`."),
     (
         "alt_fire",
@@ -841,6 +922,8 @@ mod tests {
             input: None,
             switching: SwitchingDescriptor::default(),
             default_weapon_placement: None,
+            dropped_wieldables: Default::default(),
+            item_spawns: Default::default(),
             default_viewmodel_motion: None,
             default_npc_life_states: None,
             corpse_budget: None,
@@ -882,6 +965,8 @@ mod tests {
             "version",
             "render",
             "movers",
+            "droppedWieldables",
+            "itemSpawns",
             "audio",
             "input",
             "switching",

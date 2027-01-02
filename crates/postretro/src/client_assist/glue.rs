@@ -4,10 +4,11 @@
 
 use postretro_entities::{EntityId, EntityRegistry, Transform};
 use postretro_foundation::{Capability, PlayerMovementComponent};
+use postretro_scripting_core::group_resolution::extend_with_player_pawns;
 
 use super::{ClientAssist, UiProjection};
 use crate::netcode::{self, AssistProgressSample, ClientReplication};
-use crate::sim::assist::{AssistCandidate, AssistHelper, PawnLife};
+use crate::sim::assist::{AssistCandidate, AssistHelper, AssistState, PawnLife};
 use crate::sim::assist_pairs::PairValues;
 
 /// `pawn` as the local helper. Its entry count is never passed: the client
@@ -73,6 +74,38 @@ pub(super) fn gather_candidates(
                     radius: entry.radius,
                     required_ticks: entry.required_ticks,
                 }),
+        })
+    }));
+}
+
+/// The listen host's and single player's candidates for `local`, over the
+/// `players()` group in its order: each pawn's `assistable` bool and the pair
+/// values the last assist pass evaluated. `group` is a reused buffer.
+pub(super) fn gather_host_candidates(
+    registry: &EntityRegistry,
+    assist: &AssistState,
+    local: Option<EntityId>,
+    group: &mut Vec<EntityId>,
+    out: &mut Vec<AssistCandidate>,
+) {
+    group.clear();
+    extend_with_player_pawns(registry, None, group);
+    out.clear();
+    out.extend(group.iter().filter_map(|&id| {
+        if Some(id) == local {
+            return None;
+        }
+        let movement = registry.get_component::<PlayerMovementComponent>(id).ok()?;
+        let position = registry.get_component::<Transform>(id).ok()?.position;
+        Some(AssistCandidate {
+            id,
+            position,
+            life: PawnLife {
+                life_state: movement.life_state,
+                entry: Some(movement.life_state_entry),
+            },
+            assistable: movement.assistable,
+            pair: local.and_then(|helper| assist.pair_values(helper, id)),
         })
     }));
 }

@@ -59,7 +59,7 @@ fn movement(life_state: u8, assistable: bool) -> ComponentPayload {
 
 /// One remote pawn's record at `x` on the X axis.
 #[derive(Clone, Copy)]
-struct Remote {
+pub(in crate::client_assist) struct Remote {
     network_id: u32,
     x: f32,
     assistable: bool,
@@ -117,9 +117,9 @@ fn snapshot(sequence: u32, records: Vec<EntityRecord>) -> SnapshotMessage {
 
 /// A connected client: its own pawn at the origin, the given remotes, and a
 /// pair table holding `pairs` (target network id, radius).
-struct Client {
-    registry: EntityRegistry,
-    replication: ClientReplication,
+pub(in crate::client_assist) struct Client {
+    pub(in crate::client_assist) registry: EntityRegistry,
+    pub(in crate::client_assist) replication: ClientReplication,
     pool: PresentationPool,
     zones: HitZoneStore,
     scratch: MarkerScratch,
@@ -128,7 +128,7 @@ struct Client {
 }
 
 impl Client {
-    fn new(remotes: &[Remote], pairs: &[(u32, f32)]) -> Self {
+    pub(in crate::client_assist) fn new(remotes: &[Remote], pairs: &[(u32, f32)]) -> Self {
         let mut client = Self {
             registry: EntityRegistry::new(),
             replication: ClientReplication::new_for_test(),
@@ -155,7 +155,7 @@ impl Client {
     }
 
     /// Apply one snapshot carrying every remote and the local pawn.
-    fn apply(&mut self, remotes: &[Remote], pairs: &[(u32, f32)]) {
+    pub(in crate::client_assist) fn apply(&mut self, remotes: &[Remote], pairs: &[(u32, f32)]) {
         let facts = WireAssistFacts {
             pairs: pairs
                 .iter()
@@ -243,7 +243,7 @@ impl Client {
     }
 }
 
-fn downed(network_id: u32, x: f32) -> Remote {
+pub(in crate::client_assist) fn downed(network_id: u32, x: f32) -> Remote {
     Remote {
         network_id,
         x,
@@ -251,7 +251,7 @@ fn downed(network_id: u32, x: f32) -> Remote {
     }
 }
 
-fn upright(network_id: u32, x: f32) -> Remote {
+pub(in crate::client_assist) fn upright(network_id: u32, x: f32) -> Remote {
     Remote {
         network_id,
         x,

@@ -81,7 +81,6 @@ impl Scene {
         let mut progress = ProgressTracker::new();
         let mut mover_states = MoverTickStateTable::default();
         let mut touch_system = TouchSystem::default();
-        let no_edges = HashMap::new();
         crate::sim::simulate_tick_with_presentation_aim(
             self.registry.clone(),
             &self.world,
@@ -117,6 +116,7 @@ impl Scene {
                     facing_pitch: 0.0,
                     use_pressed: false,
                     drop_pressed: false,
+                    trade_pressed: false,
                 },
                 fire_button: crate::weapon::FireButtonState {
                     pressed: false,
@@ -127,6 +127,7 @@ impl Scene {
                 select_slot: None,
                 use_pressed: false,
                 drop_pressed: false,
+                trade_pressed: false,
             },
             |_| PostMovementCommand {
                 aim_origin: Vec3::ZERO,
@@ -141,8 +142,7 @@ impl Scene {
             &RefCell::new(FactionSentimentState::default()),
             &Default::default(),
             None,
-            &no_edges,
-            &no_edges,
+            &Default::default(),
             None,
             |_, _, _| {},
             |_| {},

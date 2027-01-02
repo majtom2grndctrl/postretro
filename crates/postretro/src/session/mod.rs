@@ -880,6 +880,11 @@ fn build_scripting_core(
         &mut sequence_registry,
         script_ctx.clone(),
     );
+    postretro_sim::item_spawner::register_sequenced_item_spawn_primitives(
+        &mut sequence_registry,
+        script_ctx.clone(),
+        spawn_context.clone(),
+    );
     register_sequenced_spawner_primitives(
         &mut sequence_registry,
         script_ctx.clone(),
@@ -1108,6 +1113,8 @@ impl ScriptingCore {
             }
             data_registry.default_npc_life_states = manifest.default_npc_life_states.take();
             data_registry.corpse_budget = manifest.corpse_budget;
+            data_registry.dropped_wieldables = manifest.dropped_wieldables;
+            data_registry.item_spawns = manifest.item_spawns;
             data_registry.npc_events = std::mem::take(&mut manifest.npc_events);
             data_registry.rebuild_life_state_table();
             {

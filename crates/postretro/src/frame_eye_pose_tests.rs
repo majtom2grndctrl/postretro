@@ -629,6 +629,7 @@ mod driver {
             facing_pitch: 0.0,
             use_pressed: false,
             drop_pressed: false,
+            trade_pressed: false,
         };
         let mut vault_ticks = 0;
         for _ in 0..120 {

@@ -9,16 +9,39 @@ use postretro_entities::{
 };
 use postretro_foundation::GiveDescriptor;
 
-use super::{Refusal, SettlementWorld};
+use super::{Refusal, Settled, SettlementWorld};
 use crate::scripting::builtins::data_archetype::find_descriptor;
 use crate::scripting::builtins::wieldable_inventory::{
-    acquire_wieldable, settle_picked_up, spawn_given_weapon,
+    acquire_wieldable, acquire_wieldable_at, release_wieldable, settle_picked_up,
+    spawn_given_weapon,
 };
-use crate::sim::inventory_slots::{max_slots_now, refresh_max_slots};
+use crate::sim::inventory_slots::{free_slots_now, refresh_max_slots};
+
+/// A weapon in a player's own slot.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct HeldWeapon {
+    slot: usize,
+    weapon: EntityId,
+}
+
+pub(super) fn held_in(
+    registry: &EntityRegistry,
+    player: EntityId,
+    slot: usize,
+) -> Option<HeldWeapon> {
+    let inventory = registry.get_component::<Inventory>(player).ok()?;
+    let weapon = (*inventory.wieldables.get(slot)?)?;
+    Some(HeldWeapon { slot, weapon })
+}
 
 #[derive(Debug)]
 pub(super) enum PlannedWeapon {
     World(EntityId),
+    /// Out of the world, for the one it takes the place of.
+    Traded {
+        weapon: EntityId,
+        for_: HeldWeapon,
+    },
     /// By canonical name. It spawns on delivery.
     Fresh(String),
 }
@@ -37,11 +60,15 @@ impl WeaponPlan {
         self.0.is_empty()
     }
 
-    pub(super) fn armed(&self) -> Vec<EntityId> {
+    pub(super) fn settled(&self) -> Settled {
         let mut armed: Vec<EntityId> = self.0.iter().map(|(player, _)| *player).collect();
         armed.sort_unstable();
         armed.dedup();
-        armed
+        let given_up = self.0.iter().find_map(|(_, weapon)| match weapon {
+            PlannedWeapon::Traded { for_, .. } => Some(for_.weapon),
+            PlannedWeapon::World(_) | PlannedWeapon::Fresh(_) => None,
+        });
+        Settled { armed, given_up }
     }
 
     /// Whether `player` carries, or is about to carry, a weapon of this name. A
@@ -64,14 +91,8 @@ impl WeaponPlan {
     }
 
     pub(super) fn has_room(&self, registry: &EntityRegistry, player: EntityId) -> bool {
-        let (Some(max_slots), Ok(inventory)) = (
-            max_slots_now(registry, player),
-            registry.get_component::<Inventory>(player),
-        ) else {
-            return false;
-        };
         let planned = self.0.iter().filter(|(owner, _)| *owner == player).count();
-        inventory.occupied_wieldable_count() + planned < usize::from(max_slots)
+        planned < free_slots_now(registry, player)
     }
 
     /// Put every planned weapon in its player's inventory. Spawns them all
@@ -84,8 +105,13 @@ impl WeaponPlan {
         let mut spawned = Vec::new();
         let mut ready = Vec::with_capacity(self.0.len());
         for (player, weapon) in self.0 {
+            let mut for_ = None;
             let weapon = match weapon {
                 PlannedWeapon::World(weapon) => weapon,
+                PlannedWeapon::Traded { weapon, for_: held } => {
+                    for_ = Some(held);
+                    weapon
+                }
                 PlannedWeapon::Fresh(name) => {
                     let at = registry
                         .get_component::<Transform>(player)
@@ -107,15 +133,36 @@ impl WeaponPlan {
                     weapon
                 }
             };
-            ready.push((player, weapon));
+            ready.push((player, weapon, for_));
         }
-        for (player, weapon) in ready {
+        for (player, weapon, for_) in ready {
+            if let Some(held) = for_ {
+                trade_in_hand(registry, player, held, weapon);
+                continue;
+            }
             refresh_max_slots(registry, player);
             let slot = acquire_wieldable(registry, player, weapon);
             debug_assert!(slot.is_some(), "a planned weapon has room");
         }
         settle_picked_up(registry, world.descriptors);
         Ok(())
+    }
+}
+
+/// Put `weapon` in the slot of the one given up, and in hand.
+fn trade_in_hand(
+    registry: &mut EntityRegistry,
+    player: EntityId,
+    held: HeldWeapon,
+    weapon: EntityId,
+) {
+    let released = release_wieldable(registry, player, held.slot);
+    debug_assert_eq!(released, Some(held.weapon));
+    let filled = acquire_wieldable_at(registry, player, held.slot, weapon);
+    debug_assert!(filled, "the slot was just emptied");
+    if let Ok(mut inventory) = registry.get_component::<Inventory>(player).cloned() {
+        inventory.active_slot = held.slot;
+        let _ = registry.set_component(player, inventory);
     }
 }
 

@@ -1296,6 +1296,12 @@ impl EntityRegistry {
         Ok(())
     }
 
+    /// An entity's whole per-placement KVP bag; `None` for one the map did not
+    /// place.
+    pub fn map_kvps(&self, id: EntityId) -> Option<&HashMap<String, String>> {
+        self.kvp_table.get(&id)
+    }
+
     /// Read a single key from an entity's per-placement KVP bag. Returns
     /// `Ok(None)` for both "entity has no KVP bag" and "key not present" —
     /// scripts cannot distinguish, and the script-side contract is "absent

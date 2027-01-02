@@ -13,6 +13,9 @@ use crate::input::{
     BindingSources, BindingState, Command, DeviceClass, InputSystem, default_bindings,
 };
 
+#[path = "bindings_tests/trade_wieldable_tests.rs"]
+mod trade_wieldable_tests;
+
 fn dash() -> DashParams {
     DashParams {
         boost_speed: NumberOrIr::Literal(12.0),
@@ -355,9 +358,10 @@ fn session_after_first_refresh(pawn: EntityTypeDescriptor) -> crate::App {
 fn irrelevant_assist_session_first_gameplay_frame_fires_use_on_press() {
     use crate::input::{Action, ButtonState};
     use winit::keyboard::KeyCode;
-    // The boot seed is relevance-blind: on it, Use on E would wait for a
-    // release beside the engine `hold`. The refresh replaces it first.
+    // The boot seed is relevance-blind: with a teammate in reach, E on it would
+    // revive. The refresh replaces it first.
     let mut boot = InputSystem::new(default_bindings());
+    boot.set_teammate_in_reach(true);
     boot.handle_keyboard_event_at(KeyCode::KeyE, true, 0.0);
     assert_eq!(
         boot.snapshot_at(0.01).button(Action::Use),
@@ -374,6 +378,7 @@ fn irrelevant_assist_session_first_gameplay_frame_fires_use_on_press() {
     );
     assert!(rows.iter().all(|row| row.command != Command::Assist));
     let input = &mut session.input_system;
+    input.set_teammate_in_reach(true);
     let t = input.now();
     input.handle_keyboard_event_at(KeyCode::KeyE, true, t);
     let snapshot = input.snapshot_at(t + 0.01);
@@ -382,7 +387,7 @@ fn irrelevant_assist_session_first_gameplay_frame_fires_use_on_press() {
 }
 
 #[test]
-fn relevant_assist_session_lists_assist_and_holds_it_on_key_e() {
+fn relevant_assist_session_lists_assist_and_revives_on_key_e_from_key_down() {
     use crate::input::{Action, ButtonState};
     use winit::keyboard::KeyCode;
     let mut pawn = entity("pawn");
@@ -395,11 +400,10 @@ fn relevant_assist_session_lists_assist_and_holds_it_on_key_e() {
     );
     assert!(rows.iter().any(|row| row.command == Command::Assist));
     let input = &mut session.input_system;
+    input.set_teammate_in_reach(true);
     let t = input.now();
     input.handle_keyboard_event_at(KeyCode::KeyE, true, t);
-    let pending = input.snapshot_at(t + 0.01);
-    assert_eq!(pending.button(Action::Use), ButtonState::Inactive);
-    let held = input.snapshot_at(t + 0.3);
+    let held = input.snapshot_at(t + 0.01);
     assert!(held.button(Action::Assist).is_active());
     assert_eq!(held.button(Action::Use), ButtonState::Inactive);
 }
@@ -455,6 +459,7 @@ fn player_with(quick_melee: QuickMeleeChoice) -> EntityTypeDescriptor {
         loadout: Vec::new(),
         quick_melee,
         slots: None,
+        when_full: Default::default(),
     });
     player
 }

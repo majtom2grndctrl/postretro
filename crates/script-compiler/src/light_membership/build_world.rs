@@ -154,6 +154,7 @@ const WORLD_QUERY_COMPONENTS: &[&str] = &[
     "projectile_trap",
     "attack_pool",
     "seam",
+    "item_spawn",
     "particle",
     "sprite_visual",
 ];

@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use super::MapEntity;
 use super::data_archetype::{find_descriptor, spawn_descriptor_instance};
+use super::world_attachments::remove_world_attachments;
 use crate::sim::refuse_local_wieldable_switch;
 use crate::sim::weapon_stage::finish_lowering;
 use postretro_combat_model::CarriedState;
@@ -12,8 +13,6 @@ use postretro_entities::AmmoReserve;
 use postretro_entities::components::inventory::{
     HandQuickMelee, Inventory, WIELDABLE_SLOT_CAPACITY,
 };
-use postretro_entities::components::mesh::MeshComponent;
-use postretro_entities::components::touchable::TouchableComponent;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::provenance::DescriptorSpawnPath;
@@ -334,8 +333,7 @@ fn spawn_owned_weapon<'d>(
         return None;
     };
     let _ = registry.set_map_kvps(weapon, Default::default());
-    let _ = registry.remove_component::<MeshComponent>(weapon);
-    let _ = registry.remove_component::<TouchableComponent>(weapon);
+    remove_world_attachments(registry, weapon);
     Some((weapon, descriptor))
 }
 
@@ -395,8 +393,7 @@ pub(crate) fn acquire_wieldable_at(
     if registry.set_component(pawn, inventory).is_err() {
         return false;
     }
-    let _ = registry.remove_component::<MeshComponent>(item);
-    let _ = registry.remove_component::<TouchableComponent>(item);
+    remove_world_attachments(registry, item);
     true
 }
 
@@ -489,6 +486,8 @@ pub(crate) fn release_wieldable(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use postretro_entities::components::mesh::MeshComponent;
+    use postretro_entities::components::touchable::TouchableComponent;
     use std::fs;
     use std::path::{Path, PathBuf};
 
@@ -820,6 +819,7 @@ mod tests {
             quick_melee: Default::default(),
             loadout: vec!["pistol".into(), "pistol".into()],
             slots: None,
+            when_full: Default::default(),
         });
         let weapons = [weapon_descriptor("pistol", "cells", 6, 20)];
         assert_eq!(
@@ -1124,6 +1124,7 @@ mod tests {
                 "droppable_pistol".to_string(),
             ],
             slots: None,
+            when_full: Default::default(),
         });
         let mut weapon_descriptor = weapon_descriptor("droppable_pistol", "cells", 6, 20);
         weapon_descriptor.touchable = Some(TouchableDescriptor {

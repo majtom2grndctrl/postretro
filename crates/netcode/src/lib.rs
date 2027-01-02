@@ -3718,6 +3718,7 @@ mod tests {
                 quick_melee: Default::default(),
                 loadout: vec!["new_slot_a".to_string(), "new_slot_b".to_string()],
                 slots: None,
+                when_full: Default::default(),
             },
         );
         let payload = tuning_payload_for_pawn(

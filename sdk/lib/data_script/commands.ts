@@ -1,5 +1,5 @@
 // Command targets: the `npcs` and `players` groups and the subject tokens
-// (`on.activators`, `on.trigger`, `on.teleporter`, `on.player`). Each carries exactly the verbs
+// (`on.activators`, `on.trigger`, `on.teleporter`, `on.seam`, `on.itemSpawn`, `on.player`). Each carries exactly the verbs
 // its kind supports; a verb builds the closed wire descriptor.
 // See: context/lib/scripting.md §12 (Entity addressing)
 
@@ -106,8 +106,8 @@ export interface PlayerGroup {
   on(edge: PlayerEventEdge, fire: PlayerEventReaction[], options?: PlayerEventOptions): PlayerEventDescriptor;
 }
 
-/** The subject a token command addresses: this fire's activators, the volume that fired, the teleporter that fired, or the event's player. */
-export type SubjectTokenTarget = "@activators" | "@trigger" | "@teleporter" | "@seam" | "@player";
+/** The subject a token command addresses: this fire's activators, the volume that fired, the teleporter that fired, the seam or item point it fired on, or the event's player. */
+export type SubjectTokenTarget = "@activators" | "@trigger" | "@teleporter" | "@seam" | "@itemSpawn" | "@player";
 
 /**
  * One subject-token command: a primitive descriptor whose `target` names the
@@ -125,6 +125,7 @@ declare const activatorsTargetBrand: unique symbol;
 declare const triggerTargetBrand: unique symbol;
 declare const teleporterTargetBrand: unique symbol;
 declare const seamTargetBrand: unique symbol;
+declare const itemSpawnTargetBrand: unique symbol;
 declare const playerTargetBrand: unique symbol;
 
 /** The pawns that caused the current trigger edge. Legal only before any `wait`. */
@@ -194,6 +195,13 @@ export interface SeamTarget {
   arm(): SubjectTokenCommand;
   /** Disarm the seam. Applies on the host at the start of its next tick. */
   disarm(): SubjectTokenCommand;
+}
+
+/** The item point whose item was taken (`on.itemSpawn`). Legal only before any `wait`. */
+export interface ItemSpawnTarget {
+  readonly [itemSpawnTargetBrand]: true;
+  /** Put a fresh item on the point. Does nothing while its item is there. */
+  fire(): SubjectTokenCommand;
 }
 
 /** The trigger volume that fired the current edge. Legal only before any `wait`. */
@@ -307,3 +315,10 @@ const seamTarget = {
 };
 Object.defineProperty(seamTarget, "__wire", { value: "@seam", enumerable: false });
 export const SEAM_TARGET = Object.freeze(seamTarget) as unknown as SeamTarget;
+
+const itemSpawnCommand = tokenCommand("@itemSpawn");
+const itemSpawnTarget = {
+  fire: () => itemSpawnCommand("fireItemSpawn", {}),
+};
+Object.defineProperty(itemSpawnTarget, "__wire", { value: "@itemSpawn", enumerable: false });
+export const ITEM_SPAWN_TARGET = Object.freeze(itemSpawnTarget) as unknown as ItemSpawnTarget;

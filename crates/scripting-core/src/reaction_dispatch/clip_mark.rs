@@ -41,6 +41,7 @@ fn step_presents(step: &SequenceStep) -> bool {
         | SequenceTarget::FiredTrigger
         | SequenceTarget::FiredTeleporter
         | SequenceTarget::FiredSeam
+        | SequenceTarget::FiredItemSpawn
         | SequenceTarget::EventPlayer => false,
     }
 }

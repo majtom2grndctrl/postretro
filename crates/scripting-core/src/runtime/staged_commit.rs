@@ -490,6 +490,12 @@ impl ScriptRuntime {
                 ),
                 _ => Default::default(),
             };
+            let (next_dropped_wieldables, next_item_spawns) = match &result.status {
+                StagedManifestBuildStatus::Built(manifest) => {
+                    (manifest.dropped_wieldables, manifest.item_spawns)
+                }
+                _ => Default::default(),
+            };
             let previous_life_state_names = ctx.data_registry.borrow().life_state_names.clone();
             // One mutable registry borrow commits the staged whole snapshot, so
             // a render frame cannot observe new descriptors without their
@@ -518,6 +524,8 @@ impl ScriptRuntime {
                 data_registry.set_default_weapon_placement(next_default_weapon_placement);
                 data_registry.set_default_viewmodel_motion(next_default_viewmodel_motion);
                 data_registry.corpse_budget = next_corpse_budget;
+                data_registry.dropped_wieldables = next_dropped_wieldables;
+                data_registry.item_spawns = next_item_spawns;
                 data_registry.npc_events = next_global_npc_events;
                 data_registry.replace_global_reactions(next_global_reactions);
                 data_registry.replace_global_crossings(next_global_crossings);

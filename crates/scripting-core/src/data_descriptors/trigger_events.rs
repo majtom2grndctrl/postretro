@@ -84,3 +84,13 @@ pub(super) fn seam_event(spelling: &str) -> Result<SeamEvent, DescriptorError> {
         }
     })
 }
+
+/// Check the event an `itemEvents` entry names, for both VMs' drains.
+pub(super) fn item_event(spelling: &str) -> Result<(), DescriptorError> {
+    if spelling == "taken" {
+        return Ok(());
+    }
+    Err(DescriptorError::InvalidShape {
+        reason: format!("unknown item event `{spelling}`; an item point has `taken`"),
+    })
+}

@@ -456,6 +456,8 @@ pub(crate) mod tests {
             switching: Default::default(),
             default_viewmodel_motion: None,
             default_weapon_placement: None,
+            dropped_wieldables: Default::default(),
+            item_spawns: Default::default(),
             entities: vec![entity_descriptor()],
             factions: FactionRegistry::default(),
             sentiment: Vec::new(),
@@ -690,6 +692,7 @@ pub(crate) mod tests {
             quick_melee: Default::default(),
             loadout: vec!["fixture-weapon".to_string()],
             slots: None,
+            when_full: Default::default(),
         });
 
         let mut quick_melee = inventory.clone();

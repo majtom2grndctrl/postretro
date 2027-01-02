@@ -129,6 +129,7 @@ postretro_sim::hold_steps! {
             "postretro_sim::residual_drain::drain_frame_residuals",
             "postretro_sim::teleporter_system::drain_teleport_residuals",
             "postretro_sim::seam_system::drain_seam_residuals",
+            "postretro_sim::item_taken::drain_item_taken_residuals",
             "postretro_sim::seam_system::drain_seam_door_events",
             "dispatch_deferred_named_events_with_sequences",
             "crate::weapon_actions::run_clip_marks",
@@ -136,6 +137,8 @@ postretro_sim::hold_steps! {
         ],
         /// They reach the players, the screen and the session.
         SystemCommands: Runs ["app.dispatch_system_commands"],
+        /// What the players are shown, and what their keys do by it.
+        PressPrompts: Runs ["app.settle_press_prompts"],
         /// The mod's own.
         Crossings: Runs ["frame_order::run_crossing_stage"],
         /// No seam of a held level activates.

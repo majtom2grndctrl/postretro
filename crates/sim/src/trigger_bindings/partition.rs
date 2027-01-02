@@ -46,6 +46,7 @@ const CONSEQUENTIAL_PRIMITIVES: &[&str] = &[
     "equipNpc",
     "wieldNpc",
     "spawnFromSpawner",
+    "fireItemSpawn",
     "fireTrap",
     "startTrap",
     "stopTrap",

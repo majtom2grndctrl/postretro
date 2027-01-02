@@ -15,15 +15,13 @@ pub const DEFAULT_WIELDABLE_SLOTS: u8 = 10;
 /// select. Nothing that walks `wieldables` ever meets it.
 pub const QUICK_MELEE_SLOT: usize = WIELDABLE_SLOT_CAPACITY;
 
-/// Serde adapters for `[T; WIELDABLE_SLOT_CAPACITY]` (serde derives arrays only
-/// up to length 32). `deserialize_boxed` builds on the heap so large row types
-/// never allocate on the stack.
-pub mod fixed_slot_array {
+/// Serde adapter for `[T; WIELDABLE_SLOT_CAPACITY]`: serde derives arrays only
+/// up to length 32.
+mod fixed_slot_array {
     use std::fmt;
     use std::marker::PhantomData;
 
     use serde::de::{SeqAccess, Visitor};
-    use serde::ser::SerializeSeq;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     pub fn serialize<S, T, const N: usize>(array: &[T; N], serializer: S) -> Result<S::Ok, S::Error>
@@ -31,11 +29,7 @@ pub mod fixed_slot_array {
         S: Serializer,
         T: Serialize,
     {
-        let mut seq = serializer.serialize_seq(Some(N))?;
-        for item in array {
-            seq.serialize_element(item)?;
-        }
-        seq.end()
+        serializer.collect_seq(array)
     }
 
     pub fn deserialize<'de, D, T, const N: usize>(deserializer: D) -> Result<[T; N], D::Error>
@@ -43,21 +37,10 @@ pub mod fixed_slot_array {
         D: Deserializer<'de>,
         T: Deserialize<'de>,
     {
-        let boxed = deserialize_boxed::<D, T, N>(deserializer)?;
-        Ok(*boxed)
-    }
-
-    pub fn deserialize_boxed<'de, D, T, const N: usize>(
-        deserializer: D,
-    ) -> Result<Box<[T; N]>, D::Error>
-    where
-        D: Deserializer<'de>,
-        T: Deserialize<'de>,
-    {
         struct ArrayVisitor<T, const N: usize>(PhantomData<T>);
 
         impl<'de, T: Deserialize<'de>, const N: usize> Visitor<'de> for ArrayVisitor<T, N> {
-            type Value = Box<[T; N]>;
+            type Value = [T; N];
 
             fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
                 write!(formatter, "an array of {N} elements")
@@ -77,38 +60,12 @@ pub mod fixed_slot_array {
                     return Err(serde::de::Error::invalid_length(N + 1, &self));
                 }
                 items
-                    .into_boxed_slice()
                     .try_into()
                     .map_err(|_| serde::de::Error::invalid_length(N, &self))
             }
         }
 
         deserializer.deserialize_seq(ArrayVisitor::<T, N>(PhantomData))
-    }
-
-    pub mod boxed {
-        use super::*;
-
-        pub fn serialize<S, T, const N: usize>(
-            array: &Box<[T; N]>,
-            serializer: S,
-        ) -> Result<S::Ok, S::Error>
-        where
-            S: Serializer,
-            T: Serialize,
-        {
-            super::serialize(array.as_ref(), serializer)
-        }
-
-        pub fn deserialize<'de, D, T, const N: usize>(
-            deserializer: D,
-        ) -> Result<Box<[T; N]>, D::Error>
-        where
-            D: Deserializer<'de>,
-            T: Deserialize<'de>,
-        {
-            super::deserialize_boxed(deserializer)
-        }
     }
 }
 

@@ -1,7 +1,7 @@
 // Carried-seat and tuning-payload types shared by gameplay and netcode.
 // See: context/lib/networking.md
 
-use postretro_entities::components::inventory::{WIELDABLE_SLOT_CAPACITY, fixed_slot_array};
+use postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY;
 use postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED;
 use postretro_entities::{AmmoReserve, EntityId, EntityRegistry};
 use postretro_foundation::{
@@ -455,11 +455,42 @@ impl WieldableTuningPayload {
     }
 }
 
+type SlotRows = Box<[Option<WieldableTuningPayload>; WIELDABLE_SLOT_CAPACITY]>;
+
+/// Wieldable rows on the wire, one for each slot up to the last filled one, so
+/// a payload grows with the weapons carried and not with the slot ceiling.
+mod slot_rows {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    use super::{SlotRows, TuningPayload, WIELDABLE_SLOT_CAPACITY, WieldableTuningPayload};
+
+    pub fn serialize<S: Serializer>(rows: &SlotRows, serializer: S) -> Result<S::Ok, S::Error> {
+        let filled = rows.iter().rposition(Option::is_some);
+        serializer.collect_seq(&rows[..filled.map_or(0, |last| last + 1)])
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<SlotRows, D::Error> {
+        let sent = Vec::<Option<WieldableTuningPayload>>::deserialize(deserializer)?;
+        if sent.len() > WIELDABLE_SLOT_CAPACITY {
+            return Err(D::Error::custom(format!(
+                "{} wieldable rows exceed the {WIELDABLE_SLOT_CAPACITY} slots",
+                sent.len()
+            )));
+        }
+        let mut rows = TuningPayload::empty_wieldables();
+        for (slot, row) in rows.iter_mut().zip(sent) {
+            *slot = row;
+        }
+        Ok(rows)
+    }
+}
+
 /// Host-resolved tuning for one participating pawn.
 ///
 /// Movement is optional for pawn classes without a movement descriptor. The
 /// wieldable array is capacity-sized so a slot's identity survives empty
-/// positions. `movement.view_feel` and `movement.sounds` are always cleared
+/// positions; on the wire it ends at the last filled slot.
+/// `movement.view_feel` and `movement.sounds` are always cleared
 /// because they are local presentation rather than predicted simulation tuning;
 /// this tuning payload omits sound keys, and the projectile `ghost` opt-in and
 /// glow ([`WieldableTuningPayload::strip_local_presentation`]). Observer cues
@@ -469,8 +500,8 @@ impl WieldableTuningPayload {
 pub struct TuningPayload {
     epoch: u32,
     pub movement: Option<PlayerMovementDescriptor>,
-    #[serde(with = "fixed_slot_array::boxed")]
-    pub wieldables: Box<[Option<WieldableTuningPayload>; WIELDABLE_SLOT_CAPACITY]>,
+    #[serde(with = "slot_rows")]
+    pub wieldables: SlotRows,
     /// Archetype of the pawn's own quick-melee weapon, one of `quick_weapons`; `None`
     /// for a pawn with none.
     pub quick_melee: Option<String>,
@@ -528,7 +559,7 @@ pub struct EnvironmentTuning {
 impl TuningPayload {
     /// Allocate an empty 64-slot wieldable row array directly on the heap so
     /// callers never place the array on the stack.
-    pub fn empty_wieldables() -> Box<[Option<WieldableTuningPayload>; WIELDABLE_SLOT_CAPACITY]> {
+    pub fn empty_wieldables() -> SlotRows {
         let mut items = Vec::with_capacity(WIELDABLE_SLOT_CAPACITY);
         items.resize_with(WIELDABLE_SLOT_CAPACITY, || None);
         items
@@ -539,7 +570,7 @@ impl TuningPayload {
 
     pub fn new(
         mut movement: Option<PlayerMovementDescriptor>,
-        mut wieldables: Box<[Option<WieldableTuningPayload>; WIELDABLE_SLOT_CAPACITY]>,
+        mut wieldables: SlotRows,
         environment: EnvironmentTuning,
     ) -> Self {
         if let Some(descriptor) = movement.as_mut() {

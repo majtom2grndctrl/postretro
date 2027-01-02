@@ -5,4 +5,4 @@
 "label" "hall0"\n"name" "hall"	"label" "hall0"\n"name" "lost"	to_hall	target	-	unknown target `hall`
 "label" "exit0"\n"name" "exit"	"label" "exit0"\n"name" "hall"	to_hall	target	hall0|exit0	target `hall` is ambiguous
 "label" "mark1"\n"name" "mark"	"label" "mark1"\n"name" "lost"	seamless1	landmark	!mark2	landmark `mark` is not in its own copy
-"label" "m2"\n"name" "m2"\n"path" "open"\n"_tags" "lift"	"label" "m2"\n"name" "m2"\n"path" "open"\n"_tags" "lost"	scoped2	target_tag	-	holds no kinematic_mover, projectile_trap, entity_spawner or ai_attack_pool tagged `lift`
+"label" "m2"\n"name" "m2"\n"path" "open"\n"_tags" "lift"	"label" "m2"\n"name" "m2"\n"path" "open"\n"_tags" "lost"	scoped2	target_tag	-	holds no kinematic_mover, projectile_trap, entity_spawner, item_spawn or ai_attack_pool tagged `lift`

@@ -6076,7 +6076,7 @@ mod tests {
                 { "kind": "shot" }, { "kind": "wait", "durationMs": 16 },
                 { "kind": "shot" }
             ] },
-            "resource": { "kind": "ammo", "type": "rounds", "magazine": 4, "reserve": 0 }
+            "ammo": { "resource": { "kind": "resource", "name": "rounds" }, "magazine": 4, "reserve": 0 }
         }))
         .unwrap();
         let mut component = WeaponComponent::from_descriptor(&descriptor.validate().unwrap());
@@ -6475,7 +6475,7 @@ mod tests {
             "damage": 10, "range": 100, "resolution": "hitscan",
             "primary": { "trigger": "press", "recoveryMs": 300,
                 "steps": [{ "kind": "shot" }] },
-            "resource": { "kind": "ammo", "type": "rounds", "magazine": 4, "reserve": 0 }
+            "ammo": { "resource": { "kind": "resource", "name": "rounds" }, "magazine": 4, "reserve": 0 }
         }))
         .unwrap();
         let mut component = WeaponComponent::from_descriptor(&descriptor.validate().unwrap());

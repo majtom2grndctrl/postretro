@@ -24,9 +24,12 @@ use postretro_entities::{
     SequenceTarget, SlotOwnership, SlotRecord, SlotSchema, SlotType, SlotValue, Transform,
     TriggerActivation, TriggerCommand, TriggerFireMode, TriggerVolumeComponent,
 };
-use postretro_foundation::Seat;
 use postretro_foundation::defense::DefenseVocabulary;
+use postretro_foundation::resources::{
+    DEFAULT_RESOURCE_MAX, ResourceDeclaration, ResourceVocabulary,
+};
 use postretro_foundation::status::parse_statuses;
+use postretro_foundation::{NumberOrIr, Seat};
 use postretro_level_format::data_script::DataScriptSection;
 use postretro_net::wire::{ConnectClaim, PlayerClaimId};
 use postretro_scripting_core::data_descriptors::LevelManifest;
@@ -37,6 +40,7 @@ use postretro_scripting_core::reaction_dispatch::{
     ResidualOrigin, dispatch_deferred_named_events_with_sequences,
     fire_prepartitioned_reactions_with_sequences, validate_sequence_primitives,
 };
+use postretro_scripting_core::resource_vocabulary::commit_resource_vocabulary;
 use postretro_scripting_core::runtime::{ScriptRuntime, ScriptRuntimeConfig};
 use postretro_scripting_core::sequence::SequencedPrimitiveRegistry;
 use postretro_sim::status_commands::register_status_reactions;
@@ -78,7 +82,7 @@ use crate::trigger_system::{
 const ARCHETYPE: &str = "reference_enemy";
 const SPAWN_COUNT: u32 = 2;
 const NPC_HEALTH: f32 = 100.0;
-const AMMO_POOL: &str = "shells.buck";
+const AMMO_POOL: &str = "shellsBuck";
 const PLATE_CENTER: Vec3 = Vec3::new(0.0, 0.0, 0.0);
 const ON_PLATE: Vec3 = Vec3::new(0.0, 1.0, 0.0);
 const OFF_PLATE: Vec3 = Vec3::new(30.0, 1.0, 30.0);
@@ -127,6 +131,16 @@ impl Level {
                 ..Default::default()
             },
         );
+        // The shells `resources.ts` declares, which the mod manifest registers.
+        let shells = ResourceVocabulary {
+            resources: vec![ResourceDeclaration {
+                name: AMMO_POOL.to_string(),
+                max: NumberOrIr::Literal(DEFAULT_RESOURCE_MAX as f32),
+                refill: None,
+            }],
+        };
+        let no_shells = AmmoReserve::from_vocabulary(&shells);
+        commit_resource_vocabulary(&ctx, shells);
         let mut bridge = TriggerVolumeBridge::new();
         let mut seats = SeatTable::local_only();
         let (plate, door, spawner, residents, local_pawn, remote_pawn, lights) = {
@@ -226,7 +240,7 @@ impl Level {
             let mut pawn = |position: Vec3| {
                 let id = registry.try_spawn(at(position), &[]).unwrap();
                 registry.set_component(id, full_health()).unwrap();
-                registry.set_component(id, AmmoReserve::new()).unwrap();
+                registry.set_component(id, no_shells.clone()).unwrap();
                 registry
                     .set_component(
                         id,

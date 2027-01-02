@@ -17,8 +17,8 @@ pub(super) fn shared_source_value(slot_table: &SlotTable, name: &str) -> Option<
 /// read from owner-specific component state: `player.health` / `player.maxHealth`
 /// from the owning pawn's live `HealthComponent`, `player.swimming` /
 /// `player.immersion` from its movement state and output-only immersion component;
-/// weapon cooldown, ammo, heat,
-/// cell, and reload state resolve through its `Inventory` to the sibling
+/// weapon cooldown, ammo, heat
+/// and reload state resolve through its `Inventory` to the sibling
 /// `WeaponComponent`;
 /// ammo reserve reads the owning pawn's `AmmoReserve`; a defense-layer slot reads
 /// the pawn's layer, and a pawn without it yields `Unset`, which clears the

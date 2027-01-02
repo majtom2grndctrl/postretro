@@ -71,10 +71,21 @@ use crate::sim::SimCommand;
 /// A Control message the client drained.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum DrainedControl {
-    /// A tuning payload, with the level gravity it carries when it decodes.
+    /// A tuning message, whole or an update, with the level gravity it carries.
+    /// An update whose environment is unchanged carries none.
     Tuning { level_gravity: Option<f32> },
     /// The host's hold, which demotes the client.
     Holding,
+}
+
+fn carried_level_gravity(bytes: &[u8]) -> Option<f32> {
+    use super::tuning_payload::{decode_tuning_payload, partial};
+    let environment = if partial::is_full_payload_json(bytes).ok()? {
+        decode_tuning_payload(bytes).ok()?.environment
+    } else {
+        partial::decode_tuning_update(bytes).ok()?.environment?
+    };
+    Some(environment.level_gravity)
 }
 
 /// One own-pawn reconcile the client ran, with the frame it ran in and the
@@ -917,7 +928,8 @@ impl RelayHarness {
         ));
     }
 
-    fn host_send_tuning_if_changed(&mut self) {
+    /// The whole tuning the host holds for its pawn now.
+    pub(crate) fn host_tuning(&self) -> TuningPayload {
         // Use the same lowered mod table that the production host supplies.
         let life_states = self
             .descriptors
@@ -927,7 +939,7 @@ impl RelayHarness {
             .map(|states| states.state_ids.keys().cloned().collect())
             .unwrap_or_default();
         let life_revision = life_states.map_or(0, |states| states.table_revision);
-        let payload = tuning_payload_for_pawn(
+        tuning_payload_for_pawn(
             &self.host_registry,
             self.host_pawn,
             &self.descriptors,
@@ -939,7 +951,11 @@ impl RelayHarness {
             },
             &life_names,
             life_revision,
-        );
+        )
+    }
+
+    fn host_send_tuning_if_changed(&mut self) {
+        let payload = self.host_tuning();
         host_send_tuning_if_changed(
             &mut self.server,
             &mut self.host_last_sent_tuning,
@@ -1131,9 +1147,7 @@ impl RelayHarness {
         for control in controls {
             match control {
                 ServerControlMessage::Tuning(bytes) => {
-                    let level_gravity = super::tuning_payload::decode_tuning_payload(&bytes)
-                        .ok()
-                        .map(|payload| payload.environment.level_gravity);
+                    let level_gravity = carried_level_gravity(&bytes);
                     self.drained_controls
                         .push((self.frame, DrainedControl::Tuning { level_gravity }));
                     self.endpoint.install_tuning_payload(

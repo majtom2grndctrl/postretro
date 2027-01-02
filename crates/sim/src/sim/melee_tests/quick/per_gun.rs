@@ -1,5 +1,6 @@
 // Guns that name a quick-melee weapon of their own, in one player's hands: which each
-// swings, and that its recovery, cell and swing are the weapon's, not the gun's.
+// swings, and that its recovery and swing are the weapon's, not the gun's, while the
+// count it spends is the player's.
 // See: context/lib/entity_model.md §Components (Weapon activations)
 
 use super::*;
@@ -193,7 +194,7 @@ fn two_guns_that_name_one_weapon_share_it_and_its_recovery() {
 }
 
 #[test]
-fn switching_guns_neither_skips_a_quick_weapons_recovery_nor_refills_its_cell() {
+fn switching_guns_neither_skips_a_quick_weapons_recovery_nor_refills_what_it_spends() {
     let mut host = arsenal(QuickMeleeChoice::Omitted);
     let start = host.tick;
     assert_eq!(host.swing().as_deref(), Some("bayonet"));

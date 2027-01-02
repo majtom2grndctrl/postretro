@@ -324,10 +324,10 @@ fn committed_sdk_types_contain_weapon_ammo_resource() {
     }
 }
 
-/// Guard the heat and cell resource surface and its HUD slots in both the
+/// Guard the weapon ammo and heat surface and its HUD slots in both the
 /// generator and the committed files.
 #[test]
-fn committed_sdk_types_contain_heat_and_cell_resources() {
+fn committed_sdk_types_contain_weapon_ammo_and_heat() {
     use crate::scripting::typedef::register_all;
     use postretro_entities::ctx::ScriptCtx;
     use postretro_scripting_core::primitives_registry::PrimitiveRegistry;

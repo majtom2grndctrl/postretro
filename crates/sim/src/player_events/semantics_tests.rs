@@ -621,7 +621,7 @@ fn ammo_weapon(magazine: u32) -> WeaponComponent {
         "range": 64.0,
         "primary": { "trigger": "hold", "recoveryMs": 100.0, "steps": [{ "kind": "shot" }] },
         "resolution": "hitscan",
-        "resource": { "kind": "ammo", "type": "rounds", "magazine": 8, "reserve": 0 },
+        "ammo": { "resource": { "kind": "resource", "name": "rounds" }, "magazine": 8, "reserve": 0 },
     }))
     .unwrap();
     let mut weapon = WeaponComponent::from_descriptor(&descriptor);

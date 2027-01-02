@@ -21,6 +21,8 @@ mod assist_scratch;
 pub mod assist_snapshot;
 #[cfg(test)]
 mod attack_mode_lifetime_tests;
+mod carrier_limits;
+pub use carrier_limits::evaluate_carrier_limits;
 pub mod composed_durations;
 pub mod cpu_stages;
 #[cfg(test)]
@@ -1346,7 +1348,10 @@ pub(crate) mod tests {
                 "primary": { "trigger": "hold", "recoveryMs": 0, "steps": [
                     { "kind": "shot" }, { "kind": "wait", "durationMs": 50 }, { "kind": "shot" }
                 ] },
-                "resource": { "kind": "ammo", "type": "rounds", "magazine": 10, "reserve": 0 },
+                "ammo": {
+                    "resource": { "kind": "resource", "name": "rounds" },
+                    "magazine": 10, "reserve": 0,
+                },
                 "lowerMs": 0, "raiseMs": 0,
             }))
             .unwrap()

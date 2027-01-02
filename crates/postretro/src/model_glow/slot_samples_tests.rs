@@ -1,5 +1,5 @@
 // Tests: a weapon that takes another's slot on a client shows and keeps its own
-// heat and cell, never the ones the host last sampled there.
+// heat and ammo, never the ones the host last sampled there.
 // See: context/lib/networking.md
 
 use postretro_entities::components::inventory::Inventory;
@@ -55,7 +55,7 @@ fn a_weapon_that_takes_a_slot_never_shows_or_keeps_the_last_ones_samples() {
         stage.host_samples(heat_samples(0, 90.0, true));
         assert_eq!(shown(&mut stage), ALARM);
 
-        // A cell alike: unsampled, it shows full.
+        // A magazine alike: unsampled, it shows full.
         hold(&mut stage, 1);
         stage.host_samples(ammo_samples(1, 5.0));
         assert_eq!(shown(&mut stage), 0.25);

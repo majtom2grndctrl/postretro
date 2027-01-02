@@ -74,6 +74,8 @@ fn a_cancelled_parked_load_retires_silently_and_a_queued_one_can_be_released() {
     let capture = LogCapture::start();
     let cancelled = begin_parked(&mut app, &beside);
     run_running_until(&mut app, &exit, "the parked build", parked, |_, _| {});
+    let stages = app.level_loads.staged().expect("a parked load is staged");
+    let cancelled_set = stages.building_set().expect("its set is still to come");
     assert!(app.cancel_beside_level_load());
     app.release_beside_level_build();
     assert!(!app.level_load_in_flight());
@@ -83,10 +85,14 @@ fn a_cancelled_parked_load_retires_silently_and_a_queued_one_can_be_released() {
     assert!(!app.level_loads.is_staged(), "the cancelled load retires");
     app.release_beside_level_build();
     retire_on_running_frames(&mut app, &exit, |_, _| {});
-    assert!(resident_sets(&app).is_empty(), "the cancelled load's set");
+    // The frame that retired it dispatched the queued load, whose own set can be
+    // resident by now.
+    assert!(!resident_sets(&app).contains(&cancelled_set));
     run_running_until(&mut app, &exit, "the released bundle", held, |_, _| {});
+    assert_eq!(resident_sets(&app), [held_set(&app)]);
     assert!(app.cancel_beside_level_load());
     retire_on_running_frames(&mut app, &exit, |_, _| {});
+    assert!(resident_sets(&app).is_empty(), "neither load left a set");
     assert!(loader_errors(&capture).is_empty(), "nothing is reported");
 
     // The engine can go with a build parked: nothing waits for its release.
